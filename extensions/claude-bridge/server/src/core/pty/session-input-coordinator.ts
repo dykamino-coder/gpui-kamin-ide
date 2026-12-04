@@ -600,7 +600,23 @@ function startPreparation(session: PtySession, state: SessionInputState): void {
         for (const data of state.bufferedRawInput.splice(0)) writeRawNow(session, state, data)
         return
       }
-      finishSubmission(session, state, active, false)
+      // A returned prompt may still be settling according to the driver's
+      // guard. Keep the held input until both contracts agree, rather than
+      // immediately rejecting the first message or flushing keys into a panel.
+      const deadline = Date.now() + INPUT_HARD_MAX_MS
+      const release = () => {
+        if (state.active !== active) return
+        if (outcome === 'done' && session.state === 'running' && !sessionInputAllowed(session)) {
+          if (Date.now() < deadline) {
+            active.clearTimer = setTimeout(release, INPUT_CLEAR_SETTLE_MS)
+            return
+          }
+          dropQueue(state)
+          state.bufferedRawInput = []
+        }
+        finishSubmission(session, state, active, false)
+      }
+      release()
     })
 }
 

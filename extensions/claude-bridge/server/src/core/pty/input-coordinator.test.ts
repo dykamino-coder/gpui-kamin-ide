@@ -311,6 +311,47 @@ describe('PTY input coordinator', () => {
     expect(run).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps prepared input until the driver confirms its returned prompt is ready', async () => {
+    const f = fakePty()
+    let free = false
+    setSessionInputGuard(f.session, () => free)
+    let done!: (outcome: PreparationOutcome) => void
+    prepareAtFirstPrompt(f.session, () => new Promise((resolve) => (done = resolve)))
+    const written = vi.fn()
+    submitCoordinatedText(f.session, 'same first question', written)
+    done('done')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(f.writes).toEqual([])
+    expect(written).not.toHaveBeenCalled()
+    free = true
+    await vi.advanceTimersByTimeAsync(50)
+    finishSubmission(f, 'same first question')
+    expect(f.pastes()).toEqual(['\x1b[200~same first question\x1b[201~'])
+    expect(written).toHaveBeenCalledExactlyOnceWith(true)
+  })
+
+  it.each(['timeout', 'teardown', 'interrupt'])(
+    'does not release prepared input without a ready prompt after %s',
+    async (end) => {
+      const f = fakePty()
+      let free = false
+      setSessionInputGuard(f.session, () => free)
+      prepareAtFirstPrompt(f.session, async () => 'done')
+      const written = vi.fn()
+      submitCoordinatedText(f.session, 'held question', written)
+      writeInputToSession(f.session, 'held keys')
+      await vi.advanceTimersByTimeAsync(300)
+      if (end === 'teardown') clearSessionInputState(f.session)
+      if (end === 'interrupt') writeInputToSession(f.session, '\x03')
+      await vi.advanceTimersByTimeAsync(2000)
+      free = true
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(f.writes).toEqual(end === 'interrupt' ? ['\x03'] : [])
+      expect(written).toHaveBeenCalledExactlyOnceWith(false)
+      expect(getSessionInputSnapshot(f.session)).toMatchObject({ activeKind: null, queuedSubmissions: 0 })
+    },
+  )
+
   it('keeps the input held after Ctrl+C until the cancelled preparation settles, then prepares the next message', async () => {
     const f = fakePty()
     setSessionPromptReady(f.session, true)
