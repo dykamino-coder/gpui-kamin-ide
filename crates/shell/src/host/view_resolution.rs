@@ -1,22 +1,54 @@
-//! One resolve request per view and extension-host generation, before HTML arrives.
+//! Resolve claims belong to one workspace visit and extension-host generation.
 
-use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
+use std::collections::HashMap;
+use std::sync::Arc;
+#[cfg(test)]
+use std::sync::Mutex;
+
+pub(crate) struct PreparedRequest {
+    pub(crate) key: String,
+    claim: Option<u64>,
+}
+
+impl PreparedRequest {
+    pub(crate) fn new(id: &str) -> Self {
+        // Workspace retirement takes these locks in the same order. There is no
+        // gap in which an old key can recreate a claim after its project left.
+        super::webview_owner::with_key(id, |key| {
+            let claim = super::webview_owner::ViewOwnerKey::parse(&key).and_then(|_| {
+                crate::host_link::view_resolution()
+                    .lock()
+                    .unwrap()
+                    .claim(&key)
+            });
+            Self { key, claim }
+        })
+    }
+
+    pub(crate) fn run(self, request: impl FnOnce() -> Result<(), String>) {
+        if let Some(claim) = self.claim {
+            let result = request();
+            crate::host_link::view_resolution()
+                .lock()
+                .unwrap()
+                .finish(&self.key, claim, result);
+        }
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct ViewResolution {
-    generation: u64,
-    requested: HashSet<String>,
+    next_claim: u64,
+    requested: HashMap<String, u64>,
     html: HashMap<String, Arc<str>>,
 }
 
 impl ViewResolution {
     pub(crate) fn is_requested(&self, id: &str) -> bool {
-        self.requested.contains(id)
+        self.requested.contains_key(id)
     }
 
     pub(crate) fn reset(&mut self) {
-        self.generation += 1;
         self.requested.clear();
         self.html.clear();
     }
@@ -26,13 +58,31 @@ impl ViewResolution {
         self.html.remove(id);
     }
 
+    fn claim(&mut self, id: &str) -> Option<u64> {
+        if self.is_requested(id) {
+            return None;
+        }
+        self.next_claim += 1;
+        self.requested.insert(id.into(), self.next_claim);
+        Some(self.next_claim)
+    }
+
+    fn finish(&mut self, id: &str, claim: u64, result: Result<(), String>) {
+        // A late failure cannot retire a new visit's request for the same key.
+        // HTML is also proof of success if the RPC response itself timed out.
+        if result.is_err() && self.requested.get(id) == Some(&claim) && !self.html.contains_key(id)
+        {
+            self.requested.remove(id);
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn accept_html(&mut self, id: &str, html: &str) -> bool {
         self.accept_shared(id, Arc::from(html))
     }
 
     pub(crate) fn accept_shared(&mut self, id: &str, html: Arc<str>) -> bool {
-        self.requested.insert(id.into());
+        self.requested.entry(id.into()).or_insert(0);
         if self.html.get(id).is_some_and(|previous| previous == &html) {
             return false;
         }
@@ -50,26 +100,17 @@ pub(crate) fn serial_test() -> std::sync::MutexGuard<'static, ()> {
 }
 
 /// Claim under the lock, then release it before RPC: HTML may arrive during RPC.
+#[cfg(test)]
 pub(crate) fn request_once(
     state: &Mutex<ViewResolution>,
     id: &str,
     request: impl FnOnce() -> Result<(), String>,
 ) {
-    let generation = {
-        let mut state = state.lock().unwrap();
-        if !state.requested.insert(id.into()) {
-            return;
-        }
-        state.generation
+    let Some(claim) = state.lock().unwrap().claim(id) else {
+        return;
     };
-    if request().is_err() {
-        let mut state = state.lock().unwrap();
-        // A late failure from the previous child must not reopen the new request.
-        // HTML is also proof of success if the RPC response itself timed out.
-        if state.generation == generation && !state.html.contains_key(id) {
-            state.requested.remove(id);
-        }
-    }
+    let result = request();
+    state.lock().unwrap().finish(id, claim, result);
 }
 
 #[cfg(test)]
@@ -111,6 +152,17 @@ mod tests {
         });
         assert!(retried, "failed request must allow retry");
         request_once(&state, "chat", || panic!("new request was lost"));
+    }
+
+    #[test]
+    fn late_failure_does_not_clear_new_visit_to_the_same_project() {
+        let state = Mutex::new(ViewResolution::default());
+        request_once(&state, "chat-A", || {
+            state.lock().unwrap().forget("chat-A");
+            request_once(&state, "chat-A", || Ok(()));
+            Err("retired visit failed".into())
+        });
+        request_once(&state, "chat-A", || panic!("new visit's claim was lost"));
     }
 
     #[test]

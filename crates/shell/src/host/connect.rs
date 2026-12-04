@@ -94,14 +94,15 @@ pub fn resolve_webview(id: String) {
 }
 
 pub(crate) fn request_view(client: &WsClient, id: &str) {
-    let key = super::webview_owner::key(id);
+    let request = super::view_resolution::PreparedRequest::new(id);
+    let key = request.key.clone();
     // Before discovery there is no snapshot owner. Do not create a short-id
     // success marker: the trusted identity event will supply the complete key.
     if super::webview_owner::ViewOwnerKey::parse(&key).is_none() {
         let _ = client.request("kamin:webviewView:resolve", vec![serde_json::json!(id)]);
         return;
     }
-    crate::host::view_resolution::request_once(view_resolution(), &key, || {
+    request.run(|| {
         client
             .request(
                 "kamin:webviewView:resolve",
@@ -215,9 +216,9 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
 
         let (disc_tx, disc_state, own) = (tx.clone(), state.clone(), endpoint.clone());
         let on_disconnect = Arc::new(move || {
-            let _ = disc_tx.try_send(ShellEvent::WsDisconnected);
             *client_slot().lock().unwrap() = None;
             deferred::forget(generation);
+            let _ = disc_tx.try_send(ShellEvent::WsDisconnected);
             std::thread::sleep(Duration::from_millis(kamin_ws::RETRY_DELAY_MS));
             if let Some(next) = rebind::retry_target(disc_state.snapshot(), &own) {
                 connect_ws(next, disc_tx.clone(), disc_state.clone());

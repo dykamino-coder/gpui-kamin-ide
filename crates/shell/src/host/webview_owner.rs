@@ -38,14 +38,19 @@ pub(crate) fn key(id: &str) -> String {
     if ViewOwnerKey::parse(id).is_some() {
         return id.into();
     }
+    with_key(id, |key| key)
+}
+
+/// The callback may claim resolve state, but must not perform RPC or reacquire ownership.
+pub(super) fn with_key<T>(id: &str, action: impl FnOnce(String) -> T) -> T {
     let owner = OWNERS.lock().unwrap();
-    let Some(root) = &owner.project else {
-        return id.into();
+    let key = match (&owner.project, owner.descriptors.get(id)) {
+        (Some(root), Some((extension, provider))) => {
+            ViewOwnerKey(extension.clone(), provider.clone(), id.into(), root.clone()).storage()
+        }
+        _ => id.into(),
     };
-    let Some((extension, provider)) = owner.descriptors.get(id).cloned() else {
-        return id.into();
-    };
-    ViewOwnerKey(extension, provider, id.into(), root.clone()).storage()
+    action(key)
 }
 
 pub(crate) fn view_id(key: &str) -> String {
