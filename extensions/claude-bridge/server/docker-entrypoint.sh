@@ -4,33 +4,55 @@ set -e
 # Retire legacy CLI launchers from persistent account homes before any child
 # starts. Never remove account directories, login files or conversation data.
 # Image-level PATH/updater settings also cover subsequent `podman exec` shells.
-node <<'CLI_INSTALLATIONS'
+CLI_INSTALLATIONS="$(node <<'CLI_INSTALLATIONS'
 const fs = require('node:fs');
 const path = require('node:path');
 const home = process.env.HOME || '/home/bridge';
 const roots = [path.join(home, '.claude'), process.env.BRIDGE_CODEX_HOME || path.join(home, '.codex'),
   process.env.BRIDGE_ANTIGRAVITY_HOME || path.join(home, '.antigravity')];
 const directories = new Set([path.join(home, '.local/bin'), path.join(home, '.claude/local/node_modules/.bin')]);
+const warnings = new Set();
+let mounts = new Set();
+try {
+  mounts = new Set(fs.readFileSync('/proc/self/mountinfo', 'utf8').trim().split('\n').map(line =>
+    line.split(' ')[4]?.replace(/\\([0-7]{3})/g, (_, octal) => String.fromCharCode(parseInt(octal, 8)))));
+} catch { /* Non-Linux development hosts have no mountinfo. */ }
+const accountPath = directory => {
+  const resolved = path.resolve(directory);
+  return resolved === path.join(home, '.local/bin') || roots.some(root =>
+    resolved === path.resolve(root) || resolved.startsWith(path.resolve(root) + path.sep));
+};
 for (const root of roots) {
   for (const bin of ['bin', '.local/bin', 'node_modules/.bin', '.antigravity/bin']) directories.add(path.join(root, bin));
 }
 for (const directory of (process.env.PATH || '').split(path.delimiter)) {
-  if (roots.some(root => path.resolve(directory).startsWith(path.resolve(root) + path.sep))) directories.add(directory);
+  if (accountPath(directory)) directories.add(directory);
 }
 for (const directory of directories) {
   for (const name of ['claude', 'codex', 'agy']) {
     const target = path.join(directory, name);
-    let stat;
-    try { stat = fs.lstatSync(target); } catch (error) { if (error.code === 'ENOENT') continue; throw error; }
-    // Do not follow a parent-directory alias out of the account home.
-    if (fs.realpathSync(directory) !== path.resolve(directory)) throw new Error('Aliased CLI installation directory: ' + directory);
-    // A directory is not an installation entry we can safely migrate.
-    if (!stat.isFile() && !stat.isSymbolicLink()) throw new Error('Unexpected CLI installation: ' + target);
-    fs.unlinkSync(target);
-    console.log('[entrypoint] Retired account-home CLI launcher: ' + target);
+    try {
+      const stat = fs.lstatSync(target);
+      // Never follow parent aliases or remove directories. Such installations,
+      // and read-only mounts, remain inert outside the execution PATH.
+      if (fs.realpathSync(directory) !== path.resolve(directory)) throw new Error('aliased directory');
+      if (mounts.has(path.resolve(directory))) throw new Error('mounted directory');
+      if (!stat.isFile() && !stat.isSymbolicLink()) throw new Error('not a launcher file');
+      fs.unlinkSync(target);
+      console.error('[entrypoint] Retired account-home CLI launcher: ' + target);
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        warnings.add(name === 'agy' ? 'antigravity' : name);
+        console.error('[entrypoint] Kept CLI launcher outside PATH: ' + target + ' (' + error.message + ')');
+      }
+    }
   }
 }
+process.stdout.write((process.env.PATH || '').split(path.delimiter).filter(directory => directory && !accountPath(directory)).join(path.delimiter) + '\nwarnings:' + [...warnings].join(','));
 CLI_INSTALLATIONS
+)"
+export PATH="${CLI_INSTALLATIONS%%$'\n'*}"
+export BRIDGE_CLI_INSTALLATION_WARNINGS="${CLI_INSTALLATIONS#*$'\n'warnings:}"
 
 # Ensure Claude Code onboarding is marked complete (skip theme/login prompts)
 CLAUDE_JSON="$HOME/.claude.json"

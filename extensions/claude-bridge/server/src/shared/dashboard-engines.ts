@@ -28,6 +28,7 @@ export interface EngineAdminCapabilities {
 }
 
 export interface EngineCliStatus {
+  warning?: string
   observedAt?: string
   available: boolean
   version: string | null

@@ -16,6 +16,7 @@ import { navigateToConsole } from '../../router'
 
 export function engineCardState(engine: DashboardEngine): 'ok' | 'warning' | 'error' {
   if (engine.account.error || !engine.cli.available) return 'error'
+  if (engine.cli.warning) return 'warning'
   return engine.enabled && engine.runnable && engine.account.loggedIn ? 'ok' : 'warning'
 }
 
@@ -29,6 +30,7 @@ export function engineInventoryItems(engine: DashboardEngine, activeSessions = 0
     },
     { label: 'CLI', value: engine.cli.available ? 'Installed' : (engine.cli.reason ?? 'Not installed') },
     { label: 'Version', value: engine.cli.version ?? '—' },
+    ...(engine.cli.warning ? [{ label: 'CLI warning', value: engine.cli.warning, color: 'var(--accent-yellow)' }] : []),
     { label: 'Active sessions', value: String(activeSessions) },
   ]
 }

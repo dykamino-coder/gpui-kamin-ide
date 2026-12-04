@@ -257,6 +257,7 @@ export function computeContextStats(
   let peakUsedTokens = -1
   let peakModel: string | null = null
   let peakWindow = 0
+  let peakEstimated = false
   let latestUsage: UsageBlock | null = null
   let latestUsedTokens = -1
   let latestModel: string | null = null
@@ -302,6 +303,7 @@ export function computeContextStats(
   // the latest usage line: what the engine's /context shows and compacts by.
   let latestEngineContext: number | null = null
   let estimatedContext = false
+  let latestContextTimestamp = Number.NaN
 
   for (const e of entries) {
     if ((e.isSidechain || e.subagentId) && e.type !== 'assistant') continue
@@ -327,9 +329,13 @@ export function computeContextStats(
     }
     const counted = engineContextOf(e)
     if (counted !== null) {
+      latestContextTimestamp = Date.parse(e.timestamp ?? '')
       latestEngineContext = counted
       estimatedContext = lineEngine(e) === 'antigravity'
-      if (counted > peakUsedTokens && peakUsage) peakUsedTokens = counted
+      if (counted > peakUsedTokens && peakUsage) {
+        peakUsedTokens = counted
+        peakEstimated = estimatedContext
+      }
       continue
     }
     const reported = engineCostOf(e)
@@ -352,6 +358,7 @@ export function computeContextStats(
     const used = effectiveInputTokens(usage)
     if (used > peakUsedTokens) {
       peakUsedTokens = used
+      peakEstimated = false
       peakUsage = usage
       peakWindow = window
       if (modelId) peakModel = modelId
@@ -359,6 +366,7 @@ export function computeContextStats(
     // Chronological input → last assignment is the newest real turn.
     switchedSinceUsage = false
     latestEngineContext = null
+    latestContextTimestamp = Date.parse(e.timestamp ?? '')
     estimatedContext = false
     latestUsedTokens = used
     latestUsage = usage
@@ -374,7 +382,10 @@ export function computeContextStats(
   }
 
   const snapshotAfterCompact = !lastCompact || Date.parse(session?.observedAt ?? '') > compactTimestamp
-  const hasSnapshot = isLiveSegment && session?.contextTokens !== undefined && !switchedSinceUsage && snapshotAfterCompact
+  // A delayed status line must not replace a newer journal observation, even
+  // when that older snapshot explicitly says the occupancy is unknown.
+  const snapshotAfterUsage = !Number.isFinite(latestContextTimestamp) || Date.parse(session?.observedAt ?? '') >= latestContextTimestamp
+  const hasSnapshot = isLiveSegment && session?.contextTokens !== undefined && !switchedSinceUsage && snapshotAfterCompact && snapshotAfterUsage
   if (!peakUsage && !lastCompact && !engineCosts.size && latestEngineContext === null && !hasSnapshot) return null
   const useUsage = isLiveSegment ? (latestUsage ?? peakUsage) : peakUsage
   const useUsedTokens = isLiveSegment && latestUsedTokens >= 0 ? latestUsedTokens : peakUsedTokens
@@ -426,7 +437,7 @@ export function computeContextStats(
     limit,
     limitSource: cliLimit ? 'cli' : engineLimit ? 'engine' : 'model',
     autoCompactPercent: isLiveSegment ? contextOccupancy(session?.autoCompactAt, limit) : null,
-    estimated: estimatedContext,
+    estimated: isLiveSegment ? estimatedContext : peakEstimated,
     cost: cumulativeCost,
     engineCosts: [...engineCosts.values()],
     model: modelForLimit,
