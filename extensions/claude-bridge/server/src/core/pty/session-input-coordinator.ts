@@ -361,6 +361,32 @@ function finishSubmission(
   else schedulePendingMaintenance(session, state, 'queue-drained')
 }
 
+/** A redraw can temporarily revoke readiness after clear/paste. Keep ownership
+ * of this transaction while it settles instead of pasting the same send again.
+ * Persistent blocks still refuse the write, and cancellation clears the timer. */
+function whenInputAllowed(
+  session: PtySession,
+  state: SessionInputState,
+  active: ActiveSubmission,
+  write: () => void,
+): void {
+  const deadline = Date.now() + INPUT_HARD_MAX_MS
+  const check = () => {
+    active.clearTimer = null
+    if (state.active !== active) return
+    if (session.state !== 'running') {
+      finishSubmission(session, state, active, false)
+    } else if (sessionInputAllowed(session) && active.guard?.() !== false) {
+      write()
+    } else if (Date.now() >= deadline) {
+      finishSubmission(session, state, active, false)
+    } else {
+      active.clearTimer = setTimeout(check, INPUT_CLEAR_SETTLE_MS)
+    }
+  }
+  check()
+}
+
 function startSubmission(session: PtySession, state: SessionInputState, queued: QueuedSubmission): void {
   if (session.state !== 'running') return
   cancelMaintenanceTimer(state)
@@ -414,75 +440,69 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
 
   active.clearTimer = setTimeout(() => {
     active.clearTimer = null
-    if (
-      state.active !== active ||
-      session.state !== 'running' ||
-      !sessionInputAllowed(session) ||
-      active.guard?.() === false
-    ) {
-      finishSubmission(session, state, active, false)
-      return
-    }
-
-    const body = queued.text.replace(/\r\n?/g, '\n')
-    const fireEnter = () => {
-      if (active.fired || state.active !== active) return
-      disposeActiveTimers(active)
-      let submitted = false
-      if (session.state === 'running' && sessionInputAllowed(session) && active.guard?.() !== false) {
-        try {
-          session.pty.write('\r')
-          active.fired = true
-          state.promptReady = false
-          submitted = true
-          const written = active.written
-          active.written = undefined
-          written?.(true)
-          if (active.kind === 'maintenance' && active.maintenanceKey) {
-            const pending = state.pendingMaintenance.get(active.maintenanceKey)
-            // Enter, rather than a timer or cancellation, commits this revision.
-            if (pending && pending.revision === active.maintenanceRevision) {
-              state.pendingMaintenance.delete(active.maintenanceKey)
-              pending.submitted?.()
-              retireMaintenance(session, state, pending)
+    whenInputAllowed(session, state, active, () => {
+      const body = queued.text.replace(/\r\n?/g, '\n')
+      const fireEnter = () => {
+        if (active.fired || state.active !== active) return
+        disposeActiveTimers(active)
+        whenInputAllowed(session, state, active, () => {
+          let submitted = false
+          if (session.state === 'running' && sessionInputAllowed(session) && active.guard?.() !== false) {
+            try {
+              session.pty.write('\r')
+              active.fired = true
+              state.promptReady = false
+              submitted = true
+              const written = active.written
+              active.written = undefined
+              written?.(true)
+              if (active.kind === 'maintenance' && active.maintenanceKey) {
+                const pending = state.pendingMaintenance.get(active.maintenanceKey)
+                // Enter, rather than a timer or cancellation, commits this revision.
+                if (pending && pending.revision === active.maintenanceRevision) {
+                  state.pendingMaintenance.delete(active.maintenanceKey)
+                  pending.submitted?.()
+                  retireMaintenance(session, state, pending)
+                }
+              }
+              if (active.kind === 'maintenance') {
+                recordSkillsMaintenance(
+                  active.telemetry,
+                  session.id,
+                  'enter-written',
+                  active.maintenanceRevision!,
+                  active.queuedAt!,
+                  { reason: active.submitReason },
+                )
+              }
+            } catch {
+              /* PTY exited between state check and write */
             }
           }
-          if (active.kind === 'maintenance') {
-            recordSkillsMaintenance(
-              active.telemetry,
-              session.id,
-              'enter-written',
-              active.maintenanceRevision!,
-              active.queuedAt!,
-              { reason: active.submitReason },
+          if (!submitted) finishSubmission(session, state, active, false)
+          else {
+            // Starting another Ctrl+U in the same tick can clear the command before
+            // Ink consumes Enter, so retain the transaction for one short settle.
+            active.postEnterTimer = setTimeout(
+              () => finishSubmission(session, state, active, true),
+              INPUT_POST_ENTER_SETTLE_MS,
             )
           }
-        } catch {
-          /* PTY exited between state check and write */
-        }
+        })
       }
-      if (!submitted) finishSubmission(session, state, active, false)
-      else {
-        // Starting another Ctrl+U in the same tick can clear the command before
-        // Ink consumes Enter, so retain the transaction for one short settle.
-        active.postEnterTimer = setTimeout(
-          () => finishSubmission(session, state, active, true),
-          INPUT_POST_ENTER_SETTLE_MS,
-        )
-      }
-    }
 
-    active.outputSubscription = session.pty.onData(() => {
-      if (active.fired || state.active !== active) return
-      if (active.quietTimer) clearTimeout(active.quietTimer)
-      active.quietTimer = setTimeout(fireEnter, INPUT_ECHO_QUIET_MS)
+      active.outputSubscription = session.pty.onData(() => {
+        if (active.fired || state.active !== active) return
+        if (active.quietTimer) clearTimeout(active.quietTimer)
+        active.quietTimer = setTimeout(fireEnter, INPUT_ECHO_QUIET_MS)
+      })
+      active.hardTimer = setTimeout(fireEnter, INPUT_HARD_MAX_MS)
+      try {
+        session.pty.write(`\x1b[200~${body}\x1b[201~`)
+      } catch {
+        finishSubmission(session, state, active, false)
+      }
     })
-    active.hardTimer = setTimeout(fireEnter, INPUT_HARD_MAX_MS)
-    try {
-      session.pty.write(`\x1b[200~${body}\x1b[201~`)
-    } catch {
-      finishSubmission(session, state, active, false)
-    }
   }, INPUT_CLEAR_SETTLE_MS)
 }
 

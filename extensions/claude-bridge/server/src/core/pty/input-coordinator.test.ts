@@ -67,6 +67,48 @@ afterEach(() => {
 })
 
 describe('PTY input coordinator', () => {
+  it.each(['before paste', 'before Enter'])('keeps one transaction through a temporary redraw %s', (point) => {
+    const f = fakePty()
+    let free = true
+    setSessionInputGuard(f.session, () => free)
+    const result = vi.fn()
+    submitCoordinatedText(f.session, 'same question', result)
+    if (point === 'before paste') free = false
+    vi.advanceTimersByTime(CLEAR_SETTLE_MS)
+    if (point === 'before Enter') free = false
+    f.echo('same question')
+    vi.advanceTimersByTime(300)
+    expect(result).not.toHaveBeenCalled()
+    expect(f.writes).not.toContain('\r')
+    free = true
+    vi.advanceTimersByTime(50)
+    f.echo('same question')
+    vi.advanceTimersByTime(ECHO_QUIET_MS + POST_ENTER_SETTLE_MS)
+    expect(result).toHaveBeenCalledExactlyOnceWith(true)
+    expect(f.pastes()).toEqual(['\x1b[200~same question\x1b[201~'])
+    expect(f.writes.filter((data) => data === '\r')).toHaveLength(1)
+    expect(f.writes.filter((data) => data === '\x15')).toHaveLength(1)
+  })
+
+  it.each(['interrupt', 'teardown'])('cancels a pending Enter readiness wait on %s', (reason) => {
+    const f = fakePty()
+    let free = true
+    setSessionInputGuard(f.session, () => free)
+    const result = vi.fn()
+    submitCoordinatedText(f.session, 'question', result)
+    vi.advanceTimersByTime(CLEAR_SETTLE_MS)
+    free = false
+    f.echo('question')
+    vi.advanceTimersByTime(ECHO_QUIET_MS)
+    expect(result).not.toHaveBeenCalled()
+    if (reason === 'interrupt') writeInputToSession(f.session, '\x03')
+    else clearSessionInputState(f.session)
+    free = true
+    vi.advanceTimersByTime(5000)
+    expect(result).toHaveBeenCalledExactlyOnceWith(false)
+    expect(f.writes).not.toContain('\r')
+  })
+
   it.each(['before clear', 'before paste', 'before Enter'])(
     'rechecks the session dialog guard %s for every sender',
     (point) => {
@@ -79,7 +121,7 @@ describe('PTY input coordinator', () => {
       vi.advanceTimersByTime(CLEAR_SETTLE_MS)
       if (point === 'before Enter') free = false
       f.echo('question')
-      vi.advanceTimersByTime(2000)
+      vi.advanceTimersByTime(3000)
       expect(f.writes).not.toContain('\r')
       expect(result).toHaveBeenCalledExactlyOnceWith(false)
       if (point === 'before clear') expect(f.writes).toEqual([])

@@ -1324,7 +1324,8 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       await client.next(receipt('w-1', (f) => f.state === 'read'))
       client.send({ type: 'session:submitText', data: '/help', submissionId: 'w-help' })
       const help = await client.next(receipt('w-help', (f) => f.state === 'read'))
-      expect(help.localResponse).toContain('only in the terminal')
+      expect(help.localResponseKind).toBe('session-help')
+      expect(help.committed).toBe(true)
       expect(client.frames.some((f) => f.type === 'session:output' && String(f.data).includes('Shortcuts:'))).toBe(
         false,
       )
