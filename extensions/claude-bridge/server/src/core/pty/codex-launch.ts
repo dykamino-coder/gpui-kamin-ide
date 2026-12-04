@@ -37,7 +37,14 @@ import {
 
 export const codexDriver: EngineDriver = {
   id: 'codex',
-  informationCommands: { help: { opensPanel: true, source: 'session-menu' } },
+  informationCommands: {
+    help: { opensPanel: true, source: 'session-menu' },
+    rewind: {
+      opensPanel: true,
+      read: async () =>
+        'Returning to a previous prompt is not available in Bridge for this engine yet. Codex supports it in its native terminal (Esc, Esc), but this Bridge session uses app-server and cannot open that picker. No message was sent to the model.',
+    },
+  },
   userConfiguration: { refresh: registerCodexToolHooks },
   resume: 'native',
   modelCatalog: codexModelCatalog,
