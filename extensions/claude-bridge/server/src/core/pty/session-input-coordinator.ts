@@ -598,6 +598,7 @@ function startPreparation(session: PtySession, state: SessionInputState): void {
   cancelMaintenanceTimer(state)
   const active: ActiveSubmission = {
     kind: 'preparation',
+    ownsComposer: false,
     text: '',
     clearTimer: null,
     quietTimer: null,
