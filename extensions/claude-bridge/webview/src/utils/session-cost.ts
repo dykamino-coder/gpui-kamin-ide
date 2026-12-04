@@ -13,6 +13,7 @@ import { apiEquivalentCost, pricingNote, type PricingTable } from '../../../serv
 import { isLongOpenAiRequest } from '../../../server/src/shared/openai-pricing'
 import { KNOWN_ENGINES, LEGACY_ENGINE, type AgentEngineInfo } from '../../shared/types'
 import { engines } from '../signals/agent'
+import { contextOccupancy } from '../../../server/src/shared/context-occupancy'
 
 export interface CostTier {
   input: number
@@ -182,11 +183,12 @@ export interface ContextStats {
   pct: number | null
   /** Effective input tokens driving the bar (window occupancy). */
   used: number | null
-  /** Token count the pct is against: the auto-compact point when known. */
+  /** Full model window, never the auto-compact threshold. */
   limit: number
-  /** `compact` — where the CLI auto-compacts (server policy); `cli` — the
-   *  CLI-reported model window (older servers); `model` — estimated from the id. */
-  limitSource: 'compact' | 'cli' | 'engine' | 'model'
+  /** `cli` — live snapshot; `engine` — response; `model` — estimated from id. */
+  limitSource: 'cli' | 'engine' | 'model'
+  autoCompactPercent: number | null
+  estimated: boolean
   /** Cumulative session cost (deduped by message.id). */
   cost: number
   /** Other engines' responses (usage lines), one entry per engine in order of
@@ -217,9 +219,8 @@ export function computeContextStats(
   entries: StatEntry[],
   isLiveSegment: boolean,
   tabModel: string | null | undefined,
-  /** The session's `session:usage`: `autoCompactAt` is the meter's 100%;
-   *  `contextWindowSize` (older servers) is the live model window. */
-  session?: { autoCompactAt?: number | null; contextWindowSize?: number | null } | null,
+  /** The active engine's live snapshot. The threshold is only a policy hint. */
+  session?: { autoCompactAt?: number | null; contextWindowSize?: number | null; contextTokens?: number | null; contextPercent?: number | null; engine?: string; observedAt?: string } | null,
   /** Price table of an engine (default: the server's registry). */
   pricingOf: (engine: string) => PricingTable = enginePricing,
   /** Cost belongs to the whole session; context belongs to the selected segment. */
@@ -256,6 +257,7 @@ export function computeContextStats(
   let peakUsedTokens = -1
   let peakModel: string | null = null
   let peakWindow = 0
+  let peakEstimated = false
   let latestUsage: UsageBlock | null = null
   let latestUsedTokens = -1
   let latestModel: string | null = null
@@ -295,10 +297,13 @@ export function computeContextStats(
     }
   }
   let lastCompact: { postTokens?: number } | null = null
+  let compactTimestamp = Number.NaN
   let switchedSinceUsage = false
   // An engine's own count of its window (`system/engine_context`), newer than
   // the latest usage line: what the engine's /context shows and compacts by.
   let latestEngineContext: number | null = null
+  let estimatedContext = false
+  let latestContextTimestamp = Number.NaN
 
   for (const e of entries) {
     if ((e.isSidechain || e.subagentId) && e.type !== 'assistant') continue
@@ -306,6 +311,7 @@ export function computeContextStats(
       // A completed compact invalidates previous Current occupancy immediately.
       // Synthetic summaries and hook errors are not newer model usage.
       lastCompact = e.compactMetadata ?? {}
+      compactTimestamp = Date.parse(e.timestamp ?? '')
       latestUsage = null
       latestUsedTokens = -1
       latestEngineContext = null
@@ -323,8 +329,13 @@ export function computeContextStats(
     }
     const counted = engineContextOf(e)
     if (counted !== null) {
+      latestContextTimestamp = Date.parse(e.timestamp ?? '')
       latestEngineContext = counted
-      if (counted > peakUsedTokens && peakUsage) peakUsedTokens = counted
+      estimatedContext = lineEngine(e) === 'antigravity'
+      if (counted > peakUsedTokens && peakUsage) {
+        peakUsedTokens = counted
+        peakEstimated = estimatedContext
+      }
       continue
     }
     const reported = engineCostOf(e)
@@ -347,6 +358,7 @@ export function computeContextStats(
     const used = effectiveInputTokens(usage)
     if (used > peakUsedTokens) {
       peakUsedTokens = used
+      peakEstimated = false
       peakUsage = usage
       peakWindow = window
       if (modelId) peakModel = modelId
@@ -354,6 +366,8 @@ export function computeContextStats(
     // Chronological input → last assignment is the newest real turn.
     switchedSinceUsage = false
     latestEngineContext = null
+    latestContextTimestamp = Date.parse(e.timestamp ?? '')
+    estimatedContext = false
     latestUsedTokens = used
     latestUsage = usage
     latestWindow = window
@@ -367,28 +381,30 @@ export function computeContextStats(
     acc.estimated = own.estimated
   }
 
-  if (!peakUsage && !lastCompact && !engineCosts.size && latestEngineContext === null) return null
+  const snapshotAfterCompact = !lastCompact || Date.parse(session?.observedAt ?? '') > compactTimestamp
+  // A delayed status line must not replace a newer journal observation, even
+  // when that older snapshot explicitly says the occupancy is unknown.
+  const snapshotAfterUsage = !Number.isFinite(latestContextTimestamp) || Date.parse(session?.observedAt ?? '') >= latestContextTimestamp
+  const hasSnapshot = isLiveSegment && session?.contextTokens !== undefined && !switchedSinceUsage && snapshotAfterCompact && snapshotAfterUsage
+  if (!peakUsage && !lastCompact && !engineCosts.size && latestEngineContext === null && !hasSnapshot) return null
   const useUsage = isLiveSegment ? (latestUsage ?? peakUsage) : peakUsage
   const useUsedTokens = isLiveSegment && latestUsedTokens >= 0 ? latestUsedTokens : peakUsedTokens
   const useModel = isLiveSegment ? (latestModel ?? peakModel) : peakModel
-  // 100% — точка автосжатия, которую сервер задаёт CLI и сообщает в
-  // session:usage: сжатие к ней и приводит, в любом сегменте. Без неё (старый
-  // сервер) — окно модели из status line, только для текущего сегмента:
-  // архивный мог идти на другой модели.
+  // Archived segments retain their response/model window; a live token
+  // snapshot is authoritative over the journal, which can arrive later.
   const valid = (n: number | null | undefined): number => (typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : 0)
   // codex reports its model's window with each response: exact, not a guess,
   // and it outranks the Claude CLI's auto-compact point and status-line window
   // (a chat switched from Claude still holds those; 25.8K of a 258K codex
   // window is 10%, not 3% of a 900K Claude compact point).
   const engineLimit = valid(isLiveSegment && latestUsage ? latestWindow : peakWindow)
-  const compactLimit = engineLimit ? 0 : valid(session?.autoCompactAt)
-  const cliLimit = engineLimit || compactLimit ? 0 : isLiveSegment ? valid(session?.contextWindowSize) : 0
+  const cliLimit = isLiveSegment && (hasSnapshot || !engineLimit) ? valid(session?.contextWindowSize) : 0
   // Оценка по имени: у сессии ДВА источника модели, и легаси может застрять в
   // ЛЮБОМ из них (витки хранят opus-4-8 до апгрейда, а таб уже живой opus-5
   // после hot-switch — инцидент «100% при 510K»). Берём максимум окон обоих.
   const tabLimit = tabModel ? contextLimitForModel(tabModel) : 0
   const jsonlLimit = useModel ? contextLimitForModel(useModel) : 0
-  const limit = compactLimit || cliLimit || engineLimit || Math.max(tabLimit, jsonlLimit) || contextLimitForModel(null)
+  const limit = cliLimit || engineLimit || Math.max(tabLimit, jsonlLimit) || contextLimitForModel(null)
   const modelForLimit = engineLimit
     ? (useModel ?? tabModel ?? '')
     : ((tabLimit >= jsonlLimit ? tabModel : useModel) ?? useModel ?? tabModel ?? '')
@@ -409,12 +425,19 @@ export function computeContextStats(
     used = latestEngineContext
     freshness = 'usage'
   }
-  const pct = used === null ? null : Math.min(100, Math.round((used / limit) * 100))
+  if (hasSnapshot) {
+    used = contextOccupancy(session.contextTokens, limit) === null ? null : session.contextTokens!
+    freshness = used === null ? 'pending' : 'usage'
+    estimatedContext = session.engine === 'antigravity'
+  }
+  const pct = contextOccupancy(used, limit)
   return {
     pct,
     used,
     limit,
-    limitSource: compactLimit ? 'compact' : cliLimit ? 'cli' : engineLimit ? 'engine' : 'model',
+    limitSource: cliLimit ? 'cli' : engineLimit ? 'engine' : 'model',
+    autoCompactPercent: isLiveSegment ? contextOccupancy(session?.autoCompactAt, limit) : null,
+    estimated: isLiveSegment ? estimatedContext : peakEstimated,
     cost: cumulativeCost,
     engineCosts: [...engineCosts.values()],
     model: modelForLimit,

@@ -54,6 +54,14 @@ let engines: DashboardEngine[]
 const refresh = vi.fn(async () => {})
 const view = (overrides = {}) => EngineCardsView({ engines, loading: false, error: null, refresh, ...overrides })
 
+it.each(ADMIN_ENGINES.map(({ id }) => id))('%s displays an inert account launcher warning in the admin card', (id) => {
+  const engine = engines.find((entry) => entry.id === id)!
+  engine.cli = { available: true, version: '1.2', reason: null, warning: 'Legacy CLI excluded from PATH' }
+  engine.account.loggedIn = true
+  expect(text(EngineCard({ engine, refresh }))).toContain('Legacy CLI excluded from PATH')
+  expect(engineCardState(engine)).toBe('warning')
+})
+
 function deferred<T>() {
   let resolve!: (value: T) => void
   let reject!: (reason: Error) => void
