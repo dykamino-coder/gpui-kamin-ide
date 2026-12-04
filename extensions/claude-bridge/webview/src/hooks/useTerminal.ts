@@ -9,7 +9,7 @@ import '../../../server/src/ui/src/lib/terminal-console/console.css'
 import { buildTerminalTheme } from '../theme/terminal-theme'
 import { resolvedTheme, themeNonce } from '../theme/apply-theme'
 import { useBridge } from './useBridge'
-import { terminalRegistry } from '../signals/terminal-registry'
+import { terminalRegistry, cancelTerminalOutput } from '../signals/terminal-registry'
 import { terminalSnapshots } from '../signals/terminal-snapshots'
 import { terminalAtBottom } from '../signals/ui'
 import { activeTabId } from '../signals/tabs'
@@ -188,7 +188,7 @@ export function useTerminal(tabId: string): TerminalRefs {
     fitAddonRef.current = fitAddon
 
     // Register in global registry for bridge.onOutput routing
-    terminalRegistry.set(tabId, { terminal, fitAddon, needsClear: false, pendingOutput: [], rafHandle: null })
+    terminalRegistry.set(tabId, { terminal, fitAddon, needsClear: false, pendingOutput: [], rafHandle: null, flushTimer: null })
 
     // Send initial size
     bridge.resize(tabId, terminal.cols, terminal.rows)
@@ -199,9 +199,7 @@ export function useTerminal(tabId: string): TerminalRefs {
 
       try { firstOutput.dispose() } catch { /* already disposed */ }
       const entry = terminalRegistry.get(tabId)
-      if (entry?.rafHandle !== null && entry?.rafHandle !== undefined) {
-        cancelAnimationFrame(entry.rafHandle)
-      }
+      if (entry) cancelTerminalOutput(entry)
       terminalRegistry.delete(tabId)
       if (promptVisibleTimer) clearTimeout(promptVisibleTimer)
       const next = new Map(tabPromptVisible.value)

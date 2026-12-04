@@ -8,7 +8,7 @@ const effects = vi.hoisted(() => [] as Array<() => void>)
 vi.mock('preact/hooks', () => ({ useRef: (value: unknown) => ({ current: value }), useEffect: (fn: () => (() => void)) => effects.push(fn()) }))
 vi.mock('@bridge/storage', () => ({ storage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() } }))
 import { useBridgeListeners } from './useBridgeListeners'
-import { terminalRegistry } from '../signals/terminal-registry'
+import { terminalRegistry, cancelTerminalOutput } from '../signals/terminal-registry'
 
 let terminal: Terminal
 let listeners: Map<string, (...args: any[]) => void>
@@ -16,11 +16,12 @@ let frames: FrameRequestCallback[]
 beforeEach(() => {
   frames = []
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback))
+  vi.stubGlobal('cancelAnimationFrame', vi.fn())
   listeners = new Map()
   terminal = new Terminal({ allowProposedApi: true })
   terminalRegistry.set('a', {
     terminal: terminal as unknown as BrowserTerminal, fitAddon: {} as FitAddon,
-    needsClear: false, pendingOutput: [], rafHandle: null,
+    needsClear: false, pendingOutput: [], rafHandle: null, flushTimer: null,
   })
   const bridge = new Proxy({}, { get: (_, name: string) => {
     if (name.startsWith('on')) return (callback: (...args: any[]) => void) => { listeners.set(name, callback); return () => {} }
@@ -30,9 +31,32 @@ beforeEach(() => {
 })
 afterEach(() => {
   for (const cleanup of effects.splice(0)) cleanup()
+  for (const entry of terminalRegistry.values()) cancelTerminalOutput(entry)
   terminalRegistry.clear()
   terminal.dispose()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
+})
+
+it('flushes ordered PTY output when a hidden browser never runs animation frames', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  listeners.get('onOutput')!('a', 'restored ')
+  listeners.get('onOutput')!('a', 'session')
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(terminalRegistry.get('a')!.pendingOutput).toEqual([])
+  expect(terminal.buffer.active.getLine(0)?.translateToString(true)).toBe('restored session')
+  for (const frame of frames.splice(0)) frame(0)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(terminal.buffer.active.getLine(0)?.translateToString(true)).toBe('restored session')
+})
+
+it('does not let a callback from a replaced terminal consume the new terminal output', () => {
+  listeners.get('onOutput')!('a', 'old')
+  const oldFrame = frames.shift()!
+  const replacement = { ...terminalRegistry.get('a')!, pendingOutput: ['new'], rafHandle: null }
+  terminalRegistry.set('a', replacement)
+  oldFrame(0)
+  expect(replacement.pendingOutput).toEqual(['new'])
 })
 async function output(data: string): Promise<void> {
   listeners.get('onOutput')!('a', data)
