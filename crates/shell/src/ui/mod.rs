@@ -7,6 +7,7 @@ pub mod appearance_frame;
 pub mod appearance_popover;
 pub mod browser_pane;
 pub mod chat_webview;
+
 pub mod command_palette;
 pub mod context_menu;
 pub mod contributed_tree;

@@ -416,7 +416,7 @@
     {
       "id": "core/engine/engines.ts",
       "role": "writer",
-      "sha256": "f201b48109c285510370d50c79e5e01133c8ad9ccf1bb9ee0f7e2fa7b9a6ea6f"
+      "sha256": "667e7911d4819dc0de86517f8eb4167a8fd9ed5182562c2019b36cce9822f633"
     },
     {
       "id": "core/engine/event-stream.ts",
@@ -776,7 +776,7 @@
     {
       "id": "core/pty/antigravity-launch.ts",
       "role": "writer",
-      "sha256": "fd41e4dfe6e97f36c33181b65f28586f6cfa2291a339de7234f8d698a121d14c"
+      "sha256": "3c2b6f166ca9ab76bef4bb8e307195b997fd0cc59e8e94d507ff9a58cc39c073"
     },
     {
       "id": "core/pty/antigravity-models.ts",
@@ -791,7 +791,7 @@
     {
       "id": "core/pty/antigravity-steps.ts",
       "role": "writer",
-      "sha256": "5be81733d0809073a3b4fb4330710e15e3f6772d1514c0478564fc90764ac199"
+      "sha256": "27f8415617bafdfe595305d9528cfb9d2bc3fbc6ee34fda3ba739819ff6addc5"
     },
     {
       "id": "core/pty/antigravity-title.ts",
@@ -831,7 +831,7 @@
     {
       "id": "core/pty/claude-launch.ts",
       "role": "writer",
-      "sha256": "e56fa2a79a0ae3b6e25d32fd109aa1893efed0279b2112c2a5eca354a95c2ff5"
+      "sha256": "00981346a2f224ade92c98ce8f74ed911797e61ad3de5fc8b539c549ce4536fa"
     },
     {
       "id": "core/pty/claude-models.ts",
@@ -856,12 +856,12 @@
     {
       "id": "core/pty/cli-mod-transport.ts",
       "role": "writer",
-      "sha256": "c4922d4516839c9ff2acc0cd7ce4099818fbac60c707d9ba0cf6896c298559e4"
+      "sha256": "9f57461b7d9f712281df7933de86a8d07d829fdb68f894233967963105ac2bfd"
     },
     {
       "id": "core/pty/cli-submissions.ts",
       "role": "writer",
-      "sha256": "54cbf6f972918f2ba3f444077af14a48388458b90dcd4bfd35babf1ef66fd2cb"
+      "sha256": "4bd3494669b566b0875c3b743342102c53843b3f3e8b65283efac4e62d444979"
     },
     {
       "id": "core/pty/codex-continuation.ts",
@@ -871,12 +871,12 @@
     {
       "id": "core/pty/codex-launch.ts",
       "role": "writer",
-      "sha256": "75271336e81f5d0615b9c72d15ecfa61b775846635799e58788b685af0c0bacb"
+      "sha256": "67cffce54578b80f6f9c0da90f64eaf989a7bd15c896b88c17d30b4ceeb6abb8"
     },
     {
       "id": "core/pty/command-refusal-screen.ts",
       "role": "writer",
-      "sha256": "af22d7f72399eaeb3404c2cfd2ed4f7e88744ad6dd861e183d3979e77fac6fab"
+      "sha256": "7e7e8fb791e4f3a2437f2d589741fe0e156826b3f1ad7456b194aceeaabf32d8"
     },
     {
       "id": "core/pty/commands.ts",
@@ -921,7 +921,7 @@
     {
       "id": "core/pty/engine-driver.ts",
       "role": "writer",
-      "sha256": "43ed9d2c10281c5dd8a737959042ab717daa4b364c46cbe36677aa2ec7303427"
+      "sha256": "999b66761c126b9f99df1d045e5aad23d28e007391508c47e0d70bd0c148288b"
     },
     {
       "id": "core/pty/engine-drivers.ts",
@@ -987,6 +987,11 @@
       "id": "core/pty/live-switch.ts",
       "role": "writer",
       "sha256": "50bbf60eeabfdbe573b05ba07298583f215bee2a20dd8c80f34e1eb911b24412"
+    },
+    {
+      "id": "core/pty/local-command-responses.ts",
+      "role": "writer",
+      "sha256": "de6ca316fc89ee2b7cc603e7d0755c52c3f32ce89cc3f8ea92c5ba04f5506407"
     },
     {
       "id": "core/pty/mcp-call-timeout.ts",
@@ -1081,7 +1086,7 @@
     {
       "id": "core/pty/program-status.ts",
       "role": "writer",
-      "sha256": "306cb1fb251e3b1dc431648928f28d4f95c11afb3607924ff75ba66fb1a1622e"
+      "sha256": "48866819f8394d1c8499f500a3eb18c3783d5e45f1e42522c4c33fcf8c7b14da"
     },
     {
       "id": "core/pty/prompt-footer.ts",
@@ -1121,12 +1126,12 @@
     {
       "id": "core/pty/session-cli-control.ts",
       "role": "writer",
-      "sha256": "48ed175c05bf0236b008acdd558841e2e20b601f918f646f25415db251b50025"
+      "sha256": "6886b7983094edfab66bc593b682e8ed0bcf5e0377c06c35697144fd1647d94b"
     },
     {
       "id": "core/pty/session-codex.ts",
       "role": "writer",
-      "sha256": "41e4115a5c6f3b5a5a5e95fdf2c46474e1df3ebb1d4f36a6cccebe56de802f0b"
+      "sha256": "4d22da66b5e97656fbce4941bfd74b09d25ca3e525ad01eb8fb462a34997761e"
     },
     {
       "id": "core/pty/session-conversation-identity.ts",
@@ -1136,7 +1141,7 @@
     {
       "id": "core/pty/session-core.ts",
       "role": "writer",
-      "sha256": "805a1ab71986380e38eb16ab886aea06143f77719bc618d306102124d4cfd5db"
+      "sha256": "ee9a68d643312caf3ec066d4baaa8cd34a16263f7be60c0e9903a60d15f78e23"
     },
     {
       "id": "core/pty/session-env.ts",
@@ -1156,7 +1161,7 @@
     {
       "id": "core/pty/session-input-coordinator.ts",
       "role": "writer",
-      "sha256": "5c4fecd07c22be3dbad7b391f1dc3dea887a7aa1d9a10bc8b38543eea0550722"
+      "sha256": "fa36ade97a85596ee06f9b49d8cca14d2ee4e34e3049161eb154131425b8b4b5"
     },
     {
       "id": "core/pty/session-instructions.ts",
@@ -1166,7 +1171,7 @@
     {
       "id": "core/pty/session-io.ts",
       "role": "writer",
-      "sha256": "604d75b66f77f9c954ae088a4c8d3e4254391784363134abbee60d8dafd2a9a9"
+      "sha256": "f4cd047cca319e7db4424b4c7b8a49ff8c643407514f72daa13b291dc810ed4d"
     },
     {
       "id": "core/pty/session-jsonl-stats.ts",
@@ -1236,7 +1241,7 @@
     {
       "id": "core/pty/session-ws.ts",
       "role": "writer",
-      "sha256": "647223ad1e881a7cc7013be8b0060cef5f3700f37c895d8c5aa0f08eb20a7064"
+      "sha256": "c74fd5ddf48a0c0ccba10f2e8256568ceba24c23d26e2ffe0c1ff47ef856d92d"
     },
     {
       "id": "core/pty/skills-snapshot.ts",
@@ -1254,6 +1259,11 @@
       "sha256": "3be1b89a8a42f33942166b4ae238762bf4ed9f3c5ab27c92a3d8c0560c817530"
     },
     {
+      "id": "core/pty/submission-receipts.ts",
+      "role": "writer",
+      "sha256": "043daa5f0aab0345585f1748a408521b863c19b7a3d9c0568ed5b22aaa5e0120"
+    },
+    {
       "id": "core/pty/synced-instructions.ts",
       "role": "writer",
       "sha256": "7854fb04ca56d2f6015aaca2087573ae894ecd19c4e33a7c19f1d5602ac44050"
@@ -1266,12 +1276,12 @@
     {
       "id": "core/pty/terminal-command-receipts.ts",
       "role": "writer",
-      "sha256": "6e79ef8dcaae28599b3e5b2627832b99a75e1227a03d7bb9151686ab009db2b3"
+      "sha256": "e3405c2e64dc18bc66416558058412d4d9e8e26308faccfc1676db78e2f9c0d7"
     },
     {
       "id": "core/pty/terminal-delivery.ts",
       "role": "writer",
-      "sha256": "6774b948b78eabc1c0b9ecb9a4593e1c8ba9a5b82f63a05a5e10fe3a5e22fb48"
+      "sha256": "271d1592ed36f037b627a96940d6f659ce7dd7f557f23051c737f1e2814a5606"
     },
     {
       "id": "core/pty/transcript-archive.ts",
@@ -1599,9 +1609,14 @@
       "sha256": "e04cb42ec887dd01a8073921929c405c74dc08d28f48f3669356d7c49bd591f7"
     },
     {
+      "id": "core/types/submission.ts",
+      "role": "writer",
+      "sha256": "4d0a9dff20f581d77e200cd38da95ced45b9feceda1f1fd1599df9fa72e838aa"
+    },
+    {
       "id": "core/types/ws.ts",
       "role": "writer",
-      "sha256": "30a75be61323f2d4cd88f9e55bdc433f119385743646d3d5cbb3d28f67f2b309"
+      "sha256": "a781acf339b5a74169de588d70b4efc43ead03394028c863219a601aaca51482"
     },
     {
       "id": "core/utils/args.ts",
@@ -7046,7 +7061,7 @@
             },
             "tools": {
               "signature": "# [ ts ( type = \"unknown[]\" ) ] tools : Arc < [ serde_json :: Value ] >",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             }
           },
@@ -7128,81 +7143,6 @@
           },
           "signature": "# [ derive ( Clone , Debug , PartialEq , Eq , Serialize , Deserialize , JsonSchema ) ] pub struct ResponseItemIdAllocation { # [ serde ( skip_serializing_if = \"Option::is_none\" ) ] pub prefix : Option < String > , # [ serde ( flatten ) ] pub model_id : ModelFacingId , # [ serde ( skip_serializing_if = \"Option::is_none\" ) ] pub suffix : Option < String > , }",
           "source": "codex-rs/protocol/src/response_item_id.rs",
-          "evidence": "code"
-        },
-        "codex-rs/config/src/tui_keymap.rs::Value": {
-          "id": "codex-rs/config/src/tui_keymap.rs::Value",
-          "kind": "type",
-          "fields": {
-            "alias": {
-              "signature": "= KeybindingsSpec",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::KeybindingsSpec"],
-              "evidence": "code"
-            }
-          },
-          "signature": "type Value = KeybindingsSpec ;",
-          "source": "codex-rs/config/src/tui_keymap.rs",
-          "evidence": "code"
-        },
-        "codex-rs/config/src/tui_keymap.rs::KeybindingsSpec": {
-          "id": "codex-rs/config/src/tui_keymap.rs::KeybindingsSpec",
-          "kind": "enum",
-          "fields": {
-            "One": {
-              "signature": "One ( KeybindingSpec )",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::KeybindingsSpec::One"],
-              "evidence": "code"
-            },
-            "Many": {
-              "signature": "Many ( Vec < KeybindingSpec > )",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::KeybindingsSpec::Many"],
-              "evidence": "code"
-            }
-          },
-          "signature": "# [ derive ( Serialize , Debug , Clone , PartialEq , Eq , JsonSchema ) ] # [ serde ( untagged ) ] pub enum KeybindingsSpec { One ( KeybindingSpec ) , Many ( Vec < KeybindingSpec > ) , }",
-          "source": "codex-rs/config/src/tui_keymap.rs",
-          "evidence": "code"
-        },
-        "codex-rs/config/src/tui_keymap.rs::KeybindingsSpec::One": {
-          "id": "codex-rs/config/src/tui_keymap.rs::KeybindingsSpec::One",
-          "kind": "variant",
-          "fields": {
-            "0": {
-              "signature": "KeybindingSpec",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::KeybindingSpec"],
-              "evidence": "code"
-            }
-          },
-          "signature": "One ( KeybindingSpec )",
-          "source": "codex-rs/config/src/tui_keymap.rs",
-          "evidence": "code"
-        },
-        "codex-rs/config/src/tui_keymap.rs::KeybindingSpec": {
-          "id": "codex-rs/config/src/tui_keymap.rs::KeybindingSpec",
-          "kind": "struct",
-          "fields": {
-            "0": {
-              "signature": "# [ schemars ( with = \"String\" ) ] pub String",
-              "refs": [],
-              "evidence": "code"
-            }
-          },
-          "signature": "# [ derive ( Serialize , Debug , Clone , PartialEq , Eq , JsonSchema ) ] # [ serde ( transparent ) ] pub struct KeybindingSpec ( # [ schemars ( with = \"String\" ) ] pub String )",
-          "source": "codex-rs/config/src/tui_keymap.rs",
-          "evidence": "code"
-        },
-        "codex-rs/config/src/tui_keymap.rs::KeybindingsSpec::Many": {
-          "id": "codex-rs/config/src/tui_keymap.rs::KeybindingsSpec::Many",
-          "kind": "variant",
-          "fields": {
-            "0": {
-              "signature": "Vec < KeybindingSpec >",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::KeybindingSpec"],
-              "evidence": "code"
-            }
-          },
-          "signature": "Many ( Vec < KeybindingSpec > )",
-          "source": "codex-rs/config/src/tui_keymap.rs",
           "evidence": "code"
         },
         "codex-rs/protocol/src/models.rs::ResponseItem::Message": {
@@ -7491,12 +7431,12 @@
             },
             "annotations": {
               "signature": "# [ serde ( default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional ) ] # [ ts ( type = \"unknown[]\" ) ] # [ debug ( skip ) ] annotations : Option < Vec < serde_json :: Value > >",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             },
             "logprobs": {
               "signature": "# [ serde ( default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional ) ] # [ ts ( type = \"unknown[]\" ) ] # [ debug ( skip ) ] logprobs : Option < Vec < serde_json :: Value > >",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             }
           },
@@ -7894,7 +7834,7 @@
           "fields": {
             "0": {
               "signature": "serde_json :: Value",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             }
           },
@@ -8003,7 +7943,7 @@
           "fields": {
             "0": {
               "signature": "Option < Value >",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             }
           },
@@ -8022,7 +7962,7 @@
             },
             "value": {
               "signature": "value : Option < Box < Value > >",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             }
           },
@@ -8454,7 +8394,7 @@
             },
             "arguments": {
               "signature": "# [ ts ( type = \"unknown\" ) ] arguments : serde_json :: Value",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             },
             "internal_chat_message_metadata_passthrough": {
@@ -8771,7 +8711,7 @@
             },
             "tools": {
               "signature": "# [ ts ( type = \"unknown[]\" ) ] tools : Vec < serde_json :: Value >",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             },
             "internal_chat_message_metadata_passthrough": {
@@ -10712,7 +10652,7 @@
           "fields": {
             "0": {
               "signature": "Value",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             }
           },
@@ -11528,7 +11468,7 @@
           "fields": {
             "metadata": {
               "signature": "pub metadata : Value",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             }
           },
@@ -14449,7 +14389,7 @@
             },
             "arguments": {
               "signature": "pub arguments : Option < serde_json :: Value >",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             }
           },
@@ -14605,12 +14545,12 @@
           "fields": {
             "content": {
               "signature": "pub content : Vec < serde_json :: Value >",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             },
             "structured_content": {
               "signature": "# [ serde ( default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional ) ] pub structured_content : Option < serde_json :: Value >",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             },
             "is_error": {
@@ -14620,7 +14560,7 @@
             },
             "meta": {
               "signature": "# [ serde ( rename = \"_meta\" , default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional ) ] pub meta : Option < serde_json :: Value >",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             }
           },
@@ -15011,7 +14951,7 @@
           "fields": {
             "partial_output": {
               "signature": "# [ debug ( skip ) ] pub partial_output : Vec < serde_json :: Value >",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             },
             "reason": {
@@ -16452,7 +16392,7 @@
             },
             "results": {
               "signature": "# [ serde ( default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional ) ] pub results : Option < Vec < Value > >",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             }
           },
@@ -17787,7 +17727,7 @@
             },
             "arguments": {
               "signature": "pub arguments : JsonValue",
-              "refs": ["unresolved::JsonValue"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             }
           },
@@ -17840,7 +17780,7 @@
             },
             "arguments": {
               "signature": "pub arguments : serde_json :: Value",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             },
             "content_items": {
@@ -18069,7 +18009,7 @@
           "fields": {
             "meta": {
               "signature": "# [ serde ( rename = \"_meta\" , default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional , rename = \"_meta\" ) ] meta : Option < JsonValue >",
-              "refs": ["unresolved::JsonValue"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             },
             "title": {
@@ -18098,7 +18038,7 @@
           "fields": {
             "meta": {
               "signature": "# [ serde ( rename = \"_meta\" , default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional , rename = \"_meta\" ) ] meta : Option < JsonValue >",
-              "refs": ["unresolved::JsonValue"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             },
             "message": {
@@ -18108,7 +18048,7 @@
             },
             "requested_schema": {
               "signature": "requested_schema : JsonValue",
-              "refs": ["unresolved::JsonValue"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             }
           },
@@ -18122,7 +18062,7 @@
           "fields": {
             "meta": {
               "signature": "# [ serde ( rename = \"_meta\" , default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional , rename = \"_meta\" ) ] meta : Option < JsonValue >",
-              "refs": ["unresolved::JsonValue"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             },
             "message": {
@@ -18132,7 +18072,7 @@
             },
             "requested_schema": {
               "signature": "requested_schema : JsonValue",
-              "refs": ["unresolved::JsonValue"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             }
           },
@@ -18146,7 +18086,7 @@
           "fields": {
             "meta": {
               "signature": "# [ serde ( rename = \"_meta\" , default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional , rename = \"_meta\" ) ] meta : Option < JsonValue >",
-              "refs": ["unresolved::JsonValue"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             },
             "message": {
@@ -18156,7 +18096,7 @@
             },
             "requested_schema": {
               "signature": "requested_schema : JsonValue",
-              "refs": ["unresolved::JsonValue"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             }
           },
@@ -18170,7 +18110,7 @@
           "fields": {
             "meta": {
               "signature": "# [ serde ( rename = \"_meta\" , default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional , rename = \"_meta\" ) ] meta : Option < JsonValue >",
-              "refs": ["unresolved::JsonValue"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             },
             "message": {
@@ -20444,7 +20384,7 @@
             },
             "metadata": {
               "signature": "pub metadata : Option < Value >",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             }
           },
@@ -21428,7 +21368,7 @@
             },
             "arguments": {
               "signature": "pub arguments : serde_json :: Value",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             },
             "status": {
@@ -22057,7 +21997,7 @@
             },
             "results": {
               "signature": "# [ serde ( default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional ) ] pub results : Option < Vec < JsonValue > >",
-              "refs": ["unresolved::JsonValue"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             }
           },
@@ -22324,7 +22264,7 @@
             },
             "arguments": {
               "signature": "pub arguments : serde_json :: Value",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             },
             "connector_id": {
@@ -24678,7 +24618,7 @@
             },
             "input_schema": {
               "signature": "pub input_schema : JsonValue",
-              "refs": ["unresolved::JsonValue"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             },
             "defer_loading": {
@@ -26430,7 +26370,7 @@
             },
             "state": {
               "signature": "pub state : Map < String , Value >",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             }
           },
@@ -26468,7 +26408,7 @@
             },
             "action": {
               "signature": "# [ serde ( default , skip_serializing_if = \"Option::is_none\" ) ] pub action : Option < serde_json :: Value >",
-              "refs": ["codex-rs/config/src/tui_keymap.rs::Value"],
+              "refs": ["unresolved::serde_json::Value"],
               "evidence": "code"
             },
             "sampled_at": {
@@ -28154,11 +28094,6 @@
         }
       },
       "roots": [
-        "codex-rs/config/src/tui_keymap.rs::KeybindingSpec",
-        "codex-rs/config/src/tui_keymap.rs::KeybindingsSpec",
-        "codex-rs/config/src/tui_keymap.rs::KeybindingsSpec::Many",
-        "codex-rs/config/src/tui_keymap.rs::KeybindingsSpec::One",
-        "codex-rs/config/src/tui_keymap.rs::Value",
         "codex-rs/history/src/compaction_resume_metadata.rs::CompactionResumeMetadata",
         "codex-rs/history/src/compaction_resume_metadata.rs::DynamicToolsSnapshot",
         "codex-rs/history/src/compaction_resume_metadata.rs::PreviousTurnSettings",
@@ -29216,19 +29151,19 @@
       ],
       "boundaries": [
         "codex-rs/history/src/retained_context.rs::RetainedContext: VecDeque: external or unresolved definition",
-        "codex-rs/protocol/src/approvals.rs::ElicitationRequest::Form: JsonValue: external or unresolved definition",
-        "codex-rs/protocol/src/approvals.rs::ElicitationRequest::OpenAiElicitationForm: JsonValue: external or unresolved definition",
-        "codex-rs/protocol/src/approvals.rs::ElicitationRequest::OpenAiForm: JsonValue: external or unresolved definition",
-        "codex-rs/protocol/src/approvals.rs::ElicitationRequest::Url: JsonValue: external or unresolved definition",
-        "codex-rs/protocol/src/approvals.rs::ElicitationRequest::UserVerification: JsonValue: external or unresolved definition",
+        "codex-rs/protocol/src/approvals.rs::ElicitationRequest::Form: serde_json::Value: external or unresolved definition",
+        "codex-rs/protocol/src/approvals.rs::ElicitationRequest::OpenAiElicitationForm: serde_json::Value: external or unresolved definition",
+        "codex-rs/protocol/src/approvals.rs::ElicitationRequest::OpenAiForm: serde_json::Value: external or unresolved definition",
+        "codex-rs/protocol/src/approvals.rs::ElicitationRequest::Url: serde_json::Value: external or unresolved definition",
+        "codex-rs/protocol/src/approvals.rs::ElicitationRequest::UserVerification: serde_json::Value: external or unresolved definition",
         "codex-rs/protocol/src/approvals.rs::ExecApprovalRequestEvent: LegacyAppPathString: external or unresolved definition",
         "codex-rs/protocol/src/approvals.rs::GuardianAssessmentAction::ApplyPatch: LegacyAppPathString: external or unresolved definition",
         "codex-rs/protocol/src/approvals.rs::GuardianAssessmentAction::Command: LegacyAppPathString: external or unresolved definition",
         "codex-rs/protocol/src/approvals.rs::GuardianAssessmentAction::WriteStdin: PathUri: external or unresolved definition",
         "codex-rs/protocol/src/capabilities.rs::CapabilityRootLocation::Environment: PathUri: external or unresolved definition",
         "codex-rs/protocol/src/context_window_id.rs::ContextWindowId::Generated: ModelFacingId: external or unresolved definition",
-        "codex-rs/protocol/src/dynamic_tools.rs::DynamicToolCallRequest: JsonValue: external or unresolved definition",
-        "codex-rs/protocol/src/dynamic_tools.rs::DynamicToolFunctionSpec: JsonValue: external or unresolved definition",
+        "codex-rs/protocol/src/dynamic_tools.rs::DynamicToolCallRequest: serde_json::Value: external or unresolved definition",
+        "codex-rs/protocol/src/dynamic_tools.rs::DynamicToolFunctionSpec: serde_json::Value: external or unresolved definition",
         "codex-rs/protocol/src/error.rs::CodexErr: RetryAfter: external or unresolved definition",
         "codex-rs/protocol/src/error.rs::CodexErrorDetails::ContentPolicyViolation: StatusCode: external or unresolved definition",
         "codex-rs/protocol/src/error.rs::CodexErrorDetails::Io: Error: ambiguous imported definition",
@@ -29238,6 +29173,7 @@
         "codex-rs/protocol/src/error.rs::CodexErrorDetails::ModelNotFound: StatusCode: external or unresolved definition",
         "codex-rs/protocol/src/error.rs::CodexErrorDetails::TokioJoin: JoinError: external or unresolved definition",
         "codex-rs/protocol/src/error.rs::ConnectionFailedError: HttpError: external or unresolved definition",
+        "codex-rs/protocol/src/error.rs::ResponseIncompleteError: serde_json::Value: external or unresolved definition",
         "codex-rs/protocol/src/error.rs::ResponseStreamFailed: HttpError: external or unresolved definition",
         "codex-rs/protocol/src/error.rs::RetryLimitReachedError: StatusCode: external or unresolved definition",
         "codex-rs/protocol/src/error.rs::SandboxErr::SeccompBackend: BackendError: external or unresolved definition",
@@ -29251,21 +29187,32 @@
         "codex-rs/protocol/src/items.rs::CommandExecutionItem: Duration: external or unresolved definition",
         "codex-rs/protocol/src/items.rs::CommandExecutionItem: PathUri: external or unresolved definition",
         "codex-rs/protocol/src/items.rs::DynamicToolCallItem: Duration: external or unresolved definition",
+        "codex-rs/protocol/src/items.rs::DynamicToolCallItem: serde_json::Value: external or unresolved definition",
         "codex-rs/protocol/src/items.rs::ImageViewItem: PathUri: external or unresolved definition",
         "codex-rs/protocol/src/items.rs::McpToolCallItem: Duration: external or unresolved definition",
+        "codex-rs/protocol/src/items.rs::McpToolCallItem: serde_json::Value: external or unresolved definition",
         "codex-rs/protocol/src/items.rs::SubAgentActivityItem: ReasoningEffortConfig: external or unresolved definition",
         "codex-rs/protocol/src/items.rs::TurnItem::Extension: ExtensionItem: external or unresolved definition",
-        "codex-rs/protocol/src/items.rs::WebSearchItem: JsonValue: external or unresolved definition",
+        "codex-rs/protocol/src/items.rs::WebSearchItem: serde_json::Value: external or unresolved definition",
+        "codex-rs/protocol/src/mcp.rs::CallToolResult: serde_json::Value: external or unresolved definition",
+        "codex-rs/protocol/src/models.rs::ContentItem::OutputText: serde_json::Value: external or unresolved definition",
         "codex-rs/protocol/src/models.rs::FileSystemPermissions: NonZeroUsize: external or unresolved definition",
         "codex-rs/protocol/src/models.rs::InternalChatMessageMetadataPassthrough: Number: external or unresolved definition",
         "codex-rs/protocol/src/models.rs::ManagedFileSystemPermissions::Restricted: NonZeroUsize: external or unresolved definition",
+        "codex-rs/protocol/src/models.rs::ResponseItem::AdditionalTools: serde_json::Value: external or unresolved definition",
+        "codex-rs/protocol/src/models.rs::ResponseItem::ToolSearchCall: serde_json::Value: external or unresolved definition",
+        "codex-rs/protocol/src/models.rs::ResponseItem::ToolSearchOutput: serde_json::Value: external or unresolved definition",
+        "codex-rs/protocol/src/models/executed_tool_calls.rs::ExecutedToolCallArguments::Raw: serde_json::Value: external or unresolved definition",
         "codex-rs/protocol/src/models/executed_tool_calls.rs::ResultObservation::Bound: Uuid: external or unresolved definition",
+        "codex-rs/protocol/src/models/executed_tool_calls.rs::ResultObservation::Bound: serde_json::Value: external or unresolved definition",
+        "codex-rs/protocol/src/models/executed_tool_calls.rs::ResultObservation::Plain: serde_json::Value: external or unresolved definition",
         "codex-rs/protocol/src/network_policy.rs::NetworkPolicyDecisionPayload: NetworkDecisionSource: external or unresolved definition",
         "codex-rs/protocol/src/network_policy.rs::NetworkPolicyDecisionPayload: NetworkPolicyDecision: external or unresolved definition",
         "codex-rs/protocol/src/permissions.rs::FileSystemPath::Path: PathUri: external or unresolved definition",
         "codex-rs/protocol/src/protocol.rs::CollabAgentSpawnBeginEvent: ReasoningEffortConfig: external or unresolved definition",
         "codex-rs/protocol/src/protocol.rs::CollabAgentSpawnEndEvent: ReasoningEffortConfig: external or unresolved definition",
         "codex-rs/protocol/src/protocol.rs::DynamicToolCallResponseEvent: Duration: external or unresolved definition",
+        "codex-rs/protocol/src/protocol.rs::DynamicToolCallResponseEvent: serde_json::Value: external or unresolved definition",
         "codex-rs/protocol/src/protocol.rs::ExecCommandBeginEvent: PathUri: external or unresolved definition",
         "codex-rs/protocol/src/protocol.rs::ExecCommandEndEvent: Duration: external or unresolved definition",
         "codex-rs/protocol/src/protocol.rs::ExecCommandEndEvent: PathUri: external or unresolved definition",
@@ -29273,8 +29220,10 @@
         "codex-rs/protocol/src/protocol.rs::ImageGenerationEndEvent: GeneratedImageRef: external or unresolved definition",
         "codex-rs/protocol/src/protocol.rs::ImageGenerationEndEvent: ImageGenerationFailure: external or unresolved definition",
         "codex-rs/protocol/src/protocol.rs::ImageGenerationEndEvent: ImageGenerationInputImage: external or unresolved definition",
+        "codex-rs/protocol/src/protocol.rs::McpInvocation: serde_json::Value: external or unresolved definition",
         "codex-rs/protocol/src/protocol.rs::McpToolCallEndEvent: Duration: external or unresolved definition",
         "codex-rs/protocol/src/protocol.rs::RateLimitSnapshot: PlanType: ambiguous imported definition",
+        "codex-rs/protocol/src/protocol.rs::RealtimeEvent::ConversationItemAdded: serde_json::Value: external or unresolved definition",
         "codex-rs/protocol/src/protocol.rs::SessionConfiguredEvent: ReasoningEffortConfig: external or unresolved definition",
         "codex-rs/protocol/src/protocol.rs::SubAgentActivityEvent: ReasoningEffortConfig: external or unresolved definition",
         "codex-rs/protocol/src/protocol.rs::ThreadSettingsSnapshot: ReasoningEffortConfig: external or unresolved definition",
@@ -29282,11 +29231,16 @@
         "codex-rs/protocol/src/protocol.rs::TokenUsage: Number: external or unresolved definition",
         "codex-rs/protocol/src/protocol.rs::TurnContextItem: ReasoningEffortConfig: external or unresolved definition",
         "codex-rs/protocol/src/protocol.rs::TurnContextItem: ReasoningSummaryConfig: external or unresolved definition",
+        "codex-rs/protocol/src/protocol.rs::TurnModerationMetadataEvent: serde_json::Value: external or unresolved definition",
         "codex-rs/protocol/src/protocol.rs::ViewImageToolCallEvent: PathUri: external or unresolved definition",
+        "codex-rs/protocol/src/protocol.rs::WebSearchEndEvent: serde_json::Value: external or unresolved definition",
+        "codex-rs/protocol/src/protocol.rs::WorldStateItem: serde_json::Value: external or unresolved definition",
         "codex-rs/protocol/src/request_permissions.rs::RequestPermissionsEvent: LegacyAppPathString: external or unresolved definition",
         "codex-rs/protocol/src/response_item_id.rs::ResponseItemIdAllocation: ModelFacingId: external or unresolved definition",
+        "codex-rs/protocol/src/response_usage.rs::ResponseUsageMetadata: serde_json::Value: external or unresolved definition",
         "codex-rs/protocol/src/security_risk.rs::SecurityRiskScore: DateTime: external or unresolved definition",
         "codex-rs/protocol/src/security_risk.rs::SecurityRiskScore: Utc: external or unresolved definition",
+        "codex-rs/protocol/src/security_risk.rs::SecurityRiskScore: serde_json::Value: external or unresolved definition",
         "codex-rs/protocol/src/session_id.rs::SessionId: Uuid: external or unresolved definition",
         "codex-rs/protocol/src/thread_id.rs::ThreadId: Uuid: external or unresolved definition",
         "optional source scope absent: codex-rs/protocol-derive/src",
@@ -31394,7 +31348,7 @@
           },
           "codex-rs/core/src/rollout.rs": {}
         },
-        "schemaHash": "086ddefda44c498bcede306e43905c59084430cc7c38877a3566e04f29cec781"
+        "schemaHash": "155b9456f8ea4b868ef63878dcb20dd3da359e9701d9bddf7654e49a7cc55ca7"
       }
     },
     "antigravity": {

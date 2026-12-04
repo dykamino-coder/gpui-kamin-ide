@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { agentEngineInfos } from '../../server/src/core/pty/session-ws-agent'
 import { CLAUDE_MODELS } from '../../server/src/core/pty/claude-models'
-import { LEGACY_AGENT_ENGINE } from '../../server/src/core/engine/engines'
+import { ADMIN_ENGINES, LEGACY_AGENT_ENGINE } from '../../server/src/core/engine/engines'
 import { KNOWN_ENGINES, LEGACY_ENGINE } from '../src/shared/types'
 
 // The chat clients keep a copy of the server's registry and of the Claude
@@ -14,6 +14,10 @@ const webview = (file: string) =>
   import(/* @vite-ignore */ new URL(`../../webview/${file}`, import.meta.url).href)
 
 describe('client fallback copies of the engine registry', () => {
+  it.each(KNOWN_ENGINES)('$name sends the dashboard SVG paths and colour', info => {
+    const engine = ADMIN_ENGINES.find(engine => engine.id === info.id)!
+    expect(agentEngineInfos().find(e => e.id === info.id)?.brandIcon).toEqual({ paths: engine.icon.paths, color: engine.color })
+  })
   it('KNOWN_ENGINES of the extension and the webview equal the registry the server sends', async () => {
     const server = agentEngineInfos()
     expect(KNOWN_ENGINES).toEqual(server)

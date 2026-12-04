@@ -34,6 +34,7 @@ export default defineConfig(({ mode }) => ({
     },
   },
   build: {
+    ...(mode === 'engine-icons-fixture' ? { rollupOptions: { input: fileURLToPath(new URL('./test/engine-icons.html', import.meta.url)) } } : {}),
     target: "es2022",
     cssCodeSplit: false,
     assetsInlineLimit: 100_000_000, // inline everything

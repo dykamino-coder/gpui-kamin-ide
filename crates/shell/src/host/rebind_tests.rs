@@ -26,7 +26,7 @@ const WAIT: Duration = Duration::from_secs(10);
 /// `Webviews.resolveView`, на всё остальное отвечает `null`.
 struct FakeHost {
     endpoint: HostEndpoint,
-    resolves: Receiver<String>,
+    resolves: Receiver<(String, Value, bool)>,
     connections: Arc<AtomicUsize>,
     dead: Arc<AtomicBool>,
 }
@@ -72,30 +72,38 @@ impl FakeHost {
         self.dead.store(true, Ordering::SeqCst);
     }
 
-    fn wait_resolve(&self, id: &str) -> bool {
+    fn wait_resolve(&self, id: &str) -> Option<Value> {
         let deadline = Instant::now() + WAIT;
         while let Some(left) = deadline.checked_duration_since(Instant::now()) {
             match self.resolves.recv_timeout(left) {
-                Ok(seen) if seen == id => return true,
+                Ok((seen, snapshot, restored)) if seen == id => {
+                    assert!(
+                        restored,
+                        "GPUI must request panel restoration before view resolve"
+                    );
+                    return Some(snapshot);
+                }
                 Ok(_) => {}
-                Err(_) => return false,
+                Err(_) => return None,
             }
         }
-        false
+        None
     }
 }
 
 fn serve(
     stream: std::net::TcpStream,
     stop: &AtomicBool,
-    resolves: &Mutex<std::sync::mpsc::Sender<String>>,
+    resolves: &Mutex<std::sync::mpsc::Sender<(String, Value, bool)>>,
 ) {
+    let generation = stream.local_addr().unwrap().to_string();
     let Ok(mut ws) = tungstenite::accept(stream) else {
         return;
     };
     let send = |ws: &mut tungstenite::WebSocket<_>, frame: RpcFrame| {
         ws.send(Message::text(serde_json::to_string(&frame).unwrap()))
     };
+    let mut restored = false;
     while !stop.load(Ordering::SeqCst) {
         let text = match ws.read() {
             Ok(Message::Text(text)) => text,
@@ -114,11 +122,31 @@ fn serve(
         let Ok(RpcFrame::Req { id, method, params }) = serde_json::from_str(text.as_str()) else {
             continue;
         };
+        if method == "kamin:webview:restore" {
+            restored = true;
+        }
         if method == "kamin:webviewView:resolve" {
             let view = params.first().and_then(Value::as_str).unwrap_or_default();
-            let _ = resolves.lock().unwrap().send(view.to_string());
+            let _ = resolves.lock().unwrap().send((
+                view.to_string(),
+                params.get(1).cloned().unwrap_or(Value::Null),
+                restored,
+            ));
             if view == CHAT_VIEW_ID {
-                let html = json!({ "id": view, "html": CHAT_HTML });
+                let html = json!({ "id": view, "provider": "fake-host",
+                    "extensionId": "rebind.owner", "project": null, "generation": generation,
+                    "revision": 1, "html": CHAT_HTML });
+                if send(
+                    &mut ws,
+                    RpcFrame::Evt {
+                        channel: "kamin:webviewView:identity".into(),
+                        payload: html.clone(),
+                    },
+                )
+                .is_err()
+                {
+                    return;
+                }
                 let event = RpcFrame::Evt {
                     channel: "kamin:webviewView:html".into(),
                     payload: html,
@@ -145,12 +173,15 @@ fn serve(
 /// Шаг UI-цикла: HTML вью попадает в стор страниц (`apply_webview` → кадр).
 /// Возвращает версию страницы и то, получила ли модель сигнал нового
 /// extension host среди событий до этого HTML.
-fn stage_next_chat_html(rx: &smol::channel::Receiver<ShellEvent>) -> Option<(u64, bool)> {
+fn stage_next_chat_html(
+    rx: &smol::channel::Receiver<ShellEvent>,
+    owner: &str,
+) -> Option<(u64, bool)> {
     let deadline = Instant::now() + WAIT;
     let mut respawn = false;
     while Instant::now() < deadline {
         match rx.try_recv() {
-            Ok(ShellEvent::Term(TermEvent::WebviewHtml(id, html))) if id == CHAT_VIEW_ID => {
+            Ok(ShellEvent::Term(TermEvent::WebviewHtml(id, html))) if id == owner => {
                 stage_html(&id, html);
                 return html_rev(&id).map(|rev| (rev, respawn));
             }
@@ -171,17 +202,42 @@ fn replaced_host_rebinds_live_chat_once() {
     crate::host_link::view_resolution().lock().unwrap().reset();
     let (tx, rx) = smol::channel::unbounded();
     let state = HostState::default();
+    let owner = super::super::webview_owner::ViewOwnerKey(
+        "rebind.owner".into(),
+        "fake-host".into(),
+        CHAT_VIEW_ID.into(),
+        None,
+    )
+    .storage();
 
     let first = FakeHost::start("first-host");
     state.set(first.endpoint.clone());
     super::super::connect::connect_ws(first.endpoint.clone(), tx.clone(), state.clone());
     assert!(
-        first.wait_resolve(CHAT_VIEW_ID),
+        first.wait_resolve(CHAT_VIEW_ID).is_some(),
         "первый хост не получил resolve чата"
     );
     let (first_rev, cold_respawn) =
-        stage_next_chat_html(&rx).expect("первый HTML чата не дошёл до стора");
+        stage_next_chat_html(&rx, &owner).expect("первый HTML чата не дошёл до стора");
     assert!(!cold_respawn, "холодный старт не замена хоста");
+
+    // The renderer's accepted snapshot must accompany the first resolve in a
+    // fresh child process, rather than relying on a later persistState push.
+    super::super::webview_state::begin_document(CHAT_VIEW_ID);
+    let bootstrap = super::super::webview_state::bootstrap(CHAT_VIEW_ID);
+    let document: u64 = bootstrap
+        .split("__kaminDocument=")
+        .nth(1)
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(super::super::webview_state::receive(&json!({
+        "__view": CHAT_VIEW_ID, "document": document, "sequence": 1,
+        "state": {"draft": "survives-child-restart"}
+    })));
 
     // Процесс kamin-host умер; сайдкар поднимает новый с новым endpoint.
     first.kill();
@@ -189,14 +245,19 @@ fn replaced_host_rebinds_live_chat_once() {
     let second = FakeHost::start("second-host");
     state.set(second.endpoint.clone());
     let _ = tx.try_send(ShellEvent::HostReady(second.endpoint.clone()));
-    super::super::connect::connect_ws(second.endpoint.clone(), tx, state.clone());
+    super::super::connect::connect_ws(second.endpoint.clone(), tx.clone(), state.clone());
 
-    assert!(
+    assert_eq!(
         second.wait_resolve(CHAT_VIEW_ID),
-        "новый хост не получил resolve чата: его расширение не привяжет живую страницу",
+        Some(json!({
+            "key": owner,
+            "provider": "fake-host", "project": null,
+            "state": {"draft": "survives-child-restart"}
+        })),
+        "the new provider must receive the shell snapshot on its first resolve"
     );
     let (second_rev, respawn) =
-        stage_next_chat_html(&rx).expect("HTML нового хоста не дошёл до стора");
+        stage_next_chat_html(&rx, &owner).expect("HTML нового хоста не дошёл до стора");
     assert!(
         second_rev > first_rev,
         "страница прежнего расширения не перезагружена новым хостом",
@@ -224,4 +285,6 @@ fn replaced_host_rebinds_live_chat_once() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(crate::host_link::client().is_none());
+    // Release this test's trusted descriptor from the shared ownership registry.
+    super::super::webview_owner::inventory(Default::default(), &tx);
 }

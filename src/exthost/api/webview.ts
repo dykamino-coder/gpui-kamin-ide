@@ -1,96 +1,24 @@
-// Host-side webview registry + panel factory (B7a). A single host-wide
-// instance routes messages between extensions and the renderer's sandboxed
-// iframes and tracks panel lifecycle. An extension's `createWebviewPanel`
-// returns a WebviewPanel whose `webview.html =` / `postMessage` broadcast to
-// the renderer, and whose `onDidReceiveMessage` fires when the renderer relays
-// a message back from the iframe. Resource loading (asWebviewUri / local roots)
-// and state persistence are deferred to B7c.
-import type { URI } from "vscode-uri"
+// Host-wide webview registry: panel lifecycle, persisted state and ordered
+// messages between extension APIs and sandboxed renderer documents.
+import { randomUUID } from "node:crypto"
 import { EventEmitter } from "./shared.js"
 import { EarlyViewMessages } from "./webview-early.js"
-import { splitCreateOptions } from "./webview-options.js"
+import { splitCreateOptions, viewColumnOf } from "./webview-options.js"
+import { acceptSnapshot, deliverOwnedMessage, disposeMountedMessage, forgetExtensionViews, registerMountedProvider, resolveMountedProvider } from "./webview-owner.js"
 import { WebviewPostQueue } from "./webview-post-queue.js"
+import { WebviewRestoration } from "./webview-restoration.js"
+import { WebviewStateCache } from "./webview-state-cache.js"
+import type { Broadcast, CreateWebviewOptions, PanelControls, PersistedPanel, ViewRegistration, WebviewOptions, WebviewPanelSerializerLike, WebviewStore, WebviewViewProvider, WorkspaceRootsHost } from "./webview-types.js"
+export type { CreateWebviewOptions, PersistedPanel, WebviewOptions, WebviewPanelOptions, WebviewStore } from "./webview-types.js"
 import { asWebviewUriFor, resolveRoots, WEBVIEW_CSP_SOURCE } from "./webview-uris.js"
+import { WebviewWorkspace } from "./webview-workspace.js"
 
 // NOTE(multi-window): `broadcast` fans out to every connected renderer, so a
 // panel renders in all windows. Single-window is the architectural invariant
 // today (same as the B5b-2b editor write path); revisit for multi-window.
-type Broadcast = (channel: string, payload: unknown) => void
-
-/** `webview.options` slice (d.ts WebviewOptions). */
-export interface WebviewOptions {
-  enableScripts?: boolean
-  enableForms?: boolean
-  enableCommandUris?: boolean | readonly string[]
-  localResourceRoots?: readonly URI[] // B7c-2: honored for asWebviewUri/CSP
-  portMapping?: readonly unknown[]
-}
-
-/** `panel.options` slice (d.ts WebviewPanelOptions) — distinct from the webview
- *  slice. `createWebviewPanel` receives the intersection of both. */
-export interface WebviewPanelOptions {
-  enableFindWidget?: boolean
-  retainContextWhenHidden?: boolean
-}
-
-export type CreateWebviewOptions = WebviewPanelOptions & WebviewOptions
-
-const VIEW_COLUMN_ONE = 1
-
-/** vscode ShowOptions: a ViewColumn number or `{ viewColumn, preserveFocus }`. */
-function viewColumnOf(showOptions: unknown): number {
-  if (typeof showOptions === "number") return showOptions
-  if (showOptions && typeof showOptions === "object" && "viewColumn" in showOptions) {
-    const v = (showOptions).viewColumn
-    if (typeof v === "number") return v
-  }
-  return VIEW_COLUMN_ONE
-}
-
-/** Registry-facing controls for one live panel — how inbound renderer events
- *  reach the extension-facing emitters. */
-interface PanelControls {
-  receiveMessage: (msg: unknown) => void
-  setViewState: (active: boolean, visible: boolean) => void
-  fireDispose: () => void
-  /** Host-initiated close (e.g. owning extension disabled): disposes the panel
-   *  AND broadcasts the dispose so the renderer drops the tab. Views omit it. */
-  hostDispose?: () => void
-}
 
 /** The `webview-${n}` id used as the panel's renderer tab key (`webview://id`). */
 const idOf = (n: number): string => `webview-${String(n)}`
-
-/** A `WebviewViewProvider` (B7b) — resolveWebviewView is called lazily when the
- *  view first becomes visible in the renderer. */
-interface WebviewViewProvider {
-  resolveWebviewView: (view: unknown, context: { state: unknown }, token: unknown) => void | Promise<void>
-}
-
-/** Per-id provider + the extension root used for default localResourceRoots. */
-interface ViewRegistration {
-  provider: WebviewViewProvider
-  extensionRoot: string | undefined
-}
-
-/** Read live workspace folder paths for default localResourceRoots. */
-interface WorkspaceRootsHost {
-  getFolderPath: () => string | null
-}
-
-/** `WebviewPanelSerializer` — restores a panel's content across restarts. */
-interface WebviewPanelSerializerLike {
-  deserializeWebviewPanel: (panel: unknown, state: unknown) => void | Promise<void>
-}
-
-/** One persisted open panel (for cross-restart restore). */
-export interface PersistedPanel { viewType: string; title: string; state: unknown }
-
-/** Disk persistence of open panels (injected; backed by a JsonStore in the host). */
-export interface WebviewStore {
-  load: () => PersistedPanel[]
-  save: (panels: PersistedPanel[]) => void
-}
 
 export class Webviews {
   private seq = 0
@@ -99,107 +27,139 @@ export class Webviews {
   // resolved (so a re-show doesn't re-run resolve).
   private readonly viewProviders = new Map<string, ViewRegistration>()
   private readonly resolvedViews = new Set<string>()
+  private readonly activeViews = new Map<string, string>()
+  private readonly mountedViews = new Map<string, boolean>()
   // Last html per resolved view → re-sent on a repeat resolveView (reload/remount
   // = empty renderer cache) so the iframe isn't blank.
-  private readonly resolvedHtml = new Map<string, { html: string; roots: string[] }>()
+  private readonly resolvedHtml = new Map<string, { html: string; roots: string[]; revision: number }>()
   // WebviewPanelSerializer: viewType → serializer (+ the owning extension root).
-  private readonly serializers = new Map<string, { serializer: WebviewPanelSerializerLike; extensionRoot: string | undefined }>()
+  private readonly restoration: WebviewRestoration
+  private readonly restoringIds = new Set<string>()
+  private readonly viewStates: WebviewStateCache
+  private readonly viewOwners = new Map<string, { extensionId: string; providerPath: string | undefined }>()
   // Live panel metadata for cross-restart persistence (id → {viewType,title,state}).
   private readonly panelMeta = new Map<string, PersistedPanel>()
   // id → owning extension id, so disabling an extension closes its panels.
   private readonly panelOwner = new Map<string, string>()
-  private restored = false
+  private readonly panelProviders = new Map<string, string>()
   // BR-05: messages for a view not resolved (again) yet, see webview-early.ts.
   private readonly early = new EarlyViewMessages()
 
   // Relay queue for postMessage — coalescing, frame cap, ordering vs other
   // broadcasts, purge-on-close. See webview-post-queue.ts.
   private readonly posts: WebviewPostQueue
+  private readonly workspace: WebviewWorkspace
 
   // workspaceHost is optional so unit tests can `new Webviews(broadcast)`; when
   // absent, default localResourceRoots simply omit the workspace folder. store
   // is optional too (no cross-restart persistence in tests).
-  constructor(private readonly broadcast: Broadcast, private readonly workspaceHost?: WorkspaceRootsHost, private readonly store?: WebviewStore) {
+  constructor(private readonly broadcast: Broadcast, workspaceHost?: WorkspaceRootsHost, store?: WebviewStore) {
     this.posts = new WebviewPostQueue(broadcast)
+    this.workspace = new WebviewWorkspace(workspaceHost, store)
+    this.viewStates = new WebviewStateCache(store)
+    this.restoration = new WebviewRestoration(this.workspace.load(), (entry, registration) => {
+      const id = idOf(this.seq + 1)
+      this.restoringIds.add(id)
+      const panel = this.createPanel(entry.viewType, entry.title, 1, { enableScripts: true }, registration.extensionRoot, entry.state)
+      return { panel, finish: (success) => {
+        if (!success) panel.dispose()
+        this.restoringIds.delete(id)
+        this.persist()
+      } }
+    })
+    this.workspace.listen(() => {
+      this.restoration.replace([])
+      for (const id of [...this.panelMeta.keys()]) this.panels.get(id)?.hostDispose?.()
+      for (const id of [...this.resolvedViews]) this.disposeFromRenderer(id)
+      this.mountedViews.clear()
+      this.early.clear()
+    }, saved => { this.restoration.replace(saved) }, () => { this.persist() })
   }
+
+  dispose(): void {
+    this.persist()
+    this.viewStates.flush()
+    this.workspace.dispose()
+    this.restoration.replace([])
+  }
+
+  flushState(): boolean { return this.viewStates.flush() }
 
   /** Write all live panels' {viewType,title,state} to disk (best-effort). */
   private persist(): void {
-    this.store?.save([...this.panelMeta.values()])
+    this.workspace.save([...this.restoration.entries(), ...[...this.panelMeta]
+      .filter(([id]) => !this.restoringIds.has(id)).map(([, meta]) => meta)])
   }
 
   /** `window.registerWebviewPanelSerializer(viewType, serializer)`. */
   registerSerializer(viewType: string, serializer: WebviewPanelSerializerLike, extensionRoot?: string): { dispose: () => void } {
-    this.serializers.set(viewType, { serializer, extensionRoot })
-    return { dispose: () => { this.serializers.delete(viewType) } }
+    return this.restoration.register(viewType, serializer, extensionRoot)
   }
 
   /** Renderer reports a panel's latest getState/setState value → persist it. */
-  persistPanelState(id: string, state: unknown): void {
-    const meta = this.panelMeta.get(id)
-    if (!meta) return
-    meta.state = state
-    this.persist()
+  persistPanelState(id: string, state: unknown, provider?: string, hasState = true, project?: string | null, key?: string): boolean {
+    return acceptSnapshot({ workspace: this.workspace, panels: this.panelMeta, providers: this.panelProviders,
+      views: this.viewProviders, states: this.viewStates, persist: () => { this.persist() } }, id, state, provider, hasState, project, key)
   }
 
-  /** Re-create panels saved from a previous run whose viewType now has a
-   *  serializer, then hand each to its deserializer. Runs once, on the first
-   *  renderer connect (so the create broadcasts reach a live renderer). */
-  restore(): void {
-    if (this.restored) return
-    this.restored = true
-    const saved = this.store?.load() ?? []
-    if (saved.length === 0) return
-    for (const entry of saved) {
-      const reg = this.serializers.get(entry.viewType)
-      if (!reg) continue
-      const panel = this.createPanel(entry.viewType, entry.title, 1, { enableScripts: true }, reg.extensionRoot, entry.state)
-      void reg.serializer.deserializeWebviewPanel(panel, entry.state)
-    }
+  /** Start restoration once a renderer connects; retry failed/pending entries. */
+  restore(activate?: (viewType: string) => Promise<void>): void {
+    this.restoration.restore(activate)
   }
 
-  private workspaceRoots(): string[] {
-    const p = this.workspaceHost?.getFolderPath()
-    return p ? [p] : []
-  }
 
   /** `window.registerWebviewViewProvider(viewId, provider)` — store the provider;
    *  it's invoked when the renderer first shows the view (resolveView). */
-  registerWebviewViewProvider(viewId: string, provider: WebviewViewProvider, extensionRoot?: string): { dispose: () => void } {
-    this.viewProviders.set(viewId, { provider, extensionRoot })
-    return { dispose: () => { this.viewProviders.delete(viewId); this.resolvedViews.delete(viewId); this.resolvedHtml.delete(viewId) } }
+  registerWebviewViewProvider(viewId: string, provider: WebviewViewProvider, extensionRoot?: string, extensionId = ""): { dispose: () => void } {
+    return registerMountedProvider(this.messageOwner(), this.viewOwners, this.mountedViews,
+      id => { this.resolveView(id) }, viewId, provider, extensionRoot, extensionId)
   }
 
   /** Renderer asks to show a webview VIEW (its sidebar body mounted). Resolve it
    *  once: build a webview keyed by `viewId`, call the provider (which sets
    *  `.webview.html`), and route inbound messages/lifecycle via the panels Map. */
-  resolveView(viewId: string): void {
-    if (this.resolvedViews.has(viewId)) {
-      const c = this.resolvedHtml.get(viewId) // provider won't re-run → re-send cached html so a reloaded view isn't blank
-      if (c) this.posts.broadcastAfterPosts("kamin:webviewView:html", { id: viewId, html: c.html, localResourceRoots: c.roots })
+  resolveView(viewId: string, snapshot?: { provider: string; state: unknown; hasState?: boolean; project?: string | null; key?: string }): void {
+    if (!this.workspace.active()) return
+    const registration = this.viewProviders.get(viewId)
+    if (!registration) throw new Error(`Webview view provider not registered: ${viewId}`)
+    if (!this.mountedViews.has(viewId)) this.mountedViews.set(viewId, true)
+    const stateKey = this.workspace.key(registration.extensionRoot, viewId, registration.extensionId)
+    // No Rust snapshot is not a command to erase the provider's saved state.
+    if (snapshot?.hasState !== false && snapshot?.provider === (registration.extensionRoot ?? "anonymous") && (snapshot.project ?? null) === this.workspace.project() && (snapshot.key === undefined || snapshot.key === stateKey)) this.viewStates.set(stateKey, snapshot.state)
+    if (!this.resolvedViews.has(stateKey)) registration.generation = randomUUID()
+    const identity = { id: viewId, extensionId: registration.extensionId, provider: registration.extensionRoot ?? "anonymous", generation: registration.generation, project: this.workspace.project() }
+    this.posts.broadcastAfterPosts("kamin:webviewView:identity", identity)
+    if (this.resolvedViews.has(stateKey)) {
+      const c = this.resolvedHtml.get(stateKey) // provider won't re-run → re-send cached html so a reloaded view isn't blank
+      if (c) this.posts.broadcastAfterPosts("kamin:webviewView:html", { ...identity, html: c.html, revision: c.revision, localResourceRoots: c.roots })
       return
     }
-    const registration = this.viewProviders.get(viewId)
-    // A successful no-op would make the shell's request-once guard permanent,
-    // even though extension activation may register this provider later.
-    if (!registration) throw new Error(`Webview view provider not registered: ${viewId}`)
-    this.resolvedViews.add(viewId)
+    this.resolvedViews.add(stateKey)
+    this.activeViews.set(viewId, stateKey)
     const { resolvedHtml } = this
+    let disposed = false
+    const isCurrent = (): boolean => !disposed && this.workspace.active() && this.workspace.project() === identity.project && this.viewProviders.get(viewId) === registration && this.activeViews.get(viewId) === stateKey && this.resolvedViews.has(stateKey)
     const broadcast = this.posts.broadcastAfterPosts.bind(this.posts) // ordered vs queued posts
     const enqueuePost = this.posts.enqueue.bind(this.posts)
-    const roots = resolveRoots(undefined, registration.extensionRoot, this.workspaceRoots())
+    const roots = resolveRoots(undefined, registration.extensionRoot, this.workspace.roots())
     const recv = new EventEmitter<unknown>()
     const onDispose = new EventEmitter<void>()
     const onVisibility = new EventEmitter<void>()
-    const state = { html: "", visible: true }
+    const state = { html: "", visible: this.mountedViews.get(viewId) ?? true, revision: 0 }
     const webview = {
       options: { localResourceRoots: roots.uris } as WebviewOptions,
       get html(): string { return state.html },
-      set html(v: string) { state.html = v; resolvedHtml.set(viewId, { html: v, roots: roots.fsPaths }); broadcast("kamin:webviewView:html", { id: viewId, html: v, localResourceRoots: roots.fsPaths }) },
+      set html(v: string) {
+        if (!isCurrent()) return
+        state.html = v
+        const revision = ++state.revision
+        resolvedHtml.set(stateKey, { html: v, roots: roots.fsPaths, revision })
+        broadcast("kamin:webviewView:html", { ...identity, html: v, revision, localResourceRoots: roots.fsPaths })
+      },
       // d.ts (twice): "You cannot send messages to a hidden webview, even with
       // retainContextWhenHidden enabled" — so a hidden VIEW always refuses.
       postMessage: (msg: unknown): Promise<boolean> =>
-        state.visible ? enqueuePost(viewId, msg) : Promise.resolve(false),
+        isCurrent() && state.visible ? enqueuePost(viewId, msg, stateKey) : Promise.resolve(false),
       onDidReceiveMessage: recv.event,
       asWebviewUri: asWebviewUriFor(viewId),
       cspSource: WEBVIEW_CSP_SOURCE,
@@ -212,26 +172,30 @@ export class Webviews {
       badge: undefined as unknown,
       onDidDispose: onDispose.event,
       onDidChangeVisibility: onVisibility.event,
-      show: (): void => { broadcast("kamin:webviewView:reveal", { id: viewId }) },
+      show: (): void => { if (isCurrent()) broadcast("kamin:webviewView:reveal", { id: viewId }) },
     }
-    this.panels.set(viewId, {
+    this.panels.set(stateKey, {
       receiveMessage: (msg) => { recv.fire(msg) },
       setViewState: (_active, visible) => {
+        this.mountedViews.set(viewId, visible)
         if (visible === state.visible) return
         state.visible = visible
         onVisibility.fire()
       },
       fireDispose: () => {
+        disposed = true
         this.posts.purge(viewId) // renderer already dropped the iframe
-        this.panels.delete(viewId)
-        this.resolvedViews.delete(viewId)
-        this.resolvedHtml.delete(viewId)
+        this.panels.delete(stateKey)
+        this.resolvedViews.delete(stateKey)
+        this.resolvedHtml.delete(stateKey)
+        if (this.activeViews.get(viewId) === stateKey) this.activeViews.delete(viewId)
         onDispose.fire()
       },
     })
-    const noopToken = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose: () => { /* never fires */ } }) }
-    void registration.provider.resolveWebviewView(view, { state: undefined }, noopToken)
-    for (const msg of this.early.take(viewId)) recv.fire(msg)
+    resolveMountedProvider(registration.provider, view, this.viewStates.get(stateKey), () => { if (isCurrent()) this.panels.get(stateKey)?.fireDispose() })
+    // Legacy renderer messages before registration have no owner. They may be
+    // adopted only inside this project; the workspace barrier clears them.
+    for (const msg of [...this.early.take(viewId), ...this.early.take(stateKey)]) recv.fire(msg)
   }
 
   createPanel(viewType: string, title: string, showOptions: unknown, options: CreateWebviewOptions, extensionRoot?: string, restoreState?: unknown, ownerExtId?: string) {
@@ -241,24 +205,25 @@ export class Webviews {
     const broadcast = this.posts.broadcastAfterPosts.bind(this.posts)
     const enqueuePost = this.posts.enqueue.bind(this.posts)
     // Track for cross-restart persistence; seed the saved state on restore.
-    this.panelMeta.set(id, { viewType, title, state: restoreState })
+    if (this.workspace.active()) this.panelMeta.set(id, { viewType, title, state: restoreState })
+    this.panelProviders.set(id, extensionRoot ?? "anonymous")
     if (ownerExtId !== undefined) this.panelOwner.set(id, ownerExtId)
     const updateMeta = (patch: Partial<PersistedPanel>): void => {
       const meta = this.panelMeta.get(id)
       if (meta) { Object.assign(meta, patch); this.persist() }
     }
-    const dropMeta = (): void => { this.panelMeta.delete(id); this.panelOwner.delete(id); this.persist() }
-    const roots = resolveRoots(options.localResourceRoots, extensionRoot, this.workspaceRoots())
+    const dropMeta = (): void => { this.panelMeta.delete(id); this.panelOwner.delete(id); this.panelProviders.delete(id); this.persist() }
+    const roots = resolveRoots(options.localResourceRoots, extensionRoot, this.workspace.roots())
     const recv = new EventEmitter<unknown>()
     const onDispose = new EventEmitter<void>()
     const onViewState = new EventEmitter<unknown>()
-    const state = { html: "", title, active: true, visible: true, disposed: false, viewColumn: viewColumnOf(showOptions) }
+    const state = { html: "", title, active: true, visible: true, disposed: !this.workspace.active(), viewColumn: viewColumnOf(showOptions) }
     const { webviewOptions, panelOptions } = splitCreateOptions(options, roots.uris)
 
     const webview = {
       options: webviewOptions,
       get html(): string { return state.html },
-      set html(v: string) { state.html = v; broadcast("kamin:webview:html", { id, html: v }) },
+      set html(v: string) { if (state.disposed) return; state.html = v; broadcast("kamin:webview:html", { id, html: v }) },
       postMessage: (msg: unknown): Promise<boolean> => {
         // false when the panel can't receive (disposed, or hidden with no
         // retainContextWhenHidden — its iframe is unmounted). A RETAINED hidden
@@ -288,7 +253,7 @@ export class Webviews {
       webview,
       viewType,
       get title(): string { return state.title },
-      set title(v: string) { state.title = v; updateMeta({ title: v }); broadcast("kamin:webview:title", { id, title: v }) },
+      set title(v: string) { if (state.disposed) return; state.title = v; updateMeta({ title: v }); broadcast("kamin:webview:title", { id, title: v }) },
       iconPath: undefined as unknown,
       options: panelOptions,
       get viewColumn(): number { return state.viewColumn },
@@ -297,12 +262,14 @@ export class Webviews {
       onDidChangeViewState: onViewState.event,
       onDidDispose: onDispose.event,
       reveal: (viewColumn?: number, preserveFocus?: boolean): void => {
+        if (state.disposed) return
         if (typeof viewColumn === "number") state.viewColumn = viewColumn
         broadcast("kamin:webview:reveal", { id, viewColumn: state.viewColumn, preserveFocus: preserveFocus ?? false })
       },
       dispose,
     }
 
+    if (state.disposed) { this.panelProviders.delete(id); this.panelOwner.delete(id); return panel }
     this.panels.set(id, {
       receiveMessage: (msg) => { recv.fire(msg) },
       hostDispose: dispose,
@@ -338,20 +305,21 @@ export class Webviews {
   }
 
   /** A message the renderer relayed from the iframe → the panel's emitter. */
-  deliverMessage(id: string, msg: unknown): void {
-    const target = this.panels.get(id)
-    if (target) target.receiveMessage(msg); else this.early.keep(id, msg) // BR-05: not resolved yet
+  deliverMessage(id: string, msg: unknown, owner?: string): void {
+    deliverOwnedMessage(this.messageOwner(), id, msg, owner)
   }
+  private messageOwner() { return { workspace: this.workspace, active: this.activeViews, views: this.viewProviders, panels: this.panels, early: this.early } }
   /** The renderer reported the panel's active/visible state changed. */
-  updateViewState(id: string, active: boolean, visible: boolean): void { this.panels.get(id)?.setViewState(active, visible) }
+  updateViewState(id: string, active: boolean, visible: boolean): void { this.panels.get(this.activeViews.get(id) ?? id)?.setViewState(active, visible) }
   /** The user closed the panel's tab in the renderer. */
-  disposeFromRenderer(id: string): void { this.early.take(id); this.panels.get(id)?.fireDispose() }
+  disposeFromRenderer(id: string): void { disposeMountedMessage(this.messageOwner(), this.mountedViews, id) }
 
   /** Close every panel an extension opened — called when it's disabled so its
    *  webviews don't linger as orphaned, script-running tabs. */
-  disposeForExtension(extId: string): void {
-    for (const [id, owner] of [...this.panelOwner]) {
-      if (owner === extId) this.panels.get(id)?.hostDispose?.()
-    }
+  disposeForExtension(extId: string, extensionRoot?: string, contributedViews: string[] = []): void {
+    forgetExtensionViews(extId, extensionRoot, contributedViews, this.viewOwners, this.viewStates, id => {
+      this.disposeFromRenderer(id)
+      this.viewProviders.delete(id)
+    }, id => { this.posts.broadcastAfterPosts("kamin:webviewView:forget", { id, extensionId: extId, provider: extensionRoot }) }, this.panels, this.panelOwner)
   }
 }

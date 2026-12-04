@@ -109,6 +109,7 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
         // Активация сессии: workspace:changed приходит ПЕРВЫМ (plan/50 §5)
         "kamin:workspace:changed" => {
             let path = payload.as_str().map(String::from);
+            crate::host::webview_owner::workspace(path.clone(), on_event_tx);
             let _ = on_event_tx.try_send(ShellEvent::Workspace(path));
         }
         _ => return false,

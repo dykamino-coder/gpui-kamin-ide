@@ -3,10 +3,12 @@
 This tool inventories client declarations and observed native records. It does not
 prove that another client can resume a transferred conversation.
 
-The pinned image is `docker.io/dykamino/open-claude-bridge:6.3.221`: Claude Code
-2.1.336, Codex 0.173.0, Antigravity 1.5.23. `data/codex-0.174.0.json` changes only
-the Codex binary/source inside the isolated inspection container; it is not a
-published Bridge image. Client versions and SHA-256 fingerprints are both pinned.
+The baseline image is `docker.io/dykamino/open-claude-bridge:6.3.221`: Claude Code
+2.1.336, Codex 0.173.0, Antigravity 1.5.23. `data/managed-cli.json` pins the updated
+Dockerfile clients: Claude Code 2.1.336, Codex 0.174.0 and Antigravity 1.5.24.
+The updated binaries were inspected in an isolated container; the snapshot label
+is not a published image tag. Versions and SHA-256 fingerprints are both pinned.
+See [the update decisions](data/COMPARISON.md) and its collapsed full report.
 
 ## Commands
 
@@ -36,7 +38,7 @@ review required; 2 means extraction/configuration failed. Missing scenarios make
 even an empty diff red. `snapshot` writes its partial result before returning 1.
 
 ```sh
-npm run native-format-map -- check --config src/core/native-format-map/data/image.json --check src/core/native-format-map/data/6.3.221.json
+npm run native-format-map -- check --config src/core/native-format-map/data/image.json --check src/core/native-format-map/data/managed-cli.json
 npm run native-format-map -- diff before.json after.json --mapping mapping.json --out review.md
 ```
 
@@ -92,7 +94,7 @@ Only matching-version native-history copies qualify required scenarios:
 
 ## Translation review and current acceptance gaps
 
-`data/mapping.json` has an automatically generated row for every baseline root,
+`data/mapping.json` has an automatically generated row for every current root,
 including nested variants and sentinel/legacy protobuf definitions. Every row
 has two receivers. These are **unreviewed candidates**, not a completed loss map:
 all decisions currently say `unknown`. The strict gate is intentionally red.
@@ -139,9 +141,9 @@ runs require the lead's stand window; no account volumes belong in this tool.
 Capture both versions with identical scenario coverage, inspect the generated
 source/field/dependency report, explicitly review every stale target decision,
 and commit the new snapshot and readable diff in the same client-update PR.
-Never turn an insufficient sample into a green empty diff. The 0.173 to 0.174
-experiment here does not update the image client; that update follows acceptance
-and merge of this tool.
+Never turn an insufficient sample into a green empty diff. The current update
+records source compatibility decisions separately from the still-red full
+translation/scenario acceptance gate. Open mapping rows remain open.
 
 Official Codex sources: https://github.com/openai/codex/releases/tag/rust-v0.173.0
 and https://github.com/openai/codex/releases/tag/rust-v0.174.0 . Antigravity CLI

@@ -1,5 +1,6 @@
 import type { JSX } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { escapePriority, useEscapeLayer } from '../../../lib/escape-router'
 import { useBridge } from '../../../hooks/useBridge'
 import { activeTabId, tabs } from '../../../signals/tabs'
 import { openFileInTab } from '../../../signals/file-viewer'
@@ -122,19 +123,19 @@ function TreeContextMenu({ x, y, entry, onClose, onRename, onRevealInExplorer }:
   onRename: () => void
   onRevealInExplorer: () => void
 }): JSX.Element {
+  const menu = useRef<HTMLDivElement>(null)
+  useEscapeLayer(true, escapePriority.menu, onClose, () => menu.current)
   useEffect(() => {
     function onDown(): void { onClose() }
-    function onKey(e: KeyboardEvent): void { if (e.key === 'Escape') onClose() }
     window.addEventListener('mousedown', onDown)
-    window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('mousedown', onDown)
-      window.removeEventListener('keydown', onKey)
     }
   }, [onClose])
   void entry
   return (
     <div
+      ref={menu}
       class={tabStyles.ctxMenu}
       style={`left:${x}px;top:${y}px`}
       onMouseDown={(e: MouseEvent) => e.stopPropagation()}

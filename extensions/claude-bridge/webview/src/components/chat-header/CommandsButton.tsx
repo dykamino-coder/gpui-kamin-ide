@@ -5,6 +5,7 @@ import { useBridge } from '../../hooks/useBridge'
 import type { RunningCommand } from '../../../shared/commands'
 import { CommandCard, isCommandActive } from './CommandCard'
 import './commands.css'
+import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
 export function CommandsButton({ tabId }: { tabId: string }): JSX.Element {
   const bridge = useBridge()
@@ -27,6 +28,7 @@ export function CommandsButton({ tabId }: { tabId: string }): JSX.Element {
     setOpen(false)
     root.current?.querySelector('button')?.focus()
   }
+  useEscapeLayer(open, escapePriority.panel, close, () => popover.current)
   useEffect(() => {
     setCommands([])
     setOpen(false)
@@ -90,20 +92,11 @@ export function CommandsButton({ tabId }: { tabId: string }): JSX.Element {
       if (!root.current?.contains(event.target as Node) && !popover.current?.contains(event.target as Node))
         setOpen(false)
     }
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        close()
-      }
-    }
     document.addEventListener('mousedown', outside)
-    document.addEventListener('keydown', escape)
     return () => {
       observer.disconnect()
       window.removeEventListener('resize', place)
       document.removeEventListener('mousedown', outside)
-      document.removeEventListener('keydown', escape)
     }
   }, [open, expanded])
   useEffect(() => {

@@ -2,6 +2,7 @@ import { ANTIGRAVITY_CHAT_COMMANDS } from '../../server/src/shared/antigravity-c
 import { SLASH_COMMANDS } from '../../server/src/shared/claude-chat-commands'
 import { CODEX_CHAT_COMMANDS } from '../../server/src/shared/codex-chat-commands'
 import type { SubmissionUpdate } from './submission-queue'
+import { ENGINE_ICONS } from '../../server/src/shared/engine-icons'
 export type { SubmissionUpdate } from './submission-queue'
 
 // Server URL and connection state
@@ -62,6 +63,8 @@ export interface CodexModelInfo {
  *  `engines`, server session-ws-agent.ts agentEngineInfos): the chat builds its
  *  menus from these instead of naming engines. */
 export interface AgentEngineInfo {
+  /** Dashboard product mark; missing on older servers. */
+  brandIcon?: import('../../server/src/shared/engine-icons').EngineBrandIcon
   id: AgentEngine
   name: string
   /** Font Awesome icon (`fa-…`). */
@@ -104,6 +107,7 @@ export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
     hasConsole: true,
     chatCommands: ['/help', '/compact', '/clear', '/model'],
     supportsUserCommands: true,
+    brandIcon: ENGINE_ICONS.claude,
     id: 'claude',
     name: 'Claude',
     icon: 'fa-gem',
@@ -121,6 +125,7 @@ export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
   {
     hasConsole: true,
     chatCommands: ['/help', '/model', '/status', '/compact'],
+    brandIcon: ENGINE_ICONS.codex,
     id: 'codex',
     name: 'ChatGPT',
     icon: 'fa-robot',
@@ -137,6 +142,7 @@ export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
   {
     hasConsole: true,
     chatCommands: ['/help', '/model'],
+    brandIcon: ENGINE_ICONS.antigravity,
     id: 'antigravity',
     name: 'Antigravity',
     icon: 'fa-rocket',
@@ -296,6 +302,7 @@ export interface TabInfo {
 }
 
 export interface PersistedTabState {
+  engine?: AgentEngine
   id: string
   title: string
   cwd: string
@@ -363,6 +370,7 @@ export interface TreeNode {
 
 // Saved session for resume
 export interface SavedSession {
+  engine?: AgentEngine
   conversationId: string
   cwd: string
   label: string
@@ -747,7 +755,7 @@ export interface KaminBridgeApi {
   >
   /** Не-image drop/paste: байты файла → temp с исходным именем → путь
    *  (замена getDroppedFilePath Electron-эпохи, аудит #70 A3). */
-  saveDroppedFile(base64Data: string, name: string): Promise<string>
+  saveDroppedFile(base64Data: string, name: string, operationId?: string): Promise<string>
   readFileAsBase64(filePath: string): Promise<{
     ok: boolean
     base64?: string

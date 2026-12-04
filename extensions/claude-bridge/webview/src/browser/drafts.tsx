@@ -4,22 +4,25 @@ import { inv, sub } from '../lib/bridge-transport'
 import { vscodeApi } from '../lib/webview-api'
 import { installInputDraftPort } from '../lib/input-draft-port'
 import { WorkspaceDraftClient } from '../lib/workspace-draft-client'
-import type { WorkspaceDraftReply, WorkspaceDraftState } from '../../shared/workspace-draft'
+import type { WorkspaceDraftWireReply, WorkspaceDraftWireState, WorkspaceDraftState } from '../../shared/workspace-draft'
 import { activeTabId } from '../signals/tabs'
 
 const revision = signal(0)
 const client = new WorkspaceDraftClient({
   get: id => inv('workspace:draft:get', id) as Promise<WorkspaceDraftState>,
-  update: (id, base, value) => inv('workspace:draft:update', id, base, value) as Promise<WorkspaceDraftReply>,
+  update: (id, base, value) => inv('workspace:draft:update', id, base, value) as Promise<WorkspaceDraftWireReply>,
 }, () => { revision.value++ })
 
 export function connectDrafts(): void {
   installInputDraftPort({ watch: (id, apply) => client.watch(id, apply), save: (id, value) => client.save(id, value),
     edit: (id, change) => { void client.edit(id, change) },
     ready(id) { revision.value; return ['saved', 'saving'].includes(client.status(id)) } })
-  sub('workspace:draft:state', (id, state) => client.observe(id as string, state as WorkspaceDraftState))
+  sub('workspace:draft:state', (id, state) => client.observe(id as string, state as WorkspaceDraftWireState))
   sub('bridge:reconnected', () => client.refresh())
-  sub('tab:list-changed', list => client.retain((list as { id: string }[]).map(tab => tab.id)))
+  sub('tab:list-changed', list => {
+    const ids = (list as { id: string }[]).map(tab => tab.id)
+    client.retain(ids)
+  })
   vscodeApi.onDisconnect?.(() => client.disconnected())
 }
 

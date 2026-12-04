@@ -249,6 +249,11 @@
   flex-shrink: 0;
 }
 .send-btn:hover { background: var(--accent-action-hover); }
+.send-btn:disabled {
+  background: var(--accent-action);
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 .send-btn-queue {
   background: var(--accent-purple); position: relative;
 }

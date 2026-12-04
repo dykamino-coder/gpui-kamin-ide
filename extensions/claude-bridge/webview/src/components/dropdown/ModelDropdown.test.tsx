@@ -28,6 +28,7 @@ vi.mock('preact/hooks', () => ({
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => f.bridge }))
 
 import { ModelDropdown } from './ModelDropdown'
+import { EngineIcon } from '../common/EngineIcon'
 import { DropdownOption } from './DropdownOption'
 import { activeTabId, tabs } from '../../signals/tabs'
 import {
@@ -48,8 +49,8 @@ function render(): VNode<any> {
   return ModelDropdown() as VNode<any>
 }
 
-type Option = { name: string; description: string; selected: boolean; disabled?: boolean; onClick: () => void }
-type Row = { id: string; name: string; detail: string | null; current: string | null; children: unknown }
+type Option = { icon: VNode<any>; name: string; description: string; selected: boolean; disabled?: boolean; onClick: () => void }
+type Row = { icon: VNode<any>; id: string; name: string; detail: string | null; current: string | null; children: unknown }
 
 function walk(node: unknown, visit: (v: VNode<any>) => void): void {
   if (Array.isArray(node)) return node.forEach(n => walk(n, visit))
@@ -127,6 +128,24 @@ function signedIn(claude: boolean, codex: boolean): void {
 
 describe('two-level model selector built from the engine registry', () => {
   beforeEach(reset)
+
+  it.each(KNOWN_ENGINES)('uses the $name brand in the trigger, engine, models and main-agent choices', info => {
+    receiveEngineModels({ engine: info.id, models: [{ ...gpt, model: 'example', id: 'example' }] })
+    tab(info.id, 'example')
+    defaultEngine.value = info.id
+    const node = render()
+    const icons = [node.props.trigger.props.icon, row(node, info.name).icon,
+      row(node, 'Main agent for new chats').icon,
+      ...submenu(node, info.name).map(option => option.icon),
+      submenu(node, 'Main agent for new chats').find(option => option.name === info.name)!.icon]
+    for (const icon of icons) {
+      expect(icon.type).toBe(EngineIcon)
+      const svg = EngineIcon(icon.props)
+      expect(svg.type).toBe('svg')
+      expect(svg.props['data-engine-icon']).toBe(info.id)
+      expect(svg.props.style.color).toBe(info.brandIcon!.color)
+    }
+  })
 
   it('has one row per registered engine and a main-agent row, in registry order', () => {
     tab('claude', 'claude-opus-5-5')

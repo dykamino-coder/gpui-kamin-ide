@@ -267,7 +267,7 @@ export function buildWindow(h: NsHooks, extId: string, editors: EditorsApi) {
     // B7b/B7c stubs — correct signatures so the args aren't silently dropped at
     // the call site; the provider/serializer callbacks aren't invoked yet.
     registerWebviewViewProvider: (viewId: string, provider: { resolveWebviewView: (view: unknown, ctx: { state: unknown }, token: unknown) => void | Promise<void> }, _options?: unknown) => {
-      const reg = h.webviews.registerWebviewViewProvider(viewId, provider, extensionRoot())
+      const reg = h.webviews.registerWebviewViewProvider(viewId, provider, extensionRoot(), extId)
       return new Disposable(() => { reg.dispose() })
     },
     registerWebviewPanelSerializer: (viewType: string, serializer: { deserializeWebviewPanel: (panel: unknown, state: unknown) => void | Promise<void> }) => {

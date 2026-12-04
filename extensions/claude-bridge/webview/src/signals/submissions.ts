@@ -4,7 +4,8 @@
 import { signal } from '@preact/signals'
 import { tabPromptReady } from './connection'
 import { tabActivity } from './ui'
-import type { SubmissionUpdate } from '../../shared/types'
+import { tabs } from './tabs'
+import type { AgentEngine, SubmissionUpdate } from '../../shared/types'
 import {
   LOST_RECEIPT_WARNING,
   lostAfterSnapshot,
@@ -21,6 +22,7 @@ import { withoutBridgeContext } from '../utils/bridge-context'
 import { restoreRejectedInputDraft } from '../lib/rejected-input-draft'
 
 export interface Submission extends SubmissionUpdate {
+  engine?: AgentEngine
   text: string
   timestamp: string
   /** Store position watermark when this id first appeared: older rows never confirm it. */
@@ -78,6 +80,7 @@ function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere 
   if (data.state === 'cancelled') removeLocalQueueItem(tabId, data.id)
   const item: Submission = {
     text: '',
+    engine: tabs.peek().find(tab => tab.id === tabId)?.engine,
     timestamp: new Date(data.createdAt ?? Date.now()).toISOString(),
     ...existing,
     ...data,
@@ -222,6 +225,7 @@ export function pendingSubmissionRows(entries: JsonlEntryData[], items: Submissi
             user,
             {
               type: 'assistant',
+              engine: item.engine,
               uuid: `${item.id}:local`,
               timestamp: item.timestamp,
               localCommand: true,

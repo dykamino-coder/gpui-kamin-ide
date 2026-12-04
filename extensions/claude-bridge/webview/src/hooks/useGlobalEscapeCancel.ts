@@ -30,24 +30,27 @@ import { tabPromptReady } from '../signals/connection'
 import { localQueue, clearLocalQueue } from '../signals/queue'
 import { abortStreamingForTab } from '../signals/jsonl'
 import { showToast } from '../signals/toasts'
+import { retainEscapeRouter, routeEscape } from '../lib/escape-router'
 
 export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
   useEffect(() => {
+    const releaseRouter = retainEscapeRouter()
     function handleKeyDown(e: KeyboardEvent): void {
-      if (e.key !== 'Escape') return
+      routeEscape(e, () => cancel())
+    }
+    function cancel(): boolean {
       const tabId = activeTabId.value
-      if (!tabId) return
+      if (!tabId) return false
       const active = document.activeElement as HTMLElement | null
       const tag = active?.tagName
       const isPromptInput = active?.id === 'prompt-input'
-      if (!isPromptInput && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return
+      if (!isPromptInput && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return false
 
       const queued = localQueue.value.get(tabId) ?? []
       const isBusy = !(tabPromptReady.value.get(tabId) ?? true)
       const shouldCancel = isBusy || queued.length > 0
-      if (!shouldCancel) return
+      if (!shouldCancel) return false
 
-      e.preventDefault()
       // Freeze the chat's streamed answer, then interrupt for real — aborts the
       // in-flight upstream response server-side so it stops NOW (SIGINT alone let
       // the already-requested SSE keep flushing). See stop() in useTabSend.
@@ -60,7 +63,7 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
       // standard "clear-line" binding and is a safe no-op on empty input.
       setTimeout(() => bridge.sendInput(tabId, '\x15'), 30)
 
-      if (queued.length === 0) return
+      if (queued.length === 0) return true
 
       const textarea = document.getElementById('prompt-input') as HTMLTextAreaElement | null
       if (textarea) {
@@ -82,8 +85,10 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
         message: `${queued.length} message${queued.length === 1 ? '' : 's'} moved back to input`,
         duration: 2500,
       })
+      return true
     }
+
     document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
+    return () => { document.removeEventListener('keydown', handleKeyDown); releaseRouter() }
   }, [])
 }

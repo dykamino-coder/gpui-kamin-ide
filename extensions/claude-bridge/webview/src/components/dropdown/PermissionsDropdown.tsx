@@ -1,4 +1,5 @@
 import type { JSX } from 'preact'
+import { EngineIcon } from '../common/EngineIcon'
 import { useState } from 'preact/hooks'
 import styles from './ModelDropdown.module.css'
 import { Dropdown } from './Dropdown'
@@ -61,7 +62,7 @@ export function PermissionsDropdown(): JSX.Element {
   const close = () => setOpenedFor(null)
   return (
     <Dropdown open={open} onToggle={() => setOpenedFor(open ? null : target)} align="left"
-      trigger={<DropdownTrigger icon={collab ? info.icon : 'fa-shield-halved'} label={label} open={open} />}>
+      trigger={<DropdownTrigger icon={collab ? <EngineIcon info={info} /> : 'fa-shield-halved'} label={label} open={open} />}>
       {collab ? <>
         <div class={styles.groupLabel}>{info.cliName} · read-only server sandbox</div>
         {collaboration?.selected === 'plan' && !collaboration.available.includes('default') &&

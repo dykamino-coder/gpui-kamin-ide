@@ -10,6 +10,7 @@ import { activateSession, closeSession, newSession, renameSession } from './shel
 import { CustomizeContentPanel } from '../components/customize/CustomizeContentPanel'
 import { SECTIONS } from '../components/customize/sections'
 import { toasts, dismissToast } from '../signals/toasts'
+import { EngineIcon } from '../components/common/EngineIcon'
 import { sidebarMode, activeCustomizePanel } from '../signals/ui'
 import { resolvedTheme, setTheme } from '../theme/apply-theme'
 import { SessionSidebar } from './shell/SessionSidebar'
@@ -64,7 +65,7 @@ export function WorkspaceShell() {
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end)
   }
   return <div id="app-wrapper" class="ws-shell" ref={frame} style={{ '--ws-sidebar-width': `${state.sidebarWidth}px` }}>
-    <div class="ws-notices" aria-live="polite">{toasts.value.map(notice => <div role="status" key={notice.id}><strong>{notice.title}</strong><p>{notice.message}</p><button aria-label="Dismiss notification" onClick={() => dismissToast(notice.id)}>×</button></div>)}</div>
+    <div class="ws-notices" aria-live="polite">{toasts.value.map(notice => <div role="status" key={notice.id}>{notice.engine && <><EngineIcon engine={notice.engine} />{' '}</>}<strong>{notice.title}</strong><p>{notice.message}</p><button aria-label="Dismiss notification" onClick={() => dismissToast(notice.id)}>×</button></div>)}</div>
     <header class="ws-topbar">
       <div class="ws-logo" title="KaminIDE"><img src={kaminoid} alt="KaminIDE" width={26} height={26} /></div>
       <button class="ws-icon" aria-label="Toggle sessions sidebar" onClick={() => updateShell({ type: 'sidebar', visible: !state.sidebarVisible })}><i class="fas fa-table-columns" /></button>

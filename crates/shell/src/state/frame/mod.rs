@@ -9,3 +9,6 @@ pub mod inputs;
 pub mod overlay;
 pub mod panels;
 pub mod webviews;
+
+#[cfg(test)]
+mod webview_audit_tests;

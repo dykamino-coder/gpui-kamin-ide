@@ -1,6 +1,6 @@
 {
   "name": "open-claude-bridge",
-  "version": "6.3.221",
+  "version": "6.3.223",
   "description": "Bridge server for the KaminIDE client and Claude CLI PTY sessions",
   "type": "module",
   "main": "./src/index.ts",
@@ -22,7 +22,7 @@
     "build": "npm run build:dashboard",
     "jsonl-inspect": "npx tsx packages/jsonl-viewer-cli/src/cli.ts",
     "native-format-map": "tsx bin/native-format-map.ts",
-    "native-format-map:check": "tsx bin/native-format-map.ts check --config src/core/native-format-map/data/image.json --check src/core/native-format-map/data/6.3.221.json",
+    "native-format-map:check": "tsx bin/native-format-map.ts check --config src/core/native-format-map/data/image.json --check src/core/native-format-map/data/managed-cli.json",
     "pretest": "npm --prefix src/ui run build",
     "test": "vitest run",
     "test:watch": "vitest",

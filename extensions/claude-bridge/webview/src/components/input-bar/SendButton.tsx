@@ -6,6 +6,7 @@ interface SendButtonProps {
   mode: SendMode
   queueCount: number
   onClick: () => void
+  disabled?: boolean
 }
 
 const CONFIG: Record<SendMode, { icon: string; tooltip: string; className: string }> = {
@@ -14,13 +15,15 @@ const CONFIG: Record<SendMode, { icon: string; tooltip: string; className: strin
   stop:  { icon: 'fas fa-stop',          tooltip: 'Stop (interrupt)',       className: 'send-btn send-btn-stop' },
 }
 
-export function SendButton({ mode, queueCount, onClick }: SendButtonProps): JSX.Element {
+export function SendButton({ mode, queueCount, onClick, disabled }: SendButtonProps): JSX.Element {
   const cfg = CONFIG[mode]
   return (
     <button
       class={cfg.className}
       data-tooltip={cfg.tooltip}
       type="button"
+      aria-label={mode === 'stop' ? 'Stop' : 'Send'}
+      disabled={disabled}
       onClick={onClick}
       style={mode === 'send' ? undefined : undefined}
     >

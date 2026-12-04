@@ -1,0 +1,183 @@
+// @vitest-environment jsdom
+import { h, render } from 'preact'
+import { act } from 'preact/test-utils'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { InputDraftPort } from '../../lib/input-draft-port'
+import type { WorkspaceDraft } from '../../../shared/workspace-draft'
+
+const f = vi.hoisted(() => ({
+  port: undefined as InputDraftPort | undefined,
+  storage: new Map<string, string>(),
+  persist: vi.fn(), sent: vi.fn(), selection: vi.fn(), stop: vi.fn(),
+  bridge: { getConfig: async () => ({}), listSkills: async () => [] },
+}))
+vi.mock('../../lib/storage', () => ({ storage: {
+  getItem: (key: string) => f.storage.get(key) ?? null,
+  setItem: (key: string, value: string) => { f.storage.set(key, value); f.persist(key, value) },
+  removeItem: (key: string) => f.storage.delete(key),
+} }))
+vi.mock('../../lib/input-draft-port', () => ({ inputDraftPort: () => f.port }))
+const bridge = { ...f.bridge, getEditorSelection: f.selection, interruptSession: f.stop }
+vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridge }))
+vi.mock('../../lib/send-message', () => ({ sendMessageToTab: (...args: unknown[]) => f.sent(...args) }))
+vi.mock('../../hooks/useInputHistory', () => ({ useInputHistory: () => ({ push() {}, reset() {} }) }))
+vi.mock('../../hooks/useClipboardPaste', () => ({ useClipboardPaste: () => ({ onPaste() {} }) }))
+vi.mock('../../hooks/useVoiceInput', () => ({ useVoiceInput: () => [{}, { setVisible() {} }] }))
+vi.mock('./useAutoFocusOnTabSwitch', () => ({ useAutoFocusOnTabSwitch() {} }))
+vi.mock('./useAppendToInputBridge', () => ({ useAppendToInputBridge() {} }))
+vi.mock('./InputControls', () => ({ InputControls: () => null }))
+vi.mock('./AttachButton', () => ({ AttachButton: () => null }))
+vi.mock('./VoiceButton', () => ({ VoiceButton: () => null }))
+vi.mock('./UsageLimitsRow', () => ({ UsageLimitsRow: () => null }))
+vi.mock('./ScrollDownPill', () => ({ ScrollDownPill: () => null }))
+vi.mock('./ActiveFileStatusBar', () => ({ ActiveFileStatusBar: () => null }))
+
+import { InputBar } from './InputBar'
+import { activeTabId, tabs } from '../../signals/tabs'
+import { tabPromptReady } from '../../signals/connection'
+import { boundTabId } from '../../signals/session-binding'
+import { pendingAttachments } from '../../signals/ui'
+import { attachActiveFile, activeSelectionByTab } from '../../signals/file-viewer'
+import { draftOwner, draftOperations, draftValue, ownsDraft, startDraftOperation } from '../../lib/draft-owner'
+import type { TabInfo } from '../../../shared/types'
+
+let root: HTMLDivElement
+let serial = 0
+const tick = async () => { await act(async () => { for (let i = 0; i < 12; i++) await Promise.resolve() }) }
+const field = () => root.querySelector('textarea')!
+async function type(text: string) {
+  await act(() => { field().value = text; field().dispatchEvent(new Event('input', { bubbles: true })) })
+}
+async function enter() {
+  await act(() => { field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
+}
+async function select(id: string) { await act(() => { activeTabId.value = id; boundTabId.value = id }) }
+const file = (name: string) => ({ path: '/' + name, name, ext: 'txt' })
+beforeEach(async () => {
+  root = document.createElement('div'); document.body.append(root)
+  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => { fn(0); return 1 })
+  f.port = undefined; f.storage.clear(); f.persist.mockClear(); f.sent.mockClear(); f.stop.mockClear()
+  f.selection.mockReset().mockResolvedValue(null); attachActiveFile.value = false
+  const id = `mounted-${++serial}`
+  tabs.value = [id, id + '-b'].map(id => ({ id, status: 'connected', engine: 'claude' }) as TabInfo)
+  tabPromptReady.value = new Map(tabs.value.map(t => [t.id, true]))
+  activeTabId.value = id
+  boundTabId.value = id
+})
+afterEach(async () => {
+  await act(() => render(null, root)); root.remove()
+  for (const op of draftOperations.peek()) op.discard()
+  vi.useRealTimers(); vi.unstubAllGlobals()
+})
+async function mount() { await act(() => render(<InputBar />, root)); await tick() }
+
+
+
+
+it('A3 clears the whole projection while B loads; B2 remounts a loaded conflicting draft', async () => {
+  const callbacks = new Map<string, (value: WorkspaceDraft) => void>()
+  let ready = true
+  f.port = { ready: () => ready, watch(id, apply) { callbacks.set(id, apply); return () => callbacks.delete(id) }, save() {}, edit: vi.fn() }
+  await mount()
+  const a = activeTabId.peek()!
+  await act(() => callbacks.get(a)!({ text: 'local A', attachments: [file('A.txt')] }))
+  ready = false; await select(a + '-b')
+  expect(field().value).toBe(''); expect(field().readOnly).toBe(true)
+  expect(pendingAttachments.peek()).toEqual([])
+  await select(a)
+  expect(field().value).toBe('local A'); expect(field().readOnly).toBe(false)
+})
+
+it('B2 restores a loaded local conflict after visiting another loaded tab', async () => {
+  let ready = true
+  f.port = { ready: () => ready, watch(id, apply) { apply({ text: 'local ' + id, attachments: [] }); return () => {} }, save() {}, edit: vi.fn() }
+  await mount()
+  const a = activeTabId.peek()!
+  ready = false; await select(a + '-b'); await select(a)
+  expect(field().value).toBe('local ' + a)
+  expect(field().readOnly).toBe(false)
+})
+
+
+it('A5 waits 400 ms before writing native text storage', async () => {
+  await mount(); vi.useFakeTimers(); f.persist.mockClear()
+  await type('one edit')
+  const saves = () => f.persist.mock.calls.filter(call => call[0].startsWith('input-draft:'))
+  expect(saves()).toHaveLength(0)
+  await vi.advanceTimersByTimeAsync(399); expect(saves()).toHaveLength(0)
+  await vi.advanceTimersByTimeAsync(1); expect(saves()).toHaveLength(1)
+})
+
+it('A5 handles one physical input once and debounces native persistence for 400 ms', async () => {
+  await mount(); vi.useFakeTimers(); f.persist.mockClear()
+  const input = vi.fn(); field().addEventListener('input', input)
+  await type('a'); await type('ab')
+  expect(input).toHaveBeenCalledTimes(2)
+  const saves = () => f.persist.mock.calls.filter(call => call[0].startsWith('input-draft:'))
+  expect(saves()).toHaveLength(0)
+  await vi.advanceTimersByTimeAsync(399); expect(saves()).toHaveLength(0)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(saves()).toHaveLength(1)
+})
+
+
+
+it('round3 A5 postpones each native write until 400 ms after the final key', async () => {
+  await mount(); vi.useFakeTimers(); f.persist.mockClear()
+  for (const text of ['a', 'ab', 'abc', 'abcd']) {
+    await type(text)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(f.persist.mock.calls.filter(call => call[0].startsWith('input-draft:'))).toHaveLength(0)
+  }
+  await vi.advanceTimersByTimeAsync(100)
+  expect(f.persist.mock.calls.filter(call => call[0].startsWith('input-draft:'))).toEqual([['input-draft:' + activeTabId.peek(), 'abcd']])
+})
+
+
+
+it('round3 A6 releases all 200 sent owners and ignores their late results', async () => {
+  await mount()
+  const id = activeTabId.peek()!
+  const owners = []
+  for (let index = 0; index < 200; index++) {
+    await type('message ' + index)
+    const owner = draftOwner(id); owners.push(owner)
+    const op = startDraftOperation(owner, 'file and dictation', async () => ({ text: ' voice', attachments: [file(index + '.txt')] }))
+    await op.done; await enter(); await tick()
+    expect(ownsDraft(owner)).toBe(false)
+    expect(draftValue(owner)).toEqual({ text: '', attachments: [] })
+  }
+  expect(new Set(owners).size).toBe(200)
+  expect(f.sent).toHaveBeenCalledTimes(200)
+  expect(draftOperations.peek().filter(op => op.owner.tabId === id)).toEqual([])
+})
+
+
+it('round3 B3 removes a background restored rejected draft without resurrecting it on remount', async () => {
+  await mount()
+  const id = activeTabId.peek()!
+  await select(id + '-b')
+  f.storage.set('input-draft:' + id, 'rejected outside the mounted input')
+  await select(id); expect(field().value).toContain('rejected')
+  await type(''); await select(id + '-b'); await select(id)
+  expect(field().value).toBe('')
+})
+
+it('B7 ignores corrupt legacy cache when a host draft port is available', async () => {
+  f.storage.set('input-attachments:' + activeTabId.peek(), '{')
+  f.port = { ready: () => true, watch(_id, apply) { apply({ text: 'host draft', attachments: [] }); return () => {} }, save() {}, edit: vi.fn() }
+  await mount()
+  expect(field().value).toBe('host draft')
+})
+
+it('B7 restores native text and reports corrupt attachment cache', async () => {
+  f.storage.set('input-attachments:' + activeTabId.peek(), '{')
+  f.storage.set('input-draft:' + activeTabId.peek(), 'native text')
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    await mount()
+    expect(field().value).toBe('native text')
+    expect(pendingAttachments.peek()).toEqual([])
+    expect(warning).toHaveBeenCalled()
+  } finally { warning.mockRestore() }
+})

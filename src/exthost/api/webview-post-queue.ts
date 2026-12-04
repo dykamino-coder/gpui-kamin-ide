@@ -12,6 +12,7 @@ type Broadcast = (channel: string, payload: unknown) => void
 
 interface QueuedPost {
   id: string
+  owner?: string
   msg: unknown
   settle: (delivered: boolean) => void
 }
@@ -87,9 +88,9 @@ export class WebviewPostQueue {
   /** Queue a post; the promise settles when the frame carrying it is actually
    *  handed to `broadcast` (d.ts: postMessage resolves "when the message is
    *  posted to a webview … or when it is dropped"), NOT at enqueue time. */
-  enqueue(id: string, msg: unknown): Promise<boolean> {
+  enqueue(id: string, msg: unknown, owner?: string): Promise<boolean> {
     return new Promise<boolean>((resolve) => {
-      this.queue.push({ id, msg, settle: resolve })
+      this.queue.push({ id, msg, ...(owner === undefined ? {} : { owner }), settle: resolve })
       this.schedule()
     })
   }
@@ -139,11 +140,14 @@ export class WebviewPostQueue {
     // payload N times. Measured: 3 refs → 100KB via v8, 300KB via JSON; on a
     // real replay frame 46.4MB → 15.5MB and renderer parse 191ms → 47ms.
     // N ≤ MAX_POSTS_PER_FLUSH, so the linear scan is trivial.
-    const groups: { ids: string[]; msg: unknown }[] = []
+    const groups: { ids: string[]; msg: unknown; owners?: Record<string, string> }[] = []
     for (const p of batch) {
-      const g = groups.find((x) => x.msg === p.msg)
-      if (g) g.ids.push(p.id)
-      else groups.push({ ids: [p.id], msg: p.msg })
+      let group = groups.find((x) => x.msg === p.msg && !x.ids.includes(p.id))
+      if (!group) { group = { ids: [], msg: p.msg }; groups.push(group) }
+      group.ids.push(p.id)
+      if (p.owner !== undefined) {
+        ;(group.owners ??= {})[p.id] = p.owner
+      }
     }
     // Кадр уже ВЫНУТ из очереди. Если вещание бросит — а оно бросает: отказ
     // записи в канал IPC ребёнка приходит именно отсюда (`write UNKNOWN`,

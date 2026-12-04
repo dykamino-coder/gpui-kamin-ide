@@ -208,6 +208,7 @@ impl RootView {
             | ShellEvent::Term(TermEvent::TermScroll { .. })
             | ShellEvent::Term(TermEvent::TermSelect { .. }) => self.apply_terminal(event, cx),
             ShellEvent::Term(TermEvent::WebviewHtml { .. })
+            | ShellEvent::Term(TermEvent::WebviewForgotten { .. })
             | ShellEvent::Term(TermEvent::WvJs { .. })
             | ShellEvent::Term(TermEvent::WebviewAlive { .. })
             | ShellEvent::Term(TermEvent::ForceViewLoadError { .. })
