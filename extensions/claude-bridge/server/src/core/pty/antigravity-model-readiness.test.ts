@@ -1,8 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { AntigravityModelReadiness } from './antigravity-model-readiness'
 import { PromptFooter } from './prompt-footer'
-import { antigravityPromptFooter } from './antigravity-permission-mode'
-import { AGY_KEYS_ELSEWHERE, AGY_KEYS_NAVIGATE, AGY_PROMPT_READY } from '../engine/engines'
+import { antigravityInputGrammar } from './antigravity-permission-mode'
 
 const catalog = vi.hoisted(() => ({ models: null as { id: string; name: string }[] | null, load: vi.fn() }))
 vi.mock('./antigravity-catalog', () => ({
@@ -20,10 +19,7 @@ it('retries a cold failure at a bounded rate and accepts the same rendered frame
   vi.spyOn(Date, 'now').mockImplementation(() => now)
   const readiness = new AntigravityModelReadiness()
   const footer = new PromptFooter({
-    prompt: AGY_PROMPT_READY,
-    elsewhere: AGY_KEYS_ELSEWHERE,
-    navigation: AGY_KEYS_NAVIGATE,
-    frame: antigravityPromptFooter,
+    grammar: antigravityInputGrammar,
   })
   const refresh = vi.fn(() => footer.refresh())
   catalog.load.mockRejectedValueOnce(new Error('cold failure')).mockImplementationOnce(async () => {

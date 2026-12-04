@@ -1,6 +1,5 @@
-import headless from '@xterm/headless'
-import { antigravityPromptFrame } from './antigravity-permission-mode'
-import { terminalFrame } from './terminal-frame'
+import { antigravityInputGrammar } from './antigravity-permission-mode'
+import { TerminalInputScreen } from './terminal-input-screen'
 
 export type NavigationOutcome = 'applied' | 'new-conversation' | 'unchanged' | 'unconfirmed' | 'busy'
 type Request = {
@@ -10,9 +9,9 @@ type Request = {
   opened: boolean
   deliveredAt: number
   returnedAt?: number
-  freshFrame?: boolean
+  revision: number
+  panel: number
   quietAt?: number
-  returnedFromPicker?: boolean
   stamp?: string
   root?: boolean
   textDelivered?: boolean
@@ -24,11 +23,11 @@ type Request = {
  * terminal supplies interaction boundaries only. Latch before publication so
  * a failed pointer/receipt write retries the same result. */
 export class AntigravityNavigation {
-  private terminal = new headless.Terminal({ cols: 120, rows: 80, scrollback: 0, allowProposedApi: true })
+  private readonly screen: TerminalInputScreen
+  private readonly unsubscribe: () => void
   private request?: Request
   private pending?: string
   private disposed = false
-  private frame = ''
 
   constructor(
     private readonly kind: 'rewind' | 'resume',
@@ -41,21 +40,10 @@ export class AntigravityNavigation {
       opened: boolean,
     ) => void,
     private readonly progress: (id: string, textAllowed: boolean) => void = () => {},
+    private readonly sharedScreen?: TerminalInputScreen,
   ) {
-    // The CLI enters DEC's alternate screen for its modal selection. Observe
-    // transitions while parsing, including open+close in one PTY write. Text
-    // in the normal history can never open or own a selection.
-    this.terminal.buffer.onBufferChange((buffer) => {
-      const request = this.request
-      if (!request || request.result) return
-      if (buffer.type === 'normal') {
-        if (request.opened) {
-          request.returnedFromPicker = true
-        }
-        return
-      }
-      request.opened = true
-    })
+    this.screen = sharedScreen ?? new TerminalInputScreen(antigravityInputGrammar)
+    this.unsubscribe = this.screen.subscribe(() => this.refresh())
   }
 
   get occupied(): boolean {
@@ -63,7 +51,7 @@ export class AntigravityNavigation {
   }
 
   resize(cols: number, rows: number): void {
-    if (cols !== this.terminal.cols || rows !== this.terminal.rows) this.terminal.resize(cols, rows)
+    if (!this.sharedScreen) this.screen.resize(cols, rows)
   }
 
   delivered(id: string, from: string, target?: string): void {
@@ -75,14 +63,15 @@ export class AntigravityNavigation {
     }
     this.pending = id
     this.started(id, from, target)
-    this.terminal.write('', () => {
+    this.screen.flush(() => {
       if (this.disposed) return
       this.pending = undefined
-      if (this.terminal.buffer.active.type === 'alternate') {
+      if (this.screen.current.kind === 'panel') {
         this.finish(id, 'busy', from, from, true)
         return
       }
-      this.request = { id, from, target, opened: false, deliveredAt: Date.now() }
+      const { revision, panel } = this.screen.current
+      this.request = { id, from, target, opened: false, deliveredAt: Date.now(), revision, panel }
       // Parsing has caught up with the screen at delivery. A foreign panel
       // cannot become this request's selection.
       this.progress(id, false)
@@ -90,29 +79,23 @@ export class AntigravityNavigation {
   }
 
   output(data: string): void {
-    this.terminal.write(data, () => {
-      if (this.disposed) return
-      this.refresh()
-    })
+    if (!this.sharedScreen) this.screen.output(data)
   }
 
   /** Catalog recovery can complete an already rendered frame without another
    * PTY byte. Preserve its freshness boundary, never accept a pre-request frame. */
   refresh(): void {
     if (this.disposed) return
-    const { lines, cursor } = terminalFrame(this.terminal)
-    const frame = lines.join('\n')
-    const changed = frame !== this.frame
-    this.frame = frame
     const request = this.request
     if (!request || request.result) return
-    request.freshFrame ||= changed || request.returnedFromPicker
-    if (this.terminal.buffer.active.type !== 'normal' || !antigravityPromptFrame(lines, cursor)) {
+    const facts = this.screen.current
+    if (facts.panel > request.panel) request.opened = true
+    if (facts.kind !== 'composer') {
       // Return is an observed transition owned by this request, not the
       // current screen state. A fast subsequent turn cannot undo that fact.
       return
     }
-    if (request.freshFrame && (request.opened || request.target || !request.from)) {
+    if (facts.revision > request.revision && (request.opened || request.target || !request.from)) {
       request.returnedAt ??= Date.now()
       request.quietAt ??= request.returnedAt
       this.progress(request.id, !!request.root && !request.textDelivered)
@@ -166,11 +149,7 @@ export class AntigravityNavigation {
       } else {
         const deadline = now - request.deliveredAt >= 120_000
         const quiet =
-          returned &&
-          this.terminal.buffer.active.type === 'normal' &&
-          drained &&
-          !request.root &&
-          now - request.quietAt! >= 5000
+          returned && this.screen.current.kind !== 'panel' && drained && !request.root && now - request.quietAt! >= 5000
         if (!deadline && !quiet) return
         request.result = { outcome: quiet && request.opened ? 'unchanged' : 'unconfirmed', to: request.from }
       }
@@ -183,6 +162,7 @@ export class AntigravityNavigation {
     this.disposed = true
     this.request = undefined
     this.pending = undefined
-    this.terminal.dispose()
+    this.unsubscribe()
+    if (!this.sharedScreen) this.screen.dispose()
   }
 }

@@ -1,5 +1,6 @@
 import type { TerminalCursor } from './terminal-frame'
 import { lastAntigravityModels } from './antigravity-catalog'
+import { parseInputRegions, type TerminalInputGrammar } from './terminal-input-screen'
 
 /** Match the complete native model suffix, using the CLI's own catalog. A
  * prefix left by a redraw (including a partial busy hint) is never a model. */
@@ -29,26 +30,19 @@ export function antigravityPromptFooter(
   lines: readonly string[],
   cursor?: TerminalCursor,
 ): readonly string[] | undefined {
-  for (let n = lines.length - 2; n >= 1; n--) {
-    if (/^\s*>/.test(lines[n]!) && /^\s*─{4,}\s*$/.test(lines[n - 1]!)) {
-      const bottom = lines.findIndex((line, i) => i > n && /^\s*─{4,}\s*$/.test(line))
-      if (bottom <= n) continue
-      // Native redraws can leave the cursor in the footer even while input is
-      // available. The bordered composer and complete idle footer are the
-      // readiness boundary; the cursor is not a reliable signal in this CLI.
-      const footer = lines.slice(bottom + 1)
-      const nonempty = footer.filter((line) => line.trim())
-      // A retained model suffix does not complete a partially redrawn hint.
-      // Native returns may omit the hint entirely, but never show its prefix.
-      // A redraw may retain the old model while painting a new owner of the
-      // keys on another line, including inside the old composer. All consumers
-      // require the same complete idle frame, not just its last model suffix.
-      const body = lines.slice(n, bottom)
-      if (body.some((line) => /^\s*(?:esc\b|↑|↓|Keyboard:)/i.test(line))) return undefined
-      if (nonempty.length === 1 && !/^\s*esc\b/.test(nonempty[0]!) && modelFooter(nonempty[0]!)) return footer
-    }
-  }
-  return undefined
+  const regions = parseInputRegions(lines, antigravityInputGrammar)
+  return regions?.kind === 'composer' ? lines.slice(regions.bottom + 1) : undefined
+}
+
+export const antigravityInputGrammar: TerminalInputGrammar = {
+  prompt: /^\s*>\s?/,
+  footer(lines) {
+    const nonempty = lines.filter((line) => line.trim())
+    if (nonempty.some((line) => /^\s*(?:Keyboard:)?\s*↑[\/↓]/.test(line))) return 'panel'
+    if (nonempty.length !== 1) return undefined
+    if (/^\s*esc to cancel\b/.test(nonempty[0]!) && modelFooter(nonempty[0]!)) return 'busy'
+    return modelFooter(nonempty[0]!) ? 'composer' : undefined
+  },
 }
 
 export function antigravityPermissionMode(lines: readonly string[]): string | undefined {

@@ -1,6 +1,11 @@
 // Client IDs follow native queue deliveries; the stored prompt row in the transcript is the read receipt.
 import type { PtySession } from './types'
-import { getSessionInputSnapshot, isTerminalResponseInput, submitCoordinatedText } from './session-input-coordinator'
+import {
+  getSessionInputSnapshot,
+  isTerminalResponseInput,
+  sessionInputPanelOpen,
+  submitCoordinatedText,
+} from './session-input-coordinator'
 import { sendToClient } from './session-io'
 import { normalizePrompt, promptRow, storesPrompt } from './transcript-prompts'
 import {
@@ -460,6 +465,10 @@ export class CliSubmissions {
       if (item.warning === warning) return
       item.warning = warning
       this.emit(item)
+    }
+    if (sessionInputPanelOpen(this.session)) {
+        wait('The native console picker owns input; close it before sending.')
+      return
     }
     const steering = !!item.steer && this.busy() && !!this.mod.steer
     if (steering) {

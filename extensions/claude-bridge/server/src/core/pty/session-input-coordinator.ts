@@ -1,4 +1,5 @@
 import type { PtySession } from './types'
+import type { InputSurface } from './terminal-input-screen'
 import type { PrepareSubmission } from './cli-submissions'
 import { recordSkillsMaintenance } from '../sync/skills-reload-telemetry'
 import type { ReloadReason, SkillsReloadContext, SkillsReloadEvent } from '../sync/skills-reload-telemetry'
@@ -99,6 +100,27 @@ export type PreparationOutcome = 'done' | 'again' | 'drop'
 export type Preparation = (control: PreparationControl) => Promise<PreparationOutcome>
 
 const sessionInputStates = new WeakMap<PtySession, SessionInputState>()
+const inputSurfaces = new WeakMap<PtySession, InputSurface>()
+
+/** A native panel owns both physical input and semantic/mod submissions. */
+export function sessionInputPanelOpen(session: PtySession): boolean {
+  return inputSurfaces.get(session)?.kind === 'panel'
+}
+
+/** The rendered owner can withhold an idle hook. Only a freshly returned,
+ * empty editor can discard edit bookkeeping left by a native dialog. */
+export function reconcileSessionInputSurface(session: PtySession, surface: InputSurface): void {
+  const previous = inputSurfaces.get(session)
+  inputSurfaces.set(session, surface)
+  const state = inputState(session)
+  if (surface.returned > (previous?.returned ?? 0) && surface.draft === '' && !state.active) {
+    state.rawInputDirty = false
+    state.rawPasteMode = false
+    state.rawEscape = ''
+    state.rawEscapeNavigating = false
+  }
+  if (surface.kind === 'panel' || surface.kind === 'busy') setSessionPromptReady(session, false)
+}
 
 function inputState(session: PtySession): SessionInputState {
   let state = sessionInputStates.get(session)
@@ -352,6 +374,12 @@ function finishSubmission(
 
 function startSubmission(session: PtySession, state: SessionInputState, queued: QueuedSubmission): void {
   if (session.state !== 'running') return
+  // A native picker owns all input, including semantic sends. Busy composers
+  // may still accept the CLI's native mid-turn queue.
+  if (sessionInputPanelOpen(session)) {
+    state.queue.unshift(queued)
+    return
+  }
   cancelMaintenanceTimer(state)
   if (queued.prepare) {
     const prepared = queued.prepare()
@@ -586,6 +614,8 @@ function startPreparation(session: PtySession, state: SessionInputState): void {
 
 export function setSessionPromptReady(session: PtySession, promptReady: boolean): void {
   const state = inputState(session)
+  const owner = inputSurfaces.get(session)?.kind
+  if (owner === 'panel' || owner === 'busy') promptReady = false
   state.promptReady = promptReady
   if (promptReady) {
     state.promptObserved = true
@@ -694,6 +724,7 @@ export function getSessionInputSnapshot(session: PtySession): {
 }
 
 export function clearSessionInputState(session: PtySession): void {
+  inputSurfaces.delete(session)
   const state = sessionInputStates.get(session)
   if (!state) return
   cancelMaintenanceTimer(state)

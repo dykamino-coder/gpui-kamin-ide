@@ -14,10 +14,14 @@ vi.mock('./antigravity-catalog', async (original) => ({
 describe('native Antigravity permission footer', () => {
   it.each([
     ['────', '> ', '────', 'es', '? for shortcuts auto · Gemini 4 Neon · low'],
-    ['────', '> ', 'esc to cancel', '────', '? for shortcuts auto · Gemini 4 Neon · low'],
     ['────', '> ', '────', '↑/↓ Navigate', '? for shortcuts auto · Gemini 4 Neon · low'],
   ])('rejects mixed idle/busy frames: %j', (...lines) => {
     expect(antigravityPromptFrame(lines)).toBe(false)
+  })
+  it('treats busy-looking text inside the bordered draft as data', () => {
+    expect(
+      antigravityPromptFrame(['────', '> ', 'esc to cancel', '────', '? for shortcuts auto · Gemini 4 Neon · low']),
+    ).toBe(true)
   })
   it.each([
     ['composer', { row: 1, column: 2 }],

@@ -4,6 +4,7 @@ import {
   getSessionInputSnapshot,
   notifySessionAttachmentChanged,
   prepareAtFirstPrompt,
+  reconcileSessionInputSurface,
   requestMaintenanceSubmission,
   submitCoordinatedText,
   setSessionPromptReady,
@@ -66,6 +67,44 @@ afterEach(() => {
 })
 
 describe('PTY input coordinator', () => {
+  it.each(['claude', 'codex', 'antigravity'])(
+    '%s: an idle turn cannot steal an open panel; a returned empty editor releases the next send',
+    () => {
+      const f = fakePty()
+      reconcileSessionInputSurface(f.session, { kind: 'panel', revision: 1, panel: 1, returned: 0 })
+      writeInputToSession(f.session, '\x1b[A\x1b')
+      setSessionPromptReady(f.session, true)
+      const accepted = vi.fn()
+      submitCoordinatedText(f.session, 'after escape', accepted)
+      vi.advanceTimersByTime(1000)
+      expect(f.pastes()).toEqual([])
+      reconcileSessionInputSurface(f.session, { kind: 'composer', revision: 2, panel: 1, returned: 1, draft: '' })
+      setSessionPromptReady(f.session, true)
+      finishSubmission(f, 'after escape')
+      expect(accepted).toHaveBeenCalledExactlyOnceWith(true)
+      expect(f.pastes()).toEqual(['\x1b[200~after escape\x1b[201~'])
+      clearSessionInputState(f.session)
+    },
+  )
+
+  it('a returned nonempty native draft remains owned by the user', () => {
+    const f = fakePty()
+    writeInputToSession(f.session, 'draft')
+    reconcileSessionInputSurface(f.session, { kind: 'panel', revision: 1, panel: 1, returned: 0 })
+    reconcileSessionInputSurface(f.session, {
+      kind: 'composer',
+      revision: 2,
+      panel: 1,
+      returned: 1,
+      draft: 'restored draft',
+    })
+    setSessionPromptReady(f.session, true)
+    requestMaintenanceSubmission(f.session, 'reload-skills', '/reload-skills')
+    vi.advanceTimersByTime(1000)
+    expect(f.pastes()).toEqual([])
+    expect(getSessionInputSnapshot(f.session).rawInputDirty).toBe(true)
+    clearSessionInputState(f.session)
+  })
   it.each(['\r', '\x1bm'])('serializes paste and submit key %j before the next message', (key) => {
     const f = fakePty()
     const accepted = vi.fn()

@@ -14,11 +14,7 @@ import { mcpIdentity } from './mcp-tasks'
 import { sessionOffersTool, sessionToolCatalog, sessionToolReadOnly } from './mcp-session-catalog'
 import { restoredEngineMode, retainModeSelection } from './permission-selections'
 import { observeEngineMode } from './permission-modes'
-import {
-  antigravityPermissionMode,
-  antigravityPromptFrame,
-  antigravityPromptFooter,
-} from './antigravity-permission-mode'
+import { antigravityPermissionMode, antigravityPromptFrame } from './antigravity-permission-mode'
 import { NativeModeControl } from './native-mode-control'
 import { attachOutputDebounce, publishSessionTitle, sendToClient, writeInputToSession } from './session-io'
 import { agyUsageWindows, lastAntigravityBuckets, loadAntigravityUsage } from './antigravity-usage'
@@ -60,6 +56,8 @@ import {
   settleTerminalCommand,
 } from './terminal-command-receipts'
 import { CommandRefusalScreen } from './command-refusal-screen'
+import { TerminalInputScreen } from './terminal-input-screen'
+import { antigravityInputGrammar } from './antigravity-permission-mode'
 import { PromptFooter } from './prompt-footer'
 import { AntigravityConversationIdentity } from './antigravity-conversation-identity'
 import { AntigravityRewindLog } from './antigravity-rewind-log'
@@ -74,7 +72,7 @@ import {
   prepareAntigravityHome,
   writeAntigravitySessionSettings,
 } from './antigravity-home'
-import { AGY_KEYS_ELSEWHERE, AGY_KEYS_NAVIGATE, AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
+import { AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
 import { prepareAtFirstPrompt } from './session-input-coordinator'
 import { declareConversationIdentity } from './session-conversation-identity'
 import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
@@ -201,6 +199,7 @@ const AGY_TOOLS_LATER =
 const nativeModes = new WeakMap<PtySession, NativeModeControl>()
 export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
+  inputGrammar: antigravityInputGrammar,
   async planModeGateway(session, mode, signal) {
     const control = nativeModes.get(session)
     if (!control) throw new Error('The native session has ended.')
@@ -298,6 +297,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const identity = new AntigravityConversationIdentity()
   const rewindLog = new AntigravityRewindLog(cliDebugLogPath(settingsDir))
   const resumeLog = new AntigravityRewindLog(cliDebugLogPath(settingsDir))
+  const inputScreen = new TerminalInputScreen(antigravityInputGrammar)
   const progress = (id: string, allowText: boolean) => {
     if (session) terminalCommandProgress(session, id, 'Ожидаем выбор и журнал CLI (до 2 минут)', allowText)
   }
@@ -320,6 +320,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       rewindLog.cancel(id)
     },
     progress,
+    inputScreen,
   )
   const resume = new AntigravityNavigation(
     'resume',
@@ -346,6 +347,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     (id) => {
       if (session) terminalCommandProgress(session, id, 'Ожидаем переход и журнал CLI (до 2 минут)')
     },
+    inputScreen,
   )
   /** The token count this agy compacts at (set at launch from its model's window). */
   let compactAt = autoCompactThreshold(null)
@@ -952,10 +954,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // A repaint request is a resize by one column and back: agy redraws its
   // whole screen, its footer last.
   const promptFooter = new PromptFooter({
-    prompt: AGY_PROMPT_READY,
-    elsewhere: AGY_KEYS_ELSEWHERE,
-    navigation: AGY_KEYS_NAVIGATE,
-    frame: antigravityPromptFooter,
+    grammar: antigravityInputGrammar,
+    screen: inputScreen,
     redraw: () => {
       const pty = session?.pty
       if (!pty || session?.state !== 'running') return
@@ -966,8 +966,6 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         if (session?.state === 'running' && pty.cols === temporaryCols && pty.rows === rows) pty.resize(cols, rows)
       }, 60).unref()
     },
-    assumed: ({ redrawn }) =>
-      diagnostic('prompt footer not seen; quiet screen taken as the prompt', { redrawn: String(redrawn) }),
   })
   // The next time agy's screen shows `text` (styles stripped: agy colors parts
   // of a line), or false after `ms` or once `signal` aborts.
@@ -1206,6 +1204,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // each only at that prompt (terminal-delivery.ts).
     control = new SessionCliControl(session, undefined, undefined, {
       holdQueue: true,
+      inputScreen,
       steering: {
         key: '\x1bm',
         wait: () =>

@@ -4,6 +4,8 @@ import { CLI_MOD_VERSION, type CliModTransport } from './cli-mod-transport'
 import { SessionCliControl } from './session-cli-control'
 import { submitTextToSession, writeInputToSession } from './session-io'
 import { applyDeterministicStatus } from '../hooks/bridge-status-hooks'
+import { TerminalInputScreen } from './terminal-input-screen'
+import { claudeInputGrammar } from './claude-input-grammar'
 
 function fixture() {
   const frames: any[] = []
@@ -28,6 +30,30 @@ const storedPrompt = (content: string, uuid: string) =>
   ({ type: 'user', uuid, timestamp: new Date().toISOString(), message: { role: 'user', content } }) as any
 
 describe('interactive CLI control', () => {
+  it('holds semantic delivery behind the native selection and releases it once after Esc redraw', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    const f = fixture()
+    f.control.close()
+    const screen = new TerminalInputScreen(claudeInputGrammar)
+    const control = new SessionCliControl(f.session, f.mod, undefined, { inputScreen: screen })
+    const flush = () => new Promise<void>((resolve) => screen.flush(resolve))
+    try {
+      screen.output('\x1b[H\x1b[2J▔▔▔▔▔▔▔▔\r\nRewind\r\n❯ [BUG] (current)\r\nEnter to continue · Esc to cancel')
+      await flush()
+      f.mod.onTurn(null)
+      control.submit('after Esc', 'after-esc')
+      vi.advanceTimersByTime(1000)
+      expect(f.mod.submit).not.toHaveBeenCalled()
+      screen.output('\x1b[H\x1b[2Jhistory\r\n────────\r\n❯ \r\n────────\r\n? for shortcuts')
+      await flush()
+      vi.advanceTimersByTime(1000)
+      expect(f.mod.submit).toHaveBeenCalledTimes(1)
+    } finally {
+      control.close()
+      screen.dispose()
+      vi.useRealTimers()
+    }
+  })
   it('silently retains native delivery and OSC when the mod is unavailable', () => {
     vi.useFakeTimers()
     vi.stubEnv('BRIDGE_CLI_MOD', '1')
