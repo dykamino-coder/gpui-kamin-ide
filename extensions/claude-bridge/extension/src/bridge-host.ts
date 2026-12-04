@@ -10,7 +10,7 @@ import { mcpStartup } from './main/mcp/startup'
 import * as vscode from "vscode"
 import path from "node:path"
 import { ResyncTracker } from "./resync-tracker"
-import { DeferredReplies } from "./deferred-replies"
+import { DeferredReplies, type InvokeTicket } from "./deferred-replies"
 import { withHumanWait } from './human-interaction'
 import type { BrowserWindow, WebContents } from "@kaminide/host-compat"
 import { ipcMain } from "@kaminide/host-compat"
@@ -456,6 +456,7 @@ export class BridgeHost {
   /** Send the invoke replies this view refused while it was hidden, oldest
    *  first. A reply the view still refuses stays held for the next reveal. */
   async flushDeferredReplies(webview: vscode.Webview): Promise<void> {
+    for (const ticket of this.deferredReplies.phases(webview)) await this.deliverPhase(webview, ticket)
     const pending = this.deferredReplies.take(webview)
     for (let i = 0; i < pending.length; i++) {
       if (!this.deferredReplies.isCurrent(webview, pending[i].ticket)) continue
@@ -470,6 +471,20 @@ export class BridgeHost {
       }
       this.deferredReplies.release(webview, pending[i].ticket)
     }
+  }
+
+  private async deliverPhase(view: vscode.Webview, ticket: InvokeTicket): Promise<void> {
+    if (ticket.deliveringPhase) return ticket.deliveringPhase
+    ticket.deliveringPhase = (async () => {
+      while (ticket.phase && this.deferredReplies.isCurrent(view, ticket)) {
+        const phase = ticket.phase
+        let accepted = false
+        try { accepted = await view.postMessage(phase) } catch { /* retain until the next delivery */ }
+        if (!accepted) return
+        if (ticket.phase === phase) ticket.phase = undefined
+      }
+    })()
+    try { await ticket.deliveringPhase } finally { ticket.deliveringPhase = undefined }
   }
 
   /** Read-only view of the external-MCP manager — for the status-bar
@@ -535,7 +550,8 @@ export class BridgeHost {
       const ticket = this.deferredReplies.request(source, msg.generation, msg.id)
       if (ticket && typeof msg.waiting === 'boolean') {
         ticket.deadline?.human(msg.waiting)
-        await source.postMessage({ kind: msg.kind, id: msg.id, generation: msg.generation, waiting: msg.waiting })
+        ticket.phase = { kind: msg.kind, id: msg.id, generation: msg.generation, waiting: msg.waiting }
+        await this.deliverPhase(source, ticket)
       }
       return
     }

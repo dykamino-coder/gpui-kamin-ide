@@ -44,6 +44,48 @@ function actualRouter(postMessage: (frame: any) => Promise<boolean>) {
   return { host, source, records, observer }
 }
 describe('BR-24 actual BridgeHost.onMessage route', () => {
+  it.each([false, true])('retries current human phase after a late delivery accepted=%s without reordering', async accepted => {
+    const frames: any[] = []
+    let finishDelivery!: (accepted: boolean) => void
+    let first = true
+    const f = actualRouter(async frame => {
+      frames.push(frame)
+      if (frame.kind === 'invoke-human-wait' && first) {
+        first = false
+        return new Promise<boolean>(resolve => { finishDelivery = resolve })
+      }
+      return true
+    })
+    let finishInvoke!: (value: string) => void
+    ipc.invokeHandler.mockImplementationOnce(() => new Promise<string>(resolve => { finishInvoke = resolve }))
+    const call = f.host.onMessage({ kind: 'invoke', id: 1, channel: 'future:choice', generation: 'doc' }, f.source)
+    const waiting = f.host.onMessage({ kind: 'invoke-human-wait', id: 1, generation: 'doc', waiting: true }, f.source)
+    const answered = f.host.onMessage({ kind: 'invoke-human-wait', id: 1, generation: 'doc', waiting: false }, f.source)
+    expect(frames.filter(frame => frame.kind === 'invoke-human-wait')).toHaveLength(1)
+    finishDelivery(accepted)
+    await Promise.all([waiting, answered])
+    await f.host.flushDeferredReplies(f.source)
+    expect(frames.filter(frame => frame.kind === 'invoke-human-wait').map(frame => frame.waiting)).toEqual([true, false])
+    finishInvoke('done'); await call
+    await f.host.onMessage({ kind: 'invoke-human-wait', id: 1, generation: 'doc', waiting: true }, f.source)
+    await f.host.flushDeferredReplies(f.source)
+    expect(frames.filter(frame => frame.kind === 'invoke-human-wait')).toHaveLength(2)
+  })
+
+  it('retains a refused phase until the next view delivery', async () => {
+    const frames: any[] = []
+    let visible = false
+    const f = actualRouter(async frame => { frames.push(frame); return visible })
+    let finish!: (value: string) => void
+    ipc.invokeHandler.mockImplementationOnce(() => new Promise<string>(resolve => { finish = resolve }))
+    const call = f.host.onMessage({ kind: 'invoke', id: 1, channel: 'future:choice', generation: 'doc' }, f.source)
+    await f.host.onMessage({ kind: 'invoke-human-wait', id: 1, generation: 'doc', waiting: true }, f.source)
+    visible = true
+    await f.host.flushDeferredReplies(f.source)
+    expect(frames.filter(frame => frame.waiting === true)).toHaveLength(2)
+    finish('done'); await call
+  })
+
   it('charges arbitrary future channels only for machine time, including I/O after a human answer', async () => {
     vi.useFakeTimers()
     try {

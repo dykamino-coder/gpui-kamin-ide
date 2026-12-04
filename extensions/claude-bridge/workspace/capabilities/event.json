@@ -69,7 +69,7 @@
   {"id":"event:toolusage-open","status":"supported-in-browser-host","provider":"environment","sources":{"extension/src/tool-usage-relay.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"event:tree-update","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sessions.ts":1,"extension/src/main/ws/connection-manager.ts":2,"webview/src/lib/bridge-channels.ts":1,"workspace/src/presentation.ts":1}},
   {"id":"event:workspace:effect","status":"supported-in-browser-host","provider":"environment","sources":{"workspace/src/browser-environment.ts":2}},
-  {"id":"event:workspace:effect-cancel","status":"supported-in-browser-host","provider":"environment","sources":{"workspace/src/browser-environment.ts":1}},
+  {"id":"event:workspace:effect-cancel","status":"supported-in-browser-host","provider":"environment","sources":{"workspace/src/browser-environment.ts":2}},
   {"id":"event:workspace:files-state","status":"supported-in-browser-host","provider":"files","sources":{"browser-client/src/socket.ts":1,"workspace/src/files.ts":1}},
   {"id":"event:workspace:question-resolved","status":"supported-in-browser-host","provider":"presentation","sources":{"workspace/src/presentation.ts":1}},
   {"id":"event:workspace:preview-state","status":"supported-in-browser-host","provider":"preview","requires":["preview-hmr"],"sources":{"webview/src/browser/preview-panel.ts":1,"workspace/src/server.ts":1}},

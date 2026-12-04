@@ -6,7 +6,7 @@ import path from 'node:path'
 import { saveAttachment } from '../../extension/src/attachments.js'
 import { relayToolUsage } from '../../extension/src/tool-usage-relay.js'
 import type { WorkspaceEnvironment } from './environment.js'
-import type { ClientView, InvokeFrame, HostFrame, WorkspaceBackend } from './protocol.js'
+import type { ClientView, HostFrame, WorkspaceBackend } from './protocol.js'
 
 const MAX_BYTES = 8 * 1024 * 1024
 const EFFECT = 'workspace:effect'
@@ -15,6 +15,7 @@ interface Request {
   effect(operation: string, payload: unknown): Promise<unknown>
   downloads: string[]
   human(waiting: boolean): void
+  released?: boolean
 }
 
 /** Environment effects have view/request ownership, independent of session lifetime. */
@@ -101,10 +102,12 @@ export function createBrowserEnvironment(options: { root: string; timeoutMs?: nu
     const views = new Set<ClientView>()
     return { attach(view) {
       let closed = false
-      const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void; timer?: ReturnType<typeof setTimeout>; notify(waiting: boolean): void; waiting: boolean }>()
+      const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void; timer?: ReturnType<typeof setTimeout>; notify(waiting: boolean): void; waiting: boolean; owner?: Request }>()
       const contexts = new Map<string, Request>()
       async function effect(operation: string, payload: unknown): Promise<unknown> {
         if (closed) throw new Error('Browser view closed')
+        const owner = requests.getStore()
+        if (owner?.released) throw new Error('Browser request released')
         const id = randomUUID()
         // Delivery acknowledges a notice. Dismissing it is not a host decision.
         if (operation === 'message' && !(payload as { actions?: unknown[] })?.actions?.length) {
@@ -120,7 +123,7 @@ export function createBrowserEnvironment(options: { root: string; timeoutMs?: nu
             void view.postMessage({ kind: 'event', channel: 'workspace:effect-cancel', args: [id] })
               .catch(error => console.error('[browser environment] Could not retire effect UI', error))
           }, options.timeoutMs)
-          pending.set(id, { resolve, reject, timer, notify: requests.getStore()?.human ?? (() => {}), waiting: false })
+          pending.set(id, { resolve, reject, timer, notify: owner?.human ?? (() => {}), waiting: false, owner })
           void view.postMessage({ kind: 'event', channel: EFFECT, args: [{ id, operation, payload }] }).then(sent => {
             if (!sent) settle(id, undefined, 'Browser view unavailable')
           }, () => settle(id, undefined, 'Browser view unavailable'))
@@ -160,12 +163,11 @@ export function createBrowserEnvironment(options: { root: string; timeoutMs?: nu
           }
         }
       }
-      const key = (frame: HostFrame | InvokeFrame) => `${frame.generation}:${frame.id}`
+      const key = (frame: { generation?: unknown; id?: unknown }) => `${frame.generation}:${frame.id}`
       const inner = backend.attach({ async postMessage(frame) {
         if (frame.kind === 'invoke-reply') {
           const context = contexts.get(key(frame))
           if (context) {
-            contexts.delete(key(frame))
             try { await flush(context, frame.ok === true) }
             catch (error) { return view.postMessage({ ...frame, ok: false, error: error instanceof Error ? error.message : 'Download failed' }) }
           }
@@ -177,6 +179,20 @@ export function createBrowserEnvironment(options: { root: string; timeoutMs?: nu
       return {
         async receive(frame) {
           if (closed) throw new Error('Browser view closed')
+          if (frame.kind === 'invoke-release') {
+            const owner = contexts.get(key(frame))
+            if (owner) owner.released = true
+            await inner.receive(frame)
+            for (const [id, item] of pending) if (owner && item.owner === owner) {
+              settle(id, undefined, 'Browser request released')
+              try {
+                if (!await view.postMessage({ kind: 'event', channel: 'workspace:effect-cancel', args: [id] })) {
+                  console.error('[browser environment] Could not close released browser action: view unavailable')
+                }
+              } catch (error) { console.error('[browser environment] Could not close released browser action', error) }
+            }
+            return
+          }
           if (frame.kind === 'send' && frame.channel === 'workspace:effect-state') {
             const [id, waiting] = frame.args
             if (typeof id !== 'string' || typeof waiting !== 'boolean') throw new Error('Invalid browser effect state')

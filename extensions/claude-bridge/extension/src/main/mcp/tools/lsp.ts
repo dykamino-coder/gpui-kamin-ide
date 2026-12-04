@@ -52,7 +52,8 @@ export async function lspDiagnostics(input: Record<string, unknown>, context?: T
     const code = d.code != null ? ` [${typeof d.code === 'object' ? JSON.stringify(d.code) : String(d.code)}]` : ''
     return `[${label}] ${file}:${line}:${col} ${d.message ?? ''}${src}${code}`
   })
-  return textResult(lines.join('\n'))
+  const text = lines.join('\n')
+  return errors.length ? errorResult(`${text}\n\nDiagnostics incomplete:\n${errors.join('\n')}`) : textResult(text)
 }
 
 // Each provider has a deadline. A successful fallback can recover a failure;
@@ -74,7 +75,7 @@ async function queryProviders<T>(providers: Array<() => Promise<T[] | undefined>
     } catch (error) { errors.push(error instanceof Error ? error.message : String(error)) }
     finally { clearTimeout(timer) }
   }
-  return { values: combined, errors: combined.length ? [] : errors }
+  return { values: combined, errors }
 }
 
 function queryResult<T>({ values, errors }: { values: T[]; errors: string[] }, empty: string, format: (values: T[]) => string): McpResult {

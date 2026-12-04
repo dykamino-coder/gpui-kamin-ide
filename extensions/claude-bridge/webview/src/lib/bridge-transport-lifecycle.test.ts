@@ -3,7 +3,7 @@ import { createBridgeTransport } from '../../../browser-client/src/transport'
 import { MAX_PENDING_INVOKES } from '../../../browser-client/src/invoke-policy'
 
 afterEach(() => vi.useRealTimers())
-it('pauses only human waiting on an arbitrary future channel and resumes the remaining machine budget', async () => {
+it.each([-3_600_000, 3_600_000])('keeps the machine budget across a wall-clock jump of %s ms and human waiting', async jump => {
   vi.useFakeTimers()
   let receive!: (frame: unknown) => void
   const posted: any[] = []
@@ -12,6 +12,7 @@ it('pauses only human waiting on an arbitrary future channel and resumes the rem
   let outcome = ''
   const pending = transport.inv('future:arbitrary-human-choice').catch(error => { outcome = error.message })
   await vi.advanceTimersByTimeAsync(120_000)
+  vi.setSystemTime(Date.now() + jump)
   const state = (waiting: boolean, generation = transport.generation) => receive({ kind: 'invoke-human-wait', id: 1, generation, waiting })
   state(true)
   await vi.advanceTimersByTimeAsync(900_000)

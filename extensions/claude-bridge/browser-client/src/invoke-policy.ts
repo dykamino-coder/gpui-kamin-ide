@@ -13,7 +13,7 @@ export class InvokeDeadline {
   private ended = false
   constructor(private remaining: number, private readonly expire: () => void) { this.arm() }
   private arm(): void {
-    this.started = Date.now()
+    this.started = performance.now()
     this.timer = setTimeout(() => { this.ended = true; this.expire() }, this.remaining)
     ;(this.timer as unknown as { unref?: () => void }).unref?.()
   }
@@ -22,7 +22,7 @@ export class InvokeDeadline {
     this.waiting = waiting
     if (waiting) {
       clearTimeout(this.timer)
-      this.remaining = Math.max(0, this.remaining - (Date.now() - this.started))
+      this.remaining = Math.max(0, this.remaining - (performance.now() - this.started))
     } else this.arm()
   }
   dispose(): void { this.ended = true; clearTimeout(this.timer) }

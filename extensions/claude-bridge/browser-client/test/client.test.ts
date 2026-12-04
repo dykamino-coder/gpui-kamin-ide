@@ -27,6 +27,25 @@ const options = (host: ReturnType<typeof fakeHost>) => ({
   fileViewIdentity: { get: () => undefined, set: () => {} },
 })
 
+test('human phase frames keep the browser socket and its command alive until the result', async () => {
+  const host = fakeHost()
+  const client = createBridgeClient(options(host))
+  const connected = client.connect()
+  const socket = host.sockets[0]
+  socket.open()
+  await connected
+  try {
+    const created = client.createTab({ cwd: 'site' })
+    const request = socket.sent.find(frame => frame.kind === 'invoke')
+    for (const waiting of [true, false]) {
+      socket.push({ kind: 'invoke-human-wait', id: request.id, generation: request.generation, waiting })
+      assert.equal(socket.readyState, 1, `Human phase ${waiting} must not close the socket`)
+    }
+    socket.push({ kind: 'invoke-reply', id: request.id, generation: request.generation, ok: true, result: 'tab-human' })
+    assert.equal(await created, 'tab-human')
+  } finally { client.disconnect() }
+})
+
 test('connect, sync snapshot, typed sends and event facade use the existing frames', async () => {
   const host = fakeHost()
   const client = createBridgeClient(options(host))

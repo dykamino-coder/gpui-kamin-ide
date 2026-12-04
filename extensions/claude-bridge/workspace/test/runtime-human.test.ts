@@ -43,9 +43,10 @@ for (const human of [false, true]) test(`browser → workspace → host ${human 
   await once(page, 'open')
   const send = (frame: unknown) => page.send(JSON.stringify(frame))
   const generation = 'human-route'
-  for (const id of [1, 2]) send({ kind: 'invoke', id, generation, channel: 'read-clipboard', args: [] })
+  const ids = Array.from({ length: 32 }, (_, index) => index + 1)
+  for (const id of ids) send({ kind: 'invoke', id, generation, channel: 'read-clipboard', args: [] })
   const effects: any[] = []
-  for (const id of [1, 2]) {
+  for (const id of ids) {
     const frame = await waitFrame(frames, events, frame => frame.channel === 'workspace:effect' &&
       !effects.some(effect => effect.id === frame.args[0].id), `clipboard effect ${id}`)
     effects.push(frame.args[0])
@@ -60,14 +61,22 @@ for (const human of [false, true]) test(`browser → workspace → host ${human 
       frame.waiting === false, 'human answer resumes machine time')
   }
   send({ kind: 'invoke-release', id: 1, generation })
-  for (let index = 0; index < effects.length; index++) {
+  await waitFrame(frames, events, frame => frame.channel === 'workspace:effect-cancel' &&
+    frame.args[0] === effects[0].id, 'release closes the owned browser dialog')
+  send({ kind: 'invoke', id: 33, generation, channel: 'read-clipboard', args: [] })
+  const replacement = await waitFrame(frames, events, frame => frame.channel === 'workspace:effect' &&
+    !effects.some(effect => effect.id === frame.args[0].id), 'released effect frees one of 32 slots')
+  send({ kind: 'send', channel: 'workspace:effect-result', args: [replacement.args[0].id, 'replacement'] })
+  const replaced = await waitFrame(frames, events, frame => frame.kind === 'invoke-reply' && frame.id === 33, 'replacement reply')
+  assert.equal(replaced.result, 'replacement')
+  for (let index = 1; index < effects.length; index++) {
     send({ kind: 'send', channel: 'workspace:effect-result', args: [effects[index].id, `clipboard ${index}`] })
   }
   const peer = await waitFrame(frames, events, frame => frame.kind === 'invoke-reply' && frame.id === 2, 'surviving peer reply')
   assert.equal(peer.ok, true)
   assert.equal(peer.result, 'clipboard 1')
-  send({ kind: 'invoke', id: 3, generation, channel: 'get-version', args: [] })
-  await waitFrame(frames, events, frame => frame.kind === 'invoke-reply' && frame.id === 3, 'post-release barrier')
+  send({ kind: 'invoke', id: 34, generation, channel: 'get-version', args: [] })
+  await waitFrame(frames, events, frame => frame.kind === 'invoke-reply' && frame.id === 34, 'post-release barrier')
   assert.equal(page.readyState, WebSocket.OPEN)
   assert.equal(frames.some(frame => frame.kind === 'invoke-reply' && frame.id === 1), false)
 })

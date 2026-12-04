@@ -51,6 +51,9 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   } as ExtensionContext, { persistConnectionToken: false,
     sessionInstructions: cwd => workspaceSessionInstructions(cwd || root),
     hostTraits: { place: WORKSPACE_HOST_PLACE, preview: Boolean(options.environment.preview) } })
+  // The browser workspace has no active editor. Match the native snapshot
+  // contract instead of reporting a missing handler during composer startup.
+  ipcMain.handle('get-editor-selection', () => null)
   const config = host.getConfigStore()
   config.set({ ...config.get(), serverUrl: options.serverUrl, token: options.token, cwd: root })
   let disposed = false

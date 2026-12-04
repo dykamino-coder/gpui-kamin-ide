@@ -7,6 +7,8 @@ export interface InvokeTicket {
   readonly id: number
   deadline?: InvokeDeadline
   bytes: number
+  phase?: Record<string, unknown>
+  deliveringPhase?: Promise<void>
 }
 
 export interface DeferredReply {
@@ -96,6 +98,10 @@ export class DeferredReplies<V extends object> {
     const state = this.byView.get(view)
     if (!state || state.generation !== generation || typeof id !== 'number') return
     return state.slots.get(id)
+  }
+
+  phases(view: V): InvokeTicket[] {
+    return [...(this.byView.get(view)?.slots.values() ?? [])].filter(ticket => ticket.phase)
   }
 
   defer(view: V, entry: DeferredReply): void {
