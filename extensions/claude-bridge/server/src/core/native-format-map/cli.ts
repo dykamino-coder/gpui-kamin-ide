@@ -1,17 +1,21 @@
 import { execFileSync } from 'node:child_process'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { addCorpus } from './corpus.js'
 import { compare, mappingProblems, markdown } from './compare.js'
 import {
   coverageProblems,
   dependencyHash,
+  decisionHashes,
   emptyCoverage,
   engines,
   hash,
   type Engine,
   type Mapping,
   type Snapshot,
+  type Source,
 } from './model.js'
 
 export interface Config {
@@ -34,6 +38,27 @@ export function identityProblems(a: Snapshot, b: Snapshot): string[] {
       )
       .map((key) => `${engine}: client ${key} differs from pinned snapshot`),
   )
+}
+/** Hash production core/shared code; including extra files deliberately over-invalidates. */
+export async function bridgeSources(): Promise<Source[]> {
+  const source = fileURLToPath(new URL('../../', import.meta.url))
+  const sources: Source[] = []
+  const visit = async (relative: string): Promise<void> => {
+    for (const entry of await readdir(join(source, relative), { withFileTypes: true })) {
+      const id = `${relative}/${entry.name}`
+      if (entry.isDirectory()) {
+        if (!['native-format-map', 'fixtures'].includes(entry.name)) await visit(id)
+      } else if (entry.name.endsWith('.ts') && !entry.name.includes('.test.'))
+        sources.push({
+          id,
+          role: 'writer',
+          sha256: hash((await readFile(join(source, id), 'utf8')).replaceAll('\r\n', '\n')),
+        })
+    }
+  }
+  await visit('core')
+  await visit('shared')
+  return sources.sort((a, b) => a.id.localeCompare(b.id))
 }
 export async function capture(config: Config): Promise<Snapshot> {
   const [{ extractClaude }, { extractCodex }, { extractProtobuf }] = await Promise.all([
@@ -64,6 +89,7 @@ export async function capture(config: Config): Promise<Snapshot> {
     schemaVersion: 1,
     extractorVersion: 1,
     image: config.image,
+    bridgeSources: await bridgeSources(),
     coverage: emptyCoverage(),
     engines: {
       claude: extractClaude(claude.bytes, claude.version, claude.fingerprint),
@@ -80,6 +106,7 @@ export async function capture(config: Config): Promise<Snapshot> {
   return snapshot
 }
 export function mappingTemplate(snapshot: Snapshot): Mapping {
+  const directionHash = decisionHashes(snapshot)
   return {
     schemaVersion: 1,
     rows: engines.flatMap((engine) =>
@@ -99,6 +126,7 @@ export function mappingTemplate(snapshot: Snapshot): Mapping {
                 loss: 'Not established. Source declarations do not prove transfer or target replay.',
                 evidence: `See snapshot ${engine}/${id}, its reachable definitions and analysis boundaries. Transfer acceptance is pending.`,
                 reviewedHash: '',
+                basisHash: directionHash(engine, id, target),
               },
             ]),
         ),
@@ -134,7 +162,7 @@ export async function main(argv: string[]): Promise<number> {
     return value
   }
   if (command === 'check') {
-    // Runtime image gate: no parser/dev dependencies or private corpus required.
+    // Explicit diagnostic task, independent of the production Docker build.
     const config = await json<Config>(required('--config')),
       pinned = await json<Snapshot>(required('--check'))
     const problems: string[] = []
@@ -149,7 +177,13 @@ export async function main(argv: string[]): Promise<number> {
       if (hash(await readFile(client.binary)) !== pinned.engines[engine].fingerprint)
         problems.push(`${engine}: client fingerprint differs`)
     }
-    if (options.has('--mapping')) problems.push(...mappingProblems(pinned, await json<Mapping>(required('--mapping'))))
+    if (options.has('--mapping'))
+      problems.push(
+        ...mappingProblems(
+          { ...pinned, bridgeSources: await bridgeSources() },
+          await json<Mapping>(required('--mapping')),
+        ),
+      )
     console.log(JSON.stringify({ seconds: (performance.now() - started) / 1000, problems }))
     return problems.length ? 1 : 0
   }
@@ -204,7 +238,7 @@ export async function main(argv: string[]): Promise<number> {
         problems: report.problems.length,
       }),
     )
-    return report.problems.length ? 1 : 0
+    return report.problems.length || report.stale.length ? 1 : 0
   }
   throw new Error(
     'Usage: native-format-map snapshot --config capture.json --out snapshot.json [--check baseline.json] [--mapping mapping.json] [--mapping-out candidate.json]; diff A.json B.json --mapping mapping.json --out diff.md [--json diff.json] [--capture-before config.json --capture-after config.json]; check --config image.json --check baseline.json [--mapping mapping.json]',

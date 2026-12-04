@@ -101,8 +101,16 @@ export async function addCorpus(snapshot: Snapshot, manifestPath: string): Promi
       // Historical and unknown-origin copies remain supplemental; do not assert current writer fields.
       const prefix = `${file.engine}/${current ? 'current' : 'historical'}/${file.origin}/${tag}`
       const fields: string[] = []
+      const skipped = (prefix: string): void => {
+        const boundary = `Skipped corpus branch: ${prefix || '<record>'} (unknown key or depth limit; key and values omitted)`
+        if (!capture.boundaries.includes(boundary)) capture.boundaries.push(boundary)
+      }
       const paths = (item: unknown, prefix = '', depth = 0): void => {
-        if (!item || typeof item !== 'object' || depth > 12) return
+        if (!item || typeof item !== 'object') return
+        if (depth > 12) {
+          skipped(prefix)
+          return
+        }
         if (Array.isArray(item)) {
           item.forEach((child) => paths(child, `${prefix}[]`, depth + 1))
           return
@@ -112,7 +120,7 @@ export async function addCorpus(snapshot: Snapshot, manifestPath: string): Promi
             const path = prefix ? `${prefix}.${key}` : key
             fields.push(path)
             paths(child, path, depth + 1)
-          }
+          } else skipped(prefix)
       }
       paths(record)
       coverage.observations[prefix] = [...new Set([...(coverage.observations[prefix] ?? []), ...fields])].sort()

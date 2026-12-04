@@ -120,12 +120,6 @@ COPY --chown=bridge:bridge installer/KaminIDE_*_x64-setup.exe* /app/installer/
 
 USER bridge
 
-# Reject client repacks as well as version changes until the native format
-# baseline is refreshed. This gate needs neither accounts nor a private corpus.
-RUN tsx bin/native-format-map.ts check \
-    --config src/core/native-format-map/data/image.json \
-    --check src/core/native-format-map/data/6.3.221.json
-
 ENV NODE_ENV=production
 ENV CLAUDE_PROXY_HOST=0.0.0.0
 ENV CLAUDE_PROXY_PORT=3456

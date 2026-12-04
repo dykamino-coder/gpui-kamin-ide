@@ -40,9 +40,10 @@ npm run native-format-map -- check --config src/core/native-format-map/data/imag
 npm run native-format-map -- diff before.json after.json --mapping mapping.json --out review.md
 ```
 
-The Dockerfile runs the first check: changing/repacking any client without
-refreshing the baseline fails image construction. It checks installed bytes,
-not an environment variable or package manifest. Add `--mapping mapping.json`
+The diagnostic check is explicitly invoked with `npm run native-format-map:check`
+in an inspection environment containing the clients and repository data. Production
+image builds do not run it or include the diagnostic JSON. It checks installed
+bytes, not an environment variable or package manifest. Add `--mapping mapping.json`
 to `check` to enforce the separate translation review gate.
 
 ## Evidence and boundaries
@@ -61,14 +62,18 @@ to `check` to enforce the separate translation review gate.
 - Antigravity: recover full embedded FileDescriptorProto bytes, including options,
   reserved metadata, proto3_optional and unknown wire fields. Keep reachable
   messages/enums, all step enum values and legacy payloads. Compare protobuf
-  fields by number; names/jsonName also affect JSON. Dynamic Any resolution and
+  fields by number; names/jsonName, types and cardinality also affect JSON. Dynamic Any resolution and
   observed unknown fields/enums are separate from static closure. The descriptor
   boundary is inferred from embedded wire framing and validated anchors.
 
 All three adapters feed the same snapshot, corpus, dependency and diff machinery.
 Evidence is `code`, `sample` or `both`. Sample absence is not a removed field.
 Source hashes invalidate dependent translation decisions conservatively, even
-when the changed source also affects unrelated declarations.
+when the changed source also affects unrelated declarations. Direction fingerprints
+include the source closure, the recipient's complete definitions and source hashes,
+and LF-normalized production Bridge core/shared sources (excluding diagnostics,
+fixtures and tests). Recipient reachability
+is conservative until the follow-up transfer audit.
 
 Private corpus manifest (`schemaVersion: 1`, `files: [...]`) entries contain:
 `path`, `engine`, `version` (or `unknown`), `origin` (`native-history`,
@@ -79,6 +84,8 @@ record shape. Scenario labels require collector evidence; the tool cannot prove
 that a label is truthful. Each JSONL line is handled independently; rejected lines
 and files are counted. Unknown tags are retained as diagnostics. Each observed
 copy retains its digest, origin and version; no private path or content is emitted.
+An unknown key or depth limit in a known container emits a skipped-branch boundary
+with its known container path; the private key and value are omitted.
 Only matching-version native-history copies qualify required scenarios:
 `message`, `tool-result`, `tool-error`, `image`, `compression`, `unfinished-call`,
 `reopen`. Historical or unknown-version copies supply supplemental evidence only.
@@ -92,12 +99,17 @@ all decisions currently say `unknown`. The strict gate is intentionally red.
 Optional `transfer.fields` with code evidence annotates fields for the first-page
 review summary; it never supplies a preservation decision or a reviewed hash.
 The summary separates code declarations from sample observations and collapses
-the complete report. Its consumer scope is explicitly partial: unannotated
-changes remain unclassified and all source/dependency invalidations remain red.
+the complete report. It counts manually linked rows and labels all other rows
+“not analyzed”; it does not infer that they are unused by transfer. Strict consumer
+reachability belongs to the follow-up PR. All source/dependency invalidations remain red.
 For each row, review the native fields and reachable definitions against Bridge
 storage, projection and export. Record the Bridge behavior, each receiver's
 `lossless` / `lossy` / `unsupported` outcome, exact losses and code evidence; copy
-the current dependency hash into the row and both receiver `reviewedHash` values.
+the current source `basisHash` into the row's `reviewedHash` and each direction's
+distinct `basisHash` into that receiver's `reviewedHash` after reviewing that
+direction. Generate a fresh candidate against current clients and Bridge code
+before making these decisions. The shipped-table test validates both open and
+confirmed rows; only the separate strict acceptance gate requires every decision.
 Do not mark all rows unsupported merely to make the check green.
 
 The baseline corpus proves only message/tool-result/image for Claude and Codex.

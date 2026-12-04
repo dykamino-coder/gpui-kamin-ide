@@ -66,6 +66,8 @@ export interface Snapshot {
   schemaVersion: 1
   extractorVersion: 1
   image: string
+  /** LF-normalized production Bridge conversion sources, independently of client versions. */
+  bridgeSources?: Source[]
   engines: Record<Engine, Capture>
   coverage: Coverage
 }
@@ -79,7 +81,9 @@ export interface MappingRow {
   bridge: string
   /** Audited consumer fields for report triage; does not approve a translation. */
   transfer?: { fields: string[]; evidence: string }
-  targets: Partial<Record<Engine, { outcome: Outcome; loss: string; evidence: string; reviewedHash: string }>>
+  targets: Partial<
+    Record<Engine, { outcome: Outcome; loss: string; evidence: string; reviewedHash: string; basisHash?: string }>
+  >
 }
 export interface Mapping {
   schemaVersion: 1
@@ -137,6 +141,33 @@ export function emptyCoverage(): Coverage {
     observations: {},
     any: {},
     copies: [],
+  }
+}
+
+/** A recipient's complete declaration set is conservative until target reachability is audited. */
+export function decisionHashes(snapshot: Snapshot): (engine: Engine, root: string, target: Engine) => string {
+  const recipients = Object.fromEntries(
+    engines.map((engine) => [
+      engine,
+      hash(
+        canonical({
+          definitions: Object.fromEntries(
+            Object.entries(snapshot.engines[engine].definitions).map(([id, definition]) => [
+              id,
+              structuralDefinition(definition),
+            ]),
+          ),
+          sources: snapshot.engines[engine].sources,
+        }),
+      ),
+    ]),
+  )
+  const bridge = hash(canonical(snapshot.bridgeSources ?? []))
+  const sources = new Map<string, string>()
+  return (engine, root, target) => {
+    const key = `${engine}/${root}`
+    if (!sources.has(key)) sources.set(key, dependencyHash(snapshot.engines[engine], root))
+    return hash(canonical({ source: sources.get(key), recipient: recipients[target], bridge }))
   }
 }
 export function coverageProblems(snapshot: Snapshot): string[] {

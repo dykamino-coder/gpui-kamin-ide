@@ -2,6 +2,7 @@ import {
   canonical,
   coverageProblems,
   dependencyHash,
+  decisionHashes,
   engines,
   structuralDefinition,
   type Mapping,
@@ -19,6 +20,8 @@ export interface Report {
   changes: Change[]
   transfer: { change: Change; rows: string[]; evidence: string[] }[]
   scopedRows: number
+  unscopedRows: number
+  skippedBranches: string[]
   stale: string[]
   problems: string[]
   directions: { from: string; to: string; outcome: string }[]
@@ -55,10 +58,19 @@ function numberedFields(
   for (const group of Object.values(groups)) group.sort((a, b) => canonical(a).localeCompare(canonical(b)))
   return groups
 }
-export function mappingProblems(snapshot: Snapshot, mapping: Mapping): string[] {
+export function mappingProblems(snapshot: Snapshot, mapping: Mapping, options: { allowOpen?: boolean } = {}): string[] {
   const problems: string[] = []
+  const directionHash = decisionHashes(snapshot)
   const rows = new Map(mapping.rows.map((row) => [`${row.engine}/${row.id}`, row]))
   if (rows.size !== mapping.rows.length) problems.push('duplicate mapping rows')
+  for (const row of mapping.rows) {
+    if (!engines.includes(row.engine) || !snapshot.engines[row.engine].roots.includes(row.id))
+      problems.push(`orphaned mapping: ${row.engine}/${row.id}`)
+    if (
+      Object.keys(row.targets).some((target) => !engines.includes(target as typeof row.engine) || target === row.engine)
+    )
+      problems.push(`invalid target: ${row.engine}/${row.id}`)
+  }
   for (const engine of engines)
     for (const id of snapshot.engines[engine].roots) {
       const row = rows.get(`${engine}/${id}`)
@@ -66,8 +78,7 @@ export function mappingProblems(snapshot: Snapshot, mapping: Mapping): string[] 
         problems.push(`missing mapping: ${engine}/${id}`)
         continue
       }
-      const expectedHash = dependencyHash(snapshot.engines[engine], id)
-      if (row.reviewedHash !== expectedHash)
+      if ((!options.allowOpen || row.reviewedHash) && row.reviewedHash !== dependencyHash(snapshot.engines[engine], id))
         problems.push(`${row.reviewedHash ? 'stale' : 'unreviewed'} mapping: ${engine}/${id}`)
       if (!row.bridge) problems.push(`missing Bridge decision: ${engine}/${id}`)
       for (const target of engines.filter((target) => target !== engine)) {
@@ -78,17 +89,35 @@ export function mappingProblems(snapshot: Snapshot, mapping: Mapping): string[] 
           !['lossless', 'lossy', 'unsupported', 'unknown'].includes(decision.outcome)
         )
           problems.push(`missing target decision: ${engine}/${id}->${target}`)
-        if (decision?.outcome === 'unknown') problems.push(`unresolved target decision: ${engine}/${id}->${target}`)
-        if (decision?.reviewedHash !== expectedHash)
+        if (decision?.outcome === 'unknown' && !options.allowOpen)
+          problems.push(`unresolved target decision: ${engine}/${id}->${target}`)
+        if (decision?.outcome === 'unknown' && decision.reviewedHash)
+          problems.push(`unknown target has approval: ${engine}/${id}->${target}`)
+        if (
+          (!options.allowOpen || decision?.outcome !== 'unknown') &&
+          decision?.reviewedHash !== directionHash(engine, id, target)
+        )
           problems.push(
             `${decision?.reviewedHash ? 'stale' : 'unreviewed'} target decision: ${engine}/${id}->${target}`,
           )
+        if (decision?.outcome !== 'unknown' && !snapshot.bridgeSources?.length)
+          problems.push(`missing Bridge source fingerprint: ${engine}/${id}->${target}`)
       }
     }
   return problems
 }
 export function compare(before: Snapshot, after: Snapshot, mapping: Mapping): Report {
   const changes: Change[] = []
+  changes.push(
+    ...changesAt(
+      'bridge',
+      'source',
+      Object.fromEntries((before.bridgeSources ?? []).map((s) => [s.id, s])),
+      Object.fromEntries((after.bridgeSources ?? []).map((s) => [s.id, s])),
+    ),
+  )
+  const beforeDirection = decisionHashes(before),
+    afterDirection = decisionHashes(after)
   for (const engine of engines) {
     const a = before.engines[engine],
       b = after.engines[engine]
@@ -164,7 +193,19 @@ export function compare(before: Snapshot, after: Snapshot, mapping: Mapping): Re
   const stale = mapping.rows
     .filter((row) => {
       const capture = after.engines[row.engine]
-      return !capture.definitions[row.id] || dependencyHash(capture, row.id) !== (row.reviewedHash || row.basisHash)
+      return (
+        !capture.roots.includes(row.id) ||
+        dependencyHash(capture, row.id) !== (row.reviewedHash || row.basisHash) ||
+        engines
+          .filter((target) => target !== row.engine)
+          .some(
+            (target) =>
+              afterDirection(row.engine, row.id, target) !==
+              (row.targets[target]?.reviewedHash ||
+                row.targets[target]?.basisHash ||
+                beforeDirection(row.engine, row.id, target)),
+          )
+      )
     })
     .map((row) => `${row.engine}/${row.id}`)
   const problems = [
@@ -192,6 +233,12 @@ export function compare(before: Snapshot, after: Snapshot, mapping: Mapping): Re
         : []
     }),
     scopedRows: mapping.rows.filter((row) => row.transfer?.evidence).length,
+    unscopedRows: mapping.rows.filter((row) => !row.transfer?.evidence).length,
+    skippedBranches: engines.flatMap((engine) =>
+      [...new Set([...before.engines[engine].boundaries, ...after.engines[engine].boundaries])]
+        .filter((boundary) => boundary.startsWith('Skipped corpus branch:'))
+        .map((boundary) => `${engine}: ${boundary}`),
+    ),
     stale,
     problems,
     seconds: 0,
@@ -210,7 +257,9 @@ export function compare(before: Snapshot, after: Snapshot, mapping: Mapping): Re
             .map((d) => [
               d.id,
               numberedFields(d.fields, (name, f) =>
-                json ? { name, jsonName: f.jsonName } : (f.wireSignature ?? f.signature),
+                json
+                  ? { name, jsonName: f.jsonName, signature: f.wireSignature ?? f.signature }
+                  : (f.wireSignature ?? f.signature),
               ),
             ]),
         )
@@ -246,7 +295,7 @@ export function markdown(report: Report): string {
   return [
     '# Native history format comparison',
     '',
-    `Full command: ${report.seconds.toFixed(3)} seconds. Verdict: ${report.problems.length ? 'INSUFFICIENT / REVIEW REQUIRED (red)' : 'structural checks passed; transfer remains unverified'}.`,
+    `Full command: ${report.seconds.toFixed(3)} seconds. Verdict: ${report.problems.length || report.stale.length ? 'INSUFFICIENT / REVIEW REQUIRED (red)' : 'structural checks passed; transfer remains unverified'}.`,
     '',
     '## Review summary',
     '',
@@ -263,7 +312,7 @@ export function markdown(report: Report): string {
     '',
     '### Changes to audited conversation-transfer fields',
     '',
-    `Scope: ${report.scopedRows} explicitly annotated mapping rows. This is partial consumer evidence, not a complete transfer audit or approval. Changes outside that scope remain unclassified, not safe. Reachable-definition and source invalidations still apply to every dependent row below.`,
+    `Scope: ${report.scopedRows} manually linked mapping rows; ${report.unscopedRows} rows not analyzed. This is partial consumer evidence, not a complete transfer audit or approval. Changes outside that scope remain unclassified. Strict consumer reachability belongs to the follow-up PR. Reachable-definition and source invalidations still apply to every dependent row below.`,
     '',
     ...table(report.transfer.map((entry) => entry.change)),
     '',
@@ -302,6 +351,10 @@ export function markdown(report: Report): string {
     '',
     ...report.problems.map((p) => `- ${p}`),
     '',
+    '## Skipped corpus structure (keys and values omitted)',
+    '',
+    ...report.skippedBranches.map((branch) => `- ${branch}`),
+    '',
     '</details>',
     '',
     '## Transfer directions',
@@ -315,7 +368,7 @@ export function markdown(report: Report): string {
         `- ${c.engine}: new reads old — ${c.newReadsOld}; rollback — ${c.rollback}; binary — ${c.binary}; JSON — ${c.json}`,
     ),
     '',
-    'Protobuf fields are matched by number. Field names/jsonName affect JSON; number/type/cardinality/oneof affect wire interpretation. Raw descriptor changes require review even when the abbreviated field view is unchanged.',
+    'Protobuf fields are matched by number. JSON checks include names/jsonName, type, cardinality and oneof; wire checks include number/type/cardinality/oneof. Raw descriptor changes require review even when the abbreviated field view is unchanged.',
     '',
   ].join('\n')
 }

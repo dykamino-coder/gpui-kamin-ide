@@ -7,9 +7,10 @@ import { rustDefinitions, rustWriterFunctions } from './codex.js'
 import { extractProtobuf, wire } from './protobuf.js'
 import { addCorpus } from './corpus.js'
 import { compare, mappingProblems, markdown } from './compare.js'
-import { identityProblems, mappingTemplate } from './cli.js'
+import { identityProblems, main, mappingTemplate } from './cli.js'
 import {
   dependencyHash,
+  decisionHashes,
   emptyCoverage,
   engines,
   hash,
@@ -43,6 +44,7 @@ function fixture(): Snapshot {
     schemaVersion: 1,
     extractorVersion: 1,
     image: 'fixture',
+    bridgeSources: [{ id: 'conversation/converter.ts', role: 'writer', sha256: 'original' }],
     coverage: emptyCoverage(),
     engines: { claude: capture(), codex: capture(), antigravity: capture() },
   }
@@ -51,6 +53,7 @@ function fixture(): Snapshot {
 }
 function reviewed(snapshot: Snapshot): Mapping {
   const mapping = mappingTemplate(snapshot)
+  const directionHash = decisionHashes(snapshot)
   for (const row of mapping.rows) {
     row.reviewedHash = dependencyHash(snapshot.engines[row.engine], row.id)
     row.bridge = 'fixture decision'
@@ -59,7 +62,7 @@ function reviewed(snapshot: Snapshot): Mapping {
         outcome: 'unsupported',
         loss: 'fixture unsupported record',
         evidence: 'fixture evidence',
-        reviewedHash: row.reviewedHash,
+        reviewedHash: directionHash(row.engine, row.id, target),
       }
   }
   return mapping
@@ -78,11 +81,11 @@ const block = (n: number, value: string | Buffer) => {
   const bytes = Buffer.from(value)
   return Buffer.concat([vint(n * 8 + 2), vint(bytes.length), bytes])
 }
-function descriptor(fieldName = 'step', number = 1): Buffer {
+function descriptor(fieldName = 'step', number = 1, type = 11, cardinality = 3): Buffer {
   const field = Buffer.concat([
     block(1, fieldName),
     scalar(3, number),
-    scalar(4, 3),
+    scalar(4, cardinality),
     scalar(5, 11),
     block(6, '.fixture.Step'),
     block(10, fieldName),
@@ -99,6 +102,7 @@ function descriptor(fieldName = 'step', number = 1): Buffer {
       2,
       Buffer.concat([block(1, 'type'), scalar(3, 1), scalar(4, 1), scalar(5, 14), block(6, '.fixture.CortexStepType')]),
     ),
+    block(2, Buffer.concat([block(1, 'payload'), scalar(3, 2), scalar(4, 1), scalar(5, type === 11 ? 9 : type)])),
   ])
   const enumeration = Buffer.concat([
     block(1, 'CortexStepType'),
@@ -115,6 +119,15 @@ function descriptor(fieldName = 'step', number = 1): Buffer {
 }
 
 describe('native format extraction and acceptance boundaries', () => {
+  it('keeps diagnostic data and checks out of the production image build', async () => {
+    const dockerfile = await readFile(new URL('../../../Dockerfile', import.meta.url), 'utf8')
+    const ignore = await readFile(new URL('../../../.dockerignore', import.meta.url), 'utf8')
+    const pkg = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8'))
+    expect(dockerfile).not.toContain('native-format-map')
+    expect(ignore).toMatch(/^data$/m)
+    expect(ignore).not.toMatch(/^!.*native-format-map/m)
+    expect(pkg.scripts['native-format-map:check']).toContain(' check ')
+  })
   it('pins a translation candidate for every baseline root without claiming acceptance', async () => {
     const snapshot = JSON.parse(await readFile(new URL('./data/6.3.221.json', import.meta.url), 'utf8')) as Snapshot
     const mapping = JSON.parse(await readFile(new URL('./data/mapping.json', import.meta.url), 'utf8')) as Mapping
@@ -124,14 +137,104 @@ describe('native format extraction and acceptance boundaries', () => {
     expect(ids.size).toBe(mapping.rows.length)
     for (const engine of engines)
       for (const id of snapshot.engines[engine].roots) expect(ids.has(`${engine}/${id}`)).toBe(true)
-    expect(mapping.rows.every((row) => !row.reviewedHash)).toBe(true)
-    expect(
-      mapping.rows.every((row) => Object.values(row.targets).every((target) => target.outcome === 'unknown')),
-    ).toBe(true)
+    expect(mappingProblems(snapshot, mapping, { allowOpen: true })).toEqual([])
     for (const engine of engines) {
       expect(snapshot.engines[engine].fingerprint).toMatch(/^[a-f\d]{64}$/)
       expect(snapshot.engines[engine].roots.length).toBeGreaterThan(0)
     }
+  })
+
+  it('generates open templates while accepting a first confirmed decision in a supplied table', () => {
+    const snapshot = fixture()
+    const template = mappingTemplate(snapshot)
+    expect(template.rows.every((row) => !row.reviewedHash)).toBe(true)
+    expect(
+      template.rows.every((row) => Object.values(row.targets).every((target) => target.outcome === 'unknown')),
+    ).toBe(true)
+    template.rows[0] = reviewed(snapshot).rows[0]!
+    expect(mappingProblems(snapshot, template, { allowOpen: true })).toEqual([])
+  })
+
+  it('invalidates an approved direction when only its recipient or Bridge conversion changes', () => {
+    const before = fixture(),
+      after = structuredClone(before),
+      mapping = reviewed(before)
+    after.engines.antigravity.definitions.Nested!.fields.added = { signature: 'String', refs: [] }
+    expect(compare(before, after, mapping).problems).toContain('stale target decision: claude/Record->antigravity')
+    expect(compare(before, after, mapping).stale).toContain('claude/Record')
+    const bridgeOnly = structuredClone(before)
+    bridgeOnly.bridgeSources = [{ id: 'conversation/converter.ts', role: 'writer', sha256: 'changed' }]
+    expect(mappingProblems(bridgeOnly, mapping)).toContain('stale target decision: claude/Record->codex')
+  })
+
+  it.each(['type', 'cardinality'])('flags protobuf JSON changes to %s without a rename', (change) => {
+    const before = fixture(),
+      after = fixture()
+    before.engines.antigravity = extractProtobuf(descriptor(), '1.0.0', 'a')
+    after.engines.antigravity = extractProtobuf(
+      descriptor('step', 1, change === 'type' ? 12 : 11, change === 'cardinality' ? 1 : 3),
+      '1.0.0',
+      'a',
+    )
+    expect(
+      compare(before, after, reviewed(before)).compatibility.find((c) => c.engine === 'antigravity')?.json,
+    ).toContain('change detected')
+  })
+
+  it('returns red for an orphaned stale mapping even with otherwise usable coverage', async () => {
+    const before = fixture(),
+      after = structuredClone(before),
+      mapping = reviewed(before)
+    delete after.engines.claude.definitions.Record
+    after.engines.claude.roots = []
+    const report = compare(before, after, mapping)
+    expect(report.stale).toContain('claude/Record')
+    expect(markdown(report)).toContain('REVIEW REQUIRED (red)')
+    const directory = await mkdtemp(join(tmpdir(), 'fmtmap1-test-'))
+    for (const [name, data] of Object.entries({ before, after, mapping }))
+      await writeFile(join(directory, `${name}.json`), JSON.stringify(data))
+    expect(
+      await main([
+        'diff',
+        join(directory, 'before.json'),
+        join(directory, 'after.json'),
+        '--mapping',
+        join(directory, 'mapping.json'),
+        '--out',
+        join(directory, 'diff.md'),
+      ]),
+    ).toBe(1)
+  })
+
+  it('reports skipped fresh keys inside known Claude content without publishing private keys or values', async () => {
+    const snapshot = fixture()
+    snapshot.engines.claude.definitions.Record!.fields.content = { signature: 'array', refs: [] }
+    const directory = await mkdtemp(join(tmpdir(), 'fmtmap1-test-'))
+    const content = JSON.stringify({ type: 'user', message: { content: [{ freshPrivateKey: 'PRIVATE_SENTINEL' }] } })
+    await writeFile(join(directory, 'native.jsonl'), content)
+    await writeFile(
+      join(directory, 'manifest.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        files: [
+          {
+            path: 'native.jsonl',
+            engine: 'claude',
+            version: '1.0.0',
+            origin: 'native-history',
+            provenance: 'fixture-native',
+            sha256: hash(content),
+            scenarios: ['message'],
+            format: 'jsonl',
+          },
+        ],
+      }),
+    )
+    await addCorpus(snapshot, join(directory, 'manifest.json'))
+    const output = markdown(compare(snapshot, snapshot, reviewed(snapshot)))
+    expect(output).toContain('Skipped corpus branch: message.content[]')
+    expect(output).not.toContain('freshPrivateKey')
+    expect(output).not.toContain('PRIVATE_SENTINEL')
   })
 
   it('summarizes code separately from observations and only promotes audited transfer fields', () => {

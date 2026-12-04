@@ -2,13 +2,13 @@
 
 Verdict: **INSUFFICIENT / REVIEW REQUIRED**. The image client is unchanged.
 
-Two complete captures and comparison took **57.393 seconds** (repeat: 57.121 s),
-excluding container startup and source/client downloads. There are 425 changes
-and 1059 stale Codex mapping rows (both receivers need explicit review).
-The report below was regenerated with both captures in **98.462 seconds** under
-shared-host load; its structural counts are unchanged. Its first page separates
-sample absence from code changes and lists nine changes across five explicitly
-audited transfer rows. That annotation is partial, not a completed transfer audit.
+Two complete captures and comparison took **57.556 seconds**, excluding container
+startup and source/client downloads. There are 425 changes and 2333 stale mapping
+rows. Direction fingerprints include the recipient's definitions and Bridge
+conversion sources, so Codex changes also invalidate incoming directions.
+The first page separates sample absence from code changes and lists nine changes
+across five manually linked transfer rows; the other 2328 rows are not analyzed.
+That annotation is partial, not a completed transfer audit.
 
 | Change                 | Count |
 | ---------------------- | ----: |
@@ -28,8 +28,8 @@ audited transfer rows. That annotation is partial, not a completed transfer audi
 | type:removed           |     5 |
 
 The 233 observed-field and six observed-type removals reflect unmatched corpus,
-not proven format deletions. Source changes conservatively invalidate all Codex
-root decisions; the report does not claim 1059 independent semantic changes.
+not proven format deletions. Source changes conservatively invalidate dependent
+directions; the report does not claim 2333 independent semantic changes.
 
 The baseline inventory (roots / fields, including enum values) is Claude
 116 / 368, Codex 1059 / 2405, Antigravity 1158 / 6790. Antigravity has 119 step
