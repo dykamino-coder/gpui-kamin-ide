@@ -982,7 +982,11 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       fs.writeFileSync(path.join(own.session.settingsDir, 'fake-child.release'), '')
       await turn
       await expect.poll(() => own.loaded().reloads, { timeout: 20_000 }).toBeGreaterThan(0)
-      expect(own.client.frames.slice(from).filter((f) => f.type === 'session:activity' && !f.isWorking)).toHaveLength(1)
+      // Parent Status(idle) and Stop(fullyIdle) may each publish the same snapshot.
+      const working = own.client.frames.slice(from)
+        .filter((f) => f.type === 'session:activity')
+        .map((f) => f.isWorking)
+      expect(working.filter((value, index) => index === 0 || value !== working[index - 1])).toEqual([true, false])
     } finally {
       own.close()
     }
