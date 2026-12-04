@@ -14,7 +14,7 @@ import {
 } from './session-input-coordinator'
 import { ProgramStatusParser, type ProgramStatus } from './program-status'
 import { CliSubmissions, type CarriedSubmission, type PrepareSubmission } from './cli-submissions'
-import { replayTerminalCommandReceipts, terminalCommandPromptReady } from './terminal-command-receipts'
+import { terminalCommandPromptReady } from './terminal-command-receipts'
 import { CLI_MOD_VERSION, type CliModTransport } from './cli-mod-transport'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import type { TerminalInputScreen } from './terminal-input-screen'
@@ -333,8 +333,8 @@ export class SessionCliControl {
 
   replay(): void {
     this.snapshot()
-    this.submissions?.replay()
-    replayTerminalCommandReceipts(this.session)
+    // Reattach publishes the shared receipt registry once, after control state.
+    // Queue and terminal lifecycles already write their live outcomes there.
     const localIds = replayLocalCommands(this.session)
     // After a server or CLI restart the client may still show receipts this
     // process never saw; list what is tracked so it can stop waiting for them.

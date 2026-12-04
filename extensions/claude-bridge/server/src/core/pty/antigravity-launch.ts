@@ -932,7 +932,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // still loads only cancels that step, the panel stays and takes the message
   // (live turn 12). The message goes on when agy's prompt footer is back.
   const refusalScreen = new CommandRefusalScreen(
-    /^\s*(?:>\s*)?Nothing\s+to\s+compact\s+yet\.?\s*$/,
+    AGY_NOTHING_TO_COMPACT,
     (id) => {
       if (session)
         refuseTerminalCommand(session, 'compact', `Antigravity: ${AGY_NOTHING_TO_COMPACT.toLowerCase()}.`, id)

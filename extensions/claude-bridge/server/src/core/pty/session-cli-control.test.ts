@@ -7,6 +7,13 @@ import { applyDeterministicStatus } from '../hooks/bridge-status-hooks'
 import { TerminalInputScreen } from './terminal-input-screen'
 import { claudeInputGrammar } from './claude-input-grammar'
 import { engineDrivers } from './engine-drivers'
+import { replaySubmissionReceipts } from './submission-receipts'
+import {
+  cancelTerminalCommand,
+  refuseTerminalCommand,
+  settleTerminalCommand,
+  trackTerminalCommand,
+} from './terminal-command-receipts'
 
 function fixture() {
   const frames: any[] = []
@@ -33,6 +40,43 @@ const storedPrompt = (content: string, uuid: string) =>
   ({ type: 'user', uuid, timestamp: new Date().toISOString(), message: { role: 'user', content } }) as any
 
 describe('interactive CLI control', () => {
+  it.each(['queued', 'read', 'committed', 'refused', 'cancelled'] as const)(
+    'replays one authoritative %s receipt per request on every reconnect',
+    (outcome) => {
+      const f = fixture()
+      const id = `reconnect-${outcome}`
+      try {
+        if (outcome === 'queued') {
+          f.mod.onInputState?.('dialog')
+          f.control.submit('question', id)
+        } else if (outcome === 'read') {
+          f.mod.onTurn(null)
+          f.control.submit('question', id)
+          f.control.transcript([storedPrompt('question', 'native-row')])
+        } else {
+          trackTerminalCommand(f.session, id, '/compact', Date.now())
+          if (outcome === 'committed') settleTerminalCommand(f.session, 'compact', 'native-conversation')
+          else if (outcome === 'refused') refuseTerminalCommand(f.session, 'compact', 'Nothing to compact yet', id)
+          else cancelTerminalCommand(f.session, 'compact', id)
+        }
+        const receipt = f.frames.findLast((frame) => frame.id === id)
+        expect(receipt).toBeDefined()
+        for (let reconnect = 0; reconnect < 2; reconnect++) {
+          f.frames.length = 0
+          // The same two operations used by reattachSession, in the same order.
+          f.control.replay()
+          replaySubmissionReceipts(f.session)
+          const replayed = f.frames.filter((frame) => frame.type === 'session:submission' && frame.id === id)
+          expect(replayed).toEqual([{ ...receipt, snapshot: true }])
+          expect(f.frames.findLast((frame) => frame.type === 'session:submission' && frame.id === '')?.known).toContain(
+            id,
+          )
+        }
+      } finally {
+        f.control.close()
+      }
+    },
+  )
   it('holds semantic delivery behind the native selection and releases it once after Esc redraw', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
     const f = fixture()
