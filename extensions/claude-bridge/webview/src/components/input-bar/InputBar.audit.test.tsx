@@ -105,6 +105,23 @@ it('A1 preserves files added during selection lookup and B1 rechecks the live se
   expect(pendingAttachments.peek()).toEqual([file('next.txt')])
 })
 
+it.each(['attachment', 'selection'])('B1 blocks a stale send gate after awaiting %s without intervening edits', async phase => {
+  let ready = true
+  f.port = { ready: () => ready, watch(_id, apply) { apply({ text: '', attachments: [] }); return () => {} }, save() {} }
+  await mount(); await type('unchanged message')
+  let finish!: () => void
+  if (phase === 'attachment') {
+    startDraftOperation(draftOwner(activeTabId.peek()!), 'slow', () => new Promise(resolve => { finish = () => resolve({ attachments: [file('first.txt')] }) }))
+  } else {
+    attachActiveFile.value = true
+    f.selection.mockImplementation(() => new Promise(resolve => { finish = () => resolve(null) }))
+  }
+  await enter()
+  ready = false; finish(); await tick()
+  expect(f.sent).not.toHaveBeenCalled()
+  expect(field().value).toBe('unchanged message')
+})
+
 it('A3 clears the whole projection while B loads; B2 remounts a loaded conflicting draft', async () => {
   const callbacks = new Map<string, (value: WorkspaceDraft) => void>()
   let ready = true
