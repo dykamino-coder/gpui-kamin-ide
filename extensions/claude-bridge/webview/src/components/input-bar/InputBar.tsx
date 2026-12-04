@@ -6,7 +6,7 @@ import { useInputHistory } from '../../hooks/useInputHistory'
 import { useClipboardPaste } from '../../hooks/useClipboardPaste'
 import { useVoiceInput } from '../../hooks/useVoiceInput'
 import { tabPromptReady } from '../../signals/connection'
-import { tabWorking, tabHibernation, setTabHibernation } from '../../signals/ui'
+import { tabWorking, tabHibernation, setTabHibernation, pendingAttachments } from '../../signals/ui'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { sessionBindingPending } from '../../signals/session-binding'
 import { replayProgressByTab } from '../../signals/replay-progress'
@@ -30,6 +30,8 @@ import { showToast } from '../../signals/toasts'
 import { useAutoFocusOnTabSwitch } from './useAutoFocusOnTabSwitch'
 import { useAppendToInputBridge } from './useAppendToInputBridge'
 import { useInputDraft } from './useInputDraft'
+import { captureDraftOwner, draftOperations, draftValue, ownsDraft, waitForDraftOperations } from '../../lib/draft-owner'
+import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
 export function InputBar(): JSX.Element {
   const bridge = useBridge()
@@ -37,18 +39,13 @@ export function InputBar(): JSX.Element {
   const [hasText, setHasText] = useState(false)
 
   const [slashState, slashHandlers] = useSlashAutocomplete()
+  useEscapeLayer(slashState.visible, escapePriority.completion, slashHandlers.hide, () => textareaRef.current)
   const history = useInputHistory()
   const { onPaste } = useClipboardPaste()
   const send = useTabSend(bridge)
 
-  const [voiceState, voiceHandlers] = useVoiceInput((text) => {
-    const el = textareaRef.current
-    if (!el) return
-    el.value = el.value + text
-    el.dispatchEvent(new Event('input', { bubbles: true }))
-    el.focus()
-    setHasText(true)
-  })
+  const [voiceState, voiceHandlers] = useVoiceInput()
+  const sending = useRef(new Set<string>())
 
   // Show voice button when Whisper URL is configured or mic bridge connected
   useEffect(() => {
@@ -91,7 +88,8 @@ export function InputBar(): JSX.Element {
   useAppendToInputBridge(textareaRef, setHasText)
   useAutoFocusOnTabSwitch(tabId ?? undefined, textareaRef)
 
-  const sendMode: SendMode = (isBusy && !hasText) ? 'stop' : 'send'
+  const operations = draftOperations.value.filter(op => op.owner.tabId === tabId && ownsDraft(op.owner))
+  const sendMode: SendMode = (isBusy && !hasText && !pendingAttachments.value.length && !operations.length) ? 'stop' : 'send'
 
   function clearAndReset(): void {
     send.clearInput(textareaRef.current)
@@ -100,15 +98,17 @@ export function InputBar(): JSX.Element {
     setHasText(false)
   }
 
-  function handleButtonClick(): void {
+  function handleButtonClick(): void { void prepareSend().catch(error => {
+    showToast({ type: 'error', title: 'Message delivery', message: error instanceof Error ? error.message : String(error) })
+  }) }
+
+  async function prepareSend(): Promise<void> {
     if (!tabId || tab?.resumeNotFound || atSessionLimit) return
     // Stop must work even while the transcript is still downloading — a resumed
     // session can be mid-generation during that 15-20s window, which is exactly
     // when interrupting matters most. Only SEND is gated below.
     if (sendMode === 'stop') { send.stop(tabId); return }
 
-    const message = send.buildMessage(textareaRef.current)
-    if (!message) return
     // Never send into the gap between "session selected" and "session shown", or
     // while its transcript is still downloading. A reconnecting chat takes the
     // message (the host holds it for the chat's conversation); a disconnected
@@ -119,24 +119,35 @@ export function InputBar(): JSX.Element {
       showToast({ type: 'info', title: 'Message delivery', message: NOT_CONNECTED_WARNING })
       return
     }
-
-    history.push(tabId, message)
-    history.reset(tabId)
-    // The visual queue is handled inside the shared send path (see
-    // `lib/send-message.ts`), so a scripted send queues identically.
-    send.sendToTerminal(tabId, message)
-    clearAndReset()
+    const owner = captureDraftOwner()
+    if (!owner || sending.current.has(tabId)) return
+    sending.current.add(tabId)
+    try {
+      if (!await waitForDraftOperations(owner)) return
+      // A tab switch leaves the prepared draft intact; a later Enter sends it.
+      if (!ownsDraft(owner) || activeTabId.peek() !== tabId) return
+      const snapshot = draftValue(owner)
+      const message = await send.buildMessage(textareaRef.current)
+      if (!message || !ownsDraft(owner) || activeTabId.peek() !== tabId) return
+      if (snapshot !== draftValue(owner)) {
+        showToast({ type: 'info', title: 'Message delivery', message: 'The draft changed while preparing. Press Send again.' })
+        return
+      }
+      history.push(tabId, message)
+      history.reset(tabId)
+      // The visual queue is handled inside the shared send path (see
+      // `lib/send-message.ts`), so a scripted send queues identically.
+      send.sendToTerminal(tabId, message)
+      clearAndReset()
+    } finally { sending.current.delete(tabId) }
   }
 
   function handleKeyDown(e: KeyboardEvent): void {
-    if (slashState.visible) {
+    if (slashState.visible && e.key !== 'Escape') {
       const handled = slashHandlers.onKeyDown(e)
       if (handled) {
         e.preventDefault()
-        // Stop Esc from reaching the document-level handler in App.tsx —
-        // inside a visible autocomplete Esc means "dismiss", not "cancel
-        // CLI task". Without stopPropagation, both fire and we'd interrupt
-        // the running agent whenever the user cancels completion.
+        // Completion owns the key used to select or navigate its entries.
         e.stopPropagation()
         if (e.key === 'Tab' || e.key === 'Enter') {
           const cmd = slashHandlers.applySelected()
@@ -224,6 +235,13 @@ export function InputBar(): JSX.Element {
       <ActiveFileStatusBar />
       <div class="input-wrapper">
         <AttachmentsArea />
+        {operations.length > 0 && <div role="status" class="draft-operations">
+          {operations.map(op => <div key={op.id}>
+            <span>{op.label}: {op.status === 'failed' ? op.error : 'Preparing…'}</span>
+            {op.status === 'failed' && <button type="button" onClick={op.retry}>Retry</button>}
+            <button type="button" onClick={op.discard}>Discard</button>
+          </div>)}
+        </div>}
         <div class="input-textarea-row">
           <AttachButton />
           <VoiceButton voiceState={voiceState} onToggle={voiceHandlers.toggle} />

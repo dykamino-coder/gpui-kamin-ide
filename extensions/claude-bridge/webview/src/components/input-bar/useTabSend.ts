@@ -5,22 +5,25 @@
 
 import type { KaminBridgeApi } from '../../../shared/types'
 import { pendingAttachments as attachSignal } from '../../signals/ui'
-import { activeSelection, attachActiveFile } from '../../signals/file-viewer'
+import { activeSelectionByTab, attachActiveFile } from '../../signals/file-viewer'
+import { activeTabId } from '../../signals/tabs'
 import { abortStreamingForTab } from '../../signals/jsonl'
 import { sendMessageToTab } from '../../lib/send-message'
 
 export interface TabSendHandle {
-  buildMessage: (textarea: HTMLTextAreaElement | null) => string | null
+  buildMessage: (textarea: HTMLTextAreaElement | null) => Promise<string | null>
   sendToTerminal: (tabId: string, message: string) => void
   stop: (tabId: string) => void
   clearInput: (textarea: HTMLTextAreaElement | null) => void
 }
 
 export function useTabSend(bridge: KaminBridgeApi): TabSendHandle {
-  function buildMessage(el: HTMLTextAreaElement | null): string | null {
+  async function buildMessage(el: HTMLTextAreaElement | null): Promise<string | null> {
     if (!el) return null
     const text = el.value
     const attachments = attachSignal.value
+    const tabId = activeTabId.peek()
+    const localSelection = tabId ? activeSelectionByTab.peek().get(tabId) : null
     // When the auto-attach switch is on, append a single fenced JSON
     // block describing the editor context. The semantics of the
     // `editor-context` tag — what each field means and how the agent
@@ -29,7 +32,7 @@ export function useTabSend(bridge: KaminBridgeApi): TabSendHandle {
     // per-message header anymore.
     let fileContext = ''
     if (attachActiveFile.value) {
-      const sel = activeSelection.value
+      const sel = await bridge.getEditorSelection() ?? localSelection
       if (sel) {
         const payload = {
           openedFile: sel.path,

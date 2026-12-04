@@ -1,5 +1,6 @@
 import type { ComponentChildren, JSX } from 'preact'
 import { useEffect, useRef } from 'preact/hooks'
+import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
 interface Props {
   open: boolean
@@ -33,6 +34,12 @@ function returnTarget(before: Element | null): HTMLElement | null {
  *  where it was (the chat input), so typing goes on after a pick. */
 export function MenuKeys({ open, onExpand, children }: Props): JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
+  useEscapeLayer(open, escapePriority.submenu, () => {
+    const row = ref.current?.querySelector<HTMLElement>('[data-menu-row][aria-expanded="true"]')
+    if (!row) return false
+    onExpand(null)
+    row.focus({ preventScroll: true })
+  }, () => ref.current)
 
   useEffect(() => {
     if (!open) return
@@ -90,10 +97,9 @@ export function MenuKeys({ open, onExpand, children }: Props): JSX.Element {
       target?.focus()
     } else if (event.key === 'Enter' || event.key === ' ') {
       active.click()
-    } else if (event.key === 'ArrowLeft' || event.key === 'Escape') {
+    } else if (event.key === 'ArrowLeft') {
       onExpand(null)
       owner.focus()
-      // Esc leaves the submenu only, not the whole menu.
       event.stopPropagation()
     } else return
     event.preventDefault()
