@@ -1,3 +1,9 @@
+import {
+  beginSubmissionDelivery,
+  publishSubmission,
+  registerSubmission,
+  replaySubmissionReceipt,
+} from './submission-receipts'
 // ============================================================================
 // PTY Session I/O — input/output buffering, debounce, startup auto-responder
 // ============================================================================
@@ -271,11 +277,12 @@ export function writeInputToSession(session: PtySession, data: string): boolean 
  *   3. A hard ceiling of 2000ms guarantees an eventual Enter if no echo arrives.
  *      Raw input and additional submissions stay serialized around this unit.
  */
-export function submitTextToSession(session: PtySession, text: string, submissionId?: string): void {
+export function submitTextToSession(session: PtySession, text: string, submissionId?: string, context?: unknown): void {
+  if (submissionId) registerSubmission(session, submissionId, text, context)
   if (session.state !== 'running') {
     // Without a receipt the client keeps its optimistic Queued bubble forever.
     if (submissionId)
-      sendToClient(session.ws, {
+      publishSubmission(session, {
         type: 'session:submission',
         sessionId: session.id,
         id: submissionId,
@@ -289,7 +296,7 @@ export function submitTextToSession(session: PtySession, text: string, submissio
     return
   }
   session.lastActivityAt = new Date()
-  if (submissionId && sessionCliControl(session)?.replaySubmission(submissionId)) return
+  if (submissionId && replaySubmissionReceipt(session, submissionId)) return
   if (localCommandResponse(session, text, submissionId)) {
     // The optimistic composer hid readiness, but no line reached this CLI.
     // Reassert the driver's current state, including a busy turn or dialog.
@@ -304,6 +311,7 @@ export function submitTextToSession(session: PtySession, text: string, submissio
   }
   // A local status read consumes neither a turn nor its pending handoff.
   if (session.agentInput?.showStatus && text.trim() === '/status') {
+    if (submissionId) beginSubmissionDelivery(session, submissionId)
     session.agentInput.showStatus(text, submissionId)
     return
   }
@@ -396,6 +404,7 @@ function deliverText(
 ): void {
   if (session.state !== 'running') return submitTextToSession(session, text, submissionId)
   if (session.agentInput) {
+    if (submissionId) beginSubmissionDelivery(session, submissionId)
     const prepared = prepare()
     session.agentInput.submit(prepared.text, submissionId, text, prepared.accepted)
     return
@@ -405,7 +414,7 @@ function deliverText(
   // the client warns only when delivery fell back for another reason.
   if (submissionId) {
     const createdAt = Date.now()
-    sendToClient(session.ws, {
+    publishSubmission(session, {
       type: 'session:submission',
       sessionId: session.id,
       id: submissionId,
@@ -418,7 +427,7 @@ function deliverText(
   }
   const cancelled = () => {
     if (submissionId)
-      sendToClient(session.ws, {
+      publishSubmission(session, {
         type: 'session:submission',
         sessionId: session.id,
         id: submissionId,
@@ -444,7 +453,7 @@ function deliverText(
         (sent) => {
           if (sent && submissionId) trackTerminalCommand(session, submissionId, text, Date.now())
           if (submissionId && (!sent || !sessionStartCommand(text, session)))
-            sendToClient(session.ws, {
+            publishSubmission(session, {
               type: 'session:submission',
               sessionId: session.id,
               id: submissionId,

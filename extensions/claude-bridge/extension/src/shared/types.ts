@@ -1102,7 +1102,20 @@ export interface KaminBridgeApi {
 }
 
 
+/** Immutable owner and ordered attachment manifest accepted with a submission. */
+export interface SubmissionContext {
+  owner: { scope: string; tabId: string; generation: number }
+  attachments: Array<{ id: string; path: string; name?: string; ownership: 'managed' | 'user' }>
+}
+export interface SubmissionRestore extends SubmissionContext {
+  operationId: string
+  submissionId: string
+  text: string
+}
+
 export interface SubmissionUpdate {
+  /** Stable rejected-send restoration operation; the host commits it atomically. */
+  restore?: SubmissionRestore
   /** Addressed action refusal; never changes the delivery outcome. */
   actionRejected?: boolean
   localResponseTitle?: string
@@ -1113,6 +1126,7 @@ export interface SubmissionUpdate {
   dialogEpoch?: string
   /** Local transport refused this prompt before sending it; restore its draft. */
   rejected?: boolean
+  committed?: boolean
   id: string
   text?: string
   state?: 'queued' | 'sending' | 'native' | 'read' | 'cancelled' | 'uncertain' | 'fallback'

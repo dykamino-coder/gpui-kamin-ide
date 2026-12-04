@@ -1,3 +1,4 @@
+import { submissionReceiptIds } from './submission-receipts'
 // Main-turn lifecycle and terminal status share one precedence decision.
 import type { PtySession } from './types'
 import { sendToClient, writeInputToSession } from './session-io'
@@ -301,7 +302,7 @@ export class SessionCliControl {
       type: 'session:submission',
       sessionId: this.session.id,
       id: '',
-      known: [...(this.submissions?.ids() ?? []), ...localIds],
+      known: [...new Set([...(this.submissions?.ids() ?? []), ...localIds, ...submissionReceiptIds(this.session)])],
     })
   }
 

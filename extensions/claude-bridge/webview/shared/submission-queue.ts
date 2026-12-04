@@ -1,6 +1,19 @@
 import { withoutBridgeContext } from './bridge-context.js'
 
+/** Immutable owner and ordered attachment manifest accepted with a submission. */
+export interface SubmissionContext {
+  owner: { scope: string; tabId: string; generation: number }
+  attachments: Array<{ id: string; path: string; name?: string; ownership: 'managed' | 'user' }>
+}
+export interface SubmissionRestore extends SubmissionContext {
+  operationId: string
+  submissionId: string
+  text: string
+}
+
 export interface SubmissionUpdate {
+  /** Stable rejected-send restoration operation; the host commits it atomically. */
+  restore?: SubmissionRestore
   /** Local CLI output, without a model turn or terminal panel. */
   actionRejected?: boolean
   localResponse?: string

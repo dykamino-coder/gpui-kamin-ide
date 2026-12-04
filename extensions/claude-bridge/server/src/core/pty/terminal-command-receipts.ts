@@ -5,7 +5,7 @@
 // SessionStart hook is the correlated signal: its source names what ran and
 // its session_id names the conversation it now runs.
 import type { PtySession } from './types'
-import { sendToClient } from './session-io'
+import { publishSubmission } from './submission-receipts'
 import { parseTerminalCommand } from '../../shared/terminal-command'
 import { engineDriver } from './engine-drivers'
 
@@ -149,7 +149,7 @@ function remember(session: PtySession, receipt: Record<string, unknown>): void {
   done.push(receipt)
   if (done.length > MAX_SETTLED) done.shift()
   settled.set(session, done)
-  sendToClient(session.ws, receipt)
+  publishSubmission(session, receipt)
 }
 
 /** Only fresh CLI reports call this; replaying a cached status must not reject. */
@@ -175,5 +175,5 @@ export function closeTerminalCommands(session: PtySession): void {
 
 /** Reattach: a client that missed a completion still learns it. */
 export function replayTerminalCommandReceipts(session: PtySession): void {
-  for (const receipt of settled.get(session) ?? []) sendToClient(session.ws, { ...receipt, sessionId: session.id })
+  for (const receipt of settled.get(session) ?? []) publishSubmission(session, { ...receipt, sessionId: session.id })
 }

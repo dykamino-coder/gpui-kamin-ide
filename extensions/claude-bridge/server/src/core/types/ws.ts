@@ -66,6 +66,7 @@ export interface WsMsgSessionSubmitText {
   type: 'session:submitText'
   data: string
   submissionId?: string
+  submissionContext?: import('./submission').SubmissionContext
 }
 
 export interface WsMsgSessionResize {

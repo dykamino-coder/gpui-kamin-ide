@@ -7,6 +7,7 @@ import {
   sessionInputAllowed,
 } from './session-input-coordinator'
 import { sendToClient } from './session-io'
+import { publishSubmission } from './submission-receipts'
 import { normalizePrompt, promptRow, storesPrompt } from './transcript-prompts'
 import {
   closeTerminalCommands,
@@ -138,7 +139,7 @@ export class CliSubmissions {
 
   private emit(item: Submission): void {
     if (this.retired) return
-    sendToClient(this.session.ws, {
+    publishSubmission(this.session, {
       type: 'session:submission',
       sessionId: this.session.id,
       id: item.id,

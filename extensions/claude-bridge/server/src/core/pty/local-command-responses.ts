@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import type { PtySession } from './types'
 import { engineDriver } from './engine-drivers'
-import { sendToClient } from './session-io'
+import { publishSubmission } from './submission-receipts'
 
 interface LocalReceipt {
   id: string
@@ -19,7 +19,7 @@ const sources = new WeakMap<PtySession, Map<object, Promise<string | undefined>>
 const terminalOnly = 'This command is available only in the terminal. Open the terminal to use it.'
 
 function emit(session: PtySession, receipt: LocalReceipt): void {
-  sendToClient(session.ws, { type: 'session:submission', sessionId: session.id, ...receipt })
+  publishSubmission(session, { type: 'session:submission', sessionId: session.id, ...receipt })
 }
 
 /** True also while the source is pending: duplicate IDs never run it twice. */
