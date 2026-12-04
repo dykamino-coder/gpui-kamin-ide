@@ -43,7 +43,6 @@ export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
   const [visible, setVisible] = useState(false)
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
-  const audioChunksRef = useRef<BlobPart[]>([])
   const recordingModeRef = useRef<'chromium' | null>(null)
   const timerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const maxDurationRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -151,14 +150,14 @@ export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
               const mimeType = getSupportedMimeType()
               const mr = new MediaRecorder(stream, mimeType ? { mimeType, audioBitsPerSecond: 16000 } : {})
               recordingModeRef.current = 'chromium'
-              audioChunksRef.current = []
+              const audioChunks: BlobPart[] = []
               let rejectAborted: () => void = () => {}
               const result = new Promise<Blob>((resolve, reject) => {
-                mr.ondataavailable = event => audioChunksRef.current.push(event.data)
+                mr.ondataavailable = event => audioChunks.push(event.data)
                 mr.onerror = () => reject(new Error('Microphone recording failed'))
                 rejectAborted = () => reject(signal.reason)
                 signal.addEventListener('abort', rejectAborted, { once: true })
-                mr.onstop = () => resolve(new Blob(audioChunksRef.current, { type: mr.mimeType || 'audio/webm' }))
+                mr.onstop = () => resolve(new Blob(audioChunks, { type: mr.mimeType || 'audio/webm' }))
               })
               mediaRecorderRef.current = mr
               mr.start()
@@ -179,7 +178,10 @@ export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
         signal.throwIfAborted()
         if (result.error) throw new Error(result.error)
         return { text: sanitize(result.text || '') }
-      } finally { signal.removeEventListener('abort', abort); stopTimer(); updateState('idle') }
+      } finally {
+        signal.removeEventListener('abort', abort)
+        if (operation.current?.id === _id) { stopTimer(); updateState('idle') }
+      }
     })
   }
 
