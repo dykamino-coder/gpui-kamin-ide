@@ -66,7 +66,7 @@ test('zero-page FilePanel recovery retains chat mapping, order, active editor, c
   assert.deepEqual(snapshot(fresh).panel, closed)
   assert.deepEqual(snapshot(fresh).files, [join(f.root, 'a.txt')])
   assert.equal(await readFile(join(f.root, 'a.txt'), 'utf8'), 'disk bytes')
-  assert.deepEqual(f.forwarded.map(frame => frame.channel), ['workspace:sync', 'workspace:sync', 'workspace:sync'])
+  assert.deepEqual(f.forwarded.map(frame => 'channel' in frame && frame.channel), ['workspace:sync', 'workspace:sync', 'workspace:sync'])
 })
 
 test('concurrent pages clone independent controls; invalid frames preserve the previous host state', async t => {

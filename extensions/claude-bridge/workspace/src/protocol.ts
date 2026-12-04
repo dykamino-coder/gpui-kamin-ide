@@ -23,7 +23,20 @@ export interface DiagnosticFrame {
   stage: string
 }
 
-export type ClientFrame = InvokeFrame | SendFrame | DiagnosticFrame
+export interface ReleaseFrame {
+  kind: 'invoke-release'
+  id: number
+  generation: string
+}
+
+/** Internal environment-to-host control; not accepted from the socket parser. */
+export interface HumanWaitFrame {
+  kind: 'invoke-human-wait'
+  id: number
+  generation: string
+  waiting: boolean
+}
+export type ClientFrame = InvokeFrame | SendFrame | DiagnosticFrame | ReleaseFrame | HumanWaitFrame
 export type HostFrame = Record<string, unknown>
 
 export interface ClientView {
@@ -46,6 +59,11 @@ export function parseClientFrame(raw: string): ClientFrame {
   const frame: unknown = JSON.parse(raw)
   if (!frame || typeof frame !== 'object' || Array.isArray(frame)) throw new Error('Invalid frame')
   const f = frame as Record<string, unknown>
+  if (f.kind === 'invoke-release') {
+    if (!Number.isSafeInteger(f.id) || (f.id as number) < 1 ||
+      typeof f.generation !== 'string' || !f.generation || f.generation.length > 128) throw new Error('Invalid request identity')
+    return f as unknown as ReleaseFrame
+  }
   if (f.kind === 'invoke-diagnostic') {
     if (!['renderer-sent', 'renderer-received', 'renderer-duplicate', 'renderer-unknown',
       'renderer-other-document', 'renderer-ended', 'renderer-send-threw'].includes(String(f.stage)) ||

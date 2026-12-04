@@ -112,6 +112,6 @@ describe('INC-2026-0080 delivery budget', () => {
     expect(frame.result.isError).toBe(true)
     m.internal.dispatchMessage({ type: 'mcp:result-ack', sessionId: 's', requestId: 'r', accepted: true })
     await vi.waitFor(() => expect(m.manager.hasPendingMcp('r')).toBe(false))
-    expect(m.publish.mock.calls.find(call => call[2]?.status === 'completed')?.[2].result).toEqual(frame.result)
+    expect(m.publish.mock.calls.find(call => call[2]?.status === 'failed')?.[2].result).toEqual(frame.result)
   })
 })

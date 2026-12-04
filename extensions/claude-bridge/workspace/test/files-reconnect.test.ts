@@ -57,7 +57,7 @@ test('host file watches survive zero sockets; re-attach refreshes snapshots with
   assert.equal((await reopened.reply('file-viewer:read', path)).ok, false)
   // Only explicit initial invokes mutated disk; sync delegates just a read
   // snapshot request to the shared host, never a recorded write or rename.
-  assert.deepEqual(f.forwarded.map(frame => frame.channel), ['workspace:sync', 'workspace:sync'])
+  assert.deepEqual(f.forwarded.map(frame => 'channel' in frame && frame.channel), ['workspace:sync', 'workspace:sync'])
   const nextFile = reopened.next('file-viewer:external-change', value => value.content === 'after reopen')
   const nextTree = reopened.next('file-tree:change', value => value.changedPath === join(f.root, 'later.txt'))
   await writeFile(join(f.root, 'atomic'), 'after reopen')

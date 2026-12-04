@@ -1,6 +1,7 @@
 import fsp from 'node:fs/promises'
 import { resolveToolPath } from '../../utils/working-directory'
 import type { ToolCallContext } from '../executor'
+import { errorResult } from '../tool-result'
 
 export type McpResult = { content: Array<{ type: string; text: string }> }
 
@@ -19,10 +20,6 @@ async function readNotebookCapped(path: string): Promise<string> {
 
 function textResult(text: string): McpResult {
   return { content: [{ type: 'text', text }] }
-}
-
-function errorResult(message: string): McpResult {
-  return { content: [{ type: 'text', text: `Error: ${message}` }] }
 }
 
 interface NotebookCell {

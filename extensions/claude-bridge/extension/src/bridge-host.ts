@@ -10,7 +10,8 @@ import { mcpStartup } from './main/mcp/startup'
 import * as vscode from "vscode"
 import path from "node:path"
 import { ResyncTracker } from "./resync-tracker"
-import { DeferredReplies, type DeferredReply } from "./deferred-replies"
+import { DeferredReplies, type InvokeTicket } from "./deferred-replies"
+import { withHumanWait } from './human-interaction'
 import type { BrowserWindow, WebContents } from "@kaminide/host-compat"
 import { ipcMain } from "@kaminide/host-compat"
 import { TabManager } from "./main/tab-manager"
@@ -47,9 +48,11 @@ import { initBridgeState } from './main/bridge-state'
 import type { AgentEngine } from './shared/types'
 
 interface InboundMessage {
-  kind: "invoke" | "send" | "invoke-diagnostic"
+  kind: "invoke" | "send" | "invoke-diagnostic" | "invoke-release" | "invoke-human-wait"
+  waiting?: boolean
   id?: number
   generation?: string
+  stage?: string
   channel: string
   args?: unknown[]
 }
@@ -453,17 +456,35 @@ export class BridgeHost {
   /** Send the invoke replies this view refused while it was hidden, oldest
    *  first. A reply the view still refuses stays held for the next reveal. */
   async flushDeferredReplies(webview: vscode.Webview): Promise<void> {
+    for (const ticket of this.deferredReplies.phases(webview)) await this.deliverPhase(webview, ticket)
     const pending = this.deferredReplies.take(webview)
     for (let i = 0; i < pending.length; i++) {
+      if (!this.deferredReplies.isCurrent(webview, pending[i].ticket)) continue
       let accepted = false
       try { accepted = await webview.postMessage(pending[i].frame) } catch { /* view gone: nothing to keep */ }
       pending[i].flushed(accepted)
+      if (!this.deferredReplies.isCurrent(webview, pending[i].ticket)) continue
       if (!accepted) {
         // `i` was refused again (hidden once more): keep it and the rest.
         this.deferredReplies.restore(webview, pending.slice(i))
         return
       }
+      this.deferredReplies.release(webview, pending[i].ticket)
     }
+  }
+
+  private async deliverPhase(view: vscode.Webview, ticket: InvokeTicket): Promise<void> {
+    if (ticket.deliveringPhase) return ticket.deliveringPhase
+    ticket.deliveringPhase = (async () => {
+      while (ticket.phase && this.deferredReplies.isCurrent(view, ticket)) {
+        const phase = ticket.phase
+        let accepted = false
+        try { accepted = await view.postMessage(phase) } catch { /* retain until the next delivery */ }
+        if (!accepted) return
+        if (ticket.phase === phase) ticket.phase = undefined
+      }
+    })()
+    try { await ticket.deliveringPhase } finally { ticket.deliveringPhase = undefined }
   }
 
   /** Read-only view of the external-MCP manager — for the status-bar
@@ -483,7 +504,10 @@ export class BridgeHost {
     this.mcpManager.dispose()
     void pluginLspManager.restart()
     unregisterShimWindow(this.sink)
-    for (const view of this.webviews) this.invokeDiagnostics.detach(view)
+    for (const view of this.webviews) {
+      this.invokeDiagnostics.detach(view)
+      this.deferredReplies.forget(view)
+    }
     this.webviews.clear()
   }
 
@@ -521,14 +545,24 @@ export class BridgeHost {
     }
   }
 
-  private deferReply(source: vscode.Webview, entry: DeferredReply): void {
-    const evicted = this.deferredReplies.defer(source, entry)
-    // The cap is only a guard; an evicted reply is reported, never silent.
-    if (evicted) { console.warn("[claude-bridge] deferred invoke replies over the cap; oldest dropped"); evicted.flushed(false) }
-  }
-
   private async onMessage(msg: InboundMessage, source: vscode.Webview): Promise<void> {
+    if (msg?.kind === 'invoke-human-wait') {
+      const ticket = this.deferredReplies.request(source, msg.generation, msg.id)
+      if (ticket && typeof msg.waiting === 'boolean') {
+        ticket.deadline?.human(msg.waiting)
+        ticket.phase = { kind: msg.kind, id: msg.id, generation: msg.generation, waiting: msg.waiting }
+        await this.deliverPhase(source, ticket)
+      }
+      return
+    }
+    if (msg?.kind === 'invoke-release') {
+      this.deferredReplies.releaseRequest(source, msg.generation, msg.id)
+      return
+    }
     if (msg?.kind === 'invoke-diagnostic') {
+      if (msg.stage === 'renderer-sent' || msg.stage === 'renderer-ended') {
+        this.deferredReplies.observe(source, msg.generation, msg.stage === 'renderer-ended')
+      }
       this.invokeDiagnostics.renderer(source, msg)
       return
     }
@@ -542,28 +576,39 @@ export class BridgeHost {
 
     if (msg.kind === "invoke") {
       const trace = this.invokeDiagnostics.begin(source, msg.id, msg.channel, msg.generation)
+      const ticket = this.deferredReplies.reserve(source, msg.generation, msg.id)
+      if (!ticket) {
+        await trace.reply(() => source.postMessage({ kind: 'invoke-reply', id: msg.id, generation: msg.generation,
+          ok: false, errorCode: 'INVOKE_CAPACITY', error: 'Invoke rejected before execution: document, request ID or capacity unavailable' }))
+        return
+      }
       const reply = async (frame: Record<string, unknown>): Promise<void> => {
+        if (!this.deferredReplies.isCurrent(source, ticket)) return
         const full = { kind: "invoke-reply", id: msg.id, generation: msg.generation, ...frame }
         const outcome = await trace.reply(() => source.postMessage(full))
         // Refused by a hidden view: the requesting page is alive and waits for
         // this answer, so hold it until the view is shown (see DeferredReplies).
-        if (outcome === "refused") this.deferReply(source, { frame: full, flushed: trace.deferred() })
+        if (outcome === "refused") this.deferredReplies.defer(source, { ticket, frame: full, flushed: trace.deferred() })
+        else this.deferredReplies.release(source, ticket)
+      }
+      if (!ipcMain.hasHandler(msg.channel)) {
+        trace.handler('unregistered')
+        await reply({ ok: false, errorCode: 'UNSUPPORTED_CHANNEL', error: `Unsupported invoke channel: ${msg.channel}` })
+        return
       }
       try {
-        const result = await ipcMain.invokeHandler(msg.channel, this.event, ...args)
-        trace.handler('resolved')
-        await reply({ ok: true, result })
+        await withHumanWait(waiting => {
+          if (!this.deferredReplies.isCurrent(source, ticket)) return
+          void this.onMessage({ ...msg, kind: 'invoke-human-wait', waiting }, source)
+            .catch(error => console.error('[BridgeHost] Could not deliver human-wait state', error))
+        }, async () => {
+          const result = await ipcMain.invokeHandler(msg.channel, this.event, ...args)
+          trace.handler('resolved')
+          await reply({ ok: true, result })
+        })
       } catch (err) {
-        // Unimplemented channels (peripheral panels not yet ported) resolve to
-        // null rather than rejecting, so the renderer degrades gracefully.
-        if (!ipcMain.hasHandler(msg.channel)) {
-          trace.handler('unregistered')
-          console.warn('[claude-bridge] unimplemented invoke channel (see incident channelRef)')
-          await reply({ ok: true, result: null })
-        } else {
-          trace.handler('rejected')
-          await reply({ ok: false, error: err instanceof Error ? err.message : String(err) })
-        }
+        trace.handler('rejected')
+        await reply({ ok: false, error: err instanceof Error ? err.message : String(err) })
       }
     }
   }
