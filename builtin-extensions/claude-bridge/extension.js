@@ -40966,11 +40966,26 @@ async function lspDiagnostics(input, context) {
   });
   return textResult7(lines.join("\n"));
 }
-async function execCmd(command, ...args) {
-  return Promise.race([
-    vscode3.commands.executeCommand(command, ...args),
-    new Promise((resolve) => setTimeout(() => resolve(void 0), LSP_TIMEOUT_MS))
-  ]);
+async function queryProviders(providers) {
+  const errors = [];
+  for (const provider of providers) {
+    let timer;
+    try {
+      const values = await Promise.race([provider(), new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("LSP provider timed out after 15 seconds")), LSP_TIMEOUT_MS);
+      })]);
+      if (values?.length) return { values, errors: [] };
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : String(error));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { values: [], errors };
+}
+function queryResult({ values, errors }, empty, format) {
+  if (values.length) return textResult7(format(values));
+  return errors.length ? errorResult2(errors.join("\n")) : textResult7(empty);
 }
 function hoverText(contents) {
   const values = Array.isArray(contents) ? contents : [contents];
@@ -40986,26 +41001,22 @@ async function lspHover(input, context) {
   const line = parseLine(input), character = parseChar(input);
   const uri = vscode3.Uri.file(file);
   const pos = new vscode3.Position(line, character);
-  try {
-    const pluginResults = await pluginLspManager.request(file, "textDocument/hover", { position: { line, character } }, context?.tabId);
-    const pluginBody = pluginResults.map((result) => hoverText(result?.contents)).filter(Boolean).join("\n\n");
-    if (pluginBody) return textResult7(`Hover at ${file}:${line + 1}:${character + 1}
+  const result = await queryProviders([
+    async () => (await pluginLspManager.request(file, "textDocument/hover", { position: { line, character } }, context?.tabId)).map((result2) => hoverText(result2?.contents)).filter((value) => value.trim()),
+    async () => (await vscode3.commands.executeCommand("vscode.executeHoverProvider", uri, pos) ?? []).map((result2) => hoverText(result2.contents)).filter((value) => value.trim())
+  ]);
+  return queryResult(
+    result,
+    `No hover information found for ${file}.`,
+    (values) => `Hover at ${file}:${line + 1}:${character + 1}
 
-${pluginBody}`);
-  } catch {
-  }
-  const hovers = await execCmd("vscode.executeHoverProvider", uri, pos);
-  if (!hovers || hovers.length === 0) return errorResult2(NO_SERVER);
-  const body = hovers.map((h) => (h.contents ?? []).join("\n")).filter(Boolean).join("\n\n");
-  if (!body.trim()) return errorResult2(NO_SERVER);
-  return textResult7(`Hover at ${file}:${line + 1}:${character + 1}
-
-${body}`);
+${values.join("\n\n")}`
+  );
 }
 async function locations(command, file, line, character) {
   const uri = vscode3.Uri.file(file);
   const pos = new vscode3.Position(line, character);
-  return await execCmd(command, uri, pos) ?? [];
+  return await vscode3.commands.executeCommand(command, uri, pos) ?? [];
 }
 function formatLocations(locs) {
   return locs.map((l) => `${l.uri}:${(l.range?.startLine ?? 0) + 1}:${(l.range?.startChar ?? 0) + 1}`).join("\n");
@@ -41044,32 +41055,26 @@ async function lspDefinition(input, context) {
   const file = requireAbsolutePath(input);
   if (!file) return errorResult2("file must be an absolute path");
   const line = parseLine(input), character = parseChar(input);
-  let locs = [];
-  try {
-    locs = normalizePluginLocations(await pluginLspManager.request(file, "textDocument/definition", { position: { line, character } }, context?.tabId));
-  } catch {
-  }
-  if (locs.length === 0) locs = await locations("vscode.executeDefinitionProvider", file, line, character);
-  if (locs.length === 0) return errorResult2(NO_SERVER);
-  return textResult7(formatLocations(locs));
+  const result = await queryProviders([
+    async () => normalizePluginLocations(await pluginLspManager.request(file, "textDocument/definition", { position: { line, character } }, context?.tabId)),
+    () => locations("vscode.executeDefinitionProvider", file, line, character)
+  ]);
+  return queryResult(result, `No definitions found for ${file}.`, formatLocations);
 }
 async function lspReferences(input, context) {
   const file = requireAbsolutePath(input);
   if (!file) return errorResult2("file must be an absolute path");
   const line = parseLine(input), character = parseChar(input);
-  let locs = [];
-  try {
-    locs = normalizePluginLocations(await pluginLspManager.request(file, "textDocument/references", {
+  const result = await queryProviders([
+    async () => normalizePluginLocations(await pluginLspManager.request(file, "textDocument/references", {
       position: { line, character },
       context: { includeDeclaration: true }
-    }, context?.tabId));
-  } catch {
-  }
-  if (locs.length === 0) locs = await locations("vscode.executeReferenceProvider", file, line, character);
-  if (locs.length === 0) return errorResult2(NO_SERVER);
-  return textResult7(formatLocations(locs));
+    }, context?.tabId)),
+    () => locations("vscode.executeReferenceProvider", file, line, character)
+  ]);
+  return queryResult(result, `No references found for ${file}.`, formatLocations);
 }
-var import_path6, vscode3, parseLine, parseChar, NO_SERVER, LSP_TIMEOUT_MS;
+var import_path6, vscode3, parseLine, parseChar, LSP_TIMEOUT_MS;
 var init_lsp = __esm({
   "src/main/mcp/tools/lsp.ts"() {
     "use strict";
@@ -41079,7 +41084,6 @@ var init_lsp = __esm({
     init_tool_result();
     parseLine = (input) => Math.max(0, Number(input.line ?? 0) || 0);
     parseChar = (input) => Math.max(0, Number(input.character ?? 0) || 0);
-    NO_SERVER = "no LSP server is registered for this file extension";
     LSP_TIMEOUT_MS = 15e3;
   }
 });
@@ -43938,62 +43942,144 @@ var ResyncTracker = class {
 
 // ../browser-client/src/invoke-policy.ts
 var MAX_PENDING_INVOKES = 2048;
+var INVOKE_DEADLINE_MS = 3e5;
+var HUMAN_DECISION_CHANNELS = /* @__PURE__ */ new Set([
+  "select-folder",
+  "open-file-dialog",
+  "open-image-dialog",
+  "save-text-as",
+  "jsonl:download",
+  "jsonl:download-all",
+  "diag:save",
+  "plugins:install-local"
+]);
+function invokeDeadlineMs(channel) {
+  return HUMAN_DECISION_CHANNELS.has(channel) ? void 0 : INVOKE_DEADLINE_MS;
+}
 
 // src/deferred-replies.ts
 var MAX_DEFERRED_REPLIES_PER_VIEW = MAX_PENDING_INVOKES;
+var MAX_DEFERRED_BYTES = 8 * 1024 * 1024;
+var PAYLOAD_BYTES = MAX_DEFERRED_BYTES - MAX_PENDING_INVOKES * 1024;
 var DeferredReplies = class {
   byView = /* @__PURE__ */ new WeakMap();
+  retire(state) {
+    state.retired = true;
+    state.retiredGenerations.add(state.generation);
+    for (const ticket of state.slots.values()) clearTimeout(ticket.timer);
+    state.slots.clear();
+    state.replies.clear();
+    state.bytes = 0;
+  }
   observe(view, generation, ended = false) {
     if (typeof generation !== "string" || !generation || generation.length > 256) return;
     const current = this.byView.get(view);
     if (ended) {
-      if (current?.generation === generation) {
-        current.retired = true;
-        current.slots.clear();
-        current.replies = [];
-      }
-    } else if (current?.generation !== generation) {
-      this.byView.set(view, { generation, retired: false, lastId: 0, slots: /* @__PURE__ */ new Set(), replies: [] });
+      if (current?.generation === generation) this.retire(current);
+      else if (current) current.retiredGenerations.add(generation);
+      else this.byView.set(view, {
+        generation,
+        retired: true,
+        lastId: 0,
+        slots: /* @__PURE__ */ new Map(),
+        replies: /* @__PURE__ */ new Map(),
+        bytes: 0,
+        retiredGenerations: /* @__PURE__ */ new Set([generation])
+      });
+    } else if (current?.generation !== generation && !current?.retiredGenerations.has(generation)) {
+      if (current) this.retire(current);
+      this.byView.set(view, {
+        generation,
+        retired: false,
+        lastId: 0,
+        slots: /* @__PURE__ */ new Map(),
+        replies: /* @__PURE__ */ new Map(),
+        bytes: 0,
+        retiredGenerations: current?.retiredGenerations ?? /* @__PURE__ */ new Set()
+      });
     }
   }
-  reserve(view, generation, id) {
+  reserve(view, generation, id, channel = "") {
     if (typeof generation !== "string" || !generation || generation.length > 256 || typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) return;
     this.observe(view, generation);
     const state = this.byView.get(view);
-    if (state.retired || id <= state.lastId || state.slots.size >= MAX_DEFERRED_REPLIES_PER_VIEW) return;
+    if (state.generation !== generation || state.retired || id <= state.lastId || state.slots.size >= MAX_DEFERRED_REPLIES_PER_VIEW) return;
     state.lastId = id;
-    const ticket = { document: state };
-    state.slots.add(ticket);
+    const ticket = { document: state, id, bytes: 0 };
+    state.slots.set(id, ticket);
+    const deadline = invokeDeadlineMs(channel);
+    if (deadline !== void 0) {
+      ticket.timer = setTimeout(() => this.release(view, ticket), deadline + 5e3);
+      ticket.timer.unref?.();
+    }
     return ticket;
   }
   isCurrent(view, ticket) {
     const state = this.byView.get(view);
-    return !!state && state === ticket.document && !state.retired && state.slots.has(ticket);
+    return !!state && state === ticket.document && !state.retired && state.slots.get(ticket.id) === ticket;
   }
   release(view, ticket) {
-    if (this.isCurrent(view, ticket)) this.byView.get(view).slots.delete(ticket);
+    if (!this.isCurrent(view, ticket)) return;
+    const state = this.byView.get(view);
+    clearTimeout(ticket.timer);
+    state.slots.delete(ticket.id);
+    state.bytes -= ticket.bytes;
+    state.replies.delete(ticket.id);
+    ticket.bytes = 0;
+  }
+  releaseRequest(view, generation, id) {
+    const state = this.byView.get(view);
+    if (!state || state.generation !== generation || typeof id !== "number") return;
+    const ticket = state.slots.get(id);
+    if (ticket) this.release(view, ticket);
   }
   defer(view, entry) {
-    if (this.isCurrent(view, entry.ticket)) this.byView.get(view).replies.push(entry);
+    if (!this.isCurrent(view, entry.ticket)) return;
+    const state = this.byView.get(view);
+    let bytes;
+    try {
+      bytes = Buffer.byteLength(JSON.stringify(entry.frame));
+    } catch {
+      bytes = MAX_DEFERRED_BYTES;
+    }
+    if (state.bytes + bytes > PAYLOAD_BYTES) {
+      entry.frame = {
+        kind: "invoke-reply",
+        id: entry.ticket.id,
+        generation: state.generation,
+        ok: false,
+        errorCode: "REPLY_CAPACITY",
+        error: "Deferred response capacity exceeded; operation outcome may be unknown"
+      };
+      bytes = Buffer.byteLength(JSON.stringify(entry.frame));
+    }
+    entry.ticket.bytes = bytes;
+    state.bytes += bytes;
+    state.replies.set(entry.ticket.id, entry);
   }
   /** Remove and return everything held for the view, oldest first. */
   take(view) {
     const state = this.byView.get(view);
     if (!state) return [];
-    const replies = state.replies;
-    state.replies = [];
+    const replies = [...state.replies.values()];
+    state.replies.clear();
     return replies;
   }
   /** Put entries a flush could not deliver back in front of newer ones. */
   restore(view, entries2) {
     const state = this.byView.get(view);
-    if (state) state.replies = [...entries2.filter((entry) => this.isCurrent(view, entry.ticket)), ...state.replies];
+    if (state) state.replies = new Map([
+      ...entries2.filter((entry) => this.isCurrent(view, entry.ticket)).map((entry) => [entry.ticket.id, entry]),
+      ...state.replies
+    ]);
   }
   forget(view) {
+    const state = this.byView.get(view);
+    if (state) this.retire(state);
     this.byView.delete(view);
   }
   size(view) {
-    return this.byView.get(view)?.replies.length ?? 0;
+    return this.byView.get(view)?.replies.size ?? 0;
   }
 };
 
@@ -57141,12 +57227,16 @@ var BridgeHost = class {
     if (!msg || typeof msg.channel !== "string") return;
     const args = Array.isArray(msg.args) ? msg.args : [];
     if (msg.kind === "send") {
+      if (msg.channel === "bridge:invoke-release") {
+        this.deferredReplies.releaseRequest(source, args[0], args[1]);
+        return;
+      }
       ipcMain.emit(msg.channel, this.event, ...args);
       return;
     }
     if (msg.kind === "invoke") {
       const trace = this.invokeDiagnostics.begin(source, msg.id, msg.channel, msg.generation);
-      const ticket = this.deferredReplies.reserve(source, msg.generation, msg.id);
+      const ticket = this.deferredReplies.reserve(source, msg.generation, msg.id, msg.channel);
       if (!ticket) {
         await trace.reply(() => source.postMessage({
           kind: "invoke-reply",
