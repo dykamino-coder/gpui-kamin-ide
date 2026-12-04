@@ -92,7 +92,7 @@ export const KNOWN_ENGINES: readonly AgentEngineInfo[] = [
     consoleModeHint: 'At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code.',
   },
   {
-    hasConsole: true, chatCommands: ['/help', '/model'],
+    hasConsole: true, chatCommands: ['/help', '/model', '/status', '/compact'],
     id: 'codex', name: 'ChatGPT', icon: 'fa-robot', newChats: 'New chats run ChatGPT through Codex', cliName: 'Codex',
     modes: 'collaboration', reportsEffort: true, consoleModeHint: null, consoleWaitsForOutput: true, saysNoPlanLimits: true,
     pricing: 'openai',
@@ -1122,6 +1122,9 @@ export interface SubmissionUpdate {
   /** Local CLI output, without a model turn or terminal panel. */
   localResponse?: string
   localResponseKind?: 'session-help'
+  localResponseEngine?: string
+  /** Dismiss acknowledged that a replacement CLI has no such receipt. */
+  receiptMissing?: boolean
   /** Explicit close is valid only for this observed dialog epoch. */
   dialogEpoch?: string
   /** Local transport refused this prompt before sending it; restore its draft. */

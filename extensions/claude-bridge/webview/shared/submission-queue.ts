@@ -18,6 +18,9 @@ export interface SubmissionUpdate {
   actionRejected?: boolean
   localResponse?: string
   localResponseKind?: 'session-help'
+  localResponseEngine?: string
+  /** Dismiss acknowledged that a replacement CLI has no such receipt. */
+  receiptMissing?: boolean
   localResponseTitle?: string
   /** Explicit close is valid only for this observed dialog epoch. */
   dialogEpoch?: string

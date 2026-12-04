@@ -2,6 +2,14 @@ import { expect, it } from 'vitest'
 import { chatCommands, skillCommands } from './session-commands'
 import { KNOWN_ENGINES } from '../../shared/types'
 
+it('offers the ChatGPT commands executed by the native session', () => {
+  const commands = chatCommands(KNOWN_ENGINES.find(info => info.id === 'codex')!)
+  for (const prefix of ['/sta', '/comp']) {
+    expect(commands.filter(command => command.name.startsWith(prefix)).map(command => command.name))
+      .toEqual([prefix === '/sta' ? '/status' : '/compact'])
+  }
+})
+
 it('uses each engine conversation menu as the help allowlist', () => {
   for (const info of KNOWN_ENGINES) {
     const commands = chatCommands(info, skillCommands([{ name: 'project-task' }, { name: 'logout' }]))

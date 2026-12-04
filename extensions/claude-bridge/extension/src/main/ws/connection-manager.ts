@@ -3,7 +3,7 @@ import * as vscode from 'vscode'
 import { humanWindow } from '../../human-window'
 import { randomUUID } from 'node:crypto'
 import { appendStreamingText } from '../../shared/streaming-delta'
-import type { BrowserWindow } from '@kaminide/host-compat'
+import { ipcMain, type BrowserWindow } from '@kaminide/host-compat'
 import type { AgentEngine, AgentEngineInfo, ConnectionConfig, ConnectionRefusal, ConnectionState, PermissionDecision, SubmissionUpdate } from '../../shared/types'
 import { KNOWN_ENGINES, LEGACY_ENGINE } from '../../shared/types'
 import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
@@ -17,6 +17,7 @@ import { McpTaskExecutor } from './mcp-task-executor'
 import { mcpExecutorJournal } from './mcp-executor-journal'
 import { ClientCommands } from './client-commands'
 import { SubmissionHandoff } from './submission-handoff'
+import { SessionHelpSnapshots } from './session-help-snapshots'
 import { CHANGED_WARNING, EXPIRED_WARNING, ReconnectOutbox } from './reconnect-outbox'
 import { TranscriptMirror } from './transcript-mirror'
 import { toRendererConnectionState } from './connection-state'
@@ -161,6 +162,7 @@ const DELETION_TIMEOUT_MS = 60_000
 
 export class ConnectionManager {
   private disposed = false
+  private helpSnapshots = new SessionHelpSnapshots()
   private submissions = new SubmissionHandoff(update => this.window.webContents.send('session:submission', this.tabId, update))
   private outbox = new ReconnectOutbox(
     update => this.window.webContents.send('session:submission', this.tabId, update),
@@ -1748,6 +1750,16 @@ export class ConnectionManager {
 
   private dispatchMessage(msg: ServerMessage): void {
     if (this.disposed) return
+    if (msg.type === 'session:submission' && msg.localResponseKind === 'session-help' && msg.state === 'read' && !msg.localResponseTitle) {
+      const receipt = msg
+      const engine = receipt.localResponseEngine ?? this.engine ?? LEGACY_ENGINE
+      const info = ConnectionManager.engines.find(info => info.id === engine)
+        ?? KNOWN_ENGINES.find(info => info.id === engine) ?? KNOWN_ENGINES[0]
+      void this.helpSnapshots.resolve(receipt, info, () =>
+        ipcMain.invokeHandler('skills:list', { sender: this.window.webContents }, this.tabId) as Promise<Parameters<typeof import('../../../../webview/shared/session-commands').skillCommands>[0]>,
+      ).then(card => this.dispatchMessage({ ...receipt, ...card }))
+      return
+    }
     if (msg.type === 'session:handoff') {
       if (msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(msg.transferable)
       return

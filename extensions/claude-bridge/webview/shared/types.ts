@@ -96,7 +96,7 @@ export const KNOWN_ENGINES: readonly AgentEngineInfo[] = [
     consoleModeHint: 'At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code.',
   },
   {
-    hasConsole: true, chatCommands: ['/help', '/model'],
+    hasConsole: true, chatCommands: ['/help', '/model', '/status', '/compact'],
     id: 'codex', name: 'ChatGPT', icon: 'fa-robot', newChats: 'New chats run ChatGPT through Codex', cliName: 'Codex',
     modes: 'collaboration', reportsEffort: true, consoleModeHint: null, consoleWaitsForOutput: true, saysNoPlanLimits: true,
     pricing: 'openai',

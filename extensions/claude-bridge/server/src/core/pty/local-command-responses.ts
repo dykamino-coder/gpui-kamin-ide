@@ -13,6 +13,7 @@ interface LocalReceipt {
   committed?: boolean
   localResponse?: string
   localResponseKind?: 'session-help'
+  localResponseEngine?: PtySession['engine']
 }
 const responses = new WeakMap<PtySession, Map<string, LocalReceipt>>()
 const sources = new WeakMap<PtySession, Map<object, Promise<string | undefined>>>()
@@ -59,6 +60,7 @@ export function localCommandResponse(session: PtySession, text: string, id: stri
       committed: true,
       localResponse: 'Conversation help',
       localResponseKind: 'session-help',
+      localResponseEngine: session.engine,
     })
     emit(session, receipt)
     return true
@@ -92,6 +94,6 @@ export function localCommandResponse(session: PtySession, text: string, id: stri
 export function replayLocalCommands(session: PtySession): string[] {
   const items = responses.get(session)
   if (!items) return []
-  for (const item of items.values()) emit(session, item)
+  // The common receipt journal publishes the reattach snapshot exactly once.
   return [...items.keys()]
 }

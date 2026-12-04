@@ -51,14 +51,34 @@ describe('common submission receipts', () => {
     expect(dismissSubmissionReceipt(f.session, 'id')).toBe(true)
     expect(f.frames).toHaveLength(5)
     for (const frame of f.frames) {
-      expect(frame).toMatchObject({ id: 'id', state: 'cancelled', committed: true, text: 'original' })
+      expect(frame).toMatchObject({ id: 'id', state: 'cancelled', committed: true })
+      expect(frame).not.toHaveProperty('text')
       expect(frame.warning).toBeUndefined()
     }
   })
 
-  it('does not let Dismiss cancel a queued message or invent a receipt', () => {
+  it.each(['claude', 'codex', 'antigravity'])(
+    'answers Dismiss for a client-only ID after replacing the %s PTY',
+    (engine) => {
+      const f = fixture(engine)
+      expect(dismissSubmissionReceipt(f.session, 'client-only')).toBe(true)
+      expect(f.frames.at(-1)).toMatchObject({
+        id: 'client-only',
+        state: 'cancelled',
+        committed: true,
+        receiptMissing: true,
+      })
+      f.frames.length = 0
+      f.session.ws = { send: (frame: any) => f.frames.push(frame) } as any
+      replaySubmissionReceipts(f.session)
+      publishSubmission(f.session, { id: 'client-only', state: 'uncertain', text: 'late stale callback' })
+      expect(f.frames).toHaveLength(2)
+      expect(f.frames.every((frame) => frame.state === 'cancelled' && frame.committed && !('text' in frame))).toBe(true)
+    },
+  )
+
+  it('does not let Dismiss cancel a queued message', () => {
     const f = fixture()
-    expect(dismissSubmissionReceipt(f.session, 'missing')).toBe(false)
     f.publish('queued')
     expect(dismissSubmissionReceipt(f.session, 'id')).toBe(false)
     expect(f.frames.at(-1).state).toBe('queued')
@@ -77,7 +97,8 @@ describe('common submission receipts', () => {
       })
     }
     f.publish('uncertain', { warning: 'late error' })
-    expect(f.frames.at(-1)).toMatchObject({ id: 'id', state: 'cancelled', committed: true, text: 'original' })
+    expect(f.frames.at(-1)).toMatchObject({ id: 'id', state: 'cancelled', committed: true })
+    expect(f.frames.at(-1)).not.toHaveProperty('text')
     expect(replaySubmissionReceipt(f.session, 'id')).toBe(true)
   })
 
@@ -122,6 +143,22 @@ describe('common submission receipts', () => {
     const copied = submissionContext(f.session, 'id')!
     copied.attachments.pop()
     expect(submissionContext(f.session, 'id')).toEqual(context())
+  })
+
+  it('retains only the dismissed ID, without text or attachment ownership', () => {
+    const f = fixture()
+    registerSubmission(f.session, 'id', 'private draft', context())
+    f.publish('uncertain')
+    dismissSubmissionReceipt(f.session, 'id')
+    expect(submissionContext(f.session, 'id')).toBeUndefined()
+    expect(f.frames.at(-1)).toEqual({
+      type: 'session:submission',
+      sessionId: 'session',
+      id: 'id',
+      state: 'cancelled',
+      committed: true,
+      cancelable: false,
+    })
   })
 
   it('copies the original owner to a replacement engine receipt', () => {

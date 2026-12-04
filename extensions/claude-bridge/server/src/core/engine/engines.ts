@@ -254,7 +254,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     runtimeText: { cli: 'Codex', settingsHome: '~/.codex' },
     chat: {
       hasConsole: true,
-      chatCommands: ['/help', '/model'],
+      chatCommands: ['/help', '/model', '/status', '/compact'],
       icon: 'fa-robot',
       newChats: 'New chats run ChatGPT through Codex',
       cliName: 'Codex',

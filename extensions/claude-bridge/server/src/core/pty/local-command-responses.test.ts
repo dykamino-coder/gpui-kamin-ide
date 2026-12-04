@@ -5,6 +5,7 @@ import { localCommandResponse, replayLocalCommands } from './local-command-respo
 import { submitTextToSession } from './session-io'
 import { SessionCliControl } from './session-cli-control'
 import type { CliModTransport } from './cli-mod-transport'
+import { replaySubmissionReceipts } from './submission-receipts'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -29,6 +30,22 @@ function fixture(engine: PtySession['engine'] = 'claude', read?: () => Promise<s
 }
 
 describe('driver-declared information commands from chat', () => {
+  it('publishes each of 33 help cards once when reattaching', () => {
+    const f = fixture()
+    vi.restoreAllMocks()
+    const control = new SessionCliControl(f.session)
+    try {
+      for (let i = 0; i < 33; i++) localCommandResponse(f.session, '/help', `help-${i}`)
+      f.frames.length = 0
+      control.replay()
+      replaySubmissionReceipts(f.session)
+      const cards = f.frames.filter((frame) => frame.localResponseKind === 'session-help')
+      expect(cards).toHaveLength(33)
+      expect(cards.every((frame) => frame.localResponseEngine === 'claude')).toBe(true)
+    } finally {
+      control.close()
+    }
+  })
   it.each(['claude', 'codex', 'antigravity'] as const)(
     'intercepts literal /help in the real %s registry',
     async (engine) => {

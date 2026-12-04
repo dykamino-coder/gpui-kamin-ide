@@ -7,6 +7,21 @@ import { storage } from '../lib/storage'
 
 beforeEach(() => { clearLocalQueue('tab'); submissions.value = new Map(); jsonlEntriesByTab.value = new Map(); modCapabilities.value = new Map() })
 describe('submission transcript identity', () => {
+  it('removes a client-only Unconfirmed row after a definitive missing-receipt reply', () => {
+    receiveSubmission('tab', { id: 'old-pty', text: 'remembered by one client', state: 'native' })
+    receiveSubmission('tab', { id: '', known: [] })
+    expect(pendingSubmissionRows([], submissions.value.get('tab')!)).toHaveLength(1)
+    const absent = { id: 'old-pty', state: 'cancelled' as const, committed: true, receiptMissing: true }
+    receiveSubmission('tab', absent)
+    receiveSubmission('tab', { id: '', known: [] })
+    expect(pendingSubmissionRows([], submissions.value.get('tab')!)).toEqual([])
+    submissions.value = new Map()
+    for (const tab of ['tab', 'second-client']) {
+      receiveSubmission(tab, absent)
+      receiveSubmission(tab, { id: '', known: [absent.id] })
+      expect(pendingSubmissionRows([], submissions.value.get(tab)!)).toEqual([])
+    }
+  })
   it('does not recreate a server-dismissed row on repeated receipts, panel reload or another client', () => {
     const receipt = { id: 'dismissed', text: 'old message', state: 'cancelled' as const, committed: true }
     receiveSubmission('tab', { ...receipt, state: 'uncertain', committed: false })

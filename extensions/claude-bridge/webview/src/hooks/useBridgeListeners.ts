@@ -1,10 +1,8 @@
-import { chatCommands, skillCommands } from '../lib/session-commands'
-import { sessionHelp } from '../components/chat-header/session-help'
 import { receiveSubmission, noteSubmissionRows, forgetSubmissions, forgetModCapability, shouldToastDelivery, submissions } from '../signals/submissions'
 import { dropQueueOnEngineSwitch } from '../signals/queue'
 import { forgetCompaction, noteCompactionRows } from '../signals/compaction'
 import { forgetOtherEngineUsage, setTabUsage } from '../signals/session-usage'
-import { engineInfo, receiveAgentPreferences, receiveEngineAccount, receiveEngineModels, receiveLegacyModels } from '../signals/agent'
+import { receiveAgentPreferences, receiveEngineAccount, receiveEngineModels, receiveLegacyModels } from '../signals/agent'
 import { useEffect, useRef } from 'preact/hooks'
 
 import type { KaminBridgeApi } from '../../shared/types'
@@ -614,21 +612,7 @@ export function useBridgeListeners(
     const unsubSubmission = bridge.onSubmission((tabId, data) => {
       if (data.rejected && !tabs.peek().some(tab => tab.id === tabId)) return
       const shown = data.id ? submissions.peek().get(tabId)?.find(item => item.id === data.id) : undefined
-      if (data.localResponseKind === 'session-help' && data.state === 'read') {
-        const engine = tabs.peek().find(tab => tab.id === tabId)?.engine
-        const info = engineInfo(engine)
-        const title = `${info.name} · Session help`
-        receiveSubmission(tabId, { ...data, localResponseTitle: title, localResponse: 'Loading conversation commands…' })
-        const read = info.supportsUserCommands ? bridge.listSkills(tabId) : Promise.resolve([])
-        read.then(rows => {
-          if (!tabs.peek().some(tab => tab.id === tabId && tab.engine === engine)) return
-          receiveSubmission(tabId, { ...data, localResponseTitle: title, localResponse: sessionHelp(chatCommands(info, skillCommands(rows))) })
-        }).catch(() => {
-          if (!tabs.peek().some(tab => tab.id === tabId && tab.engine === engine)) return
-          receiveSubmission(tabId, { ...data, localResponseTitle: title,
-            localResponse: sessionHelp(chatCommands(info)) + '\n\nUser commands could not be read for this conversation. Try /help again.' })
-        })
-      } else receiveSubmission(tabId, data)
+      receiveSubmission(tabId, data)
       if (shouldToastDelivery(data, shown)) showToast({ type: 'info', title: 'Message delivery', message: data.warning })
     })
 
