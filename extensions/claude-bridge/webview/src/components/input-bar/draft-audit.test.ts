@@ -16,9 +16,9 @@ import { useClipboardPaste } from '../../hooks/useClipboardPaste'
 import { useTabSend } from './useTabSend'
 import { bindWorkspaceDraft } from './workspace-draft-binding'
 import { pendingAttachments } from '../../signals/ui'
-import { activeTabId } from '../../signals/tabs'
-import { attachActiveFile, hostEditorSelection } from '../../signals/file-viewer'
-import type { KaminBridgeApi } from '../../../shared/types'
+import { activeTabId, tabs } from '../../signals/tabs'
+import { activeSelectionByTab, attachActiveFile, hostEditorSelection } from '../../signals/file-viewer'
+import type { KaminBridgeApi, TabInfo } from '../../../shared/types'
 
 class Textarea extends EventTarget { value = ''; readOnly = false; style = { height: '' }; focus() {} }
 const tick = async () => { for (let i = 0; i < 30; i++) await Promise.resolve() }
@@ -27,6 +27,7 @@ beforeEach(() => {
   vi.stubGlobal('requestAnimationFrame', (fn: () => void) => fn())
   f.storage.clear(); f.bridge.saveDroppedFile.mockReset(); f.bridge.getEditorSelection.mockReset()
   pendingAttachments.value = []; attachActiveFile.value = false
+  tabs.value = ['draft-a', 'draft-b', 'partial-retry', 'discard-resources'].map(id => ({ id, status: 'connected', engine: 'claude' }) as TabInfo)
 })
 afterEach(() => { f.cleanups.splice(0).reverse().forEach(fn => fn()); vi.unstubAllGlobals() })
 
@@ -53,7 +54,7 @@ it('keeps every delayed pasted file with the draft where the paste started', asy
   // Partial batch failure retains bytes, identity and order across a host snapshot.
   f.bridge.saveDroppedFile.mockReset()
   const { attachFiles } = await import('../../lib/attach-files')
-  const { draftOwner, draftValue, draftOperations, writeDraft, waitForDraftOperations } = await import('../../lib/draft-owner')
+  const { draftOwner, draftValue, draftOperations, writeDraft } = await import('../../lib/draft-owner')
   const owner = draftOwner('partial-retry')
   let reads = 0
   const files = ['first.txt', 'second.txt'].map(name => ({ name, type: 'text/plain', arrayBuffer: async () => { reads++; return new ArrayBuffer(1) } }))
@@ -64,13 +65,13 @@ it('keeps every delayed pasted file with the draft where the paste started', asy
   })
   attachFiles(f.bridge as unknown as KaminBridgeApi, files as File[], owner)
   await tick()
-  expect(await waitForDraftOperations(owner)).toBe(false)
+  expect(draftOperations.peek().find(op => op.owner === owner)?.status).toBe('failed')
   expect(draftValue(owner).attachments.map(a => a.name)).toEqual(['second.txt'])
   writeDraft(owner, structuredClone(draftValue(owner)))
   const op = draftOperations.peek().find(op => op.owner === owner)!
   const firstId = f.bridge.saveDroppedFile.mock.calls[0][2]
   op.retry(); await op.done
-  expect(await waitForDraftOperations(owner)).toBe(true)
+  expect(draftOperations.peek().filter(op => op.owner === owner)).toEqual([])
   expect(draftValue(owner).attachments.map(a => a.name)).toEqual(['first.txt', 'second.txt'])
   expect(f.bridge.saveDroppedFile.mock.calls[2][2]).toBe(firstId)
   expect(reads).toBe(2)
@@ -78,7 +79,7 @@ it('keeps every delayed pasted file with the draft where the paste started', asy
   {
   // Discard releases the send barrier and aborts resources.
   const { startDraftOperation } = await import('../../lib/draft-owner')
-  const { draftOwner, waitForDraftOperations, draftValue } = await import('../../lib/draft-owner')
+  const { draftOwner, draftOperations, draftValue } = await import('../../lib/draft-owner')
   const cancelledOwner = draftOwner('discard-resources')
   let signal!: AbortSignal
   let finish!: (result: { text: string }) => void
@@ -86,23 +87,27 @@ it('keeps every delayed pasted file with the draft where the paste started', asy
     signal = current
     return await new Promise(resolve => { finish = resolve })
   })
-  const waiting = waitForDraftOperations(cancelledOwner)
   op.discard()
   expect(signal.aborted).toBe(true)
-  expect(await waiting).toBe(true)
+  await op.done
+  expect(draftOperations.peek()).not.toContain(op)
   finish({ text: 'late transcript' }); await tick()
   expect(draftValue(cancelledOwner).text).toBe('')
   }
 
 })
 
-it('queries selection when sending instead of using the last broadcast snapshot', async () => {
+it.each([true, false])('reads the current Enter selection synchronously (native host=%s)', native => {
+  activeTabId.value = 'draft-a'
   attachActiveFile.value = true
-  hostEditorSelection.value = { path: 'stale.ts', text: 'stale', startLine: 1, endLine: 1 }
-  f.bridge.getEditorSelection.mockResolvedValue({ path: 'fresh.ts', text: 'fresh', startLine: 2, endLine: 2 })
-  const message = await useTabSend(f.bridge as unknown as KaminBridgeApi).buildMessage({ value: 'question' } as HTMLTextAreaElement)
+  const fresh = { path: 'fresh.ts', text: 'fresh', startLine: 2, endLine: 2 }
+  hostEditorSelection.value = native ? fresh : null
+  activeSelectionByTab.value = new Map([['draft-a', native ? { ...fresh, path: 'wrong-tab.ts' } : fresh]])
+  f.bridge.getEditorSelection.mockResolvedValue({ ...fresh, path: 'later.ts' })
+  const message = useTabSend(f.bridge as unknown as KaminBridgeApi).buildMessage({ value: 'question' } as HTMLTextAreaElement)
   expect(message).toContain('fresh.ts')
-  expect(message).not.toContain('stale.ts')
+  expect(message).not.toContain('later.ts')
+  expect(f.bridge.getEditorSelection).not.toHaveBeenCalled()
 })
 
 it('does not inspect attachment payloads when only the text changes', () => {

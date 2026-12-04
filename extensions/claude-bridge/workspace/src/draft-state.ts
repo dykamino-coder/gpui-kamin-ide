@@ -12,7 +12,7 @@ const idValid = (id: string) => /^[\w-]{1,128}$/.test(id) && !['__proto__', 'con
 function value(input: unknown): WorkspaceDraft {
   if (!object(input) || typeof input.text !== 'string' || Buffer.byteLength(input.text) > 256 * 1024 ||
       !Array.isArray(input.attachments) || input.attachments.length > 32 ||
-      Object.keys(input).some(key => !['text', 'attachments', 'outgoing'].includes(key))) throw new Error('Invalid workspace draft')
+      Object.keys(input).some(key => !['text', 'attachments'].includes(key))) throw new Error('Invalid workspace draft')
   const attachments = input.attachments.map(item => {
     if (!object(item) || !['path', 'name', 'ext'].every(key => typeof item[key] === 'string' && item[key].length <= 4096) ||
         !item.path || (item.dataUri !== undefined && (typeof item.dataUri !== 'string' || !item.dataUri.startsWith('data:image/'))) ||
@@ -20,19 +20,8 @@ function value(input: unknown): WorkspaceDraft {
     return { path: item.path, name: item.name, ext: item.ext, ...(item.dataUri === undefined ? {} : { dataUri: item.dataUri }) }
   }) as WorkspaceDraft['attachments']
   const draft: WorkspaceDraft = { text: input.text, attachments }
-  if ('outgoing' in input) draft.outgoing = outgoing(input.outgoing)
   if (Buffer.byteLength(JSON.stringify(draft)) > MAX_DRAFT) throw new Error('Workspace draft exceeds 8 MiB')
   return draft
-}
-function outgoing(input: unknown): NonNullable<WorkspaceDraft['outgoing']> {
-  if (!Array.isArray(input) || input.length > 128) throw new Error('Invalid outgoing messages')
-  const ids = new Set<string>()
-  return input.map(item => {
-    if (!object(item) || typeof item.id !== 'string' || !idValid(item.id) || ids.has(item.id) ||
-        Object.keys(item).some(key => !['id', 'text', 'attachments'].includes(key))) throw new Error('Invalid outgoing message')
-    ids.add(item.id)
-    return { id: item.id, ...value({ text: item.text, attachments: item.attachments }) }
-  })
 }
 
 export class WorkspaceDrafts {
@@ -76,13 +65,6 @@ export class WorkspaceDrafts {
         const attachments = readManifest(state.manifest)
         if (typeof state.text !== 'string' || Buffer.byteLength(state.text) > 256 * 1024) throw new Error('Invalid workspace draft')
         draft = { text: state.text, attachments }
-        if (state.outgoing !== undefined) {
-          if (!Array.isArray(state.outgoing)) throw new Error('Invalid outgoing messages')
-          draft.outgoing = outgoing(state.outgoing.map(item => {
-            if (!object(item)) throw new Error('Invalid outgoing message')
-            return { id: item.id, text: item.text, attachments: readManifest(item.manifest) }
-          }))
-        }
       }
       const size = this.bytes(draft)
       bytes += size + 128
@@ -102,20 +84,18 @@ export class WorkspaceDrafts {
     const before = this.states[id] ?? { revision: 0, value: emptyDraft() }
     if (!Number.isSafeInteger(revision) || (revision as number) < 0) throw new Error('Invalid draft revision')
     if (!object(input) || typeof input.text !== 'string' || Buffer.byteLength(input.text) > 256 * 1024 ||
-        Object.keys(input).some(key => !['text', 'attachments', 'outgoing'].includes(key))) throw new Error('Invalid workspace draft')
+        Object.keys(input).some(key => !['text', 'attachments'].includes(key))) throw new Error('Invalid workspace draft')
     const next: WorkspaceDraft = { text: input.text,
       attachments: 'attachments' in input ? value({ text: '', attachments: input.attachments }).attachments : before.value.attachments }
-    const queued = 'outgoing' in input ? outgoing(input.outgoing) : before.value.outgoing
-    if (queued?.length) next.outgoing = queued
     if (this.bytes(next) > MAX_DRAFT) throw new Error('Workspace draft exceeds 8 MiB')
     if (revision !== before.revision) return { accepted: false, state: this.wire(before, true) }
     if (before.revision >= Number.MAX_SAFE_INTEGER) throw new Error('Draft revision exhausted')
     const state = { revision: before.revision + 1, value: next }
     this.save({ ...this.states, [id]: state })
-    return { accepted: true, state: this.wire(state, next.attachments !== before.value.attachments, next.outgoing !== before.value.outgoing) }
+    return { accepted: true, state: this.wire(state, next.attachments !== before.value.attachments) }
   }
   private bytes(draft: WorkspaceDraft): number {
-    return [draft, ...(draft.outgoing ?? [])].reduce((total, item) => total + Buffer.byteLength(item.text) + this.manifest(item.attachments).bytes, 0)
+    return Buffer.byteLength(draft.text) + this.manifest(draft.attachments).bytes
   }
   private manifest(attachments: WorkspaceDraft['attachments']) {
     let encoded = this.encoded.get(attachments)
@@ -128,10 +108,9 @@ export class WorkspaceDrafts {
     }
     return encoded
   }
-  private wire(state: WorkspaceDraftState, includeAttachments: boolean, includeOutgoing = true): WorkspaceDraftWireState {
+  private wire(state: WorkspaceDraftState, includeAttachments: boolean): WorkspaceDraftWireState {
     return { revision: state.revision, manifest: this.manifest(state.value.attachments).hash,
-      value: { text: state.value.text, ...(includeAttachments ? { attachments: state.value.attachments } : {}),
-        ...(includeOutgoing ? { outgoing: state.value.outgoing ?? [] } : {}) } }
+      value: { text: state.value.text, ...(includeAttachments ? { attachments: state.value.attachments } : {}) } }
   }
   prune(ids: string[]): void {
     const keep = new Set(ids)
@@ -143,14 +122,13 @@ export class WorkspaceDrafts {
     const states = Object.fromEntries(Object.entries(next).map(([id, state]) => {
       const manifest = this.manifest(state.value.attachments)
       bytes += this.bytes(state.value) + 128
-      return [id, { revision: state.revision, text: state.value.text, manifest: manifest.hash,
-        ...(state.value.outgoing?.length ? { outgoing: state.value.outgoing.map(item => ({ id: item.id, text: item.text, manifest: this.manifest(item.attachments).hash })) } : {}) }]
+      return [id, { revision: state.revision, text: state.value.text, manifest: manifest.hash }]
     }))
     if (bytes > MAX_STORE) throw new Error('Workspace draft store exceeds 32 MiB')
     const data = JSON.stringify({ version: 2, scope: this.scope, states })
     if (Buffer.byteLength(data) > MAX_STORE) throw new Error('Workspace draft store exceeds 32 MiB')
     fs.mkdirSync(this.manifests, { recursive: true, mode: 0o700 })
-    for (const draft of Object.values(next).flatMap(state => [state.value, ...(state.value.outgoing ?? [])])) {
+    for (const draft of Object.values(next).map(state => state.value)) {
       const manifest = this.manifest(draft.attachments)
       if (this.persisted.has(manifest.hash)) { manifest.json = undefined; continue }
       const file = path.join(this.manifests, manifest.hash + '.json')

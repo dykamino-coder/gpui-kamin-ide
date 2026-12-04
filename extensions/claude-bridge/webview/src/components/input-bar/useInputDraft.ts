@@ -2,7 +2,8 @@
 import { useLayoutEffect, useCallback } from 'preact/hooks'
 import { pendingAttachments } from '../../signals/ui'
 import { inputDraftPort } from '../../lib/input-draft-port'
-import { bindOwnedDraft, draftOwner, flushOwnedDraft, resetOwnedDraft, writeDraft } from '../../lib/draft-owner'
+import { bindOwnedDraft, draftOwner, flushOwnedDraft, resetOwnedDraft, retainOwnedDrafts, writeDraft } from '../../lib/draft-owner'
+import { tabs } from '../../signals/tabs'
 import { appendDraftText, bindRejectedInputDraft } from '../../lib/rejected-input-draft'
 
 interface Args {
@@ -11,6 +12,7 @@ interface Args {
   setHasText: (value: boolean) => void
 }
 export function useInputDraft({ tabId, textareaRef, setHasText }: Args): { clearDraft: () => void; ready: boolean } {
+  useLayoutEffect(() => tabs.subscribe(list => retainOwnedDrafts(list.map(tab => tab.id))), [])
   useLayoutEffect(() => {
     if (!tabId) return
     const el = textareaRef.current
@@ -42,7 +44,7 @@ export function useInputDraft({ tabId, textareaRef, setHasText }: Args): { clear
     const persist = (): void => { flush(); flushOwnedDraft(owner) }
     window.addEventListener('pagehide', persist, true)
     return () => {
-      // Capture phase/switch cleanup must use the outgoing owner, never activeTabId.
+      // Capture phase/switch cleanup must use the previous owner, never activeTabId.
       if (loaded && !applying) writeDraft(draftOwner(owner.tabId), { text: el?.value ?? '', attachments: pendingAttachments.peek() })
       flushOwnedDraft(owner)
       reject(); unbind(); unsubscribe()

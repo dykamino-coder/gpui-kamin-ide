@@ -30,8 +30,7 @@ import { showToast } from '../../signals/toasts'
 import { useAutoFocusOnTabSwitch } from './useAutoFocusOnTabSwitch'
 import { useAppendToInputBridge } from './useAppendToInputBridge'
 import { useInputDraft } from './useInputDraft'
-import { captureDraftOwner, draftOperations, outgoingDrafts, prepareOwnedDraft, ownsDraft, waitForDraftOperations } from '../../lib/draft-owner'
-import { inputDraftPort } from '../../lib/input-draft-port'
+import { captureDraftOwner, draftOperations, ownsDraft } from '../../lib/draft-owner'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
 export function InputBar(): JSX.Element {
@@ -46,7 +45,6 @@ export function InputBar(): JSX.Element {
   const send = useTabSend(bridge)
 
   const [voiceState, voiceHandlers] = useVoiceInput()
-  const sending = useRef(new Set<string>())
 
   // Show voice button when Whisper URL is configured or mic bridge connected
   useEffect(() => {
@@ -84,22 +82,19 @@ export function InputBar(): JSX.Element {
   const isLoading = tabId ? replayProgressByTab.value.get(tabId) != null : false
   const qCount = activeLocalQueue.value.length
 
-  const { ready: draftReady } = useInputDraft({ tabId: tabId ?? undefined, textareaRef, setHasText })
+  const { ready: draftReady, clearDraft } = useInputDraft({ tabId: tabId ?? undefined, textareaRef, setHasText })
   const isNotReady = isSwitching || isLoading || !draftReady
   useAppendToInputBridge(textareaRef, setHasText)
   useAutoFocusOnTabSwitch(tabId ?? undefined, textareaRef)
 
   const operations = draftOperations.value.filter(op => op.owner.tabId === tabId && ownsDraft(op.owner))
-  const outgoing = outgoingDrafts.value.filter(item => item.owner.tabId === tabId)
   const currentOwner = tabId ? captureDraftOwner() : undefined
   const currentOperations = operations.filter(op => op.owner === currentOwner)
-  const sendMode: SendMode = (isBusy && !hasText && !pendingAttachments.value.length && !currentOperations.length) ? 'stop' : 'send'
+  const sendMode: SendMode = (isBusy && !hasText && !pendingAttachments.value.length) ? 'stop' : 'send'
+  const preparationReason = currentOperations.some(op => op.status === 'failed') ? 'Resolve the failed attachment or transcription before sending.'
+    : currentOperations.some(op => /voice|transcri|dictat/i.test(op.label)) ? 'Transcribing…' : 'Attaching file…'
 
-  function handleButtonClick(): void { void prepareSend().catch(error => {
-    showToast({ type: 'error', title: 'Message delivery', message: error instanceof Error ? error.message : String(error) })
-  }) }
-
-  async function prepareSend(): Promise<void> {
+  function handleButtonClick(): void {
     if (!tabId) return
     // Stop must work even while the transcript is still downloading — a resumed
     // session can be mid-generation during that 15-20s window, which is exactly
@@ -119,48 +114,20 @@ export function InputBar(): JSX.Element {
     }
     const owner = captureDraftOwner()
     if (!owner) return
-    // Everything selected at Enter belongs to this outgoing, including context.
-    // Projection clears the field synchronously, before another input event.
-    prepareOwnedDraft(owner, send.captureContext(tabId))
-    slashHandlers.hide()
-    await drain(tabId)
-  }
-
-  async function drain(target: string): Promise<void> {
-    if (sending.current.has(target)) return
-    sending.current.add(target)
-    const canSend = (): boolean => {
-      const current = tabs.peek().find(item => item.id === target)
-      return activeTabId.peek() === target && !!current &&
-        !current.resumeNotFound && !waitingForSessionSlot(current) &&
-        sendGate(current.status, sessionBindingPending.peek() || replayProgressByTab.peek().has(target) ||
-          !(inputDraftPort()?.ready(target) ?? true)) === 'send'
-    }
+    // Re-read at the event boundary: a picker can start before the next render.
+    if (draftOperations.peek().some(op => op.owner === owner)) return
     try {
-      while (true) {
-        const prepared = outgoingDrafts.peek().find(item => item.owner.tabId === target)
-        if (!prepared || prepared.status !== 'preparing') break
-        let sent = false
-        const live = (): boolean => outgoingDrafts.peek().includes(prepared) && prepared.status === 'preparing'
-        try {
-          if (!await waitForDraftOperations(prepared.owner, undefined, live) || !live() || !canSend()) continue
-          const message = await Promise.race([
-            send.buildMessage(null, prepared.value, target, prepared.context),
-            prepared.finished.then(() => null),
-          ])
-          if (!message || !live() || !canSend()) continue
-          history.push(target, message)
-          history.reset(target)
-          send.sendToTerminal(target, message)
-          sent = true
-        } catch (error) {
-          showToast({ type: 'error', title: 'Message delivery', message: error instanceof Error ? error.message : String(error) })
-        } finally { if (live()) prepared.finish(sent) }
-      }
-    } finally { sending.current.delete(target) }
+      const message = send.buildMessage(textareaRef.current)
+      if (!message) return
+      history.push(tabId, message)
+      history.reset(tabId)
+      send.sendToTerminal(tabId, message)
+      clearDraft()
+      slashHandlers.hide()
+    } catch (error) {
+      showToast({ type: 'error', title: 'Message delivery', message: error instanceof Error ? error.message : String(error) })
+    }
   }
-
-  useEffect(() => { if (tabId) void drain(tabId) }, [tabId, outgoingDrafts.value])
 
   function handleKeyDown(e: KeyboardEvent): void {
     if (slashState.visible && e.key !== 'Escape') {
@@ -255,16 +222,10 @@ export function InputBar(): JSX.Element {
       <ActiveFileStatusBar />
       <div class="input-wrapper">
         <AttachmentsArea />
-        {outgoing.map(item => <div key={item.id} role="status" class="draft-operations draft-outgoing">
-          <span>{item.value.text || item.value.attachments.map(file => file.name).join(', ') || 'Message'} — {item.status === 'preparing' ? 'Preparing…' : 'Not sent'}</span>
-          {item.status === 'preparing'
-            ? <button type="button" onClick={() => item.finish(false)}>Cancel preparation</button>
-            : <><button type="button" disabled={hasText || !!pendingAttachments.value.length || !!currentOperations.length} onClick={() => item.restore()}>Restore to input</button>
-              <button type="button" onClick={() => item.discard()}>Discard</button></>}
-        </div>)}
         {operations.length > 0 && <div role="status" class="draft-operations">
+          <span>{preparationReason}</span>
           {operations.map(op => <div key={op.id}>
-            <span>{op.label}: {op.status === 'failed' ? op.error : 'Preparing…'}</span>
+            <span>{op.label}{op.status === 'failed' ? `: ${op.error}` : ''}</span>
             {op.status === 'failed' && <button type="button" onClick={op.retry}>Retry</button>}
             <button type="button" onClick={op.discard}>Discard</button>
           </div>)}
@@ -278,7 +239,7 @@ export function InputBar(): JSX.Element {
             onKeyDown={handleKeyDown}
             onPaste={onPaste}
           />
-          {!atSessionLimit && <SendButton mode={sendMode} queueCount={qCount} onClick={handleButtonClick} />}
+          {!atSessionLimit && <SendButton mode={sendMode} queueCount={qCount} disabled={sendMode !== 'stop' && currentOperations.length > 0} onClick={handleButtonClick} />}
         </div>
         {!atSessionLimit && <InputControls />}
       </div>

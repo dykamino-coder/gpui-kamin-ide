@@ -20,21 +20,6 @@ function fixture(t: TestContext) {
 const empty = { text: '', attachments: [] }
 const draft = { text: 'несохранённый текст', attachments: [{ path: '/workspace/proof.txt', name: 'proof.txt', ext: 'txt' }] }
 
-test('round3 B1 acknowledged outgoing messages survive restart beside the next draft without rewriting payloads', t => {
-  const { store } = fixture(t)
-  const host = store()
-  const outgoing = [{ id: 'outgoing-1', ...draft }]
-  assert.equal(host.update('first', 0, { text: '', attachments: [], outgoing }).accepted, true)
-  const writes: string[] = []
-  const original = fs.writeFileSync
-  t.mock.method(fs, 'writeFileSync', (...args: Parameters<typeof fs.writeFileSync>) => { writes.push(String(args[1])); return original(...args) })
-  assert.equal(host.update('first', 1, { text: 'next draft' }).accepted, true)
-  assert.equal(writes.length, 1)
-  assert.equal(writes[0].includes('proof.txt'), false)
-  assert.deepEqual(store().get('first').value, { text: 'next draft', attachments: [], outgoing })
-  assert.equal(host.update('first', 2, { text: 'next draft', outgoing: [] }).accepted, true)
-  assert.equal(store().get('first').value.outgoing?.length ?? 0, 0)
-})
 function assertState(actual: ReturnType<WorkspaceDrafts['get']>, expected: { revision: number; value: WorkspaceDraft }) {
   assert.deepEqual({ revision: actual.revision, value: actual.value }, expected)
   assert.match(actual.manifest!, /^[a-f0-9]{64}$/)

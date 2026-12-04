@@ -1,4 +1,4 @@
-// Async input belongs to one draft or outgoing message, never to a textarea.
+// Async input belongs to one draft generation, never to a textarea.
 import { signal } from '@preact/signals'
 import { activeTabId } from '../signals/tabs'
 import type { FileAttachment } from '../signals/ui'
@@ -12,16 +12,9 @@ interface OwnedValue {
   nextOrder: number; order: Map<string, number>; attachmentOrder: Map<string, number>
 }
 interface Entry {
-  current: OwnedValue; generation: number; outgoing: OutgoingDraft[]
-  savedOutgoing?: WorkspaceDraft['outgoing']
+  current: OwnedValue; generation: number
   listeners: Set<(value: WorkspaceDraft) => void>; loading?: Promise<void>
   loaded: boolean; unwatch?: () => void; timer?: ReturnType<typeof setTimeout>; persisted?: WorkspaceDraft
-}
-export interface OutgoingDraft {
-  id: string; owner: DraftOwner; readonly value: WorkspaceDraft
-  context: Promise<string>; status: 'preparing' | 'blocked'
-  finished: Promise<void>
-  finish(sent: boolean): void; restore(): boolean; discard(): void
 }
 export interface DraftOperation {
   id: string; owner: DraftOwner; label: string
@@ -31,13 +24,9 @@ export interface DraftOperation {
 const entries = new Map<string, Entry>()
 const states = new Map<DraftOwner, OwnedValue>()
 let retained: Set<string> | undefined
-export const outgoingDrafts = signal<OutgoingDraft[]>([])
 export const draftOperations = signal<DraftOperation[]>([])
-const operationChanges = new Set<() => void>()
 function publish(): void {
   draftOperations.value = [...draftOperations.peek()]
-  outgoingDrafts.value = [...entries.values()].flatMap(e => e.outgoing)
-  for (const changed of [...operationChanges]) changed()
 }
 function owned(tabId: string, generation: number, value: WorkspaceDraft): OwnedValue {
   const state = { owner: { tabId, generation }, value: { text: value.text, attachments: value.attachments },
@@ -55,7 +44,6 @@ function release(tabId: string): void {
   flushOwnedDraft(e.current.owner)
   // Remove first so cancellation cannot re-enter release for this entry.
   entries.delete(tabId)
-  for (const item of e.outgoing) item.finish(false)
   for (const op of draftOperations.peek().filter(op => op.owner.tabId === tabId)) op.discard()
   for (const state of [...states.values()]) if (state.owner.tabId === tabId) forget(state)
   e.unwatch?.()
@@ -65,70 +53,16 @@ export function retainOwnedDrafts(ids: string[]): void {
   retained = new Set(ids)
   for (const id of entries.keys()) release(id)
 }
-function persistedValue(e: Entry): WorkspaceDraft {
-  return { ...e.current.value, ...(e.savedOutgoing?.length ? { outgoing: e.savedOutgoing } : {}) }
-}
 function save(e: Entry): void {
   const port = inputDraftPort()
-  if (port) port.save(e.current.owner.tabId, persistedValue(e))
+  if (port) port.save(e.current.owner.tabId, e.current.value)
   else {
     clearTimeout(e.timer)
     e.timer = setTimeout(() => flushOwnedDraft(e.current.owner), 400)
   }
 }
-function changedOutgoing(e: Entry): void {
-  e.savedOutgoing = e.outgoing.map(item => ({ id: item.id, ...item.value }))
-  save(e)
-  publish()
-}
 function project(e: Entry): void {
   for (const listener of e.listeners) listener(e.current.value)
-}
-function makeOutgoing(e: Entry, state: OwnedValue, context: Promise<string>, id: string = crypto.randomUUID(), blocked = false): OutgoingDraft {
-  // Capture rejection now; FIFO may await an earlier file before this context.
-  void context.catch(() => {})
-  let finish!: () => void
-  const finished = new Promise<void>(resolve => { finish = resolve })
-  const item: OutgoingDraft = {
-    id, owner: state.owner, get value() { return state.value }, context,
-    finished,
-    status: blocked ? 'blocked' : 'preparing',
-    finish(sent) {
-      if (entries.get(state.owner.tabId) !== e) { finish(); return }
-      if (!e.outgoing.includes(item)) return
-      finish()
-      if (!sent) {
-        item.status = 'blocked'
-        if (item.restore()) return
-        changedOutgoing(e)
-        return
-      }
-      e.outgoing = e.outgoing.filter(other => other !== item)
-      forget(state)
-      changedOutgoing(e)
-      release(state.owner.tabId)
-    },
-    restore() {
-      if (!e.outgoing.includes(item) || e.current.value.text || e.current.value.attachments.length ||
-          draftOperations.peek().some(op => op.owner === e.current.owner)) return false
-      forget(e.current)
-      e.current = state
-      e.outgoing = e.outgoing.filter(other => other !== item)
-      finish()
-      changedOutgoing(e)
-      project(e)
-      return true
-    },
-    discard() {
-      if (!e.outgoing.includes(item)) return
-      e.outgoing = e.outgoing.filter(other => other !== item)
-      finish()
-      for (const op of draftOperations.peek().filter(op => op.owner === state.owner)) op.discard()
-      forget(state)
-      changedOutgoing(e)
-    },
-  }
-  return item
 }
 function entry(tabId: string): Entry {
   const existing = entries.get(tabId)
@@ -145,31 +79,18 @@ function entry(tabId: string): Entry {
     } catch (error) { console.warn('Could not restore draft attachments', error) }
   }
   const e: Entry = { current: owned(tabId, 0, { text: port ? '' : storage.getItem('input-draft:' + tabId) ?? '', attachments }),
-    generation: 0, outgoing: [], loaded: !port, listeners: new Set() }
+    generation: 0, loaded: !port, listeners: new Set() }
   e.persisted = e.current.value
   entries.set(tabId, e)
-  const loadOutgoing = (value: WorkspaceDraft): void => {
-    for (const item of e.outgoing) { const state = states.get(item.owner); if (state) forget(state) }
-    e.outgoing = (value.outgoing ?? []).map(item => makeOutgoing(e, owned(tabId, ++e.generation, item), Promise.resolve(''), item.id, true))
-    e.savedOutgoing = value.outgoing
-    publish()
-  }
   if (port) {
     e.loading = new Promise(resolve => {
       e.unwatch = port.watch(tabId, value => {
         e.loaded = true
         e.current.value = { text: value.text, attachments: value.attachments }
-        loadOutgoing(value)
         project(e)
         resolve()
       })
     })
-  } else {
-    try {
-      const saved = JSON.parse(storage.getItem('input-outgoing:' + tabId) ?? '[]')
-      if (!Array.isArray(saved) || saved.some(item => !item || typeof item.id !== 'string' || typeof item.text !== 'string' || !Array.isArray(item.attachments))) throw new Error('Invalid saved outgoing messages')
-      if (saved.length) { loadOutgoing({ ...e.current.value, outgoing: saved }); e.persisted = persistedValue(e) }
-    } catch (error) { console.warn('Could not restore outgoing messages', error) }
   }
   return e
 }
@@ -193,10 +114,9 @@ export function flushOwnedDraft(owner: DraftOwner): void {
   const e = entries.get(owner.tabId)
   if (!e || inputDraftPort()) return
   clearTimeout(e.timer); e.timer = undefined
-  const value = persistedValue(e)
+  const value = e.current.value
   if (e.persisted?.text !== value.text) storage.setItem('input-draft:' + owner.tabId, value.text)
   if (e.persisted?.attachments !== value.attachments) storage.setItem('input-attachments:' + owner.tabId, JSON.stringify(value.attachments))
-  if (e.persisted?.outgoing !== value.outgoing) storage.setItem('input-outgoing:' + owner.tabId, JSON.stringify(value.outgoing ?? []))
   e.persisted = value
 }
 export function bindOwnedDraft(tabId: string, apply: (value: WorkspaceDraft) => void): () => void {
@@ -204,22 +124,11 @@ export function bindOwnedDraft(tabId: string, apply: (value: WorkspaceDraft) => 
   if (!inputDraftPort() && !e.timer) {
     e.current.value = { ...e.current.value, text: storage.getItem('input-draft:' + tabId) ?? '' }
     // Background rejected-input restoration writes storage outside this owner.
-    e.persisted = persistedValue(e)
+    e.persisted = e.current.value
   }
   e.listeners.add(apply)
   if (e.loaded) apply(e.current.value)
   return () => { e.listeners.delete(apply); release(tabId) }
-}
-// Enter moves the complete owner into FIFO; the field gets a fresh owner now.
-export function prepareOwnedDraft(owner: DraftOwner, context = Promise.resolve('')): OutgoingDraft {
-  const e = entry(owner.tabId)
-  if (e.current.owner !== owner) throw new Error('Draft is no longer current')
-  const item = makeOutgoing(e, e.current, context)
-  e.outgoing.push(item)
-  e.current = owned(owner.tabId, ++e.generation, { text: '', attachments: [] })
-  changedOutgoing(e)
-  project(e)
-  return item
 }
 export function resetOwnedDraft(tabId: string): void {
   const e = entry(tabId)
@@ -242,8 +151,7 @@ export function applyDraftResult(owner: DraftOwner, id: string, result: { text?:
     attachments = [...attachments.slice(0, index), ...result.attachments, ...attachments.slice(index)]
   }
   const next = { text: state.value.text + (result.text ?? ''), attachments }
-  if (e.current === state) writeDraft(owner, next)
-  else { state.value = next; changedOutgoing(e) }
+  writeDraft(owner, next)
   state.applied.add(id)
 }
 export function startDraftOperation(owner: DraftOwner, label: string,
@@ -287,16 +195,4 @@ export function startDraftOperation(owner: DraftOwner, label: string,
   draftOperations.value = [...draftOperations.peek(), op]
   run()
   return op
-}
-export async function waitForDraftOperations(owner: DraftOwner, ids?: Set<string>, live: () => boolean = () => true): Promise<boolean> {
-  while (ownsDraft(owner) && live()) {
-    const operations = draftOperations.peek().filter(op => op.owner === owner && (!ids || ids.has(op.id)))
-    if (operations.some(op => op.status === 'failed')) return false
-    if (!operations.some(op => op.status === 'pending')) return true
-    await new Promise<void>(resolve => {
-      const changed = (): void => { operationChanges.delete(changed); resolve() }
-      operationChanges.add(changed)
-    })
-  }
-  return false
 }
