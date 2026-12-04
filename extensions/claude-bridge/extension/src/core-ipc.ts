@@ -116,8 +116,8 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
   // BYTES instead; we land them in temp under the original file name so the
   // CLI can reference a real path (audit #70 A3 — the old getDroppedFilePath
   // stub made these flows a silent no-op).
-  ipcMain.handle("save-dropped-file", async (_e: IpcMainInvokeEvent, base64Data: string, name: string) => {
-    return saveAttachment(base64Data, name)
+  ipcMain.handle("save-dropped-file", async (_e: IpcMainInvokeEvent, base64Data: string, name: string, operationId?: string) => {
+    return saveAttachment(base64Data, name, undefined, operationId)
   })
 
   const revealInOs = (_e: unknown, p: string): void => {

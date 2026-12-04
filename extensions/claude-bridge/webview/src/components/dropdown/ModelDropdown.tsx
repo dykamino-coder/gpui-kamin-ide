@@ -174,7 +174,7 @@ export function ModelDropdown(): JSX.Element {
       align="right"
       trigger={<DropdownTrigger icon={<EngineIcon engine={shownEngine} />} label={current.name} open={open} />}
     >
-      <MenuKeys open={open} onExpand={setExpanded}>
+      <MenuKeys open={open} expanded={expanded !== null} onExpand={setExpanded}>
         {noEngine && (
           <div class={styles.notice} role="status">
             {noEngineNotice(engines.map(info => info.name))}{' '}
