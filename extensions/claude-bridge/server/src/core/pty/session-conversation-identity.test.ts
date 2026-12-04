@@ -1,4 +1,7 @@
+import 'reflect-metadata'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { claudeDriver } from './claude-launch'
+import { antigravityDriver } from './antigravity-launch'
 import { acknowledgeConversationIdentity, declareConversationIdentity } from './session-conversation-identity'
 import type { PtySession } from './types'
 
@@ -8,6 +11,20 @@ vi.mock('./session-io', () => ({
 
 describe('versioned conversation declaration', () => {
   afterEach(() => vi.useRealTimers())
+
+  it.each([claudeDriver, antigravityDriver])(
+    'reopens $id by its native identity through repeated shared declarations',
+    (driver) => {
+      const send = vi.fn()
+      const session = { id: 'live', ws: { send }, conversation: { id: 'shared' } } as unknown as PtySession
+      for (const id of ['native-one', 'native-two', 'native-three']) {
+        declareConversationIdentity(session, id)
+        expect(session.cliConversationId).toBe('shared')
+        expect(driver.openedNativeId!(session)).toBe(id)
+        expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ conversationId: 'shared' }))
+      }
+    },
+  )
 
   it('retains the canonical shared history across native segment changes', () => {
     const send = vi.fn()

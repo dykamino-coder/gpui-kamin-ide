@@ -51,6 +51,7 @@ import { claudeContinuation } from './claude-journal'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { CommandRefusalScreen } from './command-refusal-screen'
 import { driverSettles, refuseTerminalCommand } from './terminal-command-receipts'
+import { nativeConversationIdentity } from './session-conversation-identity'
 
 /** Claude Code's `--effort` scale (live-switch.ts EFFORT_LEVELS). */
 const CLAUDE_EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
@@ -103,7 +104,7 @@ export const claudeDriver: EngineDriver = {
   // The other engines' turns are written into its own transcript while it
   // does not run (claude-journal.ts).
   continuation: claudeContinuation,
-  openedNativeId: (session) => session.cliConversationId,
+  openedNativeId: nativeConversationIdentity,
   // A codex-only level such as `minimal` has no Claude `--effort`: Claude
   // starts on its default then.
   switchEffort: (effort) => (CLAUDE_EFFORTS.has(effort) ? effort : undefined),

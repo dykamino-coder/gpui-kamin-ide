@@ -58,7 +58,7 @@ import {
 } from './antigravity-home'
 import { AGY_KEYS_ELSEWHERE, AGY_KEYS_NAVIGATE, AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
 import { getSessionInputSnapshot, prepareAtFirstPrompt } from './session-input-coordinator'
-import { declareConversationIdentity } from './session-conversation-identity'
+import { declareConversationIdentity, nativeConversationIdentity } from './session-conversation-identity'
 import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
 import { whenMcpToolsListed } from './mcp-tools-listed'
 import { MCP_TOOL_TIMEOUT_MS } from './mcp-call-timeout'
@@ -206,7 +206,7 @@ export const antigravityDriver: EngineDriver = {
   },
   liveSource: 'transcript',
   continuation: antigravityContinuation,
-  openedNativeId: (session) => session.cliConversationId,
+  openedNativeId: nativeConversationIdentity,
   // agy's effort is the variant named by its model id (antigravity-models.ts):
   // the model picked for agy carries it, another engine's level does not.
   switchEffort: () => undefined,

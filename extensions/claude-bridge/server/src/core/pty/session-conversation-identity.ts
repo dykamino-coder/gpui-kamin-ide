@@ -9,6 +9,12 @@ interface ConversationIdentity {
 }
 
 const identities = new WeakMap<PtySession, ConversationIdentity>()
+const nativeIdentities = new WeakMap<PtySession, string>()
+
+/** The engine's journal id remains distinct from the public shared chat id. */
+export function nativeConversationIdentity(session: PtySession): string | null {
+  return nativeIdentities.get(session) ?? session.launchConfig?.resumeConversationId ?? session.cliConversationId
+}
 
 export function conversationIdentityStamp(session: PtySession) {
   const identity = identities.get(session)
@@ -38,6 +44,7 @@ export function declareConversationIdentity(
   recordSuccessor?: (previous: string, next: string) => void,
   successor = true,
 ): void {
+  nativeIdentities.set(session, conversationId)
   conversationId = session.conversation?.id ?? conversationId
   const previous = session.cliConversationId
   if (successor && previous && previous !== conversationId) {
