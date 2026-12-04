@@ -160,8 +160,16 @@ export function loadManifest(dir: string): ConversationManifest | null {
 }
 
 export function saveManifest(manifest: ConversationManifest): void {
-  loaded.set(path.resolve(manifest.dir), manifest)
   writeManifest(manifest)
+  loaded.set(path.resolve(manifest.dir), manifest)
+}
+
+/** Publish a switch only after its replacement is durable. Existing pumps
+ * retain the shared object's identity. */
+export function replaceManifest(current: ConversationManifest, replacement: ConversationManifest): void {
+  writeManifest(replacement)
+  Object.assign(current, replacement)
+  loaded.set(path.resolve(current.dir), current)
 }
 
 /** The conversation was deleted: drop its in-memory manifest. */

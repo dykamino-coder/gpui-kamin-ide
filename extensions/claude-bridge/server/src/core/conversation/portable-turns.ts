@@ -106,8 +106,7 @@ export function portableTurns(
           blocks.push({ type: 'text', text: `[tool ${b.name}] ${JSON.stringify(b.input ?? {})}` })
         }
       } else if (b.type === 'tool_result') {
-        if (answered.has(b.tool_use_id))
-          blocks.push({ type: 'tool_result', tool_use_id: callId(b.tool_use_id), content: b.content })
+        if (answered.has(b.tool_use_id)) blocks.push({ ...b, tool_use_id: callId(b.tool_use_id) })
         else {
           push('assistant', [
             {

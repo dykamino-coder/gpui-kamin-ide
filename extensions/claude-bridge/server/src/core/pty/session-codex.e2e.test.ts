@@ -1978,30 +1978,28 @@ describe('engine switch inside one chat', () => {
     }
   }, 60_000)
 
-  it('an app-server without thread/inject_items: ChatGPT gets the Claude turns as the hidden block', async () => {
+  it('an app-server without thread/inject_items leaves the native Claude session working', async () => {
     const client = await Client.open(port)
     const working = runtimeMod.codexRuntime()
     try {
       await createChat(client, { engine: 'claude' })
       await say(client, '/fake-note EGRET-1', 'e1')
       await client.entry((e) => e.type === 'assistant' && text(e) === 'noted: EGRET-1', 15_000)
-      // An app-server without this method: the native write fails, the block goes instead.
+      // No native write capability: reject the switch before stopping Claude.
       runtimeMod.setCodexRuntimeForTests(newRuntime({ FAKE_CODEX_NO_INJECT: '1' }))
       const join = await switchTo(client, 'codex', 'gpt-fake')
-      expect(join.restarted).toMatchObject({ type: 'session:restarted' })
-      expect(join.restarted.engineSwitch.contextBytes).toBeGreaterThan(0)
-      expect(join.restarted.engineNotice).toContain('history is included with your next message')
+      expect(join.restarted).toMatchObject({ type: 'session:engine-switch-failed' })
+      expect(join.restarted.error).toContain('could not accept the conversation')
+      expect(client.frames.slice(join.from).some((f) => f.type === 'session:restarted')).toBe(false)
       let mark = client.frames.length
-      await say(client, 'recall EGRET-1', 'e2')
+      await say(client, '/fake-recall EGRET-1', 'e2')
       expect(text(await answerAfter(client, mark, 'recall:'))).toContain('noted: EGRET-1')
-      await switchTo(client, 'claude', 'claude-sonnet-5-5')
       await say(client, '/fake-note EGRET-2', 'e3')
       await client.entry((e) => e.type === 'assistant' && text(e) === 'noted: EGRET-2', 15_000)
       const back = await switchTo(client, 'codex', 'gpt-fake')
-      expect(back.restarted.engineSwitch.contextBytes).toBeGreaterThan(0)
-      expect(back.restarted.engineNotice).toContain('history is included with your next message')
+      expect(back.restarted).toMatchObject({ type: 'session:engine-switch-failed' })
       mark = client.frames.length
-      await say(client, 'recall EGRET-2', 'e4')
+      await say(client, '/fake-recall EGRET-2', 'e4')
       expect(text(await answerAfter(client, mark, 'recall:'))).toContain('noted: EGRET-2')
     } finally {
       client.send({ type: 'session:end' })

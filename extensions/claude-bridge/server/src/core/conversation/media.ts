@@ -47,29 +47,18 @@ export async function nativeMedia(
   log: string,
   conversationDir?: string,
 ): Promise<LogItem[]> {
-  type Allowance = { cost?: number; costs?: number[]; tokens: number }
-  const allowanceOf = (item: LogItem) => (item.entry as typeof item.entry & { bridgeMedia?: Allowance }).bridgeMedia
-  const allowances = items.flatMap((item) => (allowanceOf(item) ? [allowanceOf(item)!] : []))
-  let remaining = allowances.length ? Math.min(...allowances.map((a) => a.tokens)) : Infinity
-  const blocks = async (content: string | ContentBlock[], costs: number[]): Promise<string | ContentBlock[]> => {
+  const blocks = async (content: string | ContentBlock[]): Promise<string | ContentBlock[]> => {
     if (typeof content === 'string') return content
     const resolved: ContentBlock[] = []
     for (const block of content) {
       const resolve = async (): Promise<ContentBlock> => {
-        if (block.type === 'tool_result') return { ...block, content: await blocks(block.content, costs) }
+        if (block.type === 'tool_result') return { ...block, content: await blocks(block.content) }
         if (block.type !== 'image' && block.type !== 'attachment') return block
-        const cost = costs.shift() ?? 0
         try {
           const source = await mediaData(block)
-          // Claude's native image limit is 5 MiB. Use the same carrier for every
-          // driver when bytes exceed it, so the shared Read path stays available.
-          if (
-            block.type === 'image' &&
-            source.media_type.startsWith('image/') &&
-            Buffer.byteLength(source.data, 'base64') <= 5 * 1024 * 1024 &&
-            cost <= remaining
-          ) {
-            remaining -= cost
+          // Available pixels belong in the target's native history. Its own
+          // context management decides how to fit them alongside earlier text.
+          if (block.type === 'image' && source.media_type.startsWith('image/')) {
             return { type: 'image', source }
           }
           if (!conversationDir && !log) throw new Error('Media sidecar needs a conversation journal')
@@ -85,15 +74,12 @@ export async function nativeMedia(
           throw new MediaUnavailable(error)
         }
       }
-      // A single deterministic traversal owns the shared allowance. Parallel
-      // resolutions would overspend it and make retries choose different pixels.
       resolved.push(await resolve())
     }
     return resolved
   }
   const result: LogItem[] = []
   for (const item of items) {
-    const allowance = allowanceOf(item)
     result.push({
       ...item,
       entry: {
@@ -104,9 +90,7 @@ export async function nativeMedia(
                 ...item.entry.message,
                 ...(item.entry.message.content !== undefined
                   ? {
-                      content: await blocks(item.entry.message.content, [
-                        ...(allowance?.costs ?? (allowance?.cost !== undefined ? [allowance.cost] : [])),
-                      ]),
+                      content: await blocks(item.entry.message.content),
                     }
                   : {}),
               },

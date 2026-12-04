@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   source: null as PtySession | null,
   onLaunch: null as (() => void) | null,
   onSync: null as (() => void) | null,
+  onInterrupt: null as (() => void) | null,
+  batches: [] as string[][],
   syncs: 0,
   offline: false,
 }))
@@ -43,6 +45,7 @@ vi.mock('./engine-drivers', () => {
       working: (s) => s === h.source && h.busy,
       interrupt: () => {
         h.events.push('interrupt')
+        h.onInterrupt?.()
         h.busy = false
       },
     },
@@ -53,13 +56,17 @@ vi.mock('./engine-drivers', () => {
       // Reference ports: test the transaction, not a made-up CLI format.
       sync: async (_target, items) => {
         h.events.push('closed-sync')
+        h.batches.push(items.map((i) => i.entry.uuid!))
         expect(core.getAllSessions().filter((s) => s !== h.source)).toHaveLength(0)
+        if (h.fail === 'sync') return { kind: 'fallback', reason: 'native_sync_failed' }
         h.received.push(...items.map((i) => i.entry.uuid!))
         return { kind: 'delivered' }
       },
       syncOpen: async (_target, items) => {
         h.events.push('sync')
         h.syncs++
+        h.batches.push(items.map((i) => i.entry.uuid!))
+        if (h.fail === 'unsupported') return { kind: 'fallback', reason: 'no_native_sync' }
         if (h.fail === 'sync' || (h.fail === 'tail' && h.syncs === 2))
           return { kind: 'fallback', reason: 'native_sync_failed' }
         h.received.push(...items.map((i) => i.entry.uuid!))
@@ -124,7 +131,12 @@ vi.mock('./engine-drivers', () => {
   }
 })
 import * as core from './session-core'
-import { nativeTranscriptPath, unifiedLogPath } from '../conversation/conversation'
+import {
+  nativeTranscriptPath,
+  unifiedLogPath,
+  pendingNativeDelivery,
+  peekTurnContext,
+} from '../conversation/conversation'
 import { readLogEntries } from '../conversation/unified-log'
 import { observeSwitchTurn } from './switch-turn'
 
@@ -141,6 +153,8 @@ beforeEach(() => {
     source: null,
     onLaunch: null,
     onSync: null,
+    onInterrupt: null,
+    batches: [],
     syncs: 0,
     offline: false,
   })
@@ -166,6 +180,120 @@ async function start(engine: AgentEngineId, busy: boolean) {
 }
 
 describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
+  it('does not close an unchanged prepared file session', async () => {
+    const { source, file } = await start(from, false)
+    fs.writeFileSync(file, '')
+    h.offline = true
+    await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
+    expect(h.events.filter((e) => e === 'launch')).toHaveLength(1)
+  })
+  it.each([false, true])(
+    'keeps a failed final append pending without a hidden user turn (file port: %s)',
+    async (offline) => {
+      const { source, file } = await start(from, true)
+      h.offline = offline
+      h.onInterrupt = () => {
+        fs.appendFileSync(
+          file,
+          JSON.stringify({
+            type: 'assistant',
+            uuid: 'pending-tail',
+            message: { role: 'assistant', content: 'Last shown text' },
+          }) + '\n',
+        )
+        h.fail = 'sync'
+      }
+      const result = await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
+      expect(result.engineNotice).toContain('sending is paused')
+      expect(core.getSession(result.session.id)).toBe(result.session)
+      expect(pendingNativeDelivery(result.session.conversation!)).toBe(true)
+      expect(peekTurnContext(result.session.conversation!)).toBeNull()
+      expect(
+        readLogEntries(unifiedLogPath(result.session.conversation!)).filter((i) => i.entry.uuid === 'pending-tail'),
+      ).toHaveLength(1)
+    },
+  )
+  it('drains native writes made during the final interruption', async () => {
+    const { source, file } = await start(from, true)
+    h.offline = true
+    h.onInterrupt = () =>
+      fs.appendFileSync(
+        file,
+        JSON.stringify({
+          type: 'assistant',
+          uuid: 'interrupt-tail',
+          message: { role: 'assistant', content: 'Last native write' },
+        }) + '\n',
+      )
+    const result = await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
+    expect(
+      readLogEntries(unifiedLogPath(result.session.conversation!)).filter((i) => i.entry.uuid === 'interrupt-tail'),
+    ).toHaveLength(1)
+    expect(h.received.filter((id) => id === 'interrupt-tail')).toHaveLength(1)
+  })
+  it('keeps a tool call with its image result across the startup cut', async () => {
+    const { source, file } = await start(from, true)
+    fs.appendFileSync(
+      file,
+      JSON.stringify({
+        type: 'assistant',
+        uuid: 'call',
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'tool_use', id: 'read-image', name: 'mcp__bridge__Read', input: { file_path: '/image.png' } },
+          ],
+        },
+      }) + '\n',
+    )
+    h.onInterrupt = () =>
+      fs.appendFileSync(
+        file,
+        JSON.stringify({
+          type: 'user',
+          uuid: 'image-result',
+          message: {
+            role: 'user',
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: 'read-image',
+                content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'cGl4ZWxz' } }],
+              },
+            ],
+          },
+        }) + '\n',
+      )
+    await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
+    expect(h.batches.some((ids) => ids.includes('call') && ids.includes('image-result'))).toBe(true)
+    expect(h.received.filter((id) => id === 'call')).toHaveLength(1)
+  })
+  it('does not interrupt the source when the manifest cannot be committed', async () => {
+    const { source } = await start(from, true)
+    const rename = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+      throw new Error('disk unavailable')
+    })
+    try {
+      await expect(
+        core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid'),
+      ).rejects.toThrow('disk unavailable')
+      expect(h.events).not.toContain('interrupt')
+      expect(h.busy).toBe(true)
+      expect(core.getSession(source.id)).toBe(source)
+    } finally {
+      rename.mockRestore()
+    }
+  })
+  it('keeps the working source when the target cannot accept native history', async () => {
+    const { source } = await start(from, true)
+    h.fail = 'unsupported'
+    await expect(core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')).rejects.toThrow(
+      'could not accept the conversation',
+    )
+    expect(h.events).not.toContain('interrupt')
+    expect(core.getSession(source.id)).toBe(source)
+    expect(h.busy).toBe(true)
+  })
   it('closes a file writer, appends assistant history and reopens the same native session', async () => {
     const { source } = await start(from, true)
     h.offline = true

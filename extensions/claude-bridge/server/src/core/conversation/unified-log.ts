@@ -231,6 +231,18 @@ export class UnifiedLog {
     this.segment = new Set()
   }
 
+  /** Undo an unpublished switch marker if persisting its manifest failed.
+   * Keep this shared writer alive: a source pump may still hold it. */
+  rollback(size: number): void {
+    fs.truncateSync(this.file, size)
+    this.last = lastUuidIn(this.file)
+    this.segment.clear()
+    this.recovered.clear()
+    this.assistantRows.clear()
+    this.seen.clear()
+    for (const id of uuidsIn(this.file, this.recovered, this.assistantRows)) this.seen.add(id)
+  }
+
   append(entries: readonly JsonlEntry[]): void {
     if (entries.length === 0) return
     const lines: string[] = []
@@ -378,14 +390,16 @@ export function readLogOutside(
   to: number,
   ranges: readonly { from: number; to: number }[],
 ): LogItem[] {
+  const size = fs.statSync(file).size
+  if (from > size || to > size) throw new Error('Conversation journal no longer contains the requested range')
   const out: LogItem[] = []
   let at = from
   for (const range of [...ranges].sort((a, b) => a.from - b.from)) {
     if (range.to <= at || range.from >= to) continue
-    if (range.from > at) out.push(...readLogEntries(file, at, Math.min(range.from, to)))
+    if (range.from > at) for (const item of readLogEntries(file, at, Math.min(range.from, to))) out.push(item)
     at = Math.max(at, range.to)
   }
-  if (at < to) out.push(...readLogEntries(file, at, to))
+  if (at < to) for (const item of readLogEntries(file, at, to)) out.push(item)
   return out
 }
 
@@ -397,11 +411,17 @@ export function readLogEntries(file: string, from = 0, to = Infinity): LogItem[]
   let fd: number | undefined
   try {
     fd = fs.openSync(file, 'r')
-    const size = Math.min(fs.fstatSync(fd).size, to)
+    const available = fs.fstatSync(fd).size
+    if (start > available || (Number.isFinite(to) && to > available))
+      throw new Error('Conversation journal no longer contains the requested range')
+    const size = Math.min(available, to)
     buf = Buffer.alloc(Math.max(0, size - start))
-    if (buf.length) fs.readSync(fd, buf, 0, buf.length, start)
-  } catch {
-    return []
+    let read = 0
+    while (read < buf.length) {
+      const count = fs.readSync(fd, buf, read, buf.length - read, start + read)
+      if (!count) throw new Error(`Conversation journal ended before byte ${start + buf.length}`)
+      read += count
+    }
   } finally {
     if (fd !== undefined) fs.closeSync(fd)
   }
@@ -412,11 +432,7 @@ export function readLogEntries(file: string, from = 0, to = Infinity): LogItem[]
     if (nl < 0) break // torn last line
     const line = buf.subarray(pos, nl).toString('utf8')
     if (line.trim()) {
-      try {
-        out.push({ entry: JSON.parse(line) as JsonlEntry, offset: start + pos, end: start + nl + 1 })
-      } catch {
-        /* torn line */
-      }
+      out.push({ entry: JSON.parse(line) as JsonlEntry, offset: start + pos, end: start + nl + 1 })
     }
     pos = nl + 1
   }

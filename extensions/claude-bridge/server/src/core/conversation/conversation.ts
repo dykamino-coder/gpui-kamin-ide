@@ -31,6 +31,7 @@ import {
   serialized,
   syncNative,
   syncedEnd,
+  wholeTurns,
   type ContinuationFallback,
   type ConversationContinuation,
   type NativeSession,
@@ -44,6 +45,7 @@ import {
   loadManifest,
   manifestLayout,
   saveManifest,
+  replaceManifest,
   type ConversationManifest,
   type ConversationSegment,
 } from './manifest'
@@ -228,7 +230,7 @@ async function seedSegment(
   const source = manifest
     ? unifiedLogPath(plan.ref)
     : (plan.from.transcript?.file ?? path.join(slugDirOf(plan.from.settingsDir), `${plan.from.nativeId}.jsonl`))
-  const all = readLogEntries(source)
+  const all = wholeTurns(readLogEntries(source))
   if (!hasTurns(all)) return {}
   if (opensToWrite(driver?.continuation)) {
     // The joining session starts its native session as for any new chat (its
@@ -350,8 +352,10 @@ async function resumeHeld(
   const log = unifiedLogPath(manifest)
   const size = wholeLinesEnd(log)
   const start = prior.syncDelivery?.from ?? syncedEnd(manifest, index, size)
-  const readTo = prior.syncDelivery?.to ?? size
-  const all = readLogOutside(log, start, readTo, nativeLogRanges(manifest, native))
+  const limit = prior.syncDelivery?.to ?? size
+  const available = readLogOutside(log, start, limit, nativeLogRanges(manifest, native))
+  const all = wholeTurns(available)
+  const readTo = all.length === available.length ? limit : (all.at(-1)?.end ?? start)
   // The session holds the conversation up to what this plan read. The leaving
   // engine writes on until its process exits — before the commit, and after
   // the switch marker inside the new segment — and that tail reaches the
@@ -503,10 +507,19 @@ export function commitSwitch(plan: SwitchPlan): ConversationManifest {
   }
   const log = UnifiedLog.of(unifiedLogPath(plan.ref))
   const segment = { ...plan.segment, startedAt: new Date().toISOString(), logStart: log.size() }
-  log.appendSwitchMarker({ engine: segment.engine, model: segment.model, label: plan.label }, plan.ref.id)
-  manifest.segments.push(segment)
-  manifest.active = manifest.segments.length - 1
-  saveManifest(manifest)
+  try {
+    log.appendSwitchMarker({ engine: segment.engine, model: segment.model, label: plan.label }, plan.ref.id)
+    replaceManifest(manifest, {
+      ...manifest,
+      segments: [...manifest.segments, segment],
+      active: manifest.segments.length,
+    })
+  } catch (error) {
+    log.rollback(segment.logStart)
+    forgetDigest(log.file)
+    throw error
+  }
+  plan.segment = segment
   return manifest
 }
 
@@ -592,21 +605,29 @@ export async function deliverOpened(
   plan: SwitchPlan,
   continuation: ConversationContinuation | undefined,
   opened: string | null,
+  final = false,
+  nativeOnly = false,
 ): Promise<void> {
   const range = plan.segment.nativeDelivery
   if (!range) return
-  plan.segment.nativeDelivery = null
   const session = plan.continuation.session
   const nativeId = session === 'resume' ? plan.segment.nativeId : opened
   const manifest = plan.existing ? loadManifest(plan.ref.dir) : null
   const log = range.file ?? unifiedLogPath(plan.ref)
   // Retry the durable cut unchanged, then drain the rest of the plan's
   // snapshot before the joining session accepts its first user turn.
-  const through = Math.min(plan.segment.syncDelivery?.to ?? range.to, range.to)
+  const limit = Math.min(plan.segment.syncDelivery?.to ?? range.to, range.to)
+  const original = manifest
+    ? readLogOutside(log, range.from, limit, nativeLogRanges(manifest, plan.segment))
+    : readLogEntries(log, range.from, limit)
+  const items = final ? original : wholeTurns(original)
+  const through = items.length === original.length ? limit : (items.at(-1)?.end ?? range.from)
+  if (through <= range.from && range.to > range.from) return
   // Only when the native delivery fails: the same turns as the hidden block
   // with the first user turn — the delta to a resumed session (without its
   // own entries), the whole conversation to a new one.
   const block = async (reason: ContinuationFallback) => {
+    if (nativeOnly) throw new Error(`Native continuation is pending: ${reason}`)
     const source = handoffSource(plan.ref.id, manifest, plan.from, plan.segment.engine)
     const handoff =
       session === 'resume'
@@ -633,10 +654,7 @@ export async function deliverOpened(
     settingsDir: plan.segment.settingsDir,
     model: plan.segment.model,
   }
-  const outcome = await nativeSerialized(target, () => {
-    const items = manifest
-      ? readLogOutside(log, range.from, through, nativeLogRanges(manifest, target))
-      : readLogEntries(log, range.from, through)
+  const outcome = await nativeSerialized(target, async () => {
     const delivery = prepareSegmentDelivery(
       plan.segment,
       target,
@@ -656,7 +674,9 @@ export async function deliverOpened(
       log,
       ...(delivery.earlier ? { earlier: delivery.earlier } : {}),
     }
-    return syncNative(continuation, target, delivery.items, context, 'syncOpen')
+    return !hasTurns(delivery.items) && !delivery.earlier
+      ? { kind: 'delivered' as const }
+      : syncNative(continuation, target, delivery.items, context, 'syncOpen')
   })
   await serialized(plan.ref.id, async () => {
     const saved = plan.existing ? loadManifest(plan.ref.dir) : null
@@ -667,6 +687,7 @@ export async function deliverOpened(
       plan.segment.pendingContext = null
       plan.segment.contextBytes = 0
       plan.segment.syncDelivery = null
+      plan.segment.nativeDelivery = null
       // The session it started holds the conversation now: the segment's.
       if (session === 'fresh') plan.segment.nativeId = nativeId
       if (prior) Object.assign(prior, { syncedTo: through, syncFallback: null, syncDelivery: null })
@@ -684,7 +705,7 @@ export async function deliverOpened(
   if (outcome.kind === 'fallback') await block(outcome.reason)
   else if (through > range.from && through < range.to) {
     plan.segment.nativeDelivery = { ...range, from: through }
-    await deliverOpened(plan, continuation, opened)
+    await deliverOpened(plan, continuation, opened, final, nativeOnly)
   }
 }
 
@@ -694,6 +715,8 @@ export async function deliverSwitchTail(
   plan: SwitchPlan,
   continuation: ConversationContinuation | undefined,
   opened: string | null,
+  final = false,
+  nativeOnly = false,
 ): Promise<void> {
   const manifest = plan.existing ? loadManifest(plan.ref.dir) : null
   const file = manifest ? unifiedLogPath(plan.ref) : (plan.from.transcript?.file ?? nativeTranscriptPath(plan.from))
@@ -727,7 +750,25 @@ export async function deliverSwitchTail(
     return
   }
   plan.segment.nativeDelivery = { file, from, to }
-  await deliverOpened(plan, continuation, opened ?? plan.segment.nativeId)
+  await deliverOpened(plan, continuation, opened ?? plan.segment.nativeId, final, nativeOnly)
+}
+
+/** A service marker or the target's own entries need no native writer. */
+export function switchTailHasTurns(plan: SwitchPlan, final = false): boolean {
+  const manifest = plan.existing ? loadManifest(plan.ref.dir) : null
+  const file = manifest ? unifiedLogPath(plan.ref) : (plan.from.transcript?.file ?? nativeTranscriptPath(plan.from))
+  if (!file) return false
+  const from = plan.segment.syncedTo ?? 0
+  const to = wholeLinesEnd(file)
+  const items = manifest
+    ? readLogOutside(file, from, to, nativeLogRanges(manifest, plan.segment))
+    : readLogEntries(file, from, to)
+  return hasTurns(final ? items : wholeTurns(items))
+}
+
+export function pendingNativeDelivery(ref: ConversationRef): boolean {
+  const manifest = loadManifest(ref.dir)
+  return !!(manifest && activeSegment(manifest).nativeDelivery)
 }
 /** Hidden context for the active segment's next user turn (the history a new
  *  native session starts with). Taken once; null when there is none. */
@@ -765,10 +806,10 @@ export function segmentSubagentsDir(ref: ConversationRef): string | null {
 /** Copy the running segment's native transcript into the unified log.
  *  `onCopied`: entries reached the log (the other engines' sessions can be
  *  brought up to date). */
-export function startSegmentPump(ref: ConversationRef, onCopied?: () => void): SegmentPump | null {
+export function startSegmentPump(ref: ConversationRef, onCopied?: () => void, index?: number): SegmentPump | null {
   const manifest = loadManifest(ref.dir)
   if (!manifest) return null
-  const segment = activeSegment(manifest)
+  const segment = index === undefined ? activeSegment(manifest) : manifest.segments[index]!
   let saveTimer: ReturnType<typeof setTimeout> | null = null
   const save = () => {
     if (saveTimer) return

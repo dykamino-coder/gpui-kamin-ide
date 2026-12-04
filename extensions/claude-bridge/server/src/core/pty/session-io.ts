@@ -17,7 +17,7 @@ import type { SendOutcome } from './jsonl-replay'
 import { needsTerminalDelivery, sessionCliControl } from './session-cli-control'
 import { observeSwitchTurn } from './switch-turn'
 import { hasPendingTerminalCommand, sessionStartCommand, trackTerminalCommand } from './terminal-command-receipts'
-import { acknowledgeTurnContext, peekTurnContext } from '../conversation/conversation'
+import { acknowledgeTurnContext, peekTurnContext, pendingNativeDelivery } from '../conversation/conversation'
 import type { PrepareSubmission } from './cli-submissions'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import { withContextBlock } from '../engine/handoff'
@@ -279,7 +279,8 @@ export function writeInputToSession(session: PtySession, data: string): boolean 
  *      Raw input and additional submissions stay serialized around this unit.
  */
 export function submitTextToSession(session: PtySession, text: string, submissionId?: string): void {
-  if (session.state !== 'running') {
+  const pendingHistory = !!session.conversation && pendingNativeDelivery(session.conversation)
+  if (session.state !== 'running' || pendingHistory) {
     // Without a receipt the client keeps its optimistic Queued bubble forever.
     if (submissionId)
       sendToClient(session.ws, {
@@ -290,7 +291,9 @@ export function submitTextToSession(session: PtySession, text: string, submissio
         state: 'cancelled',
         rejected: true,
         cancelable: false,
-        warning: 'Session is not running; this message was not delivered.',
+        warning: pendingHistory
+          ? 'Native continuation is pending; this message was not delivered. Resume the conversation to retry.'
+          : 'Session is not running; this message was not delivered.',
         createdAt: Date.now(),
       })
     return
@@ -394,7 +397,8 @@ function deliverText(
   submissionId: string | undefined,
   prepare: PrepareSubmission,
 ): void {
-  if (session.state !== 'running') return submitTextToSession(session, text, submissionId)
+  if (session.state !== 'running' || (session.conversation && pendingNativeDelivery(session.conversation)))
+    return submitTextToSession(session, text, submissionId)
   if (session.agentInput) {
     const prepared = prepare()
     session.agentInput.submit(prepared.text, submissionId, text, prepared.accepted)

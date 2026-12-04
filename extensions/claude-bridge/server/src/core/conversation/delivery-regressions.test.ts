@@ -130,7 +130,7 @@ it.each([256 * 1024, 4 * 1024 * 1024])('keeps %i image bytes out of the text com
   const input = item('image', [image])
   const delivery = prepareDelivery(null, [input], source, antigravityContinuation.budget)
   expect(delivery.items).toHaveLength(1)
-  expect(delivery.items[0]!.entry.uuid).toBe('image:media:0')
+  expect(delivery.items[0]!.entry.uuid).toBe('image')
   expect(delivery.items[0]!.entry.message!.content).toEqual([image])
   expect(delivery.earlier).toBeUndefined()
 })

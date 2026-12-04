@@ -112,7 +112,7 @@ export interface ConversationContinuation {
   /** Remove a native session `seed` created that no engine went on to run
    *  (its start or the switch failed, or the engine began another session). */
   discard?(target: NativeSession): Promise<void>
-  /** Allowance for inline media; original conversation text remains intact. */
+  /** Legacy delivery allowance. New deliveries retain original text and images. */
   budget?: DeliveryBudget
 }
 
@@ -156,16 +156,16 @@ export function heldBy(
  *  manifests without these facts keep the identity-based filtering. */
 export function nativeLogRanges(
   manifest: ConversationManifest,
-  target: NativeSession,
+  target: Pick<NativeSession, 'engine' | 'settingsDir'>,
 ): Array<{ from: number; to: number }> {
   return manifest.segments
     .filter((s) => s.engine === target.engine && s.settingsDir === target.settingsDir)
     .flatMap((s) => s.ownRanges ?? [])
 }
 
-/** The driver's window and content estimate select inline media versus a
- *  lossless carrier. Original text is never shortened to fit this allowance:
- *  the receiving native CLI owns compaction of its conversation. */
+/** Retained for reading persisted deliveries from older Bridge versions.
+ * New deliveries preserve original text and available images; the receiving
+ * native CLI owns compaction of its conversation. */
 export interface DeliveryBudget {
   /** Token allowance shared by inline attachments in one delivery. */
   tokens: number
@@ -174,8 +174,7 @@ export interface DeliveryBudget {
   estimate(content: string | readonly ContentBlock[] | undefined): number
 }
 
-/** Media has its own identity and allowance; it never moves the text cut.
- * Oversized units use the lossless Read carrier in nativeMedia. */
+/** Compatibility for an older persisted delivery with separate media IDs. */
 function addressMedia(
   items: readonly LogItem[],
   budget: DeliveryBudget,
@@ -365,7 +364,7 @@ function deliveryParts(
   target: Pick<NativeSession, 'engine' | 'nativeId' | 'previousNativeIds'> | null,
   items: readonly LogItem[],
   source: HandoffSource,
-  budget: DeliveryBudget | undefined,
+  _budget: DeliveryBudget | undefined,
 ): {
   nativeFrom: number
   mediaFrom?: number
@@ -374,39 +373,11 @@ function deliveryParts(
 } {
   const context = originalHistory(items, source)
   const foreign = target ? foreignTo(target, context) : context
-  const units = budget ? addressMedia(foreign, budget, budget.tokens) : { text: foreign, media: [] }
-  // Reserve the non-image part of connected tool exchanges and enough text
-  // for every lossless carrier. The remainder is shared by ALL images.
-  const plain = (content: string | readonly ContentBlock[] | undefined): string | ContentBlock[] | undefined =>
-    !Array.isArray(content)
-      ? (content as string | undefined)
-      : content.flatMap((b): ContentBlock[] =>
-          b.type === 'image' || b.type === 'attachment'
-            ? []
-            : b.type === 'tool_result'
-              ? [{ ...b, content: plain(b.content) as string | ContentBlock[] }]
-              : [b],
-        )
-  const mediaReserve = budget
-    ? units.media.reduce((n, { entry }) => {
-        const allowance = (entry as JsonlEntry & { bridgeMedia: { costs: number[] } }).bridgeMedia
-        return n + budget.estimate(plain(entry.message?.content)) + allowance.costs.length * 256
-      }, 0)
-    : 0
-  const mediaBudget = budget
-    ? Math.max(
-        0,
-        budget.tokens -
-          mediaReserve -
-          units.text.reduce((n, { entry }) => n + budget.estimate(entry.message?.content), 0),
-      )
-    : 0
-  for (const { entry } of units.media)
-    (entry as JsonlEntry & { bridgeMedia: { tokens: number } }).bridgeMedia.tokens = mediaBudget
   return {
-    nativeFrom: units.text[0]?.offset ?? items.at(-1)?.end ?? 0,
-    ...(budget ? { mediaFrom: context[0]?.offset ?? 0, mediaBudget } : {}),
-    delivery: { items: mergeMedia(units.text, units.media) },
+    nativeFrom: foreign[0]?.offset ?? items.at(-1)?.end ?? 0,
+    // Preserve the original record and its role, tool linkage and all images.
+    // Older persisted cuts still use addressMedia on retry below.
+    delivery: { items: foreign },
   }
 }
 

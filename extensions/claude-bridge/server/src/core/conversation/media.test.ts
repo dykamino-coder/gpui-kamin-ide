@@ -57,6 +57,12 @@ it.each(['application/pdf', 'image/png'])('reads every original byte of a large 
     },
   ])
   const prepared = await nativeMedia([input], path.join(dir, 'log'), dir)
+  if (mime.startsWith('image/')) {
+    expect(prepared[0]!.entry.message!.content).toMatchObject([
+      { type: 'image', source: { data: bytes.toString('base64') } },
+    ])
+    return
+  }
   const uri = JSON.stringify(prepared).match(/bridge-media:\/\/[a-f0-9]{64}/)![0]
   const chunks: Buffer[] = []
   for (let offset = 0; offset < bytes.length; offset += 256 * 1024) {

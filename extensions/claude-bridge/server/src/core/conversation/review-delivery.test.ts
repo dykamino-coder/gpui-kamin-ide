@@ -7,7 +7,7 @@ import type { AgentEngineId } from '../../shared/agent-events'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import { prepareSegmentDelivery, seedNative, syncNative } from './continuation'
 import type { ConversationSegment } from './manifest'
-import { MediaUnavailable, nativeMedia, readMedia } from './media'
+import { MediaUnavailable, nativeMedia } from './media'
 import { portableTurns } from './portable-turns'
 import type { LogItem } from './unified-log'
 import { withContextBlock, withoutContextBlocks } from '../engine/handoff'
@@ -33,6 +33,25 @@ const item = (
   offset,
   end: offset + 100,
   entry: { type, uuid: id, engine, sessionId: 'source', message: { role: type, content } } as JsonlEntry,
+})
+
+it.each(engines)('preserves a failed tool result and its original image-bearing message for %s', (engine) => {
+  const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'cGl4ZWxz' } }
+  const entries = [
+    item(
+      'call',
+      [{ type: 'tool_use', id: 'read', name: 'mcp__bridge__Read', input: {} }],
+      0,
+      'antigravity',
+      'assistant',
+    ),
+    item('result', [{ type: 'tool_result', tool_use_id: 'read', is_error: true, content: [image] }], 100),
+    item('question', [{ type: 'text', text: 'Look' }, image, image], 200),
+  ]
+  const turns = portableTurns(entries, engine)
+  expect(turns).toHaveLength(3)
+  expect(turns[1]!.content).toMatchObject([{ type: 'tool_result', is_error: true, content: [image] }])
+  expect(turns[2]!.content).toEqual(entries[2]!.entry.message!.content)
 })
 
 it.each(pairs)('preserves interrupted tool calls and literal markup: %s → %s', (from, to) => {
@@ -108,7 +127,7 @@ it.each(engines)(
         const tail = delivery.items.filter((entry) => entry.entry.uuid?.startsWith('text-'))
         expect(tail.map((entry) => entry.entry.uuid)).toEqual(Array.from({ length: count }, (_, i) => `text-${i}`))
         expect(delivery.earlier).toBeUndefined()
-        const media = delivery.items.filter((entry) => entry.entry.uuid === 'pixels:media:0')
+        const media = delivery.items.filter((entry) => entry.entry.uuid === 'pixels')
         expect(media).toHaveLength(1)
         const restarted = JSON.parse(JSON.stringify(segment)) as ConversationSegment
         const retry = prepareSegmentDelivery(
@@ -125,10 +144,8 @@ it.each(engines)(
         expect(persisted).toBe(1)
         const resolved = await nativeMedia(media, path.join(dir, 'log.jsonl'), dir)
         const carrier = JSON.stringify(resolved)
-        expect(carrier).not.toContain(image.source.data)
-        const key = /bridge-media:\/\/([a-f0-9]{64})/.exec(carrier)![1]!
-        const original = readMedia(dir, `bridge-media://${key}`, {})
-        expect(JSON.parse(original.content[0]!.text).data).toBe(image.source.data)
+        expect(carrier).toContain(image.source.data)
+        expect(carrier).not.toContain('bridge-media://')
       }
   },
 )

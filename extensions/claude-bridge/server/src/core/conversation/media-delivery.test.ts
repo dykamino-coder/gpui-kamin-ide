@@ -63,7 +63,7 @@ it.each(Object.keys(drivers) as Array<keyof typeof drivers>)(
   },
 )
 
-it('shares the image allowance after all original text, using lossless carriers when text exceeds the window', async () => {
+it('delivers every original image after text exceeding the target window', async () => {
   const budget = codexContinuation.budget!
   const input = [
     row('old', 'user', 'O'.repeat(500_000)),
@@ -77,17 +77,18 @@ it('shares the image allowance after all original text, using lossless carriers 
   )
   expect(delivery.earlier).toBeUndefined()
   expect(
-    resolved.slice(2).every((item) => !JSON.stringify(item.entry.message?.content).includes('"type":"image"')),
+    resolved.slice(2).every((item) => JSON.stringify(item.entry.message?.content).includes('"type":"image"')),
   ).toBe(true)
-  expect(resolved.some((item) => JSON.stringify(item.entry.message?.content).includes('bridge-media://'))).toBe(true)
+  expect(resolved.some((item) => JSON.stringify(item.entry.message?.content).includes('bridge-media://'))).toBe(false)
   expect(await native(delivery.items)).toEqual(resolved)
 })
 
-it('keeps lossless references even when the target must compact their text itself', async () => {
+it('keeps native image blocks even when the target must compact their text itself', async () => {
   const delivery = prepareDelivery(null, [row('screen', 'user', [image(400 * 1024)])], source, {
     ...codexContinuation.budget!,
     tokens: 100,
   })
-  expect(JSON.stringify(await native(delivery.items))).toContain('bridge-media://')
+  expect(JSON.stringify(await native(delivery.items))).toContain('"type":"image"')
+  expect(JSON.stringify(await native(delivery.items))).not.toContain('bridge-media://')
   expect(delivery.earlier).toBeUndefined()
 })

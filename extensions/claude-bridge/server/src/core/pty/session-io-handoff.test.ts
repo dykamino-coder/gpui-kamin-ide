@@ -5,7 +5,7 @@
 import 'reflect-metadata'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const pending = vi.hoisted(() => ({ context: null as string | null }))
+const pending = vi.hoisted(() => ({ context: null as string | null, native: false }))
 vi.mock('../conversation/conversation', async (actual) => ({
   ...(await actual<object>()),
   takeTurnContext: () => {
@@ -14,6 +14,7 @@ vi.mock('../conversation/conversation', async (actual) => ({
     return text
   },
   peekTurnContext: () => pending.context,
+  pendingNativeDelivery: () => pending.native,
   acknowledgeTurnContext: (_ref: unknown, text: string) => {
     if (pending.context === text) pending.context = null
   },
@@ -65,7 +66,25 @@ beforeEach(() => vi.useFakeTimers())
 afterEach(() => {
   vi.useRealTimers()
   pending.context = null
+  pending.native = false
 })
+
+it.each(['claude', 'codex', 'antigravity'])(
+  '%s rejects a message with one final receipt while native delivery is pending',
+  (engine) => {
+    const { session, delivered } = fakeSession()
+    session.engine = engine as any
+    const frames: any[] = []
+    session.ws = { readyState: 1, send: (raw: string) => frames.push(JSON.parse(raw)) } as any
+    pending.native = true
+    submitTextToSession(session, 'Do not send', 'pending-submission')
+    vi.advanceTimersByTime(3000)
+    expect(delivered()).toBe('')
+    expect(frames).toHaveLength(1)
+    expect(frames[0]).toMatchObject({ id: 'pending-submission', state: 'cancelled', rejected: true })
+    expect(frames[0].warning).toContain('Native continuation is pending')
+  },
+)
 
 describe('publishing the source while a target accepts its native history', () => {
   it.each(['claude', 'codex', 'antigravity'])(
