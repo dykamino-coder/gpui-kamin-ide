@@ -5,6 +5,8 @@
 pub enum TermEvent {
     /// HTML вью готов — кладём в стор, страницу отдаёт `web/scheme.rs`.
     WebviewHtml(String, String),
+    /// Поставщик удалён: очистить HTML и бюджет resolve независимо от видимости.
+    WebviewForgotten(String),
     /// probe: исчерпать бюджет resolve вью — терминальная карточка Retry.
     /// Иначе состояние не снять кадром: оно приходит через 45 попыток.
     ForceViewLoadError(String),

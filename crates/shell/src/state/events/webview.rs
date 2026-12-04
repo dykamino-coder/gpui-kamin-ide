@@ -20,6 +20,15 @@ impl RootView {
                 // Загрузка/создание — в render (нужен window): pending → кадр.
                 self.pending_html.insert(view_id, html);
             }
+            ShellEvent::Term(TermEvent::WebviewForgotten(id)) => {
+                crate::ui::chat_webview::drop_html(&id);
+                self.pending_html.remove(&id);
+                self.webviews_alive.remove(&id);
+                self.webview_cover.remove(&id);
+                self.view_resolve_tries.remove(&id);
+                self.view_resolve_at.remove(&id);
+                self.view_resolve_start.remove(&id);
+            }
             ShellEvent::Term(TermEvent::WvJs(id, js)) => {
                 if crate::web::enabled() {
                     crate::web::execute_script(&id, &js);
@@ -34,9 +43,13 @@ impl RootView {
                 // bridgeShowing false→true в снапшотах сессий (apply_sessions):
                 // случайное сообщение чата приходило раньше, чем чат реально
                 // перерисовывал новую сессию, и шторка гасла над чужим чатом.
-                self.webviews_alive.insert(id);
+                if crate::host::webview_owner::active(&id) {
+                    self.webviews_alive
+                        .insert(crate::host::webview_owner::key(&id));
+                }
             }
             ShellEvent::Term(TermEvent::ForceViewLoadError(id)) => {
+                let id = crate::host::webview_owner::key(&id);
                 // Ветка загрузки живёт, только пока html НЕТ; 45 — порог
                 // `tries >= 45`, за которым вместо скелета карточка ошибки
                 crate::ui::chat_webview::drop_html(&id);
@@ -46,6 +59,7 @@ impl RootView {
                 self.view_resolve_tries.insert(id, 45);
             }
             ShellEvent::Term(TermEvent::RetryView(id)) => {
+                let id = crate::host::webview_owner::key(&id);
                 // Сброс бюджета: следующий кадр отправит resolve заново
                 self.view_resolve_tries.remove(&id);
                 self.view_resolve_at.remove(&id);

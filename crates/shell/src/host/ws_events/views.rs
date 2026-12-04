@@ -3,7 +3,6 @@
 //! Ветки перенесены дословно из `connect_ws` (`plan/100-refactor-250.md`).
 
 use crate::host::events::CzEvent;
-use crate::host::events::TermEvent;
 use serde_json::Value;
 use smol::channel::Sender;
 
@@ -29,6 +28,7 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
             // хоть одно contributed-расширение.
             std::thread::spawn(|| {
                 if let Some(client) = client() {
+                    crate::host::webview_state::restore_panels(&client);
                     let dynamic: Vec<String> =
                         dynamic_webviews().lock().unwrap().iter().cloned().collect();
                     let ids = KNOWN_WEBVIEWS
@@ -78,35 +78,6 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
                 }
             });
         }
-        // HTML любого известного вью → хосту на /__webview + навигация
-        "kamin:webviewView:html" => {
-            let id = payload
-                .get("id")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            if webview_known(id) {
-                let html = payload
-                    .get("html")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                if !view_resolution().lock().unwrap().accept_html(id, html) {
-                    return true;
-                }
-                eprintln!(
-                    "[t+{:.1}s] webview html arrived",
-                    t0().elapsed().as_secs_f32()
-                );
-                // В сторе — shim + html БЕЗ тема-блока: тему вставляет
-                // обработчик схемы при КАЖДОЙ отдаче (`web/scheme.rs`), так
-                // перезагрузка вью всегда получает актуальную палитру, а стор
-                // не зависит от темы (дедуп/rev не дёргаются её сменой).
-                let html = format!("{}{}", crate::ui::chat_webview::vscode_api_shim(id), html);
-                let _ = on_event_tx.try_send(ShellEvent::Term(TermEvent::WebviewHtml(
-                    id.to_string(),
-                    html,
-                )));
-            }
-        }
         // Сообщения расширения к вебвью: батч {ids,msg} → доставка per-id.
         // Доставляем ПРЯМО ОТСЮДА (WS-поток) в CEF, минуя main loop: раньше
         // каждый пост шёл событием через UI-очередь, и лавина pty-output от
@@ -123,6 +94,15 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
                     };
                     if let Some(ids) = group.get("ids").and_then(Value::as_array) {
                         for id in ids.iter().filter_map(Value::as_str) {
+                            if let Some(owner) = group
+                                .get("owners")
+                                .and_then(|owners| owners.get(id))
+                                .and_then(Value::as_str)
+                                && (!crate::host::webview_owner::active(owner)
+                                    || crate::host::webview_owner::view_id(owner) != id)
+                            {
+                                continue;
+                            }
                             if webview_known(id) {
                                 per_view.entry(id.into()).or_default().push(msg.clone());
                             } else {
@@ -231,9 +211,11 @@ mod respawn_tests {
             forwarded,
             "событие перезапуска не дошло до модели: документы не засеются заново",
         );
-        let html = serde_json::json!({ "id": "claudeBridgeChat", "html": "<p>first</p>" });
-        super::handle(&tx, "kamin:webviewView:html", &html);
-        super::handle(&tx, "kamin:webviewView:html", &html);
+        crate::host::webview_owner::workspace(Some("respawn-test".into()), &tx);
+        let html = serde_json::json!({ "id": "claudeBridgeChat", "extensionId":"respawn.owner", "project":"respawn-test", "provider": "test", "generation": "respawn-test", "revision": 1, "html": "<p>first</p>" });
+        crate::host::webview_html::handle(&tx, "kamin:webviewView:identity", &html);
+        crate::host::webview_html::handle(&tx, "kamin:webviewView:html", &html);
+        crate::host::webview_html::handle(&tx, "kamin:webviewView:html", &html);
         let delivered = std::iter::from_fn(|| _rx.try_recv().ok())
             .filter(|event| {
                 matches!(

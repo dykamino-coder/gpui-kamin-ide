@@ -181,14 +181,14 @@ describe("Webviews", () => {
     expect(seen).toEqual([{ n: 1 }])
   })
 
-  it("restore skips saved panels without a registered serializer, and runs once", () => {
+  it("restore waits for a registered serializer, and restores each saved panel once", () => {
     const bc = vi.fn()
     const store = fakeStore([{ viewType: "ghost", title: "G", state: undefined }])
     const wv = new Webviews(bc, undefined, store)
     wv.restore()
     expect(bc).not.toHaveBeenCalledWith("kamin:webview:create", expect.anything())
     wv.registerSerializer("ghost", { deserializeWebviewPanel: () => { /* noop */ } })
-    wv.restore() // already ran — no second pass
-    expect(bc).not.toHaveBeenCalledWith("kamin:webview:create", expect.anything())
+    wv.restore()
+    expect(bc.mock.calls.filter(([channel]) => channel === "kamin:webview:create")).toHaveLength(1)
   })
 })

@@ -104,16 +104,17 @@ export interface ExtHost extends Disposable {
   /** Workspace symbols (Go to Symbol in Workspace, Ctrl+T) — query, not per-doc. */
   provideWorkspaceSymbols(query: string): Promise<WorkspaceSymbolDto[]>
   /** B7a: inbound webview events relayed from the renderer's iframes. */
-  webviewMessage(id: string, msg: unknown): void
+  webviewMessage(id: string, msg: unknown, owner?: string): void
   webviewViewState(id: string, active: boolean, visible: boolean): void
   webviewDisposed(id: string): void
   /** B7b: renderer asks to resolve a webview view (its sidebar body mounted). */
-  resolveWebviewView(viewId: string): void
+  resolveWebviewView(viewId: string, snapshot?: { provider: string; state: unknown; hasState?: boolean; project?: string | null }): void
   /** Re-create + deserialize webview panels saved from a prior run (once, on the
    *  first renderer connect so the create broadcasts reach a live renderer). */
   restoreWebviews(): void
   /** Renderer reports a panel's latest webview state → persist for restore. */
-  webviewPersistState(id: string, state: unknown): void
+  webviewPersistState(id: string, state: unknown, provider?: string, hasState?: boolean, project?: string | null, owner?: string): boolean
+  flushWebviewState(): boolean
   /** Tree views: renderer pulls a node's children (root when handle omitted),
    *  and reports user interaction back for createTreeView events. */
   treeGetChildren(viewId: string, handle?: string): Promise<TreeNodeDto[]>

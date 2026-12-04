@@ -1,5 +1,5 @@
 import type { URI } from "vscode-uri"
-import type { CreateWebviewOptions, WebviewOptions, WebviewPanelOptions } from "./webview.js"
+import type { CreateWebviewOptions, WebviewOptions, WebviewPanelOptions } from "./webview-types.js"
 
 /** Split the `createWebviewPanel` options intersection into the two d.ts slices,
  *  copying only PRESENT keys (exactOptionalPropertyTypes rejects explicit
@@ -15,4 +15,16 @@ export function splitCreateOptions(options: CreateWebviewOptions, rootUris: URI[
   if (options.enableFindWidget !== undefined) panelOptions.enableFindWidget = options.enableFindWidget
   if (options.retainContextWhenHidden !== undefined) panelOptions.retainContextWhenHidden = options.retainContextWhenHidden
   return { webviewOptions, panelOptions }
+}
+
+const VIEW_COLUMN_ONE = 1
+
+/** vscode ShowOptions: a ViewColumn number or `{ viewColumn, preserveFocus }`. */
+export function viewColumnOf(showOptions: unknown): number {
+  if (typeof showOptions === "number") return showOptions
+  if (showOptions && typeof showOptions === "object" && "viewColumn" in showOptions) {
+    const v = (showOptions).viewColumn
+    if (typeof v === "number") return v
+  }
+  return VIEW_COLUMN_ONE
 }
