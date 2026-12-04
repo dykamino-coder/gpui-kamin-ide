@@ -30,7 +30,7 @@ export type ClientMessage =
   | {
       type: 'session:submission-action'
       id: string
-      action: 'cancel' | 'push' | 'interrupt' | 'close-dialog'
+      action: 'cancel' | 'push' | 'interrupt' | 'close-dialog' | 'dismiss'
       dialogEpoch?: string
     }
   | { type: 'session:resize'; cols: number; rows: number }

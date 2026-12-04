@@ -12,6 +12,8 @@ import {
 import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
 import { submitTextToSession, writeInputToSession } from './session-io'
 import type { PtySession } from './types'
+import { SessionCliControl } from './session-cli-control'
+import { PromptFooter } from './prompt-footer'
 
 const CLEAR_SETTLE_MS = 50
 const ECHO_QUIET_MS = 80
@@ -67,6 +69,63 @@ afterEach(() => {
 })
 
 describe('PTY input coordinator', () => {
+  it('finishes its own paste when that input opens command completion', () => {
+    const f = fakePty()
+    const footer = new PromptFooter({ prompt: 'for shortcuts', elsewhere: /menu/, navigation: /menu/ })
+    const control = new SessionCliControl(f.session, undefined, undefined, {
+      promptWait: (since) => footer.wait(since),
+    })
+    footer.output('for shortcuts')
+    vi.advanceTimersByTime(300)
+    const result = vi.fn()
+    submitCoordinatedText(f.session, '/compact', result)
+    vi.advanceTimersByTime(CLEAR_SETTLE_MS)
+    footer.output('\nmenu')
+    f.echo('menu')
+    vi.advanceTimersByTime(5000)
+    expect(f.pastes()).toEqual(['\x1b[200~/compact\x1b[201~'])
+    expect(f.writes.filter((data) => data === '\r')).toHaveLength(1)
+    expect(result).toHaveBeenCalledExactlyOnceWith(true)
+    control.close()
+  })
+
+  it.each(['before paste', 'after paste'])('a native permission revokes ownership %s', (point) => {
+    const f = fakePty()
+    const control = new SessionCliControl(f.session, undefined, undefined, { programStatusApp: 'test-cli' })
+    const result = vi.fn()
+    submitCoordinatedText(f.session, 'question', result)
+    if (point === 'after paste') vi.advanceTimersByTime(CLEAR_SETTLE_MS)
+    control.parser.feed('\x1b]7501;app=test-cli:state=blocked:kind=permission\x07')
+    f.echo('permission')
+    vi.advanceTimersByTime(5000)
+    expect(f.writes).not.toContain('\r')
+    if (point === 'before paste') expect(f.pastes()).toEqual([])
+    expect(result).toHaveBeenCalledExactlyOnceWith(false)
+    control.close()
+  })
+
+  it('does not acquire a foreign menu or inherit ownership from a previous send', () => {
+    const f = fakePty()
+    const footer = new PromptFooter({ prompt: 'for shortcuts', elsewhere: /menu/, navigation: /menu/ })
+    const control = new SessionCliControl(f.session, undefined, undefined, {
+      promptWait: (since) => footer.wait(since),
+    })
+    footer.output('for shortcuts')
+    vi.advanceTimersByTime(300)
+    const first = vi.fn()
+    submitCoordinatedText(f.session, 'first', first)
+    finishSubmission(f, 'first')
+    expect(first).toHaveBeenCalledExactlyOnceWith(true)
+    footer.output('\nmenu')
+    const before = [...f.writes]
+    const next = vi.fn()
+    submitCoordinatedText(f.session, 'next', next)
+    vi.advanceTimersByTime(5000)
+    expect(next).toHaveBeenCalledExactlyOnceWith(false)
+    expect(f.writes).toEqual(before)
+    control.close()
+  })
+
   it.each(['before paste', 'before Enter'])('keeps one transaction through a temporary redraw %s', (point) => {
     const f = fakePty()
     let free = true

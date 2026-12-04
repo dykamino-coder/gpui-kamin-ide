@@ -250,7 +250,7 @@ export type ClientToServerMsg =
   | {
       type: 'session:submission-action'
       id: string
-      action: 'cancel' | 'push' | 'interrupt' | 'close-dialog'
+      action: 'cancel' | 'push' | 'interrupt' | 'close-dialog' | 'dismiss'
       dialogEpoch?: string
     }
   /** The user started typing in a chat reported `hibernation: 'asleep'`:

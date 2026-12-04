@@ -1100,6 +1100,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // each only at that prompt (terminal-delivery.ts).
     control = new SessionCliControl(session, undefined, undefined, {
       holdQueue: true,
+      programStatusApp: 'antigravity',
       promptWait: (since) => {
         const why = promptFooter.wait(since)
         return why && `Waiting for Antigravity: ${why}.`

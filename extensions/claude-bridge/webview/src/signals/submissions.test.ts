@@ -7,6 +7,19 @@ import { storage } from '../lib/storage'
 
 beforeEach(() => { clearLocalQueue('tab'); submissions.value = new Map(); jsonlEntriesByTab.value = new Map(); modCapabilities.value = new Map() })
 describe('submission transcript identity', () => {
+  it('does not recreate a server-dismissed row on repeated receipts, panel reload or another client', () => {
+    const receipt = { id: 'dismissed', text: 'old message', state: 'cancelled' as const, committed: true }
+    receiveSubmission('tab', { ...receipt, state: 'uncertain', committed: false })
+    receiveSubmission('tab', receipt)
+    receiveSubmission('tab', receipt)
+    expect(pendingSubmissionRows([], submissions.value.get('tab')!)).toEqual([])
+    submissions.value = new Map() // reloaded panel
+    for (const tab of ['tab', 'second-client']) {
+      receiveSubmission(tab, receipt)
+      receiveSubmission(tab, { id: '', known: [receipt.id] })
+      expect(pendingSubmissionRows([], submissions.value.get(tab)!)).toEqual([])
+    }
+  })
   it('renders a local CLI response once in order before the following stored question', () => {
     const receipt = { id: 'help', text: '/manual', state: 'read' as const, committed: true, createdAt: 1000, localResponse: 'actual CLI output <literal>' }
     receiveSubmission('tab', receipt)

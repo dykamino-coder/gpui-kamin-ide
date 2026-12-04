@@ -55,13 +55,21 @@ export class SessionCliControl {
      *  Bridge queues every message (terminal-delivery.ts). `promptWait(since)`
      *  is the driver's word on its CLI's screen: why its prompt does not take a
      *  line now, or has not shown again since Bridge's last hand-off at `since`. */
-    options: { holdQueue?: boolean; promptWait?: (since: number) => string | undefined } = {},
+    options: {
+      holdQueue?: boolean
+      promptWait?: (since: number) => string | undefined
+      programStatusApp?: string
+    } = {},
   ) {
     controls.set(session, this)
-    setSessionInputGuard(session, () => this.osc !== 'blocked' && !options.promptWait?.(0))
+    setSessionInputGuard(
+      session,
+      ({ ownsComposer }) => this.osc !== 'blocked' && (ownsComposer || !options.promptWait?.(0)),
+    )
     this.parser = new ProgramStatusParser(
       (state) => this.onProgramStatus(state),
       () => session.pty.write('\x1b]7501;?\x1b\\'),
+      options.programStatusApp,
     )
     this.holdQueue = !mod && !!options.holdQueue
     if (this.holdQueue)

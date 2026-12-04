@@ -183,9 +183,3 @@ export function forgetModCapability(tabId: string): void {
   if (!modCapabilities.peek().has(tabId)) return
   const capabilities = new Map(modCapabilities.peek()); capabilities.delete(tabId); modCapabilities.value = capabilities
 }
-
-export function dismissUncertain(tabId: string, id: string): void {
-  const current = submissions.peek().get(tabId) ?? []
-  submissions.value = new Map(submissions.peek()).set(tabId,
-    current.filter(item => item.id !== id || item.state !== 'uncertain'))
-}

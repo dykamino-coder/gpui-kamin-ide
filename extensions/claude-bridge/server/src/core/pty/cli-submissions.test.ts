@@ -58,6 +58,27 @@ afterEach(() => {
 })
 
 describe('hybrid message receipts', () => {
+  it.each(['claude', 'codex', 'antigravity'])(
+    'keeps a dismissed %s receipt closed across replay, duplicate ID and late callbacks',
+    (engine) => {
+      const f = fixture(false)
+      Object.assign(f.session, { engine })
+      f.queue.submit('dismiss-me', 'original message')
+      f.queue.uncertain('dismiss-me')
+      expect(f.frames.at(-1).state).toBe('uncertain')
+      f.queue.action('dismiss-me', 'dismiss')
+      expect(f.frames.at(-1)).toMatchObject({ id: 'dismiss-me', state: 'cancelled', committed: true })
+      f.frames.length = 0
+      f.queue.replay() // reconnect / a second attached client
+      f.queue.action('dismiss-me', 'dismiss') // duplicate user decision
+      f.queue.submit('dismiss-me', 'must not resend')
+      f.queue.transcript([prompt('original message', 'late-native-row')])
+      f.queue.uncertain('dismiss-me')
+      expect(f.frames.every((frame) => frame.state === 'cancelled' && frame.committed)).toBe(true)
+      expect(f.mod.submit).toHaveBeenCalledOnce()
+      expect(f.queue.pending()).toBe(false)
+    },
+  )
   it('keeps the same ID queued across a dialog discovered after arm, then reads it once', () => {
     let epoch: string | undefined
     const f = fixture(false, () => epoch)

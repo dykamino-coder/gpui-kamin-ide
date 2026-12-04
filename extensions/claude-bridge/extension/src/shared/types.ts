@@ -498,7 +498,7 @@ export interface KaminBridgeApi {
   sendInput(tabId: string, data: string): void
   /** Submit a full user message via server-side paste + quiet-window Enter gate. */
   submitText(tabId: string, text: string, submissionId?: string): void
-  submissionAction(tabId: string, id: string, action: 'cancel' | 'push' | 'interrupt' | 'close-dialog', dialogEpoch?: string): void
+  submissionAction(tabId: string, id: string, action: 'cancel' | 'push' | 'interrupt' | 'close-dialog' | 'dismiss', dialogEpoch?: string): void
   onSubmission(callback: (tabId: string, data: SubmissionUpdate) => void): () => void
   resize(tabId: string, cols: number, rows: number): void
   onOutput(callback: (tabId: string, data: string) => void): () => void

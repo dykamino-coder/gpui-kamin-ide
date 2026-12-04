@@ -368,7 +368,17 @@ export class CliSubmissions {
   action(id: string, action: string): void {
     const item = this.items.get(id)
     if (!item) return
-    if (action === 'cancel' && item.state === 'queued') {
+    if (action === 'dismiss' && item.state === 'uncertain') {
+      // Close the receipt, not the CLI delivery. Keep this terminal outcome in
+      // the server replay window so every attached/reconnecting view agrees.
+      item.state = 'cancelled'
+      item.committed = true
+      item.warning = undefined
+      item.dialogEpoch = undefined
+      this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
+      untrackTerminalCommand(this.session, item.id)
+      this.emit(item)
+    } else if (action === 'cancel' && item.state === 'queued') {
       item.state = 'cancelled'
       this.emit(item)
     } else if (action === 'push') this.drain()

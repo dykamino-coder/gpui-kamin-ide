@@ -1183,14 +1183,14 @@ export class ConnectionManager {
     }
   }
 
-  submissionAction(id: string, action: 'cancel' | 'push' | 'interrupt' | 'close-dialog', dialogEpoch?: string): void {
+  submissionAction(id: string, action: 'cancel' | 'push' | 'interrupt' | 'close-dialog' | 'dismiss', dialogEpoch?: string): void {
     if (this.outbox.has(id)) {
       // Send now / interrupt cannot run before the chat is back; it is sent then anyway.
       const held = action === 'cancel' ? this.outbox.cancel(id) : undefined
       if (held) this.window.webContents.send('session:submission', this.tabId, { id, text: held.text, state: 'cancelled', cancelable: false })
       return
     }
-    if (action !== 'close-dialog' && this.submissions.action(id, action, this.state.status === 'authenticated', (text, id) => this.submitText(text, id))) return
+    if (action !== 'close-dialog' && action !== 'dismiss' && this.submissions.action(id, action, this.state.status === 'authenticated', (text, id) => this.submitText(text, id))) return
     this.send({ type: 'session:submission-action', id, action, ...(dialogEpoch ? { dialogEpoch } : {}) })
   }
 

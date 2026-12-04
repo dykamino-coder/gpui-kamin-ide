@@ -47554,7 +47554,7 @@ var ConnectionManager = class _ConnectionManager {
       if (held) this.window.webContents.send("session:submission", this.tabId, { id, text: held.text, state: "cancelled", cancelable: false });
       return;
     }
-    if (action !== "close-dialog" && this.submissions.action(id, action, this.state.status === "authenticated", (text, id2) => this.submitText(text, id2))) return;
+    if (action !== "close-dialog" && action !== "dismiss" && this.submissions.action(id, action, this.state.status === "authenticated", (text, id2) => this.submitText(text, id2))) return;
     this.send({ type: "session:submission-action", id, action, ...dialogEpoch ? { dialogEpoch } : {} });
   }
   resize(cols, rows) {

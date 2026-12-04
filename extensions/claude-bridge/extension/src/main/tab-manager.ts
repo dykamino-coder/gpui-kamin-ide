@@ -319,7 +319,7 @@ export class TabManager {
     this.tabs.get(tabId)?.connection.submitText(text, submissionId)
   }
 
-  submissionAction(tabId: string, id: string, action: 'cancel' | 'push' | 'interrupt' | 'close-dialog', dialogEpoch?: string): void {
+  submissionAction(tabId: string, id: string, action: 'cancel' | 'push' | 'interrupt' | 'close-dialog' | 'dismiss', dialogEpoch?: string): void {
     this.tabs.get(tabId)?.connection.submissionAction(id, action, dialogEpoch)
   }
 

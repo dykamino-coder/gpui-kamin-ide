@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { SubmissionBadge } from './SubmissionBadge'
+import { UserEntry } from './UserEntry'
 import { activeTabId } from '../../signals/tabs'
 import { receiveSubmission, submissions } from '../../signals/submissions'
 import type { JsonlEntryData } from '../../types/jsonl'
@@ -11,6 +12,24 @@ const action = vi.hoisted(() => vi.fn())
 const openConsole = vi.hoisted(() => vi.fn())
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => ({ submissionAction: action, openPermissionConsole: openConsole }) }))
 const root = document.createElement('div')
+it('sends Dismiss to the receipt owner instead of deleting local state', () => {
+  activeTabId.value = 'tab'
+  receiveSubmission('tab', { id: 'old', text: 'old message', state: 'uncertain' })
+  act(() => render(<SubmissionBadge entry={{ submissionId: 'old' } as JsonlEntryData} />, root))
+  ;[...root.querySelectorAll('button')].find(button => button.textContent === 'Dismiss')!.click()
+  expect(action).toHaveBeenCalledExactlyOnceWith('tab', 'old', 'dismiss')
+  expect(submissions.value.get('tab')![0].state).toBe('uncertain')
+})
+it('renders the original message before its status, reason and actions', () => {
+  activeTabId.value = 'tab'
+  receiveSubmission('tab', { id: 'order', text: 'My original question', state: 'queued',
+    dialogEpoch: 'session:4', warning: 'CLI is waiting for your action' })
+  act(() => render(<UserEntry entry={{ submissionId: 'order', message: { role: 'user', content: 'My original question' } } as JsonlEntryData} />, root))
+  const text = root.querySelector('.entry-text')!
+  const status = root.querySelector('[role="status"]')!
+  expect(text.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(root.textContent!.indexOf('CLI is waiting')).toBeLessThan(root.textContent!.indexOf('Open terminal'))
+})
 it('shows the dialog action with its epoch and removes it when that state ends', () => {
   activeTabId.value = 'tab'
   receiveSubmission('tab', { id: 'dialog', text: 'question', state: 'queued', dialogEpoch: 'session:4', warning: 'CLI is waiting for your action' })

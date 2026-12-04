@@ -32,6 +32,8 @@ function dropQueue(state: SessionInputState): void {
 }
 
 interface ActiveSubmission extends QueuedSubmission {
+  /** Only this transaction may finish the composer it has already pasted into. */
+  ownsComposer: boolean
   clearTimer: ReturnType<typeof setTimeout> | null
   quietTimer: ReturnType<typeof setTimeout> | null
   hardTimer: ReturnType<typeof setTimeout> | null
@@ -99,16 +101,23 @@ export type PreparationOutcome = 'done' | 'again' | 'drop'
 export type Preparation = (control: PreparationControl) => Promise<PreparationOutcome>
 
 const sessionInputStates = new WeakMap<PtySession, SessionInputState>()
-const sessionInputGuards = new WeakMap<PtySession, () => boolean>()
+export interface SessionInputContext {
+  ownsComposer: boolean
+}
+
+const sessionInputGuards = new WeakMap<PtySession, (context: SessionInputContext) => boolean>()
 
 /** The driver's latest input state, checked at every owned write, including
  * transports which do not supply a per-submission guard. */
-export function setSessionInputGuard(session: PtySession, guard: () => boolean): void {
+export function setSessionInputGuard(session: PtySession, guard: (context: SessionInputContext) => boolean): void {
   sessionInputGuards.set(session, guard)
 }
 
-export function sessionInputAllowed(session: PtySession): boolean {
-  return sessionInputGuards.get(session)?.() !== false
+export function sessionInputAllowed(
+  session: PtySession,
+  context: SessionInputContext = { ownsComposer: false },
+): boolean {
+  return sessionInputGuards.get(session)?.(context) !== false
 }
 
 function inputState(session: PtySession): SessionInputState {
@@ -376,7 +385,7 @@ function whenInputAllowed(
     if (state.active !== active) return
     if (session.state !== 'running') {
       finishSubmission(session, state, active, false)
-    } else if (sessionInputAllowed(session) && active.guard?.() !== false) {
+    } else if (sessionInputAllowed(session, active) && active.guard?.() !== false) {
       write()
     } else if (Date.now() >= deadline) {
       finishSubmission(session, state, active, false)
@@ -410,6 +419,7 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
 
   const active: ActiveSubmission = {
     ...queued,
+    ownsComposer: false,
     clearTimer: null,
     quietTimer: null,
     hardTimer: null,
@@ -447,7 +457,7 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
         disposeActiveTimers(active)
         whenInputAllowed(session, state, active, () => {
           let submitted = false
-          if (session.state === 'running' && sessionInputAllowed(session) && active.guard?.() !== false) {
+          if (session.state === 'running' && sessionInputAllowed(session, active) && active.guard?.() !== false) {
             try {
               session.pty.write('\r')
               active.fired = true
@@ -498,6 +508,10 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
       })
       active.hardTimer = setTimeout(fireEnter, INPUT_HARD_MAX_MS)
       try {
+        // Autocomplete caused by our paste belongs to this transaction. It may
+        // finish that input, but the driver's authoritative dialog guard still
+        // runs before Enter. Ownership never carries over to another send.
+        active.ownsComposer = true
         session.pty.write(`\x1b[200~${body}\x1b[201~`)
       } catch {
         finishSubmission(session, state, active, false)

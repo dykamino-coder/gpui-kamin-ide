@@ -5,6 +5,14 @@ vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 import { ConnectionManager } from './connection-manager'
 
 const managers: ConnectionManager[] = []
+it('forwards Dismiss to the server receipt owner', () => {
+  const f = fixture()
+  f.manager.submitText('old message', 'old')
+  f.receipt('old', 'uncertain')
+  f.frames.length = 0
+  f.manager.submissionAction('old', 'dismiss')
+  expect(f.frames).toEqual([{ type: 'session:submission-action', id: 'old', action: 'dismiss' }])
+})
 afterEach(() => { managers.splice(0).forEach(m => m.dispose()); vi.useRealTimers() })
 function fixture() {
   vi.useFakeTimers()
