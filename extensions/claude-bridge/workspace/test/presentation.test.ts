@@ -2,19 +2,23 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { WorkspacePresentation } from '../src/presentation.js'
 
-test('rejected input restores the host draft once, independently of attached pages and snapshots', () => {
-  const restored: unknown[] = []
-  const state = new WorkspacePresentation(() => {}, undefined, undefined,
-    (tab, text) => restored.push([tab, text]))
+for (const local of [true, false]) for (const snapshot of [true, false])
+test(`host retains refusal as a snapshot without restoring browser drafts (local=${local}, snapshot=${snapshot})`, () => {
+  const state = new WorkspacePresentation(() => {})
   const refusal = { kind: 'event', channel: 'session:submission',
-    args: ['tab', { id: 'rejected', text: 'one\ntwo\nthree\nfour', state: 'cancelled', rejected: true }] } as const
+    args: ['tab', { id: 'rejected', text: 'one\ntwo\nthree\nfour', state: 'cancelled', rejected: true, snapshot }] } as const
+  if (local) state.accept({ kind: 'send', channel: 'pty-submit-text', args: ['tab', refusal.args[1].text, 'rejected'] })
   state.observe({ ...refusal, args: [...refusal.args] })
   state.observe({ ...refusal, args: [...refusal.args] })
   state.snapshot(); state.snapshot()
-  assert.deepEqual(restored, [['tab', 'one\ntwo\nthree\nfour']])
+  // The host has no draft writer: only the originating browser can decide
+  // whether it saw a live outcome. Reconnects replay terminal state as snapshots.
+  state.observe({ ...refusal, args: ['tab', { ...refusal.args[1], snapshot: false }] })
+  assert.ok(state.snapshot().filter(frame => frame.channel === 'session:submission').every(frame => (frame.args as any)[1].snapshot))
+  state.accept({ kind: 'send', channel: 'pty-submit-text', args: ['tab', 'cancelled text', 'cancelled'] })
   state.observe({ kind: 'event', channel: 'session:submission', args: ['tab', { id: 'cancelled', state: 'cancelled' }] })
   state.observe({ kind: 'event', channel: 'session:submission', args: ['tab', { ...refusal.args[1], id: 'cancelled' }] })
-  assert.equal(restored.length, 1, 'Cancel must not restore a later refusal')
+  assert.ok(state.snapshot().filter(frame => frame.channel === 'session:submission').every(frame => (frame.args as any)[1].snapshot))
 })
 
 test('INC-2026-0077 clears a resolved permission across views before transport acknowledgement', () => {
@@ -48,7 +52,7 @@ test('host retains prompts and receipts, resolves them across views and never re
   state.observe({ kind: 'event', channel: 'mcp-activity', args: ['tab', { requestId: 'permission', status: 'pending' }] })
   assert.ok(state.snapshot().some(frame => frame.channel === 'permission-request'))
   assert.deepEqual((state.snapshot().find(frame => frame.channel === 'session:submission' && (frame.args as any)[1].id)?.args as any)[1],
-    { id: 'identity', text: 'once', state: 'native', cancelable: true,
+    { id: 'identity', text: 'once', state: 'native', cancelable: true, snapshot: true,
       fallbackQueue: { afterOrd: -1, enqueuedAt: (events[0].args[1] as any).fallbackQueue.enqueuedAt } })
   assert.equal(state.accept({ kind: 'send', channel: 'permission-response', args: ['permission', 'allow'] }), true)
   assert.equal(state.accept({ kind: 'send', channel: 'permission-response', args: ['permission', 'deny'] }), false)

@@ -10,10 +10,37 @@ export interface TerminalEntry {
   pendingOutput: string[]
   /** Active rAF handle (if any) for the scheduled flush. */
   rafHandle: number | null
+  flushTimer: ReturnType<typeof setTimeout> | null
 }
 
 /** Global registry: tabId → terminal entry. Used by bridge.onOutput routing in App.tsx */
 export const terminalRegistry = new Map<string, TerminalEntry>()
+
+/** A pending batch belongs to this terminal instance, never a replacement. */
+export function cancelTerminalOutput(entry: TerminalEntry): void {
+  if (entry.rafHandle !== null) cancelAnimationFrame(entry.rafHandle)
+  if (entry.flushTimer !== null) clearTimeout(entry.flushTimer)
+  entry.rafHandle = null
+  entry.flushTimer = null
+  entry.pendingOutput.length = 0
+}
+
+export function queueTerminalOutput(tabId: string, entry: TerminalEntry, data: string): void {
+  entry.pendingOutput.push(data)
+  if (entry.rafHandle !== null) return
+  const flush = () => {
+    if (terminalRegistry.get(tabId) !== entry || entry.rafHandle !== frame) return
+    const joined = entry.pendingOutput.join('')
+    cancelTerminalOutput(entry)
+    // xterm retains incomplete escape sequences across writes.
+    if (joined) entry.terminal.write(joined)
+  }
+  const frame = requestAnimationFrame(flush)
+  entry.rafHandle = frame
+  // Hidden documents pause animation frames. PTY delivery must still advance
+  // the parser, connection indicator and snapshot independently of painting.
+  entry.flushTimer = setTimeout(flush, 100)
+}
 
 /** Prepare a tab's console to be REPLACED by a freshly-resumed PTY (the manual
  *  Reconnect button ends the server session and `--resume`s a brand-new CLI
@@ -28,7 +55,7 @@ export function resetConsoleForReconnect(tabId: string): void {
   const entry = terminalRegistry.get(tabId)
   if (entry) {
     entry.needsClear = true
-    entry.pendingOutput.length = 0
+    cancelTerminalOutput(entry)
   }
   terminalSnapshots.reset(tabId)
 }

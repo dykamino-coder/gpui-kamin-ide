@@ -4,7 +4,17 @@ import { CLI_MOD_VERSION, type CliModTransport } from './cli-mod-transport'
 import { SessionCliControl } from './session-cli-control'
 import { submitTextToSession, writeInputToSession } from './session-io'
 import { applyDeterministicStatus } from '../hooks/bridge-status-hooks'
+import { TerminalInputScreen } from './terminal-input-screen'
+import { claudeInputGrammar } from './claude-input-grammar'
 import { engineDrivers } from './engine-drivers'
+import { replaySubmissionReceipts } from './submission-receipts'
+import startup from './__fixtures__/claude-w19-startup.json'
+import {
+  cancelTerminalCommand,
+  refuseTerminalCommand,
+  settleTerminalCommand,
+  trackTerminalCommand,
+} from './terminal-command-receipts'
 
 function fixture() {
   const frames: any[] = []
@@ -31,6 +41,91 @@ const storedPrompt = (content: string, uuid: string) =>
   ({ type: 'user', uuid, timestamp: new Date().toISOString(), message: { role: 'user', content } }) as any
 
 describe('interactive CLI control', () => {
+  it('delivers chat input through the recorded fullscreen W19 Claude composer', async () => {
+    const f = fixture()
+    f.control.close()
+    const screen = new TerminalInputScreen(claudeInputGrammar)
+    screen.resize(104, 30)
+    const control = new SessionCliControl(f.session, f.mod, undefined, { inputScreen: screen })
+    try {
+      screen.output('\x1b[?1049h')
+      for (const chunk of startup) screen.output(chunk)
+      await new Promise<void>((resolve) => screen.flush(resolve))
+      f.mod.onTurn(null)
+      control.submit('W19 ordinary chat message', 'w19-chat')
+      expect(f.mod.submit).toHaveBeenCalledOnce()
+      control.transcript([storedPrompt('W19 ordinary chat message', 'w19-native-row')])
+      expect(f.frames.findLast((frame) => frame.id === 'w19-chat')).toMatchObject({
+        state: 'read',
+        uuid: 'w19-native-row',
+      })
+      expect(f.frames.filter((frame) => frame.id === 'w19-chat' && frame.state === 'read')).toHaveLength(1)
+    } finally {
+      control.close()
+      screen.dispose()
+    }
+  })
+  it.each(['queued', 'read', 'committed', 'refused', 'cancelled'] as const)(
+    'replays one authoritative %s receipt per request on every reconnect',
+    (outcome) => {
+      const f = fixture()
+      const id = `reconnect-${outcome}`
+      try {
+        if (outcome === 'queued') {
+          f.mod.onInputState?.('dialog')
+          f.control.submit('question', id)
+        } else if (outcome === 'read') {
+          f.mod.onTurn(null)
+          f.control.submit('question', id)
+          f.control.transcript([storedPrompt('question', 'native-row')])
+        } else {
+          trackTerminalCommand(f.session, id, '/compact', Date.now())
+          if (outcome === 'committed') settleTerminalCommand(f.session, 'compact', 'native-conversation')
+          else if (outcome === 'refused') refuseTerminalCommand(f.session, 'compact', 'Nothing to compact yet', id)
+          else cancelTerminalCommand(f.session, 'compact', id)
+        }
+        const receipt = f.frames.findLast((frame) => frame.id === id)
+        expect(receipt).toBeDefined()
+        for (let reconnect = 0; reconnect < 2; reconnect++) {
+          f.frames.length = 0
+          // The same two operations used by reattachSession, in the same order.
+          f.control.replay()
+          replaySubmissionReceipts(f.session)
+          const replayed = f.frames.filter((frame) => frame.type === 'session:submission' && frame.id === id)
+          expect(replayed).toEqual([{ ...receipt, snapshot: true }])
+          expect(f.frames.findLast((frame) => frame.type === 'session:submission' && frame.id === '')?.known).toContain(
+            id,
+          )
+        }
+      } finally {
+        f.control.close()
+      }
+    },
+  )
+  it('holds semantic delivery behind the native selection and releases it once after Esc redraw', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    const f = fixture()
+    f.control.close()
+    const screen = new TerminalInputScreen(claudeInputGrammar)
+    const control = new SessionCliControl(f.session, f.mod, undefined, { inputScreen: screen })
+    const flush = () => new Promise<void>((resolve) => screen.flush(resolve))
+    try {
+      screen.output('\x1b[H\x1b[2J▔▔▔▔▔▔▔▔\r\nRewind\r\n❯ [BUG] (current)\r\nEnter to continue · Esc to cancel')
+      await flush()
+      f.mod.onTurn(null)
+      control.submit('after Esc', 'after-esc')
+      vi.advanceTimersByTime(1000)
+      expect(f.mod.submit).not.toHaveBeenCalled()
+      screen.output('\x1b[H\x1b[2Jhistory\r\n────────\r\n❯ \r\n────────\r\n? for shortcuts')
+      await flush()
+      vi.advanceTimersByTime(1000)
+      expect(f.mod.submit).toHaveBeenCalledTimes(1)
+    } finally {
+      control.close()
+      screen.dispose()
+      vi.useRealTimers()
+    }
+  })
   it.each(['manual panel', 'permission dialog', 'unknown dialog'])(
     'keeps the same question behind a %s until an explicit epoch-addressed action',
     () => {
@@ -145,6 +240,7 @@ describe('interactive CLI control', () => {
       }
     },
   )
+
   it('silently retains native delivery and OSC when the mod is unavailable', () => {
     vi.useFakeTimers()
     vi.stubEnv('BRIDGE_CLI_MOD', '1')

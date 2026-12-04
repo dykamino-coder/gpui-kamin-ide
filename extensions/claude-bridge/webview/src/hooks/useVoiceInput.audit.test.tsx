@@ -54,7 +54,7 @@ it('round3 B4 discards dictation before host draft loading without wedging the m
   let state!: VoiceInputState, controls!: VoiceInputHandlers
   const root = document.createElement('div'); document.body.append(root)
   function Harness() { [state, controls] = useVoiceInput(); return null }
-  f.port = { ready: () => false, watch: () => () => {}, save() {} }
+  f.port = { ready: () => false, watch: () => () => {}, save() {}, edit: vi.fn() }
   try {
     activeTabId.value = 'voice-unloaded'
     await act(() => render(<Harness />, root))

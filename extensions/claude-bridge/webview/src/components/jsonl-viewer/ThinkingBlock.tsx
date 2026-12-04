@@ -1,5 +1,7 @@
 import type { JSX } from 'preact'
 import { JsonlTextBlock } from './JsonlTextBlock'
+import { activeTabId } from '../../signals/tabs'
+import { thinkingExpandedByTab } from '../../signals/thinking-display'
 
 /** "thought 4 s" from the CLI's thinkingDurationMs; plain "thought" without it. */
 export function thoughtLabel(durationMs?: number): string {
@@ -11,7 +13,7 @@ export function thoughtLabel(durationMs?: number): string {
  *  "thought N s" ("thinking…" while the block streams); a click or Enter on
  *  the row unfolds the whole text, drawn by the same markdown renderer and
  *  typography as the answer, full width, never truncated. The fold is a
- *  native `<details>`, so its state lives in the DOM and needs no signal.
+ *  native `<details>`; a native CLI preference can change its initial fold.
  *
  *  Thinking the API returned without text (a signature only, INC-2026-0098)
  *  draws the same row with nothing to unfold, so the reader still sees that
@@ -19,8 +21,10 @@ export function thoughtLabel(durationMs?: number): string {
  *  have arrived yet, so it draws nothing. `redacted_thinking` keeps its own
  *  compact fallback in ContentBlocks. */
 export function ThinkingBlock(
-  { thinking, isStreaming, durationMs }: { thinking: string; isStreaming?: boolean; durationMs?: number },
+  { thinking, isStreaming, durationMs, expanded }: { thinking: string; isStreaming?: boolean; durationMs?: number; expanded?: boolean },
 ): JSX.Element | null {
+  const tabId = activeTabId.value
+  const open = (tabId ? thinkingExpandedByTab.value.get(tabId) : undefined) ?? expanded
   if (!thinking || !thinking.trim()) {
     if (isStreaming) return null
     const label = thoughtLabel(durationMs)
@@ -32,7 +36,7 @@ export function ThinkingBlock(
     )
   }
   return (
-    <details class="block-thinking thinking-fold">
+    <details class="block-thinking thinking-fold" open={open}>
       <summary class="thinking-summary" title="Show or hide the model's thinking">
         <i class="fas fa-brain thinking-mark" role="img" aria-label="Thinking" />
         <span class="thinking-note">{isStreaming ? 'thinking…' : thoughtLabel(durationMs)}</span>

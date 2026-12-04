@@ -40,6 +40,8 @@ export interface StepContext {
   /** Whether a compaction was asked for in the chat (`/compact`) or is agy's own. */
   compactTrigger?(): 'manual' | 'auto'
   diagnostic(reason: string): void
+  /** Resolve only media belonging to this native conversation and step. */
+  media?(row: Record<string, unknown>): ContentBlock[]
 }
 
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -161,7 +163,9 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
       if (blocks.length)
         write({
           ...base(id(), 'assistant'),
-          message: { role: 'assistant', content: blocks, ...(model ? { model } : {}) },
+          ...(typeof row.thinkingDurationMs === 'number' ? { thinkingDurationMs: row.thinkingDurationMs } : {}),
+          ...(typeof row.thinkingExpanded === 'boolean' ? { thinkingExpanded: row.thinkingExpanded } : {}),
+          message: { id: id(), role: 'assistant', content: blocks, ...(model ? { model } : {}) },
         })
       writeUsage()
       if (status === 'ERROR') error()
@@ -219,6 +223,8 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
         tool_use_id: callId,
         content: result,
       }
+      const media = ctx.media?.(row) ?? []
+      if (media.length) block.content = [...(result ? [{ type: 'text' as const, text: result }] : []), ...media]
       if (failed) block.is_error = true
       write({ ...base(id(), 'user'), message: { role: 'user', content: [block] } })
     }

@@ -13,6 +13,16 @@ import { storedDefaultEngine } from './agent-preferences'
 import { parseEngineFilter } from '../stats/engine-filter'
 
 describe('engine registry', () => {
+  it.each(AGENT_ENGINES)('describes the command catalog for %s', (engine) => {
+    const commands = engineDescriptor(engine).chat.slashCommands
+    expect(Array.isArray(commands)).toBe(true)
+    expect(new Set(commands.map((command) => command.name)).size).toBe(commands.length)
+  })
+
+  it('describes the Codex context compaction command', () => {
+    expect(engineDescriptor('codex').chat.slashCommands.map((command) => command.name)).toContain('/compact')
+  })
+
   it('registers Antigravity as runnable but off until an administrator enables it', () => {
     expect(engineDescriptor('antigravity')).toMatchObject({ runnable: true, defaultEnabled: false })
     expect(engineDescriptor('antigravity').mcpToolPrefix).toBe('mcp_bridge_')

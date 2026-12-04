@@ -121,29 +121,37 @@ describe('common submission receipts', () => {
     expect(f.frames.at(-1)).toMatchObject({ id: 'id', state: 'cancelled', committed: true })
   })
 
-  it('restores the first accepted text and ordered manifest with a stable operation ID', () => {
-    const f = fixture()
-    const accepted = context()
-    registerSubmission(f.session, 'id', 'original', accepted)
-    accepted.owner.generation++
-    accepted.attachments.reverse()
-    registerSubmission(f.session, 'id', 'replacement', { ...context(), attachments: [] })
-    f.publish('cancelled', { text: 'replacement', rejected: true })
-    const restore = f.frames.at(-1).restore
-    expect(restore).toEqual({
-      ...context(),
-      text: 'original',
-      submissionId: 'id',
-      operationId: 'submission:id:restore',
-    })
-    replaySubmissionReceipts(f.session)
-    expect(f.frames.at(-1).restore).toEqual(restore)
-    f.publish('cancelled', { rejected: true })
-    expect(f.frames.at(-1).restore).toEqual(restore)
-    const copied = submissionContext(f.session, 'id')!
-    copied.attachments.pop()
-    expect(submissionContext(f.session, 'id')).toEqual(context())
-  })
+  it.each(['claude', 'codex', 'antigravity'])(
+    'replays the original %s restore context only as a snapshot',
+    (engine) => {
+      const f = fixture(engine)
+      const accepted = context()
+      registerSubmission(f.session, 'id', 'original', accepted)
+      accepted.owner.generation++
+      accepted.attachments.reverse()
+      registerSubmission(f.session, 'id', 'replacement', { ...context(), attachments: [] })
+      f.publish('cancelled', { text: 'replacement', rejected: true })
+      const restore = f.frames.at(-1).restore
+      expect(restore).toEqual({
+        ...context(),
+        text: 'original',
+        submissionId: 'id',
+        operationId: 'submission:id:restore',
+      })
+      replaySubmissionReceipts(f.session)
+      expect(f.frames.at(-1).restore).toEqual(restore)
+      expect(f.frames.at(-1).snapshot).toBe(true)
+      replaySubmissionReceipt(f.session, 'id')
+      expect(f.frames.at(-1).restore).toEqual(restore)
+      expect(f.frames.at(-1).snapshot).toBe(true)
+      f.publish('cancelled', { rejected: true })
+      expect(f.frames.at(-1).restore).toEqual(restore)
+      expect(f.frames.at(-1).snapshot).not.toBe(true)
+      const copied = submissionContext(f.session, 'id')!
+      copied.attachments.pop()
+      expect(submissionContext(f.session, 'id')).toEqual(context())
+    },
+  )
 
   it('retains only the dismissed ID, without text or attachment ownership', () => {
     const f = fixture()

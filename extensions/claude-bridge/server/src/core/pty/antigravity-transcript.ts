@@ -5,8 +5,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
+import { antigravityMedia } from './antigravity-media'
 import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE } from '../../shared/engine-accounting'
 import { FINISHED_STATUSES, HIDDEN_STATUSES, UNFINISHED_STATUSES } from './antigravity-steps'
+import { AntigravityStepStream } from './antigravity-step-stream'
 import {
   projectStep,
   type AntigravityEntry,
@@ -14,10 +16,11 @@ import {
   type PendingCall,
 } from './antigravity-step-entries'
 
-const MAX_LINE = 1024 * 1024
 /** turnError/turnInterrupted — the turn already shows that note (from a step or
  *  a hook), so it shows once. */
 type Cursor = {
+  source?: string
+  ordinal?: number
   input: number
   output: number
   parent: string | null
@@ -32,6 +35,7 @@ type Cursor = {
   contextTokens?: number
   contextInput?: number
   title?: string
+  thinkingExpanded?: boolean
   /** How many times agy's /rewind forked the conversation: the entries of a
    *  step index written again get new uuids. */
   branch?: number
@@ -47,7 +51,6 @@ export class AntigravityTranscript {
   private cursor: Cursor = { input: 0, output: 0, parent: null }
   private position = 0
   private pending = Buffer.alloc(0)
-  private oversized = false
   /** Projected steps: step_index → digest of its line, kept in `${output}.steps`. */
   private steps = new Map<number, string>()
   /** step_index → the chat's last entry before the step (its parent; null: the
@@ -60,10 +63,15 @@ export class AntigravityTranscript {
   private previous: Map<number, string> | null = null
   private rewindUntil = 0
   private rewriteSteps = false
+  private readonly stream = new AntigravityStepStream()
+  streaming?: (entry: AntigravityEntry & { __streaming: true; __streamingActiveBlock: number }) => void
+  thinking?: (index: number) => { thinkingDurationMs?: number; thinkingExpanded?: boolean }
   /** Реально прочитанные байты: тест проверяет отсутствие повторного чтения. */
   bytesRead = 0
   /** Asked when a compaction step is projected: `manual` for the chat's own `/compact`. */
   compactTrigger?: () => 'manual' | 'auto'
+  /** Native history replaced an earlier turn, rather than merely closing a picker. */
+  rewound?: () => void
 
   constructor(
     readonly input: string,
@@ -72,6 +80,7 @@ export class AntigravityTranscript {
     private readonly diagnostic: (reason: string) => void,
     /** The slash commands agy puts before a request in one of its modes. */
     private readonly modeCommands: readonly string[] = [],
+    private readonly replay?: { legacyOffsets?: boolean; origins: Map<string, string> },
   ) {
     fs.mkdirSync(path.dirname(output), { recursive: true })
     try {
@@ -88,10 +97,14 @@ export class AntigravityTranscript {
         !(saved.branch === undefined || Number.isSafeInteger(saved.branch))
       )
         throw new Error('Invalid cursor')
-      if (fs.statSync(output).size < Number(saved.output)) throw new Error('Projection is truncated')
       this.cursor = saved as Cursor
-      fs.truncateSync(output, this.cursor.output)
-      if (fs.existsSync(`${output}.steps`))
+      // A source migration can have replaced the projection before its new
+      // checkpoint was saved. Repeating it must precede the old size check.
+      if (!this.sourceChanged()) {
+        if (fs.statSync(output).size < Number(saved.output)) throw new Error('Projection is truncated')
+        fs.truncateSync(output, this.cursor.output)
+      }
+      if (!this.sourceChanged() && fs.existsSync(`${output}.steps`))
         for (const line of fs.readFileSync(`${output}.steps`, 'utf8').split('\n')) {
           const [index, digest, parent] = line.split(' ')
           if (!index || !digest) continue
@@ -104,10 +117,154 @@ export class AntigravityTranscript {
       fs.writeFileSync(output, '', { mode: 0o600 })
       fs.writeFileSync(`${output}.steps`, '', { mode: 0o600 })
     }
+    // Offsets and step digests belong to one representation of native history.
+    // Older versions projected transcript.jsonl, whose DONE rows are previews.
+    // Never carry those offsets into transcript_full.jsonl on resume.
+    if (!this.replay && this.cursor.output && this.sourceChanged()) this.migrateSource()
+    this.cursor.source = input
     this.position = this.cursor.input
   }
 
-  /** Один проход ограничен 4 МиБ; незавершённая строка — 1 МиБ. */
+  private sourceChanged(): boolean {
+    return this.cursor.source !== undefined
+      ? this.cursor.source !== this.input
+      : path.basename(this.input) === 'transcript_full.jsonl'
+  }
+
+  /** Rebuild native entries by logical turn identity, preserving everything
+   * absent from the native source at its original anchor. The old checkpoint
+   * remains authoritative until the replacement and its step ledger exist;
+   * either projection can therefore be recognised after an interrupted rename. */
+  private migrateSource(): void {
+    const read = (file: string): AntigravityEntry[] =>
+      fs
+        .readFileSync(file, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
+    const temporary: string[] = []
+    const project = (source: string, suffix: string, legacyOffsets = false) => {
+      const output = `${this.output}.migrate-${suffix}`
+      for (const file of [output, `${output}.cursor`, `${output}.cursor.tmp`, `${output}.steps`]) {
+        temporary.push(file)
+        if (fs.existsSync(file)) fs.unlinkSync(file)
+      }
+      const origins = new Map<string, string>()
+      const mapper = new AntigravityTranscript(source, output, this.nativeId, this.diagnostic, this.modeCommands, {
+        origins,
+        legacyOffsets,
+      })
+      while (true) {
+        const before = mapper.bytesRead
+        mapper.drain()
+        if (mapper.bytesRead === before) break
+      }
+      return { mapper, origins, rows: read(output) }
+    }
+    try {
+      if (!fs.existsSync(this.input)) throw new Error('Full native transcript unavailable for migration')
+      const prior = this.cursor.source ?? path.join(path.dirname(this.input), 'transcript.jsonl')
+      const old = project(prior, 'old', true)
+      const stable = project(prior, 'stable')
+      const full = project(this.input, 'full')
+      const origins = new Map([...old.origins, ...stable.origins, ...full.origins])
+      const byIdentity = new Map(full.rows.map((entry) => [full.origins.get(entry.uuid)!, entry]))
+      const existing = read(this.output)
+      if (!full.mapper.caughtUp || (!full.rows.length && (old.rows.length || stable.rows.length)))
+        throw new Error('Full native transcript incomplete for migration')
+      const existingNative = new Map<string, AntigravityEntry>()
+      const anchored = new Map<string | null, AntigravityEntry[]>()
+      const retained = new Set<string>()
+      let anchor: string | null = null
+      for (const entry of existing) {
+        const identity = origins.get(entry.uuid)
+        if (identity) {
+          if (byIdentity.has(identity)) anchor = identity
+          existingNative.set(identity, entry)
+        } else if (!retained.has(entry.uuid)) {
+          retained.add(entry.uuid)
+          const list = anchored.get(anchor) ?? []
+          list.push(entry)
+          anchored.set(anchor, list)
+        }
+      }
+      // A syntactically complete prefix is still not the full source. Keep
+      // the existing projection and cursor until every known native entry is
+      // represented; a format migration must never masquerade as a rewind.
+      if ([...existingNative.keys()].some((identity) => !byIdentity.has(identity)))
+        throw new Error('Full native transcript incomplete for migration')
+      const remap = (uuid: string | null) => (uuid && byIdentity.get(origins.get(uuid)!)?.uuid) || uuid
+      const byUuid = new Map(existing.map((entry) => [entry.uuid, entry]))
+      const chain = new Set<string>()
+      for (let uuid = this.cursor.parent; uuid && !chain.has(uuid); uuid = byUuid.get(uuid)?.parentUuid ?? null)
+        chain.add(uuid)
+      // Native parentage is authoritative. Retained Bridge chain entries are
+      // spliced after their native anchor, including before newly discovered
+      // turns which were never present in the old projection.
+      const tails = new Map<string | null, string>()
+      const parent = (uuid: string | null) => tails.get(remap(uuid)) ?? remap(uuid)
+      const merged: AntigravityEntry[] = []
+      const append = (entry: AntigravityEntry) =>
+        merged.push({ ...entry, parentUuid: parent(entry.parentUuid ?? null) })
+      const observations = (identity: string | null, nativeUuid: string | null) => {
+        for (const entry of anchored.get(identity) ?? []) {
+          append(entry)
+          if (chain.has(entry.uuid)) tails.set(nativeUuid, entry.uuid)
+        }
+      }
+      observations(null, null)
+      for (const entry of full.rows) {
+        const identity = full.origins.get(entry.uuid)!
+        const compactMetadata = existingNative.get(identity)?.compactMetadata
+        append(compactMetadata ? { ...entry, compactMetadata } : entry)
+        observations(identity, entry.uuid)
+      }
+      const encoded = merged.map((entry) => JSON.stringify(entry) + '\n').join('')
+      fs.writeFileSync(`${this.output}.migrate`, encoded, { mode: 0o600 })
+      fs.renameSync(`${this.output}.migrate`, this.output)
+      fs.copyFileSync(`${full.mapper.output}.steps`, `${this.output}.steps`)
+      const previous = this.cursor
+      this.cursor = {
+        ...full.mapper.cursor,
+        source: this.input,
+        output: Buffer.byteLength(encoded),
+        parent: parent(full.mapper.cursor.parent),
+        costUsd: previous.costUsd,
+        contextTokens: previous.contextTokens,
+        title: previous.title,
+        thinkingExpanded: previous.thinkingExpanded,
+      }
+      this.steps = full.mapper.steps
+      this.before = new Map([...full.mapper.before].map(([index, uuid]) => [index, parent(uuid)]))
+      // Persist remapped parents as well as the native duplicate ledger.
+      fs.writeFileSync(
+        `${this.output}.steps`,
+        [...this.steps].map(([index, digest]) => this.stepRecord(index, digest)).join(''),
+      )
+      this.saveCursor()
+    } finally {
+      for (const file of temporary) if (fs.existsSync(file)) fs.unlinkSync(file)
+    }
+  }
+
+  /** Один проход ограничен 4 МиБ; полная запись сохраняется между проходами. */
+  get checkpoint(): string {
+    try {
+      const stat = fs.statSync(this.input)
+      return `${stat.size}:${stat.mtimeMs}:${this.position}`
+    } catch {
+      return 'missing'
+    }
+  }
+
+  get caughtUp(): boolean {
+    try {
+      return this.position === fs.statSync(this.input).size && !this.pending.length
+    } catch {
+      return false
+    }
+  }
+
   drain(): void {
     if (!fs.existsSync(this.input)) return
     const fd = fs.openSync(this.input, 'r')
@@ -142,22 +299,14 @@ export class AntigravityTranscript {
         for (let i = 0; i < n; i++) {
           if (buffer[i] !== 10) continue
           const part = buffer.subarray(start, i)
-          if (!this.oversized && this.pending.length + part.length <= MAX_LINE) {
-            const line = Buffer.concat([this.pending, part]).toString('utf8').trim()
-            if (line) this.consume(line, this.position + i + 1, emit)
-          } else this.diagnostic('oversized record')
+          const line = Buffer.concat([this.pending, part]).toString('utf8').trim()
+          if (line) this.consume(line, this.position + i + 1, emit)
           this.pending = Buffer.alloc(0)
-          this.oversized = false
           this.cursor.input = this.position + i + 1
           start = i + 1
         }
         const rest = buffer.subarray(start, n)
-        if (!this.oversized && this.pending.length + rest.length <= MAX_LINE) {
-          this.pending = Buffer.concat([this.pending, rest])
-        } else {
-          this.pending = Buffer.alloc(0)
-          this.oversized = true
-        }
+        this.pending = Buffer.concat([this.pending, rest])
         this.position += n
       }
       flush()
@@ -194,6 +343,27 @@ export class AntigravityTranscript {
     fs.appendFileSync(this.output, encoded)
     this.cursor.output += Buffer.byteLength(encoded)
     this.cursor.parent = uuid
+    this.saveCursor()
+  }
+
+  /** Native thinking preference is bookkeeping and does not advance the chain. */
+  thinkingDisplay(expanded: boolean): void {
+    if (this.cursor.thinkingExpanded === expanded) return
+    this.drain()
+    this.cursor.thinkingExpanded = expanded
+    const entry = {
+      type: 'system',
+      subtype: 'engine_thinking_display',
+      thinkingExpanded: expanded,
+      uuid: createHash('sha256').update(`${this.nativeId}:thinking:${this.cursor.output}:${expanded}`).digest('hex'),
+      parentUuid: this.cursor.parent,
+      sessionId: this.nativeId,
+      engine: 'antigravity',
+      timestamp: new Date().toISOString(),
+    }
+    const encoded = `${JSON.stringify(entry)}\n`
+    fs.appendFileSync(this.output, encoded)
+    this.cursor.output += Buffer.byteLength(encoded)
     this.saveCursor()
   }
 
@@ -306,8 +476,8 @@ export class AntigravityTranscript {
     this.rewriteSteps = true
     this.position = 0
     this.cursor.input = 0
+    this.cursor.ordinal = 0
     this.pending = Buffer.alloc(0)
-    this.oversized = false
   }
 
   private stepRecord(index: number, digest: string): string {
@@ -320,6 +490,7 @@ export class AntigravityTranscript {
    *  prompt under the same parent (the chat then shows only the new branch).
    *  The steps from `index` on belong to the branch left behind. */
   private fork(index: number): void {
+    this.stream.clear()
     this.diagnostic('native conversation rewound')
     const parent = this.before.get(index)
     // An older projection without parents: the chat keeps both branches.
@@ -333,6 +504,7 @@ export class AntigravityTranscript {
     this.cursor.calls = []
     this.cursor.gaps = []
     this.cursor.branch = (this.cursor.branch ?? 0) + 1
+    this.rewound?.()
   }
 
   private saveCursor(): void {
@@ -357,6 +529,14 @@ export class AntigravityTranscript {
     return this.steps.has(index)
   }
 
+  /** Native DB snapshots use the same identities/projection as journal steps,
+   * but cannot advance the durable cursor, parent chain or tool-call state. */
+  preview(step: { step_index: number; content: string; thinking: string }): void {
+    this.consume(JSON.stringify({ ...step, type: 'PLANNER_RESPONSE', status: 'GENERATING' }), 0, () => {
+      throw new Error('A native planner preview cannot write durable history')
+    })
+  }
+
   private consume(line: string, offset: number, emit: (encoded: string) => void): void {
     let row: unknown
     try {
@@ -370,17 +550,18 @@ export class AntigravityTranscript {
       return
     }
     const status = row.status
-    if (UNFINISHED_STATUSES.has(status)) return
     const index = Number.isSafeInteger(row.step_index) && Number(row.step_index) >= 0 ? Number(row.step_index) : null
+    const unfinished = UNFINISHED_STATUSES.has(status)
     // A cleared or invalid step is not shown, but it holds its step_index: the
     // projection still counts it (projectStep), so it is keyed like any step.
     if (HIDDEN_STATUSES.has(status) && index === null) return
     // An unknown status may be a new intermediate one: wait for a final line.
-    if (!FINISHED_STATUSES.has(status) && !HIDDEN_STATUSES.has(status)) {
+    if (!unfinished && !FINISHED_STATUSES.has(status) && !HIDDEN_STATUSES.has(status)) {
       this.diagnostic(`unknown step status ${status.slice(0, 40)}`)
       return
     }
-    if (index !== null) {
+    if (index !== null && !unfinished) {
+      this.stream.finish(index)
       const digest = createHash('sha256').update(line).digest('hex').slice(0, 16)
       // agy's /rewind (live 1.5.20, 02.12) keeps the file and appends the new
       // message at the step_index of the message rewound to, then numbers on
@@ -396,15 +577,22 @@ export class AntigravityTranscript {
     }
     // Entries of a step written again after a fork get their own uuids.
     const branch = this.cursor.branch ? `:b${this.cursor.branch}` : ''
-    const key = index !== null ? `step:${index}${branch}` : `offset:${offset}`
+    const ordinal = this.cursor.ordinal ?? 0
+    if (!unfinished) this.cursor.ordinal = ordinal + 1
+    const logicalKey = index !== null ? `step:${index}${branch}` : `record:${ordinal}${branch}`
+    const key = index === null && this.replay?.legacyOffsets ? `offset:${offset}` : logicalKey
+    let entryOrdinal = 0
     const timestamp = typeof row.created_at === 'string' ? row.created_at : undefined
     const write = (entry: AntigravityEntry, chain = true) => {
+      this.replay?.origins.set(entry.uuid, `${logicalKey}:${entryOrdinal++}`)
       const encoded = `${JSON.stringify(entry)}\n`
       emit(encoded)
       this.cursor.output += Buffer.byteLength(encoded)
       if (chain) this.cursor.parent = entry.uuid
     }
-    projectStep(row as Record<string, unknown> & { type: string; status: string }, {
+    const step = row as Record<string, unknown> & { type: string; status: string }
+    if (index !== null && row.type === 'PLANNER_RESPONSE') Object.assign(step, this.thinking?.(index))
+    const context = {
       nativeId: this.nativeId,
       modeCommands: this.modeCommands,
       key,
@@ -422,6 +610,10 @@ export class AntigravityTranscript {
       },
       compactTrigger: () => this.compactTrigger?.() ?? 'auto',
       diagnostic: this.diagnostic,
-    })
+      media: (step) => antigravityMedia(this.input, step, this.diagnostic),
+    } satisfies import('./antigravity-step-entries').StepContext
+    if (unfinished) {
+      if (index !== null && !this.steps.has(index) && this.streaming) this.stream.project(step, context, this.streaming)
+    } else projectStep(step, context)
   }
 }

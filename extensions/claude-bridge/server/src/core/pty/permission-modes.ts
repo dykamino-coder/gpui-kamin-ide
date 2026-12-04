@@ -8,7 +8,7 @@ import { sendToClient } from './session-io'
 import { getSessionInputSnapshot } from './session-input-coordinator'
 import { sessionCliControl } from './session-cli-control'
 import { hibernationBlocker } from './session-hibernation'
-import { isClaudeMode, retainModeSelection } from './permission-selections'
+import { retainModeSelection } from './permission-selections'
 
 /** The mode a chat of such an engine runs: its pick, else the engine's default. */
 export function selectedEngineMode(session: PtySession): string {
@@ -24,6 +24,18 @@ export function publishEngineModes(session: PtySession, modes: readonly string[]
     requested: session.launchConfig?.permissionMode,
     reason,
   })
+}
+
+/** A driver's native report changes both the tool policy and the displayed
+ * mode. Sending keys, or requesting a mode, is never such a report. */
+export function observeEngineMode(session: PtySession, mode: string): void {
+  // A buffered report from the retiring process cannot change the mode chosen
+  // for its successor. The native process owns observations only while live.
+  if (session.state !== 'running' || session.hibernating || session.isRestarting || session.teardown) return
+  if (!session.launchConfig || !session.permissionModes?.includes(mode) || selectedEngineMode(session) === mode) return
+  session.launchConfig.permissionMode = mode
+  publishEngineModes(session, session.permissionModes)
+  retainEngineMode(session, mode)
 }
 
 /** Why the mode cannot change now; undefined: the engine may restart with it. */
@@ -47,7 +59,7 @@ export function engineModeChangeBlocker(session: PtySession, mode: string): stri
  *  keeps it in its launch config; its driver saves it once the engine names
  *  the conversation (antigravity-launch.ts adopt). */
 export function retainEngineMode(session: PtySession, mode: string): void {
-  if (!isClaudeMode(mode) || !session.cliConversationId) return
+  if (!session.permissionModes?.includes(mode) || !session.cliConversationId) return
   const id = session.conversation?.id ?? session.cliConversationId
   retainModeSelection(session.tokenId, id, mode, [session.settingsDir, session.cliConversationId])
 }

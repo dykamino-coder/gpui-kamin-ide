@@ -4,6 +4,7 @@ import {
   getSessionInputSnapshot,
   notifySessionAttachmentChanged,
   prepareAtFirstPrompt,
+  reconcileSessionInputSurface,
   requestMaintenanceSubmission,
   submitCoordinatedText,
   setSessionPromptReady,
@@ -13,7 +14,6 @@ import type { PreparationControl, PreparationOutcome } from './session-input-coo
 import { submitTextToSession, writeInputToSession } from './session-io'
 import type { PtySession } from './types'
 import { SessionCliControl } from './session-cli-control'
-import { PromptFooter } from './prompt-footer'
 
 const CLEAR_SETTLE_MS = 50
 const ECHO_QUIET_MS = 80
@@ -69,18 +69,104 @@ afterEach(() => {
 })
 
 describe('PTY input coordinator', () => {
+  it.each(['claude', 'codex', 'antigravity'] as const)(
+    '%s: an idle turn cannot steal an open panel; a returned empty editor releases the next send',
+    (engine) => {
+      const f = fakePty()
+      f.session.engine = engine
+      reconcileSessionInputSurface(f.session, { kind: 'panel', revision: 1, panel: 1, returned: 0 })
+      writeInputToSession(f.session, '\x1b[A\x1b')
+      setSessionPromptReady(f.session, true)
+      const accepted = vi.fn()
+      submitCoordinatedText(f.session, 'after escape', accepted)
+      vi.advanceTimersByTime(1000)
+      expect(f.pastes()).toEqual([])
+      reconcileSessionInputSurface(f.session, { kind: 'composer', revision: 2, panel: 1, returned: 1, draft: '' })
+      setSessionPromptReady(f.session, true)
+      finishSubmission(f, 'after escape')
+      expect(accepted).toHaveBeenCalledExactlyOnceWith(true, {
+        kind: 'composer',
+        revision: 2,
+        panel: 1,
+        returned: 1,
+        draft: '',
+      })
+      expect(f.pastes()).toEqual(['\x1b[200~after escape\x1b[201~'])
+      clearSessionInputState(f.session)
+    },
+  )
+
+  it.each(
+    (['claude', 'codex', 'antigravity'] as const).flatMap((engine) =>
+      ['clear', 'paste', 'enter'].map((phase) => ({ engine, phase })),
+    ),
+  )('$engine captures the input owner before $phase can paint its own selection', ({ engine, phase }) => {
+    const f = fakePty()
+    f.session.engine = engine
+    const before = { kind: 'composer' as const, revision: 2, panel: 0, returned: 0, draft: '' }
+    reconcileSessionInputSurface(f.session, before)
+    const write = f.session.pty.write.bind(f.session.pty)
+    f.session.pty.write = (data) => {
+      write(data)
+      if (
+        (phase === 'clear' && data === '\x15') ||
+        (phase === 'paste' && typeof data === 'string' && data.startsWith('\x1b[200~')) ||
+        (phase === 'enter' && data === '\r')
+      ) {
+        reconcileSessionInputSurface(f.session, { kind: 'panel', revision: 3, panel: 1, returned: 0 })
+      }
+    }
+    const accepted = vi.fn()
+    const prepared = vi.fn()
+    submitCoordinatedText(f.session, '/rewind', accepted, () => ({ text: '/rewind', accepted: prepared }))
+    finishSubmission(f, '/rewind')
+    expect(prepared).toHaveBeenCalledOnce()
+    expect(accepted).toHaveBeenCalledExactlyOnceWith(true, before)
+    expect(accepted.mock.calls[0]![1]).not.toBe(before)
+    clearSessionInputState(f.session)
+  })
+
+  it('a returned nonempty native draft remains owned by the user', () => {
+    const f = fakePty()
+    writeInputToSession(f.session, 'draft')
+    reconcileSessionInputSurface(f.session, { kind: 'panel', revision: 1, panel: 1, returned: 0 })
+    reconcileSessionInputSurface(f.session, {
+      kind: 'composer',
+      revision: 2,
+      panel: 1,
+      returned: 1,
+      draft: 'restored draft',
+    })
+    setSessionPromptReady(f.session, true)
+    requestMaintenanceSubmission(f.session, 'reload-skills', '/reload-skills')
+    vi.advanceTimersByTime(1000)
+    expect(f.pastes()).toEqual([])
+    expect(getSessionInputSnapshot(f.session).rawInputDirty).toBe(true)
+    clearSessionInputState(f.session)
+  })
+  it.each(['\r', '\x1bm'])('serializes paste and submit key %j before the next message', (key) => {
+    const f = fakePty()
+    const accepted = vi.fn()
+    submitCoordinatedText(f.session, 'first', accepted, undefined, undefined, key)
+    submitCoordinatedText(f.session, 'second')
+    finishSubmission(f, 'first')
+    expect(accepted).toHaveBeenCalledExactlyOnceWith(true)
+    expect(f.writes.slice(0, 3)).toEqual(['\x15', '\x1b[200~first\x1b[201~', key])
+    finishSubmission(f, 'second')
+    expect(f.writes).toContain('\x1b[200~second\x1b[201~')
+    expect(f.writes.at(-1)).toBe('\r')
+    clearSessionInputState(f.session)
+  })
   it('finishes its own paste when that input opens command completion', () => {
     const f = fakePty()
-    const footer = new PromptFooter({ prompt: 'for shortcuts', elsewhere: /menu/, navigation: /menu/ })
+    let panel: string | undefined
     const control = new SessionCliControl(f.session, undefined, undefined, {
-      promptWait: (since) => footer.wait(since),
+      promptWait: () => panel,
     })
-    footer.output('for shortcuts')
-    vi.advanceTimersByTime(300)
     const result = vi.fn()
     submitCoordinatedText(f.session, '/compact', result)
     vi.advanceTimersByTime(CLEAR_SETTLE_MS)
-    footer.output('\nmenu')
+    panel = 'menu'
     f.echo('menu')
     vi.advanceTimersByTime(5000)
     expect(f.pastes()).toEqual(['\x1b[200~/compact\x1b[201~'])
@@ -106,17 +192,15 @@ describe('PTY input coordinator', () => {
 
   it('does not acquire a foreign menu or inherit ownership from a previous send', () => {
     const f = fakePty()
-    const footer = new PromptFooter({ prompt: 'for shortcuts', elsewhere: /menu/, navigation: /menu/ })
+    let panel: string | undefined
     const control = new SessionCliControl(f.session, undefined, undefined, {
-      promptWait: (since) => footer.wait(since),
+      promptWait: () => panel,
     })
-    footer.output('for shortcuts')
-    vi.advanceTimersByTime(300)
     const first = vi.fn()
     submitCoordinatedText(f.session, 'first', first)
     finishSubmission(f, 'first')
     expect(first).toHaveBeenCalledExactlyOnceWith(true)
-    footer.output('\nmenu')
+    panel = 'menu'
     const before = [...f.writes]
     const next = vi.fn()
     submitCoordinatedText(f.session, 'next', next)
@@ -187,6 +271,7 @@ describe('PTY input coordinator', () => {
       if (point === 'before paste') expect(f.pastes()).toEqual([])
     },
   )
+
   it.each([
     ['Esc then delayed Ctrl+U', '\x1b', 1500, '\x15', false],
     ['Esc then Ctrl+U', '\x1b', 0, '\x15', false],

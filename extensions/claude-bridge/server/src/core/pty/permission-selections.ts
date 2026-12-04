@@ -17,7 +17,7 @@ const digest = (value: string) => createHash('sha256').update(value).digest('hex
 
 function ownerStore(owner: string) {
   const file = path.join(getDataDir(), 'claude-permission-selections', digest(owner) + '.json')
-  let values: Record<string, { id: string; mode: ClaudeMode }>
+  let values: Record<string, { id: string; mode: string }>
   try {
     values = JSON.parse(fs.readFileSync(file, 'utf8'))
   } catch (error) {
@@ -35,6 +35,16 @@ export function restoredClaudeMode(
   directory: string,
   canonical: (id: string) => string,
 ): ClaudeMode | undefined {
+  return restoredEngineMode(owner, id, directory, canonical, selectableClaudeModes)
+}
+
+export function restoredEngineMode<T extends string>(
+  owner: string,
+  id: string | undefined,
+  directory: string,
+  canonical: (id: string) => string,
+  modes: readonly T[],
+): T | undefined {
   if (!id) return
   const { values } = ownerStore(owner)
   const keyed = values[digest(id)]
@@ -44,19 +54,14 @@ export function restoredClaudeMode(
   if (!Object.hasOwn(values, key)) return
   const entry = values[key]
   if (!entry || typeof entry !== 'object') throw new Error('The saved Claude permission mode is unreadable.')
-  if (typeof entry.id !== 'string' || !isClaudeMode(entry.mode))
+  if (typeof entry.id !== 'string' || !modes.includes(entry.mode as T))
     throw new Error('The saved Claude permission mode is unreadable.')
-  if (keyed || canonical(entry.id) === id) return entry.mode
+  if (keyed || canonical(entry.id) === id) return entry.mode as T
 }
 
 /** Saves `mode` for conversation `id` under every key that names it (its
  *  session directory, native ids, aliases), in one atomic write. */
-export function retainModeSelection(
-  owner: string,
-  id: string,
-  mode: ClaudeMode,
-  keys: Array<string | undefined>,
-): void {
+export function retainModeSelection(owner: string, id: string, mode: string, keys: Array<string | undefined>): void {
   const { file, values } = ownerStore(owner)
   for (const key of [...keys, id]) if (key) values[digest(key)] = { id, mode }
   writeSelections(file, values)

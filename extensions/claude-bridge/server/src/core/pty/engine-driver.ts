@@ -17,6 +17,7 @@ import type { ConversationContinuation } from '../conversation/continuation'
 import type { ConversationManifest, ConversationSegment } from '../conversation/manifest'
 import type { PtySession, SessionConfig } from './types'
 import type { UserConfigRoots } from './user-config-snapshot'
+import type { TerminalInputGrammar } from './terminal-input-screen'
 
 /** Configuration refusal is recoverable without discarding the transport. */
 export class EngineConfigurationError extends Error {}
@@ -67,6 +68,9 @@ export type SettingsOutcome =
 
 export interface EngineDriver {
   readonly id: AgentEngineId
+  readonly inputGrammar?: TerminalInputGrammar
+  /** Gateway-owned plan approval, for engines without a native plan review tool. */
+  planModeGateway?(session: PtySession, mode: 'plan' | 'acceptEdits', signal: AbortSignal): Promise<void>
   /** Only commands with a driver-owned completion signal may wait for it. */
   readonly terminalCommands?: Readonly<Record<string, 'resume' | 'clear' | 'compact' | 'rewind'>>
   /** A fresh ready prompt without a completion closes these commands as refused. */

@@ -3,6 +3,7 @@ import type { WorkspaceDraft } from '../../shared/workspace-draft'
 export interface InputDraftPort {
   watch(tabId: string, apply: (value: WorkspaceDraft) => void): () => void
   save(tabId: string, value: WorkspaceDraft): void
+  edit(tabId: string, change: (value: WorkspaceDraft) => WorkspaceDraft): void
   ready(tabId: string): boolean
 }
 let port: InputDraftPort | undefined

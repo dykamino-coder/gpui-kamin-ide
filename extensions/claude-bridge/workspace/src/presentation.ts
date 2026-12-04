@@ -23,8 +23,7 @@ export class WorkspacePresentation {
 
   constructor(private publish: (channel: string, ...args: unknown[]) => void,
     private entries: (tabId: string) => readonly QueueEntry[] = () => [],
-    private storage?: SubmissionStorage,
-    private restoreRejected?: (tabId: string, text: string) => void) {}
+    private storage?: SubmissionStorage) {}
 
   restore(tabIds: Set<string>): void {
     const state = this.storage?.load()
@@ -94,9 +93,6 @@ export class WorkspacePresentation {
       if (receipt.state === 'fallback' && receipt.committed && receipt.fallbackQueue && !receipt.fallbackQueue.consumed)
         receipt.fallbackQueue = { ...receipt.fallbackQueue, consumed: true }
       this.submissions.set(key, { ...frame, args: [args[0], receipt] })
-      if (receipt.rejected && !(previous?.[1] as SubmissionUpdate)?.rejected &&
-          (previous?.[1] as SubmissionUpdate)?.state !== 'cancelled')
-        this.restoreRejected?.(args[0], receipt.text ?? '')
       if (!receipt.committed) this.reconcileCommitted(args[0], this.entries(args[0]))
       if (args[1].state === 'fallback') this.reconcileFallback(args[0], this.entries(args[0]))
       if (!receipt.committed) this.reconcileTranscript(args[0], this.entries(args[0]))
@@ -305,6 +301,9 @@ export class WorkspacePresentation {
   }
 
   snapshot(): HostFrame[] {
-    return [...this.latest.values(), ...this.submissions.values(), ...this.questions.values()]
+    return [...this.latest.values(), ...this.submissions.values(), ...this.questions.values()].map(frame =>
+      frame.channel === 'session:submission' && Array.isArray(frame.args)
+        ? { ...frame, args: [frame.args[0], { ...frame.args[1], snapshot: true }] }
+        : frame)
   }
 }

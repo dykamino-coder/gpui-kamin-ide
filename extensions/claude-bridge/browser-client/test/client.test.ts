@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createBridgeClient, type BridgeSocketLike } from '../src/index'
+import { createBridgeClient, type AgentEngine, type BridgeSocketLike } from '../src/index'
 
 // A scripted socket peer: frames the client sends and frames the host pushes.
 function fakeHost() {
@@ -25,6 +25,25 @@ const event = (channel: string, ...args: unknown[]) => ({ kind: 'event', channel
 const options = (host: ReturnType<typeof fakeHost>) => ({
   origin: 'https://studio.test', createSocket: host.createSocket,
   fileViewIdentity: { get: () => undefined, set: () => {} },
+})
+
+for (const engine of [undefined, 'claude', 'codex', 'antigravity'] satisfies (AgentEngine | undefined)[])
+test(`session creation and resume preserve the selected engine (${engine ?? 'default'})`, async () => {
+  const host = fakeHost()
+  const client = createBridgeClient(options(host))
+  const connected = client.connect()
+  host.sockets[0].open()
+  await connected
+  const opts = { cwd: 'site', ...(engine ? { engine } : {}) }
+  for (const resume of [false, true]) {
+    const pending = resume ? client.resumeSession('native-id', opts) : client.createTab(opts)
+    const request = host.sockets[0].sent.filter(frame => frame.kind === 'invoke').at(-1)
+    assert.equal(request.channel, resume ? 'session:resume' : 'tab:create')
+    assert.deepEqual(request.args, [{ ...opts, ...(resume ? { conversationId: 'native-id' } : {}) }])
+    host.sockets[0].push({ kind: 'invoke-reply', id: request.id, generation: request.generation, ok: true, result: 'created' })
+    assert.equal(await pending, 'created')
+  }
+  client.disconnect()
 })
 
 test('human phase frames keep the browser socket and its command alive until the result', async () => {

@@ -8,14 +8,16 @@ import {
   setSessionInputGuard,
   sessionInputAllowed,
   isTerminalResponseInput,
+  reconcileSessionInputSurface,
   setSessionPromptReady,
   submitCoordinatedText,
 } from './session-input-coordinator'
 import { ProgramStatusParser, type ProgramStatus } from './program-status'
 import { CliSubmissions, type CarriedSubmission, type PrepareSubmission } from './cli-submissions'
-import { replayTerminalCommandReceipts, terminalCommandPromptReady } from './terminal-command-receipts'
+import { terminalCommandPromptReady } from './terminal-command-receipts'
 import { CLI_MOD_VERSION, type CliModTransport } from './cli-mod-transport'
 import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { TerminalInputScreen } from './terminal-input-screen'
 import { randomUUID } from 'node:crypto'
 import { replayLocalCommands } from './local-command-responses'
 
@@ -47,6 +49,8 @@ export class SessionCliControl {
   private submissions?: CliSubmissions
   /** Bridge's own queue takes every message with an id (terminal-delivery.ts). */
   private readonly holdQueue: boolean
+  private disposeScreen?: () => void
+  private inputScreen?: TerminalInputScreen
 
   constructor(
     private readonly session: PtySession,
@@ -59,14 +63,31 @@ export class SessionCliControl {
     options: {
       holdQueue?: boolean
       promptWait?: (since: number) => string | undefined
+      steering?: { key: string; wait: () => string | undefined }
+      inputScreen?: TerminalInputScreen
       programStatusApp?: string
     } = {},
   ) {
     controls.set(session, this)
+    this.inputScreen = options.inputScreen
+    if (this.inputScreen) {
+      let previous = this.inputScreen.current.kind
+      session.arrowsNavigate = () => this.inputScreen!.current.kind === 'panel'
+      this.disposeScreen = this.inputScreen.subscribe((facts) => {
+        reconcileSessionInputSurface(session, facts)
+        // Screen repaint is not another lifecycle event. Publish only an
+        // ownership transition; first paint is not a native turn boundary.
+        const changed = previous !== facts.kind
+        const owned = previous === 'panel' || previous === 'busy' || facts.kind === 'panel' || facts.kind === 'busy'
+        previous = facts.kind
+        if (changed && owned) this.snapshot()
+      })
+    }
     setSessionInputGuard(
       session,
       ({ ownsComposer }) => this.osc !== 'blocked' && (ownsComposer || !options.promptWait?.(0)),
     )
+
     this.parser = new ProgramStatusParser(
       (state) => this.onProgramStatus(state),
       () => session.pty.write('\x1b]7501;?\x1b\\'),
@@ -76,7 +97,17 @@ export class SessionCliControl {
     if (this.holdQueue)
       this.submissions = new CliSubmissions(
         session,
-        terminalDelivery(session, options.promptWait),
+        terminalDelivery(
+          session,
+          options.promptWait,
+          options.steering && {
+            ...options.steering,
+            wait: () =>
+              this.osc === 'blocked'
+                ? 'Waiting for the CLI permission dialog before sending the immediate clarification.'
+                : options.steering!.wait(),
+          },
+        ),
         () => this.busy(),
         // "Send now" on a queued message: Stop the turn; it goes once it ended.
         () => this.busy() && writeInputToSession(session, '\x03'),
@@ -214,7 +245,12 @@ export class SessionCliControl {
 
   private busy(): boolean {
     // OSC is synchronous with PTY output; the mod heartbeat can arrive later.
-    return this.modTurnWorking() || this.osc === 'working' || this.osc === 'blocked'
+    return (
+      this.inputScreen?.current.kind === 'panel' ||
+      this.modTurnWorking() ||
+      this.osc === 'working' ||
+      this.osc === 'blocked'
+    )
   }
 
   /** Why this CLI must keep running, or null when it sits idle at its prompt.
@@ -232,7 +268,10 @@ export class SessionCliControl {
    *  has one (otherwise it would fall back to terminal typing with a warning),
    *  or at a visible prompt without it. */
   inputReady(): boolean {
-    return this.mod ? this.mod.healthy() : getSessionInputSnapshot(this.session).promptReady
+    return (
+      this.inputScreen?.current.kind !== 'panel' &&
+      (this.mod ? this.mod.healthy() : getSessionInputSnapshot(this.session).promptReady)
+    )
   }
 
   pinnedModReady(): boolean {
@@ -277,7 +316,8 @@ export class SessionCliControl {
     if (!hasMod && this.osc === undefined) return
     const waiting = this.osc === 'blocked'
     const isWorking = hasMod ? this.modTurnWorking() : this.osc === 'working' || waiting
-    const promptReady = !isWorking && !waiting
+    const surface = this.inputScreen?.current.kind
+    const promptReady = !isWorking && !waiting && surface !== 'panel' && surface !== 'busy'
     setSessionPromptReady(this.session, promptReady)
     sendToClient(this.session.ws, {
       type: 'session:activity',
@@ -293,8 +333,8 @@ export class SessionCliControl {
 
   replay(): void {
     this.snapshot()
-    this.submissions?.replay()
-    replayTerminalCommandReceipts(this.session)
+    // Reattach publishes the shared receipt registry once, after control state.
+    // Queue and terminal lifecycles already write their live outcomes there.
     const localIds = replayLocalCommands(this.session)
     // After a server or CLI restart the client may still show receipts this
     // process never saw; list what is tracked so it can stop waiting for them.
@@ -369,6 +409,7 @@ export class SessionCliControl {
   }
 
   close(): void {
+    this.disposeScreen?.()
     this.submissions?.close()
     controls.delete(this.session)
   }

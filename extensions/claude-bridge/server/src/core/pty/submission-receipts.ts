@@ -10,9 +10,20 @@ interface Entry {
   delivering?: boolean
 }
 const receipts = new WeakMap<PtySession, Map<string, Entry>>()
+const queueOwners = new WeakMap<PtySession, (id: string) => boolean>()
 // Terminal tombstones contain IDs only: no draft text, context or attachments.
 const dismissed = new WeakMap<PtySession, Set<string>>()
 const MAX_RECEIPTS = 256
+
+/** A queue and its outcomes have one retention boundary. Other command
+ * traffic must not evict a receipt while that queue still advertises its ID. */
+export function retainQueueReceipts(session: PtySession, owns: (id: string) => boolean): void {
+  queueOwners.set(session, owns)
+}
+
+export function forgetQueueReceipt(session: PtySession, id: string): void {
+  receipts.get(session)?.delete(id)
+}
 
 function entries(session: PtySession): Map<string, Entry> {
   let items = receipts.get(session)
@@ -28,7 +39,8 @@ export function registerSubmission(session: PtySession, id: string, text: string
     // A dismissed ID remains terminal for this PTY's lifetime, including late
     // callbacks after the ordinary replay window has rolled over.
     const settled = [...items].find(
-      ([, item]) =>
+      ([id, item]) =>
+        !queueOwners.get(session)?.(id) &&
         item.receipt &&
         (item.receipt.committed || item.receipt.rejected || ['read', 'cancelled'].includes(String(item.receipt.state))),
     )
@@ -85,7 +97,7 @@ export function replaySubmissionReceipt(session: PtySession, id: string): boolea
   const entry = receipts.get(session)?.get(id)
   const receipt = entry?.receipt
   if (!receipt) return !!entry?.delivering
-  sendToClient(session.ws, receipt)
+  sendToClient(session.ws, { ...receipt, snapshot: true })
   return true
 }
 

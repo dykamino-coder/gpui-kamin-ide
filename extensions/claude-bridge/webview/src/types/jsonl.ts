@@ -1,16 +1,19 @@
 export interface ContentBlock {
-  type: 'text' | 'tool_use' | 'tool_result' | 'thinking'
+  type: 'text' | 'tool_use' | 'tool_result' | 'thinking' | 'image' | 'tool_reference'
+  source?: { type: 'base64'; media_type: string; data: string }
   text?: string
   thinking?: string
   /** Render copy only: how long the model thought for this block (its row's
    *  `thinkingDurationMs`), carried onto the block when rows are merged. */
   durationMs?: number
+  thinkingExpanded?: boolean
   name?: string
   id?: string
   input?: any
   content?: string | ContentBlock[]
   is_error?: boolean
   tool_use_id?: string
+  tool_name?: string
   /** Set by trimHeavyToolResults when a fat tool_result body was truncated
    *  in-memory: the ORIGINAL char count, so the "N chars" label stays honest
    *  even though `content` now holds only a prefix. Absent = untrimmed. */
@@ -64,6 +67,7 @@ export interface JsonlEntryData {
   thinkingDisplay?: string
   /** CLI: how long the model thought for this row's thinking block. */
   thinkingDurationMs?: number
+  thinkingExpanded?: boolean
   isSidechain?: boolean
   /** Owning teammate/subagent for a sidechain STREAM stub — the CLI's
    *  `x-claude-code-agent-id` (`<name>-<n>@<team>`), stamped by the MITM. Lets the

@@ -7,6 +7,8 @@ import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
 export function contentWithThinkingDuration(entry: JsonlEntryData): ContentBlock[] {
   const content = Array.isArray(entry.message?.content) ? entry.message.content as ContentBlock[] : []
   const ms = entry.thinkingDurationMs
-  if (typeof ms !== 'number' || !content.some(block => block?.type === 'thinking' && block.durationMs === undefined)) return content
-  return content.map(block => block?.type === 'thinking' && block.durationMs === undefined ? { ...block, durationMs: ms } : block)
+  if (ms === undefined && entry.thinkingExpanded === undefined) return content
+  return content.map(block => block?.type === 'thinking'
+    ? { ...block, durationMs: block.durationMs ?? ms, thinkingExpanded: entry.thinkingExpanded }
+    : block)
 }

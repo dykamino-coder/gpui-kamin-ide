@@ -10,8 +10,10 @@ import { ConnectionManager } from './connection-manager'
 import * as vscode from 'vscode'
 
 const managers: ConnectionManager[] = []
+const originalEngines = ConnectionManager.engines
 afterEach(() => {
   for (const manager of managers.splice(0)) manager.dispose()
+  ConnectionManager.engines = originalEngines
   vi.clearAllMocks()
 })
 
@@ -294,6 +296,40 @@ it('takes the permission modes an Antigravity session publishes', () => {
   manager.changeClaudePermissionMode('plan', 'agy')
   expect(frames).toEqual([{ type: 'session:change-claude-permission-mode', sessionId: 'agy', mode: 'plan' }])
 })
+
+it.each([
+  ['default', 'ask'],
+  ['acceptEdits', 'acceptEdits'],
+  ['plan', 'readOnly'],
+] as const)(
+  'applies confirmed %s to a delegated gateway only',
+  (selected, expected) => {
+    for (const follows of [false, true]) {
+      ConnectionManager.engines = originalEngines.map((info) => ({
+        ...info,
+        workspacePermissionsFollowMode: follows,
+      }))
+      const { manager, internal } = fixture(`gateway-${follows}`)
+      manager.setPermissionMode('bypassPermissions')
+      const report = (sessionId: string, selected: string) =>
+        internal.dispatchMessage({
+          type: 'session:claude-permissions',
+          sessionId,
+          available: ['default', 'acceptEdits', 'plan'],
+          selected,
+        })
+      report('old-session', selected)
+      expect(manager.getWorkspacePermission()).toBe('bypassPermissions')
+      report(manager.getSessionId()!, selected)
+      expect(manager.getWorkspacePermission()).toBe(follows ? expected : 'bypassPermissions')
+      manager.changeClaudePermissionMode(
+        selected === 'plan' ? 'default' : 'plan',
+        manager.getSessionId()!,
+      )
+      expect(manager.getWorkspacePermission()).toBe(follows ? expected : 'bypassPermissions')
+    }
+  },
+)
 
 describe('conversation deletion outcome', () => {
   it('resolves with the server outcome of session:delete-data and never reports an unanswered deletion as done', async () => {

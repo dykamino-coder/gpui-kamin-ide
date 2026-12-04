@@ -11,21 +11,23 @@ import type { ConnectionConfig, ConnectionState, TabInfo, PermissionDecision } f
 
 const _tabLogPath = path.join(os.tmpdir(), 'ocb-tab-debug.log')
 function tabLog(msg: string) {
-  try { fs.appendFileSync(_tabLogPath, `[${new Date().toISOString()}] ${msg}\n`) } catch {}
+  try {
+    fs.appendFileSync(_tabLogPath, `[${new Date().toISOString()}] ${msg}\n`)
+  } catch {}
 }
 
 export interface Tab {
   id: string
   config: ConnectionConfig
   connection: ConnectionManager
-  label: string           // "#1", "#2", etc.
-  folderName: string      // basename(cwd) for sidebar grouping
-  createdAt: string       // ISO timestamp
-  effort?: string         // current effort level
-  model?: string          // current model
-  sessionTitle?: string   // auto-generated topic from CLI ("Fix auth bug")
+  label: string // "#1", "#2", etc.
+  folderName: string // basename(cwd) for sidebar grouping
+  createdAt: string // ISO timestamp
+  effort?: string // current effort level
+  model?: string // current model
+  sessionTitle?: string // auto-generated topic from CLI ("Fix auth bug")
   conversationId?: string // CLI conversation UUID (for resume)
-  settingsDir?: string    // server-side settings directory path
+  settingsDir?: string // server-side settings directory path
 }
 
 /** Trusted host restoration metadata; never accepted directly from renderer IPC. */
@@ -53,7 +55,9 @@ export class TabManager {
   private readonly stateListeners = new Set<() => void>()
   onDidChangeTabs(listener: () => void): () => void {
     this.stateListeners.add(listener)
-    return () => { this.stateListeners.delete(listener) }
+    return () => {
+      this.stateListeners.delete(listener)
+    }
   }
   private publishState(): void {
     for (const listener of this.stateListeners) listener()
@@ -102,10 +106,18 @@ export class TabManager {
   createTab(config: ConnectionConfig, opts: TabCreationOptions = {}): string {
     const tabId = opts.restored?.id ?? randomUUID()
     const folderName = config.cwd ? path.basename(config.cwd) : 'default'
-    tabLog(`createTab: tabId=${tabId.slice(0,8)} folder=${folderName} cwd=${config.cwd || 'none'} total=${this.tabs.size + 1} stack=${new Error().stack?.split('\n').slice(1, 4).map(l => l.trim()).join(' | ')}`)
+    tabLog(
+      `createTab: tabId=${tabId.slice(0, 8)} folder=${folderName} cwd=${config.cwd || 'none'} total=${this.tabs.size + 1} stack=${new Error().stack
+        ?.split('\n')
+        .slice(1, 4)
+        .map((l) => l.trim())
+        .join(' | ')}`,
+    )
 
     // Increment per-folder counter
-    const counter = opts.restored ? Math.max(this.folderCounters.get(folderName) ?? 0, Number(opts.restored.label.slice(1))) : (this.folderCounters.get(folderName) ?? 0) + 1
+    const counter = opts.restored
+      ? Math.max(this.folderCounters.get(folderName) ?? 0, Number(opts.restored.label.slice(1)))
+      : (this.folderCounters.get(folderName) ?? 0) + 1
     this.folderCounters.set(folderName, counter)
     const label = opts.restored?.label ?? `#${counter}`
 
@@ -134,11 +146,15 @@ export class TabManager {
 
     // Fire after renderer is notified so the listener can already query
     // anything that depends on the tab being registered.
-    try { this.onTabCreated?.(tab) } catch (err) { tabLog(`onTabCreated threw: ${err}`) }
+    try {
+      this.onTabCreated?.(tab)
+    } catch (err) {
+      tabLog(`onTabCreated threw: ${err}`)
+    }
 
     // Emit project-opened only when this cwd becomes newly referenced.
     if (config.cwd) {
-      const otherRefs = [...this.tabs.values()].filter(t => t.id !== tabId && t.config.cwd === config.cwd).length
+      const otherRefs = [...this.tabs.values()].filter((t) => t.id !== tabId && t.config.cwd === config.cwd).length
       if (otherRefs === 0) this.onProjectOpened?.(config.cwd)
     }
 
@@ -147,7 +163,10 @@ export class TabManager {
     // closed it, or a token swap ran closeAllTabs), connect() would spawn an
     // orphan CLI session for a ghost tab that nothing ever closes until the
     // server's 30-min idle reaper.
-    if (opts.background) { connection.setRendererMuted(true); return tabId }
+    if (opts.background) {
+      connection.setRendererMuted(true)
+      return tabId
+    }
     this.connectAfterSync(tab)
 
     return tabId
@@ -226,7 +245,7 @@ export class TabManager {
 
     // Emit project-closed only when no other tab still references this cwd.
     if (closedCwd) {
-      const stillOpen = [...this.tabs.values()].some(t => t.config.cwd === closedCwd)
+      const stillOpen = [...this.tabs.values()].some((t) => t.config.cwd === closedCwd)
       if (!stillOpen) this.onProjectClosed?.(closedCwd)
     }
   }
@@ -254,7 +273,7 @@ export class TabManager {
    * Get info for all tabs.
    */
   listTabs(): TabInfo[] {
-    return Array.from(this.tabs.values()).map(tab => this.getTabInfo(tab))
+    return Array.from(this.tabs.values()).map((tab) => this.getTabInfo(tab))
   }
 
   /**
@@ -296,7 +315,15 @@ export class TabManager {
    */
   getConnectionState(tabId: string): ConnectionState {
     const tab = this.tabs.get(tabId)
-    return tab?.connection.getState() ?? { status: 'disconnected', authority: 'missing', authorityGeneration: 0, authoritySequence: 0, revision: 0 }
+    return (
+      tab?.connection.getState() ?? {
+        status: 'disconnected',
+        authority: 'missing',
+        authorityGeneration: 0,
+        authoritySequence: 0,
+        revision: 0,
+      }
+    )
   }
 
   /**
@@ -319,7 +346,12 @@ export class TabManager {
     this.tabs.get(tabId)?.connection.submitText(text, submissionId)
   }
 
-  submissionAction(tabId: string, id: string, action: 'cancel' | 'push' | 'interrupt' | 'close-dialog' | 'dismiss', dialogEpoch?: string): void {
+  submissionAction(
+    tabId: string,
+    id: string,
+    action: 'cancel' | 'push' | 'interrupt' | 'steer' | 'close-dialog' | 'dismiss',
+    dialogEpoch?: string,
+  ): void {
     this.tabs.get(tabId)?.connection.submissionAction(id, action, dialogEpoch)
   }
 
@@ -371,7 +403,11 @@ export class TabManager {
   /**
    * Respond to elicitation request (routed to correct tab's connection).
    */
-  respondElicitation(requestId: string, action: 'accept' | 'deny' | 'dismiss', content?: Record<string, unknown>): void {
+  respondElicitation(
+    requestId: string,
+    action: 'accept' | 'deny' | 'dismiss',
+    content?: Record<string, unknown>,
+  ): void {
     for (const tab of this.tabs.values()) {
       tab.connection.respondElicitation(requestId, action, content)
     }
@@ -387,16 +423,32 @@ export class TabManager {
    * also skip the per-tab sync: the foreground session's sync already pushed
    * the user data, and a burst of warm-pool resumes must not become a sync storm.
    */
-  resumeSession(config: ConnectionConfig & { conversationId: string; sessionLabel?: string }, opts: TabCreationOptions = {}): string {
+  resumeSession(
+    config: ConnectionConfig & {
+      conversationId: string
+      sessionLabel?: string
+    },
+    opts: TabCreationOptions = {},
+  ): string {
     const tabId = opts.restored?.id ?? randomUUID()
     const folderName = config.cwd ? path.basename(config.cwd) : 'default'
-    tabLog(`resumeSession: tabId=${tabId.slice(0,8)} convId=${config.conversationId.slice(0,8)} folder=${folderName} label=${config.sessionLabel || 'none'} bg=${opts.background ? 1 : 0} total=${this.tabs.size + 1}`)
+    tabLog(
+      `resumeSession: tabId=${tabId.slice(0, 8)} convId=${config.conversationId.slice(0, 8)} folder=${folderName} label=${config.sessionLabel || 'none'} bg=${opts.background ? 1 : 0} total=${this.tabs.size + 1}`,
+    )
 
-    const counter = opts.restored ? Math.max(this.folderCounters.get(folderName) ?? 0, Number(opts.restored.label.slice(1))) : (this.folderCounters.get(folderName) ?? 0) + 1
+    const counter = opts.restored
+      ? Math.max(this.folderCounters.get(folderName) ?? 0, Number(opts.restored.label.slice(1)))
+      : (this.folderCounters.get(folderName) ?? 0) + 1
     this.folderCounters.set(folderName, counter)
     const label = opts.restored?.label ?? `#${counter}`
 
-    const connection = new ConnectionManager(config, this.window, tabId, config.conversationId, opts.workspacePermission)
+    const connection = new ConnectionManager(
+      config,
+      this.window,
+      tabId,
+      config.conversationId,
+      opts.workspacePermission,
+    )
 
     connection.prepareHookSnapshot = () => this.triggerSync(config, false)
     const tab: Tab = {
