@@ -26,6 +26,7 @@ impl ViewOwnerKey {
 }
 
 #[derive(Default)]
+#[cfg_attr(test, derive(Debug))]
 struct Ownership {
     project: Option<Option<String>>,
     descriptors: HashMap<String, (String, String)>,
@@ -44,6 +45,8 @@ pub(crate) fn key(id: &str) -> String {
 /// The callback may claim resolve state, but must not perform RPC or reacquire ownership.
 pub(super) fn with_key<T>(id: &str, action: impl FnOnce(String) -> T) -> T {
     let owner = OWNERS.lock().unwrap();
+    #[cfg(test)]
+    super::workspace_test_trace::record(format_args!("with_key {id} registry={owner:?}"));
     let key = match (&owner.project, owner.descriptors.get(id)) {
         (Some(root), Some((extension, provider))) => {
             ViewOwnerKey(extension.clone(), provider.clone(), id.into(), root.clone()).storage()
@@ -76,10 +79,18 @@ pub(super) fn identity(payload: &Value, registration: bool) -> Option<String> {
         Some(project.as_str()?.to_owned())
     };
     let mut owner = OWNERS.lock().unwrap();
+    #[cfg(test)]
+    super::workspace_test_trace::record(format_args!(
+        "identity registration={registration} payload={payload} registry={owner:?}"
+    ));
     if owner.project.as_ref() != Some(&project) {
+        #[cfg(test)]
+        super::workspace_test_trace::record(format_args!("identity rejected: project mismatch"));
         return None;
     }
     if !registration && owner.descriptors.get(id) != Some(&(extension.into(), provider.into())) {
+        #[cfg(test)]
+        super::workspace_test_trace::record(format_args!("identity rejected: owner mismatch"));
         return None;
     }
     if registration {
@@ -93,12 +104,18 @@ pub(super) fn identity(payload: &Value, registration: bool) -> Option<String> {
     owner
         .descriptors
         .insert(id.into(), (extension.into(), provider.into()));
+    #[cfg(test)]
+    super::workspace_test_trace::record(format_args!("identity accepted registry={owner:?}"));
     Some(ViewOwnerKey(extension.into(), provider.into(), id.into(), project).storage())
 }
 
 pub(super) fn inventory(descriptors: HashMap<String, (String, String)>, tx: &Sender<ShellEvent>) {
     {
         let mut owner = OWNERS.lock().unwrap();
+        #[cfg(test)]
+        super::workspace_test_trace::record(format_args!(
+            "inventory incoming={descriptors:?} registry={owner:?}"
+        ));
         owner.descriptors = descriptors
             .into_iter()
             .filter(|(id, (extension, provider))| {
@@ -130,6 +147,10 @@ pub(super) fn revoke(extension: &str, provider: &str, id: &str) {
 pub(super) fn workspace(root: Option<String>, tx: &Sender<ShellEvent>) {
     {
         let mut owner = OWNERS.lock().unwrap();
+        #[cfg(test)]
+        super::workspace_test_trace::record(format_args!(
+            "workspace root={root:?} registry={owner:?}"
+        ));
         if owner.project.as_ref() == Some(&root) {
             return;
         }
