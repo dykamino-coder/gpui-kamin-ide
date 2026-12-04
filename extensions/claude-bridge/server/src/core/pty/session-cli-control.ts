@@ -76,14 +76,26 @@ export class SessionCliControl {
       mod.terminalDelivery = {
         needs: needsTerminalDelivery,
         send: (text, done) => {
+          // The arm response carries a newer input snapshot than dispatch did.
+          // Nothing reached the PTY yet: this is waiting, not a failed delivery.
+          if (this.osc === 'blocked') {
+            done('waiting')
+            return
+          }
           const input = getSessionInputSnapshot(session)
           if (input.rawInputDirty || input.activeKind || input.queuedSubmissions) {
             done(false)
             return
           }
-          submitCoordinatedText(session, text, (sent) => {
-            done(sent)
-          })
+          submitCoordinatedText(
+            session,
+            text,
+            (sent) => {
+              done(sent)
+            },
+            undefined,
+            () => this.osc !== 'blocked',
+          )
         },
       }
       mod.promptWait = () =>
@@ -121,7 +133,10 @@ export class SessionCliControl {
         if (changed || becameReady) {
           if (this.osc === 'working' && this.oscWorkingTurnId === null) this.oscWorkingTurnId = turnId
           // A terminal blocked report from the previous turn cannot survive a boundary.
-          if (changed && this.osc === 'blocked') this.osc = undefined
+          if (changed && this.osc === 'blocked') {
+            this.dialogRevision++
+            this.osc = undefined
+          }
           this.snapshot()
         }
       }
@@ -290,11 +305,9 @@ export class SessionCliControl {
     this.submissions?.rawInput(data)
   }
 
-  /** Every observed output/input invalidates an earlier close button. The SDK
-   * has no native dialog identity: an invisible replacement is not addressable. */
-  output(): void {
-    this.dialogRevision++
-  }
+  /** A redraw is not a new dialog. State transitions and user input above
+   * invalidate buttons; the CLI does not expose an invisible dialog identity. */
+  output(): void {}
 
   private dialogEpoch(): string | undefined {
     return this.osc === 'blocked' ? `${this.dialogSession}:${this.dialogRevision}` : undefined
@@ -305,16 +318,18 @@ export class SessionCliControl {
       const input = getSessionInputSnapshot(this.session)
       // No await between compare and write. The first click consumes the epoch,
       // including a second client clicking the same rendered button.
-      if (
+      const allowed =
         typeof epoch === 'string' &&
         epoch === this.dialogEpoch() &&
         this.submissions?.pendingId(id) &&
         !input.activeKind &&
         !input.queuedSubmissions
-      ) {
+      if (allowed) {
         writeInputToSession(this.session, '\x1b')
       }
-      this.submissions?.refreshDialog()
+      this.submissions?.refreshDialog(
+        allowed ? undefined : 'The dialog changed. Check the terminal and use the updated action.',
+      )
       return
     }
     this.submissions?.action(id, action)

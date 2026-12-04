@@ -22,6 +22,8 @@ interface QueuedSubmission {
    *  was dropped before that (Ctrl+C, a failed preparation, teardown). */
   written?: (sent: boolean) => void
   prepare?: PrepareSubmission
+  /** Recheck the driver's screen immediately before each owned PTY write. */
+  guard?: () => boolean
 }
 
 /** Drops queued messages, telling each sender it was not sent. */
@@ -388,6 +390,10 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
 
   // Clear, paste and Enter are coordinator-owned. No raw or programmatic input
   // can interleave while this transaction is active.
+  if (active.guard?.() === false) {
+    finishSubmission(session, state, active, false)
+    return
+  }
   try {
     session.pty.write('\x15')
   } catch {
@@ -397,7 +403,7 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
 
   active.clearTimer = setTimeout(() => {
     active.clearTimer = null
-    if (state.active !== active || session.state !== 'running') {
+    if (state.active !== active || session.state !== 'running' || active.guard?.() === false) {
       finishSubmission(session, state, active, false)
       return
     }
@@ -407,7 +413,7 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
       if (active.fired || state.active !== active) return
       disposeActiveTimers(active)
       let submitted = false
-      if (session.state === 'running') {
+      if (session.state === 'running' && active.guard?.() !== false) {
         try {
           session.pty.write('\r')
           active.fired = true
@@ -502,11 +508,12 @@ export function submitCoordinatedText(
   text: string,
   written?: (sent: boolean) => void,
   prepare?: PrepareSubmission,
+  guard?: () => boolean,
 ): void {
   if (session.state !== 'running') return written?.(false)
   const state = inputState(session)
   cancelMaintenanceTimer(state)
-  const queued: QueuedSubmission = { kind: 'user', text, written, prepare }
+  const queued: QueuedSubmission = { kind: 'user', text, written, prepare, guard }
   // A running PTY is not necessarily a CLI that can consume bracketed paste.
   // After its first prompt, retain native mid-turn queuing even while busy.
   if (!state.promptObserved || state.active || state.preparation) {

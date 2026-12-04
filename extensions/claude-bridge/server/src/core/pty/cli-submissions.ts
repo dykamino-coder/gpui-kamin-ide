@@ -63,6 +63,7 @@ export interface SubmissionTransport {
     accepted?: () => void,
     dropped?: () => void,
     userText?: string,
+    deferred?: () => void,
   ): boolean
   arm(submissionId: string, accepted: () => void, fallback: () => void): boolean
   withdrawSubmission(submissionId: string): boolean
@@ -188,14 +189,28 @@ export class CliSubmissions {
     return !!item && !final(item)
   }
 
-  refreshDialog(): void {
+  refreshDialog(warning?: string): void {
     for (const item of this.items.values()) {
       if (final(item)) continue
       const epoch = this.dialogEpoch()
-      if (item.dialogEpoch === epoch) continue
+      if (item.dialogEpoch === epoch && !warning) continue
       item.dialogEpoch = epoch
+      if (warning) item.warning = warning
       this.emit(item)
     }
+  }
+
+  /** The post-arm screen changed before any PTY write. Keep this very ID. */
+  private deferred(item: Submission): void {
+    if (final(item) || this.retired || !['sending', 'fallback'].includes(item.state)) return
+    untrackTerminalCommand(this.session, item.id)
+    this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
+    if (this.dispatching === item.id) this.dispatching = undefined
+    item.state = 'queued'
+    item.acceptedAt = undefined
+    item.dialogEpoch = this.dialogEpoch()
+    item.warning = this.mod.promptWait?.(this.handOffAt)
+    this.emit(item)
   }
 
   /** PTY loss has a final outcome too; late transport callbacks become inert. */
@@ -583,6 +598,7 @@ export class CliSubmissions {
           accepted,
           () => this.dropped(item),
           item.userText,
+          () => this.deferred(item),
         )
       )
         this.fallback(item)
@@ -599,6 +615,10 @@ export class CliSubmissions {
             return
           }
           // Recheck after the handshake: console input may have arrived while it was in flight.
+          if (this.dialogEpoch()) {
+            this.deferred(item)
+            return
+          }
           const now = getSessionInputSnapshot(this.session)
           if (now.rawInputDirty || now.activeKind || now.queuedSubmissions) {
             this.mod.arm(
@@ -609,20 +629,26 @@ export class CliSubmissions {
             this.dropped(item, 'Not sent: terminal input changed before delivery. Check the console before resending.')
             return
           }
-          submitCoordinatedText(this.session, item.text, (sent) => {
-            if (final(item) || this.retired) return
-            if (!sent) {
-              this.dropped(item)
-              return
-            }
-            this.accepted(item)
-            if (!command) {
-              item.state = 'native'
-              this.emit(item)
-              this.handedOff(item)
-            }
-            if (this.dispatching === item.id) this.dispatching = undefined
-          })
+          submitCoordinatedText(
+            this.session,
+            item.text,
+            (sent) => {
+              if (final(item) || this.retired) return
+              if (!sent) {
+                this.dropped(item)
+                return
+              }
+              this.accepted(item)
+              if (!command) {
+                item.state = 'native'
+                this.emit(item)
+                this.handedOff(item)
+              }
+              if (this.dispatching === item.id) this.dispatching = undefined
+            },
+            undefined,
+            () => !this.dialogEpoch(),
+          )
         },
         () => this.fallback(item),
       )

@@ -79,6 +79,8 @@ export interface EngineDriver {
       string,
       {
         opensPanel: true
+        /** Render the same conversation catalog the chat command menu uses. */
+        source?: 'session-menu'
         read?: (session: PtySession) => Promise<string>
       }
     >

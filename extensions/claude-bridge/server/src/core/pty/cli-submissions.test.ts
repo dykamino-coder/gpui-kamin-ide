@@ -20,7 +20,7 @@ vi.mock('./session-input-coordinator', async (importOriginal) => ({
 }))
 vi.mock('./session-io', () => ({ sendToClient: (ws: any, frame: any) => ws.send(frame) }))
 
-function fixture(busy = true) {
+function fixture(busy = true, dialogEpoch: () => string | undefined = () => undefined) {
   vi.useFakeTimers()
   input.rawInputDirty = false
   input.activeKind = null
@@ -39,7 +39,7 @@ function fixture(busy = true) {
   } as unknown as SubmissionTransport
   const session = { id: 's', state: 'running', ws: { send: (f: any) => frames.push(f) } } as unknown as PtySession
   const abort = vi.fn(() => true)
-  const queue = new CliSubmissions(session, mod, () => busy, abort)
+  const queue = new CliSubmissions(session, mod, () => busy, abort, dialogEpoch)
   return { queue, mod, frames, armed, abort, session }
 }
 /** A stored prompt row as CLI 2.1.322 writes it. */
@@ -58,6 +58,39 @@ afterEach(() => {
 })
 
 describe('hybrid message receipts', () => {
+  it('keeps the same ID queued across a dialog discovered after arm, then reads it once', () => {
+    let epoch: string | undefined
+    const f = fixture(false, () => epoch)
+    Object.assign(f.mod, {
+      holdsWhileBusy: true,
+      promptWait: () => (epoch ? 'CLI is waiting for your action.' : undefined),
+    })
+    f.queue.submit('same-id', 'original question')
+    epoch = 'permission-1'
+    vi.mocked(f.mod.submit).mock.calls[0]![6]!()
+    vi.advanceTimersByTime(187_000)
+    expect(f.frames.findLast((frame) => frame.id === 'same-id')).toMatchObject({
+      state: 'queued',
+      dialogEpoch: 'permission-1',
+    })
+    expect(f.frames.some((frame) => frame.state === 'uncertain')).toBe(false)
+    expect(f.mod.submit).toHaveBeenCalledOnce()
+    expect(deliver).not.toHaveBeenCalled()
+    // A second client repeats the ID while the original question is held.
+    f.queue.submit('same-id', 'a duplicate must not replace it')
+    epoch = undefined
+    vi.advanceTimersByTime(100)
+    expect(f.mod.submit).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(f.mod.submit).mock.calls[1]![0]).toBe('original question')
+    f.queue.transcript([prompt('original question', 'native-row')])
+    expect(f.frames.findLast((frame) => frame.id === 'same-id')).toMatchObject({
+      state: 'read',
+      uuid: 'native-row',
+    })
+    vi.advanceTimersByTime(31_000)
+    expect(f.mod.submit).toHaveBeenCalledTimes(2)
+  })
+
   it('delivers once when the first heartbeat arrives during startup grace', () => {
     const f = fixture(false)
     Object.assign(f.mod, { holdsWhileBusy: true })
@@ -262,6 +295,7 @@ describe('hybrid message receipts', () => {
       expect.any(Function),
       expect.any(Function),
       'next',
+      expect.any(Function),
     )
   })
 
@@ -292,8 +326,16 @@ describe('hybrid message receipts', () => {
           expect.any(Function),
           expect.any(Function),
           user,
+          expect.any(Function),
         )
-      if (busy) expect(deliver).toHaveBeenCalledWith(expect.anything(), engine, expect.any(Function))
+      if (busy)
+        expect(deliver).toHaveBeenCalledWith(
+          expect.anything(),
+          engine,
+          expect.any(Function),
+          undefined,
+          expect.any(Function),
+        )
       // The CLI stores the text it got: that row is still the read receipt.
       f.queue.transcript([prompt(engine, 'uuid-handoff')])
       expect(f.frames.filter((frame) => frame.id === 'handoff').map((frame) => frame.state)).toContain('read')
@@ -374,6 +416,7 @@ describe('hybrid message receipts', () => {
       expect.any(Function),
       expect.any(Function),
       'Unicode 世界\nsecond line',
+      expect.any(Function),
     )
     expect(deliver).not.toHaveBeenCalled()
     f.queue.transcript([prompt('Unicode 世界\nsecond line', 'stored')])
@@ -424,7 +467,13 @@ describe('hybrid message receipts', () => {
     f.armed[0]!()
     f.queue.action('waiting', 'push')
     f.queue.submit('waiting', 'send now')
-    expect(deliver).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'send now', expect.any(Function))
+    expect(deliver).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      'send now',
+      expect.any(Function),
+      undefined,
+      expect.any(Function),
+    )
   })
   it('explains a missing confirmation instead of leaving later items silently queued', () => {
     const f = fixture(false)

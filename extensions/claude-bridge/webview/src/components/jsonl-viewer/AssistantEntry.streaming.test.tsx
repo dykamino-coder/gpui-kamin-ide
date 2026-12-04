@@ -4,6 +4,7 @@
 import { expect, it } from 'vitest'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { AssistantEntry } from './AssistantEntry'
+import { installedSkills } from '../../signals/ui'
 import { stripBridgeContext } from '../../utils/bridge-context'
 import { withoutBridgeContextWhileStreaming } from '../../../shared/bridge-context'
 
@@ -28,6 +29,34 @@ function stub(text: string): JsonlEntryData {
     message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text }] },
   } as unknown as JsonlEntryData
 }
+
+it('renders conversation help from the command menu including user commands without an accent stripe', () => {
+  const previous = installedSkills.value
+  try {
+    installedSkills.value = [
+      {
+        name: '/my-project-command',
+        description: 'Project command from the session',
+      },
+    ]
+    const entry = {
+      type: 'assistant',
+      localCommand: true,
+      localResponseKind: 'session-help',
+      message: { role: 'assistant', content: 'Conversation help' },
+    } as JsonlEntryData
+    const card = AssistantEntry({ entry })!
+    const shown = strings(card).join('\n')
+    expect(shown).toContain('/my-project-command')
+    expect(shown).toContain('Project command from the session')
+    expect(shown).toContain('/help')
+    expect(shown).toContain('Shift+Enter')
+    expect(shown).not.toContain('Usage: claude')
+    expect(card.props.style).toContain('border-left:none')
+  } finally {
+    installedSkills.value = previous
+  }
+})
 
 it('never shows the hidden block at any point of the stream', () => {
   for (let n = 1; n <= answer.length; n++) {

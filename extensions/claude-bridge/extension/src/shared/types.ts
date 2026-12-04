@@ -1097,6 +1097,7 @@ export interface KaminBridgeApi {
 export interface SubmissionUpdate {
   /** Local CLI output, without a model turn or terminal panel. */
   localResponse?: string
+  localResponseKind?: 'session-help'
   /** Explicit close is valid only for this observed dialog epoch. */
   dialogEpoch?: string
   /** Local transport refused this prompt before sending it; restore its draft. */

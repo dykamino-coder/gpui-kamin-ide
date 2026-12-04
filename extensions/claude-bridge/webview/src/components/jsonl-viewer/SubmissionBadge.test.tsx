@@ -8,7 +8,8 @@ import { receiveSubmission, submissions } from '../../signals/submissions'
 import type { JsonlEntryData } from '../../types/jsonl'
 
 const action = vi.hoisted(() => vi.fn())
-vi.mock('../../hooks/useBridge', () => ({ useBridge: () => ({ submissionAction: action }) }))
+const openConsole = vi.hoisted(() => vi.fn())
+vi.mock('../../hooks/useBridge', () => ({ useBridge: () => ({ submissionAction: action, openPermissionConsole: openConsole }) }))
 const root = document.createElement('div')
 it('shows the dialog action with its epoch and removes it when that state ends', () => {
   activeTabId.value = 'tab'
@@ -19,6 +20,8 @@ it('shows the dialog action with its epoch and removes it when that state ends',
   expect(button.textContent).toBe('Закрыть панель в терминале (Esc)')
   button.click()
   expect(action).toHaveBeenCalledExactlyOnceWith('tab', 'dialog', 'close-dialog', 'session:4')
+  ;[...root.querySelectorAll('button')].find(button => button.textContent === 'Open terminal')!.click()
+  expect(openConsole).toHaveBeenCalledExactlyOnceWith('tab')
   act(() => receiveSubmission('tab', { id: 'dialog', state: 'sending' }))
   expect(root.textContent).not.toContain('(Esc)')
 })
@@ -33,7 +36,7 @@ it('shows a rebind failure reason and addresses Retry and Cancel to the same ID'
   buttons.find(button => button.textContent === 'Cancel')!.click()
   expect(action.mock.calls).toEqual([['tab', 'unknown', 'push'], ['tab', 'unknown', 'cancel']])
 })
-afterEach(() => { act(() => render(null, root)); submissions.value = new Map(); action.mockClear() })
+afterEach(() => { act(() => render(null, root)); submissions.value = new Map(); action.mockClear(); openConsole.mockClear() })
 
 it('shows why delivery is waiting without hovering and preserves the addressed actions', () => {
   activeTabId.value = 'tab'

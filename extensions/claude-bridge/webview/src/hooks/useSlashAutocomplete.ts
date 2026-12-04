@@ -8,7 +8,7 @@ import { installedSkills } from '../signals/ui'
 const builtInSet = new Set(SLASH_COMMANDS.map(c => c.name))
 let cachedSkillsRef: SlashCommand[] | null = null
 let cachedMerged: SlashCommand[] = SLASH_COMMANDS.slice()
-function getMergedCommands(skills: SlashCommand[]): SlashCommand[] {
+export function getMergedCommands(skills: SlashCommand[]): SlashCommand[] {
   if (cachedSkillsRef === skills) return cachedMerged
   cachedSkillsRef = skills
   const dedup = skills.filter(s => !builtInSet.has(s.name))

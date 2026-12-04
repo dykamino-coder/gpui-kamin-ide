@@ -2,7 +2,7 @@ import type { JSX } from 'preact'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { submissions, dismissUncertain } from '../../signals/submissions'
 import { activeTabId } from '../../signals/tabs'
-import { viewerVisible } from '../../signals/ui'
+import { OpenTerminalButton } from '../ui/OpenTerminalButton'
 import { useBridge } from '../../hooks/useBridge'
 import { Button } from '../ui/Button'
 import styles from './SubmissionBadge.module.css'
@@ -23,7 +23,7 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
     {uncertain && item.retryable && <Button class={styles.action} title="Check the transcript before retrying in the replacement CLI session" onClick={() => action('push')}>Retry</Button>}
     {item.cancelable && <Button class={styles.action} title="Cancel this message before CLI delivery" onClick={() => action('cancel')}>Cancel</Button>}
     {item.dialogEpoch && (item.state === 'queued' || item.state === 'sending') && <Button class={styles.action} onClick={() => bridge.submissionAction(tabId, item.id, 'close-dialog', item.dialogEpoch)}>Закрыть панель в терминале (Esc)</Button>}
-    {item.dialogEpoch && (item.state === 'queued' || item.state === 'sending') && <Button class={styles.action} onClick={() => { viewerVisible.value = true }}>Open terminal</Button>}
+    {item.dialogEpoch && (item.state === 'queued' || item.state === 'sending') && <OpenTerminalButton class={styles.action} />}
     {!item.dialogEpoch && item.state === 'queued' && <Button class={styles.action} title="Deliver this message when the terminal composer is clear" onClick={() => action('push')}>Send now</Button>}
     {!item.dialogEpoch && (item.state === 'queued' || item.state === 'native') &&
       <Button class={styles.action} title="Interrupt the current turn and process the queued message" onClick={() => action('interrupt')}>Interrupt and send</Button>}

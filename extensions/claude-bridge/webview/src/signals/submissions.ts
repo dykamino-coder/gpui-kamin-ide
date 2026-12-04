@@ -90,7 +90,7 @@ export function pendingSubmissionRows(entries: JsonlEntryData[], items: Submissi
       const user: JsonlEntryData = { type: 'user', uuid: item.uuid ?? item.id, timestamp: item.timestamp,
         message: { role: 'user', content: item.text }, submissionId: item.id, localCommand: item.localResponse !== undefined }
       return item.localResponse === undefined ? [user] : [user, {
-        type: 'assistant', uuid: `${item.id}:local`, timestamp: item.timestamp, localCommand: true,
+        type: 'assistant', uuid: `${item.id}:local`, timestamp: item.timestamp, localCommand: true, localResponseKind: item.localResponseKind,
         message: { role: 'assistant', content: item.localResponse },
       }]
     })

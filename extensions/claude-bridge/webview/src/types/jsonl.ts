@@ -36,6 +36,7 @@ export interface JsonlMessage {
 
 export interface JsonlEntryData {
   localCommand?: boolean
+  localResponseKind?: 'session-help'
   submissionId?: string
   type: string
   uuid?: string

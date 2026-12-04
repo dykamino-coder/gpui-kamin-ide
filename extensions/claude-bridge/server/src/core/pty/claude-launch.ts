@@ -12,7 +12,6 @@
 import { randomUUID } from 'crypto'
 import fs from 'fs'
 import path from 'path'
-import { execFile } from 'node:child_process'
 import { forgetClaudeMode, publishClaudePermissions, restoredClaudeMode, retainClaudeMode } from './claude-permissions'
 import { createProxyUsageRecorder } from '../stats/proxy-usage'
 import { claudeInvocation, devCli, waitForDevCliStartup } from './dev-cli'
@@ -68,16 +67,7 @@ export const claudeDriver: EngineDriver = {
   informationCommands: {
     help: {
       opensPanel: true,
-      read: (session) =>
-        new Promise((resolve, reject) => {
-          const cli = claudeInvocation(['--help'])
-          execFile(
-            cli.command,
-            cli.args,
-            { cwd: session.cwd, timeout: 5000, maxBuffer: 65536, windowsHide: true },
-            (error, stdout) => (error ? reject(error) : resolve(stdout)),
-          )
-        }),
+      source: 'session-menu',
     },
   },
   userConfiguration: {

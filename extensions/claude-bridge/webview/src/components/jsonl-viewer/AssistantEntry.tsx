@@ -4,8 +4,10 @@ import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
 import { formatTokens, hasCliXmlTags } from './utils'
 import { getAgentColor } from '../../utils/agent-color'
 import { activeSessionTitle } from '../../signals/tabs'
-import { serverPathVisible, viewerVisible } from '../../signals/ui'
-import { Button } from '../ui/Button'
+import { installedSkills, serverPathVisible } from '../../signals/ui'
+import { OpenTerminalButton } from '../ui/OpenTerminalButton'
+import { getMergedCommands } from '../../hooks/useSlashAutocomplete'
+import { sessionHelp } from '../chat-header/session-help'
 import { JsonlTimestamp } from './JsonlTimestamp'
 import { CliXmlContent } from './CliXmlContent'
 import { ToolResultBlock } from './ToolResultBlock'
@@ -53,7 +55,9 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
   // answer that quotes its prompt) long before the closing tag arrives.
   const entry = row.__streaming === undefined ? row : streamingView(row)
   const usage = entry.usage || entry.message?.usage
-  const content = entry.message?.content
+  const content = entry.localResponseKind === 'session-help'
+    ? sessionHelp(getMergedCommands(installedSkills.value))
+    : entry.message?.content
 
   // Skip if content has nothing visible to render (empty array, only empty
   // text/thinking blocks). Applies to streaming entries too — between
@@ -103,10 +107,12 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
   // Узкий computed вместо широкого tabs: запись tabs (флап соединения)
   // ререндерила все баблы ленты (аудит #70 D3).
   const agentColor = getAgentColor(activeSessionTitle.value)
-  const roleColor = agentColor || 'var(--accent-green)'
+  const roleColor = entry.localCommand ? 'var(--text-subtext)' : agentColor || 'var(--accent-green)'
   // Propagate the agent accent through a CSS variable so nested `.tool-name`
   // chips match the same pink/red/green hue the session's header uses.
-  const cardStyle = `border-left-color:${roleColor};--agent-color:${roleColor}`
+  const cardStyle = entry.localCommand
+    ? `border-left:none;--agent-color:${roleColor}`
+    : `border-left-color:${roleColor};--agent-color:${roleColor}`
 
   return (
     <div class="jsonl-entry jsonl-entry-assistant" style={cardStyle}>
@@ -145,7 +151,7 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
         />
       </div>
       {entry.localCommand && typeof content === 'string'
-        ? <><pre style="white-space:pre-wrap;overflow-wrap:anywhere">{content}</pre><Button onClick={() => { viewerVisible.value = true }}>Open terminal</Button></>
+        ? <><pre style="white-space:pre-wrap;overflow-wrap:anywhere">{content}</pre><OpenTerminalButton /></>
         : typeof content === 'string'
         ? <JsonlTextBlock text={content} />
         : Array.isArray(content)

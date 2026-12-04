@@ -12,6 +12,7 @@ interface LocalReceipt {
   createdAt: number
   committed?: boolean
   localResponse?: string
+  localResponseKind?: 'session-help'
 }
 const responses = new WeakMap<PtySession, Map<string, LocalReceipt>>()
 const sources = new WeakMap<PtySession, Map<object, Promise<string | undefined>>>()
@@ -52,6 +53,16 @@ export function localCommandResponse(session: PtySession, text: string, id: stri
   const receipt: LocalReceipt = { id, text, state: 'sending', cancelable: false, createdAt: Date.now() }
   items.set(id, receipt)
   emit(session, receipt)
+  if (command.source === 'session-menu') {
+    Object.assign(receipt, {
+      state: 'read',
+      committed: true,
+      localResponse: 'Conversation help',
+      localResponseKind: 'session-help',
+    })
+    emit(session, receipt)
+    return true
+  }
   // Fixed, driver-owned invocation: never interpolate command arguments into a shell.
   const timeout = setTimeout(() => finish(terminalOnly), 6000)
   timeout.unref()
@@ -69,6 +80,9 @@ export function localCommandResponse(session: PtySession, text: string, id: stri
   function finish(content: string): void {
     if (receipt.committed) return
     clearTimeout(timeout)
+    // Share only in-flight reads. A temporary failure (or a changed session
+    // catalog) must not decide the result of every later command in this CLI.
+    if (command && reads && reads.get(command) === source) reads.delete(command)
     Object.assign(receipt, { state: 'read', committed: true, localResponse: content })
     emit(session, receipt)
   }

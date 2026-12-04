@@ -32,7 +32,10 @@ export class CliModTransport {
   get holdsWhileBusy(): boolean {
     return !!this.terminalDelivery
   }
-  terminalDelivery?: { needs(text: string): boolean; send(text: string, done: (sent: boolean) => void): void }
+  terminalDelivery?: {
+    needs(text: string): boolean
+    send(text: string, done: (sent: boolean | 'waiting') => void): void
+  }
   promptWait?: (since: number) => string | undefined
   onInputState: (state: 'turn' | 'dialog' | 'ready') => void = () => {}
   readonly directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-mod-'))
@@ -300,6 +303,7 @@ export class CliModTransport {
     accepted?: () => void,
     dropped?: () => void,
     userText = text,
+    deferred?: () => void,
   ): boolean {
     if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
     if (submissionId && this.terminalDelivery?.needs(userText)) {
@@ -307,7 +311,8 @@ export class CliModTransport {
         submissionId,
         () =>
           this.terminalDelivery!.send(text, (sent) => {
-            if (sent) accepted?.()
+            if (sent === 'waiting') deferred?.()
+            else if (sent) accepted?.()
             else dropped?.()
           }),
         fallback,

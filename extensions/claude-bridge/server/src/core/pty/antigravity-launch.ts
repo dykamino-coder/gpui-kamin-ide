@@ -182,6 +182,7 @@ const AGY_TOOLS_LATER =
 
 export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
+  informationCommands: { help: { opensPanel: true } },
   terminalCommands: { clear: 'clear', reset: 'clear', new: 'clear', compact: 'compact', rewind: 'rewind' },
   userConfiguration: {
     validate: validateAntigravityUserConfiguration,

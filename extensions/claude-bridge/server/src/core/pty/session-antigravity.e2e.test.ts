@@ -1276,18 +1276,26 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       expect(argv).toEqual(expect.arrayContaining(['--conversation', conversation!]))
     })
   }, 90_000)
-  it('closes a /compact agy declines with its reason, and the next /compact settles its own receipt', async () => {
-    await withChat({ cwd: '/work/nothing' }, async ({ client }) => {
-      client.send({ type: 'session:submitText', data: '/compact', submissionId: 'k-1' })
-      const declined = await client.next(receipt('k-1', (f) => f.state === 'cancelled'))
-      expect(declined.warning).toMatch(/nothing to compact/i)
-      client.send({ type: 'session:submitText', data: 'hello', submissionId: 'k-hello' })
-      await client.next(receipt('k-hello', (f) => f.state === 'read'))
-      client.send({ type: 'session:submitText', data: '/compact', submissionId: 'k-2' })
-      await client.next(receipt('k-2', (f) => f.committed === true))
-      expect(client.frames.some(receipt('k-1', (f) => f.committed === true))).toBe(false)
-    })
-  }, 90_000)
+  it.each([false, true])(
+    'closes a declined /compact (prompt marker: %s) and settles the next command separately',
+    async (promptMarker) => {
+      await withChat(
+        { cwd: '/work/nothing' },
+        async ({ client }) => {
+          client.send({ type: 'session:submitText', data: '/compact', submissionId: 'k-1' })
+          const declined = await client.next(receipt('k-1', (f) => f.state === 'cancelled'))
+          expect(declined.warning).toMatch(/nothing to compact/i)
+          client.send({ type: 'session:submitText', data: 'hello', submissionId: 'k-hello' })
+          await client.next(receipt('k-hello', (f) => f.state === 'read'))
+          client.send({ type: 'session:submitText', data: '/compact', submissionId: 'k-2' })
+          await client.next(receipt('k-2', (f) => f.committed === true))
+          expect(client.frames.some(receipt('k-1', (f) => f.committed === true))).toBe(false)
+        },
+        { FAKE_AGY_PROMPT_REFUSAL: promptMarker ? '1' : '' },
+      )
+    },
+    90_000,
+  )
 
   it("leaves no draft behind arrows pressed in agy's picker that Esc closed", async () => {
     await withChat({ cwd: '/work/arrows' }, async ({ client, sessionId }) => {
@@ -1310,21 +1318,23 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       expect(await storedRequests(sessionId)).toEqual(['first', 'after the picker'])
     })
   }, 90_000)
-  it("delivers a message after a command whose output leaves agy's footer unchanged", async () => {
-    await withChat({ cwd: '/work/help' }, async ({ client, sessionId, dir }) => {
+  it('answers chat help locally and delivers the following question without opening a terminal panel', async () => {
+    await withChat({ cwd: '/work/help' }, async ({ client, sessionId }) => {
       client.send({ type: 'session:submitText', data: 'first', submissionId: 'w-1' })
       await client.next(receipt('w-1', (f) => f.state === 'read'))
       client.send({ type: 'session:submitText', data: '/help', submissionId: 'w-help' })
-      await client.next((f) => f.type === 'session:output' && String(f.data).includes('Shortcuts:'))
+      const help = await client.next(receipt('w-help', (f) => f.state === 'read'))
+      expect(help.localResponse).toContain('only in the terminal')
+      expect(client.frames.some((f) => f.type === 'session:output' && String(f.data).includes('Shortcuts:'))).toBe(
+        false,
+      )
       const at = client.frames.length
       client.send({ type: 'session:submitText', data: 'after help', submissionId: 'w-2' })
-      // Bridge asks agy to repaint; its footer comes back and the message goes.
       await client.next(
         receipt('w-2', (f) => f.state === 'read'),
         20_000,
         at,
       )
-      expect(fs.existsSync(path.join(dir, 'fake-resized.txt'))).toBe(true)
       expect(await storedRequests(sessionId)).toEqual(['first', 'after help'])
     })
   }, 90_000)

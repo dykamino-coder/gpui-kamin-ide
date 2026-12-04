@@ -29,6 +29,29 @@ function fixture(engine: PtySession['engine'] = 'claude', read?: () => Promise<s
 }
 
 describe('driver-declared information commands from chat', () => {
+  it.each(['claude', 'codex', 'antigravity'] as const)(
+    'intercepts literal /help in the real %s registry',
+    async (engine) => {
+      const f = fixture(engine)
+      vi.restoreAllMocks()
+      expect(localCommandResponse(f.session, '/help', 'literal-help')).toBe(true)
+      await vi.waitFor(() =>
+        expect(f.frames.at(-1)).toMatchObject({ id: 'literal-help', state: 'read', committed: true }),
+      )
+      expect(f.session.pty.write).not.toHaveBeenCalled()
+    },
+  )
+  it('retries a failed source for a new ID while retaining the first ID outcome', async () => {
+    const read = vi.fn().mockRejectedValueOnce(new Error('temporary failure')).mockResolvedValue('recovered CLI help')
+    const f = fixture('claude', read)
+    localCommandResponse(f.session, '/manual', 'first')
+    await vi.waitFor(() => expect(f.frames.at(-1).localResponse).toContain('only in the terminal'))
+    localCommandResponse(f.session, '/manual', 'second')
+    await vi.waitFor(() => expect(f.frames.at(-1).localResponse).toBe('recovered CLI help'))
+    localCommandResponse(f.session, '/manual', 'first')
+    expect(f.frames.at(-1).localResponse).toContain('only in the terminal')
+    expect(read).toHaveBeenCalledTimes(2)
+  })
   it.each(['claude', 'codex', 'antigravity'] as const)('uses the same registry contract for %s', async (engine) => {
     const read = vi.fn(async () => 'Actual CLI help')
     const f = fixture(engine, read)
@@ -46,11 +69,11 @@ describe('driver-declared information commands from chat', () => {
     expect(f.session.pty.write).not.toHaveBeenCalled()
     expect(replayLocalCommands(f.session)).toEqual(['help-id'])
   })
-  it.each([3, 33])(
-    'never opens a panel for %i commands and reads the following question under its own ID',
-    async (count) => {
+  it.each(['claude', 'codex', 'antigravity'].flatMap((engine) => [3, 33].map((count) => [engine, count] as const)))(
+    'never opens a panel for %s / %i commands and reads the following question under its own ID',
+    async (engine, count) => {
       const f = fixture(
-        'claude',
+        engine as PtySession['engine'],
         vi.fn(async () => 'CLI catalog'),
       )
       const mod = {

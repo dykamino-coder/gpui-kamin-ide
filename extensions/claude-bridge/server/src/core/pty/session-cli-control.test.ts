@@ -19,6 +19,7 @@ function fixture() {
     holdsWhileBusy: true,
     healthy: () => true,
     submit: vi.fn(() => true),
+    withdrawSubmission: vi.fn(() => true),
     abort: vi.fn(() => true),
     onTurn: (_: string | null) => {},
     onUnavailable: () => {},
@@ -67,26 +68,26 @@ describe('interactive CLI control', () => {
       }
     },
   )
-  it('refreshes a stale button without Escape when output or a replacement dialog changes the epoch', () => {
+  it('keeps the dialog epoch across redraws and explains a stale replacement-dialog click', () => {
     const f = fixture()
     try {
       f.mod.onInputState?.('dialog')
       f.control.submit('question', 'id')
       const old = f.frames.findLast((frame) => frame.id === 'id').dialogEpoch
       f.control.output()
-      f.control.action('id', 'close-dialog', old)
-      const refreshed = f.frames.findLast((frame) => frame.id === 'id').dialogEpoch
-      expect(refreshed).not.toBe(old)
+      f.control.replay()
+      expect(f.frames.findLast((frame) => frame.id === 'id').dialogEpoch).toBe(old)
       expect(f.write).not.toHaveBeenCalled()
       f.mod.onInputState?.('ready')
       f.mod.onInputState?.('dialog')
-      f.control.action('id', 'close-dialog', refreshed)
+      f.control.action('id', 'close-dialog', old)
       expect(f.write).not.toHaveBeenCalled()
+      expect(f.frames.findLast((frame) => frame.id === 'id').warning).toContain('changed')
     } finally {
       f.control.close()
     }
   })
-  it.each(engineDrivers().filter((driver) => !driver.informationCommands))(
+  it.each(engineDrivers().filter((driver) => driver.id !== 'claude'))(
     'retains the native readiness adapter for $id without inventing panel ownership',
     (driver) => {
       vi.useFakeTimers()
@@ -295,6 +296,7 @@ describe('interactive CLI control', () => {
         expect.any(Function),
         expect.any(Function),
         text,
+        expect.any(Function),
       )
       expect(f.session.pty.write).not.toHaveBeenCalled()
     }
@@ -330,6 +332,38 @@ describe('interactive CLI control', () => {
       expect(f.write.mock.calls.some(([text]) => text.includes('\x15'))).toBe(false)
     } finally {
       f.control.close()
+    }
+  })
+  it('defers terminal delivery when a permission dialog appears after arm', () => {
+    const f = fixture()
+    const done = vi.fn()
+    try {
+      f.mod.onInputState?.('ready')
+      f.mod.onInputState?.('dialog')
+      f.mod.terminalDelivery!.send('/model', done)
+      expect(done).toHaveBeenCalledExactlyOnceWith('waiting')
+      expect(f.write).not.toHaveBeenCalled()
+    } finally {
+      f.control.close()
+    }
+  })
+  it.each([25, 100])('stops PTY input if a dialog appears %i ms into the transaction', (delay) => {
+    vi.useFakeTimers()
+    const f = fixture()
+    const done = vi.fn()
+    try {
+      f.mod.onInputState?.('ready')
+      f.mod.terminalDelivery!.send('/model', done)
+      vi.advanceTimersByTime(delay)
+      f.mod.onInputState?.('dialog')
+      vi.advanceTimersByTime(3000)
+      expect(f.write.mock.calls.some(([text]) => text === '\r')).toBe(false)
+      if (delay < 50) expect(f.write.mock.calls.some(([text]) => text.includes('/model'))).toBe(false)
+      expect(done).toHaveBeenCalledExactlyOnceWith(false)
+    } finally {
+      f.control.close()
+      vi.clearAllTimers()
+      vi.useRealTimers()
     }
   })
   it('keeps a preexisting dialog visible across the initial idle heartbeat', () => {
