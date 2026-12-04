@@ -1,6 +1,7 @@
 import { activeTabId, tabs, pinnedTabs, topTabsOrder, ghostPinnedTabs } from '../../signals/tabs'
 import { useRef, useState } from 'preact/hooks'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
+import { EngineIcon } from '../../components/common/EngineIcon'
 import { togglePinTab, moveTopTab, scheduleSaveTabsState } from '../../lib/tabs-persist'
 import { activateSession, closeSession, newSession, renameSession, wakeSession } from './session-actions'
 
@@ -18,7 +19,7 @@ export function SessionTabs() {
     {ghostPinnedTabs.value.map(g => <button class="ws-session-tab sleeping" role="tab" aria-selected="false" key={'ghost-' + g.id}
       title={g.cwd} onClick={() => void wakeSession(g)}
       onContextMenu={e => { e.preventDefault(); ghostPinnedTabs.value = ghostPinnedTabs.value.filter(p => p.id !== g.id); scheduleSaveTabsState() }}>
-      <i class="fas fa-thumbtack" /><span>{g.title || g.cwd.split('/').pop() || 'Session'}</span>
+      <i class="fas fa-thumbtack" /><EngineIcon engine={g.engine} /><span>{g.title || g.cwd.split('/').pop() || 'Session'}</span>
     </button>)}
     {list.map(tab => <div key={tab.id} class={'ws-session-tab' + (activeTabId.value === tab.id ? ' selected' : '')}
       role="tab" aria-selected={activeTabId.value === tab.id} tabIndex={0} data-tab-id={tab.id} title={tab.cwd}
@@ -30,7 +31,7 @@ export function SessionTabs() {
       onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); activateSession(tab.id) } }}>
       <button class="ws-pin" aria-label={pinnedTabs.value.has(tab.id) ? 'Unpin tab' : 'Pin tab'}
         onClick={e => { e.stopPropagation(); togglePinTab(tab.id) }}><i class={'fas ' + (pinnedTabs.value.has(tab.id) ? 'fa-thumbtack' : 'fa-circle')} /></button>
-      <span>{tab.sessionTitle || tab.label || tab.folderName || 'Session'}</span>
+      <EngineIcon engine={tab.engine} /><span>{tab.sessionTitle || tab.label || tab.folderName || 'Session'}</span>
       <button aria-label="Close tab" onClick={e => { e.stopPropagation(); closeSession(tab.id) }}><i class="fas fa-xmark" /></button>
     </div>)}
     <button class="ws-icon ws-new-tab" aria-label="New session" title="New session" onClick={() => void newSession(false)}><i class="fas fa-plus" /></button>

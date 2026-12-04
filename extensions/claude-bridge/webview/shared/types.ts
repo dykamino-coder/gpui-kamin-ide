@@ -1,4 +1,5 @@
 import type { SubmissionUpdate } from './submission-queue'
+import { ENGINE_ICONS } from '../../server/src/shared/engine-icons'
 export type { SubmissionUpdate } from './submission-queue'
 
 // Server URL and connection state
@@ -59,6 +60,8 @@ export interface CodexModelInfo {
  *  `engines`, server session-ws-agent.ts agentEngineInfos): the chat builds its
  *  menus from these instead of naming engines. */
 export interface AgentEngineInfo {
+  /** Dashboard product mark; missing on older servers. */
+  brandIcon?: import('../../server/src/shared/engine-icons').EngineBrandIcon
   id: AgentEngine
   name: string
   /** Font Awesome icon (`fa-…`). */
@@ -91,19 +94,19 @@ export const LEGACY_ENGINE: AgentEngine = 'claude'
 export const KNOWN_ENGINES: readonly AgentEngineInfo[] = [
   {
     hasConsole: true, chatCommands: ['/help', '/compact', '/clear', '/model'], supportsUserCommands: true,
-    id: 'claude', name: 'Claude', icon: 'fa-gem', newChats: 'New chats run Claude Code', cliName: 'Claude Code',
+    id: 'claude', name: 'Claude', icon: 'fa-gem', brandIcon: ENGINE_ICONS.claude, newChats: 'New chats run Claude Code', cliName: 'Claude Code',
     modes: 'session', reportsEffort: false, consoleWaitsForOutput: false, saysNoPlanLimits: false, pricing: 'anthropic',
     consoleModeHint: 'At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code.',
   },
   {
     hasConsole: true, chatCommands: ['/help', '/model', '/status', '/compact'],
-    id: 'codex', name: 'ChatGPT', icon: 'fa-robot', newChats: 'New chats run ChatGPT through Codex', cliName: 'Codex',
+    id: 'codex', name: 'ChatGPT', icon: 'fa-robot', brandIcon: ENGINE_ICONS.codex, newChats: 'New chats run ChatGPT through Codex', cliName: 'Codex',
     modes: 'collaboration', reportsEffort: true, consoleModeHint: null, consoleWaitsForOutput: true, saysNoPlanLimits: true,
     pricing: 'openai',
   },
   {
     hasConsole: true, chatCommands: ['/help', '/model'],
-    id: 'antigravity', name: 'Antigravity', icon: 'fa-rocket', newChats: 'New chats run the Antigravity CLI',
+    id: 'antigravity', name: 'Antigravity', icon: 'fa-rocket', brandIcon: ENGINE_ICONS.antigravity, newChats: 'New chats run the Antigravity CLI',
     cliName: 'Antigravity CLI', modes: 'session', reportsEffort: true, consoleModeHint: null,
     consoleWaitsForOutput: false, saysNoPlanLimits: false, pricing: 'google',
   },
@@ -243,6 +246,7 @@ export interface TabInfo {
 }
 
 export interface PersistedTabState {
+  engine?: AgentEngine
   id: string
   title: string
   cwd: string
@@ -310,6 +314,7 @@ export interface TreeNode {
 
 // Saved session for resume
 export interface SavedSession {
+  engine?: AgentEngine
   conversationId: string
   cwd: string
   label: string
