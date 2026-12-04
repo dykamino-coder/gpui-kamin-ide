@@ -8,6 +8,7 @@ import { TerminalInputScreen } from './terminal-input-screen'
 import { claudeInputGrammar } from './claude-input-grammar'
 import { engineDrivers } from './engine-drivers'
 import { replaySubmissionReceipts } from './submission-receipts'
+import startup from './__fixtures__/claude-w19-startup.json'
 import {
   cancelTerminalCommand,
   refuseTerminalCommand,
@@ -40,6 +41,30 @@ const storedPrompt = (content: string, uuid: string) =>
   ({ type: 'user', uuid, timestamp: new Date().toISOString(), message: { role: 'user', content } }) as any
 
 describe('interactive CLI control', () => {
+  it('delivers chat input through the recorded fullscreen W19 Claude composer', async () => {
+    const f = fixture()
+    f.control.close()
+    const screen = new TerminalInputScreen(claudeInputGrammar)
+    screen.resize(104, 30)
+    const control = new SessionCliControl(f.session, f.mod, undefined, { inputScreen: screen })
+    try {
+      screen.output('\x1b[?1049h')
+      for (const chunk of startup) screen.output(chunk)
+      await new Promise<void>((resolve) => screen.flush(resolve))
+      f.mod.onTurn(null)
+      control.submit('W19 ordinary chat message', 'w19-chat')
+      expect(f.mod.submit).toHaveBeenCalledOnce()
+      control.transcript([storedPrompt('W19 ordinary chat message', 'w19-native-row')])
+      expect(f.frames.findLast((frame) => frame.id === 'w19-chat')).toMatchObject({
+        state: 'read',
+        uuid: 'w19-native-row',
+      })
+      expect(f.frames.filter((frame) => frame.id === 'w19-chat' && frame.state === 'read')).toHaveLength(1)
+    } finally {
+      control.close()
+      screen.dispose()
+    }
+  })
   it.each(['queued', 'read', 'committed', 'refused', 'cancelled'] as const)(
     'replays one authoritative %s receipt per request on every reconnect',
     (outcome) => {

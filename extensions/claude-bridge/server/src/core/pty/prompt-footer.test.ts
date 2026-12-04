@@ -20,6 +20,32 @@ const flush = (f: PromptFooter) => new Promise<void>((resolve) => f.screen.flush
 describe('retained input ownership', () => {
   afterEach(() => vi.useRealTimers())
 
+  it.each(
+    ['', '\x1b[?1049h'].flatMap((buffer) =>
+      ['Keyboard: ↑↓ Navigate enter Select esc Cancel', '[3-3 of 3 items]'].flatMap((control) =>
+        ['(current)', '[BUG]', 'Enter to continue · Esc to cancel'].map((label) => [buffer, control, label]),
+      ),
+    ),
+  )('recognizes rendered navigation controls in either buffer %j / %s / %s', async (buffer, control, label) => {
+    const f = footer()
+    try {
+      f.output(buffer! + frame())
+      await flush(f)
+      // W19's clipped picker leaves an old composer above its selected row.
+      f.output(frame() + `\r\nRewind Conversation\r\n> ${label}\r\n${control}`)
+      await flush(f)
+      expect(f.arrowsNavigate()).toBe(true)
+      expect(f.ready(0)).toBe(false)
+      f.output(frame())
+      await flush(f)
+      vi.useFakeTimers({ now: Date.now() + 400 })
+      expect(f.ready(0)).toBe(true)
+      expect(f.arrowsNavigate()).toBe(false)
+    } finally {
+      f.dispose()
+    }
+  })
+
   it.each([
     ['cursor in composer', '\x1b[2A\r\x1b[3C', true],
     ['cursor in footer', '', true],

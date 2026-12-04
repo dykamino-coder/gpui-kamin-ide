@@ -1,6 +1,6 @@
 import type { TerminalInputGrammar } from './terminal-input-screen'
 
-/** Claude's normal-buffer picker has its own upper rule (▔), unlike the
+/** Claude's picker has its own upper rule (▔), unlike the
  * bordered editor (─). The text of the selected message is opaque. */
 export const claudeInputGrammar: TerminalInputGrammar = {
   prompt: /^\s*❯[\s\u00a0]?/,

@@ -24,6 +24,7 @@ const rewind = (id = old, step = 3) =>
   `conversation_manager.go:2215] Rewinding conversation ${id} to step ${step} (conversationOnly=false)\n`
 const revert = (id = old, step = 3) => `server.go:2758] Reverted conversation ${id} to step ${step}, reverted URIs:\n`
 const roots: string[] = []
+const picker = '\x1b[?1049h\x1b[H\x1b[2J> A conversation\r\nKeyboard: ↑↓ Navigate enter Select esc Cancel'
 function stamped(text: string, at = Date.now()): string {
   const date = new Date(at)
   const two = (n: number) => String(n).padStart(2, '0')
@@ -75,7 +76,7 @@ describe('process-owned rewind provenance', () => {
     try {
       nav.delivered('first-resume', '', target ?? undefined)
       nav.output(
-        (target ? '' : '\x1b[?1049hChoose conversation') +
+        (target ? '' : picker) +
           '\x1b[?1049l\x1b[H\x1b[2J────────────\r\n> \r\n────────────\r\n? for shortcuts Gemini 4 Neon · low',
       )
       await new Promise((resolve) => setTimeout(resolve, 15))
@@ -119,14 +120,14 @@ describe('process-owned rewind provenance', () => {
       const text = kind === 'rewind' ? rewind() + revert() + stream(old) : selected() + stream()
       try {
         nav.delivered('first', old, kind === 'resume' ? next : undefined)
-        nav.output('\x1b[?1049hfirst picker' + composer)
+        nav.output(picker + composer)
         await turn()
         nav.poll('', Date.now() + 5010)
         expect(finish).toHaveBeenCalledExactlyOnceWith('first', 'unchanged', old, old, true)
         f.log.cancel('first')
         now = base + 0.7
         nav.delivered('second', old, kind === 'resume' ? next : undefined)
-        nav.output('\x1b[?1049hsecond picker' + composer)
+        nav.output(picker + composer)
         await turn()
         f.append(text, base + 0.4) // late first request, same millisecond
         const late = f.log.poll()

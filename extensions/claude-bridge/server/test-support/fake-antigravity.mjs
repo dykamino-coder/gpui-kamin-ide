@@ -506,11 +506,11 @@ async function turn(text) {
     return
   }
   if (text === '/rewind') {
-    // The native picker owns the alternate screen. A nonzero rewind is
+    // The native picker renders selection controls in the alternate screen. A nonzero rewind is
     // journaled at selection; the transcript later appends at that step.
     picker = { choice: userSteps.length }
     process.stdout.write(
-      `\x1b[?1049h\r\nRewind Conversation\r\n${userSteps.map((s) => `  ${s.text}`).join('\r\n')}\r\n> (current)\r\n`,
+      `\x1b[?1049h\r\nRewind Conversation\r\n${userSteps.map((s) => `  ${s.text}`).join('\r\n')}\r\n> (current)\r\n  [${userSteps.length + 1}-${userSteps.length + 1} of ${userSteps.length + 1} items]\r\n`,
     )
     return
   }
@@ -896,7 +896,10 @@ process.stdin.on('data', (chunk) => {
 // A resize repaints the whole screen, its footer line last (as agy's renderer).
 process.stdout.on('resize', () => {
   fs.appendFileSync(state('fake-resized.txt'), 'resize\n')
-  if (picker) process.stdout.write('\r\nRewind Conversation\r\n> (current)\r\n')
+  if (picker)
+    process.stdout.write(
+      `\r\nRewind Conversation\r\n> (current)\r\n  [${userSteps.length + 1}-${userSteps.length + 1} of ${userSteps.length + 1} items]\r\n`,
+    )
   else if (panel) process.stdout.write('\r\nKeyboard: ↑/↓ Navigate  enter Actions  esc Exit\r\n')
   else if (busy) process.stdout.write('\r\nesc to cancel\r\n')
   else process.stdout.write(`\r\n${promptFrame()}${line}`)

@@ -64,6 +64,7 @@ export class TerminalInputScreen {
     this.terminal.parser.registerCsiHandler({ final: 'J' }, (params) => {
       const cursor = terminalFrame(this.terminal).cursor.row
       const mode = params[0] ?? 0
+      if (mode === 2 || mode === 3) this.observe()
       const start = mode === 0 ? cursor : 0
       const end = mode === 1 ? cursor + 1 : this.terminal.rows
       for (let row = start; row < end; row++) this.erased.add(row)
@@ -73,11 +74,22 @@ export class TerminalInputScreen {
       this.erased.add(terminalFrame(this.terminal).cursor.row)
       return false
     })
-    this.terminal.buffer.onBufferChange((buffer) => {
+    for (const final of ['h', 'l']) {
+      this.terminal.parser.registerCsiHandler({ prefix: '?', final }, (params) => {
+        // Observe the rendered surface before it is replaced. A PTY packet
+        // can contain both a complete panel and the returning editor. Buffer
+        // selection supplies a render boundary, never ownership by itself.
+        if (params.some((mode) => mode === 47 || mode === 1047 || mode === 1049)) this.observe()
+        return false
+      })
+    }
+    this.terminal.buffer.onBufferChange(() => {
       this.painted.clear()
       this.erased.clear()
       this.previous = terminalFrame(this.terminal).lines
-      if (buffer.type === 'alternate') this.acceptPanel()
+      // Fullscreen editors and panels can both use either buffer. A buffer
+      // switch invalidates paint provenance; only rendered regions own input.
+      this.editorSeen = false
     })
   }
 
@@ -95,11 +107,6 @@ export class TerminalInputScreen {
     for (const listener of this.listeners) listener(facts)
   }
 
-  private acceptPanel(): void {
-    this.editorSeen = false
-    this.publish({ ...this.facts, kind: 'panel', panel: this.facts.panel + 1, revision: ++this.outputRevision })
-  }
-
   resize(cols: number, rows: number): void {
     if (cols !== this.terminal.cols || rows !== this.terminal.rows) this.terminal.resize(cols, rows)
   }
@@ -109,20 +116,21 @@ export class TerminalInputScreen {
   }
 
   output(data: string): void {
-    this.terminal.write(data, () => {
-      this.outputRevision++
-      const { lines } = terminalFrame(this.terminal)
-      lines.forEach((line, row) => {
-        if (line !== this.previous[row] || this.erased.has(row)) this.painted.add(row)
-      })
-      this.erased.clear()
-      this.previous = lines
-      this.refresh()
+    this.terminal.write(data, () => this.observe())
+  }
+
+  private observe(): void {
+    this.outputRevision++
+    const { lines } = terminalFrame(this.terminal)
+    lines.forEach((line, row) => {
+      if (line !== this.previous[row] || this.erased.has(row)) this.painted.add(row)
     })
+    this.erased.clear()
+    this.previous = lines
+    this.refresh()
   }
 
   refresh(): void {
-    if (this.terminal.buffer.active.type === 'alternate') return
     const regions = parseInputRegions(terminalFrame(this.terminal).lines, this.grammar)
     if (!regions) {
       if (this.facts.kind !== 'panel') this.publish({ ...this.facts, kind: 'unknown' })

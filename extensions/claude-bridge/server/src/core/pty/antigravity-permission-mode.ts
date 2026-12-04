@@ -34,15 +34,30 @@ export function antigravityPromptFooter(
   return regions?.kind === 'composer' ? lines.slice(regions.bottom + 1) : undefined
 }
 
+const navigationFooter = /^\s*(?:Keyboard:\s*)?↑\/?↓\s+Navigate\b.*\benter\s+Select\b/i
+
+/** A selected row and a native navigation control form a panel in either
+ * terminal buffer. Labels are user data; a clipped panel uses its item range
+ * instead of the keyboard footer. */
+function navigationPanel(lines: readonly string[]): { top: number; bottom: number } | undefined {
+  for (let bottom = lines.length - 1; bottom >= 0; bottom--) {
+    if (!navigationFooter.test(lines[bottom]!) && !/^\s*\[\d+-\d+ of \d+ items\]\s*$/.test(lines[bottom]!)) continue
+    for (let top = bottom - 1; top >= 0; top--) {
+      if (/^\s*>\s+\S/.test(lines[top]!)) return { top, bottom }
+    }
+  }
+}
+
 export const antigravityInputGrammar: TerminalInputGrammar = {
   prompt: /^\s*>\s?/,
   footer(lines) {
     const nonempty = lines.filter((line) => line.trim())
-    if (nonempty.some((line) => /^\s*(?:Keyboard:)?\s*↑[\/↓]/.test(line))) return 'panel'
+    if (nonempty.some((line) => navigationFooter.test(line)) || navigationPanel(lines)) return 'panel'
     if (nonempty.length !== 1) return undefined
     if (/^\s*esc to cancel\b/.test(nonempty[0]!) && modelFooter(nonempty[0]!)) return 'busy'
     return modelFooter(nonempty[0]!) ? 'composer' : undefined
   },
+  panel: navigationPanel,
 }
 
 export function antigravityPermissionMode(lines: readonly string[]): string | undefined {
