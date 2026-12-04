@@ -33,7 +33,9 @@ export function antigravityPromptFooter(
     if (/^\s*>/.test(lines[n]!) && /^\s*─{4,}\s*$/.test(lines[n - 1]!)) {
       const bottom = lines.findIndex((line, i) => i > n && /^\s*─{4,}\s*$/.test(line))
       if (bottom <= n) continue
-      if (cursor && (cursor.row < n || cursor.row >= bottom || cursor.column < 1)) continue
+      // Native redraws can leave the cursor in the footer even while input is
+      // available. The bordered composer and complete idle footer are the
+      // readiness boundary; the cursor is not a reliable signal in this CLI.
       const footer = lines.slice(bottom + 1)
       const last = [...footer].reverse().find((line) => line.trim())
       // A retained model suffix does not complete a partially redrawn hint.

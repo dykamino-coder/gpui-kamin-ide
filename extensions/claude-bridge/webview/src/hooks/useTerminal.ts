@@ -13,8 +13,7 @@ import { terminalRegistry } from '../signals/terminal-registry'
 import { terminalSnapshots } from '../signals/terminal-snapshots'
 import { terminalAtBottom } from '../signals/ui'
 import { activeTabId } from '../signals/tabs'
-import { tabPromptVisible, tabPromptReady } from '../signals/connection'
-import { localQueue } from '../signals/queue'
+import { tabPromptVisible } from '../signals/connection'
 import { enableTerminalRenderer } from './terminal-renderer'
 
 /** True once the terminal buffer holds ANY non-blank line — used to keep the
@@ -84,24 +83,9 @@ export function useTerminal(tabId: string): TerminalRefs {
         // keypress with the Unicode character supplied by the native shell.
         if (ev.key.length === 1 && !ev.ctrlKey && !ev.altKey && !ev.metaKey) return false
 
-        // Escape → block xterm from forwarding \x1b to the CLI ONLY when the
-        // bridge is actually going to cancel (active turn or queued messages).
-        // In that case useGlobalEscapeCancel sends \x03 + restores the local
-        // queue, so we mustn't also let CLI's Esc handler run
-        // `popAllCommandsFromQueue` (it would rehydrate ITS input first).
-        //
-        // When the CLI is IDLE with no queue, useGlobalEscapeCancel is a no-op,
-        // so blocking \x1b here would swallow Esc entirely — breaking every
-        // native CLI use of Escape (close a permission/model menu, dismiss the
-        // `/` autocomplete, clear the prompt line). Forward it instead.
-        if (ev.code === 'Escape' && !ev.ctrlKey && !ev.shiftKey && !ev.altKey && !ev.metaKey) {
-          const tabId = activeTabId.value
-          const queued = tabId ? (localQueue.value.get(tabId) ?? []) : []
-          const isBusy = tabId ? !(tabPromptReady.value.get(tabId) ?? true) : false
-          const bridgeWillCancel = !!tabId && (isBusy || queued.length > 0)
-          return bridgeWillCancel ? false : true
-        }
-
+        // Focused native input owns Escape, including while a picker has a
+        // pending receipt. The global chat cancellation handler already leaves
+        // xterm's textarea alone; suppressing Escape here would swallow it.
         return true
       },
     })

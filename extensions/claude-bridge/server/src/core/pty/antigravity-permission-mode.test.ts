@@ -13,6 +13,16 @@ vi.mock('./antigravity-catalog', async (original) => ({
 
 describe('native Antigravity permission footer', () => {
   it.each([
+    ['composer', { row: 1, column: 2 }],
+    ['footer', { row: 3, column: 0 }],
+    ['history', { row: 0, column: 0 }],
+  ])('uses the complete idle composer with the cursor in %s', (_name, cursor) => {
+    const frame = ['────', '> ', '────', '? for shortcuts auto · Gemini 4 Neon · low']
+    expect(antigravityPromptFrame(frame, cursor)).toBe(true)
+    expect(antigravityPromptFrame([...frame.slice(0, 3), 'esc to cancelGemini 4 Neon · low'], cursor)).toBe(false)
+    expect(antigravityPromptFrame([...frame.slice(0, 3), 'esGemini 4 Neon · low'], cursor)).toBe(false)
+  })
+  it.each([
     ['Gemini 4 Hydrogen · xhigh', true],
     ['Future Model · ultra', true],
     ['Gemini 4 Neon · low', true],

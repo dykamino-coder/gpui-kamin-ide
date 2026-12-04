@@ -366,11 +366,7 @@ describe('process-journal navigation lifecycle', () => {
       nav.dispose()
     }
   })
-  it.each([
-    ['footer cursor', ''],
-    ['history cursor', '\x1b[4A\r'],
-    ['partial footer', '\x1b[2K\r? for shortcuts au\x1b[2A\r\x1b[3C'],
-  ])('does not close a request on %s', async (_name, suffix) => {
+  it('does not close a request on a partial footer', async () => {
     const finish = vi.fn()
     const nav = new AntigravityNavigation('rewind', vi.fn(), finish)
     try {
@@ -378,7 +374,7 @@ describe('process-journal navigation lifecycle', () => {
       nav.output(picker())
       nav.output(
         '\x1b[?1049l\x1b[H\x1b[2Jhistory\r\n────────────\r\n> input\r\n────────────\r\n? for shortcuts auto · model · low' +
-          suffix,
+          '\x1b[2K\r? for shortcuts au\x1b[2A\r\x1b[3C',
       )
       await tick()
       nav.poll('', Date.now() + 5010)
@@ -392,4 +388,37 @@ describe('process-journal navigation lifecycle', () => {
       nav.dispose()
     }
   })
+  it.each(['applied', 'new-conversation', 'unchanged'] as const)(
+    'publishes %s once after the picker closes with its cursor in the footer',
+    async (outcome) => {
+      const finish = vi.fn()
+      const nav = new AntigravityNavigation('rewind', vi.fn(), finish)
+      try {
+        nav.delivered('owned', old)
+        nav.output(picker())
+        await tick()
+        nav.output(
+          '\x1b[?1049l\x1b[H\x1b[2Jhistory\r\n────────────\r\n> input\r\n────────────\r\n? for shortcuts auto · model · low',
+        )
+        await tick()
+        if (outcome !== 'unchanged')
+          nav.confirm({ requestId: 'owned', from: old, to: outcome === 'applied' ? old : next })
+        nav.poll('', Date.now() + 5010)
+        nav.poll('', Date.now() + 10010)
+        expect(finish).toHaveBeenCalledExactlyOnceWith(
+          'owned',
+          outcome,
+          old,
+          outcome === 'new-conversation' ? next : old,
+          true,
+        )
+        expect(nav.occupied).toBe(false)
+        nav.delivered('following', old)
+        expect(nav.occupied).toBe(true)
+        expect(finish).toHaveBeenCalledTimes(1)
+      } finally {
+        nav.dispose()
+      }
+    },
+  )
 })
