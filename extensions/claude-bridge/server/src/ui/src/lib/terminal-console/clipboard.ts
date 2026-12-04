@@ -1,4 +1,5 @@
 import type { ConsoleClipboardTerminal } from './types'
+import { escapePriority, registerEscapeLayer, retainEscapeRouter } from '../escape-router'
 
 export interface ClipboardOptions {
   writeText?: (text: string) => unknown
@@ -48,6 +49,7 @@ export function configureTerminalClipboard(
   options: ClipboardOptions = {},
 ): () => void {
   const document = container.ownerDocument
+  const releaseRouter = retainEscapeRouter(document)
   const clipboard = document.defaultView?.navigator.clipboard
   const copy = (text: string): void => {
     void writeClipboard(document, options, text)
@@ -117,23 +119,18 @@ export function configureTerminalClipboard(
     // Keep xterm focused: DEC 1004 blur/focus can make the CLI repaint and
     // clear Select All after the action has already created its selection.
     menu.addEventListener('mousedown', (event) => event.preventDefault())
+    let releaseEscape: (() => void) | undefined
     const close = (): void => {
+      if (closed) return
       closed = true
+      releaseEscape?.()
       menu.remove()
       document.removeEventListener('mousedown', outside, true)
-      document.removeEventListener('keydown', keydown, true)
       if (openMenus.get(document) === close) openMenus.delete(document)
       dismissMenu = undefined
     }
     const outside = (event: MouseEvent): void => {
       if (!menu.contains(event.target as Node)) close()
-    }
-    const keydown = (event: KeyboardEvent): void => {
-      if ((event.code || event.key) !== 'Escape') return
-      event.preventDefault()
-      event.stopImmediatePropagation()
-      close()
-      terminal.focus()
     }
     const item = (label: string, icon: string, action: () => void, disabled = false): HTMLButtonElement => {
       const button = document.createElement('button')
@@ -185,7 +182,15 @@ export function configureTerminalClipboard(
     menu.style.left = `${Math.max(0, Math.min(event.clientX, (document.defaultView?.innerWidth ?? event.clientX + bounds.width) - bounds.width))}px`
     menu.style.top = `${Math.max(0, Math.min(event.clientY, (document.defaultView?.innerHeight ?? event.clientY + bounds.height) - bounds.height))}px`
     document.addEventListener('mousedown', outside, true)
-    document.addEventListener('keydown', keydown, true)
+    releaseEscape = registerEscapeLayer(
+      escapePriority.menu,
+      () => {
+        close()
+        terminal.focus()
+      },
+      () => menu,
+      document,
+    )
     openMenus.set(document, close)
     dismissMenu = close
   }
@@ -194,6 +199,7 @@ export function configureTerminalClipboard(
   return () => {
     disposed = true
     dismissMenu?.()
+    releaseRouter()
     container.removeEventListener('paste', paste, true)
     container.removeEventListener('contextmenu', contextMenu, true)
   }

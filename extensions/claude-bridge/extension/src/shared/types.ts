@@ -609,7 +609,7 @@ export interface KaminBridgeApi {
   >
   /** Не-image drop/paste: байты файла → temp с исходным именем → путь
    *  (замена getDroppedFilePath Electron-эпохи, аудит #70 A3). */
-  saveDroppedFile(base64Data: string, name: string): Promise<string>
+  saveDroppedFile(base64Data: string, name: string, operationId?: string): Promise<string>
   readFileAsBase64(filePath: string): Promise<{
     ok: boolean
     base64?: string

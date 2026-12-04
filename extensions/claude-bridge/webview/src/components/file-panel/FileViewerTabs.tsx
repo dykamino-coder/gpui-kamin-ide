@@ -11,6 +11,7 @@ import {
   setActiveFile,
 } from '../../signals/file-viewer'
 import tabStyles from '../overlays/ContextMenu.module.css'
+import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
 function basename(p: string): string {
   return p.replace(/^.*[/\\]/, '')
@@ -146,14 +147,13 @@ function FileTabContextMenu({ x, y, path, allFiles, onClose }: {
   allFiles: string[]
   onClose: () => void
 }): JSX.Element {
+  const menu = useRef<HTMLDivElement>(null)
+  useEscapeLayer(true, escapePriority.menu, onClose, () => menu.current)
   useEffect(() => {
     function onDown(): void { onClose() }
-    function onKey(e: KeyboardEvent): void { if (e.key === 'Escape') onClose() }
     window.addEventListener('mousedown', onDown)
-    window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('mousedown', onDown)
-      window.removeEventListener('keydown', onKey)
     }
   }, [onClose])
 
@@ -163,6 +163,7 @@ function FileTabContextMenu({ x, y, path, allFiles, onClose }: {
 
   return (
     <div
+      ref={menu}
       class={tabStyles.ctxMenu}
       style={`left:${x}px;top:${y}px`}
       onMouseDown={(e: MouseEvent) => e.stopPropagation()}

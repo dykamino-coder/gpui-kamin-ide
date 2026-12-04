@@ -1,11 +1,15 @@
 import { activeTabId, tabs, pinnedTabs, topTabsOrder, ghostPinnedTabs } from '../../signals/tabs'
-import { useState } from 'preact/hooks'
+import { useRef, useState } from 'preact/hooks'
+import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 import { EngineIcon } from '../../components/common/EngineIcon'
 import { togglePinTab, moveTopTab, scheduleSaveTabsState } from '../../lib/tabs-persist'
 import { activateSession, closeSession, newSession, renameSession, wakeSession } from './session-actions'
 
 export function SessionTabs() {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const opener = useRef<HTMLElement | null>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  useEscapeLayer(menu !== null, escapePriority.menu, () => { setMenu(null); opener.current?.focus() }, () => menuRef.current)
   const order = topTabsOrder.value
   const list = [...tabs.value].sort((a, b) => {
     const ai = order.indexOf(a.id), bi = order.indexOf(b.id)
@@ -23,7 +27,7 @@ export function SessionTabs() {
       onDragOver={e => { if (e.dataTransfer?.types.includes('application/x-workspace-session')) e.preventDefault() }}
       onDrop={e => { e.preventDefault(); const id = e.dataTransfer?.getData('application/x-workspace-session'); if (id) moveTopTab(id, tab.id) }}
       onClick={() => activateSession(tab.id)} onDblClick={() => renameSession(tab.id)}
-      onContextMenu={e => { e.preventDefault(); setMenu({ id: tab.id, x: e.clientX, y: e.clientY }) }}
+      onContextMenu={e => { e.preventDefault(); opener.current = e.currentTarget; setMenu({ id: tab.id, x: e.clientX, y: e.clientY }) }}
       onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); activateSession(tab.id) } }}>
       <button class="ws-pin" aria-label={pinnedTabs.value.has(tab.id) ? 'Unpin tab' : 'Pin tab'}
         onClick={e => { e.stopPropagation(); togglePinTab(tab.id) }}><i class={'fas ' + (pinnedTabs.value.has(tab.id) ? 'fa-thumbtack' : 'fa-circle')} /></button>
@@ -32,7 +36,7 @@ export function SessionTabs() {
     </div>)}
     <button class="ws-icon ws-new-tab" aria-label="New session" title="New session" onClick={() => void newSession(false)}><i class="fas fa-plus" /></button>
     {menu && <div class="ws-session-menu-backdrop" onClick={() => setMenu(null)} onContextMenu={e => { e.preventDefault(); setMenu(null) }}>
-      <div class="ws-session-menu" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 180), top: menu.y }} onKeyDown={e => { if (e.key === 'Escape') setMenu(null) }}>
+      <div ref={menuRef} class="ws-session-menu" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 180), top: menu.y }}>
         <button role="menuitem" autoFocus onClick={() => { renameSession(menu.id); setMenu(null) }}>Rename session</button>
         <button role="menuitem" onClick={() => { togglePinTab(menu.id); setMenu(null) }}>{pinnedTabs.value.has(menu.id) ? 'Unpin session' : 'Pin session'}</button>
         <button role="menuitem" onClick={() => { closeSession(menu.id); setMenu(null) }}>Close session</button>

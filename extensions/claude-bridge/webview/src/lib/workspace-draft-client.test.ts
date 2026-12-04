@@ -1,7 +1,7 @@
 // Гонки страниц и потеря ответа не должны затирать текст или повторять записи.
 import { describe, expect, it } from 'vitest'
 import { WorkspaceDraftClient } from './workspace-draft-client'
-import type { WorkspaceDraftReply, WorkspaceDraftState } from '../../shared/workspace-draft'
+import type { WorkspaceDraft, WorkspaceDraftReply, WorkspaceDraftState, WorkspaceDraftUpdate } from '../../shared/workspace-draft'
 
 const value = (text: string) => ({ text, attachments: [] })
 const state = (revision: number, text: string) => ({ revision, value: value(text) })
@@ -16,6 +16,37 @@ function fixture() {
   return { client, calls, rendered, saved: (next: WorkspaceDraftState) => { saved = next } }
 }
 describe('host-owned composer drafts', () => {
+  it('A4: releases the last closed subscription and does not refresh it after reconnect', async () => {
+    const reads: string[] = []
+    const client = new WorkspaceDraftClient({ get: async id => { reads.push(id); return state(0, '') }, update: async () => { throw new Error('unexpected write') } })
+    const stop = client.watch('closed', () => {})
+    await tick()
+    client.retain([]); stop(); client.refresh(); await tick()
+    expect(reads).toEqual(['closed'])
+  })
+  it('does not read attachment payloads again while typing into the same draft', async () => {
+    let reads = 0
+    const attachments = [{ path: '/image.png', name: 'image.png', ext: 'png',
+      get dataUri() { reads++; return 'data:image/png;base64,cGljdHVyZQ==' } }]
+    const patches: { text: string; attachments?: unknown[] }[] = []
+    const client = new WorkspaceDraftClient({ get: async () => ({ ...state(0, ''), manifest: 'empty' }),
+      update: async (_id, revision, draft) => {
+        patches.push(draft)
+        return { accepted: true, state: { revision: revision + 1, manifest: 'image',
+          value: draft.attachments ? { text: draft.text, attachments } : { text: draft.text } } }
+      } })
+    client.watch('typing', () => {})
+    await tick()
+    client.save('typing', { text: 'first', attachments })
+    await tick()
+    reads = 0
+    for (let i = 0; i < 20; i++) client.save('typing', { text: `edit ${i}`, attachments })
+    await tick()
+    expect(reads).toBe(0)
+    expect(patches.length).toBeGreaterThan(1)
+    expect(patches.slice(1).every(patch => !('attachments' in patch))).toBe(true)
+    expect(client.status('typing')).toBe('saved')
+  })
   it('coalesces local edits with CAS while accepted events never overwrite newer typing', async () => {
     const { client, calls, rendered } = fixture()
     await tick()

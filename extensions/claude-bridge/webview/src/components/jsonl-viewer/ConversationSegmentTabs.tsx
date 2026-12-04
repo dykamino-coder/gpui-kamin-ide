@@ -6,6 +6,7 @@ import { activeTabId } from '../../signals/tabs'
 import { replayProgressByTab } from '../../signals/replay-progress'
 import { useBridge } from '../../hooks/useBridge'
 import { openDisplaySegment } from '../../lib/open-segment'
+import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
 /** Tab strip for compact-boundary-delimited conversation segments.
  *  Mounted between ChatHeader and the scrollable chat panel so it stays
@@ -33,6 +34,10 @@ export function ConversationSegmentTabs(): JSX.Element | null {
   const overflowRef = useRef<HTMLDivElement | null>(null)
   const [overflow, setOverflow] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  useEscapeLayer(menuOpen, escapePriority.menu, () => {
+    setMenuOpen(false)
+    overflowRef.current?.querySelector('button')?.focus()
+  }, () => overflowRef.current)
 
   // Do the tabs still fit at full width? Measured after every render (the strip
   // reflows as segments arrive) and on resize.
@@ -51,10 +56,8 @@ export function ConversationSegmentTabs(): JSX.Element | null {
   useEffect(() => {
     if (!menuOpen) return undefined
     const onDown = (e: MouseEvent): void => { if (!overflowRef.current?.contains(e.target as Node)) setMenuOpen(false) }
-    const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') setMenuOpen(false) }
     document.addEventListener('mousedown', onDown, true)
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('mousedown', onDown, true); document.removeEventListener('keydown', onKey) }
+    return () => { document.removeEventListener('mousedown', onDown, true) }
   }, [menuOpen])
 
   // While the transcript is still replaying, the compact set + counts are in flux
