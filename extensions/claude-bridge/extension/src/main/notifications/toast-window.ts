@@ -8,6 +8,7 @@
 // preserved so the copied callers (config IPC, PushNotification tool, session
 // callbacks) work unchanged.
 import * as vscode from "vscode"
+import { humanWindow } from '../../human-window'
 import { activateSessionForTab } from "../../session-activation"
 
 export type ToastKind = "question" | "finished"
@@ -57,9 +58,9 @@ export function configureTransientNotice(fn: TransientNotice | null): void {
 export const FINISHED_TOAST_MS = 8000
 
 function showPlain(severity: NoticeSeverity, text: string, ...items: string[]): Thenable<string | undefined> {
-  if (severity === "error") return vscode.window.showErrorMessage(text, ...items)
-  if (severity === "warning") return vscode.window.showWarningMessage(text, ...items)
-  return vscode.window.showInformationMessage(text, ...items)
+  if (severity === "error") return humanWindow.showErrorMessage(text, ...items)
+  if (severity === "warning") return humanWindow.showWarningMessage(text, ...items)
+  return humanWindow.showInformationMessage(text, ...items)
 }
 
 /** A notice without buttons that keeps the caller's own duration. The shared
@@ -81,7 +82,7 @@ export function spawnToast(
   const text = opts.title ? `${opts.title} — ${opts.message}` : opts.message
   if (opts.kind === "question") {
     // A question waits for the user: always the sticky shared notification.
-    void vscode.window.showInformationMessage(text, "Open").then((picked) => {
+    void humanWindow.showInformationMessage(text, "Open").then((picked) => {
       if (picked === "Open") routeHandler?.({ tabId: opts.tabId, requestId: opts.requestId })
     })
   } else {
@@ -91,7 +92,7 @@ export function spawnToast(
     // host has no native session hook and uses the existing chat route.
     const shown = transientNotice
       ? transientNotice(text, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open")
-      : vscode.window.showInformationMessage(text, "Open")
+      : humanWindow.showInformationMessage(text, "Open")
     void Promise.resolve(shown).then((picked) => {
       if (picked === "Open" && !activateSessionForTab(opts.tabId)) routeHandler?.({ tabId: opts.tabId })
     })

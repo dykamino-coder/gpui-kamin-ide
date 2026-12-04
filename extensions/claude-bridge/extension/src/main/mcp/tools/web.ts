@@ -1,15 +1,12 @@
 import TurndownService from 'turndown'
 import { lookup } from 'node:dns/promises'
 import net from 'node:net'
+import { errorResult } from '../tool-result'
 
 export type McpResult = { content: Array<{ type: string; text: string }> }
 
 function textResult(text: string): McpResult {
   return { content: [{ type: 'text', text }] }
-}
-
-function errorResult(message: string): McpResult {
-  return { content: [{ type: 'text', text: `Error: ${message}` }] }
 }
 
 const MAX_CONTENT_BYTES = 500 * 1024 // 500 KB — well under the CLI's ~720KB MCP-response budget

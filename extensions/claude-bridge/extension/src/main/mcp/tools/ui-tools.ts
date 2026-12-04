@@ -165,13 +165,3 @@ export async function exitPlanMode(input: Record<string, unknown>, context?: { t
 
   return { content: [{ type: 'text', text: DEFERRED_RESULT_TEXT }] }
 }
-
-export async function skillLoad(input: Record<string, unknown>): Promise<McpResult> {
-  const skillName = (input.name as string) || (input.skill as string) || ''
-  return {
-    content: [{
-      type: 'text',
-      text: `Skill "${skillName}" loaded.`,
-    }],
-  }
-}

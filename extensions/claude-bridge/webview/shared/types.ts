@@ -572,7 +572,7 @@ export interface KaminBridgeApi {
     callback: (
       tabId: string,
       call: McpToolCall & {
-        status: 'pending' | 'completed' | 'denied'
+        status: 'pending' | 'completed' | 'denied' | 'failed'
         result?: unknown
       },
     ) => void,

@@ -22,6 +22,7 @@ test('shared browser host discovers plugin LSP, routes four tools and owns proje
   fs.writeFileSync(path.join(plugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'fixture', lspServers: {
     fixture: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/server.cjs'], extensionToLanguage: { '.proof': 'plaintext' },
       env: { BRIDGEWEB_LSP_TRACE: trace }, restartOnCrash: false },
+    broken: { command: 'bridgeweb-nonexistent-lsp-fixture', extensionToLanguage: { '.broken': 'plaintext' }, restartOnCrash: false },
   } }))
   fs.writeFileSync(path.join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2,
     plugins: { 'fixture@local': [{ installPath: plugin }] } }))
@@ -47,7 +48,8 @@ test('shared browser host discovers plugin LSP, routes four tools and owns proje
       socket.send(JSON.stringify({ type: 'session:created', sessionId }))
       socket.send(JSON.stringify({ type: 'session:conversation-id', sessionId, conversationId: randomUUID() }))
     }
-    if (frame.type === 'mcp:response') socket.send(JSON.stringify({ type: 'mcp:result-ack', requestId: frame.requestId, accepted: true }))
+    if (frame.type === 'mcp:response') socket.send(JSON.stringify({ type: 'mcp:result-ack', sessionId: frame.sessionId,
+      requestId: frame.requestId, accepted: true }))
   }))
   cleanup.push(async () => {
     for (const socket of upstream.clients) socket.terminate()
@@ -79,7 +81,8 @@ test('shared browser host discovers plugin LSP, routes four tools and owns proje
     return reply.result
   }
   const definitions = await invoke('lsp:list')
-  assert.deepEqual(definitions.map((item: any) => [item.id, item.initialized]), [['fixture@local/fixture', false]])
+  assert.deepEqual(definitions.map((item: any) => [item.id, item.initialized]).sort(),
+    [['fixture@local/broken', false], ['fixture@local/fixture', false]])
   async function session(cwd: string) {
     const start = frames.length
     const tab = await invoke('tab:create', [{ cwd }])
@@ -88,23 +91,41 @@ test('shared browser host discovers plugin LSP, routes four tools and owns proje
     const socket = [...peers.entries()].reverse().find(([key]) => key.startsWith(cwd + ':'))![1]
     return { tab, socket }
   }
-  async function tool(socket: WebSocket, toolName: string, file: string) {
+  async function tool(socket: WebSocket, toolName: string, file: string, failure?: RegExp) {
     const requestId = `lsp-tool-${++id}`
     socket.send(JSON.stringify({ type: 'mcp:call', requestId, toolName, input: { file, line: 1, character: 2 } }))
     const response = await waitFrame(frames, events, frame => frame.type === 'mcp:response' && frame.requestId === requestId, `${toolName} response`)
       .catch(error => { throw new Error(`Missing ${toolName} response for request ${requestId}`, { cause: error }) })
-    return response.result.content.map((entry: any) => entry.text).join('\n')
+    const text = response.result.content.map((entry: any) => entry.text).join('\n')
+    if (failure) {
+      assert.equal(response.result.isError, true, `${toolName}: ${text}`)
+      assert.match(text, failure)
+      const activity = await waitFrame(pageFrames, pageEvents, frame => frame.channel === 'mcp-activity' &&
+        frame.args[1]?.requestId === requestId && frame.args[1]?.status === 'failed', 'visible failed LSP activity')
+      assert.match(JSON.stringify(activity.args[1]), failure)
+    }
+    return text
   }
   const first = await session(root), shared = await session(root)
   const file = path.join(root, 'example.proof')
   fs.writeFileSync(file, 'original document')
   assert.match(await tool(first.socket, 'LspHover', file), /fixture hover: original document/)
-  assert.equal((await invoke('lsp:list'))[0].initialized, true)
+  assert.equal((await invoke('lsp:list')).find((item: any) => item.id === 'fixture@local/fixture').initialized, true)
   assert.equal(await tool(first.socket, 'LspDefinition', file), `${pathToFileURL(file).href}:2:3`)
   assert.equal(await tool(first.socket, 'LspReferences', file), `${pathToFileURL(file).href}:2:3`)
   assert.match(await tool(first.socket, 'LspDiagnostics', file), /\[Warning\].*:2:3 original document \(workspace-fixture\) \[fixture-warning\]/)
   fs.writeFileSync(file, 'updated document')
   assert.match(await tool(shared.socket, 'LspHover', file), /fixture hover: updated document/)
+  const broken = path.join(root, 'example.broken')
+  fs.writeFileSync(broken, 'cannot start provider')
+  for (const name of ['LspHover', 'LspDefinition', 'LspReferences', 'LspDiagnostics']) {
+    await t.test(`${name} file synchronization failure reaches agent and employee`, async () => {
+      await tool(first.socket, name, path.join(root, 'missing.proof'), /ENOENT|no such file/i)
+    })
+    await t.test(`${name} provider startup failure reaches agent and employee`, async () => {
+      await tool(first.socket, name, broken, /bridgeweb-nonexistent-lsp-fixture|ENOENT/)
+    })
+  }
   const records = () => fs.readFileSync(trace, 'utf8').trim().split('\n').map(line => JSON.parse(line))
   const initial = records()
   assert.equal(new Set(initial.map(row => row.pid)).size, 1, 'Same-project tabs must share the server')

@@ -3,8 +3,7 @@ import { bashExecute, powerShellExecute, readBackgroundOutput, killBackgroundShe
 import { notebookEdit } from './tools/notebook'
 import { webFetch } from './tools/web'
 import { enterWorktree, exitWorktree } from './tools/git'
-import { agentSpawn, teamCreate, teamDelete, sendMessage, taskCreate, taskGet, taskUpdate, taskList, taskOutput, taskStop } from './tools/agent-tools'
-import { askUserQuestion, enterPlanMode, exitPlanMode, skillLoad } from './tools/ui-tools'
+import { askUserQuestion, enterPlanMode, exitPlanMode } from './tools/ui-tools'
 import { pushNotification, todoWrite, todoList } from './tools/notifications'
 import { showWidget } from './tools/widget'
 import { previewMount, previewUpdate, previewUnmount } from './tools/preview'
@@ -12,7 +11,8 @@ import { listWorkspaceSkills } from './tools/workspace-skills'
 import { toolSearch } from './tools/search-tools'
 import { lspDiagnostics, lspHover, lspDefinition, lspReferences } from './tools/lsp'
 
-export type McpResult = { content: Array<{ type: string; text?: string; data?: string; mimeType?: string }> }
+import type { McpResult } from './tool-result'
+export type { McpResult } from './tool-result'
 export interface ToolContext { tabId?: string | null }
 export type ToolHandler = (input: Record<string, unknown>, context?: ToolContext) => Promise<McpResult>
 
@@ -51,23 +51,10 @@ export const toolRegistry: Map<string, ToolHandler> = new Map<string, ToolHandle
   ['EnterWorktree', enterWorktree],
   ['ExitWorktree', exitWorktree],
 
-  // ── Agent & Tasks ───────────────────────────────────
-  ['Agent', agentSpawn],
-  ['TeamCreate', teamCreate],
-  ['TeamDelete', teamDelete],
-  ['SendMessage', sendMessage],
-  ['TaskCreate', taskCreate],
-  ['TaskGet', taskGet],
-  ['TaskUpdate', taskUpdate],
-  ['TaskList', taskList],
-  ['TaskOutput', taskOutput],
-  ['TaskStop', taskStop],
-
   // ── UI tools ────────────────────────────────────────
   ['AskUserQuestion', askUserQuestion],
   ['EnterPlanMode', enterPlanMode],
   ['ExitPlanMode', exitPlanMode],
-  ['Skill', skillLoad],
   ['PushNotification', pushNotification],
   ['ShowWidget', showWidget],
   ['preview_mount', previewMount],

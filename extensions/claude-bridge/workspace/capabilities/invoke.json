@@ -18,7 +18,7 @@
   {"id":"invoke:get-config","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/config.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"invoke:get-connection-state","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sessions.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"invoke:get-cwd","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/config.ts":1,"webview/src/lib/bridge-channels.ts":1}},
-  {"id":"invoke:get-editor-selection","status":"explicitly-not-applicable-with-reason","reason":"KaminIDE host feature, not Bridge","evidence":"extension/src/core-ipc.ts","sources":{"extension/src/editor-context.ts":1,"webview/src/lib/bridge-channels.ts":1}},
+  {"id":"invoke:get-editor-selection","status":"explicitly-not-applicable-with-reason","reason":"KaminIDE host feature, not Bridge","evidence":"extension/src/core-ipc.ts","sources":{"extension/src/editor-context.ts":1,"webview/src/lib/bridge-channels.ts":1,"workspace/src/runtime.ts":1}},
   {"id":"invoke:get-machine-id","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/config.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"invoke:get-tab-model","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sessions.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"invoke:get-version","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/core-ipc.ts":1,"webview/src/bridge-shim.ts":1}},
