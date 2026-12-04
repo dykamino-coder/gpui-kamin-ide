@@ -1,7 +1,8 @@
 //! Путь scheme main-frame/resource и IPC: снимок переживает смену HTML/браузера,
 //! запоздалый документ и обратный порядок POST не меняют последнюю форму.
 
-use crate::ui::chat_webview::{handle_inbound, stage_html, stored_html, vscode_api_shim};
+use crate::host::webview_shim::vscode_api_shim;
+use crate::ui::chat_webview::{handle_inbound, stage_html, stored_html};
 use serde_json::json;
 
 fn document(id: &str) -> (String, u64) {

@@ -158,5 +158,3 @@ pub fn handle_inbound(body: String) -> bool {
     });
     true
 }
-
-pub use crate::host::webview_shim::vscode_api_shim;
