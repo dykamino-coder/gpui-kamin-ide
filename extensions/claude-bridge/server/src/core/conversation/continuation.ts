@@ -19,9 +19,6 @@ import type { HandoffSource } from '../engine/handoff'
 import { ENGINE_SWITCH_SUBTYPE, readLogOutside, UnifiedLog, type LogItem } from './unified-log'
 import { MediaUnavailable } from './media'
 import { stripLegacyContexts } from './legacy-context'
-import { readLogEntries, wholeLinesEnd } from './unified-log'
-import type { NativeCapacity } from '../engine/native-capacity'
-import { deliverNativePortions, nativeDeliveryServices, NativeDeliveryRefused } from './native-delivery'
 
 /** An engine's native session of one conversation. */
 export interface NativeSession {
@@ -89,9 +86,6 @@ export type SeedOutcome = { kind: 'seeded'; nativeId: string } | Fallback
  *  writes a record's ids derived from the log entry's, never fresh ones. The
  *  items never hold the session's own entries (`foreignTo`). */
 export interface ConversationContinuation {
-  /** Selected-model capacity supplied by the registered driver, including on
-   * background delivery. An unavailable window is an explicit refusal. */
-  capacity?(model: string | null): Promise<NativeCapacity>
   /** A native file/database writer needs the prepared target closed for a
    * write, followed by resume of the SAME native ID. The transaction owns it. */
   openWrite?: 'restart'
@@ -111,7 +105,7 @@ export interface ConversationContinuation {
   /** Create a native session in `settingsDir` that holds the conversation
    *  `items` (the engine joins it for the first time); the engine resumes it. */
   seed?(
-    target: { engine: AgentEngineId; settingsDir: string; model: string | null; nativeId?: string },
+    target: { engine: AgentEngineId; settingsDir: string; model: string | null },
     items: readonly LogItem[],
     context: ContinuationContext,
   ): Promise<SeedOutcome>
@@ -461,116 +455,26 @@ export async function syncNative(
 ): Promise<ContinuationOutcome> {
   const write = continuation?.[op === 'syncOpen' && continuation.openWrite === 'restart' ? 'sync' : op]
   if (!write) return { kind: 'fallback', reason: 'no_native_sync' }
-  let failure: Fallback | undefined
   try {
-    if (!continuation?.capacity) return await write.call(continuation, target, items, context)
-    await nativeDelivery(continuation, target, items, context, async (portion) => {
-      const outcome = await write.call(continuation, target, portion, context)
-      if (outcome.kind === 'fallback') {
-        failure = outcome
-        throw new Error('native portion was not accepted')
-      }
-    })
-    return failure ?? { kind: 'delivered' }
+    return await write.call(continuation, target, items, context)
   } catch (err) {
-    if (
-      err instanceof MediaUnavailable ||
-      err instanceof NativeDeliveryRefused ||
-      nativeDeliveryServices()?.signal?.aborted
-    )
-      throw err
-    return (
-      failure ?? {
-        kind: 'fallback',
-        reason: 'native_sync_failed',
-        detail: err instanceof Error ? err.message : String(err),
-      }
-    )
+    if (err instanceof MediaUnavailable) throw err
+    return { kind: 'fallback', reason: 'native_sync_failed', detail: err instanceof Error ? err.message : String(err) }
   }
-}
-
-/** One admission point for initial seed, idle sync and the open/final tail.
- * Existing rows are counted only once; incoming rows are counted by their
- * portion ACK. Reads after the first receipt start at its observed boundary. */
-async function nativeDelivery(
-  continuation: ConversationContinuation,
-  target: NativeSession,
-  items: readonly LogItem[],
-  context: ContinuationContext,
-  write: (portion: readonly LogItem[]) => Promise<void>,
-): Promise<void> {
-  if (!context.conversationDir || !continuation.budget)
-    throw new NativeDeliveryRefused('the conversation has no durable delivery directory or content estimator')
-  const estimate = (item: LogItem) => continuation.budget!.estimate(item.entry.message?.content)
-  const to = items.at(-1)?.end ?? wholeLinesEnd(context.log)
-  const incoming = new Set(items.map((item) => item.offset))
-  await deliverNativePortions({
-    ...nativeDeliveryServices(),
-    dir: context.conversationDir,
-    target,
-    capacity: await continuation.capacity!(target.model),
-    items,
-    estimate,
-    existing: {
-      to,
-      tokensSince: (from) =>
-        readLogEntries(context.log, from, to)
-          .filter((item) => !incoming.has(item.offset))
-          .reduce((total, item) => total + estimate(item), 0),
-    },
-    write,
-  })
-}
-
-/** Even an empty delta must pass admission when returning on a smaller model. */
-export async function admitNativeResume(
-  continuation: ConversationContinuation | undefined,
-  target: NativeSession,
-  context: ContinuationContext,
-): Promise<void> {
-  if (continuation?.capacity) await nativeDelivery(continuation, target, [], context, async () => {})
 }
 
 /** Run a driver's seed, like `syncNative`. */
 export async function seedNative(
   continuation: ConversationContinuation | undefined,
-  target: { engine: AgentEngineId; settingsDir: string; model: string | null; nativeId?: string },
+  target: { engine: AgentEngineId; settingsDir: string; model: string | null },
   items: readonly LogItem[],
   context: ContinuationContext,
 ): Promise<SeedOutcome> {
   if (!continuation?.seed) return { kind: 'fallback', reason: 'no_native_seed' }
   try {
-    if (!continuation.capacity) return await continuation.seed(target, items, context)
-    if (!target.nativeId)
-      throw new NativeDeliveryRefused('a stable native seed identity is required before staged delivery')
-    const native = { ...target, nativeId: target.nativeId }
-    let seeded = false
-    const seed = async (portion: readonly LogItem[]) => {
-      const outcome = await continuation.seed!(native, portion, context)
-      if (outcome.kind !== 'seeded') throw new Error(outcome.detail ?? outcome.reason)
-      if (outcome.nativeId !== native.nativeId) throw new Error('native seed identity changed during delivery')
-      seeded = true
-    }
-    await nativeDelivery(continuation, native, items, context, async (portion) => {
-      if (seeded) {
-        if (!continuation.sync) throw new NativeDeliveryRefused('the driver cannot append the next native portion')
-        const outcome = await continuation.sync(native, portion, context)
-        if (outcome.kind !== 'delivered') throw new Error(outcome.detail ?? outcome.reason)
-      } else {
-        await seed(portion)
-      }
-    })
-    // Empty conversations still need a native store. An acknowledged nonempty
-    // retry already created it and must not replay the original seed.
-    if (!items.length) await seed([])
-    return { kind: 'seeded', nativeId: native.nativeId }
+    return await continuation.seed(target, items, context)
   } catch (err) {
-    if (
-      err instanceof MediaUnavailable ||
-      err instanceof NativeDeliveryRefused ||
-      nativeDeliveryServices()?.signal?.aborted
-    )
-      throw err
+    if (err instanceof MediaUnavailable) throw err
     return { kind: 'fallback', reason: 'native_seed_failed', detail: err instanceof Error ? err.message : String(err) }
   }
 }

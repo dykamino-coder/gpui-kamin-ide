@@ -18,7 +18,6 @@ import {
   archiveConversation,
   commitSwitch,
   deleteConversationFiles,
-  discardSeeded,
   deliverOpened,
   ensureSegmentTranscript,
   noteSegmentModel,
@@ -37,7 +36,6 @@ import { UnknownEngineError } from '../engine/engines'
 import { archivedTranscriptPath } from '../pty/transcript-archive'
 import { AntigravityTranscript } from '../pty/antigravity-transcript'
 import { claudeContinuation } from '../pty/claude-journal'
-import { deliverNativePortions, nativeDeliveryReceiptFile } from './native-delivery'
 
 const NATIVE = '11111111-2222-4333-8444-555555555555'
 let home = ''
@@ -88,78 +86,6 @@ async function planFirst() {
   }))!
   return { chat, plan }
 }
-
-describe('capacity receipts belong to the native store', () => {
-  it.each(['deleted', 'failed', 'unsupported'] as const)(
-    'forgets a seed receipt only when deletion is confirmed: %s',
-    async (deletion) => {
-      const { plan } = await planFirst()
-      plan.continuation = { session: 'fresh', delivery: 'native' }
-      plan.segment.nativeId = 'prepared-native'
-      const target = {
-        engine: plan.segment.engine,
-        nativeId: plan.segment.nativeId,
-        settingsDir: plan.segment.settingsDir,
-        model: plan.segment.model,
-      }
-      await deliverNativePortions({
-        dir: plan.ref.dir,
-        target,
-        items: [],
-        estimate: () => 0,
-        write: async () => {},
-        capacity: {
-          windowTokens: 100,
-          reserveTokens: 10,
-          requestInputLimitTokens: null,
-          compact: 'unsupported',
-          automaticCompaction: 'unproven',
-          source: 'catalog',
-        },
-      })
-      const receipt = nativeDeliveryReceiptFile(plan.ref.dir, target)
-      const intent = path.join(plan.ref.dir, `native-seed-${target.engine}.json`)
-      fs.writeFileSync(intent, JSON.stringify({ settingsDir: target.settingsDir, nativeId: target.nativeId }))
-      const discard =
-        deletion === 'unsupported'
-          ? undefined
-          : vi.fn(async () => {
-              if (deletion === 'failed') throw new Error('native store is busy')
-            })
-      await discardSeeded(plan, { discard })
-      expect(fs.existsSync(receipt)).toBe(deletion !== 'deleted')
-      expect(fs.existsSync(intent)).toBe(deletion !== 'deleted')
-    },
-  )
-
-  it('checks a smaller model even when an opened target has no new turns', async () => {
-    const { chat, plan } = await planFirst()
-    plan.continuation = { session: 'resume', delivery: 'native' }
-    plan.segment.nativeId = 'prepared-native'
-    const end = fs.statSync(chat.native).size
-    plan.segment.nativeDelivery = { file: chat.native, from: end, to: end }
-    const syncOpen = vi.fn(async () => ({ kind: 'delivered' as const }))
-    await expect(
-      deliverOpened(
-        plan,
-        {
-          syncOpen,
-          budget: { tokens: 100, estimate: () => 100 },
-          capacity: async () => ({
-            windowTokens: 100,
-            reserveTokens: 10,
-            requestInputLimitTokens: null,
-            compact: 'unsupported',
-            automaticCompaction: 'unproven',
-            source: 'catalog',
-          }),
-        },
-        null,
-      ),
-    ).rejects.toThrow('acknowledged native compaction is unavailable')
-    expect(syncOpen).not.toHaveBeenCalled()
-  })
-})
 
 describe('engine switch: plan and commit', () => {
   it('preserves missing interrupted text on the first switch and delivers it back to its original engine', async () => {

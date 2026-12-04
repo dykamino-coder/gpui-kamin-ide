@@ -237,14 +237,13 @@ export const antigravityContinuation: ConversationContinuation = {
       )
     },
   },
-  async seed(target, items, context) {
-    const id = target.nativeId ?? randomUUID()
+  async seed(_target, items, context) {
+    const id = randomUUID()
     const file = antigravityDatabase(id)!
-    const existed = fs.existsSync(file)
     try {
       write(file, await nativeMedia(items, context.log, context.conversationDir), context.earlier, id)
     } catch (error) {
-      if (!existed) fs.rmSync(file, { force: true })
+      fs.rmSync(file, { force: true })
       throw error
     }
     return { kind: 'seeded', nativeId: id }
