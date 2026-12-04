@@ -3,7 +3,7 @@
 // created_at, model, input_tokens, cache_read_tokens, output_tokens, content,
 // thinking, error, error_code, exit_code, tool_calls[{name, args}], media,
 // truncated_fields}. type/status/source are the CLI's enum names without the
-// CORTEX_STEP_TYPE_/STATUS_/SOURCE_ prefix (agy 1.5.20).
+// CORTEX_STEP_TYPE_/STATUS_/SOURCE_ prefix (agy 1.5.24).
 
 export type StepKind =
   /** The user's message. */
@@ -23,6 +23,7 @@ export type StepKind =
   | 'tool'
 
 const SPECIAL: Record<string, StepKind> = {
+  CONFIG: 'context',
   USER_INPUT: 'user',
   PLANNER_RESPONSE: 'planner',
   SYSTEM_MESSAGE: 'context',
@@ -44,8 +45,11 @@ const SPECIAL: Record<string, StepKind> = {
   CIDER_AGENT_DUMMY: 'silent',
 }
 
-/** Every step type agy 1.5.20 defines; the rest are tool steps. */
+/** Every value of CortexStepType in the pinned agy 1.5.24 descriptor.
+ * UNSPECIFIED is a sentinel, displayed through the unsupported-step fallback. */
 export const ANTIGRAVITY_STEP_TYPES: readonly string[] = [
+  'UNSPECIFIED',
+  'CONFIG',
   'DUMMY',
   'FINISH',
   'MQUERY',
@@ -169,6 +173,7 @@ const KNOWN = new Set(ANTIGRAVITY_STEP_TYPES)
 /** The kind of a known step type; null for a type this Bridge does not know
  *  (shown as a tool step: a new tool is the likeliest new type). */
 export function stepKind(type: string): StepKind | null {
+  if (type === 'UNSPECIFIED') return null
   return KNOWN.has(type) ? (SPECIAL[type] ?? 'tool') : null
 }
 

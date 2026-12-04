@@ -1,5 +1,5 @@
 {
-  "image": "docker.io/dykamino/open-claude-bridge:6.3.221",
+  "image": "managed-cli-update:codex-0.174.0-agy-1.5.24",
   "clients": {
     "claude": {
       "binary": "/usr/local/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
@@ -11,6 +11,6 @@
       "binary": "/usr/local/bin/agy"
     }
   },
-  "codexSource": "/inputs/codex-rust-v0.173.0",
-  "codexArchive": "/inputs/codex-rust-v0.173.0.tar.gz"
+  "codexSource": "/inputs/codex-rust-v0.174.0",
+  "codexArchive": "/inputs/codex-rust-v0.174.0.tar.gz"
 }
