@@ -47,7 +47,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: '/mcp', description: 'Manage MCP servers' },
   { name: '/memory', description: "Edit Claude's memory files (CLAUDE.md)" },
   { name: '/mobile', description: 'Show QR code to download the Claude mobile app' },
-  { name: '/model', description: 'Set the AI model for Claude Code (e.g. /model opus, /model sonnet)' },
+  { name: '/model', description: 'Set the AI model for this conversation' },
   { name: '/output-style', description: 'Deprecated: use /config to change output style' },
   { name: '/passes', description: 'Show available referrer-reward passes' },
   { name: '/permissions', description: 'Manage allow & deny tool permission rules' },
