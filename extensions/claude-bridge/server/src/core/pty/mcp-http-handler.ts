@@ -15,12 +15,12 @@ import type { Context } from 'hono'
 import crypto from 'crypto'
 import { codexToolCall, hookToolError } from '../hooks/codex-tool-hooks'
 import { MODERN_MCP, TASK_EXTENSION, modernRequest, record, supportsTasks } from './mcp-modern'
-import { awaitMcpTask, createMcpTask, mcpTasks, resolveMcpEndpoint } from './mcp-tasks'
+import { awaitMcpTask, cancelMcpTask, createMcpTask, mcpTasks, resolveMcpEndpoint, notifyMcpTask } from './mcp-tasks'
 import { cancelForegroundCalls, trackForegroundCall } from './mcp-foreground-calls'
 import { McpCallInterrupted } from './session-mcp-call'
-import { TASK_LIMITS, taskView } from './mcp-task-store'
+import { TASK_LIMITS, taskPending, taskView, type TaskRecord } from './mcp-task-store'
 import { requestTaskCancellation, runTaskShellTool } from './mcp-task-shell-tools'
-import { TaskAdmissionError, TaskPersistenceQueueError, isTaskRetentionPressure } from './mcp-task-admission'
+import { TaskAdmissionError, TaskPersistenceQueueError } from './mcp-task-admission'
 import { debugLog, warnLog, errorLog } from '../logging'
 import { getSession, sendMcpCall } from './session-manager'
 import { traceEnd, traceStart, type McpPhases } from './mcp-trace'
@@ -38,7 +38,7 @@ import {
 } from './host-declaration'
 import { mcpInstructions } from './mcp-instructions'
 import { matchesResourceTemplate } from './resource-template'
-import { notifyTaskChanged, openToolNotificationStream } from './mcp-tool-notify'
+import { deliveredByteStream, openToolNotificationStream, type DeliveryFrame } from './mcp-tool-notify'
 import { PROJECT_SESSION_TOOLS, isProjectSessionTool, projectSessionToolsEnabled } from '../project-sessions/tools'
 import { runForSession } from '../project-sessions/session-glue'
 import { observeMcpCatalog, observeMcpCall } from '../stats/mcp-catalog'
@@ -352,9 +352,22 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
 
   const sid: string = sessionId
   // Helper: return JSON response with Mcp-Session-Id header (required by Streamable HTTP spec)
-  function jsonResponse(data: unknown, status = 200): Response {
-    const res = c.json(data, status as 200)
+  function jsonResponse(data: unknown, status = 200, delivered?: () => Promise<void>): Response {
+    const text = JSON.stringify(data)
+    const res = c.newResponse(text, status as 200, { 'Content-Type': 'application/json' })
     if (!modern) res.headers.set('Mcp-Session-Id', sid)
+    if (delivered)
+      return new Response(
+        deliveredByteStream(
+          new ReadableStream<DeliveryFrame>({
+            start(controller) {
+              controller.enqueue({ bytes: new TextEncoder().encode(text), delivered })
+              controller.close()
+            },
+          }),
+        ),
+        { status: res.status, headers: res.headers },
+      )
     return res
   }
 
@@ -377,6 +390,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
     jsonRpcId: string | number | null,
     work: () => Promise<unknown>,
     abortOnDisconnect = false,
+    delivered?: () => Promise<void>,
   ): Response {
     const encoder = new TextEncoder()
     // 25s < CLI's 60s fetch timeout, and well under any commonly seen corp
@@ -394,18 +408,20 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
       }
     }
 
-    const stream = new ReadableStream<Uint8Array>({
+    const stream = new ReadableStream<DeliveryFrame>({
       async start(controller) {
-        const safeEnqueue = (bytes: Uint8Array): void => {
-          if (closed) return
+        const safeEnqueue = (bytes: Uint8Array, onDelivered?: () => Promise<void>): boolean => {
+          if (closed) return false
           // A throw here means the consumer went away between our writes —
           // mark closed AND kill the keepalive so it doesn't fire uselessly for
           // the rest of a long (up-to-30-min) tool run.
           try {
-            controller.enqueue(bytes)
+            controller.enqueue({ bytes, delivered: onDelivered })
+            return true
           } catch {
             closed = true
             clearHeartbeat()
+            return false
           }
         }
         const safeClose = (): void => {
@@ -428,7 +444,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
         try {
           const payload = await work()
           const line = `event: message\ndata: ${JSON.stringify(payload)}\n\n`
-          safeEnqueue(encoder.encode(line))
+          safeEnqueue(encoder.encode(line), delivered)
         } catch (err) {
           const errMsg = err instanceof Error ? err.message : String(err)
           warnLog('SSE stream handler error', { sessionId, error: errMsg })
@@ -453,7 +469,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
       },
     })
 
-    return new Response(stream, {
+    return new Response(deliveredByteStream(stream), {
       status: 200,
       headers: {
         'Content-Type': 'text/event-stream',
@@ -526,21 +542,16 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
         return jsonResponse(jsonRpcError(body.id, -32602, 'Invalid taskId'), 400)
       const owner = session.mcpEndpoint.id
       try {
-        const task =
-          body.method === 'tasks/cancel'
-            ? await mcpTasks.update(owner, id, (task) => {
-                task.cancelRequested = true
-                if (!task.delivered) {
-                  task.status = 'cancelled'
-                  task.input = {}
-                }
-              })
-            : await mcpTasks.get(owner, id)
-        if (task && body.method === 'tasks/cancel') notifyTaskChanged(session.id, taskView(task))
+        const task = body.method === 'tasks/cancel' ? await cancelMcpTask(session, id) : await mcpTasks.get(owner, id)
+        if (task && body.method === 'tasks/cancel') notifyMcpTask(session.id, task)
         if (!task) return jsonResponse(jsonRpcError(body.id, -32602, 'Unknown task'), 400)
         if (body.method === 'tasks/update' && !record(params?.inputResponses))
           return jsonResponse(jsonRpcError(body.id, -32602, 'Invalid inputResponses'), 400)
-        return jsonResponse(jsonRpcResponse(body.id, body.method === 'tasks/get' ? taskView(task) : {}))
+        return jsonResponse(
+          jsonRpcResponse(body.id, body.method === 'tasks/get' ? taskView(task) : {}),
+          200,
+          body.method === 'tasks/get' && !taskPending(task) ? () => mcpTasks.issue(owner, id) : undefined,
+        )
       } catch {
         return jsonResponse(jsonRpcError(body.id, -32603, 'Task persistence unavailable'), 503)
       }
@@ -564,7 +575,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
           toolsListChanged: notifications?.toolsListChanged === true,
           taskIds: tasks.map((task) => task.taskId),
         })
-        for (const task of tasks) notifyTaskChanged(sessionId, taskView(task))
+        for (const task of tasks) notifyMcpTask(sessionId, task)
         return response
       } catch {
         return jsonResponse(jsonRpcError(body.id, -32603, 'Task persistence unavailable'), 503)
@@ -712,7 +723,11 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
       const hooks = codexToolCall(session, toolName, toolInput)
       const denied = hooks && (await beforeTool(hooks))
       if (denied) return jsonResponse(jsonRpcResponse(body.id, hookToolError(denied)))
-      const finish = async (result: unknown) => jsonRpcResponse(body.id, hooks ? await hooks.after(result) : result)
+      const finish = async (result: unknown, onUnmodified?: () => void) => {
+        const output = hooks ? await hooks.after(result) : result
+        if (output === result) onUnmodified?.()
+        return jsonRpcResponse(body.id, output)
+      }
 
       // Project session tools read Bridge-side transcripts, so they run here and
       // never reach the client host. Same SSE envelope and size cap as forwarded
@@ -736,7 +751,14 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
       observeMcpCall(session, toolName)
 
       // BashOutput/KillShell naming a background MCP task: the task lives here.
-      const taskShell = await runTaskShellTool(session, toolName, toolInput)
+      let shellOutcome: TaskRecord | undefined
+      const taskShell = await runTaskShellTool(session, toolName, toolInput, {
+        get: (owner, id) => mcpTasks.get(owner, id),
+        cancel: cancelMcpTask,
+        outcome: (task) => {
+          shellOutcome = task
+        },
+      })
       if (taskShell) {
         logMcpRequest(
           session,
@@ -746,10 +768,19 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
           Date.now() - reqStart,
           false,
         )
-        return jsonResponse(await finish(truncateMcpResult({ ...taskShell }, toolName)))
+        const original = { ...taskShell }
+        const result = truncateMcpResult(original, toolName)
+        let complete = false
+        const response = await finish(result, () => {
+          complete = result === original
+        })
+        return jsonResponse(
+          response,
+          200,
+          shellOutcome && complete ? () => mcpTasks.issue(shellOutcome!.owner, shellOutcome!.taskId) : undefined,
+        )
       }
 
-      let releaseInline: (() => void) | undefined
       if (
         modern &&
         !hooks?.mustFinishInline &&
@@ -778,23 +809,10 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
         }
         let handle: Record<string, unknown> | undefined
         try {
-          // A foreground command stays in memory: most settle within the grace
-          // window, and writing (and fsyncing) their records cost more than the
-          // command itself. It is written to disk only when it turns into a
-          // background task below.
-          handle = await createMcpTask(session, toolName, toolInput, {
-            durable: toolInput.run_in_background === true,
-          })
+          // Admission must survive a restart even while the caller waits inline.
+          handle = await createMcpTask(session, toolName, toolInput)
         } catch (error) {
-          // A negotiated client accepts either a Task or an ordinary result.
-          // Never fall back after uncertain persistence or an active-limit refusal.
-          if (toolInput.run_in_background === true || !isTaskRetentionPressure(error)) return rejectAdmission(error)
-          try {
-            releaseInline = await mcpTasks.acquireInline(session.mcpEndpoint!.id)
-          } catch (leaseError) {
-            return rejectAdmission(leaseError)
-          }
-          warnLog('MCP foreground uses ordinary result under retention pressure', { sessionId, reason: error.reason })
+          return rejectAdmission(error)
         }
         if (handle) {
           if (toolInput.run_in_background === true) return jsonResponse(await finish(handle))
@@ -802,61 +820,74 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
           // The task keeps the run durable, but a command that finishes within the
           // grace window answers inline: returning a handle for every short command
           // makes the CLI background it and the agent wait on a notification.
-          return sseStreamResponse(body.id ?? null, async () => {
-            const owner = session.mcpEndpoint!.id
-            const taskId = String(handle!.taskId)
-            // An interrupt stops the command instead of leaving it as a
-            // background task nobody asked for (INC-2026-0096).
-            const interrupted = new AbortController()
-            let stopping: ReturnType<typeof requestTaskCancellation> | undefined
-            const release = trackForegroundCall(session.id, body.id, () => {
-              stopping = requestTaskCancellation(session, taskId)
-              interrupted.abort(new McpCallInterrupted())
-            })
-            try {
-              const task = await awaitMcpTask(
-                owner,
-                taskId,
-                TASK_LIMITS.foregroundGraceMs,
-                requestSignal ? AbortSignal.any([requestSignal, interrupted.signal]) : interrupted.signal,
-              )
-              if (stopping) {
-                const outcome = await stopping
-                const reason = `${new McpCallInterrupted().message}. ${outcome.content.map((block) => block.text).join('')}`
-                logMcpRequest(session, `tools/call:${toolName}`, 'error', reason, Date.now() - reqStart, false)
-                return await finish({ content: [{ type: 'text', text: reason }], isError: true })
-              }
-              if (task?.status === 'completed' && task.result) {
-                const response = await finish(truncateMcpResult(task.result, toolName))
-                void mcpTasks.release(owner, taskId).catch(() => {})
-                logMcpRequest(
-                  session,
-                  `tools/call:${toolName}`,
-                  'ok',
-                  undefined,
-                  Date.now() - reqStart,
-                  false,
-                  traceEnd(taskId),
+          let directOutcome: TaskRecord | undefined
+          return sseStreamResponse(
+            body.id ?? null,
+            async () => {
+              const owner = session.mcpEndpoint!.id
+              const taskId = String(handle!.taskId)
+              // An interrupt stops the command instead of leaving it as a
+              // background task nobody asked for (INC-2026-0096).
+              const interrupted = new AbortController()
+              let stopping: ReturnType<typeof requestTaskCancellation> | undefined
+              const release = trackForegroundCall(session.id, body.id, () => {
+                stopping = requestTaskCancellation(session, taskId)
+                interrupted.abort(new McpCallInterrupted())
+              })
+              try {
+                let task = await awaitMcpTask(
+                  owner,
+                  taskId,
+                  TASK_LIMITS.foregroundGraceMs,
+                  requestSignal ? AbortSignal.any([requestSignal, interrupted.signal]) : interrupted.signal,
                 )
+                // Cancellation and promotion can both race an executor's result.
+                // Finish those writes, then inspect their actual committed state.
+                if (task?.status === 'working')
+                  task = await mcpTasks.persist(owner, taskId, (record) => {
+                    record.background = true
+                  })
+                const cancellation = stopping ? await stopping : undefined
+                if (cancellation) task = await mcpTasks.get(owner, taskId)
+                if (task?.status === 'completed' && task.result) {
+                  const result = truncateMcpResult(task.result, toolName)
+                  const response = await finish(result, () => {
+                    if (result === task!.result) directOutcome = task
+                  })
+                  logMcpRequest(
+                    session,
+                    `tools/call:${toolName}`,
+                    'ok',
+                    undefined,
+                    Date.now() - reqStart,
+                    false,
+                    traceEnd(taskId),
+                  )
+                  return response
+                }
+                if (task?.status === 'failed' && task.error) {
+                  directOutcome = task
+                  return jsonRpcError(body.id, task.error.code, task.error.message)
+                }
+                const result = {
+                  ...(task ? taskView(task) : handle),
+                  resultType: 'task',
+                  ...(cancellation ? { content: cancellation.content, isError: cancellation.isError } : {}),
+                }
+                const response = await finish(result, () => {
+                  if (task && !taskPending(task)) directOutcome = task
+                })
                 return response
+              } finally {
+                traceEnd(taskId)
+                release()
               }
-              if (task?.status === 'failed' && task.error) {
-                return jsonRpcError(body.id, task.error.code, task.error.message)
-              }
-              // From here the CLI holds a task handle, so the record must
-              // survive a server restart like any background task.
-              const background =
-                task?.status === 'working'
-                  ? await mcpTasks.persist(owner, task.taskId, (record) => {
-                      record.background = true
-                    })
-                  : task
-              return await finish(background ? { ...taskView(background), resultType: 'task' } : handle)
-            } finally {
-              traceEnd(taskId)
-              release()
-            }
-          })
+            },
+            false,
+            async () => {
+              if (directOutcome) await mcpTasks.issue(directOutcome.owner, directOutcome.taskId, true)
+            },
+          )
         }
       }
 
@@ -934,7 +965,6 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
           })
         } finally {
           release()
-          releaseInline?.()
         }
       })
     }

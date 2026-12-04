@@ -5,6 +5,7 @@
 // ============================================================================
 
 import os from 'node:os'
+import { engineNetworkEnvironment } from '../network/environment'
 import { BASH_HOME_ENV } from '../hooks/hook-environment'
 import { injectProxyEnv } from '../config/settings'
 import { config, DEFAULT_SESSION_MODEL } from '../config'
@@ -75,6 +76,7 @@ export function buildInteractiveEnv(): Record<string, string> {
 /** Флаги Claude остаются в его фабрике окружения. */
 export function buildSessionEnv(sessionId: string, userName: string): Record<string, string> {
   const env = buildInteractiveEnv()
+  engineNetworkEnvironment('claude', env)
 
   env[BASH_HOME_ENV] = os.homedir()
 

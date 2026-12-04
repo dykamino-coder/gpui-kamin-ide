@@ -1,13 +1,14 @@
 // Real HTTP handler and task persistence, synthetic WS only; no CLI or host profile.
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { Hono } from 'hono'
 import type { PtySession } from './types'
 import { MODERN_MCP, TASK_EXTENSION } from './mcp-modern'
-import { TASK_LIMITS } from './mcp-task-store'
+import { McpTaskStore, TASK_LIMITS } from './mcp-task-store'
 import { mcpInstructions } from './mcp-instructions'
+import * as toolHooks from '../hooks/codex-tool-hooks'
 
 const mock = vi.hoisted(() => ({ home: '', sessions: [] as PtySession[], send: vi.fn(), call: vi.fn() }))
 vi.mock('node:os', async (original) => ({
@@ -24,6 +25,14 @@ vi.mock('../events/bus', () => ({ eventBus: { emit: vi.fn() } }))
 let tasks: typeof import('./mcp-tasks')
 let app: Hono
 let session: PtySession
+const executorId = '11111111-1111-4111-8111-111111111111'
+function ready() {
+  session.ws = { readyState: 1 } as PtySession['ws']
+  tasks.registerMcpExecutor(session, executorId)
+}
+function settle(outcome: Parameters<typeof tasks.settleMcpTask>[1]) {
+  return tasks.settleMcpTask(session, { ...outcome, executorId })
+}
 const meta = {
   'io.modelcontextprotocol/protocolVersion': MODERN_MCP,
   'io.modelcontextprotocol/clientCapabilities': { extensions: { [TASK_EXTENSION]: {} } },
@@ -80,6 +89,7 @@ beforeAll(async () => {
   mock.sessions = [session]
   mock.send.mockReturnValue(true)
   tasks.startMcpTaskDelivery(() => mock.sessions)
+  tasks.registerMcpExecutor(session, executorId)
   mock.call.mockResolvedValue('ordinary result')
 })
 afterAll(async () => {
@@ -93,7 +103,360 @@ afterAll(async () => {
     throw new Error('Unexpected test home')
   await fs.rm(mock.home, { recursive: true, force: true })
 })
+beforeEach(() => {
+  ready()
+})
 describe('MCP Tasks HTTP / WS lifecycle', () => {
+  it.each([false, true])('expires only provably unoffered tasks after restart (offered=%s)', async (offered) => {
+    Object.assign(session.ws, { readyState: 0 })
+    const owner = session.mcpEndpoint!.id
+    const task = await tasks.mcpTasks.create(owner, 'Bash', {})
+    if (offered) await tasks.mcpTasks.offer(owner, task.taskId, executorId, () => {})
+    await tasks.mcpTasks.update(owner, task.taskId, (record) => {
+      record.executionDeadlineMs = Date.parse(record.createdAt)
+    })
+    const directory = path.join(mock.home, '.claude', 'bridge-mcp', 'tasks')
+    // Inspect the restart image without running a second store's maintenance
+    // concurrently with the live delivery service.
+    const persisted = async () => JSON.parse(await fs.readFile(path.join(directory, task.taskId + '.json'), 'utf8'))
+    expect((await persisted()).delivered).toBe(offered ? true : undefined)
+    tasks.registerMcpExecutor(session, executorId)
+    await vi.waitFor(async () => expect((await tasks.mcpTasks.get(owner, task.taskId))?.cancelRequested).toBe(true))
+    expect((await persisted()).status).toBe(offered ? 'working' : 'cancelled')
+    if (offered)
+      await settle({ type: 'mcp:response', requestId: task.taskId, taskOwner: owner, result: 'factual success' })
+  })
+
+  it('keeps an unread subscription result protected when the stream is lost', async () => {
+    const id = await create()
+    const response = await request('subscriptions/listen', { notifications: { taskIds: [id] } })
+    await settle({
+      type: 'mcp:response',
+      requestId: id,
+      taskOwner: session.mcpEndpoint!.id,
+      result: 'unread stream result',
+    })
+    await response.body!.cancel()
+    const previous = TASK_LIMITS.perOwner
+    try {
+      TASK_LIMITS.perOwner = 1
+      const next = await tasks.mcpTasks.create(session.mcpEndpoint!.id, 'Bash', {})
+      const retained = await tasks.mcpTasks.get(session.mcpEndpoint!.id, id)
+      expect(retained?.status).toBe('completed')
+      expect(retained?.resultIssuedAt).toBeUndefined()
+      await tasks.mcpTasks.settle(session.mcpEndpoint!.id, next.taskId, 'cleanup', undefined, executorId)
+    } finally {
+      TASK_LIMITS.perOwner = previous
+    }
+  })
+
+  it.each(
+    ['Bash', 'PowerShell'].flatMap((name) =>
+      [false, true].flatMap((background) => [false, true].map((offline) => ({ name, background, offline }))),
+    ),
+  )(
+    'preserves main-host Tasks: $name background=$background initiallyOffline=$offline',
+    async ({ name, background, offline }) => {
+      session.ws = { readyState: offline ? 0 : 1 } as PtySession['ws']
+      mock.call.mockClear()
+      const grace = TASK_LIMITS.foregroundGraceMs
+      TASK_LIMITS.foregroundGraceMs = 0
+      try {
+        const response = await request('tools/call', {
+          name,
+          arguments: { command: 'legacy host', run_in_background: background, timeout: 2345 },
+        })
+        const handle = rpcResult(await response.text())
+        expect(handle).toMatchObject({ resultType: 'task', status: 'working', taskId: expect.any(String) })
+        expect((await (await request('tasks/get', { taskId: handle.taskId })).json()).result.status).toBe('working')
+        // A previously persisted, unoffered task also drains to an old host.
+        if (offline) session.ws = { readyState: 1 } as PtySession['ws']
+        // Offline recovery runs on a 1 s tick, followed by durable delivery
+        // bookkeeping. The assertion must allow a full tick plus that I/O.
+        await vi.waitFor(
+          () =>
+            expect(mock.send).toHaveBeenCalledWith(
+              session.ws,
+              expect.objectContaining({
+                type: 'mcp:call',
+                requestId: handle.taskId,
+                taskOwner: session.mcpEndpoint!.id,
+                input: { command: 'legacy host', run_in_background: background, timeout: 2345 },
+              }),
+            ),
+          { timeout: 3_000 },
+        )
+        expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, handle.taskId))?.delivery).toBeUndefined()
+        const frame = mock.send.mock.calls.find(
+          ([, frame]) => frame.type === 'mcp:call' && frame.requestId === handle.taskId,
+        )![1]
+        expect('taskDeadlineMs' in frame).toBe(background)
+        expect(
+          await tasks.settleMcpTask(session, {
+            type: 'mcp:response',
+            requestId: handle.taskId,
+            taskOwner: session.mcpEndpoint!.id,
+            result: 'main host output',
+          }),
+        ).toBe(true)
+        expect((await (await request('tasks/get', { taskId: handle.taskId })).json()).result).toMatchObject({
+          taskId: handle.taskId,
+          status: 'completed',
+          result: { content: [{ text: 'main host output' }] },
+        })
+        expect(mock.call).not.toHaveBeenCalled()
+      } finally {
+        TASK_LIMITS.foregroundGraceMs = grace
+        ready()
+      }
+    },
+  )
+
+  it.each(['running', 'indeterminate'] as const)(
+    'reconciles accepted %s commands with bounded identifier-only traffic',
+    async (state) => {
+      const id = await create('x'.repeat(60_000))
+      await vi.waitFor(() =>
+        expect(mock.send.mock.calls.some(([, frame]) => frame.type === 'mcp:call' && frame.requestId === id)).toBe(
+          true,
+        ),
+      )
+      await tasks.receiveMcpReceipt(session, { requestId: id, taskOwner: session.mcpEndpoint!.id, executorId, state })
+      mock.send.mockClear()
+      for (let repeat = 0; repeat < 5; repeat++) {
+        tasks.registerMcpExecutor(session, executorId)
+        await vi.waitFor(() =>
+          expect(
+            mock.send.mock.calls.filter(([, frame]) => frame.type === 'mcp:task-status' && frame.requestId === id)
+              .length,
+          ).toBeGreaterThan(repeat),
+        )
+      }
+      const frames = mock.send.mock.calls.map(([, frame]) => frame).filter((frame) => frame.requestId === id)
+      expect(frames.every((frame) => frame.type === 'mcp:task-status' && !('input' in frame))).toBe(true)
+      expect(Buffer.byteLength(JSON.stringify(frames))).toBeLessThan(5000)
+      const record = await tasks.mcpTasks.get(session.mcpEndpoint!.id, id)
+      expect(record?.status).toBe(state === 'running' ? 'working' : 'indeterminate')
+      if (state === 'indeterminate') {
+        const save = vi.spyOn(tasks.mcpTasks as unknown as { store(task: unknown): Promise<void> }, 'store')
+        await tasks.receiveMcpReceipt(session, {
+          requestId: id,
+          taskOwner: session.mcpEndpoint!.id,
+          executorId,
+          state: 'running',
+        })
+        expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.status).toBe('indeterminate')
+        expect(save).not.toHaveBeenCalled()
+        expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.lastUpdatedAt).toBe(record?.lastUpdatedAt)
+        save.mockRestore()
+      }
+      await settle({
+        type: 'mcp:response',
+        requestId: id,
+        taskOwner: session.mcpEndpoint!.id,
+        result: 'factual success',
+      })
+      expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.status).toBe('completed')
+    },
+  )
+
+  it.each([
+    ['running', 'running'],
+    ['indeterminate', 'indeterminate'],
+    ['running', 'indeterminate'],
+    ['indeterminate', 'running'],
+  ] as const)(
+    'serializes duplicate receipts without refreshing or publishing unchanged state: %s then %s',
+    async (first, second) => {
+      const id = await create()
+      const owner = session.mcpEndpoint!.id
+      await vi.waitFor(() =>
+        expect(mock.send.mock.calls.some(([, frame]) => frame.type === 'mcp:call' && frame.requestId === id)).toBe(
+          true,
+        ),
+      )
+      const save = vi.spyOn(tasks.mcpTasks as unknown as { store(task: { taskId: string }): Promise<void> }, 'store')
+      const notifications = await import('./mcp-tool-notify')
+      const notify = vi.spyOn(notifications, 'notifyTaskChanged')
+      await Promise.all(
+        Array.from({ length: 20 }, (_, i) =>
+          tasks.receiveMcpReceipt(session, {
+            requestId: id,
+            taskOwner: owner,
+            executorId,
+            state: i === 0 ? first : second,
+          }),
+        ),
+      )
+      const expectedChanges = first === 'running' && second === 'indeterminate' ? 2 : 1
+      expect(save.mock.calls.filter(([task]) => task.taskId === id)).toHaveLength(expectedChanges)
+      expect(notify.mock.calls.filter(([, task]) => task.taskId === id)).toHaveLength(expectedChanges)
+      const before = await tasks.mcpTasks.get(owner, id)
+      save.mockClear()
+      notify.mockClear()
+      await Promise.all(
+        ['running', 'indeterminate'].map((state) =>
+          tasks.receiveMcpReceipt(session, {
+            requestId: id,
+            taskOwner: owner,
+            executorId: 'wrong-executor',
+            state: state as 'running' | 'indeterminate',
+          }),
+        ),
+      )
+      await tasks.receiveMcpReceipt(session, { requestId: id, taskOwner: owner, executorId, state: second })
+      expect(save).not.toHaveBeenCalled()
+      expect(notify).not.toHaveBeenCalled()
+      expect((await tasks.mcpTasks.get(owner, id))?.lastUpdatedAt).toBe(before?.lastUpdatedAt)
+      save.mockRestore()
+      await settle({ type: 'mcp:response', requestId: id, taskOwner: owner, result: 'factual success' })
+      notify.mockClear()
+      await tasks.receiveMcpReceipt(session, { requestId: id, taskOwner: owner, executorId, state: 'running' })
+      expect(notify).not.toHaveBeenCalled()
+      notify.mockRestore()
+    },
+  )
+
+  it.each([false, true])(
+    'bounds a legacy delivered task after restart even if stop was requested=%s',
+    async (stopped) => {
+      Object.assign(session.ws, { readyState: 0 })
+      const id = await create()
+      const owner = session.mcpEndpoint!.id
+      await tasks.mcpTasks.offerLegacy(owner, id, () => true)
+      await tasks.mcpTasks.update(owner, id, (task) => {
+        task.executionDeadlineMs = Date.now() - 1
+        task.cancelRequested = stopped
+      })
+      // Persisted image is exactly the crash window before the legacy ws.send.
+      const recovered = new McpTaskStore(path.join(mock.home, '.claude', 'bridge-mcp', 'tasks'))
+      expect(await recovered.get(owner, id)).toMatchObject({ delivered: true, status: 'working' })
+      ready()
+      await vi.waitFor(
+        async () =>
+          expect(await tasks.mcpTasks.get(owner, id)).toMatchObject({ status: 'indeterminate', cancelRequested: true }),
+        { timeout: 3000 },
+      )
+      expect(
+        await tasks.settleMcpTask(session, {
+          type: 'mcp:response',
+          requestId: id,
+          taskOwner: owner,
+          result: 'late factual success',
+        }),
+      ).toBe(true)
+      expect(await tasks.mcpTasks.get(owner, id)).toMatchObject({ status: 'completed' })
+    },
+  )
+
+  it.each(['complete', 'withheld', 'truncated'] as const)(
+    'issues BashOutput only when its body survives PostToolUse: %s',
+    async (mode) => {
+      const id = await create()
+      const owner = session.mcpEndpoint!.id
+      const output = mode === 'truncated' ? 'x'.repeat(510_000) : 'protected factual output'
+      await settle({ type: 'mcp:response', requestId: id, taskOwner: owner, result: output })
+      const hook = vi.spyOn(toolHooks, 'codexToolCall').mockReturnValue({
+        mustFinishInline: true,
+        before: async () => undefined,
+        after: async (result: unknown) =>
+          mode === 'withheld' ? toolHooks.hookToolError('PostToolUse: result withheld') : result,
+      })
+      try {
+        const response = await request('tools/call', { name: 'BashOutput', arguments: { bash_id: id } })
+        const text = await response.text()
+        expect(text).toContain(
+          mode === 'withheld' ? 'result withheld' : mode === 'truncated' ? 'Output truncated' : output,
+        )
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(!!(await tasks.mcpTasks.get(owner, id))?.resultIssuedAt).toBe(mode === 'complete')
+      } finally {
+        hook.mockRestore()
+      }
+    },
+  )
+
+  it('serializes an issued tasks/get envelope exactly once', async () => {
+    const id = await create()
+    await settle({ type: 'mcp:response', requestId: id, taskOwner: session.mcpEndpoint!.id, result: 'one body' })
+    const stringify = JSON.stringify
+    let serializations = 0
+    const spy = vi.spyOn(JSON, 'stringify').mockImplementation((value, ...args) => {
+      if (value?.jsonrpc === '2.0' && value?.result?.taskId === id) serializations++
+      return stringify(value, ...args)
+    })
+    try {
+      expect(await (await request('tasks/get', { taskId: id })).text()).toContain('one body')
+      expect(serializations).toBe(1)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it.each(
+    ['tasks/get', 'BashOutput', 'KillShell', 'subscription'].flatMap((route) =>
+      [false, true].map((read) => ({ route, read })),
+    ),
+  )('issues only a consumed $route response (read=$read)', async ({ route, read }) => {
+    const id = await create()
+    await settle({ type: 'mcp:response', requestId: id, taskOwner: session.mcpEndpoint!.id, result: 'factual outcome' })
+    const response =
+      route === 'subscription'
+        ? await request('subscriptions/listen', { notifications: { taskIds: [id] } })
+        : route === 'tasks/get'
+          ? await request(route, { taskId: id })
+          : await request('tools/call', { name: route, arguments: { bash_id: id } })
+    expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.resultIssuedAt).toBeUndefined()
+    if (read && route === 'subscription') {
+      const reader = response.body!.getReader()
+      await reader.read() // subscription acknowledgement
+      expect(new TextDecoder().decode((await reader.read()).value)).toContain('factual outcome')
+      await reader.cancel()
+    } else if (read) expect(await response.text()).toContain('factual outcome')
+    else await response.body!.cancel()
+    await vi.waitFor(async () =>
+      expect(!!(await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.resultIssuedAt).toBe(read),
+    )
+  })
+
+  it.each(['tasks/get', 'subscription'] as const)(
+    'does not issue a later result when an older working snapshot is consumed through %s',
+    async (route) => {
+      const id = await create()
+      const response =
+        route === 'tasks/get'
+          ? await request(route, { taskId: id })
+          : await request('subscriptions/listen', { notifications: { taskIds: [id] } })
+      await settle({ type: 'mcp:response', requestId: id, taskOwner: session.mcpEndpoint!.id, result: 'later fact' })
+      if (route === 'tasks/get') expect(await response.text()).toContain('working')
+      else {
+        const reader = response.body!.getReader()
+        await reader.read()
+        expect(new TextDecoder().decode((await reader.read()).value)).toContain('working')
+        await reader.cancel()
+      }
+      expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.resultIssuedAt).toBeUndefined()
+      expect(await (await request('tasks/get', { taskId: id })).text()).toContain('later fact')
+      await vi.waitFor(async () =>
+        expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.resultIssuedAt).toBeDefined(),
+      )
+    },
+  )
+
+  it('returns factual output even if recording its delivery fails', async () => {
+    const id = await create()
+    await settle({ type: 'mcp:response', requestId: id, taskOwner: session.mcpEndpoint!.id, result: 'readable fact' })
+    const issue = vi.spyOn(tasks.mcpTasks, 'issue').mockRejectedValue(new Error('synthetic disk fault'))
+    try {
+      const response = await request('tasks/get', { taskId: id })
+      expect(response.status).toBe(200)
+      expect((await response.json()).result.result.content[0].text).toBe('readable fact')
+      expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.resultIssuedAt).toBeUndefined()
+    } finally {
+      issue.mockRestore()
+    }
+  })
+
   it('continues delivery after another task persistence failure', async () => {
     const first = await tasks.mcpTasks.create(session.mcpEndpoint!.id, 'Bash', { command: 'blocked' })
     const second = await tasks.mcpTasks.create(session.mcpEndpoint!.id, 'Bash', { command: 'healthy' })
@@ -116,8 +479,8 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
       expect((await tasks.mcpTasks.get(second.owner, second.taskId))?.delivered).toBe(true)
     } finally {
       spy.mockRestore()
-      await tasks.mcpTasks.settle(first.owner, first.taskId, 'done')
-      await tasks.mcpTasks.settle(second.owner, second.taskId, 'done')
+      await tasks.mcpTasks.settle(first.owner, first.taskId, 'done', undefined, executorId)
+      await tasks.mcpTasks.settle(second.owner, second.taskId, 'done', undefined, executorId)
     }
   })
   it('advertises immediate background Tasks only for opted-in clients', async () => {
@@ -163,7 +526,7 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
       )
       const task = (await tasks.mcpTasks.get(session.mcpEndpoint!.id, handle.taskId))!
       expect(task.executionDeadlineMs! - started).toBeGreaterThan(TASK_LIMITS.executionMs)
-      await tasks.settleMcpTask(session, {
+      await settle({
         type: 'mcp:response',
         requestId: handle.taskId,
         taskOwner: session.mcpEndpoint!.id,
@@ -199,8 +562,8 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     mock.sessions = [session]
     expect(session.mcpEndpoint).toEqual(oldIdentity)
     const outcome = { type: 'mcp:response', requestId: id, taskOwner: oldIdentity.id, result: 'durable output' }
-    expect(await tasks.settleMcpTask(session, outcome)).toBe(true)
-    expect(await tasks.settleMcpTask(session, { ...outcome, result: 'duplicate' })).toBe(true)
+    expect(await settle(outcome)).toBe(true)
+    expect(await settle({ ...outcome, result: 'duplicate' })).toBe(true)
     const response = await request('tasks/get', { taskId: id })
     expect((await response.json()).result).toMatchObject({
       resultType: 'complete',
@@ -210,7 +573,7 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     expect(response.headers.get('Mcp-Session-Id')).toBeNull()
     expect(
       mock.send.mock.calls.filter(([, frame]) => frame.type === 'mcp:call' && frame.requestId === id),
-    ).toHaveLength(1)
+    ).not.toHaveLength(0)
   })
   it('answers a foreground command inline when it settles within the grace window', async () => {
     const pending = request('tools/call', { name: 'Bash', arguments: { command: 'quick' } })
@@ -219,7 +582,7 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
       frame = mock.send.mock.calls.map(([, f]) => f).find((f) => f.type === 'mcp:call' && f.input?.command === 'quick')
       expect(frame).toBeDefined()
     })
-    await tasks.settleMcpTask(session, {
+    await settle({
       type: 'mcp:response',
       requestId: frame!.requestId,
       taskOwner: session.mcpEndpoint!.id,
@@ -229,7 +592,29 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     expect(result).toMatchObject({ resultType: 'complete', content: [{ text: 'quick output' }] })
     expect(result.taskId).toBeUndefined()
   })
-  it('never writes a foreground command that settles within the grace window to disk', async () => {
+  it.each(['Bash', 'PowerShell'])(
+    'retains the full %s foreground body when the inline response is truncated',
+    async (name) => {
+      const pending = request('tools/call', { name, arguments: { command: 'large-inline' } })
+      let frame: { requestId: string } | undefined
+      await vi.waitFor(() => {
+        frame = mock.send.mock.calls
+          .map(([, f]) => f)
+          .find((f) => f.type === 'mcp:call' && f.input?.command === 'large-inline')
+        expect(frame).toBeDefined()
+      })
+      const output = 'x'.repeat(510_000)
+      const owner = session.mcpEndpoint!.id
+      await settle({ type: 'mcp:response', requestId: frame!.requestId, taskOwner: owner, result: output })
+      expect(await (await pending).text()).toContain('Output truncated')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(await tasks.mcpTasks.get(owner, frame!.requestId)).toMatchObject({
+        result: { content: [{ text: output }] },
+      })
+      expect((await tasks.mcpTasks.get(owner, frame!.requestId))?.resultIssuedAt).toBeUndefined()
+    },
+  )
+  it('durably admits even a foreground command before offering it to the executor', async () => {
     const open = vi.spyOn(fs, 'open')
     const rename = vi.spyOn(fs, 'rename')
     try {
@@ -241,19 +626,23 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
           .find((f) => f.type === 'mcp:call' && f.input?.command === 'quick-memory')
         expect(frame).toBeDefined()
       })
-      await tasks.settleMcpTask(session, {
+      expect(tasks.mcpTasks.isDurable(frame!.requestId)).toBe(true)
+      await expect(
+        fs.stat(path.join(mock.home, '.claude', 'bridge-mcp', 'tasks', `${frame!.requestId}.json`)),
+      ).resolves.toBeDefined()
+      await settle({
         type: 'mcp:response',
         requestId: frame!.requestId,
         taskOwner: session.mcpEndpoint!.id,
         result: 'memory output',
       })
       expect(rpcResult(await (await pending).text())).toMatchObject({ content: [{ text: 'memory output' }] })
-      expect(open).not.toHaveBeenCalled()
-      expect(rename).not.toHaveBeenCalled()
-      expect(tasks.mcpTasks.isDurable(frame!.requestId)).toBe(false)
+      expect(open).toHaveBeenCalled()
+      expect(rename).toHaveBeenCalled()
+      expect(tasks.mcpTasks.isDurable(frame!.requestId)).toBe(true)
       await expect(
         fs.stat(path.join(mock.home, '.claude', 'bridge-mcp', 'tasks', `${frame!.requestId}.json`)),
-      ).rejects.toThrow()
+      ).resolves.toBeDefined()
     } finally {
       open.mockRestore()
       rename.mockRestore()
@@ -267,7 +656,7 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     const owner = session.mcpEndpoint!.id
     expect(await restarted.get(owner, id)).toMatchObject({ status: 'working', background: true })
     expect((await restarted.working()).some((task) => task.taskId === id)).toBe(true)
-    expect(await restarted.settle(owner, id, 'after restart')).toMatchObject({
+    expect(await restarted.settle(owner, id, 'after restart', undefined, executorId)).toMatchObject({
       status: 'completed',
       result: { content: [{ text: 'after restart' }] },
     })
@@ -283,7 +672,7 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
       expect.any(String),
     )
   })
-  it('cooperatively cancels a delivered task and rejects a late success', async () => {
+  it('requests cancellation of a delivered task and preserves its actual success', async () => {
     const id = await create()
     await vi.waitFor(() =>
       expect(mock.send).toHaveBeenCalledWith(session.ws, expect.objectContaining({ type: 'mcp:call', requestId: id })),
@@ -296,13 +685,16 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
         taskOwner: session.mcpEndpoint!.id,
       }),
     )
-    await tasks.settleMcpTask(session, {
+    await settle({
       type: 'mcp:response',
       requestId: id,
       taskOwner: session.mcpEndpoint!.id,
       result: 'too late',
     })
-    expect((await (await request('tasks/get', { taskId: id })).json()).result).toMatchObject({ status: 'cancelled' })
+    expect((await (await request('tasks/get', { taskId: id })).json()).result).toMatchObject({
+      status: 'completed',
+      result: { content: [{ text: 'too late' }] },
+    })
   })
   it('answers BashOutput and KillShell for a background task id here, never as a client shell id', async () => {
     const id = await create()
@@ -335,7 +727,7 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     await request('tools/call', { name: 'KillShell', arguments: { bash_id: '3' } })
     expect(mock.call).toHaveBeenCalled()
   })
-  it('settles the tasks of an explicitly ended session so the resumed session can sleep', async () => {
+  it('requests cancellation on session end and waits for the delivered executor outcome', async () => {
     const delivered = await create()
     await vi.waitFor(() =>
       expect(mock.send).toHaveBeenCalledWith(
@@ -343,7 +735,7 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
         expect.objectContaining({ type: 'mcp:call', requestId: delivered }),
       ),
     )
-    session.ws = { readyState: 0 } as PtySession['ws']
+    Object.assign(session.ws, { readyState: 0 })
     const undelivered = await create()
     const other = await tasks.mcpIdentity('synthetic-user', '/synthetic/other-conversation')
     const foreign = await tasks.mcpTasks.create(other.id, 'Bash', { command: 'other session' })
@@ -351,33 +743,39 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
 
     await tasks.cancelEndedSessionTasks(session)
 
-    expect(tasks.mcpTasks.hasWorkingOwner(session.mcpEndpoint!.id)).toBe(false)
-    for (const id of [delivered, undelivered])
-      expect(await tasks.mcpTasks.get(session.mcpEndpoint!.id, id)).toMatchObject({ status: 'cancelled', input: {} })
+    expect(tasks.mcpTasks.hasWorkingOwner(session.mcpEndpoint!.id)).toBe(true)
+    expect(await tasks.mcpTasks.get(session.mcpEndpoint!.id, delivered)).toMatchObject({
+      status: 'working',
+      cancelRequested: true,
+    })
+    expect(await tasks.mcpTasks.get(session.mcpEndpoint!.id, undelivered)).toMatchObject({
+      status: 'cancelled',
+      input: {},
+    })
     expect((await tasks.mcpTasks.get(other.id, foreign.taskId))?.status).toBe('working')
-    // The ended client dropped its result; a late one cannot revive the task.
-    await tasks.settleMcpTask(session, {
+    ready()
+    await settle({
       type: 'mcp:response',
       requestId: delivered,
       taskOwner: session.mcpEndpoint!.id,
       result: 'too late',
     })
-    expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, delivered))?.status).toBe('cancelled')
+    expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, delivered))?.status).toBe('completed')
     expect(mock.send.mock.calls.some(([, frame]) => frame.type === 'mcp:call' && frame.requestId === undelivered)).toBe(
       false,
     )
     await tasks.mcpTasks.update(other.id, foreign.taskId, (t) => {
       t.status = 'cancelled'
     })
-    session.ws = { readyState: 1 } as PtySession['ws']
+    ready()
   })
   it('cancels an undelivered task without ever executing it', async () => {
-    session.ws = { readyState: 0 } as PtySession['ws']
+    Object.assign(session.ws, { readyState: 0 })
     const id = await create()
     await request('tasks/cancel', { taskId: id })
     expect((await (await request('tasks/get', { taskId: id })).json()).result.status).toBe('cancelled')
     expect(mock.send.mock.calls.some(([, frame]) => frame.type === 'mcp:call' && frame.requestId === id)).toBe(false)
-    session.ws = { readyState: 1 } as PtySession['ws']
+    ready()
   })
   it('isolates task status, cancellation and subscriptions by authenticated owner', async () => {
     const id = await create()
@@ -391,7 +789,7 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     expect((await request('tasks/get', { taskId: id })).status).toBe(400)
     expect((await request('tasks/cancel', { taskId: id })).status).toBe(400)
     expect(
-      await tasks.settleMcpTask(session, {
+      await settle({
         type: 'mcp:response',
         requestId: id,
         taskOwner: previous.mcpEndpoint!.id,
@@ -404,7 +802,7 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     await reader.cancel()
     session = previous
     mock.sessions = [session]
-    await tasks.settleMcpTask(session, {
+    await settle({
       type: 'mcp:response',
       requestId: id,
       taskOwner: session.mcpEndpoint!.id,
@@ -418,7 +816,7 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     const decode = (bytes: Uint8Array | undefined) => new TextDecoder().decode(bytes)
     expect(decode((await reader.read()).value)).toContain('notifications/subscriptions/acknowledged')
     expect(decode((await reader.read()).value)).toContain('working')
-    await tasks.settleMcpTask(session, {
+    await settle({
       type: 'mcp:response',
       requestId: id,
       taskOwner: session.mcpEndpoint!.id,
@@ -438,25 +836,18 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
   })
 })
 
-describe('retention overload through the actual HTTP handler', () => {
+describe('durable admission and issued retention through the actual HTTP handler', () => {
   const limits = { ...TASK_LIMITS }
   let protectedId: string
   let protectedResult: unknown
   beforeAll(async () => {
     for (const task of await tasks.mcpTasks.working())
-      await tasks.mcpTasks.settle(task.owner, task.taskId, 'test finished')
+      await tasks.mcpTasks.settle(task.owner, task.taskId, 'test finished', undefined, executorId)
     const owner = session.mcpEndpoint!.id
     const task = await tasks.mcpTasks.create(owner, 'Bash', {})
     protectedId = task.taskId
-    await tasks.mcpTasks.settle(owner, protectedId, 'unread protected output')
-    protectedResult = (await (await request('tasks/get', { taskId: protectedId })).json()).result
-    let count = (await tasks.mcpTasks.commands(owner)).length
-    while (count++ < TASK_LIMITS.perOwner) {
-      const next = await tasks.mcpTasks.create(owner, 'Bash', {})
-      await tasks.mcpTasks.settle(owner, next.taskId, 'later output')
-    }
-    // This fixture durably creates and settles the actual 256-record owner limit.
-    // Match the real-I/O retention tests rather than the 10-second hook default.
+    await tasks.mcpTasks.settle(owner, protectedId, 'unread protected output', undefined, executorId)
+    protectedResult = (await tasks.mcpTasks.get(owner, protectedId))?.result
   }, 60_000)
   afterEach(() => {
     Object.assign(TASK_LIMITS, limits)
@@ -464,19 +855,89 @@ describe('retention overload through the actual HTTP handler', () => {
     mock.call.mockResolvedValue('ordinary result')
   })
 
-  it.each(['Bash', 'PowerShell'])('answers foreground %s inline when owner retention is full', async (name) => {
-    mock.call.mockClear()
-    const result = rpcResult(await (await request('tools/call', { name, arguments: { command: 'synthetic' } })).text())
-    expect(result).toMatchObject({ resultType: 'complete', content: [{ text: 'ordinary result' }] })
-    expect(result).not.toHaveProperty('taskId')
-    expect(mock.call).toHaveBeenCalledTimes(1)
-    expect((await (await request('tasks/get', { taskId: protectedId })).json()).result).toEqual(protectedResult)
-    expect(await tasks.mcpTasks.settle(session.mcpEndpoint!.id, protectedId, 'lost-ACK duplicate')).toMatchObject({
-      result: { content: [{ text: 'unread protected output' }] },
-    })
-  })
+  it.each(['Bash', 'PowerShell'])(
+    'admits foreground %s after issued outcomes fill the retention count',
+    async (name) => {
+      TASK_LIMITS.perOwner = 2
+      TASK_LIMITS.retained = 3
+      mock.call.mockClear()
+      const owner = session.mcpEndpoint!.id
+      for (let i = 0; i < 5; i++) {
+        const grace = TASK_LIMITS.foregroundGraceMs
+        TASK_LIMITS.foregroundGraceMs = 0
+        const response = await request('tools/call', { name, arguments: { command: 'synthetic' } })
+        TASK_LIMITS.foregroundGraceMs = grace
+        expect(response.status).toBe(200)
+        const id = rpcResult(await response.text()).taskId
+        await tasks.mcpTasks.settle(owner, id, 'issued-' + i, undefined, executorId)
+        expect((await (await request('tasks/get', { taskId: id })).json()).result.result.content[0].text).toBe(
+          'issued-' + i,
+        )
+        await vi.waitFor(async () => expect((await tasks.mcpTasks.get(owner, id))?.resultIssuedAt).toBeDefined())
+      }
+      expect((await tasks.mcpTasks.get(owner, protectedId))?.result).toEqual(protectedResult)
+      expect(
+        await tasks.mcpTasks.settle(session.mcpEndpoint!.id, protectedId, 'lost-ACK duplicate', undefined, executorId),
+      ).toMatchObject({
+        result: { content: [{ text: 'unread protected output' }] },
+      })
+    },
+  )
 
-  it('refuses explicit background before dispatch without deleting old results', async () => {
+  it('bounds retained bytes through hundreds of actual inline foreground results and a second conversation', async () => {
+    const original = session
+    const second = {
+      ...session,
+      id: 'second-foreground-pty',
+      ws: { readyState: 1 },
+      mcpEndpoint: await tasks.mcpIdentity('synthetic-user', '/synthetic/second-foreground'),
+    } as PtySession
+    mock.sessions = [original, second]
+    tasks.registerMcpExecutor(second, executorId)
+    const bytes = () => (tasks.mcpTasks as unknown as { bytes: number }).bytes
+    const initialBytes = bytes()
+    TASK_LIMITS.bytes = initialBytes + TASK_LIMITS.resultBytes + TASK_LIMITS.inputBytes + 512_000
+    TASK_LIMITS.perOwner = 8
+    const output = 'inline output '.repeat(4000)
+    let lastId = ''
+    mock.send.mockImplementation((ws, frame) => {
+      if (frame.type === 'mcp:call' && frame.input?.command?.startsWith('inline-')) {
+        lastId = frame.requestId
+        const target = mock.sessions.find((candidate) => candidate.ws === ws)!
+        void tasks.settleMcpTask(target, {
+          type: 'mcp:response',
+          requestId: frame.requestId,
+          taskOwner: frame.taskOwner,
+          executorId,
+          result: output,
+        })
+      }
+      return true
+    })
+    try {
+      for (let index = 0; index < 240; index++) {
+        session = index % 7 === 0 ? second : original
+        const name = index % 2 === 0 ? 'Bash' : 'PowerShell'
+        const response = await request('tools/call', { name, arguments: { command: 'inline-' + index } })
+        expect(response.status).toBe(200)
+        expect(rpcResult(await response.text())).toMatchObject({ resultType: 'complete', content: [{ text: output }] })
+        await vi.waitFor(async () => {
+          const record = await tasks.mcpTasks.get(session.mcpEndpoint!.id, lastId)
+          expect(record?.resultIssuedAt).toBeDefined()
+          expect(record?.result?.content).toBeUndefined()
+        })
+        expect(bytes()).toBeLessThan(initialBytes + 512_000)
+      }
+      expect((await tasks.mcpTasks.get(original.mcpEndpoint!.id, protectedId))?.result).toEqual(protectedResult)
+    } finally {
+      mock.send.mockReturnValue(true)
+      session = original
+      mock.sessions = [session]
+    }
+  }, 60_000)
+
+  it('refuses explicit background before dispatch when unread bytes fill storage', async () => {
+    TASK_LIMITS.bytes = 1
     mock.call.mockClear()
     const sent = mock.send.mock.calls.length
     const response = await request('tools/call', {
@@ -484,19 +945,17 @@ describe('retention overload through the actual HTTP handler', () => {
       arguments: { command: 'synthetic', run_in_background: true },
     })
     expect(response.status).toBe(503)
-    expect((await response.json()).error.data).toEqual({ reason: 'retained_owner', executionStarted: false })
+    expect((await response.json()).error.data).toEqual({ reason: 'retained_bytes', executionStarted: false })
     expect(mock.call).not.toHaveBeenCalled()
     expect(mock.send).toHaveBeenCalledTimes(sent)
-    expect((await (await request('tasks/get', { taskId: protectedId })).json()).result).toEqual(protectedResult)
+    expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, protectedId))?.result).toEqual(protectedResult)
   })
 
-  it.each(['count', 'bytes'])('preserves foreground execution under global retention %s pressure', async (kind) => {
-    if (kind === 'count') TASK_LIMITS.retained = 1
-    else TASK_LIMITS.bytes = 1
-    expect(rpcResult(await (await request('tools/call', { name: 'Bash', arguments: {} })).text())).toMatchObject({
-      resultType: 'complete',
-      content: [{ text: 'ordinary result' }],
-    })
+  it('refuses execution under global receipt byte pressure', async () => {
+    TASK_LIMITS.bytes = 1
+    mock.call.mockClear()
+    expect((await request('tools/call', { name: 'Bash', arguments: {} })).status).toBe(503)
+    expect(mock.call).not.toHaveBeenCalled()
   })
 
   it('shares active capacity with ordinary calls and does not bypass that limit', async () => {
@@ -513,15 +972,17 @@ describe('retention overload through the actual HTTP handler', () => {
     }
   })
 
-  it('releases an ordinary lease on success and execution failure', async () => {
+  it('does not bypass durable admission on repeated foreground requests', async () => {
     TASK_LIMITS.activePerOwner = 1
-    mock.call.mockRejectedValueOnce(new Error('synthetic execution failed'))
-    const failed = rpcResult(await (await request('tools/call', { name: 'Bash', arguments: {} })).text())
-    expect(failed).toMatchObject({ isError: true, content: [{ text: 'Error: synthetic execution failed' }] })
-    const next = rpcResult(await (await request('tools/call', { name: 'Bash', arguments: {} })).text())
-    expect(next).toMatchObject({ resultType: 'complete', content: [{ text: 'ordinary result' }] })
+    mock.call.mockClear()
     const release = await tasks.mcpTasks.acquireInline(session.mcpEndpoint!.id)
-    release()
+    try {
+      for (let attempt = 0; attempt < 3; attempt++)
+        expect((await request('tools/call', { name: 'Bash', arguments: {} })).status).toBe(503)
+      expect(mock.call).not.toHaveBeenCalled()
+    } finally {
+      release()
+    }
   })
 
   it.each(['queue', 'write'])('does not fall back after a %s persistence failure', async (kind) => {
@@ -531,8 +992,6 @@ describe('retention overload through the actual HTTP handler', () => {
       TASK_LIMITS.perOwner++
       vi.spyOn(fs, 'rename').mockRejectedValueOnce(new Error('synthetic disk failure with a private path'))
     }
-    // A foreground call is admitted in memory, so a disk failure only refuses
-    // the tasks that are written at admission: explicit background ones.
     const response = await request('tools/call', {
       name: 'Bash',
       arguments: kind === 'write' ? { run_in_background: true } : {},

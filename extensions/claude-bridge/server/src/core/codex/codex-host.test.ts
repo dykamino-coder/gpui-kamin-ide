@@ -62,6 +62,51 @@ describe('app-server replaced after an outside sign-in change', () => {
 })
 
 describe('CodexHost routing', () => {
+  it('owns every resume interval through attachment, failure, eviction and exit', async () => {
+    for (const retired of [false, true]) {
+      for (const outcome of ['attach', 'abort', 'evict', 'exit'] as const) {
+        const proc = new FakeCodexProcess()
+        const host = new CodexHost(proc, { maxBufferedThreads: 1, maxBufferedPerThread: 1 })
+        if (retired) host.attach('resume', sink().s)()
+        const admission = host.reserveResume('resume')
+        expect(host.isAttached('resume')).toBe(true)
+        expect(() => host.reserveResume('resume')).toThrow(/already open/)
+        expect(() => host.attach('resume', sink().s)).toThrow(/already open/)
+        for (let i = 0; i < 12; i++) {
+          proc.notify(i === 11 ? 'turn/completed' : 'item/delta', { threadId: 'resume', index: i })
+        }
+        await flush()
+        if (outcome === 'evict') {
+          proc.notify('turn/started', { threadId: 'other' })
+          await flush()
+          expect(() => admission.attach(sink().s)).toThrow(/early history.*evicted/)
+        } else if (outcome === 'abort') {
+          admission.dispose()
+          proc.notify('item/delta', { threadId: 'resume', index: 100 })
+          await flush()
+          const next = host.reserveResume('resume')
+          const result = sink()
+          next.attach(result.s)()
+          expect(result.seen).toEqual([])
+          next.dispose()
+        } else {
+          if (outcome === 'exit') proc.crash({ code: 7, signal: null })
+          const result = sink()
+          const detach = admission.attach(result.s)
+          expect(result.seen.map((f) => f.params.index)).toEqual([0, 11])
+          expect(result.gaps).toEqual([10])
+          expect(result.exits).toEqual(outcome === 'exit' ? [{ code: 7, signal: null }] : [])
+          admission.dispose() // Consumed reservations cannot detach their successor.
+          if (host.alive) expect(host.isAttached('resume')).toBe(true)
+          detach()
+        }
+        admission.dispose()
+        expect(host.isAttached('resume')).toBe(false)
+        await host.close()
+      }
+    }
+  })
+
   it('does not resurrect detached threads after the bounded tombstones fill', async () => {
     const proc = new FakeCodexProcess()
     const host = new CodexHost(proc)

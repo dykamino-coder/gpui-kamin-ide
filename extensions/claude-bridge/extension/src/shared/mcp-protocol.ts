@@ -1,5 +1,7 @@
 // VSIX bridge host → Server
 export type ClientMessage =
+  | { type: 'mcp:executor-ready'; executorId: string }
+  | { type: 'mcp:receipt'; sessionId: string; requestId: string; taskOwner: string; executorId: string; state: 'running' | 'indeterminate' | 'acknowledged' }
   | { type: 'commands:list' }
   | { type: 'commands:clear' }
   | { type: 'commands:stop'; id: string }
@@ -33,6 +35,7 @@ export type ClientMessage =
   | { type: 'session:resize'; cols: number; rows: number }
   | {
       type: 'mcp:response'
+      executorId?: string
       taskOwner?: string
       sessionId?: string
       requestId: string
@@ -42,6 +45,7 @@ export type ClientMessage =
     }
   | {
       type: 'mcp:denied'
+      executorId?: string
       taskOwner?: string
       sessionId?: string
       requestId: string
@@ -124,8 +128,12 @@ export type ServerMessage =
   | { type: 'commands:output'; id: string; output: string }
   | { type: 'commands:stop-shell'; id: string; owner: string }
   | { type: 'mcp:cancel'; requestId: string; taskOwner?: string }
+  | { type: 'mcp:task-status'; requestId: string; taskOwner: string; executorId: string; cancelRequested?: boolean }
+  | { type: 'mcp:receipt-ack'; sessionId: string; requestId: string; taskOwner: string; executorId: string }
   | {
       type: 'mcp:result-ack'
+      taskOwner?: string
+      executorId?: string
       sessionId: string
       requestId: string
       accepted: boolean
@@ -154,6 +162,8 @@ export type ServerMessage =
   | { type: 'session:error'; error: string; fatal?: boolean; configurationRejected?: boolean }
   | {
       type: 'mcp:call'
+      executorId?: string
+      cancelRequested?: boolean
       taskDeadlineMs?: number
       taskOwner?: string
       requestId: string

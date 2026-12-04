@@ -34,6 +34,37 @@ async function started(
 }
 
 describe('CodexAgentSession', () => {
+  it('delivers notifications during repeated warm resumes and releases failed admissions', async () => {
+    for (const running of [false, true]) {
+      let fail = true
+      const { proc, host } = setup({
+        'thread/resume': () => {
+          if (fail) throw new Error('resume unavailable')
+          proc.notify('turn/started', { threadId: 't1', turn: { id: 'resumed' } })
+          if (!running)
+            proc.notify('turn/completed', {
+              threadId: 't1',
+              turn: { id: 'resumed', status: 'completed' },
+            })
+          return thread('t1')
+        },
+      })
+      host.attach('t1', { onNotification() {}, onGap() {}, onExit() {} })()
+      await expect(CodexAgentSession.start({ host, cwd: '/w', resumeThreadId: 't1' })).rejects.toThrow(
+        'resume unavailable',
+      )
+      expect(host.isAttached('t1')).toBe(false)
+      fail = false
+      const session = await CodexAgentSession.start({ host, cwd: '/w', resumeThreadId: 't1' })
+      expect(session.running).toBe(running)
+      const events: AgentEvent[] = []
+      session.events.subscribe((e) => events.push(e))
+      expect(events.some((e) => e.kind === 'turn.started')).toBe(true)
+      expect(events.some((e) => e.kind === 'turn.completed')).toBe(!running)
+      await host.close()
+    }
+  })
+
   it('preserves the latest running state across arbitrary pre-attachment turn boundaries', async () => {
     let seed = 123
     const random = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32

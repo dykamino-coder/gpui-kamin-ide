@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { AgentEvent } from '../../shared/agent-events'
 import { GATE_TRACE, loadTrace, notifications, threadByPrompt } from './fixtures/load'
 import { CodexEventNormalizer } from './normalize'
-import { CODEX_PROTOCOL_VERSION } from './protocol'
 
 const trace = loadTrace(GATE_TRACE)
 const threads = threadByPrompt(trace)
@@ -22,7 +21,7 @@ const item = (completed: boolean, item: Record<string, unknown>) =>
     { threadId: 't', turnId: 'u', item, [completed ? 'completedAtMs' : 'startedAtMs']: 5 },
   ] as const
 
-describe(`CodexEventNormalizer on the recorded ${CODEX_PROTOCOL_VERSION} gate trace`, () => {
+describe(`CodexEventNormalizer on the recorded ${GATE_TRACE} gate trace`, () => {
   it('records a lockdown that starts threads without config warnings', () => {
     // 0.168+ warns on every thread when config.toml still sets the deprecated
     // `features.multi_agent`; the chat would show it as a notice.
@@ -31,7 +30,7 @@ describe(`CodexEventNormalizer on the recorded ${CODEX_PROTOCOL_VERSION} gate tr
     expect(methods).not.toContain('warning')
   })
 
-  it(`replays the root-turn and item lifecycle fields emitted by ${CODEX_PROTOCOL_VERSION}`, () => {
+  it(`replays the root-turn and item lifecycle fields recorded in ${GATE_TRACE}`, () => {
     const frames = notifications(trace)
     const turns = frames.filter((f) => f.method === 'turn/started')
     expect(turns).toHaveLength(3)

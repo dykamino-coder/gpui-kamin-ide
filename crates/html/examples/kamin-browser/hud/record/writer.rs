@@ -5,7 +5,7 @@
 //! the limit a new part starts with the header again and a `cut` line with
 //! the lines and bytes of the older part it deleted, so the freshest half is
 //! never lost (a session is stopped right after the slowdown it shows). The
-//! `end` line is written whatever the limit, at `finish` or when dropped.
+//! `end` bypasses the limit at `finish`; write/flush failures propagate to UI.
 //!
 //! The channel holds at most `QUEUE` lines: when the disk stalls, a line
 //! that finds it full is dropped and counted, never waited for, so neither
@@ -34,17 +34,17 @@ const QUEUE: usize = 4096;
 
 pub struct Writer {
     tx: Option<mpsc::SyncSender<Msg>>,
-    thread: Option<thread::JoinHandle<PathBuf>>,
+    thread: Option<thread::JoinHandle<std::io::Result<PathBuf>>>,
     /// Bytes on disk now, all parts.
     pub bytes: Arc<AtomicU64>,
     /// Lines dropped because the channel was full (or the writer gone).
     pub queue_dropped: Arc<AtomicU64>,
-    /// The first part.
-    pub path: PathBuf,
     /// Lines sent, dropped ones too: the last `seq`.
     sent: Cell<u64>,
     /// Lines wait for room instead of being dropped (the session closes).
     wait: bool,
+    #[cfg(test)]
+    release_on_wait: Option<mpsc::Sender<()>>,
 }
 
 impl Writer {
@@ -63,16 +63,13 @@ impl Writer {
         Ok(())
     }
 
-    /// `spawn` with the thread starting `after` later, as when the disk stalls.
+    /// Drain only when shutdown enters its blocking path, with no timing race.
     #[cfg(test)]
-    pub(super) fn spawn_late(
-        &mut self,
-        parts: Parts,
-        rx: mpsc::Receiver<Msg>,
-        after: std::time::Duration,
-    ) {
+    pub(super) fn spawn_stalled(&mut self, parts: Parts, rx: mpsc::Receiver<Msg>) {
+        let (release, gate) = mpsc::channel();
+        self.release_on_wait = Some(release);
         self.thread = Some(thread::spawn(move || {
-            thread::sleep(after);
+            gate.recv().unwrap();
             parts.run(&rx)
         }));
     }
@@ -87,16 +84,17 @@ impl Writer {
         queue: usize,
     ) -> std::io::Result<(Self, Parts, mpsc::Receiver<Msg>)> {
         let bytes = Arc::new(AtomicU64::new(0));
-        let parts = Parts::open(path.clone(), &header, limit, started, bytes.clone())?;
+        let parts = Parts::open(path, &header, limit, started, bytes.clone())?;
         let (tx, rx) = mpsc::sync_channel(queue);
         let writer = Self {
             tx: Some(tx),
             thread: None,
             bytes,
             queue_dropped: Arc::new(AtomicU64::new(0)),
-            path,
             sent: Cell::new(0),
             wait: false,
+            #[cfg(test)]
+            release_on_wait: None,
         };
         Ok((writer, parts, rx))
     }
@@ -125,21 +123,31 @@ impl Writer {
     /// dropped (the session closes and the writer is joined next).
     pub fn wait_for_room(&mut self) {
         self.wait = true;
+        #[cfg(test)]
+        if let Some(release) = self.release_on_wait.take() {
+            release.send(()).unwrap();
+        }
     }
 
     /// Write the `end` line with `fields` and close; the last part's path.
-    pub fn finish(&mut self, fields: Value) -> PathBuf {
+    pub fn finish(&mut self, mut fields: Value) -> Result<PathBuf, String> {
+        fields["last_seq"] = json!(self.sent.get());
         if let Some(tx) = self.tx.take() {
             let _ = tx.send(Msg::End(fields, self.sent.get()));
         }
-        (self.thread.take())
-            .and_then(|t| t.join().ok())
-            .unwrap_or_else(|| self.path.clone())
+        let thread = self
+            .thread
+            .take()
+            .ok_or("session writer is already closed")?;
+        thread
+            .join()
+            .map_err(|_| "session writer panicked".to_owned())?
+            .map_err(|error| format!("session write/flush failed: {error}"))
     }
 }
 
 impl Drop for Writer {
     fn drop(&mut self) {
-        self.finish(json!({"stopped_by": "drop"}));
+        let _ = self.finish(json!({"stopped_by": "drop"}));
     }
 }

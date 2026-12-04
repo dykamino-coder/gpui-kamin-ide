@@ -27,7 +27,7 @@ import type { PtySession } from '../types/pty'
 const FUTURE = Math.floor(Date.now() / 1000) + 3600
 const WEEK = FUTURE + 5 * 86400
 
-// Shape of a real 2.1.296 status-line payload (trimmed), incl. fields that
+// Status-line payload (trimmed), incl. fields that
 // must NOT leave the container (paths, session id, cost, workspace).
 const PAYLOAD = {
   session_id: 'b62d0f03-424c-4838-9479-67f67002e068',
@@ -37,7 +37,7 @@ const PAYLOAD = {
   effort: { level: 'medium' },
   version: '2.1.296',
   cost: { total_cost_usd: 1.23 },
-  context_window: { used_percentage: 12, context_window_size: 200000 },
+  context_window: { used_percentage: 12, total_input_tokens: 24000, context_window_size: 200000 },
   rate_limits: {
     five_hour: { used_percentage: 7, resets_at: FUTURE },
     seven_day: { used_percentage: 6.5, resets_at: WEEK },
@@ -104,6 +104,31 @@ describe('parseSessionStatus', () => {
 })
 
 describe('status-line script', () => {
+  it.each([
+    { tokens: 24000, size: 200000, expected: 12 },
+    { tokens: 400000, size: 1000000, expected: 40 },
+    { tokens: 0, size: 200000, expected: 0 },
+    { tokens: 200000, size: 200000, expected: 100 },
+    { tokens: undefined, size: 200000, expected: null },
+    { tokens: -1, size: 200000, expected: null },
+    { tokens: 200001, size: 200000, expected: null },
+    { tokens: 1.5, size: 200000, expected: null },
+    { tokens: 24000, size: 0, expected: null },
+    { tokens: 24000, size: undefined, expected: null },
+  ])('uses full-window token units, not the CLI display percentage: %j', ({ tokens, size, expected }) => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-sl-test-'))
+    writeStatusLineScript(tmp)
+    const result = path.join(tmp, STATUSLINE_RESULT_NAME)
+    execFileSync(process.execPath, [path.join(tmp, 'bridge-statusline.cjs'), result], {
+      input: JSON.stringify({
+        ...PAYLOAD,
+        version: '2.1.336',
+        context_window: { used_percentage: 77, total_input_tokens: tokens, context_window_size: size },
+      }),
+    })
+    expect(parseSessionStatus(JSON.parse(fs.readFileSync(result, 'utf8')))?.contextPercent).toBe(expected)
+  })
+
   it('keeps only limits, context, model and effort from the CLI payload', () => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-sl-test-'))
     const setting = writeStatusLineScript(tmp)

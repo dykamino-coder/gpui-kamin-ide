@@ -9,17 +9,167 @@ let directory: string
 let clock: number
 let store: McpTaskStore
 beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   directory = await fs.mkdtemp(path.join(os.tmpdir(), 'kamin-mcp-task-test-'))
   clock = Date.now()
   store = new McpTaskStore(directory, () => clock)
 })
 afterEach(async () => {
+  vi.clearAllTimers()
+  vi.useRealTimers()
   vi.restoreAllMocks()
   if (!path.resolve(directory).startsWith(path.resolve(os.tmpdir()) + path.sep + 'kamin-mcp-task-test-'))
     throw new Error('Unexpected test directory')
   await fs.rm(directory, { recursive: true, force: true })
 })
 describe('durable bounded task lifecycle', () => {
+  it.each(['create', 'inline'] as const)(
+    'rechecks legacy owner recovery against %s admission without an owner reservation',
+    async (admission) => {
+      const limits = { ...TASK_LIMITS }
+      TASK_LIMITS.activePerOwner = 2
+      TASK_LIMITS.active = 20
+      try {
+        const hidden = await store.create('owner', 'Bash', {})
+        await store.create('owner', 'Bash', {})
+        for (const name of await fs.readdir(directory))
+          if (name.startsWith(hidden.taskId) && name.endsWith('.owner')) await fs.unlink(path.join(directory, name))
+        const read = fs.readFile.bind(fs)
+        let blocked = true
+        vi.spyOn(fs, 'readFile').mockImplementation((async (file: any, ...args: any[]) => {
+          if (blocked && String(file).endsWith(hidden.taskId + '.json')) throw new Error('temporary EIO')
+          return (read as any)(file, ...args)
+        }) as any)
+        store = new McpTaskStore(directory, () => clock)
+        const task = admission === 'create' ? await store.create('owner', 'Bash', {}) : undefined
+        const release = admission === 'inline' ? await store.acquireInline('owner') : undefined
+        blocked = false
+        expect(await store.get('owner', hidden.taskId)).toBeUndefined()
+        expect((await store.working()).length).toBe(admission === 'create' ? 2 : 1)
+        if (task) await store.settle('owner', task.taskId, 'done')
+        release?.()
+        expect(await store.get('owner', hidden.taskId)).toMatchObject({ status: 'working' })
+        expect(await store.working()).toHaveLength(2)
+      } finally {
+        Object.assign(TASK_LIMITS, limits)
+      }
+    },
+  )
+  it.each(['working', 'completed'] as const)(
+    'isolates an unreadable %s payload from other owners personal quotas across admission/recovery orders',
+    async (status) => {
+      const limits = { ...TASK_LIMITS }
+      TASK_LIMITS.activePerOwner = 2
+      TASK_LIMITS.active = 20
+      try {
+        const hidden = await store.create('X', 'Bash', {})
+        if (status === 'completed') await store.settle('X', hidden.taskId, 'done')
+        await store.create('Y', 'Bash', {})
+        const read = fs.readFile.bind(fs)
+        let blocked = true
+        vi.spyOn(fs, 'readFile').mockImplementation((async (file: any, ...args: any[]) => {
+          if (blocked && String(file).endsWith(hidden.taskId + '.json')) throw new Error('temporary EIO')
+          return (read as any)(file, ...args)
+        }) as any)
+        for (const admission of ['create', 'inline']) {
+          store = new McpTaskStore(directory, () => clock)
+          if (admission === 'create') {
+            const task = await store.create('Y', 'Bash', {})
+            await expect(store.create('Y', 'Bash', {})).rejects.toMatchObject({ reason: 'active_owner' })
+            await store.settle('Y', task.taskId, 'done')
+          } else {
+            const release = await store.acquireInline('Y')
+            await expect(store.acquireInline('Y')).rejects.toMatchObject({ reason: 'active_owner' })
+            release()
+          }
+        }
+        blocked = false
+        expect(await store.get('X', hidden.taskId)).toMatchObject({ status })
+        expect((await store.working()).filter((task) => task.owner === 'Y')).toHaveLength(1)
+      } finally {
+        Object.assign(TASK_LIMITS, limits)
+      }
+    },
+  )
+  it.each([
+    ['create', 'owner'],
+    ['inline', 'owner'],
+    ['create', 'global'],
+    ['inline', 'global'],
+  ] as const)('reserves unreadable active slots before %s admission at the %s limit', async (admission, limit) => {
+    const limits = { ...TASK_LIMITS }
+    TASK_LIMITS.activePerOwner = 2
+    TASK_LIMITS.active = limit === 'global' ? 2 : 10
+    try {
+      const hidden = await store.create('owner', 'Bash', {})
+      const visible = await store.create('owner', 'Bash', {})
+      const read = fs.readFile.bind(fs)
+      let blocked = true
+      vi.spyOn(fs, 'readFile').mockImplementation((async (file: any, ...args: any[]) => {
+        if (blocked && String(file).endsWith(hidden.taskId + '.json')) throw new Error('temporary EIO')
+        return (read as any)(file, ...args)
+      }) as any)
+      store = new McpTaskStore(directory, () => clock)
+      const owner = limit === 'global' ? 'other' : 'owner'
+      const attempt = () => (admission === 'create' ? store.create(owner, 'Bash', {}) : store.acquireInline(owner))
+      await expect(attempt()).rejects.toThrow()
+      blocked = false
+      expect(await store.working()).toHaveLength(2)
+      await store.settle('owner', visible.taskId, 'done')
+      if (admission === 'create') await expect(store.create('owner', 'Bash', {})).resolves.toBeDefined()
+      else (await store.acquireInline('owner'))()
+    } finally {
+      Object.assign(TASK_LIMITS, limits)
+    }
+  })
+  it.each(['stat', 'readFile'] as const)(
+    'retries %s failures without quarantining valid records',
+    async (operation) => {
+      const unavailable = await store.create('owner', 'Bash', {})
+      const healthy = await store.create('other', 'Bash', {})
+      const original = fs[operation].bind(fs)
+      let blocked = true
+      vi.spyOn(fs, operation).mockImplementation((async (file: any, ...args: any[]) => {
+        if (blocked && String(file).endsWith(unavailable.taskId + '.json')) throw new Error('temporary EIO')
+        return (original as any)(file, ...args)
+      }) as any)
+      store = new McpTaskStore(directory, () => clock)
+      for (let attempt = 0; attempt < 3; attempt++) {
+        expect((await store.working()).map((task) => task.taskId)).toEqual([healthy.taskId])
+        expect(await fs.readdir(directory)).not.toContain(unavailable.taskId + '.json.invalid')
+      }
+      blocked = false
+      expect((await store.working()).map((task) => task.taskId)).toContain(unavailable.taskId)
+      expect(await store.get('owner', unavailable.taskId)).toMatchObject({ status: 'working' })
+    },
+  )
+
+  it.each([false, true])('expiry visibility and quota do not depend on unlink (restart=%s)', async (restart) => {
+    const expired = await store.create('owner', 'Bash', {})
+    await store.settle('owner', expired.taskId, 'done')
+    const original = fs.unlink.bind(fs)
+    vi.spyOn(fs, 'unlink').mockImplementation(async (file) => {
+      if (String(file).endsWith(expired.taskId + '.json')) throw new Error('temporary unlink failure')
+      return original(file)
+    })
+    clock += TASK_LIMITS.ttlMs
+    if (restart) store = new McpTaskStore(directory, () => clock)
+    const retained = TASK_LIMITS.retained
+    try {
+      TASK_LIMITS.retained = 1
+      for (let attempt = 0; attempt < 3; attempt++) {
+        expect(await store.get('owner', expired.taskId)).toBeUndefined()
+        expect(await store.commands('owner')).toEqual([])
+      }
+      expect(await store.create('owner', 'Bash', {})).toMatchObject({ status: 'working' })
+    } finally {
+      TASK_LIMITS.retained = retained
+    }
+    vi.restoreAllMocks()
+    await store.working()
+    expect(await fs.readdir(directory)).not.toContain(expired.taskId + '.json')
+  })
+
   it('loads healthy tasks independently of corrupt neighbours in any order', async () => {
     const healthy = await store.create('owner', 'Bash', {})
     for (const invalid of ['null', '{', JSON.stringify({ ...healthy, input: [] })]) {
@@ -37,6 +187,7 @@ describe('durable bounded task lifecycle', () => {
   })
   it('retries one failed expiry without blocking other records', async () => {
     const expired = await store.create('expired', 'Bash', {})
+    await store.settle('expired', expired.taskId, 'done')
     clock += TASK_LIMITS.ttlMs - 1
     const healthy = await store.create('healthy', 'Bash', {})
     clock += 2
@@ -65,7 +216,7 @@ describe('durable bounded task lifecycle', () => {
     clock += TASK_LIMITS.executionMs + 60_001
     store = new McpTaskStore(directory, () => clock)
     await store.working()
-    expect(store.hasWorkingOwner('owner')).toBe(false)
+    expect(store.hasWorkingOwner('owner')).toBe(true)
     expect(store.hasWorkingOwner('owner-bg')).toBe(true)
     expect(taskDeadline((await store.get('owner-bg', bg.taskId))!)).toBe(taskDeadline(bg))
   })
@@ -97,16 +248,16 @@ describe('durable bounded task lifecycle', () => {
     vi.spyOn(fs, 'rename').mockRejectedValueOnce(new Error('synthetic disk failure'))
     await expect(store.settle('owner', task.taskId, 'done')).rejects.toThrow('disk failure')
     expect((await store.get('owner', task.taskId))?.status).toBe('working')
-    expect(await fs.readdir(directory)).toEqual([task.taskId + '.json'])
+    expect((await fs.readdir(directory)).filter((name) => name.endsWith('.json'))).toEqual([task.taskId + '.json'])
     expect((await store.settle('owner', task.taskId, 'done'))?.status).toBe('completed')
   })
-  it('settles cancellation before a late successful result', async () => {
+  it('preserves the actual successful result after cancellation was requested', async () => {
     const task = await store.create('owner', 'Bash', {})
     await store.update('owner', task.taskId, (t) => {
       t.cancelRequested = true
     })
-    expect((await store.settle('owner', task.taskId, 'late output'))?.status).toBe('cancelled')
-    expect((await store.get('owner', task.taskId))?.result).toBeUndefined()
+    expect((await store.settle('owner', task.taskId, 'late output'))?.status).toBe('completed')
+    expect((await store.get('owner', task.taskId))?.result?.content).toEqual([{ type: 'text', text: 'late output' }])
   })
   it('bounds active admission independently per owner and globally', async () => {
     const initial = await store.create('owner-0', 'Bash', {})
@@ -142,7 +293,7 @@ describe('durable bounded task lifecycle', () => {
     const task = await store.create('owner', 'Bash', {})
     await store.settle('owner', task.taskId, 'x'.repeat(TASK_LIMITS.resultBytes))
     expect((await store.get('owner', task.taskId))?.result).toMatchObject({
-      isError: true,
+      outputTruncated: true,
     })
     clock += TASK_LIMITS.ttlMs
     expect(await store.get('owner', task.taskId)).toBeUndefined()
@@ -178,10 +329,10 @@ describe('bounded retention preserves outcomes without blocking ordinary executi
     return task.taskId
   }
 
-  it('refuses a new durable handle at global capacity but preserves results and permits an ordinary lease', async () => {
+  it('admits a durable handle beyond the count target while preserving unissued results', async () => {
     const ids: string[] = []
     for (let i = 0; i < TASK_LIMITS.retained; i++) ids.push(await settledTask('owner-' + (i % 4)))
-    await expect(store.create('fresh-owner', 'Bash', {})).rejects.toMatchObject({ reason: 'retained_global' })
+    await expect(store.create('fresh-owner', 'Bash', {})).resolves.toHaveProperty('taskId')
     const release = await store.acquireInline('fresh-owner')
     release()
     expect(await store.get('owner-0', ids[0]!)).toMatchObject({
@@ -190,14 +341,12 @@ describe('bounded retention preserves outcomes without blocking ordinary executi
     expect(await store.get('owner-1', ids[1]!)).toMatchObject({
       status: 'completed',
     })
-    expect((await fs.readdir(directory)).length).toBe(TASK_LIMITS.retained)
+    expect((await fs.readdir(directory)).filter((name) => name.endsWith('.json')).length).toBe(TASK_LIMITS.retained + 1)
   }, 60_000)
 
   it('permits ordinary execution when the same owner has a full retained history', async () => {
     for (let i = 0; i < TASK_LIMITS.perOwner; i++) await settledTask('owner')
-    await expect(store.create('owner', 'Bash', {})).rejects.toMatchObject({
-      reason: 'retained_owner',
-    })
+    await expect(store.create('owner', 'Bash', {})).resolves.toHaveProperty('taskId')
     const release = await store.acquireInline('owner')
     release()
   }, 60_000)
@@ -205,7 +354,7 @@ describe('bounded retention preserves outcomes without blocking ordinary executi
   it('permits ordinary execution after restart over a full retained store', async () => {
     for (let i = 0; i < TASK_LIMITS.retained; i++) await settledTask('owner-' + (i % 4))
     store = new McpTaskStore(directory, () => clock)
-    await expect(store.create('fresh-owner', 'Bash', {})).rejects.toMatchObject({ reason: 'retained_global' })
+    await expect(store.create('fresh-owner', 'Bash', {})).resolves.toHaveProperty('taskId')
     const release = await store.acquireInline('fresh-owner')
     release()
   }, 60_000)
@@ -216,7 +365,7 @@ describe('bounded retention preserves outcomes without blocking ordinary executi
       await store.create('busy-' + Math.floor(i / TASK_LIMITS.activePerOwner), 'Bash', {})
     await expect(store.create('fresh-owner', 'Bash', {})).rejects.toThrow('capacity')
     expect(await store.working()).toHaveLength(TASK_LIMITS.active)
-    expect((await fs.readdir(directory)).length).toBe(TASK_LIMITS.retained)
+    expect((await fs.readdir(directory)).filter((name) => name.endsWith('.json')).length).toBe(TASK_LIMITS.retained)
   }, 60_000)
 
   it('reserves result bytes before execution instead of evicting an unexpired outcome', async () => {

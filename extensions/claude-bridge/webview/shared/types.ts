@@ -18,9 +18,10 @@ export interface SessionUsageWindow {
 export interface SessionUsage {
   windows: SessionUsageWindow[]
   contextPercent: number | null
+  /** Full-window count; null means unavailable, absence means an older snapshot. */
+  contextTokens?: number | null
   contextWindowSize: number | null
-  /** Tokens at which the CLI auto-compacts (server auto-compact.ts); the
-   *  context meter's 100%. Older servers omit it. */
+  /** Tokens at which the CLI auto-compacts, separate from the CTX denominator. */
   autoCompactAt?: number | null
   model: string | null
   effort: string | null
