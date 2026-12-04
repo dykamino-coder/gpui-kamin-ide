@@ -16,8 +16,8 @@ const footer = (extra: Partial<PromptFooterOptions> = {}) =>
 describe("agy's prompt footer", () => {
   it.each([
     ['cursor in composer', '\x1b[2A\r\x1b[3C', true],
-    ['cursor in footer', '', false],
-    ['cursor in quoted history', '\x1b[4A\r', false],
+    ['complete composer with cursor in footer', '', true],
+    ['complete composer with cursor in history', '\x1b[4A\r', true],
     ['partial footer', '\x1b[2K\r? for shortcuts au\x1b[2A\r\x1b[3C', false],
     ['partial labeled footer', '\x1b[2K\r? for shortcuts plan · G\x1b[2A\r\x1b[3C', false],
     ['partial busy hint with retained model', '\x1b[2K\resc to            Gemini 4 Neon · low\x1b[2A\r\x1b[3C', false],
