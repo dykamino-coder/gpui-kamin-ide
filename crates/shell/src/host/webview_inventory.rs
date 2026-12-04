@@ -15,7 +15,9 @@ pub(super) fn start(mode: &HostMode, data_dir: &Path, cache_dir: &Path, tx: Send
     let cache_dir = cache_dir.to_owned();
     std::thread::spawn(move || {
         let (active, legacy) = owners(&[builtin, data_dir.join("extensions")], &data_dir);
-        super::webview_html::claim_legacy_views(&data_dir, &cache_dir, legacy);
+        if let Some(legacy) = legacy {
+            super::webview_html::claim_legacy_views(&data_dir, &cache_dir, legacy);
+        }
         super::webview_owner::inventory(active, &tx);
     });
 }
@@ -32,7 +34,7 @@ fn json(path: &Path) -> Result<Option<Value>, String> {
 }
 
 type Owners = HashMap<String, (String, String)>;
-fn owners(roots: &[PathBuf], data_dir: &Path) -> (Owners, Owners) {
+fn owners(roots: &[PathBuf], data_dir: &Path) -> (Owners, Option<Owners>) {
     let stored = match json(&data_dir.join("global-state.json")) {
         Ok(Some(value)) if value.is_object() => value,
         Ok(None) => serde_json::json!({}),
@@ -81,11 +83,13 @@ fn owners(roots: &[PathBuf], data_dir: &Path) -> (Owners, Owners) {
     let mut ambiguous = HashSet::new();
     let mut legacy = HashMap::new();
     let mut legacy_ambiguous = HashSet::new();
+    let mut complete = true;
     for root in roots {
         let entries = match std::fs::read_dir(root) {
             Ok(entries) => entries,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => {
+                complete = false;
                 crate::web::startup_log(format!(
                     "[wv:inventory-read-failed] {}: {e}",
                     root.display()
@@ -97,6 +101,7 @@ fn owners(roots: &[PathBuf], data_dir: &Path) -> (Owners, Owners) {
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(e) => {
+                    complete = false;
                     crate::web::startup_log(format!("[wv:inventory-read-failed] {e}"));
                     continue;
                 }
@@ -106,6 +111,7 @@ fn owners(roots: &[PathBuf], data_dir: &Path) -> (Owners, Owners) {
                 Ok(Some(manifest)) => manifest,
                 Ok(None) => continue,
                 Err(e) => {
+                    complete = false;
                     crate::web::startup_log(format!("[wv:inventory-read-failed] {e}"));
                     continue;
                 }
@@ -152,7 +158,7 @@ fn owners(roots: &[PathBuf], data_dir: &Path) -> (Owners, Owners) {
     }
     owners.retain(|id, _| !ambiguous.contains(id));
     legacy.retain(|id, _| !legacy_ambiguous.contains(id));
-    (owners, legacy)
+    (owners, complete.then_some(legacy))
 }
 
 #[cfg(test)]

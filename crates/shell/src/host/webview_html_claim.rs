@@ -23,10 +23,17 @@ pub(super) fn capture_views(data: &Path, cache: &Path, views: HashMap<String, (S
             crate::web::startup_log(format!("[wv:legacy-views] {}: {error}", path.display()));
         }
     }
-    let captured = std::fs::read(&path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_else(|| if existed { HashMap::new() } else { views });
+    let captured = match std::fs::read(&path)
+        .map_err(|error| error.to_string())
+        .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|error| error.to_string()))
+    {
+        Ok(captured) => captured,
+        Err(error) if existed => {
+            crate::web::startup_log(format!("[wv:legacy-views] {}: {error}", path.display()));
+            return;
+        }
+        Err(_) => views,
+    };
     VIEWS
         .lock()
         .unwrap()
@@ -49,38 +56,11 @@ pub(super) fn project(cache: &Path) -> Option<Option<String>> {
 
 pub(super) fn claim_legacy(data: &Path, cache: &Path) {
     let path = data.join("webview-html-legacy-owner.json");
-    let existed = path.exists();
-    let previous = if !existed {
-        // До запуска sidecar: --open-folder ещё не перезаписал workspace.json.
-        let project = std::fs::read(data.join("workspace.json"))
-            .ok()
-            .and_then(|text| serde_json::from_slice::<serde_json::Value>(&text).ok())
-            .and_then(|value| value.get("path").cloned())
-            .filter(|value| value.is_null() || value.is_string());
-        if let Some(project) = &project {
-            let result = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
-                .and_then(|mut file| {
-                    file.write_all(
-                        serde_json::json!({"project":project})
-                            .to_string()
-                            .as_bytes(),
-                    )
-                });
-            if let Err(error) = result {
-                crate::web::startup_log(format!("[wv:legacy-claim] {}: {error}", path.display()));
-            }
-        }
-        project
-    } else {
-        None
-    };
+    // Последняя папка окна не является происхождением отдельно сохранённой страницы.
+    // Принимаем только уже существующее явное свидетельство принадлежности.
     let project = std::fs::read(&path)
         .ok()
         .and_then(|text| serde_json::from_slice::<serde_json::Value>(&text).ok())
-        .or(previous.map(|project| serde_json::json!({"project":project})))
         .and_then(|value| match value.get("project")? {
             serde_json::Value::Null => Some(None),
             serde_json::Value::String(root) => Some(Some(root.clone())),

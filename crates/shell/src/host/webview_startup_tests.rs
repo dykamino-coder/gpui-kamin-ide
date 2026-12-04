@@ -49,6 +49,7 @@ fn host_audit_startup_restores_without_blocking_hydration_and_retries_state() {
             .unwrap();
         let mut ws = tungstenite::accept(stream).unwrap();
         let mut held_restore = None;
+        let mut restore_attempts = 0;
         let mut hydration = std::collections::HashSet::new();
         let mut persisted = 0;
         while !dead.load(Ordering::SeqCst) {
@@ -69,9 +70,13 @@ fn host_audit_startup_restores_without_blocking_hydration_and_retries_state() {
                 continue;
             };
             let _ = seen_tx.send((method.clone(), params.clone()));
-            if method == "kamin:webview:restore" && held_restore.is_none() && hydration.len() < 2 {
-                held_restore = Some(id);
-                continue;
+            let is_restore = method == "kamin:webview:restore";
+            if is_restore {
+                restore_attempts += 1;
+                if restore_attempts == 1 && hydration.len() < 2 {
+                    held_restore = Some(id);
+                    continue;
+                }
             }
             if matches!(
                 method.as_str(),
@@ -91,13 +96,14 @@ fn host_audit_startup_restores_without_blocking_hydration_and_retries_state() {
             }
             let response = RpcFrame::Res {
                 id,
-                ok: !is_state || persisted != 1,
+                ok: (!is_state || persisted != 1) && (!is_restore || restore_attempts != 1),
                 value: Some(if is_state {
                     Value::Bool(persisted >= 3)
                 } else {
                     Value::Null
                 }),
-                error: (is_state && persisted == 1).then(|| "transient persist failure".into()),
+                error: ((is_state && persisted == 1) || (is_restore && restore_attempts == 1))
+                    .then(|| "transient request failure".into()),
             };
             if ws
                 .send(Message::text(serde_json::to_string(&response).unwrap()))

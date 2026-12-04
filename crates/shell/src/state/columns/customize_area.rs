@@ -99,12 +99,14 @@ impl RootView {
                                 // загрузки, что и в панелях: реальные секунды
                                 // и попытки, иначе подписи не появятся вовсе.
                                 let id = self.cz.customize_contrib.clone().unwrap_or_default();
+                                let owner = crate::host::webview_owner::key(&id);
                                 let secs = self
                                     .view_resolve_start
-                                    .get(&id)
+                                    .get(&owner)
                                     .map(|t| t.elapsed().as_secs())
                                     .unwrap_or(0);
-                                let tries = self.view_resolve_tries.get(&id).copied().unwrap_or(0);
+                                let tries =
+                                    self.view_resolve_tries.get(&owner).copied().unwrap_or(0);
                                 div()
                                     .relative()
                                     .size_full()

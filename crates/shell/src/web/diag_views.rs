@@ -60,10 +60,11 @@ pub(crate) fn sample_ui(
     state.views.retain(|id, _| ids.contains(id));
     for id in ids.into_iter().take(64) {
         let view = state.views.entry(id.clone()).or_default();
-        view.alive = alive.contains(&id);
+        let owner = crate::host::webview_owner::key(&id);
+        view.alive = alive.contains(&owner);
         view.html = html.get(&id).copied().unwrap_or(false);
-        view.tries = tries.get(&id).copied().unwrap_or(0);
-        view.resolving = started.get(&id).copied();
+        view.tries = tries.get(&owner).copied().unwrap_or(0);
+        view.resolving = started.get(&owner).copied();
     }
 }
 pub(super) fn report(now: Instant) {

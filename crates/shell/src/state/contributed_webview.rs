@@ -26,28 +26,29 @@ impl RootView {
         // (`ContributedContainerBody.tsx:87`, `hasHtml`). Ждать сообщения ОТ
         // страницы нельзя: обычное contributed-вью нашу шину не дёргает и
         // висело в скелете до «This panel didn't load».
+        let owner = crate::host::webview_owner::key(&d.id);
         let alive =
-            self.webviews_alive.contains(d.id.as_str()) || crate::ui::chat_webview::has_html(&d.id);
+            self.webviews_alive.contains(&owner) || crate::ui::chat_webview::has_html(&d.id);
         // Оригинал (`ContributedContainerBody.tsx:25-28`): backoff
         // 350ms × 1.5 до 3s, до 45 попыток (~2 мин). Плоские 5s давали
         // «Connecting to session…» на полминуты — шесть пустых кругов.
         if !alive {
             self.view_resolve_start
-                .entry(d.id.clone())
+                .entry(owner.clone())
                 .or_insert_with(std::time::Instant::now);
-            let tries = self.view_resolve_tries.get(&d.id).copied().unwrap_or(0);
+            let tries = self.view_resolve_tries.get(&owner).copied().unwrap_or(0);
             if super::loader_schedule::should_retry(
                 tries,
-                self.view_resolve_at.get(&d.id).map(|t| t.elapsed()),
+                self.view_resolve_at.get(&owner).map(|t| t.elapsed()),
             ) {
                 self.view_resolve_at
-                    .insert(d.id.clone(), std::time::Instant::now());
-                self.view_resolve_tries.insert(d.id.clone(), tries + 1);
+                    .insert(owner.clone(), std::time::Instant::now());
+                self.view_resolve_tries.insert(owner.clone(), tries + 1);
                 host_link::resolve_webview(d.id.clone());
             }
         } else {
-            self.view_resolve_tries.remove(&d.id);
-            self.view_resolve_start.remove(&d.id);
+            self.view_resolve_tries.remove(&owner);
+            self.view_resolve_start.remove(&owner);
         }
         // Состояние ожидания для скелета/ошибки: (секунды, попытка,
         // бюджет исчерпан). Пока вью жив — None, тело рисует вебвью.
@@ -56,10 +57,10 @@ impl RootView {
         } else {
             let secs = self
                 .view_resolve_start
-                .get(&d.id)
+                .get(&owner)
                 .map(|t| t.elapsed().as_secs())
                 .unwrap_or(0);
-            let tries = self.view_resolve_tries.get(&d.id).copied().unwrap_or(0);
+            let tries = self.view_resolve_tries.get(&owner).copied().unwrap_or(0);
             Some((secs, tries, tries >= 45))
         };
         // Шторка переключения чата: грейс → 1.0 → фейд 140 мс → снята.
@@ -88,10 +89,10 @@ impl RootView {
         const LOAD_WATCHDOG_MS: u128 = 20_000;
         let mut stalled = false;
         let cover = if crate::ui::chat_webview::has_html(&d.id) {
-            let pinged = self.webviews_alive.contains(d.id.as_str());
+            let pinged = self.webviews_alive.contains(&owner);
             let e = self
                 .webview_cover
-                .entry(d.id.clone())
+                .entry(owner.clone())
                 .or_insert_with(|| (std::time::Instant::now(), None));
             if e.1.is_none() && (pinged || e.0.elapsed().as_millis() >= READY_FALLBACK_MS) {
                 e.1 = Some(std::time::Instant::now());

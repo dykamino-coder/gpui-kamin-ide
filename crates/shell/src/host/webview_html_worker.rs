@@ -25,6 +25,19 @@ fn cancels(new: &Job, old: &Job) -> bool {
     }
 }
 
+fn enqueue(pending: &mut Vec<Job>, job: Job) {
+    pending.retain(|old| {
+        !cancels(&job, old)
+            && match (&job, old) {
+                (Job::Load(id, ..), Job::Load(key, ..)) | (Job::Save(id), Job::Save(key)) => {
+                    id != key
+                }
+                _ => true,
+            }
+    });
+    pending.push(job);
+}
+
 fn blocks(failed: &Job, next: &Job) -> bool {
     if let Job::ForgetOwner(owner) = failed {
         return match next {
@@ -43,6 +56,7 @@ pub(super) struct Queue {
     wake: mpsc::SyncSender<()>,
     stopping: Arc<AtomicBool>,
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
+    completed: Mutex<mpsc::Receiver<()>>,
 }
 
 impl Queue {
@@ -57,16 +71,7 @@ impl Queue {
         if self.stopping.load(Ordering::Acquire) {
             return Err("[wv:html-worker-stopped] HTML queue is closing".into());
         }
-        pending.retain(|old| {
-            !cancels(&job, old)
-                && match (&job, old) {
-                    (Job::Load(id, ..), Job::Load(key, ..)) | (Job::Save(id), Job::Save(key)) => {
-                        id != key
-                    }
-                    _ => true,
-                }
-        });
-        pending.push(job);
+        enqueue(&mut pending, job);
         drop(pending);
         match self.wake.try_send(()) {
             Ok(()) | Err(mpsc::TrySendError::Full(())) => Ok(()),
@@ -77,12 +82,24 @@ impl Queue {
     }
 
     pub(super) fn shutdown(&self) {
+        self.shutdown_with_timeout(Duration::from_secs(5));
+    }
+
+    fn shutdown_with_timeout(&self, timeout: Duration) {
         // Приём и закрытие сериализованы: уже принятое задание попадёт в drain.
         let pending = self.pending.lock().unwrap();
         self.stopping.store(true, Ordering::Release);
         drop(pending);
         let _ = self.wake.try_send(());
         if let Some(thread) = self.thread.lock().unwrap().take() {
+            if self.completed.lock().unwrap().recv_timeout(timeout)
+                == Err(mpsc::RecvTimeoutError::Timeout)
+            {
+                crate::web::startup_log(
+                    "[wv:html-flush-timeout] worker detached; pending HTML may not be saved".into(),
+                );
+                return;
+            }
             if thread.join().is_err() {
                 crate::web::startup_log(
                     "[wv:html-worker-panicked] pending HTML not flushed".to_owned(),
@@ -124,7 +141,10 @@ pub(super) fn start_worker(worker: Arc<HtmlCache>) -> Queue {
     let stopping = Arc::new(AtomicBool::new(false));
     let stop = stopping.clone();
     let (wake, rx) = mpsc::sync_channel(1);
+    let (done, completed) = mpsc::channel::<()>();
     let thread = std::thread::spawn(move || {
+        // Disconnect also signals panic/early return; shutdown never waits on a blocked syscall.
+        let _completed = done;
         let mut deadline = None;
         loop {
             match rx.recv_timeout(Duration::from_millis(200)) {
@@ -150,8 +170,9 @@ pub(super) fn start_worker(worker: Arc<HtmlCache>) -> Queue {
             }
             let mut pending = work.lock().unwrap();
             // Новый Forget отменяет и ещё не выполненный retry того же полного key.
-            retries.retain(|old| !pending.iter().any(|new| cancels(new, old)));
-            retries.append(&mut *pending);
+            for job in std::mem::take(&mut *pending) {
+                enqueue(&mut retries, job);
+            }
             *pending = retries;
             if stop.load(Ordering::Acquire) {
                 if pending.is_empty() {
@@ -172,5 +193,10 @@ pub(super) fn start_worker(worker: Arc<HtmlCache>) -> Queue {
         wake,
         stopping,
         thread: Mutex::new(Some(thread)),
+        completed: Mutex::new(completed),
     }
 }
+
+#[cfg(test)]
+#[path = "webview_html_worker_tests.rs"]
+mod tests;

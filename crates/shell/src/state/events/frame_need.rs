@@ -18,7 +18,10 @@ pub(super) fn needs_frame(event: &ShellEvent, alive: &HashSet<String>) -> bool {
         // меняет только первый: с вью снимается обложка загрузки. Иначе
         // простаивающее окно перерисовывалось целиком на каждое сообщение
         // страницы (INC-2026-0064).
-        ShellEvent::Term(TermEvent::WebviewAlive(id)) => !alive.contains(id),
+        ShellEvent::Term(TermEvent::WebviewAlive(id)) => {
+            crate::host::webview_owner::active(id)
+                && !alive.contains(&crate::host::webview_owner::key(id))
+        }
         _ => !matches!(
             event,
             // Насос терминала сам будит грид; событие состояния не меняет.

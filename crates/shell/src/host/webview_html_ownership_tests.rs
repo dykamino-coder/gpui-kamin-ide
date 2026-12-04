@@ -103,7 +103,11 @@ fn host_audit_readable_legacy_survives_failed_migration_and_is_project_owned() {
     let cache = fixture("readonly-migration");
     let data = cache.root.join("data");
     std::fs::create_dir_all(&data).unwrap();
-    std::fs::write(data.join("workspace.json"), r#"{"path":"A"}"#).unwrap();
+    std::fs::write(
+        data.join("webview-html-legacy-owner.json"),
+        r#"{"project":"A"}"#,
+    )
+    .unwrap();
     claim_legacy(&data, &cache.root);
     claim::capture_views(
         &data,
@@ -134,7 +138,11 @@ fn host_audit_legacy_delete_uses_captured_extension_owner() {
     let cache = fixture("legacy-owner-delete");
     let data = cache.root.join("data");
     std::fs::create_dir_all(&data).unwrap();
-    std::fs::write(data.join("workspace.json"), r#"{"path":"A"}"#).unwrap();
+    std::fs::write(
+        data.join("webview-html-legacy-owner.json"),
+        r#"{"project":"A"}"#,
+    )
+    .unwrap();
     claim_legacy(&data, &cache.root);
     claim::capture_views(
         &data,
@@ -157,5 +165,59 @@ fn host_audit_legacy_delete_uses_captured_extension_owner() {
     assert!(
         !legacy.exists(),
         "owner uninstall must clear its legacy snapshot even in another project"
+    );
+}
+
+#[test]
+fn host_audit_r7_a2_last_workspace_cannot_claim_unowned_html() {
+    let cache = fixture("unknown-project");
+    let data = cache.root.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("workspace.json"), r#"{"path":"B"}"#).unwrap();
+    let legacy = cache.root.join("webview-html/form.html");
+    std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+    std::fs::write(&legacy, "A-private").unwrap();
+    claim_legacy(&data, &cache.root);
+    claim::capture_views(
+        &data,
+        &cache.root,
+        [("form".into(), ("owner".into(), "/owner".into()))].into(),
+    );
+    assert_eq!(cache.read_html(&key("owner", "B"), "/owner").unwrap(), None);
+    assert_eq!(std::fs::read_to_string(&legacy).unwrap(), "A-private");
+    assert!(!data.join("webview-html-legacy-owner.json").exists());
+    assert!(!cache.path(&key("owner", "B"), "/owner").exists());
+}
+
+#[test]
+fn host_audit_r7_b4_corrupt_current_snapshot_does_not_hide_readable_source() {
+    let cache = fixture("corrupt-current");
+    let data = cache.root.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(
+        data.join("webview-html-legacy-owner.json"),
+        r#"{"project":"A"}"#,
+    )
+    .unwrap();
+    claim_legacy(&data, &cache.root);
+    claim::capture_views(
+        &data,
+        &cache.root,
+        [("form".into(), ("owner".into(), "/owner".into()))].into(),
+    );
+    let legacy = cache.root.join("webview-html/form.html");
+    std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+    std::fs::write(&legacy, "readable legacy").unwrap();
+    for id in [key("owner", "A"), "form".into()] {
+        let path = cache.path(&id, "/owner");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "{broken").unwrap();
+    }
+    assert_eq!(
+        cache
+            .read_html(&key("owner", "A"), "/owner")
+            .unwrap()
+            .as_deref(),
+        Some("readable legacy")
     );
 }

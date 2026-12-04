@@ -33,7 +33,7 @@ struct Ownership {
 static OWNERS: LazyLock<Mutex<Ownership>> = LazyLock::new(Default::default);
 
 pub(crate) fn key(id: &str) -> String {
-    if ViewOwnerKey::parse(id).is_some() || id.starts_with("webview-") {
+    if ViewOwnerKey::parse(id).is_some() {
         return id.into();
     }
     let owner = OWNERS.lock().unwrap();
@@ -58,7 +58,7 @@ pub(crate) fn active(key: &str) -> bool {
 }
 
 /// Только доверенное событие host/inventory устанавливает владельца, не IPC страницы.
-pub(super) fn identity(payload: &Value) -> Option<String> {
+pub(super) fn identity(payload: &Value, registration: bool) -> Option<String> {
     let id = payload.get("id")?.as_str()?;
     let provider = payload.get("provider")?.as_str()?;
     let extension = payload.get("extensionId")?.as_str()?;
@@ -72,11 +72,7 @@ pub(super) fn identity(payload: &Value) -> Option<String> {
     if owner.project.as_ref() != Some(&project) {
         return None;
     }
-    if owner
-        .descriptors
-        .get(id)
-        .is_some_and(|known| known != &(extension.into(), provider.into()))
-    {
+    if !registration && owner.descriptors.get(id) != Some(&(extension.into(), provider.into())) {
         return None;
     }
     owner
@@ -92,7 +88,7 @@ pub(super) fn inventory(descriptors: HashMap<String, (String, String)>, tx: &Sen
 }
 
 pub(super) fn workspace(root: Option<String>, tx: &Sender<ShellEvent>) {
-    let old = {
+    {
         let mut owner = OWNERS.lock().unwrap();
         if owner.project.as_ref() == Some(&root) {
             return;
@@ -111,17 +107,16 @@ pub(super) fn workspace(root: Option<String>, tx: &Sender<ShellEvent>) {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
+        for key in old {
+            crate::host_link::view_resolution()
+                .lock()
+                .unwrap()
+                .forget(&key);
+            // Событие несёт прежний key: поздний forget не удаляет страницу нового проекта.
+            let _ = tx.try_send(ShellEvent::Term(TermEvent::WebviewForgotten(key)));
+        }
         owner.project = Some(root);
-        old
     };
-    for key in old {
-        crate::host_link::view_resolution()
-            .lock()
-            .unwrap()
-            .forget(&key);
-        // Событие несёт прежний key: поздний forget не удаляет страницу нового проекта.
-        let _ = tx.try_send(ShellEvent::Term(TermEvent::WebviewForgotten(key)));
-    }
     refresh(tx);
     request_active();
 }

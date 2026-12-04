@@ -145,7 +145,9 @@ pub(super) fn handle(tx: &Sender<ShellEvent>, channel: &str, payload: &Value) ->
     if !super::connect::webview_known(id) {
         return true;
     }
-    let Some(key) = super::webview_owner::identity(payload) else {
+    let Some(key) =
+        super::webview_owner::identity(payload, channel == "kamin:webviewView:identity")
+    else {
         return true;
     };
     let id = key.as_str();

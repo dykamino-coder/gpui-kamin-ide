@@ -63,8 +63,8 @@ impl HtmlCache {
 
     pub(super) fn read_html(&self, id: &str, provider: &str) -> Result<Option<String>, String> {
         let path = self.path(id, provider);
-        if path.exists() {
-            return read_snapshot(&path).map(Some);
+        if let Some(html) = candidate(&path, false, id) {
+            return Ok(Some(html));
         }
         let owner = crate::host::webview_owner::ViewOwnerKey::parse(id);
         if owner
@@ -78,33 +78,27 @@ impl HtmlCache {
             self.root.join("webview-html-v3"),
             &format!("{provider}\0{short}"),
         );
-        let previous = v2_files(&self.root.join("webview-html-v2"), provider, short)
+        let mut previous = v2_files(&self.root.join("webview-html-v2"), provider, short)
             .unwrap_or_else(|error| {
                 crate::web::startup_log(format!("[wv:migration-scan] {error}"));
                 Vec::new()
-            })
+            });
+        previous.sort_by_key(|p| {
+            std::cmp::Reverse(std::fs::metadata(p).and_then(|m| m.modified()).ok())
+        });
+        let mut sources = vec![(v3, false)];
+        sources.extend(previous.into_iter().map(|p| (p, false)));
+        if owner
+            .as_ref()
+            .is_none_or(|key| super::claim::permits_view(&self.root, key))
+        {
+            sources.extend(self.legacy_path(short).map(|p| (p, true)));
+        }
+        let Some((source, html)) = sources
             .into_iter()
-            .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
-        let source = if v3.is_file() { Some(v3) } else { previous };
-        let (source, html) = if let Some(source) = source {
-            let html = read_snapshot(&source)?;
-            (source, html)
-        } else {
-            if owner
-                .as_ref()
-                .is_some_and(|key| !super::claim::permits_view(&self.root, key))
-            {
-                return Ok(None);
-            }
-            let Some(legacy) = self.legacy_path(short) else {
-                return Ok(None);
-            };
-            let html = match std::fs::read_to_string(&legacy) {
-                Ok(html) => html,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-                Err(e) => return Err(format!("legacy {}: {e}", legacy.display())),
-            };
-            (legacy, legacy_document(short, &html).to_owned())
+            .find_map(|(source, raw)| candidate(&source, raw, short).map(|html| (source, html)))
+        else {
+            return Ok(None);
         };
         // Читаемая страница не зависит от права записи нового формата.
         let tmp = path.with_extension("migration.tmp");
@@ -176,6 +170,25 @@ impl HtmlCache {
             Ok(())
         } else {
             Err(errors.join("; "))
+        }
+    }
+}
+
+fn candidate(path: &Path, raw: bool, id: &str) -> Option<String> {
+    let result = if raw {
+        std::fs::read_to_string(path)
+            .map(|html| legacy_document(id, &html).to_owned())
+            .map_err(|error| error.to_string())
+    } else {
+        read_snapshot(path)
+    };
+    match result {
+        Ok(html) => Some(html),
+        Err(error) => {
+            if path.exists() {
+                crate::web::startup_log(format!("[wv:migration-read] {}: {error}", path.display()));
+            }
+            None
         }
     }
 }

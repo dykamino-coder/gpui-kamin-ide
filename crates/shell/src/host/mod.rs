@@ -43,6 +43,8 @@ pub mod ws_events;
 #[cfg(test)]
 mod webview_owner_tests;
 #[cfg(test)]
+mod webview_revision_tests;
+#[cfg(test)]
 mod webview_startup_tests;
 #[cfg(test)]
 mod webview_workspace_connection_tests;
