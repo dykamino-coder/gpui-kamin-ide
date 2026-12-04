@@ -8,11 +8,11 @@ import { optimisticSubmission } from '../signals/submissions'
 
 /** Ship `message` to `tabId`'s PTY.
  *
- *  The server owns Ctrl+U → paste → Enter as one serialized transaction. The
+ *  The server owns Ctrl+U → paste → submit key as one serialized transaction. The
  *  webview sends one semantic frame so maintenance cannot occupy the prompt
  *  between separate clear and submit frames. `promptReady` still flips
  *  optimistically so Send becomes Stop without waiting for the server. */
-export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message: string): void {
+export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message: string, steer = false): void {
   // Every prompt needs an identity, including before capabilities arrive: a
   // local refusal must remove exactly its optimistic row. Native CLI delivery
   // already reports receipts/fallback with this same ID.
@@ -26,4 +26,5 @@ export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message:
   tabPromptReady.value = next
 
   bridge.submitText(tabId, message, submissionId)
+  if (steer) bridge.submissionAction(tabId, submissionId, 'steer')
 }

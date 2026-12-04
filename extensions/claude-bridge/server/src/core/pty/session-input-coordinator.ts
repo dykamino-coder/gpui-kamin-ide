@@ -1,4 +1,5 @@
 import type { PtySession } from './types'
+import type { InputSurface } from './terminal-input-screen'
 import type { PrepareSubmission } from './cli-submissions'
 import { recordSkillsMaintenance } from '../sync/skills-reload-telemetry'
 import type { ReloadReason, SkillsReloadContext, SkillsReloadEvent } from '../sync/skills-reload-telemetry'
@@ -20,8 +21,10 @@ interface QueuedSubmission {
   submitReason?: ReloadReason
   /** A user message's outcome: true once Enter reached the CLI, false when it
    *  was dropped before that (Ctrl+C, a failed preparation, teardown). */
-  written?: (sent: boolean) => void
+  written?: (sent: boolean, boundary?: InputSurface) => void
   prepare?: PrepareSubmission
+  /** A driver's native immediate-submit key; normal messages use Enter. */
+  submitKey?: string
   /** Recheck the driver's screen immediately before each owned PTY write. */
   guard?: () => boolean
 }
@@ -101,6 +104,28 @@ export type PreparationOutcome = 'done' | 'again' | 'drop'
 export type Preparation = (control: PreparationControl) => Promise<PreparationOutcome>
 
 const sessionInputStates = new WeakMap<PtySession, SessionInputState>()
+const inputSurfaces = new WeakMap<PtySession, InputSurface>()
+
+/** A native panel owns both physical input and semantic/mod submissions. */
+export function sessionInputPanelOpen(session: PtySession): boolean {
+  return inputSurfaces.get(session)?.kind === 'panel'
+}
+
+/** The rendered owner can withhold an idle hook. Only a freshly returned,
+ * empty editor can discard edit bookkeeping left by a native dialog. */
+export function reconcileSessionInputSurface(session: PtySession, surface: InputSurface): void {
+  const previous = inputSurfaces.get(session)
+  inputSurfaces.set(session, surface)
+  const state = inputState(session)
+  if (surface.returned > (previous?.returned ?? 0) && surface.draft === '' && !state.active) {
+    state.rawInputDirty = false
+    state.rawPasteMode = false
+    state.rawEscape = ''
+    state.rawEscapeNavigating = false
+  }
+  if (surface.kind === 'panel' || surface.kind === 'busy') setSessionPromptReady(session, false)
+}
+
 export interface SessionInputContext {
   ownsComposer: boolean
 }
@@ -398,6 +423,12 @@ function whenInputAllowed(
 
 function startSubmission(session: PtySession, state: SessionInputState, queued: QueuedSubmission): void {
   if (session.state !== 'running') return
+  // A native picker owns all input, including semantic sends. Busy composers
+  // may still accept the CLI's native mid-turn queue.
+  if (sessionInputPanelOpen(session)) {
+    state.queue.unshift(queued)
+    return
+  }
   cancelMaintenanceTimer(state)
   if (queued.prepare) {
     const prepared = queued.prepare()
@@ -410,13 +441,18 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
     }
     queued.text = prepared.text
     const written = queued.written
-    queued.written = (sent) => {
+    queued.written = (sent, boundary) => {
       if (sent) prepared.accepted()
-      written?.(sent)
+      if (boundary) written?.(sent, boundary)
+      else written?.(sent)
     }
     queued.prepare = undefined
   }
 
+  // Clearing or pasting can already paint native command completion. Capture
+  // ownership before any transaction write, not after our own UI appears.
+  const surface = inputSurfaces.get(session)
+  const boundary = surface && { ...surface }
   const active: ActiveSubmission = {
     ...queued,
     ownsComposer: false,
@@ -459,13 +495,14 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
           let submitted = false
           if (session.state === 'running' && sessionInputAllowed(session, active) && active.guard?.() !== false) {
             try {
-              session.pty.write('\r')
+              session.pty.write(active.submitKey ?? '\r')
               active.fired = true
               state.promptReady = false
               submitted = true
               const written = active.written
               active.written = undefined
-              written?.(true)
+              if (boundary) written?.(true, boundary)
+              else written?.(true)
               if (active.kind === 'maintenance' && active.maintenanceKey) {
                 const pending = state.pendingMaintenance.get(active.maintenanceKey)
                 // Enter, rather than a timer or cancellation, commits this revision.
@@ -556,14 +593,15 @@ export function writeCoordinatedInput(session: PtySession, data: string): void {
 export function submitCoordinatedText(
   session: PtySession,
   text: string,
-  written?: (sent: boolean) => void,
+  written?: (sent: boolean, boundary?: InputSurface) => void,
   prepare?: PrepareSubmission,
   guard?: () => boolean,
+  submitKey?: string,
 ): void {
   if (session.state !== 'running') return written?.(false)
   const state = inputState(session)
   cancelMaintenanceTimer(state)
-  const queued: QueuedSubmission = { kind: 'user', text, written, prepare, guard }
+  const queued: QueuedSubmission = { kind: 'user', text, written, prepare, guard, submitKey }
   // A running PTY is not necessarily a CLI that can consume bracketed paste.
   // After its first prompt, retain native mid-turn queuing even while busy.
   if (!state.promptObserved || state.active || state.preparation) {
@@ -657,6 +695,8 @@ function startPreparation(session: PtySession, state: SessionInputState): void {
 
 export function setSessionPromptReady(session: PtySession, promptReady: boolean): void {
   const state = inputState(session)
+  const owner = inputSurfaces.get(session)?.kind
+  if (owner === 'panel' || owner === 'busy') promptReady = false
   state.promptReady = promptReady
   if (promptReady) {
     state.promptObserved = true
@@ -765,6 +805,7 @@ export function getSessionInputSnapshot(session: PtySession): {
 }
 
 export function clearSessionInputState(session: PtySession): void {
+  inputSurfaces.delete(session)
   sessionInputGuards.delete(session)
   const state = sessionInputStates.get(session)
   if (!state) return

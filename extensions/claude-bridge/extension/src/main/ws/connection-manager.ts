@@ -4,7 +4,15 @@ import { humanWindow } from '../../human-window'
 import { randomUUID } from 'node:crypto'
 import { appendStreamingText } from '../../shared/streaming-delta'
 import { ipcMain, type BrowserWindow } from '@kaminide/host-compat'
-import type { AgentEngine, AgentEngineInfo, ConnectionConfig, ConnectionRefusal, ConnectionState, PermissionDecision, SubmissionUpdate } from '../../shared/types'
+import type {
+  AgentEngine,
+  AgentEngineInfo,
+  ConnectionConfig,
+  ConnectionRefusal,
+  ConnectionState,
+  PermissionDecision,
+  SubmissionUpdate,
+} from '../../shared/types'
 import { KNOWN_ENGINES, LEGACY_ENGINE } from '../../shared/types'
 import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
 import { PermissionManager } from '../mcp/permission-manager'
@@ -38,7 +46,12 @@ import { SessionIdleTracker } from './session-idle-tracker'
 import { handleServerMessage } from './handle-server-message'
 import { chatReplayTail, isChatStoredEntry } from '../../shared/chat-stored-entries'
 import { newestInFileOrder } from '../../shared/jsonl-cache-order'
-import { handleHookExecute as runHookExecute, handleMcpCall as runMcpCall, tabWorkingDirectory, type McpCallCtx } from './mcp-call-pipeline'
+import {
+  handleHookExecute as runHookExecute,
+  handleMcpCall as runMcpCall,
+  tabWorkingDirectory,
+  type McpCallCtx,
+} from './mcp-call-pipeline'
 import { lingerForSessionEnd } from './session-end-linger'
 
 import type { TabInfo, WorkspacePermissionMode } from '../../shared/types'
@@ -46,10 +59,19 @@ export type PermissionMode = WorkspacePermissionMode
 
 function workspaceMode(value: unknown): PermissionMode | undefined {
   switch (value) {
-    case 'plan': return 'readOnly'
-    case 'default': case 'auto': return 'ask'
-    case 'ask': case 'readOnly': case 'acceptEdits': case 'dontAsk': case 'bypassPermissions': return value
-    default: return undefined
+    case 'plan':
+      return 'readOnly'
+    case 'default':
+    case 'auto':
+      return 'ask'
+    case 'ask':
+    case 'readOnly':
+    case 'acceptEdits':
+    case 'dontAsk':
+    case 'bypassPermissions':
+      return value
+    default:
+      return undefined
   }
 }
 
@@ -156,19 +178,27 @@ const CONNECTION_AUTHORITY_GENERATION =
 let lastConnectionAuthoritySequence = 0
 
 /** The server's outcome of a conversation deletion. */
-export interface DeletionResult { ok: boolean; error?: string }
+export interface DeletionResult {
+  ok: boolean
+  error?: string
+}
 /** An engine's own cleanup (agy's `conversations clean`) can take a while. */
 const DELETION_TIMEOUT_MS = 60_000
 
 export class ConnectionManager {
   private disposed = false
   private helpSnapshots = new SessionHelpSnapshots()
-  private submissions = new SubmissionHandoff(update => this.window.webContents.send('session:submission', this.tabId, update))
-  private outbox = new ReconnectOutbox(
-    update => this.window.webContents.send('session:submission', this.tabId, update),
-    held => this.returnToComposer(held.id, held.text, EXPIRED_WARNING),
+  private submissions = new SubmissionHandoff((update) =>
+    this.window.webContents.send('session:submission', this.tabId, update),
   )
-  private handoffWait?: { sessionId?: string; finish: (transferable?: string[]) => void }
+  private outbox = new ReconnectOutbox(
+    (update) => this.window.webContents.send('session:submission', this.tabId, update),
+    (held) => this.returnToComposer(held.id, held.text, EXPIRED_WARNING),
+  )
+  private handoffWait?: {
+    sessionId?: string
+    finish: (transferable?: string[]) => void
+  }
   private reconnectAfterHandoff = false
   // Shared cache of the last tree update (all connections share one tree per token)
   static lastTree: unknown[] | null = null
@@ -266,7 +296,10 @@ export class ConnectionManager {
   // `identityNoticeShown` keeps one notice per episode.
   private pendingNewConversation = false
   private identityHold: { pendingId: string | null } | null = null
-  private conversationIdentityRevision: { sessionId: string; revision: number } | null = null
+  private conversationIdentityRevision: {
+    sessionId: string
+    revision: number
+  } | null = null
   private resumeParked = false
   private identityNoticeShown = false
   private reconnectAttempt = 0
@@ -372,7 +405,13 @@ export class ConnectionManager {
    *  the mirror so a later run can prove its copy is still a prefix. */
   private mirrorHead: string | null = null
 
-  constructor(config: ConnectionConfig, window: BrowserWindow, tabId: string, conversationId?: string, restoredPermission?: unknown) {
+  constructor(
+    config: ConnectionConfig,
+    window: BrowserWindow,
+    tabId: string,
+    conversationId?: string,
+    restoredPermission?: unknown,
+  ) {
     if (restoredPermission !== undefined) this.permissionMode = workspaceMode(restoredPermission) ?? 'ask'
     this.config = config
     this.engine = config.engine
@@ -423,13 +462,21 @@ export class ConnectionManager {
     // Any engine whose server session publishes permission modes: only such a
     // session has them (the engine's own are dropped on an engine change).
     if (this.state.status !== 'authenticated' || !sessionId || sessionId !== this.getSessionId()) return
-    if (this.claudePermissions?.available.includes(mode)) this.send({ type: 'session:change-claude-permission-mode', sessionId, mode })
+    if (this.claudePermissions?.available.includes(mode))
+      this.send({
+        type: 'session:change-claude-permission-mode',
+        sessionId,
+        mode,
+      })
   }
 
   changeCodexCollaboration(mode: string, sessionId: string): void {
     // Only an engine with collaboration modes published them for this session.
-    if (sessionId === this.getSessionId() &&
-        this.codexCollaboration && (mode === 'default' || (mode === 'plan' && this.codexCollaboration.available.includes(mode)))) {
+    if (
+      sessionId === this.getSessionId() &&
+      this.codexCollaboration &&
+      (mode === 'default' || (mode === 'plan' && this.codexCollaboration.available.includes(mode)))
+    ) {
       this.send({ type: 'session:codex-collaboration', mode, sessionId })
     }
   }
@@ -644,7 +691,8 @@ export class ConnectionManager {
     // A replacement child has no in-memory Agent projection. A disk cursor
     // alone can return an empty delta and never rebuild the retained panels.
     const needsRespawnHistory = this.stateAuthorityGeneration > 1 && this.cachedJsonlEntries.length === 0
-    const cursor = this.conversationId && !this.pendingNewConversation && !needsRespawnHistory ? await this.getMirrorCursor() : null
+    const cursor =
+      this.conversationId && !this.pendingNewConversation && !needsRespawnHistory ? await this.getMirrorCursor() : null
     // A reconnect may have swapped the socket while we waited — never write to a
     // stale or closed pipe (the current socket runs its own startSession).
     if (this.ws !== sock || sock.readyState !== WebSocket.OPEN) return
@@ -662,7 +710,12 @@ export class ConnectionManager {
       this.sendRaw({
         type: 'session:resume',
         ...(this.lastEffort || this.config.effort ? { effort: this.lastEffort || this.config.effort } : {}),
-        ...(this.prepareHookSnapshot ? { codexHookProtocol: 1 as const, hookSyncFailed: this.hookSyncFailed } : {}),
+        ...(this.prepareHookSnapshot
+          ? {
+              codexHookProtocol: 1 as const,
+              hookSyncFailed: this.hookSyncFailed,
+            }
+          : {}),
         noSpawnOnNotFound: true,
         token: this.config.token,
         conversationId: this.conversationId,
@@ -684,7 +737,12 @@ export class ConnectionManager {
       this.sendRaw({
         type: 'session:create',
         ...(this.lastEffort || this.config.effort ? { effort: this.lastEffort || this.config.effort } : {}),
-        ...(this.prepareHookSnapshot ? { codexHookProtocol: 1 as const, hookSyncFailed: this.hookSyncFailed } : {}),
+        ...(this.prepareHookSnapshot
+          ? {
+              codexHookProtocol: 1 as const,
+              hookSyncFailed: this.hookSyncFailed,
+            }
+          : {}),
         token: this.config.token,
         cwd: this.config.cwd,
         cols: 120,
@@ -840,7 +898,10 @@ export class ConnectionManager {
       this.batcher.clear()
       // An initially empty transcript may never emit a compacted status.
       // Identity adoption is itself the boundary, before deferred B records.
-      this.window.webContents.send('jsonl-status', this.tabId, { status: 'searching', compacted: true })
+      this.window.webContents.send('jsonl-status', this.tabId, {
+        status: 'searching',
+        compacted: true,
+      })
     }
     this.conversationId = id
     this.ensureMirror()
@@ -938,21 +999,36 @@ export class ConnectionManager {
   }
 
   private announceExecutor(): void {
-    if (this.executorAnnouncement || this.state.status !== 'authenticated' || !this.mcpSessionId || !this.mcpTaskOwner) return
+    if (this.executorAnnouncement || this.state.status !== 'authenticated' || !this.mcpSessionId || !this.mcpTaskOwner)
+      return
     const sessionId = this.mcpSessionId
     const socket = this.ws
     const owner = this.mcpTaskOwner
-    this.executorAnnouncement = Promise.resolve().then(() => this.taskExecutor.id()).then(async (executorId) => {
-      if (this.ws === socket && this.mcpSessionId === sessionId && this.state.status === 'authenticated') {
-        this.send({ type: 'mcp:executor-ready', executorId })
-        await this.taskExecutor.reconcile({ owner, sessionId,
-          current: () => this.ws === socket && this.mcpSessionId === sessionId && this.mcpTaskOwner === owner && this.state.status === 'authenticated',
-          send: frame => this.send(frame), deliver: outcome => this.mcpResults.deliver(sessionId, outcome) })
-      }
-    }).catch((error) => {
-      console.warn('[Bridge] MCP executor journal unavailable; heartbeat will retry', error)
-      this.reportMcpDeliveryFailure()
-    }).finally(() => { this.executorAnnouncement = undefined })
+    this.executorAnnouncement = Promise.resolve()
+      .then(() => this.taskExecutor.id())
+      .then(async (executorId) => {
+        if (this.ws === socket && this.mcpSessionId === sessionId && this.state.status === 'authenticated') {
+          this.send({ type: 'mcp:executor-ready', executorId })
+          await this.taskExecutor.reconcile({
+            owner,
+            sessionId,
+            current: () =>
+              this.ws === socket &&
+              this.mcpSessionId === sessionId &&
+              this.mcpTaskOwner === owner &&
+              this.state.status === 'authenticated',
+            send: (frame) => this.send(frame),
+            deliver: (outcome) => this.mcpResults.deliver(sessionId, outcome),
+          })
+        }
+      })
+      .catch((error) => {
+        console.warn('[Bridge] MCP executor journal unavailable; heartbeat will retry', error)
+        this.reportMcpDeliveryFailure()
+      })
+      .finally(() => {
+        this.executorAnnouncement = undefined
+      })
   }
 
   private startHeartbeat(): void {
@@ -1023,8 +1099,11 @@ export class ConnectionManager {
       if (reconnect) this.connect()
     }
     this.handoffWait = { sessionId: this.state.sessionId, finish }
-    try { this.ws.send(JSON.stringify({ type: 'session:end', handoff: true })) }
-    catch { finish() }
+    try {
+      this.ws.send(JSON.stringify({ type: 'session:end', handoff: true }))
+    } catch {
+      finish()
+    }
   }
 
   disconnect(opts: { endSession?: boolean; linger?: boolean } = {}): void {
@@ -1143,7 +1222,11 @@ export class ConnectionManager {
     // An OPEN transport alone does not identify the destination CLI. Never
     // retain a new prompt across resume/identity recovery or session handoff.
     const reject = (): void =>
-      this.returnToComposer(submissionId ?? randomUUID(), text, 'Message not sent: the chat is reconnecting. Your text was returned to the composer.')
+      this.returnToComposer(
+        submissionId ?? randomUUID(),
+        text,
+        'Message not sent: the chat is reconnecting. Your text was returned to the composer.',
+      )
     if (this.identityHold || this.handoffWait) {
       reject()
       return
@@ -1152,7 +1235,13 @@ export class ConnectionManager {
       // The chat's own conversation is reconnecting (server restart, network):
       // the message waits for it, visibly, and goes out once it is back.
       const conversationId = this.conversationId
-      if (submissionId && conversationId && !this.pendingNewConversation && !this.resumeParked && !this.intentionalDisconnect) {
+      if (
+        submissionId &&
+        conversationId &&
+        !this.pendingNewConversation &&
+        !this.resumeParked &&
+        !this.intentionalDisconnect
+      ) {
         this.outbox.hold({ id: submissionId, text, conversationId })
         return
       }
@@ -1160,7 +1249,13 @@ export class ConnectionManager {
       return
     }
     try {
-      this.ws.send(JSON.stringify({ type: 'session:submitText', data: text, submissionId }))
+      this.ws.send(
+        JSON.stringify({
+          type: 'session:submitText',
+          data: text,
+          submissionId,
+        }),
+      )
     } catch {
       reject()
       return
@@ -1171,7 +1266,13 @@ export class ConnectionManager {
   /** Refuse a prompt: the webview puts the text back into the composer and says why. */
   private returnToComposer(id: string, text: string, warning: string): void {
     const update: SubmissionUpdate = {
-      id, text, state: 'cancelled', rejected: true, cancelable: false, retryable: false, warning,
+      id,
+      text,
+      state: 'cancelled',
+      rejected: true,
+      cancelable: false,
+      retryable: false,
+      warning,
     }
     this.submissions.receive(update)
     this.window.webContents.send('session:submission', this.tabId, update)
@@ -1180,20 +1281,45 @@ export class ConnectionManager {
   /** The chat is back: send what waited for it, in order, into the same conversation only. */
   private flushOutbox(): void {
     for (const held of this.outbox.take()) {
-      if (!this.identityHold && this.conversationId === held.conversationId) this.submitText(held.text, held.id)
-      else this.returnToComposer(held.id, held.text, CHANGED_WARNING)
+      if (!this.identityHold && this.conversationId === held.conversationId) {
+        this.submitText(held.text, held.id)
+        if (held.action) this.submissionAction(held.id, held.action)
+      } else this.returnToComposer(held.id, held.text, CHANGED_WARNING)
     }
   }
 
-  submissionAction(id: string, action: 'cancel' | 'push' | 'interrupt' | 'close-dialog' | 'dismiss', dialogEpoch?: string): void {
+  submissionAction(
+    id: string,
+    action: 'cancel' | 'push' | 'interrupt' | 'steer' | 'close-dialog' | 'dismiss',
+    dialogEpoch?: string,
+  ): void {
     if (this.outbox.has(id)) {
+      if (action === 'steer') this.outbox.steer(id)
       // Send now / interrupt cannot run before the chat is back; it is sent then anyway.
       const held = action === 'cancel' ? this.outbox.cancel(id) : undefined
-      if (held) this.window.webContents.send('session:submission', this.tabId, { id, text: held.text, state: 'cancelled', cancelable: false })
+      if (held)
+        this.window.webContents.send('session:submission', this.tabId, {
+          id,
+          text: held.text,
+          state: 'cancelled',
+          cancelable: false,
+        })
       return
     }
-    if (action !== 'close-dialog' && action !== 'dismiss' && this.submissions.action(id, action, this.state.status === 'authenticated', (text, id) => this.submitText(text, id))) return
-    this.send({ type: 'session:submission-action', id, action, ...(dialogEpoch ? { dialogEpoch } : {}) })
+    if (
+      action !== 'close-dialog' &&
+      action !== 'dismiss' &&
+      this.submissions.action(id, action, this.state.status === 'authenticated', (text, id) =>
+        this.submitText(text, id),
+      )
+    )
+      return
+    this.send({
+      type: 'session:submission-action',
+      id,
+      action,
+      ...(dialogEpoch ? { dialogEpoch } : {}),
+    })
   }
 
   resize(cols: number, rows: number): void {
@@ -1236,8 +1362,12 @@ export class ConnectionManager {
     if (call.executorId) return
     this.pendingMcpCalls.delete(requestId)
     this.window.webContents.send('mcp-activity', this.tabId, {
-      requestId, toolName: call.toolName, input: call.input, timestamp: Date.now(),
-      status: 'denied', result: 'MCP call cancelled: session ended',
+      requestId,
+      toolName: call.toolName,
+      input: call.input,
+      timestamp: Date.now(),
+      status: 'denied',
+      result: 'MCP call cancelled: session ended',
     })
   }
 
@@ -1281,12 +1411,18 @@ export class ConnectionManager {
 
   private executor?: McpTaskExecutor
   private get taskExecutor(): McpTaskExecutor {
-    return this.executor ??= new McpTaskExecutor(mcpExecutorJournal())
+    return (this.executor ??= new McpTaskExecutor(mcpExecutorJournal()))
   }
 
-  private async queueMcpResult(outcome: Extract<ClientMessage, { type: 'mcp:response' | 'mcp:denied' }>): Promise<typeof outcome> {
+  private async queueMcpResult(
+    outcome: Extract<ClientMessage, { type: 'mcp:response' | 'mcp:denied' }>,
+  ): Promise<typeof outcome> {
     const call = this.pendingMcpCalls.get(outcome.requestId)
-    outcome = { ...outcome, taskOwner: call?.taskOwner, executorId: call?.executorId }
+    outcome = {
+      ...outcome,
+      taskOwner: call?.taskOwner,
+      executorId: call?.executorId,
+    }
     if (outcome.executorId) outcome = await this.taskExecutor.complete(outcome)
     if (outcome.executorId && (!this.mcpSessionId || outcome.taskOwner !== this.mcpTaskOwner)) return outcome
     if (!this.mcpSessionId) throw new Error('MCP server session ended')
@@ -1320,15 +1456,27 @@ export class ConnectionManager {
   /** Read the authoritative cache without broadcasting a replay to other views.
    * Serialization by the caller detaches the disposable renderer projection. */
   getViewSnapshot(maxRecords = 200): {
-    entries: any[]; streaming: any; status: any
+    entries: any[]
+    streaming: any
+    status: any
     subagents: { agentName: string; agentId: string; entries: any[] }[]
     boundaries: { boundaries: { ts: string }[]; counts: number[] } | null
   } {
     const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords))
-    return { entries: newestInFileOrder(this.cachedJsonlEntries.filter(isChatStoredEntry), count), streaming: this.cachedStreamingEntry,
-      subagents: [...this.cachedSubagentEntries].map(([key, slot]) => ({ ...slot, agentId: slot.agentId ?? key, entries: slot.entries.slice(-count) })),
+    return {
+      entries: newestInFileOrder(this.cachedJsonlEntries.filter(isChatStoredEntry), count),
+      streaming: this.cachedStreamingEntry,
+      subagents: [...this.cachedSubagentEntries].map(([key, slot]) => ({
+        ...slot,
+        agentId: slot.agentId ?? key,
+        entries: slot.entries.slice(-count),
+      })),
       boundaries: this.lastSegmentIndex,
-      status: this.cachedJsonlStatus ?? { status: 'watching', replayComplete: this.state.status !== 'authenticated' } }
+      status: this.cachedJsonlStatus ?? {
+        status: 'watching',
+        replayComplete: this.state.status !== 'authenticated',
+      },
+    }
   }
 
   replayJsonlToRenderer(): void {
@@ -1503,7 +1651,10 @@ export class ConnectionManager {
 
   /** Continue the chat on `engine`; session:restarted reports the result. */
   switchEngine(engine: AgentEngine, model: string): void {
-    this.switchUndo ??= { engine: this.config.engine, chosenModel: this.chosenModel }
+    this.switchUndo ??= {
+      engine: this.config.engine,
+      chosenModel: this.chosenModel,
+    }
     this.chosenModel = model
     // A reconnect before the conversation is known creates the chat again:
     // on the engine it runs now.
@@ -1512,7 +1663,10 @@ export class ConnectionManager {
   }
 
   /** What a pending engine switch changed in the tab; a refusal restores it. */
-  private switchUndo: { engine: AgentEngine | undefined; chosenModel: string | null } | null = null
+  private switchUndo: {
+    engine: AgentEngine | undefined
+    chosenModel: string | null
+  } | null = null
 
   /** The server reported the switch: done, or refused (the chat stays on its engine). */
   private settleEngineSwitch(ok: boolean): void {
@@ -1533,14 +1687,19 @@ export class ConnectionManager {
 
   hasConsole(): boolean {
     const id = this.getEngine()
-    return (ConnectionManager.engines.find(info => info.id === id)?.hasConsole
-      ?? KNOWN_ENGINES.find(info => info.id === id)?.hasConsole) === true
+    return (
+      (ConnectionManager.engines.find((info) => info.id === id)?.hasConsole ??
+        KNOWN_ENGINES.find((info) => info.id === id)?.hasConsole) === true
+    )
   }
 
   /** Where the chat's modes come from, by its engine's description. */
   private engineModes(): AgentEngineInfo['modes'] {
     const id = this.getEngine()
-    return (ConnectionManager.engines.find(info => info.id === id) ?? KNOWN_ENGINES.find(info => info.id === id))?.modes ?? 'session'
+    return (
+      (ConnectionManager.engines.find((info) => info.id === id) ?? KNOWN_ENGINES.find((info) => info.id === id))
+        ?.modes ?? 'session'
+    )
   }
 
   /** GPT model list + ChatGPT account state for the selector (reply: codex:models). */
@@ -1550,7 +1709,11 @@ export class ConnectionManager {
 
   /** An engine's model list from its server driver (reply: engine:models). */
   requestEngineModels(engine: AgentEngine, preferences = false): void {
-    this.send({ type: 'engine:models', engine, ...(preferences ? { preferences: true } : {}) })
+    this.send({
+      type: 'engine:models',
+      engine,
+      ...(preferences ? { preferences: true } : {}),
+    })
   }
 
   /** The user's main agent for new chats; the server stores it per token. */
@@ -1750,14 +1913,28 @@ export class ConnectionManager {
 
   private dispatchMessage(msg: ServerMessage): void {
     if (this.disposed) return
-    if (msg.type === 'session:submission' && msg.localResponseKind === 'session-help' && msg.state === 'read' && !msg.localResponseTitle) {
+    if (
+      msg.type === 'session:submission' &&
+      msg.localResponseKind === 'session-help' &&
+      msg.state === 'read' &&
+      !msg.localResponseTitle
+    ) {
       const receipt = msg
       const engine = receipt.localResponseEngine ?? this.engine ?? LEGACY_ENGINE
-      const info = ConnectionManager.engines.find(info => info.id === engine)
-        ?? KNOWN_ENGINES.find(info => info.id === engine) ?? KNOWN_ENGINES[0]
-      void this.helpSnapshots.resolve(receipt, info, () =>
-        ipcMain.invokeHandler('skills:list', { sender: this.window.webContents }, this.tabId) as Promise<Parameters<typeof import('../../../../webview/shared/session-commands').skillCommands>[0]>,
-      ).then(card => this.dispatchMessage({ ...receipt, ...card }))
+      const info =
+        ConnectionManager.engines.find((info) => info.id === engine) ??
+        KNOWN_ENGINES.find((info) => info.id === engine) ??
+        KNOWN_ENGINES[0]
+      void this.helpSnapshots
+        .resolve(
+          receipt,
+          info,
+          () =>
+            ipcMain.invokeHandler('skills:list', { sender: this.window.webContents }, this.tabId) as Promise<
+              Parameters<typeof import('../../../../webview/shared/session-commands').skillCommands>[0]
+            >,
+        )
+        .then((card) => this.dispatchMessage({ ...receipt, ...card }))
       return
     }
     if (msg.type === 'session:handoff') {
@@ -1767,7 +1944,11 @@ export class ConnectionManager {
     if (msg.type === 'session:submission') {
       if (!msg.actionRejected) this.submissions.receive(msg)
       msg = { ...msg, retryable: false }
-      if (msg.known) msg = { ...msg, known: [...new Set([...msg.known, ...this.submissions.tracked()])] }
+      if (msg.known)
+        msg = {
+          ...msg,
+          known: [...new Set([...msg.known, ...this.submissions.tracked()])],
+        }
     }
     if (msg.type === 'session:resume-not-found' || (msg.type === 'session:created' && msg.resumeNotFound)) {
       // Old servers ignored the opt-in and already spawned: end the temporary
@@ -1780,7 +1961,10 @@ export class ConnectionManager {
     if (msg.type === 'session:output' && this.state.status !== 'authenticated') return
     if (this.identityHold && msg.type !== 'session:created' && msg.type !== 'session:error') return
 
-    if ((msg.type === 'jsonl:entries' || msg.type === 'jsonl:status' || msg.type === 'jsonl:subagent-entries') && msg.revision !== undefined) {
+    if (
+      (msg.type === 'jsonl:entries' || msg.type === 'jsonl:status' || msg.type === 'jsonl:subagent-entries') &&
+      msg.revision !== undefined
+    ) {
       if (msg.sessionId !== this.state.sessionId || !Number.isSafeInteger(msg.revision) || msg.revision < 1) return
       const current = this.conversationIdentityRevision
       if (!current || current.sessionId !== msg.sessionId || msg.revision > current.revision) {
@@ -1832,13 +2016,25 @@ export class ConnectionManager {
         const socket = this.ws
         if (!sessionId) return
         const transport = {
-          owner, sessionId,
-          current: () => this.ws === socket && this.mcpSessionId === sessionId && this.mcpTaskOwner === owner && this.state.status === 'authenticated',
+          owner,
+          sessionId,
+          current: () =>
+            this.ws === socket &&
+            this.mcpSessionId === sessionId &&
+            this.mcpTaskOwner === owner &&
+            this.state.status === 'authenticated',
           send: (frame: ClientMessage) => this.send(frame),
-          deliver: (outcome: Extract<ClientMessage, { type: 'mcp:response' | 'mcp:denied' }>) => this.mcpResults.deliver(sessionId, outcome),
+          deliver: (outcome: Extract<ClientMessage, { type: 'mcp:response' | 'mcp:denied' }>) =>
+            this.mcpResults.deliver(sessionId, outcome),
         }
-        void (msg.type === 'mcp:task-status' ? this.taskExecutor.status(msg, transport)
-          : this.taskExecutor.offer(msg, { ...transport, execute: (offer) => runMcpCall(this.mcpCallCtx(), offer) })).catch((error) => {
+        void (
+          msg.type === 'mcp:task-status'
+            ? this.taskExecutor.status(msg, transport)
+            : this.taskExecutor.offer(msg, {
+                ...transport,
+                execute: (offer) => runMcpCall(this.mcpCallCtx(), offer),
+              })
+        ).catch((error) => {
           console.warn('[Bridge] Durable MCP offer/outcome will be retried', error)
           this.reportMcpDeliveryFailure()
         })
@@ -1852,8 +2048,10 @@ export class ConnectionManager {
       if (this.recentMcpCalls.size > 4096) this.recentMcpCalls.delete(this.recentMcpCalls.keys().next().value!)
     }
     if (msg.type === 'mcp:receipt-ack') {
-      if (msg.sessionId === this.mcpSessionId) void this.taskExecutor.release(msg, this.mcpTaskOwner)
-        .catch(error => console.warn('[Bridge] MCP receipt cleanup failed; announcement will retry', error))
+      if (msg.sessionId === this.mcpSessionId)
+        void this.taskExecutor
+          .release(msg, this.mcpTaskOwner)
+          .catch((error) => console.warn('[Bridge] MCP receipt cleanup failed; announcement will retry', error))
       return
     }
     if (msg.type === 'mcp:result-ack') {
@@ -1865,13 +2063,22 @@ export class ConnectionManager {
         const owner = this.mcpTaskOwner
         // Keep retransmitting the outcome until its local acknowledgement is
         // durable too. Otherwise a failed write leaves an uncollectable result.
-        void this.taskExecutor.acknowledge(msg, owner).then((accepted) => {
-          if (!accepted) return
-          this.mcpResults.acknowledge(msg.sessionId, msg.requestId, msg.accepted)
-          if (msg.accepted && msg.taskOwner === owner && this.ws === socket && this.mcpSessionId === msg.sessionId)
-            this.send({ type: 'mcp:receipt', sessionId: msg.sessionId, requestId: msg.requestId,
-              taskOwner: msg.taskOwner!, executorId: msg.executorId!, state: 'acknowledged' })
-        }).catch((error) => console.warn('[Bridge] MCP receipt acknowledgement will be retried', error))
+        void this.taskExecutor
+          .acknowledge(msg, owner)
+          .then((accepted) => {
+            if (!accepted) return
+            this.mcpResults.acknowledge(msg.sessionId, msg.requestId, msg.accepted)
+            if (msg.accepted && msg.taskOwner === owner && this.ws === socket && this.mcpSessionId === msg.sessionId)
+              this.send({
+                type: 'mcp:receipt',
+                sessionId: msg.sessionId,
+                requestId: msg.requestId,
+                taskOwner: msg.taskOwner!,
+                executorId: msg.executorId!,
+                state: 'acknowledged',
+              })
+          })
+          .catch((error) => console.warn('[Bridge] MCP receipt acknowledgement will be retried', error))
       } else this.mcpResults.acknowledge(msg.sessionId, msg.requestId, msg.accepted)
       return
     }
@@ -1884,7 +2091,13 @@ export class ConnectionManager {
       rejectConfiguration: (error) => {
         this.clearEstablishTimer()
         this.cancelReconnect()
-        this.setState({ ...this.state, status: 'error', error, nextRetryAt: undefined, retryAttempt: undefined })
+        this.setState({
+          ...this.state,
+          status: 'error',
+          error,
+          nextRetryAt: undefined,
+          retryAttempt: undefined,
+        })
       },
       setLastModel: (m) => {
         this.lastModel = m
@@ -1894,13 +2107,20 @@ export class ConnectionManager {
       },
       setConversationId: (id, revision, sessionId) => {
         if (revision !== undefined) {
-          if (!sessionId || sessionId !== this.state.sessionId || !Number.isSafeInteger(revision) || revision < 1) return false
+          if (!sessionId || sessionId !== this.state.sessionId || !Number.isSafeInteger(revision) || revision < 1)
+            return false
           const current = this.conversationIdentityRevision
           if (current && current.sessionId === sessionId && revision < current.revision) return false
-          if (current && current.sessionId === sessionId && revision === current.revision && id !== this.conversationId) return false
+          if (current && current.sessionId === sessionId && revision === current.revision && id !== this.conversationId)
+            return false
           if (!this.adoptConversationId(id)) return false
           this.conversationIdentityRevision = { sessionId, revision }
-          this.send({ type: 'session:conversation-id-ack', sessionId, conversationId: id, revision })
+          this.send({
+            type: 'session:conversation-id-ack',
+            sessionId,
+            conversationId: id,
+            revision,
+          })
           return true
         }
         return this.adoptConversationId(id)
@@ -2026,7 +2246,9 @@ export class ConnectionManager {
         this.cachedStreamingEntry = e
       },
       getCachedStreamingEntry: () => this.cachedStreamingEntry,
-      appendCachedStreamingDelta: (delta) => { appendStreamingText(this.cachedStreamingEntry, delta) },
+      appendCachedStreamingDelta: (delta) => {
+        appendStreamingText(this.cachedStreamingEntry, delta)
+      },
       pushSubagentCache: (key, agentName, agentId, entries) => {
         const slot = this.cachedSubagentEntries.get(key) ?? {
           agentName,
@@ -2062,14 +2284,29 @@ export class ConnectionManager {
       noteClaudePermissions: (value, id) => {
         // Only an engine with session permission modes has them (an engine
         // with collaboration modes reports those through noteCollaboration).
-        if (id === undefined || (id === this.getSessionId() && this.engineModes() === 'session')) this.claudePermissions = value
+        if (id === undefined || (id === this.getSessionId() && this.engineModes() === 'session')) {
+          this.claudePermissions = value
+          const info = ConnectionManager.engines.find((info) => info.id === this.getEngine())
+          if (info?.workspacePermissionsFollowMode && value?.selected) this.setPermissionMode(value.selected)
+        }
       },
-      noteCollaboration: (value, id) => { if (!id || id === this.getSessionId()) this.codexCollaboration = value },
-      noteEngines: (engines) => { if (engines.length) ConnectionManager.engines = engines },
+      noteCollaboration: (value, id) => {
+        if (!id || id === this.getSessionId()) this.codexCollaboration = value
+      },
+      noteEngines: (engines) => {
+        if (engines.length) ConnectionManager.engines = engines
+      },
       settleDeletion: (id, ok, error) => {
         const settle = this.pendingDeletions.get(id)
         this.pendingDeletions.delete(id)
-        settle?.(ok ? { ok } : { ok, error: error ?? 'The server could not delete this conversation.' })
+        settle?.(
+          ok
+            ? { ok }
+            : {
+                ok,
+                error: error ?? 'The server could not delete this conversation.',
+              },
+        )
       },
       noteSessionEngine: (engine, model) => this.noteSessionEngine(engine, model),
       settleEngineSwitch: (ok) => this.settleEngineSwitch(ok),
@@ -2139,15 +2376,27 @@ export class ConnectionManager {
    *  within the limit, is reported as unknown, never as success. */
   deleteConversationData(conversationId: string, timeoutMs = DELETION_TIMEOUT_MS): Promise<DeletionResult> {
     if (this.ws?.readyState !== WebSocket.OPEN || this.state.status !== 'authenticated')
-      return Promise.resolve({ ok: false, error: 'Bridge is not connected; the conversation was not deleted.' })
-    this.pendingDeletions.get(conversationId)?.({ ok: false, error: 'A newer deletion of this conversation replaced this one.' })
+      return Promise.resolve({
+        ok: false,
+        error: 'Bridge is not connected; the conversation was not deleted.',
+      })
+    this.pendingDeletions.get(conversationId)?.({
+      ok: false,
+      error: 'A newer deletion of this conversation replaced this one.',
+    })
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         if (this.pendingDeletions.get(conversationId) !== finish) return
         this.pendingDeletions.delete(conversationId)
-        resolve({ ok: false, error: 'The server did not confirm the deletion; check the conversation and try again.' })
+        resolve({
+          ok: false,
+          error: 'The server did not confirm the deletion; check the conversation and try again.',
+        })
       }, timeoutMs)
-      const finish = (result: DeletionResult) => { clearTimeout(timer); resolve(result) }
+      const finish = (result: DeletionResult) => {
+        clearTimeout(timer)
+        resolve(result)
+      }
       this.pendingDeletions.set(conversationId, finish)
       this.sendRaw({ type: 'session:delete-data', conversationId })
     })

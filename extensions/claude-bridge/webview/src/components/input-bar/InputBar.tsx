@@ -30,6 +30,7 @@ import { showToast } from '../../signals/toasts'
 import { useAutoFocusOnTabSwitch } from './useAutoFocusOnTabSwitch'
 import { useAppendToInputBridge } from './useAppendToInputBridge'
 import { useInputDraft } from './useInputDraft'
+import { engineInfo } from '../../signals/agent'
 import { captureDraftOwner, draftOperations, ownsDraft } from '../../lib/draft-owner'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
@@ -68,6 +69,7 @@ export function InputBar(): JSX.Element {
   // and the user has no way to interrupt a long think.
   const isActivityWorking = tabId ? (tabWorking.value.get(tabId) ?? false) : false
   const isBusy = !isDisconnected && (!isPromptReady || isActivityWorking)
+  const canSteer = isBusy && !!engineInfo(tab?.engine).immediateClarification
   // The chat still shows the PREVIOUS session while a big one replays, but
   // `activeTabId` already points at the new one. Sending in that window delivers
   // the message to a session the user cannot see — so hold until the view and
@@ -95,7 +97,7 @@ export function InputBar(): JSX.Element {
   const preparationReason = currentOperations.some(op => op.status === 'failed') ? 'Resolve the failed attachment or transcription before sending.'
     : { file: 'Attaching file…', 'file-picker': 'Choosing file…', microphone: 'Requesting microphone access…', recording: 'Recording…', transcribing: 'Transcribing…' }[preparationType]
 
-  function handleButtonClick(): void {
+  function handleButtonClick(steer = false): void {
     if (!tabId) return
     // Stop must work even while the transcript is still downloading — a resumed
     // session can be mid-generation during that 15-20s window, which is exactly
@@ -122,15 +124,22 @@ export function InputBar(): JSX.Element {
       }
       history.push(tabId, message)
       history.reset(tabId)
-      send.sendToTerminal(tabId, message)
+      send.sendToTerminal(tabId, message, steer)
       clearDraft()
       slashHandlers.hide()
     } catch (error) {
       showToast({ type: 'error', title: 'Message delivery', message: error instanceof Error ? error.message : String(error) })
     }
+
   }
 
   function handleKeyDown(e: KeyboardEvent): void {
+    if (canSteer && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.isComposing && e.key.toLowerCase() === 'm') {
+      e.preventDefault()
+      e.stopPropagation()
+      if (hasText) handleButtonClick(true)
+      return
+    }
     if (slashState.visible && e.key !== 'Escape') {
       const handled = slashHandlers.onKeyDown(e)
       if (handled) {
@@ -240,9 +249,14 @@ export function InputBar(): JSX.Element {
             onKeyDown={handleKeyDown}
             onPaste={onPaste}
           />
-          {!atSessionLimit && <SendButton mode={sendMode} queueCount={qCount} disabled={sendMode !== 'stop' && currentOperations.length > 0} onClick={handleButtonClick} />}
+          {!atSessionLimit && <SendButton mode={sendMode} queueCount={qCount} disabled={sendMode !== 'stop' && currentOperations.length > 0} onClick={() => handleButtonClick()} />}
         </div>
         {!atSessionLimit && <InputControls />}
+        {canSteer && (
+          <div class="input-steering-hint" role="status">
+            Alt+M: clarify the current turn · Enter: queue the next turn
+          </div>
+        )}
       </div>
       {!atSessionLimit && <UsageLimitsRow />}
       <SlashAutocomplete

@@ -133,7 +133,13 @@ export function createHooksRoutes(): Hono {
     if (event === 'SessionStart' && payload.source === 'resume' && !session.conversation)
       session.jsonlWatcher?.adoptResumedTranscript?.(String(payload.session_id ?? ''))
     // The same report completes the /resume, /clear or /compact that caused it.
-    if (event === 'SessionStart') settleTerminalCommand(session, payload.source, payload.session_id)
+    if (event === 'SessionStart') {
+      // Arrival time cannot distinguish a buffered hook of an earlier command
+      // from a second request for the same native conversation.
+      const emittedAt = Number(c.req.header('X-Bridge-Hook-Emitted-At'))
+      if (commandRelay && Number.isFinite(emittedAt) && emittedAt > 0 && emittedAt <= Date.now())
+        settleTerminalCommand(session, payload.source, payload.session_id, emittedAt)
+    }
     if (isBridgeStatusEvent(event)) {
       applyDeterministicStatus(session, event, payload)
       // Our own no-op status hook has nothing to run — skip the dispatch (and

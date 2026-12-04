@@ -450,8 +450,9 @@ function deliverText(
       submitCoordinatedText(
         session,
         text,
-        (sent) => {
-          if (sent && submissionId) trackTerminalCommand(session, submissionId, text, Date.now())
+        (sent, boundary) => {
+          if (sent && submissionId)
+            trackTerminalCommand(session, submissionId, text, Date.now(), undefined, undefined, boundary)
           if (submissionId && (!sent || !sessionStartCommand(text, session)))
             publishSubmission(session, {
               type: 'session:submission',

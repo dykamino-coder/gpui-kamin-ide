@@ -27,7 +27,7 @@ function fixture() {
   // Server gone: the socket closed and the tab is reconnecting.
   const drop = () => { internal.ws = { ...socket, readyState: 3 }; internal.state.status = 'connecting' }
   const back = () => { internal.ws = socket; internal.dispatchMessage({ type: 'session:created', sessionId: 'new' }) }
-  return { manager, internal, rows, sent, drop, back }
+  return { manager, internal, rows, sent, frames, drop, back }
 }
 
 it('holds messages written during the reconnect, shows it, and sends them in order once the chat is back', () => {
@@ -60,6 +60,19 @@ it('returns the text to the composer when the chat is not back within the hold t
   expect(f.rows().at(-1)).toMatchObject({ id: 'late', text: 'late', rejected: true, warning: EXPIRED_WARNING })
   f.back()
   expect(f.sent()).toEqual([])
+})
+
+it('preserves urgent steering with its submission ID across reconnect, once', () => {
+  const f = fixture()
+  f.drop()
+  f.manager.submitText('urgent correction', 'urgent')
+  f.manager.submissionAction('urgent', 'steer')
+  f.back()
+  expect(f.sent()).toEqual([{ type: 'session:submitText', data: 'urgent correction', submissionId: 'urgent' }])
+  const actions = () => f.frames.filter(frame => frame.type === 'session:submission-action')
+  expect(actions()).toEqual([{ type: 'session:submission-action', id: 'urgent', action: 'steer' }])
+  f.back()
+  expect(actions()).toHaveLength(1)
 })
 
 it('never delivers into another conversation: the text goes back to the composer', () => {

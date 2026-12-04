@@ -7,6 +7,8 @@ import type { JsonlEntry } from '../../shared/jsonl-types'
 vi.mock('./session-input-coordinator', () => ({
   getSessionInputSnapshot: () => ({ rawInputDirty: false, activeKind: null, queuedSubmissions: 0 }),
   isTerminalResponseInput: () => false,
+  sessionInputPanelOpen: () => false,
+  sessionInputAllowed: () => true,
   submitCoordinatedText: vi.fn(),
 }))
 vi.mock('./session-io', () => ({ sendToClient: (ws: any, frame: any) => ws.send(frame) }))

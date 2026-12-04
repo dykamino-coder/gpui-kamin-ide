@@ -5,28 +5,12 @@ import { hasCliXmlTags } from './utils'
 import { CliXmlContent } from './CliXmlContent'
 import { JsonlToolResult } from './JsonlToolResult'
 
-/** Match something that looks like a base64 MCP image payload: either a bare
- *  `data:image/...;base64,...` URI or the JSON shape
- *  `{"type":"image","source":{"type":"base64","media_type":"image/png","data":"..."}}`.
- *  Screenshot tools, Read on PNGs/JPGs and vision outputs all land here. */
+/** Match a bare base64 image URI. Structured results are parsed as a whole. */
 function extractDataUri(raw: string): string | null {
   const s = raw.trim()
   if (s.startsWith('data:image/')) {
     const m = s.match(/^data:image\/[\w+.-]+;base64,[A-Za-z0-9+/=\s]+$/)
     return m ? s.replace(/\s+/g, '') : null
-  }
-  // JSON-encoded image content block, possibly wrapped in an array.
-  if (s.startsWith('{') || s.startsWith('[')) {
-    try {
-      const parsed = JSON.parse(s)
-      const arr = Array.isArray(parsed) ? parsed : [parsed]
-      for (const item of arr) {
-        if (item && item.type === 'image' && item.source && item.source.type === 'base64') {
-          const media = item.source.media_type || 'image/png'
-          return `data:${media};base64,${item.source.data}`
-        }
-      }
-    } catch { /* not JSON */ }
   }
   return null
 }
@@ -62,7 +46,7 @@ function splitStructuredContent(blocks: ContentBlock[]): { text: string; images:
 }
 
 export function ToolResultBlock({ block }: { block: ContentBlock }): JSX.Element {
-  // Derive text/images once per content value — extractDataUri JSON.parse's the
+  // Derive text/images once per content value — parsing reads the
   // full string (a multi-MB JSON tool result), and this component re-runs on
   // every JsonlViewer render (scroll/stream ticks) for up to renderCap blocks.
   const { text, images, toolRefs } = useMemo(() => {
@@ -70,6 +54,14 @@ export function ToolResultBlock({ block }: { block: ContentBlock }): JSX.Element
     let images: string[] = []
     let toolRefs: string[] = []
     if (typeof block.content === 'string') {
+      let structured: ContentBlock[] | undefined
+      try {
+        const parsed: unknown = JSON.parse(block.content)
+        const blocks = Array.isArray(parsed) ? parsed : [parsed]
+        if (blocks.length && blocks.every(item => item && typeof item === 'object' && typeof item.type === 'string') &&
+            blocks.some(item => item.type === 'image' || item.type === 'tool_reference')) structured = blocks
+      } catch { /* Ordinary text remains text. */ }
+      if (structured) return splitStructuredContent(structured)
       const uri = extractDataUri(block.content)
       if (uri) images.push(uri)
       else text = block.content

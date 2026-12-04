@@ -1,4 +1,7 @@
-/** Terminal-delivered clear authorizes one new parent, never an observed child. */
+import { antigravityCommandOperation } from '../../shared/antigravity-chat-commands'
+import { parseTerminalCommand } from '../../shared/terminal-command'
+
+/** A delivered navigation command authorizes one parent, never an observed child. */
 export class AntigravityConversationIdentity {
   private line: string[] = []
   private cursor = 0
@@ -10,7 +13,7 @@ export class AntigravityConversationIdentity {
   private candidate?: string
   private readonly children = new Set<string>()
 
-  input(data: string): void {
+  input(data: string, onText: () => void = () => {}): void {
     for (const ch of data) {
       if (this.controlString) {
         if (ch === '\x07' || (this.escape === '\x1b' && ch === '\\')) {
@@ -55,7 +58,15 @@ export class AntigravityConversationIdentity {
         this.cursor = 0
         this.uncertain = false
       } else if (ch === '\r' || ch === '\n') {
-        if (!this.uncertain && /^\s*\/(?:clear|reset|new)\s*$/.test(this.line.join(''))) this.clearPending = true
+        const text = this.line.join('').trim()
+        if (text && !text.startsWith('/')) onText()
+        if (!this.uncertain) {
+          const command = parseTerminalCommand(text)
+          const operation = command && antigravityCommandOperation(command.name)
+          if (operation?.completion === 'clear' && !command?.argument) {
+            this.clearPending = true
+          }
+        }
         this.line = []
         this.cursor = 0
         this.uncertain = false
@@ -103,5 +114,10 @@ export class AntigravityConversationIdentity {
   committed(): void {
     this.clearPending = false
     this.candidate = undefined
+  }
+
+  /** A closed navigation picker cannot authorize a later unrelated hook. */
+  cancelled(): void {
+    this.committed()
   }
 }

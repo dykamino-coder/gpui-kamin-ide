@@ -1,14 +1,14 @@
 // Engine types re-exported so an embedding UI never imports private paths. The
 // declaration bundle inlines them into dist/index.d.ts.
 export type {
-  TabInfo as Tab, ConnectionConfig, ConnectionState as SessionConnectionState, SessionUsage, SessionUsageWindow,
+  TabInfo as Tab, AgentEngine, ConnectionConfig, ConnectionState as SessionConnectionState, SessionUsage, SessionUsageWindow,
   PermissionDecision, PermissionRequest, ElicitationRequest, SavedSession,
   ExternalMcpServerConfig as McpServerConfig, ExternalMcpServerInfo as McpServer, McpToolInfo, McpResourceInfo,
   McpResourceTemplateInfo, McpPromptInfo, McpRegistryEntry, MarketplaceInfo as Marketplace,
 } from '../../webview/shared/types'
 export type { JsonlEntry, JsonlStatus } from '../../webview/shared/jsonl-types'
 
-import type { ExternalMcpServerConfig, McpRegistryEntry } from '../../webview/shared/types'
+import type { AgentEngine, ExternalMcpServerConfig, McpRegistryEntry } from '../../webview/shared/types'
 
 export type TabId = string
 
@@ -90,6 +90,8 @@ export interface PreviewState {
 export interface CreateTabOptions {
   /** Project directory inside the workspace; relative paths resolve against its root. */
   cwd?: string
+  /** Engine to launch; when omitted, the host uses its configured default. */
+  engine?: AgentEngine
 }
 
 /** A draft for `mcp.addServer`: the host assigns `id`. */

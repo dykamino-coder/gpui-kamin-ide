@@ -17,6 +17,11 @@ export interface TextBlock {
   text: string
 }
 
+export interface ImageBlock {
+  type: 'image'
+  source: { type: 'base64'; media_type: string; data: string }
+}
+
 export interface ToolUseBlock {
   type: 'tool_use'
   id?: string
@@ -30,7 +35,7 @@ export interface ToolResultBlock {
   content: string | ContentBlock[]
 }
 
-export type ContentBlock = ThinkingBlock | TextBlock | ToolUseBlock | ToolResultBlock
+export type ContentBlock = ThinkingBlock | TextBlock | ImageBlock | ToolUseBlock | ToolResultBlock
 
 // ---------------------------------------------------------------------------
 // JSONL entry (one line in the .jsonl file)
@@ -104,6 +109,9 @@ export interface JsonlEntry {
 
   // Only on assistant entries
   requestId?: string
+  /** Native thinking observations, absent when the engine supplied none. */
+  thinkingDurationMs?: number
+  thinkingExpanded?: boolean
 
   // file-history-snapshot
   snapshot?: {

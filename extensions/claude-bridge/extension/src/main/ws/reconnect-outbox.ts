@@ -16,6 +16,7 @@ export interface HeldMessage {
   text: string
   /** The conversation the user wrote to; delivered only into that one. */
   conversationId: string
+  action?: 'steer'
 }
 
 /**
@@ -44,6 +45,11 @@ export class ReconnectOutbox {
 
   has(id: string): boolean {
     return this.held.has(id)
+  }
+
+  steer(id: string): void {
+    const item = this.held.get(id)
+    if (item) item.action = 'steer'
   }
 
   /** All held messages in the order they were written; the outbox is empty after. */

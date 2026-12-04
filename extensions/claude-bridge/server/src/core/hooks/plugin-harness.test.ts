@@ -127,6 +127,7 @@ describe('plugin hook proxy', () => {
     let receivedBody = ''
     let receivedAuth = ''
     let receivedRelay = ''
+    let receivedAt = 0
     const server = createServer((req, res) => {
       req.setEncoding('utf8')
       req.on('data', (chunk) => {
@@ -135,6 +136,7 @@ describe('plugin hook proxy', () => {
       req.on('end', () => {
         receivedAuth = String(req.headers.authorization ?? '')
         receivedRelay = String(req.headers['x-bridge-hook-relay'] ?? '')
+        receivedAt = Number(req.headers['x-bridge-hook-emitted-at'])
         res.setHeader('Content-Type', 'application/json')
         res.end(
           JSON.stringify({
@@ -177,6 +179,8 @@ describe('plugin hook proxy', () => {
       expect(receivedBody).toBe('{"hook_event_name":"PreToolUse"}')
       expect(receivedAuth).toBe('Bearer secret')
       expect(receivedRelay).toBe('command')
+      expect(receivedAt).toBeGreaterThan(0)
+      expect(receivedAt).toBeLessThanOrEqual(Date.now())
       expect(result).toEqual({
         stdout: '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"}}',
         stderr: 'blocked by guard',

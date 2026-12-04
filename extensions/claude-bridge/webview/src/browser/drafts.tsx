@@ -15,6 +15,7 @@ const client = new WorkspaceDraftClient({
 
 export function connectDrafts(): void {
   installInputDraftPort({ watch: (id, apply) => client.watch(id, apply), save: (id, value) => client.save(id, value),
+    edit: (id, change) => { void client.edit(id, change) },
     ready(id) { revision.value; return ['saved', 'saving'].includes(client.status(id)) } })
   sub('workspace:draft:state', (id, state) => client.observe(id as string, state as WorkspaceDraftWireState))
   sub('bridge:reconnected', () => client.refresh())

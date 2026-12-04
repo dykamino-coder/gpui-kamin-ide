@@ -44,6 +44,9 @@ import { runForSession } from '../project-sessions/session-glue'
 import { observeMcpCatalog, observeMcpCall } from '../stats/mcp-catalog'
 import { noteMcpToolsListed } from './mcp-tools-listed'
 import { advertisedTool, sessionToolCatalog } from './mcp-session-catalog'
+import { engineDriver } from './engine-drivers'
+import { engineOrLegacy } from '../engine/engines'
+import { GATEWAY_PLAN_TOOLS, runPlanModeTool } from './plan-mode-gateway'
 
 export { MCP_TOOLS } from './mcp-tools-defs'
 
@@ -386,6 +389,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
   function sseStreamResponse(
     jsonRpcId: string | number | null,
     work: () => Promise<unknown>,
+    abortOnDisconnect = false,
     delivered?: () => Promise<void>,
   ): Response {
     const encoder = new TextEncoder()
@@ -461,7 +465,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
         // <synthetic> resume bug.
         closed = true
         clearHeartbeat()
-        if (modern) disconnected.abort()
+        if (modern || abortOnDisconnect) disconnected.abort()
       },
     })
 
@@ -672,6 +676,31 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
       }
 
       const serverTool = isProjectSessionTool(toolName) && projectSessionToolsEnabled()
+      const driver = engineDriver(engineOrLegacy(session.engine))
+      if (driver.planModeGateway && GATEWAY_PLAN_TOOLS.some((tool) => tool.name === toolName)) {
+        return sseStreamResponse(
+          body.id ?? null,
+          async () => {
+            const interrupted = new AbortController()
+            const release = trackForegroundCall(session.id, body.id, () => interrupted.abort(new McpCallInterrupted()))
+            try {
+              const result = await runPlanModeTool(
+                session,
+                driver,
+                toolName,
+                toolInput,
+                AbortSignal.any([c.req.raw.signal, disconnected.signal, interrupted.signal]),
+              )
+              observeMcpCall(session, toolName)
+              logMcpRequest(session, `tools/call:${toolName}`, result.isError ? 'error' : 'ok')
+              return jsonRpcResponse(body.id, result)
+            } finally {
+              release()
+            }
+          },
+          true,
+        )
+      }
       // A built-in tool the client host did not declare is never forwarded: the
       // host has no executor for it, so the call ends here with the reason.
       if (session.host && isUndeclaredBuiltin(session.host, toolName)) {
@@ -854,6 +883,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
                 release()
               }
             },
+            false,
             async () => {
               if (directOutcome) await mcpTasks.issue(directOutcome.owner, directOutcome.taskId, true)
             },

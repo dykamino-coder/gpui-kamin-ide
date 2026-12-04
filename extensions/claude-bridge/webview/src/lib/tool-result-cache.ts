@@ -22,7 +22,11 @@ export function foldToolResultsInto(map: ToolResultMap, entries: JsonlEntryData[
       const text = typeof block.content === 'string'
         ? block.content
         : Array.isArray(block.content)
-          ? (block.content as any[]).map((c: any) => c.text || JSON.stringify(c)).join('\n')
+          // Preserve typed media for ToolResultBlock; joining text and image JSON
+          // would make the whole value unparseable and expose base64 in the chat.
+          ? (block.content as ContentBlock[]).some(c => c.type === 'image' || c.type === 'tool_reference')
+            ? JSON.stringify(block.content)
+            : (block.content as ContentBlock[]).map(c => c.text || JSON.stringify(c)).join('\n')
           : block.content != null ? JSON.stringify(block.content) : ''
       // Report whether anything actually changed — an OVERWRITE of an existing
       // id with different text leaves `map.size` unchanged, so a size diff can't

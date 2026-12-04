@@ -12,8 +12,8 @@ import { sendMessageToTab } from '../../lib/send-message'
 import type { WorkspaceDraft } from '../../../shared/workspace-draft'
 
 export interface TabSendHandle {
-  buildMessage: (textarea: HTMLTextAreaElement | null, draft?: WorkspaceDraft, tabId?: string) => string | null
-  sendToTerminal: (tabId: string, message: string) => void
+  buildMessage: (textarea: HTMLTextAreaElement | null, draft?: WorkspaceDraft, target?: string) => string | null
+  sendToTerminal: (tabId: string, message: string, steer?: boolean) => void
   stop: (tabId: string) => void
 }
 
@@ -57,8 +57,8 @@ export function useTabSend(bridge: KaminBridgeApi): TabSendHandle {
     return text + fileContext + imagePaths
   }
 
-  function sendToTerminal(tabId: string, message: string): void {
-    sendMessageToTab(bridge, tabId, message)
+  function sendToTerminal(tabId: string, message: string, steer = false): void {
+    sendMessageToTab(bridge, tabId, message, steer)
   }
 
   function stop(tabId: string): void {

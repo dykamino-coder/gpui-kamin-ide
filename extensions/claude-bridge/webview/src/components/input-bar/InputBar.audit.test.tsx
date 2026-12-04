@@ -77,7 +77,7 @@ async function mount() { await act(() => render(<InputBar />, root)); await tick
 it('A3 clears the whole projection while B loads; B2 remounts a loaded conflicting draft', async () => {
   const callbacks = new Map<string, (value: WorkspaceDraft) => void>()
   let ready = true
-  f.port = { ready: () => ready, watch(id, apply) { callbacks.set(id, apply); return () => callbacks.delete(id) }, save() {} }
+  f.port = { ready: () => ready, watch(id, apply) { callbacks.set(id, apply); return () => callbacks.delete(id) }, save() {}, edit: vi.fn() }
   await mount()
   const a = activeTabId.peek()!
   await act(() => callbacks.get(a)!({ text: 'local A', attachments: [file('A.txt')] }))
@@ -90,7 +90,7 @@ it('A3 clears the whole projection while B loads; B2 remounts a loaded conflicti
 
 it('B2 restores a loaded local conflict after visiting another loaded tab', async () => {
   let ready = true
-  f.port = { ready: () => ready, watch(id, apply) { apply({ text: 'local ' + id, attachments: [] }); return () => {} }, save() {} }
+  f.port = { ready: () => ready, watch(id, apply) { apply({ text: 'local ' + id, attachments: [] }); return () => {} }, save() {}, edit: vi.fn() }
   await mount()
   const a = activeTabId.peek()!
   ready = false; await select(a + '-b'); await select(a)
@@ -165,7 +165,7 @@ it('round3 B3 removes a background restored rejected draft without resurrecting 
 
 it('B7 ignores corrupt legacy cache when a host draft port is available', async () => {
   f.storage.set('input-attachments:' + activeTabId.peek(), '{')
-  f.port = { ready: () => true, watch(_id, apply) { apply({ text: 'host draft', attachments: [] }); return () => {} }, save() {} }
+  f.port = { ready: () => true, watch(_id, apply) { apply({ text: 'host draft', attachments: [] }); return () => {} }, save() {}, edit: vi.fn() }
   await mount()
   expect(field().value).toBe('host draft')
 })

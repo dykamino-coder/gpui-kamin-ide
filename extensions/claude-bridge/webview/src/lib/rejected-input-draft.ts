@@ -12,8 +12,12 @@ export function bindRejectedInputDraft(tabId: string, restore: (text: string) =>
 }
 
 export function restoreRejectedInputDraft(tabId: string, text: string): void {
-  // The browser host restores its shared draft once, before fan-out to pages.
-  if (!text || inputDraftPort()) return
+  if (!text) return
+  const port = inputDraftPort()
+  if (port) {
+    port.edit(tabId, draft => ({ ...draft, text: appendDraftText(draft.text, text) }))
+    return
+  }
   const restore = restorers.get(tabId)
   if (restore) { restore(text); return }
   const key = `input-draft:${tabId}`

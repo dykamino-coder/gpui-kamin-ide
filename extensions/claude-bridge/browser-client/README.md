@@ -38,7 +38,7 @@ client.submitPrompt(tab, 'Build a landing page with a form')
 | `connect()` / `disconnect()` / `connectionState` / `onConnectionState()` | `WS /bridge` |
 | `sync()` → `{ tabs, active }` | send `workspace:sync`, resolves at `workspace:snapshot-end` |
 | `tabs()`, `activeTabId()`, `onTabsChanged()` | `workspace:snapshot-start`, `tab:list-changed`, `tab:switched` |
-| `createTab({ cwd })` | invoke `tab:create` |
+| `createTab({ cwd, engine })` | invoke `tab:create`; optional engine selects the agent, omission uses the host default |
 | `resumeSession(conversationId, { cwd, label })` | invoke `session:resume` |
 | `switchTab(id)`, `closeTab(id)` | send `tab:switch`, `tab:close` |
 | `submitPrompt(tab, text, submissionId?)` | send `pty-submit-text` |

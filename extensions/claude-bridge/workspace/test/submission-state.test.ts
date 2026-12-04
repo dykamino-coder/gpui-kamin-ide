@@ -98,15 +98,15 @@ test('scope changes isolate identities; corrupt or truncated state fails closed 
 test('preforward storage failure refuses that send visibly; the next send retries the save', t => {
   const { storage, host } = fixture(t)
   let fail = true
-  const published: any[] = [], restored: unknown[] = []
+  const published: any[] = []
   const broken: SubmissionStorage = { load: () => storage.load(), save: value => { if (fail) throw new Error('private filesystem detail'); storage.save(value) } }
   const state: WorkspacePresentation = new WorkspacePresentation((channel, ...args) => {
     published.push(args[1]); state.observe({ kind: 'event', channel, args })
-  }, () => [], broken, (tab, text) => restored.push([tab, text]))
+  }, () => [], broken)
   assert.equal(send(state, 'never-forwarded'), false, 'Without the duplicate barrier on disk nothing is dispatched')
   assert.deepEqual(published, [{ id: 'never-forwarded', text: 'same text', state: 'cancelled', rejected: true,
     cancelable: false, warning: STORAGE_REFUSED_WARNING }])
-  assert.deepEqual(restored, [['tab', 'same text']], 'The refused text goes back to the input')
+  // The live origin browser owns restoration; an offline host only publishes the outcome.
   assert.equal(receipt(state, 'never-forwarded'), undefined, 'A refused send keeps nothing in memory')
   assert.equal(send(state, 'never-forwarded-again'), false, 'Still failing storage still refuses')
   fail = false

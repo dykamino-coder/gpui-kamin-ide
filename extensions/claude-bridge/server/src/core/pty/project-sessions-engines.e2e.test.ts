@@ -282,6 +282,40 @@ describe('project session tools for Claude and ChatGPT chats', () => {
     JSON.parse(t.slice(t.lastIndexOf('\n{') + 1)) as { results: number; transcripts: number }
   const hitIds = (t: string) => [...t.matchAll(/^([0-9a-f-]{36}) #\d+/gm)].map((m) => m[1])
 
+  it('delivers an ordinary chat Send through the recorded fullscreen W19 Claude editor', async () => {
+    vi.stubEnv('BRIDGE_FAKE_CLI_INPUT_RECORDING', 'claude-w19')
+    vi.stubEnv('BRIDGE_FAKE_CLI_RECORD_INPUT', '1')
+    const client = await chat('claude', { cwd: '/work/w19-fullscreen' })
+    try {
+      await client.next((f) => f.type === 'session:output' && f.data?.includes('Claude'), 3000)
+      await say(client, 'W19 ordinary chat Send', 'w19-fullscreen-send')
+      const outcome = await client.next(
+        (f) =>
+          f.type === 'session:submission' &&
+          f.id === 'w19-fullscreen-send' &&
+          (f.committed || f.warning?.includes('picker owns input')),
+        3000,
+      )
+      // This harness has no Claude mod: terminal fallback commits delivery,
+      // while the native journal independently proves that the CLI consumed it.
+      expect(outcome.committed).toBe(true)
+      await client.entry((e) => e.type === 'user' && text(e) === 'W19 ordinary chat Send')
+      await client.entry((e) => e.type === 'assistant' && text(e).includes('Synthetic response'))
+      expect(client.entries().filter((e) => e.type === 'user' && text(e) === 'W19 ordinary chat Send')).toHaveLength(1)
+      expect(
+        client.frames.filter((f) => f.type === 'session:submission' && f.id === 'w19-fullscreen-send' && f.committed),
+      ).toHaveLength(1)
+    } catch (error) {
+      throw new Error(
+        `${error}\n${JSON.stringify(client.frames.filter((f) => ['session:submission', 'jsonl:entries'].includes(f.type)))}`,
+        { cause: error },
+      )
+    } finally {
+      client.send({ type: 'session:close' })
+      client.close()
+    }
+  })
+
   it('reports the saved engine by product name on cold resume after restart without changing the chat', async () => {
     const { setEngineEnabled } = await import('../engine/engine-enablement')
     const { shutdownAll } = await import('./session-core')

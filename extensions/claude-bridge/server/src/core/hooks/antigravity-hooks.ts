@@ -377,5 +377,8 @@ export async function withAntigravityUserHooks(
     return { ...(await native(payload)), ...user }
   }
   const base = await native(payload)
-  return { ...base, ...(await antigravityUserHooks(session, event, payload)) }
+  const answer = { ...base, ...(await antigravityUserHooks(session, event, payload)) }
+  // Status stdout is rendered below the native footer; an absent answer must
+  // remain absent rather than printing an empty JSON object into that frame.
+  return Object.keys(answer).length ? answer : undefined
 }

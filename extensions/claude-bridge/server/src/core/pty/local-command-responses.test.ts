@@ -30,6 +30,40 @@ function fixture(engine: PtySession['engine'] = 'claude', read?: () => Promise<s
 }
 
 describe('driver-declared information commands from chat', () => {
+  it.each(['/rewind', ' /rewind ', '/rewind previous-turn', '/rewind\n'])(
+    'settles %j locally without sending an unsupported slash command to the Codex model',
+    async (text) => {
+      const f = fixture('codex')
+      vi.restoreAllMocks()
+      const submit = vi.fn()
+      f.session.agentInput = { submit } as unknown as NonNullable<PtySession['agentInput']>
+      submitTextToSession(f.session, text, 'rewind-request')
+      await vi.waitFor(() =>
+        expect(f.frames.at(-1)).toMatchObject({
+          id: 'rewind-request',
+          state: 'read',
+          committed: true,
+          localResponse: expect.stringContaining('not available in Bridge'),
+        }),
+      )
+      expect(f.frames.at(-1).localResponse).toContain('Codex supports it in its native terminal')
+      submitTextToSession(f.session, text, 'rewind-request')
+      submitTextToSession(f.session, text, 'next-rewind-request')
+      await vi.waitFor(() => expect(f.frames.at(-1)).toMatchObject({ id: 'next-rewind-request', committed: true }))
+      expect(submit).not.toHaveBeenCalled()
+      expect(f.session.pty.write).not.toHaveBeenCalled()
+      f.frames.length = 0
+      replaySubmissionReceipts(f.session)
+      expect(f.frames.filter((frame) => frame.id === 'rewind-request')).toHaveLength(1)
+      expect(f.frames.filter((frame) => frame.id === 'next-rewind-request')).toHaveLength(1)
+    },
+  )
+  it.each(['claude', 'antigravity'] as const)('keeps native %s rewind on its existing navigation path', (engine) => {
+    const f = fixture(engine)
+    vi.restoreAllMocks()
+    expect(localCommandResponse(f.session, '/rewind', 'native-rewind')).toBe(false)
+    expect(f.frames).toHaveLength(0)
+  })
   it('publishes each of 33 help cards once when reattaching', () => {
     const f = fixture()
     vi.restoreAllMocks()
