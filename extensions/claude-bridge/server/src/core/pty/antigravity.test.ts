@@ -268,6 +268,12 @@ describe('Antigravity transcript projection', () => {
           ],
         }),
       )
+      if (kind === 'missing') {
+        // A native step can arrive before its media file; leave it pending
+        // instead of committing an irreversible text-only replacement.
+        expect(out).toEqual([])
+        return
+      }
       const content = out.at(-1).message.content[0].content
       expect(content[0]).toEqual({ type: 'text', text: 'image result' })
       if (kind === 'own step') {
