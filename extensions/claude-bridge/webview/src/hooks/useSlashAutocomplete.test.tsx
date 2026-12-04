@@ -1,93 +1,118 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest'
-import { render } from 'preact'
-import { act } from 'preact/test-utils'
-import { KNOWN_ENGINES } from '../../shared/types'
-import { engines } from '../signals/agent'
-import { useSlashAutocomplete } from './useSlashAutocomplete'
+import { afterEach, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { KNOWN_ENGINES } from "../../shared/types";
+import { engines } from "../signals/agent";
+import { useSlashAutocomplete } from "./useSlashAutocomplete";
 
 const state = vi.hoisted(() => ({
   tabs: { value: [] as { id: string; engine: string }[] },
-  active: { value: '' },
-  skills: { value: [] as { name: string; description: string }[] },
-}))
-vi.mock('../signals/tabs', () => ({
+  active: { value: "" },
+  bridge: {
+    listSkills: vi.fn(
+      async (_tabId: string) => [] as { name: string; description: string }[],
+    ),
+  },
+}));
+vi.mock("../signals/tabs", () => ({
   tabs: state.tabs,
   activeTabId: state.active,
-}))
-vi.mock('../signals/ui', () => ({ installedSkills: state.skills }))
+}));
+vi.mock("./useBridge", () => ({ useBridge: () => state.bridge }));
 
-let hook: ReturnType<typeof useSlashAutocomplete>
-const root = document.createElement('div')
-function Probe() {
-  hook = useSlashAutocomplete()
-  return null
+let hook: ReturnType<typeof useSlashAutocomplete>;
+const root = document.createElement("div");
+function Probe(_props: { tabId?: string }) {
+  hook = useSlashAutocomplete();
+  return null;
 }
 
 afterEach(() => {
-  act(() => render(null, root))
-  engines.value = KNOWN_ENGINES
-})
+  act(() => render(null, root));
+  engines.value = KNOWN_ENGINES;
+  state.bridge.listSkills.mockReset();
+  state.bridge.listSkills.mockResolvedValue([]);
+});
 
-it.each(KNOWN_ENGINES)('completes every command in the $id descriptor, including on legacy servers', (engine) => {
-  state.tabs.value = [{ id: 'chat', engine: engine.id }]
-  state.active.value = 'chat'
-  state.skills.value = []
-  engines.value = KNOWN_ENGINES.map((info) => ({
-    ...info,
-    slashCommands: undefined,
-  }))
-  act(() => render(<Probe />, root))
-  act(() => hook[1].onInput('/'))
-  expect(hook[0].matches).toEqual(engine.slashCommands)
-  for (const command of engine.slashCommands) {
-    act(() => hook[1].onInput(command.name.slice(0, -1)))
-    expect(hook[0].matches).toContainEqual(command)
-  }
-})
-
-it.each([[undefined], [[]], [[{ name: '/native', description: 'Native command' }]]])(
-  'uses the registry catalog, including an explicitly empty one (%j)',
-  (catalog) => {
-    state.tabs.value = [{ id: 'chat', engine: 'antigravity' }]
-    state.active.value = 'chat'
-    state.skills.value = [{ name: '/skill', description: 'Installed skill' }]
+it.each(KNOWN_ENGINES)(
+  "completes the $id conversation catalog on legacy servers",
+  async (engine) => {
+    state.tabs.value = [{ id: "chat", engine: engine.id }];
+    state.active.value = "chat";
     engines.value = KNOWN_ENGINES.map((info) => ({
       ...info,
-      slashCommands: catalog,
-    }))
-    act(() => render(<Probe />, root))
-    act(() => hook[1].onInput('/'))
-    const names = hook[0].matches.map((command) => command.name)
-    expect(names).toContain('/skill')
-    expect(names).not.toContain('/login')
-    expect(names.includes('/thinking')).toBe(catalog === undefined)
-    expect(names.includes('/native')).toBe(!!catalog?.length)
+      slashCommands: undefined,
+    }));
+    await act(async () => render(<Probe />, root));
+    await act(async () => hook[1].onInput("/"));
+    expect(hook[0].matches.map((command) => command.name).sort()).toEqual(
+      [...engine.chatCommands!].sort(),
+    );
+    for (const name of engine.chatCommands!) {
+      act(() => hook[1].onInput(name.slice(0, -1)));
+      expect(hook[0].matches.map((command) => command.name)).toContain(name);
+    }
+    expect(hook[0].matches.map((command) => command.name)).not.toContain(
+      "/login",
+    );
   },
-)
+);
 
-it('switches catalogs with the active tab while reusing the same skills snapshot', () => {
+it.each([
+  { catalog: [] },
+  { catalog: ["/help"] },
+  { catalog: ["/help", "/model"] },
+])(
+  "uses the registry conversation catalog, including an empty one ($catalog)",
+  async ({ catalog }) => {
+    state.tabs.value = [{ id: "chat", engine: "antigravity" }];
+    state.active.value = "chat";
+    engines.value = KNOWN_ENGINES.map((info) => ({
+      ...info,
+      chatCommands: catalog,
+    }));
+    await act(async () => render(<Probe />, root));
+    await act(async () => hook[1].onInput("/"));
+    expect(hook[0].matches.map((command) => command.name).sort()).toEqual(
+      [...catalog].sort(),
+    );
+    expect(state.bridge.listSkills).not.toHaveBeenCalled();
+  },
+);
+
+it("switches catalogs and fetches user commands for the active tab only", async () => {
   state.tabs.value = [
-    { id: 'one', engine: 'claude' },
-    { id: 'two', engine: 'antigravity' },
-  ]
-  state.active.value = 'one'
-  state.skills.value = [{ name: '/native', description: 'Skill with the same name' }]
-  engines.value = KNOWN_ENGINES.map((info) => ({
-    ...info,
-    slashCommands: info.id === 'antigravity' ? [{ name: '/native', description: 'Native command' }] : undefined,
-  }))
-  act(() => render(<Probe />, root))
-  act(() => hook[1].onInput('/'))
-  expect(hook[0].matches.find((command) => command.name === '/native')?.description).toBe('Skill with the same name')
-  act(() => {
-    state.active.value = 'two'
-    hook[1].onInput('/')
-  })
-  expect(hook[0].matches).toEqual([{ name: '/native', description: 'Native command' }])
-  act(() => {
-    state.active.value = 'one'
-    hook[1].onInput('/btw')
-  })
-  expect(hook[0].matches.map((command) => command.name)).toEqual(['/btw'])
-})
+    { id: "one", engine: "claude" },
+    { id: "two", engine: "antigravity" },
+  ];
+  state.active.value = "one";
+  state.bridge.listSkills.mockResolvedValue([
+    { name: "native", description: "Tab one skill" },
+  ]);
+  await act(async () => render(<Probe />, root));
+  await act(async () => hook[1].onInput("/"));
+  expect(
+    hook[0].matches.find((command) => command.name === "/native")?.description,
+  ).toBe("Tab one skill");
+  expect(state.bridge.listSkills).toHaveBeenCalledWith("one");
+  state.bridge.listSkills.mockClear();
+  await act(async () => {
+    state.active.value = "two";
+    render(<Probe tabId="two" />, root);
+  });
+  await act(async () => hook[1].onInput("/"));
+  expect(hook[0].matches.map((command) => command.name)).toEqual([
+    "/help",
+    "/model",
+  ]);
+  expect(state.bridge.listSkills).not.toHaveBeenCalled();
+  await act(async () => {
+    state.active.value = "one";
+    render(<Probe tabId="one" />, root);
+  });
+  await act(async () => hook[1].onInput("/"));
+  await act(async () => hook[1].onInput("/native"));
+  expect(hook[0].matches.map((command) => command.name)).toEqual(["/native"]);
+  expect(state.bridge.listSkills).toHaveBeenCalledWith("one");
+});
