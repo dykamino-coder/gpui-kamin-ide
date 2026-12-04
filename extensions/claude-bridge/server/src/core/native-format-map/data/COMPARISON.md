@@ -4,16 +4,16 @@ Clients: Codex **0.173.0 → 0.174.0**, Antigravity **1.5.23 → 1.5.24**;
 Claude **2.1.336**, unchanged (npm latest checked 2026-12-04).
 The candidate snapshot is not a published server image tag.
 
-Two captures and comparison took **57.504 seconds**, excluding downloads and
+Two captures and comparison took **65.220 seconds**, excluding downloads and
 container startup. The diagnostic comparison remains **INSUFFICIENT**: matching
 new-version native samples and authenticated replay are unavailable. Structural
 compatibility below is a source review, not proof of successful live delivery.
 
-| Engine | Added roots | Removed roots | Added fields | Removed fields | Changed fields | Other changes |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Claude | 0 | 0 | 0 | 0 | 0 | 0 |
-| Codex | 5 | 0 | 16 | 2 | 3 | 365 |
-| Antigravity | 0 | 0 | 7 | 0 | 2 | 24 |
+| Engine      | Added roots | Removed roots | Added fields | Removed fields | Changed fields | Other changes |
+| ----------- | ----------: | ------------: | -----------: | -------------: | -------------: | ------------: |
+| Claude      |           0 |             0 |            0 |              0 |              0 |             0 |
+| Codex       |           5 |             0 |           16 |              2 |              3 |           365 |
+| Antigravity |           0 |             0 |            7 |              0 |              2 |            24 |
 
 The 425 total changes include source fingerprints and sample provenance. Codex's
 233 observed-field and six observed-root removals mean no matching 0.174 corpus;
@@ -22,15 +22,15 @@ change with their hashes (three added / three removed); this is not type removal
 
 ## Decisions for history readers and conversation transfer
 
-| Changed source or fields | Bridge path / decision |
-| --- | --- |
+| Changed source or fields                                                                    | Bridge path / decision                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Codex `RolloutItem::EventMsg`, `RolloutEventPayload`, event metadata and rejected audio IDs | Compatible wire representation by `history/rollout_payload.rs`: empty metadata serializes the original event; rejected IDs remain in `turn_complete.error`. Codex owns rollout resume; Bridge reads normalized app-server items. Internal Rust shape changes require no Bridge rollout parser change. Authenticated resume remains unverified. |
-| Codex `ImageGenerationEndEvent.image_metadata` | Not preserved: image-generation items already use Bridge's visible unsupported-item path. The new metadata is not added to portable turns. This is an explicit limitation, not a lossless claim. |
-| Codex moderation results, MCP startup duration, token usage model | Compatible with existing text/tool/usage projection in `core/codex/normalize.ts`; the added auxiliary fields are not persisted by that projection. No new moderation, startup-status or accounting feature is enabled. |
-| Codex multi-agent V3 and spawn service-tier settings | No new multi-agent/settings behavior enabled. Unsupported conversation items retain the existing visible marker; service-tier settings are not part of portable conversation turns. |
-| Antigravity planner/chat `raw_thinking` | Same field numbers, string type, cardinality and JSON name; descriptors add explicit proto3 optional presence. Bridge reads CLI transcript `thinking`, not this native protobuf field. No conversion change justified by descriptors alone; new-version CLI projection needs live confirmation. |
-| Antigravity customization scope/status, media-search option, toolbar flag | Auxiliary native configuration additions; no matching reader in the conversation/CLI-transcript projection. Existing text, tools, images and context conversion unchanged by source review. |
-| Antigravity `CortexStepType` | Both binaries contain the same 119 values. Bridge's older 117-value map omitted `CONFIG` (141) and `UNSPECIFIED` (0). Add CONFIG context metadata and retain UNSPECIFIED as a visible unsupported-step entry. A test compares all 119 names against the client snapshot. |
+| Codex `ImageGenerationEndEvent.image_metadata`                                              | Not preserved: image-generation items already use Bridge's visible unsupported-item path. The new metadata is not added to portable turns. This is an explicit limitation, not a lossless claim.                                                                                                                                               |
+| Codex moderation results, MCP startup duration, token usage model                           | Compatible with existing text/tool/usage projection in `core/codex/normalize.ts`; the added auxiliary fields are not persisted by that projection. No new moderation, startup-status or accounting feature is enabled.                                                                                                                         |
+| Codex multi-agent V3 and spawn service-tier settings                                        | No new multi-agent/settings behavior enabled. Unsupported conversation items retain the existing visible marker; service-tier settings are not part of portable conversation turns.                                                                                                                                                            |
+| Antigravity planner/chat `raw_thinking`                                                     | Same field numbers, string type, cardinality and JSON name; descriptors add explicit proto3 optional presence. Bridge reads CLI transcript `thinking`, not this native protobuf field. No conversion change justified by descriptors alone; new-version CLI projection needs live confirmation.                                                |
+| Antigravity customization scope/status, media-search option, toolbar flag                   | Auxiliary native configuration additions; no matching reader in the conversation/CLI-transcript projection. Existing text, tools, images and context conversion unchanged by source review.                                                                                                                                                    |
+| Antigravity `CortexStepType`                                                                | Both binaries contain the same 119 values. Bridge's older 117-value map omitted `CONFIG` (141) and `UNSPECIFIED` (0). Add CONFIG context metadata and retain UNSPECIFIED as a visible unsupported-step entry. A test compares all 119 names against the client snapshot.                                                                       |
 
 Codex new roots are `RolloutEventMetadata`, `RolloutEventPayload`,
 `PromptWellbeingResult`, `MultiAgentVersion::V3`, and `SpawnServiceTierOverride`.
@@ -46,7 +46,7 @@ qualified names and imports/aliases have regression coverage.
 Inventory (roots / fields, including enum values): Claude **116 / 368** both;
 Codex **1054 / 2399 → 1053 / 2180**; Antigravity **1158 / 6790 → 1158 / 6797**.
 The candidate mapping covers **2327** roots and leaves decisions explicitly open.
-The comparison invalidates **2333** baseline rows because fingerprints include
+The comparison invalidates **2327** current mapping rows because fingerprints include
 both endpoints and Bridge production code. Five rows have partial manual links;
 the remaining rows are **not analyzed**, not declared unused.
 
