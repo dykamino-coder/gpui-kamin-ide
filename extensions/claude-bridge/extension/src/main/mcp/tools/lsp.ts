@@ -33,17 +33,15 @@ export async function lspDiagnostics(input: Record<string, unknown>, context?: T
   // getDiagnostics is real host-side — returns raw vscode.Diagnostic objects an
   // extension has already published for this file (empty is legitimate, not an
   // error: the LSP may not have loaded a file the user never opened).
-  const diags = vscode.languages.getDiagnostics(vscode.Uri.file(file)) as Array<{
-    range?: { start?: { line?: number; character?: number } }
-    severity?: number; message?: string; source?: string; code?: unknown
-  }>
-  let pluginDiags: any[] = []
-  try { pluginDiags = await pluginLspManager.getDiagnostics(file, context?.tabId) } catch { /* fall back to host providers */ }
   // LSP uses 1..4; vscode.DiagnosticSeverity uses 0..3. Normalize only
   // plugin results so native diagnostics retain their existing labels.
-  const combined = [...(diags ?? []), ...pluginDiags.map(d => ({
-    ...d, severity: typeof d.severity === 'number' ? d.severity - 1 : undefined,
-  }))]
+  const { values: combined, errors } = await queryProviders<any>([
+    async () => vscode.languages.getDiagnostics(vscode.Uri.file(file)),
+    async () => (await pluginLspManager.getDiagnostics(file, context?.tabId)).map(d => ({
+      ...d, severity: typeof d.severity === 'number' ? d.severity - 1 : undefined,
+    })),
+  ], true)
+  if (!combined.length && errors.length) return errorResult(errors.join('\n'))
   if (combined.length === 0) return textResult(`No diagnostics for ${file}.`)
   const sev = ['Error', 'Warning', 'Info', 'Hint']
   const lines = combined.map((d) => {
@@ -60,19 +58,23 @@ export async function lspDiagnostics(input: Record<string, unknown>, context?: T
 // Each provider has a deadline. A successful fallback can recover a failure;
 // otherwise retain every actual failure instead of inventing server absence.
 const LSP_TIMEOUT_MS = 15_000
-async function queryProviders<T>(providers: Array<() => Promise<T[] | undefined>>): Promise<{ values: T[]; errors: string[] }> {
+async function queryProviders<T>(providers: Array<() => Promise<T[] | undefined>>, collect = false): Promise<{ values: T[]; errors: string[] }> {
   const errors: string[] = []
+  const combined: T[] = []
   for (const provider of providers) {
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       const values = await Promise.race([provider(), new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('LSP provider timed out after 15 seconds')), LSP_TIMEOUT_MS)
       })])
-      if (values?.length) return { values, errors: [] }
+      if (values?.length) {
+        if (!collect) return { values, errors: [] }
+        combined.push(...values)
+      }
     } catch (error) { errors.push(error instanceof Error ? error.message : String(error)) }
     finally { clearTimeout(timer) }
   }
-  return { values: [], errors }
+  return { values: combined, errors: combined.length ? [] : errors }
 }
 
 function queryResult<T>({ values, errors }: { values: T[]; errors: string[] }, empty: string, format: (values: T[]) => string): McpResult {

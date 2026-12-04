@@ -6,7 +6,7 @@
 // The host (BridgeHost) turns these back into ipcMain.handle/.on calls and
 // pushes `{kind:'event'}` frames for every webContents.send.
 import type { HostPort } from './socket'
-import { invokeDeadlineMs, MAX_PENDING_INVOKES } from './invoke-policy'
+import { InvokeDeadline, INVOKE_DEADLINE_MS, MAX_PENDING_INVOKES } from './invoke-policy'
 
 export type Dispose = () => void
 export type EventCallback = (...args: unknown[]) => void
@@ -22,6 +22,7 @@ type Listener = Pick<Window, 'addEventListener'>
 
 interface ReplyFrame { kind: 'invoke-reply'; id: number; generation?: string; ok: boolean; result?: unknown; error?: unknown; errorCode?: string }
 interface EventFrame { kind: 'event'; channel: string; args?: unknown[] }
+interface WaitFrame { kind: 'invoke-human-wait'; id: number; generation: string; waiting: boolean }
 
 /** `window` receives window-message frames when the port has no private
  * subscription, and `pagehide` diagnostics. */
@@ -44,12 +45,12 @@ export function createBridgeTransport(port: HostPort, window?: Listener,
     catch (notificationError) { console.error('[bridge] Could not display command failure', notificationError) }
     return result
   }
-  const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void; channel: string; timer?: ReturnType<typeof setTimeout> }>()
+  const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void; channel: string; deadline: InvokeDeadline }>()
   function abandon(reason: string): void {
     if (!pending.size) return
     const error = failure('connection', new Error(`${reason}; ${pending.size} pending commands; operation outcome may be unknown`))
     for (const call of pending.values()) {
-      clearTimeout(call.timer)
+      call.deadline.dispose()
       call.reject(error)
     }
     pending.clear()
@@ -62,9 +63,11 @@ export function createBridgeTransport(port: HostPort, window?: Listener,
   const subs = new Map<string, Set<EventCallback>>()
 
   function receive(frame: unknown): void {
-    const msg = frame as ReplyFrame | EventFrame | null
+    const msg = frame as ReplyFrame | EventFrame | WaitFrame | null
     if (!msg || typeof msg !== 'object') return
-    if (msg.kind === 'invoke-reply') {
+    if (msg.kind === 'invoke-human-wait') {
+      if (msg.generation === generation && typeof msg.waiting === 'boolean') pending.get(msg.id)?.deadline.human(msg.waiting)
+    } else if (msg.kind === 'invoke-reply') {
       const p = pending.get(msg.id)
       const otherDocument = msg.generation !== generation
       diagnostic(otherDocument ? 'renderer-other-document' : p ? 'renderer-received' : recentlySettled.has(msg.id) ? 'renderer-duplicate' : 'renderer-unknown',
@@ -72,7 +75,7 @@ export function createBridgeTransport(port: HostPort, window?: Listener,
       if (otherDocument) return
       if (!p) return
       pending.delete(msg.id)
-      clearTimeout(p.timer)
+      p.deadline.dispose()
       recentlySettled.set(msg.id, p.channel)
       if (recentlySettled.size > 64) recentlySettled.delete(recentlySettled.keys().next().value!)
       if (msg.ok) p.resolve(msg.result)
@@ -102,21 +105,19 @@ export function createBridgeTransport(port: HostPort, window?: Listener,
       if (pending.size >= MAX_PENDING_INVOKES) return Promise.reject(failure(channel, new Error('Invoke capacity limit reached; command was not sent')))
       const id = ++seq
       return new Promise((resolve, reject) => {
-        const deadline = invokeDeadlineMs(channel)
-        const timer = deadline === undefined ? undefined : setTimeout(() => {
+        const deadline = new InvokeDeadline(INVOKE_DEADLINE_MS, () => {
           pending.delete(id)
-          try { port.postMessage({ kind: 'send', channel: 'bridge:invoke-release', args: [generation, id] }) }
+          try { port.postMessage({ kind: 'invoke-release', generation, id }) }
           catch (error) { console.error('[bridge] Could not release expired response ownership', error) }
           reject(failure(channel, new Error('Invoke deadline exceeded; operation outcome may be unknown')))
-        }, deadline)
-        ;(timer as unknown as { unref?: () => void } | undefined)?.unref?.()
-        pending.set(id, { resolve, reject, timer, channel: channel.length <= 256 ? channel : '' })
+        })
+        pending.set(id, { resolve, reject, deadline, channel: channel.length <= 256 ? channel : '' })
         try {
           port.postMessage({ kind: 'invoke', id, channel, args, generation })
           diagnostic('renderer-sent', id, channel)
         } catch (error) {
           pending.delete(id)
-          clearTimeout(timer)
+          deadline.dispose()
           diagnostic('renderer-send-threw', id, channel)
           reject(failure(channel, error))
         }

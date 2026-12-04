@@ -3,6 +3,30 @@ import { createBridgeTransport } from '../../../browser-client/src/transport'
 import { MAX_PENDING_INVOKES } from '../../../browser-client/src/invoke-policy'
 
 afterEach(() => vi.useRealTimers())
+it('pauses only human waiting on an arbitrary future channel and resumes the remaining machine budget', async () => {
+  vi.useFakeTimers()
+  let receive!: (frame: unknown) => void
+  const posted: any[] = []
+  const transport = createBridgeTransport({ postMessage: frame => { posted.push(frame) }, getState: () => undefined,
+    setState: () => {}, onHostMessage: cb => { receive = cb; return () => {} } }, { addEventListener() {} } as any)
+  let outcome = ''
+  const pending = transport.inv('future:arbitrary-human-choice').catch(error => { outcome = error.message })
+  await vi.advanceTimersByTimeAsync(120_000)
+  const state = (waiting: boolean, generation = transport.generation) => receive({ kind: 'invoke-human-wait', id: 1, generation, waiting })
+  state(true)
+  await vi.advanceTimersByTimeAsync(900_000)
+  expect(outcome).toBe('')
+  state(false, 'retired-document')
+  await vi.advanceTimersByTimeAsync(900_000)
+  expect(outcome).toBe('')
+  state(false)
+  await vi.advanceTimersByTimeAsync(179_999)
+  expect(outcome).toBe('')
+  await vi.advanceTimersByTimeAsync(1)
+  await pending
+  expect(outcome).toMatch(/outcome.*unknown/i)
+  expect(posted).toContainEqual({ kind: 'invoke-release', generation: transport.generation, id: 1 })
+})
 it('fences reused reply IDs on both ports and finitely settles bounded document work without replay', async () => {
   vi.useFakeTimers()
   for (const privatePort of [false, true]) {

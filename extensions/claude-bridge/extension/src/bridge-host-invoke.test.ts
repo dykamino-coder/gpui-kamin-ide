@@ -44,6 +44,27 @@ function actualRouter(postMessage: (frame: any) => Promise<boolean>) {
   return { host, source, records, observer }
 }
 describe('BR-24 actual BridgeHost.onMessage route', () => {
+  it('charges arbitrary future channels only for machine time, including I/O after a human answer', async () => {
+    vi.useFakeTimers()
+    try {
+      const frames: any[] = []
+      const f = actualRouter(async frame => { frames.push(frame); return true })
+      const resolves: Array<(value: string) => void> = []
+      ipc.hasHandler.mockReturnValue(true)
+      ipc.invokeHandler.mockImplementation(() => new Promise<string>(resolve => resolves.push(resolve)))
+      const calls = [1, 2].map(id => f.host.onMessage({ kind: 'invoke', id, channel: 'future:human-choice', generation: 'doc' }, f.source))
+      await vi.advanceTimersByTimeAsync(120_000)
+      for (const id of [1, 2]) await f.host.onMessage({ kind: 'invoke-human-wait', id, generation: 'doc', waiting: true }, f.source)
+      await vi.advanceTimersByTimeAsync(900_000)
+      expect(frames.filter(frame => frame.waiting === true)).toHaveLength(2)
+      for (const id of [1, 2]) await f.host.onMessage({ kind: 'invoke-human-wait', id, generation: 'doc', waiting: false }, f.source)
+      resolves[0]('answered'); await calls[0]
+      expect(frames).toContainEqual(expect.objectContaining({ id: 1, result: 'answered' }))
+      await vi.advanceTimersByTimeAsync(185_001)
+      resolves[1]('late I/O'); await calls[1]
+      expect(frames.some(frame => frame.result === 'late I/O')).toBe(false)
+    } finally { vi.useRealTimers() }
+  })
   it('never lets a late retired generation replace the current document', async () => {
     const frames: any[] = []
     const f = actualRouter(async frame => { frames.push(frame); return true })
@@ -72,7 +93,7 @@ describe('BR-24 actual BridgeHost.onMessage route', () => {
     ipc.invokeHandler.mockImplementation(() => new Promise<string>(resolve => resolves.push(resolve)))
     const running = Array.from({ length: MAX_DEFERRED_REPLIES_PER_VIEW }, (_, i) => f.host.onMessage({ kind: 'invoke', id: i + 1, channel: 'mutation', generation: 'doc' }, f.source))
     resolves[0]('completed'); await running[0]
-    for (const id of [1, 2]) await f.host.onMessage({ kind: 'send', channel: 'bridge:invoke-release', args: ['doc', id] }, f.source)
+    for (const id of [1, 2]) await f.host.onMessage({ kind: 'invoke-release', generation: 'doc', id }, f.source)
     const extra = f.host.onMessage({ kind: 'invoke', id: MAX_DEFERRED_REPLIES_PER_VIEW + 1, channel: 'mutation', generation: 'doc' }, f.source)
     expect(resolves).toHaveLength(MAX_DEFERRED_REPLIES_PER_VIEW + 1)
     for (const resolve of resolves.slice(1)) resolve('late')

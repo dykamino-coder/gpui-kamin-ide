@@ -58,7 +58,7 @@ describe('browser host effects', () => {
     expect(modal).toHaveLength(0)
     // A fixed corner column that lets clicks through, except its Dismiss button.
     const stack = plain[0]!.parentElement!
-    expect(stack.style).toMatchObject({ position: 'fixed', pointerEvents: 'none' })
+    expect(stack.style).toMatchObject({ position: 'fixed', overflowY: 'auto', maxHeight: 'calc(100vh - 16px)' })
     expect(plain[0]!.style.pointerEvents).toBe('none')
     expect(document.getElementById('browser-effect-style')!.textContent).toContain('padding:2px 6px;pointer-events:auto')
     await vi.advanceTimersByTimeAsync(NOTICE_MS)
@@ -99,7 +99,7 @@ describe('browser host effects', () => {
     effect('message', { level: 'error', text: 'Delivery failed.', actions: [] })
     const style = document.getElementById('browser-effect-style')?.textContent ?? ''
     expect(style).toContain('dialog.browser-effect{background:var(--bg-primary)')
-    expect(style).toContain('border-left:3px solid var(--accent-primary)')
+    expect(style).not.toContain('border-left:')
     expect(plain[0]!.classList.contains('browser-effect')).toBe(true)
     expect(plain[1]!.classList.contains('level-error')).toBe(true)
     // Still the "Dismiss" button a user and the acceptance runner find by name.
@@ -113,5 +113,33 @@ describe('browser host effects', () => {
     effect('message', { level: 'warning', text: 'Replace the file?', actions: ['Replace'] })
     expect(modal).toHaveLength(1)
     expect(plain).toHaveLength(0)
+  })
+  it('resumes machine time at the user gesture, before clipboard IO completes', async () => {
+    let complete!: (value: string) => void
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: () => new Promise<string>(resolve => { complete = resolve }) } })
+    const { effect, posted } = host()
+    effect('clipboard-read', {}, 'clipboard')
+    expect(posted).toEqual([{ kind: 'send', channel: 'workspace:effect-state', args: ['clipboard', true] }])
+    modal[0].querySelector('button')!.click()
+    expect(posted.at(-1)).toEqual({ kind: 'send', channel: 'workspace:effect-state', args: ['clipboard', false] })
+    expect(modal[0].isConnected).toBe(true)
+    complete('pasted')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(posted.at(-1)).toEqual({ kind: 'send', channel: 'workspace:effect-result', args: ['clipboard', 'pasted'] })
+  })
+  it('scrolls to newest bounded notices and counts consecutive duplicates', () => {
+    const { effect } = host()
+    effect('message', { level: 'error', text: 'First' }, 'first')
+    const stack = plain[0].parentElement!
+    Object.defineProperty(stack, 'scrollHeight', { get: () => stack.children.length * 50 })
+    for (let index = 0; index < 50; index++) effect('message', { level: 'error', text: `Failure ${index}` }, `notice-${index}`)
+    effect('message', { level: 'error', text: 'Failure 49' }, 'duplicate-1')
+    effect('message', { level: 'error', text: 'Failure 49' }, 'duplicate-2')
+    expect(stack.style.maxHeight).toBe('calc(100vh - 16px)')
+    expect(stack.style.overflowY).toBe('auto')
+    expect(stack.children).toHaveLength(51)
+    expect(stack.lastElementChild!.textContent).toContain('×3')
+    expect(stack.scrollTop).toBe(stack.scrollHeight)
+    expect(document.getElementById('browser-effect-style')!.textContent).not.toContain('border-left:')
   })
 })

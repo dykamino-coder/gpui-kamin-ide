@@ -72,5 +72,23 @@ it('defaults missing plugin severity to Error and preserves native fallback afte
   providers.native.mockReturnValue([{ severity: 1, message: 'native warning' }])
   expect((await lspDiagnostics({ file })).content[0].text).toBe(`[Warning] ${file}:1:1 native warning`)
   providers.native.mockReturnValue([])
-  expect((await lspDiagnostics({ file })).content[0].text).toBe(`No diagnostics for ${file}.`)
+  const failed = await lspDiagnostics({ file })
+  expect(failed.isError).toBe(true)
+  expect(failed.content[0].text).toContain('synthetic provider failure')
+})
+
+it('reports native diagnostic exceptions and bounded plugin diagnostic failures instead of empty success', async () => {
+  const input = { file: path.resolve('failure.proof') }
+  providers.native.mockImplementation(() => { throw new Error('native diagnostics crashed') })
+  const native = await lspDiagnostics(input)
+  expect(native.isError).toBe(true)
+  expect(native.content[0].text).toContain('native diagnostics crashed')
+  providers.native.mockReturnValue([])
+  providers.plugin.mockImplementation(() => new Promise(() => {}))
+  vi.useFakeTimers()
+  const pending = lspDiagnostics(input)
+  await vi.advanceTimersByTimeAsync(15_000)
+  const timed = await pending
+  expect(timed.isError).toBe(true)
+  expect(timed.content[0].text).toMatch(/timed out/i)
 })

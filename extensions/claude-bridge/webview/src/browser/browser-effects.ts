@@ -13,7 +13,7 @@ function noticeStack(): HTMLElement {
   stack.className = 'browser-notices'
   Object.assign(stack.style, {
     position: 'fixed', top: '8px', right: '8px', zIndex: '1000', display: 'flex', flexDirection: 'column', gap: '6px',
-    maxWidth: 'min(420px, calc(100vw - 16px))', pointerEvents: 'none',
+    maxWidth: 'min(420px, calc(100vw - 16px))', maxHeight: 'calc(100vh - 16px)', overflowY: 'auto',
   })
   document.body.append(stack)
   return stack
@@ -24,11 +24,9 @@ function noticeStack(): HTMLElement {
  *  dialog over the page. Added once per document. */
 const EFFECT_STYLE = `
 dialog.browser-effect{background:var(--bg-primary);color:var(--text-primary);border:1px solid var(--bg-surface);
-border-left:3px solid var(--accent-primary);border-radius:var(--radius-sm);box-shadow:var(--shadow-toast,var(--shadow-dropdown));
+border-radius:var(--radius-sm);box-shadow:var(--shadow-toast,var(--shadow-dropdown));
 padding:10px 12px;font:inherit;font-size:var(--fs-sm,12px);max-width:min(420px,calc(100vw - 32px));box-sizing:border-box}
 dialog.browser-effect[open]{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-dialog.browser-effect.level-error{border-left-color:var(--accent-red)}
-dialog.browser-effect.level-warning{border-left-color:var(--accent-yellow)}
 dialog.browser-effect::backdrop{background:rgba(0,0,0,.45)}
 dialog.browser-effect p{flex:1 1 100%;margin:0;line-height:1.45;overflow-wrap:anywhere}
 dialog.browser-effect.browser-notice p{flex:1 1 0;min-width:0}
@@ -55,6 +53,7 @@ function effectStyles(): void {
 export function installBrowserEffects(api: WebviewApi): void {
   const dialogs = new Map<string, () => void>()
   const dismiss = new Set<() => void>()
+  let lastNotice: { key: string; dialog: HTMLDialogElement; increment(): void } | undefined
   const dispose = () => { for (const close of [...dismiss]) close() }
   api.onDisconnect?.(dispose)
   api.onHostMessage?.(frame => {
@@ -76,6 +75,15 @@ export function installBrowserEffects(api: WebviewApi): void {
     catch { /* A detached view cannot complete an effect. Host rejects on detach. */ }
   }
   async function render({ id, operation, payload }: Effect): Promise<unknown> {
+    const notice = operation === 'message' && !(Array.isArray(payload.actions) && payload.actions.length)
+    const noticeKey = JSON.stringify([payload.level, payload.text])
+    if (notice && lastNotice?.key === noticeKey && lastNotice.dialog.isConnected) {
+      lastNotice.increment()
+      const stack = noticeStack()
+      stack.scrollTop = stack.scrollHeight
+      return null
+    }
+    lastNotice = undefined
     return new Promise((resolve, reject) => {
       effectStyles()
       const dialog = document.createElement('dialog')
@@ -90,11 +98,19 @@ export function installBrowserEffects(api: WebviewApi): void {
       } as Record<string, string>)[operation] ?? 'Workspace action'
       dialog.append(title)
       let completed = false
+      let waiting = false
+      function human(value: boolean) {
+        if (waiting === value) return
+        waiting = value
+        try { api.postMessage({ kind: 'send', channel: 'workspace:effect-state', args: [id, value] }) }
+        catch { /* Detached views reject their pending effects in the host. */ }
+      }
       let timer: ReturnType<typeof setTimeout> | undefined
       const close = () => finish(undefined, new Error('Browser connection closed'))
       function finish(value: unknown, error?: unknown) {
         if (completed) return
         completed = true
+        human(false)
         clearTimeout(timer)
         dialogs.delete(id)
         dismiss.delete(close)
@@ -109,6 +125,7 @@ export function installBrowserEffects(api: WebviewApi): void {
         if (label === 'Dismiss') control.classList.add('effect-dismiss')
         control.addEventListener('click', () => {
           control.disabled = true
+          human(false)
           try { Promise.resolve(action()).then(value => finish(value), error => finish(undefined, error)) }
           catch (error) { finish(undefined, error) }
         })
@@ -184,17 +201,34 @@ export function installBrowserEffects(api: WebviewApi): void {
       // Notification severity does not require a decision. Keep the page
       // usable, including Stop and recovery actions, while failures remain
       // visible until dismissed. Only effects requiring input are modal.
-      if (operation === 'message' && !(Array.isArray(payload.actions) && payload.actions.length)) {
+      if (notice) {
         dialog.classList.add('browser-notice')
-        Object.assign(dialog.style, { position: 'static', margin: '0', maxWidth: '100%', pointerEvents: 'none' })
-        noticeStack().append(dialog)
+        Object.assign(dialog.style, { position: 'static', margin: '0', maxWidth: '100%', pointerEvents: 'none', flexShrink: '0' })
+        const stack = noticeStack()
+        stack.append(dialog)
         try { dialog.show() } catch (error) { finish(undefined, error); return }
-        if (payload.level !== 'error') timer = setTimeout(() => finish(null), NOTICE_MS)
+        const count = document.createElement('span')
+        count.className = 'notice-count'
+        count.hidden = true
+        dialog.append(count)
+        let repetitions = 1
+        function renew() {
+          clearTimeout(timer)
+          if (payload.level !== 'error') timer = setTimeout(() => finish(null), NOTICE_MS)
+        }
+        lastNotice = { key: noticeKey, dialog, increment() {
+          count.hidden = false
+          count.textContent = `×${++repetitions}`
+          count.setAttribute('aria-label', `${repetitions} occurrences`)
+          renew()
+        } }
+        renew()
+        stack.scrollTop = stack.scrollHeight
         resolve(null)
       } else {
         dialogs.set(id, close)
         document.body.append(dialog)
-        try { dialog.showModal() } catch (error) { finish(undefined, error) }
+        try { dialog.showModal(); human(true) } catch (error) { finish(undefined, error) }
       }
     })
   }

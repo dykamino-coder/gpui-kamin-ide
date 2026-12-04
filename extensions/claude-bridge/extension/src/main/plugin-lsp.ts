@@ -440,6 +440,7 @@ class PluginLspManager {
   private async matching(file: string, tabId?: string | null): Promise<Array<{ process: LspProcess; languageId: string }>> {
     if (this.definitions.length === 0) await this.refresh()
     const projectRoot = resolveProject(tabId, file) ?? path.dirname(file)
+    const errors: string[] = []
     for (const config of this.definitions) {
       const languageId = matchLspLanguage(config.extensionToLanguage, file)
       if (!languageId) continue
@@ -464,8 +465,11 @@ class PluginLspManager {
         // Claude Code assigns an extension to the first valid LSP server;
         // later matching servers remain idle.
         return [{ process, languageId }]
-      } catch { /* invalid server does not claim the extension; try the next */ }
+      } catch (error) {
+        errors.push(`${config.id}: ${error instanceof Error ? error.message : String(error)}`)
+      }
     }
+    if (errors.length) throw new Error(errors.join('\n'))
     return []
   }
 

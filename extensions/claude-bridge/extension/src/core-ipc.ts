@@ -5,6 +5,7 @@
 // ipc/system.ts, and reproduces the slimmed setup-connection-callbacks (minus
 // the external-MCP-server manager, a later phase).
 import * as vscode from "vscode"
+import { humanWindow } from './human-window'
 import fs from "fs"
 import path from "path"
 import { saveAttachment } from './attachments'
@@ -69,7 +70,7 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
   })
 
   ipcMain.handle("select-folder", async () => {
-    const picked = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false })
+    const picked = await humanWindow.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false })
     return picked?.[0]?.fsPath ?? null
   })
 
@@ -79,7 +80,7 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
   // is the same picker limited to image types.
   const IMG_EXT = ["png", "jpg", "jpeg", "gif", "webp", "svg"]
   const pickAttachments = async (imagesOnly: boolean): Promise<Array<{ path: string; name: string; ext: string; base64: string; mimeType: string; isImage: boolean }>> => {
-    const picked = await vscode.window.showOpenDialog({
+    const picked = await humanWindow.showOpenDialog({
       canSelectFiles: true, canSelectFolders: false, canSelectMany: true,
       ...(imagesOnly ? { filters: { Images: IMG_EXT } } : {}),
     })
@@ -167,7 +168,7 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
 
   ipcMain.handle("save-text-as", async (_e: IpcMainInvokeEvent, opts: { text: string; defaultName?: string }) => {
     try {
-      const uri = await vscode.window.showSaveDialog({
+      const uri = await humanWindow.showSaveDialog({
         defaultUri: opts.defaultName ? vscode.Uri.file(opts.defaultName) : undefined,
       })
       if (!uri) return { ok: false, error: "Cancelled" }

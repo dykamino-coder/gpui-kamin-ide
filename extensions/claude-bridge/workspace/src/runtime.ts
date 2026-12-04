@@ -171,7 +171,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     const attachment: HostAttachment = {
       async receive(frame) {
         if (disposed || detached) throw new Error('Workspace view is closed')
-        if (frame.kind === 'invoke-diagnostic') { await listener?.(frame); return }
+        if (frame.kind === 'invoke-diagnostic' || frame.kind === 'invoke-release' || frame.kind === 'invoke-human-wait') { await listener?.(frame); return }
         try {
           if (frame.kind === 'send' && frame.channel === 'workspace:sync') { snapshot(undefined, true); return }
           if (frame.kind === 'invoke' && (frame.channel === 'workspace:draft:get' || frame.channel === 'workspace:draft:update')) {

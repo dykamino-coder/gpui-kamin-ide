@@ -12,6 +12,21 @@ function docFor(content: string, languageId: string) {
   return (uri: string) => new TextDocument(URI.file(uri), () => ({ uri, languageId, version: 1, content }))
 }
 
+it('preserves active native provider failures across hover, definition and references with healthy recovery', async () => {
+  for (const kind of ['Hover', 'Definition', 'References'] as const) {
+    const lf = new LanguageFeatures()
+    const register = kind === 'References' ? 'registerReferenceProvider' : `register${kind}Provider`
+    const method = `provide${kind}`
+    const query = () => (lf as any)[method]('/a.ts', 'ts', 0, 0, true)
+    expect(await query()).toEqual([])
+    ;(lf as any)[register]('ts', { [method]: () => { throw new Error(`native ${kind} failed`) } }, docFor('x', 'ts'))
+    ;(lf as any)[register]('ts', { [method]: () => [] }, docFor('x', 'ts'))
+    await expect(query()).rejects.toThrow(`native ${kind} failed`)
+    ;(lf as any)[register]('ts', { [method]: () => kind === 'Hover' ? { contents: ['recovered'] } : [new Location(URI.file('/a.ts'), new Range(0, 0, 0, 1))] }, docFor('x', 'ts'))
+    expect(await query()).toHaveLength(1)
+  }
+})
+
 describe("LanguageFeatures — completion", () => {
   it("invokes a matching provider and normalizes items to DTOs", async () => {
     const lf = new LanguageFeatures()

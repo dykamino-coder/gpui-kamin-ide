@@ -39,6 +39,7 @@ it('keeps every human dialog pending beyond the machine deadline and accepts its
   host.postMessage.mockImplementation(frame => { if (frame.kind === 'invoke') frames.push(frame) })
   const calls = ['select-folder', 'open-file-dialog', 'open-image-dialog', 'save-text-as',
     'jsonl:download', 'jsonl:download-all', 'diag:save', 'plugins:install-local'].map(channel => inv(channel).catch(error => error))
+  for (const frame of frames) host.receive({ kind: 'invoke-human-wait', generation: frame.generation, id: frame.id, waiting: true })
   await vi.advanceTimersByTimeAsync(600_000)
   expect(showToast).not.toHaveBeenCalled()
   for (const frame of frames) host.receive({ kind: 'invoke-reply', generation: frame.generation, id: frame.id, ok: true, result: 'chosen' })
@@ -77,7 +78,7 @@ it('admits a full workspace burst alongside long history and visibly explains ev
   const timed = inv('session:resume').catch(error => error)
   const expired = frames.at(-1)
   await vi.advanceTimersByTimeAsync(300_000)
-  expect(host.postMessage).toHaveBeenCalledWith({ kind: 'send', channel: 'bridge:invoke-release', args: [expired.generation, expired.id] })
+  expect(host.postMessage).toHaveBeenCalledWith({ kind: 'invoke-release', generation: expired.generation, id: expired.id })
   expect((await timed as Error).message).toMatch(/outcome.*unknown/i)
   expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Bridge: session:resume', message: expect.stringMatching(/deadline.*outcome.*unknown/i), duration: 0 }))
   const disconnected = inv('workspace:draft:update').catch(error => error)

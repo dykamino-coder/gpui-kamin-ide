@@ -11,6 +11,7 @@ import * as vscode from "vscode"
 import path from "node:path"
 import { ResyncTracker } from "./resync-tracker"
 import { DeferredReplies } from "./deferred-replies"
+import { withHumanWait } from './human-interaction'
 import type { BrowserWindow, WebContents } from "@kaminide/host-compat"
 import { ipcMain } from "@kaminide/host-compat"
 import { TabManager } from "./main/tab-manager"
@@ -47,7 +48,8 @@ import { initBridgeState } from './main/bridge-state'
 import type { AgentEngine } from './shared/types'
 
 interface InboundMessage {
-  kind: "invoke" | "send" | "invoke-diagnostic"
+  kind: "invoke" | "send" | "invoke-diagnostic" | "invoke-release" | "invoke-human-wait"
+  waiting?: boolean
   id?: number
   generation?: string
   stage?: string
@@ -529,6 +531,18 @@ export class BridgeHost {
   }
 
   private async onMessage(msg: InboundMessage, source: vscode.Webview): Promise<void> {
+    if (msg?.kind === 'invoke-human-wait') {
+      const ticket = this.deferredReplies.request(source, msg.generation, msg.id)
+      if (ticket && typeof msg.waiting === 'boolean') {
+        ticket.deadline?.human(msg.waiting)
+        await source.postMessage({ kind: msg.kind, id: msg.id, generation: msg.generation, waiting: msg.waiting })
+      }
+      return
+    }
+    if (msg?.kind === 'invoke-release') {
+      this.deferredReplies.releaseRequest(source, msg.generation, msg.id)
+      return
+    }
     if (msg?.kind === 'invoke-diagnostic') {
       if (msg.stage === 'renderer-sent' || msg.stage === 'renderer-ended') {
         this.deferredReplies.observe(source, msg.generation, msg.stage === 'renderer-ended')
@@ -540,17 +554,13 @@ export class BridgeHost {
     const args = Array.isArray(msg.args) ? msg.args : []
 
     if (msg.kind === "send") {
-      if (msg.channel === 'bridge:invoke-release') {
-        this.deferredReplies.releaseRequest(source, args[0], args[1])
-        return
-      }
       ipcMain.emit(msg.channel, this.event, ...args)
       return
     }
 
     if (msg.kind === "invoke") {
       const trace = this.invokeDiagnostics.begin(source, msg.id, msg.channel, msg.generation)
-      const ticket = this.deferredReplies.reserve(source, msg.generation, msg.id, msg.channel)
+      const ticket = this.deferredReplies.reserve(source, msg.generation, msg.id)
       if (!ticket) {
         await trace.reply(() => source.postMessage({ kind: 'invoke-reply', id: msg.id, generation: msg.generation,
           ok: false, errorCode: 'INVOKE_CAPACITY', error: 'Invoke rejected before execution: document, request ID or capacity unavailable' }))
@@ -571,9 +581,15 @@ export class BridgeHost {
         return
       }
       try {
-        const result = await ipcMain.invokeHandler(msg.channel, this.event, ...args)
-        trace.handler('resolved')
-        await reply({ ok: true, result })
+        await withHumanWait(waiting => {
+          if (!this.deferredReplies.isCurrent(source, ticket)) return
+          void this.onMessage({ ...msg, kind: 'invoke-human-wait', waiting }, source)
+            .catch(error => console.error('[BridgeHost] Could not deliver human-wait state', error))
+        }, async () => {
+          const result = await ipcMain.invokeHandler(msg.channel, this.event, ...args)
+          trace.handler('resolved')
+          await reply({ ok: true, result })
+        })
       } catch (err) {
         trace.handler('rejected')
         await reply({ ok: false, error: err instanceof Error ? err.message : String(err) })

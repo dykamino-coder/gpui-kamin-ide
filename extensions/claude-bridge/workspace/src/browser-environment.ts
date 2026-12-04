@@ -14,6 +14,7 @@ const RESULT = 'workspace:effect-result'
 interface Request {
   effect(operation: string, payload: unknown): Promise<unknown>
   downloads: string[]
+  human(waiting: boolean): void
 }
 
 /** Environment effects have view/request ownership, independent of session lifetime. */
@@ -100,7 +101,7 @@ export function createBrowserEnvironment(options: { root: string; timeoutMs?: nu
     const views = new Set<ClientView>()
     return { attach(view) {
       let closed = false
-      const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void; timer?: ReturnType<typeof setTimeout> }>()
+      const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void; timer?: ReturnType<typeof setTimeout>; notify(waiting: boolean): void; waiting: boolean }>()
       const contexts = new Map<string, Request>()
       async function effect(operation: string, payload: unknown): Promise<unknown> {
         if (closed) throw new Error('Browser view closed')
@@ -119,7 +120,7 @@ export function createBrowserEnvironment(options: { root: string; timeoutMs?: nu
             void view.postMessage({ kind: 'event', channel: 'workspace:effect-cancel', args: [id] })
               .catch(error => console.error('[browser environment] Could not retire effect UI', error))
           }, options.timeoutMs)
-          pending.set(id, { resolve, reject, timer })
+          pending.set(id, { resolve, reject, timer, notify: requests.getStore()?.human ?? (() => {}), waiting: false })
           void view.postMessage({ kind: 'event', channel: EFFECT, args: [{ id, operation, payload }] }).then(sent => {
             if (!sent) settle(id, undefined, 'Browser view unavailable')
           }, () => settle(id, undefined, 'Browser view unavailable'))
@@ -130,6 +131,7 @@ export function createBrowserEnvironment(options: { root: string; timeoutMs?: nu
         if (!item) return
         pending.delete(id)
         clearTimeout(item.timer)
+        if (item.waiting) item.notify(false)
         if (error) item.reject(new Error(error))
         else item.resolve(value)
       }
@@ -175,6 +177,13 @@ export function createBrowserEnvironment(options: { root: string; timeoutMs?: nu
       return {
         async receive(frame) {
           if (closed) throw new Error('Browser view closed')
+          if (frame.kind === 'send' && frame.channel === 'workspace:effect-state') {
+            const [id, waiting] = frame.args
+            if (typeof id !== 'string' || typeof waiting !== 'boolean') throw new Error('Invalid browser effect state')
+            const item = pending.get(id)
+            if (item && item.waiting !== waiting) { item.waiting = waiting; item.notify(waiting) }
+            return
+          }
           if (frame.kind === 'send' && frame.channel === 'toolusage:open') {
             relayToolUsage(frame.args[0], (channel, name) => {
               for (const target of views) void target.postMessage({ kind: 'event', channel, args: [name] }).catch(() => false)
@@ -187,7 +196,15 @@ export function createBrowserEnvironment(options: { root: string; timeoutMs?: nu
             settle(id, value, error)
             return
           }
-          const context: Request = { effect, downloads: [] }
+          let dialogs = 0
+          const context: Request = { effect, downloads: [], human(waiting) {
+            const before = dialogs
+            dialogs = Math.max(0, dialogs + (waiting ? 1 : -1))
+            if (frame.kind === 'invoke' && !!before !== !!dialogs) {
+              void inner.receive({ kind: 'invoke-human-wait', id: frame.id, generation: frame.generation, waiting: dialogs > 0 })
+                .catch(error => console.error('[browser environment] Could not report human wait', error))
+            }
+          } }
           if (frame.kind === 'invoke') contexts.set(key(frame), context)
           try {
             await requests.run(context, async () => {

@@ -42,6 +42,54 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
+// src/human-interaction.ts
+function invokeHumanWait() {
+  return current.getStore() ?? (() => {
+  });
+}
+function withHumanWait(notify, action) {
+  let count = 0;
+  return current.run((waiting2) => {
+    const before = count;
+    count = Math.max(0, count + (waiting2 ? 1 : -1));
+    if (!!before !== !!count) notify(count > 0);
+  }, action);
+}
+var import_node_async_hooks, current;
+var init_human_interaction = __esm({
+  "src/human-interaction.ts"() {
+    "use strict";
+    import_node_async_hooks = require("node:async_hooks");
+    current = new import_node_async_hooks.AsyncLocalStorage();
+  }
+});
+
+// src/human-window.ts
+var vscode, humanWindow;
+var init_human_window = __esm({
+  "src/human-window.ts"() {
+    "use strict";
+    vscode = __toESM(require("vscode"), 1);
+    init_human_interaction();
+    humanWindow = new Proxy({}, {
+      get(_target, key2) {
+        const value = Reflect.get(vscode.window, key2);
+        if (typeof value !== "function") return value;
+        if (Reflect.get(vscode.window, /* @__PURE__ */ Symbol.for("bridge.humanWaitManaged"))) return value.bind(vscode.window);
+        return async (...args) => {
+          const notify = invokeHumanWait();
+          notify(true);
+          try {
+            return await value.apply(vscode.window, args);
+          } finally {
+            notify(false);
+          }
+        };
+      }
+    });
+  }
+});
+
 // src/main/bridge-state.ts
 function initBridgeState(storageDir, options = {}) {
   stateRoot = storageDir;
@@ -101,13 +149,14 @@ function unregisterShimWindow(win) {
   const index = _windows.indexOf(win);
   if (index >= 0) _windows.splice(index, 1);
 }
-var import_node_events, os2, vscode, _windows, BrowserWindow, IpcMainShim, ipcMain, shell, app, safeStorage, dialog;
+var import_node_events, os2, vscode2, _windows, BrowserWindow, IpcMainShim, ipcMain, shell, app, safeStorage, dialog;
 var init_host_compat = __esm({
   "src/shim/host-compat.ts"() {
     "use strict";
     import_node_events = require("node:events");
     os2 = __toESM(require("node:os"), 1);
-    vscode = __toESM(require("vscode"), 1);
+    vscode2 = __toESM(require("vscode"), 1);
+    init_human_window();
     init_bridge_state();
     _windows = [];
     BrowserWindow = {
@@ -145,11 +194,11 @@ var init_host_compat = __esm({
     shell = {
       async openPath(p) {
         try {
-          await vscode.window.showTextDocument(vscode.Uri.file(p));
+          await vscode2.window.showTextDocument(vscode2.Uri.file(p));
           return "";
         } catch {
           try {
-            await vscode.env.openExternal(vscode.Uri.file(p));
+            await vscode2.env.openExternal(vscode2.Uri.file(p));
             return "";
           } catch (e) {
             return String(e);
@@ -157,7 +206,7 @@ var init_host_compat = __esm({
         }
       },
       showItemInFolder(p) {
-        void vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(p)).then(void 0, () => {
+        void vscode2.commands.executeCommand("revealFileInOS", vscode2.Uri.file(p)).then(void 0, () => {
         });
       }
     };
@@ -182,8 +231,8 @@ var init_host_compat = __esm({
     };
     dialog = {
       async showSaveDialog(_win, opts) {
-        const uri = await vscode.window.showSaveDialog({
-          defaultUri: opts.defaultPath ? vscode.Uri.file(opts.defaultPath) : void 0,
+        const uri = await humanWindow.showSaveDialog({
+          defaultUri: opts.defaultPath ? vscode2.Uri.file(opts.defaultPath) : void 0,
           filters: opts.filters ? Object.fromEntries(opts.filters.map((f) => [f.name, f.extensions])) : void 0
         });
         return { canceled: !uri, filePath: uri?.fsPath };
@@ -192,12 +241,12 @@ var init_host_compat = __esm({
       // host's native open dialog; canFolders/canFiles derived from `properties`.
       async showOpenDialog(opts) {
         const props = opts.properties ?? [];
-        const uris = await vscode.window.showOpenDialog({
+        const uris = await humanWindow.showOpenDialog({
           canSelectFolders: props.includes("openDirectory"),
           canSelectFiles: props.includes("openFile") || !props.includes("openDirectory"),
           canSelectMany: props.includes("multiSelections"),
           title: opts.title,
-          defaultUri: opts.defaultPath ? vscode.Uri.file(opts.defaultPath) : void 0
+          defaultUri: opts.defaultPath ? vscode2.Uri.file(opts.defaultPath) : void 0
         });
         return { canceled: !uris || uris.length === 0, filePaths: (uris ?? []).map((u) => u.fsPath) };
       }
@@ -12768,8 +12817,8 @@ async function bashExecute(input, context) {
     script.file.dispose();
   }
 }
-function appendTail(window10, chunk, cap = BG_OUTPUT_CAP) {
-  const text = window10 + chunk;
+function appendTail(window8, chunk, cap = BG_OUTPUT_CAP) {
+  const text = window8 + chunk;
   if (text.length <= cap) return { text, dropped: 0 };
   let cut = text.length - cap;
   const first = text.charCodeAt(cut);
@@ -19038,15 +19087,15 @@ var require_reusify = __commonJS({
       var head = new Constructor();
       var tail = head;
       function get() {
-        var current = head;
-        if (current.next) {
-          head = current.next;
+        var current2 = head;
+        if (current2.next) {
+          head = current2.next;
         } else {
           head = new Constructor();
           tail = head;
         }
-        current.next = null;
-        return current;
+        current2.next = null;
+        return current2;
       }
       function release(obj) {
         tail.next = obj;
@@ -19120,20 +19169,20 @@ var require_queue = __commonJS({
         self.paused = true;
       }
       function length() {
-        var current = queueHead;
+        var current2 = queueHead;
         var counter = 0;
-        while (current) {
-          current = current.next;
+        while (current2) {
+          current2 = current2.next;
           counter++;
         }
         return counter;
       }
       function getQueue() {
-        var current = queueHead;
+        var current2 = queueHead;
         var tasks = [];
-        while (current) {
-          tasks.push(current.value);
-          current = current.next;
+        while (current2) {
+          tasks.push(current2.value);
+          current2 = current2.next;
         }
         return tasks;
       }
@@ -19154,45 +19203,45 @@ var require_queue = __commonJS({
         return _running === 0 && self.length() === 0;
       }
       function push(value, done) {
-        var current = cache2.get();
-        current.context = context;
-        current.release = release;
-        current.value = value;
-        current.callback = done || noop;
-        current.errorHandler = errorHandler;
+        var current2 = cache2.get();
+        current2.context = context;
+        current2.release = release;
+        current2.value = value;
+        current2.callback = done || noop;
+        current2.errorHandler = errorHandler;
         if (_running >= _concurrency || self.paused) {
           if (queueTail) {
-            queueTail.next = current;
-            queueTail = current;
+            queueTail.next = current2;
+            queueTail = current2;
           } else {
-            queueHead = current;
-            queueTail = current;
+            queueHead = current2;
+            queueTail = current2;
             self.saturated();
           }
         } else {
           _running++;
-          worker.call(context, current.value, current.worked);
+          worker.call(context, current2.value, current2.worked);
         }
       }
       function unshift(value, done) {
-        var current = cache2.get();
-        current.context = context;
-        current.release = release;
-        current.value = value;
-        current.callback = done || noop;
-        current.errorHandler = errorHandler;
+        var current2 = cache2.get();
+        current2.context = context;
+        current2.release = release;
+        current2.value = value;
+        current2.callback = done || noop;
+        current2.errorHandler = errorHandler;
         if (_running >= _concurrency || self.paused) {
           if (queueHead) {
-            current.next = queueHead;
-            queueHead = current;
+            current2.next = queueHead;
+            queueHead = current2;
           } else {
-            queueHead = current;
-            queueTail = current;
+            queueHead = current2;
+            queueTail = current2;
             self.saturated();
           }
         } else {
           _running++;
-          worker.call(context, current.value, current.worked);
+          worker.call(context, current2.value, current2.worked);
         }
       }
       function release(holder) {
@@ -19230,24 +19279,24 @@ var require_queue = __commonJS({
         self.drain = noop;
       }
       function abort() {
-        var current = queueHead;
+        var current2 = queueHead;
         queueHead = null;
         queueTail = null;
-        while (current) {
-          var next = current.next;
-          var callback = current.callback;
-          var errorHandler2 = current.errorHandler;
-          var val = current.value;
-          var context2 = current.context;
-          current.value = null;
-          current.callback = noop;
-          current.errorHandler = null;
+        while (current2) {
+          var next = current2.next;
+          var callback = current2.callback;
+          var errorHandler2 = current2.errorHandler;
+          var val = current2.value;
+          var context2 = current2.context;
+          current2.value = null;
+          current2.callback = noop;
+          current2.errorHandler = null;
           if (errorHandler2) {
             errorHandler2(new Error("abort"), val);
           }
           callback.call(context2, new Error("abort"));
-          current.release(current);
-          current = next;
+          current2.release(current2);
+          current2 = next;
         }
         self.drain = noop;
       }
@@ -24368,7 +24417,7 @@ var require_DOMTokenList = __commonJS({
 var require_select = __commonJS({
   "node_modules/@mixmark-io/domino/lib/select.js"(exports2, module2) {
     "use strict";
-    var window10 = Object.create(null, {
+    var window8 = Object.create(null, {
       location: { get: function() {
         throw new Error("window.location is not supported.");
       } }
@@ -24638,7 +24687,7 @@ var require_select = __commonJS({
         return !!el.disabled;
       },
       ":target": function(el) {
-        return el.id === window10.location.hash.substring(1);
+        return el.id === window8.location.hash.substring(1);
       },
       ":focus": function(el) {
         return el === el.ownerDocument.activeElement;
@@ -24659,7 +24708,7 @@ var require_select = __commonJS({
         return selectors[":nth-match"](param, true);
       },
       ":links-here": function(el) {
-        return el + "" === window10.location + "";
+        return el + "" === window8.location + "";
       },
       ":lang": function(param) {
         return function(el) {
@@ -24689,12 +24738,12 @@ var require_select = __commonJS({
       },
       ":local-link": function(el) {
         if (el.nodeName) {
-          return el.href && el.host === window10.location.host;
+          return el.href && el.host === window8.location.host;
         }
         var param = +el + 1;
         return function(el2) {
           if (!el2.href) return;
-          var url = window10.location + "", href = el2 + "";
+          var url = window8.location + "", href = el2 + "";
           return truncateUrl(url, param) === truncateUrl(href, param);
         };
       },
@@ -33863,14 +33912,14 @@ var require_HTMLParser = __commonJS({
       }
       var insertToken = htmlparser.insertToken = function insertToken2(t, value, arg3, arg4) {
         flushText();
-        var current = stack.top;
-        if (!current || current.namespaceURI === NAMESPACE.HTML) {
+        var current2 = stack.top;
+        if (!current2 || current2.namespaceURI === NAMESPACE.HTML) {
           parser(t, value, arg3, arg4);
         } else {
           if (t !== TAG && t !== TEXT) {
             insertForeignToken(t, value, arg3, arg4);
           } else {
-            if (isMathmlTextIntegrationPoint(current) && (t === TEXT || t === TAG && value !== "mglyph" && value !== "malignmark") || t === TAG && value === "svg" && current.namespaceURI === NAMESPACE.MATHML && current.localName === "annotation-xml" || isHTMLIntegrationPoint(current)) {
+            if (isMathmlTextIntegrationPoint(current2) && (t === TEXT || t === TAG && value !== "mglyph" && value !== "malignmark") || t === TAG && value === "svg" && current2.namespaceURI === NAMESPACE.MATHML && current2.localName === "annotation-xml" || isHTMLIntegrationPoint(current2)) {
               text_integration_mode = true;
               parser(t, value, arg3, arg4);
               text_integration_mode = false;
@@ -38470,7 +38519,7 @@ var require_HTMLParser = __commonJS({
           }
           return false;
         }
-        var current;
+        var current2;
         switch (t) {
           case 1:
             if (frameset_ok && NONWSNONNUL.test(value))
@@ -38539,29 +38588,29 @@ var require_HTMLParser = __commonJS({
                 }
                 do {
                   stack.pop();
-                  current = stack.top;
-                } while (current.namespaceURI !== NAMESPACE.HTML && !isMathmlTextIntegrationPoint(current) && !isHTMLIntegrationPoint(current));
+                  current2 = stack.top;
+                } while (current2.namespaceURI !== NAMESPACE.HTML && !isMathmlTextIntegrationPoint(current2) && !isHTMLIntegrationPoint(current2));
                 insertToken(t, value, arg3, arg4);
                 return;
             }
-            current = stack.elements.length === 1 && fragment ? fragmentContext : stack.top;
-            if (current.namespaceURI === NAMESPACE.MATHML) {
+            current2 = stack.elements.length === 1 && fragment ? fragmentContext : stack.top;
+            if (current2.namespaceURI === NAMESPACE.MATHML) {
               adjustMathMLAttributes(arg3);
-            } else if (current.namespaceURI === NAMESPACE.SVG) {
+            } else if (current2.namespaceURI === NAMESPACE.SVG) {
               value = adjustSVGTagName(value);
               adjustSVGAttributes(arg3);
             }
             adjustForeignAttributes(arg3);
-            insertForeignElement(value, arg3, current.namespaceURI);
+            insertForeignElement(value, arg3, current2.namespaceURI);
             if (arg4) {
-              if (value === "script" && current.namespaceURI === NAMESPACE.SVG) {
+              if (value === "script" && current2.namespaceURI === NAMESPACE.SVG) {
               }
               stack.pop();
             }
             return;
           case 3:
-            current = stack.top;
-            if (value === "script" && current.namespaceURI === NAMESPACE.SVG && current.localName === "script") {
+            current2 = stack.top;
+            if (value === "script" && current2.namespaceURI === NAMESPACE.SVG && current2.localName === "script") {
               stack.pop();
             } else {
               var i = stack.elements.length - 1;
@@ -38742,8 +38791,8 @@ var require_Location = __commonJS({
     var URL2 = require_URL();
     var URLUtils = require_URLUtils();
     module2.exports = Location;
-    function Location(window10, href) {
-      this._window = window10;
+    function Location(window8, href) {
+      this._window = window8;
       this._href = href;
     }
     Location.prototype = Object.create(URLUtils.prototype, {
@@ -38758,8 +38807,8 @@ var require_Location = __commonJS({
         }
       },
       assign: { value: function(url) {
-        var current = new URL2(this._href);
-        var newurl = current.resolve(url);
+        var current2 = new URL2(this._href);
+        var newurl = current2.resolve(url);
         this._href = newurl;
       } },
       replace: { value: function(url) {
@@ -39364,11 +39413,11 @@ var require_turndown_cjs = __commonJS({
       node.parentNode.removeChild(node);
       return next2;
     }
-    function next(prev, current, isPre) {
-      if (prev && prev.parentNode === current || isPre(current)) {
-        return current.nextSibling || current.parentNode;
+    function next(prev, current2, isPre) {
+      if (prev && prev.parentNode === current2 || isPre(current2)) {
+        return current2.nextSibling || current2.parentNode;
       }
-      return current.firstChild || current.nextSibling || current.parentNode;
+      return current2.firstChild || current2.nextSibling || current2.parentNode;
     }
     var root = typeof window !== "undefined" ? window : {};
     function canParseHTMLNatively() {
@@ -39812,11 +39861,11 @@ async function readCapped(resp, maxBytes) {
   return { text, truncated: total >= maxBytes };
 }
 async function fetchGuarded(start, headers, signal) {
-  let current = start;
+  let current2 = start;
   for (let hop = 0; ; hop++) {
-    const reason = await blockReason(current);
+    const reason = await blockReason(current2);
     if (reason) return errorResult2(`URL targets a blocked address (${reason})`);
-    const resp = await fetch(current.toString(), { headers, signal, redirect: "manual" });
+    const resp = await fetch(current2.toString(), { headers, signal, redirect: "manual" });
     const isRedirect = resp.status >= 300 && resp.status < 400 && resp.headers.get("location");
     if (!isRedirect) return resp;
     if (hop >= MAX_REDIRECTS) return errorResult2(`Too many redirects fetching ${start.toString()}`);
@@ -39825,7 +39874,7 @@ async function fetchGuarded(start, headers, signal) {
     } catch {
     }
     try {
-      current = new URL(resp.headers.get("location"), current);
+      current2 = new URL(resp.headers.get("location"), current2);
     } catch {
       return errorResult2("Invalid redirect location");
     }
@@ -40161,9 +40210,9 @@ function configureTransientNotice(fn) {
   transientNotice = fn;
 }
 function showPlain(severity, text, ...items) {
-  if (severity === "error") return vscode2.window.showErrorMessage(text, ...items);
-  if (severity === "warning") return vscode2.window.showWarningMessage(text, ...items);
-  return vscode2.window.showInformationMessage(text, ...items);
+  if (severity === "error") return humanWindow.showErrorMessage(text, ...items);
+  if (severity === "warning") return humanWindow.showWarningMessage(text, ...items);
+  return humanWindow.showInformationMessage(text, ...items);
 }
 function showTimedNotice(severity, text, durationMs) {
   if (transientNotice && typeof durationMs === "number" && durationMs > 0) {
@@ -40176,11 +40225,11 @@ function spawnToast(opts, forceOpts) {
   if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return;
   const text = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
   if (opts.kind === "question") {
-    void vscode2.window.showInformationMessage(text, "Open").then((picked) => {
+    void humanWindow.showInformationMessage(text, "Open").then((picked) => {
       if (picked === "Open") routeHandler?.({ tabId: opts.tabId, requestId: opts.requestId });
     });
   } else {
-    const shown = transientNotice ? transientNotice(text, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : vscode2.window.showInformationMessage(text, "Open");
+    const shown = transientNotice ? transientNotice(text, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text, "Open");
     void Promise.resolve(shown).then((picked) => {
       if (picked === "Open" && !activateSessionForTab(opts.tabId)) routeHandler?.({ tabId: opts.tabId });
     });
@@ -40188,11 +40237,11 @@ function spawnToast(opts, forceOpts) {
 }
 function closeToastsMatching(_predicate) {
 }
-var vscode2, routeHandler, notificationsEnabled, transientNotice, FINISHED_TOAST_MS;
+var routeHandler, notificationsEnabled, transientNotice, FINISHED_TOAST_MS;
 var init_toast_window = __esm({
   "src/main/notifications/toast-window.ts"() {
     "use strict";
-    vscode2 = __toESM(require("vscode"), 1);
+    init_human_window();
     init_session_activation();
     routeHandler = null;
     notificationsEnabled = () => true;
@@ -40869,6 +40918,7 @@ var init_plugin_lsp = __esm({
       async matching(file, tabId) {
         if (this.definitions.length === 0) await this.refresh();
         const projectRoot = resolveProject(tabId, file) ?? import_node_path22.default.dirname(file);
+        const errors = [];
         for (const config of this.definitions) {
           const languageId = matchLspLanguage(config.extensionToLanguage, file);
           if (!languageId) continue;
@@ -40889,9 +40939,11 @@ var init_plugin_lsp = __esm({
               continue;
             }
             return [{ process: process2, languageId }];
-          } catch {
+          } catch (error) {
+            errors.push(`${config.id}: ${error instanceof Error ? error.message : String(error)}`);
           }
         }
+        if (errors.length) throw new Error(errors.join("\n"));
         return [];
       }
       async request(file, method, params, tabId) {
@@ -40944,16 +40996,14 @@ function requireAbsolutePath(input, key2 = "file") {
 async function lspDiagnostics(input, context) {
   const file = requireAbsolutePath(input);
   if (!file) return errorResult2("file must be an absolute path");
-  const diags = vscode3.languages.getDiagnostics(vscode3.Uri.file(file));
-  let pluginDiags = [];
-  try {
-    pluginDiags = await pluginLspManager.getDiagnostics(file, context?.tabId);
-  } catch {
-  }
-  const combined = [...diags ?? [], ...pluginDiags.map((d) => ({
-    ...d,
-    severity: typeof d.severity === "number" ? d.severity - 1 : void 0
-  }))];
+  const { values: combined, errors } = await queryProviders([
+    async () => vscode3.languages.getDiagnostics(vscode3.Uri.file(file)),
+    async () => (await pluginLspManager.getDiagnostics(file, context?.tabId)).map((d) => ({
+      ...d,
+      severity: typeof d.severity === "number" ? d.severity - 1 : void 0
+    }))
+  ], true);
+  if (!combined.length && errors.length) return errorResult2(errors.join("\n"));
   if (combined.length === 0) return textResult7(`No diagnostics for ${file}.`);
   const sev = ["Error", "Warning", "Info", "Hint"];
   const lines = combined.map((d) => {
@@ -40966,22 +41016,26 @@ async function lspDiagnostics(input, context) {
   });
   return textResult7(lines.join("\n"));
 }
-async function queryProviders(providers) {
+async function queryProviders(providers, collect = false) {
   const errors = [];
+  const combined = [];
   for (const provider of providers) {
     let timer;
     try {
       const values = await Promise.race([provider(), new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error("LSP provider timed out after 15 seconds")), LSP_TIMEOUT_MS);
       })]);
-      if (values?.length) return { values, errors: [] };
+      if (values?.length) {
+        if (!collect) return { values, errors: [] };
+        combined.push(...values);
+      }
     } catch (error) {
       errors.push(error instanceof Error ? error.message : String(error));
     } finally {
       clearTimeout(timer);
     }
   }
-  return { values: [], errors };
+  return { values: combined, errors: combined.length ? [] : errors };
 }
 function queryResult({ values, errors }, empty, format) {
   if (values.length) return textResult7(format(values));
@@ -43799,7 +43853,7 @@ __export(index_exports, {
   deactivate: () => deactivate
 });
 module.exports = __toCommonJS(index_exports);
-var vscode9 = __toESM(require("vscode"), 1);
+var vscode8 = __toESM(require("vscode"), 1);
 
 // src/permission-console-focus.ts
 var PermissionConsoleFocus = class {
@@ -43896,7 +43950,7 @@ function mcpStartup(initialize) {
 }
 
 // src/bridge-host.ts
-var vscode6 = __toESM(require("vscode"), 1);
+var vscode5 = __toESM(require("vscode"), 1);
 var import_node_path28 = __toESM(require("node:path"), 1);
 
 // src/resync-tracker.ts
@@ -43943,19 +43997,39 @@ var ResyncTracker = class {
 // ../browser-client/src/invoke-policy.ts
 var MAX_PENDING_INVOKES = 2048;
 var INVOKE_DEADLINE_MS = 3e5;
-var HUMAN_DECISION_CHANNELS = /* @__PURE__ */ new Set([
-  "select-folder",
-  "open-file-dialog",
-  "open-image-dialog",
-  "save-text-as",
-  "jsonl:download",
-  "jsonl:download-all",
-  "diag:save",
-  "plugins:install-local"
-]);
-function invokeDeadlineMs(channel) {
-  return HUMAN_DECISION_CHANNELS.has(channel) ? void 0 : INVOKE_DEADLINE_MS;
-}
+var InvokeDeadline = class {
+  constructor(remaining, expire) {
+    this.remaining = remaining;
+    this.expire = expire;
+    this.arm();
+  }
+  remaining;
+  expire;
+  timer;
+  started = 0;
+  waiting = false;
+  ended = false;
+  arm() {
+    this.started = Date.now();
+    this.timer = setTimeout(() => {
+      this.ended = true;
+      this.expire();
+    }, this.remaining);
+    this.timer.unref?.();
+  }
+  human(waiting2) {
+    if (this.ended || this.waiting === waiting2) return;
+    this.waiting = waiting2;
+    if (waiting2) {
+      clearTimeout(this.timer);
+      this.remaining = Math.max(0, this.remaining - (Date.now() - this.started));
+    } else this.arm();
+  }
+  dispose() {
+    this.ended = true;
+    clearTimeout(this.timer);
+  }
+};
 
 // src/deferred-replies.ts
 var MAX_DEFERRED_REPLIES_PER_VIEW = MAX_PENDING_INVOKES;
@@ -43966,17 +44040,17 @@ var DeferredReplies = class {
   retire(state) {
     state.retired = true;
     state.retiredGenerations.add(state.generation);
-    for (const ticket of state.slots.values()) clearTimeout(ticket.timer);
+    for (const ticket of state.slots.values()) ticket.deadline?.dispose();
     state.slots.clear();
     state.replies.clear();
     state.bytes = 0;
   }
   observe(view, generation, ended = false) {
     if (typeof generation !== "string" || !generation || generation.length > 256) return;
-    const current = this.byView.get(view);
+    const current2 = this.byView.get(view);
     if (ended) {
-      if (current?.generation === generation) this.retire(current);
-      else if (current) current.retiredGenerations.add(generation);
+      if (current2?.generation === generation) this.retire(current2);
+      else if (current2) current2.retiredGenerations.add(generation);
       else this.byView.set(view, {
         generation,
         retired: true,
@@ -43986,8 +44060,8 @@ var DeferredReplies = class {
         bytes: 0,
         retiredGenerations: /* @__PURE__ */ new Set([generation])
       });
-    } else if (current?.generation !== generation && !current?.retiredGenerations.has(generation)) {
-      if (current) this.retire(current);
+    } else if (current2?.generation !== generation && !current2?.retiredGenerations.has(generation)) {
+      if (current2) this.retire(current2);
       this.byView.set(view, {
         generation,
         retired: false,
@@ -43995,11 +44069,11 @@ var DeferredReplies = class {
         slots: /* @__PURE__ */ new Map(),
         replies: /* @__PURE__ */ new Map(),
         bytes: 0,
-        retiredGenerations: current?.retiredGenerations ?? /* @__PURE__ */ new Set()
+        retiredGenerations: current2?.retiredGenerations ?? /* @__PURE__ */ new Set()
       });
     }
   }
-  reserve(view, generation, id, channel = "") {
+  reserve(view, generation, id) {
     if (typeof generation !== "string" || !generation || generation.length > 256 || typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) return;
     this.observe(view, generation);
     const state = this.byView.get(view);
@@ -44007,11 +44081,7 @@ var DeferredReplies = class {
     state.lastId = id;
     const ticket = { document: state, id, bytes: 0 };
     state.slots.set(id, ticket);
-    const deadline = invokeDeadlineMs(channel);
-    if (deadline !== void 0) {
-      ticket.timer = setTimeout(() => this.release(view, ticket), deadline + 5e3);
-      ticket.timer.unref?.();
-    }
+    ticket.deadline = new InvokeDeadline(INVOKE_DEADLINE_MS + 5e3, () => this.release(view, ticket));
     return ticket;
   }
   isCurrent(view, ticket) {
@@ -44021,17 +44091,20 @@ var DeferredReplies = class {
   release(view, ticket) {
     if (!this.isCurrent(view, ticket)) return;
     const state = this.byView.get(view);
-    clearTimeout(ticket.timer);
+    ticket.deadline?.dispose();
     state.slots.delete(ticket.id);
     state.bytes -= ticket.bytes;
     state.replies.delete(ticket.id);
     ticket.bytes = 0;
   }
   releaseRequest(view, generation, id) {
+    const ticket = this.request(view, generation, id);
+    if (ticket) this.release(view, ticket);
+  }
+  request(view, generation, id) {
     const state = this.byView.get(view);
     if (!state || state.generation !== generation || typeof id !== "number") return;
-    const ticket = state.slots.get(id);
-    if (ticket) this.release(view, ticket);
+    return state.slots.get(id);
   }
   defer(view, entry) {
     if (!this.isCurrent(view, entry.ticket)) return;
@@ -44084,6 +44157,7 @@ var DeferredReplies = class {
 };
 
 // src/bridge-host.ts
+init_human_interaction();
 init_host_compat();
 
 // src/main/tab-manager.ts
@@ -44104,7 +44178,7 @@ var import_websocket_server = __toESM(require_websocket_server(), 1);
 var wrapper_default = import_websocket.default;
 
 // src/main/ws/connection-manager.ts
-var vscode4 = __toESM(require("vscode"), 1);
+init_human_window();
 var import_node_crypto7 = require("node:crypto");
 
 // src/shared/streaming-delta.ts
@@ -44325,8 +44399,8 @@ var PermissionManager = class {
 var BATCH_MS = 50;
 var MAX_ENTRIES_PER_IPC = 150;
 var JsonlBatcher = class {
-  constructor(window10, tabId) {
-    this.window = window10;
+  constructor(window8, tabId) {
+    this.window = window8;
     this.tabId = tabId;
   }
   window;
@@ -45422,24 +45496,24 @@ var TranscriptMirror = class {
    *  bounded byte window in the host process. */
   async readRange(beforePos, count) {
     const localEnd = await this.localPosition(beforePos);
-    let window10 = Math.max(256 * 1024, count * 4096);
+    let window8 = Math.max(256 * 1024, count * 4096);
     for (let attempt = 0; attempt < 3; attempt++) {
-      const out = await this.readRangeWindow(beforePos, count, window10, localEnd);
-      if (out.length > 0 || localEnd <= window10) return out;
-      window10 *= 4;
+      const out = await this.readRangeWindow(beforePos, count, window8, localEnd);
+      if (out.length > 0 || localEnd <= window8) return out;
+      window8 *= 4;
     }
     return [];
   }
   async readRangeWindow(beforePos, count, windowSize, localEnd) {
     if (beforePos <= 0 || count <= 0) return [];
-    const window10 = Math.min(localEnd, windowSize);
-    const start = localEnd - window10;
+    const window8 = Math.min(localEnd, windowSize);
+    const start = localEnd - window8;
     let text;
     try {
       const fh = await import_promises10.default.open(this.file, "r");
       try {
-        const buf = Buffer.alloc(window10);
-        const { bytesRead } = await fh.read(buf, 0, window10, start);
+        const buf = Buffer.alloc(window8);
+        const { bytesRead } = await fh.read(buf, 0, window8, start);
         text = buf.subarray(0, bytesRead).toString("utf8");
       } finally {
         await fh.close();
@@ -45476,14 +45550,14 @@ var TranscriptMirror = class {
       return [];
     }
     if (size === 0 || maxRecords <= 0) return [];
-    const window10 = Math.min(size, Math.max(256 * 1024, maxRecords * 4096));
-    const start = size - window10;
+    const window8 = Math.min(size, Math.max(256 * 1024, maxRecords * 4096));
+    const start = size - window8;
     let text;
     try {
       const fh = await import_promises10.default.open(this.file, "r");
       try {
-        const buf = Buffer.alloc(window10);
-        const { bytesRead } = await fh.read(buf, 0, window10, start);
+        const buf = Buffer.alloc(window8);
+        const { bytesRead } = await fh.read(buf, 0, window8, start);
         text = buf.subarray(0, bytesRead).toString("utf8");
       } finally {
         await fh.close();
@@ -46804,17 +46878,17 @@ var ConnectionManager = class _ConnectionManager {
   /** Fingerprint the server last reported for the transcript file. Stored with
    *  the mirror so a later run can prove its copy is still a prefix. */
   mirrorHead = null;
-  constructor(config, window10, tabId, conversationId, restoredPermission) {
+  constructor(config, window8, tabId, conversationId, restoredPermission) {
     if (restoredPermission !== void 0) this.permissionMode = workspaceMode(restoredPermission) ?? "ask";
     this.config = config;
     this.engine = config.engine;
     this.pendingModel = config.model ?? null;
-    this.window = window10;
+    this.window = window8;
     this.tabId = tabId;
-    this.commands = new ClientCommands(tabId, (event, value) => window10.webContents.send(event, tabId, value));
+    this.commands = new ClientCommands(tabId, (event, value) => window8.webContents.send(event, tabId, value));
     if (conversationId) this.conversationId = conversationId;
     this.logIdentity("bind", { reason: conversationId ? "restored" : "none" });
-    this.batcher = new JsonlBatcher(window10, tabId);
+    this.batcher = new JsonlBatcher(window8, tabId);
     this.idleTracker = new SessionIdleTracker((rawTitle) => {
       _ConnectionManager.onSessionIdle?.(this.tabId, rawTitle);
     });
@@ -47181,7 +47255,7 @@ var ConnectionManager = class _ConnectionManager {
     const items = reason === "establish" ? [NEW] : [NEW, RETRY];
     let shown;
     try {
-      shown = vscode4.window.showWarningMessage(message, ...items);
+      shown = humanWindow.showWarningMessage(message, ...items);
     } catch {
       shown = void 0;
     }
@@ -47510,7 +47584,7 @@ var ConnectionManager = class _ConnectionManager {
     });
   }
   reportMcpDeliveryFailure() {
-    void vscode4.window.showWarningMessage(
+    void humanWindow.showWarningMessage(
       "Bridge did not acknowledge a tool result. Delivery stopped; the session may still be waiting. Check the session and tool outcome before continuing."
     );
   }
@@ -47898,13 +47972,13 @@ var ConnectionManager = class _ConnectionManager {
     if (this.identityHold && msg.type !== "session:created" && msg.type !== "session:error") return;
     if ((msg.type === "jsonl:entries" || msg.type === "jsonl:status" || msg.type === "jsonl:subagent-entries") && msg.revision !== void 0) {
       if (msg.sessionId !== this.state.sessionId || !Number.isSafeInteger(msg.revision) || msg.revision < 1) return;
-      const current = this.conversationIdentityRevision;
-      if (!current || current.sessionId !== msg.sessionId || msg.revision > current.revision) {
+      const current2 = this.conversationIdentityRevision;
+      if (!current2 || current2.sessionId !== msg.sessionId || msg.revision > current2.revision) {
         this.deferredHistory.push(msg);
         if (this.deferredHistory.length > 256) this.deferredHistory.shift();
         return;
       }
-      if (msg.revision !== current.revision || msg.conversationId !== this.conversationId) return;
+      if (msg.revision !== current2.revision || msg.conversationId !== this.conversationId) return;
     }
     if (msg.type === "session:created" || msg.type === "session:restarted") this.mcpTaskOwner = msg.mcpTaskOwner;
     if (msg.type === "commands:request") {
@@ -48010,9 +48084,9 @@ var ConnectionManager = class _ConnectionManager {
       setConversationId: (id, revision, sessionId) => {
         if (revision !== void 0) {
           if (!sessionId || sessionId !== this.state.sessionId || !Number.isSafeInteger(revision) || revision < 1) return false;
-          const current = this.conversationIdentityRevision;
-          if (current && current.sessionId === sessionId && revision < current.revision) return false;
-          if (current && current.sessionId === sessionId && revision === current.revision && id !== this.conversationId) return false;
+          const current2 = this.conversationIdentityRevision;
+          if (current2 && current2.sessionId === sessionId && revision < current2.revision) return false;
+          if (current2 && current2.sessionId === sessionId && revision === current2.revision && id !== this.conversationId) return false;
           if (!this.adoptConversationId(id)) return false;
           this.conversationIdentityRevision = { sessionId, revision };
           this.send({ type: "session:conversation-id-ack", sessionId, conversationId: id, revision });
@@ -48604,8 +48678,8 @@ var TabManager = class {
    *  per-tab background work — plugin monitors, etc. — that needs to die
    *  when the tab closes. */
   onTabCreated = null;
-  constructor(window10) {
-    this.window = window10;
+  constructor(window8) {
+    this.window = window8;
   }
   /** Snapshot of every distinct cwd currently referenced by an open tab. */
   getDistinctCwds() {
@@ -49766,16 +49840,16 @@ description: ${JSON.stringify(description)}
 ${content.trimStart()}`;
 }
 function refuseLinkedAncestors(directory) {
-  let current = import_path14.default.resolve(directory);
+  let current2 = import_path14.default.resolve(directory);
   for (; ; ) {
     try {
-      if (import_fs13.default.lstatSync(current).isSymbolicLink()) throw new Error("Linked skill ancestors are not writable");
+      if (import_fs13.default.lstatSync(current2).isSymbolicLink()) throw new Error("Linked skill ancestors are not writable");
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
-    const parent = import_path14.default.dirname(current);
-    if (parent === current) return;
-    current = parent;
+    const parent = import_path14.default.dirname(current2);
+    if (parent === current2) return;
+    current2 = parent;
   }
 }
 function createSkillFile(roots, name, content) {
@@ -53177,7 +53251,7 @@ ${stderr}`
     return { ok: false, error: message };
   }
 }
-async function refreshAllMarketplaces(window10) {
+async function refreshAllMarketplaces(window8) {
   if (!import_fs28.default.existsSync(knownMarketplacesPath())) return { ok: true, results: [] };
   const known = readKnownMarketplaces();
   const names = Object.keys(known).filter((n) => known[n]?.autoUpdate !== false);
@@ -53192,8 +53266,8 @@ async function refreshAllMarketplaces(window10) {
     }
     if (!outcome.ok) console.warn(`[marketplaces] ${name}: refresh failed \u2014 ${outcome.error ?? ""}`);
     results.push(outcome);
-    if (window10 && !window10.isDestroyed()) {
-      window10.webContents.send("marketplaces:updated", {
+    if (window8 && !window8.isDestroyed()) {
+      window8.webContents.send("marketplaces:updated", {
         name,
         ok: outcome.ok,
         ...outcome.error === void 0 ? {} : { error: outcome.error }
@@ -53667,18 +53741,18 @@ function tryRefreshTokens(id, state) {
 async function doRefreshTokens(state) {
   const ctx = buildTokenCtx(state);
   if (!state?.config.oauth || !ctx) return false;
-  const current = loadTokens(ctx.serverUrl);
-  if (!current?.refresh_token) return false;
+  const current2 = loadTokens(ctx.serverUrl);
+  if (!current2?.refresh_token) return false;
   try {
     const metadata = await discoverAuthorizationServerMetadata(state.config.oauth.authServerUrl);
     const refreshed = await refreshAccessToken(
       metadata.token_endpoint,
       state.config.oauth.clientId,
-      current.refresh_token,
+      current2.refresh_token,
       state.config.oauth.clientSecret
     );
     const next = {
-      ...current,
+      ...current2,
       ...refreshed,
       authServerUrl: state.config.oauth.authServerUrl,
       lastRefreshAt: Date.now(),
@@ -55161,25 +55235,25 @@ function handleServerNotification(ctx, serverId, msg) {
 
 // src/main/mcp/test-log.ts
 var TEST_LOG_CAP = 300;
-function appendLog(window10, state, id, level, msg) {
+function appendLog(window8, state, id, level, msg) {
   if (!state) return;
   const entry = { ts: Date.now(), level, msg };
   state.testLog.push(entry);
   if (state.testLog.length > TEST_LOG_CAP) {
     state.testLog.shift();
   }
-  if (!window10.isDestroyed()) {
-    window10.webContents.send("mcp:test-log", { id, entry });
+  if (!window8.isDestroyed()) {
+    window8.webContents.send("mcp:test-log", { id, entry });
   }
 }
 function getTestLog(state) {
   return state ? state.testLog.slice() : [];
 }
-function clearTestLog(window10, state, id) {
+function clearTestLog(window8, state, id) {
   if (!state) return;
   state.testLog = [];
-  if (!window10.isDestroyed()) {
-    window10.webContents.send("mcp:test-log-cleared", { id });
+  if (!window8.isDestroyed()) {
+    window8.webContents.send("mcp:test-log-cleared", { id });
   }
 }
 
@@ -55246,8 +55320,8 @@ var McpServerManager = class _McpServerManager {
    *  prompts), а не по длине: одинаковое число тулов с новой схемой — тоже
    *  изменение. */
   publishedCatalogKey = JSON.stringify([[], { resources: [], resourceTemplates: [], prompts: [] }]);
-  constructor(window10) {
-    this.window = window10;
+  constructor(window8) {
+    this.window = window8;
     const legacy = (getMcpStore().get("mcpServers") ?? []).filter((c) => !c.autoDiscovered);
     if (legacy.length > 0) {
       this.saveChain = mutateClaudeJson((mcpServers) => {
@@ -56268,7 +56342,8 @@ init_host_compat();
 init_emit_bridge_event();
 
 // src/core-ipc.ts
-var vscode5 = __toESM(require("vscode"), 1);
+var vscode4 = __toESM(require("vscode"), 1);
+init_human_window();
 var import_fs35 = __toESM(require("fs"), 1);
 var import_path35 = __toESM(require("path"), 1);
 
@@ -56518,11 +56593,11 @@ function registerCoreIpc(context, configStore, tabs) {
   ipcMain.on("theme:set", () => {
   });
   ipcMain.handle("write-clipboard", async (_e, text) => {
-    await vscode5.env.clipboard.writeText(String(text ?? ""));
+    await vscode4.env.clipboard.writeText(String(text ?? ""));
     return true;
   });
   ipcMain.handle("read-clipboard", async () => {
-    return await vscode5.env.clipboard.readText();
+    return await vscode4.env.clipboard.readText();
   });
   ipcMain.on("show-notification", (_e, severity, message, durationMs) => {
     const m = String(message ?? "");
@@ -56536,23 +56611,23 @@ function registerCoreIpc(context, configStore, tabs) {
     if (!root) return false;
     const location = await workspaceLocation(root, destination);
     if (!location || tabs.getActiveTabId() !== tabId || tabs.getTab(tabId)?.config.cwd !== root) return false;
-    return await vscode5.commands.executeCommand("kaminide.openTextLocation", location);
+    return await vscode4.commands.executeCommand("kaminide.openTextLocation", location);
   });
   ipcMain.handle("open-external", async (_e, url) => {
     try {
-      await vscode5.env.openExternal(vscode5.Uri.parse(url));
+      await vscode4.env.openExternal(vscode4.Uri.parse(url));
       return true;
     } catch {
       return false;
     }
   });
   ipcMain.handle("select-folder", async () => {
-    const picked = await vscode5.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false });
+    const picked = await humanWindow.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false });
     return picked?.[0]?.fsPath ?? null;
   });
   const IMG_EXT = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
   const pickAttachments = async (imagesOnly) => {
-    const picked = await vscode5.window.showOpenDialog({
+    const picked = await humanWindow.showOpenDialog({
       canSelectFiles: true,
       canSelectFolders: false,
       canSelectMany: true,
@@ -56586,7 +56661,7 @@ function registerCoreIpc(context, configStore, tabs) {
     return saveAttachment(base64Data, name);
   });
   const revealInOs = (_e, p) => {
-    void vscode5.commands.executeCommand("revealFileInOS", vscode5.Uri.file(p)).then(void 0, () => {
+    void vscode4.commands.executeCommand("revealFileInOS", vscode4.Uri.file(p)).then(void 0, () => {
     });
   };
   ipcMain.on("open-folder", revealInOs);
@@ -56618,8 +56693,8 @@ function registerCoreIpc(context, configStore, tabs) {
   });
   ipcMain.handle("save-text-as", async (_e, opts) => {
     try {
-      const uri = await vscode5.window.showSaveDialog({
-        defaultUri: opts.defaultName ? vscode5.Uri.file(opts.defaultName) : void 0
+      const uri = await humanWindow.showSaveDialog({
+        defaultUri: opts.defaultName ? vscode4.Uri.file(opts.defaultName) : void 0
       });
       if (!uri) return { ok: false, error: "Cancelled" };
       await import_fs35.default.promises.writeFile(uri.fsPath, opts.text ?? "", "utf8");
@@ -56965,9 +57040,9 @@ var BridgeHost = class {
       const direct = tabId ? this.tabManager.getTab(tabId)?.config.cwd : void 0;
       if (direct) return direct;
       const resolvedFile = import_node_path28.default.resolve(file);
-      return this.tabManager.getDistinctCwds().map((cwd) => import_node_path28.default.resolve(cwd)).filter((cwd) => resolvedFile === cwd || resolvedFile.startsWith(cwd + import_node_path28.default.sep)).sort((a, b) => b.length - a.length)[0] ?? vscode6.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      return this.tabManager.getDistinctCwds().map((cwd) => import_node_path28.default.resolve(cwd)).filter((cwd) => resolvedFile === cwd || resolvedFile.startsWith(cwd + import_node_path28.default.sep)).sort((a, b) => b.length - a.length)[0] ?? vscode5.workspace.workspaceFolders?.[0]?.uri.fsPath;
     });
-    const getUserCwd = () => vscode6.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null;
+    const getUserCwd = () => vscode5.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null;
     const ctx = {
       configStore: this.configStore,
       getTabManager: () => this.tabManager,
@@ -56989,7 +57064,7 @@ var BridgeHost = class {
     registerMcpIPC({
       getMcpServerManager: () => this.mcpManager,
       openUrlInBrowser: async (url) => {
-        await vscode6.env.openExternal(vscode6.Uri.parse(url));
+        await vscode5.env.openExternal(vscode5.Uri.parse(url));
       }
     });
     setMonitorsWindow(this.sink);
@@ -57217,6 +57292,18 @@ var BridgeHost = class {
     }
   }
   async onMessage(msg, source) {
+    if (msg?.kind === "invoke-human-wait") {
+      const ticket = this.deferredReplies.request(source, msg.generation, msg.id);
+      if (ticket && typeof msg.waiting === "boolean") {
+        ticket.deadline?.human(msg.waiting);
+        await source.postMessage({ kind: msg.kind, id: msg.id, generation: msg.generation, waiting: msg.waiting });
+      }
+      return;
+    }
+    if (msg?.kind === "invoke-release") {
+      this.deferredReplies.releaseRequest(source, msg.generation, msg.id);
+      return;
+    }
     if (msg?.kind === "invoke-diagnostic") {
       if (msg.stage === "renderer-sent" || msg.stage === "renderer-ended") {
         this.deferredReplies.observe(source, msg.generation, msg.stage === "renderer-ended");
@@ -57227,16 +57314,12 @@ var BridgeHost = class {
     if (!msg || typeof msg.channel !== "string") return;
     const args = Array.isArray(msg.args) ? msg.args : [];
     if (msg.kind === "send") {
-      if (msg.channel === "bridge:invoke-release") {
-        this.deferredReplies.releaseRequest(source, args[0], args[1]);
-        return;
-      }
       ipcMain.emit(msg.channel, this.event, ...args);
       return;
     }
     if (msg.kind === "invoke") {
       const trace = this.invokeDiagnostics.begin(source, msg.id, msg.channel, msg.generation);
-      const ticket = this.deferredReplies.reserve(source, msg.generation, msg.id, msg.channel);
+      const ticket = this.deferredReplies.reserve(source, msg.generation, msg.id);
       if (!ticket) {
         await trace.reply(() => source.postMessage({
           kind: "invoke-reply",
@@ -57261,9 +57344,14 @@ var BridgeHost = class {
         return;
       }
       try {
-        const result = await ipcMain.invokeHandler(msg.channel, this.event, ...args);
-        trace.handler("resolved");
-        await reply({ ok: true, result });
+        await withHumanWait((waiting2) => {
+          if (!this.deferredReplies.isCurrent(source, ticket)) return;
+          void this.onMessage({ ...msg, kind: "invoke-human-wait", waiting: waiting2 }, source).catch((error) => console.error("[BridgeHost] Could not deliver human-wait state", error));
+        }, async () => {
+          const result = await ipcMain.invokeHandler(msg.channel, this.event, ...args);
+          trace.handler("resolved");
+          await reply({ ok: true, result });
+        });
       } catch (err) {
         trace.handler("rejected");
         await reply({ ok: false, error: err instanceof Error ? err.message : String(err) });
@@ -57273,12 +57361,12 @@ var BridgeHost = class {
 };
 
 // src/editor-context.ts
-var vscode7 = __toESM(require("vscode"), 1);
+var vscode6 = __toESM(require("vscode"), 1);
 init_host_compat();
 var EDITOR_SELECTION_DEBOUNCE_MS = 120;
 var MAX_SELECTION_TEXT = 4e4;
 function snapshot() {
-  const ed = vscode7.window.activeTextEditor;
+  const ed = vscode6.window.activeTextEditor;
   if (!ed || ed.document.uri.scheme !== "file") return null;
   const s = ed.selection;
   const raw = ed.document.getText(s);
@@ -57302,8 +57390,8 @@ function installEditorContext(host) {
   };
   ipcMain.handle("get-editor-selection", () => snapshot());
   const subs = [
-    vscode7.window.onDidChangeActiveTextEditor(schedule),
-    vscode7.window.onDidChangeTextEditorSelection(schedule)
+    vscode6.window.onDidChangeActiveTextEditor(schedule),
+    vscode6.window.onDidChangeTextEditorSelection(schedule)
   ];
   return { dispose: () => {
     if (timer) clearTimeout(timer);
@@ -57312,7 +57400,7 @@ function installEditorContext(host) {
 }
 
 // src/mcp-status-bar.ts
-var vscode8 = __toESM(require("vscode"), 1);
+var vscode7 = __toESM(require("vscode"), 1);
 var MCP_STATUS_POLL_MS = 2500;
 var OPEN_MCP_COMMAND = "claude-bridge.openMcpSettings";
 var MCP_SETTINGS_VIEW = "claudeBridgeCzMcp";
@@ -57320,13 +57408,13 @@ var MCP_STATUS_PRIORITY = 50;
 var COLOR_CONNECTED = "#3fb950";
 var COLOR_ERROR = "#f85149";
 function installMcpStatusBar(mgr) {
-  const cmd = vscode8.commands.registerCommand(OPEN_MCP_COMMAND, () => {
-    void vscode8.commands.executeCommand(`${MCP_SETTINGS_VIEW}.focus`);
+  const cmd = vscode7.commands.registerCommand(OPEN_MCP_COMMAND, () => {
+    void vscode7.commands.executeCommand(`${MCP_SETTINGS_VIEW}.focus`);
   });
-  const conn = vscode8.window.createStatusBarItem(vscode8.StatusBarAlignment.Left, MCP_STATUS_PRIORITY);
+  const conn = vscode7.window.createStatusBarItem(vscode7.StatusBarAlignment.Left, MCP_STATUS_PRIORITY);
   conn.command = OPEN_MCP_COMMAND;
   conn.color = COLOR_CONNECTED;
-  const err = vscode8.window.createStatusBarItem(vscode8.StatusBarAlignment.Left, MCP_STATUS_PRIORITY - 1);
+  const err = vscode7.window.createStatusBarItem(vscode7.StatusBarAlignment.Left, MCP_STATUS_PRIORITY - 1);
   err.command = OPEN_MCP_COMMAND;
   err.color = COLOR_ERROR;
   let last = "";
@@ -57835,10 +57923,10 @@ function activate(context) {
     configureTransientNotice(null);
   }
   const openChat = () => {
-    void vscode9.commands.executeCommand(`${CHAT_VIEW_ID}.focus`).then(void 0, () => vscode9.commands.executeCommand("workbench.view.extension.claudeBridge"));
+    void vscode8.commands.executeCommand(`${CHAT_VIEW_ID}.focus`).then(void 0, () => vscode8.commands.executeCommand("workbench.view.extension.claudeBridge"));
   };
   const openTools = () => {
-    void vscode9.commands.executeCommand(`${TOOLS_VIEW_IDS[0]}.focus`);
+    void vscode8.commands.executeCommand(`${TOOLS_VIEW_IDS[0]}.focus`);
   };
   const host = new BridgeHost(context, {
     onOpenChat: openChat,
@@ -57852,10 +57940,10 @@ function activate(context) {
       return tabs.getActiveTabId() === id && connection?.getEngine() === "claude" ? connection.getSessionId() : void 0;
     },
     () => {
-      void vscode9.commands.executeCommand("workbench.view.extension.claudeBridgeConsole");
+      void vscode8.commands.executeCommand("workbench.view.extension.claudeBridgeConsole");
     },
     () => {
-      void vscode9.commands.executeCommand("claudeBridgeConsoleView.focus", { keyboardFocus: true });
+      void vscode8.commands.executeCommand("claudeBridgeConsoleView.focus", { keyboardFocus: true });
     }
   );
   const sessionsBridge = new SessionsBridge(host, openChat, context.globalStorageUri.fsPath);
@@ -57891,7 +57979,7 @@ function activate(context) {
       }
     };
     context.subscriptions.push(
-      vscode9.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } })
+      vscode8.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } })
     );
   };
   host.setResyncHandler(() => sessionsBridge.resyncActive());
@@ -57899,33 +57987,33 @@ function activate(context) {
   for (const id of TOOLS_VIEW_IDS) registerView(id, "tools.html", "tools", true);
   for (const id of CUSTOMIZE_VIEW_IDS) registerView(id, "customize.html", "customize");
   context.subscriptions.push(
-    vscode9.commands.registerCommand("claude-bridge.openChat", openChat),
-    vscode9.commands.registerCommand("claude-bridge.openTools", openTools),
-    vscode9.commands.registerCommand("claude-bridge.reconnect", openChat),
+    vscode8.commands.registerCommand("claude-bridge.openChat", openChat),
+    vscode8.commands.registerCommand("claude-bridge.openTools", openTools),
+    vscode8.commands.registerCommand("claude-bridge.reconnect", openChat),
     // Native session context menu → regenerate the AI title from chat (/rename).
-    vscode9.commands.registerCommand("claude-bridge.regenerateTitle", (kaminId) => {
+    vscode8.commands.registerCommand("claude-bridge.regenerateTitle", (kaminId) => {
       if (typeof kaminId === "string") sessionsBridge.regenerateTitleByKamin(kaminId);
     }),
     // Системные команды (правило тестируемости: ВСЁ системное доступно через
     // executeCommand — e2e зовут их вместо эмуляции кликов).
-    vscode9.commands.registerCommand("claude-bridge.sendMessage", (text) => typeof text === "string" && host.cmdSendMessage(text)),
-    vscode9.commands.registerCommand("claude-bridge.changeModel", (model, engine) => typeof model === "string" && host.cmdChangeModel(model, isAgentEngine(engine) ? engine : void 0)),
-    vscode9.commands.registerCommand("claude-bridge.changeEffort", (effort) => typeof effort === "string" && host.cmdChangeEffort(effort)),
-    vscode9.commands.registerCommand("claude-bridge.interrupt", () => host.cmdInterrupt()),
-    vscode9.commands.registerCommand("claude-bridge.getSessionInfo", () => host.cmdGetSessionInfo()),
+    vscode8.commands.registerCommand("claude-bridge.sendMessage", (text) => typeof text === "string" && host.cmdSendMessage(text)),
+    vscode8.commands.registerCommand("claude-bridge.changeModel", (model, engine) => typeof model === "string" && host.cmdChangeModel(model, isAgentEngine(engine) ? engine : void 0)),
+    vscode8.commands.registerCommand("claude-bridge.changeEffort", (effort) => typeof effort === "string" && host.cmdChangeEffort(effort)),
+    vscode8.commands.registerCommand("claude-bridge.interrupt", () => host.cmdInterrupt()),
+    vscode8.commands.registerCommand("claude-bridge.getSessionInfo", () => host.cmdGetSessionInfo()),
     // Панель Tools/e2e: раскрыть применения тула фуллскрином в чате.
-    vscode9.commands.registerCommand("claude-bridge.openToolUsage", (name) => {
+    vscode8.commands.registerCommand("claude-bridge.openToolUsage", (name) => {
       relayToolUsage(name, (channel, tool) => host.broadcast(channel, tool));
     }),
     // Жизненный цикл сессий (правило тестируемости): создание/активация идут
     // через нативный sessions-API хоста — sessionsBridge сам поднимет вкладку.
-    vscode9.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide2.sessions.createSession({
+    vscode8.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide2.sessions.createSession({
       ...typeof projectId === "string" ? { projectId } : {},
       ...typeof name === "string" ? { name } : {}
     })),
-    vscode9.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide2.sessions.setActiveSession(kaminId) : false),
-    vscode9.commands.registerCommand("claude-bridge.closeSession", () => host.cmdCloseSession()),
-    vscode9.commands.registerCommand("claude-bridge.setPermissionMode", (mode) => typeof mode === "string" && host.cmdSetPermissionMode(mode))
+    vscode8.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide2.sessions.setActiveSession(kaminId) : false),
+    vscode8.commands.registerCommand("claude-bridge.closeSession", () => host.cmdCloseSession()),
+    vscode8.commands.registerCommand("claude-bridge.setPermissionMode", (mode) => typeof mode === "string" && host.cmdSetPermissionMode(mode))
   );
   ipcMain.on("toolusage:open", (_e, name) => {
     relayToolUsage(name, (channel, tool) => host.broadcast(channel, tool));

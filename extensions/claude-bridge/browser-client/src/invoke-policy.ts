@@ -4,11 +4,26 @@
 export const MAX_PENDING_INVOKES = 2048
 export const INVOKE_DEADLINE_MS = 300_000
 
-// Human decisions end on an answer or document/connection retirement.
-const HUMAN_DECISION_CHANNELS = new Set([
-  'select-folder', 'open-file-dialog', 'open-image-dialog', 'save-text-as',
-  'jsonl:download', 'jsonl:download-all', 'diag:save', 'plugins:install-local',
-])
-export function invokeDeadlineMs(channel: string): number | undefined {
-  return HUMAN_DECISION_CHANNELS.has(channel) ? undefined : INVOKE_DEADLINE_MS
+// Считаем только машинное время. Состояние ожидания задаёт владелец UI,
+// независимо от канала вызова; повторные кадры не продлевают срок.
+export class InvokeDeadline {
+  private timer?: ReturnType<typeof setTimeout>
+  private started = 0
+  private waiting = false
+  private ended = false
+  constructor(private remaining: number, private readonly expire: () => void) { this.arm() }
+  private arm(): void {
+    this.started = Date.now()
+    this.timer = setTimeout(() => { this.ended = true; this.expire() }, this.remaining)
+    ;(this.timer as unknown as { unref?: () => void }).unref?.()
+  }
+  human(waiting: boolean): void {
+    if (this.ended || this.waiting === waiting) return
+    this.waiting = waiting
+    if (waiting) {
+      clearTimeout(this.timer)
+      this.remaining = Math.max(0, this.remaining - (Date.now() - this.started))
+    } else this.arm()
+  }
+  dispose(): void { this.ended = true; clearTimeout(this.timer) }
 }

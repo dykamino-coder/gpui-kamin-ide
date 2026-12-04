@@ -96,14 +96,17 @@ export class LanguageFeatures {
   /** Run matching providers in `list` and collect each call's result via `map`. */
   private async query<P, R>(list: Entry<P>[], languageId: string, uri: string, call: (p: P, doc: TextDocument) => unknown, map: (r: unknown) => R[]): Promise<R[]> {
     const out: R[] = []
+    const errors: string[] = []
     for (const entry of list) {
       if (!matchesSelector(entry.selector, languageId)) continue
       try {
         out.push(...map(await Promise.resolve(call(entry.provider, entry.docFor(uri)))))
       } catch (err) {
         console.warn("language-features: provider threw:", err)
+        errors.push(err instanceof Error ? err.message : String(err))
       }
     }
+    if (!out.length && errors.length) throw new Error(errors.join('\n'))
     return out
   }
 

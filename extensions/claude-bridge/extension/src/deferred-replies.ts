@@ -1,11 +1,11 @@
-import { invokeDeadlineMs, MAX_PENDING_INVOKES } from '../../browser-client/src/invoke-policy'
+import { InvokeDeadline, INVOKE_DEADLINE_MS, MAX_PENDING_INVOKES } from '../../browser-client/src/invoke-policy'
 
 // A slot belongs to one request in one document, from admission through reply
 // delivery. Hidden replies retain their slot; accepted work is never evicted.
 export interface InvokeTicket {
   readonly document: object
   readonly id: number
-  timer?: ReturnType<typeof setTimeout>
+  deadline?: InvokeDeadline
   bytes: number
 }
 
@@ -38,7 +38,7 @@ export class DeferredReplies<V extends object> {
   private retire(state: DocumentState): void {
     state.retired = true
     state.retiredGenerations.add(state.generation)
-    for (const ticket of state.slots.values()) clearTimeout(ticket.timer)
+    for (const ticket of state.slots.values()) ticket.deadline?.dispose()
     state.slots.clear()
     state.replies.clear()
     state.bytes = 0
@@ -59,7 +59,7 @@ export class DeferredReplies<V extends object> {
     }
   }
 
-  reserve(view: V, generation: unknown, id: unknown, channel = ''): InvokeTicket | undefined {
+  reserve(view: V, generation: unknown, id: unknown): InvokeTicket | undefined {
     if (typeof generation !== 'string' || !generation || generation.length > 256
       || typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1) return
     this.observe(view, generation)
@@ -68,11 +68,7 @@ export class DeferredReplies<V extends object> {
     state.lastId = id
     const ticket: InvokeTicket = { document: state, id, bytes: 0 }
     state.slots.set(id, ticket)
-    const deadline = invokeDeadlineMs(channel)
-    if (deadline !== undefined) {
-      ticket.timer = setTimeout(() => this.release(view, ticket), deadline + 5000)
-      ticket.timer.unref?.()
-    }
+    ticket.deadline = new InvokeDeadline(INVOKE_DEADLINE_MS + 5000, () => this.release(view, ticket))
     return ticket
   }
 
@@ -84,7 +80,7 @@ export class DeferredReplies<V extends object> {
   release(view: V, ticket: InvokeTicket): void {
     if (!this.isCurrent(view, ticket)) return
     const state = this.byView.get(view)!
-    clearTimeout(ticket.timer)
+    ticket.deadline?.dispose()
     state.slots.delete(ticket.id)
     state.bytes -= ticket.bytes
     state.replies.delete(ticket.id)
@@ -92,10 +88,14 @@ export class DeferredReplies<V extends object> {
   }
 
   releaseRequest(view: V, generation: unknown, id: unknown): void {
+    const ticket = this.request(view, generation, id)
+    if (ticket) this.release(view, ticket)
+  }
+
+  request(view: V, generation: unknown, id: unknown): InvokeTicket | undefined {
     const state = this.byView.get(view)
     if (!state || state.generation !== generation || typeof id !== 'number') return
-    const ticket = state.slots.get(id)
-    if (ticket) this.release(view, ticket)
+    return state.slots.get(id)
   }
 
   defer(view: V, entry: DeferredReply): void {

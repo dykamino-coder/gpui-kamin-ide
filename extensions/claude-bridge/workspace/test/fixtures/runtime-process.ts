@@ -5,8 +5,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export async function startRuntimeProcess(root: string, tmp: string, home: string, upstreamUrl: string,
-  cleanup: Array<() => void | Promise<void>>) {
-  const child = fork(fileURLToPath(new URL('./runtime-child.cjs', import.meta.url)), [root, upstreamUrl], {
+  cleanup: Array<() => void | Promise<void>>, mode = '') {
+  const child = fork(fileURLToPath(new URL('./runtime-child.cjs', import.meta.url)), [root, upstreamUrl, mode], {
     cwd: tmp, execArgv: [], stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec,
       ProgramFiles: process.env.ProgramFiles, CLAUDE_CODE_GIT_BASH_PATH: process.env.CLAUDE_CODE_GIT_BASH_PATH,
