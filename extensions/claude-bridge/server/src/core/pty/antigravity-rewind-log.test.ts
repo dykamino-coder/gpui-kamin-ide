@@ -1,8 +1,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AntigravityRewindLog } from './antigravity-rewind-log'
+import { AntigravityNavigation } from './antigravity-navigation'
 
 const old = 'ccc16cda-e1a6-43d7-b5b2-1fc161522b24'
 const next = 'cb898622-6ba0-4ecc-93f1-58fc13def060'
@@ -21,17 +22,18 @@ const roots: string[] = []
 function stamped(text: string, at = Date.now()): string {
   const date = new Date(at)
   const two = (n: number) => String(n).padStart(2, '0')
-  const time = `I${two(date.getMonth() + 1)}${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}.${String(date.getMilliseconds()).padStart(3, '0')}000    3280 `
+  const micros = String(Math.round((at % 1000) * 1000)).padStart(6, '0')
+  const time = `I${two(date.getMonth() + 1)}${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}.${micros}    3280 `
   return text.replace(/^(.+)$/gm, `${time}$1`)
 }
-function fixture() {
+function fixture(now = () => Date.now()) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-rewind-log-'))
   roots.push(dir)
   const file = path.join(dir, 'cli-debug.log')
   fs.writeFileSync(file, '')
   return {
     file,
-    log: new AntigravityRewindLog(file),
+    log: new AntigravityRewindLog(file, now),
     append: (text: string, at?: number) => fs.appendFileSync(file, stamped(text, at)),
     rawAppend: (text: string) => fs.appendFileSync(file, text),
   }
@@ -41,6 +43,55 @@ afterEach(() => {
 })
 
 describe('process-owned rewind provenance', () => {
+  it.each(['rewind', 'resume'] as const)(
+    'preserves microseconds across repeated %s requests through the reader and navigator',
+    async (kind) => {
+      const base = Date.now()
+      let now = base + 0.1
+      const f = fixture(() => now)
+      const finish = vi.fn()
+      const nav = new AntigravityNavigation(
+        kind,
+        (id, from, target) => f.log.arm(from, id, kind === 'resume' ? target : undefined),
+        finish,
+      )
+      const composer =
+        '\x1b[?1049l\x1b[H\x1b[2J────────────\r\n> \r\n────────────\r\n? for shortcuts Gemini 4 Neon · low\x1b[2A\r\x1b[2C'
+      const turn = () => new Promise<void>((resolve) => setTimeout(resolve, 15))
+      const text = kind === 'rewind' ? rewind() + revert() + stream(old) : selected() + stream()
+      try {
+        nav.delivered('first', old, kind === 'resume' ? next : undefined)
+        nav.output('\x1b[?1049hfirst picker' + composer)
+        await turn()
+        nav.poll('', Date.now() + 5010)
+        expect(finish).toHaveBeenCalledExactlyOnceWith('first', 'unchanged', old, old, true)
+        f.log.cancel('first')
+        now = base + 0.7
+        nav.delivered('second', old, kind === 'resume' ? next : undefined)
+        nav.output('\x1b[?1049hsecond picker' + composer)
+        await turn()
+        f.append(text, base + 0.4) // late first request, same millisecond
+        const late = f.log.poll()
+        expect(late).toBeUndefined()
+        if (late) nav.confirm(late)
+        nav.poll('', Date.now() + 100)
+        expect(finish).toHaveBeenCalledTimes(1)
+        f.append(text, base + 0.9)
+        const fresh = f.log.poll()!
+        nav.confirm(fresh)
+        nav.poll('fresh')
+        expect(finish).toHaveBeenLastCalledWith(
+          'second',
+          kind === 'rewind' ? 'applied' : 'new-conversation',
+          old,
+          kind === 'rewind' ? old : next,
+          true,
+        )
+      } finally {
+        nav.dispose()
+      }
+    },
+  )
   it.each([
     { name: 'current point, no journal append', text: rewind() + revert() + stream(old), accepted: true },
     { name: 'completion before stream', text: rewind() + revert(), accepted: false },

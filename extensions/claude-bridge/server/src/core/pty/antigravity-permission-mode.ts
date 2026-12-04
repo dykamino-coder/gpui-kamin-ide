@@ -20,7 +20,15 @@ export function antigravityPromptFooter(
       if (cursor && (cursor.row < n || cursor.row >= bottom || cursor.column < 1)) continue
       const footer = lines.slice(bottom + 1)
       const last = [...footer].reverse().find((line) => line.trim())
-      if (last && /^\s*\S.+\s·\s(?:minimal|low|medium|high|max)\s*$/.test(last)) return footer
+      // A retained model suffix does not complete a partially redrawn hint.
+      // Native returns may omit the hint entirely, but never show its prefix.
+      if (
+        last &&
+        /^\s*(?:(?:\? for shortcuts|esc to cancel)\s+)?(?!esc(?:\s|$)|\?(?:\s|$))\S.+\s·\s(?:minimal|low|medium|high|max)\s*$/.test(
+          last,
+        )
+      )
+        return footer
     }
   }
   return undefined

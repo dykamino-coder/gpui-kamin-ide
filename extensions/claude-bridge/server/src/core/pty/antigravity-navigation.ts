@@ -2,7 +2,7 @@ import headless from '@xterm/headless'
 import { antigravityPromptFrame } from './antigravity-permission-mode'
 import { terminalFrame } from './terminal-frame'
 
-export type NavigationOutcome = 'applied' | 'new-conversation' | 'unconfirmed' | 'busy'
+export type NavigationOutcome = 'applied' | 'new-conversation' | 'unchanged' | 'unconfirmed' | 'busy'
 type Request = {
   id: string
   from: string
@@ -10,6 +10,7 @@ type Request = {
   opened: boolean
   deliveredAt: number
   returnedAt?: number
+  quietAt?: number
   returnedFromPicker?: boolean
   stamp?: string
   root?: boolean
@@ -52,6 +53,7 @@ export class AntigravityNavigation {
       }
       request.opened = true
       request.returnedAt = undefined
+      request.quietAt = undefined
       request.proof = undefined
     })
   }
@@ -105,6 +107,7 @@ export class AntigravityNavigation {
       ) {
         // A cached composer at delivery is not a fresh return to input.
         request.returnedAt ??= Date.now()
+        request.quietAt ??= request.returnedAt
         this.progress(request.id, !!request.root && !request.textDelivered)
       }
     })
@@ -124,6 +127,7 @@ export class AntigravityNavigation {
     if (request?.root && !request.textDelivered && !request.result) {
       request.textDelivered = true
       request.returnedAt = Date.now()
+      request.quietAt = request.returnedAt
       this.progress(request.id, false)
     }
   }
@@ -139,14 +143,15 @@ export class AntigravityNavigation {
     request.proof = proof
   }
 
-  /** Poll even if a source ends in a partial line. Quiet reconciliation and
-   * the absolute interaction deadline are bounds, never native success. */
+  /** The user can keep a picker open indefinitely. Reconciliation starts on
+   * return, independently of journal quiescence. Only an owned, closed picker
+   * and a drained quiet journal establish the successful no-change outcome. */
   poll(stamp: string, now = Date.now(), drained = true): void {
     const request = this.request
     if (!request) return
     if (!request.result) {
       if (request.stamp !== undefined && request.stamp !== stamp && request.returnedAt !== undefined)
-        request.returnedAt = now
+        request.quietAt = now
       request.stamp = stamp
       const returned = request.returnedAt !== undefined && this.terminal.buffer.active.type === 'normal'
       if (request.proof && returned) {
@@ -154,11 +159,10 @@ export class AntigravityNavigation {
         request.result = { outcome: to === request.from ? 'applied' : 'new-conversation', to }
       } else {
         const interacting = this.terminal.buffer.active.type === 'alternate' || (request.root && !request.textDelivered)
-        const deadline = !interacting && now - request.deliveredAt >= 120_000
-        const quiet =
-          returned && drained && !(request.root && !request.textDelivered) && now - request.returnedAt! >= 5000
+        const deadline = !interacting && now - (request.returnedAt ?? request.deliveredAt) >= 120_000
+        const quiet = returned && drained && !request.root && now - request.quietAt! >= 5000
         if (!deadline && !quiet) return
-        request.result = { outcome: 'unconfirmed', to: request.from }
+        request.result = { outcome: quiet && request.opened ? 'unchanged' : 'unconfirmed', to: request.from }
       }
     }
     this.finish(request.id, request.result.outcome, request.from, request.result.to, request.opened)

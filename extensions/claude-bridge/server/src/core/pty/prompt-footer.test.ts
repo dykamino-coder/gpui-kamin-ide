@@ -13,6 +13,7 @@ describe("agy's prompt footer", () => {
     ['cursor in quoted history', '\x1b[4A\r', false],
     ['partial footer', '\x1b[2K\r? for shortcuts au\x1b[2A\r\x1b[3C', false],
     ['partial labeled footer', '\x1b[2K\r? for shortcuts plan · G\x1b[2A\r\x1b[3C', false],
+    ['partial busy hint with retained model', '\x1b[2K\resc to            Gemini 4 Neon · low\x1b[2A\r\x1b[3C', false],
     ['history after frame', '\r\nThis is an old composer.', false],
   ] as const)('accepts only active input: %s', async (_name, suffix, ready) => {
     vi.useFakeTimers({ now: 1000 })
@@ -26,6 +27,26 @@ describe("agy's prompt footer", () => {
       f.dispose()
     }
   })
+  it.each(['', 'history only', '────────────\r\n> input\r\n────────────\r\nesc to            Gemini 4 Neon · low'])(
+    'revokes alternate ownership independently of normal-frame readiness: %s',
+    async (normal) => {
+      vi.useFakeTimers({ now: 1000 })
+      const f = footer({ frame: antigravityPromptFooter })
+      try {
+        f.output('\x1b[?1049h\x1b[H\x1b[2J↑/↓ Navigate')
+        await vi.runOnlyPendingTimersAsync()
+        expect(f.arrowsNavigate()).toBe(true)
+        f.output('\x1b[?1049l\x1b[H\x1b[2J' + normal)
+        await vi.runOnlyPendingTimersAsync()
+        vi.advanceTimersByTime(400)
+        expect(f.arrowsNavigate()).toBe(false)
+        expect(f.ready(0)).toBe(false)
+        expect(f.wait(1000)).not.toMatch(/menu, panel or picker/)
+      } finally {
+        f.dispose()
+      }
+    },
+  )
   it.each(['Rewind Conversation', '↑/↓ Navigate', 'esc to cancel', '(current)\r\n[BUG]'])(
     'reads the bordered composer after rewind, excluding history: %s',
     async (history) => {

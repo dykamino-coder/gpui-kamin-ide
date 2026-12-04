@@ -81,6 +81,10 @@ export class PromptFooter {
         const footer = this.options.frame!(lines, cursor)
         // An incomplete redraw revokes the previous frame's readiness.
         this.shown = false
+        // Alternate-screen ownership ends with that screen, even when the
+        // normal composer has not finished repainting. Readiness stays false.
+        this.navigating = false
+        this.hint = ''
         if (!footer) return
         const text = footer.join('\n')
         const other = text.match(this.options.elsewhere)?.[0]

@@ -305,7 +305,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     (id, from) => rewindLog.arm(from, id),
     (id, outcome, from, to) => {
       if (!session) return
-      if (outcome === 'new-conversation' || outcome === 'applied')
+      if (outcome === 'new-conversation' || outcome === 'applied' || outcome === 'unchanged')
         latchTerminalCommandOutcome(session, id, { committed: true })
       if (outcome === 'new-conversation') adopt({ conversationId: to })
       if (outcome === 'unconfirmed' || outcome === 'busy')
@@ -323,12 +323,15 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const resume = new AntigravityNavigation(
     'resume',
     (id, from, target) => resumeLog.arm(from, id, target ?? null),
-    (id, outcome, _from, to) => {
+    (id, outcome, from, to) => {
       if (!session) return
       if (outcome === 'new-conversation' || outcome === 'applied') {
         latchTerminalCommandOutcome(session, id, { committed: true })
         adopt({ conversationId: to })
         settleTerminalCommand(session, 'resume', to, Date.now(), id)
+      } else if (outcome === 'unchanged') {
+        latchTerminalCommandOutcome(session, id, { committed: true })
+        settleTerminalCommand(session, 'resume', from, Date.now(), id)
       } else
         refuseTerminalCommand(
           session,

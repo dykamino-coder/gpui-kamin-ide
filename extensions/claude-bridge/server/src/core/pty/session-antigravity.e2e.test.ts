@@ -1183,10 +1183,8 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       expect(waiting.state).toBe('queued')
       expect(await storedRequests(sessionId)).toEqual(['first'])
       client.send({ type: 'session:input', data: '\x1b' })
-      const cancelled = await client.next(receipt('p-rewind', (f) => f.state === 'cancelled'))
-      expect(cancelled.committed).toBeUndefined()
-      expect(cancelled.rejected).toBe(true)
-      expect(cancelled.warning).toBe('CLI не подтвердил результат')
+      const unchanged = await client.next(receipt('p-rewind', (f) => f.committed === true))
+      expect(unchanged.rejected).not.toBe(true)
       await client.next(
         receipt('p-2', (f) => f.state === 'read'),
         20_000,
@@ -1292,12 +1290,10 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
             client.send({ type: 'session:input', data: '\x15after rewind\r' })
             await client.next((f) => f.type === 'session:output' && String(f.data).includes('turn-end after rewind'))
           }
-          const final = receipt('reload-rewind', (f) =>
-            outcome === 'unchanged' ? f.state === 'cancelled' : f.committed === true,
-          )
+          const final = receipt('reload-rewind', (f) => f.committed === true)
           const settled = await client.next(final)
           if (outcome === 'unchanged') {
-            expect(settled).toMatchObject({ rejected: true, warning: 'CLI не подтвердил результат' })
+            expect(settled.rejected).not.toBe(true)
             client.send({ type: 'session:submitText', data: 'after unchanged', submissionId: 'reload-next' })
             await client.next((f) => f.type === 'session:output' && String(f.data).includes('turn-end after unchanged'))
           }
@@ -1430,10 +1426,8 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       client.send({ type: 'session:input', data: '\x1b[A' })
       await new Promise((resolve) => setTimeout(resolve, 200))
       client.send({ type: 'session:input', data: '\x1b' })
-      const cancelled = await client.next(receipt('a-rewind', (f) => f.state === 'cancelled'))
-      expect(cancelled.committed).toBeUndefined()
-      expect(cancelled.rejected).toBe(true)
-      expect(cancelled.warning).toBe('CLI не подтвердил результат')
+      const unchanged = await client.next(receipt('a-rewind', (f) => f.committed === true))
+      expect(unchanged.rejected).not.toBe(true)
       const at = client.frames.length
       client.send({ type: 'session:submitText', data: 'after the picker', submissionId: 'a-2' })
       await client.next(

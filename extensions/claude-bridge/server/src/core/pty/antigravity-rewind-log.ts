@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { performance } from 'node:perf_hooks'
 
 const UUID = '[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}'
 const created = new RegExp(`Created conversation (${UUID}) \\(backend=`, 'i')
@@ -17,10 +18,10 @@ function emittedAt(line: string, now: number): number | undefined {
   if (!match) return
   const date = new Date(now)
   date.setMonth(Number(match[1]) - 1, Number(match[2]))
-  date.setHours(Number(match[3]), Number(match[4]), Number(match[5]), Number(match[6]) / 1000)
+  date.setHours(Number(match[3]), Number(match[4]), Number(match[5]), 0)
   // A request around New Year can still receive a buffered December record.
   if (date.getTime() - now > 183 * 86400_000) date.setFullYear(date.getFullYear() - 1)
-  return date.getTime()
+  return date.getTime() + Number(match[6]) / 1000
 }
 
 /** One CLI process owns this file. A confirmed rewind may replace its root
@@ -44,12 +45,15 @@ export class AntigravityRewindLog {
   private reverted = false
   private result: { requestId: string; from: string; to: string } | undefined
 
-  constructor(private readonly file: string) {}
+  constructor(
+    private readonly file: string,
+    private readonly now: () => number = () => performance.timeOrigin + performance.now(),
+  ) {}
 
   arm(from: string, owner = from, resumeTarget?: string | null): void {
     this.cancel()
     this.owner = owner
-    this.armedAt = Date.now()
+    this.armedAt = this.now()
     this.offset = this.size()
     this.from = from.toLowerCase()
     this.resumeTarget = resumeTarget

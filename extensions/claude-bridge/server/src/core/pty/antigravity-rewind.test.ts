@@ -15,6 +15,35 @@ const composer =
   '\x1b[2A\r\x1b[2C'
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 15))
 describe('process-journal navigation lifecycle', () => {
+  it.each(['rewind', 'resume'] as const)(
+    'starts %s reconciliation after a long picker closes, not at delivery',
+    async (kind) => {
+      const finish = vi.fn()
+      const nav = new AntigravityNavigation(kind, vi.fn(), finish)
+      const clock = vi.spyOn(Date, 'now')
+      let now = 1000
+      clock.mockImplementation(() => now)
+      try {
+        nav.delivered('long', old)
+        nav.output(kind === 'rewind' ? picker() : list)
+        await tick()
+        now += 136000
+        nav.poll('partial', now, false)
+        expect(nav.occupied).toBe(true)
+        nav.output(composer)
+        await tick()
+        nav.poll('partial', now, false)
+        expect(finish).not.toHaveBeenCalled()
+        now += 1000
+        nav.confirm({ requestId: 'long', from: old, to: next })
+        nav.poll('complete', now)
+        expect(finish).toHaveBeenCalledExactlyOnceWith('long', 'new-conversation', old, next, true)
+      } finally {
+        clock.mockRestore()
+        nav.dispose()
+      }
+    },
+  )
   it.each(['rewind', 'resume'] as const)('history phrases never own a %s picker', async (kind) => {
     const started = vi.fn(),
       finish = vi.fn()
@@ -35,7 +64,7 @@ describe('process-journal navigation lifecycle', () => {
       await tick()
       expect(started).toHaveBeenCalledExactlyOnceWith('owner', old, undefined)
       nav.poll('', Date.now() + 5010)
-      expect(finish).toHaveBeenCalledExactlyOnceWith('owner', 'unconfirmed', old, old, true)
+      expect(finish).toHaveBeenCalledExactlyOnceWith('owner', 'unchanged', old, old, true)
     } finally {
       nav.dispose()
     }
@@ -104,7 +133,7 @@ describe('process-journal navigation lifecycle', () => {
       nav.output(composer)
       await tick()
       nav.poll('', Date.now() + 5010)
-      expect(finish).toHaveBeenCalledExactlyOnceWith('short', 'unconfirmed', old, old, true)
+      expect(finish).toHaveBeenCalledExactlyOnceWith('short', 'unchanged', old, old, true)
     } finally {
       nav.dispose()
     }
@@ -125,7 +154,7 @@ describe('process-journal navigation lifecycle', () => {
         expect(progress).toHaveBeenCalledWith('r', false)
         nav.poll('', Date.now() + 5010)
         nav.poll('', Date.now() + 9999)
-        expect(finish).toHaveBeenCalledExactlyOnceWith('r', 'unconfirmed', old, old, true)
+        expect(finish).toHaveBeenCalledExactlyOnceWith('r', 'unchanged', old, old, true)
         expect(nav.occupied).toBe(false)
         nav.delivered('next', old)
         await tick()
@@ -260,7 +289,7 @@ describe('process-journal navigation lifecycle', () => {
         nav.poll('', Date.now() + 5010)
         expect(finish).toHaveBeenCalledExactlyOnceWith(
           'resume',
-          transitioned ? 'new-conversation' : 'unconfirmed',
+          transitioned ? 'new-conversation' : 'unchanged',
           old,
           transitioned ? next : old,
           mode !== 'target',
@@ -349,7 +378,7 @@ describe('process-journal navigation lifecycle', () => {
       nav.output(composer)
       await tick()
       nav.poll('', Date.now() + 5010)
-      expect(finish).toHaveBeenCalledExactlyOnceWith('owned', 'unconfirmed', old, old, true)
+      expect(finish).toHaveBeenCalledExactlyOnceWith('owned', 'unchanged', old, old, true)
       expect(nav.occupied).toBe(false)
     } finally {
       nav.dispose()
