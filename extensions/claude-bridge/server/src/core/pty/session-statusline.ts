@@ -5,7 +5,9 @@
 // (https://code.claude.com/docs/en/statusline). `rate_limits.five_hour` and
 // `rate_limits.seven_day` (2.1.80+; claude.ai Pro/Max, after the first API
 // response) carry `used_percentage` and `resets_at`; `context_window`
-// (2.1.6+) carries `used_percentage` and `context_window_size`.
+// carries `total_input_tokens` and `context_window_size`. Since 2.1.336,
+// `used_percentage` is relative to the auto-compact window, so derive the
+// full-window context fill from tokens instead (Bridge applies its own threshold).
 //
 // The session's settings.json declares a status-line command that keeps only
 // those fields and writes them atomically next to the settings; the server
@@ -18,12 +20,12 @@ import fs from 'fs'
 import path from 'path'
 
 import { debugLog, warnLog } from '../logging'
-import { parseStatusline } from '../server/utils/plan-usage'
 import { quoteCaptureArgument } from '../server/utils/usage-statusline'
 import { sendToClient } from './session-io'
 import { currentAccountLimits, onAccountLimitsChanged, recordAccountLimits } from './account-limits'
 import type { PtySession } from '../types/pty'
-import { autoCompactThreshold } from './auto-compact'
+import { parseSessionStatus, type SessionUsage } from './session-statusline-snapshot'
+export { parseSessionStatus, type SessionUsage, type SessionUsageWindow } from './session-statusline-snapshot'
 
 export const STATUSLINE_SCRIPT_NAME = 'bridge-statusline.cjs'
 export const STATUSLINE_RESULT_NAME = 'bridge-statusline.json'
@@ -46,9 +48,12 @@ process.stdin.on('end', () => {
         rate_limits[name] = { used_percentage: value.used_percentage, resets_at: value.resets_at };
     }
     const cw = data.context_window || {};
+    const size = Number.isSafeInteger(cw.context_window_size) && cw.context_window_size > 0 ? cw.context_window_size : null;
+    const tokens = cw.total_input_tokens;
     const context = {
-      used_percentage: pct(cw.used_percentage) ? cw.used_percentage : null,
-      size: Number.isSafeInteger(cw.context_window_size) && cw.context_window_size > 0 ? cw.context_window_size : null,
+      used_percentage: size !== null && Number.isSafeInteger(tokens) && tokens >= 0 && tokens <= size ? tokens / size * 100 : null,
+      tokens: size !== null && Number.isSafeInteger(tokens) && tokens >= 0 && tokens <= size ? tokens : null,
+      size,
     };
     const word = v => typeof v === 'string' && /^[A-Za-z0-9._:@/\[\]-]{1,160}$/.test(v) ? v : null;
     const version = typeof data.version === 'string' && /^\d+\.\d+\.\d+(?:[-+][\w.-]{1,32})?$/.test(data.version) ? data.version : null;
@@ -61,60 +66,6 @@ process.stdin.on('end', () => {
   } catch { /* never echo stdin, paths or errors */ }
 });
 `
-
-export interface SessionUsageWindow {
-  scope?: string
-  id: string
-  label: string
-  percent: number
-  resetsAt: string | null
-}
-
-/** Wire payload of `session:usage` (server → VSIX host → webview). */
-export interface SessionUsage {
-  windows: SessionUsageWindow[]
-  contextPercent: number | null
-  contextWindowSize: number | null
-  /** Tokens at which the CLI auto-compacts this session (auto-compact.ts):
-   *  the context meter's 100%. Null in a codex snapshot (codex reports its
-   *  context window with each response). */
-  autoCompactAt: number | null
-  model: string | null
-  effort: string | null
-  observedAt: string
-  /** When the shown 5h/7d windows were reported by a CLI: this snapshot, or
-   *  the account's last report while this CLI has none (account-limits.ts). */
-  limitsObservedAt?: string | null
-  /** The agent the snapshot describes. The Claude status line leaves it out
-   *  (clients read untagged as Claude); codex plan windows say `codex`. */
-  engine?: 'claude' | 'codex' | 'antigravity'
-}
-
-function clean(value: unknown): string | null {
-  return typeof value === 'string' && /^[A-Za-z0-9._:@/[\]-]{1,160}$/.test(value) ? value : null
-}
-
-/** Sanitized result file → wire payload. Expired windows are dropped (the
- *  CLI drops them too once `resets_at` passes). */
-export function parseSessionStatus(raw: unknown): SessionUsage | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
-  const data = raw as Record<string, unknown>
-  const { windows } = parseStatusline(data)
-  const context = data.context && typeof data.context === 'object' ? (data.context as Record<string, unknown>) : {}
-  const pct = context.used_percentage
-  const size = context.size
-  const windowSize = typeof size === 'number' && Number.isSafeInteger(size) && size > 0 ? size : null
-  return {
-    windows: windows.map((w) => ({ id: w.id, label: w.label, percent: w.percent, resetsAt: w.resetsAt ?? '' })),
-    contextPercent: typeof pct === 'number' && Number.isFinite(pct) && pct >= 0 && pct <= 100 ? pct : null,
-    contextWindowSize: windowSize,
-    autoCompactAt: autoCompactThreshold(windowSize),
-    model: clean(data.model),
-    effort: clean(data.effort),
-    observedAt:
-      windows[0]?.observedAt ?? (typeof data.observedAt === 'string' ? data.observedAt : new Date().toISOString()),
-  }
-}
 
 /** Write the per-session status-line script and return the `statusLine`
  *  setting that runs it with the Bridge's own Node. */

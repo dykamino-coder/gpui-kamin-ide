@@ -8,6 +8,16 @@ const cache = new Map<DashboardEngineId, { at: number; value: Promise<EngineCliS
 
 /** Version probes only: no install, update or authentication side effects. */
 export async function engineCliStatus(id: DashboardEngineId, fresh = false): Promise<EngineCliStatus> {
+  const status = await probeEngineCliStatus(id, fresh)
+  return process.env.BRIDGE_CLI_INSTALLATION_WARNINGS?.split(',').includes(id)
+    ? {
+        ...status,
+        warning: 'A legacy CLI remains in the account volume and is excluded from PATH. The image CLI is used.',
+      }
+    : status
+}
+
+async function probeEngineCliStatus(id: DashboardEngineId, fresh: boolean): Promise<EngineCliStatus> {
   const probe = engineDescriptor(id).cli
   if (probe.status) return probe.status(fresh)
   const previous = cache.get(id)
