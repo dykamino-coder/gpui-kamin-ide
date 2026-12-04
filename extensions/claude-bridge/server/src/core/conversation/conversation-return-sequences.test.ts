@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEngineId } from '../../shared/agent-events'
 import type { ConversationContinuation } from './continuation'
-import { commitSwitch, planSwitch, startSegmentPump, unifiedLogPath } from './conversation'
+import { commitSwitch, deliverSwitchTail, planSwitch, startSegmentPump, unifiedLogPath } from './conversation'
 import { activeSegment, resetManifestCacheForTests, type ConversationManifest } from './manifest'
 import { nativeTranscriptPath } from './native-paths'
 import { readLogEntries, UnifiedLog } from './unified-log'
@@ -42,6 +42,7 @@ const turns = (file: string) =>
 // Reference idempotent native stores isolate the conversation protocol from
 // Codex/Antigravity RPCs. These JSONL files are test ports, NOT their CLI formats.
 const referencePort: ConversationContinuation = {
+  openWrite: 'restart',
   async sync(target, items) {
     const file = nativeTranscriptPath(target)!
     fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -150,6 +151,13 @@ describe('native returns preserve the shown identity set after every switch', ()
         if (manifest?.segments.some((segment) => segment.engine === target)) await planSwitch(options)
         const plan = (await planSwitch(options))!
         manifest = commitSwitch(plan)
+        // session-core commits the durable segment, stops the source, then
+        // drains its final partial turn through the same native-only port.
+        // The fixture's source is already quiescent (the pump above stopped).
+        plan.existing = true
+        await deliverSwitchTail(plan, driver.continuation, plan.segment.nativeId, true, true)
+        expect(plan.segment.nativeDelivery).toBeNull()
+        expect(plan.segment.pendingContext).toBeNull()
         log = unifiedLogPath(plan.ref)
         const segment = activeSegment(manifest)
         source = { engine: segment.engine, nativeId: segment.nativeId!, settingsDir: segment.settingsDir, model: null }
