@@ -62,6 +62,7 @@ describe('useInputDraft', () => {
     textarea.value = 'new typing'
     restoreRejectedInputDraft('tab-1', 'one\ntwo\nthree\nfour')
     expect(textarea.value).toBe('new typing\none\ntwo\nthree\nfour')
+    window.dispatchEvent(new Event('pagehide'))
     expect(mocked.values.get('input-draft:tab-1')).toBe(textarea.value)
     expect(setHasText).toHaveBeenLastCalledWith(true)
     mocked.cleanup?.()

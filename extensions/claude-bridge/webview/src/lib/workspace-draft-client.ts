@@ -19,6 +19,7 @@ const equal = (a: WorkspaceDraft, b: WorkspaceDraft) => a.text === b.text && equ
 
 export class WorkspaceDraftClient {
   private entries = new Map<string, Entry>()
+  private retained?: Set<string>
   private manifests = new WeakMap<WorkspaceDraft['attachments'], WorkspaceDraft['attachments']>()
   constructor(private calls: Calls, private changed: () => void = () => {}) {}
   private snapshot(value: WorkspaceDraft): WorkspaceDraft {
@@ -46,7 +47,10 @@ export class WorkspaceDraftClient {
     entry.listeners.add(apply)
     if (entry.loaded) apply(this.snapshot(entry.desired ?? entry.state.value))
     else void this.read(id)
-    return () => { entry.listeners.delete(apply) }
+    return () => {
+      entry.listeners.delete(apply)
+      if (this.retained && !this.retained.has(id) && !entry.listeners.size) this.entries.delete(id)
+    }
   }
   private emit(entry: Entry): void {
     for (const listener of entry.listeners) listener(this.snapshot(entry.state.value))
@@ -110,6 +114,7 @@ export class WorkspaceDraftClient {
     const entry = this.entry(id)
     try {
       const state = await this.calls.get(id)
+      if (this.entries.get(id) !== entry) return
       if (state.revision >= entry.state.revision) entry.state = { ...state, value: this.snapshot(state.value) }
       entry.loaded = true
       if (entry.desired === undefined || equal(entry.desired, entry.state.value)) {
@@ -121,6 +126,7 @@ export class WorkspaceDraftClient {
   refresh(): void { for (const id of this.entries.keys()) void this.read(id) }
   retain(ids: string[]): void {
     const keep = new Set(ids)
+    this.retained = keep
     for (const [id, entry] of this.entries) if (!keep.has(id) && !entry.listeners.size) this.entries.delete(id)
   }
   disconnected(): void {

@@ -16,6 +16,14 @@ function fixture() {
   return { client, calls, rendered, saved: (next: WorkspaceDraftState) => { saved = next } }
 }
 describe('host-owned composer drafts', () => {
+  it('A4: releases the last closed subscription and does not refresh it after reconnect', async () => {
+    const reads: string[] = []
+    const client = new WorkspaceDraftClient({ get: async id => { reads.push(id); return state(0, '') }, update: async () => { throw new Error('unexpected write') } })
+    const stop = client.watch('closed', () => {})
+    await tick()
+    client.retain([]); stop(); client.refresh(); await tick()
+    expect(reads).toEqual(['closed'])
+  })
   it('does not read attachment payloads again while typing into the same draft', async () => {
     let reads = 0
     const attachments = [{ path: '/image.png', name: 'image.png', ext: 'png',

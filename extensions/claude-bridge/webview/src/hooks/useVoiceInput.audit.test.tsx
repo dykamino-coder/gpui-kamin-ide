@@ -1,0 +1,64 @@
+// @vitest-environment jsdom
+import { render } from 'preact'
+import { act } from 'preact/test-utils'
+import { expect, it, vi } from 'vitest'
+const f = vi.hoisted(() => ({ transcribe: vi.fn() }))
+vi.mock('./useBridge', () => ({ useBridge: () => ({ whisperTranscribe: f.transcribe }) }))
+vi.mock('../lib/storage', () => ({ storage: { getItem: () => null, setItem() {} } }))
+import { useVoiceInput, type VoiceInputHandlers, type VoiceInputState } from './useVoiceInput'
+import { draftOperations, draftOwner, draftValue, startDraftOperation } from '../lib/draft-owner'
+import { activeTabId } from '../signals/tabs'
+
+it('A6 releases the successful operation task instead of retaining audio through Retry', async () => {
+  const transcribe = vi.fn(async () => ({ text: 'words' }))
+  const operation = startDraftOperation(draftOwner('voice-success'), 'Dictation', transcribe)
+  await operation.done
+  expect(draftOperations.peek()).not.toContain(operation)
+  operation.retry(); await operation.done
+  expect(transcribe).toHaveBeenCalledOnce()
+})
+
+it('A6/B5: a failed transcript keeps Retry without owning the microphone; success releases the retry task', async () => {
+  let state!: VoiceInputState, controls!: VoiceInputHandlers
+  const root = document.createElement('div'); document.body.append(root)
+  const tick = async () => { await act(async () => { for (let i = 0; i < 30; i++) await Promise.resolve() }) }
+  const streams: { stop: ReturnType<typeof vi.fn> }[] = []
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: vi.fn(async () => { const track = { stop: vi.fn() }; streams.push(track); return { getTracks: () => [track] } }) } })
+  class Recorder {
+    static isTypeSupported() { return true }
+    state = 'inactive'; mimeType = 'audio/webm'; ondataavailable?: (e: { data: unknown }) => void; onstop?: () => void
+    constructor(public stream: unknown) {}
+    start() { this.state = 'recording' }
+    stop() { this.state = 'inactive'; this.onstop?.() }
+  }
+  vi.stubGlobal('MediaRecorder', Recorder)
+  vi.stubGlobal('Blob', class { async arrayBuffer() { return new ArrayBuffer(1) } })
+  vi.stubGlobal('AudioContext', class { async decodeAudioData() { return { duration: 1 } }; async close() {} })
+  vi.stubGlobal('OfflineAudioContext', class { destination = {}; createBufferSource() { return { connect() {}, start() {} } }; async startRendering() { return { length: 1, sampleRate: 16000, getChannelData: () => [0] } } })
+  function Harness() { [state, controls] = useVoiceInput(); return null }
+  try {
+    activeTabId.value = 'voice-a'
+    f.transcribe.mockResolvedValueOnce({ error: 'temporary failure' }).mockResolvedValue({ text: 'words' })
+    await act(() => render(<Harness />, root))
+    await act(() => controls.toggle()); await tick()
+    expect(state.state).toBe('recording')
+    await act(() => controls.toggle()); await tick()
+    const failed = draftOperations.peek().find(op => op.owner.tabId === 'voice-a')!
+    expect(failed.status).toBe('failed'); expect(state.state).toBe('idle')
+    activeTabId.value = 'voice-b'
+    await act(() => controls.toggle()); await tick()
+    expect(state.state).toBe('recording'); expect(streams).toHaveLength(2)
+    failed.retry(); await failed.done; await tick()
+    expect(state.state).toBe('recording')
+    expect(draftValue(draftOwner('voice-a')).text).toBe('words')
+    const calls = f.transcribe.mock.calls.length
+    failed.retry(); await failed.done
+    expect(f.transcribe).toHaveBeenCalledTimes(calls)
+    await act(() => controls.toggle()); await tick()
+    expect(state.state).toBe('idle'); expect(draftOperations.peek()).toHaveLength(0)
+  } finally {
+    await act(() => render(null, root)); root.remove()
+    for (const op of draftOperations.peek()) op.discard()
+    vi.unstubAllGlobals()
+  }
+})

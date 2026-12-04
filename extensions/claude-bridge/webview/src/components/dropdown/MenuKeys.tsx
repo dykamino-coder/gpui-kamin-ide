@@ -4,6 +4,7 @@ import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
 interface Props {
   open: boolean
+  expanded?: boolean
   /** Opens a row's submenu (its `data-menu-row` key), or closes it (null). */
   onExpand: (key: string | null) => void
   children: ComponentChildren
@@ -32,9 +33,9 @@ function returnTarget(before: Element | null): HTMLElement | null {
  *  row (Esc on a row closes the menu, as the dropdown does), Enter / Space pick
  *  an item. Focus starts on the first row and, once the menu closes, returns
  *  where it was (the chat input), so typing goes on after a pick. */
-export function MenuKeys({ open, onExpand, children }: Props): JSX.Element {
+export function MenuKeys({ open, expanded = false, onExpand, children }: Props): JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
-  useEscapeLayer(open, escapePriority.submenu, () => {
+  useEscapeLayer(open && expanded, escapePriority.submenu, () => {
     const row = ref.current?.querySelector<HTMLElement>('[data-menu-row][aria-expanded="true"]')
     if (!row) return false
     onExpand(null)

@@ -30,6 +30,7 @@ export class WorkspaceDrafts {
   private readonly manifests: string
   private readonly encoded = new WeakMap<WorkspaceDraft['attachments'], { hash: string; json?: string; bytes: number }>()
   private states: Record<string, WorkspaceDraftState> = Object.create(null)
+  private readonly persisted = new Set<string>()
   constructor(storage: string, root: string, server: string, token: string) {
     this.file = path.join(storage, 'workspace-drafts.json')
     this.scope = createHash('sha256').update(JSON.stringify([root, server, token])).digest('hex')
@@ -56,6 +57,7 @@ export class WorkspaceDrafts {
           if (createHash('sha256').update(json).digest('hex') !== state.manifest) throw new Error('Invalid draft manifest digest')
           attachments = value({ text: '', attachments: JSON.parse(json) }).attachments
           loaded.set(state.manifest, attachments)
+          this.persisted.add(state.manifest)
         }
         if (typeof state.text !== 'string' || Buffer.byteLength(state.text) > 256 * 1024) throw new Error('Invalid workspace draft')
         draft = { text: state.text, attachments }
@@ -117,11 +119,16 @@ export class WorkspaceDrafts {
     }))
     if (bytes > MAX_STORE) throw new Error('Workspace draft store exceeds 32 MiB')
     const data = JSON.stringify({ version: 2, scope: this.scope, states })
+    if (Buffer.byteLength(data) > MAX_STORE) throw new Error('Workspace draft store exceeds 32 MiB')
     fs.mkdirSync(this.manifests, { recursive: true, mode: 0o700 })
     for (const state of Object.values(next)) {
       const manifest = this.manifest(state.value.attachments)
+      if (this.persisted.has(manifest.hash)) { manifest.json = undefined; continue }
       const file = path.join(this.manifests, manifest.hash + '.json')
-      if (!fs.existsSync(file)) this.replace(file, manifest.json ?? JSON.stringify(state.value.attachments))
+      if (fs.existsSync(file)) {
+        if (createHash('sha256').update(fs.readFileSync(file)).digest('hex') !== manifest.hash) throw new Error('Invalid draft manifest digest')
+      } else this.replace(file, manifest.json ?? JSON.stringify(state.value.attachments))
+      this.persisted.add(manifest.hash)
       // Keep identity/digest metadata, not a second retained copy of every preview.
       manifest.json = undefined
     }

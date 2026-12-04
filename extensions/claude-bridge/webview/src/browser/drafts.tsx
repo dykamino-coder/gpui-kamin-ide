@@ -6,6 +6,7 @@ import { installInputDraftPort } from '../lib/input-draft-port'
 import { WorkspaceDraftClient } from '../lib/workspace-draft-client'
 import type { WorkspaceDraftWireReply, WorkspaceDraftWireState, WorkspaceDraftState } from '../../shared/workspace-draft'
 import { activeTabId } from '../signals/tabs'
+import { retainOwnedDrafts } from '../lib/draft-owner'
 
 const revision = signal(0)
 const client = new WorkspaceDraftClient({
@@ -18,7 +19,11 @@ export function connectDrafts(): void {
     ready(id) { revision.value; return ['saved', 'saving'].includes(client.status(id)) } })
   sub('workspace:draft:state', (id, state) => client.observe(id as string, state as WorkspaceDraftWireState))
   sub('bridge:reconnected', () => client.refresh())
-  sub('tab:list-changed', list => client.retain((list as { id: string }[]).map(tab => tab.id)))
+  sub('tab:list-changed', list => {
+    const ids = (list as { id: string }[]).map(tab => tab.id)
+    retainOwnedDrafts(ids)
+    client.retain(ids)
+  })
   vscodeApi.onDisconnect?.(() => client.disconnected())
 }
 

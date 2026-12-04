@@ -46,6 +46,33 @@ test('text-only edits persist without writing attachment payloads again', t => {
   assert.equal(store().get('first').value.text, 'edit 10')
 })
 
+test('A7 text edits do not probe a persisted manifest again for every chat', t => {
+  const { store } = fixture(t)
+  const host = store()
+  for (let i = 0; i < 40; i++) host.update(`chat-${i}`, 0, empty)
+  const exists = fs.existsSync
+  const probes: string[] = []
+  t.mock.method(fs, 'existsSync', (file: fs.PathLike) => {
+    if (String(file).endsWith('.json') && String(file).includes('workspace-draft-manifests')) probes.push(String(file))
+    return exists(file)
+  })
+  host.update('chat-0', 1, { text: 'edit' })
+  assert.equal(probes.length, 0)
+})
+
+test('B6 every accepted escaped-text index can be reopened within the physical size limit', t => {
+  const { store, file } = fixture(t)
+  const host = store()
+  let rejected = false
+  for (let i = 0; i < 100; i++) {
+    try { host.update(`quoted-${i}`, 0, { text: '"'.repeat(192 * 1024), attachments: [] }) }
+    catch (error) { assert.match(String(error), /32 MiB/); rejected = true; break }
+  }
+  assert.equal(rejected, true)
+  assert.ok(fs.statSync(file).size <= 32 * 1024 * 1024)
+  assert.doesNotThrow(() => store())
+})
+
 test('acknowledged drafts survive restart, stale clears cannot overwrite, and empty revisions prevent resurrection', t => {
   const { store, file, root } = fixture(t)
   let host = store()

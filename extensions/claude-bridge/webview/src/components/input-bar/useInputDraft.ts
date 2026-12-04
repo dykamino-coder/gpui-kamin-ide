@@ -2,7 +2,7 @@
 import { useLayoutEffect, useCallback } from 'preact/hooks'
 import { pendingAttachments } from '../../signals/ui'
 import { inputDraftPort } from '../../lib/input-draft-port'
-import { bindOwnedDraft, draftOwner, resetOwnedDraft, writeDraft } from '../../lib/draft-owner'
+import { bindOwnedDraft, draftOwner, flushOwnedDraft, resetOwnedDraft, writeDraft } from '../../lib/draft-owner'
 import { appendDraftText, bindRejectedInputDraft } from '../../lib/rejected-input-draft'
 
 interface Args {
@@ -18,12 +18,15 @@ export function useInputDraft({ tabId, textareaRef, setHasText }: Args): { clear
     let applying = false
     let loaded = false
     if (el) { el.value = ''; el.readOnly = true }
+    pendingAttachments.value = []
+    setHasText(false)
     const unbind = bindOwnedDraft(tabId, value => {
       applying = true; loaded = true
+      const textChanged = el && el.value !== value.text
       if (el) { el.value = value.text; el.readOnly = false }
       pendingAttachments.value = value.attachments
       setHasText(!!value.text.trim())
-      el?.dispatchEvent(new Event('input', { bubbles: true }))
+      if (textChanged) el?.dispatchEvent(new Event('input', { bubbles: true }))
       applying = false
     })
     const flush = (): void => {
@@ -36,13 +39,15 @@ export function useInputDraft({ tabId, textareaRef, setHasText }: Args): { clear
       el.dispatchEvent(new Event('input', { bubbles: true }))
     }) : () => {}
     el?.addEventListener('input', flush)
-    window.addEventListener('pagehide', flush, true)
+    const persist = (): void => { flush(); flushOwnedDraft(owner) }
+    window.addEventListener('pagehide', persist, true)
     return () => {
       // Capture phase/switch cleanup must use the outgoing owner, never activeTabId.
       if (loaded && !applying) writeDraft(draftOwner(owner.tabId), { text: el?.value ?? '', attachments: pendingAttachments.peek() })
+      flushOwnedDraft(owner)
       reject(); unbind(); unsubscribe()
       el?.removeEventListener('input', flush)
-      window.removeEventListener('pagehide', flush, true)
+      window.removeEventListener('pagehide', persist, true)
       if (el) el.readOnly = false
     }
   }, [tabId])

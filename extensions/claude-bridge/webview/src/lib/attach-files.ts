@@ -21,14 +21,21 @@ export function attachFiles(bridge: KaminBridgeApi, files: File[], owner = captu
         let base64 = btoa(binary)
         let mime = file.type
         if (mime.startsWith('image/')) {
-          const resized = await resizeImageBase64(base64, mime)
-          base64 = resized.base64; mime = resized.mime
+          try {
+            const resized = await resizeImageBase64(base64, mime)
+            base64 = resized.base64; mime = resized.mime
+          } catch (error) { console.warn('Could not resize attachment; saving original bytes', error) }
         }
         payload = { base64, mime }
       }
       signal.throwIfAborted()
       const { base64, mime } = payload
-      const path = await bridge.saveDroppedFile(base64, file.name || 'attachment', id)
+      let physicalName = file.name || 'attachment'
+      if (mime !== file.type) {
+        const extension = mime === 'image/jpeg' ? 'jpg' : mime === 'image/png' ? 'png' : undefined
+        if (extension) physicalName = physicalName.replace(/\.[^.]*$/, '') + '.' + extension
+      }
+      const path = await bridge.saveDroppedFile(base64, physicalName, id)
       signal.throwIfAborted()
       if (!path) throw new Error('The host did not save the attachment.')
       const name = file.name || path.split(/[/\\]/).pop() || 'attachment'

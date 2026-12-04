@@ -9,21 +9,21 @@ import { activeSelectionByTab, attachActiveFile } from '../../signals/file-viewe
 import { activeTabId } from '../../signals/tabs'
 import { abortStreamingForTab } from '../../signals/jsonl'
 import { sendMessageToTab } from '../../lib/send-message'
+import type { WorkspaceDraft } from '../../../shared/workspace-draft'
 
 export interface TabSendHandle {
-  buildMessage: (textarea: HTMLTextAreaElement | null) => Promise<string | null>
+  buildMessage: (textarea: HTMLTextAreaElement | null, draft?: WorkspaceDraft, tabId?: string) => Promise<string | null>
   sendToTerminal: (tabId: string, message: string) => void
   stop: (tabId: string) => void
   clearInput: (textarea: HTMLTextAreaElement | null) => void
 }
 
 export function useTabSend(bridge: KaminBridgeApi): TabSendHandle {
-  async function buildMessage(el: HTMLTextAreaElement | null): Promise<string | null> {
-    if (!el) return null
-    const text = el.value
-    const attachments = attachSignal.value
-    const tabId = activeTabId.peek()
-    const localSelection = tabId ? activeSelectionByTab.peek().get(tabId) : null
+  async function buildMessage(el: HTMLTextAreaElement | null, draft?: WorkspaceDraft, target?: string): Promise<string | null> {
+    if (!el && !draft) return null
+    const text = draft?.text ?? el!.value
+    const attachments = draft?.attachments ?? attachSignal.value
+    const tabId = target ?? activeTabId.peek()
     // When the auto-attach switch is on, append a single fenced JSON
     // block describing the editor context. The semantics of the
     // `editor-context` tag — what each field means and how the agent
@@ -32,7 +32,7 @@ export function useTabSend(bridge: KaminBridgeApi): TabSendHandle {
     // per-message header anymore.
     let fileContext = ''
     if (attachActiveFile.value) {
-      const sel = await bridge.getEditorSelection() ?? localSelection
+      const sel = await bridge.getEditorSelection() ?? (tabId ? activeSelectionByTab.peek().get(tabId) : null)
       if (sel) {
         const payload = {
           openedFile: sel.path,

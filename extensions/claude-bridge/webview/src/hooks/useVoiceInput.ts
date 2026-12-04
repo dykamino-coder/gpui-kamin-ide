@@ -122,24 +122,32 @@ export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
   }
 
   function startRecording(): void {
-    if (stateRef.current !== 'idle' || (operation.current && draftOperations.peek().includes(operation.current))) return
+    if (stateRef.current !== 'idle') return
     const owner = captureDraftOwner()
     if (!owner) return
     updateState('processing')
     let recording: Promise<Blob> | undefined
     let encoded: string | undefined
+    let firstAttempt = true
     operation.current = startDraftOperation(owner, 'Dictation', async (_id, signal) => {
+      const initial = firstAttempt
+      firstAttempt = false
+      let recorder: MediaRecorder | undefined
+      const controlsMicrophone = (): boolean => operation.current?.id === _id
       const abort = (): void => {
-        const recorder = mediaRecorderRef.current
         if (recorder?.state === 'recording') recorder.stop()
         recorder?.stream.getTracks().forEach(track => track.stop())
-        stopTimer()
-        updateState('idle')
+        if (controlsMicrophone()) { stopTimer(); updateState('idle') }
       }
       signal.addEventListener('abort', abort, { once: true })
       try {
         signal.throwIfAborted()
         if (!recording) {
+          if (!initial && !controlsMicrophone()) {
+            if (stateRef.current !== 'idle') throw new Error('Microphone is in use. Try again after recording finishes.')
+            operation.current = draftOperations.peek().find(op => op.id === _id) ?? null
+            updateState('processing')
+          }
           recording = (async () => {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
             if (signal.aborted) {
@@ -149,6 +157,7 @@ export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
             try {
               const mimeType = getSupportedMimeType()
               const mr = new MediaRecorder(stream, mimeType ? { mimeType, audioBitsPerSecond: 16000 } : {})
+              recorder = mr
               recordingModeRef.current = 'chromium'
               const audioChunks: BlobPart[] = []
               let rejectAborted: () => void = () => {}
@@ -173,14 +182,19 @@ export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
         signal.throwIfAborted()
         encoded ??= await encodeRecording(blob)
         signal.throwIfAborted()
-        updateState('processing')
+        if (controlsMicrophone()) updateState('processing')
         const result = await bridge.whisperTranscribe(encoded, 'audio/wav')
         signal.throwIfAborted()
         if (result.error) throw new Error(result.error)
+        recording = undefined; encoded = undefined
         return { text: sanitize(result.text || '') }
       } finally {
         signal.removeEventListener('abort', abort)
-        if (operation.current?.id === _id) { stopTimer(); updateState('idle') }
+        if (controlsMicrophone()) {
+          stopTimer(); mediaRecorderRef.current = null; recordingModeRef.current = null
+          operation.current = null
+          updateState('idle')
+        }
       }
     })
   }
