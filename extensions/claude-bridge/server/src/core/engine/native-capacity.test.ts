@@ -20,7 +20,9 @@ describe('native model capacity', () => {
     expect(capacity.source).toBe('catalog')
     expect(capacity.automaticCompaction).toBe('unproven')
     expect(nativePortionLimit(capacity)).toBe(455_000)
-    expect(nativePortionLimit({ ...capacity, requestInputLimitTokens: 300_000 })).toBe(300_000)
+    expect(nativePortionLimit({ ...capacity, reserveTokens: 0 })).toBe(475_000)
+    expect(nativePortionLimit({ ...capacity, requestInputLimitTokens: 300_000 })).toBe(280_000)
+    expect(nativePortionLimit({ ...capacity, windowTokens: null, requestInputLimitTokens: 1_048_576 })).toBe(1_028_576)
   })
 
   it.each([

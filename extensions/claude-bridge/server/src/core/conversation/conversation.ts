@@ -15,11 +15,13 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AgentEngineId } from '../../shared/agent-events'
 import { engineDisplayName } from '../engine/engines'
+import { nativePortionLimit, type NativeCapacity } from '../engine/native-capacity'
 import { readHandoff, type HandoffSource } from '../engine/handoff'
 import { copyDigest, forgetDigest, handoffFromLog } from '../engine/transcript-digest'
 import type { SessionConfig } from '../types/pty'
 import {
   hasTurns,
+  isTurnEntry,
   heldBy,
   lastNativeSegment,
   nativeSerialized,
@@ -115,6 +117,7 @@ export interface SwitchDriver {
   /** Whether the engine can continue a native session (absent: it can). */
   resume?: 'native' | 'unsupported'
   continuation?: ConversationContinuation
+  nativeCapacity?(model: string | null): Promise<NativeCapacity>
   /** Ready a native session before it is resumed; false: it is gone. */
   prepareSegmentResume?(segment: ConversationSegment, config: SessionConfig): Promise<boolean>
 }
@@ -189,17 +192,41 @@ export async function planSwitch(opts: {
   const dir = manifest?.dir ?? path.join(opts.sessionsDir, id)
   const base = { ref: { id, dir }, existing: Boolean(manifest), from, sessionsDir: opts.sessionsDir }
   const label = engineLabel(target.engine, target.model)
+  const capacity = await opts.driver?.nativeCapacity?.(target.model)
+  const limit = capacity ? nativePortionLimit(capacity) : null
+  const driver =
+    limit !== null && opts.driver?.continuation?.budget
+      ? {
+          ...opts.driver,
+          continuation: {
+            ...opts.driver.continuation,
+            budget: { ...opts.driver.continuation.budget, capacity: limit },
+          },
+        }
+      : opts.driver
   const prior = manifest ? lastNativeSegment(manifest, target.engine) : null
+  // Admission covers the complete native context, not just the new delta.
+  // A smaller model or a long absence needs a new bounded native context;
+  // neither asks the leaving engine to perform another model turn.
+  const rebase =
+    manifest &&
+    prior !== null &&
+    exceedsContext(
+      unifiedLogPath(base.ref),
+      manifest.segments[prior]!,
+      handoffSource(id, manifest, from, target.engine),
+      driver?.continuation,
+    )
   let reason: ContinuationFallback | undefined
   // An engine that cannot continue a native session starts a new one.
   if (manifest && prior !== null && opts.driver?.resume === 'unsupported') reason = 'no_native_resume'
-  else if (manifest && prior !== null) {
+  else if (manifest && prior !== null && !rebase) {
     await opts.storeFree?.(manifest.segments[prior]!.settingsDir)
-    const resumed = await resumeSegment(manifest, prior, from, target, opts.driver)
+    const resumed = await resumeSegment(manifest, prior, from, target, driver)
     if ('segment' in resumed) return { ...base, label, ...resumed }
     reason = resumed.reason
   }
-  const seeded = await seedSegment(base, manifest, target, opts.driver)
+  const seeded = await seedSegment(base, manifest, target, driver)
   if ('segment' in seeded) return { ...base, label, ...seeded }
   // A seed the driver never tried does not hide why its own session failed.
   if (seeded.reason && !(seeded.reason === 'no_native_seed' && reason)) reason = seeded.reason
@@ -209,6 +236,110 @@ export async function planSwitch(opts: {
     segment: await freshSegment(base, manifest, target),
     continuation: { session: 'fresh', delivery: 'block', ...(reason ? { reason } : {}) },
   }
+}
+
+const contextCosts = new WeakMap<
+  ConversationSegment,
+  {
+    file: string
+    from: number
+    through: number
+    estimate: NonNullable<ConversationContinuation['budget']>['estimate']
+    legacy: string
+    cost: number
+  }
+>()
+
+export function exceedsContext(
+  file: string,
+  segment: ConversationSegment,
+  source: HandoffSource,
+  continuation: ConversationContinuation | undefined,
+): boolean {
+  const budget = continuation?.budget
+  if (budget?.capacity === undefined) return false
+  const from = segment.contextFrom ?? 0
+  const legacy = JSON.stringify(source.legacyContexts ?? [])
+  let counted = contextCosts.get(segment)
+  if (
+    !counted ||
+    counted.file !== file ||
+    counted.from !== from ||
+    counted.estimate !== budget.estimate ||
+    counted.legacy !== legacy ||
+    counted.through > fileSize(file)
+  ) {
+    counted = { file, from, through: from, estimate: budget.estimate, legacy, cost: 0 }
+  }
+  // The unified archive only appends. Count each complete record once rather
+  // than rereading a hundred-megabyte conversation on every background tick.
+  const items = readLogEntries(file, counted.through)
+  const original = prepareDelivery(null, items, source, undefined).items
+  counted.cost += original.reduce(
+    (n, { entry }) => n + (isTurnEntry(entry) ? budget.estimate(entry.message?.content) : 0),
+    0,
+  )
+  counted.through = items.at(-1)?.end ?? counted.through
+  contextCosts.set(segment, counted)
+  return counted.cost + (segment.historyBoundary ? budget.estimate(segment.historyBoundary) : 0) > budget.capacity
+}
+
+function rememberBoundary(
+  segment: ConversationSegment,
+  delivery: { items: readonly { offset: number }[]; earlier?: string },
+  end: number,
+): void {
+  if (!delivery.earlier) return
+  segment.contextFrom = delivery.items[0]?.offset ?? end
+  segment.historyBoundary = delivery.earlier
+}
+
+/** A source can grow while the target starts. Rebuild only the prepared
+ * target when its complete context no longer fits; the source keeps running.
+ * The new store receives the same bounded-history operation as a first join. */
+export async function refreshSwitchContext(plan: SwitchPlan, driver: SwitchDriver): Promise<SwitchPlan | null> {
+  const manifest = plan.existing ? loadManifest(plan.ref.dir) : null
+  const file = manifest ? unifiedLogPath(plan.ref) : (plan.from.transcript?.file ?? nativeTranscriptPath(plan.from))
+  const continuation = driver.continuation
+  if (!file || plan.segment.inputCapacity === undefined || !continuation?.budget) return null
+  const scoped = {
+    ...continuation,
+    budget: { ...continuation.budget, capacity: plan.segment.inputCapacity },
+  }
+  if (!exceedsContext(file, plan.segment, handoffSource(plan.ref.id, manifest, plan.from, plan.segment.engine), scoped))
+    return null
+  const replacement = await seedSegment(
+    plan,
+    manifest,
+    {
+      engine: plan.segment.engine,
+      model: plan.segment.model,
+    },
+    { ...driver, continuation: scoped },
+  )
+  if (!('segment' in replacement))
+    throw new Error(`Could not prepare bounded native history: ${replacement.reason ?? 'history unavailable'}`)
+  const previous = { ...plan, segment: plan.segment, continuation: plan.continuation }
+  plan.segment = replacement.segment
+  plan.continuation = replacement.continuation
+  // The caller must stop the previous target's writer before discarding it.
+  return previous
+}
+
+/** Publish exactly the same receipt the target received, without changing
+ * any user or assistant message in the archived conversation. */
+export function publishHistoryBoundary(plan: SwitchPlan): void {
+  if (!plan.segment.historyBoundary) return
+  UnifiedLog.of(unifiedLogPath(plan.ref)).append([
+    {
+      type: 'system',
+      subtype: 'history_boundary',
+      uuid: `history-boundary:${plan.segment.settingsDir}:${plan.segment.contextFrom}`,
+      sessionId: plan.ref.id,
+      timestamp: plan.segment.startedAt,
+      content: plan.segment.historyBoundary,
+    } as never,
+  ])
 }
 
 /** The engine joins the conversation for the first time: its driver creates a
@@ -232,6 +363,7 @@ async function seedSegment(
     const segment = await freshSegment(plan, manifest, target, { block: false })
     const to = all.at(-1)!.end
     segment.syncedTo = 0
+    segment.inputCapacity = driver?.continuation?.budget?.capacity
     segment.nativeDelivery = { file: source, from: 0, to }
     return { segment, continuation: { session: 'fresh', delivery: 'native' } }
   }
@@ -275,6 +407,10 @@ async function seedSegment(
       pendingContext: null,
       contextBytes: 0,
       legacyContext: null,
+      inputCapacity: driver?.continuation?.budget?.capacity,
+      ...(delivery.earlier
+        ? { contextFrom: delivery.items[0]?.offset ?? all.at(-1)!.end, historyBoundary: delivery.earlier }
+        : {}),
       // What the leaving engine writes after this read reaches it later. The
       // first switch read the chat's transcript, which the log starts as a
       // byte copy of: the positions are the log's.
@@ -377,6 +513,9 @@ async function resumeHeld(
     legacyContext: prior.legacyContext,
     syncedTo: start,
     syncDelivery: prior.syncDelivery,
+    contextFrom: prior.contextFrom,
+    historyBoundary: prior.historyBoundary,
+    inputCapacity: driver?.continuation?.budget?.capacity,
   }
   if (!hasTurns(delivery.items) && !delivery.earlier) {
     // Also retire empty cuts left by older versions. No native write is
@@ -450,7 +589,13 @@ export async function resumeLostInPlan(
     // block is built only if that fails (deliverOpened).
     const fresh = await freshSegment(plan, manifest, target, { block: false })
     const to = all.at(-1)!.end
-    plan.segment = { ...fresh, settingsDir: plan.segment.settingsDir, syncedTo: to, nativeDelivery: { from: 0, to } }
+    plan.segment = {
+      ...fresh,
+      settingsDir: plan.segment.settingsDir,
+      inputCapacity: plan.segment.inputCapacity,
+      syncedTo: to,
+      nativeDelivery: { from: 0, to },
+    }
     plan.continuation = { session: 'fresh', delivery: 'native' }
     return
   }
@@ -502,6 +647,17 @@ export function commitSwitch(plan: SwitchPlan): ConversationManifest {
   const segment = { ...plan.segment, startedAt: new Date().toISOString(), logStart: log.size() }
   try {
     log.appendSwitchMarker({ engine: segment.engine, model: segment.model, label: plan.label }, plan.ref.id)
+    if (segment.historyBoundary)
+      log.append([
+        {
+          type: 'system',
+          subtype: 'history_boundary',
+          uuid: `history-boundary:${segment.settingsDir}:${segment.contextFrom}`,
+          sessionId: plan.ref.id,
+          timestamp: segment.startedAt,
+          content: segment.historyBoundary,
+        } as never,
+      ])
     replaceManifest(manifest, {
       ...manifest,
       segments: [...manifest.segments, segment],
@@ -604,6 +760,10 @@ export async function deliverOpened(
 ): Promise<void> {
   const range = plan.segment.nativeDelivery
   if (!range) return
+  const budget = continuation?.budget && {
+    ...continuation.budget,
+    ...(plan.segment.inputCapacity !== undefined ? { capacity: plan.segment.inputCapacity } : {}),
+  }
   const session = plan.continuation.session
   const nativeId = session === 'resume' ? plan.segment.nativeId : opened
   const manifest = plan.existing ? loadManifest(plan.ref.dir) : null
@@ -655,7 +815,7 @@ export async function deliverOpened(
       target,
       items,
       handoffSource(plan.ref.id, manifest, plan.from, target.engine),
-      continuation?.budget,
+      budget,
       () => {
         if (!manifest || session !== 'resume') return
         const index = lastNativeSegment(manifest, target.engine)
@@ -663,6 +823,7 @@ export async function deliverOpened(
         saveManifest(manifest)
       },
     )
+    rememberBoundary(plan.segment, delivery, through)
     const context = {
       conversationId: plan.ref.id,
       conversationDir: plan.ref.dir,
@@ -691,6 +852,9 @@ export async function deliverOpened(
           syncFallback: null,
           syncDelivery: null,
           nativeDelivery: plan.segment.nativeDelivery,
+          contextFrom: plan.segment.contextFrom,
+          historyBoundary: plan.segment.historyBoundary,
+          inputCapacity: plan.segment.inputCapacity,
         })
     } else {
       if (outcome.detail)

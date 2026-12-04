@@ -66,9 +66,9 @@ export function observedCapacity(
 /** Maximum history in one portion, leaving room for tools, instructions and
  * compaction output. A per-request limit can only make that portion smaller. */
 export function nativePortionLimit(capacity: NativeCapacity): number | null {
-  if (!positive(capacity.windowTokens) || !positive(capacity.reserveTokens)) return null
-  const window = capacity.windowTokens - capacity.reserveTokens
-  if (window <= 0) return null
-  if (capacity.requestInputLimitTokens === null) return window
-  return positive(capacity.requestInputLimitTokens) ? Math.min(window, capacity.requestInputLimitTokens) : null
+  if (!Number.isSafeInteger(capacity.reserveTokens) || capacity.reserveTokens < 0) return null
+  const limits = [capacity.windowTokens, capacity.requestInputLimitTokens].filter((n) => n !== null)
+  if (!limits.length || !limits.every(positive)) return null
+  const limit = Math.min(...limits) - capacity.reserveTokens
+  return limit > 0 ? limit : null
 }

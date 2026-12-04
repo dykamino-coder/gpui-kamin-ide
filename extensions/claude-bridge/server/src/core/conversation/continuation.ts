@@ -19,6 +19,7 @@ import type { HandoffSource } from '../engine/handoff'
 import { ENGINE_SWITCH_SUBTYPE, readLogOutside, UnifiedLog, type LogItem } from './unified-log'
 import { MediaUnavailable } from './media'
 import { stripLegacyContexts } from './legacy-context'
+import { engineDescriptor } from '../engine/engines'
 
 /** An engine's native session of one conversation. */
 export interface NativeSession {
@@ -35,8 +36,7 @@ export interface ContinuationContext {
   log: string
   /** Stable owner of attachment sidecars, including the initial native seed. */
   conversationDir?: string
-  /** Legacy persisted deliveries may still carry their already committed
-   *  digest. New deliveries always contain all original turns. */
+  /** Explicit boundary of unloaded earlier history, never a summary. */
   earlier?: string
 }
 
@@ -181,9 +181,73 @@ export function readNativeDelta(
 export interface DeliveryBudget {
   /** Token allowance shared by inline attachments in one delivery. */
   tokens: number
+  /** Target's input window minus its reserve. Absent: not yet published by
+   * the driver. The legacy media allowance `tokens` is not a text limit. */
+  capacity?: number
   /** Tokens of one entry's content, as the engine counts content it has no
    *  usage for. */
   estimate(content: string | readonly ContentBlock[] | undefined): number
+}
+
+/** Keep a suffix of complete records. A call and its result, including any
+ * intervening records, form one indivisible interval. No source model call
+ * and no rewrite of the archived conversation is involved. */
+export function boundedHistory(
+  items: readonly LogItem[],
+  source: HandoffSource,
+  budget: DeliveryBudget | undefined,
+): { items: LogItem[]; earlier?: string } {
+  const capacity = budget?.capacity
+  if (capacity === undefined || !budget) return { items: [...items] }
+  const costs = items.map(({ entry }) => (isTurnEntry(entry) ? budget.estimate(entry.message?.content) : 0))
+  let cost = costs.reduce((a, b) => a + b, 0)
+  if (cost <= capacity) return { items: [...items] }
+  const calls = new Map<string, number>()
+  const intervals: Array<[number, number]> = []
+  items.forEach(({ entry }, i) => {
+    if (!isTurnEntry(entry) || !Array.isArray(entry.message?.content)) return
+    for (const block of entry.message.content) {
+      if (block.type === 'tool_use' && block.id) calls.set(block.id, i)
+      if (block.type === 'tool_result') {
+        const start = calls.get(block.tool_use_id)
+        if (start !== undefined) intervals.push([start, i])
+      }
+    }
+  })
+  const edges = new Int32Array(items.length + 2)
+  for (const [from, to] of intervals) {
+    edges[from + 1] = edges[from + 1]! + 1
+    edges[to + 1] = edges[to + 1]! - 1
+  }
+  let omitted = 0
+  let crossing = 0
+  let first: string | undefined
+  let last: string | undefined
+  const total = items.filter(({ entry }) => isTurnEntry(entry)).length
+  const prefix = engineDescriptor(source.target ?? source.engine).mcpToolPrefix
+  for (let cut = 1; cut <= items.length; cut++) {
+    cost -= costs[cut - 1]!
+    const entry = items[cut - 1]!.entry
+    if (isTurnEntry(entry)) {
+      omitted++
+      if (entry.timestamp) {
+        first ??= entry.timestamp
+        last = entry.timestamp
+      }
+    }
+    crossing += edges[cut]!
+    if (crossing) continue
+    const loaded = total - omitted
+    const earlier =
+      `[Bridge history boundary: ${loaded} messages loaded verbatim; ${omitted} earlier messages ` +
+      `(${first ?? 'date unavailable'} — ${last ?? 'date unavailable'}) are not loaded. They remain in conversation ${source.conversationId}. ` +
+      `Read them with ${prefix}project_session_read (session_id: "${source.conversationId}", from_index: 0); ` +
+      `use ${prefix}project_session_outline to locate other ranges. This is a history boundary, not a user request.]`
+    if (cost + budget.estimate(earlier) <= capacity || cut === items.length) {
+      return { items: items.slice(cut), earlier }
+    }
+  }
+  return { items: [] }
 }
 
 /** Compatibility for an older persisted delivery with separate media IDs. */
@@ -376,7 +440,7 @@ function deliveryParts(
   target: Pick<NativeSession, 'engine' | 'nativeId' | 'previousNativeIds'> | null,
   items: readonly LogItem[],
   source: HandoffSource,
-  _budget: DeliveryBudget | undefined,
+  budget: DeliveryBudget | undefined,
 ): {
   nativeFrom: number
   mediaFrom?: number
@@ -385,11 +449,12 @@ function deliveryParts(
 } {
   const context = originalHistory(items, source)
   const foreign = target ? foreignTo(target, context) : context
+  const delivery = boundedHistory(foreign, source, budget)
   return {
-    nativeFrom: foreign[0]?.offset ?? items.at(-1)?.end ?? 0,
+    nativeFrom: delivery.items[0]?.offset ?? items.at(-1)?.end ?? 0,
     // Preserve the original record and its role, tool linkage and all images.
     // Older persisted cuts still use addressMedia on retry below.
-    delivery: { items: foreign },
+    delivery,
   }
 }
 

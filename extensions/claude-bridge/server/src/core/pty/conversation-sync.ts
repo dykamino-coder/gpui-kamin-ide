@@ -12,7 +12,8 @@
 // session missed reaches it as a hidden block when the chat returns to it.
 
 import { activeSegment, loadManifest, saveManifest } from '../conversation/manifest'
-import { unifiedLogPath, type ConversationRef } from '../conversation/conversation'
+import { exceedsContext, unifiedLogPath, type ConversationRef } from '../conversation/conversation'
+import { nativePortionLimit } from '../engine/native-capacity'
 import {
   hasTurns,
   idleNativeSessions,
@@ -105,8 +106,30 @@ export function syncConversation(ref: ConversationRef): Promise<void> {
     const snapshotEnd = UnifiedLog.of(log).size()
     let retry = false
     for (const { segment, from: initialFrom } of idleNativeSessions(manifest, snapshotEnd)) {
-      const continuation = engineDriver(segment.engine).continuation
+      const driver = engineDriver(segment.engine)
+      const continuation = driver.continuation
       if (!continuation?.sync) continue
+      const capacity = await driver.nativeCapacity?.(segment.model)
+      const limit = capacity ? nativePortionLimit(capacity) : null
+      // Never append a bounded delta into an already full native context.
+      // Leave its cursor intact: switching prepares a fresh bounded context.
+      if (
+        limit !== null &&
+        continuation.budget &&
+        exceedsContext(
+          log,
+          segment,
+          {
+            conversationId: manifest.id,
+            engine: running.engine,
+            model: running.model,
+            engines: [...new Set(manifest.segments.map((s) => s.engine))],
+            target: segment.engine,
+          },
+          { ...continuation, budget: { ...continuation.budget, capacity: limit } },
+        )
+      )
+        continue
       await nativeStoreFree(segment.settingsDir)
       const target = {
         engine: segment.engine,

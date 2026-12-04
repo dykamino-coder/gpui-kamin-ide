@@ -216,7 +216,12 @@ export const antigravityDriver: EngineDriver = {
   changeSettings: changeAntigravitySettings,
   settingsAtIdle: true,
   listModels: listAntigravityModels,
-  nativeCapacity: async (model) => observedCapacity('antigravity', model, 'command'),
+  nativeCapacity: async (model) => ({
+    ...observedCapacity('antigravity', model, 'command'),
+    // Native resume rejects larger inputs with 400 INVALID_ARGUMENT before a
+    // turn (or /compact) can run. This is a request limit, not a model window.
+    requestInputLimitTokens: 1_048_576,
+  }),
   // SessionStart names the conversation before agy writes its transcript: an
   // empty chat has nothing to resume yet.
   hasNativeConversation(dir, id) {

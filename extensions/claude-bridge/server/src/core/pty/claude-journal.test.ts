@@ -22,6 +22,7 @@ import { noteRetiring, resetConversationSyncForTests, syncConversation } from '.
 import { SegmentPump } from '../conversation/segment-pump'
 import { UnifiedLog, readLogEntries, type LogItem } from '../conversation/unified-log'
 import { claudeContinuation, claudeRecords, recordUuid, toolUseId } from './claude-journal'
+import { codexContinuation } from './codex-continuation'
 import { readJournalCursor } from './claude-journal-cursor'
 import { withContextBlock } from '../engine/handoff'
 import { lastModelEntryForResume, repairTranscriptForResume } from './session-resume-helpers'
@@ -38,6 +39,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   resetConversationSyncForTests()
   resetManifestCacheForTests()
   UnifiedLog.resetForTests()
@@ -548,6 +550,15 @@ describe('Claude transcript of the other engines turns', () => {
   })
 
   it('the background never writes a transcript while its CLI runs or is still stopping', async () => {
+    const { engineDriver } = await import('./engine-drivers')
+    vi.spyOn(engineDriver('codex'), 'nativeCapacity').mockResolvedValue({
+      windowTokens: null,
+      requestInputLimitTokens: null,
+      reserveTokens: 20_000,
+      compact: 'unsupported',
+      automaticCompaction: 'unproven',
+      source: 'unavailable',
+    })
     const sessionsDir = path.join(home, '.claude', 'bridge-sessions', 'tok')
     const settingsDir = path.join(sessionsDir, 'chat-1')
     const id = '11111111-2222-4333-8444-555555555555'
@@ -559,6 +570,7 @@ describe('Claude transcript of the other engines turns', () => {
       sessionsDir,
       from: { engine: 'claude', nativeId: id, settingsDir, model: 'claude-opus-5-5' },
       target: { engine: 'codex', model: null },
+      driver: { continuation: codexContinuation },
     }))!
     const manifest = commitSwitch(plan)
     activeSegment(manifest).nativeId = 'thread-1'

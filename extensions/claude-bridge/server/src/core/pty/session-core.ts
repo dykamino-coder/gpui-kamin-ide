@@ -39,6 +39,8 @@ import {
   resumeLostInPlan,
   deliverOpened,
   deliverSwitchTail,
+  refreshSwitchContext,
+  publishHistoryBoundary,
   retryNativeDelivery,
   switchTailHasTurns,
   startSegmentPump,
@@ -1069,38 +1071,41 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
   } catch (err) {
     return unused(err)
   }
-  let session = await createSession(ws, userName, tokenId, {
-    // The chat's launch context (the user's standing instructions, thinking
-    // display, transcript mirror, sub-agent placement) belongs to the chat, not
-    // to the engine: the joining engine starts with it, like a wake or restart.
-    ...engineSwitchLaunchContext(old.launchConfig),
-    carryRegistrations: old,
-    cwd: old.cwd,
-    cols: 120,
-    rows: 40,
-    engine: target.engine,
-    ...(target.model ? { model: target.model } : {}),
-    // The chat keeps the effort the user sees: the joining engine runs on it.
-    ...(effort ? { effort } : {}),
-    ...(plan
-      ? {
-          conversation: plan.ref,
-          segmentStart: {
-            settingsDir: plan.segment.settingsDir,
-            ...(plan.segment.nativeId ? { resume: plan.segment.nativeId } : {}),
-          },
-          deferTranscript: true,
-        }
-      : {}),
-    bearerHash: old.bearerHash,
-    protocolVersion: old.streamProtocol ?? 0,
-    host: old.host,
-  }).catch(unused)
+  const openTarget = () =>
+    createSession(ws, userName, tokenId, {
+      // The chat's launch context (the user's standing instructions, thinking
+      // display, transcript mirror, sub-agent placement) belongs to the chat, not
+      // to the engine: the joining engine starts with it, like a wake or restart.
+      ...engineSwitchLaunchContext(old.launchConfig),
+      carryRegistrations: old,
+      cwd: old.cwd,
+      cols: 120,
+      rows: 40,
+      engine: target.engine,
+      ...(target.model ? { model: target.model } : {}),
+      // The chat keeps the effort the user sees: the joining engine runs on it.
+      ...(effort ? { effort } : {}),
+      ...(plan
+        ? {
+            conversation: plan.ref,
+            segmentStart: {
+              settingsDir: plan.segment.settingsDir,
+              ...(plan.segment.nativeId ? { resume: plan.segment.nativeId } : {}),
+            },
+            deferTranscript: true,
+          }
+        : {}),
+      bearerHash: old.bearerHash,
+      protocolVersion: old.streamProtocol ?? 0,
+      host: old.host,
+    }).catch(unused)
+  let session = await openTarget()
   const t2 = performance.now()
   let publication: ReturnType<typeof holdSessionPublication> | undefined
   let committed: ReturnType<typeof commitSwitch> | null = null
   let engineNotice: string | undefined
   let sourceStopped = false
+  let targetClosed = false
   const closeTarget = async () => {
     session.isRestarting = true
     session.outputDebounce?.dispose()
@@ -1112,6 +1117,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     rejectPendingForSession(session.id, 'Preparing native continuation')
     closeToolNotificationStream(session.id)
     sessions.delete(session.id)
+    targetClosed = true
   }
   const reopenTarget = async () => {
     const prepared = session
@@ -1127,6 +1133,26 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     })
     if (session.resumeNotFound || session.resumedOnFreshThread)
       throw new Error('The target engine could not reopen its prepared native session')
+    targetClosed = false
+  }
+  const refreshTarget = async () => {
+    if (!plan) return false
+    const previous = await refreshSwitchContext(plan, engineDriver(target.engine))
+    if (!previous) return false
+    if (!targetClosed) await closeTarget()
+    await discardSeeded(previous, continuation)
+    session = await openTarget()
+    targetClosed = false
+    if (continuation?.openWrite === 'restart') await closeTarget()
+    await deliverOpened(plan, continuation, engineDriver(target.engine).openedNativeId?.(session) ?? null)
+    requireDelivery()
+    if (committed) {
+      plan.segment.logStart = committed.segments[committed.active]!.logStart
+      committed.segments[committed.active] = plan.segment
+      publishHistoryBoundary(plan)
+      saveManifest(committed)
+    }
+    return true
   }
   try {
     publication = holdSessionPublication(old.id)
@@ -1156,10 +1182,11 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     // the source's running turn intact, including frames produced meanwhile.
     if (plan) {
       if (transcript) plan.from.transcript = transcript
+      await refreshTarget()
       await deliverSwitchTail(plan, continuation, engineDriver(target.engine).openedNativeId?.(session) ?? null)
     }
     requireDelivery()
-    if (restartTarget) {
+    if (targetClosed) {
       await reopenTarget()
     }
     if (sessions.get(session.id) !== session || session.state !== 'running')
@@ -1185,8 +1212,9 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     await retireSwitchedSession(old)
     sourceStopped = true
     if (plan) {
+      await refreshTarget()
       const reopen = continuation?.openWrite === 'restart' && switchTailHasTurns(plan, true)
-      if (reopen) await closeTarget()
+      if (reopen && !targetClosed) await closeTarget()
       await deliverSwitchTail(
         plan,
         continuation,
@@ -1194,7 +1222,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
         true,
         true,
       )
-      if (reopen) await reopenTarget()
+      if (targetClosed) await reopenTarget()
     }
     if (plan && !known) engineDriver(fromEngine).conversationAssigned?.(old, plan.ref.id)
     publication.finish(true)
@@ -1214,6 +1242,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
         to: UnifiedLog.of(unifiedLogPath(plan.ref)).size(),
       }
       try {
+        committed.segments[committed.active] = plan.segment
         saveManifest(committed)
       } catch (error) {
         warnLog('Engine switch: pending delivery could not be persisted', { sessionId, error: String(error) })

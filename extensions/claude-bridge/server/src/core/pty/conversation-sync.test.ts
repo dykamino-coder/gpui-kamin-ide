@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const holder = vi.hoisted(() => ({
   dataDir: '',
   sync: vi.fn<(...args: unknown[]) => Promise<{ kind: 'delivered' } | { kind: 'fallback'; reason: string }>>(),
+  inputLimit: null as number | null,
   // The driver's own budget: 100k tokens, one per 4 characters of text.
   budget: {
     tokens: 100_000,
@@ -23,10 +24,17 @@ const holder = vi.hoisted(() => ({
 }))
 vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
 vi.mock('./engine-drivers', () => ({
-  engineDriver: (engine: string) => ({ continuation: { sync: holder.sync, budget: holder.budget } }),
+  engineDriver: () => ({
+    continuation: { sync: holder.sync, budget: holder.budget },
+    nativeCapacity: async () => ({
+      windowTokens: null,
+      reserveTokens: 20_000,
+      requestInputLimitTokens: holder.inputLimit,
+    }),
+  }),
 }))
 
-import { commitSwitch, planSwitch, slugDirOf, unifiedLogPath } from '../conversation/conversation'
+import { commitSwitch, exceedsContext, planSwitch, slugDirOf, unifiedLogPath } from '../conversation/conversation'
 import { activeSegment, loadManifest, resetManifestCacheForTests } from '../conversation/manifest'
 import { UnifiedLog } from '../conversation/unified-log'
 import { MediaUnavailable } from '../conversation/media'
@@ -46,6 +54,7 @@ beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-sync-'))
   holder.dataDir = path.join(home, 'data')
   holder.sync.mockReset()
+  holder.inputLimit = null
   holder.sync.mockResolvedValue({ kind: 'delivered' })
   envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
   process.env.HOME = home
@@ -95,6 +104,44 @@ const uuids = () =>
     .map((i) => i.entry.uuid)
 
 describe('background sync of the other engines', () => {
+  it('counts capacity incrementally and preserves the cursor when a native context is full', async () => {
+    const { ref, manifest, log } = await codexRunning()
+    const segment = manifest.segments[0]!
+    log.append([line('large', 'assistant', 'x'.repeat(200_000)) as never])
+    const continuation = { budget: { ...holder.budget, capacity: 100_000 } }
+    const source = { conversationId: ref.id, engine: 'codex' as const, model: null, target: 'claude' as const }
+    expect(exceedsContext(log.file, segment, source, continuation)).toBe(false)
+    segment.syncedTo = log.size()
+    const from = log.size()
+    log.append([line('new', 'user', 'y'.repeat(200_000)) as never])
+    const opened = new Set<number>()
+    const open = fs.openSync.bind(fs),
+      read = fs.readSync.bind(fs)
+    let bytes = 0
+    const openSpy = vi.spyOn(fs, 'openSync').mockImplementation((...args: Parameters<typeof fs.openSync>) => {
+      const fd = open(...args)
+      if (String(args[0]) === log.file) opened.add(fd)
+      return fd
+    })
+    const readSpy = vi.spyOn(fs, 'readSync').mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
+      const n = read(...args)
+      if (opened.has(args[0])) bytes += n
+      return n
+    }) as typeof fs.readSync)
+    try {
+      expect(exceedsContext(log.file, segment, source, continuation)).toBe(true)
+      expect(bytes).toBe(log.size() - from)
+      expect(exceedsContext(log.file, segment, source, continuation)).toBe(true)
+      expect(bytes).toBe(log.size() - from)
+    } finally {
+      openSpy.mockRestore()
+      readSpy.mockRestore()
+    }
+    holder.inputLimit = 120_000
+    await syncConversation(ref)
+    expect(holder.sync).not.toHaveBeenCalled()
+    expect(segment.syncedTo).toBe(from)
+  })
   it('isolates unavailable media and retries a quiet conversation without another user turn', async () => {
     const { ref, manifest, log } = await codexRunning()
     const first = manifest.segments[0]!

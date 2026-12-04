@@ -63,6 +63,13 @@ export interface ConversationSegment {
    *  holds the conversation: its own turns and what Bridge delivered to it
    *  since (continuation.ts). Absent: where the next segment begins. */
   syncedTo?: number
+  /** First unified-log byte loaded into this native context. Older history
+   * remains readable through the project-session tools. */
+  contextFrom?: number
+  /** Identical receipt shown to the target and the user. */
+  historyBoundary?: string
+  /** Frozen admission allowance for this model, not the old media budget. */
+  inputCapacity?: number
   /** Frozen before a native write: a retry must use the same summary and cut,
    *  even if more turns have reached the log since a partial write. */
   syncDelivery?: {

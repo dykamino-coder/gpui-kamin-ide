@@ -24,6 +24,68 @@ afterEach(() => {
 })
 
 const engines: AgentEngineId[] = ['claude', 'codex', 'antigravity']
+it.each(engines.flatMap((engine) => [0.5, 1, 3].map((ratio) => ({ engine, ratio }))))(
+  'bounds verbatim history without consulting the source: $engine × $ratio',
+  ({ engine, ratio }) => {
+    const capacity = 4000
+    const items = Array.from({ length: ratio * 4 }, (_, i) => item(`original-${i}`, `${i}:`.padEnd(1000, 'x'), i * 100))
+    const budget = { tokens: 1, capacity, estimate: (value: unknown) => (typeof value === 'string' ? value.length : 0) }
+    const origin = { ...source, target: engine }
+    const segment = {} as ConversationSegment
+    const delivery = prepareSegmentDelivery(segment, { ...target, engine }, items, origin, budget, () => {})
+    const loaded = delivery.items.map((i) => i.entry.uuid)
+    expect(loaded).toEqual(items.slice(items.length - loaded.length).map((i) => i.entry.uuid))
+    expect(
+      delivery.items.reduce((n, i) => n + budget.estimate(i.entry.message?.content), budget.estimate(delivery.earlier)),
+    ).toBeLessThanOrEqual(capacity)
+    expect(items).toHaveLength(ratio * 4)
+    if (ratio === 0.5 || ratio === 1) expect(delivery.earlier).toBeUndefined()
+    else {
+      expect(delivery.earlier).toContain('earlier messages')
+      expect(delivery.earlier).toContain('chat')
+      expect(delivery.earlier).toContain('project_session_read')
+      expect(delivery.items.at(-1)).toBe(items.at(-1))
+    }
+    expect(
+      prepareSegmentDelivery(
+        segment,
+        { ...target, engine },
+        [...items, item('later', 'later', 9999)],
+        origin,
+        { ...budget, capacity: 1 },
+        () => {},
+      ),
+    ).toEqual(delivery)
+  },
+)
+
+it('never cuts a tool call away from its result, even across intervening messages', () => {
+  const call = item('call', [{ type: 'tool_use', id: 'read', name: 'Read', input: {} }], 0)
+  call.entry.type = 'assistant'
+  const middle = item('middle', 'middle', 100)
+  const result = item('result', [{ type: 'tool_result', tool_use_id: 'read', content: 'found' }], 200)
+  const last = item('last', 'last', 300)
+  const budget = { tokens: 1, capacity: 1500, estimate: (v: unknown) => (typeof v === 'string' ? v.length : 900) }
+  const delivery = prepareDelivery(null, [call, middle, result, last], source, budget)
+  expect(delivery.items.map((i) => i.entry.uuid)).toEqual(['last'])
+  expect(delivery.earlier).toContain('3 earlier messages')
+})
+
+it('bounds Antigravity input above its observed hard request limit', () => {
+  const items = Array.from({ length: 12 }, (_, i) => item(`large-${i}`, 'x'.repeat(100_000), i * 100))
+  const budget = {
+    tokens: 1,
+    capacity: 1_048_576 - 20_000,
+    estimate: (v: unknown) => (typeof v === 'string' ? v.length : 0),
+  }
+  const delivery = prepareDelivery(null, items, { ...source, target: 'antigravity' }, budget)
+  expect(delivery.items).toHaveLength(10)
+  expect(delivery.earlier).toContain('2 earlier messages')
+  expect(
+    delivery.items.reduce((n, i) => n + budget.estimate(i.entry.message?.content), budget.estimate(delivery.earlier)),
+  ).toBeLessThanOrEqual(budget.capacity)
+})
+
 it.each(engines.flatMap((from) => engines.map((to) => [from, to] as const)))(
   'delivers every original across five compactions and retries: %s → %s',
   (from, to) => {

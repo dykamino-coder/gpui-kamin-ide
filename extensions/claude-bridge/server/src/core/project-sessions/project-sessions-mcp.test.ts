@@ -188,4 +188,83 @@ describe('project session tools over MCP', () => {
       delete process.env.KAMIN_PROJECT_SESSION_TOOLS
     }
   })
+
+  it.each(['claude', 'codex', 'antigravity'] as const)(
+    '%s reads omitted early text and tool results through the actual MCP route without a source turn',
+    async (engine) => {
+      const { planSwitch, commitSwitch, nativeTranscriptPath } = await import('../conversation/conversation')
+      const nativeId = `11111111-2222-4333-8444-${String(['claude', 'codex', 'antigravity'].indexOf(engine)).padStart(12, '0')}`
+      const settingsDir = seed(TOKEN, `bounded-source-${engine}`, nativeId, '')
+      const early = `EARLY-SECRET-${engine}`
+      const result = `EARLY-TOOL-RESULT-${engine}`
+      const entries = [
+        { type: 'user', uuid: 'early', message: { role: 'user', content: early.padEnd(2_000, '.') } },
+        {
+          type: 'assistant',
+          uuid: 'call',
+          message: {
+            role: 'assistant',
+            content: [{ type: 'tool_use', id: 'read-early', name: 'Read', input: { file_path: '/early' } }],
+          },
+        },
+        {
+          type: 'user',
+          uuid: 'result',
+          message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'read-early', content: result }] },
+        },
+        {
+          type: 'assistant',
+          uuid: 'latest',
+          message: { role: 'assistant', content: 'Latest verbatim answer'.padEnd(2_000, '.') },
+        },
+      ]
+      fs.writeFileSync(
+        nativeTranscriptPath({ settingsDir, nativeId })!,
+        entries.map((e) => JSON.stringify(e)).join('\n') + '\n',
+      )
+      let boundary = ''
+      let delivered = ''
+      const plan = (await planSwitch({
+        manifest: null,
+        sessionsDir: path.dirname(settingsDir),
+        from: { engine: 'claude', nativeId, settingsDir, model: null },
+        target: { engine, model: null },
+        driver: {
+          nativeCapacity: async () => ({
+            windowTokens: 4_000,
+            reserveTokens: 0,
+            requestInputLimitTokens: null,
+            compact: 'unsupported',
+            automaticCompaction: 'unproven',
+            source: 'unavailable',
+          }),
+          continuation: {
+            budget: { tokens: 4_000, estimate: (content) => (typeof content === 'string' ? content.length : 1_000) },
+            seed: async (target, items, context) => {
+              fs.mkdirSync(target.settingsDir, { recursive: true })
+              boundary = context.earlier ?? ''
+              delivered = JSON.stringify(items)
+              return { kind: 'seeded', nativeId: '22222222-3333-4444-8555-666666666666' }
+            },
+          },
+        },
+      }))!
+      commitSwitch(plan)
+      expect(boundary).toContain('3 earlier messages')
+      expect(boundary).toContain(`session_id: "${plan.ref.id}"`)
+      expect(delivered).not.toContain(early)
+      expect(delivered).not.toContain(result)
+      const target = session(`bounded-${engine}`, TOKEN, plan.segment.settingsDir, plan.segment.nativeId!)
+      target.engine = engine
+      target.conversation = plan.ref
+      const read = await rpc(target.id, 'tools/call', {
+        name: 'project_session_read',
+        arguments: { session_id: plan.ref.id, from_index: 0, detail: 'full' },
+      })
+      expect(read.result.isError).not.toBe(true)
+      expect(read.result.content![0]!.text).toContain(early)
+      expect(read.result.content![0]!.text).toContain(result)
+      expect(mocks.sendMcpCall).not.toHaveBeenCalled()
+    },
+  )
 })

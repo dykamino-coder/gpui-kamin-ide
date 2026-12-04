@@ -20,6 +20,8 @@ const h = vi.hoisted(() => ({
   batches: [] as string[][],
   syncs: 0,
   offline: false,
+  inputLimit: null as number | null,
+  boundaries: [] as string[],
 }))
 vi.mock('os', async (original) => {
   const real = await original<typeof import('os')>()
@@ -37,6 +39,14 @@ vi.mock('./engine-drivers', () => {
   const make = (id: AgentEngineId): EngineDriver => ({
     id,
     resume: 'native',
+    nativeCapacity: async () => ({
+      windowTokens: null,
+      reserveTokens: 20_000,
+      requestInputLimitTokens: h.inputLimit,
+      compact: 'command',
+      automaticCompaction: 'unproven',
+      source: 'unavailable',
+    }),
     switchEffort: () => undefined,
     changeSettings: async () => ({ kind: 'applied' }),
     openedNativeId: (s) => s.cliConversationId,
@@ -50,11 +60,13 @@ vi.mock('./engine-drivers', () => {
       },
     },
     continuation: {
+      budget: { tokens: 100, estimate: (content) => (typeof content === 'string' ? content.length : 0) },
       get openWrite() {
         return h.offline ? ('restart' as const) : undefined
       },
       // Reference ports: test the transaction, not a made-up CLI format.
-      sync: async (_target, items) => {
+      sync: async (_target, items, context) => {
+        if (context.earlier) h.boundaries.push(context.earlier)
         h.events.push('closed-sync')
         h.batches.push(items.map((i) => i.entry.uuid!))
         expect(core.getAllSessions().filter((s) => s !== h.source)).toHaveLength(0)
@@ -62,7 +74,8 @@ vi.mock('./engine-drivers', () => {
         h.received.push(...items.map((i) => i.entry.uuid!))
         return { kind: 'delivered' }
       },
-      syncOpen: async (_target, items) => {
+      syncOpen: async (_target, items, context) => {
+        if (context.earlier) h.boundaries.push(context.earlier)
         h.events.push('sync')
         h.syncs++
         h.batches.push(items.map((i) => i.entry.uuid!))
@@ -139,6 +152,7 @@ import {
   peekTurnContext,
 } from '../conversation/conversation'
 import { readLogEntries } from '../conversation/unified-log'
+import { isTurnEntry } from '../conversation/continuation'
 import { observeSwitchTurn } from './switch-turn'
 
 const ws = { readyState: 1, send: vi.fn(), close: vi.fn() } as any
@@ -158,6 +172,8 @@ beforeEach(() => {
     batches: [],
     syncs: 0,
     offline: false,
+    inputLimit: null,
+    boundaries: [],
   })
 })
 afterEach(async () => {
@@ -181,12 +197,132 @@ async function start(engine: AgentEngineId, busy: boolean) {
 }
 
 describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
+  it.each([false, true])('returns twice with only the missing suffix (smaller target: %s)', async (smaller) => {
+    const { source } = await start(from, true)
+    h.inputLimit = 40_000
+    let current = (await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')).session
+    const originalTarget = current.cliConversationId
+    const ref = current.conversation!
+    for (let cycle = 0; cycle < 2; cycle++) {
+      for (const engine of [from, to]) {
+        h.source = current
+        h.busy = true
+        const uuid = `cycle-${cycle}-${engine}`
+        fs.appendFileSync(
+          unifiedLogPath(ref),
+          JSON.stringify({
+            type: 'assistant',
+            uuid,
+            engine: current.launchConfig!.engine,
+            sessionId: current.cliConversationId,
+            message: { role: 'assistant', content: uuid.padEnd(2_000, '.') },
+          }) + '\n',
+        )
+        if (smaller && engine === to) h.inputLimit = 24_000
+        const before = h.received.length
+        const result = await core.switchSessionEngine(
+          current.id,
+          { engine, model: smaller ? 'small' : null },
+          ws,
+          'tester',
+          'tid',
+        )
+        expect(result.engineNotice).toBeUndefined()
+        current = result.session
+        // The transaction also passes switch metadata; native adapters write
+        // only portable turns. Count those records, rather than marker UUIDs.
+        const log = readLogEntries(unifiedLogPath(ref))
+        const turns = new Map(log.filter((i) => isTurnEntry(i.entry)).map((i) => [i.entry.uuid, i.entry]))
+        const delivered = h.received.slice(before).filter((id) => turns.has(id))
+        expect(delivered).toContain(uuid)
+        expect(new Set(delivered).size).toBe(delivered.length)
+        if (!smaller) {
+          expect(delivered).toEqual([uuid])
+          expect(delivered.reduce((n, id) => n + Buffer.byteLength(String(turns.get(id)!.message!.content)), 0)).toBe(
+            2_000,
+          )
+        }
+        expect(log.filter((i) => i.entry.uuid === uuid)).toHaveLength(1)
+      }
+    }
+    if (smaller) {
+      expect(current.cliConversationId).not.toBe(originalTarget)
+      expect(h.boundaries.at(-1)).toContain('earlier messages')
+    } else expect(current.cliConversationId).toBe(originalTarget)
+  })
+  it.each([0.5, 1, 3])(
+    'accepts %s× capacity without a source model turn, with the same visible boundary',
+    async (ratio) => {
+      const { source, file } = await start(from, true)
+      h.inputLimit = 24_000 // 4,000 after the driver-declared reserve.
+      fs.writeFileSync(
+        file,
+        Array.from({ length: ratio * 4 }, (_, i) =>
+          JSON.stringify({
+            type: i % 2 ? 'assistant' : 'user',
+            uuid: `row-${i}`,
+            timestamp: `2026-12-01T00:00:${String(i).padStart(2, '0')}Z`,
+            message: { role: i % 2 ? 'assistant' : 'user', content: String(i).padEnd(1_000, '.') },
+          }),
+        ).join('\n') + '\n',
+      )
+      const result = await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
+      expect(h.events.indexOf('sync')).toBeLessThan(h.events.indexOf('interrupt'))
+      expect(h.received).toEqual(
+        Array.from({ length: ratio > 1 ? 3 : ratio * 4 }, (_, i) => `row-${ratio > 1 ? 9 + i : i}`),
+      )
+      const log = readLogEntries(unifiedLogPath(result.session.conversation!))
+      const boundaries = log.filter(
+        (i) => i.entry.type === 'system' && (i.entry as { subtype?: string }).subtype === 'history_boundary',
+      )
+      if (ratio > 1) {
+        expect(h.boundaries).toHaveLength(1)
+        expect(boundaries.map((i) => i.entry.content)).toEqual(h.boundaries)
+        expect(h.boundaries[0]).toContain('9 earlier messages')
+      } else expect(boundaries).toHaveLength(0)
+      expect(log.filter((i) => i.entry.type === 'user' || i.entry.type === 'assistant')).toHaveLength(ratio * 4)
+    },
+  )
   it('does not close an unchanged prepared file session', async () => {
     const { source, file } = await start(from, false)
     fs.writeFileSync(file, '')
     h.offline = true
     await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
     expect(h.events.filter((e) => e === 'launch')).toHaveLength(1)
+  })
+  it.each(['launch', 'interrupt'] as const)('bounds growth at %s without losing the archive', async (moment) => {
+    const { source, file } = await start(from, true)
+    h.inputLimit = 24_000
+    h.offline = true
+    const grow = () => {
+      h.onLaunch = null
+      fs.appendFileSync(
+        file,
+        Array.from({ length: 3 }, (_, i) =>
+          JSON.stringify({
+            type: 'assistant',
+            uuid: `growth-${i}`,
+            message: { role: 'assistant', content: String(i).padEnd(2_000, '.') },
+          }),
+        ).join('\n') + '\n',
+      )
+    }
+    if (moment === 'launch') h.onLaunch = grow
+    else h.onInterrupt = grow
+    const result = await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
+    expect(result.engineNotice).toBeUndefined()
+    expect(h.batches.at(-1)).toEqual(['growth-2'])
+    expect(h.boundaries.at(-1)).toContain('3 earlier messages')
+    const log = readLogEntries(unifiedLogPath(result.session.conversation!))
+    expect(log.filter((i) => i.entry.type === 'user' || i.entry.type === 'assistant').map((i) => i.entry.uuid)).toEqual(
+      ['question', 'growth-0', 'growth-1', 'growth-2'],
+    )
+    expect(
+      log
+        .filter((i) => i.entry.type === 'system' && (i.entry as { subtype?: string }).subtype === 'history_boundary')
+        .at(-1)?.entry.content,
+    ).toBe(h.boundaries.at(-1))
+    expect(h.events.indexOf('sync')).toBeLessThan(h.events.indexOf('interrupt'))
   })
   it.each([false, true])(
     'keeps a failed final append pending without a hidden user turn (file port: %s)',
