@@ -37,4 +37,3 @@ it('preserves active native provider failures across hover, definition and refer
     expect(await feature.query()).toHaveLength(1)
   }
 })
-
