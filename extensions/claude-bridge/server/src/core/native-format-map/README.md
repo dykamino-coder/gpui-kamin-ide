@@ -1,0 +1,149 @@
+# Native history format map
+
+This tool inventories client declarations and observed native records. It does not
+prove that another client can resume a transferred conversation.
+
+The pinned image is `docker.io/dykamino/open-claude-bridge:6.3.221`: Claude Code
+2.1.336, Codex 0.173.0, Antigravity 1.5.23. `data/codex-0.174.0.json` changes only
+the Codex binary/source inside the isolated inspection container; it is not a
+published Bridge image. Client versions and SHA-256 fingerprints are both pinned.
+
+## Commands
+
+Run from the server directory with the existing npm dependencies, inside an
+isolated Linux container containing the clients. No account is needed to inspect
+code. Supply the exact Codex release source/archive and a private corpus manifest.
+
+```sh
+npm run native-format-map -- snapshot --config capture.json --out snapshot.json --mapping-out candidate.json
+npm run native-format-map -- diff before.json after.json --mapping data/mapping.json --out diff.md --json diff.json
+```
+
+Paths above are caller paths; repository data is under
+`src/core/native-format-map/data`. `data/image.json` is a capture configuration
+example. Add `"corpus": "/inputs/corpus-manifest.json"` for private evidence.
+The source and archive paths are unused by the runtime `check` command.
+
+One command measures two complete captures, client hashing, corpus processing,
+comparison and report generation (clients and source archives already installed):
+
+```sh
+npm run native-format-map -- diff --capture-before before-config.json --capture-after after-config.json --before-out before.json --after-out after.json --mapping mapping.json --out diff.md --json diff.json
+```
+
+Exit 0 means structural/coverage checks passed; 1 means insufficient evidence or
+review required; 2 means extraction/configuration failed. Missing scenarios make
+even an empty diff red. `snapshot` writes its partial result before returning 1.
+
+```sh
+npm run native-format-map -- check --config src/core/native-format-map/data/image.json --check src/core/native-format-map/data/6.3.221.json
+npm run native-format-map -- diff before.json after.json --mapping mapping.json --out review.md
+```
+
+The diagnostic check is explicitly invoked with `npm run native-format-map:check`
+in an inspection environment containing the clients and repository data. Production
+image builds do not run it or include the diagnostic JSON. It checks installed
+bytes, not an environment variable or package manifest. Add `--mapping mapping.json`
+to `check` to enforce the separate translation review gate.
+
+## Evidence and boundaries
+
+- Claude: inspect the embedded JavaScript using the TypeScript AST; trace
+  append/JSON serialization backwards through arguments, wrappers, builders,
+  spreads and branches. Resume readers/registries are separate evidence.
+  Imported builders, dynamic calls and unproven aliases remain analysis boundaries.
+  Minified binding resolution is conservative; this is a partial static analysis.
+- Codex: read the exact `rust-v<version>` release archive and verify the working
+  source bytes against it. Start at native `RolloutItem`, `EventMsg` and their
+  reachable declarations. Retain serde/cfg syntax and writer-selection functions
+  from history/rollout/thread-store. This is a Rust syntax reader, not rustc:
+  custom serialization, cfg evaluation, ambiguous imports and opaque JSON remain
+  explicit boundaries. It never substitutes the app-server JSON schema.
+- Antigravity: recover full embedded FileDescriptorProto bytes, including options,
+  reserved metadata, proto3_optional and unknown wire fields. Keep reachable
+  messages/enums, all step enum values and legacy payloads. Compare protobuf
+  fields by number; names/jsonName, types and cardinality also affect JSON. Dynamic Any resolution and
+  observed unknown fields/enums are separate from static closure. The descriptor
+  boundary is inferred from embedded wire framing and validated anchors.
+
+All three adapters feed the same snapshot, corpus, dependency and diff machinery.
+Evidence is `code`, `sample` or `both`. Sample absence is not a removed field.
+Source hashes invalidate dependent translation decisions conservatively, even
+when the changed source also affects unrelated declarations. Direction fingerprints
+include the source closure, the recipient's complete definitions and source hashes,
+and LF-normalized production Bridge core/shared sources (excluding diagnostics,
+fixtures and tests). Recipient reachability
+is conservative until the follow-up transfer audit.
+
+Private corpus manifest (`schemaVersion: 1`, `files: [...]`) entries contain:
+`path`, `engine`, `version` (or `unknown`), `origin` (`native-history`,
+`cli-transcript-input`, `bridge-output`, `unknown`), a non-sensitive `provenance`
+identifier, file `sha256`, `scenarios`, and `format` (`jsonl`, `json-array`,
+`native-step-hex-array`). Origin is attested by the collector, never guessed from
+record shape. Scenario labels require collector evidence; the tool cannot prove
+that a label is truthful. Each JSONL line is handled independently; rejected lines
+and files are counted. Unknown tags are retained as diagnostics. Each observed
+copy retains its digest, origin and version; no private path or content is emitted.
+An unknown key or depth limit in a known container emits a skipped-branch boundary
+with its known container path; the private key and value are omitted.
+Only matching-version native-history copies qualify required scenarios:
+`message`, `tool-result`, `tool-error`, `image`, `compression`, `unfinished-call`,
+`reopen`. Historical or unknown-version copies supply supplemental evidence only.
+
+## Translation review and current acceptance gaps
+
+`data/mapping.json` has an automatically generated row for every baseline root,
+including nested variants and sentinel/legacy protobuf definitions. Every row
+has two receivers. These are **unreviewed candidates**, not a completed loss map:
+all decisions currently say `unknown`. The strict gate is intentionally red.
+Optional `transfer.fields` with code evidence annotates fields for the first-page
+review summary; it never supplies a preservation decision or a reviewed hash.
+The summary separates code declarations from sample observations and collapses
+the complete report. It counts manually linked rows and labels all other rows
+“not analyzed”; it does not infer that they are unused by transfer. Strict consumer
+reachability belongs to the follow-up PR. All source/dependency invalidations remain red.
+For each row, review the native fields and reachable definitions against Bridge
+storage, projection and export. Record the Bridge behavior, each receiver's
+`lossless` / `lossy` / `unsupported` outcome, exact losses and code evidence; copy
+the current source `basisHash` into the row's `reviewedHash` and each direction's
+distinct `basisHash` into that receiver's `reviewedHash` after reviewing that
+direction. Generate a fresh candidate against current clients and Bridge code
+before making these decisions. The shipped-table test validates both open and
+confirmed rows; only the separate strict acceptance gate requires every decision.
+Do not mark all rows unsupported merely to make the check green.
+
+The baseline corpus proves only message/tool-result/image for Claude and Codex.
+Antigravity's available native sample comes from a candidate of unverified client
+version, so it qualifies none. There is no matched 0.174 corpus. Neither pinned
+snapshot is an accepted complete format contract. Partial Claude analysis and
+opaque/custom Rust serialization also remain visible. The diff reports changed
+sources, fields and dependent rows but cannot certify unchanged behavior.
+
+Known Bridge behavior to verify per row: portable turns select user/assistant
+messages, omit meta/sidechain context and thinking, may summarize for a token
+budget, preserve a matched supported tool pair structurally, otherwise render it
+as text; an unfinished call may be omitted, and tool-error flags need separate
+review. Native protobuf persistence and CLI transcript input are distinct from
+Bridge's projection. See `../conversation/portable-turns.ts`,
+`../conversation/continuation.ts`, `../pty/antigravity-step-entries.ts` and
+`../pty/antigravity-transcript.ts` for the actual implementation.
+
+A follow-up PR must exercise the canonical conversation through the normal Bridge
+in all six directions and reopen it with the receiving client. Compare saved,
+delivered and restored data, reporting expected loss, new loss or unverified.
+New-client reads-old and rollback remain separately unverified here. Authenticated
+runs require the lead's stand window; no account volumes belong in this tool.
+
+## Updating a pin
+
+Capture both versions with identical scenario coverage, inspect the generated
+source/field/dependency report, explicitly review every stale target decision,
+and commit the new snapshot and readable diff in the same client-update PR.
+Never turn an insufficient sample into a green empty diff. The 0.173 to 0.174
+experiment here does not update the image client; that update follows acceptance
+and merge of this tool.
+
+Official Codex sources: https://github.com/openai/codex/releases/tag/rust-v0.173.0
+and https://github.com/openai/codex/releases/tag/rust-v0.174.0 . Antigravity CLI
+installation source: https://antigravity.google/cli/install.sh . Snapshot extraction
+uses installed client bytes and exact release archives, not moving documentation.
