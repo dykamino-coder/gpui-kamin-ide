@@ -485,7 +485,7 @@ async function turn(text) {
   if (text === '/compact' && !userSteps.length) {
     // As agy 1.5.20 live (02.12): no turn, no step, only its line.
     process.stdout.write(
-      `\r\nNothing to compact yet.\r\n${process.env.FAKE_AGY_LONG_REFUSAL ? 'footer '.repeat(500) : ''}${PROMPT}`,
+      `\r\n${process.env.FAKE_AGY_PROMPT_REFUSAL ? '› ' : ''}Nothing to compact yet.\r\n${process.env.FAKE_AGY_LONG_REFUSAL ? 'footer '.repeat(500) : ''}${PROMPT}`,
     )
     return
   }

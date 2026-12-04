@@ -26,11 +26,12 @@ export type ClientMessage =
   | { type: 'session:interrupt' }
   | { type: 'session:warm' }
   | { type: 'session:conversation-id-ack'; sessionId: string; conversationId: string; revision: number }
-  | { type: 'session:submitText'; data: string; submissionId?: string }
+  | { type: 'session:submitText'; data: string; submissionId?: string; submissionContext?: import('./types').SubmissionContext }
   | {
       type: 'session:submission-action'
       id: string
-      action: 'cancel' | 'push' | 'interrupt'
+      action: 'cancel' | 'push' | 'interrupt' | 'close-dialog' | 'dismiss'
+      dialogEpoch?: string
     }
   | { type: 'session:resize'; cols: number; rows: number }
   | {

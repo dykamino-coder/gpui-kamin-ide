@@ -43862,25 +43862,25 @@ var vscode8 = __toESM(require("vscode"), 1);
 
 // src/permission-console-focus.ts
 var PermissionConsoleFocus = class {
-  constructor(activeClaudeSession, reveal, focus) {
-    this.activeClaudeSession = activeClaudeSession;
+  constructor(activeConsoleSession, reveal, focus) {
+    this.activeConsoleSession = activeConsoleSession;
     this.reveal = reveal;
     this.focus = focus;
   }
-  activeClaudeSession;
+  activeConsoleSession;
   reveal;
   focus;
   pending;
   view;
   request(tabId) {
-    const sessionId = this.activeClaudeSession(tabId);
+    const sessionId = this.activeConsoleSession(tabId);
     if (!sessionId) return;
     this.pending = { tabId, sessionId };
     this.reveal();
     this.offer();
   }
   currentRequest() {
-    if (this.pending && this.activeClaudeSession(this.pending.tabId) !== this.pending.sessionId) this.pending = void 0;
+    if (this.pending && this.activeConsoleSession(this.pending.tabId) !== this.pending.sessionId) this.pending = void 0;
     return this.pending;
   }
   offer() {
@@ -44199,6 +44199,9 @@ function appendStreamingText(entry, delta) {
   return true;
 }
 
+// src/main/ws/connection-manager.ts
+init_host_compat();
+
 // src/shared/types.ts
 var AGENT_ENGINES = ["claude", "codex", "antigravity"];
 function isAgentEngine(value) {
@@ -44207,6 +44210,9 @@ function isAgentEngine(value) {
 var LEGACY_ENGINE = "claude";
 var KNOWN_ENGINES = [
   {
+    hasConsole: true,
+    chatCommands: ["/help", "/compact", "/clear", "/model"],
+    supportsUserCommands: true,
     id: "claude",
     name: "Claude",
     icon: "fa-gem",
@@ -44220,6 +44226,8 @@ var KNOWN_ENGINES = [
     consoleModeHint: "At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code."
   },
   {
+    hasConsole: true,
+    chatCommands: ["/help", "/model", "/status", "/compact"],
     id: "codex",
     name: "ChatGPT",
     icon: "fa-robot",
@@ -44233,6 +44241,8 @@ var KNOWN_ENGINES = [
     pricing: "openai"
   },
   {
+    hasConsole: true,
+    chatCommands: ["/help", "/model"],
     id: "antigravity",
     name: "Antigravity",
     icon: "fa-rocket",
@@ -45407,6 +45417,181 @@ var SubmissionHandoff = class {
       this.emit({ ...item });
     }
     return true;
+  }
+};
+
+// ../webview/shared/session-commands.ts
+var SLASH_COMMANDS = [
+  { name: "/add-dir", description: "Add a new working directory" },
+  { name: "/advisor", description: "Configure the advisor model" },
+  { name: "/agents", description: "Manage agent configurations" },
+  { name: "/branch", description: "Create a branch of the current conversation at this point" },
+  { name: "/brief", description: "Toggle brief-only mode" },
+  { name: "/btw", description: "Ask a quick side question without interrupting the main conversation" },
+  { name: "/bug", description: "Report a bug" },
+  { name: "/chrome", description: "Claude in Chrome (Beta) settings" },
+  { name: "/clear", description: "Clear conversation history and free up context" },
+  { name: "/color", description: "Set the prompt bar color for this session" },
+  { name: "/commit", description: "Create a git commit" },
+  { name: "/commit-push-pr", description: "Commit, push, and open a PR" },
+  { name: "/compact", description: "Clear conversation history but keep a summary in context. Optional: /compact [instructions]" },
+  { name: "/config", description: "Open config panel" },
+  { name: "/context", description: "Visualize current context usage as a colored grid" },
+  { name: "/copy", description: "Copy Claude's last response to clipboard (or /copy N for the Nth-latest)" },
+  { name: "/cost", description: "Show the total cost and duration of the current session" },
+  { name: "/desktop", description: "Continue the current session in Claude Desktop" },
+  { name: "/diff", description: "View uncommitted changes and per-turn diffs" },
+  { name: "/doctor", description: "Diagnose and verify your Claude Code installation and settings" },
+  { name: "/effort", description: "Set effort level for model usage" },
+  { name: "/exit", description: "Exit the REPL" },
+  { name: "/export", description: "Export the current conversation to a file or clipboard" },
+  { name: "/cd", description: "Change the working directory" },
+  { name: "/fast", description: "Toggle fast mode (Opus with faster output)" },
+  { name: "/feedback", description: "Submit feedback about Claude Code" },
+  { name: "/files", description: "List all files currently in context" },
+  { name: "/help", description: "Show help and available commands" },
+  { name: "/hooks", description: "View hook configurations for tool events" },
+  { name: "/ide", description: "Manage IDE integrations and show status" },
+  { name: "/init", description: "Initialize a new CLAUDE.md file with codebase documentation" },
+  { name: "/insights", description: "Generate a report analyzing your Claude Code sessions" },
+  { name: "/install-github-app", description: "Set up Claude GitHub Actions for a repository" },
+  { name: "/install-slack-app", description: "Install the Claude Slack app" },
+  { name: "/keybindings", description: "Open or create your keybindings configuration file" },
+  { name: "/login", description: "Sign in to your Anthropic account" },
+  { name: "/logout", description: "Sign out from your Anthropic account" },
+  { name: "/mcp", description: "Manage MCP servers" },
+  { name: "/memory", description: "Edit Claude's memory files (CLAUDE.md)" },
+  { name: "/mobile", description: "Show QR code to download the Claude mobile app" },
+  { name: "/model", description: "Set the AI model for this conversation" },
+  { name: "/output-style", description: "Deprecated: use /config to change output style" },
+  { name: "/passes", description: "Show available referrer-reward passes" },
+  { name: "/permissions", description: "Manage allow & deny tool permission rules" },
+  { name: "/plan", description: "Enable plan mode or view the current session plan" },
+  { name: "/plugin", description: "Manage Claude Code plugins" },
+  { name: "/pr-comments", description: "Get comments from a GitHub pull request" },
+  { name: "/privacy-settings", description: "View and update your privacy settings" },
+  { name: "/quit", description: "Exit Claude Code" },
+  { name: "/rate-limit-options", description: "Show options when rate limit is reached" },
+  { name: "/release-notes", description: "View release notes" },
+  { name: "/reload-plugins", description: "Activate pending plugin changes in the current session" },
+  { name: "/remote-control", description: "Remote-control (bridge) settings" },
+  { name: "/remote-env", description: "Configure the default remote environment for teleport sessions" },
+  { name: "/recap", description: "Show a recap of recent work in this session" },
+  { name: "/reload-skills", description: "Reload skills from disk into the current session" },
+  { name: "/rename", description: "Rename the current conversation" },
+  { name: "/resume", description: "Resume a previous conversation" },
+  { name: "/review", description: "Review a pull request" },
+  { name: "/goal", description: "Set a goal the session keeps working toward" },
+  { name: "/sandbox", description: "Toggle sandboxed command execution" },
+  { name: "/security-review", description: "Complete a security review of the pending changes on the current branch" },
+  { name: "/session", description: "Show remote session URL and QR code" },
+  { name: "/skills", description: "List available skills" },
+  { name: "/stats", description: "Show your Claude Code usage statistics and activity" },
+  { name: "/status", description: "Show session status for the current engine" },
+  { name: "/statusline", description: "Set up Claude Code's status line UI" },
+  { name: "/tag", description: "Toggle a searchable tag on the current session" },
+  { name: "/teleport", description: "Continue the current session on a remote environment" },
+  { name: "/usage-credits", description: "Configure extra usage to keep working when limits are hit" },
+  { name: "/terminal-setup", description: "Configure the terminal for Claude Code's best experience" },
+  { name: "/theme", description: "Change the theme" },
+  { name: "/think", description: "Enable extended thinking" },
+  { name: "/think-back", description: "Your 2025 Claude Code Year in Review" },
+  { name: "/ultrareview", description: "~10\u201320 min \xB7 Finds and verifies bugs in your branch (runs on the web)" },
+  { name: "/ultraplan", description: "~10\u201330 min \xB7 Drafts an advanced plan you can edit and approve (runs on the web)" },
+  { name: "/upgrade", description: "Upgrade to Max for higher rate limits and more Opus" },
+  { name: "/usage", description: "Show plan usage limits" },
+  { name: "/version", description: "Print the version this session is running (not what autoupdate downloaded)" },
+  { name: "/vim", description: "Toggle between Vim and Normal editing modes" },
+  { name: "/voice", description: "Toggle voice mode" },
+  { name: "/web-setup", description: "Setup Claude Code on the web (requires connecting your GitHub account)" }
+];
+function skillCommands(list) {
+  const raws = list.map((s) => ({
+    name: String(s.name),
+    source: typeof s.source === "string" ? s.source : "user",
+    description: s.description || "",
+    displayName: typeof s.displayName === "string" ? s.displayName : void 0,
+    argumentHint: typeof s.argumentHint === "string" ? s.argumentHint : void 0
+  }));
+  function canonicalName(r) {
+    if (!r.source.startsWith("plugin:")) return null;
+    const pluginName = r.source.slice("plugin:".length);
+    const slug = r.name.replace(/\//g, ":");
+    return `${pluginName}:${slug}`;
+  }
+  function shortName(r) {
+    if (!r.source.startsWith("plugin:")) return r.displayName ?? r.name;
+    return r.displayName ?? null;
+  }
+  const shortCount = /* @__PURE__ */ new Map();
+  for (const r of raws) {
+    const sh = shortName(r);
+    if (sh) shortCount.set(sh, (shortCount.get(sh) ?? 0) + 1);
+  }
+  return raws.map((r) => {
+    const isPlugin = r.source.startsWith("plugin:");
+    const pluginName = isPlugin ? r.source.slice("plugin:".length) : "";
+    const sh = shortName(r);
+    const canon = canonicalName(r);
+    let slashName;
+    if (isPlugin) {
+      slashName = sh && (shortCount.get(sh) ?? 0) > 1 ? `/${canon}` : `/${sh ?? canon}`;
+    } else {
+      slashName = `/${sh}`;
+    }
+    let description = isPlugin ? `(${pluginName}) ${r.description || "Plugin skill"}` : r.description || "User skill";
+    if (r.argumentHint) description += ` (${r.argumentHint})`;
+    return { name: slashName, description };
+  });
+}
+function chatCommands(info, skills = []) {
+  const allowed = new Set(info.chatCommands ?? []);
+  const builtIns = new Set(SLASH_COMMANDS.map((command) => command.name));
+  return [
+    ...SLASH_COMMANDS.filter((command) => allowed.has(command.name)),
+    ...info.supportsUserCommands ? skills.filter((command) => !builtIns.has(command.name)) : []
+  ];
+}
+function sessionHelp(commands7) {
+  return [
+    "Conversation commands",
+    ...commands7.map((command) => `${command.name} \u2014 ${command.description}`),
+    "",
+    "Chat keys",
+    "Enter \u2014 send; Shift+Enter \u2014 new line",
+    "\u2191 / \u2193 \u2014 select a command; Tab / Enter \u2014 insert the selected command",
+    "Esc \u2014 close the command menu",
+    "",
+    "Source: conversation command menu (CLI commands and installed user commands).",
+    "Open the terminal for interactive CLI help and terminal key bindings."
+  ].join("\n");
+}
+
+// src/main/ws/session-help-snapshots.ts
+var SessionHelpSnapshots = class {
+  cards = /* @__PURE__ */ new Map();
+  resolve(receipt, info, read) {
+    const previous = this.cards.get(receipt.id);
+    if (previous) return previous;
+    const card = Promise.resolve().then(async () => {
+      let skills = [];
+      let error = "";
+      if (info.supportsUserCommands) {
+        try {
+          skills = await read();
+        } catch {
+          error = "\n\nUser commands could not be read for this conversation. Try /help again.";
+        }
+      }
+      return {
+        ...receipt,
+        localResponseEngine: info.id,
+        localResponseTitle: `${info.name} \xB7 Session help`,
+        localResponse: sessionHelp(chatCommands(info, skillCommands(skills))) + error
+      };
+    });
+    this.cards.set(receipt.id, card);
+    return card;
   }
 };
 
@@ -46700,6 +46885,7 @@ var lastConnectionAuthoritySequence = 0;
 var DELETION_TIMEOUT_MS = 6e4;
 var ConnectionManager = class _ConnectionManager {
   disposed = false;
+  helpSnapshots = new SessionHelpSnapshots();
   submissions = new SubmissionHandoff((update) => this.window.webContents.send("session:submission", this.tabId, update));
   outbox = new ReconnectOutbox(
     (update) => this.window.webContents.send("session:submission", this.tabId, update),
@@ -47541,14 +47727,14 @@ var ConnectionManager = class _ConnectionManager {
       else this.returnToComposer(held.id, held.text, CHANGED_WARNING);
     }
   }
-  submissionAction(id, action) {
+  submissionAction(id, action, dialogEpoch) {
     if (this.outbox.has(id)) {
       const held = action === "cancel" ? this.outbox.cancel(id) : void 0;
       if (held) this.window.webContents.send("session:submission", this.tabId, { id, text: held.text, state: "cancelled", cancelable: false });
       return;
     }
-    if (this.submissions.action(id, action, this.state.status === "authenticated", (text, id2) => this.submitText(text, id2))) return;
-    this.send({ type: "session:submission-action", id, action });
+    if (action !== "close-dialog" && action !== "dismiss" && this.submissions.action(id, action, this.state.status === "authenticated", (text, id2) => this.submitText(text, id2))) return;
+    this.send({ type: "session:submission-action", id, action, ...dialogEpoch ? { dialogEpoch } : {} });
   }
   resize(cols, rows) {
     this.send({ type: "session:resize", cols, rows });
@@ -47788,6 +47974,10 @@ var ConnectionManager = class _ConnectionManager {
   }
   /** The registered engines as the server last described them (agent:preferences). */
   static engines = KNOWN_ENGINES;
+  hasConsole() {
+    const id = this.getEngine();
+    return (_ConnectionManager.engines.find((info) => info.id === id)?.hasConsole ?? KNOWN_ENGINES.find((info) => info.id === id)?.hasConsole) === true;
+  }
   /** Where the chat's modes come from, by its engine's description. */
   engineModes() {
     const id = this.getEngine();
@@ -47961,12 +48151,23 @@ var ConnectionManager = class _ConnectionManager {
   deferredHistory = [];
   dispatchMessage(msg) {
     if (this.disposed) return;
+    if (msg.type === "session:submission" && msg.localResponseKind === "session-help" && msg.state === "read" && !msg.localResponseTitle) {
+      const receipt = msg;
+      const engine = receipt.localResponseEngine ?? this.engine ?? LEGACY_ENGINE;
+      const info = _ConnectionManager.engines.find((info2) => info2.id === engine) ?? KNOWN_ENGINES.find((info2) => info2.id === engine) ?? KNOWN_ENGINES[0];
+      void this.helpSnapshots.resolve(
+        receipt,
+        info,
+        () => ipcMain.invokeHandler("skills:list", { sender: this.window.webContents }, this.tabId)
+      ).then((card) => this.dispatchMessage({ ...receipt, ...card }));
+      return;
+    }
     if (msg.type === "session:handoff") {
       if (msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(msg.transferable);
       return;
     }
     if (msg.type === "session:submission") {
-      this.submissions.receive(msg);
+      if (!msg.actionRejected) this.submissions.receive(msg);
       msg = { ...msg, retryable: false };
       if (msg.known) msg = { ...msg, known: [.../* @__PURE__ */ new Set([...msg.known, ...this.submissions.tracked()])] };
     }
@@ -48869,8 +49070,8 @@ var TabManager = class {
   submitText(tabId, text, submissionId) {
     this.tabs.get(tabId)?.connection.submitText(text, submissionId);
   }
-  submissionAction(tabId, id, action) {
-    this.tabs.get(tabId)?.connection.submissionAction(id, action);
+  submissionAction(tabId, id, action, dialogEpoch) {
+    this.tabs.get(tabId)?.connection.submissionAction(id, action, dialogEpoch);
   }
   /**
    * Resize terminal for a specific tab.
@@ -49430,8 +49631,8 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.on(
     "submission-action",
-    (_event, tabId, id, action) => {
-      tm()?.submissionAction(tabId, id, action);
+    (_event, tabId, id, action, dialogEpoch) => {
+      tm()?.submissionAction(tabId, id, action, dialogEpoch);
     }
   );
   ipcMain.on("pty-resize", (_event, tabId, cols, rows) => {
@@ -49914,14 +50115,18 @@ function resolvePluginComponentPath(pluginRoot, ref2) {
   return relative === "" || relative !== ".." && !relative.startsWith(".." + import_path15.default.sep) && !import_path15.default.isAbsolute(relative) ? resolved : null;
 }
 function registerSkillsAgentsIPC(ctx) {
-  function skillRoots() {
-    const cwd = ctx.getUserCwd();
+  function skillRoots(cwd = ctx.getUserCwd()) {
     return {
       projectClaudeDir: cwd ? import_path15.default.join(cwd, ".claude") : null,
       userClaudeDir: import_path15.default.join(import_os8.default.homedir(), ".claude")
     };
   }
-  ipcMain.handle("skills:list", async () => {
+  ipcMain.handle("skills:list", async (_event, tabId) => {
+    if (tabId !== void 0) {
+      const tab = ctx.getTabManager()?.getTab(tabId);
+      if (!tab) throw new Error("Conversation is no longer available.");
+      return scanSkills(tab.config.cwd ?? null);
+    }
     const now = Date.now();
     if (skillsCache && now - skillsCache.at < SKILLS_TTL_MS) return skillsCache.rows;
     if (skillsInFlight) return skillsInFlight;
@@ -49935,7 +50140,7 @@ function registerSkillsAgentsIPC(ctx) {
     skillsInFlight = request;
     return request;
   });
-  async function scanSkills() {
+  async function scanSkills(cwd = ctx.getUserCwd()) {
     function parseSkillContent(filePath, fileName, source, content, overrideName) {
       const fm = extractFrontmatter(content) ?? "";
       const match = (key2) => matchYamlField(fm, key2);
@@ -49971,8 +50176,9 @@ function registerSkillsAgentsIPC(ctx) {
     async function safeReadFile2(p) {
       try {
         return await import_fs14.default.promises.readFile(p, "utf-8");
-      } catch {
-        return null;
+      } catch (error) {
+        if (error.code === "ENOENT") return null;
+        throw error;
       }
     }
     const enabledPlugins = await loadEnabledPluginsMap();
@@ -49980,8 +50186,9 @@ function registerSkillsAgentsIPC(ctx) {
       let dirs;
       try {
         dirs = (await import_fs14.default.promises.readdir(skillsDir, { withFileTypes: true })).filter((d) => d.isDirectory());
-      } catch {
-        return [];
+      } catch (error) {
+        if (error.code === "ENOENT") return [];
+        throw error;
       }
       const rows = await Promise.all(dirs.map(async (d) => {
         const skillMd = import_path15.default.join(skillsDir, d.name, "SKILL.md");
@@ -49991,14 +50198,15 @@ function registerSkillsAgentsIPC(ctx) {
       }));
       return rows.filter((r) => r !== null);
     }
-    const { projectClaudeDir, userClaudeDir } = skillRoots();
+    const { projectClaudeDir, userClaudeDir } = skillRoots(cwd);
     const projectPromise = (async () => {
       if (!projectClaudeDir) return [];
       const commandsDir = import_path15.default.join(projectClaudeDir, "commands");
       let files = [];
       try {
         files = (await import_fs14.default.promises.readdir(commandsDir)).filter((f) => f.endsWith(".md"));
-      } catch {
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
       }
       const [commands7, skills] = await Promise.all([
         Promise.all(files.map(async (f) => {
@@ -50016,19 +50224,15 @@ function registerSkillsAgentsIPC(ctx) {
     const pluginsPromise = (async () => {
       const raw = await safeReadFile2(pluginsFile);
       if (!raw) return [];
-      let data;
-      try {
-        data = JSON.parse(raw);
-      } catch {
-        return [];
-      }
+      const data = JSON.parse(raw);
       if (data.version !== 2 || !data.plugins) return [];
       async function scanCommandsDir(dir, prefix = "") {
         let entries2;
         try {
           entries2 = await import_fs14.default.promises.readdir(dir, { withFileTypes: true });
-        } catch {
-          return [];
+        } catch (error) {
+          if (error.code === "ENOENT") return [];
+          throw error;
         }
         const nested = await Promise.all(entries2.map(async (e) => {
           if (e.isDirectory()) {
@@ -50046,8 +50250,9 @@ function registerSkillsAgentsIPC(ctx) {
         let entries2;
         try {
           entries2 = await import_fs14.default.promises.readdir(dir, { withFileTypes: true });
-        } catch {
-          return [];
+        } catch (error) {
+          if (error.code === "ENOENT") return [];
+          throw error;
         }
         const nested = await Promise.all(entries2.map(async (entry) => {
           const full = import_path15.default.join(dir, entry.name);
@@ -50094,8 +50299,9 @@ function registerSkillsAgentsIPC(ctx) {
             let stat2;
             try {
               stat2 = await import_fs14.default.promises.stat(resolved);
-            } catch {
-              continue;
+            } catch (error) {
+              if (error.code === "ENOENT") continue;
+              throw error;
             }
             if (stat2.isDirectory()) {
               for (const filePath of await scanSkillFiles(resolved)) skillPaths.add(filePath);
@@ -50120,8 +50326,9 @@ function registerSkillsAgentsIPC(ctx) {
               let stat2;
               try {
                 stat2 = await import_fs14.default.promises.stat(resolved);
-              } catch {
-                continue;
+              } catch (error) {
+                if (error.code === "ENOENT") continue;
+                throw error;
               }
               const declared = stat2.isDirectory() ? await scanCommandsDir(resolved) : [{ relName: import_path15.default.basename(resolved, ".md"), filePath: resolved }];
               for (const command of declared) {
@@ -57229,7 +57436,7 @@ var BridgeHost = class {
     });
     setupUiTools(this.sink, () => this.tabManager.getActiveTabId(), (tabId, text) => this.tabManager.sendInput(tabId, text));
     if (opts?.onOpenPermissionConsole) ipcMain.on("bridge:open-console", (_event, id) => {
-      if (id === this.tabManager.getActiveTabId() && this.tabManager.getConnection(id)?.getEngine() === "claude") {
+      if (id === this.tabManager.getActiveTabId() && this.tabManager.getConnection(id)?.hasConsole()) {
         opts.onOpenPermissionConsole?.(id);
       }
     });
@@ -58014,7 +58221,7 @@ function activate(context) {
     (id) => {
       const tabs = host.getTabManager();
       const connection = tabs.getConnection(id);
-      return tabs.getActiveTabId() === id && connection?.getEngine() === "claude" ? connection.getSessionId() : void 0;
+      return tabs.getActiveTabId() === id && connection?.hasConsole() ? connection.getSessionId() : void 0;
     },
     () => {
       void vscode8.commands.executeCommand("workbench.view.extension.claudeBridgeConsole");

@@ -1,3 +1,9 @@
+import {
+  dismissSubmissionReceipt,
+  publishSubmission,
+  registerSubmission,
+  submissionContext,
+} from './submission-receipts'
 import { HOOK_SYNC_ERROR, refreshCodexToolHooks } from '../hooks/codex-tool-hooks'
 import {
   acknowledgeConversationIdentity,
@@ -872,7 +878,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             sendError(ws, 'Not authenticated — send session:create first')
             return
           }
-          submitText(authenticatedSessionId, msg.data, msg.submissionId)
+          submitText(authenticatedSessionId, msg.data, msg.submissionId, msg.submissionContext)
           break
         }
 
@@ -889,7 +895,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         case 'session:submission-action': {
           if (!authenticatedSessionId) return
           const session = getSession(authenticatedSessionId)
-          if (session && typeof msg.id === 'string') sessionCliControl(session)?.action(msg.id, msg.action)
+          if (session && typeof msg.id === 'string') {
+            sessionCliControl(session)?.action(msg.id, msg.action, msg.dialogEpoch, ws)
+            if (msg.action === 'dismiss') dismissSubmissionReceipt(session, msg.id)
+          }
           break
         }
 
@@ -1487,8 +1496,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             codexBinding(next)?.pushPlanLimits()
             // The leaving CLI's queue, after the client knows the new session
             // and before the gate lets later prompts through (their order).
+            for (const item of [...carried.returned, ...carried.moved])
+              registerSubmission(next, item.id, item.text, submissionContext(session, item.id))
             for (const item of carried.returned)
-              sendToClient(ws, {
+              publishSubmission(next, {
                 type: 'session:submission',
                 sessionId: next.id,
                 id: item.id,
