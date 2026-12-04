@@ -197,6 +197,15 @@ export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
         }
       }
     })
+    const started = operation.current
+    void started.done.then(() => {
+      // Cancellation can precede task startup while a browser draft is loading.
+      if (started.status === 'cancelled' && operation.current === started) {
+        stopTimer(); mediaRecorderRef.current = null; recordingModeRef.current = null
+        operation.current = null
+        updateState('idle')
+      }
+    })
   }
 
   // Cleanup on unmount: stop timers, media streams

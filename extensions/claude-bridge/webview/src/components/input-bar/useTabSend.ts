@@ -12,18 +12,17 @@ import { sendMessageToTab } from '../../lib/send-message'
 import type { WorkspaceDraft } from '../../../shared/workspace-draft'
 
 export interface TabSendHandle {
-  buildMessage: (textarea: HTMLTextAreaElement | null, draft?: WorkspaceDraft, tabId?: string) => Promise<string | null>
+  captureContext: (tabId: string) => Promise<string>
+  buildMessage: (textarea: HTMLTextAreaElement | null, draft?: WorkspaceDraft, tabId?: string, context?: Promise<string>) => Promise<string | null>
   sendToTerminal: (tabId: string, message: string) => void
   stop: (tabId: string) => void
   clearInput: (textarea: HTMLTextAreaElement | null) => void
 }
 
 export function useTabSend(bridge: KaminBridgeApi): TabSendHandle {
-  async function buildMessage(el: HTMLTextAreaElement | null, draft?: WorkspaceDraft, target?: string): Promise<string | null> {
-    if (!el && !draft) return null
-    const text = draft?.text ?? el!.value
-    const attachments = draft?.attachments ?? attachSignal.value
-    const tabId = target ?? activeTabId.peek()
+  async function captureContext(tabId: string): Promise<string> {
+    const selection = activeSelectionByTab.peek().get(tabId)
+    const fallback = selection && { ...selection }
     // When the auto-attach switch is on, append a single fenced JSON
     // block describing the editor context. The semantics of the
     // `editor-context` tag — what each field means and how the agent
@@ -32,7 +31,7 @@ export function useTabSend(bridge: KaminBridgeApi): TabSendHandle {
     // per-message header anymore.
     let fileContext = ''
     if (attachActiveFile.value) {
-      const sel = await bridge.getEditorSelection() ?? (tabId ? activeSelectionByTab.peek().get(tabId) : null)
+      const sel = await bridge.getEditorSelection() ?? fallback
       if (sel) {
         const payload = {
           openedFile: sel.path,
@@ -45,6 +44,15 @@ export function useTabSend(bridge: KaminBridgeApi): TabSendHandle {
         fileContext = '\n\n```json editor-context\n' + JSON.stringify(payload, null, 2) + '\n```'
       }
     }
+    return fileContext
+  }
+
+  async function buildMessage(el: HTMLTextAreaElement | null, draft?: WorkspaceDraft, target?: string, context?: Promise<string>): Promise<string | null> {
+    if (!el && !draft) return null
+    const text = draft?.text ?? el!.value
+    const attachments = draft?.attachments ?? attachSignal.value
+    const tabId = target ?? activeTabId.peek()
+    const fileContext = await (context ?? (tabId ? captureContext(tabId) : Promise.resolve('')))
     const trimmed = text.trim()
     if (!trimmed && !fileContext && attachments.length === 0) return null
     const imagePaths = attachments.length > 0 ? '\n' + attachments.map(a => a.path).join('\n') : ''
@@ -75,5 +83,5 @@ export function useTabSend(bridge: KaminBridgeApi): TabSendHandle {
     bridge.interruptSession(tabId)
   }
 
-  return { buildMessage, sendToTerminal, stop, clearInput }
+  return { captureContext, buildMessage, sendToTerminal, stop, clearInput }
 }

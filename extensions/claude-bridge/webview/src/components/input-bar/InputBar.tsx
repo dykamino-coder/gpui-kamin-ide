@@ -30,7 +30,7 @@ import { showToast } from '../../signals/toasts'
 import { useAutoFocusOnTabSwitch } from './useAutoFocusOnTabSwitch'
 import { useAppendToInputBridge } from './useAppendToInputBridge'
 import { useInputDraft } from './useInputDraft'
-import { captureDraftOwner, draftOperations, prepareOwnedDraft, ownsDraft, waitForDraftOperations } from '../../lib/draft-owner'
+import { captureDraftOwner, draftOperations, outgoingDrafts, prepareOwnedDraft, ownsDraft, waitForDraftOperations } from '../../lib/draft-owner'
 import { inputDraftPort } from '../../lib/input-draft-port'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
@@ -90,18 +90,22 @@ export function InputBar(): JSX.Element {
   useAutoFocusOnTabSwitch(tabId ?? undefined, textareaRef)
 
   const operations = draftOperations.value.filter(op => op.owner.tabId === tabId && ownsDraft(op.owner))
-  const sendMode: SendMode = (isBusy && !hasText && !pendingAttachments.value.length && !operations.length) ? 'stop' : 'send'
+  const outgoing = outgoingDrafts.value.filter(item => item.owner.tabId === tabId)
+  const currentOwner = tabId ? captureDraftOwner() : undefined
+  const currentOperations = operations.filter(op => op.owner === currentOwner)
+  const sendMode: SendMode = (isBusy && !hasText && !pendingAttachments.value.length && !currentOperations.length) ? 'stop' : 'send'
 
   function handleButtonClick(): void { void prepareSend().catch(error => {
     showToast({ type: 'error', title: 'Message delivery', message: error instanceof Error ? error.message : String(error) })
   }) }
 
   async function prepareSend(): Promise<void> {
-    if (!tabId || tab?.resumeNotFound || atSessionLimit || sending.current.has(tabId)) return
+    if (!tabId) return
     // Stop must work even while the transcript is still downloading — a resumed
     // session can be mid-generation during that 15-20s window, which is exactly
     // when interrupting matters most. Only SEND is gated below.
     if (sendMode === 'stop') { send.stop(tabId); return }
+    if (tab?.resumeNotFound || atSessionLimit) return
 
     // Never send into the gap between "session selected" and "session shown", or
     // while its transcript is still downloading. A reconnecting chat takes the
@@ -114,32 +118,49 @@ export function InputBar(): JSX.Element {
       return
     }
     const owner = captureDraftOwner()
-    if (!owner || sending.current.has(tabId)) return
-    sending.current.add(tabId)
-    const prepared = prepareOwnedDraft(owner)
-    let sent = false
+    if (!owner) return
+    // Everything selected at Enter belongs to this outgoing, including context.
+    // Projection clears the field synchronously, before another input event.
+    prepareOwnedDraft(owner, send.captureContext(tabId))
+    slashHandlers.hide()
+    await drain(tabId)
+  }
+
+  async function drain(target: string): Promise<void> {
+    if (sending.current.has(target)) return
+    sending.current.add(target)
     const canSend = (): boolean => {
-      const current = tabs.peek().find(item => item.id === tabId)
-      return ownsDraft(owner) && activeTabId.peek() === tabId && !!current &&
+      const current = tabs.peek().find(item => item.id === target)
+      return activeTabId.peek() === target && !!current &&
         !current.resumeNotFound && !waitingForSessionSlot(current) &&
-        sendGate(current.status, sessionBindingPending.peek() || replayProgressByTab.peek().has(tabId) ||
-          !(inputDraftPort()?.ready(tabId) ?? true)) === 'send'
+        sendGate(current.status, sessionBindingPending.peek() || replayProgressByTab.peek().has(target) ||
+          !(inputDraftPort()?.ready(target) ?? true)) === 'send'
     }
     try {
-      if (!await waitForDraftOperations(owner, prepared.ids)) return
-      // A tab switch leaves the prepared draft intact; a later Enter sends it.
-      if (!canSend()) return
-      const message = await send.buildMessage(textareaRef.current, prepared.value, tabId)
-      if (!message || !canSend()) return
-      history.push(tabId, message)
-      history.reset(tabId)
-      // The visual queue is handled inside the shared send path (see
-      // `lib/send-message.ts`), so a scripted send queues identically.
-      send.sendToTerminal(tabId, message)
-      sent = true
-      slashHandlers.hide()
-    } finally { prepared.finish(sent); sending.current.delete(tabId) }
+      while (true) {
+        const prepared = outgoingDrafts.peek().find(item => item.owner.tabId === target)
+        if (!prepared || prepared.status !== 'preparing') break
+        let sent = false
+        const live = (): boolean => outgoingDrafts.peek().includes(prepared) && prepared.status === 'preparing'
+        try {
+          if (!await waitForDraftOperations(prepared.owner, undefined, live) || !live() || !canSend()) continue
+          const message = await Promise.race([
+            send.buildMessage(null, prepared.value, target, prepared.context),
+            prepared.finished.then(() => null),
+          ])
+          if (!message || !live() || !canSend()) continue
+          history.push(target, message)
+          history.reset(target)
+          send.sendToTerminal(target, message)
+          sent = true
+        } catch (error) {
+          showToast({ type: 'error', title: 'Message delivery', message: error instanceof Error ? error.message : String(error) })
+        } finally { if (live()) prepared.finish(sent) }
+      }
+    } finally { sending.current.delete(target) }
   }
+
+  useEffect(() => { if (tabId) void drain(tabId) }, [tabId, outgoingDrafts.value])
 
   function handleKeyDown(e: KeyboardEvent): void {
     if (slashState.visible && e.key !== 'Escape') {
@@ -234,6 +255,13 @@ export function InputBar(): JSX.Element {
       <ActiveFileStatusBar />
       <div class="input-wrapper">
         <AttachmentsArea />
+        {outgoing.map(item => <div key={item.id} role="status" class="draft-operations draft-outgoing">
+          <span>{item.value.text || item.value.attachments.map(file => file.name).join(', ') || 'Message'} — {item.status === 'preparing' ? 'Preparing…' : 'Not sent'}</span>
+          {item.status === 'preparing'
+            ? <button type="button" onClick={() => item.finish(false)}>Cancel preparation</button>
+            : <><button type="button" disabled={hasText || !!pendingAttachments.value.length || !!currentOperations.length} onClick={() => item.restore()}>Restore to input</button>
+              <button type="button" onClick={() => item.discard()}>Discard</button></>}
+        </div>)}
         {operations.length > 0 && <div role="status" class="draft-operations">
           {operations.map(op => <div key={op.id}>
             <span>{op.label}: {op.status === 'failed' ? op.error : 'Preparing…'}</span>

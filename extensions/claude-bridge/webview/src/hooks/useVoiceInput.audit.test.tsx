@@ -2,12 +2,28 @@
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { expect, it, vi } from 'vitest'
-const f = vi.hoisted(() => ({ transcribe: vi.fn() }))
+const f = vi.hoisted(() => ({ transcribe: vi.fn(), port: undefined as import('../lib/input-draft-port').InputDraftPort | undefined }))
+vi.mock('../lib/input-draft-port', () => ({ inputDraftPort: () => f.port }))
 vi.mock('./useBridge', () => ({ useBridge: () => ({ whisperTranscribe: f.transcribe }) }))
 vi.mock('../lib/storage', () => ({ storage: { getItem: () => null, setItem() {} } }))
 import { useVoiceInput, type VoiceInputHandlers, type VoiceInputState } from './useVoiceInput'
 import { draftOperations, draftOwner, draftValue, startDraftOperation } from '../lib/draft-owner'
 import { activeTabId } from '../signals/tabs'
+
+it('round3 B4 discards dictation before host draft loading without wedging the microphone state', async () => {
+  let state!: VoiceInputState, controls!: VoiceInputHandlers
+  const root = document.createElement('div'); document.body.append(root)
+  function Harness() { [state, controls] = useVoiceInput(); return null }
+  f.port = { ready: () => false, watch: () => () => {}, save() {} }
+  try {
+    activeTabId.value = 'voice-unloaded'
+    await act(() => render(<Harness />, root))
+    await act(() => controls.toggle())
+    expect(state.state).toBe('processing')
+    await act(async () => { draftOperations.peek().find(op => op.owner.tabId === 'voice-unloaded')!.discard(); await Promise.resolve() })
+    expect(state.state).toBe('idle')
+  } finally { await act(() => render(null, root)); root.remove(); f.port = undefined }
+})
 
 it('A6 releases the successful operation task instead of retaining audio through Retry', async () => {
   const transcribe = vi.fn(async () => ({ text: 'words' }))

@@ -1,7 +1,7 @@
 // Гонки страниц и потеря ответа не должны затирать текст или повторять записи.
 import { describe, expect, it } from 'vitest'
 import { WorkspaceDraftClient } from './workspace-draft-client'
-import type { WorkspaceDraftReply, WorkspaceDraftState } from '../../shared/workspace-draft'
+import type { WorkspaceDraft, WorkspaceDraftReply, WorkspaceDraftState, WorkspaceDraftUpdate } from '../../shared/workspace-draft'
 
 const value = (text: string) => ({ text, attachments: [] })
 const state = (revision: number, text: string) => ({ revision, value: value(text) })
@@ -16,6 +16,27 @@ function fixture() {
   return { client, calls, rendered, saved: (next: WorkspaceDraftState) => { saved = next } }
 }
 describe('host-owned composer drafts', () => {
+  it('round3 B1 persists outgoing separately and omits unchanged outgoing payloads during subsequent typing', async () => {
+    let saved: WorkspaceDraftState = state(0, '')
+    const patches: WorkspaceDraftUpdate[] = []
+    const client = new WorkspaceDraftClient({ get: async () => saved, update: async (_id, revision, patch) => {
+      patches.push(patch)
+      saved = { revision: revision + 1, manifest: 'empty', value: { ...saved.value, ...patch } }
+      return { accepted: true, state: saved }
+    } })
+    client.watch('tab', () => {}); await tick()
+    const outgoing = [{ id: 'first', text: 'first', attachments: [{ path: '/ready.txt', name: 'ready.txt', ext: 'txt' }] }]
+    client.save('tab', { ...value(''), outgoing }); await tick()
+    client.save('tab', { ...value('second'), outgoing }); await tick()
+    expect(patches[0].outgoing).toEqual(outgoing)
+    expect(patches[1]).toEqual({ text: 'second' })
+    let restored: WorkspaceDraft | undefined
+    const reloaded = new WorkspaceDraftClient({ get: async () => saved, update: async () => { throw new Error('no automatic send') } })
+    reloaded.watch('tab', draft => { restored = draft }); await tick()
+    expect(restored).toEqual({ ...value('second'), outgoing })
+    client.save('tab', value('second')); await tick()
+    expect(patches[2].outgoing).toEqual([])
+  })
   it('A4: releases the last closed subscription and does not refresh it after reconnect', async () => {
     const reads: string[] = []
     const client = new WorkspaceDraftClient({ get: async id => { reads.push(id); return state(0, '') }, update: async () => { throw new Error('unexpected write') } })

@@ -15,12 +15,15 @@ const equalAttachments = (a: WorkspaceDraft['attachments'], b: WorkspaceDraft['a
     const other = b[index]
     return item.path === other.path && item.name === other.name && item.ext === other.ext && item.dataUri === other.dataUri
   })
-const equal = (a: WorkspaceDraft, b: WorkspaceDraft) => a.text === b.text && equalAttachments(a.attachments, b.attachments)
+const equalOutgoing = (a: WorkspaceDraft['outgoing'] = [], b: WorkspaceDraft['outgoing'] = []) => a === b ||
+  a.length === b.length && a.every((item, index) => item.id === b[index].id && item.text === b[index].text && equalAttachments(item.attachments, b[index].attachments))
+const equal = (a: WorkspaceDraft, b: WorkspaceDraft) => a.text === b.text && equalAttachments(a.attachments, b.attachments) && equalOutgoing(a.outgoing, b.outgoing)
 
 export class WorkspaceDraftClient {
   private entries = new Map<string, Entry>()
   private retained?: Set<string>
   private manifests = new WeakMap<WorkspaceDraft['attachments'], WorkspaceDraft['attachments']>()
+  private outgoing = new WeakMap<NonNullable<WorkspaceDraft['outgoing']>, NonNullable<WorkspaceDraft['outgoing']>>()
   constructor(private calls: Calls, private changed: () => void = () => {}) {}
   private snapshot(value: WorkspaceDraft): WorkspaceDraft {
     let attachments = this.manifests.get(value.attachments)
@@ -30,7 +33,14 @@ export class WorkspaceDraftClient {
       this.manifests.set(value.attachments, attachments)
       this.manifests.set(attachments, attachments)
     }
-    return { text: value.text, attachments }
+    let outgoing = value.outgoing && this.outgoing.get(value.outgoing)
+    if (value.outgoing && !outgoing) {
+      outgoing = value.outgoing.map(item => Object.freeze({ id: item.id, ...this.snapshot({ text: item.text, attachments: item.attachments }) }))
+      Object.freeze(outgoing)
+      this.outgoing.set(value.outgoing, outgoing)
+      this.outgoing.set(outgoing, outgoing)
+    }
+    return { text: value.text, attachments, ...(outgoing?.length ? { outgoing } : {}) }
   }
   private entry(id: string): Entry {
     let entry = this.entries.get(id)
@@ -61,9 +71,10 @@ export class WorkspaceDraftClient {
     const attachments = incoming.value.attachments ??
       (incoming.manifest !== undefined && incoming.manifest === entry.state.manifest ? entry.state.value.attachments : undefined)
     if (!attachments) { void this.read(id); return }
-    const state: WorkspaceDraftState = { ...incoming, value: this.snapshot({ text: incoming.value.text, attachments }) }
+    const state: WorkspaceDraftState = { ...incoming, value: this.snapshot({ text: incoming.value.text, attachments,
+      outgoing: incoming.value.outgoing ?? entry.state.value.outgoing }) }
     const own = entry.flight && state.revision === entry.flight.base + 1 && equal(state.value, entry.flight.value)
-    if (own) state.value.attachments = entry.flight!.value.attachments
+    if (own) { state.value.attachments = entry.flight!.value.attachments; state.value.outgoing = entry.flight!.value.outgoing }
     entry.state = state
     if (entry.desired === undefined) { this.emit(entry); entry.status = 'saved' }
     else if (!own) { entry.blocked = true; entry.status = 'conflict' }
@@ -94,8 +105,9 @@ export class WorkspaceDraftClient {
     const flight = { base: entry.state.revision, value: entry.desired }
     entry.flight = flight
     try {
-      const patch = equalAttachments(flight.value.attachments, entry.state.value.attachments)
-        ? { text: flight.value.text } : flight.value
+      const patch: WorkspaceDraftUpdate = { text: flight.value.text }
+      if (!equalAttachments(flight.value.attachments, entry.state.value.attachments)) patch.attachments = flight.value.attachments
+      if (!equalOutgoing(flight.value.outgoing, entry.state.value.outgoing)) patch.outgoing = flight.value.outgoing ?? []
       const result = await this.calls.update(id, flight.base, patch)
       this.observe(id, result.state)
       if (!result.accepted) { entry.blocked = true; entry.status = 'conflict' }

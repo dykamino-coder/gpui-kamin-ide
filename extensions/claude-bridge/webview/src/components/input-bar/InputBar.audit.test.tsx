@@ -8,16 +8,17 @@ import type { WorkspaceDraft } from '../../../shared/workspace-draft'
 const f = vi.hoisted(() => ({
   port: undefined as InputDraftPort | undefined,
   storage: new Map<string, string>(),
-  persist: vi.fn(), sent: vi.fn(), selection: vi.fn(), input: vi.fn(),
+  persist: vi.fn(), sent: vi.fn(), selection: vi.fn(), stop: vi.fn(),
+  bridge: { getConfig: async () => ({}), listSkills: async () => [] },
 }))
 vi.mock('../../lib/storage', () => ({ storage: {
   getItem: (key: string) => f.storage.get(key) ?? null,
   setItem: (key: string, value: string) => { f.storage.set(key, value); f.persist(key, value) },
 } }))
 vi.mock('../../lib/input-draft-port', () => ({ inputDraftPort: () => f.port }))
-vi.mock('../../hooks/useBridge', () => ({ useBridge: () => ({ getConfig: async () => ({}), getEditorSelection: f.selection }) }))
+const bridge = { ...f.bridge, getEditorSelection: f.selection, interruptSession: f.stop }
+vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridge }))
 vi.mock('../../lib/send-message', () => ({ sendMessageToTab: (...args: unknown[]) => f.sent(...args) }))
-vi.mock('../../hooks/useSlashAutocomplete', () => ({ useSlashAutocomplete: () => [{ visible: false, matches: [] }, { hide() {}, onInput: f.input }] }))
 vi.mock('../../hooks/useInputHistory', () => ({ useInputHistory: () => ({ push() {}, reset() {} }) }))
 vi.mock('../../hooks/useClipboardPaste', () => ({ useClipboardPaste: () => ({ onPaste() {} }) }))
 vi.mock('../../hooks/useVoiceInput', () => ({ useVoiceInput: () => [{}, { setVisible() {} }] }))
@@ -29,15 +30,14 @@ vi.mock('./VoiceButton', () => ({ VoiceButton: () => null }))
 vi.mock('./UsageLimitsRow', () => ({ UsageLimitsRow: () => null }))
 vi.mock('./ScrollDownPill', () => ({ ScrollDownPill: () => null }))
 vi.mock('./ActiveFileStatusBar', () => ({ ActiveFileStatusBar: () => null }))
-vi.mock('./SlashAutocomplete', () => ({ SlashAutocomplete: () => null }))
 
 import { InputBar } from './InputBar'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
 import { pendingAttachments } from '../../signals/ui'
-import { attachActiveFile } from '../../signals/file-viewer'
-import { draftOwner, draftOperations, draftValue, startDraftOperation } from '../../lib/draft-owner'
+import { attachActiveFile, activeSelectionByTab } from '../../signals/file-viewer'
+import { draftOwner, draftOperations, draftValue, ownsDraft, outgoingDrafts, retainOwnedDrafts, startDraftOperation } from '../../lib/draft-owner'
 import type { TabInfo } from '../../../shared/types'
 
 let root: HTMLDivElement
@@ -55,8 +55,8 @@ const file = (name: string) => ({ path: '/' + name, name, ext: 'txt' })
 beforeEach(async () => {
   root = document.createElement('div'); document.body.append(root)
   vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => { fn(0); return 1 })
-  f.port = undefined; f.storage.clear(); f.persist.mockClear(); f.sent.mockClear(); f.input.mockClear()
-  f.selection.mockResolvedValue(null); attachActiveFile.value = false
+  f.port = undefined; f.storage.clear(); f.persist.mockClear(); f.sent.mockClear(); f.stop.mockClear()
+  f.selection.mockReset().mockResolvedValue(null); attachActiveFile.value = false
   const id = `mounted-${++serial}`
   tabs.value = [id, id + '-b'].map(id => ({ id, status: 'connected', engine: 'claude' }) as TabInfo)
   tabPromptReady.value = new Map(tabs.value.map(t => [t.id, true]))
@@ -77,13 +77,14 @@ it('A1 freezes text and operations at Enter; later text and files stay in the ne
   startDraftOperation(owner, 'slow', () => new Promise(resolve => { finish = resolve }))
   await enter(); await type('next message')
   let finishNext!: (result: { attachments: ReturnType<typeof file>[] }) => void
-  const next = startDraftOperation(owner, 'next', () => new Promise(resolve => { finishNext = resolve }))
+  const nextOwner = draftOwner(owner.tabId)
+  const next = startDraftOperation(nextOwner, 'next', () => new Promise(resolve => { finishNext = resolve }))
   finish({ attachments: [file('first.txt')] }); await tick()
   expect(f.sent.mock.calls[0]?.slice(1)).toEqual([owner.tabId, 'send this\n/first.txt'])
   expect(field().value).toBe('next message')
   expect(draftOperations.peek()).toContain(next)
   finishNext({ attachments: [file('next.txt')] }); await tick()
-  expect(draftValue(owner)).toEqual({ text: 'next message', attachments: [file('next.txt')] })
+  expect(draftValue(nextOwner)).toEqual({ text: 'next message', attachments: [file('next.txt')] })
 })
 
 it('A1 preserves files added during selection lookup and B1 rechecks the live send gate', async () => {
@@ -98,8 +99,9 @@ it('A1 preserves files added during selection lookup and B1 rechecks the live se
   const next = startDraftOperation(owner, 'next', () => new Promise(resolve => { finish = resolve }))
   ready = false; selection(null); await tick()
   expect(f.sent).not.toHaveBeenCalled()
-  expect(field().value).toContain('send this')
-  expect(field().value).toContain('next')
+  expect(field().value).toBe('next')
+  expect(root.textContent).toContain('send this')
+  expect(root.textContent).toContain('Restore to input')
   expect(draftOperations.peek()).toContain(next)
   finish({ attachments: [file('next.txt')] }); await tick()
   expect(pendingAttachments.peek()).toEqual([file('next.txt')])
@@ -171,14 +173,154 @@ it('A5 waits 400 ms before writing native text storage', async () => {
 })
 
 it('A5 handles one physical input once and debounces native persistence for 400 ms', async () => {
-  await mount(); vi.useFakeTimers(); f.input.mockClear(); f.persist.mockClear()
+  await mount(); vi.useFakeTimers(); f.persist.mockClear()
+  const input = vi.fn(); field().addEventListener('input', input)
   await type('a'); await type('ab')
-  expect(f.input.mock.calls.map(call => call[0])).toEqual(['a', 'ab'])
+  expect(input).toHaveBeenCalledTimes(2)
   const saves = () => f.persist.mock.calls.filter(call => call[0].startsWith('input-draft:'))
   expect(saves()).toHaveLength(0)
   await vi.advanceTimersByTimeAsync(399); expect(saves()).toHaveLength(0)
   await vi.advanceTimersByTimeAsync(1)
   expect(saves()).toHaveLength(1)
+})
+
+it.each(['claude', 'codex', 'antigravity'] as const)('round3 %s: Enter captures context and queues every subsequent message in order', async engine => {
+  tabs.value = tabs.peek().map(tab => ({ ...tab, engine }))
+  await mount(); await type('first')
+  const id = activeTabId.peek()!
+  attachActiveFile.value = true
+  activeSelectionByTab.value = new Map([[id, { path: '/enter.ts', startLine: 1, endLine: 1, text: 'enter selection' }]])
+  let finish!: () => void
+  startDraftOperation(draftOwner(id), 'slow', () => new Promise(resolve => { finish = () => resolve({ attachments: [file('first.txt')] }) }))
+  await enter()
+  expect(field().value).toBe('')
+  expect(f.selection).toHaveBeenCalledTimes(1)
+  activeSelectionByTab.value = new Map([[id, { path: '/later.ts', startLine: 2, endLine: 2, text: 'later selection' }]])
+  attachActiveFile.value = false
+  await type('second'); await enter(); await type('third')
+  expect(f.sent).not.toHaveBeenCalled()
+  finish(); await tick()
+  expect(f.sent.mock.calls.map(call => call[2])).toHaveLength(2)
+  expect(f.sent.mock.calls[0][2]).toContain('enter selection')
+  expect(f.sent.mock.calls[0][2]).not.toContain('later selection')
+  expect(f.sent.mock.calls[1][2]).toBe('second')
+  expect(field().value).toBe('third')
+})
+
+it.each(['claude', 'codex', 'antigravity'] as const)('round3 %s: completing preparation preserves the next real completion menu and Stop', async engine => {
+  tabs.value = tabs.peek().map(tab => ({ ...tab, engine }))
+  await mount(); await type('first')
+  const id = activeTabId.peek()!
+  let finish!: () => void
+  startDraftOperation(draftOwner(id), 'slow', () => new Promise(resolve => { finish = () => resolve({}) }))
+  await enter()
+  await act(() => { tabPromptReady.value = new Map([[id, false]]) })
+  await act(() => (root.querySelector('.send-btn') as HTMLButtonElement)?.click())
+  // Clicking the visible Stop is independent of the pending preparation.
+  expect(f.stop).toHaveBeenCalledWith(id)
+  await type('/')
+  expect(root.querySelector('.slash-autocomplete')?.classList.contains('visible')).toBe(true)
+  finish(); await tick()
+  expect(root.querySelector('.slash-autocomplete')?.classList.contains('visible')).toBe(true)
+  await enter()
+  expect(f.sent).toHaveBeenCalledTimes(1)
+  expect(field().value.length).toBeGreaterThan(1)
+  tabPromptReady.value = new Map([[id, true]])
+})
+
+it('round3 A5 postpones each native write until 400 ms after the final key', async () => {
+  await mount(); vi.useFakeTimers(); f.persist.mockClear()
+  for (const text of ['a', 'ab', 'abc', 'abcd']) {
+    await type(text)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(f.persist).not.toHaveBeenCalled()
+  }
+  await vi.advanceTimersByTimeAsync(100)
+  expect(f.persist.mock.calls.filter(call => call[0].startsWith('input-draft:'))).toEqual([['input-draft:' + activeTabId.peek(), 'abcd']])
+})
+
+it.each(['claude', 'codex', 'antigravity'] as const)('round3 %s: switching tabs and cancelling keeps both messages separate', async engine => {
+  tabs.value = tabs.peek().map(tab => ({ ...tab, engine }))
+  await mount(); await type('first')
+  const id = activeTabId.peek()!
+  let finish!: () => void
+  startDraftOperation(draftOwner(id), 'slow', () => new Promise(resolve => { finish = () => resolve({ attachments: [file('first.txt')] }) }))
+  await enter(); await type('second')
+  await select(id + '-b'); finish(); await tick(); await select(id)
+  expect(f.sent).not.toHaveBeenCalled()
+  expect(field().value).toBe('second')
+  const restore = [...root.querySelectorAll('button')].find(button => button.textContent === 'Restore to input')!
+  expect(restore.disabled).toBe(true)
+  expect(outgoingDrafts.peek().find(item => item.owner.tabId === id)?.value).toEqual({ text: 'first', attachments: [file('first.txt')] })
+  await type(''); await act(() => restore.click()); await tick()
+  expect(field().value).toBe('first')
+  expect(pendingAttachments.peek()).toEqual([file('first.txt')])
+})
+
+it.each(['attachment', 'selection'])('round3 cancellation stops waiting for %s and the next Enter can send', async phase => {
+  await mount(); await type('cancelled')
+  if (phase === 'attachment') startDraftOperation(draftOwner(activeTabId.peek()!), 'slow', () => new Promise(() => {}))
+  else { attachActiveFile.value = true; f.selection.mockImplementation(() => new Promise(() => {})) }
+  await enter(); await type('next')
+  const cancel = [...root.querySelectorAll('button')].find(button => button.textContent === 'Cancel preparation')!
+  await act(() => cancel.click()); await tick()
+  expect(field().value).toBe('next')
+  expect(root.textContent).toContain('Restore to input')
+  const discard = [...root.querySelectorAll<HTMLButtonElement>('.draft-outgoing button')].find(button => button.textContent === 'Discard')!
+  await act(() => discard.click()); await tick()
+  attachActiveFile.value = false
+  await enter(); await tick()
+  expect(f.sent.mock.calls.map(call => call[2])).toEqual(['next'])
+})
+
+it('round3 A6 releases all 200 sent owners and ignores their late results', async () => {
+  await mount()
+  const id = activeTabId.peek()!
+  const owners = []
+  for (let index = 0; index < 200; index++) {
+    await type('message ' + index)
+    const owner = draftOwner(id); owners.push(owner)
+    const op = startDraftOperation(owner, 'file and dictation', async () => ({ text: ' voice', attachments: [file(index + '.txt')] }))
+    await op.done; await enter(); await tick()
+    expect(ownsDraft(owner)).toBe(false)
+    expect(draftValue(owner)).toEqual({ text: '', attachments: [] })
+  }
+  expect(new Set(owners).size).toBe(200)
+  expect(f.sent).toHaveBeenCalledTimes(200)
+  expect(outgoingDrafts.peek().filter(item => item.owner.tabId === id)).toEqual([])
+  expect(draftOperations.peek().filter(op => op.owner.tabId === id)).toEqual([])
+})
+
+it('round3 B1 reload recovers the first outgoing separately from the next field', async () => {
+  let saved: WorkspaceDraft = { text: 'first', attachments: [file('ready.txt')] }
+  f.port = { ready: () => true, watch(_id, apply) { apply(saved); return () => {} }, save(_id, value) { saved = structuredClone(value) } }
+  await mount()
+  startDraftOperation(draftOwner(activeTabId.peek()!), 'slow', () => new Promise(() => {}))
+  await enter(); await type('second')
+  expect(saved.text).toBe('second')
+  expect(saved.outgoing?.map(item => [item.text, item.attachments])).toEqual([['first', [file('ready.txt')]]])
+  await act(() => render(null, root)); retainOwnedDrafts([])
+  const id = activeTabId.peek()! + '-reload'
+  tabs.value = [{ id, status: 'connected', engine: 'claude' } as TabInfo]
+  activeTabId.value = id; boundTabId.value = id; tabPromptReady.value = new Map([[id, true]])
+  await mount()
+  expect(field().value).toBe('second')
+  expect(f.sent).not.toHaveBeenCalled()
+  expect(root.textContent).toContain('first — Not sent')
+  await type('')
+  await act(() => [...root.querySelectorAll('button')].find(button => button.textContent === 'Restore to input')!.click())
+  expect(field().value).toBe('first')
+  expect(pendingAttachments.peek()).toEqual([file('ready.txt')])
+})
+
+it('round3 B3 removes a background restored rejected draft without resurrecting it on remount', async () => {
+  await mount()
+  const id = activeTabId.peek()!
+  await select(id + '-b')
+  f.storage.set('input-draft:' + id, 'rejected outside the mounted input')
+  await select(id); expect(field().value).toContain('rejected')
+  await type(''); await select(id + '-b'); await select(id)
+  expect(field().value).toBe('')
 })
 
 it('B7 ignores corrupt legacy cache when a host draft port is available', async () => {
