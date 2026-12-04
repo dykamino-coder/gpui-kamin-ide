@@ -3,17 +3,26 @@ import { runInNewContext } from "node:vm"
 import { expect, it, vi } from "vitest"
 
 // Execute the production native shim, without CEF or a browser.
-function fixture() {
+function fixture(loading = false) {
   const source = readFileSync("crates/shell/src/host/webview_shim.rs", "utf8")
   const body = source.split("let body = concat!(")[1]?.split("\n    );")[0] ?? ""
-  const script = body.split("\n").map(line => line.trim()).filter(line => line.startsWith('"'))
-    .map(line => JSON.parse(line.replace(/,$/, "")) as string).join("")
+  const script = (source.includes('include_str!("webview_transport.js")')
+    ? readFileSync("crates/shell/src/host/webview_transport.js", "utf8")
+    : body.split("\n").map(line => line.trim()).filter(line => line.startsWith('"'))
+      .map(line => JSON.parse(line.replace(/,$/, "")) as string).join(""))
     .replaceAll("__VIEW__", '"test"').replaceAll("__STATE_LIMIT__", "1048576")
-    .replace(/^<script>|<\/script>$/g, "")
+    .trim().replace(/^<script>|<\/script>$/g, "")
   const requests: { body: string; finish: (ok: boolean) => void }[] = []
   const synchronousRequests: string[] = []
-  const window = { __kaminInitialState: { saved: true }, __kaminDocument: 1 } as Record<string, unknown>
-  runInNewContext(script, { window, document: { readyState: "complete" }, TextEncoder, console, setTimeout, clearTimeout,
+  const delivered: unknown[] = []
+  let domReady = () => {}
+  const window = { __kaminInitialState: { saved: true }, __kaminDocument: 1,
+    __kaminTarget: { owner: "owner", document: "document" },
+    dispatchEvent: (event: { data: unknown }) => { delivered.push(event.data) } } as Record<string, unknown>
+  runInNewContext(script, { window, document: { readyState: loading ? "loading" : "complete",
+    addEventListener: (_name: string, callback: () => void) => { domReady = callback } },
+    MessageEvent: class { data: unknown; constructor(_name: string, init: { data: unknown }) { this.data = init.data } },
+    TextEncoder, console, setTimeout, clearTimeout,
     XMLHttpRequest: class {
       status = 200
       responseText = "ok"
@@ -22,13 +31,46 @@ function fixture() {
       send(body: string) { if (!this.async) synchronousRequests.push(body) }
     },
     fetch: (_url: string, request: { body: string }) => new Promise(resolve => {
+      if (JSON.parse(request.body).__kaminReady) { resolve({ ok: true }); return }
       requests.push({ body: request.body, finish: ok => { resolve({ ok, text: () => Promise.resolve(ok ? "ok" : "rejected") }) } })
     }) })
   const api = (window.acquireVsCodeApi as () => {
-    setState: (state: unknown) => unknown; getState: () => unknown
+    setState: (state: unknown) => unknown; getState: () => unknown; postMessage: (msg: unknown) => void
   })()
-  return { api, requests, synchronousRequests }
+  return { api, requests, synchronousRequests, delivered, domReady: () => { domReady() },
+    deliver: (batch: unknown[]) => { (window.__kaminDeliver as (batch: unknown[]) => void)(batch) } }
 }
+
+it("dispatches only envelopes addressed to this document and ACKs after dispatch", async () => {
+  const f = fixture()
+  f.deliver([{ owner: "owner", document: "old", sequence: 1, msg: "stale" },
+    { owner: "owner", document: "document", sequence: 2, msg: "current" }])
+  expect(f.delivered).toEqual(["current"])
+  f.requests[0]!.finish(true)
+  await vi.waitFor(() => { expect(f.requests).toHaveLength(2) })
+  expect(f.requests.map(r => JSON.parse(r.body).msg)).toContainEqual({ __kaminAck: true,
+    owner: "owner", document: "document", sequence: 2, accepted: true })
+})
+
+it("bounds the pre-DOM queue and refuses overflow rather than silently acknowledging it", () => {
+  const f = fixture(true)
+  f.deliver(Array.from({ length: 600 }, (_, i) => ({ owner: "owner", document: "document", sequence: i + 1, msg: i })))
+  expect(f.delivered).toHaveLength(0)
+  expect(f.requests.some(r => JSON.parse(r.body).msg?.accepted === false)).toBe(true)
+  f.domReady()
+  expect(f.delivered.length).toBeLessThanOrEqual(512)
+})
+
+it("serializes reverse messages before fetch, so a later request cannot overtake an earlier one", async () => {
+  const f = fixture()
+  f.api.postMessage("A"); f.api.postMessage("B")
+  expect(f.requests).toHaveLength(1)
+  expect(JSON.parse(f.requests[0]!.body)).toMatchObject({ transportSequence: 1, msg: "A" })
+  f.requests[0]!.finish(true)
+  await vi.waitFor(() => { expect(f.requests).toHaveLength(2) })
+  expect(JSON.parse(f.requests[1]!.body)).toMatchObject({ transportSequence: 2, msg: "B" })
+  f.requests[1]!.finish(true)
+})
 
 it("updates state immediately, coalesces a burst and delivers its final value after delayed ACK", async () => {
   const { api, requests, synchronousRequests } = fixture()

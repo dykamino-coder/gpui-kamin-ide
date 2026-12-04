@@ -4,6 +4,7 @@
 
 pub mod body;
 pub mod customize_area;
+mod editor_panels;
 pub mod file;
 pub mod file_editor;
 pub mod file_editor_body;

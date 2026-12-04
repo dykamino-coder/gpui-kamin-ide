@@ -1,0 +1,164 @@
+//! Callback экземпляра CEF: устаревшее создание закрывается, отказ проходит общий бюджет.
+use cef::rc::*;
+use cef::*;
+cef::wrap_client! {
+    pub(super) struct ViewClient {
+        render: RenderHandler,
+        life: LifeSpanHandler,
+        display: DisplayHandler,
+        download: DownloadHandler,
+        context_menu: ContextMenuHandler,
+        requests: RequestHandler,
+    }
+    impl Client {
+        fn request_handler(&self) -> Option<RequestHandler> {
+            Some(self.requests.clone())
+        }
+        fn render_handler(&self) -> Option<RenderHandler> {
+            Some(self.render.clone())
+        }
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> {
+            Some(self.life.clone())
+        }
+        fn display_handler(&self) -> Option<DisplayHandler> {
+            Some(self.display.clone())
+        }
+        fn download_handler(&self) -> Option<DownloadHandler> {
+            Some(self.download.clone())
+        }
+        fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
+            Some(self.context_menu.clone())
+        }
+    }
+}
+
+cef::wrap_display_handler! {
+    struct ViewDisplay {
+        id: String,
+        incarnation: u64,
+    }
+    impl DisplayHandler {
+        /// Форма курсора: в offscreen-режиме окном управляем мы, CEF лишь
+        /// сообщает желаемую форму (рука над ссылкой, каретка над текстом).
+        fn on_cursor_change(
+            &self,
+            _browser: Option<&mut Browser>,
+            _cursor: cef::sys::HCURSOR,
+            type_: CursorType,
+            _custom: Option<&CursorInfo>,
+        ) -> ::std::os::raw::c_int {
+            if super::browsers::publish(&self.id, self.incarnation, || super::cursors::set(&self.id, super::cursors::from_cef(*type_.as_ref()))).unwrap_or(false) {
+                super::repaint_requested();
+            }
+            1
+        }
+    }
+}
+
+cef::wrap_download_handler! {
+    struct ViewDownload {
+        id: String,
+    }
+    impl DownloadHandler {
+        /// Скачивание разрешено любым ссылкам и кнопкам страницы.
+        fn can_download(
+            &self,
+            _browser: Option<&mut Browser>,
+            _url: Option<&CefString>,
+            _request_method: Option<&CefString>,
+        ) -> ::std::os::raw::c_int {
+            1
+        }
+
+        /// Старт скачивания: системный диалог «Сохранить как» показывает сам
+        /// CEF (`show_dialog = 1`); путь не навязываем — выберет пользователь.
+        fn on_before_download(
+            &self,
+            _browser: Option<&mut Browser>,
+            _item: Option<&mut DownloadItem>,
+            _suggested_name: Option<&CefString>,
+            callback: Option<&mut BeforeDownloadCallback>,
+        ) -> ::std::os::raw::c_int {
+            if let Some(cb) = callback {
+                cb.cont(None, 1);
+            }
+            1
+        }
+    }
+}
+
+cef::wrap_request_handler! {
+    struct ViewRequests {
+        id: String,
+        incarnation: u64,
+    }
+    impl RequestHandler {
+        /// Renderer этого вью умер (падение, OOM, убит системой).
+        ///
+        /// Сам ребёнок в этот момент записать о себе уже ничего не может —
+        /// пишем МЫ, и в тот же `crash.log`, что и его перехватчик. Без этого
+        /// у человека оставалась только системная модалка «KaminIDE has
+        /// stopped working» при живой оболочке (скрин с рабочей машины).
+        ///
+        /// И сразу лечим: страница после смерти renderer'а мертва навсегда,
+        /// пока её не перезагрузить — иначе панель просто застывает.
+        fn on_render_process_terminated(
+            &self,
+            browser: Option<&mut Browser>,
+            status: TerminationStatus,
+            error_code: ::std::os::raw::c_int,
+            error_string: Option<&CefString>,
+        ) {
+            // Не пишем error_string: Chromium может вернуть URL/путь. Для
+            // incident trail достаточно allowlisted status + opaque view ref.
+            let _ = error_string;
+            let status = format!("{:?}", *status.as_ref());
+            kamin_crash::note_renderer_termination(&self.id, &status, error_code);
+            super::diag::renderer_died();
+            let _ = browser;
+            super::browsers::failed(&self.id, self.incarnation);
+            super::repaint_requested();
+        }
+    }
+}
+
+cef::wrap_life_span_handler! {
+    struct ViewLife {
+        id: String,
+        incarnation: u64,
+    }
+    impl LifeSpanHandler {
+        /// Браузер готов — только ЗДЕСЬ мы получаем на него ссылку: создание
+        /// асинхронное, потому что синхронное разрешено лишь с потока CEF.
+        fn on_after_created(&self, browser: Option<&mut Browser>) {
+            let Some(browser) = browser else { return };
+            super::process::exit::opened();
+            let result = super::browsers::created(&self.id, self.incarnation, browser.clone());
+            let Some(host) = browser.host() else { return };
+            match result {
+                Err(_) => host.close_browser(1),
+                Ok(pending) => {
+                    host.was_hidden(super::visibility::hidden_flag(&self.id));
+                    if pending { host.notify_screen_info_changed(); host.was_resized(); }
+                }
+            }
+
+        }
+
+        /// CEF закрыл браузер: выход ждёт последнего (INC-2026-0122).
+        fn on_before_close(&self, _browser: Option<&mut Browser>) {
+            super::process::exit::closed();
+        }
+    }
+}
+
+pub(super) fn create(id: &str, incarnation: u64) -> Client {
+    ViewClient::new(
+        super::render_handler::ViewRender::new(id.into(), incarnation),
+        ViewLife::new(id.into(), incarnation),
+        ViewDisplay::new(id.into(), incarnation),
+        ViewDownload::new(id.into()),
+        super::context_menu::ViewContextMenu::new(id.into()),
+        ViewRequests::new(id.into(), incarnation),
+    )
+}

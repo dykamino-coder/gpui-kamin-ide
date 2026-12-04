@@ -79,6 +79,9 @@ pub fn start_pump(cx: &mut gpui::App) {
             // `web::deliver`): eval на каждую пачку заставлял страницу
             // перевёрстываться сотни раз в секунду.
             super::flush_pending_pulls();
+            if super::frames::cleanup_pending() {
+                super::wake_pump();
+            }
             // Без видеокарты половина кадра дисплея — цена, которую машина не
             // тянет: кадр окна растеризует процессор, и заказы копятся быстрее,
             // чем WARP их отрабатывает (`gpu_mode.rs`).

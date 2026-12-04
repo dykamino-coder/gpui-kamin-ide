@@ -1,0 +1,71 @@
+//! Автомат проверяется часами теста: поздние callbacks, бюджет и готовность без sleep.
+use super::*;
+
+#[test]
+fn host_audit_runtime_late_creation_and_same_backend_callbacks_are_obsolete() {
+    let mut runtime = Runtime::default();
+    let now = Instant::now();
+    let old = runtime.request("a", "owner", Some(1), false, now).unwrap();
+    runtime.suspend("a");
+    let new = runtime.request("a", "owner", Some(1), false, now).unwrap();
+    assert_eq!(runtime.created("a", old, 11, now), Err(11));
+    assert!(!runtime.current("a", old));
+    assert!(runtime.created("a", new, 22, now).is_ok());
+    runtime.proof("a", old, true, true, now);
+    assert_eq!(runtime.entries["a"].phase, Phase::Loading);
+}
+
+#[test]
+fn host_audit_runtime_requested_timeout_and_crashes_share_finite_local_budget() {
+    let mut r = Runtime::default();
+    let mut now = Instant::now();
+    let neighbor = r.request("b", "b-owner", Some(1), false, now).unwrap();
+    r.created("b", neighbor, 2, now).unwrap();
+    r.proof("b", neighbor, true, true, now);
+    for attempt in 0..3 {
+        let token = r.request("a", "a-owner", Some(1), false, now).unwrap();
+        now += DEADLINE;
+        assert!(r.overdue(now).contains(&("a".into(), token)));
+        r.failure("a", token, now);
+        assert_eq!(
+            r.entries["a"].phase,
+            if attempt < 2 {
+                Phase::Retry
+            } else {
+                Phase::Failed
+            }
+        );
+        assert!(r.request("a", "a-owner", Some(1), false, now).is_none());
+        now += Duration::from_secs(3);
+    }
+    assert!(r.request("a", "a-owner", Some(1), false, now).is_none());
+    assert_eq!(r.entries["b"].phase, Phase::Ready);
+    assert!(r.entries["b"].accelerated);
+    assert_eq!(r.entries["b"].browser, Some(2));
+}
+
+#[test]
+fn host_audit_runtime_html_is_not_readiness_and_initial_revision_is_consumed() {
+    let mut r = Runtime::default();
+    let now = Instant::now();
+    let token = r.request("a", "owner", Some(7), false, now).unwrap();
+    r.created("a", token, (), now).unwrap();
+    assert!(!r.changed("a", Some(7), now));
+    r.proof("a", token, true, false, now);
+    assert_eq!(r.entries["a"].phase, Phase::Loading);
+    assert_eq!(r.overdue(now + DEADLINE), vec![("a".into(), token)]);
+    r.proof("a", token, false, true, now);
+    assert_eq!(r.entries["a"].phase, Phase::Ready);
+    assert!(r.changed("a", Some(8), now));
+    assert_eq!(r.entries["a"].phase, Phase::Loading);
+}
+
+#[test]
+fn host_audit_early_proofs_are_preserved_when_create_callback_arrives() {
+    let mut r = Runtime::default();
+    let now = Instant::now();
+    let token = r.request("early", "owner", Some(1), false, now).unwrap();
+    r.proof("early", token, true, true, now);
+    r.created("early", token, (), now).unwrap();
+    assert_eq!(r.entries["early"].phase, Phase::Ready);
+}

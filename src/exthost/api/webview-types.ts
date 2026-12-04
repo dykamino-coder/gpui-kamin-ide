@@ -1,7 +1,7 @@
 // Shared contracts for the webview registry and its lifecycle owners.
 import type { URI } from "vscode-uri"
 
-export type Broadcast = (channel: string, payload: unknown) => void
+export type Broadcast = (channel: string, payload: unknown) => boolean | void
 
 /** `webview.options` slice (d.ts WebviewOptions). */
 export interface WebviewOptions {
@@ -24,8 +24,9 @@ export type CreateWebviewOptions = WebviewPanelOptions & WebviewOptions
 /** Registry-facing controls for one live panel — how inbound renderer events
  *  reach the extension-facing emitters. */
 export interface PanelControls {
+  owner?: string
   receiveMessage: (msg: unknown) => void
-  setViewState: (active: boolean, visible: boolean) => void
+  setViewState: (active: boolean, visible: boolean, column?: number) => void
   fireDispose: () => void
   /** Host-initiated close (e.g. owning extension disabled): disposes the panel
    *  AND broadcasts the dispose so the renderer drops the tab. Views omit it. */

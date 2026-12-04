@@ -87,7 +87,11 @@ pub(crate) fn is_visible(id: &str) -> bool {
 /// учитывается: такой браузер не записан в усыплённые, и разворот окна его бы
 /// не разбудил.
 pub(crate) fn hidden_flag(id: &str) -> ::std::os::raw::c_int {
-    if is_visible(id) { 0 } else { 1 }
+    if is_visible(id) || crate::host::webview_page::retained(id) {
+        0
+    } else {
+        1
+    }
 }
 
 /// Окно свернули или развернули (`WindowVisibility` GPUI).
@@ -136,8 +140,12 @@ pub(crate) fn sleep_hidden() {
         if views.visible.contains(&id) || !views.asleep.insert(id.clone()) {
             continue;
         }
-        set_hidden(&id, true);
-        notify_view_state(&id, false);
+        if !crate::host::webview_page::retained(&id) {
+            set_hidden(&id, true);
+        }
+        if crate::host::webview_page::editor_owner(&id).is_none() {
+            notify_view_state(&id, false);
+        }
     }
 }
 
@@ -160,7 +168,9 @@ fn wake(views: &mut Views, appeared: Vec<String>) {
         } else if views.asleep.remove(&id) {
             set_hidden(&id, false);
         }
-        notify_view_state(&id, true);
+        if crate::host::webview_page::editor_owner(&id).is_none() {
+            notify_view_state(&id, true);
+        }
     }
 }
 

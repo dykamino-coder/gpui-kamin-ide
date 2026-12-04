@@ -21,6 +21,9 @@ impl RootView {
                 self.pending_html.insert(view_id, html);
             }
             ShellEvent::Term(TermEvent::WebviewForgotten(id)) => {
+                let view = crate::host::webview_owner::view_id(&id);
+                crate::web::dispose_owner(&view, &id);
+                crate::host::webview_page::forget(&id);
                 crate::ui::chat_webview::drop_html(&id);
                 self.pending_html.remove(&id);
                 self.webviews_alive.remove(&id);

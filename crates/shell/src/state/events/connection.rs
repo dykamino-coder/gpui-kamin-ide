@@ -71,7 +71,18 @@ impl RootView {
             ShellEvent::HostEvent(channel, _) if channel == "kamin:exthost:respawned" => {
                 self.reseed_exthost_documents(cx);
             }
-            ShellEvent::HostEvent(_, _) => {} // маршрутизация в сторы — след. фазы
+            ShellEvent::HostEvent(channel, value) => {
+                self.ed.panels.apply(&channel, &value);
+                if matches!(
+                    channel.as_str(),
+                    "kamin:webview:create" | "kamin:webview:reveal"
+                ) {
+                    self.ed.show_file_tabs = false;
+                    self.layout.file_panel_visible = true;
+                    self.layout.file_panel_mode = "editor".into();
+                }
+                cx.notify();
+            }
             // Сюда диспетчер чужого не пришлёт
             _ => {}
         }

@@ -6,9 +6,9 @@ use crate::host::events::CzEvent;
 use serde_json::Value;
 use smol::channel::Sender;
 
-use crate::host::connect::{KNOWN_WEBVIEWS, dynamic_webviews, request_view, webview_known};
+use crate::host::connect::{KNOWN_WEBVIEWS, dynamic_webviews, request_view};
 use crate::host::status::request_status;
-use crate::host_link::{ShellEvent, client, t0, view_resolution};
+use crate::host_link::{ShellEvent, client, view_resolution};
 
 /// Имя параметра `on_event_tx` сохранено из замыкания: тела веток
 /// перенесены дословно. `true` — канал обработан здесь.
@@ -78,77 +78,26 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
                 }
             });
         }
-        // Сообщения расширения к вебвью: батч {ids,msg} → доставка per-id.
-        // Доставляем ПРЯМО ОТСЮДА (WS-поток) в CEF, минуя main loop: раньше
-        // каждый пост шёл событием через UI-очередь, и лавина pty-output от
-        // прогретого пула сессий (тысячи событий) задерживала tab:switched на
-        // ДЕСЯТКИ СЕКУНД — «переключение не работает». RootView для доставки
-        // не нужен (web::deliver потокобезопасен: outbox + post_task CEF).
-        "kamin:webview:post" => {
-            use std::collections::HashMap as Hm;
-            let mut per_view: Hm<String, Vec<Value>> = Hm::new();
-            if let Some(batch) = payload.get("batch").and_then(Value::as_array) {
-                for group in batch {
-                    let Some(msg) = group.get("msg") else {
-                        continue;
-                    };
-                    if let Some(ids) = group.get("ids").and_then(Value::as_array) {
-                        for id in ids.iter().filter_map(Value::as_str) {
-                            if let Some(owner) = group
-                                .get("owners")
-                                .and_then(|owners| owners.get(id))
-                                .and_then(Value::as_str)
-                                && (!crate::host::webview_owner::active(owner)
-                                    || crate::host::webview_owner::view_id(owner) != id)
-                            {
-                                continue;
-                            }
-                            if webview_known(id) {
-                                per_view.entry(id.into()).or_default().push(msg.clone());
-                            } else {
-                                // Диагностика молчаливых потерь: id вне реестра =
-                                // вью не получит НИЧЕГО (класс «панель агентов
-                                // пустая»). Один warn на id за жизнь процесса.
-                                warn_unknown_view_once(id);
-                            }
-                        }
-                    }
-                }
-            }
-            // Каждое вью — включая contributed Customize-страницы — живёт под
-            // СВОИМ id (czShared-контейнер упразднён: без имени раздела в
-            // pathname бандл не мог выбрать секцию).
-            for (id, msgs) in per_view {
-                if let Ok(json) = serde_json::to_string(&msgs) {
-                    if json.contains("tab:switched") {
-                        eprintln!(
-                            "[wv:deliver] {id} tab:switched t+{:.2}s",
-                            t0().elapsed().as_secs_f32()
-                        );
-                    }
-                    if crate::web::enabled() {
-                        crate::web::deliver(&id, json);
-                    }
-                }
+        channel if crate::host::webview_editor::handle(on_event_tx, channel, payload) => {}
+        "kamin:webviewView:options" => {
+            if let Some(owner) = crate::host::webview_owner::identity(payload, true) {
+                let roots = payload["roots"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .map(String::from)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                crate::host::webview_page::grant(&owner, roots);
             }
         }
+        "kamin:webview:post" => crate::host::webview_delivery::route(payload),
         // Тост от хоста (showInformationMessage/…)
         _ => return false,
     }
     true
-}
-
-/// Один warn на неизвестный вебвью-id за жизнь процесса: сообщения таким вью
-/// молча выбрасываются (`webview_known`), и класс багов «панель пустая»
-/// иначе не оставляет никакого следа в логе.
-fn warn_unknown_view_once(id: &str) {
-    use std::collections::HashSet;
-    use std::sync::{Mutex, OnceLock};
-    static SEEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    let seen = SEEN.get_or_init(Default::default);
-    if seen.lock().unwrap().insert(id.to_string()) {
-        eprintln!("[wv:drop] сообщения вью {id} отброшены: id вне реестра webview_known");
-    }
 }
 
 #[cfg(test)]

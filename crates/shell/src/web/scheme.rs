@@ -25,6 +25,11 @@ pub(crate) fn register() {
         Some(&"kamin.localhost".into()),
         Some(&mut factory),
     );
+    register_scheme_handler_factory(
+        Some(&"http".into()),
+        Some(&"kaminwebview.localhost".into()),
+        Some(&mut factory),
+    );
     if ok != 1 {
         println!("[cef] обработчик kamin.localhost не зарегистрирован");
     }
@@ -69,17 +74,31 @@ fn reply(mime: &str, body: Vec<u8>) -> Option<ResourceHandler> {
     ));
     let stream = stream_reader_create_for_handler(Some(&mut handler))?;
     Some(
-        cef::wrapper::stream_resource_handler::StreamResourceHandler::new_with_stream(
+        cef::wrapper::stream_resource_handler::StreamResourceHandler::new(
+            200,
+            "OK".into(),
             mime.to_string(),
-            stream,
+            Some(resource_headers()),
+            Some(stream),
         ),
     )
+}
+
+/// Only the private page origin can read resources; browser identity is checked first.
+fn resource_headers() -> CefStringMultimap {
+    let mut headers = CefStringMultimap::new();
+    headers.append("Access-Control-Allow-Origin", "http://kamin.localhost");
+    headers.append("X-Content-Type-Options", "nosniff");
+    headers
 }
 
 /// Собрать тело POST-запроса.
 fn post_body(request: &Request) -> Option<String> {
     let data = request.post_data()?;
     let count = data.element_count();
+    if count > 512 {
+        return None;
+    }
     let mut elements: Vec<Option<PostDataElement>> = vec![None; count];
     data.elements(Some(&mut elements));
     let mut out = Vec::new();
@@ -87,6 +106,9 @@ fn post_body(request: &Request) -> Option<String> {
         let size = element.bytes_count();
         if size == 0 {
             continue;
+        }
+        if size > crate::host::webview_inbound::MAX_BODY.saturating_sub(out.len()) {
+            return None;
         }
         let mut buf = vec![0u8; size];
         let got = element.bytes(size, buf.as_mut_ptr());
@@ -101,26 +123,38 @@ wrap_scheme_handler_factory! {
     impl SchemeHandlerFactory {
         fn create(
             &self,
-            _browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
             _scheme_name: Option<&CefStringUtf16>,
             request: Option<&mut Request>,
         ) -> Option<ResourceHandler> {
             let request = request?;
             let url = CefStringUtf16::from(&request.url()).to_string();
-            // Путь без хоста; id вью — единственный сегмент (`/{view_id}`),
-            // как в `stage_html`.
-            let path = url.split_once("kamin.localhost/").map(|(_, p)| p).unwrap_or_default();
-            let path = path.split('?').next().unwrap_or_default();
-            // Всё накопленное для вью: `/__pull/{вью}`.
-            if let Some(view_id) = path.strip_prefix("__pull/") {
-                let body = super::outbox::take_all(view_id);
-                return reply("application/json", body.into_bytes());
+            let (current, owner, incarnation)=super::browsers::request_view(browser?)?;
+            let frame=frame?;
+            let (authority, rest)=url.strip_prefix("http://")?.split_once('/')?;
+            let (path,query)=rest.split_once('?').unwrap_or((rest,""));
+            if authority=="kaminwebview.localhost" {
+                let resource=path.strip_prefix("__resource/")?;
+                let (id,encoded)=resource.split_once('/')?;
+                if id!=current { return None; }
+                let (mime,bytes)=super::resources::load(&owner,&format!("/{encoded}"))?;
+                let (mime,bytes)=super::browsers::publish(&current,incarnation,|| (mime,bytes))?;
+                return reply(mime,bytes);
+            }
+            if authority!="kamin.localhost" { return None; }
+            if let Some(view_id)=path.strip_prefix("__pull/") {
+                let document=query.strip_prefix("document=")?.parse::<u64>().ok()?;
+                if view_id!=current || frame.is_main()!=1 || !crate::host::webview_state::accepts_document(view_id,document) { return None; }
+                return reply("application/json",super::outbox::take_all(view_id).into_bytes());
             }
             match path {
                 // Сообщение страницы расширению.
                 "__ipc" => {
-                    let accepted = post_body(request).is_some_and(crate::ui::chat_webview::handle_inbound);
+                    let accepted = frame.is_main()==1 && post_body(request).is_some_and(|body| {
+                        let valid=serde_json::from_str::<serde_json::Value>(&body).ok().is_some_and(|v|v["__view"].as_str()==Some(current.as_str()));
+                        valid && crate::ui::chat_webview::handle_inbound(body)
+                    });
                     reply("text/plain", if accepted { b"ok".to_vec() } else { b"rejected".to_vec() })
                 }
                 // Ответ страницы на probe `wveval` (только сборка с probe).
@@ -134,7 +168,8 @@ wrap_scheme_handler_factory! {
                 // Своего значка у наших страниц нет — отдаём прозрачную точку,
                 // иначе браузер каждый раз пишет в лог «страницы нет».
                 "favicon.ico" => reply("image/gif", TRANSPARENT_DOT.to_vec()),
-                view_id => html_reply(view_id, request.resource_type()),
+                view_id if view_id==current => html_reply(view_id, request.resource_type()),
+                _ => None,
             }
         }
     }

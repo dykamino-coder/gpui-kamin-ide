@@ -22,6 +22,7 @@ const idOf = (n: number): string => `webview-${String(n)}`
 
 export class Webviews {
   private seq = 0
+  private readonly lifetime = randomUUID()
   private readonly panels = new Map<string, PanelControls>()
   // B7b: registered `registerWebviewViewProvider` providers + the ids already
   // resolved (so a re-show doesn't re-run resolve).
@@ -81,6 +82,7 @@ export class Webviews {
     this.viewStates.flush()
     this.workspace.dispose()
     this.restoration.replace([])
+    for (const id of [...this.activeViews.keys(), ...this.panelMeta.keys()]) this.posts.purge(id)
   }
 
   flushState(): boolean { return this.viewStates.flush() }
@@ -131,7 +133,7 @@ export class Webviews {
     this.posts.broadcastAfterPosts("kamin:webviewView:identity", identity)
     if (this.resolvedViews.has(stateKey)) {
       const c = this.resolvedHtml.get(stateKey) // provider won't re-run → re-send cached html so a reloaded view isn't blank
-      if (c) this.posts.broadcastAfterPosts("kamin:webviewView:html", { ...identity, html: c.html, revision: c.revision, localResourceRoots: c.roots })
+      if (c) this.posts.broadcastAfterPosts("kamin:webviewView:html", { ...identity, html: c.html, revision: c.revision, document: `${identity.generation}:${c.revision}`, localResourceRoots: c.roots })
       return
     }
     this.resolvedViews.add(stateKey)
@@ -141,25 +143,33 @@ export class Webviews {
     const isCurrent = (): boolean => !disposed && this.workspace.active() && this.workspace.project() === identity.project && this.viewProviders.get(viewId) === registration && this.activeViews.get(viewId) === stateKey && this.resolvedViews.has(stateKey)
     const broadcast = this.posts.broadcastAfterPosts.bind(this.posts) // ordered vs queued posts
     const enqueuePost = this.posts.enqueue.bind(this.posts)
-    const roots = resolveRoots(undefined, registration.extensionRoot, this.workspace.roots())
+    let roots = resolveRoots(undefined, registration.extensionRoot, this.workspace.roots())
     const recv = new EventEmitter<unknown>()
     const onDispose = new EventEmitter<void>()
     const onVisibility = new EventEmitter<void>()
     const state = { html: "", visible: this.mountedViews.get(viewId) ?? true, revision: 0 }
+    const thisWorkspaceRoots = (): readonly string[] => this.workspace.roots()
+    let viewOptions: WebviewOptions = { localResourceRoots: roots.uris }
     const webview = {
-      options: { localResourceRoots: roots.uris } as WebviewOptions,
+      get options(): WebviewOptions { return viewOptions },
+      set options(value: WebviewOptions) {
+        if (!isCurrent()) return
+        viewOptions = { ...value }
+        roots = resolveRoots(value.localResourceRoots, registration.extensionRoot, thisWorkspaceRoots())
+        broadcast("kamin:webviewView:options", { ...identity, localResourceRoots: roots.fsPaths })
+      },
       get html(): string { return state.html },
       set html(v: string) {
         if (!isCurrent()) return
         state.html = v
         const revision = ++state.revision
         resolvedHtml.set(stateKey, { html: v, roots: roots.fsPaths, revision })
-        broadcast("kamin:webviewView:html", { ...identity, html: v, revision, localResourceRoots: roots.fsPaths })
+        broadcast("kamin:webviewView:html", { ...identity, html: v, revision, localResourceRoots: roots.fsPaths, document: `${identity.generation}:${revision}` })
       },
       // d.ts (twice): "You cannot send messages to a hidden webview, even with
       // retainContextWhenHidden enabled" — so a hidden VIEW always refuses.
       postMessage: (msg: unknown): Promise<boolean> =>
-        isCurrent() && state.visible ? enqueuePost(viewId, msg, stateKey) : Promise.resolve(false),
+        isCurrent() && state.visible ? enqueuePost(viewId, msg, stateKey, `${identity.generation}:${state.revision}`) : Promise.resolve(false),
       onDidReceiveMessage: recv.event,
       asWebviewUri: asWebviewUriFor(viewId),
       cspSource: WEBVIEW_CSP_SOURCE,
@@ -200,6 +210,7 @@ export class Webviews {
 
   createPanel(viewType: string, title: string, showOptions: unknown, options: CreateWebviewOptions, extensionRoot?: string, restoreState?: unknown, ownerExtId?: string) {
     const id = idOf(++this.seq)
+    const owner = JSON.stringify(["editor", ownerExtId ?? "", this.lifetime, id, true])
     // Capture so the panel's closures never depend on `this`. `broadcast` is the
     // ORDERED wrapper: html/title/reveal/dispose must not overtake queued posts.
     const broadcast = this.posts.broadcastAfterPosts.bind(this.posts)
@@ -213,17 +224,25 @@ export class Webviews {
       if (meta) { Object.assign(meta, patch); this.persist() }
     }
     const dropMeta = (): void => { this.panelMeta.delete(id); this.panelOwner.delete(id); this.panelProviders.delete(id); this.persist() }
-    const roots = resolveRoots(options.localResourceRoots, extensionRoot, this.workspace.roots())
+    let roots = resolveRoots(options.localResourceRoots, extensionRoot, this.workspace.roots())
     const recv = new EventEmitter<unknown>()
     const onDispose = new EventEmitter<void>()
     const onViewState = new EventEmitter<unknown>()
-    const state = { html: "", title, active: true, visible: true, disposed: !this.workspace.active(), viewColumn: viewColumnOf(showOptions) }
+    const state = { html: "", title, revision: 0, active: true, visible: true, disposed: !this.workspace.active(), viewColumn: viewColumnOf(showOptions) }
     const { webviewOptions, panelOptions } = splitCreateOptions(options, roots.uris)
 
+    const workspaceRoots = (): readonly string[] => this.workspace.roots()
+    let effectiveOptions = webviewOptions
     const webview = {
-      options: webviewOptions,
+      get options(): WebviewOptions { return effectiveOptions },
+      set options(value: WebviewOptions) {
+        if (state.disposed) return
+        effectiveOptions = { ...value }
+        roots = resolveRoots(value.localResourceRoots, extensionRoot, workspaceRoots())
+        broadcast("kamin:webview:options", { id, owner, localResourceRoots: roots.fsPaths })
+      },
       get html(): string { return state.html },
-      set html(v: string) { if (state.disposed) return; state.html = v; broadcast("kamin:webview:html", { id, html: v }) },
+      set html(v: string) { if (state.disposed) return; state.html = v; broadcast("kamin:webview:html", { id, owner, document: `${owner}:${++state.revision}`, html: v, localResourceRoots: roots.fsPaths }) },
       postMessage: (msg: unknown): Promise<boolean> => {
         // false when the panel can't receive (disposed, or hidden with no
         // retainContextWhenHidden — its iframe is unmounted). A RETAINED hidden
@@ -233,7 +252,7 @@ export class Webviews {
         // We follow the postMessage doc, which is what real VS Code does and
         // what retaining is FOR. Views differ (no retained DOM) and refuse.
         if (state.disposed || (!state.visible && !panelOptions.retainContextWhenHidden)) return Promise.resolve(false)
-        return enqueuePost(id, msg)
+        return enqueuePost(id, msg, owner, `${owner}:${state.revision}`)
       },
       onDidReceiveMessage: recv.event,
       asWebviewUri: asWebviewUriFor(id),
@@ -245,7 +264,7 @@ export class Webviews {
       state.disposed = true
       this.panels.delete(id)
       dropMeta()
-      broadcast("kamin:webview:dispose", { id })
+      broadcast("kamin:webview:dispose", { id, owner })
       onDispose.fire()
     }
 
@@ -253,7 +272,7 @@ export class Webviews {
       webview,
       viewType,
       get title(): string { return state.title },
-      set title(v: string) { if (state.disposed) return; state.title = v; updateMeta({ title: v }); broadcast("kamin:webview:title", { id, title: v }) },
+      set title(v: string) { if (state.disposed) return; state.title = v; updateMeta({ title: v }); broadcast("kamin:webview:title", { id, owner, title: v }) },
       iconPath: undefined as unknown,
       options: panelOptions,
       get viewColumn(): number { return state.viewColumn },
@@ -264,17 +283,19 @@ export class Webviews {
       reveal: (viewColumn?: number, preserveFocus?: boolean): void => {
         if (state.disposed) return
         if (typeof viewColumn === "number") state.viewColumn = viewColumn
-        broadcast("kamin:webview:reveal", { id, viewColumn: state.viewColumn, preserveFocus: preserveFocus ?? false })
+        broadcast("kamin:webview:reveal", { id, owner, viewColumn: state.viewColumn, preserveFocus: preserveFocus ?? false })
       },
       dispose,
     }
 
     if (state.disposed) { this.panelProviders.delete(id); this.panelOwner.delete(id); return panel }
     this.panels.set(id, {
+      owner,
       receiveMessage: (msg) => { recv.fire(msg) },
       hostDispose: dispose,
-      setViewState: (active, visible) => {
-        if (active === state.active && visible === state.visible) return
+      setViewState: (active, visible, column) => {
+        if (active === state.active && visible === state.visible && (column === undefined || column === state.viewColumn)) return
+        if (column !== undefined) state.viewColumn = column
         state.active = active; state.visible = visible
         onViewState.fire({ webviewPanel: panel })
       },
@@ -295,6 +316,8 @@ export class Webviews {
     // forward to the Rust resource handler, plus retainContextWhenHidden (B7c-2c).
     broadcast("kamin:webview:create", {
       id, viewType, title, ownerExtId, // ownerExtId → tab icon (renderer)
+      owner, provider: extensionRoot ?? "anonymous", kind: "editor", viewColumn: state.viewColumn,
+      preserveFocus: typeof showOptions === "object" && showOptions !== null && "preserveFocus" in showOptions && showOptions.preserveFocus === true,
       localResourceRoots: roots.fsPaths,
       retainContextWhenHidden: panelOptions.retainContextWhenHidden ?? false,
       // Seed getState across a cross-restart restore (undefined for fresh panels).
@@ -306,11 +329,16 @@ export class Webviews {
 
   /** A message the renderer relayed from the iframe → the panel's emitter. */
   deliverMessage(id: string, msg: unknown, owner?: string): void {
+    if (msg && typeof msg === "object" && "__kaminAck" in msg && msg.__kaminAck === true) {
+      const ack = msg as unknown as { owner: string; document: string; sequence: number; accepted: boolean }
+      if (owner === ack.owner && typeof ack.document === "string" && Number.isSafeInteger(ack.sequence)) this.posts.acknowledge(id, ack, ack.accepted === true)
+      return
+    }
     deliverOwnedMessage(this.messageOwner(), id, msg, owner)
   }
   private messageOwner() { return { workspace: this.workspace, active: this.activeViews, views: this.viewProviders, panels: this.panels, early: this.early } }
   /** The renderer reported the panel's active/visible state changed. */
-  updateViewState(id: string, active: boolean, visible: boolean): void { this.panels.get(this.activeViews.get(id) ?? id)?.setViewState(active, visible) }
+  updateViewState(id: string, active: boolean, visible: boolean, column?: number): void { this.panels.get(this.activeViews.get(id) ?? id)?.setViewState(active, visible, column) }
   /** The user closed the panel's tab in the renderer. */
   disposeFromRenderer(id: string): void { disposeMountedMessage(this.messageOwner(), this.mountedViews, id) }
 

@@ -50,14 +50,14 @@ impl ViewResolution {
 
     pub(crate) fn reset(&mut self) {
         #[cfg(test)]
-        super::workspace_test_trace::record(format_args!("reset requested={:?}", self.requested));
+        trace(format_args!("reset requested={:?}", self.requested));
         self.requested.clear();
         self.html.clear();
     }
 
     pub(crate) fn forget(&mut self, id: &str) {
         #[cfg(test)]
-        super::workspace_test_trace::record(format_args!(
+        trace(format_args!(
             "forget {id} claim={:?}",
             self.requested.get(id)
         ));
@@ -67,7 +67,7 @@ impl ViewResolution {
 
     fn claim(&mut self, id: &str) -> Option<u64> {
         #[cfg(test)]
-        super::workspace_test_trace::record(format_args!(
+        trace(format_args!(
             "claim {id} previous={:?} next={}",
             self.requested.get(id),
             self.next_claim + 1
@@ -82,7 +82,7 @@ impl ViewResolution {
 
     fn finish(&mut self, id: &str, claim: u64, result: Result<(), String>) {
         #[cfg(test)]
-        super::workspace_test_trace::record(format_args!(
+        trace(format_args!(
             "finish {id} attempt={claim} result={result:?} current={:?} html={}",
             self.requested.get(id),
             self.html.contains_key(id)
@@ -102,7 +102,7 @@ impl ViewResolution {
 
     pub(crate) fn accept_shared(&mut self, id: &str, html: Arc<str>) -> bool {
         #[cfg(test)]
-        super::workspace_test_trace::record(format_args!(
+        trace(format_args!(
             "accept_html {id} previous_claim={:?} bytes={}",
             self.requested.get(id),
             html.len()
@@ -211,4 +211,9 @@ mod tests {
         state.reset();
         assert!(state.accept_html("chat", "changed"));
     }
+}
+
+#[cfg(test)]
+fn trace(event: std::fmt::Arguments<'_>) {
+    super::workspace_test_trace::record(event);
 }

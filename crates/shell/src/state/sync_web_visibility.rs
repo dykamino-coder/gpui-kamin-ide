@@ -39,13 +39,34 @@ impl RootView {
                 }
             })
             .collect::<Vec<_>>();
-        let (visible, retained) = self.webview_slots.collect(
+        let (mut visible, mut retained) = self.webview_slots.collect(
             &layout,
             self.cz.customize_open,
             slots,
             self.layout.file_panel_mode == "web",
             self.cz.customize_contrib.clone(),
         );
+        let shown = layout.file && self.layout.file_panel_mode != "web" && !self.ed.show_file_tabs;
+        for (id, active, is_visible) in self.ed.panels.states(shown) {
+            if is_visible {
+                visible.push(id.clone());
+            }
+            if self.ed.panels.tabs.iter().any(|p| p.id == id && p.retained) {
+                retained.push(id.clone());
+            }
+            crate::host::webview_editor::view_state(
+                &id,
+                active,
+                is_visible,
+                self.ed
+                    .panels
+                    .tabs
+                    .iter()
+                    .find(|p| p.id == id)
+                    .unwrap()
+                    .column,
+            );
+        }
         crate::web::mark_visible(visible, retained);
     }
 }

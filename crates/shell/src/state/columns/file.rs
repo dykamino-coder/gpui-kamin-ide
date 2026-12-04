@@ -35,6 +35,7 @@ impl RootView {
             } else {
                 self.file_top_tree(window, cx, p)
             };
+            let top_content = self.editor_panels_content(top_content, cx, p);
             // Верхняя карта: modeHeader (justify-end, pad 6/8/0) + контент.
             // Внешний drop файла (из Explorer) → открыть в редакторе.
             let top_card = div()

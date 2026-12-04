@@ -50,11 +50,17 @@ describe("INC-2026-0055: пост получает исход даже при о
     await expect(Promise.all(all.map((p) => settledWithin(p)))).resolves.toEqual([false, false, false])
   })
 
-  it("успешное вещание по-прежнему завершает пост доставленным", async () => {
-    // Сторож: исход `false` не должен появиться на здоровом пути.
-    const bc: Broadcast = () => undefined
-    const panel = new Webviews(bc).createPanel("v", "t", 1, {})
-
+  it("успешное вещание ждёт подтверждения показанного документа", async () => {
+    let wv: Webviews
+    const bc: Broadcast = (channel, payload) => {
+      if (channel !== "kamin:webview:post") return
+      const frame = payload as { batch: { targets: Record<string, { owner: string; document: string; sequence: number }> }[] }
+      for (const item of frame.batch) for (const [id, target] of Object.entries(item.targets)) {
+        queueMicrotask(() => wv.deliverMessage(id, { __kaminAck: true, ...target, accepted: true }, target.owner))
+      }
+    }
+    wv = new Webviews(bc)
+    const panel = wv.createPanel("v", "t", 1, {})
     await expect(settledWithin(panel.webview.postMessage({ ok: true }))).resolves.toBe(true)
   })
 

@@ -4,6 +4,7 @@
 //! элемента и отдаём CEF как есть — вью мы тоже завели в логическом размере,
 //! физический растр Chromium делает сам.
 
+use super::key_codes::{char_vk, windows_key_code};
 use cef::{ImplBrowser, ImplBrowserHost, MouseButtonType, MouseEvent};
 
 /// Модификаторы CEF (`cef_event_flags_t`), нужные для кликов и колеса.
@@ -59,9 +60,12 @@ fn button(b: gpui::MouseButton) -> Option<MouseButtonType> {
 type Job = Box<dyn FnOnce() + Send>;
 
 pub(crate) fn on_browser(id: &str, f: impl FnOnce(&cef::BrowserHost) + Send + 'static) {
+    let Some(token) = super::browsers::token(id) else {
+        return;
+    };
     let id = id.to_string();
     run_on_cef(move || {
-        if let Some(browser) = super::browsers::handle(&id)
+        if let Some(browser) = super::browsers::handle_current(&id, token)
             && let Some(host) = browser.host()
         {
             f(&host);
@@ -227,68 +231,6 @@ pub(crate) fn key(id: &str, keystroke: &gpui::Keystroke, up: bool) {
     {
         super::typed::send(id, ch, mods);
     }
-}
-
-/// Код Windows ПЕЧАТНОЙ клавиши по её символу: латиница и цифры — напрямую,
-/// остальное (кириллица, знаки) спрашиваем у раскладки `VkKeyScanW`.
-fn char_vk(text: &str) -> Option<i32> {
-    let ch = text.chars().next()?;
-    if text.chars().count() != 1 || ch.is_control() {
-        return None;
-    }
-    if ch.is_ascii_alphanumeric() {
-        return Some(ch.to_ascii_uppercase() as i32);
-    }
-    if ch == ' ' {
-        return Some(0x20);
-    }
-    #[cfg(windows)]
-    {
-        let mut buf = [0u16; 2];
-        let code = ch.encode_utf16(&mut buf)[0];
-        // SAFETY: чистый запрос к текущей раскладке, без побочных эффектов.
-        let scan = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::VkKeyScanW(code) };
-        if scan == -1 {
-            return None;
-        }
-        Some((scan & 0xFF) as i32)
-    }
-    #[cfg(not(windows))]
-    None
-}
-
-/// Коды Windows для клавиш, которые страница не получит символом.
-fn windows_key_code(key: &str) -> Option<i32> {
-    Some(match key {
-        "backspace" => 0x08,
-        "tab" => 0x09,
-        "enter" => 0x0D,
-        "escape" => 0x1B,
-        "space" => 0x20,
-        "pageup" => 0x21,
-        "pagedown" => 0x22,
-        "end" => 0x23,
-        "home" => 0x24,
-        "left" => 0x25,
-        "up" => 0x26,
-        "right" => 0x27,
-        "down" => 0x28,
-        "insert" => 0x2D,
-        "delete" => 0x2E,
-        "f1" => 0x70,
-        "f2" => 0x71,
-        "f3" => 0x72,
-        "f4" => 0x73,
-        "f5" => 0x74,
-        "f6" => 0x75,
-        "f7" => 0x76,
-        "f8" => 0x77,
-        "f9" => 0x78,
-        "f10" => 0x79,
-        "f11" => 0x7A,
-        "f12" => 0x7B,
-        _ => return None,
-    })
 }
 
 /// Фокус клавиатуры у вью.

@@ -60,12 +60,14 @@ describe("Webviews", () => {
   })
 
   it("delivers renderer messages to onDidReceiveMessage", () => {
-    const wv = new Webviews(vi.fn())
+    const bc = vi.fn()
+    const wv = new Webviews(bc)
     const panel = wv.createPanel("v", "t", 1, {})
+    const owner = bc.mock.calls.find(([channel]) => channel === "kamin:webview:create")![1].owner
     const id = FIRST_PANEL_ID
     const seen: unknown[] = []
     panel.webview.onDidReceiveMessage((m) => seen.push(m))
-    wv.deliverMessage(id, { hello: true })
+    wv.deliverMessage(id, { hello: true }, owner)
     expect(seen).toEqual([{ hello: true }])
   })
 

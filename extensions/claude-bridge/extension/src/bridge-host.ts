@@ -425,6 +425,7 @@ export class BridgeHost {
       dispose: () => {
         sub.dispose()
         this.webviews.delete(webview)
+        this.deliveryFailures?.delete(webview)
         this.invokeDiagnostics.detach(webview)
         // Drop the visibility/stale bookkeeping too: a torn-down view left
         // behind as "hidden" would otherwise keep accruing staleness forever.
@@ -448,6 +449,7 @@ export class BridgeHost {
   /** A tracked webview view's visibility changed; resync if this reveal has a
    *  recorded gap (see ResyncTracker.setVisible). */
   setWebviewVisible(webview: vscode.Webview, visible: boolean): void {
+    this.deliveryFailures?.delete(webview)
     this.invokeDiagnostics.setHidden(webview, !visible)
     if (visible) void this.flushDeferredReplies(webview)
     if (this.resync.setVisible(webview, visible)) this.onResyncNeeded?.()
@@ -509,6 +511,7 @@ export class BridgeHost {
       this.deferredReplies.forget(view)
     }
     this.webviews.clear()
+    this.deliveryFailures?.clear()
   }
 
   /** Public event fan-out — push a host→renderer event (e.g. editor-selection)
@@ -522,6 +525,32 @@ export class BridgeHost {
    *  of the conversation (the customize sections). Skipping the send avoids the
    *  per-panel structured-clone on the host thread; the webview side (role-gated
    *  useBridgeListeners) is the belt to this suspenders. */
+  // A refusal latches until successful delivery or a visibility transition. A failed
+  // resync must not recursively schedule another snapshot forever.
+  private deliveryFailures?: Set<vscode.Webview>
+  private resyncScheduled = false
+
+  private deliveryResult(view: vscode.Webview, resyncable: boolean, accepted: boolean): void {
+    if (!this.webviews.has(view)) return
+    const failed = this.deliveryFailures ??= new Set()
+    if (accepted) { failed.delete(view); return }
+    if (!resyncable) { console.warn('[bridge] one-shot webview delivery refused'); return }
+    this.resync.markStale(view)
+    if (failed.has(view)) return
+    failed.add(view)
+    if (this.resyncScheduled) return
+    this.resyncScheduled = true
+    queueMicrotask(() => {
+      this.resyncScheduled = false
+      let needed = false
+      for (const candidate of failed) {
+        if (this.webviews.has(candidate) && !this.resync.isHidden(candidate))
+          needed = this.resync.setVisible(candidate, true) || needed
+      }
+      if (needed) this.onResyncNeeded?.()
+    })
+  }
+
   private post(msg: Record<string, unknown>): void {
     const channel = typeof msg.channel === "string" ? msg.channel : ""
     const heavy = HEAVY_SESSION_CHANNELS.has(channel)
@@ -541,7 +570,12 @@ export class BridgeHost {
         if (resyncable) this.resync.markStale(wv)
         continue
       }
-      void wv.postMessage(msg)
+      try {
+        void Promise.resolve(wv.postMessage(msg)).then(
+          accepted => this.deliveryResult(wv, resyncable, accepted),
+          () => this.deliveryResult(wv, resyncable, false),
+        )
+      } catch { this.deliveryResult(wv, resyncable, false) }
     }
   }
 

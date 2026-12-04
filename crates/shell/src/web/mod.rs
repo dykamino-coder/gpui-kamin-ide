@@ -8,7 +8,13 @@
 mod acceptance;
 mod availability;
 mod blank_probe;
+mod browser_client;
+mod browser_size;
 mod browsers;
+mod lifecycle;
+pub use lifecycle::ensure_html_view;
+pub(crate) use lifecycle::reap_hidden;
+mod runtime;
 #[cfg(debug_assertions)]
 pub(crate) use acceptance::{acceptance_log, reset_fixture};
 pub(crate) use pump::rhythm as frame_rhythm;
@@ -33,13 +39,18 @@ mod diag_sink;
 pub(crate) mod diag_views;
 pub(crate) mod diag_why;
 mod drag;
+#[cfg(test)]
+mod drag_tests;
 mod element;
+mod element_paint;
+mod element_registry;
 mod focus;
 mod frame_size;
 mod frames;
 mod gpu_mode;
 mod gpu_texture;
 mod input;
+mod key_codes;
 #[cfg(feature = "probe")]
 pub(crate) use input::{
     click as probe_mouse_click, modifiers as probe_mouse_modifiers, mouse_move as probe_mouse_move,
@@ -53,12 +64,12 @@ mod outbox;
 mod page_frame;
 mod popup;
 mod process;
-mod profile;
 mod profile_gate;
 mod profile_probe;
 mod pump;
 mod relaunch;
 mod render_handler;
+mod resources;
 mod respawn;
 mod scheme;
 mod shared_texture;
@@ -196,9 +207,8 @@ pub(crate) fn probe_focus(id: &str) {
 /// SOFTWARE-режим CEF (RDP/WARP/нет GPU): браузеры создаются БЕЗ общих
 /// текстур — с `shared_texture_enabled=1` без GPU-композитинга CEF не шлёт
 /// кадры ВООБЩЕ (ни accelerated, ни on_paint; поймано стендом). Включается:
-/// детектом RDP-сессии на старте, форсом `KAMIN_CEF_FORCE_SW`, либо
-/// ватчдогом (`respawn.rs`), который тогда же пересоздаёт все живые браузеры
-/// на общих текстурах.
+/// детектом RDP-сессии на старте или форсом `KAMIN_CEF_FORCE_SW`.
+/// Ватчдог меняет профиль только отказавшего экземпляра, не соседних вью.
 static SW_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub(crate) fn sw_mode() -> bool {
@@ -240,69 +250,6 @@ pub fn take_repaint_request() -> bool {
     DIRTY.swap(false, Ordering::Relaxed)
 }
 
-/// Когда вью пропало из раскладки (для отсрочки выгрузки).
-static HIDDEN_AT: LazyLock<Mutex<std::collections::HashMap<String, std::time::Instant>>> =
-    LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
-
-/// Сколько скрытое вью живёт до выгрузки. Достаточно, чтобы щёлканье по тулам
-/// туда-обратно не убивало renderer, и мало, чтобы память возвращалась.
-const HIDDEN_TTL: std::time::Duration = std::time::Duration::from_secs(20);
-
-/// Чат никогда не выгружаем: его холодный подъём — самый дорогой (реплей
-/// всей переписки) и самый заметный («чат перезагрузился»). Память чата
-/// оправдана всегда — это главная поверхность приложения.
-const NEVER_REAP: &[&str] = &["claudeBridgeChat"];
-
-/// Выгрузить браузеры вью, скрытых дольше [`HIDDEN_TTL`]: их renderer-процессы
-/// держат десятки МБ на состояние, которое всё равно пересобирается при
-/// возврате (страница поднимается из HTML-стора и сама дозапрашивает данные —
-/// тот же путь, что при первом открытии). Зовётся раз в секунду из насоса.
-pub(crate) fn reap_hidden() {
-    let (visible, retained) = visibility::reap_sets();
-    let now = std::time::Instant::now();
-    for id in browsers::ids() {
-        if NEVER_REAP.contains(&id.as_str()) {
-            continue;
-        }
-        if visible.contains(&id) {
-            if let Ok(mut m) = HIDDEN_AT.lock() {
-                m.remove(&id);
-            }
-            continue;
-        }
-        if retained.contains(&id) {
-            continue;
-        }
-        let expired = {
-            let Ok(mut m) = HIDDEN_AT.lock() else {
-                continue;
-            };
-            now.duration_since(*m.entry(id.clone()).or_insert(now)) >= HIDDEN_TTL
-        };
-        if expired {
-            println!(
-                "[cef] вью {id} скрыт дольше {}s — выгружаю renderer",
-                HIDDEN_TTL.as_secs()
-            );
-            if let Ok(mut m) = HIDDEN_AT.lock() {
-                m.remove(&id);
-            }
-            // Renderer уходит — exthost обязан узнать, иначе копит посты и HTML
-            // для несуществующего iframe. Скрытым вью его уже уведомили
-            // (`visibility::sleep_hidden`), но выгрузка — отдельное событие:
-            // вью могло пропасть из раскладки минуя обычный путь.
-            visibility::notify_view_state(&id, false);
-            browsers::close(&id);
-            shared_texture::forget_view(&id);
-            copy_frame::forget_view(&id);
-            frames::forget_view(&id);
-            popup::forget_view(&id);
-            cursors::forget_view(&id);
-            blank_probe::forget_view(&id);
-        }
-    }
-}
-
 /// Адрес для обкатки Ф2: страница видна целиком и хорошо заметна на глаз.
 pub const DEMO_URL: &str = "https://example.com";
 
@@ -319,44 +266,6 @@ pub fn enabled() -> bool {
     process::is_live()
 }
 
-/// Поднять вью моста и отдать ему свежий HTML.
-///
-/// Зовётся из отрисовки: браузер заводится один раз, а HTML переливается,
-/// когда стор моста его обновил — так несколько вью одной сессии показывают
-/// одно и то же, а переход на другую сессию просто меняет содержимое.
-pub fn ensure_html_view(view_id: &str) {
-    let id: &'static str = crate::ui::webview_body::static_view_id(view_id);
-    // Грузим НЕ `data:`-ссылкой: страницы моста бывают в мегабайты, а ссылка
-    // раздувает их и ломает относительные пути. HTML отдаёт наш обработчик
-    // схемы по адресу `kamin.localhost/<id>` (`web/scheme.rs`).
-    let url = crate::ui::chat_webview::view_url(id);
-    if !browsers::exists(id) {
-        // Поднимаем СРАЗУ в последнем известном размере вью и с текущим
-        // scale: жёсткие 800×600@1.0 гарантировали, что первые кадры придут
-        // чужого размера — и `element` рисовал их растянутыми (`big_mismatch`).
-        // Это же било по возврату вью после `reap_hidden` (RDP: «недорастянутая
-        // текстура»). Нет прошлого размера (самый первый показ) — прежний
-        // дефолт, его тут же поправит первый prepaint.
-        let (w, h) = element::last_size(id).unwrap_or((800.0, 600.0));
-        let scale = browsers::scale_of(id);
-        let scale = if scale > 0.1 { scale } else { 1.0 };
-        open(id, &url, w.round() as i32, h.round() as i32, scale);
-        // Вью поднялось (первый показ или возврат после reap) — сообщаем
-        // exthost, иначе он считает его скрытым и не шлёт посты.
-        visibility::notify_view_state(id, true);
-        return;
-    }
-    // Стор обновился — перечитываем ту же страницу: обработчик схемы отдаст
-    // свежий HTML. Так несколько вью одной сессии показывают одно и то же, а
-    // переход на другую сессию просто меняет содержимое.
-    if html_changed(id) {
-        browsers::reload(id);
-    }
-}
-
-mod document_revision;
-use document_revision::html_changed;
-
 #[cfg(test)]
 mod document_revision_tests;
 
@@ -364,10 +273,16 @@ mod document_revision_tests;
 ///
 /// В скрипт кладём только НОМЕР пачки: тело страница забирает запросом
 /// (`web/outbox.rs` объясняет, почему не одним куском).
+pub(crate) fn forget_messages(view_id: &str) {
+    outbox::forget(view_id);
+    PULL_PENDING.lock().unwrap().remove(view_id);
+}
+
 pub fn deliver(view_id: &str, json: String) {
     diag_why::post(view_id);
-    let id = crate::ui::webview_body::static_view_id(view_id);
+    let id = view_id;
     if !browsers::exists(id) {
+        outbox::reject(id, &json, "page-not-mounted");
         return;
     }
     outbox::push(id, json);
@@ -422,7 +337,7 @@ pub fn open_devtools(view_id: &str) {
 
 /// Выполнить действие над вью, если он уже поднят.
 fn with_view(view_id: &str, action: fn(&str)) {
-    let id = crate::ui::webview_body::static_view_id(view_id);
+    let id = view_id;
     if browsers::exists(id) {
         action(id);
     }
@@ -430,7 +345,7 @@ fn with_view(view_id: &str, action: fn(&str)) {
 
 /// Открыть в существующем вью другой адрес. Пусто, если вью ещё нет.
 pub fn navigate(view_id: &str, url: &str) {
-    let id = crate::ui::webview_body::static_view_id(view_id);
+    let id = view_id;
     if browsers::exists(id) {
         browsers::navigate(id, url);
     }
@@ -439,7 +354,7 @@ pub fn navigate(view_id: &str, url: &str) {
 /// Выполнить JS в странице вью. Пусто, если вью нет — так расширение может
 /// слать сообщения, не зная, поднят ли уже браузер.
 pub fn execute_script(view_id: &str, js: &str) {
-    let id = crate::ui::webview_body::static_view_id(view_id);
+    let id = view_id;
     if browsers::exists(id) {
         browsers::execute_script(id, js);
     }
@@ -457,3 +372,24 @@ pub fn open(id: &str, url: &str, width: i32, height: i32, scale: f32) {
 #[cfg(test)]
 #[path = "pump_wake_tests.rs"]
 mod pump_wake_tests;
+
+/// Готовность подтверждается текущим документом и первым кадром, а не HTML.
+pub(crate) fn ready(id: &str) -> bool {
+    browsers::ready(id)
+}
+pub(crate) fn failed(id: &str) -> bool {
+    browsers::exhausted(id)
+}
+pub(crate) fn document_ready(id: &str) -> bool {
+    let Some(token) = browsers::token(id) else {
+        return false;
+    };
+    browsers::proof(id, token, true, false);
+    repaint_requested();
+    true
+}
+pub(crate) fn dispose(id: &str) {
+    browsers::dispose(id);
+}
+
+pub(crate) use browsers::dispose_owner;

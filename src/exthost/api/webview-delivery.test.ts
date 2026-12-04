@@ -1,0 +1,36 @@
+// Delivery contracts shared by editor panels and contributed views.
+import { expect, it, vi } from "vitest"
+import { WebviewPostQueue } from "./webview-post-queue.js"
+
+const turn = () => new Promise<void>(resolve => setImmediate(resolve))
+
+it("waits for JavaScript acceptance, not a successful broadcast", async () => {
+  const queue = new WebviewPostQueue(vi.fn())
+  let settled = false
+  const pending = queue.enqueue("a", { final: true }).then(() => { settled = true })
+  await turn()
+  try { expect(settled).toBe(false) }
+  finally { queue.purge("a"); await pending }
+})
+
+it("preserves each recipient's order when shared payloads fan out differently", async () => {
+  const broadcast = vi.fn()
+  const queue = new WebviewPostQueue(broadcast)
+  const a = { value: "A" }, b = { value: "B" }
+  const pending = [queue.enqueue("one", a), queue.enqueue("two", b), queue.enqueue("one", b), queue.enqueue("two", a)]
+  await turn()
+  try {
+    const groups = (broadcast.mock.calls[0]?.[1] as { batch: { ids: string[]; msg: unknown }[] }).batch
+    expect(groups.filter(group => group.ids.includes("two")).map(group => group.msg)).toEqual([b, a])
+  } finally { queue.purge("one"); queue.purge("two"); await Promise.all(pending) }
+})
+
+it("rejects an oversized UTF-8 message before putting it on the transport", async () => {
+  const broadcast = vi.fn()
+  const queue = new WebviewPostQueue(broadcast)
+  const pending = queue.enqueue("a", "界".repeat(400_000))
+  await turn()
+  queue.purge("a")
+  expect(await pending).toBe(false)
+  expect(broadcast).not.toHaveBeenCalled()
+})

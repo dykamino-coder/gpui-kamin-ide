@@ -34,12 +34,9 @@ static RETIRED: LazyLock<Mutex<Vec<Arc<RenderImage>>>> = LazyLock::new(|| Mutex:
 /// Отложить выброс текстуры до ближайшего кадра.
 pub(crate) fn retire(image: Arc<RenderImage>) {
     if let Ok(mut q) = RETIRED.lock() {
-        // Больше пары десятков за кадр не накопится, но страховка дешевле
-        // разбирательства с распухшим атласом.
-        if q.len() < 256 {
-            q.push(image);
-        }
+        q.push(image);
     }
+    super::wake_pump();
 }
 
 /// Кадры, отложенные на ОДИН такт: их текстуру мог держать кадр, который
@@ -59,6 +56,11 @@ pub(crate) fn take_retired() -> Vec<Arc<RenderImage>> {
     };
     // Отдаём прошлую порцию, свежую кладём остывать на такт.
     std::mem::replace(&mut *cooling, fresh)
+}
+
+/// Очистка требует второго такта даже после закрытия последнего браузера.
+pub(crate) fn cleanup_pending() -> bool {
+    RETIRED.lock().is_ok_and(|q| !q.is_empty()) || COOLING.lock().is_ok_and(|q| !q.is_empty())
 }
 
 /// Последний software-кадр вью (поток отрисовки).
@@ -89,3 +91,7 @@ fn image_from_bgra(buffer: &[u8], width: i32, height: i32) -> Option<Arc<RenderI
     let img = image::RgbaImage::from_raw(w, h, buffer[..expect].to_vec())?;
     Some(Arc::new(RenderImage::new([image::Frame::new(img)])))
 }
+
+#[cfg(test)]
+#[path = "frame_retirement_tests.rs"]
+mod tests;
