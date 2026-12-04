@@ -55,6 +55,8 @@ describe("host audit panel state", () => {
   })
 
   it.each(["throw", "reject"])("keeps a %s restoration retryable without duplicate in-flight panels", async (failure) => {
+    vi.useFakeTimers()
+    try {
     const entry = { viewType: "form", title: "Form", state: { value: 42 } }
     const f = fixture([entry])
     let finish: (() => void) | undefined
@@ -66,19 +68,21 @@ describe("host audit panel state", () => {
       .mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
     f.host.registerSerializer("form", { deserializeWebviewPanel: deserialize })
     expect(() => { f.host.restore() }).not.toThrow()
-    await new Promise((resolve) => setImmediate(resolve))
+    await vi.advanceTimersByTimeAsync(500)
     expect(f.saved()).toEqual([entry])
     f.host.restore()
     f.host.restore()
     expect(deserialize).toHaveBeenCalledTimes(2)
     expect(f.saved()).toEqual([entry])
     finish?.()
-    await new Promise((resolve) => setImmediate(resolve))
+    await vi.advanceTimersByTimeAsync(0)
     f.host.restore()
     expect(deserialize).toHaveBeenCalledTimes(2)
     expect(f.saved()).toEqual([entry])
     const creates = f.broadcast.mock.calls.filter(([channel]) => channel === "kamin:webview:create")
     expect(creates).toHaveLength(2)
+    f.host.dispose()
+    } finally { vi.useRealTimers() }
   })
 
   it("passes the latest logical view state to each new provider document", () => {
@@ -144,12 +148,12 @@ describe("host audit panel state", () => {
     const states = vi.fn()
     const provider = { resolveWebviewView: (_view: unknown, context: { state: unknown }) => { states(context.state) } }
     for (const owner of ["a", "b"]) {
-      host.registerWebviewViewProvider(owner, provider, `/owner/${owner}`)
+      host.registerWebviewViewProvider(owner, provider, `/owner/${owner}`, `extension.${owner}`)
       host.persistPanelState(owner, { draft: owner }, `/owner/${owner}`)
     }
     host.disposeForExtension("extension.a", "/owner/a")
-    expect(broadcast).toHaveBeenCalledWith("kamin:webviewView:forget", { id: "a", provider: "/owner/a" })
-    host.registerWebviewViewProvider("a", provider, "/owner/a")
+    expect(broadcast).toHaveBeenCalledWith("kamin:webviewView:forget", { id: "a", provider: "/owner/a", extensionId: "extension.a" })
+    host.registerWebviewViewProvider("a", provider, "/owner/a", "extension.a")
     host.resolveView("a")
     host.resolveView("b")
     expect(states.mock.calls).toEqual([[undefined], [{ draft: "b" }]])

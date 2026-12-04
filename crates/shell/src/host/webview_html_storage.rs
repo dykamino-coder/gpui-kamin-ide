@@ -22,20 +22,10 @@ impl HtmlCache {
                 return Ok(());
             }
         }
-        let path = self.read_path(id, &stamp.provider)?;
-        let Some(path) = path else { return Ok(()) };
-        let text = match std::fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(format!("read {}: {error}", path.display())),
+        let Some(html) = self.read_html(id, &stamp.provider)? else {
+            return Ok(());
         };
-        let snapshot: Value =
-            serde_json::from_str(&text).map_err(|e| format!("decode {}: {e}", path.display()))?;
-        let html = snapshot
-            .get("html")
-            .and_then(Value::as_str)
-            .ok_or("HTML snapshot has no document")?;
-        let publication = prepare(id, html);
+        let publication = prepare(id, &html);
         let current = self.current.lock().unwrap();
         if current.get(id) == Some(stamp) {
             publish(tx, id, publication);

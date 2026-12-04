@@ -40,6 +40,7 @@ export interface WebviewViewProvider {
 
 /** Per-id provider + the extension root used for default localResourceRoots. */
 export interface ViewRegistration {
+  extensionId: string
   provider: WebviewViewProvider
   extensionRoot: string | undefined
   generation: string

@@ -1,0 +1,177 @@
+//! Один адрес владения для RPC, памяти, документов и дисковой очереди.
+//! Короткий id — только индекс активного проекта, никогда ключ снимка.
+use super::events::{ShellEvent, TermEvent};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use smol::channel::Sender;
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+
+/// Wire format совпадает с TS: [extensionId, providerPath, viewId, projectRoot].
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct ViewOwnerKey(pub String, pub String, pub String, pub Option<String>);
+
+impl ViewOwnerKey {
+    pub(crate) fn storage(&self) -> String {
+        serde_json::to_string(self).unwrap()
+    }
+
+    pub(crate) fn parse(key: &str) -> Option<Self> {
+        serde_json::from_str(key).ok()
+    }
+
+    pub(super) fn same_owner(&self, other: &Self) -> bool {
+        self.0 == other.0 && self.1 == other.1 && self.2 == other.2
+    }
+}
+
+#[derive(Default)]
+struct Ownership {
+    project: Option<Option<String>>,
+    descriptors: HashMap<String, (String, String)>,
+}
+static OWNERS: LazyLock<Mutex<Ownership>> = LazyLock::new(Default::default);
+
+pub(crate) fn key(id: &str) -> String {
+    if ViewOwnerKey::parse(id).is_some() || id.starts_with("webview-") {
+        return id.into();
+    }
+    let owner = OWNERS.lock().unwrap();
+    let Some(root) = &owner.project else {
+        return id.into();
+    };
+    let Some((extension, provider)) = owner.descriptors.get(id).cloned() else {
+        return id.into();
+    };
+    ViewOwnerKey(extension, provider, id.into(), root.clone()).storage()
+}
+
+pub(crate) fn view_id(key: &str) -> String {
+    ViewOwnerKey::parse(key).map_or_else(|| key.into(), |key| key.2)
+}
+
+pub(crate) fn active(key: &str) -> bool {
+    let Some(owner) = ViewOwnerKey::parse(key) else {
+        return true;
+    };
+    self::key(&owner.2) == key
+}
+
+/// Только доверенное событие host/inventory устанавливает владельца, не IPC страницы.
+pub(super) fn identity(payload: &Value) -> Option<String> {
+    let id = payload.get("id")?.as_str()?;
+    let provider = payload.get("provider")?.as_str()?;
+    let extension = payload.get("extensionId")?.as_str()?;
+    let project = payload.get("project")?;
+    let project = if project.is_null() {
+        None
+    } else {
+        Some(project.as_str()?.to_owned())
+    };
+    let mut owner = OWNERS.lock().unwrap();
+    if owner.project.as_ref() != Some(&project) {
+        return None;
+    }
+    if owner
+        .descriptors
+        .get(id)
+        .is_some_and(|known| known != &(extension.into(), provider.into()))
+    {
+        return None;
+    }
+    owner
+        .descriptors
+        .insert(id.into(), (extension.into(), provider.into()));
+    Some(ViewOwnerKey(extension.into(), provider.into(), id.into(), project).storage())
+}
+
+pub(super) fn inventory(descriptors: HashMap<String, (String, String)>, tx: &Sender<ShellEvent>) {
+    OWNERS.lock().unwrap().descriptors = descriptors;
+    refresh(tx);
+    request_active();
+}
+
+pub(super) fn workspace(root: Option<String>, tx: &Sender<ShellEvent>) {
+    let old = {
+        let mut owner = OWNERS.lock().unwrap();
+        if owner.project.as_ref() == Some(&root) {
+            return;
+        }
+        let old = owner
+            .project
+            .as_ref()
+            .map(|project| {
+                owner
+                    .descriptors
+                    .iter()
+                    .map(|(id, (ext, path))| {
+                        ViewOwnerKey(ext.clone(), path.clone(), id.clone(), project.clone())
+                            .storage()
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        owner.project = Some(root);
+        old
+    };
+    for key in old {
+        crate::host_link::view_resolution()
+            .lock()
+            .unwrap()
+            .forget(&key);
+        // Событие несёт прежний key: поздний forget не удаляет страницу нового проекта.
+        let _ = tx.try_send(ShellEvent::Term(TermEvent::WebviewForgotten(key)));
+    }
+    refresh(tx);
+    request_active();
+}
+
+fn request_active() {
+    let ids: Vec<_> = {
+        let owner = OWNERS.lock().unwrap();
+        if owner.project.is_none() {
+            return;
+        }
+        owner.descriptors.keys().cloned().collect()
+    };
+    std::thread::spawn(move || {
+        if let Some(client) = crate::host_link::client() {
+            for id in ids {
+                super::connect::request_view(&client, &id);
+            }
+        }
+    });
+}
+
+fn refresh(tx: &Sender<ShellEvent>) {
+    let keys: Vec<_> = {
+        let owner = OWNERS.lock().unwrap();
+        let Some(project) = &owner.project else {
+            return;
+        };
+        owner
+            .descriptors
+            .iter()
+            .map(|(id, (ext, path))| {
+                ViewOwnerKey(ext.clone(), path.clone(), id.clone(), project.clone())
+            })
+            .collect()
+    };
+    for key in keys {
+        super::connect::register_dynamic_webview(&key.2);
+        let storage = key.storage();
+        super::webview_state::bind_project(&storage, &key.1, serde_json::json!(key.3));
+        super::webview_html::bootstrap(&storage, &key.1, tx);
+    }
+}
+
+pub(super) fn owned_keys(extension: &str, provider: &str, id: &str) -> Vec<String> {
+    // Ключи всех уже посещённых проектов собираются из единственного владельца HTML.
+    super::webview_html::keys()
+        .into_iter()
+        .filter(|key| {
+            ViewOwnerKey::parse(key)
+                .is_some_and(|key| key.0 == extension && key.1 == provider && key.2 == id)
+        })
+        .collect()
+}

@@ -3,6 +3,41 @@ use super::{Arc, HtmlCache, Job, Mutex, mpsc};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+fn key(job: &Job) -> Option<&str> {
+    match job {
+        Job::Load(id, ..) | Job::Save(id) | Job::Forget(id, _) => Some(id),
+        Job::ForgetOwner(_) => None,
+        #[cfg(test)]
+        Job::Pause(..) => None,
+    }
+}
+
+fn cancels(new: &Job, old: &Job) -> bool {
+    match new {
+        Job::Forget(id, _) => key(old) == Some(id.as_str()),
+        Job::ForgetOwner(owner) => match old {
+            Job::ForgetOwner(other) => owner.same_owner(other),
+            _ => key(old)
+                .and_then(super::super::webview_owner::ViewOwnerKey::parse)
+                .is_some_and(|other| owner.same_owner(&other)),
+        },
+        _ => false,
+    }
+}
+
+fn blocks(failed: &Job, next: &Job) -> bool {
+    if let Job::ForgetOwner(owner) = failed {
+        return match next {
+            Job::ForgetOwner(other) => owner.same_owner(other),
+            _ => key(next)
+                .and_then(super::super::webview_owner::ViewOwnerKey::parse)
+                .is_some_and(|other| owner.same_owner(&other)),
+        };
+    }
+    key(failed).is_some_and(|id| key(next) == Some(id))
+        || matches!(next, Job::ForgetOwner(_)) && cancels(next, failed)
+}
+
 pub(super) struct Queue {
     pending: Arc<Mutex<Vec<Job>>>,
     wake: mpsc::SyncSender<()>,
@@ -22,10 +57,14 @@ impl Queue {
         if self.stopping.load(Ordering::Acquire) {
             return Err("[wv:html-worker-stopped] HTML queue is closing".into());
         }
-        pending.retain(|old| match (&job, old) {
-            (Job::Forget(id, _), Job::Load(key, ..) | Job::Save(key)) => id != key,
-            (Job::Load(id, ..), Job::Load(key, ..)) | (Job::Save(id), Job::Save(key)) => id != key,
-            _ => true,
+        pending.retain(|old| {
+            !cancels(&job, old)
+                && match (&job, old) {
+                    (Job::Load(id, ..), Job::Load(key, ..)) | (Job::Save(id), Job::Save(key)) => {
+                        id != key
+                    }
+                    _ => true,
+                }
         });
         pending.push(job);
         drop(pending);
@@ -69,6 +108,7 @@ fn execute(worker: &HtmlCache, job: &Job) -> Result<(), String> {
             })
         }
         Job::Forget(id, provider) => worker.delete_snapshot(id, provider),
+        Job::ForgetOwner(owner) => worker.delete_owner(owner),
         #[cfg(test)]
         Job::Pause(entered, resume) => {
             let _ = entered.send(());
@@ -86,31 +126,44 @@ pub(super) fn start_worker(worker: Arc<HtmlCache>) -> Queue {
     let (wake, rx) = mpsc::sync_channel(1);
     let thread = std::thread::spawn(move || {
         let mut deadline = None;
-        while rx.recv().is_ok() {
+        loop {
+            match rx.recv_timeout(Duration::from_millis(200)) {
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+            if stop.load(Ordering::Acquire) {
+                deadline.get_or_insert_with(|| Instant::now() + Duration::from_secs(5));
+            }
             let jobs = std::mem::take(&mut *work.lock().unwrap());
+            let mut retries = Vec::new();
             for job in jobs {
-                loop {
-                    if stop.load(Ordering::Acquire) {
-                        deadline.get_or_insert_with(|| Instant::now() + Duration::from_secs(5));
+                if retries.iter().any(|failed| blocks(failed, &job)) {
+                    retries.push(job);
+                    continue;
+                }
+                if let Err(error) = execute(&worker, &job) {
+                    crate::web::startup_log(format!("[wv:html-cache] {error}"));
+                    if !matches!(job, Job::Load(..)) {
+                        retries.push(job);
                     }
-                    match execute(&worker, &job) {
-                        Ok(()) => break,
-                        Err(error) => crate::web::startup_log(format!("[wv:html-cache] {error}")),
-                    }
-                    if matches!(job, Job::Load(..)) {
-                        break;
-                    }
-                    if deadline.is_some_and(|end| Instant::now() >= end) {
-                        crate::web::startup_log(
-                            "[wv:html-flush-failed] disk unavailable after shutdown retries; pending HTML not flushed".to_owned(),
-                        );
-                        return;
-                    }
-                    std::thread::sleep(Duration::from_millis(200));
                 }
             }
-            if stop.load(Ordering::Acquire) && work.lock().unwrap().is_empty() {
-                return;
+            let mut pending = work.lock().unwrap();
+            // Новый Forget отменяет и ещё не выполненный retry того же полного key.
+            retries.retain(|old| !pending.iter().any(|new| cancels(new, old)));
+            retries.append(&mut *pending);
+            *pending = retries;
+            if stop.load(Ordering::Acquire) {
+                if pending.is_empty() {
+                    return;
+                }
+                if deadline.is_some_and(|end| Instant::now() >= end) {
+                    crate::web::startup_log(format!(
+                        "[wv:html-flush-failed] {} pending jobs after shutdown retries",
+                        pending.len()
+                    ));
+                    return;
+                }
             }
         }
     });

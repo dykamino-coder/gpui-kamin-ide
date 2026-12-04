@@ -2,6 +2,7 @@
 import type { PersistedPanel } from "./webview.js"
 
 const RETRY_DELAY_MS = 500
+const MAX_ATTEMPTS = 4
 
 interface Serializer {
   deserializeWebviewPanel: (panel: unknown, state: unknown) => void | Promise<void>
@@ -17,6 +18,7 @@ export class WebviewRestoration {
   private activate: ((viewType: string) => Promise<void>) | undefined
   private readonly activating = new Set<string>()
   private retryTimer: ReturnType<typeof setTimeout> | undefined
+  private readonly failures = new Map<PersistedPanel, { count: number; next: number }>()
 
   constructor(saved: PersistedPanel[], private readonly create: (entry: PersistedPanel, registration: Registration) => Attempt) {
     this.pending = new Set(saved)
@@ -27,6 +29,7 @@ export class WebviewRestoration {
   register(viewType: string, serializer: Serializer, extensionRoot?: string): { dispose: () => void } {
     const registration = { serializer, extensionRoot }
     this.serializers.set(viewType, registration)
+    for (const entry of this.pending) if (entry.viewType === viewType) this.failures.delete(entry)
     for (const [entry, attempt] of this.running) {
       if (entry.viewType !== viewType) continue
       this.running.delete(entry)
@@ -52,6 +55,7 @@ export class WebviewRestoration {
       attempt.cancel()
     }
     this.pending.clear()
+    this.failures.clear()
     for (const entry of saved) this.pending.add(entry)
     if (this.ready) this.retry()
   }
@@ -75,19 +79,23 @@ export class WebviewRestoration {
           .finally(() => { this.activating.delete(entry.viewType) })
       }
       if (!registration || this.running.has(entry)) continue
+      const failure = this.failures.get(entry)
+      if (failure && (failure.count >= MAX_ATTEMPTS || failure.next > Date.now())) continue
       let attempt: Attempt | undefined
       const running = { registration, cancelled: false, cancel: (): void => { running.cancelled = true; attempt?.finish(false) } }
       this.running.set(entry, running)
       const finish = (success: boolean, error?: unknown): void => {
         if (this.running.get(entry) !== running) return
         if (!success) console.warn("webview: serializer failed; saved panel remains pending", entry.viewType, error)
-        if (success) this.pending.delete(entry)
+        if (success) { this.pending.delete(entry); this.failures.delete(entry) }
+        else {
+          const count = (this.failures.get(entry)?.count ?? 0) + 1
+          this.failures.set(entry, { count, next: Date.now() + RETRY_DELAY_MS * 2 ** (count - 1) })
+          if (count >= MAX_ATTEMPTS) console.warn("webview: automatic serializer retries exhausted; saved panel retained", entry.viewType)
+        }
         this.running.delete(entry)
         attempt?.finish(success)
-        if (!success && !this.retryTimer) {
-          this.retryTimer = setTimeout(() => { this.retryTimer = undefined; this.retry() }, RETRY_DELAY_MS)
-          this.retryTimer.unref()
-        }
+        this.scheduleRetry()
       }
       try {
         attempt = this.create(entry, registration)
@@ -99,5 +107,17 @@ export class WebviewRestoration {
         finish(false, error)
       }
     }
+    this.scheduleRetry()
+  }
+
+  private scheduleRetry(): void {
+    clearTimeout(this.retryTimer)
+    this.retryTimer = undefined
+    const due = [...this.failures].filter(([entry, failure]) =>
+      this.pending.has(entry) && !this.running.has(entry) && this.serializers.has(entry.viewType) && failure.count < MAX_ATTEMPTS)
+      .map(([, failure]) => failure.next)
+    if (due.length === 0) return
+    this.retryTimer = setTimeout(() => { this.retryTimer = undefined; this.retry() }, Math.max(0, Math.min(...due) - Date.now()))
+    this.retryTimer.unref()
   }
 }

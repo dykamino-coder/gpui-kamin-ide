@@ -31,51 +31,14 @@ fn encoded_path(root: PathBuf, key: &str) -> PathBuf {
 }
 
 fn v2_files(root: &Path, provider: &str, id: &str) -> Result<Vec<PathBuf>, String> {
-    let mut pending = vec![root.to_path_buf()];
-    let mut found = Vec::new();
-    while let Some(dir) = pending.pop() {
-        let entries = match std::fs::read_dir(&dir) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(format!("scan {}: {e}", dir.display())),
-        };
-        for entry in entries {
-            let entry = entry.map_err(|e| e.to_string())?;
-            let kind = entry.file_type().map_err(|e| e.to_string())?;
-            let path = entry.path();
-            if kind.is_dir() {
-                pending.push(path);
-                continue;
-            }
-            if !kind.is_file() || entry.file_name() != "snapshot.json" {
-                continue;
-            }
-            let hex: String = path
-                .parent()
-                .unwrap()
-                .strip_prefix(root)
-                .unwrap()
-                .components()
-                .map(|p| p.as_os_str().to_string_lossy())
-                .collect();
-            if !hex.is_ascii() || !hex.len().is_multiple_of(2) {
-                continue;
-            }
-            let bytes: Option<Vec<_>> = (0..hex.len())
-                .step_by(2)
-                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).ok())
-                .collect();
-            let Some(key) = bytes.and_then(|v| String::from_utf8(v).ok()) else {
-                continue;
-            };
+    Ok(super::scan::files(root)?
+        .into_iter()
+        .filter_map(|(key, path)| {
             let mut parts = key.splitn(3, '\0');
             let _version = parts.next();
-            if parts.next() == Some(provider) && parts.next() == Some(id) {
-                found.push(path);
-            }
-        }
-    }
-    Ok(found)
+            (parts.next() == Some(provider) && parts.next() == Some(id)).then_some(path)
+        })
+        .collect())
 }
 
 impl HtmlCache {
@@ -89,62 +52,109 @@ impl HtmlCache {
     }
 
     pub(super) fn path(&self, id: &str, provider: &str) -> PathBuf {
+        if crate::host::webview_owner::ViewOwnerKey::parse(id).is_some() {
+            return encoded_path(self.root.join("webview-html-v4"), id);
+        }
         encoded_path(
             self.root.join("webview-html-v3"),
             &format!("{provider}\0{id}"),
         )
     }
 
-    pub(super) fn read_path(&self, id: &str, provider: &str) -> Result<Option<PathBuf>, String> {
+    pub(super) fn read_html(&self, id: &str, provider: &str) -> Result<Option<String>, String> {
         let path = self.path(id, provider);
         if path.exists() {
-            return Ok(Some(path));
+            return read_snapshot(&path).map(Some);
         }
-        let previous = v2_files(&self.root.join("webview-html-v2"), provider, id)?
+        let owner = crate::host::webview_owner::ViewOwnerKey::parse(id);
+        if owner
+            .as_ref()
+            .is_some_and(|key| !super::claim::permits(&self.root, &key.3))
+        {
+            return Ok(None);
+        }
+        let short = owner.as_ref().map_or(id, |key| key.2.as_str());
+        let v3 = encoded_path(
+            self.root.join("webview-html-v3"),
+            &format!("{provider}\0{short}"),
+        );
+        let previous = v2_files(&self.root.join("webview-html-v2"), provider, short)
+            .unwrap_or_else(|error| {
+                crate::web::startup_log(format!("[wv:migration-scan] {error}"));
+                Vec::new()
+            })
             .into_iter()
             .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
-        if let Some(previous) = previous {
-            std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
-            std::fs::rename(&previous, &path)
-                .map_err(|e| format!("migrate {}: {e}", previous.display()))?;
-            return Ok(Some(path));
-        }
-        // В main документ не содержал владельца. Этот путь вызывается лишь
-        // после проверки установленного владельца инвентарём или регистрацией.
-        let Some(legacy) = self.legacy_path(id) else {
-            return Ok(None);
+        let source = if v3.is_file() { Some(v3) } else { previous };
+        let (source, html) = if let Some(source) = source {
+            let html = read_snapshot(&source)?;
+            (source, html)
+        } else {
+            if owner
+                .as_ref()
+                .is_some_and(|key| !super::claim::permits_view(&self.root, key))
+            {
+                return Ok(None);
+            }
+            let Some(legacy) = self.legacy_path(short) else {
+                return Ok(None);
+            };
+            let html = match std::fs::read_to_string(&legacy) {
+                Ok(html) => html,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(format!("legacy {}: {e}", legacy.display())),
+            };
+            (legacy, legacy_document(short, &html).to_owned())
         };
-        let html = match std::fs::read_to_string(&legacy) {
-            Ok(html) => html,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(format!("legacy {}: {e}", legacy.display())),
-        };
-        std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+        // Читаемая страница не зависит от права записи нового формата.
         let tmp = path.with_extension("migration.tmp");
-        std::fs::write(
-            &tmp,
-            serde_json::json!({"html": legacy_document(id, &html)}).to_string(),
-        )
-        .and_then(|()| std::fs::rename(&tmp, &path))
-        .map_err(|e| e.to_string())?;
-        if let Err(e) = std::fs::remove_file(&legacy) {
-            crate::web::startup_log(format!(
-                "[wv:legacy-cleanup-failed] {}: {e}",
-                legacy.display()
-            ));
+        let migrated = std::fs::create_dir_all(path.parent().unwrap())
+            .and_then(|()| std::fs::write(&tmp, serde_json::json!({"html":html}).to_string()))
+            .and_then(|()| std::fs::rename(&tmp, &path));
+        match migrated {
+            Ok(()) => {
+                if let Err(error) = std::fs::remove_file(&source) {
+                    crate::web::startup_log(format!(
+                        "[wv:legacy-cleanup-failed] {}: {error}",
+                        source.display()
+                    ));
+                }
+            }
+            Err(error) => {
+                crate::web::startup_log(format!("[wv:migration-write] {}: {error}", path.display()))
+            }
         }
-        Ok(Some(path))
+        Ok(Some(html))
     }
 
     pub(super) fn delete_snapshot(&self, id: &str, provider: &str) -> Result<(), String> {
         let mut errors = Vec::new();
-        let mut files =
-            v2_files(&self.root.join("webview-html-v2"), provider, id).unwrap_or_else(|e| {
+        let owner = crate::host::webview_owner::ViewOwnerKey::parse(id);
+        let short = owner.as_ref().map_or(id, |key| key.2.as_str());
+        let legacy_allowed = owner
+            .as_ref()
+            .is_none_or(|key| super::claim::permits(&self.root, &key.3));
+        let mut files = if legacy_allowed {
+            v2_files(&self.root.join("webview-html-v2"), provider, short).unwrap_or_else(|e| {
                 errors.push(e);
                 Vec::new()
-            });
+            })
+        } else {
+            Vec::new()
+        };
         files.push(self.path(id, provider));
-        files.extend(self.legacy_path(id));
+        if legacy_allowed {
+            files.push(encoded_path(
+                self.root.join("webview-html-v3"),
+                &format!("{provider}\0{short}"),
+            ));
+            if owner
+                .as_ref()
+                .is_none_or(|key| super::claim::permits_view(&self.root, key))
+            {
+                files.extend(self.legacy_path(short));
+            }
+        }
         for path in files {
             match std::fs::remove_file(&path) {
                 Ok(()) => {}
@@ -168,4 +178,15 @@ impl HtmlCache {
             Err(errors.join("; "))
         }
     }
+}
+
+fn read_snapshot(path: &Path) -> Result<String, String> {
+    let text = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let snapshot: serde_json::Value =
+        serde_json::from_slice(&text).map_err(|e| format!("decode {}: {e}", path.display()))?;
+    snapshot
+        .get("html")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| "HTML snapshot has no document".into())
 }

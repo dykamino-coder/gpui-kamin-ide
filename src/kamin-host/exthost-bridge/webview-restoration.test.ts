@@ -105,7 +105,7 @@ it.each(["startup", "webview"])("delivers snapshot and restores through real RPC
       views: [{ draft: "from Rust" }, null, undefined], panels: [{ panelDraft: "saved" }],
     })
     await host.setExtensionEnabled("audit.restoration", false)
-    expect(publications.filter(p => (p as { id?: string }).id === "audit.cold")).toEqual([{ id: "audit.cold", provider: extensionRoot }])
+    expect(publications.filter(p => (p as { id?: string }).id === "audit.cold")).toEqual([{ id: "audit.cold", provider: extensionRoot, extensionId: "audit.restoration" }])
     host.uninstallExtension("audit.restoration")
     expect(publications.filter(p => (p as { id?: string }).id === "audit.cold")).toHaveLength(2)
   } finally {

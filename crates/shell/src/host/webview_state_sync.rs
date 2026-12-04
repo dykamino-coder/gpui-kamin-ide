@@ -62,14 +62,18 @@ fn persist_dirty() {
         })
         .collect();
     for (id, provider, document, sequence, state, project) in dirty {
+        if !crate::host::webview_owner::active(&id) {
+            continue;
+        }
         let result = client.request(
             "kamin:webview:persistState",
             vec![
-                Value::String(id.clone()),
+                Value::String(crate::host::webview_owner::view_id(&id)),
                 state.as_deref().cloned().unwrap_or(Value::Null),
                 Value::String(provider.clone()),
                 Value::Bool(state.is_some()),
                 project.clone(),
+                Value::String(id.clone()),
             ],
         );
         match result {

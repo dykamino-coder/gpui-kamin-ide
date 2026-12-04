@@ -35,29 +35,38 @@ pub fn view_url(view_id: &str) -> String {
 }
 
 pub fn stored_html(view_id: &str) -> Option<String> {
+    let key = crate::host::webview_owner::key(view_id);
     let html = html_store()
         .lock()
         .unwrap()
-        .get(view_id)
+        .get(&key)
         .map(|(h, _)| h.clone());
-    html.map(|h| format!("{}{h}", crate::host::webview_state::bootstrap(view_id)))
+    html.map(|h| format!("{}{h}", crate::host::webview_state::bootstrap(&key)))
 }
 
 /// Версия страницы вью: растёт с каждой новой. Дёшево — без копии страницы.
 pub fn html_rev(view_id: &str) -> Option<u64> {
-    html_store().lock().unwrap().get(view_id).map(|(_, r)| *r)
+    html_store()
+        .lock()
+        .unwrap()
+        .get(&crate::host::webview_owner::key(view_id))
+        .map(|(_, r)| *r)
 }
 
 /// Есть ли загруженный HTML у вью (иначе карта показывает плейсхолдер).
 pub fn has_html(view_id: &str) -> bool {
-    html_store().lock().unwrap().contains_key(view_id)
+    html_store()
+        .lock()
+        .unwrap()
+        .contains_key(&crate::host::webview_owner::key(view_id))
 }
 
 /// probe: выкинуть HTML вью из стора — панель снова уходит в ветку загрузки.
 /// Нужно, чтобы снять кадр карточки терминальной ошибки (досье 71).
 pub fn drop_html(view_id: &str) {
-    html_store().lock().unwrap().remove(view_id);
-    reload_set().lock().unwrap().remove(view_id);
+    let key = crate::host::webview_owner::key(view_id);
+    html_store().lock().unwrap().remove(&key);
+    reload_set().lock().unwrap().remove(&key);
 }
 
 /// Вью, чью страницу следующий HTML перезагрузит даже без изменений.
@@ -76,6 +85,8 @@ pub fn reload_on_next_html() {
 
 /// Положить HTML вью в стор; вернуть URL для навигации.
 pub fn stage_html(view_id: &str, html: String) -> String {
+    let key = crate::host::webview_owner::key(view_id);
+    let view_id = key.as_str();
     let reload = reload_set().lock().unwrap().remove(view_id);
     {
         let mut store = html_store().lock().unwrap();
@@ -87,7 +98,7 @@ pub fn stage_html(view_id: &str, html: String) -> String {
             && let Some((old, _)) = store.get(view_id)
             && *old == html
         {
-            return view_url(view_id);
+            return view_url(&crate::host::webview_owner::view_id(view_id));
         }
         static REVISIONS: AtomicU64 = AtomicU64::new(1);
         let rev = REVISIONS.fetch_add(1, Ordering::Relaxed);
@@ -97,7 +108,7 @@ pub fn stage_html(view_id: &str, html: String) -> String {
     // `location.pathname`, снимая ведущий «/» и префикс `claudeBridgeCz`
     // (`CustomizeContentPanel.tsx:8-11`). С сегментом `/view/` регекс не
     // совпадал, раздел не распознавался и страница рисовала ПУСТОТУ.
-    view_url(view_id)
+    view_url(&crate::host::webview_owner::view_id(view_id))
 }
 
 /// Разобрать сообщение страницы и передать расширению.
@@ -110,20 +121,35 @@ pub fn handle_inbound(body: String) -> bool {
     if v.get("__kaminState").and_then(Value::as_bool) == Some(true) {
         return crate::host::webview_state::receive(&v);
     }
+    let view_id = v
+        .get("__view")
+        .and_then(Value::as_str)
+        .unwrap_or(CHAT_VIEW_ID)
+        .to_owned();
+    let owner = crate::host::webview_owner::key(&view_id);
+    if !crate::host::webview_state::accepts_document(
+        &owner,
+        v.get("document").and_then(Value::as_u64).unwrap_or(0),
+    ) {
+        return false;
+    }
     // Поток страницы отпускаем сразу: отправка расширению блокирующая.
     std::thread::spawn(move || {
-        let view_id = v
-            .get("__view")
-            .and_then(Value::as_str)
-            .unwrap_or(CHAT_VIEW_ID)
-            .to_string();
+        if !crate::host::webview_owner::active(&owner)
+            || !crate::host::webview_state::accepts_document(
+                &owner,
+                v.get("document").and_then(Value::as_u64).unwrap_or(0),
+            )
+        {
+            return;
+        }
         if v.get("__kaminWebview").and_then(Value::as_bool) != Some(true) {
             return;
         }
         // Первый inbound = скрипт вью жив → снять load-cover
         if let Some(tx) = crate::host_link::event_tx() {
             let _ = tx.try_send(crate::host_link::ShellEvent::Term(TermEvent::WebviewAlive(
-                view_id.clone(),
+                owner.clone(),
             )));
         }
         let msg = v.get("msg").cloned().unwrap_or(Value::Null);
@@ -154,7 +180,7 @@ pub fn handle_inbound(body: String) -> bool {
             // Только send: ответ придёт отдельным `kamin:webview:post`.
             client.send(
                 "kamin:webview:inbound",
-                vec![serde_json::json!(view_id), msg],
+                vec![serde_json::json!(view_id), msg, serde_json::json!(owner)],
             );
         }
     });

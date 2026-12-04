@@ -1,4 +1,4 @@
-//! JSON-снимок принадлежит логическому id. Новый документ получает снимок
+//! JSON-снимок принадлежит полному ключу владельца и проекта. Документ получает снимок
 //! до shim; старое поколение и запоздалая запись не могут его заменить.
 
 use serde_json::Value;
@@ -23,6 +23,8 @@ static DOCUMENTS: AtomicU64 = AtomicU64::new(1);
 pub(crate) const MAX_SNAPSHOT_BYTES: usize = 1024 * 1024;
 
 pub(crate) fn bind(id: &str, provider: &str) {
+    let key = super::webview_owner::key(id);
+    let id = key.as_str();
     let mut states = STATES.lock().unwrap();
     let snapshot = states.entry(id.into()).or_default();
     if snapshot.provider != provider {
@@ -35,6 +37,8 @@ pub(crate) fn bind(id: &str, provider: &str) {
 }
 
 pub(crate) fn bind_project(id: &str, provider: &str, project: Value) {
+    let key = super::webview_owner::key(id);
+    let id = key.as_str();
     let mut states = STATES.lock().unwrap();
     let snapshot = states.entry(id.into()).or_default();
     if snapshot.provider != provider || snapshot.project != project {
@@ -49,6 +53,8 @@ pub(crate) fn bind_project(id: &str, provider: &str, project: Value) {
 
 /// Только навигация главного документа меняет поколение; чтение ресурса — нет.
 pub(crate) fn begin_document(id: &str) {
+    let key = super::webview_owner::key(id);
+    let id = key.as_str();
     let mut states = STATES.lock().unwrap();
     let snapshot = states.entry(id.into()).or_default();
     snapshot.document = DOCUMENTS.fetch_add(1, Ordering::Relaxed);
@@ -56,6 +62,8 @@ pub(crate) fn begin_document(id: &str) {
 }
 
 pub(crate) fn bootstrap(id: &str) -> String {
+    let key = super::webview_owner::key(id);
+    let id = key.as_str();
     let (document, state) = {
         let states = STATES.lock().unwrap();
         let Some(snapshot) = states.get(id) else {
@@ -75,10 +83,12 @@ pub(crate) fn bootstrap(id: &str) -> String {
 }
 
 pub(crate) fn for_provider(id: &str) -> Value {
+    let key = super::webview_owner::key(id);
+    let id = key.as_str();
     let states = STATES.lock().unwrap();
     states.get(id).map_or(Value::Null, |s| match &s.state {
-        Some(state) => serde_json::json!({"provider": s.provider, "project": s.project, "state": state.as_ref()}),
-        None => serde_json::json!({"provider": s.provider, "project": s.project, "state": null, "hasState": false}),
+        Some(state) => serde_json::json!({"key": id,"provider": s.provider, "project": s.project, "state": state.as_ref()}),
+        None => serde_json::json!({"key": id,"provider": s.provider, "project": s.project, "state": null, "hasState": false}),
     })
 }
 
@@ -86,10 +96,20 @@ pub(crate) fn forget(id: &str) {
     STATES.lock().unwrap().remove(id);
 }
 
+pub(crate) fn accepts_document(id: &str, document: u64) -> bool {
+    STATES
+        .lock()
+        .unwrap()
+        .get(&super::webview_owner::key(id))
+        .is_some_and(|s| s.document == document)
+}
+
 pub(crate) fn receive(message: &Value) -> bool {
     let Some(id) = message.get("__view").and_then(Value::as_str) else {
         return false;
     };
+    let key = super::webview_owner::key(id);
+    let id = key.as_str();
     let Some(document) = message.get("document").and_then(Value::as_u64) else {
         return false;
     };

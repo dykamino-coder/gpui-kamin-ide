@@ -94,6 +94,15 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
                     };
                     if let Some(ids) = group.get("ids").and_then(Value::as_array) {
                         for id in ids.iter().filter_map(Value::as_str) {
+                            if let Some(owner) = group
+                                .get("owners")
+                                .and_then(|owners| owners.get(id))
+                                .and_then(Value::as_str)
+                                && (!crate::host::webview_owner::active(owner)
+                                    || crate::host::webview_owner::view_id(owner) != id)
+                            {
+                                continue;
+                            }
                             if webview_known(id) {
                                 per_view.entry(id.into()).or_default().push(msg.clone());
                             } else {
@@ -202,7 +211,8 @@ mod respawn_tests {
             forwarded,
             "событие перезапуска не дошло до модели: документы не засеются заново",
         );
-        let html = serde_json::json!({ "id": "claudeBridgeChat", "provider": "test", "generation": "respawn-test", "revision": 1, "html": "<p>first</p>" });
+        crate::host::webview_owner::workspace(Some("respawn-test".into()), &tx);
+        let html = serde_json::json!({ "id": "claudeBridgeChat", "extensionId":"respawn.owner", "project":"respawn-test", "provider": "test", "generation": "respawn-test", "revision": 1, "html": "<p>first</p>" });
         crate::host::webview_html::handle(&tx, "kamin:webviewView:identity", &html);
         crate::host::webview_html::handle(&tx, "kamin:webviewView:html", &html);
         crate::host::webview_html::handle(&tx, "kamin:webviewView:html", &html);

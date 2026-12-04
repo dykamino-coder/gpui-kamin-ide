@@ -23,6 +23,10 @@ impl RootView {
             ShellEvent::Term(TermEvent::WebviewForgotten(id)) => {
                 crate::ui::chat_webview::drop_html(&id);
                 self.pending_html.remove(&id);
+                if !crate::host::webview_owner::active(&id) {
+                    return;
+                }
+                let id = crate::host::webview_owner::view_id(&id);
                 self.webviews_alive.remove(&id);
                 self.view_resolve_tries.remove(&id);
                 self.view_resolve_at.remove(&id);
@@ -42,7 +46,10 @@ impl RootView {
                 // bridgeShowing false→true в снапшотах сессий (apply_sessions):
                 // случайное сообщение чата приходило раньше, чем чат реально
                 // перерисовывал новую сессию, и шторка гасла над чужим чатом.
-                self.webviews_alive.insert(id);
+                if crate::host::webview_owner::active(&id) {
+                    self.webviews_alive
+                        .insert(crate::host::webview_owner::view_id(&id));
+                }
             }
             ShellEvent::Term(TermEvent::ForceViewLoadError(id)) => {
                 // Ветка загрузки живёт, только пока html НЕТ; 45 — порог

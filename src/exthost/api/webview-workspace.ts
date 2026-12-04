@@ -1,4 +1,5 @@
 // A restoration list belongs to its captured root, including during cancellation.
+import { ViewOwnerKey } from "./webview-key.js"
 import type { PersistedPanel, WebviewStore, WorkspaceRootsHost } from "./webview-types.js"
 
 export class WebviewWorkspace {
@@ -14,7 +15,7 @@ export class WebviewWorkspace {
 
   project(): string | null { return this.root }
   active(): boolean { return !this.suspended }
-  key(provider: string | undefined, id: string): string { return JSON.stringify([this.root, provider, id]) }
+  key(provider: string | undefined, id: string, extensionId = ""): string { return new ViewOwnerKey(extensionId, provider ?? "anonymous", id, this.root).storage() }
 
   roots(): string[] {
     const root = this.host?.getFolderPath()

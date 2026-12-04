@@ -21,18 +21,33 @@ enum Job {
     Load(String, Stamp, Sender<ShellEvent>),
     Save(String),
     Forget(String, String),
+    ForgetOwner(super::webview_owner::ViewOwnerKey),
     #[cfg(test)]
     Pause(mpsc::Sender<()>, mpsc::Receiver<()>),
 }
 #[path = "webview_html_cache.rs"]
 mod cache;
+#[path = "webview_html_claim.rs"]
+mod claim;
 #[path = "webview_html_paths.rs"]
 mod paths;
+#[path = "webview_html_scan.rs"]
+mod scan;
 #[path = "webview_html_storage.rs"]
 mod storage;
 #[path = "webview_html_worker.rs"]
 mod worker;
 use worker::{Queue, start_worker};
+pub(super) fn claim_legacy(data: &std::path::Path, cache: &std::path::Path) {
+    claim::claim_legacy(data, cache);
+}
+pub(super) fn claim_legacy_views(
+    data: &std::path::Path,
+    cache: &std::path::Path,
+    views: HashMap<String, (String, String)>,
+) {
+    claim::capture_views(data, cache, views);
+}
 static OWNER: OnceLock<(Arc<HtmlCache>, Queue)> = OnceLock::new();
 pub(crate) fn shutdown() {
     if let Some((_, jobs)) = OWNER.get() {
@@ -55,18 +70,30 @@ fn owner() -> &'static (Arc<HtmlCache>, Queue) {
 }
 
 fn publish(tx: &Sender<ShellEvent>, id: &str, html: String) {
+    if !super::webview_owner::active(id) {
+        return;
+    }
     if let Err(error) = tx.try_send(ShellEvent::Term(TermEvent::WebviewHtml(id.into(), html))) {
         crate::web::startup_log(format!("[wv:html-publication-failed] view={id:?} {error}"));
     }
 }
 
 pub(super) fn bootstrap(id: &str, provider: &str, tx: &Sender<ShellEvent>) {
+    let key = super::webview_owner::key(id);
+    let id = key.as_str();
     let (cache, jobs) = owner();
-    if let Some(stamp) = cache.cold(id, provider) {
+    if let Some(stamp) = cache
+        .cold(id, provider)
+        .or_else(|| cache.current.lock().unwrap().get(id).cloned())
+    {
         if let Err(error) = jobs.send(Job::Load(id.into(), stamp, tx.clone())) {
             crate::web::startup_log(error);
         }
     }
+}
+
+pub(super) fn keys() -> Vec<String> {
+    owner().0.current.lock().unwrap().keys().cloned().collect()
 }
 
 pub(super) fn handle(tx: &Sender<ShellEvent>, channel: &str, payload: &Value) -> bool {
@@ -82,32 +109,46 @@ pub(super) fn handle(tx: &Sender<ShellEvent>, channel: &str, payload: &Value) ->
         .unwrap_or_default();
     let provider = payload.get("provider").and_then(Value::as_str);
     if channel == "kamin:webviewView:forget" {
-        if let Some(provider) = provider {
+        if let (Some(provider), Some(extension)) =
+            (provider, payload.get("extensionId").and_then(Value::as_str))
+        {
             let (cache, jobs) = owner();
-            jobs.forget(id, provider);
-            cache.forget(id, provider, || {
-                super::connect::dynamic_webviews()
-                    .lock()
-                    .unwrap()
-                    .remove(id);
-                crate::host_link::view_resolution()
-                    .lock()
-                    .unwrap()
-                    .forget(id);
-                if let Err(error) =
-                    tx.try_send(ShellEvent::Term(TermEvent::WebviewForgotten(id.into())))
-                {
-                    crate::web::startup_log(format!(
-                        "[wv:forget-publication-failed] view={id:?} {error}"
-                    ));
-                }
-            });
+            for key in super::webview_owner::owned_keys(extension, provider, id) {
+                cache.forget(&key, provider, || {
+                    jobs.forget(&key, provider);
+                    crate::host_link::view_resolution()
+                        .lock()
+                        .unwrap()
+                        .forget(&key);
+                    if let Err(error) =
+                        tx.try_send(ShellEvent::Term(TermEvent::WebviewForgotten(key.clone())))
+                    {
+                        crate::web::startup_log(format!(
+                            "[wv:forget-publication-failed] view={id:?} {error}"
+                        ));
+                    }
+                });
+            }
+            // Uninstall is an owner-wide barrier, including unopened projects.
+            // The worker enumerates disk keys; the UI never performs disk I/O.
+            if let Err(error) = jobs.send(Job::ForgetOwner(super::webview_owner::ViewOwnerKey(
+                extension.into(),
+                provider.into(),
+                id.into(),
+                None,
+            ))) {
+                crate::web::startup_log(error);
+            }
         }
         return true;
     }
     if !super::connect::webview_known(id) {
         return true;
     }
+    let Some(key) = super::webview_owner::identity(payload) else {
+        return true;
+    };
+    let id = key.as_str();
     let generation = payload.get("generation").and_then(Value::as_str);
     if channel == "kamin:webviewView:identity" {
         if let (Some(provider), Some(generation)) = (provider, generation) {
@@ -160,7 +201,11 @@ pub(super) fn handle(tx: &Sender<ShellEvent>, channel: &str, payload: &Value) ->
 }
 
 fn prepare(id: &str, html: &str) -> String {
-    format!("{}{}", super::webview_shim::vscode_api_shim(id), html)
+    format!(
+        "{}{}",
+        super::webview_shim::vscode_api_shim(&super::webview_owner::view_id(id)),
+        html
+    )
 }
 
 #[cfg(test)]
@@ -171,3 +216,6 @@ pub(crate) use tests::verify_cache_revisions;
 #[cfg(test)]
 #[path = "webview_html_lifecycle_tests.rs"]
 mod lifecycle_tests;
+#[cfg(test)]
+#[path = "webview_html_ownership_tests.rs"]
+mod ownership_tests;

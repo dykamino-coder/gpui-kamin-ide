@@ -1,21 +1,22 @@
 //! До активации HTML читается только для установленных и включённых поставщиков.
-use super::{events::ShellEvent, webview_html};
+use super::events::ShellEvent;
 use kamin_sidecar::HostMode;
 use serde_json::Value;
 use smol::channel::Sender;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-pub(super) fn start(mode: &HostMode, data_dir: &Path, tx: Sender<ShellEvent>) {
+pub(super) fn start(mode: &HostMode, data_dir: &Path, cache_dir: &Path, tx: Sender<ShellEvent>) {
     let builtin = match mode {
         HostMode::Runtime { runtime_dir } => runtime_dir.join("builtin-extensions"),
         HostMode::DevRepo { repo_root } => repo_root.join("builtin-extensions"),
     };
     let data_dir = data_dir.to_owned();
+    let cache_dir = cache_dir.to_owned();
     std::thread::spawn(move || {
-        for (id, provider) in owners(&[builtin, data_dir.join("extensions")], &data_dir) {
-            webview_html::bootstrap(&id, &provider, &tx);
-        }
+        let (active, legacy) = owners(&[builtin, data_dir.join("extensions")], &data_dir);
+        super::webview_html::claim_legacy_views(&data_dir, &cache_dir, legacy);
+        super::webview_owner::inventory(active, &tx);
     });
 }
 
@@ -30,7 +31,8 @@ fn json(path: &Path) -> Result<Option<Value>, String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn owners(roots: &[PathBuf], data_dir: &Path) -> HashMap<String, String> {
+type Owners = HashMap<String, (String, String)>;
+fn owners(roots: &[PathBuf], data_dir: &Path) -> (Owners, Owners) {
     let stored = match json(&data_dir.join("global-state.json")) {
         Ok(Some(value)) if value.is_object() => value,
         Ok(None) => serde_json::json!({}),
@@ -38,39 +40,47 @@ fn owners(roots: &[PathBuf], data_dir: &Path) -> HashMap<String, String> {
             crate::web::startup_log(format!(
                 "[wv:inventory-untrusted] {error}; cold HTML skipped"
             ));
-            return HashMap::new();
+            return Default::default();
         }
         _ => {
             crate::web::startup_log(
                 "[wv:inventory-untrusted] invalid state object; cold HTML skipped".to_owned(),
             );
-            return HashMap::new();
+            return Default::default();
         }
     };
-    if [&stored["byExt"], &stored["byExt"]["kaminide.core"]]
-        .iter()
-        .any(|value| !value.is_null() && !value.is_object())
+    if [
+        stored.get("byExt"),
+        stored.get("byExt").and_then(|v| v.get("kaminide.core")),
+    ]
+    .iter()
+    .any(|value| value.is_some_and(|v| !v.is_object()))
     {
         crate::web::startup_log(
             "[wv:inventory-untrusted] invalid state namespace; cold HTML skipped".to_owned(),
         );
-        return HashMap::new();
+        return Default::default();
     }
-    let disabled = &stored["byExt"]["kaminide.core"]["disabledExtensions"];
+    let disabled = stored
+        .get("byExt")
+        .and_then(|v| v.get("kaminide.core"))
+        .and_then(|v| v.get("disabledExtensions"));
     let disabled: HashSet<_> = match disabled {
-        Value::Null => HashSet::new(),
-        Value::Array(values) if values.iter().all(Value::is_string) => {
+        None => HashSet::new(),
+        Some(Value::Array(values)) if values.iter().all(Value::is_string) => {
             values.iter().filter_map(Value::as_str).collect()
         }
         _ => {
             crate::web::startup_log(
                 "[wv:inventory-untrusted] invalid disabledExtensions; cold HTML skipped".to_owned(),
             );
-            return HashMap::new();
+            return Default::default();
         }
     };
     let mut owners = HashMap::new();
     let mut ambiguous = HashSet::new();
+    let mut legacy = HashMap::new();
+    let mut legacy_ambiguous = HashSet::new();
     for root in roots {
         let entries = match std::fs::read_dir(root) {
             Ok(entries) => entries,
@@ -105,9 +115,6 @@ fn owners(roots: &[PathBuf], data_dir: &Path) -> HashMap<String, String> {
                 manifest["publisher"].as_str().unwrap_or("unknown"),
                 manifest["name"].as_str().unwrap_or("unnamed")
             );
-            if disabled.contains(extension.as_str()) {
-                continue;
-            }
             let Some(containers) = manifest["contributes"]["views"].as_object() else {
                 continue;
             };
@@ -118,9 +125,24 @@ fn owners(roots: &[PathBuf], data_dir: &Path) -> HashMap<String, String> {
                 let Some(id) = view["id"].as_str() else {
                     continue;
                 };
+                if legacy
+                    .insert(
+                        id.to_owned(),
+                        (extension.clone(), path.to_string_lossy().into_owned()),
+                    )
+                    .is_some()
+                {
+                    legacy_ambiguous.insert(id.to_owned());
+                }
+                if disabled.contains(extension.as_str()) {
+                    continue;
+                }
                 // Два установленных поставщика одного id запрещают холодное чтение.
                 if owners
-                    .insert(id.to_owned(), path.to_string_lossy().into_owned())
+                    .insert(
+                        id.to_owned(),
+                        (extension.clone(), path.to_string_lossy().into_owned()),
+                    )
                     .is_some()
                 {
                     ambiguous.insert(id.to_owned());
@@ -129,7 +151,8 @@ fn owners(roots: &[PathBuf], data_dir: &Path) -> HashMap<String, String> {
         }
     }
     owners.retain(|id, _| !ambiguous.contains(id));
-    owners
+    legacy.retain(|id, _| !legacy_ambiguous.contains(id));
+    (owners, legacy)
 }
 
 #[cfg(test)]
@@ -155,23 +178,29 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            owners(&[root.join("extensions")], &root),
+            owners(&[root.join("extensions")], &root).0,
             HashMap::from([(
                 "form".into(),
-                root.join("extensions")
-                    .join("a")
-                    .to_string_lossy()
-                    .into_owned()
+                (
+                    "test.enabled".into(),
+                    root.join("extensions")
+                        .join("a")
+                        .to_string_lossy()
+                        .into_owned()
+                )
             )])
         );
         for invalid in [
             "{",
+            r#"{"byExt":null}"#,
+            r#"{"byExt":{"kaminide.core":null}}"#,
+            r#"{"byExt":{"kaminide.core":{"disabledExtensions":null}}}"#,
             r#"{"byExt":"invalid"}"#,
             r#"{"byExt":{"kaminide.core":{"disabledExtensions":"unknown"}}}"#,
         ] {
             std::fs::write(root.join("global-state.json"), invalid).unwrap();
             assert!(
-                owners(&[root.join("extensions")], &root).is_empty(),
+                owners(&[root.join("extensions")], &root).0.is_empty(),
                 "untrusted disabled inventory enabled cold HTML"
             );
         }

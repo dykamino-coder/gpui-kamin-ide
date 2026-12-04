@@ -9,7 +9,7 @@ pub fn vscode_api_shim(view_id: &str) -> String {
         "<script>(function(){var s=window.__kaminInitialState,n=0,d=window.__kaminDocument;var V=__VIEW__;",
         // Отправка — обычный POST на свой же хост: страницу отдал
         // `web/scheme.rs`, так что запрос свой и отдельный канал не нужен.
-        "function P(o){o.__view=V;var s=JSON.stringify(o);",
+        "function P(o){o.__view=V;o.document=d;var s=JSON.stringify(o);",
         "fetch('/__ipc',{method:'POST',body:s})}",
         "var api={postMessage:function(m){P({__kaminWebview:true,msg:m})},",
         "getState:function(){return s},",

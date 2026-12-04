@@ -48,7 +48,7 @@ it("rejects a panel created reentrantly while its project is being closed", () =
 it("clears contributed pages before their first provider registration", () => {
   const f = fixture()
   f.host.disposeForExtension("test.owner", "/owner", ["unregistered"])
-  expect(f.broadcast).toHaveBeenCalledWith("kamin:webviewView:forget", { id: "unregistered", provider: "/owner" })
+  expect(f.broadcast).toHaveBeenCalledWith("kamin:webviewView:forget", { id: "unregistered", provider: "/owner", extensionId: "test.owner" })
   f.host.dispose()
 })
 
@@ -72,4 +72,47 @@ it("retries a transient serializer failure without another restore RPC", async (
     await vi.advanceTimersByTimeAsync(1500)
     expect(deserialize).toHaveBeenCalledTimes(2)
   } finally { host.dispose(); vi.useRealTimers() }
+})
+
+it("bounds permanent serializer failures and cancels the old project's retries", async () => {
+  vi.useFakeTimers()
+  const warning = vi.spyOn(console, "warn").mockImplementation(() => { /* expected failures */ })
+  const deserialize = vi.fn().mockRejectedValue(new Error("permanent"))
+  const entry = { viewType: "form", title: "Form", state: "only A" }
+  let root = "A"
+  let change!: (root: string | null) => void
+  const host = new Webviews(vi.fn(), {
+    getFolderPath: () => root,
+    onDidChangeFolder: fn => { change = fn; return () => { /* disposed */ } },
+  }, { load: () => root === "A" ? [entry] : [], save: vi.fn() })
+  try {
+    host.registerSerializer("form", { deserializeWebviewPanel: deserialize })
+    host.restore()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(deserialize).toHaveBeenCalledTimes(4)
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining("exhausted"), "form")
+    root = "B"; change(root)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(deserialize).toHaveBeenCalledTimes(4)
+  } finally { host.dispose(); warning.mockRestore(); vi.useRealTimers() }
+})
+
+it("restores handlers and provider snapshots on A to B to A in one child", () => {
+  const f = fixture()
+  const resolved = vi.fn()
+  const received = vi.fn()
+  f.host.registerWebviewViewProvider("form", { resolveWebviewView: (view, context) => {
+    resolved(context.state)
+    ;(view as { webview: { onDidReceiveMessage: (fn: (msg: unknown) => void) => void } }).webview.onDidReceiveMessage(received)
+  } }, "/owner", "ext.owner")
+  const key = (project: string): string => JSON.stringify(["ext.owner", "/owner", "form", project])
+  for (const project of ["A", "B", "A"]) {
+    if (project !== "A" || resolved.mock.calls.length > 0) f.switch(project)
+    f.host.resolveView("form")
+    f.host.deliverMessage("form", project, key(project))
+    expect(f.host.persistPanelState("form", project, "/owner", true, project, key(project))).toBe(true)
+  }
+  expect(resolved.mock.calls).toEqual([[undefined], [undefined], ["A"]])
+  expect(received.mock.calls).toEqual([["A"], ["B"], ["A"]])
+  f.host.dispose()
 })

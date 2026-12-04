@@ -38,7 +38,8 @@ pub fn start(tx: Sender<ShellEvent>) {
             repo_root: dev_repo(),
         },
     };
-    super::webview_inventory::start(&mode, &data_dir, tx_endpoint.clone());
+    super::webview_html::claim_legacy(&data_dir, &cache_dir);
+    super::webview_inventory::start(&mode, &data_dir, &cache_dir, tx_endpoint.clone());
     kamin_sidecar::start(
         HostConfig {
             mode,
@@ -93,13 +94,20 @@ pub fn resolve_webview(id: String) {
 }
 
 pub(crate) fn request_view(client: &WsClient, id: &str) {
-    crate::host::view_resolution::request_once(view_resolution(), id, || {
+    let key = super::webview_owner::key(id);
+    // Before discovery there is no snapshot owner. Do not create a short-id
+    // success marker: the trusted identity event will supply the complete key.
+    if super::webview_owner::ViewOwnerKey::parse(&key).is_none() {
+        let _ = client.request("kamin:webviewView:resolve", vec![serde_json::json!(id)]);
+        return;
+    }
+    crate::host::view_resolution::request_once(view_resolution(), &key, || {
         client
             .request(
                 "kamin:webviewView:resolve",
                 vec![
                     serde_json::json!(id),
-                    super::webview_state::for_provider(id),
+                    super::webview_state::for_provider(&key),
                 ],
             )
             .map(|_| ())
@@ -240,6 +248,7 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
                         .and_then(Value::as_str)
                         .or_else(|| ws_folder.as_str())
                         .map(String::from);
+                    super::webview_owner::workspace(path.clone(), &tx);
                     let _ = tx.try_send(ShellEvent::Workspace(path));
                 }
                 // Contributed-вью: резолвить с РЕТРАЕМ — Bridge-VSIX может
@@ -252,10 +261,12 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
                             for id in KNOWN_WEBVIEWS {
                                 request_view(&client, id);
                             }
-                            if KNOWN_WEBVIEWS
-                                .iter()
-                                .all(|id| view_resolution().lock().unwrap().is_requested(id))
-                            {
+                            if KNOWN_WEBVIEWS.iter().all(|id| {
+                                view_resolution()
+                                    .lock()
+                                    .unwrap()
+                                    .is_requested(&super::webview_owner::key(id))
+                            }) {
                                 break;
                             }
                             std::thread::sleep(Duration::from_secs(2));
