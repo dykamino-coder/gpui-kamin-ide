@@ -20,6 +20,7 @@ import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { JsonStore } from "../json-store.js"
 import { isDefaultDataDir } from "./default-profile.js"
+import * as viewStates from "./webview-state-store.js"
 import { getWorkspaceFolder } from "./workspace.js"
 
 type Kv = Record<string, unknown>
@@ -54,17 +55,20 @@ export function initStorage(dataDir: string): void {
 }
 
 // ── webview panels (WebviewPanelSerializer cross-restart, per-folder) ────
-export function loadWebviewPanels(): PersistedWebviewPanel[] {
-  return webviewPanelStore?.get().byFolder[folderKey() ?? ""] ?? []
+export function loadWebviewPanels(root = getWorkspaceFolder().path): PersistedWebviewPanel[] {
+  return webviewPanelStore?.get().byFolder[folderKey(root) ?? ""] ?? []
 }
-export function saveWebviewPanels(panels: PersistedWebviewPanel[]): void {
+export function saveWebviewPanels(panels: PersistedWebviewPanel[], root = getWorkspaceFolder().path): void {
   const all = webviewPanelStore?.get().byFolder ?? {}
-  webviewPanelStore?.set({ byFolder: { ...all, [folderKey() ?? ""]: panels } })
+  webviewPanelStore?.set({ byFolder: { ...all, [folderKey(root) ?? ""]: panels } })
 }
 
+export const loadWebviewState = (key: string): unknown => viewStates.loadViewState(dataRoot, key)
+export const saveWebviewState = (key: string, state: unknown): void => { viewStates.saveViewState(dataRoot, key, state) }
+export const forgetWebviewStates = (extensionId: string, provider: string, viewId: string): void => { viewStates.forgetViewStates(dataRoot, extensionId, provider, viewId) }
+
 /** Stable short hash of the open folder, or null when no folder is open. */
-function folderKey(): string | null {
-  const p = getWorkspaceFolder().path
+function folderKey(p = getWorkspaceFolder().path): string | null {
   return p ? createHash("sha1").update(p).digest("hex").slice(0, HASH_LEN) : null
 }
 

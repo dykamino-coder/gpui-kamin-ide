@@ -1,0 +1,98 @@
+//! Восстановление не блокирует hydration; снимок остаётся dirty до ACK версии.
+use super::{Arc, AtomicU64, Ordering, STATES, Value};
+use std::sync::{OnceLock, mpsc};
+use std::time::Duration;
+
+pub(crate) fn restore_panels(client: &Arc<kamin_ws::WsClient>) {
+    static RESTORE: AtomicU64 = AtomicU64::new(0);
+    let ticket = RESTORE.fetch_add(1, Ordering::Relaxed) + 1;
+    let client = client.clone();
+    std::thread::spawn(move || {
+        while RESTORE.load(Ordering::Relaxed) == ticket
+            && crate::host_link::client().is_some_and(|live| Arc::ptr_eq(&live, &client))
+        {
+            match client.request("kamin:webview:restore", vec![]) {
+                Ok(_) => break,
+                Err(error) => {
+                    crate::web::startup_log(format!("[wv:restore-failed] retrying: {error}"))
+                }
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
+}
+
+pub(super) fn wake() {
+    static WRITER: OnceLock<mpsc::SyncSender<()>> = OnceLock::new();
+    let writer = WRITER.get_or_init(|| {
+        let (tx, rx) = mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            loop {
+                match rx.recv_timeout(Duration::from_millis(500)) {
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => persist_dirty(),
+                }
+            }
+        });
+        tx
+    });
+    if let Err(mpsc::TrySendError::Disconnected(_)) = writer.try_send(()) {
+        crate::web::startup_log("[wv:state-writer-stopped] snapshot retained for resolve".into());
+    }
+}
+
+fn persist_dirty() {
+    let Some(client) = crate::host_link::client() else {
+        return;
+    };
+    let dirty: Vec<_> = STATES
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, s)| s.dirty)
+        .map(|(id, s)| {
+            (
+                id.clone(),
+                s.provider.clone(),
+                s.document,
+                s.sequence,
+                s.state.clone(),
+                s.project.clone(),
+            )
+        })
+        .collect();
+    for (id, provider, document, sequence, state, project) in dirty {
+        if !crate::host::webview_owner::active(&id) {
+            continue;
+        }
+        let result = client.request(
+            "kamin:webview:persistState",
+            vec![
+                Value::String(crate::host::webview_owner::view_id(&id)),
+                state.as_deref().cloned().unwrap_or(Value::Null),
+                Value::String(provider.clone()),
+                Value::Bool(state.is_some()),
+                project.clone(),
+                Value::String(id.clone()),
+            ],
+        );
+        match result {
+            Ok(Value::Bool(true)) => {
+                if let Some(s) = STATES.lock().unwrap().get_mut(&id)
+                    && s.provider == provider
+                    && s.document == document
+                    && s.sequence == sequence
+                    && s.project == project
+                {
+                    s.dirty = false;
+                }
+            }
+            Ok(_) => crate::web::startup_log(format!(
+                "[wv:state-not-accepted] view={id:?} snapshot retained; retrying"
+            )),
+            Err(error) => crate::web::startup_log(format!(
+                "[wv:state-persist-failed] view={id:?} retrying: {error}"
+            )),
+        }
+    }
+}

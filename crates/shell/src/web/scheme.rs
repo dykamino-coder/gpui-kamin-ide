@@ -38,8 +38,15 @@ pub(crate) fn register() {
 /// (`gpu_mode.rs`): через этот обработчик идут ВСЕ наши страницы — и чат, и
 /// вью расширений, — поэтому одна вставка покрывает их разом, а перезагрузка
 /// вью не может её потерять.
-fn html_reply(view_id: &str) -> Option<ResourceHandler> {
-    let html = crate::ui::chat_webview::stored_html(view_id).unwrap_or_else(|| {
+fn document_html(view_id: &str, resource_type: ResourceType) -> Option<String> {
+    if resource_type == ResourceType::from(cef::sys::cef_resource_type_t::RT_MAIN_FRAME) {
+        crate::host::webview_state::begin_document(view_id);
+    }
+    crate::ui::chat_webview::stored_html(view_id)
+}
+
+fn html_reply(view_id: &str, resource_type: ResourceType) -> Option<ResourceHandler> {
+    let html = document_html(view_id, resource_type).unwrap_or_else(|| {
         println!("[cef] HTML вью {view_id} ещё не готов");
         String::new()
     });
@@ -113,10 +120,8 @@ wrap_scheme_handler_factory! {
             match path {
                 // Сообщение страницы расширению.
                 "__ipc" => {
-                    if let Some(body) = post_body(request) {
-                        crate::ui::chat_webview::handle_inbound(body);
-                    }
-                    reply("text/plain", b"ok".to_vec())
+                    let accepted = post_body(request).is_some_and(crate::ui::chat_webview::handle_inbound);
+                    reply("text/plain", if accepted { b"ok".to_vec() } else { b"rejected".to_vec() })
                 }
                 // Ответ страницы на probe `wveval` (только сборка с probe).
                 #[cfg(feature = "probe")]
@@ -129,8 +134,12 @@ wrap_scheme_handler_factory! {
                 // Своего значка у наших страниц нет — отдаём прозрачную точку,
                 // иначе браузер каждый раз пишет в лог «страницы нет».
                 "favicon.ico" => reply("image/gif", TRANSPARENT_DOT.to_vec()),
-                view_id => html_reply(view_id),
+                view_id => html_reply(view_id, request.resource_type()),
             }
         }
     }
 }
+
+#[cfg(test)]
+#[path = "scheme_tests.rs"]
+mod webview_audit_tests;

@@ -38,6 +38,8 @@ pub fn start(tx: Sender<ShellEvent>) {
             repo_root: dev_repo(),
         },
     };
+    super::webview_html::claim_legacy(&data_dir, &cache_dir);
+    super::webview_inventory::start(&mode, &data_dir, &cache_dir, tx_endpoint.clone());
     kamin_sidecar::start(
         HostConfig {
             mode,
@@ -92,9 +94,23 @@ pub fn resolve_webview(id: String) {
 }
 
 pub(crate) fn request_view(client: &WsClient, id: &str) {
-    crate::host::view_resolution::request_once(view_resolution(), id, || {
+    let request = super::view_resolution::PreparedRequest::new(id);
+    let key = request.key.clone();
+    // Before discovery there is no snapshot owner. Do not create a short-id
+    // success marker: the trusted identity event will supply the complete key.
+    if super::webview_owner::ViewOwnerKey::parse(&key).is_none() {
+        let _ = client.request("kamin:webviewView:resolve", vec![serde_json::json!(id)]);
+        return;
+    }
+    request.run(|| {
         client
-            .request("kamin:webviewView:resolve", vec![serde_json::json!(id)])
+            .request(
+                "kamin:webviewView:resolve",
+                vec![
+                    serde_json::json!(id),
+                    super::webview_state::for_provider(&key),
+                ],
+            )
             .map(|_| ())
     });
 }
@@ -200,9 +216,9 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
 
         let (disc_tx, disc_state, own) = (tx.clone(), state.clone(), endpoint.clone());
         let on_disconnect = Arc::new(move || {
-            let _ = disc_tx.try_send(ShellEvent::WsDisconnected);
             *client_slot().lock().unwrap() = None;
             deferred::forget(generation);
+            let _ = disc_tx.try_send(ShellEvent::WsDisconnected);
             std::thread::sleep(Duration::from_millis(kamin_ws::RETRY_DELAY_MS));
             if let Some(next) = rebind::retry_target(disc_state.snapshot(), &own) {
                 connect_ws(next, disc_tx.clone(), disc_state.clone());
@@ -220,6 +236,7 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
                 let client = Arc::new(client);
                 *client_slot().lock().unwrap() = Some((generation, client.clone()));
                 rebind::adopt_endpoint(&endpoint, &tx);
+                super::webview_state::restore_panels(&client);
                 let _ = tx.try_send(ShellEvent::WsConnected);
                 // Гидрация: сессии + воркспейс (re-seed на реконнект — тот же путь)
                 if let Ok(snap) = client.request("kamin:sessions:list", vec![]) {
@@ -232,6 +249,7 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
                         .and_then(Value::as_str)
                         .or_else(|| ws_folder.as_str())
                         .map(String::from);
+                    super::webview_owner::workspace(path.clone(), &tx);
                     let _ = tx.try_send(ShellEvent::Workspace(path));
                 }
                 // Contributed-вью: резолвить с РЕТРАЕМ — Bridge-VSIX может
@@ -244,10 +262,12 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
                             for id in KNOWN_WEBVIEWS {
                                 request_view(&client, id);
                             }
-                            if KNOWN_WEBVIEWS
-                                .iter()
-                                .all(|id| view_resolution().lock().unwrap().is_requested(id))
-                            {
+                            if KNOWN_WEBVIEWS.iter().all(|id| {
+                                // Ownership must be resolved before taking the resolve lock:
+                                // workspace changes hold ownership while retiring old keys.
+                                let key = super::webview_owner::key(id);
+                                view_resolution().lock().unwrap().is_requested(&key)
+                            }) {
                                 break;
                             }
                             std::thread::sleep(Duration::from_secs(2));
