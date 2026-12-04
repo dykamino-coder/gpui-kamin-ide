@@ -47,7 +47,8 @@ import { driverSettles, refuseTerminalCommand, settleTerminalCommand } from './t
 import { CommandRefusalScreen } from './command-refusal-screen'
 import { PromptFooter } from './prompt-footer'
 import { AntigravityConversationIdentity } from './antigravity-conversation-identity'
-import { bridgeToolName } from './antigravity-steps'
+import { bridgeToolName, toolArgs } from './antigravity-steps'
+import { isNativeMediaRead } from './native-media-read'
 import {
   AGY_HOOK_BASE_ENV,
   ANTIGRAVITY_SIGN_IN_REQUIRED,
@@ -517,6 +518,18 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       case 'PreToolUse': {
         if (configuredAntigravityAgentTool(settingsDir, payload.toolCall))
           return { decision: 'auto_approve', reason: 'Configured agent orchestration; child tools use Bridge' }
+        const call = payload.toolCall
+        if (
+          conversation &&
+          payload.conversationId === conversation.nativeId &&
+          record(call) &&
+          call.name === 'read_file' &&
+          isNativeMediaRead(
+            toolArgs(call.args).Path,
+            path.join(appDir, 'brain', conversation.nativeId, '.system_generated', 'steps'),
+          )
+        )
+          return { decision: 'auto_approve', reason: 'Read native conversation image artifact' }
         // Только шлюз Bridge. Окончательное разрешение/отказ принимает клиент
         // существующим mcp:call → mcp:response/mcp:denied, без второго диалога.
         // Тот же каталог, что отдаёт tools/list шлюза: встроенные, серверные и внешние.

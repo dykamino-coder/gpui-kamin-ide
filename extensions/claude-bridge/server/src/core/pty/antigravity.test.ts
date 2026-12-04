@@ -845,6 +845,40 @@ const signIn = () => {
 }
 
 describe('Antigravity interactive driver through a real PTY and fake CLI', () => {
+  it('reads an image offloaded by the native session without granting project file access', async () => {
+    const cli = await start()
+    const id = cli.session.cliConversationId!
+    const settings = JSON.parse(
+      fs.readFileSync(path.join(cli.session.settingsDir, '.bridge-agy-settings.json'), 'utf8'),
+    )
+    expect(settings.permissions.deny).not.toContain('read_file(*)')
+    const brain = path.join(root, 'antigravity-home', '.gemini', 'antigravity-cli', 'brain')
+    const media = path.join(brain, id, '.system_generated', 'steps', '3', 'media_0.png')
+    fs.mkdirSync(path.dirname(media), { recursive: true })
+    fs.writeFileSync(media, Buffer.from('89504e470d0a1a0a00000000', 'hex'))
+    const read = (file: string, name = 'read_file') =>
+      cli.session.nativeHooks?.('PreToolUse', {
+        conversationId: id,
+        toolCall: { id: 'offloaded-image', name, args: { Path: file } },
+      })
+    expect(await read(media)).toMatchObject({ decision: 'auto_approve' })
+    const project = path.join(root, 'project-image.png')
+    fs.copyFileSync(media, project)
+    expect(await read(project)).toMatchObject({ decision: 'deny' })
+    const linked = path.join(path.dirname(media), 'media_1.png')
+    fs.symlinkSync(project, linked)
+    expect(await read(linked)).toMatchObject({ decision: 'deny' })
+    const text = path.join(path.dirname(media), 'media_2.png')
+    fs.writeFileSync(text, 'a project file is not an image')
+    expect(await read(text)).toMatchObject({ decision: 'deny' })
+    expect(await read(media, 'write_file')).toMatchObject({ decision: 'deny' })
+    const other = path.join(brain, 'other-conversation', '.system_generated', 'steps', '3', 'media_0.png')
+    fs.mkdirSync(path.dirname(other), { recursive: true })
+    fs.copyFileSync(media, other)
+    expect(await read(other)).toMatchObject({ decision: 'deny' })
+    expect(await read(path.dirname(media))).toMatchObject({ decision: 'deny' })
+  }, 60000)
+
   it('runs text and client tools, denies native tools, finishes only on Stop and resumes without duplicates', async () => {
     const cli = await start()
     // The shared home is prepared once: hooks, statuses, a resume and another

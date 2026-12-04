@@ -18,7 +18,7 @@ export class MediaUnavailable extends Error {
   }
 }
 
-function imageMime(data: Buffer): string | undefined {
+export function imageMime(data: Buffer): string | undefined {
   if (data.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png'
   if (data[0] === 255 && data[1] === 216 && data[2] === 255) return 'image/jpeg'
   if (/^GIF8[79]a/.test(data.subarray(0, 6).toString('ascii'))) return 'image/gif'
