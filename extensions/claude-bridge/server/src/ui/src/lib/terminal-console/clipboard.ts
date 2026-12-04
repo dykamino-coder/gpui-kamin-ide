@@ -1,5 +1,5 @@
 import type { ConsoleClipboardTerminal } from './types'
-import { escapePriority, registerEscapeLayer, retainEscapeRouter } from '../../../../../../webview/shared/escape-router'
+import { escapePriority, registerEscapeLayer, retainEscapeRouter } from '../escape-router'
 
 export interface ClipboardOptions {
   writeText?: (text: string) => unknown

@@ -84,8 +84,10 @@ test('real host restores open conversations, titles and active selection from di
   await waitFrame(view.frames, view.events, f => f.channel === 'session:submission' &&
     f.args[0] === emptyTab && f.args[1].id === 'offline-identity' && f.args[1].rejected)
   view.send('pty-submit-text', emptyTab, refused, 'offline-identity')
-  assert.deepEqual(await view.invoke('workspace:draft:get', emptyTab),
-    { revision: 1, value: { text: refused, attachments: [] } })
+  const restored = await view.invoke('workspace:draft:get', emptyTab)
+  assert.equal(restored.revision, 1)
+  assert.deepEqual(restored.value, { text: refused, attachments: [] })
+  assert.match(restored.manifest, /^[a-f0-9]{64}$/)
   assert.equal(upstreamFrames.filter(f => f.type === 'session:submitText' && f.submissionId === 'offline-identity').length, 0)
   const secondTab = await view.invoke('session:resume', { cwd: root, conversationId: second })
   view.send('tab:switch', firstTab)

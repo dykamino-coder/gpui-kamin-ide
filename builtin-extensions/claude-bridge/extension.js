@@ -2508,7 +2508,7 @@ var require_websocket = __commonJS({
     var net2 = require("net");
     var querystring = require("querystring");
     var tls = require("tls");
-    var { randomBytes: randomBytes6, createHash: createHash5 } = require("crypto");
+    var { randomBytes: randomBytes6, createHash: createHash6 } = require("crypto");
     var { Duplex, Readable } = require("stream");
     var { URL: URL2 } = require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -3199,7 +3199,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash5("sha1").update(key2 + GUID).digest("base64");
+        const digest = createHash6("sha1").update(key2 + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -3584,7 +3584,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter2 = require("events");
     var http = require("http");
     var { Duplex } = require("stream");
-    var { createHash: createHash5 } = require("crypto");
+    var { createHash: createHash6 } = require("crypto");
     var extension2 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -3894,7 +3894,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash5("sha1").update(key2 + GUID).digest("base64");
+        const digest = createHash6("sha1").update(key2 + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -56359,16 +56359,63 @@ var import_path35 = __toESM(require("path"), 1);
 var import_promises11 = __toESM(require("node:fs/promises"), 1);
 var import_node_os13 = __toESM(require("node:os"), 1);
 var import_node_path26 = __toESM(require("node:path"), 1);
-async function saveAttachment(base64, name, root = import_node_os13.default.tmpdir()) {
+var import_node_crypto8 = require("node:crypto");
+async function saveAttachment(base64, name, root = import_node_os13.default.tmpdir(), operationId) {
   if (typeof base64 !== "string" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(base64)) {
     throw new Error("Invalid attachment encoding");
   }
   const safe = String(name || "attachment").replace(/[/\\\x00-\x1f<>:"|?*]/g, "_").slice(-120);
+  if (operationId !== void 0 && !/^[\w-]{1,128}$/.test(operationId)) throw new Error("Invalid attachment operation");
   await import_promises11.default.mkdir(root, { recursive: true });
+  const bytes = Buffer.from(base64, "base64");
+  const digest = (0, import_node_crypto8.createHash)("sha256").update(bytes).digest("hex");
+  const committed = operationId === void 0 ? void 0 : import_node_path26.default.join(root, "bridge-upload-" + (0, import_node_crypto8.createHash)("sha256").update(operationId).digest("hex"));
+  const filename = safe === "." || safe === ".." ? "attachment" : safe;
+  async function existing() {
+    const record = JSON.parse(await import_promises11.default.readFile(import_node_path26.default.join(committed, "result.json"), "utf8"));
+    if (record.name !== filename || record.digest !== digest) throw new Error("Attachment operation was already committed with different data");
+    return import_node_path26.default.join(committed, "payload", filename);
+  }
+  if (committed) {
+    try {
+      return await existing();
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
   const directory = await import_promises11.default.mkdtemp(import_node_path26.default.join(root, "bridge-upload-"));
-  const file = import_node_path26.default.join(directory, safe === "." || safe === ".." ? "attachment" : safe);
-  await import_promises11.default.writeFile(file, Buffer.from(base64, "base64"), { flag: "wx", mode: 384 });
-  return file;
+  await import_promises11.default.mkdir(import_node_path26.default.join(directory, "payload"));
+  const file = import_node_path26.default.join(directory, "payload", filename);
+  let retained = false;
+  try {
+    const handle = await import_promises11.default.open(file, "wx", 384);
+    try {
+      await handle.writeFile(bytes);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    if (!committed) {
+      retained = true;
+      return file;
+    }
+    const metadata = await import_promises11.default.open(import_node_path26.default.join(directory, "result.json"), "wx", 384);
+    try {
+      await metadata.writeFile(JSON.stringify({ name: filename, digest }));
+      await metadata.sync();
+    } finally {
+      await metadata.close();
+    }
+    try {
+      await import_promises11.default.rename(directory, committed);
+    } catch (error) {
+      if (!["EEXIST", "ENOTEMPTY", "EPERM"].includes(error.code ?? "")) throw error;
+      return await existing();
+    }
+    return import_node_path26.default.join(committed, "payload", filename);
+  } finally {
+    if (!retained) await import_promises11.default.rm(directory, { recursive: true, force: true });
+  }
 }
 
 // src/transcription.ts
@@ -56665,8 +56712,8 @@ function registerCoreIpc(context, configStore, tabs) {
     const ext = mimeType === "image/jpeg" ? ".jpg" : ".png";
     return saveAttachment(base64Data, `pasted-image${ext}`);
   });
-  ipcMain.handle("save-dropped-file", async (_e, base64Data, name) => {
-    return saveAttachment(base64Data, name);
+  ipcMain.handle("save-dropped-file", async (_e, base64Data, name, operationId) => {
+    return saveAttachment(base64Data, name, void 0, operationId);
   });
   const revealInOs = (_e, p) => {
     void vscode4.commands.executeCommand("revealFileInOS", vscode4.Uri.file(p)).then(void 0, () => {
@@ -56810,9 +56857,9 @@ function registerSyncIPC(ctx) {
 }
 
 // src/invoke-diagnostics.ts
-var import_node_crypto8 = require("node:crypto");
-var key = (0, import_node_crypto8.randomBytes)(32);
-var boot = (0, import_node_crypto8.randomBytes)(8).toString("hex");
+var import_node_crypto9 = require("node:crypto");
+var key = (0, import_node_crypto9.randomBytes)(32);
+var boot = (0, import_node_crypto9.randomBytes)(8).toString("hex");
 var MAX_INPUT_CHARS = 256;
 var MAX_ID = Number.MAX_SAFE_INTEGER;
 var rendererStages = /* @__PURE__ */ new Set(["renderer-sent", "renderer-received", "renderer-duplicate", "renderer-unknown", "renderer-other-document", "renderer-ended", "renderer-send-threw"]);
@@ -56831,7 +56878,7 @@ var knownChannels = /* @__PURE__ */ new Set([
 ]);
 function ref(domain, value) {
   const input = typeof value === "string" && value.length <= MAX_INPUT_CHARS ? value : "unavailable";
-  return (0, import_node_crypto8.createHmac)("sha256", key).update(domain).update(input).digest("hex").slice(0, 24);
+  return (0, import_node_crypto9.createHmac)("sha256", key).update(domain).update(input).digest("hex").slice(0, 24);
 }
 function safeId(value) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= MAX_ID ? value : 0;

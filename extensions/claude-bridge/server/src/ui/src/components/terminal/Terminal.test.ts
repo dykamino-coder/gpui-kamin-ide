@@ -40,7 +40,11 @@ const h = vi.hoisted(() => {
     body: new Node(),
     createElement: () => new Node(),
     createTextNode: () => new Node(),
-    defaultView: { innerWidth: 800, innerHeight: 600, navigator: { clipboard, platform: 'Win32' } },
+    defaultView: Object.assign(new Node(), {
+      innerWidth: 800,
+      innerHeight: 600,
+      navigator: { clipboard, platform: 'Win32' },
+    }),
   })
   const container = Object.assign(new Node(), { ownerDocument: document })
   return {

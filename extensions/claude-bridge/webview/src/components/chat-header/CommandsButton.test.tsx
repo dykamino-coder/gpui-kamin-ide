@@ -12,22 +12,8 @@ const f = vi.hoisted(() => ({
   off: vi.fn(),
   listeners: new Map<string, (e: any) => void>(),
 }))
-vi.mock('preact/hooks', () => ({
-  useRef: (initial: unknown) => {
-    const i = f.cursor++
-    return (f.hooks[i] ??= { current: initial })
-  },
-  useState: (initial: unknown) => {
-    const i = f.cursor++
-    if (!f.hooks[i]) f.hooks[i] = { value: initial }
-    return [
-      f.hooks[i].value,
-      (value: unknown) => {
-        f.hooks[i].value = value
-      },
-    ]
-  },
-  useEffect: (effect: () => unknown, deps: unknown[]) => {
+vi.mock('preact/hooks', () => {
+  const effect = (effect: () => unknown, deps: unknown[]) => {
     const i = f.cursor++
     const previous = f.hooks[i]
     if (!previous || deps.some((d, j) => d !== previous.deps[j])) {
@@ -38,8 +24,26 @@ vi.mock('preact/hooks', () => ({
         hook.cleanup = effect()
       })
     }
-  },
-}))
+  }
+  return {
+    useRef: (initial: unknown) => {
+      const i = f.cursor++
+      return (f.hooks[i] ??= { current: initial })
+    },
+    useState: (initial: unknown) => {
+      const i = f.cursor++
+      if (!f.hooks[i]) f.hooks[i] = { value: initial }
+      return [
+        f.hooks[i].value,
+        (value: unknown) => {
+          f.hooks[i].value = value
+        },
+      ]
+    },
+    useEffect: effect,
+    useLayoutEffect: effect,
+  }
+})
 vi.mock('preact/compat', () => ({ createPortal: (node: unknown) => node }))
 vi.mock('../../hooks/useBridge', () => {
   const bridge = {
@@ -160,6 +164,7 @@ it('clears completed tasks, expands the popover itself, and closes on Escape', (
     key: 'Escape',
     preventDefault: vi.fn(),
     stopPropagation: vi.fn(),
+    stopImmediatePropagation: vi.fn(),
   })
   expect(render().some((n) => n.props.role === 'dialog')).toBe(false)
 })
