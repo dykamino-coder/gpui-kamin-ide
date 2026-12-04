@@ -16,6 +16,19 @@ function fixture() {
   return { client, calls, rendered, saved: (next: WorkspaceDraftState) => { saved = next } }
 }
 describe('host-owned composer drafts', () => {
+  it('a rejected stale write replaces its outgoing queue with the authoritative empty queue', async () => {
+    const outgoing = [{ id: 'stale', ...value('already sent elsewhere') }]
+    let rendered: WorkspaceDraft | undefined
+    const client = new WorkspaceDraftClient({
+      get: async () => ({ revision: 1, value: { ...value('next'), outgoing } }),
+      update: async () => ({ accepted: false, state: { revision: 2, value: { ...value('remote'), outgoing: [] } } }),
+    })
+    client.watch('tab', draft => { rendered = draft }); await tick()
+    client.save('tab', { ...value('local'), outgoing }); await tick()
+    expect(client.status('tab')).toBe('conflict')
+    client.resolve('tab', false)
+    expect(rendered).toEqual(value('remote'))
+  })
   it('round3 B1 persists outgoing separately and omits unchanged outgoing payloads during subsequent typing', async () => {
     let saved: WorkspaceDraftState = state(0, '')
     const patches: WorkspaceDraftUpdate[] = []

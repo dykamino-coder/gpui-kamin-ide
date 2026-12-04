@@ -149,8 +149,10 @@ test('real host restores open conversations, titles and active selection from di
   assert.equal(await view.invoke('tab:get-active'), active.id)
   assert.deepEqual(await view.invoke('workspace:draft:get', firstTab), savedDraft)
   assert.deepEqual(await view.invoke('workspace:draft:get', secondTab), emptyDraft)
+  // A conflict reply explicitly clears a stale page's outgoing queue; a full
+  // draft read may omit that optional field when there are no outgoing messages.
   assert.deepEqual(await view.invoke('workspace:draft:update', firstTab, 0, { text: 'stale page', attachments: [] }),
-    { accepted: false, state: savedDraft })
+    { accepted: false, state: { ...savedDraft, value: { ...savedDraft.value, outgoing: [] } } })
   assert.equal((await view.invoke('tabs:restore-state')).find((tab: any) => tab.conversationId === first).pinned, true)
   view.send('tab:close', active.id)
   await waitFrame(view.frames, view.events, f => f.channel === 'connection-state-changed' && f.args[0] === secondTab && f.args[1].status === 'connected' && f.args[1].sessionId === second)
