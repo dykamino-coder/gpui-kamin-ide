@@ -6,6 +6,27 @@ import { test } from 'node:test'
 import { createBrowserEnvironment } from '../src/browser-environment.js'
 import type { InvokeFrame, HostAttachment, HostFrame, WorkspaceBackend } from '../src/protocol.js'
 
+test('noninteractive notifications release immediately and cannot exhaust picker capacity', async () => {
+  const browser = createBrowserEnvironment({ root: os.tmpdir(), timeoutMs: 20 })
+  const outputs: HostFrame[] = []
+  let completed = 0
+  const view = browser.wrap({ attach() { return {
+    async receive(frame) {
+      if (frame.kind !== 'invoke') return
+      if (frame.channel === 'notify') { await browser.environment.message('error', 'Actual cause', []); completed++ }
+      else await assert.rejects(browser.environment.pickPaths({ canSelectFolders: true }), /timed out/)
+    }, dispose() {},
+  } } }).attach({ async postMessage(frame) { outputs.push(frame); return true } })
+  const notices = Array.from({ length: 40 }, (_, i) => view.receive({ kind: 'invoke', channel: 'notify', id: i + 1, generation: 'doc', args: [] }))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(completed, 40)
+  await view.receive({ kind: 'invoke', channel: 'picker', id: 41, generation: 'doc', args: [] })
+  await Promise.all(notices)
+  assert.equal(outputs.filter(frame => frame.channel === 'workspace:effect').length, 41)
+  assert.ok(outputs.some(frame => frame.channel === 'workspace:effect-cancel'))
+  view.dispose()
+})
+
 test('Tools usage relay reaches attached views and stops at detach', async () => {
   let delegated = 0
   const backend = createBrowserEnvironment({ root: os.tmpdir() }).wrap({ attach() { return {

@@ -6,6 +6,7 @@
 import { EventEmitter } from "node:events"
 import * as os from "node:os"
 import * as vscode from "vscode"
+import { humanWindow } from '../human-window'
 import { bridgeStatePath } from "../main/bridge-state"
 
 export interface WebContents {
@@ -111,7 +112,7 @@ export const dialog = {
     _win: BrowserWindow | null,
     opts: { defaultPath?: string; filters?: Array<{ name: string; extensions: string[] }> },
   ): Promise<{ canceled: boolean; filePath?: string }> {
-    const uri = await vscode.window.showSaveDialog({
+    const uri = await humanWindow.showSaveDialog({
       defaultUri: opts.defaultPath ? vscode.Uri.file(opts.defaultPath) : undefined,
       filters: opts.filters
         ? Object.fromEntries(opts.filters.map((f) => [f.name, f.extensions]))
@@ -125,7 +126,7 @@ export const dialog = {
     opts: { properties?: string[]; title?: string; defaultPath?: string },
   ): Promise<{ canceled: boolean; filePaths: string[] }> {
     const props = opts.properties ?? []
-    const uris = await vscode.window.showOpenDialog({
+    const uris = await humanWindow.showOpenDialog({
       canSelectFolders: props.includes("openDirectory"),
       canSelectFiles: props.includes("openFile") || !props.includes("openDirectory"),
       canSelectMany: props.includes("multiSelections"),

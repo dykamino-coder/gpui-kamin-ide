@@ -53,7 +53,7 @@ test('host serializes concurrent view operations, broadcasts commits and restore
   assert.equal(snapshot.sidebarVisible, false)
   assert.equal(snapshot.revision, 2)
   assert.deepEqual(snapshot.panels.bottom, ['console', 'agents'])
-  assert.deepEqual(forwarded.map(f => f.channel), ['workspace:sync'])
+  assert.deepEqual(forwarded.map(f => 'channel' in f && f.channel), ['workspace:sync'])
   await reopened.receive(request(3, { type: 'move', panel: 'chat', slot: 'invalid' }))
   assert.equal(frames.at(-1)?.ok, false)
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).revision, 2)

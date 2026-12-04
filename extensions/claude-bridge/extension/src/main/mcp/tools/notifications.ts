@@ -5,6 +5,7 @@
 
 import { spawnToast } from '../../notifications/toast-window'
 import type { McpResult, ToolContext } from '../tool-registry'
+import { errorResult } from '../tool-result'
 
 export async function pushNotification(
   input: Record<string, unknown>,
@@ -12,10 +13,10 @@ export async function pushNotification(
 ): Promise<McpResult> {
   const message = typeof input.message === 'string' ? input.message : ''
   if (!message) {
-    return { content: [{ type: 'text', text: 'Error: message is required' }] }
+    return errorResult('message is required')
   }
   if (!context?.tabId) {
-    return { content: [{ type: 'text', text: 'Error: no active tab to attach the notification to' }] }
+    return errorResult('no active tab to attach the notification to')
   }
   const title = typeof input.title === 'string' && input.title ? input.title : 'Claude'
   spawnToast({
@@ -47,7 +48,7 @@ export async function todoWrite(
 ): Promise<McpResult> {
   const todos = input.todos
   if (!Array.isArray(todos)) {
-    return { content: [{ type: 'text', text: 'Error: todos must be an array' }] }
+    return errorResult('todos must be an array')
   }
   const key = context?.tabId || '__global__'
   todoStore.set(key, todos as TodoItem[])

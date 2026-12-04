@@ -3,29 +3,8 @@
 // per-tool modules don't pull in the whole 770-LOC file just to construct
 // a result envelope.
 
-export type McpResult = {
-  isError?: boolean
-  content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>
-}
-
-export function textResult(text: string): McpResult {
-  return { content: [{ type: 'text', text }] }
-}
-
-export function errorResult(message: string): McpResult {
-  // Match Claude Code SDK error shape: prefix `Error: ` so the model's
-  // built-in error parsing kicks in, and flag the MCP result as an error so
-  // clients render and count it as a failed tool call (native is_error).
-  return {
-    isError: true,
-    content: [
-      {
-        type: 'text',
-        text: message.startsWith('Error:') ? message : `Error: ${message}`,
-      },
-    ],
-  }
-}
+export type { McpResult } from '../tool-result'
+export { textResult, errorResult } from '../tool-result'
 
 // ---------------------------------------------------------------------------
 // Hard caps shared across the tools.

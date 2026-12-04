@@ -42,6 +42,54 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
+// src/human-interaction.ts
+function invokeHumanWait() {
+  return current.getStore() ?? (() => {
+  });
+}
+function withHumanWait(notify, action) {
+  let count = 0;
+  return current.run((waiting2) => {
+    const before = count;
+    count = Math.max(0, count + (waiting2 ? 1 : -1));
+    if (!!before !== !!count) notify(count > 0);
+  }, action);
+}
+var import_node_async_hooks, current;
+var init_human_interaction = __esm({
+  "src/human-interaction.ts"() {
+    "use strict";
+    import_node_async_hooks = require("node:async_hooks");
+    current = new import_node_async_hooks.AsyncLocalStorage();
+  }
+});
+
+// src/human-window.ts
+var vscode, humanWindow;
+var init_human_window = __esm({
+  "src/human-window.ts"() {
+    "use strict";
+    vscode = __toESM(require("vscode"), 1);
+    init_human_interaction();
+    humanWindow = new Proxy({}, {
+      get(_target, key2) {
+        const value = Reflect.get(vscode.window, key2);
+        if (typeof value !== "function") return value;
+        if (Reflect.get(vscode.window, /* @__PURE__ */ Symbol.for("bridge.humanWaitManaged"))) return value.bind(vscode.window);
+        return async (...args) => {
+          const notify = invokeHumanWait();
+          notify(true);
+          try {
+            return await value.apply(vscode.window, args);
+          } finally {
+            notify(false);
+          }
+        };
+      }
+    });
+  }
+});
+
 // src/main/bridge-state.ts
 function initBridgeState(storageDir, options = {}) {
   stateRoot = storageDir;
@@ -101,13 +149,14 @@ function unregisterShimWindow(win) {
   const index = _windows.indexOf(win);
   if (index >= 0) _windows.splice(index, 1);
 }
-var import_node_events, os2, vscode, _windows, BrowserWindow, IpcMainShim, ipcMain, shell, app, safeStorage, dialog;
+var import_node_events, os2, vscode2, _windows, BrowserWindow, IpcMainShim, ipcMain, shell, app, safeStorage, dialog;
 var init_host_compat = __esm({
   "src/shim/host-compat.ts"() {
     "use strict";
     import_node_events = require("node:events");
     os2 = __toESM(require("node:os"), 1);
-    vscode = __toESM(require("vscode"), 1);
+    vscode2 = __toESM(require("vscode"), 1);
+    init_human_window();
     init_bridge_state();
     _windows = [];
     BrowserWindow = {
@@ -145,11 +194,11 @@ var init_host_compat = __esm({
     shell = {
       async openPath(p) {
         try {
-          await vscode.window.showTextDocument(vscode.Uri.file(p));
+          await vscode2.window.showTextDocument(vscode2.Uri.file(p));
           return "";
         } catch {
           try {
-            await vscode.env.openExternal(vscode.Uri.file(p));
+            await vscode2.env.openExternal(vscode2.Uri.file(p));
             return "";
           } catch (e) {
             return String(e);
@@ -157,7 +206,7 @@ var init_host_compat = __esm({
         }
       },
       showItemInFolder(p) {
-        void vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(p)).then(void 0, () => {
+        void vscode2.commands.executeCommand("revealFileInOS", vscode2.Uri.file(p)).then(void 0, () => {
         });
       }
     };
@@ -182,8 +231,8 @@ var init_host_compat = __esm({
     };
     dialog = {
       async showSaveDialog(_win, opts) {
-        const uri = await vscode.window.showSaveDialog({
-          defaultUri: opts.defaultPath ? vscode.Uri.file(opts.defaultPath) : void 0,
+        const uri = await humanWindow.showSaveDialog({
+          defaultUri: opts.defaultPath ? vscode2.Uri.file(opts.defaultPath) : void 0,
           filters: opts.filters ? Object.fromEntries(opts.filters.map((f) => [f.name, f.extensions])) : void 0
         });
         return { canceled: !uri, filePath: uri?.fsPath };
@@ -192,12 +241,12 @@ var init_host_compat = __esm({
       // host's native open dialog; canFolders/canFiles derived from `properties`.
       async showOpenDialog(opts) {
         const props = opts.properties ?? [];
-        const uris = await vscode.window.showOpenDialog({
+        const uris = await humanWindow.showOpenDialog({
           canSelectFolders: props.includes("openDirectory"),
           canSelectFiles: props.includes("openFile") || !props.includes("openDirectory"),
           canSelectMany: props.includes("multiSelections"),
           title: opts.title,
-          defaultUri: opts.defaultPath ? vscode.Uri.file(opts.defaultPath) : void 0
+          defaultUri: opts.defaultPath ? vscode2.Uri.file(opts.defaultPath) : void 0
         });
         return { canceled: !uris || uris.length === 0, filePaths: (uris ?? []).map((u) => u.fsPath) };
       }
@@ -12591,6 +12640,19 @@ var init_warm_shell = __esm({
   }
 });
 
+// src/main/mcp/tool-result.ts
+function textResult2(text) {
+  return { content: [{ type: "text", text }] };
+}
+function errorResult2(message) {
+  return { isError: true, content: [{ type: "text", text: message.startsWith("Error:") ? message : `Error: ${message}` }] };
+}
+var init_tool_result = __esm({
+  "src/main/mcp/tool-result.ts"() {
+    "use strict";
+  }
+});
+
 // src/main/mcp/tools/shell.ts
 async function shellEnv() {
   const binDirs = await listEnabledPluginBinDirs();
@@ -12601,11 +12663,8 @@ async function shellEnv() {
     CLAUDECODE: "1"
   };
 }
-function textResult2(text) {
+function textResult3(text) {
   return { content: [{ type: "text", text }] };
-}
-function errorResult2(message) {
-  return { content: [{ type: "text", text: `Error: ${message}` }] };
 }
 function evictOldBackgroundOutput() {
   if (backgroundOutput.size <= MAX_BG_RETAINED) return;
@@ -12758,8 +12817,8 @@ async function bashExecute(input, context) {
     script.file.dispose();
   }
 }
-function appendTail(window10, chunk, cap = BG_OUTPUT_CAP) {
-  const text = window10 + chunk;
+function appendTail(window8, chunk, cap = BG_OUTPUT_CAP) {
+  const text = window8 + chunk;
   if (text.length <= cap) return { text, dropped: 0 };
   let cut = text.length - cap;
   const first = text.charCodeAt(cut);
@@ -12846,7 +12905,7 @@ function registerBackground(child, bgId, description, context, tool, displayComm
     });
     child.unref();
   }
-  return textResult2(
+  return textResult3(
     `Background process started (bash_id: ${bgId}, pid: ${child.pid || "unknown"}).
 ` + (description ? `Description: ${description}
 ` : "") + `The command is running in the background. Read its output with BashOutput (bash_id: ${bgId}) and stop it with KillShell.`
@@ -12892,7 +12951,7 @@ ${newStdout}
 ${newStderr}
 </stderr>`);
   if (!newStdout && !newStderr) parts.push(out.running ? "\n(no new output yet)" : "\n(no more output)");
-  return textResult2(parts.join(""));
+  return textResult3(parts.join(""));
 }
 async function killBackgroundShell(input) {
   const bgId = backgroundShellId(input);
@@ -12901,7 +12960,7 @@ async function killBackgroundShell(input) {
   const out = backgroundOutput.get(bgId);
   if (!child && !out) return errorResult2(`No background shell with bash_id ${bgId}.`);
   if (!child || child.killed || out && !out.running) {
-    return textResult2(`Background shell ${bgId} already exited (code ${out?.exitCode ?? "unknown"}).`);
+    return textResult3(`Background shell ${bgId} already exited (code ${out?.exitCode ?? "unknown"}).`);
   }
   try {
     if (typeof child.pid === "number" && process.platform !== "win32") {
@@ -12917,7 +12976,7 @@ async function killBackgroundShell(input) {
     return errorResult2(`Failed to kill shell ${bgId}: ${e instanceof Error ? e.message : String(e)}`);
   }
   if (out) out.stopped = true;
-  return textResult2(`Killed background shell ${bgId}.`);
+  return textResult3(`Killed background shell ${bgId}.`);
 }
 async function resolvePowerShell() {
   if (cachedPwsh) return cachedPwsh;
@@ -13003,6 +13062,7 @@ var init_shell = __esm({
     init_command_runtime();
     init_warm_shell();
     init_powershell_output();
+    init_tool_result();
     WINDOWS_MODAL_SHIM = process.platform === "win32" ? `nvm() { echo "[bridge] nvm-windows blocked: shows a modal GUI prompt in non-interactive shells \u2014 use fnm, volta, or a direct Node installer" >&2; return 127; }
 ` : "";
     backgroundProcesses = /* @__PURE__ */ new Map();
@@ -14400,20 +14460,17 @@ async function readNotebookCapped(path61) {
   }
   return import_promises2.default.readFile(path61, "utf8");
 }
-function textResult3(text) {
+function textResult4(text) {
   return { content: [{ type: "text", text }] };
-}
-function errorResult3(message) {
-  return { content: [{ type: "text", text: `Error: ${message}` }] };
 }
 async function notebookRead(input) {
   const notebookPath = input.notebook_path || input.file_path;
-  if (!notebookPath) return errorResult3("notebook_path is required");
+  if (!notebookPath) return errorResult2("notebook_path is required");
   try {
     const raw = await readNotebookCapped(notebookPath);
     const notebook = JSON.parse(raw);
     if (!notebook.cells || !Array.isArray(notebook.cells)) {
-      return errorResult3("Invalid notebook format: no cells array found");
+      return errorResult2("Invalid notebook format: no cells array found");
     }
     const lines = [];
     lines.push(`Notebook: ${notebookPath}`);
@@ -14447,16 +14504,16 @@ async function notebookRead(input) {
       }
       lines.push("");
     }
-    return textResult3(lines.join("\n"));
+    return textResult4(lines.join("\n"));
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes("ENOENT")) return errorResult3(`Notebook not found: ${notebookPath}`);
-    if (msg.includes("JSON")) return errorResult3(`Failed to parse notebook: ${msg}`);
-    return errorResult3(msg);
+    if (msg.includes("ENOENT")) return errorResult2(`Notebook not found: ${notebookPath}`);
+    if (msg.includes("JSON")) return errorResult2(`Failed to parse notebook: ${msg}`);
+    return errorResult2(msg);
   }
 }
 async function notebookEdit(input, context) {
-  if (!input.notebook_path) return errorResult3("notebook_path is required");
+  if (!input.notebook_path) return errorResult2("notebook_path is required");
   const notebookPath = resolveToolPath(input.notebook_path, context?.cwd);
   const newSource = input.new_source;
   const cellType = input.cell_type || void 0;
@@ -14468,24 +14525,24 @@ async function notebookEdit(input, context) {
     const raw = await readNotebookCapped(notebookPath);
     const notebook = JSON.parse(raw);
     if (!notebook.cells || !Array.isArray(notebook.cells)) {
-      return errorResult3("Invalid notebook format: no cells array found");
+      return errorResult2("Invalid notebook format: no cells array found");
     }
     if (cellId && cellNumber === void 0) {
       const idx = notebook.cells.findIndex((c) => c.id === cellId);
       if (idx === -1) {
-        return errorResult3(`Cell with id "${cellId}" not found in notebook`);
+        return errorResult2(`Cell with id "${cellId}" not found in notebook`);
       }
       cellNumber = idx;
     }
     switch (editMode) {
       case "replace": {
-        if (cellNumber === void 0) return errorResult3("cell_number is required for replace mode");
+        if (cellNumber === void 0) return errorResult2("cell_number is required for replace mode");
         if (cellNumber < 0 || cellNumber >= notebook.cells.length) {
-          return errorResult3(
+          return errorResult2(
             `cell_number ${cellNumber} is out of range (notebook has ${notebook.cells.length} cells)`
           );
         }
-        if (typeof newSource !== "string") return errorResult3("new_source is required for replace mode");
+        if (typeof newSource !== "string") return errorResult2("new_source is required for replace mode");
         const cell = notebook.cells[cellNumber];
         cell.source = newSource.split("\n").map(
           (line, i, arr) => i < arr.length - 1 ? line + "\n" : line
@@ -14498,14 +14555,14 @@ async function notebookEdit(input, context) {
           cell.execution_count = null;
         }
         await import_promises2.default.writeFile(notebookPath, JSON.stringify(notebook, null, 1) + "\n", "utf8");
-        return textResult3(`Replaced cell ${cellNumber} in ${notebookPath}`);
+        return textResult4(`Replaced cell ${cellNumber} in ${notebookPath}`);
       }
       case "insert": {
-        if (!cellType) return errorResult3("cell_type is required for insert mode");
-        if (typeof newSource !== "string") return errorResult3("new_source is required for insert mode");
+        if (!cellType) return errorResult2("cell_type is required for insert mode");
+        if (typeof newSource !== "string") return errorResult2("new_source is required for insert mode");
         const insertIndex = cellNumber !== void 0 ? cellNumber : notebook.cells.length;
         if (insertIndex < 0 || insertIndex > notebook.cells.length) {
-          return errorResult3(
+          return errorResult2(
             `cell_number ${insertIndex} is out of range for insert (valid: 0-${notebook.cells.length})`
           );
         }
@@ -14522,29 +14579,29 @@ async function notebookEdit(input, context) {
         }
         notebook.cells.splice(insertIndex, 0, newCell);
         await import_promises2.default.writeFile(notebookPath, JSON.stringify(notebook, null, 1) + "\n", "utf8");
-        return textResult3(`Inserted ${cellType} cell at position ${insertIndex} in ${notebookPath}`);
+        return textResult4(`Inserted ${cellType} cell at position ${insertIndex} in ${notebookPath}`);
       }
       case "delete": {
-        if (cellNumber === void 0) return errorResult3("cell_number is required for delete mode");
+        if (cellNumber === void 0) return errorResult2("cell_number is required for delete mode");
         if (cellNumber < 0 || cellNumber >= notebook.cells.length) {
-          return errorResult3(
+          return errorResult2(
             `cell_number ${cellNumber} is out of range (notebook has ${notebook.cells.length} cells)`
           );
         }
         const deleted = notebook.cells.splice(cellNumber, 1)[0];
         await import_promises2.default.writeFile(notebookPath, JSON.stringify(notebook, null, 1) + "\n", "utf8");
-        return textResult3(
+        return textResult4(
           `Deleted ${deleted.cell_type} cell at position ${cellNumber} from ${notebookPath}`
         );
       }
       default:
-        return errorResult3(`Unknown edit_mode: ${editMode}. Valid modes: replace, insert, delete`);
+        return errorResult2(`Unknown edit_mode: ${editMode}. Valid modes: replace, insert, delete`);
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes("ENOENT")) return errorResult3(`Notebook not found: ${notebookPath}`);
-    if (msg.includes("JSON")) return errorResult3(`Failed to parse notebook JSON: ${msg}`);
-    return errorResult3(msg);
+    if (msg.includes("ENOENT")) return errorResult2(`Notebook not found: ${notebookPath}`);
+    if (msg.includes("JSON")) return errorResult2(`Failed to parse notebook JSON: ${msg}`);
+    return errorResult2(msg);
   }
 }
 var import_promises2, MAX_NOTEBOOK_BYTES;
@@ -14553,6 +14610,7 @@ var init_notebook = __esm({
     "use strict";
     import_promises2 = __toESM(require("node:fs/promises"), 1);
     init_working_directory();
+    init_tool_result();
     MAX_NOTEBOOK_BYTES = 50 * 1024 * 1024;
   }
 });
@@ -19029,15 +19087,15 @@ var require_reusify = __commonJS({
       var head = new Constructor();
       var tail = head;
       function get() {
-        var current = head;
-        if (current.next) {
-          head = current.next;
+        var current2 = head;
+        if (current2.next) {
+          head = current2.next;
         } else {
           head = new Constructor();
           tail = head;
         }
-        current.next = null;
-        return current;
+        current2.next = null;
+        return current2;
       }
       function release(obj) {
         tail.next = obj;
@@ -19111,20 +19169,20 @@ var require_queue = __commonJS({
         self.paused = true;
       }
       function length() {
-        var current = queueHead;
+        var current2 = queueHead;
         var counter = 0;
-        while (current) {
-          current = current.next;
+        while (current2) {
+          current2 = current2.next;
           counter++;
         }
         return counter;
       }
       function getQueue() {
-        var current = queueHead;
+        var current2 = queueHead;
         var tasks = [];
-        while (current) {
-          tasks.push(current.value);
-          current = current.next;
+        while (current2) {
+          tasks.push(current2.value);
+          current2 = current2.next;
         }
         return tasks;
       }
@@ -19145,45 +19203,45 @@ var require_queue = __commonJS({
         return _running === 0 && self.length() === 0;
       }
       function push(value, done) {
-        var current = cache2.get();
-        current.context = context;
-        current.release = release;
-        current.value = value;
-        current.callback = done || noop;
-        current.errorHandler = errorHandler;
+        var current2 = cache2.get();
+        current2.context = context;
+        current2.release = release;
+        current2.value = value;
+        current2.callback = done || noop;
+        current2.errorHandler = errorHandler;
         if (_running >= _concurrency || self.paused) {
           if (queueTail) {
-            queueTail.next = current;
-            queueTail = current;
+            queueTail.next = current2;
+            queueTail = current2;
           } else {
-            queueHead = current;
-            queueTail = current;
+            queueHead = current2;
+            queueTail = current2;
             self.saturated();
           }
         } else {
           _running++;
-          worker.call(context, current.value, current.worked);
+          worker.call(context, current2.value, current2.worked);
         }
       }
       function unshift(value, done) {
-        var current = cache2.get();
-        current.context = context;
-        current.release = release;
-        current.value = value;
-        current.callback = done || noop;
-        current.errorHandler = errorHandler;
+        var current2 = cache2.get();
+        current2.context = context;
+        current2.release = release;
+        current2.value = value;
+        current2.callback = done || noop;
+        current2.errorHandler = errorHandler;
         if (_running >= _concurrency || self.paused) {
           if (queueHead) {
-            current.next = queueHead;
-            queueHead = current;
+            current2.next = queueHead;
+            queueHead = current2;
           } else {
-            queueHead = current;
-            queueTail = current;
+            queueHead = current2;
+            queueTail = current2;
             self.saturated();
           }
         } else {
           _running++;
-          worker.call(context, current.value, current.worked);
+          worker.call(context, current2.value, current2.worked);
         }
       }
       function release(holder) {
@@ -19221,24 +19279,24 @@ var require_queue = __commonJS({
         self.drain = noop;
       }
       function abort() {
-        var current = queueHead;
+        var current2 = queueHead;
         queueHead = null;
         queueTail = null;
-        while (current) {
-          var next = current.next;
-          var callback = current.callback;
-          var errorHandler2 = current.errorHandler;
-          var val = current.value;
-          var context2 = current.context;
-          current.value = null;
-          current.callback = noop;
-          current.errorHandler = null;
+        while (current2) {
+          var next = current2.next;
+          var callback = current2.callback;
+          var errorHandler2 = current2.errorHandler;
+          var val = current2.value;
+          var context2 = current2.context;
+          current2.value = null;
+          current2.callback = noop;
+          current2.errorHandler = null;
           if (errorHandler2) {
             errorHandler2(new Error("abort"), val);
           }
           callback.call(context2, new Error("abort"));
-          current.release(current);
-          current = next;
+          current2.release(current2);
+          current2 = next;
         }
         self.drain = noop;
       }
@@ -20508,20 +20566,6 @@ var require_out4 = __commonJS({
 });
 
 // src/main/mcp/tools/fs-shared.ts
-function textResult4(text) {
-  return { content: [{ type: "text", text }] };
-}
-function errorResult4(message) {
-  return {
-    isError: true,
-    content: [
-      {
-        type: "text",
-        text: message.startsWith("Error:") ? message : `Error: ${message}`
-      }
-    ]
-  };
-}
 function isBlockedDevicePath(filePath) {
   if (BLOCKED_DEVICE_PATHS.has(filePath)) return true;
   if (filePath.startsWith("/proc/") && (filePath.endsWith("/fd/0") || filePath.endsWith("/fd/1") || filePath.endsWith("/fd/2"))) return true;
@@ -20531,6 +20575,7 @@ var MAX_READ_BYTES, WARN_READ_BYTES, MAX_GREP_BYTES, STAT_CONCURRENCY, IMAGE_EXT
 var init_fs_shared = __esm({
   "src/main/mcp/tools/fs-shared.ts"() {
     "use strict";
+    init_tool_result();
     MAX_READ_BYTES = 50 * 1024 * 1024;
     WARN_READ_BYTES = 256 * 1024;
     MAX_GREP_BYTES = 10 * 1024 * 1024;
@@ -21782,7 +21827,7 @@ function paginationNotice(available, offset, headLimit) {
 }
 async function grepSearch(input, context) {
   const options = grepOptions(input, context?.cwd);
-  if (typeof options === "string") return errorResult4(options);
+  if (typeof options === "string") return errorResult2(options);
   const local = localGrep({ ...options, vcsDirectories: VCS_DIRECTORIES, maxColumns: MAX_COLUMNS });
   if (local) return ripgrepResult({ ...local, stderr: "", truncated: false, timedOut: false }, options);
   if (!await ripgrepPath()) return grepFallback(options);
@@ -21824,7 +21869,7 @@ async function grepSearch(input, context) {
         if (timedOut && !result.trim()) return timeoutError();
         const suffix = paginationNotice(collected.length, 0, options.headLimit) + (timedOut ? `
 [Search timed out after ${RIPGREP_TIMEOUT_MS / 1e3}s \u2014 partial results above]` : "");
-        return textResult4((result || "No matches found.") + suffix);
+        return textResult2((result || "No matches found.") + suffix);
       }
     }
     let res = await spawnRipgrep(args, RIPGREP_TIMEOUT_MS);
@@ -21838,7 +21883,7 @@ async function grepSearch(input, context) {
 }
 async function ripgrepResult(res, options) {
   if (res.code !== null && res.code > 1 && !res.truncated && !res.timedOut && !res.stdout.trim()) {
-    return errorResult4(`ripgrep failed (exit ${res.code}): ${res.stderr.trim().slice(0, 2e3) || "no error text"}`);
+    return errorResult2(`ripgrep failed (exit ${res.code}): ${res.stderr.trim().slice(0, 2e3) || "no error text"}`);
   }
   let lines = res.stdout.replace(/\r$/gm, "").split("\n");
   if (lines[lines.length - 1] === "") lines.pop();
@@ -21855,10 +21900,10 @@ async function ripgrepResult(res, options) {
     res.code !== null && res.code > 1 ? `
 [ripgrep reported errors: ${res.stderr.trim().split("\n")[0]?.slice(0, 300)}]` : ""
   ].join("");
-  return textResult4((result || "No matches found.") + suffix);
+  return textResult2((result || "No matches found.") + suffix);
 }
 function timeoutError() {
-  return errorResult4(
+  return errorResult2(
     `Ripgrep search timed out after ${RIPGREP_TIMEOUT_MS / 1e3}s with no matches captured. Try narrowing the path or pattern, or pass type/glob to scope the file set.`
   );
 }
@@ -21875,12 +21920,12 @@ function unsupportedByFallback(o) {
 async function grepFallback(o) {
   const unsupported = unsupportedByFallback(o);
   if (unsupported.length) {
-    return errorResult4(
+    return errorResult2(
       `ripgrep is not installed on this machine, and the built-in fallback search does not support ${unsupported.join(", ")}. Retry without ${unsupported.length > 1 ? "these arguments" : "this argument"} (use glob instead of type), or install ripgrep on PATH.`
     );
   }
   if (hasNestedQuantifier(o.pattern)) {
-    return errorResult4(
+    return errorResult2(
       `Pattern "${o.pattern}" has a nested quantifier that can hang the JS search engine, and ripgrep isn't available on this machine to run it safely. Simplify the pattern (avoid nested quantifiers like (a+)+ / (.*x){n}) or install ripgrep on PATH.`
     );
   }
@@ -21888,13 +21933,13 @@ async function grepFallback(o) {
   try {
     regex = new RegExp(o.pattern, o.caseInsensitive ? "gi" : "g");
   } catch (e) {
-    return errorResult4(`Invalid regex pattern: ${e instanceof Error ? e.message : String(e)}`);
+    return errorResult2(`Invalid regex pattern: ${e instanceof Error ? e.message : String(e)}`);
   }
   let isFile = false;
   try {
     isFile = (await import_promises6.default.stat(o.searchPath)).isFile();
   } catch {
-    return errorResult4(`Path does not exist: ${o.searchPath}`);
+    return errorResult2(`Path does not exist: ${o.searchPath}`);
   }
   if (isFile) {
     const matches = await matchFile(regex, o.searchPath, o.outputMode, o.showLineNumbers, false);
@@ -21985,13 +22030,13 @@ function fallbackResult(results, offset, headLimit, timedOut, timeoutMs, notice 
   const output = present ? presentMatches(page, present) : page.join("\n");
   const seconds = Math.round(timeoutMs / 1e3);
   if (timedOut && !output.trim()) {
-    return errorResult4(
+    return errorResult2(
       `Search timed out after ${seconds}s with no matches captured; not every file was searched. Try narrowing the path or pattern, or pass glob to scope the file set.`
     );
   }
   const suffix = paginationNotice(results.length, offset, headLimit) + (timedOut ? `
 [Search timed out after ${seconds}s \u2014 partial results above; try a narrower path or pattern]` : "");
-  return textResult4((output || "No matches found.") + suffix + notice);
+  return textResult2((output || "No matches found.") + suffix + notice);
 }
 var import_promises6, import_node_path18, import_node_child_process9, import_fast_glob2, VCS_DIRECTORIES, MAX_COLUMNS, RIPGREP_TIMEOUT_MS, FALLBACK_TIMEOUT_MS, FALLBACK_NOTICE;
 var init_grep_tool = __esm({
@@ -22078,13 +22123,13 @@ function formatKb(bytes) {
   return `${value.toFixed(1).replace(/\.0$/, "")}${unit}`;
 }
 async function readFile(input, context) {
-  if (!input.file_path) return errorResult4("file_path is required");
+  if (!input.file_path) return errorResult2("file_path is required");
   const filePath = resolveToolPath(input.file_path, context?.cwd);
-  if (isBlockedDevicePath(filePath)) return errorResult4(`Refusing to read blocking device path: ${filePath}`);
+  if (isBlockedDevicePath(filePath)) return errorResult2(`Refusing to read blocking device path: ${filePath}`);
   try {
     const ext = import_node_path19.default.extname(filePath).toLowerCase();
     if (ext === ".pdf") {
-      return errorResult4(
+      return errorResult2(
         "PDF reading is not supported by this Read tool. Use the Bash tool with `pdftotext` or similar to extract PDF text."
       );
     }
@@ -22092,9 +22137,9 @@ async function readFile(input, context) {
       return notebookRead({ file_path: filePath });
     }
     const stat2 = await import_promises7.default.stat(filePath);
-    if (!stat2.isFile()) return errorResult4(`Not a file: ${filePath}`);
+    if (!stat2.isFile()) return errorResult2(`Not a file: ${filePath}`);
     if (stat2.size > MAX_READ_BYTES) {
-      return errorResult4(
+      return errorResult2(
         `File too large (${Math.round(stat2.size / 1024 / 1024)} MB > ${MAX_READ_BYTES / 1024 / 1024} MB limit). Use offset+limit to read a range, or use Bash with head/tail/sed.`
       );
     }
@@ -22106,7 +22151,7 @@ async function readFile(input, context) {
     }
     const ranged = input.offset !== void 0 || input.limit !== void 0;
     if (!ranged && stat2.size > WARN_READ_BYTES) {
-      return errorResult4(
+      return errorResult2(
         // Native Read's wording, without its allow_large escape: this Read has
         // no such parameter, and the server's result limit would cut the file.
         `File content (${formatKb(stat2.size)}) exceeds maximum allowed size (${formatKb(WARN_READ_BYTES)}). Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file.`
@@ -22118,18 +22163,18 @@ async function readFile(input, context) {
     if (!view) {
       const file = await readTextCached(filePath, stat2);
       if (file.binary) {
-        return errorResult4(
+        return errorResult2(
           `This tool cannot read binary files. ${filePath} appears to be binary (it contains NUL bytes). Use Bash (for example \`xxd | head\` or \`file\`) to inspect it.`
         );
       }
       const raw = file.content;
       if (raw.length === 0 || raw.trim().length === 0) {
-        return textResult4("<system-reminder>Warning: File exists but has empty contents.</system-reminder>");
+        return textResult2("<system-reminder>Warning: File exists but has empty contents.</system-reminder>");
       }
       view = lineWindow(raw, offset, limit);
     }
     if (view.lines.length === 0) {
-      return textResult4(
+      return textResult2(
         `<system-reminder>Warning: the file exists but is shorter than the provided offset (${offset + 1}). The file has ${view.total()} lines.</system-reminder>`
       );
     }
@@ -22140,7 +22185,7 @@ async function readFile(input, context) {
       return `${offset + i + 1}	${shown}`;
     }).join("\n");
     if (formatted.length > WARN_READ_BYTES) {
-      return errorResult4(
+      return errorResult2(
         `Lines ${offset + 1}-${offset + slice.length} are ${formatKb(formatted.length)} of text, more than ${formatKb(WARN_READ_BYTES)} per read. Read fewer lines with a smaller limit, or use Grep to find the part you need.`
       );
     }
@@ -22151,18 +22196,18 @@ async function readFile(input, context) {
 
 <system-reminder>Showing lines ${offset + 1}-${end} of ${view.total()}. Use offset/limit to read the rest.</system-reminder>`;
     }
-    return textResult4(formatted + suffix);
+    return textResult2(formatted + suffix);
   } catch (err) {
     return fsError(err, filePath);
   }
 }
 function fsError(err, filePath) {
   const code = err?.code;
-  if (code === "ENOENT") return errorResult4(`File does not exist: ${filePath}`);
-  if (code === "EISDIR") return errorResult4(`Path is a directory, not a file: ${filePath}`);
-  if (code === "EACCES" || code === "EPERM") return errorResult4(`Permission denied: ${filePath}`);
-  if (code === "EBUSY") return errorResult4(`File is locked by another process: ${filePath}`);
-  return errorResult4(err instanceof Error ? err.message : String(err));
+  if (code === "ENOENT") return errorResult2(`File does not exist: ${filePath}`);
+  if (code === "EISDIR") return errorResult2(`Path is a directory, not a file: ${filePath}`);
+  if (code === "EACCES" || code === "EPERM") return errorResult2(`Permission denied: ${filePath}`);
+  if (code === "EBUSY") return errorResult2(`File is locked by another process: ${filePath}`);
+  return errorResult2(err instanceof Error ? err.message : String(err));
 }
 async function existingEncoding(filePath) {
   try {
@@ -22180,15 +22225,15 @@ async function existingEncoding(filePath) {
 }
 async function writeFile(input, context) {
   const content = input.content;
-  if (!input.file_path) return errorResult4("file_path is required");
+  if (!input.file_path) return errorResult2("file_path is required");
   const filePath = resolveToolPath(input.file_path, context?.cwd);
-  if (typeof content !== "string") return errorResult4("content is required");
+  if (typeof content !== "string") return errorResult2("content is required");
   try {
     await import_promises7.default.mkdir(import_node_path19.default.dirname(filePath), { recursive: true });
     const bytes = encodeText(content, await existingEncoding(filePath));
     await import_promises7.default.writeFile(filePath, bytes);
     invalidateFileCache(filePath);
-    return textResult4(`Successfully wrote ${bytes.length} bytes to ${filePath}`);
+    return textResult2(`Successfully wrote ${bytes.length} bytes to ${filePath}`);
   } catch (err) {
     return fsError(err, filePath);
   }
@@ -22224,11 +22269,11 @@ async function editFile(input, context) {
   const oldString = input.old_string;
   const newString = input.new_string;
   const replaceAll = input.replace_all === true;
-  if (!filePath) return errorResult4("file_path is required");
-  if (typeof oldString !== "string") return errorResult4("old_string is required");
-  if (typeof newString !== "string") return errorResult4("new_string is required");
+  if (!filePath) return errorResult2("file_path is required");
+  if (typeof oldString !== "string") return errorResult2("old_string is required");
+  if (typeof newString !== "string") return errorResult2("new_string is required");
   if (oldString === newString) {
-    return errorResult4("No changes to make: old_string and new_string are exactly the same.");
+    return errorResult2("No changes to make: old_string and new_string are exactly the same.");
   }
   try {
     let stat2;
@@ -22239,26 +22284,26 @@ async function editFile(input, context) {
         await import_promises7.default.mkdir(import_node_path19.default.dirname(filePath), { recursive: true });
         await import_promises7.default.writeFile(filePath, newString, "utf8");
         invalidateFileCache(filePath);
-        return textResult4(`The file ${filePath} has been created successfully.`);
+        return textResult2(`The file ${filePath} has been created successfully.`);
       }
       throw err;
     }
     if (stat2.size > MAX_READ_BYTES) {
-      return errorResult4(
+      return errorResult2(
         `File too large to edit (${Math.round(stat2.size / 1024 / 1024)} MB > ${MAX_READ_BYTES / 1024 / 1024} MB limit)`
       );
     }
     const file = await readTextCached(filePath, stat2);
-    if (file.binary) return errorResult4(`Cannot edit a binary file: ${filePath}`);
+    if (file.binary) return errorResult2(`Cannot edit a binary file: ${filePath}`);
     const content = file.content;
     let result;
     if (oldString === "") {
-      if (content.trim() !== "") return errorResult4("Cannot create new file - file already exists.");
+      if (content.trim() !== "") return errorResult2("Cannot create new file - file already exists.");
       result = newString;
     } else {
       const crlf = isCrlfFile(content);
       const found = locate(content, oldString, crlf);
-      if (!found) return errorResult4(`String to replace not found in file.
+      if (!found) return errorResult2(`String to replace not found in file.
 String: ${oldString}`);
       let { old } = found;
       const toEol = (s) => {
@@ -22270,7 +22315,7 @@ String: ${oldString}`);
       }
       const matches = countOccurrences(content, old);
       if (matches > 1 && !replaceAll) {
-        return errorResult4(
+        return errorResult2(
           `Found ${matches} matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.
 String: ${oldString}`
         );
@@ -22280,7 +22325,7 @@ String: ${oldString}`
     }
     await import_promises7.default.writeFile(filePath, encodeText(result, file.encoding));
     invalidateFileCache(filePath);
-    return textResult4(`The file ${filePath} has been updated successfully.`);
+    return textResult2(`The file ${filePath} has been updated successfully.`);
   } catch (err) {
     return fsError(err, filePath);
   }
@@ -22290,14 +22335,14 @@ function isFsRoot(p) {
 }
 async function globSearch(input, context) {
   const pattern = input.pattern;
-  if (!pattern) return errorResult4("pattern is required");
+  if (!pattern) return errorResult2("pattern is required");
   const basePath = input.path ? resolveToolPath(input.path, context?.cwd) : resolveWorkingDirectory(context?.cwd);
   const query = globQuery(pattern, basePath);
   if (isFsRoot(query.base) && /^\/?(\*\*?\/?)+\*?$/.test(query.pattern.trim())) {
-    return errorResult4("Refusing an unbounded glob from a filesystem root \u2014 scope `path` to a project or narrow the pattern.");
+    return errorResult2("Refusing an unbounded glob from a filesystem root \u2014 scope `path` to a project or narrow the pattern.");
   }
   try {
-    if (!(await import_promises7.default.stat(query.base)).isDirectory()) return errorResult4(`Path is not a directory: ${query.base}`);
+    if (!(await import_promises7.default.stat(query.base)).isDirectory()) return errorResult2(`Path is not a directory: ${query.base}`);
   } catch (err) {
     return fsError(err, query.base);
   }
@@ -22309,9 +22354,9 @@ async function globSearch(input, context) {
     const suffix = sorted.length > GLOB_SHOWN ? capped ? `
 (Showing the ${GLOB_SHOWN} most recently modified of the first ${MAX_GLOB_LISTED} matching files listed; more exist. Use a more specific pattern or path.)` : `
 (Showing the ${GLOB_SHOWN} most recently modified of ${total} matching files. Use a more specific pattern or path for the rest.)` : "";
-    return textResult4((shown.join("\n") || "No files found") + suffix);
+    return textResult2((shown.join("\n") || "No files found") + suffix);
   } catch (err) {
-    return errorResult4(err instanceof Error ? err.message : String(err));
+    return errorResult2(err instanceof Error ? err.message : String(err));
   }
 }
 var import_promises7, import_node_path19, LEFT_SINGLE_CURLY_QUOTE, RIGHT_SINGLE_CURLY_QUOTE, LEFT_DOUBLE_CURLY_QUOTE, RIGHT_DOUBLE_CURLY_QUOTE, MAX_LINE_LENGTH, STREAMED_RANGE_BYTES, GLOB_SHOWN;
@@ -24372,7 +24417,7 @@ var require_DOMTokenList = __commonJS({
 var require_select = __commonJS({
   "node_modules/@mixmark-io/domino/lib/select.js"(exports2, module2) {
     "use strict";
-    var window10 = Object.create(null, {
+    var window8 = Object.create(null, {
       location: { get: function() {
         throw new Error("window.location is not supported.");
       } }
@@ -24642,7 +24687,7 @@ var require_select = __commonJS({
         return !!el.disabled;
       },
       ":target": function(el) {
-        return el.id === window10.location.hash.substring(1);
+        return el.id === window8.location.hash.substring(1);
       },
       ":focus": function(el) {
         return el === el.ownerDocument.activeElement;
@@ -24663,7 +24708,7 @@ var require_select = __commonJS({
         return selectors[":nth-match"](param, true);
       },
       ":links-here": function(el) {
-        return el + "" === window10.location + "";
+        return el + "" === window8.location + "";
       },
       ":lang": function(param) {
         return function(el) {
@@ -24693,12 +24738,12 @@ var require_select = __commonJS({
       },
       ":local-link": function(el) {
         if (el.nodeName) {
-          return el.href && el.host === window10.location.host;
+          return el.href && el.host === window8.location.host;
         }
         var param = +el + 1;
         return function(el2) {
           if (!el2.href) return;
-          var url = window10.location + "", href = el2 + "";
+          var url = window8.location + "", href = el2 + "";
           return truncateUrl(url, param) === truncateUrl(href, param);
         };
       },
@@ -33867,14 +33912,14 @@ var require_HTMLParser = __commonJS({
       }
       var insertToken = htmlparser.insertToken = function insertToken2(t, value, arg3, arg4) {
         flushText();
-        var current = stack.top;
-        if (!current || current.namespaceURI === NAMESPACE.HTML) {
+        var current2 = stack.top;
+        if (!current2 || current2.namespaceURI === NAMESPACE.HTML) {
           parser(t, value, arg3, arg4);
         } else {
           if (t !== TAG && t !== TEXT) {
             insertForeignToken(t, value, arg3, arg4);
           } else {
-            if (isMathmlTextIntegrationPoint(current) && (t === TEXT || t === TAG && value !== "mglyph" && value !== "malignmark") || t === TAG && value === "svg" && current.namespaceURI === NAMESPACE.MATHML && current.localName === "annotation-xml" || isHTMLIntegrationPoint(current)) {
+            if (isMathmlTextIntegrationPoint(current2) && (t === TEXT || t === TAG && value !== "mglyph" && value !== "malignmark") || t === TAG && value === "svg" && current2.namespaceURI === NAMESPACE.MATHML && current2.localName === "annotation-xml" || isHTMLIntegrationPoint(current2)) {
               text_integration_mode = true;
               parser(t, value, arg3, arg4);
               text_integration_mode = false;
@@ -38474,7 +38519,7 @@ var require_HTMLParser = __commonJS({
           }
           return false;
         }
-        var current;
+        var current2;
         switch (t) {
           case 1:
             if (frameset_ok && NONWSNONNUL.test(value))
@@ -38543,29 +38588,29 @@ var require_HTMLParser = __commonJS({
                 }
                 do {
                   stack.pop();
-                  current = stack.top;
-                } while (current.namespaceURI !== NAMESPACE.HTML && !isMathmlTextIntegrationPoint(current) && !isHTMLIntegrationPoint(current));
+                  current2 = stack.top;
+                } while (current2.namespaceURI !== NAMESPACE.HTML && !isMathmlTextIntegrationPoint(current2) && !isHTMLIntegrationPoint(current2));
                 insertToken(t, value, arg3, arg4);
                 return;
             }
-            current = stack.elements.length === 1 && fragment ? fragmentContext : stack.top;
-            if (current.namespaceURI === NAMESPACE.MATHML) {
+            current2 = stack.elements.length === 1 && fragment ? fragmentContext : stack.top;
+            if (current2.namespaceURI === NAMESPACE.MATHML) {
               adjustMathMLAttributes(arg3);
-            } else if (current.namespaceURI === NAMESPACE.SVG) {
+            } else if (current2.namespaceURI === NAMESPACE.SVG) {
               value = adjustSVGTagName(value);
               adjustSVGAttributes(arg3);
             }
             adjustForeignAttributes(arg3);
-            insertForeignElement(value, arg3, current.namespaceURI);
+            insertForeignElement(value, arg3, current2.namespaceURI);
             if (arg4) {
-              if (value === "script" && current.namespaceURI === NAMESPACE.SVG) {
+              if (value === "script" && current2.namespaceURI === NAMESPACE.SVG) {
               }
               stack.pop();
             }
             return;
           case 3:
-            current = stack.top;
-            if (value === "script" && current.namespaceURI === NAMESPACE.SVG && current.localName === "script") {
+            current2 = stack.top;
+            if (value === "script" && current2.namespaceURI === NAMESPACE.SVG && current2.localName === "script") {
               stack.pop();
             } else {
               var i = stack.elements.length - 1;
@@ -38746,8 +38791,8 @@ var require_Location = __commonJS({
     var URL2 = require_URL();
     var URLUtils = require_URLUtils();
     module2.exports = Location;
-    function Location(window10, href) {
-      this._window = window10;
+    function Location(window8, href) {
+      this._window = window8;
       this._href = href;
     }
     Location.prototype = Object.create(URLUtils.prototype, {
@@ -38762,8 +38807,8 @@ var require_Location = __commonJS({
         }
       },
       assign: { value: function(url) {
-        var current = new URL2(this._href);
-        var newurl = current.resolve(url);
+        var current2 = new URL2(this._href);
+        var newurl = current2.resolve(url);
         this._href = newurl;
       } },
       replace: { value: function(url) {
@@ -39368,11 +39413,11 @@ var require_turndown_cjs = __commonJS({
       node.parentNode.removeChild(node);
       return next2;
     }
-    function next(prev, current, isPre) {
-      if (prev && prev.parentNode === current || isPre(current)) {
-        return current.nextSibling || current.parentNode;
+    function next(prev, current2, isPre) {
+      if (prev && prev.parentNode === current2 || isPre(current2)) {
+        return current2.nextSibling || current2.parentNode;
       }
-      return current.firstChild || current.nextSibling || current.parentNode;
+      return current2.firstChild || current2.nextSibling || current2.parentNode;
     }
     var root = typeof window !== "undefined" ? window : {};
     function canParseHTMLNatively() {
@@ -39650,9 +39695,6 @@ var require_turndown_cjs = __commonJS({
 function textResult5(text) {
   return { content: [{ type: "text", text }] };
 }
-function errorResult5(message) {
-  return { content: [{ type: "text", text: `Error: ${message}` }] };
-}
 function transportFailure(error) {
   const codes = {
     ENOTFOUND: "DNS lookup failed",
@@ -39819,22 +39861,22 @@ async function readCapped(resp, maxBytes) {
   return { text, truncated: total >= maxBytes };
 }
 async function fetchGuarded(start, headers, signal) {
-  let current = start;
+  let current2 = start;
   for (let hop = 0; ; hop++) {
-    const reason = await blockReason(current);
-    if (reason) return errorResult5(`URL targets a blocked address (${reason})`);
-    const resp = await fetch(current.toString(), { headers, signal, redirect: "manual" });
+    const reason = await blockReason(current2);
+    if (reason) return errorResult2(`URL targets a blocked address (${reason})`);
+    const resp = await fetch(current2.toString(), { headers, signal, redirect: "manual" });
     const isRedirect = resp.status >= 300 && resp.status < 400 && resp.headers.get("location");
     if (!isRedirect) return resp;
-    if (hop >= MAX_REDIRECTS) return errorResult5(`Too many redirects fetching ${start.toString()}`);
+    if (hop >= MAX_REDIRECTS) return errorResult2(`Too many redirects fetching ${start.toString()}`);
     try {
       await resp.body?.cancel();
     } catch {
     }
     try {
-      current = new URL(resp.headers.get("location"), current);
+      current2 = new URL(resp.headers.get("location"), current2);
     } catch {
-      return errorResult5("Invalid redirect location");
+      return errorResult2("Invalid redirect location");
     }
   }
 }
@@ -39844,7 +39886,7 @@ function isLikelyIntranetHost(hostname) {
 }
 async function webFetch(input) {
   const url = input.url;
-  if (!url) return errorResult5("url is required");
+  if (!url) return errorResult2("url is required");
   const prompt = input.prompt || "Extract the main content from this page";
   const allowHttp = input.allow_http === true;
   try {
@@ -39852,7 +39894,7 @@ async function webFetch(input) {
     try {
       parsedUrl = new URL(url);
     } catch {
-      return errorResult5(`Invalid URL: ${url}`);
+      return errorResult2(`Invalid URL: ${url}`);
     }
     if (parsedUrl.protocol === "http:" && !allowHttp && !isLikelyIntranetHost(parsedUrl.hostname.toLowerCase())) {
       parsedUrl.protocol = "https:";
@@ -39864,11 +39906,11 @@ async function webFetch(input) {
     if (!(fetched instanceof Response)) return fetched;
     const response = fetched;
     if (!response.ok) {
-      return errorResult5(`HTTP ${response.status} ${response.statusText} for ${url}`);
+      return errorResult2(`HTTP ${response.status} ${response.statusText} for ${url}`);
     }
     const declaredLen = Number(response.headers.get("content-length") || "0");
     if (declaredLen > MAX_RAW_HTML_BYTES * 4) {
-      return errorResult5(`Response too large (${Math.round(declaredLen / 1024 / 1024)} MB) for ${url} \u2014 fetch a more specific URL.`);
+      return errorResult2(`Response too large (${Math.round(declaredLen / 1024 / 1024)} MB) for ${url} \u2014 fetch a more specific URL.`);
     }
     const contentType = response.headers.get("content-type") || "";
     const { text: body, truncated: bodyTruncated } = await readCapped(response, MAX_RAW_HTML_BYTES);
@@ -39896,12 +39938,12 @@ ${content}`
     );
   } catch (err) {
     const transport = transportFailure(err);
-    if (transport) return errorResult5(`Failed to fetch ${url}: ${transport}`);
+    if (transport) return errorResult2(`Failed to fetch ${url}: ${transport}`);
     const msg = err instanceof Error ? err.message : String(err);
     if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError") || msg.includes("timeout")) {
-      return errorResult5(`Request timed out fetching ${url}`);
+      return errorResult2(`Request timed out fetching ${url}`);
     }
-    return errorResult5(`Failed to fetch ${url}: ${msg}`);
+    return errorResult2(`Failed to fetch ${url}: ${msg}`);
   }
 }
 var import_turndown, import_promises8, import_node_net, MAX_CONTENT_BYTES, MAX_RAW_HTML_BYTES, MAX_REDIRECTS;
@@ -39911,6 +39953,7 @@ var init_web = __esm({
     import_turndown = __toESM(require_turndown_cjs(), 1);
     import_promises8 = require("node:dns/promises");
     import_node_net = __toESM(require("node:net"), 1);
+    init_tool_result();
     MAX_CONTENT_BYTES = 500 * 1024;
     MAX_RAW_HTML_BYTES = 5 * 1024 * 1024;
     MAX_REDIRECTS = 5;
@@ -39920,9 +39963,6 @@ var init_web = __esm({
 // src/main/mcp/tools/git.ts
 function textResult6(text) {
   return { content: [{ type: "text", text }] };
-}
-function errorResult6(message) {
-  return { content: [{ type: "text", text: `Error: ${message}` }] };
 }
 function runGitLocal(args, opts = {}) {
   return new Promise((resolve, reject) => {
@@ -39961,45 +40001,45 @@ async function getGitRoot(cwd) {
   }
 }
 async function exitWorktree(input, context) {
-  if (!input.path) return errorResult6("path is required");
+  if (!input.path) return errorResult2("path is required");
   const worktreePath = resolveToolPath(input.path, context?.cwd);
   const worktreeName = import_node_path20.default.basename(worktreePath);
   if (!/^[a-zA-Z0-9_-]+$/.test(worktreeName)) {
-    return errorResult6("Invalid worktree name \u2014 only alphanumeric characters, hyphens, and underscores are allowed");
+    return errorResult2("Invalid worktree name \u2014 only alphanumeric characters, hyphens, and underscores are allowed");
   }
   try {
     const gitRoot = await getGitRoot(context?.cwd);
-    if (!gitRoot) return errorResult6("Not inside a git repository.");
+    if (!gitRoot) return errorResult2("Not inside a git repository.");
     if (!import_node_fs16.default.existsSync(worktreePath)) {
-      return errorResult6(`Worktree path does not exist: ${worktreePath}`);
+      return errorResult2(`Worktree path does not exist: ${worktreePath}`);
     }
     await runGitLocal(["worktree", "remove", worktreePath, "--force"], { cwd: gitRoot, timeoutMs: 3e4 });
     return textResult6(`Removed worktree: ${worktreePath}`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    return errorResult6(`Failed to remove worktree: ${msg}`);
+    return errorResult2(`Failed to remove worktree: ${msg}`);
   }
 }
 async function enterWorktree(input, context) {
   const name = input.name || `worktree-${import_node_crypto3.default.randomBytes(4).toString("hex")}`;
   if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
-    return errorResult6("Invalid worktree name \u2014 only alphanumeric characters, hyphens, and underscores are allowed");
+    return errorResult2("Invalid worktree name \u2014 only alphanumeric characters, hyphens, and underscores are allowed");
   }
   try {
     const gitRoot = await getGitRoot(context?.cwd);
     if (!gitRoot) {
-      return errorResult6("Not inside a git repository. Cannot create worktree.");
+      return errorResult2("Not inside a git repository. Cannot create worktree.");
     }
     const worktreesDir = import_node_path20.default.join(gitRoot, ".claude", "worktrees");
     import_node_fs16.default.mkdirSync(worktreesDir, { recursive: true });
     const worktreePath = import_node_path20.default.join(worktreesDir, name);
     if (import_node_fs16.default.existsSync(worktreePath)) {
-      return errorResult6(`Worktree already exists at ${worktreePath}`);
+      return errorResult2(`Worktree already exists at ${worktreePath}`);
     }
     const branchName = `worktree/${name}`;
     await runGitLocal(["worktree", "add", "-b", branchName, worktreePath, "HEAD"], { cwd: gitRoot, timeoutMs: 3e4 });
     if (!import_node_fs16.default.existsSync(worktreePath)) {
-      return errorResult6("Worktree creation command succeeded but directory was not found");
+      return errorResult2("Worktree creation command succeeded but directory was not found");
     }
     return textResult6(
       `Created worktree at: ${worktreePath}
@@ -40008,7 +40048,7 @@ Based on: HEAD`
     );
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    return errorResult6(`Failed to create worktree: ${msg}`);
+    return errorResult2(`Failed to create worktree: ${msg}`);
   }
 }
 var import_node_child_process10, import_node_path20, import_node_fs16, import_node_crypto3;
@@ -40020,107 +40060,7 @@ var init_git = __esm({
     import_node_fs16 = __toESM(require("node:fs"), 1);
     import_node_crypto3 = __toESM(require("node:crypto"), 1);
     init_working_directory();
-  }
-});
-
-// src/main/mcp/tools/agent-tools.ts
-async function agentSpawn(input) {
-  const description = input.description || "unnamed agent";
-  const prompt = input.prompt || "";
-  return {
-    content: [{
-      type: "text",
-      text: `Agent spawn requested: "${description}"
-Prompt: ${prompt.slice(0, 200)}...
-
-Note: Agent spawning is handled by the server via PTY session management.`
-    }]
-  };
-}
-async function teamCreate(input) {
-  const teamName = input.team_name || "unnamed-team";
-  return {
-    content: [{
-      type: "text",
-      text: `Team "${teamName}" creation requested. This is handled by the server.`
-    }]
-  };
-}
-async function teamDelete(input) {
-  const teamName = input.team_name || "";
-  return {
-    content: [{
-      type: "text",
-      text: `Team "${teamName}" deletion requested.`
-    }]
-  };
-}
-async function sendMessage(input) {
-  const recipient = input.recipient || "";
-  const content = input.content || "";
-  return {
-    content: [{
-      type: "text",
-      text: `Message sent to "${recipient}": ${content.slice(0, 200)}`
-    }]
-  };
-}
-async function taskCreate(input) {
-  const description = input.description || "";
-  return {
-    content: [{
-      type: "text",
-      text: `Task created: "${description}". Background task management is handled by the server.`
-    }]
-  };
-}
-async function taskGet(input) {
-  const taskId = input.task_id || "";
-  return {
-    content: [{
-      type: "text",
-      text: `Task "${taskId}" status: pending (task management handled by server).`
-    }]
-  };
-}
-async function taskUpdate(input) {
-  const taskId = input.task_id || "";
-  return {
-    content: [{
-      type: "text",
-      text: `Task "${taskId}" updated.`
-    }]
-  };
-}
-async function taskList(_input) {
-  return {
-    content: [{
-      type: "text",
-      text: "No active tasks."
-    }]
-  };
-}
-async function taskOutput(input) {
-  const taskId = input.task_id || "";
-  return {
-    content: [{
-      type: "text",
-      text: `Task "${taskId}" output: (no output yet).`
-    }]
-  };
-}
-async function taskStop(input) {
-  const taskId = input.task_id || "";
-  return {
-    content: [{
-      type: "text",
-      text: `Task "${taskId}" stop requested.`
-    }]
-  };
-}
-var init_agent_tools = __esm({
-  "src/main/mcp/tools/agent-tools.ts"() {
-    "use strict";
+    init_tool_result();
   }
 });
 
@@ -40231,15 +40171,6 @@ ${plan.slice(0, 500)}
   });
   return { content: [{ type: "text", text: DEFERRED_RESULT_TEXT }] };
 }
-async function skillLoad(input) {
-  const skillName = input.name || input.skill || "";
-  return {
-    content: [{
-      type: "text",
-      text: `Skill "${skillName}" loaded.`
-    }]
-  };
-}
 var import_crypto2, pendingQuestions, mainWindow2, activeTabId, sendToPty, DEFERRED_RESULT_TEXT;
 var init_ui_tools = __esm({
   "src/main/mcp/tools/ui-tools.ts"() {
@@ -40279,9 +40210,9 @@ function configureTransientNotice(fn) {
   transientNotice = fn;
 }
 function showPlain(severity, text, ...items) {
-  if (severity === "error") return vscode2.window.showErrorMessage(text, ...items);
-  if (severity === "warning") return vscode2.window.showWarningMessage(text, ...items);
-  return vscode2.window.showInformationMessage(text, ...items);
+  if (severity === "error") return humanWindow.showErrorMessage(text, ...items);
+  if (severity === "warning") return humanWindow.showWarningMessage(text, ...items);
+  return humanWindow.showInformationMessage(text, ...items);
 }
 function showTimedNotice(severity, text, durationMs) {
   if (transientNotice && typeof durationMs === "number" && durationMs > 0) {
@@ -40294,11 +40225,11 @@ function spawnToast(opts, forceOpts) {
   if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return;
   const text = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
   if (opts.kind === "question") {
-    void vscode2.window.showInformationMessage(text, "Open").then((picked) => {
+    void humanWindow.showInformationMessage(text, "Open").then((picked) => {
       if (picked === "Open") routeHandler?.({ tabId: opts.tabId, requestId: opts.requestId });
     });
   } else {
-    const shown = transientNotice ? transientNotice(text, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : vscode2.window.showInformationMessage(text, "Open");
+    const shown = transientNotice ? transientNotice(text, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text, "Open");
     void Promise.resolve(shown).then((picked) => {
       if (picked === "Open" && !activateSessionForTab(opts.tabId)) routeHandler?.({ tabId: opts.tabId });
     });
@@ -40306,11 +40237,11 @@ function spawnToast(opts, forceOpts) {
 }
 function closeToastsMatching(_predicate) {
 }
-var vscode2, routeHandler, notificationsEnabled, transientNotice, FINISHED_TOAST_MS;
+var routeHandler, notificationsEnabled, transientNotice, FINISHED_TOAST_MS;
 var init_toast_window = __esm({
   "src/main/notifications/toast-window.ts"() {
     "use strict";
-    vscode2 = __toESM(require("vscode"), 1);
+    init_human_window();
     init_session_activation();
     routeHandler = null;
     notificationsEnabled = () => true;
@@ -40323,10 +40254,10 @@ var init_toast_window = __esm({
 async function pushNotification(input, context) {
   const message = typeof input.message === "string" ? input.message : "";
   if (!message) {
-    return { content: [{ type: "text", text: "Error: message is required" }] };
+    return errorResult2("message is required");
   }
   if (!context?.tabId) {
-    return { content: [{ type: "text", text: "Error: no active tab to attach the notification to" }] };
+    return errorResult2("no active tab to attach the notification to");
   }
   const title = typeof input.title === "string" && input.title ? input.title : "Claude";
   spawnToast({
@@ -40341,7 +40272,7 @@ async function pushNotification(input, context) {
 async function todoWrite(input, context) {
   const todos = input.todos;
   if (!Array.isArray(todos)) {
-    return { content: [{ type: "text", text: "Error: todos must be an array" }] };
+    return errorResult2("todos must be an array");
   }
   const key2 = context?.tabId || "__global__";
   todoStore.set(key2, todos);
@@ -40369,6 +40300,7 @@ var init_notifications = __esm({
   "src/main/mcp/tools/notifications.ts"() {
     "use strict";
     init_toast_window();
+    init_tool_result();
     todoStore = /* @__PURE__ */ new Map();
   }
 });
@@ -40377,13 +40309,14 @@ var init_notifications = __esm({
 async function showWidget(input) {
   const html = typeof input.html === "string" ? input.html : "";
   if (!html.trim()) {
-    return { content: [{ type: "text", text: "Error: `html` is required (a self-contained HTML fragment)." }] };
+    return errorResult2("`html` is required (a self-contained HTML fragment).");
   }
   return { content: [{ type: "text", text: "Widget rendered inline in the chat." }] };
 }
 var init_widget = __esm({
   "src/main/mcp/tools/widget.ts"() {
     "use strict";
+    init_tool_result();
   }
 });
 
@@ -40762,6 +40695,7 @@ var init_plugin_lsp = __esm({
           CLAUDE_PROJECT_DIR: this.projectRoot,
           PATH: [import_node_fs17.default.existsSync(pluginBin) ? pluginBin : "", process.env.PATH ?? ""].filter(Boolean).join(import_node_path22.default.delimiter)
         };
+        this.error = void 0;
         this.child = (0, import_node_child_process11.spawn)(this.substitute(this.config.command), this.config.args.map((arg) => this.substitute(arg)), {
           cwd,
           env: env4,
@@ -40771,17 +40705,17 @@ var init_plugin_lsp = __esm({
         });
         this.child.stdout.on("data", (chunk) => this.onData(chunk));
         this.child.stderr.on("data", (chunk) => {
-          this.error = chunk.toString().trim().slice(-1e3) || this.error;
+          this.error = `${this.error ?? ""}${chunk.toString()}`.slice(-1e3);
         });
         this.child.on("error", (err) => {
           this.error = err.message;
           this.failAll(err);
         });
-        this.child.on("exit", (code, signal) => {
+        this.child.on("close", (code, signal) => {
           this.initialized = false;
           this.child = null;
           this.documents.clear();
-          this.failAll(new Error(`LSP ${this.config.id} exited (code=${code}, signal=${signal})`));
+          this.failAll(new Error(`LSP ${this.config.id} (${this.config.command}) exited (code=${code}, signal=${signal})${this.error?.trim() ? `: ${this.error.trim()}` : ""}`));
           if (!this.stopping && this.config.restartOnCrash && this.restartAttempts < this.config.maxRestarts) {
             this.restartAttempts++;
             this.restartTimer = setTimeout(() => {
@@ -40985,6 +40919,7 @@ var init_plugin_lsp = __esm({
       async matching(file, tabId) {
         if (this.definitions.length === 0) await this.refresh();
         const projectRoot = resolveProject(tabId, file) ?? import_node_path22.default.dirname(file);
+        const errors = [];
         for (const config of this.definitions) {
           const languageId = matchLspLanguage(config.extensionToLanguage, file);
           if (!languageId) continue;
@@ -41005,9 +40940,11 @@ var init_plugin_lsp = __esm({
               continue;
             }
             return [{ process: process2, languageId }];
-          } catch {
+          } catch (error) {
+            errors.push(`${config.id}: ${error instanceof Error ? error.message : String(error)}`);
           }
         }
+        if (errors.length) throw new Error(errors.join("\n"));
         return [];
       }
       async request(file, method, params, tabId) {
@@ -41049,9 +40986,6 @@ var init_plugin_lsp = __esm({
 });
 
 // src/main/mcp/tools/lsp.ts
-function errorResult7(message) {
-  return { content: [{ type: "text", text: `Error: ${message}` }] };
-}
 function textResult7(text) {
   return { content: [{ type: "text", text }] };
 }
@@ -41062,17 +40996,15 @@ function requireAbsolutePath(input, key2 = "file") {
 }
 async function lspDiagnostics(input, context) {
   const file = requireAbsolutePath(input);
-  if (!file) return errorResult7("file must be an absolute path");
-  const diags = vscode3.languages.getDiagnostics(vscode3.Uri.file(file));
-  let pluginDiags = [];
-  try {
-    pluginDiags = await pluginLspManager.getDiagnostics(file, context?.tabId);
-  } catch {
-  }
-  const combined = [...diags ?? [], ...pluginDiags.map((d) => ({
-    ...d,
-    severity: typeof d.severity === "number" ? d.severity - 1 : void 0
-  }))];
+  if (!file) return errorResult2("file must be an absolute path");
+  const { values: combined, errors } = await queryProviders([
+    async () => vscode3.languages.getDiagnostics(vscode3.Uri.file(file)),
+    async () => (await pluginLspManager.getDiagnostics(file, context?.tabId)).map((d) => ({
+      ...d,
+      severity: typeof d.severity === "number" ? d.severity - 1 : void 0
+    }))
+  ], true);
+  if (!combined.length && errors.length) return errorResult2(errors.join("\n"));
   if (combined.length === 0) return textResult7(`No diagnostics for ${file}.`);
   const sev = ["Error", "Warning", "Info", "Hint"];
   const lines = combined.map((d) => {
@@ -41083,13 +41015,36 @@ async function lspDiagnostics(input, context) {
     const code = d.code != null ? ` [${typeof d.code === "object" ? JSON.stringify(d.code) : String(d.code)}]` : "";
     return `[${label}] ${file}:${line}:${col} ${d.message ?? ""}${src}${code}`;
   });
-  return textResult7(lines.join("\n"));
+  const text = lines.join("\n");
+  return errors.length ? errorResult2(`${text}
+
+Diagnostics incomplete:
+${errors.join("\n")}`) : textResult7(text);
 }
-async function execCmd(command, ...args) {
-  return Promise.race([
-    vscode3.commands.executeCommand(command, ...args),
-    new Promise((resolve) => setTimeout(() => resolve(void 0), LSP_TIMEOUT_MS))
-  ]);
+async function queryProviders(providers, collect = false) {
+  const errors = [];
+  const combined = [];
+  for (const provider of providers) {
+    let timer;
+    try {
+      const values = await Promise.race([provider(), new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("LSP provider timed out after 15 seconds")), LSP_TIMEOUT_MS);
+      })]);
+      if (values?.length) {
+        if (!collect) return { values, errors: [] };
+        combined.push(...values);
+      }
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : String(error));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { values: combined, errors };
+}
+function queryResult({ values, errors }, empty, format) {
+  if (values.length) return textResult7(format(values));
+  return errors.length ? errorResult2(errors.join("\n")) : textResult7(empty);
 }
 function hoverText(contents) {
   const values = Array.isArray(contents) ? contents : [contents];
@@ -41101,30 +41056,26 @@ function hoverText(contents) {
 }
 async function lspHover(input, context) {
   const file = requireAbsolutePath(input);
-  if (!file) return errorResult7("file must be an absolute path");
+  if (!file) return errorResult2("file must be an absolute path");
   const line = parseLine(input), character = parseChar(input);
   const uri = vscode3.Uri.file(file);
   const pos = new vscode3.Position(line, character);
-  try {
-    const pluginResults = await pluginLspManager.request(file, "textDocument/hover", { position: { line, character } }, context?.tabId);
-    const pluginBody = pluginResults.map((result) => hoverText(result?.contents)).filter(Boolean).join("\n\n");
-    if (pluginBody) return textResult7(`Hover at ${file}:${line + 1}:${character + 1}
+  const result = await queryProviders([
+    async () => (await pluginLspManager.request(file, "textDocument/hover", { position: { line, character } }, context?.tabId)).map((result2) => hoverText(result2?.contents)).filter((value) => value.trim()),
+    async () => (await vscode3.commands.executeCommand("vscode.executeHoverProvider", uri, pos) ?? []).map((result2) => hoverText(result2.contents)).filter((value) => value.trim())
+  ]);
+  return queryResult(
+    result,
+    `No hover information found for ${file}.`,
+    (values) => `Hover at ${file}:${line + 1}:${character + 1}
 
-${pluginBody}`);
-  } catch {
-  }
-  const hovers = await execCmd("vscode.executeHoverProvider", uri, pos);
-  if (!hovers || hovers.length === 0) return errorResult7(NO_SERVER);
-  const body = hovers.map((h) => (h.contents ?? []).join("\n")).filter(Boolean).join("\n\n");
-  if (!body.trim()) return errorResult7(NO_SERVER);
-  return textResult7(`Hover at ${file}:${line + 1}:${character + 1}
-
-${body}`);
+${values.join("\n\n")}`
+  );
 }
 async function locations(command, file, line, character) {
   const uri = vscode3.Uri.file(file);
   const pos = new vscode3.Position(line, character);
-  return await execCmd(command, uri, pos) ?? [];
+  return await vscode3.commands.executeCommand(command, uri, pos) ?? [];
 }
 function formatLocations(locs) {
   return locs.map((l) => `${l.uri}:${(l.range?.startLine ?? 0) + 1}:${(l.range?.startChar ?? 0) + 1}`).join("\n");
@@ -41161,43 +41112,37 @@ function normalizePluginLocations(results) {
 }
 async function lspDefinition(input, context) {
   const file = requireAbsolutePath(input);
-  if (!file) return errorResult7("file must be an absolute path");
+  if (!file) return errorResult2("file must be an absolute path");
   const line = parseLine(input), character = parseChar(input);
-  let locs = [];
-  try {
-    locs = normalizePluginLocations(await pluginLspManager.request(file, "textDocument/definition", { position: { line, character } }, context?.tabId));
-  } catch {
-  }
-  if (locs.length === 0) locs = await locations("vscode.executeDefinitionProvider", file, line, character);
-  if (locs.length === 0) return errorResult7(NO_SERVER);
-  return textResult7(formatLocations(locs));
+  const result = await queryProviders([
+    async () => normalizePluginLocations(await pluginLspManager.request(file, "textDocument/definition", { position: { line, character } }, context?.tabId)),
+    () => locations("vscode.executeDefinitionProvider", file, line, character)
+  ]);
+  return queryResult(result, `No definitions found for ${file}.`, formatLocations);
 }
 async function lspReferences(input, context) {
   const file = requireAbsolutePath(input);
-  if (!file) return errorResult7("file must be an absolute path");
+  if (!file) return errorResult2("file must be an absolute path");
   const line = parseLine(input), character = parseChar(input);
-  let locs = [];
-  try {
-    locs = normalizePluginLocations(await pluginLspManager.request(file, "textDocument/references", {
+  const result = await queryProviders([
+    async () => normalizePluginLocations(await pluginLspManager.request(file, "textDocument/references", {
       position: { line, character },
       context: { includeDeclaration: true }
-    }, context?.tabId));
-  } catch {
-  }
-  if (locs.length === 0) locs = await locations("vscode.executeReferenceProvider", file, line, character);
-  if (locs.length === 0) return errorResult7(NO_SERVER);
-  return textResult7(formatLocations(locs));
+    }, context?.tabId)),
+    () => locations("vscode.executeReferenceProvider", file, line, character)
+  ]);
+  return queryResult(result, `No references found for ${file}.`, formatLocations);
 }
-var import_path6, vscode3, parseLine, parseChar, NO_SERVER, LSP_TIMEOUT_MS;
+var import_path6, vscode3, parseLine, parseChar, LSP_TIMEOUT_MS;
 var init_lsp = __esm({
   "src/main/mcp/tools/lsp.ts"() {
     "use strict";
     import_path6 = __toESM(require("path"), 1);
     vscode3 = __toESM(require("vscode"), 1);
     init_plugin_lsp();
+    init_tool_result();
     parseLine = (input) => Math.max(0, Number(input.line ?? 0) || 0);
     parseChar = (input) => Math.max(0, Number(input.character ?? 0) || 0);
-    NO_SERVER = "no LSP server is registered for this file extension";
     LSP_TIMEOUT_MS = 15e3;
   }
 });
@@ -41228,7 +41173,6 @@ var init_tool_registry = __esm({
     init_notebook();
     init_web();
     init_git();
-    init_agent_tools();
     init_ui_tools();
     init_notifications();
     init_widget();
@@ -41259,22 +41203,10 @@ var init_tool_registry = __esm({
       // ── Git ─────────────────────────────────────────────
       ["EnterWorktree", enterWorktree],
       ["ExitWorktree", exitWorktree],
-      // ── Agent & Tasks ───────────────────────────────────
-      ["Agent", agentSpawn],
-      ["TeamCreate", teamCreate],
-      ["TeamDelete", teamDelete],
-      ["SendMessage", sendMessage],
-      ["TaskCreate", taskCreate],
-      ["TaskGet", taskGet],
-      ["TaskUpdate", taskUpdate],
-      ["TaskList", taskList],
-      ["TaskOutput", taskOutput],
-      ["TaskStop", taskStop],
       // ── UI tools ────────────────────────────────────────
       ["AskUserQuestion", askUserQuestion],
       ["EnterPlanMode", enterPlanMode],
       ["ExitPlanMode", exitPlanMode],
-      ["Skill", skillLoad],
       ["PushNotification", pushNotification],
       ["ShowWidget", showWidget],
       ["preview_mount", previewMount],
@@ -41307,70 +41239,36 @@ function setExternalMcpManager(manager) {
   externalManager = manager;
 }
 async function executeTool(toolName, input, context) {
-  if (toolName === "__bridge_mcp_resource_read") {
-    if (!externalManager || typeof input.uri !== "string")
-      throw new Error("External MCP resource bridge is unavailable");
-    const templateServerId = typeof input.serverId === "string" ? input.serverId : void 0;
-    return await externalManager.readCatalogResource(input.uri, templateServerId);
-  }
-  if (toolName === "__bridge_mcp_prompt_get") {
-    if (!externalManager || typeof input.name !== "string") throw new Error("External MCP prompt bridge is unavailable");
-    return await externalManager.getCatalogPrompt(
-      input.name,
-      input.arguments
-    );
-  }
-  const handler2 = toolRegistry.get(toolName);
-  if (handler2) {
-    try {
-      return await handler2(input, context);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      const stack = err instanceof Error ? err.stack : void 0;
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Error executing tool "${toolName}": ${message}${stack ? `
-
-Stack trace:
-${stack}` : ""}`
-          }
-        ]
-      };
+  try {
+    if (toolName === "__bridge_mcp_resource_read") {
+      if (!externalManager || typeof input.uri !== "string")
+        throw new Error("External MCP resource bridge is unavailable");
+      const templateServerId = typeof input.serverId === "string" ? input.serverId : void 0;
+      return await externalManager.readCatalogResource(input.uri, templateServerId);
     }
-  }
-  if (externalManager?.hasExternalTool(toolName)) {
-    try {
+    if (toolName === "__bridge_mcp_prompt_get") {
+      if (!externalManager || typeof input.name !== "string") throw new Error("External MCP prompt bridge is unavailable");
+      return await externalManager.getCatalogPrompt(
+        input.name,
+        input.arguments
+      );
+    }
+    const handler2 = toolRegistry.get(toolName);
+    if (handler2) return await handler2(input, context);
+    if (externalManager?.hasExternalTool(toolName)) {
       return await externalManager.callTool(toolName, input, context?.signal);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Error executing external tool "${toolName}": ${message}`
-          }
-        ]
-      };
     }
+    throw new Error(`Unknown or unsupported tool "${toolName}"`);
+  } catch (error) {
+    return errorResult2(`Error executing tool "${toolName}": ${error instanceof Error ? error.message : String(error)}`);
   }
-  const builtinTools = Array.from(toolRegistry.keys()).join(", ");
-  const externalTools = externalManager ? ` External tools: (check MCP settings)` : "";
-  return {
-    content: [
-      {
-        type: "text",
-        text: `Error: Unknown tool "${toolName}". Built-in tools: ${builtinTools}.${externalTools}`
-      }
-    ]
-  };
 }
 var externalManager;
 var init_executor2 = __esm({
   "src/main/mcp/executor.ts"() {
     "use strict";
     init_tool_registry();
+    init_tool_result();
     externalManager = null;
   }
 });
@@ -43960,7 +43858,7 @@ __export(index_exports, {
   deactivate: () => deactivate
 });
 module.exports = __toCommonJS(index_exports);
-var vscode9 = __toESM(require("vscode"), 1);
+var vscode8 = __toESM(require("vscode"), 1);
 
 // src/permission-console-focus.ts
 var PermissionConsoleFocus = class {
@@ -44057,7 +43955,7 @@ function mcpStartup(initialize) {
 }
 
 // src/bridge-host.ts
-var vscode6 = __toESM(require("vscode"), 1);
+var vscode5 = __toESM(require("vscode"), 1);
 var import_node_path28 = __toESM(require("node:path"), 1);
 
 // src/resync-tracker.ts
@@ -44101,38 +43999,173 @@ var ResyncTracker = class {
   }
 };
 
+// ../browser-client/src/invoke-policy.ts
+var MAX_PENDING_INVOKES = 2048;
+var INVOKE_DEADLINE_MS = 3e5;
+var InvokeDeadline = class {
+  constructor(remaining, expire) {
+    this.remaining = remaining;
+    this.expire = expire;
+    this.arm();
+  }
+  remaining;
+  expire;
+  timer;
+  started = 0;
+  waiting = false;
+  ended = false;
+  arm() {
+    this.started = performance.now();
+    this.timer = setTimeout(() => {
+      this.ended = true;
+      this.expire();
+    }, this.remaining);
+    this.timer.unref?.();
+  }
+  human(waiting2) {
+    if (this.ended || this.waiting === waiting2) return;
+    this.waiting = waiting2;
+    if (waiting2) {
+      clearTimeout(this.timer);
+      this.remaining = Math.max(0, this.remaining - (performance.now() - this.started));
+    } else this.arm();
+  }
+  dispose() {
+    this.ended = true;
+    clearTimeout(this.timer);
+  }
+};
+
 // src/deferred-replies.ts
-var MAX_DEFERRED_REPLIES_PER_VIEW = 256;
+var MAX_DEFERRED_REPLIES_PER_VIEW = MAX_PENDING_INVOKES;
+var MAX_DEFERRED_BYTES = 8 * 1024 * 1024;
+var PAYLOAD_BYTES = MAX_DEFERRED_BYTES - MAX_PENDING_INVOKES * 1024;
 var DeferredReplies = class {
   byView = /* @__PURE__ */ new WeakMap();
-  /** Hold a refused reply. Returns the oldest entry when the cap evicts one. */
+  retire(state) {
+    state.retired = true;
+    state.retiredGenerations.add(state.generation);
+    for (const ticket of state.slots.values()) ticket.deadline?.dispose();
+    state.slots.clear();
+    state.replies.clear();
+    state.bytes = 0;
+  }
+  observe(view, generation, ended = false) {
+    if (typeof generation !== "string" || !generation || generation.length > 256) return;
+    const current2 = this.byView.get(view);
+    if (ended) {
+      if (current2?.generation === generation) this.retire(current2);
+      else if (current2) current2.retiredGenerations.add(generation);
+      else this.byView.set(view, {
+        generation,
+        retired: true,
+        lastId: 0,
+        slots: /* @__PURE__ */ new Map(),
+        replies: /* @__PURE__ */ new Map(),
+        bytes: 0,
+        retiredGenerations: /* @__PURE__ */ new Set([generation])
+      });
+    } else if (current2?.generation !== generation && !current2?.retiredGenerations.has(generation)) {
+      if (current2) this.retire(current2);
+      this.byView.set(view, {
+        generation,
+        retired: false,
+        lastId: 0,
+        slots: /* @__PURE__ */ new Map(),
+        replies: /* @__PURE__ */ new Map(),
+        bytes: 0,
+        retiredGenerations: current2?.retiredGenerations ?? /* @__PURE__ */ new Set()
+      });
+    }
+  }
+  reserve(view, generation, id) {
+    if (typeof generation !== "string" || !generation || generation.length > 256 || typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) return;
+    this.observe(view, generation);
+    const state = this.byView.get(view);
+    if (state.generation !== generation || state.retired || id <= state.lastId || state.slots.size >= MAX_DEFERRED_REPLIES_PER_VIEW) return;
+    state.lastId = id;
+    const ticket = { document: state, id, bytes: 0 };
+    state.slots.set(id, ticket);
+    ticket.deadline = new InvokeDeadline(INVOKE_DEADLINE_MS + 5e3, () => this.release(view, ticket));
+    return ticket;
+  }
+  isCurrent(view, ticket) {
+    const state = this.byView.get(view);
+    return !!state && state === ticket.document && !state.retired && state.slots.get(ticket.id) === ticket;
+  }
+  release(view, ticket) {
+    if (!this.isCurrent(view, ticket)) return;
+    const state = this.byView.get(view);
+    ticket.deadline?.dispose();
+    state.slots.delete(ticket.id);
+    state.bytes -= ticket.bytes;
+    state.replies.delete(ticket.id);
+    ticket.bytes = 0;
+  }
+  releaseRequest(view, generation, id) {
+    const ticket = this.request(view, generation, id);
+    if (ticket) this.release(view, ticket);
+  }
+  request(view, generation, id) {
+    const state = this.byView.get(view);
+    if (!state || state.generation !== generation || typeof id !== "number") return;
+    return state.slots.get(id);
+  }
+  phases(view) {
+    return [...this.byView.get(view)?.slots.values() ?? []].filter((ticket) => ticket.phase);
+  }
   defer(view, entry) {
-    const list = this.byView.get(view) ?? [];
-    list.push(entry);
-    this.byView.set(view, list);
-    return list.length > MAX_DEFERRED_REPLIES_PER_VIEW ? list.shift() : void 0;
+    if (!this.isCurrent(view, entry.ticket)) return;
+    const state = this.byView.get(view);
+    let bytes;
+    try {
+      bytes = Buffer.byteLength(JSON.stringify(entry.frame));
+    } catch {
+      bytes = MAX_DEFERRED_BYTES;
+    }
+    if (state.bytes + bytes > PAYLOAD_BYTES) {
+      entry.frame = {
+        kind: "invoke-reply",
+        id: entry.ticket.id,
+        generation: state.generation,
+        ok: false,
+        errorCode: "REPLY_CAPACITY",
+        error: "Deferred response capacity exceeded; operation outcome may be unknown"
+      };
+      bytes = Buffer.byteLength(JSON.stringify(entry.frame));
+    }
+    entry.ticket.bytes = bytes;
+    state.bytes += bytes;
+    state.replies.set(entry.ticket.id, entry);
   }
   /** Remove and return everything held for the view, oldest first. */
   take(view) {
-    const list = this.byView.get(view) ?? [];
-    this.byView.delete(view);
-    return list;
+    const state = this.byView.get(view);
+    if (!state) return [];
+    const replies = [...state.replies.values()];
+    state.replies.clear();
+    return replies;
   }
   /** Put entries a flush could not deliver back in front of newer ones. */
   restore(view, entries2) {
-    if (entries2.length === 0) return;
-    const list = this.byView.get(view) ?? [];
-    this.byView.set(view, [...entries2, ...list].slice(-MAX_DEFERRED_REPLIES_PER_VIEW));
+    const state = this.byView.get(view);
+    if (state) state.replies = new Map([
+      ...entries2.filter((entry) => this.isCurrent(view, entry.ticket)).map((entry) => [entry.ticket.id, entry]),
+      ...state.replies
+    ]);
   }
   forget(view) {
+    const state = this.byView.get(view);
+    if (state) this.retire(state);
     this.byView.delete(view);
   }
   size(view) {
-    return this.byView.get(view)?.length ?? 0;
+    return this.byView.get(view)?.replies.size ?? 0;
   }
 };
 
 // src/bridge-host.ts
+init_human_interaction();
 init_host_compat();
 
 // src/main/tab-manager.ts
@@ -44153,7 +44186,7 @@ var import_websocket_server = __toESM(require_websocket_server(), 1);
 var wrapper_default = import_websocket.default;
 
 // src/main/ws/connection-manager.ts
-var vscode4 = __toESM(require("vscode"), 1);
+init_human_window();
 var import_node_crypto7 = require("node:crypto");
 
 // src/shared/streaming-delta.ts
@@ -44374,8 +44407,8 @@ var PermissionManager = class {
 var BATCH_MS = 50;
 var MAX_ENTRIES_PER_IPC = 150;
 var JsonlBatcher = class {
-  constructor(window10, tabId) {
-    this.window = window10;
+  constructor(window8, tabId) {
+    this.window = window8;
     this.tabId = tabId;
   }
   window;
@@ -44728,7 +44761,7 @@ async function handleMcpCall(ctx, msg) {
       toolName: msg.toolName,
       input: msg.input,
       timestamp: Date.now(),
-      status: "completed",
+      status: delivered.type !== "mcp:response" || result?.isError === true ? "failed" : "completed",
       result,
       durationMs: Date.now() - start
     });
@@ -44740,7 +44773,7 @@ async function handleMcpCall(ctx, msg) {
       toolName: msg.toolName,
       input: msg.input,
       timestamp: Date.now(),
-      status: "denied",
+      status: "failed",
       result: `Delivery failed: ${String(error)}`
     });
   } finally {
@@ -45471,24 +45504,24 @@ var TranscriptMirror = class {
    *  bounded byte window in the host process. */
   async readRange(beforePos, count) {
     const localEnd = await this.localPosition(beforePos);
-    let window10 = Math.max(256 * 1024, count * 4096);
+    let window8 = Math.max(256 * 1024, count * 4096);
     for (let attempt = 0; attempt < 3; attempt++) {
-      const out = await this.readRangeWindow(beforePos, count, window10, localEnd);
-      if (out.length > 0 || localEnd <= window10) return out;
-      window10 *= 4;
+      const out = await this.readRangeWindow(beforePos, count, window8, localEnd);
+      if (out.length > 0 || localEnd <= window8) return out;
+      window8 *= 4;
     }
     return [];
   }
   async readRangeWindow(beforePos, count, windowSize, localEnd) {
     if (beforePos <= 0 || count <= 0) return [];
-    const window10 = Math.min(localEnd, windowSize);
-    const start = localEnd - window10;
+    const window8 = Math.min(localEnd, windowSize);
+    const start = localEnd - window8;
     let text;
     try {
       const fh = await import_promises10.default.open(this.file, "r");
       try {
-        const buf = Buffer.alloc(window10);
-        const { bytesRead } = await fh.read(buf, 0, window10, start);
+        const buf = Buffer.alloc(window8);
+        const { bytesRead } = await fh.read(buf, 0, window8, start);
         text = buf.subarray(0, bytesRead).toString("utf8");
       } finally {
         await fh.close();
@@ -45525,14 +45558,14 @@ var TranscriptMirror = class {
       return [];
     }
     if (size === 0 || maxRecords <= 0) return [];
-    const window10 = Math.min(size, Math.max(256 * 1024, maxRecords * 4096));
-    const start = size - window10;
+    const window8 = Math.min(size, Math.max(256 * 1024, maxRecords * 4096));
+    const start = size - window8;
     let text;
     try {
       const fh = await import_promises10.default.open(this.file, "r");
       try {
-        const buf = Buffer.alloc(window10);
-        const { bytesRead } = await fh.read(buf, 0, window10, start);
+        const buf = Buffer.alloc(window8);
+        const { bytesRead } = await fh.read(buf, 0, window8, start);
         text = buf.subarray(0, bytesRead).toString("utf8");
       } finally {
         await fh.close();
@@ -46853,17 +46886,17 @@ var ConnectionManager = class _ConnectionManager {
   /** Fingerprint the server last reported for the transcript file. Stored with
    *  the mirror so a later run can prove its copy is still a prefix. */
   mirrorHead = null;
-  constructor(config, window10, tabId, conversationId, restoredPermission) {
+  constructor(config, window8, tabId, conversationId, restoredPermission) {
     if (restoredPermission !== void 0) this.permissionMode = workspaceMode(restoredPermission) ?? "ask";
     this.config = config;
     this.engine = config.engine;
     this.pendingModel = config.model ?? null;
-    this.window = window10;
+    this.window = window8;
     this.tabId = tabId;
-    this.commands = new ClientCommands(tabId, (event, value) => window10.webContents.send(event, tabId, value));
+    this.commands = new ClientCommands(tabId, (event, value) => window8.webContents.send(event, tabId, value));
     if (conversationId) this.conversationId = conversationId;
     this.logIdentity("bind", { reason: conversationId ? "restored" : "none" });
-    this.batcher = new JsonlBatcher(window10, tabId);
+    this.batcher = new JsonlBatcher(window8, tabId);
     this.idleTracker = new SessionIdleTracker((rawTitle) => {
       _ConnectionManager.onSessionIdle?.(this.tabId, rawTitle);
     });
@@ -47230,7 +47263,7 @@ var ConnectionManager = class _ConnectionManager {
     const items = reason === "establish" ? [NEW] : [NEW, RETRY];
     let shown;
     try {
-      shown = vscode4.window.showWarningMessage(message, ...items);
+      shown = humanWindow.showWarningMessage(message, ...items);
     } catch {
       shown = void 0;
     }
@@ -47559,7 +47592,7 @@ var ConnectionManager = class _ConnectionManager {
     });
   }
   reportMcpDeliveryFailure() {
-    void vscode4.window.showWarningMessage(
+    void humanWindow.showWarningMessage(
       "Bridge did not acknowledge a tool result. Delivery stopped; the session may still be waiting. Check the session and tool outcome before continuing."
     );
   }
@@ -47947,13 +47980,13 @@ var ConnectionManager = class _ConnectionManager {
     if (this.identityHold && msg.type !== "session:created" && msg.type !== "session:error") return;
     if ((msg.type === "jsonl:entries" || msg.type === "jsonl:status" || msg.type === "jsonl:subagent-entries") && msg.revision !== void 0) {
       if (msg.sessionId !== this.state.sessionId || !Number.isSafeInteger(msg.revision) || msg.revision < 1) return;
-      const current = this.conversationIdentityRevision;
-      if (!current || current.sessionId !== msg.sessionId || msg.revision > current.revision) {
+      const current2 = this.conversationIdentityRevision;
+      if (!current2 || current2.sessionId !== msg.sessionId || msg.revision > current2.revision) {
         this.deferredHistory.push(msg);
         if (this.deferredHistory.length > 256) this.deferredHistory.shift();
         return;
       }
-      if (msg.revision !== current.revision || msg.conversationId !== this.conversationId) return;
+      if (msg.revision !== current2.revision || msg.conversationId !== this.conversationId) return;
     }
     if (msg.type === "session:created" || msg.type === "session:restarted") this.mcpTaskOwner = msg.mcpTaskOwner;
     if (msg.type === "commands:request") {
@@ -48059,9 +48092,9 @@ var ConnectionManager = class _ConnectionManager {
       setConversationId: (id, revision, sessionId) => {
         if (revision !== void 0) {
           if (!sessionId || sessionId !== this.state.sessionId || !Number.isSafeInteger(revision) || revision < 1) return false;
-          const current = this.conversationIdentityRevision;
-          if (current && current.sessionId === sessionId && revision < current.revision) return false;
-          if (current && current.sessionId === sessionId && revision === current.revision && id !== this.conversationId) return false;
+          const current2 = this.conversationIdentityRevision;
+          if (current2 && current2.sessionId === sessionId && revision < current2.revision) return false;
+          if (current2 && current2.sessionId === sessionId && revision === current2.revision && id !== this.conversationId) return false;
           if (!this.adoptConversationId(id)) return false;
           this.conversationIdentityRevision = { sessionId, revision };
           this.send({ type: "session:conversation-id-ack", sessionId, conversationId: id, revision });
@@ -48653,8 +48686,8 @@ var TabManager = class {
    *  per-tab background work — plugin monitors, etc. — that needs to die
    *  when the tab closes. */
   onTabCreated = null;
-  constructor(window10) {
-    this.window = window10;
+  constructor(window8) {
+    this.window = window8;
   }
   /** Snapshot of every distinct cwd currently referenced by an open tab. */
   getDistinctCwds() {
@@ -49815,16 +49848,16 @@ description: ${JSON.stringify(description)}
 ${content.trimStart()}`;
 }
 function refuseLinkedAncestors(directory) {
-  let current = import_path14.default.resolve(directory);
+  let current2 = import_path14.default.resolve(directory);
   for (; ; ) {
     try {
-      if (import_fs13.default.lstatSync(current).isSymbolicLink()) throw new Error("Linked skill ancestors are not writable");
+      if (import_fs13.default.lstatSync(current2).isSymbolicLink()) throw new Error("Linked skill ancestors are not writable");
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
-    const parent = import_path14.default.dirname(current);
-    if (parent === current) return;
-    current = parent;
+    const parent = import_path14.default.dirname(current2);
+    if (parent === current2) return;
+    current2 = parent;
   }
 }
 function createSkillFile(roots, name, content) {
@@ -53226,7 +53259,7 @@ ${stderr}`
     return { ok: false, error: message };
   }
 }
-async function refreshAllMarketplaces(window10) {
+async function refreshAllMarketplaces(window8) {
   if (!import_fs28.default.existsSync(knownMarketplacesPath())) return { ok: true, results: [] };
   const known = readKnownMarketplaces();
   const names = Object.keys(known).filter((n) => known[n]?.autoUpdate !== false);
@@ -53241,8 +53274,8 @@ async function refreshAllMarketplaces(window10) {
     }
     if (!outcome.ok) console.warn(`[marketplaces] ${name}: refresh failed \u2014 ${outcome.error ?? ""}`);
     results.push(outcome);
-    if (window10 && !window10.isDestroyed()) {
-      window10.webContents.send("marketplaces:updated", {
+    if (window8 && !window8.isDestroyed()) {
+      window8.webContents.send("marketplaces:updated", {
         name,
         ok: outcome.ok,
         ...outcome.error === void 0 ? {} : { error: outcome.error }
@@ -53716,18 +53749,18 @@ function tryRefreshTokens(id, state) {
 async function doRefreshTokens(state) {
   const ctx = buildTokenCtx(state);
   if (!state?.config.oauth || !ctx) return false;
-  const current = loadTokens(ctx.serverUrl);
-  if (!current?.refresh_token) return false;
+  const current2 = loadTokens(ctx.serverUrl);
+  if (!current2?.refresh_token) return false;
   try {
     const metadata = await discoverAuthorizationServerMetadata(state.config.oauth.authServerUrl);
     const refreshed = await refreshAccessToken(
       metadata.token_endpoint,
       state.config.oauth.clientId,
-      current.refresh_token,
+      current2.refresh_token,
       state.config.oauth.clientSecret
     );
     const next = {
-      ...current,
+      ...current2,
       ...refreshed,
       authServerUrl: state.config.oauth.authServerUrl,
       lastRefreshAt: Date.now(),
@@ -55210,25 +55243,25 @@ function handleServerNotification(ctx, serverId, msg) {
 
 // src/main/mcp/test-log.ts
 var TEST_LOG_CAP = 300;
-function appendLog(window10, state, id, level, msg) {
+function appendLog(window8, state, id, level, msg) {
   if (!state) return;
   const entry = { ts: Date.now(), level, msg };
   state.testLog.push(entry);
   if (state.testLog.length > TEST_LOG_CAP) {
     state.testLog.shift();
   }
-  if (!window10.isDestroyed()) {
-    window10.webContents.send("mcp:test-log", { id, entry });
+  if (!window8.isDestroyed()) {
+    window8.webContents.send("mcp:test-log", { id, entry });
   }
 }
 function getTestLog(state) {
   return state ? state.testLog.slice() : [];
 }
-function clearTestLog(window10, state, id) {
+function clearTestLog(window8, state, id) {
   if (!state) return;
   state.testLog = [];
-  if (!window10.isDestroyed()) {
-    window10.webContents.send("mcp:test-log-cleared", { id });
+  if (!window8.isDestroyed()) {
+    window8.webContents.send("mcp:test-log-cleared", { id });
   }
 }
 
@@ -55295,8 +55328,8 @@ var McpServerManager = class _McpServerManager {
    *  prompts), а не по длине: одинаковое число тулов с новой схемой — тоже
    *  изменение. */
   publishedCatalogKey = JSON.stringify([[], { resources: [], resourceTemplates: [], prompts: [] }]);
-  constructor(window10) {
-    this.window = window10;
+  constructor(window8) {
+    this.window = window8;
     const legacy = (getMcpStore().get("mcpServers") ?? []).filter((c) => !c.autoDiscovered);
     if (legacy.length > 0) {
       this.saveChain = mutateClaudeJson((mcpServers) => {
@@ -56317,7 +56350,8 @@ init_host_compat();
 init_emit_bridge_event();
 
 // src/core-ipc.ts
-var vscode5 = __toESM(require("vscode"), 1);
+var vscode4 = __toESM(require("vscode"), 1);
+init_human_window();
 var import_fs35 = __toESM(require("fs"), 1);
 var import_path35 = __toESM(require("path"), 1);
 
@@ -56567,11 +56601,11 @@ function registerCoreIpc(context, configStore, tabs) {
   ipcMain.on("theme:set", () => {
   });
   ipcMain.handle("write-clipboard", async (_e, text) => {
-    await vscode5.env.clipboard.writeText(String(text ?? ""));
+    await vscode4.env.clipboard.writeText(String(text ?? ""));
     return true;
   });
   ipcMain.handle("read-clipboard", async () => {
-    return await vscode5.env.clipboard.readText();
+    return await vscode4.env.clipboard.readText();
   });
   ipcMain.on("show-notification", (_e, severity, message, durationMs) => {
     const m = String(message ?? "");
@@ -56585,23 +56619,23 @@ function registerCoreIpc(context, configStore, tabs) {
     if (!root) return false;
     const location = await workspaceLocation(root, destination);
     if (!location || tabs.getActiveTabId() !== tabId || tabs.getTab(tabId)?.config.cwd !== root) return false;
-    return await vscode5.commands.executeCommand("kaminide.openTextLocation", location);
+    return await vscode4.commands.executeCommand("kaminide.openTextLocation", location);
   });
   ipcMain.handle("open-external", async (_e, url) => {
     try {
-      await vscode5.env.openExternal(vscode5.Uri.parse(url));
+      await vscode4.env.openExternal(vscode4.Uri.parse(url));
       return true;
     } catch {
       return false;
     }
   });
   ipcMain.handle("select-folder", async () => {
-    const picked = await vscode5.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false });
+    const picked = await humanWindow.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false });
     return picked?.[0]?.fsPath ?? null;
   });
   const IMG_EXT = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
   const pickAttachments = async (imagesOnly) => {
-    const picked = await vscode5.window.showOpenDialog({
+    const picked = await humanWindow.showOpenDialog({
       canSelectFiles: true,
       canSelectFolders: false,
       canSelectMany: true,
@@ -56635,7 +56669,7 @@ function registerCoreIpc(context, configStore, tabs) {
     return saveAttachment(base64Data, name);
   });
   const revealInOs = (_e, p) => {
-    void vscode5.commands.executeCommand("revealFileInOS", vscode5.Uri.file(p)).then(void 0, () => {
+    void vscode4.commands.executeCommand("revealFileInOS", vscode4.Uri.file(p)).then(void 0, () => {
     });
   };
   ipcMain.on("open-folder", revealInOs);
@@ -56667,8 +56701,8 @@ function registerCoreIpc(context, configStore, tabs) {
   });
   ipcMain.handle("save-text-as", async (_e, opts) => {
     try {
-      const uri = await vscode5.window.showSaveDialog({
-        defaultUri: opts.defaultName ? vscode5.Uri.file(opts.defaultName) : void 0
+      const uri = await humanWindow.showSaveDialog({
+        defaultUri: opts.defaultName ? vscode4.Uri.file(opts.defaultName) : void 0
       });
       if (!uri) return { ok: false, error: "Cancelled" };
       await import_fs35.default.promises.writeFile(uri.fsPath, opts.text ?? "", "utf8");
@@ -57014,9 +57048,9 @@ var BridgeHost = class {
       const direct = tabId ? this.tabManager.getTab(tabId)?.config.cwd : void 0;
       if (direct) return direct;
       const resolvedFile = import_node_path28.default.resolve(file);
-      return this.tabManager.getDistinctCwds().map((cwd) => import_node_path28.default.resolve(cwd)).filter((cwd) => resolvedFile === cwd || resolvedFile.startsWith(cwd + import_node_path28.default.sep)).sort((a, b) => b.length - a.length)[0] ?? vscode6.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      return this.tabManager.getDistinctCwds().map((cwd) => import_node_path28.default.resolve(cwd)).filter((cwd) => resolvedFile === cwd || resolvedFile.startsWith(cwd + import_node_path28.default.sep)).sort((a, b) => b.length - a.length)[0] ?? vscode5.workspace.workspaceFolders?.[0]?.uri.fsPath;
     });
-    const getUserCwd = () => vscode6.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null;
+    const getUserCwd = () => vscode5.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null;
     const ctx = {
       configStore: this.configStore,
       getTabManager: () => this.tabManager,
@@ -57038,7 +57072,7 @@ var BridgeHost = class {
     registerMcpIPC({
       getMcpServerManager: () => this.mcpManager,
       openUrlInBrowser: async (url) => {
-        await vscode6.env.openExternal(vscode6.Uri.parse(url));
+        await vscode5.env.openExternal(vscode5.Uri.parse(url));
       }
     });
     setMonitorsWindow(this.sink);
@@ -57198,18 +57232,42 @@ var BridgeHost = class {
   /** Send the invoke replies this view refused while it was hidden, oldest
    *  first. A reply the view still refuses stays held for the next reveal. */
   async flushDeferredReplies(webview) {
+    for (const ticket of this.deferredReplies.phases(webview)) await this.deliverPhase(webview, ticket);
     const pending2 = this.deferredReplies.take(webview);
     for (let i = 0; i < pending2.length; i++) {
+      if (!this.deferredReplies.isCurrent(webview, pending2[i].ticket)) continue;
       let accepted = false;
       try {
         accepted = await webview.postMessage(pending2[i].frame);
       } catch {
       }
       pending2[i].flushed(accepted);
+      if (!this.deferredReplies.isCurrent(webview, pending2[i].ticket)) continue;
       if (!accepted) {
         this.deferredReplies.restore(webview, pending2.slice(i));
         return;
       }
+      this.deferredReplies.release(webview, pending2[i].ticket);
+    }
+  }
+  async deliverPhase(view, ticket) {
+    if (ticket.deliveringPhase) return ticket.deliveringPhase;
+    ticket.deliveringPhase = (async () => {
+      while (ticket.phase && this.deferredReplies.isCurrent(view, ticket)) {
+        const phase = ticket.phase;
+        let accepted = false;
+        try {
+          accepted = await view.postMessage(phase);
+        } catch {
+        }
+        if (!accepted) return;
+        if (ticket.phase === phase) ticket.phase = void 0;
+      }
+    })();
+    try {
+      await ticket.deliveringPhase;
+    } finally {
+      ticket.deliveringPhase = void 0;
     }
   }
   /** Read-only view of the external-MCP manager — for the status-bar
@@ -57228,7 +57286,10 @@ var BridgeHost = class {
     this.mcpManager.dispose();
     void pluginLspManager.restart();
     unregisterShimWindow(this.sink);
-    for (const view of this.webviews) this.invokeDiagnostics.detach(view);
+    for (const view of this.webviews) {
+      this.invokeDiagnostics.detach(view);
+      this.deferredReplies.forget(view);
+    }
     this.webviews.clear();
   }
   /** Public event fan-out — push a host→renderer event (e.g. editor-selection)
@@ -57259,15 +57320,24 @@ var BridgeHost = class {
       void wv.postMessage(msg);
     }
   }
-  deferReply(source, entry) {
-    const evicted = this.deferredReplies.defer(source, entry);
-    if (evicted) {
-      console.warn("[claude-bridge] deferred invoke replies over the cap; oldest dropped");
-      evicted.flushed(false);
-    }
-  }
   async onMessage(msg, source) {
+    if (msg?.kind === "invoke-human-wait") {
+      const ticket = this.deferredReplies.request(source, msg.generation, msg.id);
+      if (ticket && typeof msg.waiting === "boolean") {
+        ticket.deadline?.human(msg.waiting);
+        ticket.phase = { kind: msg.kind, id: msg.id, generation: msg.generation, waiting: msg.waiting };
+        await this.deliverPhase(source, ticket);
+      }
+      return;
+    }
+    if (msg?.kind === "invoke-release") {
+      this.deferredReplies.releaseRequest(source, msg.generation, msg.id);
+      return;
+    }
     if (msg?.kind === "invoke-diagnostic") {
+      if (msg.stage === "renderer-sent" || msg.stage === "renderer-ended") {
+        this.deferredReplies.observe(source, msg.generation, msg.stage === "renderer-ended");
+      }
       this.invokeDiagnostics.renderer(source, msg);
       return;
     }
@@ -57279,36 +57349,54 @@ var BridgeHost = class {
     }
     if (msg.kind === "invoke") {
       const trace = this.invokeDiagnostics.begin(source, msg.id, msg.channel, msg.generation);
+      const ticket = this.deferredReplies.reserve(source, msg.generation, msg.id);
+      if (!ticket) {
+        await trace.reply(() => source.postMessage({
+          kind: "invoke-reply",
+          id: msg.id,
+          generation: msg.generation,
+          ok: false,
+          errorCode: "INVOKE_CAPACITY",
+          error: "Invoke rejected before execution: document, request ID or capacity unavailable"
+        }));
+        return;
+      }
       const reply = async (frame) => {
+        if (!this.deferredReplies.isCurrent(source, ticket)) return;
         const full = { kind: "invoke-reply", id: msg.id, generation: msg.generation, ...frame };
         const outcome = await trace.reply(() => source.postMessage(full));
-        if (outcome === "refused") this.deferReply(source, { frame: full, flushed: trace.deferred() });
+        if (outcome === "refused") this.deferredReplies.defer(source, { ticket, frame: full, flushed: trace.deferred() });
+        else this.deferredReplies.release(source, ticket);
       };
+      if (!ipcMain.hasHandler(msg.channel)) {
+        trace.handler("unregistered");
+        await reply({ ok: false, errorCode: "UNSUPPORTED_CHANNEL", error: `Unsupported invoke channel: ${msg.channel}` });
+        return;
+      }
       try {
-        const result = await ipcMain.invokeHandler(msg.channel, this.event, ...args);
-        trace.handler("resolved");
-        await reply({ ok: true, result });
+        await withHumanWait((waiting2) => {
+          if (!this.deferredReplies.isCurrent(source, ticket)) return;
+          void this.onMessage({ ...msg, kind: "invoke-human-wait", waiting: waiting2 }, source).catch((error) => console.error("[BridgeHost] Could not deliver human-wait state", error));
+        }, async () => {
+          const result = await ipcMain.invokeHandler(msg.channel, this.event, ...args);
+          trace.handler("resolved");
+          await reply({ ok: true, result });
+        });
       } catch (err) {
-        if (!ipcMain.hasHandler(msg.channel)) {
-          trace.handler("unregistered");
-          console.warn("[claude-bridge] unimplemented invoke channel (see incident channelRef)");
-          await reply({ ok: true, result: null });
-        } else {
-          trace.handler("rejected");
-          await reply({ ok: false, error: err instanceof Error ? err.message : String(err) });
-        }
+        trace.handler("rejected");
+        await reply({ ok: false, error: err instanceof Error ? err.message : String(err) });
       }
     }
   }
 };
 
 // src/editor-context.ts
-var vscode7 = __toESM(require("vscode"), 1);
+var vscode6 = __toESM(require("vscode"), 1);
 init_host_compat();
 var EDITOR_SELECTION_DEBOUNCE_MS = 120;
 var MAX_SELECTION_TEXT = 4e4;
 function snapshot() {
-  const ed = vscode7.window.activeTextEditor;
+  const ed = vscode6.window.activeTextEditor;
   if (!ed || ed.document.uri.scheme !== "file") return null;
   const s = ed.selection;
   const raw = ed.document.getText(s);
@@ -57332,8 +57420,8 @@ function installEditorContext(host) {
   };
   ipcMain.handle("get-editor-selection", () => snapshot());
   const subs = [
-    vscode7.window.onDidChangeActiveTextEditor(schedule),
-    vscode7.window.onDidChangeTextEditorSelection(schedule)
+    vscode6.window.onDidChangeActiveTextEditor(schedule),
+    vscode6.window.onDidChangeTextEditorSelection(schedule)
   ];
   return { dispose: () => {
     if (timer) clearTimeout(timer);
@@ -57342,7 +57430,7 @@ function installEditorContext(host) {
 }
 
 // src/mcp-status-bar.ts
-var vscode8 = __toESM(require("vscode"), 1);
+var vscode7 = __toESM(require("vscode"), 1);
 var MCP_STATUS_POLL_MS = 2500;
 var OPEN_MCP_COMMAND = "claude-bridge.openMcpSettings";
 var MCP_SETTINGS_VIEW = "claudeBridgeCzMcp";
@@ -57350,13 +57438,13 @@ var MCP_STATUS_PRIORITY = 50;
 var COLOR_CONNECTED = "#3fb950";
 var COLOR_ERROR = "#f85149";
 function installMcpStatusBar(mgr) {
-  const cmd = vscode8.commands.registerCommand(OPEN_MCP_COMMAND, () => {
-    void vscode8.commands.executeCommand(`${MCP_SETTINGS_VIEW}.focus`);
+  const cmd = vscode7.commands.registerCommand(OPEN_MCP_COMMAND, () => {
+    void vscode7.commands.executeCommand(`${MCP_SETTINGS_VIEW}.focus`);
   });
-  const conn = vscode8.window.createStatusBarItem(vscode8.StatusBarAlignment.Left, MCP_STATUS_PRIORITY);
+  const conn = vscode7.window.createStatusBarItem(vscode7.StatusBarAlignment.Left, MCP_STATUS_PRIORITY);
   conn.command = OPEN_MCP_COMMAND;
   conn.color = COLOR_CONNECTED;
-  const err = vscode8.window.createStatusBarItem(vscode8.StatusBarAlignment.Left, MCP_STATUS_PRIORITY - 1);
+  const err = vscode7.window.createStatusBarItem(vscode7.StatusBarAlignment.Left, MCP_STATUS_PRIORITY - 1);
   err.command = OPEN_MCP_COMMAND;
   err.color = COLOR_ERROR;
   let last = "";
@@ -57865,10 +57953,10 @@ function activate(context) {
     configureTransientNotice(null);
   }
   const openChat = () => {
-    void vscode9.commands.executeCommand(`${CHAT_VIEW_ID}.focus`).then(void 0, () => vscode9.commands.executeCommand("workbench.view.extension.claudeBridge"));
+    void vscode8.commands.executeCommand(`${CHAT_VIEW_ID}.focus`).then(void 0, () => vscode8.commands.executeCommand("workbench.view.extension.claudeBridge"));
   };
   const openTools = () => {
-    void vscode9.commands.executeCommand(`${TOOLS_VIEW_IDS[0]}.focus`);
+    void vscode8.commands.executeCommand(`${TOOLS_VIEW_IDS[0]}.focus`);
   };
   const host = new BridgeHost(context, {
     onOpenChat: openChat,
@@ -57882,10 +57970,10 @@ function activate(context) {
       return tabs.getActiveTabId() === id && connection?.getEngine() === "claude" ? connection.getSessionId() : void 0;
     },
     () => {
-      void vscode9.commands.executeCommand("workbench.view.extension.claudeBridgeConsole");
+      void vscode8.commands.executeCommand("workbench.view.extension.claudeBridgeConsole");
     },
     () => {
-      void vscode9.commands.executeCommand("claudeBridgeConsoleView.focus", { keyboardFocus: true });
+      void vscode8.commands.executeCommand("claudeBridgeConsoleView.focus", { keyboardFocus: true });
     }
   );
   const sessionsBridge = new SessionsBridge(host, openChat, context.globalStorageUri.fsPath);
@@ -57921,7 +58009,7 @@ function activate(context) {
       }
     };
     context.subscriptions.push(
-      vscode9.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } })
+      vscode8.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } })
     );
   };
   host.setResyncHandler(() => sessionsBridge.resyncActive());
@@ -57929,33 +58017,33 @@ function activate(context) {
   for (const id of TOOLS_VIEW_IDS) registerView(id, "tools.html", "tools", true);
   for (const id of CUSTOMIZE_VIEW_IDS) registerView(id, "customize.html", "customize");
   context.subscriptions.push(
-    vscode9.commands.registerCommand("claude-bridge.openChat", openChat),
-    vscode9.commands.registerCommand("claude-bridge.openTools", openTools),
-    vscode9.commands.registerCommand("claude-bridge.reconnect", openChat),
+    vscode8.commands.registerCommand("claude-bridge.openChat", openChat),
+    vscode8.commands.registerCommand("claude-bridge.openTools", openTools),
+    vscode8.commands.registerCommand("claude-bridge.reconnect", openChat),
     // Native session context menu → regenerate the AI title from chat (/rename).
-    vscode9.commands.registerCommand("claude-bridge.regenerateTitle", (kaminId) => {
+    vscode8.commands.registerCommand("claude-bridge.regenerateTitle", (kaminId) => {
       if (typeof kaminId === "string") sessionsBridge.regenerateTitleByKamin(kaminId);
     }),
     // Системные команды (правило тестируемости: ВСЁ системное доступно через
     // executeCommand — e2e зовут их вместо эмуляции кликов).
-    vscode9.commands.registerCommand("claude-bridge.sendMessage", (text) => typeof text === "string" && host.cmdSendMessage(text)),
-    vscode9.commands.registerCommand("claude-bridge.changeModel", (model, engine) => typeof model === "string" && host.cmdChangeModel(model, isAgentEngine(engine) ? engine : void 0)),
-    vscode9.commands.registerCommand("claude-bridge.changeEffort", (effort) => typeof effort === "string" && host.cmdChangeEffort(effort)),
-    vscode9.commands.registerCommand("claude-bridge.interrupt", () => host.cmdInterrupt()),
-    vscode9.commands.registerCommand("claude-bridge.getSessionInfo", () => host.cmdGetSessionInfo()),
+    vscode8.commands.registerCommand("claude-bridge.sendMessage", (text) => typeof text === "string" && host.cmdSendMessage(text)),
+    vscode8.commands.registerCommand("claude-bridge.changeModel", (model, engine) => typeof model === "string" && host.cmdChangeModel(model, isAgentEngine(engine) ? engine : void 0)),
+    vscode8.commands.registerCommand("claude-bridge.changeEffort", (effort) => typeof effort === "string" && host.cmdChangeEffort(effort)),
+    vscode8.commands.registerCommand("claude-bridge.interrupt", () => host.cmdInterrupt()),
+    vscode8.commands.registerCommand("claude-bridge.getSessionInfo", () => host.cmdGetSessionInfo()),
     // Панель Tools/e2e: раскрыть применения тула фуллскрином в чате.
-    vscode9.commands.registerCommand("claude-bridge.openToolUsage", (name) => {
+    vscode8.commands.registerCommand("claude-bridge.openToolUsage", (name) => {
       relayToolUsage(name, (channel, tool) => host.broadcast(channel, tool));
     }),
     // Жизненный цикл сессий (правило тестируемости): создание/активация идут
     // через нативный sessions-API хоста — sessionsBridge сам поднимет вкладку.
-    vscode9.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide2.sessions.createSession({
+    vscode8.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide2.sessions.createSession({
       ...typeof projectId === "string" ? { projectId } : {},
       ...typeof name === "string" ? { name } : {}
     })),
-    vscode9.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide2.sessions.setActiveSession(kaminId) : false),
-    vscode9.commands.registerCommand("claude-bridge.closeSession", () => host.cmdCloseSession()),
-    vscode9.commands.registerCommand("claude-bridge.setPermissionMode", (mode) => typeof mode === "string" && host.cmdSetPermissionMode(mode))
+    vscode8.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide2.sessions.setActiveSession(kaminId) : false),
+    vscode8.commands.registerCommand("claude-bridge.closeSession", () => host.cmdCloseSession()),
+    vscode8.commands.registerCommand("claude-bridge.setPermissionMode", (mode) => typeof mode === "string" && host.cmdSetPermissionMode(mode))
   );
   ipcMain.on("toolusage:open", (_e, name) => {
     relayToolUsage(name, (channel, tool) => host.broadcast(channel, tool));
