@@ -23,7 +23,7 @@ function viewFixture() {
   }
 }
 
-it('hands focus to the requested mounted Claude terminal once, including a cold reveal', () => {
+it('hands focus to the requested mounted conversation terminal once, including a cold reveal', () => {
   let active = 'a'
   const reveal = vi.fn()
   const focus = vi.fn()
@@ -54,14 +54,14 @@ it('hands focus to the requested mounted Claude terminal once, including a cold 
   expect(focus).toHaveBeenCalledTimes(2)
 })
 
-it('discards a late terminal acknowledgement after a Claude to Codex to Claude round trip in one tab', () => {
+it('discards a late terminal acknowledgement after the terminal runtime is replaced in one tab', () => {
   let runtime: string | undefined = 'original'
   const focus = vi.fn()
   const action = new PermissionConsoleFocus(() => runtime, vi.fn(), focus)
   const console = viewFixture()
   action.attach(console.view)
   action.request('same-tab')
-  runtime = undefined // Codex owns the tab.
+  runtime = undefined // The replacement terminal is not mounted yet.
   action.request('same-tab')
   runtime = 'returned'
   console.ready('same-tab', 'original')

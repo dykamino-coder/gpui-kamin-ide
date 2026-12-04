@@ -83,4 +83,35 @@ describe('skills:list cache invalidation', () => {
     await invoke('skills:delete', legacy)
     expect(fs.existsSync(legacy)).toBe(false)
   })
+
+  it('reads the selected conversation project afresh on each help request', async () => {
+    const other = path.join(root, 'other')
+    const dir = path.join(other, '.claude', 'commands')
+    fs.mkdirSync(dir, { recursive: true })
+    registerSkillsAgentsIPC({
+      getTabManager: () => ({ getTab: (id: string) => id === 'other-tab' ? { config: { cwd: other } } : undefined }) as any,
+      getUserCwd: () => project,
+    })
+    expect(await invoke<any[]>('skills:list', 'other-tab')).toEqual([])
+    fs.writeFileSync(path.join(dir, 'fresh.md'), 'Fresh conversation command')
+    expect((await invoke<any[]>('skills:list', 'other-tab')).map(row => row.name)).toEqual(['fresh'])
+    expect(await invoke<any[]>('skills:list')).toEqual([])
+    await expect(invoke('skills:list', 'missing-tab')).rejects.toThrow('Conversation')
+  })
+
+  it('reports a help discovery failure and retries after it recovers', async () => {
+    const dir = path.join(project, '.claude', 'commands')
+    fs.mkdirSync(dir, { recursive: true })
+    const file = path.join(dir, 'broken.md')
+    fs.writeFileSync(file, 'Recovered')
+    registerSkillsAgentsIPC({ getTabManager: () => ({ getTab: () => ({ config: { cwd: project } }) }) as any, getUserCwd: () => project })
+    const read = fs.promises.readFile.bind(fs.promises)
+    const spy = vi.spyOn(fs.promises, 'readFile').mockImplementation(((p: any, ...args: any[]) => {
+      if (p === file) return Promise.reject(Object.assign(new Error('Permission denied'), { code: 'EACCES' }))
+      return (read as any)(p, ...args)
+    }) as any)
+    await expect(invoke('skills:list', 'tab')).rejects.toThrow('Permission denied')
+    spy.mockRestore()
+    expect((await invoke<any[]>('skills:list', 'tab')).map(row => row.name)).toEqual(['broken'])
+  })
 })

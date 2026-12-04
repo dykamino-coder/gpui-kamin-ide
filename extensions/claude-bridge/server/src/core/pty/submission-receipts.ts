@@ -1,0 +1,134 @@
+// All delivery paths share addressed receipts, including native agentInput.
+import type { PtySession } from './types'
+import { sendToClient } from './session-io'
+import { parseSubmissionContext, type SubmissionContext } from '../types/submission'
+
+interface Entry {
+  text: string
+  context?: SubmissionContext
+  receipt?: Record<string, unknown>
+  delivering?: boolean
+}
+const receipts = new WeakMap<PtySession, Map<string, Entry>>()
+// Terminal tombstones contain IDs only: no draft text, context or attachments.
+const dismissed = new WeakMap<PtySession, Set<string>>()
+const MAX_RECEIPTS = 256
+
+function entries(session: PtySession): Map<string, Entry> {
+  let items = receipts.get(session)
+  if (!items) receipts.set(session, (items = new Map()))
+  return items
+}
+
+/** First acceptance owns the text and manifest; retries cannot replace them. */
+export function registerSubmission(session: PtySession, id: string, text: string, context?: unknown): void {
+  const items = entries(session)
+  if (items.has(id) || dismissed.get(session)?.has(id)) return
+  if (items.size >= MAX_RECEIPTS) {
+    // A dismissed ID remains terminal for this PTY's lifetime, including late
+    // callbacks after the ordinary replay window has rolled over.
+    const settled = [...items].find(
+      ([, item]) =>
+        item.receipt &&
+        (item.receipt.committed || item.receipt.rejected || ['read', 'cancelled'].includes(String(item.receipt.state))),
+    )
+    if (settled) items.delete(settled[0])
+  }
+  items.set(id, { text, context: parseSubmissionContext(context) })
+}
+
+export function submissionContext(session: PtySession, id: string): SubmissionContext | undefined {
+  return parseSubmissionContext(receipts.get(session)?.get(id)?.context)
+}
+
+/** Native asynchronous delivery has no queue receipt until acceptance/failure. */
+export function beginSubmissionDelivery(session: PtySession, id: string): void {
+  const entry = entries(session).get(id)
+  if (entry) entry.delivering = true
+}
+
+export function publishSubmission(session: PtySession, receipt: Record<string, unknown>): void {
+  const id = receipt.id
+  if (typeof id !== 'string' || !id) return
+  if (dismissed.get(session)?.has(id)) {
+    sendDismissed(session, id)
+    return
+  }
+  if (receipt.state === 'cancelled' && receipt.committed && !receipt.rejected) {
+    closeReceipt(session, id)
+    return
+  }
+  registerSubmission(session, id, String(receipt.text ?? ''))
+  const entry = entries(session).get(id)!
+  entry.receipt = {
+    ...receipt,
+    text: entry.text,
+    ...(receipt.rejected && entry.context
+      ? {
+          restore: {
+            operationId: `submission:${id}:restore`,
+            submissionId: id,
+            text: entry.text,
+            ...parseSubmissionContext(entry.context),
+          },
+        }
+      : {}),
+  }
+  sendToClient(session.ws, entry.receipt)
+}
+
+export function replaySubmissionReceipt(session: PtySession, id: string): boolean {
+  if (dismissed.get(session)?.has(id)) {
+    sendDismissed(session, id)
+    return true
+  }
+  const entry = receipts.get(session)?.get(id)
+  const receipt = entry?.receipt
+  if (!receipt) return !!entry?.delivering
+  sendToClient(session.ws, receipt)
+  return true
+}
+
+export function replaySubmissionReceipts(session: PtySession): void {
+  for (const id of submissionReceiptIds(session)) replaySubmissionReceipt(session, id)
+}
+
+export function submissionReceiptIds(session: PtySession): string[] {
+  return [...(receipts.get(session)?.keys() ?? []), ...(dismissed.get(session) ?? [])]
+}
+
+function sendDismissed(session: PtySession, id: string, receiptMissing = false): void {
+  sendToClient(session.ws, {
+    type: 'session:submission',
+    sessionId: session.id,
+    id,
+    state: 'cancelled',
+    committed: true,
+    cancelable: false,
+    ...(receiptMissing ? { receiptMissing: true } : {}),
+  })
+}
+
+function closeReceipt(session: PtySession, id: string, receiptMissing = false): void {
+  let ids = dismissed.get(session)
+  if (!ids) dismissed.set(session, (ids = new Set()))
+  ids.add(id)
+  receipts.get(session)?.delete(id)
+  sendDismissed(session, id, receiptMissing)
+}
+
+/** Called after a queue's own action, so its internal lifecycle also settles. */
+export function dismissSubmissionReceipt(session: PtySession, id: string): boolean {
+  if (dismissed.get(session)?.has(id)) return replaySubmissionReceipt(session, id)
+  const entry = receipts.get(session)?.get(id)
+  // A replacement PTY cannot know a receipt restored by only one client.
+  // Acknowledge its absence definitively; never leave that Dismiss unanswered.
+  if (!entry) {
+    closeReceipt(session, id, true)
+    return true
+  }
+  if (!entry.receipt) return false
+  if (entry.receipt.state !== 'uncertain') return false
+  closeReceipt(session, id)
+  return true
+}

@@ -64,9 +64,13 @@ export class CommandRefusalScreen {
       if (line?.isWrapped && lines.length) lines[lines.length - 1] += text
       else lines.push(text)
     }
+    // Some CLIs render the notification inside their prompt row. Keep the
+    // whole-line match so quoted refusal text in ordinary output cannot settle it.
     const pattern =
       typeof this.text === 'string'
-        ? new RegExp(`^\\s*${this.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}\\.?\\s*$`)
+        ? new RegExp(
+            `^\\s*(?:[>›❯]\\s*)?${this.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}\\.?\\s*$`,
+          )
         : this.text
     return lines.filter((line) => pattern.test(line)).length
   }

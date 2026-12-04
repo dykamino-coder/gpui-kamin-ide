@@ -1,4 +1,4 @@
-import { submissions, pendingSubmissionRows } from '../../signals/submissions'
+import { submissions, pendingSubmissionRows, mergeSubmissionRows } from '../../signals/submissions'
 import type { JSX } from 'preact'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { compactSegments, activeSegmentIdx, activeSegmentTsByTab } from '../../signals/compact-segments'
@@ -380,7 +380,7 @@ export function JsonlViewer(): JSX.Element {
 
   const pending = currentTabId ? (submissions.value.get(currentTabId) ?? []) : []
   const pendingRows = segIdx >= segs.length - 1 ? pendingSubmissionRows(currentEntries, pending) : []
-  const visibleMerged = [...committedVisible, ...pendingRows]
+  const visibleMerged = mergeSubmissionRows(committedVisible, pendingRows)
   const ver = `${committedVer}:${pending.map(item => `${item.id}:${item.state}:${item.uuid ?? ''}`).join(',')}`
 
   const replayPct = currentTabId ? replayProgressByTab.value.get(currentTabId) : undefined

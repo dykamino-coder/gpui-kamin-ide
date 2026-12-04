@@ -182,6 +182,7 @@ const AGY_TOOLS_LATER =
 
 export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
+  informationCommands: { help: { opensPanel: true, source: 'session-menu' } },
   terminalCommands: { clear: 'clear', reset: 'clear', new: 'clear', compact: 'compact', rewind: 'rewind' },
   userConfiguration: {
     validate: validateAntigravityUserConfiguration,
@@ -1099,6 +1100,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // each only at that prompt (terminal-delivery.ts).
     control = new SessionCliControl(session, undefined, undefined, {
       holdQueue: true,
+      programStatusApp: 'antigravity',
       promptWait: (since) => {
         const why = promptFooter.wait(since)
         return why && `Waiting for Antigravity: ${why}.`

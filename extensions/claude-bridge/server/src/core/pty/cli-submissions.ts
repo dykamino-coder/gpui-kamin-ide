@@ -1,7 +1,13 @@
 // Client IDs follow native queue deliveries; the stored prompt row in the transcript is the read receipt.
 import type { PtySession } from './types'
-import { getSessionInputSnapshot, isTerminalResponseInput, submitCoordinatedText } from './session-input-coordinator'
+import {
+  getSessionInputSnapshot,
+  isTerminalResponseInput,
+  submitCoordinatedText,
+  sessionInputAllowed,
+} from './session-input-coordinator'
 import { sendToClient } from './session-io'
+import { publishSubmission } from './submission-receipts'
 import { normalizePrompt, promptRow, storesPrompt } from './transcript-prompts'
 import {
   closeTerminalCommands,
@@ -24,6 +30,7 @@ interface Submission {
   state: State
   uuid?: string
   warning?: string
+  dialogEpoch?: string
   interrupt?: boolean
   /** Not sent: the client puts the text back into its input. */
   rejected?: boolean
@@ -35,6 +42,11 @@ interface Submission {
   accepted?: () => void
   committed?: boolean
   terminalStarted?: boolean
+  transportWaitSince?: number
+}
+
+function final(item: Submission): boolean {
+  return !!(item.committed || item.rejected || ['read', 'cancelled', 'uncertain'].includes(item.state))
 }
 
 /** A submission an engine switch takes from the leaving CLI. */
@@ -56,6 +68,8 @@ export interface SubmissionTransport {
     submissionId?: string,
     accepted?: () => void,
     dropped?: () => void,
+    userText?: string,
+    deferred?: () => void,
   ): boolean
   arm(submissionId: string, accepted: () => void, fallback: () => void): boolean
   withdrawSubmission(submissionId: string): boolean
@@ -65,6 +79,8 @@ export interface SubmissionTransport {
   /** Why the CLI's prompt does not take a line now (a picker or panel is
    *  open), or has not shown again since the hand-off at `since`. */
   readonly promptWait?: (since: number) => string | undefined
+  /** Last confirmed progress of this particular delivery, not a heartbeat. */
+  progressAt?(submissionId: string): number | undefined
 }
 
 /** A text handed to the CLI whose stored prompt row is not seen yet. */
@@ -109,6 +125,7 @@ export class CliSubmissions {
     private mod: SubmissionTransport,
     private busy: () => boolean,
     private abort: () => boolean,
+    private dialogEpoch: () => string | undefined = () => undefined,
   ) {
     this.timer = setInterval(() => {
       if (session.state !== 'running') {
@@ -122,7 +139,7 @@ export class CliSubmissions {
 
   private emit(item: Submission): void {
     if (this.retired) return
-    sendToClient(this.session.ws, {
+    publishSubmission(this.session, {
       type: 'session:submission',
       sessionId: this.session.id,
       id: item.id,
@@ -131,6 +148,7 @@ export class CliSubmissions {
       uuid: item.uuid,
       cancelable: item.state === 'queued',
       warning: item.warning,
+      dialogEpoch: !final(item) ? item.dialogEpoch : undefined,
       ...(item.rejected ? { rejected: true } : {}),
       ...(item.committed ? { committed: true } : {}),
       createdAt: item.createdAt,
@@ -163,6 +181,44 @@ export class CliSubmissions {
     for (const item of this.items.values()) this.emit(item)
   }
 
+  waiting(warning?: string): void {
+    const item = this.dispatching === undefined ? undefined : this.items.get(this.dispatching)
+    const epoch = this.dialogEpoch()
+    if (!item || final(item) || (item.warning === warning && item.dialogEpoch === epoch)) return
+    item.warning = warning
+    item.dialogEpoch = epoch
+    this.emit(item)
+  }
+
+  pendingId(id: string): boolean {
+    const item = this.items.get(id)
+    return !!item && !final(item)
+  }
+
+  refreshDialog(warning?: string): void {
+    for (const item of this.items.values()) {
+      if (final(item)) continue
+      const epoch = this.dialogEpoch()
+      if (item.dialogEpoch === epoch && !warning) continue
+      item.dialogEpoch = epoch
+      if (warning) item.warning = warning
+      this.emit(item)
+    }
+  }
+
+  /** The post-arm screen changed before any PTY write. Keep this very ID. */
+  private deferred(item: Submission): void {
+    if (final(item) || this.retired || !['sending', 'fallback'].includes(item.state)) return
+    untrackTerminalCommand(this.session, item.id)
+    this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
+    if (this.dispatching === item.id) this.dispatching = undefined
+    item.state = 'queued'
+    item.acceptedAt = undefined
+    item.dialogEpoch = this.dialogEpoch()
+    item.warning = this.mod.promptWait?.(this.handOffAt)
+    this.emit(item)
+  }
+
   /** PTY loss has a final outcome too; late transport callbacks become inert. */
   close(): void {
     clearInterval(this.timer)
@@ -170,10 +226,11 @@ export class CliSubmissions {
     if (this.retired) return
     closeTerminalCommands(this.session)
     for (const item of this.items.values()) {
-      if (item.committed || item.rejected || ['read', 'cancelled'].includes(item.state)) continue
+      if (final(item)) continue
       untrackTerminalCommand(this.session, item.id)
-      item.state = 'cancelled'
-      item.rejected = true
+      const notSent = item.state === 'queued' || (item.state === 'sending' && this.mod.withdrawSubmission(item.id))
+      item.state = notSent ? 'cancelled' : 'uncertain'
+      item.rejected = notSent || undefined
       item.warning = 'Session ended before delivery was confirmed.'
       this.emit(item)
     }
@@ -184,7 +241,6 @@ export class CliSubmissions {
 
   /** The text is now the CLI's: its next stored prompt row with that text is its receipt. */
   private handedOff(item: Submission): void {
-    if (this.awaiting.length >= 256) this.awaiting.shift()
     this.awaiting.push({ item, normalized: normalizePrompt(item.text), since: Date.now() })
   }
 
@@ -210,7 +266,8 @@ export class CliSubmissions {
   }
 
   private read(item: Submission, uuid: string): void {
-    if (!this.capable || item.state === 'cancelled' || this.items.get(item.id) !== item) return
+    if (!this.capable || final(item) || this.items.get(item.id) !== item) return
+    this.consumeAccepted(item)
     item.state = 'read'
     item.uuid = uuid
     if (this.dispatching === item.id) this.dispatching = undefined
@@ -219,13 +276,20 @@ export class CliSubmissions {
 
   /** A submission the CLI has not read yet: the session still owes it a turn. */
   pending(): boolean {
-    for (const item of this.items.values()) if (item.state === 'queued' || item.state === 'sending') return true
+    for (const item of this.items.values()) if (!final(item)) return true
     return false
   }
 
   /** Every id still tracked; a client drops pending receipts missing from it. */
   ids(): string[] {
     return [...this.items.keys()]
+  }
+
+  replayId(id: string): boolean {
+    const item = this.items.get(id)
+    if (!item) return false
+    this.emit(item)
+    return true
   }
 
   /** Freeze before PTY destruction. Only these IDs can move automatically to
@@ -256,7 +320,8 @@ export class CliSubmissions {
     for (const item of this.items.values()) {
       const carried = { id: item.id, text: item.userText, createdAt: item.createdAt }
       if (moved.has(item.id)) out.moved.push(carried)
-      else if (item.state === 'native' || item.state === 'sending') out.returned.push(carried)
+      else if (!final(item)) out.returned.push(carried)
+      untrackTerminalCommand(this.session, item.id)
     }
     this.retired = true
     this.items.clear()
@@ -280,13 +345,14 @@ export class CliSubmissions {
       return true
     }
     if (Buffer.byteLength(text) > 131_072) return refuse('Not sent: the message is too long for the terminal.')
-    if (!this.capable || !this.mod.healthy()) return refuse('Not sent: the CLI is not running.')
+    if (!this.capable || this.session.state !== 'running' || (!this.mod.holdsWhileBusy && !this.mod.healthy()))
+      return refuse('Not sent: the CLI is not running.')
     if ([...this.items.values()].filter((i) => i.state === 'queued').length >= 64)
       return refuse('Not sent: 64 messages already wait for the CLI.')
     // Retain a bounded receipt window for reconnect/repeated frames.
     if (this.items.size >= 256) {
       for (const [key, item] of this.items) {
-        if (['read', 'cancelled', 'fallback'].includes(item.state)) {
+        if (final(item) && !this.awaiting.some((wait) => wait.item === item)) {
           this.items.delete(key)
           break
         }
@@ -303,7 +369,17 @@ export class CliSubmissions {
   action(id: string, action: string): void {
     const item = this.items.get(id)
     if (!item) return
-    if (action === 'cancel' && item.state === 'queued') {
+    if (action === 'dismiss' && item.state === 'uncertain') {
+      // Close the receipt, not the CLI delivery. Keep this terminal outcome in
+      // the server replay window so every attached/reconnecting view agrees.
+      item.state = 'cancelled'
+      item.committed = true
+      item.warning = undefined
+      item.dialogEpoch = undefined
+      this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
+      untrackTerminalCommand(this.session, item.id)
+      this.emit(item)
+    } else if (action === 'cancel' && item.state === 'queued') {
       item.state = 'cancelled'
       this.emit(item)
     } else if (action === 'push') this.drain()
@@ -335,26 +411,24 @@ export class CliSubmissions {
     if (/\x1b(?:\[A|OA)/.test(data) || this.dispatching) this.disableReceipts()
   }
 
-  uncertain(): void {
+  uncertain(submissionId?: string): void {
     for (const item of this.items.values()) {
-      if (item.state !== 'native' && item.id !== this.dispatching) continue
+      if (submissionId !== undefined && item.id !== submissionId) continue
+      if (final(item) || (item.state !== 'native' && item.id !== this.dispatching)) continue
+      untrackTerminalCommand(this.session, item.id)
       item.state = 'uncertain'
       item.warning = 'Delivery could not be confirmed. Check the transcript before resending.'
       this.emit(item)
     }
-    this.dispatching = undefined
+    if (submissionId === undefined || this.dispatching === submissionId) this.dispatching = undefined
   }
 
   private fallback(item: Submission): void {
-    if (
-      item.committed ||
-      item.rejected ||
-      item.acceptedAt !== undefined ||
-      item.state === 'cancelled' ||
-      item.terminalStarted ||
-      this.retired
-    )
+    if (final(item) || item.acceptedAt !== undefined || item.terminalStarted || this.retired) return
+    if (this.mod.holdsWhileBusy) {
+      this.dropped(item, 'Not sent: CLI delivery is unavailable. No terminal fallback was attempted.')
       return
+    }
     item.terminalStarted = true
     item.state = 'fallback'
     item.warning = 'Bridge mod unavailable; using native terminal delivery.'
@@ -362,32 +436,42 @@ export class CliSubmissions {
     this.dispatching = item.id
     submitCoordinatedText(this.session, item.text, (sent) => {
       if (sent) this.accepted(item, true)
+      else if (!sessionInputAllowed(this.session)) this.deferred(item)
       else this.dropped(item)
     })
   }
 
+  private consumeAccepted(item: Submission): void {
+    const accepted = item.accepted
+    item.accepted = undefined
+    accepted?.()
+  }
+
   private accepted(item: Submission, terminal = false): void {
-    if (item.committed || item.rejected || item.acceptedAt !== undefined || item.state === 'cancelled' || this.retired)
-      return
+    if (final(item) || item.acceptedAt !== undefined || this.retired) return
     item.acceptedAt = Date.now()
-    item.accepted?.()
+    this.consumeAccepted(item)
     const command = SLASH_COMMAND.test(item.userText)
     if (command) {
       item.state = 'fallback'
       trackTerminalCommand(this.session, item.id, item.userText, item.createdAt, (outcome) => {
         // The driver publishes the receipt after closing both owners of this ID.
+        if (final(item) || this.retired) return
         if ('committed' in outcome) {
           item.committed = true
           item.warning = undefined
-        } else {
+        } else if ('rejected' in outcome) {
           item.state = 'cancelled'
           item.rejected = true
+          item.warning = outcome.warning
+        } else {
+          item.state = 'uncertain'
           item.warning = outcome.warning
         }
         if (this.dispatching === item.id) this.dispatching = undefined
         this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
       })
-      if (item.committed || item.rejected) return
+      if (final(item)) return
       if (!sessionStartCommand(item.userText, this.session)) item.committed = true
       if (this.dispatching === item.id) this.dispatching = undefined
       this.emit(item)
@@ -400,7 +484,21 @@ export class CliSubmissions {
   }
 
   private drain(): void {
+    this.refreshDialog()
     const sent = this.dispatching === undefined ? undefined : this.items.get(this.dispatching)
+    if (
+      sent &&
+      !final(sent) &&
+      sent.acceptedAt === undefined &&
+      Date.now() - Math.max(this.handOffAt, this.mod.progressAt?.(sent.id) ?? 0) > 30_000 &&
+      !this.busy()
+    ) {
+      sent.state = 'uncertain'
+      sent.warning = 'The CLI did not confirm delivery. Check the transcript before resending.'
+      untrackTerminalCommand(this.session, sent.id)
+      this.dispatching = undefined
+      this.emit(sent)
+    }
     if (
       sent?.state === 'sending' &&
       sent.acceptedAt !== undefined &&
@@ -420,11 +518,23 @@ export class CliSubmissions {
       this.emit(item)
     }
     if (this.mod.holdsWhileBusy) {
+      if (!this.mod.healthy()) {
+        item.transportWaitSince ??= Date.now()
+        if (Date.now() - item.transportWaitSince >= 30_000) {
+          item.state = 'cancelled'
+          item.rejected = true
+          item.warning = 'Not sent: the CLI delivery connection did not become ready. Try again after it reconnects.'
+          this.emit(item)
+        } else wait('Waiting for the CLI delivery connection to become ready.')
+        return
+      }
+      item.transportWaitSince = undefined
       // Queued until the turn ends, or its interruption does, and the CLI's
       // prompt takes a line again (no picker or panel): then at once.
       const now = Date.now()
       const notReady = this.mod.promptWait?.(this.handOffAt)
       if (this.busy()) {
+        if (notReady) wait(notReady)
         // A turn status that outlives the prompt's return is stuck: say so.
         this.promptBackSince = this.mod.promptWait && !notReady ? (this.promptBackSince ?? now) : undefined
         // The prompt's own wait starts when the turn has ended.
@@ -504,6 +614,8 @@ export class CliSubmissions {
           item.id,
           accepted,
           () => this.dropped(item),
+          item.userText,
+          () => this.deferred(item),
         )
       )
         this.fallback(item)
@@ -520,6 +632,10 @@ export class CliSubmissions {
             return
           }
           // Recheck after the handshake: console input may have arrived while it was in flight.
+          if (this.dialogEpoch()) {
+            this.deferred(item)
+            return
+          }
           const now = getSessionInputSnapshot(this.session)
           if (now.rawInputDirty || now.activeKind || now.queuedSubmissions) {
             this.mod.arm(
@@ -530,19 +646,27 @@ export class CliSubmissions {
             this.dropped(item, 'Not sent: terminal input changed before delivery. Check the console before resending.')
             return
           }
-          submitCoordinatedText(this.session, item.text, (sent) => {
-            if (!sent) {
-              this.dropped(item)
-              return
-            }
-            this.accepted(item)
-            if (!command) {
-              item.state = 'native'
-              this.emit(item)
-              this.handedOff(item)
-            }
-            if (this.dispatching === item.id) this.dispatching = undefined
-          })
+          submitCoordinatedText(
+            this.session,
+            item.text,
+            (sent) => {
+              if (final(item) || this.retired) return
+              if (!sent) {
+                if (!sessionInputAllowed(this.session)) this.deferred(item)
+                else this.dropped(item)
+                return
+              }
+              this.accepted(item)
+              if (!command) {
+                item.state = 'native'
+                this.emit(item)
+                this.handedOff(item)
+              }
+              if (this.dispatching === item.id) this.dispatching = undefined
+            },
+            undefined,
+            () => !this.dialogEpoch(),
+          )
         },
         () => this.fallback(item),
       )
