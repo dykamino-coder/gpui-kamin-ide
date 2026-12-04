@@ -239,7 +239,8 @@ fn replaced_host_rebinds_live_chat_once() {
     assert_eq!(
         second.wait_resolve(CHAT_VIEW_ID),
         Some(json!({
-            "provider": "fake-host", "state": {"draft": "survives-child-restart"}
+            "provider": "fake-host", "project": null,
+            "state": {"draft": "survives-child-restart"}
         })),
         "the new provider must receive the shell snapshot on its first resolve"
     );
