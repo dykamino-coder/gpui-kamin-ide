@@ -4,13 +4,16 @@ use crate::host::events::CzEvent;
 pub use crate::host::events::ShellEvent;
 use crate::host::paths::{data_dirs, dev_repo};
 use crate::host::{deferred, rebind, status::request_status};
-use crate::host_link::{EVENT_TX, client, client_slot, t0, view_resolution};
+use crate::host_link::{EVENT_TX, client_slot, t0};
 use kamin_sidecar::{HostConfig, HostEndpoint, HostMode, HostState};
 use kamin_ws::WsClient;
 use serde_json::Value;
 use smol::channel::Sender;
 use std::sync::Arc;
 use std::time::Duration;
+
+pub(crate) use super::webview_resolve::request_view;
+pub use super::webview_resolve::resolve_webview;
 
 /// Старт всей связки. Дёргается один раз из main.
 pub fn start(tx: Sender<ShellEvent>) {
@@ -78,41 +81,6 @@ pub fn register_dynamic_webview(id: &str) {
 
 pub fn webview_known(id: &str) -> bool {
     KNOWN_WEBVIEWS.contains(&id) || dynamic_webviews().lock().unwrap().contains(id)
-}
-
-/// Ленивый resolve contributed-вью (по клику страницы Customize).
-pub fn resolve_webview(id: String) {
-    #[cfg(debug_assertions)]
-    if id == crate::native_acceptance::VIEW {
-        return;
-    }
-    std::thread::spawn(move || {
-        if let Some(client) = client() {
-            request_view(&client, &id);
-        }
-    });
-}
-
-pub(crate) fn request_view(client: &WsClient, id: &str) {
-    let request = super::view_resolution::PreparedRequest::new(id);
-    let key = request.key.clone();
-    // Before discovery there is no snapshot owner. Do not create a short-id
-    // success marker: the trusted identity event will supply the complete key.
-    if super::webview_owner::ViewOwnerKey::parse(&key).is_none() {
-        let _ = client.request("kamin:webviewView:resolve", vec![serde_json::json!(id)]);
-        return;
-    }
-    request.run(|| {
-        client
-            .request(
-                "kamin:webviewView:resolve",
-                vec![
-                    serde_json::json!(id),
-                    super::webview_state::for_provider(&key),
-                ],
-            )
-            .map(|_| ())
-    });
 }
 
 /// Retry через RETRY_DELAY_MS только к тому же хосту; новый ведёт on_endpoint.
@@ -216,6 +184,8 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
 
         let (disc_tx, disc_state, own) = (tx.clone(), state.clone(), endpoint.clone());
         let on_disconnect = Arc::new(move || {
+            #[cfg(test)]
+            super::workspace_test_trace::record(format_args!("disconnect generation={generation}"));
             *client_slot().lock().unwrap() = None;
             deferred::forget(generation);
             let _ = disc_tx.try_send(ShellEvent::WsDisconnected);
@@ -234,6 +204,11 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
         ) {
             Ok(client) => {
                 let client = Arc::new(client);
+                #[cfg(test)]
+                super::workspace_test_trace::record(format_args!(
+                    "connected generation={generation} client={:p}",
+                    client.as_ref()
+                ));
                 *client_slot().lock().unwrap() = Some((generation, client.clone()));
                 rebind::adopt_endpoint(&endpoint, &tx);
                 super::webview_state::restore_panels(&client);
@@ -256,24 +231,7 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
                 // зарегистрировать провайдер позже коннекта. Ошибка запроса
                 // до регистрации оставляет вью доступным для повтора.
                 eprintln!("[t+{:.1}s] ws connected", t0().elapsed().as_secs_f32());
-                {
-                    std::thread::spawn(move || {
-                        for _ in 0..30 {
-                            for id in KNOWN_WEBVIEWS {
-                                request_view(&client, id);
-                            }
-                            if KNOWN_WEBVIEWS.iter().all(|id| {
-                                // Ownership must be resolved before taking the resolve lock:
-                                // workspace changes hold ownership while retiring old keys.
-                                let key = super::webview_owner::key(id);
-                                view_resolution().lock().unwrap().is_requested(&key)
-                            }) {
-                                break;
-                            }
-                            std::thread::sleep(Duration::from_secs(2));
-                        }
-                    });
-                }
+                super::webview_resolve::retry(client, generation);
                 request_status(tx.clone());
             }
             Err(e) => {

@@ -1,0 +1,84 @@
+//! Resolve claims belong to the current WS connection, including delayed retries.
+use crate::host_link::{client, client_slot, current_link, view_resolution};
+use kamin_ws::WsClient;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Ленивый resolve contributed-вью (по клику страницы Customize).
+pub fn resolve_webview(id: String) {
+    #[cfg(debug_assertions)]
+    if id == crate::native_acceptance::VIEW {
+        return;
+    }
+    std::thread::spawn(move || {
+        if let Some(client) = client() {
+            request_view(&client, &id);
+        }
+    });
+}
+
+pub(crate) fn request_view(client: &WsClient, id: &str) {
+    let request = {
+        // Replacement and claim creation must be atomic. A retired retry must
+        // never reserve the new workspace's key and block its current host.
+        // Lock order: connection -> ownership -> resolution. No RPC under locks.
+        let link = client_slot().lock().unwrap();
+        let active = link
+            .as_ref()
+            .is_some_and(|(_, active)| std::ptr::eq(client, active.as_ref()));
+        #[cfg(test)]
+        super::workspace_test_trace::record(format_args!(
+            "request_view id={id} client={client:p} generation={:?} active={active}",
+            link.as_ref().map(|(generation, _)| generation)
+        ));
+        if !active {
+            return;
+        }
+        super::view_resolution::PreparedRequest::new(id)
+    };
+    let key = request.key.clone();
+    // Before discovery there is no snapshot owner. Do not create a short-id
+    // success marker: the trusted identity event supplies the complete key.
+    if super::webview_owner::ViewOwnerKey::parse(&key).is_none() {
+        let _ = client.request("kamin:webviewView:resolve", vec![serde_json::json!(id)]);
+        return;
+    }
+    request.run(|| {
+        client
+            .request(
+                "kamin:webviewView:resolve",
+                vec![
+                    serde_json::json!(id),
+                    super::webview_state::for_provider(&key),
+                ],
+            )
+            .map(|_| ())
+    });
+}
+
+pub(super) fn retry(client: Arc<WsClient>, generation: u64) {
+    std::thread::spawn(move || {
+        for _attempt in 0..30 {
+            if !current_link().is_some_and(|(active_generation, active)| {
+                active_generation == generation && Arc::ptr_eq(&client, &active)
+            }) {
+                break;
+            }
+            #[cfg(test)]
+            super::workspace_test_trace::record(format_args!(
+                "retry generation={generation} attempt={_attempt} client={:p}",
+                client.as_ref()
+            ));
+            for id in super::connect::KNOWN_WEBVIEWS {
+                request_view(&client, id);
+            }
+            if super::connect::KNOWN_WEBVIEWS.iter().all(|id| {
+                let key = super::webview_owner::key(id);
+                view_resolution().lock().unwrap().is_requested(&key)
+            }) {
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
+    });
+}

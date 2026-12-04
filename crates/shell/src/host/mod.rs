@@ -36,10 +36,13 @@ pub(crate) mod view_resolution;
 pub(crate) mod webview_html;
 pub(crate) mod webview_inventory;
 pub(crate) mod webview_owner;
+pub(crate) mod webview_resolve;
 pub(crate) mod webview_shim;
 pub(crate) mod webview_state;
 pub mod ws_events;
 
+#[cfg(test)]
+mod webview_connection_claim_tests;
 #[cfg(test)]
 mod webview_owner_tests;
 #[cfg(test)]
@@ -48,3 +51,5 @@ mod webview_revision_tests;
 mod webview_startup_tests;
 #[cfg(test)]
 mod webview_workspace_connection_tests;
+#[cfg(test)]
+mod workspace_test_trace;

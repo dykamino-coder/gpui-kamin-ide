@@ -34,6 +34,7 @@ fn host_audit_r10_delayed_request_cannot_reclaim_retired_workspace() {
 #[test]
 fn host_audit_r6_a1_workspace_event_automatically_resolves_a_b_a() {
     let _serial = super::view_resolution::serial_test();
+    let recording = super::workspace_test_trace::Recording::start();
     crate::host_link::view_resolution().lock().unwrap().reset();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = HostEndpoint {
@@ -63,6 +64,9 @@ fn host_audit_r6_a1_workspace_event_automatically_resolves_a_b_a() {
                 continue;
             };
             trace.push(format!("REQ {method} {params:?}"));
+            super::workspace_test_trace::record(format_args!(
+                "fixture step={step} hydrated={hydrated} request={id} {method} {params:?}"
+            ));
             if method == "fixture:stop" {
                 break;
             }
@@ -91,6 +95,9 @@ fn host_audit_r6_a1_workspace_event_automatically_resolves_a_b_a() {
                     || params.get(1).and_then(|v| v.get("project"))
                         == Some(&json!(projects[step])));
             if resolved {
+                super::workspace_test_trace::record(format_args!(
+                    "fixture resolved step={step} request={id}"
+                ));
                 let project = projects[step];
                 // Fake extension provider responds over the production event route.
                 let payload = json!({"id":"claudeBridgeChat", "provider":"connection-provider",
@@ -224,9 +231,13 @@ fn host_audit_r6_a1_workspace_event_automatically_resolves_a_b_a() {
         "claudeBridgeChat",
     );
     super::webview_owner::inventory(Default::default(), &tx);
+    if std::env::var_os("KAMIN_WORKSPACE_TEST_TRACE").is_some() {
+        eprintln!("workspace trace:\n{}", recording.snapshot());
+    }
     assert_eq!(
         projects,
         ["connection-A", "connection-B", "connection-A"],
-        "workspace events must resolve a new live provider without registry changes or manual resolve: {trace:?}"
+        "workspace events must resolve a new live provider without registry changes or manual resolve: {trace:?}\n{}",
+        recording.snapshot()
     );
 }
