@@ -8,6 +8,7 @@ import { extractProtobuf, wire } from './protobuf.js'
 import { addCorpus } from './corpus.js'
 import { compare, mappingProblems, markdown } from './compare.js'
 import { identityProblems, main, mappingTemplate } from './cli.js'
+import { ANTIGRAVITY_STEP_TYPES } from '../pty/antigravity-steps.js'
 import {
   dependencyHash,
   decisionHashes,
@@ -128,11 +129,11 @@ describe('native format extraction and acceptance boundaries', () => {
     expect(ignore).not.toMatch(/^!.*native-format-map/m)
     expect(pkg.scripts['native-format-map:check']).toContain(' check ')
   })
-  it('pins a translation candidate for every baseline root without claiming acceptance', async () => {
-    const snapshot = JSON.parse(await readFile(new URL('./data/6.3.221.json', import.meta.url), 'utf8')) as Snapshot
+  it('pins a translation candidate for every current root without claiming acceptance', async () => {
+    const snapshot = JSON.parse(await readFile(new URL('./data/managed-cli.json', import.meta.url), 'utf8')) as Snapshot
     const mapping = JSON.parse(await readFile(new URL('./data/mapping.json', import.meta.url), 'utf8')) as Mapping
     // Check the pinned data's coverage directly. Full closure hashing belongs to
-    // the CLI gate; repeating it for 2333 rows here caused contention timeouts.
+    // the CLI gate; repeating it for thousands of rows caused contention timeouts.
     const ids = new Set(mapping.rows.map((row) => `${row.engine}/${row.id}`))
     expect(ids.size).toBe(mapping.rows.length)
     for (const engine of engines)
@@ -142,6 +143,14 @@ describe('native format extraction and acceptance boundaries', () => {
       expect(snapshot.engines[engine].fingerprint).toMatch(/^[a-f\d]{64}$/)
       expect(snapshot.engines[engine].roots.length).toBeGreaterThan(0)
     }
+  })
+
+  it('covers every installed Antigravity step enum, including sentinel and config', async () => {
+    const snapshot = JSON.parse(await readFile(new URL('./data/managed-cli.json', import.meta.url), 'utf8')) as Snapshot
+    const stepEnum = snapshot.engines.antigravity.definitions['exa.cortex_pb.CortexStepType']!
+    const native = Object.keys(stepEnum.fields).map((name) => name.replace(/^CORTEX_STEP_TYPE_/, ''))
+    expect(native).toHaveLength(119)
+    expect([...ANTIGRAVITY_STEP_TYPES].sort()).toEqual(native.sort())
   })
 
   it('generates open templates while accepting a first confirmed decision in a supplied table', () => {
@@ -307,6 +316,20 @@ describe('native format extraction and acceptance boundaries', () => {
       append();
     }`)
     expect(continued['write_pending']).toMatchObject({ referencedVariants: [] })
+  })
+
+  it('keeps serde_json Value external instead of resolving an unrelated local declaration', () => {
+    const definitions = rustDefinitions(
+      `use serde_json::Value;
+       pub struct Event { pub payload: Value, pub qualified: serde_json::Value }
+       pub enum Value { Unrelated(String) }`,
+      'protocol.rs',
+    )
+    const event = definitions.find((d) => d.id === 'protocol.rs::Event')!
+    expect(event.fields['payload']?.refs).toEqual(['serde_json::Value'])
+    expect(event.fields['qualified']?.refs).toEqual(['serde_json::Value'])
+    const alias = rustDefinitions('use serde_json::Value as JsonValue; pub type Payload = Vec<JsonValue>;', 'alias.rs')
+    expect(alias[0]?.fields['alias']?.refs).toContain('serde_json::Value')
   })
 
   it('keeps complete descriptor bytes, optional/reserved metadata and matches wire fields by number', () => {
