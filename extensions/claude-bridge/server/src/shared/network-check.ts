@@ -96,3 +96,15 @@ export function networkRowsByPriority(rows: readonly NetworkRow[]): NetworkRow[]
   const priority = (row: NetworkRow) => (row.required ? 0 : 2) + (row.result?.reachable === false ? 0 : 1)
   return [...rows].sort((a, b) => priority(a) - priority(b))
 }
+
+/** One line per host; operations of the same host stay together in their first position. */
+export function networkRowsByHost(rows: readonly NetworkRow[]): { host: string; rows: NetworkRow[] }[] {
+  const hosts = new Map<string, NetworkRow[]>()
+  for (const row of rows) {
+    const host = row.notice || new URL(row.url).host
+    const group = hosts.get(host)
+    if (group) group.push(row)
+    else hosts.set(host, [row])
+  }
+  return [...hosts].map(([host, group]) => ({ host, rows: group }))
+}

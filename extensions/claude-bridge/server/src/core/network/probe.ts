@@ -242,6 +242,7 @@ export async function probeAddress(
         )
         await waitFor(connected(socket, 'connect'), signal)
         result.tcp = true
+        let originVerified = false
         const secure = async (plain: net.Socket, host: string, origin: boolean): Promise<tls.TLSSocket> => {
           stage = origin ? 'TLS' : 'Proxy TLS'
           const next = track(
@@ -271,6 +272,7 @@ export async function probeAddress(
               error: error ? sanitizeNetworkError(error.message, rawProxy) : null,
             }
             result.tls = !error || tlsOptions.rejectUnauthorized === false
+            originVerified = !error
           }
           if (error && tlsOptions.rejectUnauthorized !== false)
             throw Object.assign(error, {
@@ -329,7 +331,8 @@ export async function probeAddress(
             },
           )
         result.reachable = true
-        result.serviceConfirmed = !endpoint.genericResponse
+        // A generic body cannot name the service, but a certificate verified for this host can.
+        result.serviceConfirmed = !endpoint.genericResponse || originVerified
         result.code = null
         result.error = null
         break
