@@ -709,9 +709,14 @@ describe('codex chat over the Bridge session WebSocket', () => {
     })
     const repeatedFrom = again.frames.length
     again.send({ type: 'session:submitText', data: 'must not submit this duplicate', submissionId: 'gate-1' })
-    expect(
-      await again.next((f) => f.type === 'session:submission' && f.id === 'gate-1', 2_000, repeatedFrom),
-    ).toMatchObject({ state: 'cancelled', committed: true, text: 'are you there?' })
+    const repeatedDismissal = await again.next(
+      (f) => f.type === 'session:submission' && f.id === 'gate-1',
+      2_000,
+      repeatedFrom,
+    )
+    expect(repeatedDismissal).toMatchObject({ state: 'cancelled', committed: true })
+    expect(repeatedDismissal).not.toHaveProperty('text')
+    expect(repeatedDismissal).not.toHaveProperty('context')
     // A subsequent native turn proves the duplicate was not delivered ahead of it.
     expect(await say(again, 'after reconnect', 'gate-3')).toMatchObject({ state: 'read' })
     await again.entry((e) => text(e).startsWith('echo: after reconnect'))
