@@ -983,7 +983,8 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       await turn
       await expect.poll(() => own.loaded().reloads, { timeout: 20_000 }).toBeGreaterThan(0)
       // Parent Status(idle) and Stop(fullyIdle) may each publish the same snapshot.
-      const working = own.client.frames.slice(from)
+      const working = own.client.frames
+        .slice(from)
         .filter((f) => f.type === 'session:activity')
         .map((f) => f.isWorking)
       expect(working.filter((value, index) => index === 0 || value !== working[index - 1])).toEqual([true, false])
