@@ -173,4 +173,3 @@ export function sessionHelp(commands: SlashCommand[]): string {
     'Open the terminal for interactive CLI help and terminal key bindings.',
   ].join('\n')
 }
-
