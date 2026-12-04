@@ -4,6 +4,7 @@
 // ============================================================================
 
 import { codexRuntime } from '../codex/codex-runtime'
+import { unknownCapacity } from '../engine/native-capacity'
 import { registerCodexToolHooks } from '../hooks/codex-tool-hooks'
 import { restartSegmentFresh } from '../conversation/conversation'
 import { codexContinuation } from './codex-continuation'
@@ -46,6 +47,13 @@ export const codexDriver: EngineDriver = {
     },
   },
   modelCatalog: codexModelCatalog,
+  async nativeCapacity(model) {
+    const models = await codexRuntime().models()
+    const selected = model
+      ? models.find((entry) => entry.model === model || entry.id === model)
+      : models.find((entry) => entry.isDefault)
+    return selected?.capacity ?? unknownCapacity('command')
+  },
   continuation: codexContinuation,
   openedNativeId: (session) => codexBinding(session)?.agent.conversationId() ?? null,
   async launch({ ws, userName, tokenId, config, settingsDir, resumeNotFound, manifest, host, signal }) {

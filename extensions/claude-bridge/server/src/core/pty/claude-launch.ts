@@ -10,6 +10,7 @@
 // ============================================================================
 
 import { randomUUID } from 'crypto'
+import { observedCapacity } from '../engine/native-capacity'
 import fs from 'fs'
 import path from 'path'
 import { forgetClaudeMode, publishClaudePermissions, restoredClaudeMode, retainClaudeMode } from './claude-permissions'
@@ -88,6 +89,7 @@ export const claudeDriver: EngineDriver = {
   },
   liveSource: 'proxy',
   listModels: listClaudeModels,
+  nativeCapacity: async (model) => observedCapacity('claude', model, 'command'),
   prepareNativeResume: repairTranscriptForResume,
   launch: launchClaude,
   // A swept Claude transcript comes back from the archive (INC-2026-0054) and

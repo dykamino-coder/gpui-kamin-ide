@@ -17,6 +17,7 @@
 // with the dashboard plan-usage view (BR-20) via `parseStatusline`.
 
 import fs from 'fs'
+import { observeNativeWindow } from '../engine/native-capacity'
 import path from 'path'
 
 import { debugLog, warnLog } from '../logging'
@@ -136,6 +137,7 @@ export function readSessionStatus(
     return
   }
   if (!usage) return
+  observeNativeWindow('claude', usage.model, usage.contextWindowSize)
   state.own = usage
   // Fresh windows from this CLI update every session of the account; the
   // listener above then re-emits this session too (dedupe keeps it single).

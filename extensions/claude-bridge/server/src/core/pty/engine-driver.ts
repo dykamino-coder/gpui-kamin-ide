@@ -14,6 +14,7 @@
 import type { WebSocket as WS } from 'ws'
 import type { AgentEngineId } from '../../shared/agent-events'
 import type { ConversationContinuation } from '../conversation/continuation'
+import type { NativeCapacity } from '../engine/native-capacity'
 import type { ConversationManifest, ConversationSegment } from '../conversation/manifest'
 import type { PtySession, SessionConfig } from './types'
 import type { UserConfigRoots } from './user-config-snapshot'
@@ -123,6 +124,8 @@ export interface EngineDriver {
    *  the unified log (conversation/continuation.ts). Absent: what it missed
    *  reaches it as a hidden block with the next user turn. */
   readonly continuation?: ConversationContinuation
+  /** Capacity of the exact selected model, from the native catalog/status. */
+  nativeCapacity?(model: string | null): Promise<NativeCapacity>
   /** The native session a started session has open (its own new one
    *  included), for a continuation that writes it then (syncOpen). */
   openedNativeId?(session: PtySession): string | null
@@ -171,6 +174,7 @@ export interface EngineModel {
   isDefault: boolean
   defaultReasoningEffort: string | null
   reasoningEfforts: string[]
+  capacity?: NativeCapacity
   /** Font Awesome icon of the entry in the selector; absent: the engine's. */
   icon?: string
   /** The model id of each level, for an entry whose levels are variants of its

@@ -2,6 +2,7 @@
 // Живой поток и история пока из хвоста журнала: транспорт модели/CA не установлены.
 // Дом CLI общий на сервер (antigravity-home.ts); сессионное — в каталоге сессии.
 import fs from 'node:fs'
+import { observedCapacity, observeNativeWindow } from '../engine/native-capacity'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { stripVTControlCharacters } from 'node:util'
@@ -214,6 +215,7 @@ export const antigravityDriver: EngineDriver = {
   changeSettings: changeAntigravitySettings,
   settingsAtIdle: true,
   listModels: listAntigravityModels,
+  nativeCapacity: async (model) => observedCapacity('antigravity', model, 'command'),
   // SessionStart names the conversation before agy writes its transcript: an
   // empty chat has nothing to resume yet.
   hasNativeConversation(dir, id) {
@@ -767,6 +769,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const { used_percentage: percent, context_window_size: size } = window
     if (typeof percent !== 'number' || typeof size !== 'number' || !(percent > 0) || !(size > 0)) return
     if (session?.model) agyModelWindows.set(session.model, size)
+    if (session) observeNativeWindow('antigravity', session.model, size)
     conversation?.transcript.context(Math.round((percent / 100) * size))
   }
   // agy's own cost of the conversation (StatusLineData.cost {total_usd,
