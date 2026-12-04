@@ -1,6 +1,6 @@
 # Native history format comparison
 
-Full command: 6.763 seconds. Verdict: INSUFFICIENT / REVIEW REQUIRED (red).
+Full command: 98.462 seconds. Verdict: INSUFFICIENT / REVIEW REQUIRED (red).
 
 ## Review summary
 

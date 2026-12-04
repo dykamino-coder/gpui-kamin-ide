@@ -5,6 +5,10 @@ Verdict: **INSUFFICIENT / REVIEW REQUIRED**. The image client is unchanged.
 Two complete captures and comparison took **57.393 seconds** (repeat: 57.121 s),
 excluding container startup and source/client downloads. There are 425 changes
 and 1059 stale Codex mapping rows (both receivers need explicit review).
+The report below was regenerated with both captures in **98.462 seconds** under
+shared-host load; its structural counts are unchanged. Its first page separates
+sample absence from code changes and lists nine changes across five explicitly
+audited transfer rows. That annotation is partial, not a completed transfer audit.
 
 | Change                 | Count |
 | ---------------------- | ----: |
