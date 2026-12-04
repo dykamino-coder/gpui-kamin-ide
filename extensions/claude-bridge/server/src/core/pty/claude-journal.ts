@@ -231,7 +231,12 @@ export const claudeContinuation: ConversationContinuation = {
     return { kind: 'delivered' }
   },
   async seed(target, items, context: ContinuationContext) {
-    const nativeId = randomUUID()
+    const nativeId = target.nativeId ?? randomUUID()
+    const file = nativeTranscriptPath({ settingsDir: target.settingsDir, nativeId })!
+    if (fs.existsSync(file)) {
+      const outcome = await claudeContinuation.sync!({ ...target, nativeId }, items, context)
+      return outcome.kind === 'delivered' ? { kind: 'seeded', nativeId } : outcome
+    }
     const seen = factsIn(items)
     const lines = claudeRecords(await nativeMedia(items, context.log, context.conversationDir), {
       sessionId: nativeId,
@@ -244,7 +249,7 @@ export const claudeContinuation: ConversationContinuation = {
       ...(context.earlier ? { earlier: context.earlier } : {}),
     })
     if (lines.length === 0) return { kind: 'fallback', reason: 'native_seed_failed', detail: 'no turns to write' }
-    append(nativeTranscriptPath({ settingsDir: target.settingsDir, nativeId })!, lines)
+    append(file, lines)
     return { kind: 'seeded', nativeId }
   },
   async discard(target) {

@@ -13,6 +13,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { forgetNativeDelivery } from './native-delivery'
 import type { AgentEngineId } from '../../shared/agent-events'
 import { engineDisplayName } from '../engine/engines'
 import { readHandoff, type HandoffSource } from '../engine/handoff'
@@ -20,6 +21,7 @@ import { copyDigest, forgetDigest, handoffFromLog } from '../engine/transcript-d
 import type { SessionConfig } from '../types/pty'
 import {
   hasTurns,
+  admitNativeResume,
   heldBy,
   lastNativeSegment,
   nativeSerialized,
@@ -235,16 +237,31 @@ async function seedSegment(
     segment.nativeDelivery = { file: source, from: 0, to }
     return { segment, continuation: { session: 'fresh', delivery: 'native' } }
   }
+  if (!driver?.continuation?.seed) return { reason: 'no_native_seed' }
   const delivery = prepareDelivery(
     null,
     all,
     handoffSource(plan.ref.id, manifest, plan.from, target.engine),
     driver?.continuation?.budget,
   )
-  const settingsDir = path.join(plan.sessionsDir, randomUUID())
+  // Persist the seed identity before writing its first portion. A failed
+  // preparation retries the same native records and durable portion receipts.
+  const intentFile = path.join(plan.ref.dir, `native-seed-${target.engine}.json`)
+  let intent: { settingsDir: string; nativeId: string }
+  try {
+    intent = JSON.parse(fs.readFileSync(intentFile, 'utf8')) as typeof intent
+    if (typeof intent.settingsDir !== 'string' || typeof intent.nativeId !== 'string')
+      throw new Error('Invalid native seed identity')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    intent = { settingsDir: path.join(plan.sessionsDir, randomUUID()), nativeId: randomUUID() }
+    fs.mkdirSync(plan.ref.dir, { recursive: true })
+    fs.writeFileSync(intentFile, `${JSON.stringify(intent)}\n`, { flag: 'wx', mode: 0o600 })
+  }
+  const settingsDir = intent.settingsDir
   const outcome = await seedNative(
     driver?.continuation,
-    { engine: target.engine, settingsDir, model: target.model },
+    { engine: target.engine, settingsDir, model: target.model, nativeId: intent.nativeId },
     delivery.items,
     {
       conversationId: plan.ref.id,
@@ -291,14 +308,27 @@ export async function discardSeeded(
   continuation: ConversationContinuation | undefined,
 ): Promise<void> {
   const { segment } = plan
-  if (plan.continuation.session !== 'fresh' || plan.continuation.delivery !== 'native' || !segment.nativeId) return
+  if (
+    plan.continuation.session !== 'fresh' ||
+    plan.continuation.delivery !== 'native' ||
+    !segment.nativeId ||
+    !continuation?.discard
+  )
+    return
   try {
-    await continuation?.discard?.({
+    const target = {
       engine: segment.engine,
       nativeId: segment.nativeId,
       settingsDir: segment.settingsDir,
       model: segment.model,
-    })
+    }
+    await continuation.discard(target)
+    forgetNativeDelivery(plan.ref.dir, target)
+    const intentFile = path.join(plan.ref.dir, `native-seed-${segment.engine}.json`)
+    if (fs.existsSync(intentFile)) {
+      const intent = JSON.parse(fs.readFileSync(intentFile, 'utf8')) as { nativeId?: string; settingsDir?: string }
+      if (intent.nativeId === target.nativeId && intent.settingsDir === target.settingsDir) fs.rmSync(intentFile)
+    }
   } catch (err) {
     warnLog('Conversation: unused native session not removed', { id: plan.ref.id, error: String(err) })
   }
@@ -319,7 +349,7 @@ async function resumeSegment(
     nativeId: prior.nativeId!,
     previousNativeIds: prior.previousNativeIds,
     settingsDir: prior.settingsDir,
-    model: prior.model,
+    model: target.model ?? prior.model,
   }
   // The conversation's queue (the background sync of its sessions), then the
   // session's own: readying its file for resume rewrites its tail, so no write
@@ -379,6 +409,11 @@ async function resumeHeld(
     syncDelivery: prior.syncDelivery,
   }
   if (!hasTurns(delivery.items) && !delivery.earlier) {
+    await admitNativeResume(driver?.continuation, native, {
+      conversationId: manifest.id,
+      conversationDir: manifest.dir,
+      log,
+    })
     // Also retire empty cuts left by older versions. No native write is
     // necessary to acknowledge a range containing only service/own rows.
     prior.syncedTo = readTo
@@ -669,9 +704,11 @@ export async function deliverOpened(
       log,
       ...(delivery.earlier ? { earlier: delivery.earlier } : {}),
     }
-    return !hasTurns(delivery.items) && !delivery.earlier
-      ? { kind: 'delivered' as const }
-      : syncNative(continuation, target, delivery.items, context, operation)
+    if (!hasTurns(delivery.items) && !delivery.earlier) {
+      await admitNativeResume(continuation, target, context)
+      return { kind: 'delivered' as const }
+    }
+    return syncNative(continuation, target, delivery.items, context, operation)
   })
   await serialized(plan.ref.id, async () => {
     const saved = plan.existing ? loadManifest(plan.ref.dir) : null
