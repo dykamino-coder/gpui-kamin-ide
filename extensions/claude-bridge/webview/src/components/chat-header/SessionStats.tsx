@@ -11,9 +11,8 @@ import { engineIcon, engineName } from '../../lib/engine-icon'
 import { engines } from '../../signals/agent'
 import { CHIP_LABEL_STYLE, CHIP_STYLE, METER_TRACK_STYLE, meterFillStyle } from '../input-bar/usage-chip'
 
-// Context pressure bands — reused by color AND by the Compact button. The pct
-// is measured against the auto-compact point (100% = the CLI compacts), so
-// the button appears before a mid-turn auto-compact surprises the user.
+// Pressure bands use the auto-compact policy when available. The displayed
+// percentage always measures occupancy of the full model window.
 const WARN_PCT = 70
 const DANGER_PCT = 90
 
@@ -56,13 +55,12 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
     const segIdxNow = replayingNow ? 0 : activeSegmentIdx.value
     const tab = tabs.value.find(t => t.id === id)
     const model = tab?.model
-    // Точка автосжатия (и окно модели) из session:usage — 100% индикатора;
-    // только снимок того агента, на котором чат идёт сейчас.
+    // Only the active engine's snapshot can describe its current window.
     const usage = usageForEngine(usageByTab.value.get(id), tab?.engine)
-    const session = { autoCompactAt: usage?.autoCompactAt ?? null, contextWindowSize: usage?.contextWindowSize ?? null }
+    const session = usage
     // The registry's price tables price other engines' lines (session-cost.ts).
     const tables = engines.value.map(info => `${info.id}:${info.pricing ?? ''}`).join(',')
-    const key = `${id}|${getJsonlStructureVersion(id)}|${segIdxNow}|${replayingNow}|${model ?? ''}|${session.autoCompactAt ?? ''}|${session.contextWindowSize ?? ''}|${tables}`
+    const key = `${id}|${getJsonlStructureVersion(id)}|${segIdxNow}|${replayingNow}|${model ?? ''}|${session?.autoCompactAt ?? ''}|${session?.contextWindowSize ?? ''}|${session?.contextTokens}|${session?.engine ?? ''}|${session?.observedAt ?? ''}|${tables}`
     if (statsCache.key === key) return statsCache.value
     // While the transcript is still replaying, the segment set and every
     // boundary index are in flux (reverse-load prepends older history), so a
@@ -92,7 +90,8 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
   const replayingId = activeTabId.value
   const costSettling = replayingId ? replayProgressByTab.value.get(replayingId) != null : false
 
-  const band = s.pct !== null && s.pct >= DANGER_PCT ? 'danger' : s.pct !== null && s.pct >= WARN_PCT ? 'warn' : 'ok'
+  const pressure = s.pct === null ? null : s.pct * 100 / (s.autoCompactPercent || 100)
+  const band = pressure !== null && pressure >= DANGER_PCT ? 'danger' : pressure !== null && pressure >= WARN_PCT ? 'warn' : 'ok'
   // Only highlight when we're approaching the limit. Below the warn band
   // the bar is just a muted progress indicator — colour is reserved for
   // signal ("getting close" / "about to auto-compact").
@@ -112,20 +111,22 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
     bridge.submitText(id, `/compact ${HANDOFF_COMPACT_INSTRUCTIONS}`)
   }
 
-  const limitNote = s.limitSource === 'compact'
-    ? ` (auto-compact at ${formatTokens(s.limit)})`
-    : s.limitSource === 'model' ? ' (estimated window)' : ''
+  const limitNote = (s.limitSource === 'model' ? ' (estimated window)' : '') +
+    (s.autoCompactPercent === null ? '' : `; auto-compact at ${s.autoCompactPercent}%`)
+  const approximate = s.freshness === 'compact' || s.estimated
   // After an agent switch the chip keeps its place (empty meter, a dash) until
   // the joining agent's first answer instead of jumping to a wider label.
   const switching = s.freshness === 'switch'
-  const contextText = switching ? '—' : s.used === null ? 'Context pending' :`${s.freshness === 'compact' ? '≈' : ''}${formatTokens(s.used)}`
+  const contextText = switching ? '—' : s.used === null ? 'Context pending' : s.estimated ? 'CLI estimate' : `${approximate ? '≈' : ''}${formatTokens(s.used)}`
   const contextTooltip = s.freshness === 'switch'
     ? 'Switched agent: its context shows after its first answer.'
     : s.freshness === 'pending'
-    ? 'Compact completed; waiting for post-compact context usage.'
+    ? 'Waiting for CLI context usage.'
     : s.freshness === 'compact'
       ? `Post-compact context ≈ ${formatTokens(s.used!)} / ${formatTokens(s.limit)}; waiting for the next model usage.`
-      : `Context: ${formatTokens(s.used!)} / ${formatTokens(s.limit)}${limitNote}`
+      : s.estimated
+        ? `Context: approximately ${s.pct}% of the full model window${limitNote}. Antigravity reports a rounded percentage; an exact token count is unavailable.`
+        : `Context: ${formatTokens(s.used!)} / ${formatTokens(s.limit)}${limitNote}`
 
   if (variant === 'pills') {
     // Pills for the row under the chat input (UsageLimitsRow): context meter +
@@ -144,7 +145,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
           )}
           {switching && <span aria-hidden="true" style="visibility:hidden;font-weight:600">0%</span>}
           {s.pct !== null && (
-            <span style={`color:${meters ? pctColor : meterColor};font-weight:600`}>{s.freshness === 'compact' ? '≈' : ''}{s.pct}%</span>
+            <span style={`color:${meters ? pctColor : meterColor};font-weight:600`}>{approximate ? '≈' : ''}{s.pct}%</span>
           )}
           <span style="color:var(--text-disabled)">{contextText}</span>
         </span>
@@ -183,7 +184,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
           style={`width:${s.pct ?? 0}%;height:100%;background:${barColor};transition:width 0.3s;border-radius:var(--radius-xs)`}
         />
       </div>}
-      {s.pct !== null && <span style={`color:${pctColor};font-weight:600`}>{s.freshness === 'compact' ? '≈' : ''}{s.pct}%</span>}
+      {s.pct !== null && <span style={`color:${pctColor};font-weight:600`}>{approximate ? '≈' : ''}{s.pct}%</span>}
       {s.pct !== null && <span style="color:var(--text-disabled)">·</span>}
       <span>{contextText}</span>
       <span style="color:var(--text-disabled)">·</span>

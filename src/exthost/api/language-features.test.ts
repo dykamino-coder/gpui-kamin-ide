@@ -13,17 +13,32 @@ function docFor(content: string, languageId: string) {
 }
 
 it('preserves active native provider failures across hover, definition and references with healthy recovery', async () => {
-  for (const kind of ['Hover', 'Definition', 'References'] as const) {
-    const lf = new LanguageFeatures()
-    const register = kind === 'References' ? 'registerReferenceProvider' : `register${kind}Provider`
-    const method = `provide${kind}`
-    const query = () => (lf as any)[method]('/a.ts', 'ts', 0, 0, true)
-    expect(await query()).toEqual([])
-    ;(lf as any)[register]('ts', { [method]: () => { throw new Error(`native ${kind} failed`) } }, docFor('x', 'ts'))
-    ;(lf as any)[register]('ts', { [method]: () => [] }, docFor('x', 'ts'))
-    await expect(query()).rejects.toThrow(`native ${kind} failed`)
-    ;(lf as any)[register]('ts', { [method]: () => kind === 'Hover' ? { contents: ['recovered'] } : [new Location(URI.file('/a.ts'), new Range(0, 0, 0, 1))] }, docFor('x', 'ts'))
-    expect(await query()).toHaveLength(1)
+  const lf = new LanguageFeatures()
+  const document = docFor('x', 'ts')
+  const features = [
+    {
+      name: 'Hover', query: () => lf.provideHover('/a.ts', 'ts', 0, 0),
+      register: (provideHover: () => unknown) => lf.registerHoverProvider('ts', { provideHover }, document),
+      recovered: { contents: ['recovered'] },
+    },
+    {
+      name: 'Definition', query: () => lf.provideDefinition('/a.ts', 'ts', 0, 0),
+      register: (provideDefinition: () => unknown) => lf.registerDefinitionProvider('ts', { provideDefinition }, document),
+      recovered: [new Location(URI.file('/a.ts'), new Range(0, 0, 0, 1))],
+    },
+    {
+      name: 'References', query: () => lf.provideReferences('/a.ts', 'ts', 0, 0, true),
+      register: (provideReferences: () => unknown) => lf.registerReferenceProvider('ts', { provideReferences }, document),
+      recovered: [new Location(URI.file('/a.ts'), new Range(0, 0, 0, 1))],
+    },
+  ]
+  for (const feature of features) {
+    expect(await feature.query()).toEqual([])
+    feature.register(() => { throw new Error(`native ${feature.name} failed`) })
+    feature.register(() => [])
+    await expect(feature.query()).rejects.toThrow(`native ${feature.name} failed`)
+    feature.register(() => feature.recovered)
+    expect(await feature.query()).toHaveLength(1)
   }
 })
 
