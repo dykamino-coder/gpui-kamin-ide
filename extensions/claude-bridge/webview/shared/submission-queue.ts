@@ -1,6 +1,29 @@
 import { withoutBridgeContext } from './bridge-context.js'
 
+/** Immutable owner and ordered attachment manifest accepted with a submission. */
+export interface SubmissionContext {
+  owner: { scope: string; tabId: string; generation: number }
+  attachments: Array<{ id: string; path: string; name?: string; ownership: 'managed' | 'user' }>
+}
+export interface SubmissionRestore extends SubmissionContext {
+  operationId: string
+  submissionId: string
+  text: string
+}
+
 export interface SubmissionUpdate {
+  /** Stable rejected-send restoration operation; the host commits it atomically. */
+  restore?: SubmissionRestore
+  /** Local CLI output, without a model turn or terminal panel. */
+  actionRejected?: boolean
+  localResponse?: string
+  localResponseKind?: 'session-help'
+  localResponseEngine?: string
+  /** Dismiss acknowledged that a replacement CLI has no such receipt. */
+  receiptMissing?: boolean
+  localResponseTitle?: string
+  /** Explicit close is valid only for this observed dialog epoch. */
+  dialogEpoch?: string
   /** Local transport refused this prompt before sending it; restore its draft. */
   rejected?: boolean
   /** Delivery confirmed: the host observed the stored UUID, or the server saw

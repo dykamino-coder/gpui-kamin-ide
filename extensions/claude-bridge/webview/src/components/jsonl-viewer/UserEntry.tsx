@@ -90,7 +90,6 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
       <div class="entry-role">
         <i class="fas fa-user" style="font-size:10px" />
         {' '}User{' '}
-        <SubmissionBadge entry={entry} />
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
         {ctxFile && (
           <span
@@ -129,6 +128,7 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
         ? <CliXmlContent text={displayText} />
         : <div class="entry-text">{displayText}</div>
       )}
+      <SubmissionBadge entry={entry} />
     </div>
   )
 }

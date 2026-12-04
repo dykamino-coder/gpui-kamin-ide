@@ -21,7 +21,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-async function fixture(sessionId = 'recovery') {
+async function fixture(sessionId = 'recovery', busy = true) {
   const transport = new CliModTransport(sessionId)
   cleanup.push(() => transport.dispose())
   // Production uses a Linux UDS; a loopback listener exercises the same HTTP
@@ -78,7 +78,7 @@ async function fixture(sessionId = 'recovery') {
   const queue = new CliSubmissions(
     session,
     transport,
-    () => true,
+    () => busy,
     () => true,
   )
   const hooks = new Map<string, (...args: any[]) => any>()
@@ -86,6 +86,7 @@ async function fixture(sessionId = 'recovery') {
   let tick: () => Promise<void> = async () => {}
   let loss: 'request' | 'response' | undefined
   const engine = {
+    prompt: { fill: async () => ({ isFilled: true }) },
     env: { get: async () => sessionId },
     session: { version: async () => ({ version: CLI_MOD_VERSION }) },
     clock: {
@@ -126,6 +127,95 @@ async function fixture(sessionId = 'recovery') {
 }
 
 describe('submission delivery recovery through the real PTY coordinator', () => {
+  it('routes by current user input and associates negative acknowledgements with their submission ID', async () => {
+    const f = await fixture('routing-and-id', false)
+    await f.poll({ turnId: null })
+    const send = vi.fn(),
+      uncertain = vi.fn()
+    f.transport.terminalDelivery = { needs: (text) => text.includes('@'), send }
+    f.transport.onUncertain = uncertain
+    f.transport.submit('history @file\ncontinue', vi.fn(), 'first', vi.fn(), vi.fn(), 'continue')
+    const { commands } = await f.poll({ turnId: null })
+    expect(commands).toEqual([{ id: 1, kind: 'submit', text: 'history @file\ncontinue', submissionId: 'first' }])
+    await f.poll({ turnId: null, acks: [{ id: 1, rejected: true }] })
+    expect(uncertain).toHaveBeenCalledExactlyOnceWith('first')
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('cannot inject Escape from an unsolicited close event', async () => {
+    const f = await fixture('no-automatic-close', false)
+    await f.poll({ turnId: null })
+    const accepted = vi.fn()
+    f.transport.submit('question', vi.fn(), 'question-id', accepted)
+    await f.poll({ turnId: null })
+    await f.poll({
+      turnId: null,
+      inputEvents: [
+        { id: 1, state: 'close' },
+        { id: 999, state: 'close' },
+      ],
+    })
+    expect(f.writes).toEqual([])
+    expect(accepted).not.toHaveBeenCalled()
+    await f.poll({ turnId: null, acks: [{ id: 1 }] })
+    expect(accepted).toHaveBeenCalledOnce()
+    expect(f.writes).toEqual([])
+  })
+
+  it('ignores stale readiness across concurrent poll reports', async () => {
+    const f = await fixture('ordered-input-state', false)
+    const input = vi.fn()
+    f.transport.onInputState = input
+    await f.poll({ turnId: null, inputObservations: [{ sequence: 2, state: 'dialog' }] })
+    f.transport.submit('question', vi.fn(), 'question-id')
+    await f.poll({ turnId: null })
+    await f.poll({
+      turnId: null,
+      inputObservations: [{ sequence: 1, state: 'ready' }],
+      inputEvents: [{ id: 1, state: 'ready', sequence: 1 }],
+    })
+    expect(input).toHaveBeenCalledExactlyOnceWith('dialog')
+    await f.poll({ turnId: null, inputObservations: [{ sequence: 3, state: 'ready' }] })
+    expect(input.mock.calls).toEqual([['dialog'], ['ready']])
+  })
+
+  it('keeps a freshly confirmed user wait but bounds a missing readiness signal', async () => {
+    vi.useFakeTimers()
+    const f = await fixture('wait-progress', false)
+    await f.poll({ turnId: null })
+    const uncertain = vi.fn()
+    f.transport.onUncertain = uncertain
+    f.transport.submit('question', vi.fn(), 'question-id')
+    await f.poll({ turnId: null })
+    for (let elapsed = 0; elapsed < 200_000; elapsed += 1000) {
+      vi.advanceTimersByTime(1000)
+      await f.poll({ turnId: null, inputEvents: [{ id: 1, state: 'waiting' }] })
+    }
+    expect(uncertain).not.toHaveBeenCalled()
+    for (let elapsed = 0; elapsed < 31_000; elapsed += 1000) {
+      vi.advanceTimersByTime(1000)
+      await f.poll({ turnId: null })
+    }
+    expect(uncertain).toHaveBeenCalledOnce()
+  })
+
+  it('bounds a claimed submit without an ack while real HTTP heartbeats keep arriving', async () => {
+    vi.useFakeTimers()
+    const f = await fixture('claimed-without-turn', false)
+    f.queue.submit('unconfirmed', 'a question whose turn never starts')
+    f.queue.submit('next', 'the following question')
+    expect((await f.poll({ turnId: null })).commands).toEqual([
+      { id: 1, kind: 'submit', text: 'a question whose turn never starts', submissionId: 'unconfirmed' },
+    ])
+    for (let elapsed = 0; elapsed < 187_000; elapsed += 1000) {
+      vi.advanceTimersByTime(1000)
+      await f.poll({ turnId: null })
+    }
+    expect(f.transport.healthy()).toBe(true)
+    expect(f.frames.filter((frame) => frame.id === 'unconfirmed' && frame.state === 'uncertain')).toHaveLength(1)
+    expect(f.writes).toEqual([]) // A possibly queued prompt must not be typed again.
+  })
+
   it('rebinds during a lost arm ack and delivers both pending items exactly once in the new CLI', async () => {
     const old = await fixture('old'),
       next = await fixture('new')

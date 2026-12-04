@@ -9,6 +9,7 @@ export class ProgramStatusParser {
   constructor(
     private readonly status: (state: ProgramStatus) => void,
     private readonly reply: () => void,
+    private readonly statusApp = 'claude-code',
   ) {}
 
   feed(chunk: string): void {
@@ -43,7 +44,7 @@ export class ProgramStatusParser {
         const state = fields.get('state')
         if (state === 'clear') this.status('clear')
         else if (
-          fields.get('app') === 'claude-code' &&
+          fields.get('app') === this.statusApp &&
           (state === 'working' || state === 'blocked' || state === 'done' || state === 'idle' || state === 'error')
         ) {
           this.status(state)
