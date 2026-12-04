@@ -1041,7 +1041,11 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       const from = client.frames.length
       client.send({ type: 'session:change-claude-permission-mode', sessionId, mode: 'plan' })
       const restarted = await client.next((f) => f.type === 'session:restarted', 30_000, from)
-      await client.next((f) => f.type === 'session:claude-permissions' && f.selected === 'plan', 20_000, from)
+      await client.next(
+        (f) => f.type === 'session:claude-permissions' && f.sessionId === restarted.sessionId && f.selected === 'plan',
+        20_000,
+        from,
+      )
       expect(client.frames.slice(from).some((f) => f.type === 'session:exit' || f.type === 'session:error')).toBe(false)
       const session = getSession(restarted.sessionId)!
       const argv = JSON.parse(fs.readFileSync(path.join(session.settingsDir, 'fake-args.json'), 'utf8')) as string[]

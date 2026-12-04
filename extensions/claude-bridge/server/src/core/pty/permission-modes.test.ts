@@ -24,6 +24,7 @@ describe('observed driver permission modes', () => {
     const modes = ['default', 'acceptEdits', 'auto', 'plan']
     const session = {
       id: 'bridge-session',
+      state: 'running',
       tokenId: 'owner',
       cliConversationId: 'native-chat',
       settingsDir: directory,
@@ -42,5 +43,29 @@ describe('observed driver permission modes', () => {
     expect(frames).toHaveLength(1)
     if (mode === 'auto')
       expect(() => restoredClaudeMode('owner', 'native-chat', directory, (id) => id)).toThrow('unreadable')
+  })
+
+  it.each([
+    { state: 'exiting' },
+    { state: 'exited' },
+    { state: 'running', hibernating: true },
+    { state: 'running', isRestarting: true },
+    { state: 'running', teardown: {} },
+  ])('ignores a retiring process report: %j', (lifecycle) => {
+    const send = vi.fn()
+    const session = {
+      id: 'retiring-session',
+      tokenId: 'owner',
+      cliConversationId: 'native-chat',
+      settingsDir: directory,
+      permissionModes: ['default', 'plan'],
+      launchConfig: { permissionMode: 'plan' },
+      ws: { readyState: 1, bufferedAmount: 0, send },
+      ...lifecycle,
+    } as unknown as PtySession
+    observeEngineMode(session, 'default')
+    expect(session.launchConfig?.permissionMode).toBe('plan')
+    expect(send).not.toHaveBeenCalled()
+    expect(restoredEngineMode('owner', 'native-chat', directory, (id) => id, ['default', 'plan'])).toBeUndefined()
   })
 })

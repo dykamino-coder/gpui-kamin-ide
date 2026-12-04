@@ -29,6 +29,9 @@ export function publishEngineModes(session: PtySession, modes: readonly string[]
 /** A driver's native report changes both the tool policy and the displayed
  * mode. Sending keys, or requesting a mode, is never such a report. */
 export function observeEngineMode(session: PtySession, mode: string): void {
+  // A buffered report from the retiring process cannot change the mode chosen
+  // for its successor. The native process owns observations only while live.
+  if (session.state !== 'running' || session.hibernating || session.isRestarting || session.teardown) return
   if (!session.launchConfig || !session.permissionModes?.includes(mode) || selectedEngineMode(session) === mode) return
   session.launchConfig.permissionMode = mode
   publishEngineModes(session, session.permissionModes)
