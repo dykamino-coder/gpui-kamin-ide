@@ -13,7 +13,7 @@ function noticeStack(): HTMLElement {
   stack.className = 'browser-notices'
   Object.assign(stack.style, {
     position: 'fixed', top: '8px', right: '8px', zIndex: '1000', display: 'flex', flexDirection: 'column', gap: '6px',
-    maxWidth: 'min(420px, calc(100vw - 16px))', maxHeight: 'calc(100vh - 16px)', overflowY: 'auto',
+    maxWidth: 'min(420px, calc(100vw - 16px))', maxHeight: 'calc(100vh - 16px)', overflowY: 'auto', pointerEvents: 'none',
   })
   document.body.append(stack)
   return stack
@@ -203,7 +203,7 @@ export function installBrowserEffects(api: WebviewApi): void {
       // visible until dismissed. Only effects requiring input are modal.
       if (notice) {
         dialog.classList.add('browser-notice')
-        Object.assign(dialog.style, { position: 'static', margin: '0', maxWidth: '100%', pointerEvents: 'none', flexShrink: '0' })
+        Object.assign(dialog.style, { position: 'static', margin: '0', maxWidth: '100%', pointerEvents: 'auto', flexShrink: '0' })
         const stack = noticeStack()
         stack.append(dialog)
         try { dialog.show() } catch (error) { finish(undefined, error); return }

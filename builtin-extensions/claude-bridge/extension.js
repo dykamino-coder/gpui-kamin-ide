@@ -40695,6 +40695,7 @@ var init_plugin_lsp = __esm({
           CLAUDE_PROJECT_DIR: this.projectRoot,
           PATH: [import_node_fs17.default.existsSync(pluginBin) ? pluginBin : "", process.env.PATH ?? ""].filter(Boolean).join(import_node_path22.default.delimiter)
         };
+        this.error = void 0;
         this.child = (0, import_node_child_process11.spawn)(this.substitute(this.config.command), this.config.args.map((arg) => this.substitute(arg)), {
           cwd,
           env: env4,
@@ -40704,17 +40705,17 @@ var init_plugin_lsp = __esm({
         });
         this.child.stdout.on("data", (chunk) => this.onData(chunk));
         this.child.stderr.on("data", (chunk) => {
-          this.error = chunk.toString().trim().slice(-1e3) || this.error;
+          this.error = `${this.error ?? ""}${chunk.toString()}`.slice(-1e3);
         });
         this.child.on("error", (err) => {
           this.error = err.message;
           this.failAll(err);
         });
-        this.child.on("exit", (code, signal) => {
+        this.child.on("close", (code, signal) => {
           this.initialized = false;
           this.child = null;
           this.documents.clear();
-          this.failAll(new Error(`LSP ${this.config.id} exited (code=${code}, signal=${signal})`));
+          this.failAll(new Error(`LSP ${this.config.id} (${this.config.command}) exited (code=${code}, signal=${signal})${this.error?.trim() ? `: ${this.error.trim()}` : ""}`));
           if (!this.stopping && this.config.restartOnCrash && this.restartAttempts < this.config.maxRestarts) {
             this.restartAttempts++;
             this.restartTimer = setTimeout(() => {

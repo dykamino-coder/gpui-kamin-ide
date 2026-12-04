@@ -56,10 +56,10 @@ describe('browser host effects', () => {
     effect('message', { level: 'info', text: 'Using native terminal delivery for this message.', actions: [] })
     expect(plain).toHaveLength(1)
     expect(modal).toHaveLength(0)
-    // A fixed corner column that lets clicks through, except its Dismiss button.
+    // Only the notices themselves accept pointer input, not the empty column.
     const stack = plain[0]!.parentElement!
     expect(stack.style).toMatchObject({ position: 'fixed', overflowY: 'auto', maxHeight: 'calc(100vh - 16px)' })
-    expect(plain[0]!.style.pointerEvents).toBe('none')
+    expect(plain[0]!.style.pointerEvents).toBe('auto')
     expect(document.getElementById('browser-effect-style')!.textContent).toContain('padding:2px 6px;pointer-events:auto')
     await vi.advanceTimersByTimeAsync(NOTICE_MS)
     expect(document.querySelector('dialog')).toBeNull()
@@ -137,6 +137,10 @@ describe('browser host effects', () => {
     effect('message', { level: 'error', text: 'Failure 49' }, 'duplicate-2')
     expect(stack.style.maxHeight).toBe('calc(100vh - 16px)')
     expect(stack.style.overflowY).toBe('auto')
+    // The column's empty area must pass clicks to the page; only actual
+    // notices accept pointer input, so their text can scroll the column.
+    expect(stack.style.pointerEvents).toBe('none')
+    expect(plain[0].style.pointerEvents).toBe('auto')
     expect(stack.children).toHaveLength(51)
     expect(stack.lastElementChild!.textContent).toContain('×3')
     expect(stack.scrollTop).toBe(stack.scrollHeight)
