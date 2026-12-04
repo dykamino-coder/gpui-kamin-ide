@@ -31,7 +31,18 @@ it('does not interrupt when an overlay already consumed Escape', () => {
   expect(bridge.interruptSession).not.toHaveBeenCalled()
 })
 
-it('does not turn a held Escape into repeated cancellation', () => {
+it('does not turn a held Escape into repeated cancellation or close multiple layers', async () => {
   doc.dispatchEvent(key()); doc.dispatchEvent(key(true)); doc.dispatchEvent(key(true))
   expect(bridge.interruptSession).toHaveBeenCalledTimes(1)
+  doc.dispatchEvent(Object.assign(new Event('keyup'), { key: 'Escape' }))
+  bridge.interruptSession.mockClear()
+  const { registerEscapeLayer, escapePriority } = await import('../../shared/escape-router')
+  const menu = vi.fn()
+  const release = registerEscapeLayer(escapePriority.menu, () => { menu(); release() })
+  doc.dispatchEvent(key()); doc.dispatchEvent(key(true))
+  expect(menu).toHaveBeenCalledOnce()
+  expect(bridge.interruptSession).not.toHaveBeenCalled()
+  doc.dispatchEvent(Object.assign(new Event('keyup'), { key: 'Escape' }))
+  doc.dispatchEvent(key())
+  expect(bridge.interruptSession).toHaveBeenCalledOnce()
 })

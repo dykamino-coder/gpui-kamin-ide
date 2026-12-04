@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from 'preact/hooks'
 import { useBridge } from './useBridge'
-import { captureDraftOwner, startDraftOperation } from '../lib/draft-owner'
+import { captureDraftOwner, draftOperations, startDraftOperation, type DraftOperation } from '../lib/draft-owner'
 
 type VoiceState = 'idle' | 'countdown' | 'recording' | 'processing'
 
@@ -50,10 +50,11 @@ export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
   const countdownTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const stateRef = useRef<VoiceState>('idle')
   const mounted = useRef(true)
+  const operation = useRef<DraftOperation | null>(null)
 
   function updateState(s: VoiceState): void {
     stateRef.current = s
-    setVoiceState(s)
+    if (mounted.current) setVoiceState(s)
   }
 
   function stopTimer(): void {
@@ -122,46 +123,63 @@ export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
   }
 
   function startRecording(): void {
-    if (stateRef.current !== 'idle') return
+    if (stateRef.current !== 'idle' || (operation.current && draftOperations.peek().includes(operation.current))) return
     const owner = captureDraftOwner()
     if (!owner) return
     updateState('processing')
     let recording: Promise<Blob> | undefined
     let encoded: string | undefined
-    startDraftOperation(owner, 'Dictation', async () => {
+    operation.current = startDraftOperation(owner, 'Dictation', async (_id, signal) => {
+      const abort = (): void => {
+        const recorder = mediaRecorderRef.current
+        if (recorder?.state === 'recording') recorder.stop()
+        recorder?.stream.getTracks().forEach(track => track.stop())
+        stopTimer()
+        updateState('idle')
+      }
+      signal.addEventListener('abort', abort, { once: true })
       try {
+        signal.throwIfAborted()
         if (!recording) {
           recording = (async () => {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-            if (!mounted.current) {
+            if (signal.aborted) {
               stream.getTracks().forEach(track => track.stop())
-              throw new Error('Recording was closed. Retry to record again.')
+              signal.throwIfAborted()
             }
             try {
               const mimeType = getSupportedMimeType()
               const mr = new MediaRecorder(stream, mimeType ? { mimeType, audioBitsPerSecond: 16000 } : {})
               recordingModeRef.current = 'chromium'
               audioChunksRef.current = []
+              let rejectAborted: () => void = () => {}
               const result = new Promise<Blob>((resolve, reject) => {
                 mr.ondataavailable = event => audioChunksRef.current.push(event.data)
                 mr.onerror = () => reject(new Error('Microphone recording failed'))
+                rejectAborted = () => reject(signal.reason)
+                signal.addEventListener('abort', rejectAborted, { once: true })
                 mr.onstop = () => resolve(new Blob(audioChunksRef.current, { type: mr.mimeType || 'audio/webm' }))
               })
               mediaRecorderRef.current = mr
               mr.start()
               updateState('recording')
               maxDurationRef.current = setTimeout(stopRecording, MAX_RECORDING_MINUTES * 60 * 1000)
-              return await result
+              try { return await result }
+              finally { signal.removeEventListener('abort', rejectAborted) }
             } finally { stream.getTracks().forEach(track => track.stop()) }
           })()
           recording.catch(() => { recording = undefined })
         }
-        encoded ??= await encodeRecording(await recording)
+        const blob = await recording
+        signal.throwIfAborted()
+        encoded ??= await encodeRecording(blob)
+        signal.throwIfAborted()
         updateState('processing')
         const result = await bridge.whisperTranscribe(encoded, 'audio/wav')
+        signal.throwIfAborted()
         if (result.error) throw new Error(result.error)
         return { text: sanitize(result.text || '') }
-      } finally { stopTimer(); if (mounted.current) updateState('idle') }
+      } finally { signal.removeEventListener('abort', abort); stopTimer(); updateState('idle') }
     })
   }
 
@@ -170,6 +188,7 @@ export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
     mounted.current = true
     return () => {
       mounted.current = false
+      operation.current?.discard()
       if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop()
       stopTimer()
       if (countdownTimeoutRef.current) {

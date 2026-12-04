@@ -71,6 +71,8 @@ export function writeDraft(owner: DraftOwner, value: WorkspaceDraft): void {
 }
 export function bindOwnedDraft(tabId: string, apply: (value: WorkspaceDraft) => void): () => void {
   const e = entry(tabId)
+  // Preserve the existing background text restore contract on remount.
+  if (!inputDraftPort()) e.value = { ...e.value, text: storage.getItem('input-draft:' + tabId) ?? '' }
   e.listeners.add(apply)
   if (!inputDraftPort() || inputDraftPort()!.ready(tabId)) apply(e.value)
   return () => { e.listeners.delete(apply) }

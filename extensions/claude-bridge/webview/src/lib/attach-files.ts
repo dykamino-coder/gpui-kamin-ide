@@ -13,18 +13,18 @@ export function attachFiles(bridge: KaminBridgeApi, files: File[], owner = captu
       await preceding
       signal.throwIfAborted()
       if (!payload) {
-      const bytes = new Uint8Array(await file.arrayBuffer())
-      let binary = ''
-      for (let offset = 0; offset < bytes.length; offset += 8192) {
-        binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192))
-      }
-      let base64 = btoa(binary)
-      let mime = file.type
-      if (mime.startsWith('image/')) {
-        const resized = await resizeImageBase64(base64, mime)
-        base64 = resized.base64; mime = resized.mime
-      }
-      payload = { base64, mime }
+        const bytes = new Uint8Array(await file.arrayBuffer())
+        let binary = ''
+        for (let offset = 0; offset < bytes.length; offset += 8192) {
+          binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192))
+        }
+        let base64 = btoa(binary)
+        let mime = file.type
+        if (mime.startsWith('image/')) {
+          const resized = await resizeImageBase64(base64, mime)
+          base64 = resized.base64; mime = resized.mime
+        }
+        payload = { base64, mime }
       }
       signal.throwIfAborted()
       const { base64, mime } = payload

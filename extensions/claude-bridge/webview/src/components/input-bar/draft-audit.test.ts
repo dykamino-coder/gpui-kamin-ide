@@ -49,6 +49,51 @@ it('keeps every delayed pasted file with the draft where the paste started', asy
   activeTabId.value = 'draft-a'
   useInputDraft({ tabId: 'draft-a', textareaRef: { current: el }, setHasText() {} })
   expect(pendingAttachments.value.map(a => a.name)).toEqual(['one.txt', 'two.txt'])
+  {
+  // Partial batch failure retains bytes, identity and order across a host snapshot.
+  f.bridge.saveDroppedFile.mockReset()
+  const { attachFiles } = await import('../../lib/attach-files')
+  const { draftOwner, draftValue, draftOperations, writeDraft, waitForDraftOperations } = await import('../../lib/draft-owner')
+  const owner = draftOwner('partial-retry')
+  let reads = 0
+  const files = ['first.txt', 'second.txt'].map(name => ({ name, type: 'text/plain', arrayBuffer: async () => { reads++; return new ArrayBuffer(1) } }))
+  let failed = false
+  f.bridge.saveDroppedFile.mockImplementation(async (_bytes, name) => {
+    if (name === 'first.txt' && !failed) { failed = true; throw new Error('Lost acknowledgement') }
+    return `/saved/${name}`
+  })
+  attachFiles(f.bridge as unknown as KaminBridgeApi, files as File[], owner)
+  await tick()
+  expect(await waitForDraftOperations(owner)).toBe(false)
+  expect(draftValue(owner).attachments.map(a => a.name)).toEqual(['second.txt'])
+  writeDraft(owner, structuredClone(draftValue(owner)))
+  const op = draftOperations.peek().find(op => op.owner === owner)!
+  const firstId = f.bridge.saveDroppedFile.mock.calls[0][2]
+  op.retry(); await op.done
+  expect(await waitForDraftOperations(owner)).toBe(true)
+  expect(draftValue(owner).attachments.map(a => a.name)).toEqual(['first.txt', 'second.txt'])
+  expect(f.bridge.saveDroppedFile.mock.calls[2][2]).toBe(firstId)
+  expect(reads).toBe(2)
+  }
+  {
+  // Discard releases the send barrier and aborts resources.
+  const { startDraftOperation } = await import('../../lib/draft-owner')
+  const { draftOwner, waitForDraftOperations, draftValue } = await import('../../lib/draft-owner')
+  const cancelledOwner = draftOwner('discard-resources')
+  let signal!: AbortSignal
+  let finish!: (result: { text: string }) => void
+  const op = startDraftOperation(cancelledOwner, 'Dictation', async (_id, current) => {
+    signal = current
+    return await new Promise(resolve => { finish = resolve })
+  })
+  const waiting = waitForDraftOperations(cancelledOwner)
+  op.discard()
+  expect(signal.aborted).toBe(true)
+  expect(await waiting).toBe(true)
+  finish({ text: 'late transcript' }); await tick()
+  expect(draftValue(cancelledOwner).text).toBe('')
+  }
+
 })
 
 it('queries selection when sending instead of using the last broadcast snapshot', async () => {
