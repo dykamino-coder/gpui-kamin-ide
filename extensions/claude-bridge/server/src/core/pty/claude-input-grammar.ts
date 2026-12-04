@@ -8,7 +8,8 @@ export const claudeInputGrammar: TerminalInputGrammar = {
   // boundary and the entire visible editor must still be freshly painted.
   clippedComposer: true,
   panel(lines) {
-    const bottom = lines.findLastIndex((line) => !!line.trim())
+    let bottom = lines.length - 1
+    while (bottom >= 0 && !lines[bottom]!.trim()) bottom--
     if (bottom < 0 || !/^\s*Enter to continue · Esc to cancel\s*$/.test(lines[bottom]!)) return
     for (let top = bottom - 1; top >= 0; top--) {
       if (!/^\s*▔{4,}\s*$/.test(lines[top]!)) continue

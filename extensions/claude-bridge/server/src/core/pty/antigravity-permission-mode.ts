@@ -40,7 +40,8 @@ const navigationFooter = /^\s*(?:Keyboard:\s*)?↑\/?↓\s+Navigate\b.*\benter\s
  * terminal buffer. Labels are user data; a clipped panel uses its item range
  * instead of the keyboard footer. */
 function navigationPanel(lines: readonly string[]): { top: number; bottom: number } | undefined {
-  const end = lines.findLastIndex((line) => !!line.trim())
+  let end = lines.length - 1
+  while (end >= 0 && !lines[end]!.trim()) end--
   for (let bottom = end; bottom >= Math.max(0, end - 1); bottom--) {
     if (bottom < end && !/^\s*esc to cancel\s*$/i.test(lines[end]!)) continue
     if (!navigationFooter.test(lines[bottom]!) && !/^\s*\[\d+-\d+ of \d+ items\]\s*$/.test(lines[bottom]!)) continue
