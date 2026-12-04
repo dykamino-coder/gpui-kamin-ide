@@ -67,10 +67,11 @@ afterEach(() => {
 })
 
 describe('PTY input coordinator', () => {
-  it.each(['claude', 'codex', 'antigravity'])(
+  it.each(['claude', 'codex', 'antigravity'] as const)(
     '%s: an idle turn cannot steal an open panel; a returned empty editor releases the next send',
-    () => {
+    (engine) => {
       const f = fakePty()
+      f.session.engine = engine
       reconcileSessionInputSurface(f.session, { kind: 'panel', revision: 1, panel: 1, returned: 0 })
       writeInputToSession(f.session, '\x1b[A\x1b')
       setSessionPromptReady(f.session, true)
@@ -81,8 +82,39 @@ describe('PTY input coordinator', () => {
       reconcileSessionInputSurface(f.session, { kind: 'composer', revision: 2, panel: 1, returned: 1, draft: '' })
       setSessionPromptReady(f.session, true)
       finishSubmission(f, 'after escape')
-      expect(accepted).toHaveBeenCalledExactlyOnceWith(true)
+      expect(accepted).toHaveBeenCalledExactlyOnceWith(true, {
+        kind: 'composer',
+        revision: 2,
+        panel: 1,
+        returned: 1,
+        draft: '',
+      })
       expect(f.pastes()).toEqual(['\x1b[200~after escape\x1b[201~'])
+      clearSessionInputState(f.session)
+    },
+  )
+
+  it.each(['claude', 'codex', 'antigravity'] as const)(
+    '%s captures the input owner before Enter can paint its own selection',
+    (engine) => {
+      const f = fakePty()
+      f.session.engine = engine
+      const before = { kind: 'composer' as const, revision: 2, panel: 0, returned: 0, draft: '' }
+      reconcileSessionInputSurface(f.session, before)
+      const write = f.session.pty.write.bind(f.session.pty)
+      f.session.pty.write = (data) => {
+        write(data)
+        if (data === '\r') {
+          reconcileSessionInputSurface(f.session, { kind: 'panel', revision: 3, panel: 1, returned: 0 })
+        }
+      }
+      const accepted = vi.fn()
+      const prepared = vi.fn()
+      submitCoordinatedText(f.session, '/rewind', accepted, () => ({ text: '/rewind', accepted: prepared }))
+      finishSubmission(f, '/rewind')
+      expect(prepared).toHaveBeenCalledOnce()
+      expect(accepted).toHaveBeenCalledExactlyOnceWith(true, before)
+      expect(accepted.mock.calls[0]![1]).not.toBe(before)
       clearSessionInputState(f.session)
     },
   )

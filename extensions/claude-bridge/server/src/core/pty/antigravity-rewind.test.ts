@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { AntigravityNavigation } from './antigravity-navigation'
+import { TerminalInputScreen } from './terminal-input-screen'
+import { antigravityInputGrammar } from './antigravity-permission-mode'
 vi.mock('./antigravity-catalog', async (original) => ({
   ...(await original<object>()),
   lastAntigravityModels: () => [{ id: 'model-low', name: 'model (Low)' }],
@@ -19,6 +21,49 @@ const composer =
   '\x1b[2A\r\x1b[2C'
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 15))
 describe('process-journal navigation lifecycle', () => {
+  it.each(['rewind', 'resume'] as const)('%s refuses a selection already owned before Enter', async (kind) => {
+    const screen = new TerminalInputScreen(antigravityInputGrammar)
+    const finish = vi.fn()
+    const nav = new AntigravityNavigation(kind, vi.fn(), finish, vi.fn(), screen)
+    try {
+      screen.output(kind === 'rewind' ? picker('foreign') : list)
+      await tick()
+      const boundary = { ...screen.current }
+      screen.output(composer)
+      await tick()
+      nav.delivered('other', old, undefined, boundary)
+      expect(finish).toHaveBeenCalledExactlyOnceWith('other', 'busy', old, old, true)
+      expect(nav.occupied).toBe(false)
+    } finally {
+      nav.dispose()
+      screen.dispose()
+    }
+  })
+  it.each(['rewind', 'resume'] as const)('%s owns a picker painted before its delivery callback', async (kind) => {
+    const screen = new TerminalInputScreen(antigravityInputGrammar)
+    const finish = vi.fn()
+    const nav = new AntigravityNavigation(kind, vi.fn(), finish, vi.fn(), screen)
+    try {
+      screen.output(composer)
+      await tick()
+      const boundary = { ...screen.current }
+      // Enter reaches the process before the transport's delivery callback.
+      screen.output(kind === 'rewind' ? picker('[BUG] (current)') : list)
+      await tick()
+      nav.delivered('owner', old, undefined, boundary)
+      expect(finish).not.toHaveBeenCalled()
+      expect(nav.occupied).toBe(true)
+      screen.output(composer)
+      await tick()
+      nav.poll('quiet', Date.now() + 6000)
+      nav.poll('quiet', Date.now() + 7000)
+      expect(finish).toHaveBeenCalledExactlyOnceWith('owner', 'unchanged', old, old, true)
+      expect(nav.occupied).toBe(false)
+    } finally {
+      nav.dispose()
+      screen.dispose()
+    }
+  })
   it.each(['rewind', 'resume'] as const)('bounds a closed %s with an incomplete composer', async (kind) => {
     const finish = vi.fn()
     const nav = new AntigravityNavigation(kind, vi.fn(), finish)

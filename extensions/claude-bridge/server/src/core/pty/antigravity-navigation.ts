@@ -1,5 +1,5 @@
 import { antigravityInputGrammar } from './antigravity-permission-mode'
-import { TerminalInputScreen } from './terminal-input-screen'
+import { TerminalInputScreen, type InputSurface } from './terminal-input-screen'
 
 export type NavigationOutcome = 'applied' | 'new-conversation' | 'unchanged' | 'unconfirmed' | 'busy'
 type Request = {
@@ -54,7 +54,7 @@ export class AntigravityNavigation {
     if (!this.sharedScreen) this.screen.resize(cols, rows)
   }
 
-  delivered(id: string, from: string, target?: string): void {
+  delivered(id: string, from: string, target?: string, boundary?: InputSurface): void {
     // Capture the journal boundary before xterm's asynchronous parse queue.
     // Never re-arm at menu entry: the process may already have finished.
     if (this.occupied) {
@@ -63,19 +63,22 @@ export class AntigravityNavigation {
     }
     this.pending = id
     this.started(id, from, target)
-    this.screen.flush(() => {
+    const arm = (facts: InputSurface) => {
       if (this.disposed) return
       this.pending = undefined
-      if (this.screen.current.kind === 'panel') {
+      if (facts.kind === 'panel') {
         this.finish(id, 'busy', from, from, true)
         return
       }
-      const { revision, panel } = this.screen.current
+      const { revision, panel } = facts
       this.request = { id, from, target, opened: false, deliveredAt: Date.now(), revision, panel }
-      // Parsing has caught up with the screen at delivery. A foreign panel
-      // cannot become this request's selection.
       this.progress(id, false)
-    })
+      // Output may already contain this request's picker. Compare it to the
+      // pre-Enter owner, not to an asynchronous post-delivery snapshot.
+      this.refresh()
+    }
+    if (boundary) arm(boundary)
+    else this.screen.flush(() => arm(this.screen.current))
   }
 
   output(data: string): void {

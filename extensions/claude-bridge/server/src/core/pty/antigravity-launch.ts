@@ -1224,9 +1224,10 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     )
     driverSettles(session, (command) => {
       if (command.source === 'compact') refusalScreen.delivered(command.id)
-      if (command.source === 'rewind') rewind.delivered(command.id, conversation?.nativeId ?? '')
+      if (command.source === 'rewind')
+        rewind.delivered(command.id, conversation?.nativeId ?? '', undefined, command.inputBoundary)
       if (command.source === 'resume') {
-        resume.delivered(command.id, conversation?.nativeId ?? '', command.target)
+        resume.delivered(command.id, conversation?.nativeId ?? '', command.target, command.inputBoundary)
       }
     })
     session.arrowsNavigate = () => promptFooter.arrowsNavigate()

@@ -19,6 +19,7 @@ import {
 } from './terminal-command-receipts'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
+import type { InputSurface } from './terminal-input-screen'
 
 type State = 'queued' | 'sending' | 'native' | 'read' | 'cancelled' | 'uncertain' | 'fallback'
 export type PrepareSubmission = () => { text: string; accepted: () => void }
@@ -62,7 +63,7 @@ export interface SubmissionTransport {
     text: string,
     fallback: () => void,
     submissionId?: string,
-    accepted?: () => void,
+    accepted?: (boundary?: InputSurface) => void,
     dropped?: () => void,
   ): boolean
   arm(submissionId: string, accepted: () => void, fallback: () => void): boolean
@@ -383,13 +384,13 @@ export class CliSubmissions {
     item.warning = 'Bridge mod unavailable; using native terminal delivery.'
     this.emit(item)
     this.dispatching = item.id
-    submitCoordinatedText(this.session, item.text, (sent) => {
-      if (sent) this.accepted(item, true)
+    submitCoordinatedText(this.session, item.text, (sent, boundary) => {
+      if (sent) this.accepted(item, true, boundary)
       else this.dropped(item)
     })
   }
 
-  private accepted(item: Submission, terminal = false): void {
+  private accepted(item: Submission, terminal = false, boundary?: InputSurface): void {
     if (item.committed || item.rejected || item.acceptedAt !== undefined || item.state === 'cancelled' || this.retired)
       return
     item.acceptedAt = Date.now()
@@ -424,6 +425,7 @@ export class CliSubmissions {
           item.warning = warning
           this.emit(item)
         },
+        boundary,
       )
       if (settled) return
       if (!sessionStartCommand(item.userText, this.session)) item.committed = true
@@ -552,8 +554,8 @@ export class CliSubmissions {
     if (steering || !this.busy()) {
       this.handOffAt = Date.now()
       if (!command) this.handedOff(item)
-      const accepted = () => {
-        this.accepted(item)
+      const accepted = (boundary?: InputSurface) => {
+        this.accepted(item, false, boundary)
       }
       if (steering) {
         // The coordinator owns paste + the driver's immediate-submit key as
@@ -596,12 +598,12 @@ export class CliSubmissions {
             this.dropped(item, 'Not sent: terminal input changed before delivery. Check the console before resending.')
             return
           }
-          submitCoordinatedText(this.session, item.text, (sent) => {
+          submitCoordinatedText(this.session, item.text, (sent, boundary) => {
             if (!sent) {
               this.dropped(item)
               return
             }
-            this.accepted(item)
+            this.accepted(item, false, boundary)
             if (!command) {
               item.state = 'native'
               this.emit(item)

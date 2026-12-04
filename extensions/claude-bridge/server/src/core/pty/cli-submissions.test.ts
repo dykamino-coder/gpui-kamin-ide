@@ -12,6 +12,7 @@ import {
 } from './terminal-command-receipts'
 import { closeTerminalCommands, replayTerminalCommandReceipts } from './terminal-command-receipts'
 import { engineDrivers } from './engine-drivers'
+import { terminalDelivery } from './terminal-delivery'
 
 const input = vi.hoisted(() => ({
   rawInputDirty: false,
@@ -64,6 +65,32 @@ afterEach(() => {
 })
 
 describe('hybrid message receipts', () => {
+  it.each(
+    engineDrivers()
+      .filter((driver) => driver.terminalCommands?.compact)
+      .map((driver) => driver.id),
+  )('%s retains the pre-Enter owner through delivery and publishes one final receipt', (engine) => {
+    const f = fixture(false)
+    f.queue.close()
+    f.session.engine = engine
+    const boundary = { kind: 'composer' as const, revision: 2, panel: 0, returned: 0, draft: '' }
+    deliver.mockImplementation((_session, _text, written) => written?.(true, boundary))
+    const delivered = vi.fn()
+    driverSettles(f.session, delivered)
+    const queue = new CliSubmissions(f.session, terminalDelivery(f.session), () => false, f.abort)
+    queue.submit('owner', '/compact')
+    expect(delivered).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'owner', inputBoundary: boundary }))
+    expect(settleTerminalCommand(f.session, 'compact', '', Date.now(), 'owner')).toBe(true)
+    expect(settleTerminalCommand(f.session, 'compact', '', Date.now(), 'owner')).toBe(false)
+    expect(f.frames.filter((row) => row.id === 'owner' && row.committed)).toHaveLength(1)
+    f.frames.length = 0
+    queue.replay()
+    replayTerminalCommandReceipts(f.session)
+    expect(f.frames.filter((row) => row.id === 'owner')).toEqual([
+      expect.objectContaining({ committed: true, snapshot: true }),
+    ])
+    queue.close()
+  })
   it.each(['idle', 'read', 'chat-picker', 'native-queue'] as const)(
     'invalidates console arrow edits only when a native message can be reordered: %s',
     (state) => {

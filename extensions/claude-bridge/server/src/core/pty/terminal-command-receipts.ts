@@ -8,6 +8,7 @@ import type { PtySession } from './types'
 import { sendToClient } from './session-io'
 import { parseTerminalCommand } from '../../shared/terminal-command'
 import { engineDriver } from './engine-drivers'
+import type { InputSurface } from './terminal-input-screen'
 
 /** `rewind`: only a driver that declares it settles it (driverSettles). */
 type SessionStartSource = 'resume' | 'clear' | 'compact' | 'rewind'
@@ -21,6 +22,8 @@ export interface PendingCommand {
   target?: string
   createdAt: number
   deliveredAt: number
+  /** Immutable input owner immediately before this request's native Enter. */
+  inputBoundary?: InputSurface
   /** Picker closed; the next turn may run, but only its history can confirm it. */
   awaitingHistory?: boolean
   /** Owning queue stores and publishes the final receipt, including replay. */
@@ -96,12 +99,13 @@ export function trackTerminalCommand(
   createdAt: number,
   onSettled?: (outcome: TerminalCommandOutcome) => void,
   onProgress?: (warning: string) => void,
+  inputBoundary?: InputSurface,
 ): void {
   const command = sessionStartCommand(text, session)
   if (!command) return
   const list = pending.get(session) ?? []
   if (list.some((item) => item.id === id)) return
-  list.push({ id, text, createdAt, deliveredAt: Date.now(), onSettled, onProgress, ...command })
+  list.push({ id, text, createdAt, deliveredAt: Date.now(), onSettled, onProgress, inputBoundary, ...command })
   if (list.length > MAX_PENDING) list.shift()
   pending.set(session, list)
   delivered.get(session)?.(list[list.length - 1]!)

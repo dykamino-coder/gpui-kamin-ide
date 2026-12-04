@@ -21,7 +21,7 @@ interface QueuedSubmission {
   submitReason?: ReloadReason
   /** A user message's outcome: true once Enter reached the CLI, false when it
    *  was dropped before that (Ctrl+C, a failed preparation, teardown). */
-  written?: (sent: boolean) => void
+  written?: (sent: boolean, boundary?: InputSurface) => void
   prepare?: PrepareSubmission
   /** A driver's native immediate-submit key; normal messages use Enter. */
   submitKey?: string
@@ -392,9 +392,10 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
     }
     queued.text = prepared.text
     const written = queued.written
-    queued.written = (sent) => {
+    queued.written = (sent, boundary) => {
       if (sent) prepared.accepted()
-      written?.(sent)
+      if (boundary) written?.(sent, boundary)
+      else written?.(sent)
     }
     queued.prepare = undefined
   }
@@ -439,13 +440,18 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
       let submitted = false
       if (session.state === 'running') {
         try {
+          // The Enter may synchronously paint its own picker. Ownership is
+          // determined by the screen before delivery, never its resulting UI.
+          const surface = inputSurfaces.get(session)
+          const boundary = surface && { ...surface }
           session.pty.write(active.submitKey ?? '\r')
           active.fired = true
           state.promptReady = false
           submitted = true
           const written = active.written
           active.written = undefined
-          written?.(true)
+          if (boundary) written?.(true, boundary)
+          else written?.(true)
           if (active.kind === 'maintenance' && active.maintenanceKey) {
             const pending = state.pendingMaintenance.get(active.maintenanceKey)
             // Enter, rather than a timer or cancellation, commits this revision.
@@ -530,7 +536,7 @@ export function writeCoordinatedInput(session: PtySession, data: string): void {
 export function submitCoordinatedText(
   session: PtySession,
   text: string,
-  written?: (sent: boolean) => void,
+  written?: (sent: boolean, boundary?: InputSurface) => void,
   prepare?: PrepareSubmission,
   submitKey?: string,
 ): void {

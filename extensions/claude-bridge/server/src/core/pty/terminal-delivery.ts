@@ -32,7 +32,7 @@ export function terminalDelivery(
       : {}),
     healthy: () => session.state === 'running',
     submit(text, _fallback, _id, accepted, dropped) {
-      submitCoordinatedText(session, text, (sent) => (sent ? accepted?.() : dropped?.()))
+      submitCoordinatedText(session, text, (sent, boundary) => (sent ? accepted?.(boundary) : dropped?.()))
       return true
     },
     // Ordinary messages wait in Bridge; only explicit steering can bypass it.
