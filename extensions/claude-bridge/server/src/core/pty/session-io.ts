@@ -23,6 +23,7 @@ import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import { withContextBlock } from '../engine/handoff'
 import { peekEffortNote } from './effort-note'
 import { applyTypedEffort } from './typed-effort'
+import { deferSessionPublication } from './session-publication'
 
 /** Publish a title supplied by the CLI to every session view. */
 export function publishSessionTitle(session: PtySession, title: string): void {
@@ -175,6 +176,11 @@ export function trySendToClient(ws: WS, msg: Record<string, unknown>): SendOutco
   const bytes = Buffer.byteLength(frame, 'utf8')
   if (bytes > WS_SEND_MAX_BUFFER) return 'oversized'
   if ((ws.bufferedAmount ?? 0) + bytes > WS_SEND_MAX_BUFFER) return 'backpressured'
+  const deferred = deferSessionPublication(msg.sessionId, bytes, () => {
+    // Re-enter the normal guards after rollback; retain an immutable frame.
+    trySendToClient(ws, JSON.parse(frame))
+  })
+  if (deferred) return 'sent'
   try {
     // Live terminal and token-stream frames are frequent and short-lived:
     // compressing them cost the main thread more than any other WS work

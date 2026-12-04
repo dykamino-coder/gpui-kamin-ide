@@ -145,6 +145,8 @@ export interface JsonlEntry {
   // Field names match the CLI's actual compact_boundary payload (verified on
   // real 2.1.x transcripts) — NOT the `*TokenCount` guesses that never resolved.
   compactMetadata?: {
+    /** The native API exposes only an opaque provider payload, not a summary. */
+    contextExport?: 'unavailable'
     trigger?: string
     preTokens?: number
     postTokens?: number

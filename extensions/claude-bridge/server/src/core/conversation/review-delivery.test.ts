@@ -80,7 +80,7 @@ it.each(engines)('addresses media independently of its position and the bounded 
   }
   for (const count of [1, 8, 32])
     for (let position = 0; position <= count; position++) {
-      const entries = Array.from({ length: count }, (_, i) => item(`text-${i}`, 'x'.repeat(20), i * 100))
+      const entries = Array.from({ length: count }, (_, i) => item(`text-${i}`, 'x'.repeat(20_000), i * 100))
       entries.splice(position, 0, item('pixels', [image], position * 100))
       entries.forEach((entry, i) => {
         entry.offset = i * 100
@@ -88,15 +88,26 @@ it.each(engines)('addresses media independently of its position and the bounded 
       })
       const target = { engine, nativeId: 'target' }
       const source = { engine: 'claude' as const, target: engine, conversationId: 'c', model: null }
-      const budget = { tokens: 60, estimate: (content: unknown) => (typeof content === 'string' ? content.length : 0) }
+      const estimate = (content: unknown): number =>
+        typeof content === 'string'
+          ? Math.ceil(content.length / 4)
+          : Array.isArray(content)
+            ? content.reduce(
+                (n, block) => n + (block.type === 'image' ? 25_000 : estimate(block.text ?? block.content)),
+                0,
+              )
+            : 0
+      const budget = { tokens: 20_000, estimate }
       const segment = {} as ConversationSegment
       let persisted = 0
       const delivery = prepareSegmentDelivery(segment, target, entries, source, budget, () => {
         persisted++
       })
-      expect(
-        delivery.items.filter((entry) => entry.entry.uuid?.startsWith('text-')).map((entry) => entry.entry.uuid),
-      ).toEqual(Array.from({ length: Math.min(count, 3) }, (_, i) => `text-${count - Math.min(count, 3) + i}`))
+      const tail = delivery.items.filter((entry) => entry.entry.uuid?.startsWith('text-'))
+      expect(tail.map((entry) => entry.entry.uuid)).toEqual(
+        Array.from({ length: tail.length }, (_, i) => `text-${count - tail.length + i}`),
+      )
+      expect(tail.length).toBeLessThanOrEqual(4)
       const media = delivery.items.filter((entry) => entry.entry.uuid === 'pixels:media:0')
       expect(media).toHaveLength(1)
       const restarted = JSON.parse(JSON.stringify(segment)) as ConversationSegment
@@ -113,6 +124,12 @@ it.each(engines)('addresses media independently of its position and the bounded 
       expect(retry).toEqual(delivery)
       expect(persisted).toBe(1)
       const resolved = await nativeMedia(media, path.join(dir, 'log.jsonl'), dir)
+      expect(
+        [...tail, ...resolved].reduce(
+          (n, entry) => n + estimate(entry.entry.message?.content),
+          estimate(delivery.earlier),
+        ),
+      ).toBeLessThanOrEqual(budget.tokens)
       const carrier = JSON.stringify(resolved)
       const key = /bridge-media:\/\/([a-f0-9]{64})/.exec(carrier)![1]!
       const original = readMedia(dir, `bridge-media://${key}`, {})

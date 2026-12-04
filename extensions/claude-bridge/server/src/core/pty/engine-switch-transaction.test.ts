@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   source: null as PtySession | null,
   onLaunch: null as (() => void) | null,
   onSync: null as (() => void) | null,
+  syncs: 0,
+  offline: false,
 }))
 vi.mock('os', async (original) => {
   const real = await original<typeof import('os')>()
@@ -45,16 +47,28 @@ vi.mock('./engine-drivers', () => {
       },
     },
     continuation: {
+      get openWrite() {
+        return h.offline ? ('restart' as const) : undefined
+      },
       // Reference ports: test the transaction, not a made-up CLI format.
+      sync: async (_target, items) => {
+        h.events.push('closed-sync')
+        expect(core.getAllSessions().filter((s) => s !== h.source)).toHaveLength(0)
+        h.received.push(...items.map((i) => i.entry.uuid!))
+        return { kind: 'delivered' }
+      },
       syncOpen: async (_target, items) => {
         h.events.push('sync')
-        if (h.fail === 'sync') return { kind: 'fallback', reason: 'native_sync_failed' }
+        h.syncs++
+        if (h.fail === 'sync' || (h.fail === 'tail' && h.syncs === 2))
+          return { kind: 'fallback', reason: 'native_sync_failed' }
         h.received.push(...items.map((i) => i.entry.uuid!))
         h.onSync?.()
         return { kind: 'delivered' }
       },
     },
     async launch(launch: EngineLaunch) {
+      const exits = new Set<() => void>()
       h.events.push('launch')
       h.onLaunch?.()
       if (h.fail === 'launch') throw new Error('target launch failed')
@@ -75,15 +89,26 @@ vi.mock('./engine-drivers', () => {
         registeredResources: [],
         registeredResourceTemplates: [],
         registeredPrompts: [],
-        cliConversationId: `native-${launch.sessionId}`,
+        cliConversationId: launch.config.segmentStart?.resume ?? `native-${launch.sessionId}`,
         model: launch.config.model,
         effort: 'high',
         launchConfig: { ...launch.config, carryRegistrations: undefined },
         conversation: launch.config.conversation,
         pty: {
           pid: 0,
-          kill: () => queueMicrotask(() => launch.host.finalizeExit(launch.sessionId, 0)),
-          onExit: () => ({ dispose() {} }),
+          kill: () =>
+            queueMicrotask(() => {
+              for (const cb of exits) cb()
+              launch.host.finalizeExit(launch.sessionId, 0)
+            }),
+          onExit: (cb: () => void) => {
+            exits.add(cb)
+            return {
+              dispose() {
+                exits.delete(cb)
+              },
+            }
+          },
           write() {},
           resize() {},
         },
@@ -108,7 +133,17 @@ const engines = ['claude', 'codex', 'antigravity'] as const
 const pairs = engines.flatMap((from) => engines.filter((to) => to !== from).map((to) => ({ from, to })))
 beforeEach(() => {
   h.root = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-transaction-'))
-  Object.assign(h, { fail: '', busy: false, events: [], received: [], source: null, onLaunch: null, onSync: null })
+  Object.assign(h, {
+    fail: '',
+    busy: false,
+    events: [],
+    received: [],
+    source: null,
+    onLaunch: null,
+    onSync: null,
+    syncs: 0,
+    offline: false,
+  })
 })
 afterEach(async () => {
   for (const s of core.getAllSessions()) core.destroySession(s.id, 'explicit_end')
@@ -131,6 +166,50 @@ async function start(engine: AgentEngineId, busy: boolean) {
 }
 
 describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
+  it('closes a file writer, appends assistant history and reopens the same native session', async () => {
+    const { source } = await start(from, true)
+    h.offline = true
+    h.onLaunch = () =>
+      observeSwitchTurn({
+        type: 'streaming:entry',
+        sessionId: source.id,
+        entry: {
+          type: 'assistant',
+          uuid: 'file-tail',
+          message: { id: 'file-tail', role: 'assistant', content: 'Shown file tail' },
+        },
+      })
+    const result = await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
+    expect(h.events.filter((e) => e === 'launch')).toHaveLength(2)
+    expect(h.events).not.toContain('sync')
+    expect(h.events.indexOf('closed-sync')).toBeLessThan(h.events.indexOf('interrupt'))
+    expect(result.session.cliConversationId).toBe(result.session.launchConfig?.segmentStart?.resume)
+    expect(h.received.filter((id) => id === 'question')).toHaveLength(1)
+    expect(
+      readLogEntries(unifiedLogPath(result.session.conversation!)).filter((i) => i.entry.type === 'assistant'),
+    ).toHaveLength(1)
+  })
+  it('keeps the running answer on late delivery failure', async () => {
+    const { source } = await start(from, true)
+    h.onLaunch = () =>
+      observeSwitchTurn({
+        type: 'streaming:entry',
+        sessionId: source.id,
+        entry: {
+          type: 'assistant',
+          uuid: 'late',
+          message: { id: 'late', role: 'assistant', content: 'Shown during startup' },
+        },
+      })
+    h.fail = 'tail'
+    await expect(
+      core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid'),
+    ).rejects.toThrow()
+    expect(h.syncs).toBe(2)
+    expect(h.events).not.toContain('interrupt')
+    expect(h.busy).toBe(true)
+    expect(core.getAllSessions()).toEqual([source])
+  })
   it('keeps the turn when the target exits during initial delivery', async () => {
     const { source } = await start(from, true)
     h.onSync = () => {

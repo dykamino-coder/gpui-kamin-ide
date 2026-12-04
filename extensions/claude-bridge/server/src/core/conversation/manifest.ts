@@ -56,6 +56,9 @@ export interface ConversationSegment {
   pendingContext?: string | null
   /** Size of the history the segment started with (UTF-8 bytes). */
   contextBytes?: number
+  /** Cached migration receipt for the first native user turn, never a
+   * heuristic that hides arbitrary user markup. null: inspected, no insert. */
+  legacyContext?: { uuid: string; bytes: number; sha256: string } | null
   /** Byte offset in the unified log up to which the segment's native session
    *  holds the conversation: its own turns and what Bridge delivered to it
    *  since (continuation.ts). Absent: where the next segment begins. */

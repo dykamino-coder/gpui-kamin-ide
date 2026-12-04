@@ -76,6 +76,7 @@ import type { CarriedSubmission } from './cli-submissions'
 import { conversationIdentityStamp } from './session-conversation-identity'
 import { forgetSwitchTurn, settleSwitchTurn } from './switch-turn'
 import { UnifiedLog } from '../conversation/unified-log'
+import { holdSessionPublication } from './session-publication'
 
 // Re-export the per-session MCP-call helpers so callers that historically
 // imported them from session-core/session-manager keep working.
@@ -969,15 +970,15 @@ export async function switchSessionEngine(
     old.segmentPump?.flush()
     const nativeId = known ? activeSegment(known).nativeId : old.cliConversationId
     const native = nativeTranscriptPath({ settingsDir: old.settingsDir, nativeId })
-    const settle = async () => {
-      const stopped = await settleSwitchTurn(old, engineDriver(fromEngine), native, shownTurn)
+    const settle = async (interrupt: boolean) => {
+      const stopped = await settleSwitchTurn(old, engineDriver(fromEngine), native, shownTurn, interrupt)
       if (stopped.timedOut) warnLog('Engine switch: native turn end timed out', { sessionId, engine: fromEngine })
       // Flush only after the native writer has had its interruption grace period.
       old.segmentPump?.flush()
       let transcript: { file: string; nativeEnd: number } | undefined
-      if (stopped.entries.length && known) {
+      if (!interrupt && stopped.entries.length && known) {
         UnifiedLog.of(unifiedLogPath(known)).append(stopped.entries)
-      } else if (stopped.entries.length && native) {
+      } else if (!interrupt && stopped.entries.length && native) {
         // The leaving CLI remains the sole writer of its native file. Stage
         // missing text separately until the first switch commits.
         stagedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-switch-'))
@@ -1010,7 +1011,7 @@ export async function switchSessionEngine(
 }
 
 interface EngineSwitchStep {
-  settle(): Promise<{ file: string; nativeEnd: number } | undefined>
+  settle(interrupt: boolean): Promise<{ file: string; nativeEnd: number } | undefined>
   old: PtySession
   sessionId: string
   known: ConversationManifest | null
@@ -1058,7 +1059,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
   } catch (err) {
     return unused(err)
   }
-  const session = await createSession(ws, userName, tokenId, {
+  let session = await createSession(ws, userName, tokenId, {
     // The chat's launch context (the user's standing instructions, thinking
     // display, transcript mirror, sub-agent placement) belongs to the chat, not
     // to the engine: the joining engine starts with it, like a wake or restart.
@@ -1086,8 +1087,10 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     host: old.host,
   }).catch(unused)
   const t2 = performance.now()
+  let publication: ReturnType<typeof holdSessionPublication> | undefined
   let committed: ReturnType<typeof commitSwitch> | null
   try {
+    publication = holdSessionPublication(old.id)
     // The engine could not resume its earlier session and started a new one
     // (a codex thread it no longer has): that one gets the whole conversation.
     if (plan?.segment.nativeId && (session.resumeNotFound || session.resumedOnFreshThread)) {
@@ -1096,28 +1099,64 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
       session.resumeNotFound = false
       session.resumedOnFreshThread = false
     }
-    // Its native session is open now: the turns left to this moment go in.
+    // File-backed journals have one writer. Close the prepared target before
+    // appending, then reopen that same native session after both deliveries.
+    const restartTarget = !!plan && continuation?.openWrite === 'restart'
+    const prepared = session
+    const preparedNativeId = engineDriver(target.engine).openedNativeId?.(session) ?? null
+    if (restartTarget) {
+      if (!preparedNativeId) throw new Error('The target engine did not identify its native session')
+      session.isRestarting = true
+      session.outputDebounce?.dispose()
+      session.jsonlWatcher?.stop()
+      session.statusLineWatcher?.stop()
+      if (session.streamingProxy) await session.streamingProxy.stop()
+      await killPtyAndWait(session)
+      session.segmentPump?.stop()
+      rejectPendingForSession(session.id, 'Preparing native continuation')
+      closeToolNotificationStream(session.id)
+      sessions.delete(session.id)
+    }
     if (plan) await deliverOpened(plan, continuation, engineDriver(target.engine).openedNativeId?.(session) ?? null)
     requireDelivery()
-    if (sessions.get(session.id) !== session || session.state !== 'running')
+    if (!restartTarget && (sessions.get(session.id) !== session || session.state !== 'running'))
       throw new Error(
         'The target engine exited before accepting the conversation. The current engine is still running.',
       )
-    // Only a ready target which accepted the initial history may interrupt
-    // the source. It kept streaming throughout startup and initial delivery.
-    const transcript = await step.settle()
+    // Freeze publication, not generation: a failed late delivery must leave
+    // the source's running turn intact, including frames produced meanwhile.
+    const transcript = await step.settle(false)
     if (plan) {
       if (transcript) plan.from.transcript = transcript
       await deliverSwitchTail(plan, continuation, engineDriver(target.engine).openedNativeId?.(session) ?? null)
     }
-
-    // Commit only after both deliveries. Cleanup retains the source session
-    // on failure; only startup and initial-delivery failures preserve its turn.
+    requireDelivery()
+    if (restartTarget) {
+      session = await createSession(ws, userName, tokenId, {
+        ...prepared.launchConfig,
+        carryRegistrations: prepared,
+        segmentStart: { settingsDir: prepared.settingsDir, resume: preparedNativeId! },
+        resumeConversationId: preparedNativeId!,
+        reuseSettingsDir: prepared.settingsDir,
+        deferTranscript: true,
+      })
+      if (session.resumeNotFound || session.resumedOnFreshThread)
+        throw new Error('The target engine could not reopen its prepared native session')
+    }
+    if (sessions.get(session.id) !== session || session.state !== 'running')
+      throw new Error(
+        'The target engine exited before accepting the conversation. The current engine is still running.',
+      )
+    publication.seal()
+    // No more fallible native delivery after interrupting the source.
+    await step.settle(true)
     old.segmentPump?.flush()
     committed = plan ? commitSwitch(plan) : null
     if (plan && !known) engineDriver(fromEngine).conversationAssigned?.(old, plan.ref.id)
+    publication.finish(true)
   } catch (err) {
     destroySession(session.id, 'engine_switch')
+    publication?.finish(false)
     return unused(err)
   }
   // The leaving engine stops talking to the client; the client replays the

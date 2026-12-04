@@ -18,6 +18,7 @@ import { lineEngine } from '../../shared/engine-accounting'
 import { buildHandoff, type HandoffSource } from '../engine/handoff'
 import { ENGINE_SWITCH_SUBTYPE, type LogItem } from './unified-log'
 import { MediaUnavailable } from './media'
+import { stripLegacyContexts } from './legacy-context'
 
 /** An engine's native session of one conversation. */
 export interface NativeSession {
@@ -86,6 +87,9 @@ export type SeedOutcome = { kind: 'seeded'; nativeId: string } | Fallback
  *  writes a record's ids derived from the log entry's, never fresh ones. The
  *  items never hold the session's own entries (`foreignTo`). */
 export interface ConversationContinuation {
+  /** A native file/database writer needs the prepared target closed for a
+   * write, followed by resume of the SAME native ID. The transaction owns it. */
+  openWrite?: 'restart'
   /** Append the log items (in order; a tool call may still wait for its
    *  result at the end) to the idle native session, natively. */
   sync?(target: NativeSession, items: readonly LogItem[], context: ContinuationContext): Promise<ContinuationOutcome>
@@ -201,13 +205,68 @@ export function fitDelivery(
 
 /** Media has its own identity and allowance; it never moves the text cut.
  * Oversized units use the lossless Read carrier in nativeMedia. */
-function addressMedia(items: readonly LogItem[], tokens: number): { text: LogItem[]; media: LogItem[] } {
+function addressMedia(
+  items: readonly LogItem[],
+  budget: DeliveryBudget,
+  tokens: number,
+): { text: LogItem[]; media: LogItem[] } {
   const text: LogItem[] = []
   const media: LogItem[] = []
+  // A result's pixels belong to its call. Keep the entire connected exchange
+  // outside the text cut, including other calls sharing one native record.
+  const calls = new Set<string>()
+  const hasMedia = (content: string | readonly ContentBlock[]): boolean =>
+    Array.isArray(content) &&
+    content.some(
+      (b) => b.type === 'image' || b.type === 'attachment' || (b.type === 'tool_result' && hasMedia(b.content)),
+    )
+  for (const { entry } of items)
+    if (Array.isArray(entry.message?.content))
+      for (const b of entry.message.content)
+        if (b.type === 'tool_result' && b.tool_use_id && hasMedia(b.content)) calls.add(b.tool_use_id)
+  const connected = (blocks: readonly ContentBlock[]) =>
+    blocks.some(
+      (b) =>
+        (b.type === 'tool_use' && !!b.id && calls.has(b.id)) ||
+        (b.type === 'tool_result' && !!b.tool_use_id && calls.has(b.tool_use_id)),
+    )
+  let previous = -1
+  while (previous !== calls.size) {
+    previous = calls.size
+    for (const { entry } of items) {
+      const blocks = entry.message?.content
+      if (!Array.isArray(blocks) || !connected(blocks)) continue
+      for (const b of blocks) {
+        if (b.type === 'tool_use' && b.id) calls.add(b.id)
+        else if (b.type === 'tool_result' && b.tool_use_id) calls.add(b.tool_use_id)
+      }
+    }
+  }
+  const costs = (blocks: readonly ContentBlock[]): number[] =>
+    blocks.flatMap((b) =>
+      b.type === 'tool_result' && Array.isArray(b.content)
+        ? costs(b.content)
+        : b.type === 'image' || b.type === 'attachment'
+          ? [budget.estimate([b])]
+          : [],
+    )
+  const addressed = (item: LogItem, content: ContentBlock[], uuid = item.entry.uuid): LogItem => ({
+    ...item,
+    entry: {
+      ...item.entry,
+      uuid,
+      bridgeMedia: { costs: costs(content), tokens },
+      message: { ...item.entry.message!, content },
+    } as JsonlEntry,
+  })
   for (const item of items) {
     const content = item.entry.message?.content
     if (!Array.isArray(content) || !isTurnEntry(item.entry)) {
       text.push(item)
+      continue
+    }
+    if (connected(content)) {
+      media.push(addressed(item, content))
       continue
     }
     const extract = (blocks: ContentBlock[], prefix = ''): ContentBlock[] =>
@@ -216,17 +275,7 @@ function addressMedia(items: readonly LogItem[], tokens: number): { text: LogIte
         if (block.type === 'tool_result' && Array.isArray(block.content))
           return [{ ...block, content: extract(block.content, `${key}.`) }]
         if (block.type !== 'image' && block.type !== 'attachment') return [block]
-        const cost = block.source.type === 'base64' ? Math.max(256, Math.ceil(block.source.data.length / 4)) : 256
-        media.push({
-          ...item,
-          entry: {
-            ...item.entry,
-            type: 'user',
-            uuid: `${item.entry.uuid}:media:${key}`,
-            bridgeMedia: { cost, tokens },
-            message: { role: 'user', content: [block] },
-          } as JsonlEntry,
-        })
+        media.push(addressed(item, [block], `${item.entry.uuid}:media:${key}`))
         return []
       })
     const ordinary = extract(content)
@@ -344,28 +393,89 @@ function deliveryParts(
   // the prefix. Preserve file order (native compact timestamps can go back).
   let start = 0
   let boundary = false
+  let opaque: JsonlEntry | undefined
   items.forEach(({ entry }, i) => {
     if (entry.isSidechain) return
     const marker = entry as JsonlEntry & { subtype?: unknown }
-    if (marker.type === 'system' && marker.subtype === 'compact_boundary') boundary = true
-    else if (boundary && entry.isCompactSummary && isTurnEntry(entry)) {
+    if (marker.type === 'system' && marker.subtype === 'compact_boundary') {
+      boundary = true
+      if (entry.compactMetadata?.contextExport === 'unavailable') opaque = entry
+    } else if (boundary && entry.isCompactSummary && isTurnEntry(entry)) {
       start = i
       boundary = false
+      opaque = undefined
     }
   })
-  const context = items.slice(start)
+  if (opaque && (!target || !heldBy(target)(opaque)))
+    throw new Error(
+      'The CLI cannot export its compacted context. The current native session was kept; switching would change the model context.',
+    )
+  const context = stripLegacyContexts(items.slice(start), source.legacyContexts)
   const foreign = target ? foreignTo(target, context) : context
-  const units = budget ? addressMedia(foreign, budget.tokens) : { text: foreign, media: [] }
-  const fit = fitDelivery(units.text, budget)
-  const digest = hasTurns(fit.earlier)
-    ? buildHandoff(
-        fit.earlier.map((i) => i.entry),
-        { ...source, delta: false, earlier: true },
+  const units = budget ? addressMedia(foreign, budget, budget.tokens) : { text: foreign, media: [] }
+  // Reserve the non-image part of connected tool exchanges and enough text
+  // for every lossless carrier. The remainder is shared by ALL images.
+  const plain = (content: string | readonly ContentBlock[] | undefined): string | ContentBlock[] | undefined =>
+    !Array.isArray(content)
+      ? (content as string | undefined)
+      : content.flatMap((b): ContentBlock[] =>
+          b.type === 'image' || b.type === 'attachment'
+            ? []
+            : b.type === 'tool_result'
+              ? [{ ...b, content: plain(b.content) as string | ContentBlock[] }]
+              : [b],
+        )
+  const mediaReserve = budget
+    ? units.media.reduce((n, { entry }) => {
+        const allowance = (entry as JsonlEntry & { bridgeMedia: { costs: number[] } }).bridgeMedia
+        return n + budget.estimate(plain(entry.message?.content)) + allowance.costs.length * 256
+      }, 0)
+    : 0
+  let available = budget ? Math.max(0, budget.tokens - mediaReserve) : 0
+  let fit = fitDelivery(units.text, budget && { ...budget, tokens: available })
+  const digestOf = () =>
+    hasTurns(fit.earlier)
+      ? buildHandoff(
+          fit.earlier.map((i) => i.entry),
+          { ...source, delta: false, earlier: true },
+        )
+      : null
+  let digest = digestOf()
+  if (budget && digest) {
+    // Removing more text can enlarge the digest: converge conservatively,
+    // never give its allowance back during this delivery.
+    let next = Math.max(0, budget.tokens - mediaReserve - budget.estimate(digest.text))
+    while (next < available) {
+      available = next
+      fit = fitDelivery(units.text, { ...budget, tokens: available })
+      digest = digestOf()
+      next = Math.max(0, budget.tokens - mediaReserve - budget.estimate(digest?.text))
+    }
+  }
+  const mediaBudget = budget
+    ? Math.max(
+        0,
+        budget.tokens -
+          mediaReserve -
+          budget.estimate(digest?.text) -
+          fit.items.reduce((n, { entry }) => n + budget.estimate(entry.message?.content), 0),
       )
-    : null
+    : 0
+  if (
+    budget &&
+    mediaReserve +
+      budget.estimate(digest?.text) +
+      fit.items.reduce((n, { entry }) => n + budget.estimate(entry.message?.content), 0) >
+      budget.tokens
+  )
+    throw new Error(
+      'The history and its attachment references exceed the delivery budget. The current session was kept.',
+    )
+  for (const { entry } of units.media)
+    (entry as JsonlEntry & { bridgeMedia: { tokens: number } }).bridgeMedia.tokens = mediaBudget
   return {
     nativeFrom: fit.items[0]?.offset ?? items.at(-1)?.end ?? 0,
-    ...(budget ? { mediaFrom: context[0]?.offset ?? 0, mediaBudget: budget.tokens } : {}),
+    ...(budget ? { mediaFrom: context[0]?.offset ?? 0, mediaBudget } : {}),
     delivery: { items: mergeMedia(fit.items, units.media), ...(digest ? { earlier: digest.text } : {}) },
   }
 }
@@ -398,9 +508,15 @@ export function prepareSegmentDelivery(
   const cut = segment.syncDelivery
   const foreign = foreignTo(
     target,
-    items.filter((item) => item.offset >= cut.from && item.end <= cut.to),
+    stripLegacyContexts(
+      items.filter((item) => item.offset >= cut.from && item.end <= cut.to),
+      source.legacyContexts,
+    ),
   )
-  const units = cut.mediaFrom === undefined ? { text: foreign, media: [] } : addressMedia(foreign, cut.mediaBudget!)
+  const units =
+    cut.mediaFrom === undefined || !budget
+      ? { text: foreign, media: [] }
+      : addressMedia(foreign, budget, cut.mediaBudget!)
   return {
     items: mergeMedia(
       units.text.filter((item) => item.offset >= cut.nativeFrom),
@@ -424,7 +540,7 @@ export async function syncNative(
   context: ContinuationContext,
   op: 'sync' | 'syncOpen' = 'sync',
 ): Promise<ContinuationOutcome> {
-  const write = continuation?.[op]
+  const write = continuation?.[op === 'syncOpen' && continuation.openWrite === 'restart' ? 'sync' : op]
   if (!write) return { kind: 'fallback', reason: 'no_native_sync' }
   try {
     return await write.call(continuation, target, items, context)

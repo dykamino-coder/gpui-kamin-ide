@@ -63,7 +63,12 @@ describe('the delivery owner preserves what either client has already seen', () 
               sessionId: session.id,
               entry: assistant(shown + ' after the cut'),
             })
-            expect((await settleSwitchTurn(session, driver, null, snapshot)).entries).toEqual(result.entries)
+            // A failed switch may leave the source running. Frames actually
+            // delivered after the cut extend its durable recovery; a retry
+            // must not discard them merely because its client is behind.
+            expect(
+              (await settleSwitchTurn(session, driver, null, snapshot)).entries.map((e) => e.message?.content),
+            ).toEqual([[{ type: 'text', text: shown + ' after the cut' }]])
             forgetSwitchTurn(session.id)
           }
         })

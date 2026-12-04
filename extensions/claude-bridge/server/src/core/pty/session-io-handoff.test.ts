@@ -19,7 +19,8 @@ vi.mock('../conversation/conversation', async (actual) => ({
   },
 }))
 
-import { closeTerminalQueue, submitTextToSession } from './session-io'
+import { closeTerminalQueue, submitTextToSession, trySendToClient } from './session-io'
+import { holdSessionPublication } from './session-publication'
 import { clearSessionInputState, setSessionPromptReady } from './session-input-coordinator'
 import { SessionCliControl } from './session-cli-control'
 import type { PtySession } from './types'
@@ -64,6 +65,83 @@ beforeEach(() => vi.useFakeTimers())
 afterEach(() => {
   vi.useRealTimers()
   pending.context = null
+})
+
+describe('publishing the source while a target accepts its native history', () => {
+  it.each(['claude', 'codex', 'antigravity'])(
+    '%s keeps both clients growing on rollback and discards only unshown frames on commit',
+    (engine) => {
+      const clients = [[], []] as Array<unknown[]>
+      const sockets = clients.map((frames) => ({
+        readyState: 1,
+        bufferedAmount: 0,
+        send: (raw: string) => frames.push(JSON.parse(raw)),
+      }))
+      const publish = (text: string) =>
+        sockets.forEach((ws) =>
+          trySendToClient(
+            ws as never,
+            {
+              type: 'streaming-delta',
+              sessionId: engine,
+              text,
+            } as never,
+          ),
+        )
+      publish('shown before preparation')
+      const failed = holdSessionPublication(engine)
+      publish('continued while target failed')
+      expect(clients[0]).toHaveLength(1)
+      failed.finish(false)
+      expect(clients[0]).toEqual(clients[1])
+      expect(clients[0]).toHaveLength(2)
+      const accepted = holdSessionPublication(engine)
+      publish('never shown after the cut')
+      accepted.check()
+      accepted.finish(true)
+      expect(clients[0]).toEqual(clients[1])
+      expect(clients[0]).toHaveLength(2)
+      publish('source remains usable after rollback')
+      expect(clients[0]).toHaveLength(3)
+    },
+  )
+
+  it('releases every frame and refuses a switch if the bounded publication buffer overflows', () => {
+    const frames: unknown[] = []
+    const ws = { readyState: 1, bufferedAmount: 0, send: (raw: string) => frames.push(JSON.parse(raw)) }
+    const publication = holdSessionPublication('overflow')
+    for (let i = 0; i < 18; i++)
+      trySendToClient(
+        ws as never,
+        {
+          type: 'streaming-delta',
+          sessionId: 'overflow',
+          text: 'x'.repeat(1024 * 1024),
+        } as never,
+      )
+    expect(() => publication.check()).toThrow('grew too large')
+    publication.finish(false)
+    expect(frames).toHaveLength(18)
+  })
+
+  it('does not publish or buffer more unshown output after the target has accepted the cut', () => {
+    const frames: unknown[] = []
+    const ws = { readyState: 1, bufferedAmount: 0, send: (raw: string) => frames.push(JSON.parse(raw)) }
+    const publication = holdSessionPublication('accepted')
+    publication.seal()
+    for (let i = 0; i < 18; i++)
+      trySendToClient(
+        ws as never,
+        {
+          type: 'streaming-delta',
+          sessionId: 'accepted',
+          text: 'x'.repeat(1024 * 1024),
+        } as never,
+      )
+    expect(() => publication.check()).not.toThrow()
+    publication.finish(true)
+    expect(frames).toHaveLength(0)
+  })
 })
 
 describe('the history block of a joining engine', () => {

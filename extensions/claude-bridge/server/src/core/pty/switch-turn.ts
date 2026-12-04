@@ -137,10 +137,12 @@ export async function settleSwitchTurn(
   driver: EngineDriver,
   file: string | null,
   snapshot?: unknown,
+  interrupt = true,
 ): Promise<{ entries: JsonlEntry[]; timedOut: boolean }> {
   const shown = freezeShown(session, snapshot, turns.get(session.id))
   const control = driver.switchTurn
-  if (!control?.working(session)) return { entries: missingText(session.id, file, shown), timedOut: false }
+  if (!interrupt || !control?.working(session))
+    return { entries: missingText(session.id, file, shown), timedOut: false }
   let interrupted = false
   void Promise.resolve()
     .then(() => control.interrupt(session))

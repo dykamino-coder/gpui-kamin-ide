@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PtySession } from './types'
 import type { EngineDriver } from './engine-driver'
 import { forgetSwitchTurn, observeSwitchTurn, settleSwitchTurn } from './switch-turn'
+import { freezeShown, readShown, shownText } from './switch-shown'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -13,6 +14,18 @@ afterEach(() => {
 })
 
 describe('switching an active turn', () => {
+  it('extends a failed cut by newly delivered text, while ignoring newer retry snapshots', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-retry-'))
+    dirs.push(dir)
+    const session = { settingsDir: dir } as PtySession
+    const entry = (text: string) => ({ type: 'assistant' as const, uuid: 'a', message: { id: 'a', content: text } })
+    const snapshot = { turnId: 'turn', entries: [entry('first')] }
+    freezeShown(session, snapshot)
+    const delivered = readShown([entry('first and actually delivered')])
+    const result = freezeShown(session, { ...snapshot, entries: [entry('untrusted future snapshot')] }, delivered)
+    expect(shownText(result.get('a')!)).toBe('first and actually delivered')
+    expect(shownText(freezeShown(session, snapshot).get('a')!)).toBe('first and actually delivered')
+  })
   for (const from of ['claude', 'codex', 'antigravity']) {
     for (const to of ['claude', 'codex', 'antigravity'].filter((engine) => engine !== from)) {
       for (const point of ['before-first', 'middle', 'after-last', 'tool']) {

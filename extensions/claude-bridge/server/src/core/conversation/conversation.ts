@@ -48,6 +48,7 @@ import {
   type ConversationSegment,
 } from './manifest'
 import { SegmentPump } from './segment-pump'
+import { legacyContextReceipts } from './legacy-context'
 import {
   UnifiedLog,
   lineCountBefore,
@@ -134,6 +135,7 @@ function handoffSource(
     engine: from.engine,
     model: from.model,
     engines: [...new Set([...(manifest?.segments.map((s) => s.engine) ?? []), from.engine])],
+    ...(manifest ? { legacyContexts: legacyContextReceipts(manifest, unifiedLogPath(manifest)) } : {}),
     target,
   }
 }
@@ -167,6 +169,7 @@ async function freshSegment(
     pump: { file: null, pos: 0 },
     pendingContext: handoff?.text ?? null,
     contextBytes: handoff ? Buffer.byteLength(handoff.text) : 0,
+    legacyContext: null,
     syncedTo,
   }
 }
@@ -276,6 +279,7 @@ async function seedSegment(
       pump: { file, pos: file ? fileSize(file) : 0 },
       pendingContext: null,
       contextBytes: 0,
+      legacyContext: null,
       // What the leaving engine writes after this read reaches it later. The
       // first switch read the chat's transcript, which the log starts as a
       // byte copy of: the positions are the log's.
@@ -373,6 +377,7 @@ async function resumeHeld(
     pump: { file, pos: file ? fileSize(file) : 0 },
     pendingContext: null,
     contextBytes: 0,
+    legacyContext: prior.legacyContext,
     syncedTo: start,
     syncDelivery: prior.syncDelivery,
   }

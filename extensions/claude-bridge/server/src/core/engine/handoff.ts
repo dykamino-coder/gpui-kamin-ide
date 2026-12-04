@@ -87,7 +87,17 @@ export function withContextBlock(text: string, block: string): string {
   return `${text}\n\n<!-- bridge-context hmac=${signature} length=${block.length} -->\n${block}`
 }
 
+export interface LegacyContextReceipt {
+  engine: AgentEngineId
+  nativeId: string
+  uuid: string
+  bytes: number
+  sha256: string
+}
+
 export interface HandoffSource {
+  /** Proven unsigned service inserts from pre-signature Bridge versions. */
+  legacyContexts?: readonly LegacyContextReceipt[]
   conversationId: string
   /** Engine of the segment the conversation comes from. */
   engine: AgentEngineId

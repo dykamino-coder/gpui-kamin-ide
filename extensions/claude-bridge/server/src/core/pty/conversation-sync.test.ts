@@ -29,10 +29,12 @@ vi.mock('./engine-drivers', () => ({
 import { commitSwitch, planSwitch, slugDirOf, unifiedLogPath } from '../conversation/conversation'
 import { activeSegment, loadManifest, resetManifestCacheForTests } from '../conversation/manifest'
 import { UnifiedLog } from '../conversation/unified-log'
+import { MediaUnavailable } from '../conversation/media'
 import {
   holdConversationSync,
   noteRetiring,
   resetConversationSyncForTests,
+  scheduleConversationSync,
   syncConversation,
 } from './conversation-sync'
 
@@ -52,6 +54,7 @@ beforeEach(() => {
 
 afterEach(() => {
   resetConversationSyncForTests()
+  vi.useRealTimers()
   resetManifestCacheForTests()
   UnifiedLog.resetForTests()
   for (const k of ['HOME', 'USERPROFILE'] as const) {
@@ -92,6 +95,38 @@ const uuids = () =>
     .map((i) => i.entry.uuid)
 
 describe('background sync of the other engines', () => {
+  it('isolates unavailable media and retries a quiet conversation without another user turn', async () => {
+    const { ref, manifest, log } = await codexRunning()
+    const first = manifest.segments[0]!
+    first.syncedTo = log.size()
+    const second = {
+      ...first,
+      engine: 'antigravity' as const,
+      nativeId: 'agy-id',
+      settingsDir: first.settingsDir + '-agy',
+    }
+    manifest.segments.splice(manifest.active, 0, second)
+    manifest.active++
+    log.append([line('pixels', 'user', 'the temporarily unavailable image') as never])
+    let unavailable = true
+    holder.sync.mockImplementation(async (target) => {
+      if ((target as { engine: string }).engine === 'antigravity' && unavailable)
+        throw new MediaUnavailable('temporary image read failure')
+      return { kind: 'delivered' }
+    })
+    vi.useFakeTimers()
+    scheduleConversationSync(ref, 1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(first.syncedTo).toBe(log.size())
+    expect(second.syncedTo).toBeLessThan(log.size())
+    unavailable = false
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(second.syncedTo).toBe(log.size())
+    const calls = holder.sync.mock.calls.length
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(holder.sync).toHaveBeenCalledTimes(calls)
+  })
+
   it('seeks past known own ranges before reading, retaining foreign late turns between them', async () => {
     const { ref, manifest, log } = await codexRunning()
     const own = manifest.segments[0]!

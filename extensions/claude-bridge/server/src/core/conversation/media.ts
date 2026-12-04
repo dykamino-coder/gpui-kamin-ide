@@ -47,15 +47,18 @@ export async function nativeMedia(
   log: string,
   conversationDir?: string,
 ): Promise<LogItem[]> {
-  const blocks = async (
-    content: string | ContentBlock[],
-    allowance?: { cost: number; tokens: number },
-  ): Promise<string | ContentBlock[]> => {
+  type Allowance = { cost?: number; costs?: number[]; tokens: number }
+  const allowanceOf = (item: LogItem) => (item.entry as typeof item.entry & { bridgeMedia?: Allowance }).bridgeMedia
+  const allowances = items.flatMap((item) => (allowanceOf(item) ? [allowanceOf(item)!] : []))
+  let remaining = allowances.length ? Math.min(...allowances.map((a) => a.tokens)) : Infinity
+  const blocks = async (content: string | ContentBlock[], costs: number[]): Promise<string | ContentBlock[]> => {
     if (typeof content === 'string') return content
-    return Promise.all(
-      content.map(async (block): Promise<ContentBlock> => {
-        if (block.type === 'tool_result') return { ...block, content: await blocks(block.content, allowance) }
+    const resolved: ContentBlock[] = []
+    for (const block of content) {
+      const resolve = async (): Promise<ContentBlock> => {
+        if (block.type === 'tool_result') return { ...block, content: await blocks(block.content, costs) }
         if (block.type !== 'image' && block.type !== 'attachment') return block
+        const cost = costs.shift() ?? 0
         try {
           const source = await mediaData(block)
           // Claude's native image limit is 5 MiB. Use the same carrier for every
@@ -64,9 +67,11 @@ export async function nativeMedia(
             block.type === 'image' &&
             source.media_type.startsWith('image/') &&
             Buffer.byteLength(source.data, 'base64') <= 5 * 1024 * 1024 &&
-            (!allowance || Math.max(allowance.cost, Math.ceil(source.data.length / 4)) <= allowance.tokens)
-          )
+            cost <= remaining
+          ) {
+            remaining -= cost
             return { type: 'image', source }
+          }
           if (!conversationDir && !log) throw new Error('Media sidecar needs a conversation journal')
           const key = createHash('sha256').update(source.media_type).update('\0').update(source.data).digest('hex')
           const dir = path.join(conversationDir ?? path.dirname(log), 'media')
@@ -79,11 +84,17 @@ export async function nativeMedia(
         } catch (error) {
           throw new MediaUnavailable(error)
         }
-      }),
-    )
+      }
+      // A single deterministic traversal owns the shared allowance. Parallel
+      // resolutions would overspend it and make retries choose different pixels.
+      resolved.push(await resolve())
+    }
+    return resolved
   }
-  return Promise.all(
-    items.map(async (item) => ({
+  const result: LogItem[] = []
+  for (const item of items) {
+    const allowance = allowanceOf(item)
+    result.push({
       ...item,
       entry: {
         ...item.entry,
@@ -93,19 +104,18 @@ export async function nativeMedia(
                 ...item.entry.message,
                 ...(item.entry.message.content !== undefined
                   ? {
-                      content: await blocks(
-                        item.entry.message.content,
-                        (item.entry as typeof item.entry & { bridgeMedia?: { cost: number; tokens: number } })
-                          .bridgeMedia,
-                      ),
+                      content: await blocks(item.entry.message.content, [
+                        ...(allowance?.costs ?? (allowance?.cost !== undefined ? [allowance.cost] : [])),
+                      ]),
                     }
                   : {}),
               },
             }
           : {}),
       },
-    })),
-  )
+    })
+  }
+  return result
 }
 
 /** Only opaque hashes in the active conversation are addressable. Raw bytes

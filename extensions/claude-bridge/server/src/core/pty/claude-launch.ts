@@ -103,6 +103,7 @@ export const claudeDriver: EngineDriver = {
   // The other engines' turns are written into its own transcript while it
   // does not run (claude-journal.ts).
   continuation: claudeContinuation,
+  openedNativeId: (session) => session.cliConversationId,
   // A codex-only level such as `minimal` has no Claude `--effort`: Claude
   // starts on its default then.
   switchEffort: (effort) => (CLAUDE_EFFORTS.has(effort) ? effort : undefined),

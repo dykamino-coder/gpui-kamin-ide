@@ -84,7 +84,7 @@ describe('CodexTranscriptProjector', () => {
       ['system', undefined, 'error', 'usage limit reached', undefined],
       ['system', undefined, 'warning', 'Unsupported codex item: plan', undefined],
     ])
-    expect(entries[1]!.compactMetadata).toEqual({ trigger: 'auto' })
+    expect(entries[1]!.compactMetadata).toEqual({ trigger: 'auto', contextExport: 'unavailable' })
   })
 
   it('renders web search with the WebSearch card and failed tools with their error', () => {

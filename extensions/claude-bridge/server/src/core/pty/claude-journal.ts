@@ -203,6 +203,7 @@ function append(file: string, lines: readonly JsonlEntry[]): void {
 }
 
 export const claudeContinuation: ConversationContinuation = {
+  openWrite: 'restart',
   budget: CLAUDE_DELIVERY_BUDGET,
   async sync(target, items, context: ContinuationContext) {
     const file = nativeTranscriptPath(target)!

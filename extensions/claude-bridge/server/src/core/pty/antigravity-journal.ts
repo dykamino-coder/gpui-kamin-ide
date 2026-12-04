@@ -213,6 +213,7 @@ export function importedAntigravityStep(id: string, index: number): boolean {
 }
 
 export const antigravityContinuation: ConversationContinuation = {
+  openWrite: 'restart',
   // Conservative envelope for every selectable model; a full result/image
   // stays native, while an older prefix is digested by the common planner.
   budget: {

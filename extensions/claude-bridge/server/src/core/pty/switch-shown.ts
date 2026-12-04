@@ -44,8 +44,8 @@ export function readShown(entries: JsonlEntry[]): Map<string, ShownMessage> {
   return shown
 }
 
-/** The first cut includes every client's delivered text. A retry/restart must
- * use that persisted cut, even if newer text has since reached a client. */
+/** A retry keeps the saved cut, extended only by actual server delivery after
+ * a rollback. A newer client/native snapshot alone cannot move that cut. */
 export function freezeShown(
   session: PtySession,
   snapshot: unknown,
@@ -56,11 +56,22 @@ export function freezeShown(
   if (!input || typeof input.turnId !== 'string' || !input.turnId || !Array.isArray(input.entries)) return shown
   const key = createHash('sha256').update(input.turnId).digest('hex')
   const file = session.settingsDir ? path.join(session.settingsDir, '.bridge-switch-cut.json') : undefined
+  let entries = input.entries as JsonlEntry[]
   if (file && fs.existsSync(file)) {
     const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as { key: string; entries: JsonlEntry[] }
-    if (saved.key === key) return readShown(saved.entries)
+    if (saved.key === key) {
+      for (const [id, message] of readShown(saved.entries)) {
+        const prior = shown.get(id)
+        shown.set(
+          id,
+          prior ? { ...message, blocks: new Map([[0, retainShown(shownText(message), shownText(prior))]]) } : message,
+        )
+      }
+      // The persisted source is authoritative; merge no retry snapshot.
+      entries = []
+    }
   }
-  for (const [id, message] of readShown(input.entries as JsonlEntry[])) {
+  for (const [id, message] of readShown(entries)) {
     const prior = shown.get(id)
     shown.set(
       id,
