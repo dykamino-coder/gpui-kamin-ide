@@ -133,7 +133,8 @@ fn serve(
                 restored,
             ));
             if view == CHAT_VIEW_ID {
-                let html = json!({ "id": view, "provider": "fake-host", "generation": generation,
+                let html = json!({ "id": view, "provider": "fake-host",
+                    "extensionId": "rebind.owner", "project": null, "generation": generation,
                     "revision": 1, "html": CHAT_HTML });
                 if send(
                     &mut ws,
@@ -172,12 +173,15 @@ fn serve(
 /// Шаг UI-цикла: HTML вью попадает в стор страниц (`apply_webview` → кадр).
 /// Возвращает версию страницы и то, получила ли модель сигнал нового
 /// extension host среди событий до этого HTML.
-fn stage_next_chat_html(rx: &smol::channel::Receiver<ShellEvent>) -> Option<(u64, bool)> {
+fn stage_next_chat_html(
+    rx: &smol::channel::Receiver<ShellEvent>,
+    owner: &str,
+) -> Option<(u64, bool)> {
     let deadline = Instant::now() + WAIT;
     let mut respawn = false;
     while Instant::now() < deadline {
         match rx.try_recv() {
-            Ok(ShellEvent::Term(TermEvent::WebviewHtml(id, html))) if id == CHAT_VIEW_ID => {
+            Ok(ShellEvent::Term(TermEvent::WebviewHtml(id, html))) if id == owner => {
                 stage_html(&id, html);
                 return html_rev(&id).map(|rev| (rev, respawn));
             }
@@ -198,6 +202,13 @@ fn replaced_host_rebinds_live_chat_once() {
     crate::host_link::view_resolution().lock().unwrap().reset();
     let (tx, rx) = smol::channel::unbounded();
     let state = HostState::default();
+    let owner = super::super::webview_owner::ViewOwnerKey(
+        "rebind.owner".into(),
+        "fake-host".into(),
+        CHAT_VIEW_ID.into(),
+        None,
+    )
+    .storage();
 
     let first = FakeHost::start("first-host");
     state.set(first.endpoint.clone());
@@ -207,7 +218,7 @@ fn replaced_host_rebinds_live_chat_once() {
         "первый хост не получил resolve чата"
     );
     let (first_rev, cold_respawn) =
-        stage_next_chat_html(&rx).expect("первый HTML чата не дошёл до стора");
+        stage_next_chat_html(&rx, &owner).expect("первый HTML чата не дошёл до стора");
     assert!(!cold_respawn, "холодный старт не замена хоста");
 
     // The renderer's accepted snapshot must accompany the first resolve in a
@@ -234,18 +245,19 @@ fn replaced_host_rebinds_live_chat_once() {
     let second = FakeHost::start("second-host");
     state.set(second.endpoint.clone());
     let _ = tx.try_send(ShellEvent::HostReady(second.endpoint.clone()));
-    super::super::connect::connect_ws(second.endpoint.clone(), tx, state.clone());
+    super::super::connect::connect_ws(second.endpoint.clone(), tx.clone(), state.clone());
 
     assert_eq!(
         second.wait_resolve(CHAT_VIEW_ID),
         Some(json!({
+            "key": owner,
             "provider": "fake-host", "project": null,
             "state": {"draft": "survives-child-restart"}
         })),
         "the new provider must receive the shell snapshot on its first resolve"
     );
     let (second_rev, respawn) =
-        stage_next_chat_html(&rx).expect("HTML нового хоста не дошёл до стора");
+        stage_next_chat_html(&rx, &owner).expect("HTML нового хоста не дошёл до стора");
     assert!(
         second_rev > first_rev,
         "страница прежнего расширения не перезагружена новым хостом",
@@ -273,4 +285,6 @@ fn replaced_host_rebinds_live_chat_once() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(crate::host_link::client().is_none());
+    // Release this test's trusted descriptor from the shared ownership registry.
+    super::super::webview_owner::inventory(Default::default(), &tx);
 }
