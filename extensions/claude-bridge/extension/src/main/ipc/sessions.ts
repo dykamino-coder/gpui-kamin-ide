@@ -171,8 +171,14 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
 
   ipcMain.on(
     'submission-action',
-    (_event: IpcMainEvent, tabId: string, id: string, action: 'cancel' | 'push' | 'interrupt' | 'steer') => {
-      tm()?.submissionAction(tabId, id, action)
+    (
+      _event: IpcMainEvent,
+      tabId: string,
+      id: string,
+      action: 'cancel' | 'push' | 'interrupt' | 'steer' | 'close-dialog' | 'dismiss',
+      dialogEpoch?: string,
+    ) => {
+      tm()?.submissionAction(tabId, id, action, dialogEpoch)
     },
   )
 
@@ -212,9 +218,12 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     if (conn && (sessionId === undefined || sessionId === conn.getSessionId())) conn.setPermissionMode(mode)
   })
 
-  ipcMain.on('claude:change-permission-mode', (_event: IpcMainEvent, tabId: string, sessionId: string, mode: string) => {
-    activeMenuConnection(tabId)?.changeClaudePermissionMode(mode, sessionId)
-  })
+  ipcMain.on(
+    'claude:change-permission-mode',
+    (_event: IpcMainEvent, tabId: string, sessionId: string, mode: string) => {
+      activeMenuConnection(tabId)?.changeClaudePermissionMode(mode, sessionId)
+    },
+  )
 
   ipcMain.on('codex:change-collaboration', (_event: IpcMainEvent, tabId: string, sessionId: string, mode: string) => {
     activeMenuConnection(tabId)?.changeCodexCollaboration(mode, sessionId)
@@ -232,7 +241,10 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
 
   // The model list of an engine without its own selector request (reply: engine:models).
   ipcMain.on('engine:models', (_event: IpcMainEvent, tabId: string, engine: unknown, preferences?: unknown) => {
-    if (isAgentEngine(engine)) tm()?.getConnection(tabId)?.requestEngineModels(engine, preferences === true)
+    if (isAgentEngine(engine))
+      tm()
+        ?.getConnection(tabId)
+        ?.requestEngineModels(engine, preferences === true)
   })
 
   // ─── Agent engine (Claude / ChatGPT via codex) ─────
@@ -262,7 +274,13 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   // ─── Session Resume ───────────────────────────────
   ipcMain.handle(
     'session:resume',
-    async (_event: IpcMainInvokeEvent, config: ConnectionConfig & { conversationId: string; sessionLabel?: string }) => {
+    async (
+      _event: IpcMainInvokeEvent,
+      config: ConnectionConfig & {
+        conversationId: string
+        sessionLabel?: string
+      },
+    ) => {
       const userCwd = ctx.getUserCwd()
       if (!config.cwd && userCwd) {
         config.cwd = userCwd
@@ -274,8 +292,15 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
       })
       // History callers need not carry the label. Seed it before the server's
       // conversation-id confirmation saves this tab back into history.
-      const saved = ctx.configStore.getSavedSessions().find(session => session.conversationId === config.conversationId)
-      return tm()?.resumeSession({ ...config, sessionLabel: config.sessionLabel ?? saved?.label }) ?? null
+      const saved = ctx.configStore
+        .getSavedSessions()
+        .find((session) => session.conversationId === config.conversationId)
+      return (
+        tm()?.resumeSession({
+          ...config,
+          sessionLabel: config.sessionLabel ?? saved?.label,
+        }) ?? null
+      )
     },
   )
 
@@ -291,7 +316,11 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   // the server deleted it (a failed engine cleanup keeps the data).
   ipcMain.handle('session:delete-data', (_event: IpcMainInvokeEvent, conversationId: string) => {
     const conn = tm()?.getFirstConnection()
-    if (!conn) return { ok: false, error: 'Bridge is not connected; the conversation was not deleted.' }
+    if (!conn)
+      return {
+        ok: false,
+        error: 'Bridge is not connected; the conversation was not deleted.',
+      }
     return conn.deleteConversationData(conversationId)
   })
 

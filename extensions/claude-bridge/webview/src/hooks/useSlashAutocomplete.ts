@@ -1,23 +1,9 @@
-import { useState, useCallback } from 'preact/hooks'
-import type { SlashCommand } from '../components/chat-header/slash-commands'
-import { installedSkills } from '../signals/ui'
-import { engineInfo } from '../signals/agent'
+import { useState, useCallback, useEffect, useRef } from 'preact/hooks'
+import { type SlashCommand } from '../components/chat-header/slash-commands'
 import { activeTabId, tabs } from '../signals/tabs'
-
-// Cache both snapshots: switching engines must replace the native catalog even
-// when the installed skills have not changed.
-let cachedBuiltInsRef: readonly SlashCommand[] | null = null
-let cachedSkillsRef: SlashCommand[] | null = null
-let cachedMerged: SlashCommand[] = []
-function getMergedCommands(builtIns: readonly SlashCommand[], skills: SlashCommand[]): SlashCommand[] {
-  if (cachedBuiltInsRef === builtIns && cachedSkillsRef === skills) return cachedMerged
-  cachedBuiltInsRef = builtIns
-  cachedSkillsRef = skills
-  const builtInSet = new Set(builtIns.map((c) => c.name))
-  const dedup = skills.filter((s) => !builtInSet.has(s.name))
-  cachedMerged = [...builtIns, ...dedup]
-  return cachedMerged
-}
+import { engineInfo } from '../signals/agent'
+import { chatCommands, skillCommands } from '../lib/session-commands'
+import { useBridge } from './useBridge'
 
 export interface SlashAutocompleteState {
   visible: boolean
@@ -35,6 +21,37 @@ export interface SlashAutocompleteHandlers {
 }
 
 export function useSlashAutocomplete(): [SlashAutocompleteState, SlashAutocompleteHandlers] {
+  const bridge = useBridge()
+  const tabId = activeTabId.value
+  const engine = tabs.value.find((tab) => tab.id === tabId)?.engine
+  const info = engineInfo(engine)
+  const [skills, setSkills] = useState<{
+    tabId: string
+    commands: SlashCommand[]
+  } | null>(null)
+  const request = useRef(0)
+  const refreshSkills = useCallback(() => {
+    const seq = ++request.current
+    if (!tabId || !info.supportsUserCommands) {
+      setSkills(null)
+      return
+    }
+    bridge
+      .listSkills(tabId)
+      .then((rows) => {
+        if (seq === request.current) setSkills({ tabId, commands: skillCommands(rows) })
+      })
+      .catch(() => {
+        if (seq === request.current) setSkills(null)
+      })
+  }, [bridge, tabId, info.supportsUserCommands])
+  useEffect(() => {
+    setSkills(null)
+    refreshSkills()
+    return () => {
+      request.current++
+    }
+  }, [tabId, engine])
   const [state, setState] = useState<SlashAutocompleteState>({
     visible: false,
     query: '',
@@ -42,43 +59,50 @@ export function useSlashAutocomplete(): [SlashAutocompleteState, SlashAutocomple
     selectedIndex: -1,
   })
 
-  const onInput = useCallback((value: string) => {
-    if (!value.startsWith('/') || value.includes('\n')) {
-      setState({ visible: false, query: '', matches: [], selectedIndex: -1 })
-      return
-    }
+  const onInput = useCallback(
+    (value: string) => {
+      if (!value.startsWith('/') || value.includes('\n')) {
+        setState({ visible: false, query: '', matches: [], selectedIndex: -1 })
+        return
+      }
 
-    const query = value.toLowerCase()
-    const tab = tabs.value.find((tab) => tab.id === activeTabId.value)
-    const builtIns = engineInfo(tab?.engine).slashCommands
-    const all = getMergedCommands(builtIns, installedSkills.value)
-    // Match against full name OR the short skill slug (trailing segment after
-    // the last `:` for plugin-namespaced commands). Lets users type
-    // `/env-setup` and still find `/plugin:mcp-pipes@ai-hub:env-setup`.
-    const matches =
-      value === '/'
-        ? all
-        : all.filter((c) => {
-            const n = c.name.toLowerCase()
-            if (n.startsWith(query)) return true
-            const colonIdx = n.lastIndexOf(':')
-            if (colonIdx > 0) {
-              const shortSlug = '/' + n.slice(colonIdx + 1)
-              if (shortSlug.startsWith(query)) return true
-            }
-            // Also match against the full name as substring (e.g. user types
-            // `/test-generate` → matches `/plugin:unit-testing:test-generate`).
-            if (n.includes(query.slice(1))) return true
-            return false
-          })
+      const query = value.toLowerCase()
+      if (!state.visible) refreshSkills()
+      const all = chatCommands(info, skills?.tabId === tabId ? skills.commands : [])
 
-    if (matches.length === 0) {
-      setState({ visible: false, query, matches: [], selectedIndex: -1 })
-      return
-    }
+      // Match against full name OR the short skill slug (trailing segment after
+      // the last `:` for plugin-namespaced commands). Lets users type
+      // `/env-setup` and still find `/plugin:mcp-pipes@ai-hub:env-setup`.
+      const matches =
+        value === '/'
+          ? all
+          : all.filter((c) => {
+              const n = c.name.toLowerCase()
+              if (n.startsWith(query)) return true
+              const colonIdx = n.lastIndexOf(':')
+              if (colonIdx > 0) {
+                const shortSlug = '/' + n.slice(colonIdx + 1)
+                if (shortSlug.startsWith(query)) return true
+              }
+              // Also match against the full name as substring (e.g. user types
+              // `/test-generate` → matches `/plugin:unit-testing:test-generate`).
+              if (n.includes(query.slice(1))) return true
+              return false
+            })
 
-    setState({ visible: true, query, matches, selectedIndex: 0 })
-  }, [])
+      if (matches.length === 0) {
+        setState({ visible: false, query, matches: [], selectedIndex: -1 })
+        return
+      }
+
+      setState({ visible: true, query, matches, selectedIndex: 0 })
+    },
+    [info, skills, tabId, state.visible, refreshSkills],
+  )
+
+  useEffect(() => {
+    if (state.visible) onInput(state.query)
+  }, [skills])
 
   const selectIndex = useCallback((index: number) => {
     setState((s) => ({ ...s, selectedIndex: index }))

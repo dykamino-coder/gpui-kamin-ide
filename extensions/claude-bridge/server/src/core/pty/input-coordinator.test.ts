@@ -8,10 +8,12 @@ import {
   requestMaintenanceSubmission,
   submitCoordinatedText,
   setSessionPromptReady,
+  setSessionInputGuard,
 } from './session-input-coordinator'
 import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
 import { submitTextToSession, writeInputToSession } from './session-io'
 import type { PtySession } from './types'
+import { SessionCliControl } from './session-cli-control'
 
 const CLEAR_SETTLE_MS = 50
 const ECHO_QUIET_MS = 80
@@ -145,7 +147,7 @@ describe('PTY input coordinator', () => {
   it.each(['\r', '\x1bm'])('serializes paste and submit key %j before the next message', (key) => {
     const f = fakePty()
     const accepted = vi.fn()
-    submitCoordinatedText(f.session, 'first', accepted, undefined, key)
+    submitCoordinatedText(f.session, 'first', accepted, undefined, undefined, key)
     submitCoordinatedText(f.session, 'second')
     finishSubmission(f, 'first')
     expect(accepted).toHaveBeenCalledExactlyOnceWith(true)
@@ -155,6 +157,121 @@ describe('PTY input coordinator', () => {
     expect(f.writes.at(-1)).toBe('\r')
     clearSessionInputState(f.session)
   })
+  it('finishes its own paste when that input opens command completion', () => {
+    const f = fakePty()
+    let panel: string | undefined
+    const control = new SessionCliControl(f.session, undefined, undefined, {
+      promptWait: () => panel,
+    })
+    const result = vi.fn()
+    submitCoordinatedText(f.session, '/compact', result)
+    vi.advanceTimersByTime(CLEAR_SETTLE_MS)
+    panel = 'menu'
+    f.echo('menu')
+    vi.advanceTimersByTime(5000)
+    expect(f.pastes()).toEqual(['\x1b[200~/compact\x1b[201~'])
+    expect(f.writes.filter((data) => data === '\r')).toHaveLength(1)
+    expect(result).toHaveBeenCalledExactlyOnceWith(true)
+    control.close()
+  })
+
+  it.each(['before paste', 'after paste'])('a native permission revokes ownership %s', (point) => {
+    const f = fakePty()
+    const control = new SessionCliControl(f.session, undefined, undefined, { programStatusApp: 'test-cli' })
+    const result = vi.fn()
+    submitCoordinatedText(f.session, 'question', result)
+    if (point === 'after paste') vi.advanceTimersByTime(CLEAR_SETTLE_MS)
+    control.parser.feed('\x1b]7501;app=test-cli:state=blocked:kind=permission\x07')
+    f.echo('permission')
+    vi.advanceTimersByTime(5000)
+    expect(f.writes).not.toContain('\r')
+    if (point === 'before paste') expect(f.pastes()).toEqual([])
+    expect(result).toHaveBeenCalledExactlyOnceWith(false)
+    control.close()
+  })
+
+  it('does not acquire a foreign menu or inherit ownership from a previous send', () => {
+    const f = fakePty()
+    let panel: string | undefined
+    const control = new SessionCliControl(f.session, undefined, undefined, {
+      promptWait: () => panel,
+    })
+    const first = vi.fn()
+    submitCoordinatedText(f.session, 'first', first)
+    finishSubmission(f, 'first')
+    expect(first).toHaveBeenCalledExactlyOnceWith(true)
+    panel = 'menu'
+    const before = [...f.writes]
+    const next = vi.fn()
+    submitCoordinatedText(f.session, 'next', next)
+    vi.advanceTimersByTime(5000)
+    expect(next).toHaveBeenCalledExactlyOnceWith(false)
+    expect(f.writes).toEqual(before)
+    control.close()
+  })
+
+  it.each(['before paste', 'before Enter'])('keeps one transaction through a temporary redraw %s', (point) => {
+    const f = fakePty()
+    let free = true
+    setSessionInputGuard(f.session, () => free)
+    const result = vi.fn()
+    submitCoordinatedText(f.session, 'same question', result)
+    if (point === 'before paste') free = false
+    vi.advanceTimersByTime(CLEAR_SETTLE_MS)
+    if (point === 'before Enter') free = false
+    f.echo('same question')
+    vi.advanceTimersByTime(300)
+    expect(result).not.toHaveBeenCalled()
+    expect(f.writes).not.toContain('\r')
+    free = true
+    vi.advanceTimersByTime(50)
+    f.echo('same question')
+    vi.advanceTimersByTime(ECHO_QUIET_MS + POST_ENTER_SETTLE_MS)
+    expect(result).toHaveBeenCalledExactlyOnceWith(true)
+    expect(f.pastes()).toEqual(['\x1b[200~same question\x1b[201~'])
+    expect(f.writes.filter((data) => data === '\r')).toHaveLength(1)
+    expect(f.writes.filter((data) => data === '\x15')).toHaveLength(1)
+  })
+
+  it.each(['interrupt', 'teardown'])('cancels a pending Enter readiness wait on %s', (reason) => {
+    const f = fakePty()
+    let free = true
+    setSessionInputGuard(f.session, () => free)
+    const result = vi.fn()
+    submitCoordinatedText(f.session, 'question', result)
+    vi.advanceTimersByTime(CLEAR_SETTLE_MS)
+    free = false
+    f.echo('question')
+    vi.advanceTimersByTime(ECHO_QUIET_MS)
+    expect(result).not.toHaveBeenCalled()
+    if (reason === 'interrupt') writeInputToSession(f.session, '\x03')
+    else clearSessionInputState(f.session)
+    free = true
+    vi.advanceTimersByTime(5000)
+    expect(result).toHaveBeenCalledExactlyOnceWith(false)
+    expect(f.writes).not.toContain('\r')
+  })
+
+  it.each(['before clear', 'before paste', 'before Enter'])(
+    'rechecks the session dialog guard %s for every sender',
+    (point) => {
+      const f = fakePty()
+      let free = point !== 'before clear'
+      setSessionInputGuard(f.session, () => free)
+      const result = vi.fn()
+      submitCoordinatedText(f.session, 'question', result)
+      if (point === 'before paste') free = false
+      vi.advanceTimersByTime(CLEAR_SETTLE_MS)
+      if (point === 'before Enter') free = false
+      f.echo('question')
+      vi.advanceTimersByTime(3000)
+      expect(f.writes).not.toContain('\r')
+      expect(result).toHaveBeenCalledExactlyOnceWith(false)
+      if (point === 'before clear') expect(f.writes).toEqual([])
+      if (point === 'before paste') expect(f.pastes()).toEqual([])
+    },
+  )
+
   it.each([
     ['Esc then delayed Ctrl+U', '\x1b', 1500, '\x15', false],
     ['Esc then Ctrl+U', '\x1b', 0, '\x15', false],
@@ -379,6 +496,47 @@ describe('PTY input coordinator', () => {
     expect(f.pastes()).toEqual(['\x1b[200~first message\x1b[201~'])
     expect(run).toHaveBeenCalledTimes(1)
   })
+
+  it('keeps prepared input until the driver confirms its returned prompt is ready', async () => {
+    const f = fakePty()
+    let free = false
+    setSessionInputGuard(f.session, () => free)
+    let done!: (outcome: PreparationOutcome) => void
+    prepareAtFirstPrompt(f.session, () => new Promise((resolve) => (done = resolve)))
+    const written = vi.fn()
+    submitCoordinatedText(f.session, 'same first question', written)
+    done('done')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(f.writes).toEqual([])
+    expect(written).not.toHaveBeenCalled()
+    free = true
+    await vi.advanceTimersByTimeAsync(50)
+    finishSubmission(f, 'same first question')
+    expect(f.pastes()).toEqual(['\x1b[200~same first question\x1b[201~'])
+    expect(written).toHaveBeenCalledExactlyOnceWith(true)
+  })
+
+  it.each(['timeout', 'teardown', 'interrupt'])(
+    'does not release prepared input without a ready prompt after %s',
+    async (end) => {
+      const f = fakePty()
+      let free = false
+      setSessionInputGuard(f.session, () => free)
+      prepareAtFirstPrompt(f.session, async () => 'done')
+      const written = vi.fn()
+      submitCoordinatedText(f.session, 'held question', written)
+      writeInputToSession(f.session, 'held keys')
+      await vi.advanceTimersByTimeAsync(300)
+      if (end === 'teardown') clearSessionInputState(f.session)
+      if (end === 'interrupt') writeInputToSession(f.session, '\x03')
+      await vi.advanceTimersByTimeAsync(2000)
+      free = true
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(f.writes).toEqual(end === 'interrupt' ? ['\x03'] : [])
+      expect(written).toHaveBeenCalledExactlyOnceWith(false)
+      expect(getSessionInputSnapshot(f.session)).toMatchObject({ activeKind: null, queuedSubmissions: 0 })
+    },
+  )
 
   it('keeps the input held after Ctrl+C until the cancelled preparation settles, then prepares the next message', async () => {
     const f = fakePty()

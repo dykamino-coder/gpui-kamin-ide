@@ -71,6 +71,11 @@ export interface AgentEngineInfo {
   modes: 'session' | 'collaboration'
   /** The chat shows the level the engine reports, not the user's last pick. */
   reportsEffort: boolean
+  /** Whether a conversation exposes a terminal console. */
+  hasConsole?: boolean
+  /** Slash commands supported by this engine's chat menu. */
+  chatCommands?: readonly string[]
+  supportsUserCommands?: boolean
   consoleModeHint: string | null
   consoleWaitsForOutput: boolean
   saysNoPlanLimits: boolean
@@ -93,6 +98,9 @@ export type DescribedEngineInfo = AgentEngineInfo & {
 }
 export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
   {
+    hasConsole: true,
+    chatCommands: ['/help', '/compact', '/clear', '/model'],
+    supportsUserCommands: true,
     id: 'claude',
     name: 'Claude',
     icon: 'fa-gem',
@@ -108,6 +116,8 @@ export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
       'At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code.',
   },
   {
+    hasConsole: true,
+    chatCommands: ['/help', '/model', '/status', '/compact'],
     id: 'codex',
     name: 'ChatGPT',
     icon: 'fa-robot',
@@ -118,10 +128,13 @@ export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
     consoleModeHint: null,
     consoleWaitsForOutput: true,
     saysNoPlanLimits: true,
+
     pricing: 'openai',
     slashCommands: CODEX_CHAT_COMMANDS,
   },
   {
+    hasConsole: true,
+    chatCommands: ['/help', '/model'],
     id: 'antigravity',
     name: 'Antigravity',
     icon: 'fa-rocket',
@@ -243,8 +256,16 @@ export type WorkspacePermissionMode = 'ask' | 'acceptEdits' | 'readOnly' | 'dont
 export interface TabInfo {
   /** Policy enforced by this tab's workspace host for incoming tool calls. */
   workspacePermission?: WorkspacePermissionMode
-  claudePermissions?: { available: string[]; selected?: string; requested?: string; reason?: string }
-  codexCollaboration?: { selected: 'default' | 'plan'; available: ('default' | 'plan')[] }
+  claudePermissions?: {
+    available: string[]
+    selected?: string
+    requested?: string
+    reason?: string
+  }
+  codexCollaboration?: {
+    selected: 'default' | 'plan'
+    available: ('default' | 'plan')[]
+  }
   id: string
   cwd: string
   label: string // "#1", "#2", etc.
@@ -532,7 +553,13 @@ export interface KaminBridgeApi {
   sendInput(tabId: string, data: string): void
   /** Submit a full user message via server-side paste + quiet-window Enter gate. */
   submitText(tabId: string, text: string, submissionId?: string): void
-  submissionAction(tabId: string, id: string, action: 'cancel' | 'push' | 'interrupt' | 'steer'): void
+  submissionAction(
+    tabId: string,
+    id: string,
+    action: 'cancel' | 'push' | 'interrupt' | 'steer' | 'close-dialog' | 'dismiss',
+    dialogEpoch?: string,
+  ): void
+
   onSubmission(callback: (tabId: string, data: SubmissionUpdate) => void): () => void
   resize(tabId: string, cols: number, rows: number): void
   onOutput(callback: (tabId: string, data: string) => void): () => void
@@ -750,7 +777,6 @@ export interface KaminBridgeApi {
   ): () => void
   openExternal(url: string): Promise<void>
 
-
   // ─── Voice input (Whisper) ──────────────────────────
   whisperTranscribe(audioBase64: string, mimeType: string): Promise<{ text?: string; error?: string }>
   checkMicAccess(): Promise<string>
@@ -910,7 +936,7 @@ export interface KaminBridgeApi {
   onMcpServersChanged(callback: (servers: ExternalMcpServerInfo[]) => void): () => void
 
   // ─── Skills ─────────────────────────────────────────
-  listSkills(): Promise<{ name: string; fileName: string; description: string; path: string }[]>
+  listSkills(tabId?: string): Promise<{ name: string; fileName: string; description: string; path: string }[]>
   listAgents(): Promise<
     Array<{
       name: string
@@ -1065,7 +1091,6 @@ export interface KaminBridgeApi {
   // ─── Session activity (OSC spinner) ──────────────────────
   onSessionActivity(callback: (tabId: string, data: { rawTitle: string; isWorking: boolean }) => void): () => void
 
-
   // ─── FilePanel terminal (PTY) ────────────────────────
   shellsList(): Promise<
     Array<{
@@ -1135,12 +1160,42 @@ export interface KaminBridgeApi {
   invoke(channel: string, ...args: unknown[]): Promise<unknown>
 }
 
+/** Immutable owner and ordered attachment manifest accepted with a submission. */
+export interface SubmissionContext {
+  owner: { scope: string; tabId: string; generation: number }
+  attachments: Array<{
+    id: string
+    path: string
+    name?: string
+    ownership: 'managed' | 'user'
+  }>
+}
+export interface SubmissionRestore extends SubmissionContext {
+  operationId: string
+  submissionId: string
+  text: string
+}
 
 export interface SubmissionUpdate {
+  /** Stable rejected-send restoration operation; the host commits it atomically. */
+  restore?: SubmissionRestore
+  /** Addressed action refusal; never changes the delivery outcome. */
+  actionRejected?: boolean
+  localResponseTitle?: string
+  /** Local CLI output, without a model turn or terminal panel. */
+  localResponse?: string
+  localResponseKind?: 'session-help'
+  localResponseEngine?: string
+  /** Dismiss acknowledged that a replacement CLI has no such receipt. */
+  receiptMissing?: boolean
+  /** Explicit close is valid only for this observed dialog epoch. */
+  dialogEpoch?: string
   /** Local transport refused this prompt before sending it; restore its draft. */
   rejected?: boolean
   /** Repeated state on attach or duplicate send; never restores a draft. */
   snapshot?: boolean
+  committed?: boolean
+
   id: string
   text?: string
   state?: 'queued' | 'sending' | 'native' | 'read' | 'cancelled' | 'uncertain' | 'fallback'

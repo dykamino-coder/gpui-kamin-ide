@@ -1,0 +1,147 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { CliSubmissions, type SubmissionTransport } from './cli-submissions'
+import { closeTerminalCommands, driverSettles, settleTerminalCommand } from './terminal-command-receipts'
+import type { PtySession } from './types'
+import type { JsonlEntry } from '../../shared/jsonl-types'
+
+vi.mock('./session-input-coordinator', () => ({
+  getSessionInputSnapshot: () => ({ rawInputDirty: false, activeKind: null, queuedSubmissions: 0 }),
+  isTerminalResponseInput: () => false,
+  sessionInputPanelOpen: () => false,
+  sessionInputAllowed: () => true,
+  submitCoordinatedText: vi.fn(),
+}))
+vi.mock('./session-io', () => ({ sendToClient: (ws: any, frame: any) => ws.send(frame) }))
+
+function fixture() {
+  vi.useFakeTimers()
+  const frames: any[] = []
+  const session = { id: 's', state: 'running', ws: { send: (f: any) => frames.push(f) } } as unknown as PtySession
+  const mod: SubmissionTransport = {
+    healthy: () => true,
+    submit: vi.fn(() => true),
+    arm: vi.fn(() => true),
+    withdrawSubmission: vi.fn(() => false),
+    holdsWhileBusy: true,
+  }
+  const queue = new CliSubmissions(
+    session,
+    mod,
+    () => false,
+    () => false,
+  )
+  return { queue, session, mod, frames }
+}
+
+function prompt(text: string, uuid: string): JsonlEntry {
+  return {
+    type: 'user',
+    uuid,
+    timestamp: new Date().toISOString(),
+    message: { role: 'user', content: text },
+  } as JsonlEntry
+}
+
+afterEach(() => {
+  vi.clearAllTimers()
+  vi.useRealTimers()
+})
+
+describe('submission ownership across lifecycle boundaries', () => {
+  it('keeps an uncertain outcome final and consumes its late row before a repeated text', () => {
+    const f = fixture()
+    f.queue.submit('a', 'same question')
+    const [, fallback, , accepted, dropped] = vi.mocked(f.mod.submit).mock.calls[0]!
+    f.queue.uncertain()
+    f.queue.submit('b', 'same question')
+    const before = f.frames.length
+    accepted?.()
+    fallback()
+    dropped?.()
+    f.queue.transcript([prompt('same question', 'late-a')])
+    expect(f.frames.slice(before)).toEqual([])
+    f.queue.transcript([prompt('same question', 'stored-b')])
+    expect(f.frames.at(-1)).toMatchObject({ id: 'b', state: 'read', uuid: 'stored-b' })
+    f.queue.submit('a', 'same question')
+    expect(f.frames.at(-1)).toMatchObject({ id: 'a', state: 'uncertain' })
+    expect(f.frames.at(-1)).not.toHaveProperty('uuid', 'late-a')
+    expect(f.mod.submit).toHaveBeenCalledTimes(2)
+  })
+
+  it('includes a local command awaiting completion in pending and returns it on engine switch', () => {
+    const f = fixture()
+    driverSettles(f.session)
+    f.mod.submit = vi.fn((_text, _fallback, _id, accepted) => {
+      accepted?.()
+      return true
+    })
+    f.queue.submit('command', '/compact')
+    expect(f.queue.pending()).toBe(true)
+    const before = f.frames.length
+    expect(f.queue.retire()).toMatchObject({ moved: [], returned: [{ id: 'command', text: '/compact' }] })
+    closeTerminalCommands(f.session)
+    expect(settleTerminalCommand(f.session, 'compact', '')).toBe(false)
+    expect(f.frames.slice(before)).toEqual([])
+  })
+
+  it('preserves an uncertain outcome across repeated session closure', () => {
+    const f = fixture()
+    f.queue.submit('a', 'question')
+    f.queue.uncertain()
+    const before = f.frames.length
+    f.queue.close()
+    f.queue.close()
+    expect(f.frames.slice(before)).toEqual([])
+    expect(f.queue.pending()).toBe(false)
+  })
+
+  it('only reports not-sent on close when the transport proves withdrawal', () => {
+    const f = fixture()
+    f.mod.withdrawSubmission = vi.fn(() => true)
+    f.queue.submit('a', 'unclaimed question')
+    f.queue.close()
+    expect(f.mod.withdrawSubmission).toHaveBeenCalledWith('a')
+    expect(f.frames.at(-1)).toMatchObject({ id: 'a', state: 'cancelled', rejected: true })
+  })
+
+  it('replays a command to a replacement client without transferring ownership or resending its ID', () => {
+    const f = fixture()
+    driverSettles(f.session)
+    f.mod.submit = vi.fn((_text, _fallback, _id, accepted) => {
+      accepted?.()
+      return true
+    })
+    f.queue.submit('command', '/compact')
+    const second: any[] = []
+    f.session.ws = { send: (frame: any) => second.push(frame) } as unknown as PtySession['ws']
+    f.queue.replay()
+    f.queue.submit('command', '/compact')
+    expect(second).toHaveLength(2)
+    expect(second.every((frame) => frame.id === 'command' && !frame.committed)).toBe(true)
+    expect(settleTerminalCommand(f.session, 'compact', '')).toBe(true)
+    expect(second.at(-1)).toMatchObject({ id: 'command', committed: true })
+    f.queue.submit('command', '/compact')
+    expect(second.at(-1)).toMatchObject({ id: 'command', committed: true })
+    expect(f.mod.submit).toHaveBeenCalledTimes(1)
+    expect(f.queue.pending()).toBe(false)
+  })
+
+  it('does not evict an unresolved late-row tombstone to admit another delivery', () => {
+    const f = fixture()
+    for (let i = 0; i < 256; i++) {
+      f.queue.submit(`id-${i}`, `question ${i}`)
+      f.queue.uncertain()
+    }
+    expect(f.queue.submit('overflow', 'another question')).toBe(true)
+    expect(f.frames.at(-1)).toMatchObject({
+      id: 'overflow',
+      rejected: true,
+      warning: expect.stringContaining('receipts'),
+    })
+    expect(f.queue.ids()).toHaveLength(256)
+    expect(f.mod.submit).toHaveBeenCalledTimes(256)
+    f.queue.transcript([prompt('question 0', 'late-zero')])
+    f.queue.submit('after-row', 'a later question')
+    expect(f.mod.submit).toHaveBeenCalledTimes(257)
+  })
+})

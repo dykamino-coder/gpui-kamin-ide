@@ -1,1 +1,1 @@
-export { SLASH_COMMANDS, type SlashCommand } from '../../../../server/src/shared/claude-chat-commands'
+export { SLASH_COMMANDS, type SlashCommand } from '../../../shared/session-commands'

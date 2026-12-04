@@ -74,6 +74,11 @@ export interface AgentEngineInfo {
   modes: 'session' | 'collaboration'
   /** The chat shows the level the engine reports, not the user's last pick. */
   reportsEffort: boolean
+  /** Whether a conversation exposes a terminal console. */
+  hasConsole?: boolean
+  /** Slash commands supported by this engine's chat menu. */
+  chatCommands?: readonly string[]
+  supportsUserCommands?: boolean
   consoleModeHint: string | null
   consoleWaitsForOutput: boolean
   saysNoPlanLimits: boolean
@@ -96,6 +101,9 @@ export type DescribedEngineInfo = AgentEngineInfo & {
 }
 export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
   {
+    hasConsole: true,
+    chatCommands: ['/help', '/compact', '/clear', '/model'],
+    supportsUserCommands: true,
     id: 'claude',
     name: 'Claude',
     icon: 'fa-gem',
@@ -111,6 +119,8 @@ export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
       'At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code.',
   },
   {
+    hasConsole: true,
+    chatCommands: ['/help', '/model', '/status', '/compact'],
     id: 'codex',
     name: 'ChatGPT',
     icon: 'fa-robot',
@@ -125,6 +135,8 @@ export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
     pricing: 'openai',
   },
   {
+    hasConsole: true,
+    chatCommands: ['/help', '/model'],
     id: 'antigravity',
     name: 'Antigravity',
     icon: 'fa-rocket',
@@ -576,7 +588,13 @@ export interface KaminBridgeApi {
   warmSession(tabId: string): void
   /** Submit a full user message via server-side paste + quiet-window Enter gate. */
   submitText(tabId: string, text: string, submissionId?: string): void
-  submissionAction(tabId: string, id: string, action: 'cancel' | 'push' | 'interrupt' | 'steer'): void
+  submissionAction(
+    tabId: string,
+    id: string,
+    action: 'cancel' | 'push' | 'interrupt' | 'steer' | 'close-dialog' | 'dismiss',
+    dialogEpoch?: string,
+  ): void
+
   onSubmission(callback: (tabId: string, data: SubmissionUpdate) => void): () => void
   resize(tabId: string, cols: number, rows: number): void
   onOutput(callback: (tabId: string, data: string) => void): () => void
@@ -997,7 +1015,7 @@ export interface KaminBridgeApi {
   onMcpServersChanged(callback: (servers: ExternalMcpServerInfo[]) => void): () => void
 
   // ─── Skills ─────────────────────────────────────────
-  listSkills(): Promise<{ name: string; fileName: string; description: string; path: string }[]>
+  listSkills(tabId?: string): Promise<{ name: string; fileName: string; description: string; path: string }[]>
   listAgents(): Promise<
     Array<{
       name: string

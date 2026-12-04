@@ -25,6 +25,8 @@ interface QueuedSubmission {
   prepare?: PrepareSubmission
   /** A driver's native immediate-submit key; normal messages use Enter. */
   submitKey?: string
+  /** Recheck the driver's screen immediately before each owned PTY write. */
+  guard?: () => boolean
 }
 
 /** Drops queued messages, telling each sender it was not sent. */
@@ -33,6 +35,8 @@ function dropQueue(state: SessionInputState): void {
 }
 
 interface ActiveSubmission extends QueuedSubmission {
+  /** Only this transaction may finish the composer it has already pasted into. */
+  ownsComposer: boolean
   clearTimer: ReturnType<typeof setTimeout> | null
   quietTimer: ReturnType<typeof setTimeout> | null
   hardTimer: ReturnType<typeof setTimeout> | null
@@ -120,6 +124,25 @@ export function reconcileSessionInputSurface(session: PtySession, surface: Input
     state.rawEscapeNavigating = false
   }
   if (surface.kind === 'panel' || surface.kind === 'busy') setSessionPromptReady(session, false)
+}
+
+export interface SessionInputContext {
+  ownsComposer: boolean
+}
+
+const sessionInputGuards = new WeakMap<PtySession, (context: SessionInputContext) => boolean>()
+
+/** The driver's latest input state, checked at every owned write, including
+ * transports which do not supply a per-submission guard. */
+export function setSessionInputGuard(session: PtySession, guard: (context: SessionInputContext) => boolean): void {
+  sessionInputGuards.set(session, guard)
+}
+
+export function sessionInputAllowed(
+  session: PtySession,
+  context: SessionInputContext = { ownsComposer: false },
+): boolean {
+  return sessionInputGuards.get(session)?.(context) !== false
 }
 
 function inputState(session: PtySession): SessionInputState {
@@ -372,6 +395,32 @@ function finishSubmission(
   else schedulePendingMaintenance(session, state, 'queue-drained')
 }
 
+/** A redraw can temporarily revoke readiness after clear/paste. Keep ownership
+ * of this transaction while it settles instead of pasting the same send again.
+ * Persistent blocks still refuse the write, and cancellation clears the timer. */
+function whenInputAllowed(
+  session: PtySession,
+  state: SessionInputState,
+  active: ActiveSubmission,
+  write: () => void,
+): void {
+  const deadline = Date.now() + INPUT_HARD_MAX_MS
+  const check = () => {
+    active.clearTimer = null
+    if (state.active !== active) return
+    if (session.state !== 'running') {
+      finishSubmission(session, state, active, false)
+    } else if (sessionInputAllowed(session, active) && active.guard?.() !== false) {
+      write()
+    } else if (Date.now() >= deadline) {
+      finishSubmission(session, state, active, false)
+    } else {
+      active.clearTimer = setTimeout(check, INPUT_CLEAR_SETTLE_MS)
+    }
+  }
+  check()
+}
+
 function startSubmission(session: PtySession, state: SessionInputState, queued: QueuedSubmission): void {
   if (session.state !== 'running') return
   // A native picker owns all input, including semantic sends. Busy composers
@@ -406,6 +455,7 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
   const boundary = surface && { ...surface }
   const active: ActiveSubmission = {
     ...queued,
+    ownsComposer: false,
     clearTimer: null,
     quietTimer: null,
     hardTimer: null,
@@ -423,6 +473,10 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
 
   // Clear, paste and Enter are coordinator-owned. No raw or programmatic input
   // can interleave while this transaction is active.
+  if (!sessionInputAllowed(session) || active.guard?.() === false) {
+    finishSubmission(session, state, active, false)
+    return
+  }
   try {
     session.pty.write('\x15')
   } catch {
@@ -432,71 +486,74 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
 
   active.clearTimer = setTimeout(() => {
     active.clearTimer = null
-    if (state.active !== active || session.state !== 'running') {
-      finishSubmission(session, state, active, false)
-      return
-    }
-
-    const body = queued.text.replace(/\r\n?/g, '\n')
-    const fireEnter = () => {
-      if (active.fired || state.active !== active) return
-      disposeActiveTimers(active)
-      let submitted = false
-      if (session.state === 'running') {
-        try {
-          session.pty.write(active.submitKey ?? '\r')
-          active.fired = true
-          state.promptReady = false
-          submitted = true
-          const written = active.written
-          active.written = undefined
-          if (boundary) written?.(true, boundary)
-          else written?.(true)
-          if (active.kind === 'maintenance' && active.maintenanceKey) {
-            const pending = state.pendingMaintenance.get(active.maintenanceKey)
-            // Enter, rather than a timer or cancellation, commits this revision.
-            if (pending && pending.revision === active.maintenanceRevision) {
-              state.pendingMaintenance.delete(active.maintenanceKey)
-              pending.submitted?.()
-              retireMaintenance(session, state, pending)
+    whenInputAllowed(session, state, active, () => {
+      const body = queued.text.replace(/\r\n?/g, '\n')
+      const fireEnter = () => {
+        if (active.fired || state.active !== active) return
+        disposeActiveTimers(active)
+        whenInputAllowed(session, state, active, () => {
+          let submitted = false
+          if (session.state === 'running' && sessionInputAllowed(session, active) && active.guard?.() !== false) {
+            try {
+              session.pty.write(active.submitKey ?? '\r')
+              active.fired = true
+              state.promptReady = false
+              submitted = true
+              const written = active.written
+              active.written = undefined
+              if (boundary) written?.(true, boundary)
+              else written?.(true)
+              if (active.kind === 'maintenance' && active.maintenanceKey) {
+                const pending = state.pendingMaintenance.get(active.maintenanceKey)
+                // Enter, rather than a timer or cancellation, commits this revision.
+                if (pending && pending.revision === active.maintenanceRevision) {
+                  state.pendingMaintenance.delete(active.maintenanceKey)
+                  pending.submitted?.()
+                  retireMaintenance(session, state, pending)
+                }
+              }
+              if (active.kind === 'maintenance') {
+                recordSkillsMaintenance(
+                  active.telemetry,
+                  session.id,
+                  'enter-written',
+                  active.maintenanceRevision!,
+                  active.queuedAt!,
+                  { reason: active.submitReason },
+                )
+              }
+            } catch {
+              /* PTY exited between state check and write */
             }
           }
-          if (active.kind === 'maintenance') {
-            recordSkillsMaintenance(
-              active.telemetry,
-              session.id,
-              'enter-written',
-              active.maintenanceRevision!,
-              active.queuedAt!,
-              { reason: active.submitReason },
+          if (!submitted) finishSubmission(session, state, active, false)
+          else {
+            // Starting another Ctrl+U in the same tick can clear the command before
+            // Ink consumes Enter, so retain the transaction for one short settle.
+            active.postEnterTimer = setTimeout(
+              () => finishSubmission(session, state, active, true),
+              INPUT_POST_ENTER_SETTLE_MS,
             )
           }
-        } catch {
-          /* PTY exited between state check and write */
-        }
+        })
       }
-      if (!submitted) finishSubmission(session, state, active, false)
-      else {
-        // Starting another Ctrl+U in the same tick can clear the command before
-        // Ink consumes Enter, so retain the transaction for one short settle.
-        active.postEnterTimer = setTimeout(
-          () => finishSubmission(session, state, active, true),
-          INPUT_POST_ENTER_SETTLE_MS,
-        )
-      }
-    }
 
-    active.outputSubscription = session.pty.onData(() => {
-      if (active.fired || state.active !== active) return
-      if (active.quietTimer) clearTimeout(active.quietTimer)
-      active.quietTimer = setTimeout(fireEnter, INPUT_ECHO_QUIET_MS)
+      active.outputSubscription = session.pty.onData(() => {
+        if (active.fired || state.active !== active) return
+        if (active.quietTimer) clearTimeout(active.quietTimer)
+        active.quietTimer = setTimeout(fireEnter, INPUT_ECHO_QUIET_MS)
+      })
+      active.hardTimer = setTimeout(fireEnter, INPUT_HARD_MAX_MS)
+      try {
+        // Autocomplete caused by our paste belongs to this transaction. It may
+        // finish that input, but the driver's authoritative dialog guard still
+        // runs before Enter. Ownership never carries over to another send.
+        active.ownsComposer = true
+        session.pty.write(`\x1b[200~${body}\x1b[201~`)
+      } catch {
+        finishSubmission(session, state, active, false)
+      }
     })
-    active.hardTimer = setTimeout(fireEnter, INPUT_HARD_MAX_MS)
-    try {
-      session.pty.write(`\x1b[200~${body}\x1b[201~`)
-    } catch {
-      finishSubmission(session, state, active, false)
-    }
   }, INPUT_CLEAR_SETTLE_MS)
 }
 
@@ -538,12 +595,13 @@ export function submitCoordinatedText(
   text: string,
   written?: (sent: boolean, boundary?: InputSurface) => void,
   prepare?: PrepareSubmission,
+  guard?: () => boolean,
   submitKey?: string,
 ): void {
   if (session.state !== 'running') return written?.(false)
   const state = inputState(session)
   cancelMaintenanceTimer(state)
-  const queued: QueuedSubmission = { kind: 'user', text, written, prepare, submitKey }
+  const queued: QueuedSubmission = { kind: 'user', text, written, prepare, guard, submitKey }
   // A running PTY is not necessarily a CLI that can consume bracketed paste.
   // After its first prompt, retain native mid-turn queuing even while busy.
   if (!state.promptObserved || state.active || state.preparation) {
@@ -578,6 +636,7 @@ function startPreparation(session: PtySession, state: SessionInputState): void {
   cancelMaintenanceTimer(state)
   const active: ActiveSubmission = {
     kind: 'preparation',
+    ownsComposer: false,
     text: '',
     clearTimer: null,
     quietTimer: null,
@@ -614,7 +673,23 @@ function startPreparation(session: PtySession, state: SessionInputState): void {
         for (const data of state.bufferedRawInput.splice(0)) writeRawNow(session, state, data)
         return
       }
-      finishSubmission(session, state, active, false)
+      // A returned prompt may still be settling according to the driver's
+      // guard. Keep the held input until both contracts agree, rather than
+      // immediately rejecting the first message or flushing keys into a panel.
+      const deadline = Date.now() + INPUT_HARD_MAX_MS
+      const release = () => {
+        if (state.active !== active) return
+        if (outcome === 'done' && session.state === 'running' && !sessionInputAllowed(session)) {
+          if (Date.now() < deadline) {
+            active.clearTimer = setTimeout(release, INPUT_CLEAR_SETTLE_MS)
+            return
+          }
+          dropQueue(state)
+          state.bufferedRawInput = []
+        }
+        finishSubmission(session, state, active, false)
+      }
+      release()
     })
 }
 
@@ -731,6 +806,7 @@ export function getSessionInputSnapshot(session: PtySession): {
 
 export function clearSessionInputState(session: PtySession): void {
   inputSurfaces.delete(session)
+  sessionInputGuards.delete(session)
   const state = sessionInputStates.get(session)
   if (!state) return
   cancelMaintenanceTimer(state)

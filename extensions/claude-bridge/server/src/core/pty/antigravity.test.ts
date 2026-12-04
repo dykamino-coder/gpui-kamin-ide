@@ -79,10 +79,13 @@ beforeEach(() => {
 })
 afterEach(async () => {
   vi.restoreAllMocks()
-  const core = await import('./session-core')
+  // Pure transcript/quota tests have no runtime sessions to remove. Avoid
+  // importing the entire server in their teardown (and charging its cold
+  // transform time to the cleanup hook).
+  const core = sessions.length ? await import('./session-core') : null
   for (const session of sessions.splice(0)) {
     session.outputDebounce?.dispose()
-    core.sessions.delete(session.id)
+    core!.sessions.delete(session.id)
     if (session.state !== 'exited') {
       const exit = new Promise<void>((resolve) => session.pty.onExit(() => resolve()))
       session.pty.kill()

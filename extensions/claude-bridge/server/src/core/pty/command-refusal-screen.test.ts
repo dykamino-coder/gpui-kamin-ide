@@ -2,25 +2,24 @@ import { describe, expect, it, vi } from 'vitest'
 import { CommandRefusalScreen } from './command-refusal-screen'
 
 describe('command refusal screen', () => {
-  it.each(['Nothing to compact yet.', '> Nothing to compact yet.'])(
-    'recognizes native refusal form %s',
-    async (text) => {
+  it.each(['>', '›', '❯'])(
+    'recognizes a refusal in the prompt line (%s) without claiming the next command',
+    async (marker) => {
       const refused = vi.fn()
-      const screen = new CommandRefusalScreen(
-        /^\s*(?:>\s*)?Nothing\s+to\s+compact\s+yet\.?\s*$/,
-        refused,
-        '? for shortcuts',
-      )
+      const screen = new CommandRefusalScreen('Nothing to compact yet', refused, 'for shortcuts')
       try {
-        screen.delivered('native')
-        screen.output(`${text}\r\n? for shortcuts`)
-        await expect.poll(() => refused.mock.calls).toEqual([['native']])
+        screen.delivered('compact-id')
+        screen.output(`${marker} Nothing to compact yet.\r\n? for shortcuts`)
+        await expect.poll(() => refused.mock.calls, { timeout: 300 }).toEqual([['compact-id']])
+        screen.delivered('next-id')
+        screen.output(`\x1b[2J\x1b[H${marker} Nothing to compact yet.\r\n? for shortcuts`)
+        await new Promise((resolve) => setTimeout(resolve, 30))
+        expect(refused.mock.calls).toEqual([['compact-id']])
       } finally {
         screen.dispose()
       }
     },
   )
-
   it('recognizes a fresh toast at the same screen position after disappearance', async () => {
     const refused = vi.fn()
     const screen = new CommandRefusalScreen('Nothing to compact yet', refused, 'agy> ')

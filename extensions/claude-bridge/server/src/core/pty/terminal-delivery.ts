@@ -11,7 +11,7 @@
 // during a turn; both paths serialize the paste and avoid CLI dialogs.
 import type { PtySession } from './types'
 import type { SubmissionTransport } from './cli-submissions'
-import { submitCoordinatedText } from './session-input-coordinator'
+import { submitCoordinatedText, sessionInputAllowed } from './session-input-coordinator'
 
 export function terminalDelivery(
   session: PtySession,
@@ -25,14 +25,25 @@ export function terminalDelivery(
       ? {
           steerWait: steering.wait,
           steer(text: string, accepted: () => void, dropped: () => void) {
-            submitCoordinatedText(session, text, (sent) => (sent ? accepted() : dropped()), undefined, steering.key)
+            submitCoordinatedText(
+              session,
+              text,
+              (sent) => (sent ? accepted() : dropped()),
+              undefined,
+              undefined,
+              steering.key,
+            )
             return true
           },
         }
       : {}),
     healthy: () => session.state === 'running',
-    submit(text, _fallback, _id, accepted, dropped) {
-      submitCoordinatedText(session, text, (sent, boundary) => (sent ? accepted?.(boundary) : dropped?.()))
+    submit(text, _fallback, _id, accepted, dropped, _userText, deferred) {
+      submitCoordinatedText(session, text, (sent, boundary) => {
+        if (sent) accepted?.(boundary)
+        else if (!sessionInputAllowed(session)) deferred?.()
+        else dropped?.()
+      })
       return true
     },
     // Ordinary messages wait in Bridge; only explicit steering can bypass it.

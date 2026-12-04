@@ -1,7 +1,36 @@
 import { withoutBridgeContext } from './bridge-context.js'
 
+/** Immutable owner and ordered attachment manifest accepted with a submission. */
+export interface SubmissionContext {
+  owner: { scope: string; tabId: string; generation: number }
+  attachments: Array<{
+    id: string
+    path: string
+    name?: string
+    ownership: 'managed' | 'user'
+  }>
+}
+export interface SubmissionRestore extends SubmissionContext {
+  operationId: string
+  submissionId: string
+  text: string
+}
+
 export interface SubmissionUpdate {
-  /** The transport or CLI refused this prompt. */
+  /** Stable rejected-send restoration operation; the host commits it atomically. */
+  restore?: SubmissionRestore
+  /** Local CLI output, without a model turn or terminal panel. */
+  actionRejected?: boolean
+  localResponse?: string
+  localResponseKind?: 'session-help'
+  localResponseEngine?: string
+  /** Dismiss acknowledged that a replacement CLI has no such receipt. */
+  receiptMissing?: boolean
+  localResponseTitle?: string
+  /** Explicit close is valid only for this observed dialog epoch. */
+  dialogEpoch?: string
+  /** Local transport refused this prompt before sending it; restore its draft. */
+
   rejected?: boolean
   /** Historical state on reconnect/repeated submit; never restores a draft. */
   snapshot?: boolean
@@ -9,7 +38,12 @@ export interface SubmissionUpdate {
    *  the CLI complete a terminal command. Survives eviction from replay windows. */
   committed?: boolean
   /** Browser host сохраняет курсор legacy queue независимо от страниц. */
-  fallbackQueue?: { afterOrd: number; enqueuedAt: number; consumed?: boolean; dismissed?: boolean }
+  fallbackQueue?: {
+    afterOrd: number
+    enqueuedAt: number
+    consumed?: boolean
+    dismissed?: boolean
+  }
   id: string
   text?: string
   state?: 'queued' | 'sending' | 'native' | 'read' | 'cancelled' | 'uncertain' | 'fallback'
@@ -28,10 +62,17 @@ export interface SubmissionUpdate {
 }
 
 // Поздний receipt не должен возвращать очередь после Escape или принятого JSONL.
-export function mergeFallbackQueue(previous: SubmissionUpdate['fallbackQueue'], update: SubmissionUpdate['fallbackQueue']): SubmissionUpdate['fallbackQueue'] {
+export function mergeFallbackQueue(
+  previous: SubmissionUpdate['fallbackQueue'],
+  update: SubmissionUpdate['fallbackQueue'],
+): SubmissionUpdate['fallbackQueue'] {
   if (!previous) return update
-  return { ...previous, ...update, ...(previous.consumed ? { consumed: true } : {}),
-    ...(previous.dismissed ? { dismissed: true } : {}) }
+  return {
+    ...previous,
+    ...update,
+    ...(previous.consumed ? { consumed: true } : {}),
+    ...(previous.dismissed ? { dismissed: true } : {}),
+  }
 }
 
 export interface LocalQueueItem {
@@ -71,9 +112,13 @@ function norm(text: string): string {
 }
 
 function hasOwnText(content: string): boolean {
-  return content.split('\n')
-    .filter(line => !/^(?:\/|[A-Za-z]:\\).*\.(?:png|jpg|jpeg|gif|webp|svg|pdf)$/i.test(line.trim()))
-    .join(' ').trim().length >= 8
+  return (
+    content
+      .split('\n')
+      .filter((line) => !/^(?:\/|[A-Za-z]:\\).*\.(?:png|jpg|jpeg|gif|webp|svg|pdf)$/i.test(line.trim()))
+      .join(' ')
+      .trim().length >= 8
+  )
 }
 
 /** `/name args` as typed: the CLI reads only the first line as the command. */
@@ -92,14 +137,23 @@ function recordedCommand(text: string): string | undefined {
 /** Output of a local command: it follows the command, it never is one. */
 const COMMAND_OUTPUT = /^\s*<local-command-(?:stdout|stderr|caveat)>/i
 
-type QueueRow = { entry: QueueEntry; text: string; ord: number; ts: number; kind: 'user' | 'command' | 'queued'; command?: string }
+type QueueRow = {
+  entry: QueueEntry
+  text: string
+  ord: number
+  ts: number
+  kind: 'user' | 'command' | 'queued'
+  command?: string
+}
 
 /** Один matcher для desktop queue и headless host; системные notices и
  * tool_result не подтверждают отправку. Одна строка принимает только один item.
  * A slash command is confirmed only by a row recording that same command, never
  * by position: an empty command-output row cannot acknowledge an arbitrary item. */
 export function matchSubmissionQueue(
-  items: readonly LocalQueueItem[], entries: readonly QueueEntry[], consumed: ReadonlySet<string> = new Set(),
+  items: readonly LocalQueueItem[],
+  entries: readonly QueueEntry[],
+  consumed: ReadonlySet<string> = new Set(),
 ): Array<{ item: LocalQueueItem; entry: QueueEntry }> {
   const rows: QueueRow[] = []
   const seen = new Set<string>()
@@ -109,19 +163,46 @@ export function matchSubmissionQueue(
     if (identity) seen.add(identity)
     const ord = entry._ord ?? Number.MAX_SAFE_INTEGER
     const ts = entry.timestamp ? Date.parse(entry.timestamp) : NaN
-    if (entry.type === 'attachment' && entry.attachment?.type === 'queued_command' && typeof entry.attachment.prompt === 'string') {
-      rows.push({ entry, text: norm(entry.attachment.prompt), ord, ts, kind: 'queued' })
+    if (
+      entry.type === 'attachment' &&
+      entry.attachment?.type === 'queued_command' &&
+      typeof entry.attachment.prompt === 'string'
+    ) {
+      rows.push({
+        entry,
+        text: norm(entry.attachment.prompt),
+        ord,
+        ts,
+        kind: 'queued',
+      })
     } else if (entry.type === 'system' && typeof entry.content === 'string' && /<command-name>/i.test(entry.content)) {
-      rows.push({ entry, text: norm(entry.content), ord, ts, kind: 'command', command: recordedCommand(entry.content) })
+      rows.push({
+        entry,
+        text: norm(entry.content),
+        ord,
+        ts,
+        kind: 'command',
+        command: recordedCommand(entry.content),
+      })
     } else if (entry.type === 'user' && !entry.isMeta) {
       const content = entry.message?.content
-      const blocks = Array.isArray(content) ? content.filter(block => block?.type === 'text' && typeof block.text === 'string') : []
-      const text = typeof content === 'string' ? content : blocks.length ? blocks.map(block => block.text).join('\n') : undefined
+      const blocks = Array.isArray(content)
+        ? content.filter((block) => block?.type === 'text' && typeof block.text === 'string')
+        : []
+      const text =
+        typeof content === 'string' ? content : blocks.length ? blocks.map((block) => block.text).join('\n') : undefined
       if (text === undefined || COMMAND_OUTPUT.test(text)) continue
       const command = recordedCommand(text)
       // A first turn after an engine switch stores the hidden history after
       // the user's text; items carry only what the user wrote.
-      rows.push({ entry, text: norm(withoutBridgeContext(text)), ord, ts, kind: command ? 'command' : 'user', ...(command ? { command } : {}) })
+      rows.push({
+        entry,
+        text: norm(withoutBridgeContext(text)),
+        ord,
+        ts,
+        kind: command ? 'command' : 'user',
+        ...(command ? { command } : {}),
+      })
     }
   }
   const matches: Array<{ item: LocalQueueItem; entry: QueueEntry }> = []
@@ -131,16 +212,26 @@ export function matchSubmissionQueue(
     const command = typedCommand(item.content)
     // Rows written before the server accepted the item (its own clock) cannot
     // confirm it; a 2 s margin covers the CLI and server rounding the same instant.
-    const after = (row: { ord: number; ts: number }): boolean => row.ord > item.afterOrd &&
+    const after = (row: { ord: number; ts: number }): boolean =>
+      row.ord > item.afterOrd &&
       !(item.notBefore !== undefined && Number.isFinite(row.ts) && row.ts < item.notBefore - 2000)
-    let index = command !== undefined
-      ? rows.findIndex((row, i) => i >= cursor && after(row) && (row.command === command || (row.kind === 'user' && row.text === text)))
-      : rows.findIndex((row, i) => i >= cursor && after(row) && (
-        row.text === text || (text.length >= 20 && row.text.includes(text.slice(0, 40))) ||
-        (row.text.length >= 20 && text.includes(row.text.slice(0, 40)))
-      ))
+    let index =
+      command !== undefined
+        ? rows.findIndex(
+            (row, i) =>
+              i >= cursor && after(row) && (row.command === command || (row.kind === 'user' && row.text === text)),
+          )
+        : rows.findIndex(
+            (row, i) =>
+              i >= cursor &&
+              after(row) &&
+              (row.text === text ||
+                (text.length >= 20 && row.text.includes(text.slice(0, 40))) ||
+                (row.text.length >= 20 && text.includes(row.text.slice(0, 40)))),
+          )
     // CLI переписывает image-only prompt; только для него допустим FIFO.
-    if (index < 0 && command === undefined && !hasOwnText(item.content)) index = rows.findIndex((row, i) => i >= cursor && row.kind !== 'command' && after(row))
+    if (index < 0 && command === undefined && !hasOwnText(item.content))
+      index = rows.findIndex((row, i) => i >= cursor && row.kind !== 'command' && after(row))
     if (index >= 0) {
       matches.push({ item, entry: rows[index]!.entry })
       cursor = index + 1
@@ -158,7 +249,8 @@ export function matchSubmissionQueue(
 
 const SERVER_OWNED = new Set<SubmissionUpdate['state']>(['queued', 'sending', 'native'])
 
-export const LOST_RECEIPT_WARNING = 'Bridge server no longer tracks this message after a restart. Check the transcript before resending.'
+export const LOST_RECEIPT_WARNING =
+  'Bridge server no longer tracks this message after a restart. Check the transcript before resending.'
 
 /** Unconfirmed without a stored UUID: only the transcript can still settle it.
  *  Receipts the server still tracks wait for their read UUID instead. */
@@ -179,17 +271,23 @@ export function matchReceiptsToTranscript(
   entries: readonly QueueEntry[],
   consumed: ReadonlySet<string>,
 ): Array<{ id: string; entry: QueueEntry }> {
-  const items = receipts.filter(unresolvedReceipt).map(receipt => ({
-    id: receipt.id, content: receipt.text!, enqueuedAt: 0, afterOrd: receipt.afterOrd,
+  const items = receipts.filter(unresolvedReceipt).map((receipt) => ({
+    id: receipt.id,
+    content: receipt.text!,
+    enqueuedAt: 0,
+    afterOrd: receipt.afterOrd,
     ...(receipt.createdAt !== undefined ? { notBefore: receipt.createdAt } : {}),
   }))
   // Untagged live rows carry no position, so without the server time only a
   // positioned row can be proven newer than the receipt.
-  const timed = items.filter(item => item.notBefore !== undefined)
-  const untimed = items.filter(item => item.notBefore === undefined)
+  const timed = items.filter((item) => item.notBefore !== undefined)
+  const untimed = items.filter((item) => item.notBefore === undefined)
   const used = new Set(consumed)
   const out: Array<{ id: string; entry: QueueEntry }> = []
-  for (const [group, rows] of [[timed, entries], [untimed, entries.filter(row => typeof row._ord === 'number')]] as const) {
+  for (const [group, rows] of [
+    [timed, entries],
+    [untimed, entries.filter((row) => typeof row._ord === 'number')],
+  ] as const) {
     for (const { item, entry } of matchSubmissionQueue(group, rows, used)) {
       const key = queueRowIdentity(entry)
       if (key) used.add(key)

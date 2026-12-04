@@ -185,6 +185,16 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     send('pty-submit-text', [activeTab, 'message once', 'stable-submission'])
     await wait(upstreamFrames, upstreamEvents, frame => frame.type === 'session:submitText' && frame.submissionId === 'stable-submission')
     peer!.send(JSON.stringify({ type: 'session:submission', id: 'stable-submission', state: 'native', uuid: 'native-history' }))
+    send('pty-submit-text', [activeTab, 'dismiss this receipt', 'dismissed-submission'])
+    await wait(upstreamFrames, upstreamEvents, frame => frame.type === 'session:submitText' && frame.submissionId === 'dismissed-submission')
+    peer!.send(JSON.stringify({ type: 'session:submission', id: 'dismissed-submission', state: 'uncertain', warning: 'No acknowledgement' }))
+    for (const [frames, events] of [[framesA, eventsA], [framesB, eventsB]] as const)
+      await wait(frames, events, frame => frame.channel === 'session:submission' && frame.args[1].id === 'dismissed-submission' && frame.args[1].state === 'uncertain')
+    send('submission-action', [activeTab, 'dismissed-submission', 'dismiss'])
+    await wait(upstreamFrames, upstreamEvents, frame => frame.type === 'session:submission-action' && frame.id === 'dismissed-submission' && frame.action === 'dismiss')
+    peer!.send(JSON.stringify({ type: 'session:submission', id: 'dismissed-submission', state: 'cancelled', committed: true, cancelable: false }))
+    for (const [frames, events] of [[framesA, eventsA], [framesB, eventsB]] as const)
+      await wait(frames, events, frame => frame.channel === 'session:submission' && frame.args[1].id === 'dismissed-submission' && frame.args[1].committed === true)
     for (const [identity, text] of [['fallback-accepted', 'fallback accepted with zero views'], ['fallback-pending', 'fallback still waiting']]) {
       send('pty-submit-text', [activeTab, text, identity])
       await wait(upstreamFrames, upstreamEvents, frame => frame.type === 'session:submitText' && frame.submissionId === identity)
@@ -236,6 +246,8 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     assert.ok(snapshot.some(frame => frame.channel === 'permission-request' && frame.args[1].requestId === 'reopen-permission'))
     assert.ok(snapshot.some(frame => frame.channel === 'session:submission' && frame.args[1].text === 'message once' && frame.args[1].state === 'native'))
     assert.equal(snapshot.find(frame => frame.channel === 'session:submission' && frame.args[1].id === 'stable-submission').args[1].committed, true)
+    assert.ok(snapshot.some(frame => frame.channel === 'session:submission' && frame.args[1].id === 'dismissed-submission' && frame.args[1].state === 'cancelled' && frame.args[1].committed === true),
+      'Panel reload must retain the server Dismiss outcome')
     const fallback = (frames: any[], id: string) => frames.find(frame => frame.channel === 'session:submission' && frame.args[1].id === id).args[1]
     assert.equal(fallback(snapshot, 'fallback-accepted').fallbackQueue.consumed, true, 'Host must reconcile fallback receipts while no browser exists')
     assert.equal(fallback(snapshot, 'fallback-pending').fallbackQueue.consumed, undefined)
@@ -268,6 +280,8 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     await wait(framesC, eventsC, frame => frame.channel === 'workspace:snapshot-end')
     assert.equal(fallback(framesC, 'fallback-accepted').fallbackQueue.consumed, true, 'A second page must retain the consumed marker')
     assert.equal(fallback(framesC, 'fallback-pending').text, 'fallback still waiting')
+    assert.equal(fallback(framesC, 'dismissed-submission').state, 'cancelled')
+    assert.equal(fallback(framesC, 'dismissed-submission').committed, true, 'A second page must retain the server Dismiss outcome')
     assert.equal(framesA.slice(aLength).some(frame => frame.channel === 'workspace:snapshot-start' || frame.channel === 'jsonl-entries'), false,
       'A second page must not replay/reset the first page')
     assert.equal(framesC.some(frame => frame.channel === 'permission-request'), false, 'Resolved prompts must not return in a later page')

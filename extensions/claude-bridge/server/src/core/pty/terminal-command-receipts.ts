@@ -5,14 +5,18 @@
 // SessionStart hook is the correlated signal: its source names what ran and
 // its session_id names the conversation it now runs.
 import type { PtySession } from './types'
-import { sendToClient } from './session-io'
+import { publishSubmission } from './submission-receipts'
 import { parseTerminalCommand } from '../../shared/terminal-command'
 import { engineDriver } from './engine-drivers'
 import type { InputSurface } from './terminal-input-screen'
 
 /** `rewind`: only a driver that declares it settles it (driverSettles). */
 type SessionStartSource = 'resume' | 'clear' | 'compact' | 'rewind'
-export type TerminalCommandOutcome = { committed: true } | { rejected: true; warning: string } | { cancelled: true }
+export type TerminalCommandOutcome =
+  | { committed: true }
+  | { rejected: true; warning: string }
+  | { cancelled: true }
+  | { state: 'uncertain'; warning: string }
 
 export interface PendingCommand {
   id: string
@@ -217,22 +221,28 @@ export function latchTerminalCommandOutcome(session: PtySession, id: string, out
 
 function finish(session: PtySession, item: PendingCommand, outcome: TerminalCommandOutcome): void {
   outcome = item.outcome ??= outcome
-  if (item.onSettled) {
-    item.onSettled(outcome)
-    untrackTerminalCommand(session, item.id)
-    return
-  }
-  remember(session, {
-    type: 'session:submission',
-    sessionId: session.id,
-    id: item.id,
-    text: item.text,
-    state: 'committed' in outcome ? 'fallback' : 'cancelled',
-    cancelable: false,
-    ...outcome,
-    createdAt: item.createdAt,
-  })
+  // Close both ownership records before exposing the final receipt. A failed
+  // publication retains this request and its latched outcome for a retry.
   untrackTerminalCommand(session, item.id)
+  try {
+    if (item.onSettled) item.onSettled(outcome)
+    else
+      remember(session, {
+        type: 'session:submission',
+        sessionId: session.id,
+        id: item.id,
+        text: item.text,
+        state: 'committed' in outcome ? 'fallback' : 'cancelled',
+        cancelable: false,
+        ...outcome,
+        createdAt: item.createdAt,
+      })
+  } catch (error) {
+    const list = pending.get(session) ?? []
+    if (!list.some((command) => command.id === item.id)) list.push(item)
+    pending.set(session, list)
+    throw error
+  }
 }
 
 function remember(session: PtySession, receipt: Record<string, unknown>): void {
@@ -240,7 +250,7 @@ function remember(session: PtySession, receipt: Record<string, unknown>): void {
   if (!done.some((item) => item.id === receipt.id)) done.push(receipt)
   if (done.length > MAX_SETTLED) done.shift()
   settled.set(session, done)
-  sendToClient(session.ws, receipt)
+  publishSubmission(session, receipt)
 }
 
 /** Only fresh CLI reports call this; replaying a cached status must not reject. */
@@ -259,7 +269,7 @@ export function terminalCommandPromptReady(session: PtySession): void {
 
 export function closeTerminalCommands(session: PtySession): void {
   for (const item of [...(pending.get(session) ?? [])])
-    refuseTerminalCommand(session, item.source, 'Session ended before this command completed.', item.id)
+    finish(session, item, { state: 'uncertain', warning: 'Session ended before this command completed.' })
   delivered.delete(session)
   observers.delete(session)
   admission.delete(session)
@@ -269,5 +279,5 @@ export function closeTerminalCommands(session: PtySession): void {
 /** Reattach: a client that missed a completion still learns it. */
 export function replayTerminalCommandReceipts(session: PtySession): void {
   for (const receipt of settled.get(session) ?? [])
-    sendToClient(session.ws, { ...receipt, sessionId: session.id, snapshot: true })
+    publishSubmission(session, { ...receipt, sessionId: session.id, snapshot: true })
 }

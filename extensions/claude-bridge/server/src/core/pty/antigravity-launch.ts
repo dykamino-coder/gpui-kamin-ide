@@ -206,6 +206,8 @@ export const antigravityDriver: EngineDriver = {
     await control.change(mode, signal)
   },
   terminalCommands: ANTIGRAVITY_TERMINAL_COMMANDS,
+  informationCommands: { help: { opensPanel: true, source: 'session-menu' } },
+
   userConfiguration: {
     validate: validateAntigravityUserConfiguration,
     invalidate: invalidateAntigravityHookPolicy,
@@ -1212,6 +1214,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
             ? 'Waiting for the CLI dialog to close before sending the immediate clarification.'
             : undefined,
       },
+      programStatusApp: 'antigravity',
+
       promptWait: (since) => {
         const why = promptFooter.wait(since)
         return why && `Waiting for Antigravity: ${why}.`

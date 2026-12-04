@@ -65,7 +65,7 @@ export function activate(context: vscode.ExtensionContext): void {
     id => {
       const tabs = host.getTabManager()
       const connection = tabs.getConnection(id)
-      return tabs.getActiveTabId() === id && connection?.getEngine() === 'claude' ? connection.getSessionId() : undefined
+      return tabs.getActiveTabId() === id && connection?.hasConsole() ? connection.getSessionId() : undefined
     },
     () => { void vscode.commands.executeCommand('workbench.view.extension.claudeBridgeConsole') },
     () => { void vscode.commands.executeCommand('claudeBridgeConsoleView.focus', { keyboardFocus: true }) },

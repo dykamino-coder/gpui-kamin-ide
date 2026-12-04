@@ -77,6 +77,9 @@ export interface EngineDescriptor {
 /** What the chat client needs to know about an engine, so it builds its menus
  *  from this registry instead of naming engines (session-ws-agent.ts). */
 export interface EngineChatTraits {
+  readonly hasConsole: boolean
+  readonly chatCommands: readonly string[]
+  readonly supportsUserCommands?: boolean
   /** Font Awesome icon of the engine in the chat (`fa-…`). */
   readonly icon: string
   /** The main-agent menu's line for this engine. */
@@ -190,6 +193,9 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     mcpToolPrefix: 'mcp__user-tools__',
     runtimeText: CLAUDE_RUNTIME_TEXT,
     chat: {
+      hasConsole: true,
+      chatCommands: ['/help', '/compact', '/clear', '/model'],
+      supportsUserCommands: true,
       icon: 'fa-gem',
       newChats: 'New chats run Claude Code',
       slashCommands: SLASH_COMMANDS,
@@ -258,6 +264,8 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     mcpToolPrefix: 'mcp__bridge__',
     runtimeText: { cli: 'Codex', settingsHome: '~/.codex' },
     chat: {
+      hasConsole: true,
+      chatCommands: ['/help', '/model', '/status', '/compact'],
       icon: 'fa-robot',
       newChats: 'New chats run ChatGPT through Codex',
       cliName: 'Codex',
@@ -338,6 +346,8 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     mcpToolPrefix: 'mcp_bridge_',
     runtimeText: { cli: 'Antigravity CLI', settingsHome: '~/.gemini' },
     chat: {
+      hasConsole: true,
+      chatCommands: ['/help', '/model'],
       icon: 'fa-rocket',
       newChats: 'New chats run the Antigravity CLI',
       cliName: 'Antigravity CLI',
