@@ -1,6 +1,6 @@
 // A transport lease is not evidence that the CLI composer accepts input.
-// Ownership is granted only by a registered informational command, never by
-// recognizing the contents of a dialog. Unknown dialogs remain user-owned.
+// Registration identifies the command, but the SDK does not identify its native
+// surface. Every dialog therefore remains user-owned until that contract exists.
 export function createInputDelivery() {
   return { jobs: new Map(), completed: new Set(), running: false }
 }
@@ -39,7 +39,7 @@ export async function advanceInput($, delivery, state) {
         }
         job.since = undefined
         if (job.waitingAt === undefined || now - job.waitingAt >= 1000) {
-          state.inputEvents.push({ id, state: 'waiting' })
+          state.inputEvents.push({ id, state: 'waiting', reason: input.refusal === 'dialog' ? 'dialog' : 'turn' })
           job.waitingAt = now
         }
         return // Known user/turn wait has no lost-signal timeout.
@@ -67,15 +67,18 @@ export async function advanceInput($, delivery, state) {
     } else if (job.phase === 'opening') {
       if (state.turnId !== null) finish(true)
       else if (input.refusal === 'dialog') {
-        // The command we just ran owns this informational surface. The server
-        // checks the request ID and consumes its close capability exactly once.
-        state.inputEvents.push({ id, state: 'close' })
+        // The SDK exposes no native surface ID. A dialog observed after run
+        // may already be a permission replacement: never synthesize Escape.
+        state.inputEvents.push({ id, state: 'waiting', reason: 'dialog' })
         job.phase = 'closing'
         job.since = now
       } else if (now - job.since >= 30_000) finish(true)
     } else if (ready) {
       state.inputEvents.push({ id, state: 'ready' })
       finish()
+    } else if (input.refusal === 'dialog' || state.turnId !== null) {
+      state.inputEvents.push({ id, state: 'waiting', reason: input.refusal === 'dialog' ? 'dialog' : 'turn' })
+      job.since = now
     } else if (now - job.since >= 30_000) finish(true)
   } finally {
     delivery.running = false

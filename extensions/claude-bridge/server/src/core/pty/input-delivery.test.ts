@@ -34,16 +34,16 @@ function fixture() {
 }
 
 describe('input ownership and fresh readiness', () => {
-  it.each([3, 33])('finishes %i owned panels before delivering the original question once', async (count) => {
+  it.each([3, 33])('waits for manual closure of %i panels before delivering the question once', async (count) => {
     const f = fixture()
     for (let id = 1; id <= count; id++) {
       enqueueInput(f.delivery, { id, kind: 'information', command: 'help', submissionId: `help-${id}` })
       await f.step()
       expect(f.state.acks).not.toContainEqual({ id })
       await f.step()
-      expect(f.state.inputEvents.at(-1)).toEqual({ id, state: 'close' })
+      expect(f.state.inputEvents.at(-1)).toEqual({ id, state: 'waiting', reason: 'dialog' })
       expect(f.state.acks).not.toContainEqual({ id })
-      f.dialog(false) // The transport consumes this command's close capability.
+      f.dialog(false) // Models a user's closure, not automatic acceptance.
       await f.step()
       expect(f.state.acks.at(-1)).toEqual({ id })
     }
@@ -67,8 +67,8 @@ describe('input ownership and fresh readiness', () => {
     f.clock(200_000)
     await f.step()
     expect(f.state.inputEvents).toEqual([
-      { id: 1, state: 'waiting' },
-      { id: 1, state: 'waiting' },
+      { id: 1, state: 'waiting', reason: 'dialog' },
+      { id: 1, state: 'waiting', reason: 'dialog' },
     ])
     expect(f.state.acks).toEqual([])
     expect(f.sdk.command.run).not.toHaveBeenCalled()
@@ -86,7 +86,7 @@ describe('input ownership and fresh readiness', () => {
     f.dialog(true)
     await f.step()
     expect(f.state.acks).toEqual([{ id: 1 }])
-    expect(f.state.inputEvents.at(-1)).toEqual({ id: 2, state: 'waiting' })
+    expect(f.state.inputEvents.at(-1)).toEqual({ id: 2, state: 'waiting', reason: 'dialog' })
     expect(f.sdk.prompt.submit).not.toHaveBeenCalled()
   })
 
@@ -104,18 +104,23 @@ describe('input ownership and fresh readiness', () => {
     expect(f.sdk.prompt.submit).toHaveBeenCalledOnce()
   })
 
-  it('bounds missing panel/return signals without delivering the next job into it', async () => {
+  it('does not authorize Escape for a dialog that can have replaced our panel', async () => {
     const f = fixture()
     enqueueInput(f.delivery, { id: 1, kind: 'information', command: 'help' })
     await f.step()
     await f.step()
-    f.clock(30_000)
+    f.clock(200_000)
     await f.step()
-    expect(f.state.acks).toEqual([{ id: 1, rejected: true }])
+    expect(f.state.acks).toEqual([])
+    expect(f.state.inputEvents.some((event) => event.state === 'close')).toBe(false)
     enqueueInput(f.delivery, { id: 2, kind: 'submit', text: 'next' })
     await f.step()
     expect(f.sdk.prompt.submit).not.toHaveBeenCalled()
-    expect(f.state.inputEvents.at(-1)).toEqual({ id: 2, state: 'waiting' })
+    expect(f.state.inputEvents.at(-1)).toEqual({ id: 1, state: 'waiting', reason: 'dialog' })
+    f.dialog(false)
+    await f.step()
+    await f.step()
+    expect(f.sdk.prompt.submit).toHaveBeenCalledOnce()
   })
 
   it('does not acquire a close capability when running the command fails', async () => {

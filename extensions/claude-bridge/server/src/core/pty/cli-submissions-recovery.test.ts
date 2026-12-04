@@ -127,13 +127,26 @@ async function fixture(sessionId = 'recovery', busy = true) {
 }
 
 describe('submission delivery recovery through the real PTY coordinator', () => {
-  it('closes only the claimed registered information command once and waits for its ready ack', async () => {
+  it('routes by current user input and associates negative acknowledgements with their submission ID', async () => {
+    const f = await fixture('routing-and-id', false)
+    await f.poll({ turnId: null })
+    const send = vi.fn(),
+      uncertain = vi.fn()
+    f.transport.terminalDelivery = { needs: (text) => text.includes('@'), send }
+    f.transport.onUncertain = uncertain
+    f.transport.submit('history @file\ncontinue', vi.fn(), 'first', vi.fn(), vi.fn(), 'continue')
+    const { commands } = await f.poll({ turnId: null })
+    expect(commands).toEqual([{ id: 1, kind: 'submit', text: 'history @file\ncontinue', submissionId: 'first' }])
+    await f.poll({ turnId: null, acks: [{ id: 1, rejected: true }] })
+    expect(uncertain).toHaveBeenCalledExactlyOnceWith('first')
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('ignores unowned close requests and waits for the information command ready ack', async () => {
     const f = await fixture('owned-panel', false)
     await f.poll({ turnId: null })
     f.transport.informationCommands = { help: { closeInput: '\x1b' } }
-    const close = vi.fn(),
-      accepted = vi.fn()
-    f.transport.onCloseInformation = close
+    const accepted = vi.fn()
     expect(f.transport.submit('/help', vi.fn(), 'help-id', accepted)).toBe(true)
     const { commands } = await f.poll({ turnId: null })
     expect(commands).toEqual([{ id: 1, kind: 'information', command: 'help', submissionId: 'help-id' }])
@@ -145,28 +158,25 @@ describe('submission delivery recovery through the real PTY coordinator', () => 
         { id: 1, state: 'close' },
       ],
     })
-    expect(close).toHaveBeenCalledExactlyOnceWith('\x1b')
+    expect(f.writes).toEqual([])
     expect(accepted).not.toHaveBeenCalled()
     await f.poll({ turnId: null, inputEvents: [{ id: 1, state: 'ready' }], acks: [{ id: 1 }] })
     await f.poll({ turnId: null, inputEvents: [{ id: 1, state: 'close' }], acks: [{ id: 1 }] })
     expect(accepted).toHaveBeenCalledOnce()
-    expect(close).toHaveBeenCalledOnce()
+    expect(f.writes).toEqual([])
   })
 
-  it('revokes automatic closure after a human interaction and cannot close for a normal prompt', async () => {
+  it('cannot inject Escape for an information command or a normal prompt', async () => {
     const f = await fixture('revoked-panel', false)
     await f.poll({ turnId: null })
     f.transport.informationCommands = { help: { closeInput: '\x1b' } }
-    const close = vi.fn()
-    f.transport.onCloseInformation = close
     f.transport.submit('/help', vi.fn(), 'help-id')
     await f.poll({ turnId: null })
-    f.transport.userInput()
     await f.poll({ turnId: null, inputEvents: [{ id: 1, state: 'close' }] })
     f.transport.submit('question', vi.fn(), 'question-id')
     await f.poll({ turnId: null })
     await f.poll({ turnId: null, inputEvents: [{ id: 2, state: 'close' }] })
-    expect(close).not.toHaveBeenCalled()
+    expect(f.writes).toEqual([])
   })
 
   it('keeps a freshly confirmed user wait but bounds a missing readiness signal', async () => {

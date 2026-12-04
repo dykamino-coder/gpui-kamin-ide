@@ -35,6 +35,7 @@ interface Submission {
   accepted?: () => void
   committed?: boolean
   terminalStarted?: boolean
+  transportWaitSince?: number
 }
 
 function final(item: Submission): boolean {
@@ -60,6 +61,7 @@ export interface SubmissionTransport {
     submissionId?: string,
     accepted?: () => void,
     dropped?: () => void,
+    userText?: string,
   ): boolean
   arm(submissionId: string, accepted: () => void, fallback: () => void): boolean
   withdrawSubmission(submissionId: string): boolean
@@ -69,6 +71,8 @@ export interface SubmissionTransport {
   /** Why the CLI's prompt does not take a line now (a picker or panel is
    *  open), or has not shown again since the hand-off at `since`. */
   readonly promptWait?: (since: number) => string | undefined
+  /** Last confirmed progress of this particular delivery, not a heartbeat. */
+  progressAt?(submissionId: string): number | undefined
 }
 
 /** A text handed to the CLI whose stored prompt row is not seen yet. */
@@ -222,6 +226,7 @@ export class CliSubmissions {
 
   private read(item: Submission, uuid: string): void {
     if (!this.capable || final(item) || this.items.get(item.id) !== item) return
+    this.consumeAccepted(item)
     item.state = 'read'
     item.uuid = uuid
     if (this.dispatching === item.id) this.dispatching = undefined
@@ -292,7 +297,8 @@ export class CliSubmissions {
       return true
     }
     if (Buffer.byteLength(text) > 131_072) return refuse('Not sent: the message is too long for the terminal.')
-    if (!this.capable || !this.mod.healthy()) return refuse('Not sent: the CLI is not running.')
+    if (!this.capable || this.session.state !== 'running' || (!this.mod.holdsWhileBusy && !this.mod.healthy()))
+      return refuse('Not sent: the CLI is not running.')
     if ([...this.items.values()].filter((i) => i.state === 'queued').length >= 64)
       return refuse('Not sent: 64 messages already wait for the CLI.')
     // Retain a bounded receipt window for reconnect/repeated frames.
@@ -347,19 +353,24 @@ export class CliSubmissions {
     if (/\x1b(?:\[A|OA)/.test(data) || this.dispatching) this.disableReceipts()
   }
 
-  uncertain(): void {
+  uncertain(submissionId?: string): void {
     for (const item of this.items.values()) {
+      if (submissionId !== undefined && item.id !== submissionId) continue
       if (final(item) || (item.state !== 'native' && item.id !== this.dispatching)) continue
       untrackTerminalCommand(this.session, item.id)
       item.state = 'uncertain'
       item.warning = 'Delivery could not be confirmed. Check the transcript before resending.'
       this.emit(item)
     }
-    this.dispatching = undefined
+    if (submissionId === undefined || this.dispatching === submissionId) this.dispatching = undefined
   }
 
   private fallback(item: Submission): void {
     if (final(item) || item.acceptedAt !== undefined || item.terminalStarted || this.retired) return
+    if (this.mod.holdsWhileBusy) {
+      this.dropped(item, 'Not sent: CLI delivery is unavailable. No terminal fallback was attempted.')
+      return
+    }
     item.terminalStarted = true
     item.state = 'fallback'
     item.warning = 'Bridge mod unavailable; using native terminal delivery.'
@@ -371,10 +382,16 @@ export class CliSubmissions {
     })
   }
 
+  private consumeAccepted(item: Submission): void {
+    const accepted = item.accepted
+    item.accepted = undefined
+    accepted?.()
+  }
+
   private accepted(item: Submission, terminal = false): void {
     if (final(item) || item.acceptedAt !== undefined || this.retired) return
     item.acceptedAt = Date.now()
-    item.accepted?.()
+    this.consumeAccepted(item)
     const command = SLASH_COMMAND.test(item.userText)
     if (command) {
       item.state = 'fallback'
@@ -409,7 +426,13 @@ export class CliSubmissions {
 
   private drain(): void {
     const sent = this.dispatching === undefined ? undefined : this.items.get(this.dispatching)
-    if (sent && !final(sent) && sent.acceptedAt === undefined && Date.now() - this.handOffAt > 30_000 && !this.busy()) {
+    if (
+      sent &&
+      !final(sent) &&
+      sent.acceptedAt === undefined &&
+      Date.now() - Math.max(this.handOffAt, this.mod.progressAt?.(sent.id) ?? 0) > 30_000 &&
+      !this.busy()
+    ) {
       sent.state = 'uncertain'
       sent.warning = 'The CLI did not confirm delivery. Check the transcript before resending.'
       untrackTerminalCommand(this.session, sent.id)
@@ -435,11 +458,23 @@ export class CliSubmissions {
       this.emit(item)
     }
     if (this.mod.holdsWhileBusy) {
+      if (!this.mod.healthy()) {
+        item.transportWaitSince ??= Date.now()
+        if (Date.now() - item.transportWaitSince >= 30_000) {
+          item.state = 'cancelled'
+          item.rejected = true
+          item.warning = 'Not sent: the CLI delivery connection did not become ready. Try again after it reconnects.'
+          this.emit(item)
+        } else wait('Waiting for the CLI delivery connection to become ready.')
+        return
+      }
+      item.transportWaitSince = undefined
       // Queued until the turn ends, or its interruption does, and the CLI's
       // prompt takes a line again (no picker or panel): then at once.
       const now = Date.now()
       const notReady = this.mod.promptWait?.(this.handOffAt)
       if (this.busy()) {
+        if (notReady) wait(notReady)
         // A turn status that outlives the prompt's return is stuck: say so.
         this.promptBackSince = this.mod.promptWait && !notReady ? (this.promptBackSince ?? now) : undefined
         // The prompt's own wait starts when the turn has ended.
@@ -519,6 +554,7 @@ export class CliSubmissions {
           item.id,
           accepted,
           () => this.dropped(item),
+          item.userText,
         )
       )
         this.fallback(item)

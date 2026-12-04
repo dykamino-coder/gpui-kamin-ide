@@ -70,20 +70,27 @@ export class SessionCliControl {
       mod.informationCommands = (session.engine && engineDriver(session.engine).informationCommands) ?? {}
       mod.terminalDelivery = {
         needs: needsTerminalDelivery,
-        send: (text, done) =>
+        send: (text, done) => {
+          const input = getSessionInputSnapshot(session)
+          if (input.rawInputDirty || input.activeKind || input.queuedSubmissions) {
+            done(false)
+            return
+          }
           submitCoordinatedText(session, text, (sent) => {
-            if (sent) done()
-          }),
+            done(sent)
+          })
+        },
       }
-      mod.onInputState = (waiting) => {
-        this.osc = waiting ? 'blocked' : 'idle'
-        this.submissions?.waiting(
-          waiting ? 'CLI is waiting for your action. Open the terminal to continue.' : undefined,
-        )
+      mod.promptWait = () =>
+        this.osc === 'blocked'
+          ? 'CLI is waiting for your action. Open the terminal to continue.'
+          : this.busy()
+            ? 'Waiting for the CLI to finish its current turn.'
+            : undefined
+      mod.onInputState = (state) => {
+        this.osc = state === 'dialog' ? 'blocked' : state === 'turn' ? 'working' : 'idle'
+        this.submissions?.waiting(state === 'ready' ? undefined : mod.promptWait?.(0))
         this.snapshot()
-      }
-      mod.onCloseInformation = (input) => {
-        if (session.state === 'running' && !session.isRestarting) session.pty.write(input)
       }
       // A replaced PTY can exit after its successor has taken over the same socket.
       const ownsTerminal = () => session.state === 'running' && !session.isRestarting
@@ -99,15 +106,15 @@ export class SessionCliControl {
       )
       mod.onTurn = (turnId) => {
         if (!ownsTerminal()) return
-        const changed = !this.modReady || turnId !== this.turnId
+        const changed = turnId !== this.turnId
         const becameReady = !this.modReady
         this.modReady = true
         this.turnId = turnId
         if (becameReady) onCapabilitiesChanged?.()
-        if (changed) {
+        if (changed || becameReady) {
           if (this.osc === 'working' && this.oscWorkingTurnId === null) this.oscWorkingTurnId = turnId
           // A terminal blocked report from the previous turn cannot survive a boundary.
-          if (this.osc === 'blocked') this.osc = undefined
+          if (changed && this.osc === 'blocked') this.osc = undefined
           this.snapshot()
         }
       }
@@ -122,9 +129,9 @@ export class SessionCliControl {
         this.snapshot()
         this.warnFallback()
       }
-      mod.onUncertain = () => {
+      mod.onUncertain = (submissionId) => {
         if (!ownsTerminal()) return
-        this.submissions?.uncertain()
+        this.submissions?.uncertain(submissionId)
         sendToClient(session.ws, {
           type: 'session:output',
           sessionId: session.id,
@@ -138,7 +145,7 @@ export class SessionCliControl {
     sendToClient(this.session.ws, {
       type: 'session:output',
       sessionId: this.session.id,
-      data: `\r\n[Bridge: CLI mod unavailable or incompatible (requires ${CLI_MOD_VERSION}); using native terminal delivery and OSC status.]\r\n`,
+      data: `\r\n[Bridge: CLI mod unavailable or incompatible (requires ${CLI_MOD_VERSION}); chat delivery waits for reconnection. Check the terminal.]\r\n`,
     })
   }
 
@@ -268,7 +275,6 @@ export class SessionCliControl {
     // correlating this process rather than attach a later UUID to the wrong ID.
     if (!isTerminalResponseInput(data)) {
       this.receivedUserInput = true
-      this.mod?.userInput()
     }
     if (data.includes('\r') || data.includes('\n')) this.markSubmission()
     this.submissions?.rawInput(data)

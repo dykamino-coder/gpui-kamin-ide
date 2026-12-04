@@ -238,20 +238,57 @@ describe('interactive CLI control', () => {
         id,
         expect.any(Function),
         expect.any(Function),
+        text,
       )
       expect(f.session.pty.write).not.toHaveBeenCalled()
     }
   })
-  it('rejects a new message before delivery when the transport is already unavailable', () => {
+  it('waits for startup before rejecting an unavailable transport without terminal fallback', () => {
+    vi.useFakeTimers()
     const f = fixture()
     ;(f.mod as { healthy: () => boolean }).healthy = () => false
-    submitTextToSession(f.session, 'plain words', 'plain-id')
-    expect(f.frames.findLast((frame) => frame.type === 'session:submission')).toMatchObject({
-      id: 'plain-id',
-      state: 'cancelled',
-      rejected: true,
-      warning: 'Not sent: the CLI is not running.',
-    })
-    expect(f.write).not.toHaveBeenCalled()
+    try {
+      submitTextToSession(f.session, 'plain words', 'plain-id')
+      expect(f.frames.at(-1)).toMatchObject({ id: 'plain-id', state: 'queued' })
+      vi.advanceTimersByTime(30_100)
+      expect(f.frames.findLast((frame) => frame.type === 'session:submission')).toMatchObject({
+        id: 'plain-id',
+        state: 'cancelled',
+        rejected: true,
+        warning: expect.stringContaining('delivery connection did not become ready'),
+      })
+      expect(f.write).not.toHaveBeenCalled()
+    } finally {
+      f.control.close()
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
+  })
+  it('preserves a second client draft created after arm and before terminal delivery', () => {
+    const f = fixture()
+    const done = vi.fn()
+    try {
+      writeInputToSession(f.session, 'second client draft')
+      f.mod.terminalDelivery!.send('/model', done)
+      expect(done).toHaveBeenCalledExactlyOnceWith(false)
+      expect(f.write.mock.calls.some(([text]) => text.includes('\x15'))).toBe(false)
+    } finally {
+      f.control.close()
+    }
+  })
+  it('keeps a preexisting dialog visible across the initial idle heartbeat', () => {
+    const f = fixture()
+    try {
+      f.control.parser.feed('\x1b]7501;state=blocked:app=claude-code:kind=permission\x07')
+      f.mod.onTurn(null)
+      f.control.submit('wait for permission', 'waiting-id')
+      expect(f.frames.findLast((frame) => frame.id === 'waiting-id')).toMatchObject({
+        state: 'queued',
+        warning: expect.stringContaining('action'),
+      })
+      expect(f.mod.submit).not.toHaveBeenCalled()
+    } finally {
+      f.control.close()
+    }
   })
 })

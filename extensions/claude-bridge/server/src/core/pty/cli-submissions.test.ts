@@ -58,6 +58,64 @@ afterEach(() => {
 })
 
 describe('hybrid message receipts', () => {
+  it('delivers once when the first heartbeat arrives during startup grace', () => {
+    const f = fixture(false)
+    Object.assign(f.mod, { holdsWhileBusy: true })
+    f.mod.healthy = vi.fn(() => false)
+    f.queue.submit('first', 'hello')
+    vi.advanceTimersByTime(10_000)
+    expect(f.mod.submit).not.toHaveBeenCalled()
+    f.mod.healthy = () => true
+    vi.advanceTimersByTime(100)
+    expect(f.mod.submit).toHaveBeenCalledOnce()
+    expect(deliver).not.toHaveBeenCalled()
+  })
+
+  it('keeps confirmed wait progress beyond the original handoff deadline', () => {
+    const f = fixture(false)
+    let progress = Date.now()
+    f.mod.progressAt = () => progress
+    f.queue.submit('first', 'hello')
+    for (let seconds = 0; seconds < 60; seconds++) {
+      progress = Date.now()
+      vi.advanceTimersByTime(1000)
+    }
+    expect(f.frames.some((frame) => frame.state === 'uncertain')).toBe(false)
+    vi.advanceTimersByTime(31_100)
+    expect(f.frames.filter((frame) => frame.id === 'first' && frame.state === 'uncertain')).toHaveLength(1)
+  })
+
+  it('consumes prepared context once when native read precedes ack', () => {
+    const f = fixture(false)
+    const consumed = vi.fn()
+    f.queue.submit('first', 'hello', 'hello', () => ({ text: 'history\nhello', accepted: consumed }))
+    f.queue.transcript([prompt('history\nhello', 'row-first')])
+    expect(consumed).toHaveBeenCalledOnce()
+    vi.mocked(f.mod.submit).mock.calls[0]![3]!()
+    expect(consumed).toHaveBeenCalledOnce()
+  })
+
+  it('ignores an old negative outcome after the next ID starts delivery', () => {
+    const f = fixture(false)
+    f.queue.submit('first', 'hello')
+    f.queue.submit('second', 'next')
+    f.queue.transcript([prompt('hello', 'row-first')])
+    vi.advanceTimersByTime(100)
+    f.queue.uncertain('first')
+    expect(f.frames.some((frame) => frame.id === 'second' && frame.state === 'uncertain')).toBe(false)
+    expect(f.mod.submit).toHaveBeenCalledTimes(2)
+  })
+
+  it('passes only the current user input as routing evidence alongside prepared history', () => {
+    const f = fixture(false)
+    f.queue.submit('first', 'continue', 'continue', () => ({
+      text: 'history mentions @file\ncontinue',
+      accepted: vi.fn(),
+    }))
+    expect(vi.mocked(f.mod.submit).mock.calls[0]?.[5]).toBe('continue')
+    expect(vi.mocked(f.mod.submit).mock.calls[0]?.[0]).toContain('@file')
+  })
+
   it('bounds an unacknowledged hand-off even while the transport stays healthy', () => {
     const f = fixture(false)
     f.queue.submit('unconfirmed', 'a question whose turn never starts')
@@ -203,6 +261,7 @@ describe('hybrid message receipts', () => {
       'next',
       expect.any(Function),
       expect.any(Function),
+      'next',
     )
   })
 
@@ -232,6 +291,7 @@ describe('hybrid message receipts', () => {
           'handoff',
           expect.any(Function),
           expect.any(Function),
+          user,
         )
       if (busy) expect(deliver).toHaveBeenCalledWith(expect.anything(), engine, expect.any(Function))
       // The CLI stores the text it got: that row is still the read receipt.
@@ -313,6 +373,7 @@ describe('hybrid message receipts', () => {
       'idle',
       expect.any(Function),
       expect.any(Function),
+      'Unicode 世界\nsecond line',
     )
     expect(deliver).not.toHaveBeenCalled()
     f.queue.transcript([prompt('Unicode 世界\nsecond line', 'stored')])
