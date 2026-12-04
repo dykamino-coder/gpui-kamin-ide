@@ -327,8 +327,8 @@ describe('Antigravity transcript projection', () => {
     })
   })
 
-  it('places every step type of agy 1.5.20 and shows an unknown one as an unsupported step', () => {
-    for (const type of ANTIGRAVITY_STEP_TYPES) {
+  it('places every actionable step type of agy 1.5.24 and shows an unknown one as an unsupported step', () => {
+    for (const type of ANTIGRAVITY_STEP_TYPES.filter((type) => type !== 'UNSPECIFIED')) {
       fs.rmSync(path.join(root, 'projected.jsonl'), { force: true })
       fs.rmSync(path.join(root, 'projected.jsonl.cursor'), { force: true })
       const { rows: out, diagnostic } = project(stepLine(type, { content: `body of ${type}` }))
@@ -376,6 +376,15 @@ describe('Antigravity transcript projection', () => {
       { type: 'tool_result', content: 'new body' },
     ])
     expect(diagnostic.mock.calls).toEqual([['unknown step type NEW_GOOGLE_STEP'], ['unknown step status NEW_STATUS']])
+  })
+
+  it('keeps the unspecified enum sentinel visible instead of treating it as bookkeeping', () => {
+    const { rows: out, diagnostic } = project(stepLine('UNSPECIFIED', { content: 'unclassified content' }))
+    expect(out.map((r) => r.message.content[0])).toMatchObject([
+      { type: 'tool_use', name: 'unsupported step UNSPECIFIED' },
+      { type: 'tool_result', content: 'unclassified content' },
+    ])
+    expect(diagnostic).toHaveBeenCalledWith('unknown step type UNSPECIFIED')
   })
 
   it('pairs a result only with a call its response made earlier, by step_index', () => {

@@ -11,6 +11,8 @@ const MAX_MESSAGES_PER_VIEW = 256
 export class EarlyViewMessages {
   private readonly byView = new Map<string, unknown[]>()
 
+  clear(): void { this.byView.clear() }
+
   /** Keep a message for a view that is not resolved yet (bounded, oldest dropped). */
   keep(id: string, msg: unknown): void {
     if (PANEL_ID.test(id)) return

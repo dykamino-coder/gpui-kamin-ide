@@ -1,20 +1,20 @@
 # Native history format comparison
 
-Full command: 57.556 seconds. Verdict: INSUFFICIENT / REVIEW REQUIRED (red).
+Full command: 65.220 seconds. Verdict: INSUFFICIENT / REVIEW REQUIRED (red).
 
 ## Review summary
 
 | Engine      | Code fields added / removed / changed | Types added / removed / changed | Sample fields added / removed / changed |
 | ----------- | ------------------------------------- | ------------------------------- | --------------------------------------- |
 | claude      | 0 / 0 / 0                             | 0 / 0 / 0                       | 0 / 0 / 0                               |
-| codex       | 16 / 8 / 25                           | 5 / 5 / 12                      | 0 / 233 / 0                             |
-| antigravity | 0 / 0 / 0                             | 0 / 0 / 0                       | 0 / 0 / 0                               |
+| codex       | 16 / 2 / 3                            | 5 / 0 / 12                      | 0 / 233 / 0                             |
+| antigravity | 7 / 0 / 2                             | 0 / 0 / 9                       | 0 / 0 / 0                               |
 
-Total: 425 changes; 2333 stale translation rows; 11659 acceptance failures. Sample absence is not a code-format removal.
+Total: 425 changes; 2327 stale translation rows; 11668 acceptance failures. Sample absence is not a code-format removal.
 
 ### Changes to audited conversation-transfer fields
 
-Scope: 5 manually linked mapping rows; 2328 rows not analyzed. This is partial consumer evidence, not a complete transfer audit or approval. Changes outside that scope remain unclassified. Strict consumer reachability belongs to the follow-up PR. Reachable-definition and source invalidations still apply to every dependent row below.
+Scope: 5 manually linked mapping rows; 2322 rows not analyzed. This is partial consumer evidence, not a complete transfer audit or approval. Changes outside that scope remain unclassified. Strict consumer reachability belongs to the follow-up PR. Reachable-definition and source invalidations still apply to every dependent row below.
 
 | Engine | Change             | Source / type / field                                                      |
 | ------ | ------------------ | -------------------------------------------------------------------------- |
@@ -24,9 +24,6 @@ Scope: 5 manually linked mapping rows; 2328 rows not analyzed. This is partial c
 | codex  | definition:changed | codex-rs/history/src/lib.rs::RolloutItem::EventMsg                         |
 | codex  | field:changed      | codex-rs/history/src/rollout_payload.rs::RolloutItemWire::EventMsg/payload |
 | codex  | definition:changed | codex-rs/history/src/rollout_payload.rs::RolloutItemWire::EventMsg         |
-| codex  | field:changed      | codex-rs/protocol/src/items.rs::DynamicToolCallItem/arguments              |
-| codex  | field:changed      | codex-rs/protocol/src/items.rs::McpToolCallItem/arguments                  |
-| codex  | field:changed      | codex-rs/protocol/src/mcp.rs::CallToolResult/content                       |
 
 <details>
 <summary>Consumer evidence for the transfer changes above</summary>
@@ -37,442 +34,439 @@ Scope: 5 manually linked mapping rows; 2328 rows not analyzed. This is partial c
 - codex-rs/history/src/lib.rs::RolloutItem::EventMsg: codex/codex-rs/history/src/lib.rs::RolloutItem::EventMsg → both receivers. Evidence: Native rollout envelope, history/src/lib.rs RolloutItem serialization; changed wrapping must be decoded before Bridge can consume the event. Replay remains unverified.
 - codex-rs/history/src/rollout_payload.rs::RolloutItemWire::EventMsg/payload: codex/codex-rs/history/src/rollout_payload.rs::RolloutItemWire::EventMsg → both receivers. Evidence: Native rollout wire envelope, history/src/rollout_payload.rs; changed payload must be decoded before event projection. Replay remains unverified.
 - codex-rs/history/src/rollout_payload.rs::RolloutItemWire::EventMsg: codex/codex-rs/history/src/rollout_payload.rs::RolloutItemWire::EventMsg → both receivers. Evidence: Native rollout wire envelope, history/src/rollout_payload.rs; changed payload must be decoded before event projection. Replay remains unverified.
-- codex-rs/protocol/src/items.rs::DynamicToolCallItem/arguments: codex/codex-rs/protocol/src/items.rs::DynamicToolCallItem → both receivers. Evidence: core/codex/normalize.ts CodexEventNormalizer.item, toolRef and toolInput read namespace/tool/arguments/status/success/contentItems; core/conversation/portable-turns.ts projects paired tools. Rust snake_case is serialized as camelCase.
-- codex-rs/protocol/src/items.rs::McpToolCallItem/arguments: codex/codex-rs/protocol/src/items.rs::McpToolCallItem → both receivers. Evidence: core/codex/normalize.ts CodexEventNormalizer.item, toolRef, toolInput and mcpOutput read server/tool/arguments/status/result/error; core/conversation/portable-turns.ts projects paired tools.
-- codex-rs/protocol/src/mcp.rs::CallToolResult/content: codex/codex-rs/protocol/src/mcp.rs::CallToolResult → both receivers. Evidence: core/codex/normalize.ts mcpOutput reads result.content text/image blocks. structured_content/meta are not selected by this consumer.
 
 </details>
 
 <details>
 <summary>Complete changes, source and field details, dependent translations and acceptance failures</summary>
 
-| Engine | Change                 | Source / type / field                                                                                                                                    |
-| ------ | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| codex  | client:changed         | fingerprint                                                                                                                                              |
-| codex  | client:changed         | version                                                                                                                                                  |
-| codex  | source:changed         | codex-rs/config/src/cloud_config_bundle.rs                                                                                                               |
-| codex  | source:changed         | codex-rs/config/src/config_requirements.rs                                                                                                               |
-| codex  | source:changed         | codex-rs/config/src/config_server.rs                                                                                                                     |
-| codex  | source:changed         | codex-rs/config/src/config_toml.rs                                                                                                                       |
-| codex  | source:changed         | codex-rs/config/src/diagnostics.rs                                                                                                                       |
-| codex  | source:changed         | codex-rs/config/src/fingerprint.rs                                                                                                                       |
-| codex  | source:changed         | codex-rs/config/src/lib.rs                                                                                                                               |
-| codex  | source:changed         | codex-rs/config/src/loader/managed_requirements.rs                                                                                                       |
-| codex  | source:changed         | codex-rs/config/src/loader/mod.rs                                                                                                                        |
-| codex  | source:changed         | codex-rs/config/src/mcp_edit.rs                                                                                                                          |
-| codex  | source:added           | codex-rs/config/src/mcp_header_helper.rs                                                                                                                 |
-| codex  | source:changed         | codex-rs/config/src/mcp_types.rs                                                                                                                         |
-| codex  | source:changed         | codex-rs/config/src/merge.rs                                                                                                                             |
-| codex  | source:changed         | codex-rs/config/src/overrides.rs                                                                                                                         |
-| codex  | source:added           | codex-rs/config/src/requirements_layers/gateway.rs                                                                                                       |
-| codex  | source:changed         | codex-rs/config/src/requirements_layers/layer.rs                                                                                                         |
-| codex  | source:changed         | codex-rs/config/src/requirements_layers/mod.rs                                                                                                           |
-| codex  | source:changed         | codex-rs/config/src/requirements_layers/network.rs                                                                                                       |
-| codex  | source:changed         | codex-rs/config/src/requirements_layers/stack.rs                                                                                                         |
-| codex  | source:changed         | codex-rs/config/src/schema.rs                                                                                                                            |
-| codex  | source:changed         | codex-rs/config/src/state.rs                                                                                                                             |
-| codex  | source:changed         | codex-rs/config/src/strict_config.rs                                                                                                                     |
-| codex  | source:changed         | codex-rs/config/src/tui_keymap.rs                                                                                                                        |
-| codex  | source:changed         | codex-rs/config/src/types.rs                                                                                                                             |
-| codex  | source:changed         | codex-rs/history/src/compaction_resume_metadata.rs                                                                                                       |
-| codex  | source:changed         | codex-rs/history/src/lib.rs                                                                                                                              |
-| codex  | source:changed         | codex-rs/history/src/model_id_ordinals.rs                                                                                                                |
-| codex  | source:changed         | codex-rs/history/src/retained_context.rs                                                                                                                 |
-| codex  | source:changed         | codex-rs/history/src/rollout_payload.rs                                                                                                                  |
-| codex  | source:changed         | codex-rs/protocol/src/approvals.rs                                                                                                                       |
-| codex  | source:changed         | codex-rs/protocol/src/config_types.rs                                                                                                                    |
-| codex  | source:changed         | codex-rs/protocol/src/dynamic_tools.rs                                                                                                                   |
-| codex  | source:changed         | codex-rs/protocol/src/environment.rs                                                                                                                     |
-| codex  | source:changed         | codex-rs/protocol/src/error.rs                                                                                                                           |
-| codex  | source:changed         | codex-rs/protocol/src/hooks.rs                                                                                                                           |
-| codex  | source:changed         | codex-rs/protocol/src/items.rs                                                                                                                           |
-| codex  | source:changed         | codex-rs/protocol/src/items/display.rs                                                                                                                   |
-| codex  | source:changed         | codex-rs/protocol/src/legacy_events.rs                                                                                                                   |
-| codex  | source:changed         | codex-rs/protocol/src/models/executed_tool_calls.rs                                                                                                      |
-| codex  | source:changed         | codex-rs/protocol/src/network_policy.rs                                                                                                                  |
-| codex  | source:changed         | codex-rs/protocol/src/openai_models.rs                                                                                                                   |
-| codex  | source:changed         | codex-rs/protocol/src/openai_models/guardian.rs                                                                                                          |
-| codex  | source:changed         | codex-rs/protocol/src/openai_models/guardian_v2.rs                                                                                                       |
-| codex  | source:changed         | codex-rs/protocol/src/openai_models/incremental_tools.rs                                                                                                 |
-| codex  | source:changed         | codex-rs/protocol/src/openai_models/memento_v2.rs                                                                                                        |
-| codex  | source:changed         | codex-rs/protocol/src/openai_models/plugins.rs                                                                                                           |
-| codex  | source:changed         | codex-rs/protocol/src/permissions.rs                                                                                                                     |
-| codex  | source:changed         | codex-rs/protocol/src/permissions/enforcement.rs                                                                                                         |
-| codex  | source:changed         | codex-rs/protocol/src/protocol.rs                                                                                                                        |
-| codex  | source:changed         | codex-rs/protocol/src/turn_input.rs                                                                                                                      |
-| codex  | source:changed         | codex-rs/rollout/src/list.rs                                                                                                                             |
-| codex  | source:changed         | codex-rs/rollout/src/metadata.rs                                                                                                                         |
-| codex  | source:changed         | codex-rs/rollout/src/persistence_metrics.rs                                                                                                              |
-| codex  | source:changed         | codex-rs/rollout/src/policy.rs                                                                                                                           |
-| codex  | source:changed         | codex-rs/rollout/src/recorder.rs                                                                                                                         |
-| codex  | source:changed         | codex-rs/rollout/src/rollout_reference_index.rs                                                                                                          |
-| codex  | source:changed         | codex-rs/rollout/src/search.rs                                                                                                                           |
-| codex  | source:changed         | codex-rs/rollout/src/state_db.rs                                                                                                                         |
-| codex  | source:changed         | codex-rs/thread-store/src/in_memory.rs                                                                                                                   |
-| codex  | source:changed         | codex-rs/thread-store/src/lib.rs                                                                                                                         |
-| codex  | source:changed         | codex-rs/thread-store/src/live_thread.rs                                                                                                                 |
-| codex  | source:changed         | codex-rs/thread-store/src/local/archive_thread.rs                                                                                                        |
-| codex  | source:changed         | codex-rs/thread-store/src/local/delete_thread.rs                                                                                                         |
-| codex  | source:changed         | codex-rs/thread-store/src/local/helpers.rs                                                                                                               |
-| codex  | source:changed         | codex-rs/thread-store/src/local/live_writer.rs                                                                                                           |
-| codex  | source:changed         | codex-rs/thread-store/src/local/mod.rs                                                                                                                   |
-| codex  | source:changed         | codex-rs/thread-store/src/local/original_history.rs                                                                                                      |
-| codex  | source:changed         | codex-rs/thread-store/src/local/read_thread.rs                                                                                                           |
-| codex  | source:changed         | codex-rs/thread-store/src/local/rollout_lineage.rs                                                                                                       |
-| codex  | source:changed         | codex-rs/thread-store/src/local/rollout_lineage/walk.rs                                                                                                  |
-| codex  | source:changed         | codex-rs/thread-store/src/local/rollout_migration.rs                                                                                                     |
-| codex  | source:changed         | codex-rs/thread-store/src/local/rollout_migration/canonicalizer.rs                                                                                       |
-| codex  | source:changed         | codex-rs/thread-store/src/local/rollout_migration/legacy_event.rs                                                                                        |
-| codex  | source:changed         | codex-rs/thread-store/src/local/rollout_migration/rollback_plan.rs                                                                                       |
-| codex  | source:changed         | codex-rs/thread-store/src/local/rollout_migration/rollback_replay.rs                                                                                     |
-| codex  | source:changed         | codex-rs/thread-store/src/local/thread_history.rs                                                                                                        |
-| codex  | source:changed         | codex-rs/thread-store/src/local/thread_history/search.rs                                                                                                 |
-| codex  | source:changed         | codex-rs/thread-store/src/local/thread_history_materialization_pipeline.rs                                                                               |
-| codex  | source:changed         | codex-rs/thread-store/src/local/thread_rollout_resolver.rs                                                                                               |
-| codex  | source:changed         | codex-rs/thread-store/src/original_history.rs                                                                                                            |
-| codex  | source:changed         | codex-rs/thread-store/src/store.rs                                                                                                                       |
-| codex  | source:changed         | codex-rs/thread-store/src/thread_metadata_sync.rs                                                                                                        |
-| codex  | field:removed          | codex-rs/config/src/tui_keymap.rs::KeybindingSpec/0                                                                                                      |
-| codex  | type:removed           | codex-rs/config/src/tui_keymap.rs::KeybindingSpec                                                                                                        |
-| codex  | field:removed          | codex-rs/config/src/tui_keymap.rs::KeybindingsSpec/Many                                                                                                  |
-| codex  | field:removed          | codex-rs/config/src/tui_keymap.rs::KeybindingsSpec/One                                                                                                   |
-| codex  | type:removed           | codex-rs/config/src/tui_keymap.rs::KeybindingsSpec                                                                                                       |
-| codex  | field:removed          | codex-rs/config/src/tui_keymap.rs::KeybindingsSpec::Many/0                                                                                               |
-| codex  | type:removed           | codex-rs/config/src/tui_keymap.rs::KeybindingsSpec::Many                                                                                                 |
-| codex  | field:removed          | codex-rs/config/src/tui_keymap.rs::KeybindingsSpec::One/0                                                                                                |
-| codex  | type:removed           | codex-rs/config/src/tui_keymap.rs::KeybindingsSpec::One                                                                                                  |
-| codex  | field:removed          | codex-rs/config/src/tui_keymap.rs::Value/alias                                                                                                           |
-| codex  | type:removed           | codex-rs/config/src/tui_keymap.rs::Value                                                                                                                 |
-| codex  | field:added            | codex-rs/history/src/lib.rs::RolloutEventMetadata/rejected_audio_file_ids                                                                                |
-| codex  | type:added             | codex-rs/history/src/lib.rs::RolloutEventMetadata                                                                                                        |
-| codex  | field:changed          | codex-rs/history/src/lib.rs::RolloutItem/EventMsg                                                                                                        |
-| codex  | definition:changed     | codex-rs/history/src/lib.rs::RolloutItem                                                                                                                 |
-| codex  | field:removed          | codex-rs/history/src/lib.rs::RolloutItem::EventMsg/0                                                                                                     |
-| codex  | field:added            | codex-rs/history/src/lib.rs::RolloutItem::EventMsg/event                                                                                                 |
-| codex  | field:added            | codex-rs/history/src/lib.rs::RolloutItem::EventMsg/metadata                                                                                              |
-| codex  | definition:changed     | codex-rs/history/src/lib.rs::RolloutItem::EventMsg                                                                                                       |
-| codex  | evidence:changed       | codex-rs/history/src/lib.rs::RolloutItem::EventMsg                                                                                                       |
-| codex  | evidence:changed       | codex-rs/history/src/lib.rs::RolloutItem::ResponseItem                                                                                                   |
-| codex  | evidence:changed       | codex-rs/history/src/lib.rs::RolloutItem::SessionMeta                                                                                                    |
-| codex  | evidence:changed       | codex-rs/history/src/lib.rs::RolloutItem::TokenUsageRecord                                                                                               |
-| codex  | evidence:changed       | codex-rs/history/src/lib.rs::RolloutItem::TurnContext                                                                                                    |
-| codex  | evidence:changed       | codex-rs/history/src/lib.rs::RolloutItem::WorldState                                                                                                     |
-| codex  | field:added            | codex-rs/history/src/rollout_payload.rs::RolloutEventPayload/event                                                                                       |
-| codex  | field:added            | codex-rs/history/src/rollout_payload.rs::RolloutEventPayload/rejected_audio_file_ids                                                                     |
-| codex  | type:added             | codex-rs/history/src/rollout_payload.rs::RolloutEventPayload                                                                                             |
-| codex  | field:changed          | codex-rs/history/src/rollout_payload.rs::RolloutItemWire/EventMsg                                                                                        |
-| codex  | definition:changed     | codex-rs/history/src/rollout_payload.rs::RolloutItemWire                                                                                                 |
-| codex  | field:changed          | codex-rs/history/src/rollout_payload.rs::RolloutItemWire::EventMsg/payload                                                                               |
-| codex  | definition:changed     | codex-rs/history/src/rollout_payload.rs::RolloutItemWire::EventMsg                                                                                       |
-| codex  | evidence:changed       | codex-rs/history/src/rollout_payload.rs::RolloutItemWire::EventMsg                                                                                       |
-| codex  | evidence:changed       | codex-rs/history/src/rollout_payload.rs::RolloutItemWire::ResponseItem                                                                                   |
-| codex  | evidence:changed       | codex-rs/history/src/rollout_payload.rs::RolloutItemWire::SessionMeta                                                                                    |
-| codex  | evidence:changed       | codex-rs/history/src/rollout_payload.rs::RolloutItemWire::TokenUsageRecord                                                                               |
-| codex  | evidence:changed       | codex-rs/history/src/rollout_payload.rs::RolloutItemWire::TurnContext                                                                                    |
-| codex  | evidence:changed       | codex-rs/history/src/rollout_payload.rs::RolloutItemWire::WorldState                                                                                     |
-| codex  | field:changed          | codex-rs/protocol/src/error.rs::ResponseIncompleteError/partial_output                                                                                   |
-| codex  | field:added            | codex-rs/protocol/src/items.rs::AgentMessageModeration/prompt_wellbeing_results                                                                          |
-| codex  | definition:changed     | codex-rs/protocol/src/items.rs::AgentMessageModeration                                                                                                   |
-| codex  | evidence:changed       | codex-rs/protocol/src/items.rs::AgentMessageModeration                                                                                                   |
-| codex  | field:changed          | codex-rs/protocol/src/items.rs::DynamicToolCallItem/arguments                                                                                            |
-| codex  | field:changed          | codex-rs/protocol/src/items.rs::McpToolCallItem/arguments                                                                                                |
-| codex  | evidence:changed       | codex-rs/protocol/src/items.rs::TurnItem::FunctionCallOutput                                                                                             |
-| codex  | field:added            | codex-rs/protocol/src/items/display.rs::PromptWellbeingResult/input_item_id                                                                              |
-| codex  | field:added            | codex-rs/protocol/src/items/display.rs::PromptWellbeingResult/labels                                                                                     |
-| codex  | field:added            | codex-rs/protocol/src/items/display.rs::PromptWellbeingResult/scores                                                                                     |
-| codex  | type:added             | codex-rs/protocol/src/items/display.rs::PromptWellbeingResult                                                                                            |
-| codex  | field:changed          | codex-rs/protocol/src/mcp.rs::CallToolResult/content                                                                                                     |
-| codex  | field:changed          | codex-rs/protocol/src/mcp.rs::CallToolResult/meta                                                                                                        |
-| codex  | field:changed          | codex-rs/protocol/src/mcp.rs::CallToolResult/structured_content                                                                                          |
-| codex  | field:changed          | codex-rs/protocol/src/models.rs::ContentItem::OutputText/annotations                                                                                     |
-| codex  | field:changed          | codex-rs/protocol/src/models.rs::ContentItem::OutputText/logprobs                                                                                        |
-| codex  | field:changed          | codex-rs/protocol/src/models.rs::ResponseItem::AdditionalTools/tools                                                                                     |
-| codex  | evidence:changed       | codex-rs/protocol/src/models.rs::ResponseItem::FunctionCall                                                                                              |
-| codex  | evidence:changed       | codex-rs/protocol/src/models.rs::ResponseItem::FunctionCallOutput                                                                                        |
-| codex  | evidence:changed       | codex-rs/protocol/src/models.rs::ResponseItem::Message                                                                                                   |
-| codex  | field:changed          | codex-rs/protocol/src/models.rs::ResponseItem::ToolSearchCall/arguments                                                                                  |
-| codex  | field:changed          | codex-rs/protocol/src/models.rs::ResponseItem::ToolSearchOutput/tools                                                                                    |
-| codex  | field:changed          | codex-rs/protocol/src/models/executed_tool_calls.rs::ExecutedToolCallArguments::Raw/0                                                                    |
-| codex  | field:changed          | codex-rs/protocol/src/models/executed_tool_calls.rs::ResultObservation::Bound/value                                                                      |
-| codex  | field:changed          | codex-rs/protocol/src/models/executed_tool_calls.rs::ResultObservation::Plain/0                                                                          |
-| codex  | field:changed          | codex-rs/protocol/src/protocol.rs::DynamicToolCallResponseEvent/arguments                                                                                |
-| codex  | field:removed          | codex-rs/protocol/src/protocol.rs::ErrorEvent/rejected_audio_file_ids                                                                                    |
-| codex  | definition:changed     | codex-rs/protocol/src/protocol.rs::ErrorEvent                                                                                                            |
-| codex  | evidence:changed       | codex-rs/protocol/src/protocol.rs::ErrorEvent                                                                                                            |
-| codex  | evidence:changed       | codex-rs/protocol/src/protocol.rs::EventMsg::ItemCompleted                                                                                               |
-| codex  | evidence:changed       | codex-rs/protocol/src/protocol.rs::EventMsg::ThreadSettingsApplied                                                                                       |
-| codex  | evidence:changed       | codex-rs/protocol/src/protocol.rs::EventMsg::TokenCount                                                                                                  |
-| codex  | field:added            | codex-rs/protocol/src/protocol.rs::ImageGenerationEndEvent/image_metadata                                                                                |
-| codex  | definition:changed     | codex-rs/protocol/src/protocol.rs::ImageGenerationEndEvent                                                                                               |
-| codex  | evidence:changed       | codex-rs/protocol/src/protocol.rs::ImageGenerationEndEvent                                                                                               |
-| codex  | field:changed          | codex-rs/protocol/src/protocol.rs::McpInvocation/arguments                                                                                               |
-| codex  | field:added            | codex-rs/protocol/src/protocol.rs::McpStartupUpdateEvent/duration_ms                                                                                     |
-| codex  | definition:changed     | codex-rs/protocol/src/protocol.rs::McpStartupUpdateEvent                                                                                                 |
-| codex  | evidence:changed       | codex-rs/protocol/src/protocol.rs::McpStartupUpdateEvent                                                                                                 |
-| codex  | field:added            | codex-rs/protocol/src/protocol.rs::MultiAgentVersion/V3                                                                                                  |
-| codex  | definition:changed     | codex-rs/protocol/src/protocol.rs::MultiAgentVersion                                                                                                     |
-| codex  | evidence:changed       | codex-rs/protocol/src/protocol.rs::MultiAgentVersion                                                                                                     |
-| codex  | type:added             | codex-rs/protocol/src/protocol.rs::MultiAgentVersion::V3                                                                                                 |
-| codex  | field:changed          | codex-rs/protocol/src/protocol.rs::RealtimeEvent::ConversationItemAdded/0                                                                                |
-| codex  | field:added            | codex-rs/protocol/src/protocol.rs::SpawnServiceTierOverride/inherited_service_tier                                                                       |
-| codex  | type:added             | codex-rs/protocol/src/protocol.rs::SpawnServiceTierOverride                                                                                              |
-| codex  | field:added            | codex-rs/protocol/src/protocol.rs::TargetedAnswerModeration/prompt_wellbeing_results                                                                     |
-| codex  | definition:changed     | codex-rs/protocol/src/protocol.rs::TargetedAnswerModeration                                                                                              |
-| codex  | evidence:changed       | codex-rs/protocol/src/protocol.rs::TargetedAnswerModeration                                                                                              |
-| codex  | field:added            | codex-rs/protocol/src/protocol.rs::ThreadSettingsSnapshot/spawn_service_tier_override                                                                    |
-| codex  | definition:changed     | codex-rs/protocol/src/protocol.rs::ThreadSettingsSnapshot                                                                                                |
-| codex  | evidence:changed       | codex-rs/protocol/src/protocol.rs::ThreadSettingsSnapshot                                                                                                |
-| codex  | field:added            | codex-rs/protocol/src/protocol.rs::TokenUsageRecord/model                                                                                                |
-| codex  | definition:changed     | codex-rs/protocol/src/protocol.rs::TokenUsageRecord                                                                                                      |
-| codex  | evidence:changed       | codex-rs/protocol/src/protocol.rs::TokenUsageRecord                                                                                                      |
-| codex  | field:changed          | codex-rs/protocol/src/protocol.rs::TurnModerationMetadataEvent/metadata                                                                                  |
-| codex  | field:changed          | codex-rs/protocol/src/protocol.rs::WebSearchEndEvent/results                                                                                             |
-| codex  | field:changed          | codex-rs/protocol/src/protocol.rs::WorldStateItem/state                                                                                                  |
-| codex  | field:changed          | codex-rs/protocol/src/response_usage.rs::ResponseUsageMetadata/metadata                                                                                  |
-| codex  | field:changed          | codex-rs/protocol/src/security_risk.rs::SecurityRiskScore/action                                                                                         |
-| codex  | evidence:changed       | codex-rs/protocol/src/turn_input.rs::TurnInput::ResponseItem                                                                                             |
-| codex  | observed-field:removed | sample::native-history::event_msg/ordinal                                                                                                                |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload                                                                                                                |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.collaboration_mode_kind                                                                                        |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.completed_at                                                                                                   |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.completed_at_ms                                                                                                |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.content_token_count                                                                                            |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.duration_ms                                                                                                    |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.info                                                                                                           |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.info.last_token_usage                                                                                          |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.info.last_token_usage.cache_write_input_tokens                                                                 |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.info.last_token_usage.cached_input_tokens                                                                      |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.info.last_token_usage.input_tokens                                                                             |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.info.last_token_usage.output_tokens                                                                            |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.info.last_token_usage.reasoning_output_tokens                                                                  |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.info.last_token_usage.total_tokens                                                                             |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.info.last_usage_includes_reasoning                                                                             |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.info.model_context_window                                                                                      |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.info.total_token_usage                                                                                         |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.info.total_token_usage.cache_write_input_tokens                                                                |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.info.total_token_usage.cached_input_tokens                                                                     |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.info.total_token_usage.input_tokens                                                                            |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.info.total_token_usage.output_tokens                                                                           |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.info.total_token_usage.reasoning_output_tokens                                                                 |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.info.total_token_usage.total_tokens                                                                            |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.item                                                                                                           |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.item.client_id                                                                                                 |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.item.content                                                                                                   |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.item.content[].text                                                                                            |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.item.content[].text_elements                                                                                   |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.item.content[].type                                                                                            |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.item.id                                                                                                        |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.item.phase                                                                                                     |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.item.type                                                                                                      |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.last_agent_message                                                                                             |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.model_context_window                                                                                           |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.rate_limits                                                                                                    |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.credits                                                                                            |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.credits.balance                                                                                    |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.credits.has_credits                                                                                |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.credits.unlimited                                                                                  |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.individual_limit                                                                                   |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.limit_id                                                                                           |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.limit_name                                                                                         |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.plan_type                                                                                          |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.primary                                                                                            |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.primary.resets_at                                                                                  |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.primary.used_percent                                                                               |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.primary.window_minutes                                                                             |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.rate_limit_reached_type                                                                            |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.secondary                                                                                          |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.spend_control_reached                                                                              |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.root_turn_id                                                                                                   |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.started_at                                                                                                     |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.started_at_ms                                                                                                  |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_id                                                                                                      |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings                                                                                                |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.approval_policy                                                                                |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.approvals_reviewer                                                                             |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.collaboration_mode                                                                             |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.collaboration_mode.mode                                                                        |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.collaboration_mode.settings                                                                    |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.collaboration_mode.settings.developer_instructions                                             |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.collaboration_mode.settings.model                                                              |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.collaboration_mode.settings.reasoning_effort                                                   |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.cwd                                                                                            |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.disabled_plugin_ids                                                                            |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.model                                                                                          |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.model_provider_id                                                                              |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile                                                                             |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile.file_system                                                                 |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile.file_system.entries                                                         |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile.file_system.entries[].access                                                |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile.file_system.entries[].path                                                  |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile.file_system.entries[].path.type                                             |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile.file_system.entries[].path.value                                            |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile.file_system.entries[].path.value.kind                                       |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile.file_system.type                                                            |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile.network                                                                     |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile.type                                                                        |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.reasoning_effort                                                                               |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.reasoning_summary                                                                              |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.requested_approvals_reviewer                                                                   |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.runtime_workspace_roots                                                                        |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.time_to_first_token_ms                                                                                         |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.turn_attribution                                                                                               |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.turn_attribution.initiating_agent_path                                                                         |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.turn_attribution.parent_turn_id                                                                                |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.turn_attribution.root_turn_id                                                                                  |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.turn_attribution.turn_id                                                                                       |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.turn_attribution.turn_trigger                                                                                  |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.turn_id                                                                                                        |
-| codex  | observed-field:removed | sample::native-history::event_msg/payload.type                                                                                                           |
-| codex  | observed-field:removed | sample::native-history::event_msg/timestamp                                                                                                              |
-| codex  | observed-field:removed | sample::native-history::event_msg/type                                                                                                                   |
-| codex  | observed-type:removed  | sample::native-history::event_msg                                                                                                                        |
-| codex  | observed-field:removed | sample::native-history::response_item/metadata                                                                                                           |
-| codex  | observed-field:removed | sample::native-history::response_item/metadata.client_authored                                                                                           |
-| codex  | observed-field:removed | sample::native-history::response_item/metadata.history_sequence                                                                                          |
-| codex  | observed-field:removed | sample::native-history::response_item/metadata.retained_source                                                                                           |
-| codex  | observed-field:removed | sample::native-history::response_item/metadata.retained_source.complete                                                                                  |
-| codex  | observed-field:removed | sample::native-history::response_item/metadata.retained_source.id                                                                                        |
-| codex  | observed-field:removed | sample::native-history::response_item/metadata.retained_source.id.message_id                                                                             |
-| codex  | observed-field:removed | sample::native-history::response_item/metadata.retained_source.id.role                                                                                   |
-| codex  | observed-field:removed | sample::native-history::response_item/metadata.retained_source.id.turn_id                                                                                |
-| codex  | observed-field:removed | sample::native-history::response_item/metadata.retained_source.revision                                                                                  |
-| codex  | observed-field:removed | sample::native-history::response_item/metadata.sampled_through_sequence                                                                                  |
-| codex  | observed-field:removed | sample::native-history::response_item/metadata.user_input_order                                                                                          |
-| codex  | observed-field:removed | sample::native-history::response_item/ordinal                                                                                                            |
-| codex  | observed-field:removed | sample::native-history::response_item/payload                                                                                                            |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.arguments                                                                                                  |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.call_id                                                                                                    |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.content                                                                                                    |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.content[].annotations                                                                                      |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.content[].logprobs                                                                                         |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.content[].text                                                                                             |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.content[].type                                                                                             |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.id                                                                                                         |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.internal_chat_message_metadata_passthrough                                                                 |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.internal_chat_message_metadata_passthrough.content_item_kinds                                              |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.internal_chat_message_metadata_passthrough.content_item_metadata                                           |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.internal_chat_message_metadata_passthrough.content_item_metadata[].provenance                              |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.internal_chat_message_metadata_passthrough.content_item_metadata[].provenance.from_additional_requirements |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.internal_chat_message_metadata_passthrough.content_item_metadata[].provenance.hook                         |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.internal_chat_message_metadata_passthrough.content_item_metadata[].provenance.type                         |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.internal_chat_message_metadata_passthrough.create_time                                                     |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.internal_chat_message_metadata_passthrough.turn_id                                                         |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.name                                                                                                       |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.namespace                                                                                                  |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.output                                                                                                     |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.output[].detail                                                                                            |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.output[].image_url                                                                                         |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.output[].text                                                                                              |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.output[].type                                                                                              |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.phase                                                                                                      |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.role                                                                                                       |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.status                                                                                                     |
-| codex  | observed-field:removed | sample::native-history::response_item/payload.type                                                                                                       |
-| codex  | observed-field:removed | sample::native-history::response_item/timestamp                                                                                                          |
-| codex  | observed-field:removed | sample::native-history::response_item/type                                                                                                               |
-| codex  | observed-type:removed  | sample::native-history::response_item                                                                                                                    |
-| codex  | observed-field:removed | sample::native-history::session_meta/ordinal                                                                                                             |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload                                                                                                             |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.account_scoped                                                                                              |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.base_instructions                                                                                           |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.base_instructions.provenance                                                                                |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.base_instructions.provenance.model                                                                          |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.base_instructions.provenance.type                                                                           |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.base_instructions.text                                                                                      |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.cli_version                                                                                                 |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.context_window                                                                                              |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.context_window.window_id                                                                                    |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.creator_account_id                                                                                          |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.creator_user_id                                                                                             |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.cwd                                                                                                         |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.history_mode                                                                                                |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.id                                                                                                          |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.model_provider                                                                                              |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.multi_agent_version                                                                                         |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.originator                                                                                                  |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.runtime_workspace_roots                                                                                     |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.session_id                                                                                                  |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.source                                                                                                      |
-| codex  | observed-field:removed | sample::native-history::session_meta/payload.timestamp                                                                                                   |
-| codex  | observed-field:removed | sample::native-history::session_meta/timestamp                                                                                                           |
-| codex  | observed-field:removed | sample::native-history::session_meta/type                                                                                                                |
-| codex  | observed-type:removed  | sample::native-history::session_meta                                                                                                                     |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/ordinal                                                                                                       |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload                                                                                                       |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.response_id                                                                                           |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.root_turn_id                                                                                          |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.session_id                                                                                            |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.thread_id                                                                                             |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.thread_token_usage                                                                                    |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.thread_token_usage.cache_write_input_tokens                                                           |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.thread_token_usage.cached_input_tokens                                                                |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.thread_token_usage.input_tokens                                                                       |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.thread_token_usage.output_tokens                                                                      |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.thread_token_usage.reasoning_output_tokens                                                            |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.thread_token_usage.total_tokens                                                                       |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.turn_id                                                                                               |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.turn_token_usage                                                                                      |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.turn_token_usage.cache_write_input_tokens                                                             |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.turn_token_usage.cached_input_tokens                                                                  |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.turn_token_usage.input_tokens                                                                         |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.turn_token_usage.output_tokens                                                                        |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.turn_token_usage.reasoning_output_tokens                                                              |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.turn_token_usage.total_tokens                                                                         |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.usage                                                                                                 |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.usage.cache_write_input_tokens                                                                        |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.usage.cached_input_tokens                                                                             |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.usage.input_tokens                                                                                    |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.usage.output_tokens                                                                                   |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.usage.reasoning_output_tokens                                                                         |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/payload.usage.total_tokens                                                                                    |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/timestamp                                                                                                     |
-| codex  | observed-field:removed | sample::native-history::token_usage_record/type                                                                                                          |
-| codex  | observed-type:removed  | sample::native-history::token_usage_record                                                                                                               |
-| codex  | observed-field:removed | sample::native-history::turn_context/ordinal                                                                                                             |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload                                                                                                             |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.approval_policy                                                                                             |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.approvals_reviewer                                                                                          |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.comp_hash                                                                                                   |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.cwd                                                                                                         |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.disabled_plugin_ids                                                                                         |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.effort                                                                                                      |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.model                                                                                                       |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.multi_agent_version                                                                                         |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.permission_profile                                                                                          |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.permission_profile.file_system                                                                              |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.permission_profile.file_system.entries                                                                      |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.permission_profile.file_system.entries[].access                                                             |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.permission_profile.file_system.entries[].path                                                               |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.permission_profile.file_system.entries[].path.type                                                          |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.permission_profile.file_system.entries[].path.value                                                         |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.permission_profile.file_system.entries[].path.value.kind                                                    |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.permission_profile.file_system.type                                                                         |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.permission_profile.network                                                                                  |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.permission_profile.type                                                                                     |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.realtime_active                                                                                             |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.root_turn_id                                                                                                |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.summary                                                                                                     |
-| codex  | observed-field:removed | sample::native-history::turn_context/payload.turn_id                                                                                                     |
-| codex  | observed-field:removed | sample::native-history::turn_context/timestamp                                                                                                           |
-| codex  | observed-field:removed | sample::native-history::turn_context/type                                                                                                                |
-| codex  | observed-type:removed  | sample::native-history::turn_context                                                                                                                     |
-| codex  | observed-field:removed | sample::native-history::world_state/ordinal                                                                                                              |
-| codex  | observed-field:removed | sample::native-history::world_state/payload                                                                                                              |
-| codex  | observed-field:removed | sample::native-history::world_state/payload.full                                                                                                         |
-| codex  | observed-field:removed | sample::native-history::world_state/payload.state                                                                                                        |
-| codex  | observed-field:removed | sample::native-history::world_state/payload.state.collaboration_mode                                                                                     |
-| codex  | observed-field:removed | sample::native-history::world_state/payload.state.collaboration_mode.instructions                                                                        |
-| codex  | observed-field:removed | sample::native-history::world_state/payload.state.collaboration_mode.mode                                                                                |
-| codex  | observed-field:removed | sample::native-history::world_state/payload.state.collaboration_mode.model                                                                               |
-| codex  | observed-field:removed | sample::native-history::world_state/payload.state.model                                                                                                  |
-| codex  | observed-field:removed | sample::native-history::world_state/payload.state.permissions                                                                                            |
-| codex  | observed-field:removed | sample::native-history::world_state/payload.state.permissions.instructions                                                                               |
-| codex  | observed-field:removed | sample::native-history::world_state/timestamp                                                                                                            |
-| codex  | observed-field:removed | sample::native-history::world_state/type                                                                                                                 |
-| codex  | observed-type:removed  | sample::native-history::world_state                                                                                                                      |
-| codex  | analysis:changed       | boundaries                                                                                                                                               |
-| codex  | analysis:changed       | metadata                                                                                                                                                 |
-| corpus | coverage:changed       | observations                                                                                                                                             |
+| Engine      | Change                 | Source / type / field                                                                                                                                    |
+| ----------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| codex       | client:changed         | fingerprint                                                                                                                                              |
+| codex       | client:changed         | version                                                                                                                                                  |
+| codex       | source:changed         | codex-rs/config/src/cloud_config_bundle.rs                                                                                                               |
+| codex       | source:changed         | codex-rs/config/src/config_requirements.rs                                                                                                               |
+| codex       | source:changed         | codex-rs/config/src/config_server.rs                                                                                                                     |
+| codex       | source:changed         | codex-rs/config/src/config_toml.rs                                                                                                                       |
+| codex       | source:changed         | codex-rs/config/src/diagnostics.rs                                                                                                                       |
+| codex       | source:changed         | codex-rs/config/src/fingerprint.rs                                                                                                                       |
+| codex       | source:changed         | codex-rs/config/src/lib.rs                                                                                                                               |
+| codex       | source:changed         | codex-rs/config/src/loader/managed_requirements.rs                                                                                                       |
+| codex       | source:changed         | codex-rs/config/src/loader/mod.rs                                                                                                                        |
+| codex       | source:changed         | codex-rs/config/src/mcp_edit.rs                                                                                                                          |
+| codex       | source:added           | codex-rs/config/src/mcp_header_helper.rs                                                                                                                 |
+| codex       | source:changed         | codex-rs/config/src/mcp_types.rs                                                                                                                         |
+| codex       | source:changed         | codex-rs/config/src/merge.rs                                                                                                                             |
+| codex       | source:changed         | codex-rs/config/src/overrides.rs                                                                                                                         |
+| codex       | source:added           | codex-rs/config/src/requirements_layers/gateway.rs                                                                                                       |
+| codex       | source:changed         | codex-rs/config/src/requirements_layers/layer.rs                                                                                                         |
+| codex       | source:changed         | codex-rs/config/src/requirements_layers/mod.rs                                                                                                           |
+| codex       | source:changed         | codex-rs/config/src/requirements_layers/network.rs                                                                                                       |
+| codex       | source:changed         | codex-rs/config/src/requirements_layers/stack.rs                                                                                                         |
+| codex       | source:changed         | codex-rs/config/src/schema.rs                                                                                                                            |
+| codex       | source:changed         | codex-rs/config/src/state.rs                                                                                                                             |
+| codex       | source:changed         | codex-rs/config/src/strict_config.rs                                                                                                                     |
+| codex       | source:changed         | codex-rs/config/src/tui_keymap.rs                                                                                                                        |
+| codex       | source:changed         | codex-rs/config/src/types.rs                                                                                                                             |
+| codex       | source:changed         | codex-rs/history/src/compaction_resume_metadata.rs                                                                                                       |
+| codex       | source:changed         | codex-rs/history/src/lib.rs                                                                                                                              |
+| codex       | source:changed         | codex-rs/history/src/model_id_ordinals.rs                                                                                                                |
+| codex       | source:changed         | codex-rs/history/src/retained_context.rs                                                                                                                 |
+| codex       | source:changed         | codex-rs/history/src/rollout_payload.rs                                                                                                                  |
+| codex       | source:changed         | codex-rs/protocol/src/approvals.rs                                                                                                                       |
+| codex       | source:changed         | codex-rs/protocol/src/config_types.rs                                                                                                                    |
+| codex       | source:changed         | codex-rs/protocol/src/dynamic_tools.rs                                                                                                                   |
+| codex       | source:changed         | codex-rs/protocol/src/environment.rs                                                                                                                     |
+| codex       | source:changed         | codex-rs/protocol/src/error.rs                                                                                                                           |
+| codex       | source:changed         | codex-rs/protocol/src/hooks.rs                                                                                                                           |
+| codex       | source:changed         | codex-rs/protocol/src/items.rs                                                                                                                           |
+| codex       | source:changed         | codex-rs/protocol/src/items/display.rs                                                                                                                   |
+| codex       | source:changed         | codex-rs/protocol/src/legacy_events.rs                                                                                                                   |
+| codex       | source:changed         | codex-rs/protocol/src/models/executed_tool_calls.rs                                                                                                      |
+| codex       | source:changed         | codex-rs/protocol/src/network_policy.rs                                                                                                                  |
+| codex       | source:changed         | codex-rs/protocol/src/openai_models.rs                                                                                                                   |
+| codex       | source:changed         | codex-rs/protocol/src/openai_models/guardian.rs                                                                                                          |
+| codex       | source:changed         | codex-rs/protocol/src/openai_models/guardian_v2.rs                                                                                                       |
+| codex       | source:changed         | codex-rs/protocol/src/openai_models/incremental_tools.rs                                                                                                 |
+| codex       | source:changed         | codex-rs/protocol/src/openai_models/memento_v2.rs                                                                                                        |
+| codex       | source:changed         | codex-rs/protocol/src/openai_models/plugins.rs                                                                                                           |
+| codex       | source:changed         | codex-rs/protocol/src/permissions.rs                                                                                                                     |
+| codex       | source:changed         | codex-rs/protocol/src/permissions/enforcement.rs                                                                                                         |
+| codex       | source:changed         | codex-rs/protocol/src/protocol.rs                                                                                                                        |
+| codex       | source:changed         | codex-rs/protocol/src/turn_input.rs                                                                                                                      |
+| codex       | source:changed         | codex-rs/rollout/src/list.rs                                                                                                                             |
+| codex       | source:changed         | codex-rs/rollout/src/metadata.rs                                                                                                                         |
+| codex       | source:changed         | codex-rs/rollout/src/persistence_metrics.rs                                                                                                              |
+| codex       | source:changed         | codex-rs/rollout/src/policy.rs                                                                                                                           |
+| codex       | source:changed         | codex-rs/rollout/src/recorder.rs                                                                                                                         |
+| codex       | source:changed         | codex-rs/rollout/src/rollout_reference_index.rs                                                                                                          |
+| codex       | source:changed         | codex-rs/rollout/src/search.rs                                                                                                                           |
+| codex       | source:changed         | codex-rs/rollout/src/state_db.rs                                                                                                                         |
+| codex       | source:changed         | codex-rs/thread-store/src/in_memory.rs                                                                                                                   |
+| codex       | source:changed         | codex-rs/thread-store/src/lib.rs                                                                                                                         |
+| codex       | source:changed         | codex-rs/thread-store/src/live_thread.rs                                                                                                                 |
+| codex       | source:changed         | codex-rs/thread-store/src/local/archive_thread.rs                                                                                                        |
+| codex       | source:changed         | codex-rs/thread-store/src/local/delete_thread.rs                                                                                                         |
+| codex       | source:changed         | codex-rs/thread-store/src/local/helpers.rs                                                                                                               |
+| codex       | source:changed         | codex-rs/thread-store/src/local/live_writer.rs                                                                                                           |
+| codex       | source:changed         | codex-rs/thread-store/src/local/mod.rs                                                                                                                   |
+| codex       | source:changed         | codex-rs/thread-store/src/local/original_history.rs                                                                                                      |
+| codex       | source:changed         | codex-rs/thread-store/src/local/read_thread.rs                                                                                                           |
+| codex       | source:changed         | codex-rs/thread-store/src/local/rollout_lineage.rs                                                                                                       |
+| codex       | source:changed         | codex-rs/thread-store/src/local/rollout_lineage/walk.rs                                                                                                  |
+| codex       | source:changed         | codex-rs/thread-store/src/local/rollout_migration.rs                                                                                                     |
+| codex       | source:changed         | codex-rs/thread-store/src/local/rollout_migration/canonicalizer.rs                                                                                       |
+| codex       | source:changed         | codex-rs/thread-store/src/local/rollout_migration/legacy_event.rs                                                                                        |
+| codex       | source:changed         | codex-rs/thread-store/src/local/rollout_migration/rollback_plan.rs                                                                                       |
+| codex       | source:changed         | codex-rs/thread-store/src/local/rollout_migration/rollback_replay.rs                                                                                     |
+| codex       | source:changed         | codex-rs/thread-store/src/local/thread_history.rs                                                                                                        |
+| codex       | source:changed         | codex-rs/thread-store/src/local/thread_history/search.rs                                                                                                 |
+| codex       | source:changed         | codex-rs/thread-store/src/local/thread_history_materialization_pipeline.rs                                                                               |
+| codex       | source:changed         | codex-rs/thread-store/src/local/thread_rollout_resolver.rs                                                                                               |
+| codex       | source:changed         | codex-rs/thread-store/src/original_history.rs                                                                                                            |
+| codex       | source:changed         | codex-rs/thread-store/src/store.rs                                                                                                                       |
+| codex       | source:changed         | codex-rs/thread-store/src/thread_metadata_sync.rs                                                                                                        |
+| codex       | field:added            | codex-rs/history/src/lib.rs::RolloutEventMetadata/rejected_audio_file_ids                                                                                |
+| codex       | type:added             | codex-rs/history/src/lib.rs::RolloutEventMetadata                                                                                                        |
+| codex       | field:changed          | codex-rs/history/src/lib.rs::RolloutItem/EventMsg                                                                                                        |
+| codex       | definition:changed     | codex-rs/history/src/lib.rs::RolloutItem                                                                                                                 |
+| codex       | field:removed          | codex-rs/history/src/lib.rs::RolloutItem::EventMsg/0                                                                                                     |
+| codex       | field:added            | codex-rs/history/src/lib.rs::RolloutItem::EventMsg/event                                                                                                 |
+| codex       | field:added            | codex-rs/history/src/lib.rs::RolloutItem::EventMsg/metadata                                                                                              |
+| codex       | definition:changed     | codex-rs/history/src/lib.rs::RolloutItem::EventMsg                                                                                                       |
+| codex       | evidence:changed       | codex-rs/history/src/lib.rs::RolloutItem::EventMsg                                                                                                       |
+| codex       | evidence:changed       | codex-rs/history/src/lib.rs::RolloutItem::ResponseItem                                                                                                   |
+| codex       | evidence:changed       | codex-rs/history/src/lib.rs::RolloutItem::SessionMeta                                                                                                    |
+| codex       | evidence:changed       | codex-rs/history/src/lib.rs::RolloutItem::TokenUsageRecord                                                                                               |
+| codex       | evidence:changed       | codex-rs/history/src/lib.rs::RolloutItem::TurnContext                                                                                                    |
+| codex       | evidence:changed       | codex-rs/history/src/lib.rs::RolloutItem::WorldState                                                                                                     |
+| codex       | field:added            | codex-rs/history/src/rollout_payload.rs::RolloutEventPayload/event                                                                                       |
+| codex       | field:added            | codex-rs/history/src/rollout_payload.rs::RolloutEventPayload/rejected_audio_file_ids                                                                     |
+| codex       | type:added             | codex-rs/history/src/rollout_payload.rs::RolloutEventPayload                                                                                             |
+| codex       | field:changed          | codex-rs/history/src/rollout_payload.rs::RolloutItemWire/EventMsg                                                                                        |
+| codex       | definition:changed     | codex-rs/history/src/rollout_payload.rs::RolloutItemWire                                                                                                 |
+| codex       | field:changed          | codex-rs/history/src/rollout_payload.rs::RolloutItemWire::EventMsg/payload                                                                               |
+| codex       | definition:changed     | codex-rs/history/src/rollout_payload.rs::RolloutItemWire::EventMsg                                                                                       |
+| codex       | evidence:changed       | codex-rs/history/src/rollout_payload.rs::RolloutItemWire::EventMsg                                                                                       |
+| codex       | evidence:changed       | codex-rs/history/src/rollout_payload.rs::RolloutItemWire::ResponseItem                                                                                   |
+| codex       | evidence:changed       | codex-rs/history/src/rollout_payload.rs::RolloutItemWire::SessionMeta                                                                                    |
+| codex       | evidence:changed       | codex-rs/history/src/rollout_payload.rs::RolloutItemWire::TokenUsageRecord                                                                               |
+| codex       | evidence:changed       | codex-rs/history/src/rollout_payload.rs::RolloutItemWire::TurnContext                                                                                    |
+| codex       | evidence:changed       | codex-rs/history/src/rollout_payload.rs::RolloutItemWire::WorldState                                                                                     |
+| codex       | field:added            | codex-rs/protocol/src/items.rs::AgentMessageModeration/prompt_wellbeing_results                                                                          |
+| codex       | definition:changed     | codex-rs/protocol/src/items.rs::AgentMessageModeration                                                                                                   |
+| codex       | evidence:changed       | codex-rs/protocol/src/items.rs::AgentMessageModeration                                                                                                   |
+| codex       | evidence:changed       | codex-rs/protocol/src/items.rs::TurnItem::FunctionCallOutput                                                                                             |
+| codex       | field:added            | codex-rs/protocol/src/items/display.rs::PromptWellbeingResult/input_item_id                                                                              |
+| codex       | field:added            | codex-rs/protocol/src/items/display.rs::PromptWellbeingResult/labels                                                                                     |
+| codex       | field:added            | codex-rs/protocol/src/items/display.rs::PromptWellbeingResult/scores                                                                                     |
+| codex       | type:added             | codex-rs/protocol/src/items/display.rs::PromptWellbeingResult                                                                                            |
+| codex       | evidence:changed       | codex-rs/protocol/src/models.rs::ResponseItem::FunctionCall                                                                                              |
+| codex       | evidence:changed       | codex-rs/protocol/src/models.rs::ResponseItem::FunctionCallOutput                                                                                        |
+| codex       | evidence:changed       | codex-rs/protocol/src/models.rs::ResponseItem::Message                                                                                                   |
+| codex       | field:removed          | codex-rs/protocol/src/protocol.rs::ErrorEvent/rejected_audio_file_ids                                                                                    |
+| codex       | definition:changed     | codex-rs/protocol/src/protocol.rs::ErrorEvent                                                                                                            |
+| codex       | evidence:changed       | codex-rs/protocol/src/protocol.rs::ErrorEvent                                                                                                            |
+| codex       | evidence:changed       | codex-rs/protocol/src/protocol.rs::EventMsg::ItemCompleted                                                                                               |
+| codex       | evidence:changed       | codex-rs/protocol/src/protocol.rs::EventMsg::ThreadSettingsApplied                                                                                       |
+| codex       | evidence:changed       | codex-rs/protocol/src/protocol.rs::EventMsg::TokenCount                                                                                                  |
+| codex       | field:added            | codex-rs/protocol/src/protocol.rs::ImageGenerationEndEvent/image_metadata                                                                                |
+| codex       | definition:changed     | codex-rs/protocol/src/protocol.rs::ImageGenerationEndEvent                                                                                               |
+| codex       | evidence:changed       | codex-rs/protocol/src/protocol.rs::ImageGenerationEndEvent                                                                                               |
+| codex       | field:added            | codex-rs/protocol/src/protocol.rs::McpStartupUpdateEvent/duration_ms                                                                                     |
+| codex       | definition:changed     | codex-rs/protocol/src/protocol.rs::McpStartupUpdateEvent                                                                                                 |
+| codex       | evidence:changed       | codex-rs/protocol/src/protocol.rs::McpStartupUpdateEvent                                                                                                 |
+| codex       | field:added            | codex-rs/protocol/src/protocol.rs::MultiAgentVersion/V3                                                                                                  |
+| codex       | definition:changed     | codex-rs/protocol/src/protocol.rs::MultiAgentVersion                                                                                                     |
+| codex       | evidence:changed       | codex-rs/protocol/src/protocol.rs::MultiAgentVersion                                                                                                     |
+| codex       | type:added             | codex-rs/protocol/src/protocol.rs::MultiAgentVersion::V3                                                                                                 |
+| codex       | field:added            | codex-rs/protocol/src/protocol.rs::SpawnServiceTierOverride/inherited_service_tier                                                                       |
+| codex       | type:added             | codex-rs/protocol/src/protocol.rs::SpawnServiceTierOverride                                                                                              |
+| codex       | field:added            | codex-rs/protocol/src/protocol.rs::TargetedAnswerModeration/prompt_wellbeing_results                                                                     |
+| codex       | definition:changed     | codex-rs/protocol/src/protocol.rs::TargetedAnswerModeration                                                                                              |
+| codex       | evidence:changed       | codex-rs/protocol/src/protocol.rs::TargetedAnswerModeration                                                                                              |
+| codex       | field:added            | codex-rs/protocol/src/protocol.rs::ThreadSettingsSnapshot/spawn_service_tier_override                                                                    |
+| codex       | definition:changed     | codex-rs/protocol/src/protocol.rs::ThreadSettingsSnapshot                                                                                                |
+| codex       | evidence:changed       | codex-rs/protocol/src/protocol.rs::ThreadSettingsSnapshot                                                                                                |
+| codex       | field:added            | codex-rs/protocol/src/protocol.rs::TokenUsageRecord/model                                                                                                |
+| codex       | definition:changed     | codex-rs/protocol/src/protocol.rs::TokenUsageRecord                                                                                                      |
+| codex       | evidence:changed       | codex-rs/protocol/src/protocol.rs::TokenUsageRecord                                                                                                      |
+| codex       | evidence:changed       | codex-rs/protocol/src/turn_input.rs::TurnInput::ResponseItem                                                                                             |
+| codex       | observed-field:removed | sample::native-history::event_msg/ordinal                                                                                                                |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload                                                                                                                |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.collaboration_mode_kind                                                                                        |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.completed_at                                                                                                   |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.completed_at_ms                                                                                                |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.content_token_count                                                                                            |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.duration_ms                                                                                                    |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.info                                                                                                           |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.info.last_token_usage                                                                                          |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.info.last_token_usage.cache_write_input_tokens                                                                 |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.info.last_token_usage.cached_input_tokens                                                                      |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.info.last_token_usage.input_tokens                                                                             |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.info.last_token_usage.output_tokens                                                                            |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.info.last_token_usage.reasoning_output_tokens                                                                  |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.info.last_token_usage.total_tokens                                                                             |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.info.last_usage_includes_reasoning                                                                             |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.info.model_context_window                                                                                      |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.info.total_token_usage                                                                                         |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.info.total_token_usage.cache_write_input_tokens                                                                |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.info.total_token_usage.cached_input_tokens                                                                     |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.info.total_token_usage.input_tokens                                                                            |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.info.total_token_usage.output_tokens                                                                           |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.info.total_token_usage.reasoning_output_tokens                                                                 |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.info.total_token_usage.total_tokens                                                                            |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.item                                                                                                           |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.item.client_id                                                                                                 |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.item.content                                                                                                   |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.item.content[].text                                                                                            |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.item.content[].text_elements                                                                                   |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.item.content[].type                                                                                            |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.item.id                                                                                                        |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.item.phase                                                                                                     |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.item.type                                                                                                      |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.last_agent_message                                                                                             |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.model_context_window                                                                                           |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.rate_limits                                                                                                    |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.credits                                                                                            |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.credits.balance                                                                                    |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.credits.has_credits                                                                                |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.credits.unlimited                                                                                  |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.individual_limit                                                                                   |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.limit_id                                                                                           |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.limit_name                                                                                         |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.plan_type                                                                                          |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.primary                                                                                            |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.primary.resets_at                                                                                  |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.primary.used_percent                                                                               |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.primary.window_minutes                                                                             |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.rate_limit_reached_type                                                                            |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.secondary                                                                                          |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.rate_limits.spend_control_reached                                                                              |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.root_turn_id                                                                                                   |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.started_at                                                                                                     |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.started_at_ms                                                                                                  |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_id                                                                                                      |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings                                                                                                |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.approval_policy                                                                                |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.approvals_reviewer                                                                             |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.collaboration_mode                                                                             |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.collaboration_mode.mode                                                                        |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.collaboration_mode.settings                                                                    |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.collaboration_mode.settings.developer_instructions                                             |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.collaboration_mode.settings.model                                                              |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.collaboration_mode.settings.reasoning_effort                                                   |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.cwd                                                                                            |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.disabled_plugin_ids                                                                            |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.model                                                                                          |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.model_provider_id                                                                              |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile                                                                             |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile.file_system                                                                 |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile.file_system.entries                                                         |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile.file_system.entries[].access                                                |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile.file_system.entries[].path                                                  |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile.file_system.entries[].path.type                                             |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile.file_system.entries[].path.value                                            |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile.file_system.entries[].path.value.kind                                       |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile.file_system.type                                                            |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile.network                                                                     |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.permission_profile.type                                                                        |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.reasoning_effort                                                                               |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.reasoning_summary                                                                              |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.requested_approvals_reviewer                                                                   |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.thread_settings.runtime_workspace_roots                                                                        |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.time_to_first_token_ms                                                                                         |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.turn_attribution                                                                                               |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.turn_attribution.initiating_agent_path                                                                         |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.turn_attribution.parent_turn_id                                                                                |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.turn_attribution.root_turn_id                                                                                  |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.turn_attribution.turn_id                                                                                       |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.turn_attribution.turn_trigger                                                                                  |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.turn_id                                                                                                        |
+| codex       | observed-field:removed | sample::native-history::event_msg/payload.type                                                                                                           |
+| codex       | observed-field:removed | sample::native-history::event_msg/timestamp                                                                                                              |
+| codex       | observed-field:removed | sample::native-history::event_msg/type                                                                                                                   |
+| codex       | observed-type:removed  | sample::native-history::event_msg                                                                                                                        |
+| codex       | observed-field:removed | sample::native-history::response_item/metadata                                                                                                           |
+| codex       | observed-field:removed | sample::native-history::response_item/metadata.client_authored                                                                                           |
+| codex       | observed-field:removed | sample::native-history::response_item/metadata.history_sequence                                                                                          |
+| codex       | observed-field:removed | sample::native-history::response_item/metadata.retained_source                                                                                           |
+| codex       | observed-field:removed | sample::native-history::response_item/metadata.retained_source.complete                                                                                  |
+| codex       | observed-field:removed | sample::native-history::response_item/metadata.retained_source.id                                                                                        |
+| codex       | observed-field:removed | sample::native-history::response_item/metadata.retained_source.id.message_id                                                                             |
+| codex       | observed-field:removed | sample::native-history::response_item/metadata.retained_source.id.role                                                                                   |
+| codex       | observed-field:removed | sample::native-history::response_item/metadata.retained_source.id.turn_id                                                                                |
+| codex       | observed-field:removed | sample::native-history::response_item/metadata.retained_source.revision                                                                                  |
+| codex       | observed-field:removed | sample::native-history::response_item/metadata.sampled_through_sequence                                                                                  |
+| codex       | observed-field:removed | sample::native-history::response_item/metadata.user_input_order                                                                                          |
+| codex       | observed-field:removed | sample::native-history::response_item/ordinal                                                                                                            |
+| codex       | observed-field:removed | sample::native-history::response_item/payload                                                                                                            |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.arguments                                                                                                  |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.call_id                                                                                                    |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.content                                                                                                    |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.content[].annotations                                                                                      |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.content[].logprobs                                                                                         |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.content[].text                                                                                             |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.content[].type                                                                                             |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.id                                                                                                         |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.internal_chat_message_metadata_passthrough                                                                 |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.internal_chat_message_metadata_passthrough.content_item_kinds                                              |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.internal_chat_message_metadata_passthrough.content_item_metadata                                           |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.internal_chat_message_metadata_passthrough.content_item_metadata[].provenance                              |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.internal_chat_message_metadata_passthrough.content_item_metadata[].provenance.from_additional_requirements |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.internal_chat_message_metadata_passthrough.content_item_metadata[].provenance.hook                         |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.internal_chat_message_metadata_passthrough.content_item_metadata[].provenance.type                         |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.internal_chat_message_metadata_passthrough.create_time                                                     |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.internal_chat_message_metadata_passthrough.turn_id                                                         |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.name                                                                                                       |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.namespace                                                                                                  |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.output                                                                                                     |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.output[].detail                                                                                            |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.output[].image_url                                                                                         |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.output[].text                                                                                              |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.output[].type                                                                                              |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.phase                                                                                                      |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.role                                                                                                       |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.status                                                                                                     |
+| codex       | observed-field:removed | sample::native-history::response_item/payload.type                                                                                                       |
+| codex       | observed-field:removed | sample::native-history::response_item/timestamp                                                                                                          |
+| codex       | observed-field:removed | sample::native-history::response_item/type                                                                                                               |
+| codex       | observed-type:removed  | sample::native-history::response_item                                                                                                                    |
+| codex       | observed-field:removed | sample::native-history::session_meta/ordinal                                                                                                             |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload                                                                                                             |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.account_scoped                                                                                              |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.base_instructions                                                                                           |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.base_instructions.provenance                                                                                |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.base_instructions.provenance.model                                                                          |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.base_instructions.provenance.type                                                                           |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.base_instructions.text                                                                                      |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.cli_version                                                                                                 |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.context_window                                                                                              |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.context_window.window_id                                                                                    |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.creator_account_id                                                                                          |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.creator_user_id                                                                                             |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.cwd                                                                                                         |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.history_mode                                                                                                |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.id                                                                                                          |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.model_provider                                                                                              |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.multi_agent_version                                                                                         |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.originator                                                                                                  |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.runtime_workspace_roots                                                                                     |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.session_id                                                                                                  |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.source                                                                                                      |
+| codex       | observed-field:removed | sample::native-history::session_meta/payload.timestamp                                                                                                   |
+| codex       | observed-field:removed | sample::native-history::session_meta/timestamp                                                                                                           |
+| codex       | observed-field:removed | sample::native-history::session_meta/type                                                                                                                |
+| codex       | observed-type:removed  | sample::native-history::session_meta                                                                                                                     |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/ordinal                                                                                                       |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload                                                                                                       |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.response_id                                                                                           |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.root_turn_id                                                                                          |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.session_id                                                                                            |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.thread_id                                                                                             |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.thread_token_usage                                                                                    |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.thread_token_usage.cache_write_input_tokens                                                           |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.thread_token_usage.cached_input_tokens                                                                |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.thread_token_usage.input_tokens                                                                       |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.thread_token_usage.output_tokens                                                                      |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.thread_token_usage.reasoning_output_tokens                                                            |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.thread_token_usage.total_tokens                                                                       |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.turn_id                                                                                               |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.turn_token_usage                                                                                      |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.turn_token_usage.cache_write_input_tokens                                                             |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.turn_token_usage.cached_input_tokens                                                                  |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.turn_token_usage.input_tokens                                                                         |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.turn_token_usage.output_tokens                                                                        |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.turn_token_usage.reasoning_output_tokens                                                              |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.turn_token_usage.total_tokens                                                                         |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.usage                                                                                                 |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.usage.cache_write_input_tokens                                                                        |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.usage.cached_input_tokens                                                                             |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.usage.input_tokens                                                                                    |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.usage.output_tokens                                                                                   |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.usage.reasoning_output_tokens                                                                         |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/payload.usage.total_tokens                                                                                    |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/timestamp                                                                                                     |
+| codex       | observed-field:removed | sample::native-history::token_usage_record/type                                                                                                          |
+| codex       | observed-type:removed  | sample::native-history::token_usage_record                                                                                                               |
+| codex       | observed-field:removed | sample::native-history::turn_context/ordinal                                                                                                             |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload                                                                                                             |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.approval_policy                                                                                             |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.approvals_reviewer                                                                                          |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.comp_hash                                                                                                   |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.cwd                                                                                                         |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.disabled_plugin_ids                                                                                         |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.effort                                                                                                      |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.model                                                                                                       |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.multi_agent_version                                                                                         |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.permission_profile                                                                                          |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.permission_profile.file_system                                                                              |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.permission_profile.file_system.entries                                                                      |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.permission_profile.file_system.entries[].access                                                             |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.permission_profile.file_system.entries[].path                                                               |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.permission_profile.file_system.entries[].path.type                                                          |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.permission_profile.file_system.entries[].path.value                                                         |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.permission_profile.file_system.entries[].path.value.kind                                                    |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.permission_profile.file_system.type                                                                         |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.permission_profile.network                                                                                  |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.permission_profile.type                                                                                     |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.realtime_active                                                                                             |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.root_turn_id                                                                                                |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.summary                                                                                                     |
+| codex       | observed-field:removed | sample::native-history::turn_context/payload.turn_id                                                                                                     |
+| codex       | observed-field:removed | sample::native-history::turn_context/timestamp                                                                                                           |
+| codex       | observed-field:removed | sample::native-history::turn_context/type                                                                                                                |
+| codex       | observed-type:removed  | sample::native-history::turn_context                                                                                                                     |
+| codex       | observed-field:removed | sample::native-history::world_state/ordinal                                                                                                              |
+| codex       | observed-field:removed | sample::native-history::world_state/payload                                                                                                              |
+| codex       | observed-field:removed | sample::native-history::world_state/payload.full                                                                                                         |
+| codex       | observed-field:removed | sample::native-history::world_state/payload.state                                                                                                        |
+| codex       | observed-field:removed | sample::native-history::world_state/payload.state.collaboration_mode                                                                                     |
+| codex       | observed-field:removed | sample::native-history::world_state/payload.state.collaboration_mode.instructions                                                                        |
+| codex       | observed-field:removed | sample::native-history::world_state/payload.state.collaboration_mode.mode                                                                                |
+| codex       | observed-field:removed | sample::native-history::world_state/payload.state.collaboration_mode.model                                                                               |
+| codex       | observed-field:removed | sample::native-history::world_state/payload.state.model                                                                                                  |
+| codex       | observed-field:removed | sample::native-history::world_state/payload.state.permissions                                                                                            |
+| codex       | observed-field:removed | sample::native-history::world_state/payload.state.permissions.instructions                                                                               |
+| codex       | observed-field:removed | sample::native-history::world_state/timestamp                                                                                                            |
+| codex       | observed-field:removed | sample::native-history::world_state/type                                                                                                                 |
+| codex       | observed-type:removed  | sample::native-history::world_state                                                                                                                      |
+| codex       | analysis:changed       | boundaries                                                                                                                                               |
+| codex       | analysis:changed       | metadata                                                                                                                                                 |
+| antigravity | client:changed         | fingerprint                                                                                                                                              |
+| antigravity | client:changed         | version                                                                                                                                                  |
+| antigravity | source:added           | learning/genai/api/interactions/proto/steps.proto#01092df6c6590b9e                                                                                       |
+| antigravity | source:removed         | learning/genai/api/interactions/proto/steps.proto#869e4a0459cd8368                                                                                       |
+| antigravity | source:added           | third_party/jetski/chat_pb/chat.proto#639a4efe7b67f9c4                                                                                                   |
+| antigravity | source:removed         | third_party/jetski/chat_pb/chat.proto#e54ead312de763c0                                                                                                   |
+| antigravity | source:removed         | third_party/jetski/cortex_pb/cortex.proto#135f783cd3efa668                                                                                               |
+| antigravity | source:added           | third_party/jetski/cortex_pb/cortex.proto#8719a7c8ad21aa70                                                                                               |
+| antigravity | field:changed          | exa.chat_pb.ChatMessagePrompt/17                                                                                                                         |
+| antigravity | definition:changed     | exa.chat_pb.ChatMessagePrompt                                                                                                                            |
+| antigravity | field:changed          | exa.cortex_pb.CortexStepPlannerResponse/16                                                                                                               |
+| antigravity | definition:changed     | exa.cortex_pb.CortexStepPlannerResponse                                                                                                                  |
+| antigravity | definition:changed     | exa.cortex_pb.LoadedCustomizations                                                                                                                       |
+| antigravity | field:added            | exa.cortex_pb.LoadedCustomizations.LoadedCustomization/10                                                                                                |
+| antigravity | definition:changed     | exa.cortex_pb.LoadedCustomizations.LoadedCustomization                                                                                                   |
+| antigravity | evidence:changed       | exa.cortex_pb.LoadedCustomizations.LoadedCustomization                                                                                                   |
+| antigravity | field:added            | exa.cortex_pb.LoadedCustomizations.LoadedCustomization.Status/5                                                                                          |
+| antigravity | field:added            | exa.cortex_pb.LoadedCustomizations.LoadedCustomization.Status/6                                                                                          |
+| antigravity | definition:changed     | exa.cortex_pb.LoadedCustomizations.LoadedCustomization.Status                                                                                            |
+| antigravity | evidence:changed       | exa.cortex_pb.LoadedCustomizations.LoadedCustomization.Status                                                                                            |
+| antigravity | field:added            | exa.cortex_pb.McpServerSpec/31                                                                                                                           |
+| antigravity | definition:changed     | exa.cortex_pb.McpServerSpec                                                                                                                              |
+| antigravity | evidence:changed       | exa.cortex_pb.McpServerSpec                                                                                                                              |
+| antigravity | field:added            | exa.cortex_pb.SearchWebToolConfig/3                                                                                                                      |
+| antigravity | definition:changed     | exa.cortex_pb.SearchWebToolConfig                                                                                                                        |
+| antigravity | evidence:changed       | exa.cortex_pb.SearchWebToolConfig                                                                                                                        |
+| antigravity | field:added            | exa.cortex_pb.SidecarUIView/11                                                                                                                           |
+| antigravity | definition:changed     | exa.cortex_pb.SidecarUIView                                                                                                                              |
+| antigravity | evidence:changed       | exa.cortex_pb.SidecarUIView                                                                                                                              |
+| antigravity | field:added            | exa.cortex_pb.TokenGroup/4                                                                                                                               |
+| antigravity | definition:changed     | exa.cortex_pb.TokenGroup                                                                                                                                 |
+| antigravity | evidence:changed       | exa.cortex_pb.TokenGroup                                                                                                                                 |
+| antigravity | analysis:changed       | metadata                                                                                                                                                 |
+| corpus      | coverage:changed       | observations                                                                                                                                             |
 
 ## Changed sources and field details
 
@@ -968,42 +962,6 @@ Before: `{"id":"codex-rs/thread-store/src/thread_metadata_sync.rs","role":"write
 
 After: `{"id":"codex-rs/thread-store/src/thread_metadata_sync.rs","role":"writer","sha256":"865b4e9b68e1bbbf6c4cdc576b1fbc4e01bbf1ac3ce0249e6935b373abf45d3d"}`
 
-### codex: codex-rs/config/src/tui_keymap.rs::KeybindingSpec/0
-
-Before: `[{"name":"0","refs":[],"signature":"# [ schemars ( with = \"String\" ) ] pub String"}]`
-
-After: `(absent)`
-
-### codex: codex-rs/config/src/tui_keymap.rs::KeybindingsSpec/Many
-
-Before: `[{"name":"Many","refs":["codex-rs/config/src/tui_keymap.rs::KeybindingsSpec::Many"],"signature":"Many ( Vec < KeybindingSpec > )"}]`
-
-After: `(absent)`
-
-### codex: codex-rs/config/src/tui_keymap.rs::KeybindingsSpec/One
-
-Before: `[{"name":"One","refs":["codex-rs/config/src/tui_keymap.rs::KeybindingsSpec::One"],"signature":"One ( KeybindingSpec )"}]`
-
-After: `(absent)`
-
-### codex: codex-rs/config/src/tui_keymap.rs::KeybindingsSpec::Many/0
-
-Before: `[{"name":"0","refs":["codex-rs/config/src/tui_keymap.rs::KeybindingSpec"],"signature":"Vec < KeybindingSpec >"}]`
-
-After: `(absent)`
-
-### codex: codex-rs/config/src/tui_keymap.rs::KeybindingsSpec::One/0
-
-Before: `[{"name":"0","refs":["codex-rs/config/src/tui_keymap.rs::KeybindingSpec"],"signature":"KeybindingSpec"}]`
-
-After: `(absent)`
-
-### codex: codex-rs/config/src/tui_keymap.rs::Value/alias
-
-Before: `[{"name":"alias","refs":["codex-rs/config/src/tui_keymap.rs::KeybindingsSpec"],"signature":"= KeybindingsSpec"}]`
-
-After: `(absent)`
-
 ### codex: codex-rs/history/src/lib.rs::RolloutEventMetadata/rejected_audio_file_ids
 
 Before: `(absent)`
@@ -1058,29 +1016,11 @@ Before: `[{"name":"payload","refs":["codex-rs/protocol/src/protocol.rs::EventMsg
 
 After: `[{"name":"payload","refs":["codex-rs/history/src/rollout_payload.rs::RolloutEventPayload"],"signature":"# [ schemars ( with = \"EventMsg\" ) ] payload : RolloutEventPayload < 'a >"}]`
 
-### codex: codex-rs/protocol/src/error.rs::ResponseIncompleteError/partial_output
-
-Before: `[{"name":"partial_output","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"# [ debug ( skip ) ] pub partial_output : Vec < serde_json :: Value >"}]`
-
-After: `[{"name":"partial_output","refs":["unresolved::Value"],"signature":"# [ debug ( skip ) ] pub partial_output : Vec < serde_json :: Value >"}]`
-
 ### codex: codex-rs/protocol/src/items.rs::AgentMessageModeration/prompt_wellbeing_results
 
 Before: `(absent)`
 
 After: `[{"name":"prompt_wellbeing_results","refs":["codex-rs/protocol/src/items/display.rs::PromptWellbeingResult"],"signature":"# [ serde ( rename = \"promptWellbeingResults\" , default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional ) ] pub prompt_wellbeing_results : Option < Vec < PromptWellbeingResult > >"}]`
-
-### codex: codex-rs/protocol/src/items.rs::DynamicToolCallItem/arguments
-
-Before: `[{"name":"arguments","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"pub arguments : serde_json :: Value"}]`
-
-After: `[{"name":"arguments","refs":["unresolved::Value"],"signature":"pub arguments : serde_json :: Value"}]`
-
-### codex: codex-rs/protocol/src/items.rs::McpToolCallItem/arguments
-
-Before: `[{"name":"arguments","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"pub arguments : serde_json :: Value"}]`
-
-After: `[{"name":"arguments","refs":["unresolved::Value"],"signature":"pub arguments : serde_json :: Value"}]`
 
 ### codex: codex-rs/protocol/src/items/display.rs::PromptWellbeingResult/input_item_id
 
@@ -1100,78 +1040,6 @@ Before: `(absent)`
 
 After: `[{"name":"scores","refs":["unresolved::Number"],"signature":"# [ ts ( type = \"Record<string, number>\" ) ] # [ schemars ( with = \"std::collections::BTreeMap<String, f64>\" ) ] pub scores : std :: collections :: BTreeMap < String , serde_json :: Number >"}]`
 
-### codex: codex-rs/protocol/src/mcp.rs::CallToolResult/content
-
-Before: `[{"name":"content","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"pub content : Vec < serde_json :: Value >"}]`
-
-After: `[{"name":"content","refs":["unresolved::Value"],"signature":"pub content : Vec < serde_json :: Value >"}]`
-
-### codex: codex-rs/protocol/src/mcp.rs::CallToolResult/meta
-
-Before: `[{"name":"meta","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"# [ serde ( rename = \"_meta\" , default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional ) ] pub meta : Option < serde_json :: Value >"}]`
-
-After: `[{"name":"meta","refs":["unresolved::Value"],"signature":"# [ serde ( rename = \"_meta\" , default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional ) ] pub meta : Option < serde_json :: Value >"}]`
-
-### codex: codex-rs/protocol/src/mcp.rs::CallToolResult/structured_content
-
-Before: `[{"name":"structured_content","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"# [ serde ( default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional ) ] pub structured_content : Option < serde_json :: Value >"}]`
-
-After: `[{"name":"structured_content","refs":["unresolved::Value"],"signature":"# [ serde ( default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional ) ] pub structured_content : Option < serde_json :: Value >"}]`
-
-### codex: codex-rs/protocol/src/models.rs::ContentItem::OutputText/annotations
-
-Before: `[{"name":"annotations","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"# [ serde ( default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional ) ] # [ ts ( type = \"unknown[]\" ) ] # [ debug ( skip ) ] annotations : Option < Vec < serde_json :: Value > >"}]`
-
-After: `[{"name":"annotations","refs":["unresolved::Value"],"signature":"# [ serde ( default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional ) ] # [ ts ( type = \"unknown[]\" ) ] # [ debug ( skip ) ] annotations : Option < Vec < serde_json :: Value > >"}]`
-
-### codex: codex-rs/protocol/src/models.rs::ContentItem::OutputText/logprobs
-
-Before: `[{"name":"logprobs","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"# [ serde ( default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional ) ] # [ ts ( type = \"unknown[]\" ) ] # [ debug ( skip ) ] logprobs : Option < Vec < serde_json :: Value > >"}]`
-
-After: `[{"name":"logprobs","refs":["unresolved::Value"],"signature":"# [ serde ( default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional ) ] # [ ts ( type = \"unknown[]\" ) ] # [ debug ( skip ) ] logprobs : Option < Vec < serde_json :: Value > >"}]`
-
-### codex: codex-rs/protocol/src/models.rs::ResponseItem::AdditionalTools/tools
-
-Before: `[{"name":"tools","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"# [ ts ( type = \"unknown[]\" ) ] tools : Arc < [ serde_json :: Value ] >"}]`
-
-After: `[{"name":"tools","refs":["unresolved::Value"],"signature":"# [ ts ( type = \"unknown[]\" ) ] tools : Arc < [ serde_json :: Value ] >"}]`
-
-### codex: codex-rs/protocol/src/models.rs::ResponseItem::ToolSearchCall/arguments
-
-Before: `[{"name":"arguments","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"# [ ts ( type = \"unknown\" ) ] arguments : serde_json :: Value"}]`
-
-After: `[{"name":"arguments","refs":["unresolved::Value"],"signature":"# [ ts ( type = \"unknown\" ) ] arguments : serde_json :: Value"}]`
-
-### codex: codex-rs/protocol/src/models.rs::ResponseItem::ToolSearchOutput/tools
-
-Before: `[{"name":"tools","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"# [ ts ( type = \"unknown[]\" ) ] tools : Vec < serde_json :: Value >"}]`
-
-After: `[{"name":"tools","refs":["unresolved::Value"],"signature":"# [ ts ( type = \"unknown[]\" ) ] tools : Vec < serde_json :: Value >"}]`
-
-### codex: codex-rs/protocol/src/models/executed_tool_calls.rs::ExecutedToolCallArguments::Raw/0
-
-Before: `[{"name":"0","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"serde_json :: Value"}]`
-
-After: `[{"name":"0","refs":["unresolved::Value"],"signature":"serde_json :: Value"}]`
-
-### codex: codex-rs/protocol/src/models/executed_tool_calls.rs::ResultObservation::Bound/value
-
-Before: `[{"name":"value","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"value : Option < Box < Value > >"}]`
-
-After: `[{"name":"value","refs":["unresolved::Value"],"signature":"value : Option < Box < Value > >"}]`
-
-### codex: codex-rs/protocol/src/models/executed_tool_calls.rs::ResultObservation::Plain/0
-
-Before: `[{"name":"0","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"Option < Value >"}]`
-
-After: `[{"name":"0","refs":["unresolved::Value"],"signature":"Option < Value >"}]`
-
-### codex: codex-rs/protocol/src/protocol.rs::DynamicToolCallResponseEvent/arguments
-
-Before: `[{"name":"arguments","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"pub arguments : serde_json :: Value"}]`
-
-After: `[{"name":"arguments","refs":["unresolved::Value"],"signature":"pub arguments : serde_json :: Value"}]`
-
 ### codex: codex-rs/protocol/src/protocol.rs::ErrorEvent/rejected_audio_file_ids
 
 Before: `[{"name":"rejected_audio_file_ids","refs":[],"signature":"# [ serde ( default , skip_serializing_if = \"Vec::is_empty\" ) ] # [ schemars ( skip ) ] # [ ts ( skip ) ] pub rejected_audio_file_ids : Vec < String >"}]`
@@ -1182,13 +1050,7 @@ After: `(absent)`
 
 Before: `(absent)`
 
-After: `[{"name":"image_metadata","refs":["unresolved::Value"],"signature":"# [ serde_as ( deserialize_as = \"serde_with::DefaultOnError\" ) ] # [ serde ( default , skip_serializing_if = \"Map::is_empty\" ) ] # [ ts ( as = \"Option<_>\" , optional ) ] pub image_metadata : Map < String , Value >"}]`
-
-### codex: codex-rs/protocol/src/protocol.rs::McpInvocation/arguments
-
-Before: `[{"name":"arguments","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"pub arguments : Option < serde_json :: Value >"}]`
-
-After: `[{"name":"arguments","refs":["unresolved::Value"],"signature":"pub arguments : Option < serde_json :: Value >"}]`
+After: `[{"name":"image_metadata","refs":["unresolved::serde_json::Value"],"signature":"# [ serde_as ( deserialize_as = \"serde_with::DefaultOnError\" ) ] # [ serde ( default , skip_serializing_if = \"Map::is_empty\" ) ] # [ ts ( as = \"Option<_>\" , optional ) ] pub image_metadata : Map < String , Value >"}]`
 
 ### codex: codex-rs/protocol/src/protocol.rs::McpStartupUpdateEvent/duration_ms
 
@@ -1201,12 +1063,6 @@ After: `[{"name":"duration_ms","refs":[],"signature":"# [ serde ( default , skip
 Before: `(absent)`
 
 After: `[{"name":"V3","refs":["codex-rs/protocol/src/protocol.rs::MultiAgentVersion::V3"],"signature":"V3"}]`
-
-### codex: codex-rs/protocol/src/protocol.rs::RealtimeEvent::ConversationItemAdded/0
-
-Before: `[{"name":"0","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"Value"}]`
-
-After: `[{"name":"0","refs":["unresolved::Value"],"signature":"Value"}]`
 
 ### codex: codex-rs/protocol/src/protocol.rs::SpawnServiceTierOverride/inherited_service_tier
 
@@ -1232,35 +1088,95 @@ Before: `(absent)`
 
 After: `[{"name":"model","refs":[],"signature":"# [ serde ( default , skip_serializing_if = \"Option::is_none\" ) ] pub model : Option < String >"}]`
 
-### codex: codex-rs/protocol/src/protocol.rs::TurnModerationMetadataEvent/metadata
+### antigravity: learning/genai/api/interactions/proto/steps.proto#01092df6c6590b9e
 
-Before: `[{"name":"metadata","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"pub metadata : Value"}]`
+Before: `(absent)`
 
-After: `[{"name":"metadata","refs":["unresolved::Value"],"signature":"pub metadata : Value"}]`
+After: `{"id":"learning/genai/api/interactions/proto/steps.proto#01092df6c6590b9e","role":"descriptor","sha256":"01092df6c6590b9ee15967c6358d33a312973084e83334da9b8f94c0a7e6e369"}`
 
-### codex: codex-rs/protocol/src/protocol.rs::WebSearchEndEvent/results
+### antigravity: learning/genai/api/interactions/proto/steps.proto#869e4a0459cd8368
 
-Before: `[{"name":"results","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"# [ serde ( default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional ) ] pub results : Option < Vec < Value > >"}]`
+Before: `{"id":"learning/genai/api/interactions/proto/steps.proto#869e4a0459cd8368","role":"descriptor","sha256":"869e4a0459cd8368471ff1bb0376c836f7199f0eca85e17bccc5516ec35714fb"}`
 
-After: `[{"name":"results","refs":["unresolved::Value"],"signature":"# [ serde ( default , skip_serializing_if = \"Option::is_none\" ) ] # [ ts ( optional ) ] pub results : Option < Vec < Value > >"}]`
+After: `(absent)`
 
-### codex: codex-rs/protocol/src/protocol.rs::WorldStateItem/state
+### antigravity: third_party/jetski/chat_pb/chat.proto#639a4efe7b67f9c4
 
-Before: `[{"name":"state","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"pub state : Map < String , Value >"}]`
+Before: `(absent)`
 
-After: `[{"name":"state","refs":["unresolved::Value"],"signature":"pub state : Map < String , Value >"}]`
+After: `{"id":"third_party/jetski/chat_pb/chat.proto#639a4efe7b67f9c4","role":"descriptor","sha256":"639a4efe7b67f9c4283d4f47da23355398b06b7f8b008d516be3be8d368c73cb"}`
 
-### codex: codex-rs/protocol/src/response_usage.rs::ResponseUsageMetadata/metadata
+### antigravity: third_party/jetski/chat_pb/chat.proto#e54ead312de763c0
 
-Before: `[{"name":"metadata","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"pub metadata : Option < Value >"}]`
+Before: `{"id":"third_party/jetski/chat_pb/chat.proto#e54ead312de763c0","role":"descriptor","sha256":"e54ead312de763c0e3ee83f173bb2d0e142406de0576bb92d924d78474517598"}`
 
-After: `[{"name":"metadata","refs":["unresolved::Value"],"signature":"pub metadata : Option < Value >"}]`
+After: `(absent)`
 
-### codex: codex-rs/protocol/src/security_risk.rs::SecurityRiskScore/action
+### antigravity: third_party/jetski/cortex_pb/cortex.proto#135f783cd3efa668
 
-Before: `[{"name":"action","refs":["codex-rs/config/src/tui_keymap.rs::Value"],"signature":"# [ serde ( default , skip_serializing_if = \"Option::is_none\" ) ] pub action : Option < serde_json :: Value >"}]`
+Before: `{"id":"third_party/jetski/cortex_pb/cortex.proto#135f783cd3efa668","role":"descriptor","sha256":"135f783cd3efa66826420e2423ca4e840d7e17dca3f4b14f58c4e3fcd8e7518a"}`
 
-After: `[{"name":"action","refs":["unresolved::Value"],"signature":"# [ serde ( default , skip_serializing_if = \"Option::is_none\" ) ] pub action : Option < serde_json :: Value >"}]`
+After: `(absent)`
+
+### antigravity: third_party/jetski/cortex_pb/cortex.proto#8719a7c8ad21aa70
+
+Before: `(absent)`
+
+After: `{"id":"third_party/jetski/cortex_pb/cortex.proto#8719a7c8ad21aa70","role":"descriptor","sha256":"8719a7c8ad21aa70f2cdac60e175ec66a66789eb5da95016c0d71e65d9605a08"}`
+
+### antigravity: exa.chat_pb.ChatMessagePrompt/17
+
+Before: `[{"jsonName":"rawThinking","name":"raw_thinking","number":17,"refs":[],"signature":"[{\"number\":1,\"value\":\"cmF3X3RoaW5raW5n\",\"wire\":2},{\"number\":3,\"value\":17,\"wire\":0},{\"number\":4,\"value\":1,\"wire\":0},{\"number\":5,\"value\":9,\"wire\":0},{\"number\":8,\"value\":\"oKDwmAHsDg==\",\"wire\":2},{\"number\":10,\"value\":\"cmF3VGhpbmtpbmc=\",\"wire\":2}]","wireSignature":"[{\"number\":3,\"value\":17,\"wire\":0},{\"number\":4,\"value\":1,\"wire\":0},{\"number\":5,\"value\":9,\"wire\":0},{\"number\":8,\"value\":\"oKDwmAHsDg==\",\"wire\":2}]"}]`
+
+After: `[{"jsonName":"rawThinking","name":"raw_thinking","number":17,"refs":[],"signature":"[{\"number\":1,\"value\":\"cmF3X3RoaW5raW5n\",\"wire\":2},{\"number\":3,\"value\":17,\"wire\":0},{\"number\":4,\"value\":1,\"wire\":0},{\"number\":5,\"value\":9,\"wire\":0},{\"number\":8,\"value\":\"oKDwmAHsDg==\",\"wire\":2},{\"number\":9,\"value\":0,\"wire\":0},{\"number\":10,\"value\":\"cmF3VGhpbmtpbmc=\",\"wire\":2},{\"number\":17,\"value\":1,\"wire\":0}]","wireSignature":"[{\"number\":3,\"value\":17,\"wire\":0},{\"number\":4,\"value\":1,\"wire\":0},{\"number\":5,\"value\":9,\"wire\":0},{\"number\":8,\"value\":\"oKDwmAHsDg==\",\"wire\":2},{\"number\":9,\"value\":0,\"wire\":0},{\"number\":17,\"value\":1,\"wire\":0}]"}]`
+
+### antigravity: exa.cortex_pb.CortexStepPlannerResponse/16
+
+Before: `[{"jsonName":"rawThinking","name":"raw_thinking","number":16,"refs":[],"signature":"[{\"number\":1,\"value\":\"cmF3X3RoaW5raW5n\",\"wire\":2},{\"number\":3,\"value\":16,\"wire\":0},{\"number\":4,\"value\":1,\"wire\":0},{\"number\":5,\"value\":9,\"wire\":0},{\"number\":8,\"value\":\"oKDwmAHsDg==\",\"wire\":2},{\"number\":10,\"value\":\"cmF3VGhpbmtpbmc=\",\"wire\":2}]","wireSignature":"[{\"number\":3,\"value\":16,\"wire\":0},{\"number\":4,\"value\":1,\"wire\":0},{\"number\":5,\"value\":9,\"wire\":0},{\"number\":8,\"value\":\"oKDwmAHsDg==\",\"wire\":2}]"}]`
+
+After: `[{"jsonName":"rawThinking","name":"raw_thinking","number":16,"refs":[],"signature":"[{\"number\":1,\"value\":\"cmF3X3RoaW5raW5n\",\"wire\":2},{\"number\":3,\"value\":16,\"wire\":0},{\"number\":4,\"value\":1,\"wire\":0},{\"number\":5,\"value\":9,\"wire\":0},{\"number\":8,\"value\":\"oKDwmAHsDg==\",\"wire\":2},{\"number\":9,\"value\":0,\"wire\":0},{\"number\":10,\"value\":\"cmF3VGhpbmtpbmc=\",\"wire\":2},{\"number\":17,\"value\":1,\"wire\":0}]","wireSignature":"[{\"number\":3,\"value\":16,\"wire\":0},{\"number\":4,\"value\":1,\"wire\":0},{\"number\":5,\"value\":9,\"wire\":0},{\"number\":8,\"value\":\"oKDwmAHsDg==\",\"wire\":2},{\"number\":9,\"value\":0,\"wire\":0},{\"number\":17,\"value\":1,\"wire\":0}]"}]`
+
+### antigravity: exa.cortex_pb.LoadedCustomizations.LoadedCustomization/10
+
+Before: `(absent)`
+
+After: `[{"jsonName":"customizationScope","name":"customization_scope","number":10,"refs":["exa.cortex_pb.CustomizationScope"],"signature":"[{\"number\":1,\"value\":\"Y3VzdG9taXphdGlvbl9zY29wZQ==\",\"wire\":2},{\"number\":3,\"value\":10,\"wire\":0},{\"number\":4,\"value\":1,\"wire\":0},{\"number\":5,\"value\":14,\"wire\":0},{\"number\":6,\"value\":\"LmV4YS5jb3J0ZXhfcGIuQ3VzdG9taXphdGlvblNjb3Bl\",\"wire\":2},{\"number\":8,\"value\":\"oKDwmAHwFQ==\",\"wire\":2},{\"number\":10,\"value\":\"Y3VzdG9taXphdGlvblNjb3Bl\",\"wire\":2}]","wireSignature":"[{\"number\":3,\"value\":10,\"wire\":0},{\"number\":4,\"value\":1,\"wire\":0},{\"number\":5,\"value\":14,\"wire\":0},{\"number\":6,\"value\":\"LmV4YS5jb3J0ZXhfcGIuQ3VzdG9taXphdGlvblNjb3Bl\",\"wire\":2},{\"number\":8,\"value\":\"oKDwmAHwFQ==\",\"wire\":2}]"}]`
+
+### antigravity: exa.cortex_pb.LoadedCustomizations.LoadedCustomization.Status/5
+
+Before: `(absent)`
+
+After: `[{"name":"STATUS_FORCE_DISABLED","number":5,"refs":[],"signature":"[{\"number\":1,\"value\":\"U1RBVFVTX0ZPUkNFX0RJU0FCTEVE\",\"wire\":2},{\"number\":2,\"value\":5,\"wire\":0}]","wireSignature":"[{\"number\":2,\"value\":5,\"wire\":0}]"}]`
+
+### antigravity: exa.cortex_pb.LoadedCustomizations.LoadedCustomization.Status/6
+
+Before: `(absent)`
+
+After: `[{"name":"STATUS_DEMOTED","number":6,"refs":[],"signature":"[{\"number\":1,\"value\":\"U1RBVFVTX0RFTU9URUQ=\",\"wire\":2},{\"number\":2,\"value\":6,\"wire\":0}]","wireSignature":"[{\"number\":2,\"value\":6,\"wire\":0}]"}]`
+
+### antigravity: exa.cortex_pb.McpServerSpec/31
+
+Before: `(absent)`
+
+After: `[{"jsonName":"customizationScope","name":"customization_scope","number":31,"refs":["exa.cortex_pb.CustomizationScope"],"signature":"[{\"number\":1,\"value\":\"Y3VzdG9taXphdGlvbl9zY29wZQ==\",\"wire\":2},{\"number\":3,\"value\":31,\"wire\":0},{\"number\":4,\"value\":1,\"wire\":0},{\"number\":5,\"value\":14,\"wire\":0},{\"number\":6,\"value\":\"LmV4YS5jb3J0ZXhfcGIuQ3VzdG9taXphdGlvblNjb3Bl\",\"wire\":2},{\"number\":8,\"value\":\"oKDwmAHwFQ==\",\"wire\":2},{\"number\":10,\"value\":\"Y3VzdG9taXphdGlvblNjb3Bl\",\"wire\":2}]","wireSignature":"[{\"number\":3,\"value\":31,\"wire\":0},{\"number\":4,\"value\":1,\"wire\":0},{\"number\":5,\"value\":14,\"wire\":0},{\"number\":6,\"value\":\"LmV4YS5jb3J0ZXhfcGIuQ3VzdG9taXphdGlvblNjb3Bl\",\"wire\":2},{\"number\":8,\"value\":\"oKDwmAHwFQ==\",\"wire\":2}]"}]`
+
+### antigravity: exa.cortex_pb.SearchWebToolConfig/3
+
+Before: `(absent)`
+
+After: `[{"jsonName":"enableMediaSearch","name":"enable_media_search","number":3,"refs":[],"signature":"[{\"number\":1,\"value\":\"ZW5hYmxlX21lZGlhX3NlYXJjaA==\",\"wire\":2},{\"number\":3,\"value\":3,\"wire\":0},{\"number\":4,\"value\":1,\"wire\":0},{\"number\":5,\"value\":8,\"wire\":0},{\"number\":8,\"value\":\"oKDwmAHwFQ==\",\"wire\":2},{\"number\":9,\"value\":2,\"wire\":0},{\"number\":10,\"value\":\"ZW5hYmxlTWVkaWFTZWFyY2g=\",\"wire\":2},{\"number\":17,\"value\":1,\"wire\":0}]","wireSignature":"[{\"number\":3,\"value\":3,\"wire\":0},{\"number\":4,\"value\":1,\"wire\":0},{\"number\":5,\"value\":8,\"wire\":0},{\"number\":8,\"value\":\"oKDwmAHwFQ==\",\"wire\":2},{\"number\":9,\"value\":2,\"wire\":0},{\"number\":17,\"value\":1,\"wire\":0}]"}]`
+
+### antigravity: exa.cortex_pb.SidecarUIView/11
+
+Before: `(absent)`
+
+After: `[{"jsonName":"showInToolbar","name":"show_in_toolbar","number":11,"refs":[],"signature":"[{\"number\":1,\"value\":\"c2hvd19pbl90b29sYmFy\",\"wire\":2},{\"number\":3,\"value\":11,\"wire\":0},{\"number\":4,\"value\":1,\"wire\":0},{\"number\":5,\"value\":8,\"wire\":0},{\"number\":8,\"value\":\"oKDwmAHwFQ==\",\"wire\":2},{\"number\":10,\"value\":\"c2hvd0luVG9vbGJhcg==\",\"wire\":2}]","wireSignature":"[{\"number\":3,\"value\":11,\"wire\":0},{\"number\":4,\"value\":1,\"wire\":0},{\"number\":5,\"value\":8,\"wire\":0},{\"number\":8,\"value\":\"oKDwmAHwFQ==\",\"wire\":2}]"}]`
+
+### antigravity: exa.cortex_pb.TokenGroup/4
+
+Before: `(absent)`
+
+After: `[{"jsonName":"customizationScope","name":"customization_scope","number":4,"refs":["exa.cortex_pb.CustomizationScope"],"signature":"[{\"number\":1,\"value\":\"Y3VzdG9taXphdGlvbl9zY29wZQ==\",\"wire\":2},{\"number\":3,\"value\":4,\"wire\":0},{\"number\":4,\"value\":1,\"wire\":0},{\"number\":5,\"value\":14,\"wire\":0},{\"number\":6,\"value\":\"LmV4YS5jb3J0ZXhfcGIuQ3VzdG9taXphdGlvblNjb3Bl\",\"wire\":2},{\"number\":8,\"value\":\"oKDwmAHwFQ==\",\"wire\":2},{\"number\":10,\"value\":\"Y3VzdG9taXphdGlvblNjb3Bl\",\"wire\":2}]","wireSignature":"[{\"number\":3,\"value\":4,\"wire\":0},{\"number\":4,\"value\":1,\"wire\":0},{\"number\":5,\"value\":14,\"wire\":0},{\"number\":6,\"value\":\"LmV4YS5jb3J0ZXhfcGIuQ3VzdG9taXphdGlvblNjb3Bl\",\"wire\":2},{\"number\":8,\"value\":\"oKDwmAHwFQ==\",\"wire\":2}]"}]`
 
 ## Dependent translation rows requiring explicit review
 
@@ -1380,11 +1296,6 @@ After: `[{"name":"action","refs":["unresolved::Value"],"signature":"# [ serde ( 
 - claude/sample::native-history::cost-state → codex, antigravity (each receiver requires a new reviewedHash and decision)
 - claude/sample::native-history::system → codex, antigravity (each receiver requires a new reviewedHash and decision)
 - claude/sample::native-history::tools-used → codex, antigravity (each receiver requires a new reviewedHash and decision)
-- codex/codex-rs/config/src/tui_keymap.rs::KeybindingSpec → claude, antigravity (each receiver requires a new reviewedHash and decision)
-- codex/codex-rs/config/src/tui_keymap.rs::KeybindingsSpec → claude, antigravity (each receiver requires a new reviewedHash and decision)
-- codex/codex-rs/config/src/tui_keymap.rs::KeybindingsSpec::Many → claude, antigravity (each receiver requires a new reviewedHash and decision)
-- codex/codex-rs/config/src/tui_keymap.rs::KeybindingsSpec::One → claude, antigravity (each receiver requires a new reviewedHash and decision)
-- codex/codex-rs/config/src/tui_keymap.rs::Value → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/history/src/compaction_resume_metadata.rs::CompactionResumeMetadata → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/history/src/compaction_resume_metadata.rs::DynamicToolsSnapshot → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/history/src/compaction_resume_metadata.rs::PreviousTurnSettings → claude, antigravity (each receiver requires a new reviewedHash and decision)
@@ -1399,6 +1310,7 @@ After: `[{"name":"action","refs":["unresolved::Value"],"signature":"# [ serde ( 
 - codex/codex-rs/history/src/lib.rs::RealtimeHandoffMetadata → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/history/src/lib.rs::RealtimeSessionInputMetadata → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/history/src/lib.rs::ResponseItemEnvelope → claude, antigravity (each receiver requires a new reviewedHash and decision)
+- codex/codex-rs/history/src/lib.rs::RolloutEventMetadata → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/history/src/lib.rs::RolloutItem → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/history/src/lib.rs::RolloutItem::Compacted → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/history/src/lib.rs::RolloutItem::DynamicToolsUpdated → claude, antigravity (each receiver requires a new reviewedHash and decision)
@@ -1433,6 +1345,7 @@ After: `[{"name":"action","refs":["unresolved::Value"],"signature":"# [ serde ( 
 - codex/codex-rs/history/src/rollout_payload.rs::DynamicToolsUpdatedPayload → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/history/src/rollout_payload.rs::InterAgentCommunicationMetadataPayload → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/history/src/rollout_payload.rs::ItemPayload → claude, antigravity (each receiver requires a new reviewedHash and decision)
+- codex/codex-rs/history/src/rollout_payload.rs::RolloutEventPayload → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/history/src/rollout_payload.rs::RolloutItemWire → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/history/src/rollout_payload.rs::RolloutItemWire::Compacted → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/history/src/rollout_payload.rs::RolloutItemWire::DynamicToolsUpdated → claude, antigravity (each receiver requires a new reviewedHash and decision)
@@ -1736,6 +1649,7 @@ After: `[{"name":"action","refs":["unresolved::Value"],"signature":"# [ serde ( 
 - codex/codex-rs/protocol/src/items/display.rs::HelplineSubject → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/protocol/src/items/display.rs::HelplineSubject::Answer → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/protocol/src/items/display.rs::HelplineSubject::Prompt → claude, antigravity (each receiver requires a new reviewedHash and decision)
+- codex/codex-rs/protocol/src/items/display.rs::PromptWellbeingResult → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/protocol/src/items/display.rs::TrustedContacts → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/protocol/src/items/display.rs::TrustedContacts::Check → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/protocol/src/items/display.rs::TrustedContacts::Skip → claude, antigravity (each receiver requires a new reviewedHash and decision)
@@ -2169,6 +2083,7 @@ After: `[{"name":"action","refs":["unresolved::Value"],"signature":"# [ serde ( 
 - codex/codex-rs/protocol/src/protocol.rs::MultiAgentVersion::Disabled → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/protocol/src/protocol.rs::MultiAgentVersion::V1 → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/protocol/src/protocol.rs::MultiAgentVersion::V2 → claude, antigravity (each receiver requires a new reviewedHash and decision)
+- codex/codex-rs/protocol/src/protocol.rs::MultiAgentVersion::V3 → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/protocol/src/protocol.rs::NonSteerableTurnKind → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/protocol/src/protocol.rs::NonSteerableTurnKind::Compact → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/protocol/src/protocol.rs::NonSteerableTurnKind::Review → claude, antigravity (each receiver requires a new reviewedHash and decision)
@@ -2304,6 +2219,7 @@ After: `[{"name":"action","refs":["unresolved::Value"],"signature":"# [ serde ( 
 - codex/codex-rs/protocol/src/protocol.rs::SessionSource::SubAgent → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/protocol/src/protocol.rs::SessionSource::Unknown → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/protocol/src/protocol.rs::SessionSource::VSCode → claude, antigravity (each receiver requires a new reviewedHash and decision)
+- codex/codex-rs/protocol/src/protocol.rs::SpawnServiceTierOverride → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/protocol/src/protocol.rs::SpendControlLimitSnapshot → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/protocol/src/protocol.rs::StreamErrorEvent → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/protocol/src/protocol.rs::SubAgentActivityEvent → claude, antigravity (each receiver requires a new reviewedHash and decision)
@@ -2433,12 +2349,6 @@ After: `[{"name":"action","refs":["unresolved::Value"],"signature":"# [ serde ( 
 - codex/codex-rs/protocol/src/user_input.rs::UserInput::Skill → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/protocol/src/user_input.rs::UserInput::Text → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - codex/codex-rs/utils/absolute-path/src/lib.rs::AbsolutePathBuf → claude, antigravity (each receiver requires a new reviewedHash and decision)
-- codex/sample::native-history::session_meta → claude, antigravity (each receiver requires a new reviewedHash and decision)
-- codex/sample::native-history::response_item → claude, antigravity (each receiver requires a new reviewedHash and decision)
-- codex/sample::native-history::world_state → claude, antigravity (each receiver requires a new reviewedHash and decision)
-- codex/sample::native-history::turn_context → claude, antigravity (each receiver requires a new reviewedHash and decision)
-- codex/sample::native-history::event_msg → claude, antigravity (each receiver requires a new reviewedHash and decision)
-- codex/sample::native-history::token_usage_record → claude, antigravity (each receiver requires a new reviewedHash and decision)
 - antigravity/devtools.cider.agent.trajectory_steps.BuildCleanerStep → claude, codex (each receiver requires a new reviewedHash and decision)
 - antigravity/devtools.cider.agent.trajectory_steps.BuildCleanerStep.Args → claude, codex (each receiver requires a new reviewedHash and decision)
 - antigravity/devtools.cider.agent.trajectory_steps.BuildCleanerStep.Issue → claude, codex (each receiver requires a new reviewedHash and decision)
@@ -3633,17 +3543,6 @@ After: `[{"name":"action","refs":["unresolved::Value"],"signature":"# [ serde ( 
 - after: antigravity: missing scenario compression
 - after: antigravity: missing scenario unfinished-call
 - after: antigravity: missing scenario reopen
-- orphaned mapping: codex/codex-rs/config/src/tui_keymap.rs::KeybindingSpec
-- orphaned mapping: codex/codex-rs/config/src/tui_keymap.rs::KeybindingsSpec
-- orphaned mapping: codex/codex-rs/config/src/tui_keymap.rs::KeybindingsSpec::Many
-- orphaned mapping: codex/codex-rs/config/src/tui_keymap.rs::KeybindingsSpec::One
-- orphaned mapping: codex/codex-rs/config/src/tui_keymap.rs::Value
-- orphaned mapping: codex/sample::native-history::session_meta
-- orphaned mapping: codex/sample::native-history::response_item
-- orphaned mapping: codex/sample::native-history::world_state
-- orphaned mapping: codex/sample::native-history::turn_context
-- orphaned mapping: codex/sample::native-history::event_msg
-- orphaned mapping: codex/sample::native-history::token_usage_record
 - unreviewed mapping: claude/reader-paths::cBe
 - unresolved target decision: claude/reader-paths::cBe->codex
 - unreviewed target decision: claude/reader-paths::cBe->codex
@@ -4294,7 +4193,11 @@ After: `[{"name":"action","refs":["unresolved::Value"],"signature":"# [ serde ( 
 - unreviewed target decision: codex/codex-rs/history/src/lib.rs::ResponseItemEnvelope->claude
 - unresolved target decision: codex/codex-rs/history/src/lib.rs::ResponseItemEnvelope->antigravity
 - unreviewed target decision: codex/codex-rs/history/src/lib.rs::ResponseItemEnvelope->antigravity
-- missing mapping: codex/codex-rs/history/src/lib.rs::RolloutEventMetadata
+- unreviewed mapping: codex/codex-rs/history/src/lib.rs::RolloutEventMetadata
+- unresolved target decision: codex/codex-rs/history/src/lib.rs::RolloutEventMetadata->claude
+- unreviewed target decision: codex/codex-rs/history/src/lib.rs::RolloutEventMetadata->claude
+- unresolved target decision: codex/codex-rs/history/src/lib.rs::RolloutEventMetadata->antigravity
+- unreviewed target decision: codex/codex-rs/history/src/lib.rs::RolloutEventMetadata->antigravity
 - unreviewed mapping: codex/codex-rs/history/src/lib.rs::RolloutItem
 - unresolved target decision: codex/codex-rs/history/src/lib.rs::RolloutItem->claude
 - unreviewed target decision: codex/codex-rs/history/src/lib.rs::RolloutItem->claude
@@ -4465,7 +4368,11 @@ After: `[{"name":"action","refs":["unresolved::Value"],"signature":"# [ serde ( 
 - unreviewed target decision: codex/codex-rs/history/src/rollout_payload.rs::ItemPayload->claude
 - unresolved target decision: codex/codex-rs/history/src/rollout_payload.rs::ItemPayload->antigravity
 - unreviewed target decision: codex/codex-rs/history/src/rollout_payload.rs::ItemPayload->antigravity
-- missing mapping: codex/codex-rs/history/src/rollout_payload.rs::RolloutEventPayload
+- unreviewed mapping: codex/codex-rs/history/src/rollout_payload.rs::RolloutEventPayload
+- unresolved target decision: codex/codex-rs/history/src/rollout_payload.rs::RolloutEventPayload->claude
+- unreviewed target decision: codex/codex-rs/history/src/rollout_payload.rs::RolloutEventPayload->claude
+- unresolved target decision: codex/codex-rs/history/src/rollout_payload.rs::RolloutEventPayload->antigravity
+- unreviewed target decision: codex/codex-rs/history/src/rollout_payload.rs::RolloutEventPayload->antigravity
 - unreviewed mapping: codex/codex-rs/history/src/rollout_payload.rs::RolloutItemWire
 - unresolved target decision: codex/codex-rs/history/src/rollout_payload.rs::RolloutItemWire->claude
 - unreviewed target decision: codex/codex-rs/history/src/rollout_payload.rs::RolloutItemWire->claude
@@ -5981,7 +5888,11 @@ After: `[{"name":"action","refs":["unresolved::Value"],"signature":"# [ serde ( 
 - unreviewed target decision: codex/codex-rs/protocol/src/items/display.rs::HelplineSubject::Prompt->claude
 - unresolved target decision: codex/codex-rs/protocol/src/items/display.rs::HelplineSubject::Prompt->antigravity
 - unreviewed target decision: codex/codex-rs/protocol/src/items/display.rs::HelplineSubject::Prompt->antigravity
-- missing mapping: codex/codex-rs/protocol/src/items/display.rs::PromptWellbeingResult
+- unreviewed mapping: codex/codex-rs/protocol/src/items/display.rs::PromptWellbeingResult
+- unresolved target decision: codex/codex-rs/protocol/src/items/display.rs::PromptWellbeingResult->claude
+- unreviewed target decision: codex/codex-rs/protocol/src/items/display.rs::PromptWellbeingResult->claude
+- unresolved target decision: codex/codex-rs/protocol/src/items/display.rs::PromptWellbeingResult->antigravity
+- unreviewed target decision: codex/codex-rs/protocol/src/items/display.rs::PromptWellbeingResult->antigravity
 - unreviewed mapping: codex/codex-rs/protocol/src/items/display.rs::TrustedContacts
 - unresolved target decision: codex/codex-rs/protocol/src/items/display.rs::TrustedContacts->claude
 - unreviewed target decision: codex/codex-rs/protocol/src/items/display.rs::TrustedContacts->claude
@@ -8147,7 +8058,11 @@ After: `[{"name":"action","refs":["unresolved::Value"],"signature":"# [ serde ( 
 - unreviewed target decision: codex/codex-rs/protocol/src/protocol.rs::MultiAgentVersion::V2->claude
 - unresolved target decision: codex/codex-rs/protocol/src/protocol.rs::MultiAgentVersion::V2->antigravity
 - unreviewed target decision: codex/codex-rs/protocol/src/protocol.rs::MultiAgentVersion::V2->antigravity
-- missing mapping: codex/codex-rs/protocol/src/protocol.rs::MultiAgentVersion::V3
+- unreviewed mapping: codex/codex-rs/protocol/src/protocol.rs::MultiAgentVersion::V3
+- unresolved target decision: codex/codex-rs/protocol/src/protocol.rs::MultiAgentVersion::V3->claude
+- unreviewed target decision: codex/codex-rs/protocol/src/protocol.rs::MultiAgentVersion::V3->claude
+- unresolved target decision: codex/codex-rs/protocol/src/protocol.rs::MultiAgentVersion::V3->antigravity
+- unreviewed target decision: codex/codex-rs/protocol/src/protocol.rs::MultiAgentVersion::V3->antigravity
 - unreviewed mapping: codex/codex-rs/protocol/src/protocol.rs::NonSteerableTurnKind
 - unresolved target decision: codex/codex-rs/protocol/src/protocol.rs::NonSteerableTurnKind->claude
 - unreviewed target decision: codex/codex-rs/protocol/src/protocol.rs::NonSteerableTurnKind->claude
@@ -8823,7 +8738,11 @@ After: `[{"name":"action","refs":["unresolved::Value"],"signature":"# [ serde ( 
 - unreviewed target decision: codex/codex-rs/protocol/src/protocol.rs::SessionSource::VSCode->claude
 - unresolved target decision: codex/codex-rs/protocol/src/protocol.rs::SessionSource::VSCode->antigravity
 - unreviewed target decision: codex/codex-rs/protocol/src/protocol.rs::SessionSource::VSCode->antigravity
-- missing mapping: codex/codex-rs/protocol/src/protocol.rs::SpawnServiceTierOverride
+- unreviewed mapping: codex/codex-rs/protocol/src/protocol.rs::SpawnServiceTierOverride
+- unresolved target decision: codex/codex-rs/protocol/src/protocol.rs::SpawnServiceTierOverride->claude
+- unreviewed target decision: codex/codex-rs/protocol/src/protocol.rs::SpawnServiceTierOverride->claude
+- unresolved target decision: codex/codex-rs/protocol/src/protocol.rs::SpawnServiceTierOverride->antigravity
+- unreviewed target decision: codex/codex-rs/protocol/src/protocol.rs::SpawnServiceTierOverride->antigravity
 - unreviewed mapping: codex/codex-rs/protocol/src/protocol.rs::SpendControlLimitSnapshot
 - unresolved target decision: codex/codex-rs/protocol/src/protocol.rs::SpendControlLimitSnapshot->claude
 - unreviewed target decision: codex/codex-rs/protocol/src/protocol.rs::SpendControlLimitSnapshot->claude
@@ -15301,6 +15220,6 @@ After: `[{"name":"action","refs":["unresolved::Value"],"signature":"# [ serde ( 
 
 - claude: new reads old — unverified: declarations alone do not prove replay; rollback — unverified: declarations alone do not prove replay; binary — not a protobuf format; replay unverified; JSON — not a protobuf format; replay unverified
 - codex: new reads old — unverified: declarations alone do not prove replay; rollback — unverified: declarations alone do not prove replay; binary — not a protobuf format; replay unverified; JSON — not a protobuf format; replay unverified
-- antigravity: new reads old — unverified: declarations alone do not prove replay; rollback — unverified: declarations alone do not prove replay; binary — no detected field-level change; descriptor options and replay still require review; JSON — no detected field-level change; descriptor options and replay still require review
+- antigravity: new reads old — unverified: declarations alone do not prove replay; rollback — unverified: declarations alone do not prove replay; binary — field-level change detected; compatibility requires explicit review; JSON — field-level change detected; compatibility requires explicit review
 
 Protobuf fields are matched by number. JSON checks include names/jsonName, type, cardinality and oneof; wire checks include number/type/cardinality/oneof. Raw descriptor changes require review even when the abbreviated field view is unchanged.

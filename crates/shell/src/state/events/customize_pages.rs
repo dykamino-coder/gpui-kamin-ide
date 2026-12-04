@@ -174,21 +174,6 @@ impl RootView {
                 }
             }
             ShellEvent::Cz(CzEvent::SetCustomizeContribPage(id)) => {
-                // Кеш с прошлого запуска — страница открывается МГНОВЕННО, а
-                // resolve уходит в фон лишь чтобы обновить. Без этого каждая
-                // страница тянула ~1.6 МБ HTML через IPC и WS хоста, и его
-                // цикл вставал полусекундными паузами (замер: 16 пауз ≈ 7 с).
-                if !crate::ui::chat_webview::has_html(&id) && !self.pending_html.contains_key(&id) {
-                    let cache = crate::host_link::data_dirs()
-                        .1
-                        .join("webview-html")
-                        .join(format!("{id}.html"));
-                    if let Ok(html) = std::fs::read_to_string(&cache)
-                        && !html.is_empty()
-                    {
-                        self.pending_html.insert(id.clone(), html);
-                    }
-                }
                 // Выбор страницы Customize подразумевает сам режим Customize:
                 // иначе страница «выбрана», но экран показывает рабочую область
                 self.cz.customize_open = true;

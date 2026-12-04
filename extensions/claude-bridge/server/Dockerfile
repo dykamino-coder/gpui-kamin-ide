@@ -55,7 +55,7 @@ ARG CLAUDE_CODE_CACHE_BUST=1
 # (src/core/codex/tool-gate.codex.test.ts; CI installs this exact ARG).
 # The npm package carries the native binary as a per-platform optional
 # dependency — no install script, no download from OpenAI at build time.
-ARG CODEX_VERSION=0.173.0
+ARG CODEX_VERSION=0.174.0
 RUN CLAUDE_CODE_VERSION=$(node --input-type=module -e 'import { CLI_MOD_VERSION } from "file:///tmp/bridge-cli-version.mjs"; process.stdout.write(CLI_MOD_VERSION)') \
     && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" tsx@4 \
     && npm cache clean --force \
@@ -77,9 +77,9 @@ ENV BRIDGE_CODEX_VERSION=${CODEX_VERSION}
 # image (docker.yml), and no pinned arm64 digest is recorded: other
 # architectures fail here instead of installing an unverified binary. The
 # in-CLI updater stays off for managed launches and manual image commands.
-ARG AGY_VERSION=1.5.23
-ARG AGY_URL=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.23-4790387785728000/linux-x64/cli_linux_x64.tar.gz
-ARG AGY_SHA512=cc4e39f1b45ea810ffebb0616d0d411202462429078fc95bd70ca944f6d9845c55b07c2a768107b19460aa8b7cdd83ec6894d050d43eba56dcee36414ca88397
+ARG AGY_VERSION=1.5.24
+ARG AGY_URL=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.24-5270640559783936/linux-x64/cli_linux_x64.tar.gz
+ARG AGY_SHA512=00366289579d1e30e65a8b98ffff59ede938f3c2faf0b216701e2c78f0e9b71406026a93fced86aec98746e52f4c509cf7f5a2a96831d0441de1f34da1e20fe4
 RUN test "$(dpkg --print-architecture)" = amd64 \
     && mkdir -p /tmp/agy \
     && node -e 'const [url, file] = process.argv.slice(1); fetch(url).then(async (r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); require("node:fs").writeFileSync(file, Buffer.from(await r.arrayBuffer())) }).catch((e) => { console.error(e); process.exit(1) })' "${AGY_URL}" /tmp/agy/agy.tar.gz \
