@@ -467,7 +467,7 @@ export class CliSubmissions {
       this.emit(item)
     }
     if (sessionInputPanelOpen(this.session)) {
-        wait('The native console picker owns input; close it before sending.')
+      wait('The native console picker owns input; close it before sending.')
       return
     }
     const steering = !!item.steer && this.busy() && !!this.mod.steer
