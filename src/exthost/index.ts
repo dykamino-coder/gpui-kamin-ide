@@ -254,6 +254,7 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     resolveWebviewView: (viewId, snapshot) => { webviews.resolveView(viewId, snapshot) },
     restoreWebviews: () => { webviews.restore(type => loader.activateByWebviewPanel(type)) },
     webviewPersistState: (id, state, provider, hasState, project, owner) => webviews.persistPanelState(id, state, provider, hasState, project, owner),
+    flushWebviewState: () => webviews.flushState(),
     treeGetChildren: (viewId, handle) => treeViews.getChildren(viewId, handle),
     treeReportSelection: (viewId, handles) => { treeViews.reportSelection(viewId, handles) },
     treeReportExpansion: (viewId, handle, expanded) => { treeViews.reportExpansion(viewId, handle, expanded) },

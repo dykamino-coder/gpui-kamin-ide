@@ -43,6 +43,10 @@ impl HtmlCache {
         let publication = prepare(id, &html);
         let current = self.current.lock().unwrap();
         if current.get(id) == Some(stamp) {
+            self.latest.lock().unwrap().insert(
+                id.into(),
+                (stamp.provider.clone(), Arc::from(html.as_str())),
+            );
             publish(tx, id, publication);
         }
         Ok(())

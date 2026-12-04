@@ -3,12 +3,14 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, it } from "vitest"
+import { ViewOwnerKey } from "../../exthost/api/webview-key.js"
 import { startExtHost } from "../../exthost/index.js"
 import type { MessagePortLike } from "../port.js"
 import type { RpcFrame } from "../protocol.js"
 import { RpcEndpoint } from "../rpc.js"
 import { initConfig } from "../services/config.js"
 import { initStorage } from "../services/storage.js"
+import { loadViewState, saveViewState } from "../services/webview-state-store.js"
 import { buildInvokeTable } from "./child-invoke.js"
 import { buildEnvHost, buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps } from "./child-proxies.js"
 import { exthostMethods } from "./parent-methods.js"
@@ -70,7 +72,8 @@ it.each(["startup", "webview"])("delivers snapshot and restores through real RPC
     readClipboard: () => Promise.resolve(""), emitOutputEvent: () => undefined,
     workspaceHost: buildWorkspaceHost(deps), storage: buildStorageHost(unused), env: buildEnvHost(deps),
     sessionsHost: buildSessionsHost(deps),
-    webviewStore: { load: () => [{ viewType: "audit.panel", title: "Saved", state: { panelDraft: "saved" } }], save: () => undefined },
+    webviewStore: { load: () => [{ viewType: "audit.panel", title: "Saved", state: { panelDraft: "saved" } }], save: () => undefined,
+      loadViewState: key => loadViewState(root, key), saveViewState: (key, state) => { saveViewState(root, key, state) } },
   })
   try {
     const [parent, child] = endpoints()
@@ -104,6 +107,13 @@ it.each(["startup", "webview"])("delivers snapshot and restores through real RPC
     await expect.poll(() => host.executeCommand("audit.received")).toEqual({
       views: [{ draft: "from Rust" }, null, undefined], panels: [{ panelDraft: "saved" }],
     })
+    // GPUI shutdown drains through RPC while the child is still alive, before dispose.
+    const key = new ViewOwnerKey("audit.restoration", extensionRoot, "audit.form", null).storage()
+    saveViewState(root, key, { draft: "old archived form" })
+    expect(await call("kamin:webview:persistState", "audit.form", undefined, extensionRoot, false)).toBe(true)
+    expect(loadViewState(root, key)).toEqual({ draft: "old archived form" })
+    expect(await call("kamin:webview:flushState")).toBe(true)
+    expect(loadViewState(root, key)).toBeUndefined()
     await host.setExtensionEnabled("audit.restoration", false)
     expect(publications.filter(p => (p as { id?: string }).id === "audit.cold")).toEqual([{ id: "audit.cold", provider: extensionRoot, extensionId: "audit.restoration" }])
     host.uninstallExtension("audit.restoration")

@@ -23,6 +23,21 @@ pub(crate) fn archive(root: &Path, id: &str) -> Result<Option<Snapshot>, String>
     Ok(Some(snapshot))
 }
 
+pub(crate) fn flush(root: &Path) -> Result<(), String> {
+    let keys: Vec<_> = STATES.lock().unwrap().keys().cloned().collect();
+    let mut errors = Vec::new();
+    for key in keys {
+        if let Err(error) = archive(root, &key) {
+            errors.push(error);
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("; "))
+    }
+}
+
 pub(crate) fn evict(id: &str, archived: &Option<Snapshot>) -> bool {
     let mut states = STATES.lock().unwrap();
     match (states.get(id), archived) {

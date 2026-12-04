@@ -42,6 +42,16 @@ export class WebviewStateCache extends Map<string, unknown> {
     return this
   }
 
+  /** Clean shutdown archives accepted values, including explicit clears. */
+  flush(): boolean {
+    let accepted = true
+    for (const [key, state] of this) {
+      try { this.store?.saveViewState?.(key, state) }
+      catch (error) { accepted = false; console.warn("[webview] retaining snapshot after failed shutdown write", error) }
+    }
+    return accepted
+  }
+
   forgetOwner(extensionId: string, provider: string, viewId: string): void {
     for (const key of this.keys()) {
       const owner = ViewOwnerKey.parse(key)

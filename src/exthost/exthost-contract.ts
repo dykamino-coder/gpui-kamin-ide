@@ -114,6 +114,7 @@ export interface ExtHost extends Disposable {
   restoreWebviews(): void
   /** Renderer reports a panel's latest webview state → persist for restore. */
   webviewPersistState(id: string, state: unknown, provider?: string, hasState?: boolean, project?: string | null, owner?: string): boolean
+  flushWebviewState(): boolean
   /** Tree views: renderer pulls a node's children (root when handle omitted),
    *  and reports user interaction back for createTreeView events. */
   treeGetChildren(viewId: string, handle?: string): Promise<TreeNodeDto[]>

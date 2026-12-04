@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 fn key(job: &Job) -> Option<&str> {
     match job {
         Job::Load(id, ..) | Job::Save(id) | Job::Forget(id, _) => Some(id),
-        Job::ForgetOwner(_) => None,
+        Job::ForgetOwner(_) | Job::FlushStates => None,
         #[cfg(test)]
         Job::Pause(..) => None,
     }
@@ -87,8 +87,10 @@ impl Queue {
 
     fn shutdown_with_timeout(&self, timeout: Duration) {
         // Приём и закрытие сериализованы: уже принятое задание попадёт в drain.
-        let pending = self.pending.lock().unwrap();
-        self.stopping.store(true, Ordering::Release);
+        let mut pending = self.pending.lock().unwrap();
+        if !self.stopping.swap(true, Ordering::AcqRel) {
+            enqueue(&mut pending, Job::FlushStates);
+        }
         drop(pending);
         let _ = self.wake.try_send(());
         if let Some(thread) = self.thread.lock().unwrap().take() {
@@ -126,6 +128,17 @@ fn execute(worker: &HtmlCache, job: &Job) -> Result<(), String> {
         }
         Job::Forget(id, provider) => worker.delete_snapshot(id, provider),
         Job::ForgetOwner(owner) => worker.delete_owner(owner),
+        Job::FlushStates => {
+            let local = super::super::webview_state::storage::flush(&worker.root);
+            let remote = crate::host_link::client().map_or(Ok(()), |client| {
+                match client.request("kamin:webview:flushState", vec![]) {
+                    Ok(serde_json::Value::Bool(true)) => Ok(()),
+                    Ok(_) => Err("[wv:state-flush-not-accepted] retrying child archive".into()),
+                    Err(error) => Err(format!("[wv:state-flush-failed] {error}")),
+                }
+            });
+            local.and(remote)
+        }
         #[cfg(test)]
         Job::Pause(entered, resume) => {
             let _ = entered.send(());

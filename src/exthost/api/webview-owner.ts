@@ -15,13 +15,28 @@ interface MessageOwner {
   early: EarlyViewMessages
 }
 
+/** A failed resolve releases only this attempt, leaving registration retryable. */
+export function resolveMountedProvider(provider: WebviewViewProvider, view: unknown, state: unknown, rollback: () => void): void {
+  const token = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose: () => { /* never fires */ } }) }
+  try {
+    void Promise.resolve(provider.resolveWebviewView(view, { state }, token))
+      .catch((error: unknown) => { rollback(); console.warn("[webview] provider resolve failed", error) })
+  } catch (error) {
+    rollback()
+    throw error
+  }
+}
+
 /** Provider replacement preserves the renderer's mounted lifetime. */
-export function registerMountedProvider(route: MessageOwner, owners: Map<string, { extensionId: string; providerPath: string | undefined }>, mounted: Set<string>, resolve: (id: string) => void, viewId: string, provider: WebviewViewProvider, extensionRoot: string | undefined, extensionId: string): { dispose: () => void } {
+export function registerMountedProvider(route: MessageOwner, owners: Map<string, { extensionId: string; providerPath: string | undefined }>, mounted: Map<string, boolean>, resolve: (id: string) => void, viewId: string, provider: WebviewViewProvider, extensionRoot: string | undefined, extensionId: string): { dispose: () => void } {
   const registration = { provider, extensionRoot, extensionId, generation: randomUUID() }
   owners.set(viewId, { extensionId, providerPath: extensionRoot })
   if (route.views.has(viewId)) disposeOwnedMessage(route, viewId)
   route.views.set(viewId, registration)
-  if (mounted.has(viewId)) resolve(viewId)
+  if (mounted.has(viewId)) {
+    try { resolve(viewId) }
+    catch (error) { console.warn("[webview] mounted provider resolve failed; registration retained for retry", error) }
+  }
   return { dispose: () => {
     if (route.views.get(viewId) !== registration) return
     disposeOwnedMessage(route, viewId)
@@ -49,7 +64,7 @@ export function disposeOwnedMessage(route: MessageOwner, id: string): void {
   route.panels.get(key)?.fireDispose()
 }
 
-export function disposeMountedMessage(route: MessageOwner, mounted: Set<string>, id: string): void {
+export function disposeMountedMessage(route: MessageOwner, mounted: Map<string, boolean>, id: string): void {
   const owner = ViewOwnerKey.parse(id)
   const active = owner && route.active.get(owner.viewId)
   if (!owner || active === id || (!active && owner.projectRoot === route.workspace.project())) mounted.delete(owner?.viewId ?? id)

@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto"
 import { EventEmitter } from "./shared.js"
 import { EarlyViewMessages } from "./webview-early.js"
 import { splitCreateOptions, viewColumnOf } from "./webview-options.js"
-import { acceptSnapshot, deliverOwnedMessage, disposeMountedMessage, forgetExtensionViews, registerMountedProvider } from "./webview-owner.js"
+import { acceptSnapshot, deliverOwnedMessage, disposeMountedMessage, forgetExtensionViews, registerMountedProvider, resolveMountedProvider } from "./webview-owner.js"
 import { WebviewPostQueue } from "./webview-post-queue.js"
 import { WebviewRestoration } from "./webview-restoration.js"
 import { WebviewStateCache } from "./webview-state-cache.js"
@@ -28,7 +28,7 @@ export class Webviews {
   private readonly viewProviders = new Map<string, ViewRegistration>()
   private readonly resolvedViews = new Set<string>()
   private readonly activeViews = new Map<string, string>()
-  private readonly mountedViews = new Set<string>()
+  private readonly mountedViews = new Map<string, boolean>()
   // Last html per resolved view → re-sent on a repeat resolveView (reload/remount
   // = empty renderer cache) so the iframe isn't blank.
   private readonly resolvedHtml = new Map<string, { html: string; roots: string[]; revision: number }>()
@@ -78,9 +78,12 @@ export class Webviews {
 
   dispose(): void {
     this.persist()
+    this.viewStates.flush()
     this.workspace.dispose()
     this.restoration.replace([])
   }
+
+  flushState(): boolean { return this.viewStates.flush() }
 
   /** Write all live panels' {viewType,title,state} to disk (best-effort). */
   private persist(): void {
@@ -119,7 +122,7 @@ export class Webviews {
     if (!this.workspace.active()) return
     const registration = this.viewProviders.get(viewId)
     if (!registration) throw new Error(`Webview view provider not registered: ${viewId}`)
-    this.mountedViews.add(viewId)
+    if (!this.mountedViews.has(viewId)) this.mountedViews.set(viewId, true)
     const stateKey = this.workspace.key(registration.extensionRoot, viewId, registration.extensionId)
     // No Rust snapshot is not a command to erase the provider's saved state.
     if (snapshot?.hasState !== false && snapshot?.provider === (registration.extensionRoot ?? "anonymous") && (snapshot.project ?? null) === this.workspace.project() && (snapshot.key === undefined || snapshot.key === stateKey)) this.viewStates.set(stateKey, snapshot.state)
@@ -142,7 +145,7 @@ export class Webviews {
     const recv = new EventEmitter<unknown>()
     const onDispose = new EventEmitter<void>()
     const onVisibility = new EventEmitter<void>()
-    const state = { html: "", visible: true, revision: 0 }
+    const state = { html: "", visible: this.mountedViews.get(viewId) ?? true, revision: 0 }
     const webview = {
       options: { localResourceRoots: roots.uris } as WebviewOptions,
       get html(): string { return state.html },
@@ -174,6 +177,7 @@ export class Webviews {
     this.panels.set(stateKey, {
       receiveMessage: (msg) => { recv.fire(msg) },
       setViewState: (_active, visible) => {
+        this.mountedViews.set(viewId, visible)
         if (visible === state.visible) return
         state.visible = visible
         onVisibility.fire()
@@ -188,8 +192,7 @@ export class Webviews {
         onDispose.fire()
       },
     })
-    const noopToken = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose: () => { /* never fires */ } }) }
-    void registration.provider.resolveWebviewView(view, { state: this.viewStates.get(stateKey) }, noopToken)
+    resolveMountedProvider(registration.provider, view, this.viewStates.get(stateKey), () => { if (isCurrent()) this.panels.get(stateKey)?.fireDispose() })
     // Legacy renderer messages before registration have no owner. They may be
     // adopted only inside this project; the workspace barrier clears them.
     for (const msg of [...this.early.take(viewId), ...this.early.take(stateKey)]) recv.fire(msg)
@@ -309,9 +312,7 @@ export class Webviews {
   /** The renderer reported the panel's active/visible state changed. */
   updateViewState(id: string, active: boolean, visible: boolean): void { this.panels.get(this.activeViews.get(id) ?? id)?.setViewState(active, visible) }
   /** The user closed the panel's tab in the renderer. */
-  disposeFromRenderer(id: string): void {
-    disposeMountedMessage(this.messageOwner(), this.mountedViews, id)
-  }
+  disposeFromRenderer(id: string): void { disposeMountedMessage(this.messageOwner(), this.mountedViews, id) }
 
   /** Close every panel an extension opened — called when it's disabled so its
    *  webviews don't linger as orphaned, script-running tabs. */

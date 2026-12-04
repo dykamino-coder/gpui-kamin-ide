@@ -22,6 +22,7 @@ enum Job {
     Save(String),
     Forget(String, String),
     ForgetOwner(super::webview_owner::ViewOwnerKey),
+    FlushStates,
     #[cfg(test)]
     Pause(mpsc::Sender<()>, mpsc::Receiver<()>),
 }
@@ -128,3 +129,6 @@ mod ownership_tests;
 #[cfg(test)]
 #[path = "webview_round8_tests.rs"]
 mod round8_tests;
+#[cfg(test)]
+#[path = "webview_round9_tests.rs"]
+mod round9_tests;
