@@ -17,6 +17,8 @@ export interface Change {
 }
 export interface Report {
   changes: Change[]
+  transfer: { change: Change; rows: string[]; evidence: string[] }[]
+  scopedRows: number
   stale: string[]
   problems: string[]
   directions: { from: string; to: string; outcome: string }[]
@@ -172,6 +174,24 @@ export function compare(before: Snapshot, after: Snapshot, mapping: Mapping): Re
   ]
   return {
     changes,
+    transfer: changes.flatMap((change) => {
+      if (!/^(field|definition|type):/.test(change.kind)) return []
+      const rows = mapping.rows.filter((row) => {
+        if (row.engine !== change.engine || !row.transfer?.evidence) return false
+        if (change.path === row.id) return true
+        return row.transfer.fields.some((field) => {
+          const definitions = [before.engines[row.engine].definitions, after.engines[row.engine].definitions]
+          return definitions.some((defs) => {
+            const value = defs[row.id]?.fields[field]
+            return value && change.path === `${row.id}/${value.number ?? field}`
+          })
+        })
+      })
+      return rows.length
+        ? [{ change, rows: rows.map((r) => `${r.engine}/${r.id}`), evidence: rows.map((r) => r.transfer!.evidence) }]
+        : []
+    }),
+    scopedRows: mapping.rows.filter((row) => row.transfer?.evidence).length,
     stale,
     problems,
     seconds: 0,
@@ -211,14 +231,56 @@ export function compare(before: Snapshot, after: Snapshot, mapping: Mapping): Re
   }
 }
 export function markdown(report: Report): string {
+  const table = (changes: Change[]) => [
+    '| Engine | Change | Source / type / field |',
+    '| --- | --- | --- |',
+    ...changes.map((change) => `| ${change.engine} | ${change.kind} | ${change.path.replaceAll('|', '\\|')} |`),
+  ]
+  const count = (engine: string, suffix: string, observed = false) =>
+    report.changes.filter(
+      (c) =>
+        c.engine === engine &&
+        c.kind.endsWith(`:${suffix}`) &&
+        c.kind.startsWith(observed ? 'observed-field:' : 'field:'),
+    ).length
   return [
     '# Native history format comparison',
     '',
     `Full command: ${report.seconds.toFixed(3)} seconds. Verdict: ${report.problems.length ? 'INSUFFICIENT / REVIEW REQUIRED (red)' : 'structural checks passed; transfer remains unverified'}.`,
     '',
-    '| Engine | Change | Source / type / field |',
-    '| --- | --- | --- |',
-    ...report.changes.map((change) => `| ${change.engine} | ${change.kind} | ${change.path.replaceAll('|', '\\|')} |`),
+    '## Review summary',
+    '',
+    '| Engine | Code fields added / removed / changed | Types added / removed / changed | Sample fields added / removed / changed |',
+    '| --- | --- | --- | --- |',
+    ...engines.map((engine) => {
+      const types = (suffix: string) =>
+        report.changes.filter((c) => c.engine === engine && c.kind === `type:${suffix}`).length
+      const definitions = report.changes.filter((c) => c.engine === engine && c.kind === 'definition:changed').length
+      return `| ${engine} | ${count(engine, 'added')} / ${count(engine, 'removed')} / ${count(engine, 'changed')} | ${types('added')} / ${types('removed')} / ${definitions} | ${count(engine, 'added', true)} / ${count(engine, 'removed', true)} / ${count(engine, 'changed', true)} |`
+    }),
+    '',
+    `Total: ${report.changes.length} changes; ${report.stale.length} stale translation rows; ${report.problems.length} acceptance failures. Sample absence is not a code-format removal.`,
+    '',
+    '### Changes to audited conversation-transfer fields',
+    '',
+    `Scope: ${report.scopedRows} explicitly annotated mapping rows. This is partial consumer evidence, not a complete transfer audit or approval. Changes outside that scope remain unclassified, not safe. Reachable-definition and source invalidations still apply to every dependent row below.`,
+    '',
+    ...table(report.transfer.map((entry) => entry.change)),
+    '',
+    '<details>',
+    '<summary>Consumer evidence for the transfer changes above</summary>',
+    '',
+    ...report.transfer.map(
+      ({ change, rows, evidence }) =>
+        `- ${change.path}: ${rows.join(', ')} → both receivers. Evidence: ${[...new Set(evidence)].join('; ')}`,
+    ),
+    '',
+    '</details>',
+    '',
+    '<details>',
+    '<summary>Complete changes, source and field details, dependent translations and acceptance failures</summary>',
+    '',
+    ...table(report.changes),
     '',
     '## Changed sources and field details',
     '',
@@ -239,6 +301,8 @@ export function markdown(report: Report): string {
     '## Coverage and mapping failures',
     '',
     ...report.problems.map((p) => `- ${p}`),
+    '',
+    '</details>',
     '',
     '## Transfer directions',
     '',

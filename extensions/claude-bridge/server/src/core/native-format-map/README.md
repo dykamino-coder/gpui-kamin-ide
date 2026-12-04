@@ -89,6 +89,11 @@ Only matching-version native-history copies qualify required scenarios:
 including nested variants and sentinel/legacy protobuf definitions. Every row
 has two receivers. These are **unreviewed candidates**, not a completed loss map:
 all decisions currently say `unknown`. The strict gate is intentionally red.
+Optional `transfer.fields` with code evidence annotates fields for the first-page
+review summary; it never supplies a preservation decision or a reviewed hash.
+The summary separates code declarations from sample observations and collapses
+the complete report. Its consumer scope is explicitly partial: unannotated
+changes remain unclassified and all source/dependency invalidations remain red.
 For each row, review the native fields and reachable definitions against Bridge
 storage, projection and export. Record the Bridge behavior, each receiver's
 `lossless` / `lossy` / `unsupported` outcome, exact losses and code evidence; copy

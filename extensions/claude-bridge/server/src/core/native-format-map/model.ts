@@ -77,6 +77,8 @@ export interface MappingRow {
   basisHash?: string
   reviewedHash: string
   bridge: string
+  /** Audited consumer fields for report triage; does not approve a translation. */
+  transfer?: { fields: string[]; evidence: string }
   targets: Partial<Record<Engine, { outcome: Outcome; loss: string; evidence: string; reviewedHash: string }>>
 }
 export interface Mapping {

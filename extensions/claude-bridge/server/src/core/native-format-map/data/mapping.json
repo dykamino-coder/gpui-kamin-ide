@@ -2902,6 +2902,10 @@
     {
       "engine": "codex",
       "id": "codex-rs/history/src/lib.rs::RolloutItem::EventMsg",
+      "transfer": {
+        "fields": ["0", "event", "metadata"],
+        "evidence": "Native rollout envelope, history/src/lib.rs RolloutItem serialization; changed wrapping must be decoded before Bridge can consume the event. Replay remains unverified."
+      },
       "basisHash": "e4e2c8158df63a369d6a0bcb64f4752548b53705e43fcd0fe4ab3a7903db79ac",
       "reviewedHash": "",
       "bridge": "Unreviewed: no field-level native → Bridge preservation decision.",
@@ -3616,6 +3620,10 @@
     {
       "engine": "codex",
       "id": "codex-rs/history/src/rollout_payload.rs::RolloutItemWire::EventMsg",
+      "transfer": {
+        "fields": ["payload"],
+        "evidence": "Native rollout wire envelope, history/src/rollout_payload.rs; changed payload must be decoded before event projection. Replay remains unverified."
+      },
       "basisHash": "53c2f029becdef74ba3ffc608bb4dcf802c3579a4c794dde129371f9595b3dbf",
       "reviewedHash": "",
       "bridge": "Unreviewed: no field-level native → Bridge preservation decision.",
@@ -8572,6 +8580,10 @@
     {
       "engine": "codex",
       "id": "codex-rs/protocol/src/items.rs::DynamicToolCallItem",
+      "transfer": {
+        "fields": ["namespace", "tool", "arguments", "status", "success", "content_items"],
+        "evidence": "core/codex/normalize.ts CodexEventNormalizer.item, toolRef and toolInput read namespace/tool/arguments/status/success/contentItems; core/conversation/portable-turns.ts projects paired tools. Rust snake_case is serialized as camelCase."
+      },
       "basisHash": "ab5b9d1db0f5a80620c050303e47e3ab551871bf2f2a663163155961ce835777",
       "reviewedHash": "",
       "bridge": "Unreviewed: no field-level native → Bridge preservation decision.",
@@ -8950,6 +8962,10 @@
     {
       "engine": "codex",
       "id": "codex-rs/protocol/src/items.rs::McpToolCallItem",
+      "transfer": {
+        "fields": ["server", "tool", "arguments", "status", "result", "error"],
+        "evidence": "core/codex/normalize.ts CodexEventNormalizer.item, toolRef, toolInput and mcpOutput read server/tool/arguments/status/result/error; core/conversation/portable-turns.ts projects paired tools."
+      },
       "basisHash": "06d8888815045ee1aa85d98f17bc4445c7503edc47f99a8ec642160fb402f2ed",
       "reviewedHash": "",
       "bridge": "Unreviewed: no field-level native → Bridge preservation decision.",
@@ -9979,6 +9995,10 @@
     {
       "engine": "codex",
       "id": "codex-rs/protocol/src/mcp.rs::CallToolResult",
+      "transfer": {
+        "fields": ["content"],
+        "evidence": "core/codex/normalize.ts mcpOutput reads result.content text/image blocks. structured_content/meta are not selected by this consumer."
+      },
       "basisHash": "771b348eedd6b2bb706d9fd906c040864fb0732d5fe56e9f465e5658d5ebfc9b",
       "reviewedHash": "",
       "bridge": "Unreviewed: no field-level native → Bridge preservation decision.",

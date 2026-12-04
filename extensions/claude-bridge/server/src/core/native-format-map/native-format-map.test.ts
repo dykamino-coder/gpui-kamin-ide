@@ -6,7 +6,7 @@ import { analyzeClaude } from './claude.js'
 import { rustDefinitions, rustWriterFunctions } from './codex.js'
 import { extractProtobuf, wire } from './protobuf.js'
 import { addCorpus } from './corpus.js'
-import { compare, mappingProblems } from './compare.js'
+import { compare, mappingProblems, markdown } from './compare.js'
 import { identityProblems, mappingTemplate } from './cli.js'
 import {
   dependencyHash,
@@ -118,14 +118,36 @@ describe('native format extraction and acceptance boundaries', () => {
   it('pins a translation candidate for every baseline root without claiming acceptance', async () => {
     const snapshot = JSON.parse(await readFile(new URL('./data/6.3.221.json', import.meta.url), 'utf8')) as Snapshot
     const mapping = JSON.parse(await readFile(new URL('./data/mapping.json', import.meta.url), 'utf8')) as Mapping
-    const problems = mappingProblems(snapshot, mapping)
-    expect(problems.some((p) => p.startsWith('missing mapping:'))).toBe(false)
-    expect(problems.some((p) => p.startsWith('unreviewed mapping:'))).toBe(true)
-    expect(problems.some((p) => p.startsWith('unresolved target decision:'))).toBe(true)
+    // Check the pinned data's coverage directly. Full closure hashing belongs to
+    // the CLI gate; repeating it for 2333 rows here caused contention timeouts.
+    const ids = new Set(mapping.rows.map((row) => `${row.engine}/${row.id}`))
+    expect(ids.size).toBe(mapping.rows.length)
+    for (const engine of engines)
+      for (const id of snapshot.engines[engine].roots) expect(ids.has(`${engine}/${id}`)).toBe(true)
+    expect(mapping.rows.every((row) => !row.reviewedHash)).toBe(true)
+    expect(
+      mapping.rows.every((row) => Object.values(row.targets).every((target) => target.outcome === 'unknown')),
+    ).toBe(true)
     for (const engine of engines) {
       expect(snapshot.engines[engine].fingerprint).toMatch(/^[a-f\d]{64}$/)
       expect(snapshot.engines[engine].roots.length).toBeGreaterThan(0)
     }
+  })
+
+  it('summarizes code separately from observations and only promotes audited transfer fields', () => {
+    const before = fixture(),
+      after = structuredClone(before),
+      mapping = reviewed(before)
+    mapping.rows[0]!.transfer = { fields: ['nested'], evidence: 'fixture consumer reads nested' }
+    after.engines.claude.definitions.Record!.fields.nested!.signature = 'changed'
+    after.engines.codex.definitions.Record!.fields.extra = { signature: 'unclassified', refs: [] }
+    const report = compare(before, after, mapping)
+    expect(report.transfer.map((entry) => entry.change.path)).toEqual(['Record/nested'])
+    expect(report.stale).toContain('claude/Record')
+    const output = markdown(report)
+    expect(output.indexOf('Record/nested')).toBeLessThan(output.indexOf('<details>'))
+    expect(output.indexOf('Record/extra')).toBeGreaterThan(output.indexOf('<details>'))
+    expect(output).toContain('partial consumer evidence')
   })
 
   it('walks backwards through builders/spreads and keeps resume evidence separate', () => {

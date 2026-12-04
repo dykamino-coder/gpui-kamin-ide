@@ -1,6 +1,50 @@
 # Native history format comparison
 
-Full command: 57.393 seconds. Verdict: INSUFFICIENT / REVIEW REQUIRED (red).
+Full command: 6.763 seconds. Verdict: INSUFFICIENT / REVIEW REQUIRED (red).
+
+## Review summary
+
+| Engine      | Code fields added / removed / changed | Types added / removed / changed | Sample fields added / removed / changed |
+| ----------- | ------------------------------------- | ------------------------------- | --------------------------------------- |
+| claude      | 0 / 0 / 0                             | 0 / 0 / 0                       | 0 / 0 / 0                               |
+| codex       | 16 / 8 / 25                           | 5 / 5 / 12                      | 0 / 233 / 0                             |
+| antigravity | 0 / 0 / 0                             | 0 / 0 / 0                       | 0 / 0 / 0                               |
+
+Total: 425 changes; 1059 stale translation rows; 11648 acceptance failures. Sample absence is not a code-format removal.
+
+### Changes to audited conversation-transfer fields
+
+Scope: 5 explicitly annotated mapping rows. This is partial consumer evidence, not a complete transfer audit or approval. Changes outside that scope remain unclassified, not safe. Reachable-definition and source invalidations still apply to every dependent row below.
+
+| Engine | Change             | Source / type / field                                                      |
+| ------ | ------------------ | -------------------------------------------------------------------------- |
+| codex  | field:removed      | codex-rs/history/src/lib.rs::RolloutItem::EventMsg/0                       |
+| codex  | field:added        | codex-rs/history/src/lib.rs::RolloutItem::EventMsg/event                   |
+| codex  | field:added        | codex-rs/history/src/lib.rs::RolloutItem::EventMsg/metadata                |
+| codex  | definition:changed | codex-rs/history/src/lib.rs::RolloutItem::EventMsg                         |
+| codex  | field:changed      | codex-rs/history/src/rollout_payload.rs::RolloutItemWire::EventMsg/payload |
+| codex  | definition:changed | codex-rs/history/src/rollout_payload.rs::RolloutItemWire::EventMsg         |
+| codex  | field:changed      | codex-rs/protocol/src/items.rs::DynamicToolCallItem/arguments              |
+| codex  | field:changed      | codex-rs/protocol/src/items.rs::McpToolCallItem/arguments                  |
+| codex  | field:changed      | codex-rs/protocol/src/mcp.rs::CallToolResult/content                       |
+
+<details>
+<summary>Consumer evidence for the transfer changes above</summary>
+
+- codex-rs/history/src/lib.rs::RolloutItem::EventMsg/0: codex/codex-rs/history/src/lib.rs::RolloutItem::EventMsg → both receivers. Evidence: Native rollout envelope, history/src/lib.rs RolloutItem serialization; changed wrapping must be decoded before Bridge can consume the event. Replay remains unverified.
+- codex-rs/history/src/lib.rs::RolloutItem::EventMsg/event: codex/codex-rs/history/src/lib.rs::RolloutItem::EventMsg → both receivers. Evidence: Native rollout envelope, history/src/lib.rs RolloutItem serialization; changed wrapping must be decoded before Bridge can consume the event. Replay remains unverified.
+- codex-rs/history/src/lib.rs::RolloutItem::EventMsg/metadata: codex/codex-rs/history/src/lib.rs::RolloutItem::EventMsg → both receivers. Evidence: Native rollout envelope, history/src/lib.rs RolloutItem serialization; changed wrapping must be decoded before Bridge can consume the event. Replay remains unverified.
+- codex-rs/history/src/lib.rs::RolloutItem::EventMsg: codex/codex-rs/history/src/lib.rs::RolloutItem::EventMsg → both receivers. Evidence: Native rollout envelope, history/src/lib.rs RolloutItem serialization; changed wrapping must be decoded before Bridge can consume the event. Replay remains unverified.
+- codex-rs/history/src/rollout_payload.rs::RolloutItemWire::EventMsg/payload: codex/codex-rs/history/src/rollout_payload.rs::RolloutItemWire::EventMsg → both receivers. Evidence: Native rollout wire envelope, history/src/rollout_payload.rs; changed payload must be decoded before event projection. Replay remains unverified.
+- codex-rs/history/src/rollout_payload.rs::RolloutItemWire::EventMsg: codex/codex-rs/history/src/rollout_payload.rs::RolloutItemWire::EventMsg → both receivers. Evidence: Native rollout wire envelope, history/src/rollout_payload.rs; changed payload must be decoded before event projection. Replay remains unverified.
+- codex-rs/protocol/src/items.rs::DynamicToolCallItem/arguments: codex/codex-rs/protocol/src/items.rs::DynamicToolCallItem → both receivers. Evidence: core/codex/normalize.ts CodexEventNormalizer.item, toolRef and toolInput read namespace/tool/arguments/status/success/contentItems; core/conversation/portable-turns.ts projects paired tools. Rust snake_case is serialized as camelCase.
+- codex-rs/protocol/src/items.rs::McpToolCallItem/arguments: codex/codex-rs/protocol/src/items.rs::McpToolCallItem → both receivers. Evidence: core/codex/normalize.ts CodexEventNormalizer.item, toolRef, toolInput and mcpOutput read server/tool/arguments/status/result/error; core/conversation/portable-turns.ts projects paired tools.
+- codex-rs/protocol/src/mcp.rs::CallToolResult/content: codex/codex-rs/protocol/src/mcp.rs::CallToolResult → both receivers. Evidence: core/codex/normalize.ts mcpOutput reads result.content text/image blocks. structured_content/meta are not selected by this consumer.
+
+</details>
+
+<details>
+<summary>Complete changes, source and field details, dependent translations and acceptance failures</summary>
 
 | Engine | Change                 | Source / type / field                                                                                                                                    |
 | ------ | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -13930,6 +13974,8 @@ After: `[{"name":"action","refs":["unresolved::Value"],"signature":"# [ serde ( 
 - unreviewed target decision: antigravity/google.protobuf.Value->claude
 - unresolved target decision: antigravity/google.protobuf.Value->codex
 - unreviewed target decision: antigravity/google.protobuf.Value->codex
+
+</details>
 
 ## Transfer directions
 
