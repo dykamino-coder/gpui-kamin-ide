@@ -70,11 +70,11 @@ export function engineCostOf(line: (Line & { costUsd?: unknown }) | null | undef
  *  billing: the API usage of the same turn stays on its `api_usage` line. */
 export const ENGINE_CONTEXT_SUBTYPE = 'engine_context'
 
-/** A non-Claude `system/engine_context` line's positive token count. */
+/** A non-Claude `system/engine_context` line's nonnegative token count. */
 export function engineContextOf(line: (Line & { contextTokens?: unknown }) | null | undefined): number | null {
   if (line?.type !== 'system' || line.subtype !== ENGINE_CONTEXT_SUBTYPE || lineEngine(line) === 'claude') return null
   const tokens = line.contextTokens
-  return typeof tokens === 'number' && Number.isSafeInteger(tokens) && tokens > 0 ? tokens : null
+  return typeof tokens === 'number' && Number.isSafeInteger(tokens) && tokens >= 0 ? tokens : null
 }
 
 /** A non-Claude item line (`assistant`, no usage): content only, never a response. */

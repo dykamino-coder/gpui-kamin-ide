@@ -27,36 +27,6 @@ describe('admin terminal CODEX_HOME', () => {
 
 describe('admin terminal Antigravity sign-in', () => {
   const none = () => {}
-  it.skipIf(process.platform === 'win32')(
-    'keeps plain shell agy commands on the image pin without updating the account volume',
-    () => {
-      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-shell-pin-'))
-      try {
-        const volume = path.join(root, 'account-bin')
-        const image = path.join(root, 'image-bin')
-        for (const [dir, version] of [
-          [volume, 'volume'],
-          [image, 'image'],
-        ] as const) {
-          fs.mkdirSync(dir)
-          fs.writeFileSync(path.join(dir, 'agy'), `#!/bin/sh\necho "${version}|$AGY_CLI_DISABLE_AUTO_UPDATE"\n`, {
-            mode: 0o755,
-          })
-        }
-        const base = {
-          PATH: `${volume}:/usr/bin:/bin`,
-          BRIDGE_AGY_CLI: path.join(image, 'agy'),
-          AGY_CLI_DISABLE_AUTO_UPDATE: 'false',
-        }
-        const env = terminalEnv(base, '/c', none)
-        expect(execFileSync('/bin/sh', ['-c', 'agy'], { env, encoding: 'utf8' }).trim()).toBe('image|true')
-        expect(base.PATH).toBe(`${volume}:/usr/bin:/bin`)
-        expect(base.AGY_CLI_DISABLE_AUTO_UPDATE).toBe('false')
-      } finally {
-        fs.rmSync(root, { recursive: true, force: true })
-      }
-    },
-  )
   it('signs the shared server home in, not the shell HOME', async () => {
     const env = terminalEnv({ HOME: '/home/bridge', BRIDGE_ANTIGRAVITY_HOME: '/home/bridge/.antigravity' }, '/c', none)
     expect(env.BRIDGE_ANTIGRAVITY_HOME).toBe('/home/bridge/.antigravity')

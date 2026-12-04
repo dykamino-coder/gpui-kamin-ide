@@ -167,19 +167,19 @@ describe('Haiku 5.5 estimates', () => {
   })
 })
 
-describe('context meter limit: compact point, then CLI window, then model estimate', () => {
+describe('context meter limit: full CLI window, then model estimate', () => {
   // Owner report 2026-11-11: "CTX 100% 282.2K" on a 1M Fable/Opus session. The
   // tab carried a CLI alias and the turns no recognised id, so the name table
   // fell back to 200K although the CLI itself knew the window.
   const aliasTurn = (msgId: string, inputTok: number) => ({ ...turn(msgId, inputTok), model: undefined })
 
-  it('measures 100% at the server-reported auto-compact point in every segment', () => {
+  it('measures full-window occupancy and keeps the compact threshold separate', () => {
     const session = { autoCompactAt: 469_200, contextWindowSize: 1_000_000 }
     const s = computeContextStats([aliasTurn('m1', 330_000)], true, 'fable', session)!
-    expect(s).toMatchObject({ limit: 469_200, limitSource: 'compact', pct: 70 })
-    // Archived segments compacted at the same point.
+    expect(s).toMatchObject({ limit: 1_000_000, limitSource: 'cli', pct: 33, autoCompactPercent: 47 })
+    // Archived segments retain their full model window.
     expect(computeContextStats([turn('m1', 469_200)], false, TAB_MODEL, session)).toMatchObject({
-      limit: 469_200, limitSource: 'compact', pct: 100,
+      limit: 1_000_000, limitSource: 'model', pct: 47, autoCompactPercent: null,
     })
   })
 
@@ -261,9 +261,9 @@ describe('ChatGPT (codex) responses in the cost and context chip', () => {
     expect(computeContextStats(entries, true, 'gpt-5.5', claudeSession)).toMatchObject({
       used: 25_800, limit: 258_000, limitSource: 'engine', pct: 10,
     })
-    // Back on Claude: its own turn has no engine window, the compact point is 100% again.
+    // Back on Claude: its own full model window applies.
     const back = [...entries, turn('c2', 450_000)]
-    expect(computeContextStats(back, true, 'claude-opus-5', claudeSession)).toMatchObject({ limit: 900_000, limitSource: 'compact', pct: 50 })
+    expect(computeContextStats(back, true, 'claude-opus-5', claudeSession)).toMatchObject({ limit: 1_000_000, limitSource: 'cli', pct: 45 })
   })
 
   it('after an engine switch the context waits for the joining engine instead of showing the leaving one', () => {
@@ -382,7 +382,7 @@ describe('engine price tables from the registry in the cost chip', () => {
     expect(computeContextStats([turn] as any, true, null, session)!.used).toBe(22_477)
     const live = computeContextStats([turn, counted('x:1', 30_681)] as any, true, null, session)!
     expect(live.used).toBe(30_681)
-    expect(live.pct).toBe(Math.round((30_681 / 469_200) * 100))
+    expect(live.pct).toBe(Math.round((30_681 / 1_000_000) * 100))
     // The newest line speaks: a later turn's usage without a count replaces it.
     expect(computeContextStats([turn, counted('x:1', 30_681), agyUsage('a:2', 'gemini-4-neon-high', 23_000, 0, 5)] as any, true, null, session)!.used).toBe(23_000)
     // After a compaction agy's count of the compacted window is the meter.
