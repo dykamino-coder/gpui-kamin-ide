@@ -17,7 +17,7 @@ import type { ConversationManifest, ConversationSegment } from './manifest'
 import { lineEngine } from '../../shared/engine-accounting'
 import type { HandoffSource } from '../engine/handoff'
 import { ENGINE_SWITCH_SUBTYPE, readLogOutside, UnifiedLog, type LogItem } from './unified-log'
-import { MediaUnavailable } from './media'
+import { MediaUnavailable, type AttachmentReader } from './media'
 import { stripLegacyContexts } from './legacy-context'
 import { engineDescriptor } from '../engine/engines'
 
@@ -31,6 +31,7 @@ export interface NativeSession {
 }
 
 export interface ContinuationContext {
+  readAttachment?: AttachmentReader
   conversationId: string
   /** The unified log the items come from. */
   log: string

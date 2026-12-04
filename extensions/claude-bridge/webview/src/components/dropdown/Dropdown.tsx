@@ -3,6 +3,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useRef } from 'preact/hooks'
 import styles from './Dropdown.module.css'
 import { DropdownMenu } from './DropdownMenu'
+import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
 interface DropdownProps {
   trigger: ComponentChildren
@@ -27,6 +28,10 @@ export function Dropdown({ trigger, open, onToggle, children, align = 'left' }: 
   onToggleRef.current = onToggle
   const idRef = useRef<number>(-1)
   if (idRef.current === -1) idRef.current = ++nextDropdownId
+  useEscapeLayer(open, escapePriority.menu, () => {
+    onToggleRef.current()
+    triggerRef.current?.querySelector<HTMLElement>('button, [tabindex]')?.focus({ preventScroll: true })
+  }, () => triggerRef.current)
 
   useEffect(() => {
     if (!open) {
@@ -37,7 +42,7 @@ export function Dropdown({ trigger, open, onToggle, children, align = 'left' }: 
     if (currentEntry && currentEntry.id !== idRef.current) {
       const prev = currentEntry
       currentEntry = null  // clear before calling so the closer's cleanup is a no-op
-      try { prev.close() } catch {}
+      prev.close()
     }
     currentEntry = { id: idRef.current, close: () => onToggleRef.current() }
 
@@ -48,9 +53,6 @@ export function Dropdown({ trigger, open, onToggle, children, align = 'left' }: 
         onToggleRef.current()
       }
     }
-    function handleKeydown(e: KeyboardEvent): void {
-      if (e.key === 'Escape') onToggleRef.current()
-    }
     // We live in a sandboxed iframe: a `mousedown` in the HOST document (clicking
     // outside this iframe) never reaches us, so the dropdown would stay open. The
     // iframe window losing focus IS observable — close on it so an outside click
@@ -58,11 +60,9 @@ export function Dropdown({ trigger, open, onToggle, children, align = 'left' }: 
     function handleBlur(): void { onToggleRef.current() }
     // Capture phase so stopPropagation() on another trigger doesn't block us.
     document.addEventListener('mousedown', handleOutside, true)
-    document.addEventListener('keydown', handleKeydown)
     window.addEventListener('blur', handleBlur)
     return () => {
       document.removeEventListener('mousedown', handleOutside, true)
-      document.removeEventListener('keydown', handleKeydown)
       window.removeEventListener('blur', handleBlur)
       if (currentEntry?.id === idRef.current) currentEntry = null
     }

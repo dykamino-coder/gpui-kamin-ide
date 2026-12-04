@@ -118,10 +118,15 @@ test('browser environment owns file effects and replies per view without disposi
   assert.equal(outputs[0].at(-1)?.ok, true)
   await assert.rejects(fs.stat(path.dirname(exportPath)), { code: 'ENOENT' })
 
-  await views[0].receive({ ...invoke('save-dropped-file', 4), args: [Buffer.from('drop bytes').toString('base64'), 'drop.txt'] })
+  const uploadArgs = [Buffer.from('drop bytes').toString('base64'), 'drop.txt', 'stable-upload-operation']
+  await views[0].receive({ ...invoke('save-dropped-file', 4), args: uploadArgs })
   const dropped = outputs[0].at(-1)?.result as string
   assert.equal(await fs.readFile(dropped, 'utf8'), 'drop bytes')
   assert.ok(dropped.startsWith(path.join(root, '.bridge-uploads') + path.sep))
+  const beforeRetry = await fs.readdir(path.join(root, '.bridge-uploads'), { recursive: true })
+  await views[0].receive({ ...invoke('save-dropped-file', 5), args: uploadArgs })
+  assert.equal(outputs[0].at(-1)?.result, dropped, 'lost acknowledgement must reuse the physical file')
+  assert.deepEqual(await fs.readdir(path.join(root, '.bridge-uploads'), { recursive: true }), beforeRetry)
 
   const choosing = views[1].receive(invoke('folder'))
   await effect(1, 'container-folder')

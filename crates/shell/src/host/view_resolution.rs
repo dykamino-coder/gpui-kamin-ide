@@ -49,16 +49,29 @@ impl ViewResolution {
     }
 
     pub(crate) fn reset(&mut self) {
+        #[cfg(test)]
+        super::workspace_test_trace::record(format_args!("reset requested={:?}", self.requested));
         self.requested.clear();
         self.html.clear();
     }
 
     pub(crate) fn forget(&mut self, id: &str) {
+        #[cfg(test)]
+        super::workspace_test_trace::record(format_args!(
+            "forget {id} claim={:?}",
+            self.requested.get(id)
+        ));
         self.requested.remove(id);
         self.html.remove(id);
     }
 
     fn claim(&mut self, id: &str) -> Option<u64> {
+        #[cfg(test)]
+        super::workspace_test_trace::record(format_args!(
+            "claim {id} previous={:?} next={}",
+            self.requested.get(id),
+            self.next_claim + 1
+        ));
         if self.is_requested(id) {
             return None;
         }
@@ -68,6 +81,12 @@ impl ViewResolution {
     }
 
     fn finish(&mut self, id: &str, claim: u64, result: Result<(), String>) {
+        #[cfg(test)]
+        super::workspace_test_trace::record(format_args!(
+            "finish {id} attempt={claim} result={result:?} current={:?} html={}",
+            self.requested.get(id),
+            self.html.contains_key(id)
+        ));
         // A late failure cannot retire a new visit's request for the same key.
         // HTML is also proof of success if the RPC response itself timed out.
         if result.is_err() && self.requested.get(id) == Some(&claim) && !self.html.contains_key(id)
@@ -82,6 +101,12 @@ impl ViewResolution {
     }
 
     pub(crate) fn accept_shared(&mut self, id: &str, html: Arc<str>) -> bool {
+        #[cfg(test)]
+        super::workspace_test_trace::record(format_args!(
+            "accept_html {id} previous_claim={:?} bytes={}",
+            self.requested.get(id),
+            html.len()
+        ));
         self.requested.entry(id.into()).or_insert(0);
         if self.html.get(id).is_some_and(|previous| previous == &html) {
             return false;

@@ -22,7 +22,7 @@ class Node {
 function fixture(readText = vi.fn(async () => 'clipboard')) {
   const document = Object.assign(new Node(), {
     body: new Node(), createElement: () => new Node(), createTextNode: () => new Node(),
-    defaultView: { innerWidth: 800, innerHeight: 600, navigator: {} },
+    defaultView: Object.assign(new Node(), { innerWidth: 800, innerHeight: 600, navigator: {} }),
   })
   const container = Object.assign(new Node(), { ownerDocument: document })
   let key!: (event: KeyboardEvent) => boolean
@@ -180,7 +180,9 @@ describe('console clipboard and context menu', () => {
     expect(f.document.body.children).toHaveLength(1)
     f.emit(f.document, 'keydown', { code: '', key: 'Escape' })
     expect(f.document.body.children).toHaveLength(0)
-    expect(f.document.listeners.size).toBe(0)
+    // The console retains the router until unmount, including the keyup latch.
+    expect([...f.document.listeners.keys()].sort()).toEqual(['keydown', 'keyup'])
+    f.emit(f.document, 'keyup', { key: 'Escape' })
     f.context(); f.emit(f.document, 'mousedown', { target: new Node() })
     expect(f.document.body.children).toHaveLength(0)
     f.context(); f.dispose()

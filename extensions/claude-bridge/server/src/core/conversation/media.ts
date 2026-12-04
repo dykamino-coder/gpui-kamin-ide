@@ -3,12 +3,16 @@
 // conversation and a Read URI understood by the server's Bridge gateway.
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import type { ContentBlock } from '../../shared/jsonl-types'
 import type { LogItem } from './unified-log'
 
 export const MEDIA_URI = 'bridge-media://'
+
+export type AttachmentData = { type: 'base64'; media_type: string; data: string }
+/** Workspace files need the workspace's reader, not the journal host's fs. */
+export type AttachmentReader = (file: string) => Promise<AttachmentData>
 
 /** A text fallback cannot acknowledge pixels that have never been read. */
 export class MediaUnavailable extends Error {
@@ -31,14 +35,23 @@ function encodedMedia(data: Buffer, declared: string) {
   return { type: 'base64' as const, media_type: imageMime(data) ?? declared, data: data.toString('base64') }
 }
 
-export async function mediaData(block: Extract<ContentBlock, { type: 'image' | 'attachment' }>) {
+export async function mediaData(
+  block: Extract<ContentBlock, { type: 'image' | 'attachment' }>,
+  readAttachment?: AttachmentReader,
+) {
   const source = block.source
   if (source.type === 'base64') return encodedMedia(Buffer.from(source.data, 'base64'), source.media_type)
   const inline = /^data:([^;,]+);base64,(.*)$/s.exec(source.url)
   if (inline) return encodedMedia(Buffer.from(inline[2]!, 'base64'), inline[1]!)
-  if (source.url.startsWith('file:') || path.isAbsolute(source.url)) {
+  if (source.url.startsWith('file:') || path.isAbsolute(source.url) || path.win32.isAbsolute(source.url)) {
     const file = source.url.startsWith('file:') ? fileURLToPath(source.url) : source.url
-    return encodedMedia(fs.readFileSync(file), block.type === 'image' ? 'image/png' : 'application/octet-stream')
+    try {
+      return encodedMedia(fs.readFileSync(file), block.type === 'image' ? 'image/png' : 'application/octet-stream')
+    } catch (error) {
+      if (!readAttachment) throw error
+      const data = await readAttachment(file)
+      return encodedMedia(Buffer.from(data.data, 'base64'), data.media_type)
+    }
   }
   const response = await fetch(source.url, { signal: AbortSignal.timeout(30_000) })
   if (!response.ok) throw new Error(`Media read failed: HTTP ${response.status}`)
@@ -54,19 +67,62 @@ export async function nativeMedia(
   items: readonly LogItem[],
   log: string,
   conversationDir?: string,
+  readAttachment?: AttachmentReader,
 ): Promise<LogItem[]> {
-  const blocks = async (content: string | ContentBlock[]): Promise<string | ContentBlock[]> => {
-    if (typeof content === 'string') return content
+  const dir = conversationDir ?? (log ? path.dirname(log) : undefined)
+  const data = async (block: Extract<ContentBlock, { type: 'image' | 'attachment' }>) => {
+    const url = block.source.type === 'url' ? block.source.url : undefined
+    const cache =
+      url && dir ? path.join(dir, 'media', `path-${createHash('sha256').update(url).digest('hex')}.json`) : undefined
+    if (cache && fs.existsSync(cache)) return JSON.parse(fs.readFileSync(cache, 'utf8')) as AttachmentData
+    const source = await mediaData(block, readAttachment)
+    if (cache) {
+      fs.mkdirSync(path.dirname(cache), { recursive: true })
+      const temporary = `${cache}.${randomUUID()}.tmp`
+      try {
+        fs.writeFileSync(temporary, JSON.stringify(source), { mode: 0o600 })
+        fs.renameSync(temporary, cache)
+      } finally {
+        fs.rmSync(temporary, { force: true })
+      }
+    }
+    return source
+  }
+  const blocks = async (content: string | ContentBlock[], uploads: boolean): Promise<string | ContentBlock[]> => {
+    const explicit = new Set<string>()
+    if (Array.isArray(content))
+      for (const block of content) {
+        if ((block.type === 'image' || block.type === 'attachment') && block.source.type === 'url')
+          explicit.add(block.source.url)
+      }
+    const uploaded = (text: string): ContentBlock[] => {
+      if (!uploads) return []
+      // The composer appends managed upload paths on separate lines. Ordinary
+      // prose and quoted paths in assistant answers are never new attachments.
+      const paths = text.matchAll(
+        /(?:^|\n)[\t ]*((?:\/|[A-Za-z]:[\\/])[^\r\n<>"']*?[\\/]\.bridge-uploads[\\/][^\r\n<>"']+?\.(?:png|jpe?g|gif|webp))(?=[\t ]*(?:\r?$|<))/gim,
+      )
+      const result: ContentBlock[] = []
+      for (const match of paths)
+        if (!explicit.has(match[1]!)) {
+          explicit.add(match[1]!)
+          result.push({ type: 'image', source: { type: 'url', url: match[1]! } })
+        }
+      return result
+    }
+    const input = typeof content === 'string' ? [{ type: 'text' as const, text: content }] : content
+    const expanded = input.flatMap((block) => (block.type === 'text' ? [block, ...uploaded(block.text)] : [block]))
+    if (typeof content === 'string' && expanded.length === 1) return content
     const resolved: ContentBlock[] = []
-    for (const block of content) {
+    for (const block of expanded) {
       const resolve = async (): Promise<ContentBlock> => {
-        if (block.type === 'tool_result') return { ...block, content: await blocks(block.content) }
+        if (block.type === 'tool_result') return { ...block, content: await blocks(block.content, uploads) }
         if (block.type !== 'image' && block.type !== 'attachment') return block
         try {
-          const source = await mediaData(block)
+          const source = await data(block)
           // Available pixels belong in the target's native history. Its own
           // context management decides how to fit them alongside earlier text.
-          if (block.type === 'image' && source.media_type.startsWith('image/')) {
+          if (source.media_type.startsWith('image/')) {
             return { type: 'image', source }
           }
           if (!conversationDir && !log) throw new Error('Media sidecar needs a conversation journal')
@@ -98,7 +154,7 @@ export async function nativeMedia(
                 ...item.entry.message,
                 ...(item.entry.message.content !== undefined
                   ? {
-                      content: await blocks(item.entry.message.content),
+                      content: await blocks(item.entry.message.content, item.entry.type === 'user'),
                     }
                   : {}),
               },

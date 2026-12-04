@@ -10,7 +10,6 @@
 // ============================================================================
 
 import { randomUUID } from 'crypto'
-import { observedCapacity } from '../engine/native-capacity'
 import fs from 'fs'
 import path from 'path'
 import { forgetClaudeMode, publishClaudePermissions, restoredClaudeMode, retainClaudeMode } from './claude-permissions'
@@ -47,7 +46,7 @@ import { getSessionInputSnapshot } from './session-input-coordinator'
 import { interruptSessionToolCalls } from './mcp-foreground-calls'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
 import { changeClaudeSettings } from './claude-turn'
-import { listClaudeModels } from './claude-models'
+import { claudeNativeCapacity, listClaudeModels } from './claude-models'
 import { claudeContinuation } from './claude-journal'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { CommandRefusalScreen } from './command-refusal-screen'
@@ -95,7 +94,7 @@ export const claudeDriver: EngineDriver = {
   },
   liveSource: 'proxy',
   listModels: listClaudeModels,
-  nativeCapacity: async (model) => observedCapacity('claude', model, 'command'),
+  nativeCapacity: async (model) => claudeNativeCapacity(model),
   prepareNativeResume: repairTranscriptForResume,
   launch: launchClaude,
   // A swept Claude transcript comes back from the archive (INC-2026-0054) and

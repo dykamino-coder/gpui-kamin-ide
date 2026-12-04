@@ -137,8 +137,8 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
   claude: {
     id: 'claude',
     displayName: 'Claude',
-    color: 'var(--accent-orange)',
-    icon: ENGINE_ICONS.claude,
+    color: ENGINE_ICONS.claude.color,
+    icon: { paths: ENGINE_ICONS.claude.paths },
     console: {
       title: 'Claude Code CLI',
       commands: [
@@ -209,8 +209,8 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
   codex: {
     id: 'codex',
     displayName: 'ChatGPT',
-    color: 'var(--accent-green)',
-    icon: ENGINE_ICONS.codex,
+    color: ENGINE_ICONS.codex.color,
+    icon: { paths: ENGINE_ICONS.codex.paths },
     console: {
       title: 'Codex CLI',
       commands: [
@@ -279,8 +279,8 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
   antigravity: {
     id: 'antigravity',
     displayName: 'Antigravity',
-    color: 'var(--accent-blue)',
-    icon: ENGINE_ICONS.antigravity,
+    color: ENGINE_ICONS.antigravity.color,
+    icon: { paths: ENGINE_ICONS.antigravity.paths },
     console: {
       title: 'Antigravity CLI',
       // agy 1.5.20 has usage and logout only as slash commands of its TUI (a

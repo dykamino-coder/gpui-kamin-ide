@@ -1,6 +1,7 @@
 import type { ComponentChildren, JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { Dropdown } from './Dropdown'
+import { EngineIcon } from '../common/EngineIcon'
 import { DropdownTrigger } from './DropdownTrigger'
 import { DropdownOption } from './DropdownOption'
 import { MenuKeys } from './MenuKeys'
@@ -176,9 +177,9 @@ export function ModelDropdown(): JSX.Element {
       open={open}
       onToggle={toggle}
       align="right"
-      trigger={<DropdownTrigger icon={current.icon} label={current.name} open={open} />}
+      trigger={<DropdownTrigger icon={<EngineIcon engine={shownEngine} />} label={current.name} open={open} />}
     >
-      <MenuKeys open={open} onExpand={setExpanded}>
+      <MenuKeys open={open} expanded={expanded !== null} onExpand={setExpanded}>
         {noEngine && (
           <div class={styles.notice} role="status">
             {noEngineNotice(engines.map(info => info.name))}{' '}
@@ -200,7 +201,7 @@ export function ModelDropdown(): JSX.Element {
             <EngineRow
               key={info.id}
               id={info.id}
-              icon={info.icon}
+              icon={<EngineIcon info={info} muted={blocked(info.id) !== null} />}
               name={info.name}
               detail={reason}
               current={isTabEngine ? current.name : null}
@@ -211,13 +212,13 @@ export function ModelDropdown(): JSX.Element {
             >
               {options.length > 0 && !reason && pickNote(info) && <div class={styles.submenuNote}>{pickNote(info)}</div>}
               {outside && (
-                <DropdownOption icon={current.icon} name={current.name} description={current.description} selected onClick={close} />
+                <DropdownOption icon={<EngineIcon info={info} />} name={current.name} description={current.description} selected onClick={close} />
               )}
               {empty && <div class={styles.notice}>{empty}</div>}
               {options.map(option => (
                 <DropdownOption
                   key={`${info.id}:${option.value}`}
-                  icon={option.icon}
+                  icon={<EngineIcon info={info} />}
                   name={option.name}
                   description={option.description}
                   selected={isTabEngine && option.value === current.value}
@@ -232,7 +233,7 @@ export function ModelDropdown(): JSX.Element {
         <div class={`${styles.groupLabel} ${styles.settingsLabel}`}>Settings</div>
         <EngineRow
           id={MAIN_AGENT}
-          icon="fa-house"
+          icon={<EngineIcon engine={defaultEngine.value} />}
           name="Main agent for new chats"
           detail={null}
           current={engineInfo(defaultEngine.value, engines).name}
@@ -244,7 +245,7 @@ export function ModelDropdown(): JSX.Element {
           {engines.map(info => (
             <DropdownOption
               key={info.id}
-              icon={info.icon}
+              icon={<EngineIcon info={info} />}
               name={info.name}
               description={mainAgentDescription(info)}
               selected={defaultEngine.value === info.id}
@@ -260,7 +261,7 @@ export function ModelDropdown(): JSX.Element {
 
 interface EngineRowProps {
   id: string
-  icon: string
+  icon: JSX.Element
   name: string
   /** Why the engine cannot run, under its name. */
   detail: string | null
@@ -289,7 +290,7 @@ function EngineRow({ id, icon, name, detail, current, expanded, inline, onExpand
         onMouseEnter={inline ? undefined : (event: MouseEvent) => { onExpand(); (event.currentTarget as HTMLElement).focus() }}
         onClick={onToggle}
       >
-        <span class="perm-option-icon"><i class={`fas ${icon}`} /></span>
+        <span class="perm-option-icon">{icon}</span>
         <div class="perm-option-info">
           <div class="perm-option-name">{name}</div>
           {detail && <div class="perm-option-desc">{detail}</div>}

@@ -37,12 +37,13 @@ export function createBrowserEnvironment(options: { root: string; timeoutMs?: nu
   }
   async function upload(value: unknown): Promise<string> {
     if (!value || typeof value !== 'object') throw new Error('Invalid browser upload')
-    const { name, base64 } = value as Record<string, unknown>
+    const { name, base64, operationId } = value as Record<string, unknown>
     if (typeof name !== 'string' || typeof base64 !== 'string' || base64.length > Math.ceil(MAX_BYTES / 3) * 4) {
       throw new Error('Upload exceeds the 8 MiB per-file limit')
     }
     if (Buffer.byteLength(base64, 'base64') > MAX_BYTES) throw new Error('Upload exceeds the 8 MiB per-file limit')
-    return saveAttachment(base64, name, path.join(root, '.bridge-uploads'))
+    if (operationId !== undefined && typeof operationId !== 'string') throw new Error('Invalid upload operation ID')
+    return saveAttachment(base64, name, path.join(root, '.bridge-uploads'), operationId)
   }
   const unavailable = async (): Promise<never> => { throw new Error('KaminIDE host feature, not Bridge') }
   const environment: WorkspaceEnvironment = {
@@ -227,7 +228,7 @@ export function createBrowserEnvironment(options: { root: string; timeoutMs?: nu
               if (frame.kind === 'invoke' && ['save-dropped-file', 'save-clipboard-image'].includes(frame.channel)) {
                 try {
                   const name = frame.channel === 'save-clipboard-image' ? (frame.args[1] === 'image/jpeg' ? 'pasted-image.jpg' : 'pasted-image.png') : frame.args[1]
-                  const result = await upload({ name, base64: frame.args[0] })
+          const result = await upload({ name, base64: frame.args[0], operationId: frame.args[2] })
                   await view.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: true, result })
                 } catch (error) {
                   await view.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: false, error: error instanceof Error ? error.message : 'Upload failed' })

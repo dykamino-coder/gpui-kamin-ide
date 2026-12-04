@@ -29,6 +29,7 @@ import { MediaUnavailable } from '../conversation/media'
 import { legacyContextReceipts } from '../conversation/legacy-context'
 import { warnLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
+import { withWorkspaceAttachments, workspaceAttachments } from './conversation-media'
 
 /** Quiet time after the last copied entry before the sync runs (ms). */
 export const SYNC_QUIET_MS = 2_000
@@ -106,7 +107,14 @@ export function syncConversation(ref: ConversationRef): Promise<void> {
     const snapshotEnd = UnifiedLog.of(log).size()
     let retry = false
     for (const { segment, from: initialFrom } of idleNativeSessions(manifest, snapshotEnd)) {
-      const driver = engineDriver(segment.engine)
+      const driver = withWorkspaceAttachments(engineDriver(segment.engine), async (file) => {
+        // Resolve only on a cache miss. A resumed conversation can read media
+        // through its current host without keeping a retired session alive.
+        const { getAllSessions } = await import('./session-core')
+        const session = getAllSessions().find((s) => s.conversation?.id === ref.id && s.state === 'running')
+        if (!session) throw new Error('The workspace is disconnected')
+        return workspaceAttachments(session)(file)
+      })
       const continuation = driver.continuation
       if (!continuation?.sync) continue
       const capacity = await driver.nativeCapacity?.(segment.model)

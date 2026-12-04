@@ -6,6 +6,8 @@ import type { JsonlEntryData } from '../../types/jsonl'
 import { engineCatalogs, receiveEngineModels } from '../../signals/agent'
 import { SystemEntry } from './SystemEntry'
 import { systemEntryDraws } from './entry-draws'
+import { KNOWN_ENGINES } from '../../../shared/types'
+import { EngineIcon } from '../common/EngineIcon'
 
 interface VNodeLike { type: unknown; props: Record<string, unknown> & { children?: unknown } }
 
@@ -28,6 +30,16 @@ const marker = (model: string, engine: string): JsonlEntryData =>
 
 afterEach(() => {
   engineCatalogs.value = {}
+})
+
+it.each(KNOWN_ENGINES)('draws the $name switch with its brand', info => {
+  const node = render(SystemEntry({ entry: marker('example', info.id) }))
+  const icon = (node.props.children as VNodeLike[]).find(child => child?.type === EngineIcon)!
+  expect(icon).toBeDefined()
+  const svg = render(icon)
+  expect(svg.type).toBe('svg')
+  expect(svg.props.style).toMatchObject({ color: info.brandIcon!.color })
+  expect(svg.props['data-engine-icon']).toBe(info.id)
 })
 
 it('draws the switch with the model name the selector shows', () => {

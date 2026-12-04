@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 import { useEffect, useMemo, useRef } from 'preact/hooks'
 import styles from './ConfirmModal.module.css'
+import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
 /** Strip script/event-handler XSS vectors from HTML while keeping safe markup */
 function sanitizeHtml(html: string): string {
@@ -33,11 +34,15 @@ export function ConfirmModal({
   onCancel,
 }: ConfirmModalProps): JSX.Element | null {
   const confirmBtnRef = useRef<HTMLButtonElement>(null)
+  const dialog = useRef<HTMLDivElement>(null)
+  useEscapeLayer(isOpen, escapePriority.dialog, onCancel, () => dialog.current)
 
   useEffect(() => {
+    const previous = document.activeElement
     if (isOpen && confirmBtnRef.current) {
       confirmBtnRef.current.focus()
     }
+    if (isOpen) return () => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus() }
   }, [isOpen])
 
   const safeBodyHtml = useMemo(() => sanitizeHtml(bodyHtml), [bodyHtml])
@@ -50,7 +55,7 @@ export function ConfirmModal({
 
   return (
     <div class={styles.overlay} onClick={handleOverlayClick}>
-      <div class={styles.dialog}>
+      <div ref={dialog} class={styles.dialog} role="dialog" aria-modal="true" aria-label={title}>
         <h3 class={styles.title}>{title}</h3>
         <p
           class={styles.body}

@@ -327,7 +327,8 @@ describe('background sync of the other engines', () => {
     await syncConversation(ref)
     const ids = (items: unknown) => (items as Array<{ entry: { uuid: string } }>).map((item) => item.entry.uuid)
     expect(ids(holder.sync.mock.calls[1]![1])).toEqual(ids(original[1]))
-    expect(holder.sync.mock.calls[1]![2]).toEqual(original[2])
+    const originalContext = original[2] as Record<string, unknown>
+    expect(holder.sync.mock.calls[1]![2]).toEqual({ ...originalContext, readAttachment: expect.any(Function) })
     expect(uuids()).toEqual(['grown'])
     expect(holder.sync).toHaveBeenCalledTimes(3)
   })

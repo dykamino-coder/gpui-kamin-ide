@@ -1,9 +1,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { prepareDelivery } from './continuation'
-import { nativeMedia } from './media'
+import { nativeMedia, type AttachmentReader } from './media'
 import { portableTurns } from './portable-turns'
 import type { LogItem } from './unified-log'
 import { claudeContinuation } from '../pty/claude-journal'
@@ -30,6 +30,68 @@ const native = async (items: LogItem[]) => {
   dirs.push(dir)
   return nativeMedia(items, path.join(dir, 'log.jsonl'), dir)
 }
+
+const directions = Object.keys(drivers).flatMap((from) =>
+  Object.keys(drivers)
+    .filter((to) => from !== to)
+    .map((to) => [from, to] as const),
+)
+it.each(directions)('maps uploaded pixels for %s → %s independently of their source envelope', async (from, to) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-upload-transfer-'))
+  dirs.push(dir)
+  const file = '/workspace/.bridge-uploads/upload-17/pasted-image.png'
+  const bytes = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(400 * 1024, 17)])
+  let reads = 0
+  const read: AttachmentReader = async (requested) => {
+    expect(requested).toBe(file)
+    reads++
+    return { type: 'base64', media_type: 'application/octet-stream', data: bytes.toString('base64') }
+  }
+  const original = `Keep whitespace.  \n${file}\n`
+  const shapes = [
+    original,
+    [{ type: 'text', text: original }],
+    [
+      {
+        type: 'attachment',
+        source: { type: 'base64', media_type: 'application/octet-stream', data: bytes.toString('base64') },
+      },
+    ],
+    [{ type: 'image', source: { type: 'url', url: file } }],
+    [
+      {
+        type: 'tool_result',
+        tool_use_id: 'read',
+        is_error: true,
+        content: [
+          {
+            type: 'attachment',
+            source: { type: 'base64', media_type: 'application/octet-stream', data: bytes.toString('base64') },
+          },
+        ],
+      },
+    ],
+  ]
+  for (const [n, content] of shapes.entries()) {
+    const item = row(`upload-${n}`, 'user', content)
+    item.entry.engine = from as never
+    const resolved = await nativeMedia([item], path.join(dir, 'log'), dir, read)
+    const turns = portableTurns(resolved, to as keyof typeof drivers)
+    expect(JSON.stringify(turns)).toContain('"type":"image"')
+    expect(JSON.stringify(turns)).toContain(bytes.toString('base64'))
+    expect(JSON.stringify(turns)).toContain('image/png')
+    if (n < 2) expect((resolved[0]!.entry.message!.content as unknown[])[0]).toEqual({ type: 'text', text: original })
+    if (n === 4)
+      expect(resolved[0]!.entry.message!.content).toMatchObject([
+        { type: 'tool_result', tool_use_id: 'read', is_error: true },
+      ])
+  }
+  expect(reads).toBe(1)
+  // A stopped source and a repeated delivery still have the exact original bytes.
+  expect(JSON.stringify(await nativeMedia([row('repeat', 'user', original)], path.join(dir, 'log'), dir))).toContain(
+    bytes.toString('base64'),
+  )
+})
 
 it.each(Object.keys(drivers) as Array<keyof typeof drivers>)(
   'retains an image inside its tool result for %s',
@@ -91,4 +153,26 @@ it('keeps native image blocks even when the target must compact their text itsel
   expect(JSON.stringify(await native(delivery.items))).toContain('"type":"image"')
   expect(JSON.stringify(await native(delivery.items))).not.toContain('bridge-media://')
   expect(delivery.earlier).toBeUndefined()
+})
+
+it('resolves Windows workspace uploads on a Linux journal host without treating assistant prose as an upload', async () => {
+  const file = 'C:\\work\\.bridge-uploads\\upload-17\\pasted-image.png'
+  const read = vi.fn(async () => ({
+    type: 'base64' as const,
+    media_type: 'application/octet-stream',
+    data: Buffer.from('89504e470d0a1a0a', 'hex').toString('base64'),
+  }))
+  const content = `Look.\n${file}\n`
+  const result = await nativeMedia(
+    [row('upload', 'user', content), row('quote', 'assistant', content)],
+    '',
+    undefined,
+    read,
+  )
+  expect(read).toHaveBeenCalledExactlyOnceWith(file)
+  expect(result[0]!.entry.message!.content).toMatchObject([
+    { type: 'text', text: content },
+    { type: 'image', source: { media_type: 'image/png' } },
+  ])
+  expect(result[1]!.entry.message!.content).toBe(content)
 })

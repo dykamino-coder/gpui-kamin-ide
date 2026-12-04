@@ -26,7 +26,9 @@ export const engines = signal<readonly AgentEngineInfo[]>(KNOWN_ENGINES)
 
 /** The description of `engine`; an unknown or missing one is the legacy engine's. */
 export function engineInfo(engine: unknown, list: readonly AgentEngineInfo[] = engines.value): AgentEngineInfo {
-  const id = isAgentEngine(engine) ? engine : LEGACY_ENGINE
+  const offered = list.find(info => info.id === engine)
+  const id = offered?.id ?? (isAgentEngine(engine) ? engine : LEGACY_ENGINE)
+  if (offered && !KNOWN_ENGINES.some(info => info.id === id)) return offered
   const fallback = KNOWN_ENGINES.find(info => info.id === id) ?? KNOWN_ENGINES[0]!
   return { ...fallback, ...list.find(info => info.id === id) }
 }

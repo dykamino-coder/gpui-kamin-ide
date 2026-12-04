@@ -185,7 +185,11 @@ async function inject(
   items: readonly LogItem[],
   context: ContinuationContext,
 ): Promise<ContinuationOutcome> {
-  const injected = codexItems(await nativeMedia(items, context.log, context.conversationDir), context.earlier, true)
+  const injected = codexItems(
+    await nativeMedia(items, context.log, context.conversationDir, context.readAttachment),
+    context.earlier,
+    true,
+  )
   if (!injected.length) return { kind: 'delivered' }
   const read = await host.rpc.request<{ thread: { path: string | null } }>('thread/read', {
     threadId: nativeId,

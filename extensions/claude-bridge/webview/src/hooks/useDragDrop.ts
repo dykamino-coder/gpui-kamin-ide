@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback } from 'preact/hooks'
 import { useBridge } from './useBridge'
-import { pendingAttachments } from '../signals/ui'
-import { resizeImageBase64 } from '../utils/resize-image'
+import { attachFiles } from '../lib/attach-files'
 import { showToast } from '../signals/toasts'
 
 /** Splits a drop into files and folders. A dropped folder arrives as a File
@@ -72,52 +71,7 @@ export function useDragDrop(): DragDropState {
       })
     }
 
-    for (const file of files) {
-      if (file.type.startsWith('image/')) {
-        const buffer = await file.arrayBuffer()
-        const bytes = new Uint8Array(buffer)
-        let binary = ''
-        for (let i = 0; i < bytes.length; i += 8192) {
-          binary += String.fromCharCode(...bytes.subarray(i, i + 8192))
-        }
-        const rawBase64 = btoa(binary)
-        // Downscale 4K screenshots etc. to 1080p before persisting — saves disk,
-        // saves tokens, keeps Claude's vision quality the same.
-        const resized = await resizeImageBase64(rawBase64, file.type).catch(() => ({
-          base64: rawBase64, mime: file.type, resized: false, width: 0, height: 0,
-        }))
-        const filePath = await bridge.saveClipboardImage(resized.base64, resized.mime)
-        const baseName = file.name || 'dropped-image'
-        const ext = resized.mime === 'image/jpeg' ? 'jpg' : resized.mime === 'image/png' ? 'png'
-          : baseName.includes('.') ? baseName.split('.').pop()!.toLowerCase() : 'png'
-        const name = resized.resized && !baseName.includes('.')
-          ? `${baseName}.${ext}`
-          : baseName
-        pendingAttachments.value = [
-          ...pendingAttachments.value,
-          { path: filePath, name, ext, dataUri: `data:${resized.mime};base64,${resized.base64}` },
-        ]
-        continue
-      }
-
-      // Non-image: у песочного вебвью нет OS-пути File,
-      // поэтому байты уезжают в temp через save-dropped-file и CLI получает
-      // реальный путь (аудит #70 A3: прежний getDroppedFilePath="" делал
-      // ветку тихим no-op).
-      const buf = new Uint8Array(await file.arrayBuffer())
-      let binary = ''
-      for (let i = 0; i < buf.length; i += 8192) {
-        binary += String.fromCharCode(...buf.subarray(i, i + 8192))
-      }
-      const droppedPath = await bridge.saveDroppedFile(btoa(binary), file.name || 'attachment')
-      if (!droppedPath) continue
-      const baseName = file.name || droppedPath.split(/[/\\]/).pop() || 'attachment'
-      const ext = baseName.includes('.') ? baseName.split('.').pop()!.toLowerCase() : ''
-      pendingAttachments.value = [
-        ...pendingAttachments.value,
-        { path: droppedPath, name: baseName, ext },
-      ]
-    }
+    attachFiles(bridge, files)
   }, [bridge])
 
   useEffect(() => {

@@ -19,6 +19,7 @@ import { forgetDigest } from '../engine/transcript-digest'
 import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
 import { transcriptEngine } from './transcript-engine'
 import { engineDriver, engineDrivers } from './engine-drivers'
+import { withWorkspaceAttachments } from './conversation-media'
 import { EngineResumeUnsupportedError } from './engine-driver'
 import {
   activeSegment,
@@ -1034,6 +1035,7 @@ interface EngineSwitchStep {
 
 async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchResult> {
   const { old, sessionId, known, fromEngine, sessionsDir, target, ws, userName, tokenId, t0 } = step
+  const driver = withWorkspaceAttachments(engineDriver(target.engine), old)
   const plan = await planSwitch({
     manifest: known,
     sessionsDir,
@@ -1044,7 +1046,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
       model: old.model ?? null,
     },
     target,
-    driver: engineDriver(target.engine),
+    driver,
     // The joining engine's own earlier session may still be stopping (a
     // quick switch back): one writer at a time.
     storeFree: nativeStoreFree,
@@ -1052,7 +1054,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
   const t1 = performance.now()
 
   const effort = switchedEffort(old.effort, target.engine)
-  const continuation = engineDriver(target.engine).continuation
+  const continuation = driver.continuation
   // A native session made for this switch goes with it when the switch fails.
   const unused = async (err: unknown) => {
     if (plan) await discardSeeded(plan, continuation)
@@ -1137,7 +1139,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
   }
   const refreshTarget = async () => {
     if (!plan) return false
-    const previous = await refreshSwitchContext(plan, engineDriver(target.engine))
+    const previous = await refreshSwitchContext(plan, driver)
     if (!previous) return false
     if (!targetClosed) await closeTarget()
     await discardSeeded(previous, continuation)

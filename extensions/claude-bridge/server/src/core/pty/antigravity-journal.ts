@@ -241,7 +241,12 @@ export const antigravityContinuation: ConversationContinuation = {
     const id = randomUUID()
     const file = antigravityDatabase(id)!
     try {
-      write(file, await nativeMedia(items, context.log, context.conversationDir), context.earlier, id)
+      write(
+        file,
+        await nativeMedia(items, context.log, context.conversationDir, context.readAttachment),
+        context.earlier,
+        id,
+      )
     } catch (error) {
       fs.rmSync(file, { force: true })
       throw error
@@ -252,7 +257,7 @@ export const antigravityContinuation: ConversationContinuation = {
     const file = antigravityDatabase(target.nativeId)
     if (!file || !fs.existsSync(file))
       return { kind: 'fallback', reason: 'native_sync_failed', detail: 'native database missing' }
-    write(file, await nativeMedia(items, context.log, context.conversationDir), context.earlier)
+    write(file, await nativeMedia(items, context.log, context.conversationDir, context.readAttachment), context.earlier)
     return { kind: 'delivered' }
   },
   async discard(target) {

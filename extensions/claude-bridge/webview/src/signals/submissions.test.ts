@@ -4,9 +4,21 @@ import { forgetModCapability, mergeSubmissionRows, modCapabilities, noteSubmissi
 import type { JsonlEntryData } from '../types/jsonl'
 import { clearLocalQueue, enqueueLocal, localQueue, reconcileQueueWithEntries, sweepStaleQueue } from './queue'
 import { storage } from '../lib/storage'
+import { KNOWN_ENGINES, type TabInfo } from '../../shared/types'
+import { tabs } from './tabs'
 
 beforeEach(() => { clearLocalQueue('tab'); submissions.value = new Map(); jsonlEntriesByTab.value = new Map(); modCapabilities.value = new Map() })
 describe('submission transcript identity', () => {
+  it.each(KNOWN_ENGINES)('keeps the $name identity on local help after switching engines', info => {
+    const previous = tabs.value
+    try {
+      tabs.value = [{ id: 'tab', engine: info.id } as TabInfo]
+      receiveSubmission('tab', { id: 'help', text: '/help', state: 'queued' })
+      tabs.value = [{ id: 'tab', engine: KNOWN_ENGINES.find(other => other.id !== info.id)!.id } as TabInfo]
+      receiveSubmission('tab', { id: 'help', state: 'read', localResponse: 'Help' })
+      expect(pendingSubmissionRows([], submissions.value.get('tab')!)[1].engine).toBe(info.id)
+    } finally { tabs.value = previous }
+  })
   it('removes a client-only Unconfirmed row after a definitive missing-receipt reply', () => {
     receiveSubmission('tab', { id: 'old-pty', text: 'remembered by one client', state: 'native' })
     receiveSubmission('tab', { id: '', known: [] })
