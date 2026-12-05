@@ -31,6 +31,41 @@ export const PERMISSION_OPTIONS = [
 
 export type ChatPermissionPolicy = (typeof PERMISSION_OPTIONS)[number]['value']
 
+/** Durable intent, distinct from the engine's last applied receipt. */
+export type PermissionSelection = {
+  workspace: ChatPermissionPolicy
+  engine?: ChatPermissionPolicy
+  origin: 'manual' | 'default'
+  beforePlan?: { workspace: ChatPermissionPolicy; engine?: ChatPermissionPolicy }
+  resetNotice?: boolean
+}
+
+export const PERMISSION_RESET_NOTICE =
+  'Permissions for this chat were reset to the default (Bypass permissions). Choose another mode in the permissions menu.'
+
+export function permissionSelection(value: unknown): PermissionSelection | undefined {
+  const legacy = workspacePermission(value)
+  if (legacy) return { workspace: legacy, engine: legacy, origin: 'manual' }
+  if (!value || typeof value !== 'object') return
+  const record = value as PermissionSelection
+  const workspace = workspacePermission(record.workspace)
+  if (!workspace || (record.origin !== 'manual' && record.origin !== 'default')) return
+  return {
+    workspace,
+    engine: workspacePermission(record.engine),
+    origin: record.origin,
+    ...(record.beforePlan && workspacePermission(record.beforePlan.workspace)
+      ? {
+          beforePlan: {
+            workspace: workspacePermission(record.beforePlan.workspace)!,
+            engine: workspacePermission(record.beforePlan.engine),
+          },
+        }
+      : {}),
+    ...(record.resetNotice ? { resetNotice: true } : {}),
+  }
+}
+
 export function workspacePermission(value: unknown): ChatPermissionPolicy | undefined {
   if (value === 'default' || value === 'auto') return 'ask'
   if (value === 'plan') return 'readOnly'
@@ -50,11 +85,14 @@ export function effectivePermission(
   workspace: ChatPermissionPolicy,
   native: string | undefined,
   gateway: boolean,
-): ChatPermissionPolicy {
+): ChatPermissionPolicy | 'auto' {
   if (!native || (gateway && native === 'default') || native === 'bypassPermissions') return workspace
   const engine = workspacePermission(native)
   if (workspace === 'readOnly' || engine === 'readOnly') return 'readOnly'
   if (workspace === 'dontAsk' || engine === 'dontAsk') return 'dontAsk'
-  if (workspace === 'ask' || engine === 'ask') return 'ask'
+  if (workspace === 'ask') return 'ask'
+  // Console 'auto' is the engine's own classifier, neither Manual nor bypass.
+  if (native === 'auto') return 'auto'
+  if (engine === 'ask') return 'ask'
   return engine ?? workspace
 }

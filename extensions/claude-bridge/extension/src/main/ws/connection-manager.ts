@@ -1,5 +1,5 @@
 import WebSocket from 'ws'
-import { DEFAULT_WORKSPACE_PERMISSION, nativePermission, workspacePermission as workspaceMode } from '../../../../server/src/shared/permission-policy'
+import { DEFAULT_WORKSPACE_PERMISSION, PERMISSION_RESET_NOTICE, nativePermission, permissionSelection, type PermissionSelection, workspacePermission as workspaceMode } from '../../../../server/src/shared/permission-policy'
 import * as vscode from 'vscode'
 import { humanWindow } from '../../human-window'
 import { randomUUID } from 'node:crypto'
@@ -365,9 +365,10 @@ export class ConnectionManager {
 
   // Permission mode (controls which tools need user approval)
   private permissionMode: PermissionMode = DEFAULT_WORKSPACE_PERMISSION
-  private permissionChoiceSaved = false
+  private permissionChoice: PermissionSelection | undefined
   private restoredWorkspacePermission = false
   private appliedPermissionChoice: string | undefined
+  private permissionRetryReason: string | undefined
   private permissionManager = new PermissionManager()
 
   private tabId: string
@@ -403,11 +404,14 @@ export class ConnectionManager {
       this.restoredWorkspacePermission = true
       this.permissionMode = workspaceMode(restoredPermission) ?? 'ask'
     }
-    const selection = workspaceMode(restoredSelection)
-    if (selection) {
-      this.permissionMode = selection
-      this.permissionChoiceSaved = true
-    }
+    this.permissionChoice = permissionSelection(restoredSelection)
+    // PR 1397 wrote Antigravity's automatic 'ask' without recording its origin.
+    // The owner explicitly chose a one-time reset for this ambiguous cohort.
+    if (!this.permissionChoice && config.engine === 'antigravity' && restoredPermission === 'ask')
+      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: 'default', resetNotice: true }
+    if (!this.permissionChoice && restoredPermission === undefined)
+      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: 'default' }
+    if (this.permissionChoice) this.permissionMode = this.permissionChoice.workspace
     this.config = config
     this.engine = config.engine
     this.pendingModel = config.model ?? null
@@ -418,6 +422,7 @@ export class ConnectionManager {
     this.logIdentity('bind', { reason: conversationId ? 'restored' : 'none' })
     this.batcher = new JsonlBatcher(window, tabId)
     this.idleTracker = new SessionIdleTracker((rawTitle) => {
+      this.retryPermissionChoice()
       ConnectionManager.onSessionIdle?.(this.tabId, rawTitle)
     })
   }
@@ -492,31 +497,83 @@ export class ConnectionManager {
     return true
   }
   /** A user choice controls both approval layers and is durable even if unchanged. */
-  selectPermissionMode(value: string): boolean {
+  selectPermissionMode(value: string, workspaceOnly = false): boolean {
     const mode = workspaceMode(value)
     if (!mode) return false
-    this.permissionChoiceSaved = true
-    this.appliedPermissionChoice = undefined
+    const previous = this.permissionChoice
+    const beforePlan = mode === 'readOnly'
+      ? previous?.beforePlan ?? { workspace: this.permissionMode, engine: previous?.engine }
+      : undefined
+    this.permissionChoice = { workspace: mode, engine: workspaceOnly ? previous?.engine : mode, origin: 'manual',
+      ...(beforePlan ? { beforePlan } : {}), ...(previous?.resetNotice ? { resetNotice: true } : {}) }
+    if (!workspaceOnly) {
+      this.appliedPermissionChoice = undefined
+      this.permissionRetryReason = undefined
+    }
     const changed = mode !== this.permissionMode
     this.setPermissionMode(mode)
     if (!changed) ConnectionManager.onWorkspacePermission?.(this.tabId, mode)
-    this.applyPermissionChoice()
+    if (!workspaceOnly) this.applyPermissionChoice()
     return true
   }
 
-  private applyPermissionChoice(): void {
-    if (!this.permissionChoiceSaved || this.state.status !== 'authenticated' || this.engineModes() !== 'session') return
-    const sessionId = this.getSessionId()
+  /** Native mode the saved choice asks of this engine, if the choice names one. */
+  private targetNativeMode(): string | undefined {
+    if (!this.permissionChoice?.engine) return
     const info = ConnectionManager.engines.find(info => info.id === this.getEngine())
-    const mode = nativePermission(this.permissionMode, !!info?.workspacePermissionsFollowMode)
+    return nativePermission(this.permissionChoice.engine, !!info?.workspacePermissionsFollowMode)
+  }
+
+  /** A refused engine change is sent again once the chat settles. */
+  private retryPermissionChoice(): void {
+    if (!this.permissionRetryReason) return
+    this.appliedPermissionChoice = undefined
+    this.applyPermissionChoice()
+  }
+
+  /** Plan reported by the engine (Console, restore) records the state to return to. */
+  private enterPlanMode(): void {
+    const choice = this.permissionChoice
+    if (choice?.beforePlan) return
+    this.permissionChoice = { workspace: 'readOnly', engine: 'readOnly', origin: choice?.origin ?? 'manual',
+      beforePlan: { workspace: this.permissionMode, engine: choice?.engine }, ...(choice?.resetNotice ? { resetNotice: true } : {}) }
+    this.appliedPermissionChoice = undefined
+    if (this.permissionMode === 'readOnly') ConnectionManager.onWorkspacePermission?.(this.tabId, 'readOnly')
+    else this.setPermissionMode('readOnly')
+  }
+
+  private applyPermissionChoice(): void {
+    if (!this.permissionChoice?.engine || this.state.status !== 'authenticated' || this.engineModes() !== 'session') return
+    const sessionId = this.getSessionId()
+    const mode = this.targetNativeMode()!
     const key = JSON.stringify([this.getEngine(), sessionId, mode])
     if (!sessionId || !this.claudePermissions?.available.includes(mode) || this.appliedPermissionChoice === key) return
     this.appliedPermissionChoice = key
     if (this.claudePermissions.selected !== mode) this.changeClaudePermissionMode(mode, sessionId)
   }
 
-  getPermissionSelection(): PermissionMode | undefined {
-    return this.permissionChoiceSaved ? this.permissionMode : undefined
+  getPermissionSelection(): PermissionSelection | undefined {
+    return this.permissionChoice
+  }
+
+  /** Approval restores the policy that preceded Plan, including after restart. */
+  finishPlanMode(nativeExit = false): void {
+    const before = this.permissionChoice?.beforePlan
+    if (!before) return
+    const { beforePlan: _done, ...rest } = this.permissionChoice!
+    this.permissionChoice = { ...rest, workspace: before.workspace, engine: before.engine }
+    this.setPermissionMode(before.workspace)
+    ConnectionManager.onWorkspacePermission?.(this.tabId, this.permissionMode)
+    // Both layers return to the pre-Plan state. A busy engine refuses the
+    // native half; that refusal is retried at the next idle point.
+    this.appliedPermissionChoice = undefined
+    if (!nativeExit) this.applyPermissionChoice()
+    ConnectionManager.onSessionInfo?.(this.tabId)
+  }
+
+  private permissionNotice(): any[] {
+    return this.permissionChoice?.resetNotice ? [{ type: 'system', subtype: 'permissions_reset',
+      uuid: `permissions-reset:${this.conversationId ?? this.tabId}`, content: PERMISSION_RESET_NOTICE }] : []
   }
 
   getSessionId(): string | undefined {
@@ -1495,7 +1552,7 @@ export class ConnectionManager {
   } {
     const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords))
     return {
-      entries: newestInFileOrder(this.cachedJsonlEntries.filter(isChatStoredEntry), count),
+      entries: [...newestInFileOrder(this.cachedJsonlEntries.filter(isChatStoredEntry), count), ...this.permissionNotice()],
       streaming: this.cachedStreamingEntry,
       subagents: [...this.cachedSubagentEntries].map(([key, slot]) => ({
         ...slot,
@@ -1603,7 +1660,7 @@ export class ConnectionManager {
     // Only rows the chat keeps count toward the tail (chatReplayTail): a long run
     // of bookkeeping rows (cost-state, telemetry) at the end of the transcript
     // used to fill all REPLAY_TAIL_MAX slots, and a reload showed an empty chat.
-    const toReplay = chatReplayTail(this.cachedJsonlEntries, REPLAY_TAIL_MAX)
+    const toReplay = [...chatReplayTail(this.cachedJsonlEntries, REPLAY_TAIL_MAX), ...this.permissionNotice()]
     if (toReplay.length > 0) this.batcher.drainMainThen([...toReplay], tail)
     else tail()
   }
@@ -2306,6 +2363,7 @@ export class ConnectionManager {
       },
       isIntentionallyDisconnected: () => this.intentionalDisconnect,
       notifyAuthenticated: () => {
+        if (this.permissionChoice) ConnectionManager.onWorkspacePermission?.(this.tabId, this.permissionMode)
         this.applyPermissionChoice()
         this.submissions.resume((text, id, original) => this.submitText(text, id, original))
         this.flushOutbox()
@@ -2318,18 +2376,43 @@ export class ConnectionManager {
         // Only an engine with session permission modes has them (an engine
         // with collaboration modes reports those through noteCollaboration).
         if (id === undefined || (id === this.getSessionId() && this.engineModes() === 'session')) {
-          this.claudePermissions = value
-          if (!value) this.appliedPermissionChoice = undefined
+          const previousMode = this.claudePermissions?.selected
+          const target = this.targetNativeMode()
+          // A refused change is kept, not forgotten: its reason stays visible
+          // and it is sent again at the next idle point or reason-free report.
+          if (value?.reason && target && value.selected !== target) {
+            this.permissionRetryReason = value.reason
+            this.appliedPermissionChoice = undefined
+          } else if (!target || value?.selected === target) this.permissionRetryReason = undefined
+          this.claudePermissions = value && !value.reason && this.permissionRetryReason ? { ...value, reason: this.permissionRetryReason } : value
           const info = ConnectionManager.engines.find((info) => info.id === this.getEngine())
-          // A gateway's native 'default' delegates approval to Bridge; it is not
-          // a request to replace the user's policy with 'ask'.
-          if (!this.permissionChoiceSaved && !this.restoredWorkspacePermission && info?.workspacePermissionsFollowMode && value?.selected && value.selected !== 'default')
-            this.setPermissionMode(value.selected)
-          this.applyPermissionChoice()
+          // A gateway enforces its native mode through Bridge, so Plan entered
+          // in its Console is the Bridge policy too, and leaving it returns.
+          // Other engines enforce their own Plan; effectivePermission shows it.
+          if (info?.workspacePermissionsFollowMode && value?.selected === 'plan' && previousMode !== 'plan') this.enterPlanMode()
+          else if (previousMode === 'plan' && value?.selected && value.selected !== 'plan') this.finishPlanMode(true)
+          else if (info?.workspacePermissionsFollowMode && this.permissionChoice?.origin !== 'manual' && !this.permissionChoice?.beforePlan
+            && value?.selected && value.selected !== 'plan' && previousMode !== value.selected) {
+            // Without a manual choice a gateway follows its Console. Its native
+            // 'default' delegates to Bridge: that is the default policy, not 'ask'.
+            const followed = value.selected === 'default' ? DEFAULT_WORKSPACE_PERMISSION : workspaceMode(value.selected)
+            // The engine half names the Console mode only when it maps back to it
+            // ('auto' does not), so a later apply never overrides the Console.
+            if (followed && this.permissionChoice) this.permissionChoice = { ...this.permissionChoice, workspace: followed,
+              engine: nativePermission(followed, true) === value.selected ? followed : undefined }
+            if (followed && (this.permissionChoice || !this.restoredWorkspacePermission)) this.setPermissionMode(followed)
+          }
+          if (!value) this.appliedPermissionChoice = undefined
+          if (!value?.reason) this.applyPermissionChoice()
         }
       },
       noteCollaboration: (value, id) => {
-        if (!id || id === this.getSessionId()) this.codexCollaboration = value
+        if (!id || id === this.getSessionId()) {
+          const previous = this.codexCollaboration?.selected
+          this.codexCollaboration = value
+          if (value?.selected === 'plan' && previous !== 'plan') this.enterPlanMode()
+          else if (previous === 'plan' && value?.selected === 'default') this.finishPlanMode(true)
+        }
       },
       noteEngines: (engines) => {
         if (engines.length) ConnectionManager.engines = engines

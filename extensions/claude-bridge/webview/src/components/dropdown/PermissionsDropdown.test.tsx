@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VNode } from 'preact'
 import type { TabInfo } from '../../../shared/types'
 import { DropdownOption } from './DropdownOption'
@@ -61,7 +61,8 @@ for (const engine of ['claude', 'codex', 'antigravity'] as const) {
       expect(menu.label).toContain(label)
       expect(menu.options.get(label)?.selected).toBe(true)
       menu.options.get('Bypass permissions')!.onClick()
-      expect(api.changePermissionMode).toHaveBeenLastCalledWith('tab', 'bypassPermissions', 'session')
+      // The Bridge tools menu changes Bridge approvals only and never restarts the engine.
+      expect(api.changePermissionMode).toHaveBeenLastCalledWith('tab', 'bypassPermissions', 'session', ...(component === WorkspaceApprovalsDropdown ? [true] : []))
       // A restored tab receives the same persisted policy as a live tab.
       expect(show({ ...state }, component).label).toBe(menu.label)
       const returned = show({ engine, workspacePermission: 'bypassPermissions' }, component)
@@ -83,6 +84,9 @@ it('offers collaboration separately without an empty permissions menu or sandbox
   expect(menu.options.get('Work on task')?.selected).toBe(true)
   const empty = show({ engine: 'codex', codexCollaboration: { available: [], selected: 'plan' } })
   expect(empty.options.get('Plan next turn')).toMatchObject({ selected: true, disabled: true })
+  // Until the engine offers task modes no task mode can be picked: a click would do nothing.
+  expect(empty.options.get('Work on task')?.disabled).toBe(true)
+  expect(show({ engine: 'codex' }).options.get('Work on task')?.disabled).toBe(true)
   expect(empty.options.get('Bypass permissions')?.selected).toBe(true)
 })
 
@@ -97,4 +101,43 @@ it('uses only this engine and conversation history until a native receipt arrive
   expect(show().label).toBe('Plan')
   expect(show({ claudePermissions: { available: ['default'], selected: 'bypassPermissions' } }).label).toBe('Bypass permissions')
   expect(show({ engine: 'codex' }).label).toBe('Bypass permissions')
+})
+
+describe('both selectors show one effective state', () => {
+  const sessionModes = ['default', 'plan', 'acceptEdits', 'dontAsk', 'bypassPermissions', 'auto']
+  const idle = (engine: string) => engine === 'claude' ? 'bypassPermissions' : 'default'
+  const scenarios = (engine: 'claude' | 'codex' | 'antigravity') => {
+    const native = (selected: string, extra = {}) => engine === 'codex' ? {} : { claudePermissions: { available: sessionModes, selected, ...extra } }
+    return [
+      ['new chat', {}, 'Bypass permissions'],
+      ['old chat reset from an automatic ask', { workspacePermission: 'bypassPermissions',
+        permissionSelection: { workspace: 'bypassPermissions', engine: 'bypassPermissions', origin: 'default' }, ...native(idle(engine)) }, 'Bypass permissions'],
+      ['manual choice', { workspacePermission: 'acceptEdits', ...native(engine === 'claude' ? 'acceptEdits' : 'acceptEdits') }, 'Accept edits'],
+      ['in Plan', { workspacePermission: 'readOnly', ...native('plan') }, 'Plan'],
+      ['after leaving Plan', { workspacePermission: 'bypassPermissions', ...native(idle(engine)) }, 'Bypass permissions'],
+      ['refused change awaiting retry', { workspacePermission: 'ask', permissionSelection: { workspace: 'ask', engine: 'ask', origin: 'manual' },
+        ...native(idle(engine), { reason: 'The chat must be idle at an empty prompt to change its permission mode.' }) }, 'Manual'],
+      ...(engine === 'codex' ? [] : [['Console Auto', { workspacePermission: 'bypassPermissions', ...native('auto') }, 'Auto']]),
+    ] as [string, Partial<TabInfo>, string][]
+  }
+  for (const engine of ['claude', 'codex', 'antigravity'] as const) {
+    it.each(scenarios(engine))(`${engine}: %s`, (_name, state, label) => {
+      const main = show({ engine, ...state })
+      const bridgeTools = show({ engine, ...state }, WorkspaceApprovalsDropdown)
+      expect(main.label).toBe(label)
+      expect(bridgeTools.label).toBe(`Bridge tools: ${label}`)
+      const marked = (menu: ReturnType<typeof show>) => [...menu.options].filter(([, o]) => o.selected && o.name !== 'Work on task').map(([name]) => name)
+      expect(marked(main)).toEqual([label])
+      expect(marked(bridgeTools)).toEqual([label])
+      const retry = main.options.get('Retry engine permission change')
+      if (state.claudePermissions?.reason) {
+        expect(retry?.disabled).toBe(false)
+        retry!.onClick()
+        expect(api.changePermissionMode).toHaveBeenLastCalledWith('tab', 'ask', 'session')
+      } else expect(retry).toBeUndefined()
+      // Auto is shown only while the Console has it; it cannot be picked here.
+      expect(main.options.get('Auto')?.disabled ?? true).toBe(true)
+      expect(main.options.has('Auto')).toBe(label === 'Auto')
+    })
+  }
 })

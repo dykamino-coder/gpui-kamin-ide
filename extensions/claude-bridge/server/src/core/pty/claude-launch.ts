@@ -356,6 +356,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
   }
   let pty: ReturnType<typeof import('node-pty').spawn>
   let cliMod: Awaited<ReturnType<typeof createCliModTransport>>
+  let args: string[] | undefined
   try {
     cliMod = await createCliModTransport(sessionId, {
       command: claudeCmd,
@@ -375,7 +376,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
       }
     }
     fs.writeFileSync(cliSettingsFile, cliSettings, { mode: 0o600, flag: 'wx' })
-    const args = buildSessionClaudeArgs(config, settingsDir, cliSettingsFile)
+    args = buildSessionClaudeArgs(config, settingsDir, cliSettingsFile)
     if (cliMod) args.push('--plugin-dir', cliMod.hookConditions ? cliMod.conditionsPlugin() : CLI_MOD_PLUGIN)
     pty = await spawnInteractivePty(launch, claudeCmd, [...(developmentCli?.prefix ?? []), ...args], env)
     pty.onExit(removeCliSettings)
@@ -413,7 +414,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     control.close()
     inputScreen.dispose()
   })
-  noteLaunchedClaudeMode(session)
+  noteLaunchedClaudeMode(session, args)
   host.register(session)
   attachClaudeCommandReceipts(session)
 

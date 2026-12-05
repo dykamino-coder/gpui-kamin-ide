@@ -23,8 +23,20 @@ import { publishEngineModes } from './permission-modes'
 const observed = new WeakMap<PtySession, { mode: string; id: string }>()
 // Capture actual launch arguments once; launchConfig later holds pending requests.
 const launched = new WeakMap<PtySession, string>()
-export function noteLaunchedClaudeMode(session: PtySession): void {
-  launched.set(session, session.launchConfig?.claudePermissionMode ?? 'bypassPermissions')
+export function noteLaunchedClaudeMode(session: PtySession, args?: readonly string[]): void {
+  let mode = session.launchConfig?.claudePermissionMode ?? 'bypassPermissions'
+  if (args) {
+    // The effective mode is the last permission flag the CLI receives, including
+    // a --permission-mode from extra arguments after the default bypass flag.
+    mode = 'default'
+    const flag = '--permission-mode'
+    args.forEach((arg, i) => {
+      const value = arg === flag ? args[i + 1] : arg.startsWith(`${flag}=`) ? arg.slice(flag.length + 1) : undefined
+      if (arg === '--dangerously-skip-permissions') mode = 'bypassPermissions'
+      else if (isClaudeMode(value)) mode = value
+    })
+  }
+  launched.set(session, mode)
 }
 // SessionStart is the native CLI's prompt-ready signal before a transcript exists.
 const pristineIds = new WeakMap<PtySession, string>()

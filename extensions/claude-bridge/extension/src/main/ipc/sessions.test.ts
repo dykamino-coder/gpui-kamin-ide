@@ -78,5 +78,8 @@ it('ignores all permission menu actions delivered after another tab becomes acti
   const conn = tabs.getConnection()
   expect(conn.selectPermissionMode).not.toHaveBeenCalled()
   ipc.handlers.get('change-permission-mode')!({}, 'active', 'ask', 'live')
-  expect(conn.selectPermissionMode).toHaveBeenCalledWith('ask')
+  expect(conn.selectPermissionMode).toHaveBeenLastCalledWith('ask', undefined)
+  // The Bridge tools menu forwards its Bridge-only scope.
+  ipc.handlers.get('change-permission-mode')!({}, 'active', 'ask', 'live', true)
+  expect(conn.selectPermissionMode).toHaveBeenLastCalledWith('ask', true)
 })

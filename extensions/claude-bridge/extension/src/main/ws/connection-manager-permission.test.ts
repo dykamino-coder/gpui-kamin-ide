@@ -380,7 +380,7 @@ describe('one permission selection for engine and Bridge', () => {
     expect(f.manager.getPermissionSelection()).toBeUndefined()
     expect(f.frames.some(frame => frame.type === 'session:change-claude-permission-mode')).toBe(false)
     f.manager.selectPermissionMode('bypassPermissions')
-    expect(f.manager.getPermissionSelection()).toBe('bypassPermissions')
+    expect(f.manager.getPermissionSelection()).toMatchObject({ workspace: 'bypassPermissions', engine: 'bypassPermissions', origin: 'manual' })
     expect(f.frames.at(-1)).toMatchObject({ type: 'session:change-claude-permission-mode', mode: 'bypassPermissions' })
   })
   it.each(engines)('%s retains every explicit policy after restart, engine switch and return to bypass', engine => {
@@ -408,5 +408,110 @@ describe('one permission selection for engine and Bridge', () => {
       expect(restored.manager.getWorkspacePermission()).toBe('bypassPermissions')
       expect(saved).toHaveBeenLastCalledWith('restored', 'bypassPermissions')
     }
+  })
+})
+
+describe('one effective permission state across engines (review 1440)', () => {
+  const engines = ['claude', 'codex', 'antigravity'] as const
+  const modes = (engine: string) => engine === 'antigravity' ? ['default', 'acceptEdits', 'plan'] : ['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions', 'auto']
+  const idle = (engine: string) => engine === 'claude' ? 'bypassPermissions' : 'default'
+  const report = (f: ReturnType<typeof fixture>, engine: string, selected: string, reason?: string) => engine === 'codex'
+    ? f.internal.dispatchMessage({ type: 'session:codex-collaboration', sessionId: f.manager.getSessionId(),
+      codexCollaboration: { available: ['default', 'plan'], selected: selected === 'plan' ? 'plan' : 'default' } })
+    : f.internal.dispatchMessage({ type: 'session:claude-permissions', sessionId: f.manager.getSessionId(),
+      // The startup window refuses without modes; a busy engine names them.
+      available: reason === 'startup' ? [] : modes(engine), selected, ...(reason ? { reason } : {}) })
+  const changes = (f: ReturnType<typeof fixture>) => f.frames.filter(frame => frame.type === 'session:change-claude-permission-mode')
+
+  it.each(engines)('%s: a new chat saves bypass with a default origin', engine => {
+    const saved = vi.fn()
+    ConnectionManager.onWorkspacePermission = saved
+    const f = fixture('new', { engine, fresh: true })
+    report(f, engine, idle(engine))
+    expect(f.manager.getPermissionSelection()).toMatchObject({ workspace: 'bypassPermissions', origin: 'default' })
+    expect(f.manager.getWorkspacePermission()).toBe('bypassPermissions')
+    expect(changes(f)).toHaveLength(0)
+    f.manager.selectPermissionMode('acceptEdits')
+    expect(f.manager.getPermissionSelection()).toMatchObject({ workspace: 'acceptEdits', engine: 'acceptEdits', origin: 'manual' })
+  })
+
+  it.each(engines)('%s: an automatically written ask without origin resets only for Antigravity, with one notice', engine => {
+    const f = fixture('old', { engine, restored: 'ask', fresh: true })
+    report(f, engine, 'default')
+    const notices = () => f.manager.getViewSnapshot(50).entries.filter((row: any) => row.subtype === 'permissions_reset')
+    if (engine === 'antigravity') {
+      expect(f.manager.getWorkspacePermission()).toBe('bypassPermissions')
+      expect(f.manager.getPermissionSelection()).toMatchObject({ workspace: 'bypassPermissions', origin: 'default', resetNotice: true })
+      expect(notices()).toHaveLength(1)
+      // The saved record now carries its origin: reopening never resets again.
+      const reopened = fixture('again', { engine, restored: 'bypassPermissions', selection: f.manager.getPermissionSelection() as any, fresh: true })
+      reopened.manager.selectPermissionMode('ask')
+      const third = fixture('third', { engine, restored: 'ask', selection: reopened.manager.getPermissionSelection() as any, fresh: true })
+      expect(third.manager.getWorkspacePermission()).toBe('ask')
+    } else {
+      expect(f.manager.getWorkspacePermission()).toBe('ask')
+      expect(f.manager.getPermissionSelection()).toBeUndefined()
+      expect(notices()).toHaveLength(0)
+    }
+  })
+
+  it.each(engines)('%s: leaving Plan restores the policy that preceded it, through approval or the Console', engine => {
+    for (const exit of ['approval', 'console'] as const) {
+      const f = fixture(`plan-${exit}`, { engine, fresh: true })
+      report(f, engine, idle(engine))
+      if (exit === 'approval') f.manager.selectPermissionMode('readOnly')
+      report(f, engine, 'plan')
+      // Claude enforces a Console Plan itself; gateways and Codex enforce it in Bridge.
+      expect(f.manager.getWorkspacePermission()).toBe(engine === 'claude' && exit === 'console' ? 'bypassPermissions' : 'readOnly')
+      if (exit === 'approval') f.manager.finishPlanMode()
+      report(f, engine, 'default')
+      expect(f.manager.getWorkspacePermission()).toBe('bypassPermissions')
+      expect(f.manager.getPermissionSelection()).toMatchObject({ workspace: 'bypassPermissions', engine: 'bypassPermissions' })
+      expect(f.manager.getPermissionSelection()?.beforePlan).toBeUndefined()
+      // Approval sends the pre-Plan mode back; a Console exit is the user's own choice.
+      if (engine === 'claude' && exit === 'approval') expect(changes(f).at(-1)).toMatchObject({ mode: 'bypassPermissions' })
+    }
+  })
+
+  it.each(['claude', 'antigravity'] as const)('%s: a refused engine change keeps its reason and is retried at idle', engine => {
+    const f = fixture('busy', { engine, fresh: true })
+    const start = idle(engine)
+    report(f, engine, start)
+    f.manager.selectPermissionMode(engine === 'claude' ? 'acceptEdits' : 'readOnly')
+    const target = engine === 'claude' ? 'acceptEdits' : 'plan'
+    expect(changes(f)).toHaveLength(1)
+    report(f, engine, start, 'startup')
+    expect(changes(f)).toHaveLength(1)
+    report(f, engine, start)
+    // The refusal stays visible until the engine confirms the requested mode.
+    expect(f.manager.claudePermissions?.reason).toBe('startup')
+    expect(changes(f)).toHaveLength(2)
+    report(f, engine, start, 'busy')
+    report(f, engine, start, 'busy')
+    expect(changes(f)).toHaveLength(2)
+    f.internal.retryPermissionChoice()
+    expect(changes(f)).toHaveLength(3)
+    expect(changes(f).at(-1)).toMatchObject({ mode: target })
+    report(f, engine, target)
+    expect(f.manager.claudePermissions?.reason).toBeUndefined()
+    f.internal.retryPermissionChoice()
+    expect(changes(f)).toHaveLength(3)
+  })
+
+  it.each(['claude', 'antigravity'] as const)('%s: a Console Auto receipt is kept and not overridden', engine => {
+    const f = fixture('auto', { engine, fresh: true })
+    report(f, engine, idle(engine))
+    f.internal.dispatchMessage({ type: 'session:claude-permissions', sessionId: f.manager.getSessionId(), available: [...modes(engine), 'auto'], selected: 'auto' })
+    report(f, engine, 'auto')
+    expect(changes(f)).toHaveLength(0)
+  })
+
+  it('a Bridge-only choice never restarts the engine', () => {
+    const f = fixture('bridge', { engine: 'claude', fresh: true })
+    report(f, 'claude', 'bypassPermissions')
+    f.manager.selectPermissionMode('ask', true)
+    expect(f.manager.getWorkspacePermission()).toBe('ask')
+    expect(f.manager.getPermissionSelection()).toMatchObject({ workspace: 'ask', engine: 'bypassPermissions', origin: 'manual' })
+    expect(changes(f)).toHaveLength(0)
   })
 })

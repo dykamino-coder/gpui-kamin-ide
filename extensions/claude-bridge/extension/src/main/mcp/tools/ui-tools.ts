@@ -21,14 +21,17 @@ const pendingQuestions = new Map<string, PendingQuestion>()
 let mainWindow: BrowserWindow | null = null
 let activeTabId: string | null = null
 let sendToPty: ((tabId: string, text: string) => void) | null = null
+let approvePlan: ((tabId: string) => void) | undefined
 
 export function setupUiTools(
   win: BrowserWindow,
   _getActiveTabId: () => string | null,
   ptySender?: (tabId: string, text: string) => void,
+  planApprover?: (tabId: string) => void,
 ): void {
   mainWindow = win
   activeTabId = null
+  approvePlan = planApprover
   if (ptySender) sendToPty = ptySender
 
   ipcMain.on('ask-user-response', (_event: IpcMainEvent, requestId: string, answer: string) => {
@@ -41,6 +44,7 @@ export function setupUiTools(
     // got our placeholder response and moved on; it'll ask again or continue.
     if (pending.tabId && sendToPty) {
       const clean = (answer ?? '').trim()
+      if (pending.isPlanApproval && clean === 'Approve') approvePlan?.(pending.tabId)
       const text = clean.length > 0 ? clean : '[User dismissed the question]'
       // Short answers: plain type + CR. Long/multiline: bracketed paste.
       if (text.length < 400 && !text.includes('\n')) {
