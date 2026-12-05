@@ -6,3 +6,40 @@
 .controls > :last-child {
   margin-left: auto;
 }
+
+/* The middle may shrink to nothing: its content never adds a row. */
+.middle {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.steer {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 10px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.steer:hover:not(:disabled) {
+  background: var(--tint-muted-medium);
+  color: var(--text-primary);
+}
+
+.steer:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.steer:focus-visible {
+  outline: 1px solid var(--accent-primary);
+}

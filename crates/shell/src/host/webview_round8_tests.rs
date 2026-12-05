@@ -9,7 +9,7 @@ fn register(tx: &Sender<ShellEvent>, id: &str, project: &str) {
         "kamin:webviewView:identity",
         &serde_json::json!({
             "id":id,"extensionId":"r8.owner","provider":"/r8.owner",
-            "project":project,"generation":project
+            "project":project,"generation":project,"installation":"r8-fixture"
         }),
     );
 }
@@ -46,7 +46,7 @@ fn host_audit_r8_b4_historical_pages_are_bounded_and_evicted_forms_restore() {
             "kamin:webviewView:html",
             &serde_json::json!({
                 "id":id,"extensionId":"r8.owner","provider":"/r8.owner",
-                "project":project,"generation":project,"revision":1,"html":format!("page-{index}")
+                "project":project,"generation":project,"installation":"r8-fixture","revision":1,"html":format!("page-{index}")
             }),
         );
     }
@@ -87,7 +87,7 @@ fn host_audit_r8_a2_resident_return_bypasses_blocked_disk_worker() {
         "kamin:webviewView:html",
         &serde_json::json!({
             "id":id,"extensionId":"r8.owner","provider":"/r8.owner",
-            "project":"r8-A","generation":"r8-A","revision":2,"html":"A/T2"
+            "project":"r8-A","generation":"r8-A","installation":"r8-fixture","revision":2,"html":"A/T2"
         }),
     );
     let a = ownership::key(id);
@@ -124,7 +124,7 @@ fn host_audit_r8_b1_late_inventory_cannot_revoke_runtime_registration() {
         "kamin:webviewView:html",
         &serde_json::json!({
             "id":id,"extensionId":"r8.owner","provider":"/r8.owner",
-            "project":"r8-inventory","generation":"r8-inventory","revision":3,"html":"new-Y"
+            "project":"r8-inventory","generation":"r8-inventory","installation":"r8-fixture","revision":3,"html":"new-Y"
         }),
     );
     assert_eq!(ownership::key(id), expected);

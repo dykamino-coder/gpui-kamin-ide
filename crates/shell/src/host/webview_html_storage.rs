@@ -10,10 +10,13 @@ impl HtmlCache {
         tx: &Sender<ShellEvent>,
     ) -> bool {
         let latest = self.latest.lock().unwrap().get(id).cloned();
-        let Some((provider, html)) = latest else {
+        let Some((saved, html)) = latest else {
             return false;
         };
-        if provider != stamp.provider {
+        if saved.provider != stamp.provider
+            || saved.installation.is_none()
+            || saved.installation != stamp.installation
+        {
             return false;
         }
         let publication = prepare(id, &html);
@@ -37,15 +40,49 @@ impl HtmlCache {
             return Ok(());
         }
         super::super::webview_state::storage::restore(&self.root, id);
-        let Some(html) = self.read_html(id, &stamp.provider)? else {
+        // Unknown legacy pages stay on disk without execution or migration.
+        // A cold inventory verifies installed bytes on this worker, never UI.
+        let path = self.path(id, &stamp.provider);
+        let snapshot = match std::fs::read(&path) {
+            Ok(bytes) => {
+                serde_json::from_slice::<serde_json::Value>(&bytes).map_err(|e| e.to_string())?
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.to_string()),
+        };
+        let Some(html) = snapshot.get("html").and_then(serde_json::Value::as_str) else {
             return Ok(());
         };
-        let publication = prepare(id, &html);
+        if snapshot
+            .get("installation")
+            .and_then(serde_json::Value::as_str)
+            .is_none()
+        {
+            return Ok(());
+        }
+        let expected = match &stamp.installation {
+            Some(value) => value.clone(),
+            None => installation::identity(std::path::Path::new(&stamp.provider))?,
+        };
+        if snapshot
+            .get("installation")
+            .and_then(serde_json::Value::as_str)
+            != Some(expected.as_str())
+        {
+            return Ok(());
+        }
+        let publication = prepare(id, html);
         let current = self.current.lock().unwrap();
         if current.get(id) == Some(stamp) {
             self.latest.lock().unwrap().insert(
                 id.into(),
-                (stamp.provider.clone(), Arc::from(html.as_str())),
+                (
+                    Stamp {
+                        installation: Some(expected),
+                        ..stamp.clone()
+                    },
+                    Arc::from(html),
+                ),
             );
             publish(tx, id, publication);
         }
@@ -61,9 +98,23 @@ impl HtmlCache {
     }
 
     pub(super) fn save_latest(&self, id: &str, provider: &str, html: &str) -> Result<(), String> {
+        let Some((stamp, _)) = self
+            .latest
+            .lock()
+            .unwrap()
+            .get(id)
+            .cloned()
+            .filter(|(stamp, latest)| stamp.provider == provider && latest.as_ref() == html)
+        else {
+            return Ok(());
+        };
+        // Use activation's identity, never bytes replaced underneath running code.
+        let Some(installation) = &stamp.installation else {
+            return Ok(());
+        };
         let path = self.path(id, provider);
         let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-        let snapshot = serde_json::json!({ "html": html });
+        let snapshot = serde_json::json!({ "html": html, "installation": installation });
         let result = (|| {
             std::fs::create_dir_all(path.parent().unwrap())?;
             std::fs::write(&tmp, snapshot.to_string())?;
@@ -73,7 +124,7 @@ impl HtmlCache {
                 .lock()
                 .unwrap()
                 .get(id)
-                .is_some_and(|(owner, latest)| owner == provider && latest.as_ref() == html);
+                .is_some_and(|(owner, latest)| owner == &stamp && latest.as_ref() == html);
             if still_current {
                 std::fs::rename(&tmp, &path)?;
             }

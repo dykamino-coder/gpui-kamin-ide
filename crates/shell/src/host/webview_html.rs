@@ -9,11 +9,12 @@ use std::sync::{Arc, Mutex, OnceLock, mpsc};
 struct Stamp {
     provider: String,
     generation: String,
+    installation: Option<String>,
     revision: u64,
 }
 pub(crate) struct HtmlCache {
     current: Mutex<HashMap<String, Stamp>>,
-    latest: Mutex<HashMap<String, (String, Arc<str>)>>,
+    latest: Mutex<HashMap<String, (Stamp, Arc<str>)>>,
     recent: Mutex<std::collections::VecDeque<String>>,
     root: std::path::PathBuf,
 }
@@ -30,6 +31,8 @@ enum Job {
 mod cache;
 #[path = "webview_html_dispatch.rs"]
 mod dispatch;
+#[path = "webview_html_installation.rs"]
+mod installation;
 pub(super) use dispatch::handle;
 #[path = "webview_html_claim.rs"]
 mod claim;
@@ -120,6 +123,9 @@ pub(crate) fn prepare(id: &str, html: &str) -> String {
 mod tests;
 #[cfg(test)]
 pub(crate) use tests::verify_cache_revisions;
+#[cfg(test)]
+#[path = "webview_html_installation_tests.rs"]
+mod installation_tests;
 #[cfg(test)]
 #[path = "webview_html_lifecycle_tests.rs"]
 mod lifecycle_tests;

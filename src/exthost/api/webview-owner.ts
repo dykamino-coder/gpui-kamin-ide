@@ -44,23 +44,24 @@ export function registerMountedProvider(route: MessageOwner, owners: Map<string,
   } }
 }
 
-export function deliverOwnedMessage(route: MessageOwner, id: string, msg: unknown, owner?: string): void {
+export function deliverOwnedMessage(route: MessageOwner, id: string, msg: unknown, owner?: string): boolean {
   const editor = route.panels.get(id)
   if (editor?.owner !== undefined) {
-    if (owner === editor.owner) editor.receiveMessage(msg)
-    return
+    if (owner !== editor.owner) return false
+    editor.receiveMessage(msg)
+    return true
   }
   const registration = route.views.get(id)
   let key = route.active.get(id) ?? (registration ? route.workspace.key(registration.extensionRoot, id, registration.extensionId) : id)
   if (!registration && owner !== undefined) {
     const pending = ViewOwnerKey.parse(owner)
-    if (pending?.viewId !== id || pending.projectRoot !== route.workspace.project() || !route.workspace.active()) return
+    if (pending?.viewId !== id || pending.projectRoot !== route.workspace.project() || !route.workspace.active()) return false
     key = owner
   }
-  if (owner !== undefined && owner !== key) return
+  if (owner !== undefined && owner !== key) return false
   const target = route.panels.get(key)
-  if (target) target.receiveMessage(msg)
-  else route.early.keep(key, msg)
+  if (target) { target.receiveMessage(msg); return true }
+  return route.early.keep(key, msg)
 }
 
 export function disposeOwnedMessage(route: MessageOwner, id: string): void {

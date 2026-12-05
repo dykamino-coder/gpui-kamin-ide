@@ -174,6 +174,7 @@ impl RootView {
             main_viewport: (1400.0, 900.0),
             pending_view_resolve: false,
             cover_expect_fresh: false,
+            cover_target: None,
             output: crate::output_log::OutputChannels::default(),
             renaming_session: None,
             rename_input: None,

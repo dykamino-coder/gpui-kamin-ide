@@ -31,6 +31,7 @@ mimalloc.workspace = true
 kamin-alloc.workspace = true
 smol = "2"
 log = "0.4"
+sha2 = "0.10"
 kamin-model.workspace = true
 kamin-sidecar.workspace = true
 kamin-crash.workspace = true
