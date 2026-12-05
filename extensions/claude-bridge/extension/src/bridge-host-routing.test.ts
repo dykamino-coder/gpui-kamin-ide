@@ -77,3 +77,18 @@ it('coalesces refused state delivery into one resync and never replays a one-sho
   expect(resync).toHaveBeenCalledTimes(1)
   expect(view.postMessage).toHaveBeenCalledTimes(4)
 })
+
+it('does not feed delivery failures back into the captured console transport', async () => {
+  const f = fanOut()
+  const view = { postMessage: vi.fn(async () => false) }
+  Object.assign(f.host, { webviews: new Set([view]), webviewRoles: new Map([[view, 'chat']]) })
+  const captured = vi.spyOn(console, 'warn').mockImplementation(() => {
+    if (view.postMessage.mock.calls.length < 8) f.host.broadcast('logs:entry', 'delivery warning')
+  })
+  try {
+    f.host.broadcast('toast:show', 'one-shot')
+    await new Promise(resolve => setImmediate(resolve))
+    expect(captured).not.toHaveBeenCalled()
+    expect(view.postMessage).toHaveBeenCalledTimes(1)
+  } finally { captured.mockRestore() }
+})

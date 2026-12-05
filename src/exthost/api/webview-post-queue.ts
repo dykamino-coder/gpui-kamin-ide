@@ -1,6 +1,11 @@
 // A post belongs to one document; only its JavaScript ACK confirms delivery.
 import { randomUUID } from "node:crypto"
+import { Console } from "node:console"
 import type { Broadcast } from "./webview-types.js"
+
+// Extensions may forward the global console to a webview. Transport failures
+// must use an independent sink or a refused log recursively creates more posts.
+const transportLog = new Console({ stdout: process.stderr, stderr: process.stderr })
 
 export interface PostTarget { owner: string; document: string; sequence: number }
 interface Post extends PostTarget {
@@ -36,14 +41,14 @@ export class WebviewPostQueue {
     for (const post of this.pending) if (post.owner === owner) ownerBytes += post.bytes
     if (bytes > MAX_MESSAGE_BYTES || this.bytes + bytes > MAX_PENDING_BYTES ||
         ownerBytes + bytes > MAX_OWNER_BYTES || this.pending.size >= MAX_PENDING_POSTS) {
-      console.warn("[webview] post rejected: pending message quota", id)
+      transportLog.warn("[webview] post rejected: pending message quota", id)
       return Promise.resolve(false)
     }
     let settle!: (accepted: boolean) => void
     const done = new Promise<boolean>(resolve => { settle = resolve })
     const post: Post = { id, owner, document, sequence: ++this.sequence, msg, bytes, done, settle, sent: false,
       timer: setTimeout(() => {
-        console.warn("[webview] post acceptance uncertain: ACK deadline", id, post.sequence)
+        transportLog.warn("[webview] post acceptance uncertain: ACK deadline", id, post.sequence)
         this.finish(post, false)
         this.release(owner)
       }, ACK_DEADLINE_MS) }
@@ -108,7 +113,7 @@ export class WebviewPostQueue {
     catch (error) {
       for (const post of batch) this.finish(post, false)
       for (const owner of new Set(batch.map(post => post.owner))) this.release(owner)
-      console.error("[webview] post broadcast failed", error)
+      transportLog.error("[webview] post broadcast failed", error)
     }
   }
 
@@ -134,7 +139,7 @@ export class WebviewPostQueue {
       if ([...this.pending].some(post => post.owner === owner && post.sequence <= barrier.after)) break
       barriers.shift()
       try { barrier.run() }
-      catch (error) { console.error("[webview] control broadcast failed", error) }
+      catch (error) { transportLog.error("[webview] control broadcast failed", error) }
     }
     if (!barriers?.length) this.barriers.delete(owner)
     this.schedule()

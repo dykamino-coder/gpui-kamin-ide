@@ -53,3 +53,29 @@ it("isolates controls and cancellation for two owners of the same view id", asyn
   queue.purge("project-A")
   expect(await oldPost).toBe(false)
 })
+
+it.each(['quota', 'deadline', 'broadcast', 'control'])(
+  'keeps %s diagnostics outside the console captured by extensions', async (failure) => {
+    vi.useFakeTimers()
+    const broadcast = vi.fn(() => { if (failure === 'broadcast' || failure === 'control') throw new Error('closed IPC') })
+    const queue = new WebviewPostQueue(broadcast)
+    const captured = vi.fn(() => {
+      // Model an extension forwarding console entries to its webview. Bound the
+      // reproduction so a broken transport reports a failure rather than hangs.
+      if (captured.mock.calls.length < 8) void queue.enqueue('logs', 'entry')
+    })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(captured)
+    const error = vi.spyOn(console, 'error').mockImplementation(captured)
+    try {
+      const result = failure === 'control'
+        ? (queue.broadcastAfterPosts('html', { id: 'a' }), Promise.resolve(false))
+        : queue.enqueue('a', failure === 'quota' ? 'x'.repeat(1_048_576) : 'payload')
+      await vi.advanceTimersByTimeAsync(failure === 'deadline' ? 10_000 : 1)
+      expect(await result).toBe(false)
+      expect(captured).not.toHaveBeenCalled()
+    } finally {
+      queue.purge('a'); queue.purge('logs')
+      warn.mockRestore(); error.mockRestore(); vi.useRealTimers()
+    }
+  },
+)

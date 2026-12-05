@@ -9,6 +9,7 @@
 import { mcpStartup } from './main/mcp/startup'
 import * as vscode from "vscode"
 import path from "node:path"
+import { Console } from "node:console"
 import { ResyncTracker } from "./resync-tracker"
 import { DeferredReplies, type InvokeTicket } from "./deferred-replies"
 import { withHumanWait } from './human-interaction'
@@ -46,6 +47,10 @@ import { installIncidentDiagnostics, recordBridgeOutbound, recordInvokeBoundary 
 import { InvokeDiagnostics } from './invoke-diagnostics'
 import { initBridgeState } from './main/bridge-state'
 import type { AgentEngine } from './shared/types'
+
+// The global console is captured into logs:entry. Reporting a failed delivery
+// there would send another failing delivery, including asynchronous refusals.
+const transportLog = new Console({ stdout: process.stderr, stderr: process.stderr })
 
 interface InboundMessage {
   kind: "invoke" | "send" | "invoke-diagnostic" | "invoke-release" | "invoke-human-wait"
@@ -534,7 +539,7 @@ export class BridgeHost {
     if (!this.webviews.has(view)) return
     const failed = this.deliveryFailures ??= new Set()
     if (accepted) { failed.delete(view); return }
-    if (!resyncable) { console.warn('[bridge] one-shot webview delivery refused'); return }
+    if (!resyncable) { transportLog.warn('[bridge] one-shot webview delivery refused'); return }
     this.resync.markStale(view)
     if (failed.has(view)) return
     failed.add(view)
