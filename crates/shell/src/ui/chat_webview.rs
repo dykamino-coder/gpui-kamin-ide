@@ -132,11 +132,18 @@ pub(crate) fn inbound_activity(owner: &str, view_id: &str, msg: &Value) {
         let _ = tx.try_send(crate::host_link::ShellEvent::Term(TermEvent::WebviewAlive(
             owner.into(),
         )));
-        if view_id == CHAT_VIEW_ID
-            && msg.get("channel").and_then(Value::as_str) == Some("chat:bound")
-        {
-            let _ = tx.try_send(crate::host_link::ShellEvent::ChatBound);
+        if let Some(event) = bound_event(view_id, msg) {
+            let _ = tx.try_send(event);
         }
     }
     eprintln!("[wv:inbound] {view_id}");
+}
+
+/// Keep the page's actual recipient across the IPC/UI boundary.
+pub(crate) fn bound_event(view_id: &str, msg: &Value) -> Option<crate::host_link::ShellEvent> {
+    if view_id != CHAT_VIEW_ID || msg.get("channel")?.as_str()? != "chat:bound" {
+        return None;
+    }
+    let tab = msg.get("args")?.get(0)?.as_str()?;
+    (!tab.is_empty()).then(|| crate::host_link::ShellEvent::ChatBound(tab.into()))
 }

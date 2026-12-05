@@ -62,7 +62,7 @@ describe("host audit panel state", () => {
   })
 
   it("preserves all pending types through ordinary writes and late registration", () => {
-    const entries = ["first", "second"].map((viewType) => ({ viewType, title: viewType, state: { form: viewType } }))
+    const entries = ["first", "second"].map((viewType) => ({ extensionId: "", viewType, title: viewType, state: { form: viewType } }))
     const f = fixture(entries)
     f.host.createPanel("new", "new", 1, {})
     expect(f.saved()).toEqual(expect.arrayContaining(entries))
@@ -78,7 +78,7 @@ describe("host audit panel state", () => {
   it.each(["throw", "reject"])("keeps a %s restoration retryable without duplicate in-flight panels", async (failure) => {
     vi.useFakeTimers()
     try {
-    const entry = { viewType: "form", title: "Form", state: { value: 42 } }
+    const entry = { extensionId: "", viewType: "form", title: "Form", state: { value: 42 } }
     const f = fixture([entry])
     let finish: (() => void) | undefined
     const deserialize = vi.fn()
@@ -143,7 +143,7 @@ describe("host audit panel state", () => {
   })
 
   it.each(["resolve", "reject", "pending"])("replaces an in-flight serializer even when the old attempt will %s", async (completion) => {
-    const entry = { viewType: "form", title: "Form", state: { draft: "saved" } }
+    const entry = { extensionId: "", viewType: "form", title: "Form", state: { draft: "saved" } }
     const f = fixture([entry])
     let resolve!: () => void
     let reject!: (error: Error) => void

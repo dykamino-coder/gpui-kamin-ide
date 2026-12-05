@@ -13,6 +13,15 @@ pub(super) fn token(id: &str) -> Option<u64> {
     let e = r.entries.get(id)?;
     r.current(id, e.incarnation).then_some(e.incarnation)
 }
+pub(super) fn snapshot_address(id: &str) -> Option<(String, u64, u64)> {
+    let r = RUNTIME.lock().ok()?;
+    let e = r.entries.get(id)?;
+    if !r.current(id, e.incarnation) || !e.js || e.external || e.browser.is_none() {
+        return None;
+    }
+    let document = crate::host::webview_state::document(&e.owner)?;
+    Some((e.owner.clone(), e.incarnation, document))
+}
 pub(super) fn publish<T>(id: &str, token: u64, f: impl FnOnce() -> T) -> Option<T> {
     let r = RUNTIME.lock().ok()?;
     r.current(id, token).then(f)
@@ -102,6 +111,7 @@ pub(super) fn failed(id: &str, token: u64) {
     super::repaint_requested();
 }
 pub(super) fn watchdog() {
+    super::handoff::watchdog();
     let overdue = RUNTIME.lock().unwrap().overdue(Instant::now());
     for (id, token) in overdue {
         failed(&id, token);
@@ -139,6 +149,20 @@ pub(crate) fn open(id: &str, url: &str, width: i32, height: i32, scale: f32) {
         return;
     }
     let owner = crate::host::webview_owner::key(id);
+    if RUNTIME
+        .lock()
+        .unwrap()
+        .entries
+        .get(id)
+        .is_some_and(|e| e.owner != owner && e.browser.is_some())
+    {
+        let (id, url) = (id.to_string(), url.to_string());
+        super::handoff::before(&id.clone(), move || {
+            dispose_now(&id);
+            open(&id, &url, width, height, scale);
+        });
+        return;
+    }
     let revision = crate::ui::chat_webview::html_rev(id);
     let incarnation = {
         let mut r = RUNTIME.lock().unwrap();
@@ -258,6 +282,16 @@ fn forget_instance(id: &str) {
     super::copy_frame::forget_view(id);
 }
 pub(crate) fn close(id: &str) {
+    close_then(id, || {});
+}
+pub(super) fn close_then(id: &str, done: impl FnOnce() + Send + 'static) {
+    let id = id.to_string();
+    super::handoff::before(&id.clone(), move || {
+        close_now(&id);
+        done();
+    });
+}
+fn close_now(id: &str) {
     let browser = {
         let mut r = RUNTIME.lock().unwrap();
         let browser = r.suspend(id);
@@ -268,6 +302,10 @@ pub(crate) fn close(id: &str) {
     close_handle(browser);
 }
 pub(crate) fn dispose(id: &str) {
+    let id = id.to_string();
+    super::handoff::before(&id.clone(), move || dispose_now(&id));
+}
+fn dispose_now(id: &str) {
     let browser = {
         let mut r = RUNTIME.lock().unwrap();
         super::element_registry::forget(id);
@@ -296,6 +334,10 @@ pub(super) fn request_view(browser: &Browser) -> Option<(String, String, u64)> {
 
 /// Поздняя очистка старого проекта не затрагивает новый экземпляр с тем же id.
 pub(crate) fn dispose_owner(id: &str, owner: &str) {
+    let (id, owner) = (id.to_string(), owner.to_string());
+    super::handoff::before(&id.clone(), move || dispose_owner_now(&id, &owner));
+}
+fn dispose_owner_now(id: &str, owner: &str) {
     let browser = {
         let mut runtime = RUNTIME.lock().unwrap();
         if runtime.entries.get(id).is_none_or(|e| e.owner != owner) {

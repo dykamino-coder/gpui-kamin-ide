@@ -40,8 +40,7 @@ impl RootView {
             | ShellEvent::ChipPress { .. }
             | ShellEvent::ChipDragOver { .. }
             | ShellEvent::ChipRelease
-            | ShellEvent::CoverTick
-            | ShellEvent::ChatBound => self.apply_sessions(event, cx),
+            | ShellEvent::ChatBound(_) => self.apply_sessions(event, cx),
             ShellEvent::Ed(EdEvent::LocateSelectedFile)
             | ShellEvent::Ed(EdEvent::FileMenuOpenIn { .. })
             | ShellEvent::Tree(TreeEvent::RefreshTreeHard)

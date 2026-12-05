@@ -52,6 +52,7 @@ mod frame_size;
 mod frames;
 mod gpu_mode;
 mod gpu_texture;
+mod handoff;
 mod input;
 mod key_codes;
 #[cfg(feature = "probe")]

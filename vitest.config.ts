@@ -4,6 +4,7 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
+    execArgv: ["--experimental-vm-modules"],
     // Bound workers when running the complete npm check beside Cargo builds.
     maxWorkers: process.env.KAMIN_TEST_MAX_WORKERS
       ? Number(process.env.KAMIN_TEST_MAX_WORKERS) : undefined,

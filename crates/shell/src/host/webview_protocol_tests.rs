@@ -28,7 +28,7 @@ impl Receiver {
                     serde_json::to_string(&RpcFrame::Res {
                         id,
                         ok: true,
-                        value: Some(Value::Null),
+                        value: Some(Value::Bool(true)),
                         error: None,
                     })
                     .unwrap(),
@@ -94,14 +94,17 @@ fn host_audit_bridge_attachment_reaches_native_ws_receiver_once_after_post_retry
     let body = json!({"__kaminWebview":true,"__view":id,"document":document,
         "transportSequence":1,"msg":invoke})
     .to_string();
-    assert!(super::webview_inbound::accept(body.clone()));
+    assert_eq!(super::webview_inbound::submit(body.clone()), "pending");
+    super::webview_inbound::tick();
     assert_eq!(
         receiver.next("kamin:webview:inbound"),
         vec![json!(id), invoke, json!(owner)]
     );
-    assert!(super::webview_inbound::accept(body));
+    assert_eq!(super::webview_inbound::submit(body.clone()), "pending");
     // The duplicate returns before admission to the worker. This barrier completes all prior sends.
     receiver.client.request("fixture:barrier", vec![]).unwrap();
+    super::webview_inbound::tick();
+    assert_eq!(super::webview_inbound::submit(body), "ok");
     assert_eq!(receiver.next("fixture:barrier"), Vec::<Value>::new());
     assert!(receiver.received.try_recv().is_err());
     super::webview_editor::close(id);

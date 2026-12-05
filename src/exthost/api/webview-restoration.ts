@@ -9,6 +9,9 @@ interface Serializer {
 }
 interface Registration { serializer: Serializer; extensionRoot: string | undefined; extensionId: string | undefined }
 interface Attempt { panel: unknown; finish: (success: boolean) => void }
+const key = (extensionId: string, viewType: string): string => JSON.stringify([extensionId, viewType])
+const entryKey = (entry: PersistedPanel): string | undefined => entry.extensionId === undefined
+  ? undefined : key(entry.extensionId, entry.viewType)
 
 export class WebviewRestoration {
   private readonly pending: Set<PersistedPanel>
@@ -28,17 +31,18 @@ export class WebviewRestoration {
 
   register(viewType: string, serializer: Serializer, extensionRoot?: string, extensionId?: string): { dispose: () => void } {
     const registration = { serializer, extensionRoot, extensionId }
-    this.serializers.set(viewType, registration)
-    for (const entry of this.pending) if (entry.viewType === viewType) this.failures.delete(entry)
+    const registrationKey = key(extensionId ?? "", viewType)
+    this.serializers.set(registrationKey, registration)
+    for (const entry of this.pending) if (entryKey(entry) === registrationKey) this.failures.delete(entry)
     for (const [entry, attempt] of this.running) {
-      if (entry.viewType !== viewType) continue
+      if (entryKey(entry) !== registrationKey) continue
       this.running.delete(entry)
       attempt.cancel()
     }
     if (this.ready) this.retry(viewType)
     return { dispose: () => {
-      if (this.serializers.get(viewType) !== registration) return
-      this.serializers.delete(viewType)
+      if (this.serializers.get(registrationKey) !== registration) return
+      this.serializers.delete(registrationKey)
       for (const [entry, attempt] of this.running) {
         if (attempt.registration !== registration) continue
         this.running.delete(entry)
@@ -69,12 +73,15 @@ export class WebviewRestoration {
   private retry(viewType?: string): void {
     for (const entry of this.pending) {
       if (viewType !== undefined && entry.viewType !== viewType) continue
-      const registration = this.serializers.get(entry.viewType)
+      const ownedKey = entryKey(entry)
+      // Keep unknown legacy data on disk, without handing it to a guessed owner.
+      if (ownedKey === undefined) continue
+      const registration = this.serializers.get(ownedKey)
       if (!registration && this.activate && !this.activating.has(entry.viewType)) {
         this.activating.add(entry.viewType)
         void this.activate(entry.viewType).then(() => {
           // Registration itself retries; no loop if activation supplied no serializer.
-          if (this.serializers.has(entry.viewType)) this.retry(entry.viewType)
+          if (this.serializers.has(ownedKey)) this.retry(entry.viewType)
         }).catch((error: unknown) => { console.warn("webview: activation failed", entry.viewType, error) })
           .finally(() => { this.activating.delete(entry.viewType) })
       }
@@ -114,7 +121,7 @@ export class WebviewRestoration {
     clearTimeout(this.retryTimer)
     this.retryTimer = undefined
     const due = [...this.failures].filter(([entry, failure]) =>
-      this.pending.has(entry) && !this.running.has(entry) && this.serializers.has(entry.viewType) && failure.count < MAX_ATTEMPTS)
+      this.pending.has(entry) && !this.running.has(entry) && this.serializers.has(entryKey(entry) ?? "") && failure.count < MAX_ATTEMPTS)
       .map(([, failure]) => failure.next)
     if (due.length === 0) return
     this.retryTimer = setTimeout(() => { this.retryTimer = undefined; this.retry() }, Math.max(0, Math.min(...due) - Date.now()))

@@ -42,6 +42,7 @@ it("isolates controls and cancellation for two owners of the same view id", asyn
   await turn()
   const newPost = queue.enqueue("view", "new", "project-B", "b")
   queue.broadcastAfterPosts("html", { id: "view", owner: "project-B" })
+  await turn()
   const groups = broadcast.mock.calls.flatMap(([, payload]) =>
     (payload as { batch?: { targets: Record<string, { owner: string; document: string; sequence: number }> }[] }).batch ?? [])
   const target = groups.map(group => group.targets.view).find(target => target?.owner === "project-B")

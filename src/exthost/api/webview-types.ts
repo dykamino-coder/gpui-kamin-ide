@@ -59,7 +59,13 @@ export interface WebviewPanelSerializerLike {
 }
 
 /** One persisted open panel (for cross-restart restore). */
-export interface PersistedPanel { viewType: string; title: string; state: unknown }
+export interface PersistedPanel {
+  /** Absent in legacy records: never infer an owner from whoever registers first. */
+  extensionId?: string
+  viewType: string
+  title: string
+  state: unknown
+}
 
 /** Disk persistence of open panels (injected; backed by a JsonStore in the host). */
 export interface WebviewStore {

@@ -21,9 +21,8 @@ const FIRST_PANEL_ID = "webview-1"
 
 describe("Webviews — post relay", () => {
 // Post ORDERING. Posts are coalesced onto a setImmediate frame while every
-// other webview broadcast is synchronous — so without an explicit drain, the
-// later call overtakes the earlier post deterministically (a microtask can
-// never outrun setImmediate). These pin the extension's own ordering.
+// controls wait for the preceding post ACK without draining unrelated owners.
+// These pin the extension's own ordering, independently of frame scheduling.
 describe("post ordering vs other broadcasts", () => {
   /** Channels seen, in order, ignoring the create//html noise of setup. */
   const channelsAfter = (bc: ReturnType<typeof vi.fn>, from: number): string[] =>
@@ -43,11 +42,11 @@ describe("post ordering vs other broadcasts", () => {
     const { bc, wv } = harness()
     const panel = wv.createPanel("v", "t", 1, {})
     const mark = bc.mock.calls.length
-    void panel.webview.postMessage({ a: 1 })
+    const first = panel.webview.postMessage({ a: 1 })
     panel.webview.html = "<p>next</p>"
-    void panel.webview.postMessage({ b: 2 })
+    const second = panel.webview.postMessage({ b: 2 })
     panel.title = "Renamed"
-    await tick()
+    await Promise.all([first, second])
     expect(channelsAfter(bc, mark)).toEqual([
       "kamin:webview:post", "kamin:webview:html",
       "kamin:webview:post", "kamin:webview:title",
@@ -124,12 +123,13 @@ describe("post ordering vs other broadcasts", () => {
     expect(batch).toHaveLength(2) // different objects → not grouped
   })
 
-  it("keeps the frame cap when draining synchronously ahead of a dispose", async () => {
+  it("keeps the frame cap ahead of a dispose without a synchronous drain", async () => {
     const { bc, wv } = harness()
     const panel = wv.createPanel("v", "t", 1, {})
     const mark = bc.mock.calls.length
-    for (let i = 0; i < 20; i++) void panel.webview.postMessage({ i })
-    panel.dispose() // forces the drain — must not merge into one huge frame
+    const posts = Array.from({ length: 20 }, (_, i) => panel.webview.postMessage({ i }))
+    panel.dispose()
+    await Promise.all(posts)
     const frames = bc.mock.calls.slice(mark).filter((c) => c[0] === "kamin:webview:post")
     expect(frames).toHaveLength(3) // 8 + 8 + 4, cap intact
     expect(frames.map((f) => (f[1] as { batch: unknown[] }).batch.length)).toEqual([8, 8, 4])
@@ -139,13 +139,14 @@ describe("post ordering vs other broadcasts", () => {
 
   // Size cap: a DLP heap hook only wedges LARGE allocations, so a frame must
   // stay small even when the 8-post COUNT cap is nowhere near reached.
-  it("splits a batch by serialised size, not just post count", () => {
+  it("splits a batch by serialised size, not just post count", async () => {
     const { bc, wv } = harness()
     const panel = wv.createPanel("v", "t", 1, {})
     const mark = bc.mock.calls.length
     const big = "x".repeat(5000) // ~5KB each — 3 of them = ~15KB > the 12KB cap
-    for (let i = 0; i < 3; i++) void panel.webview.postMessage({ big, i })
-    panel.dispose() // drain synchronously
+    const posts = Array.from({ length: 3 }, (_, i) => panel.webview.postMessage({ big, i }))
+    panel.dispose()
+    await Promise.all(posts)
     const frames = bc.mock.calls.slice(mark).filter((c) => c[0] === "kamin:webview:post")
     // Would have been ONE 15KB frame under the count-only cap; size cap splits it.
     expect(frames.length).toBeGreaterThan(1)
@@ -154,12 +155,13 @@ describe("post ordering vs other broadcasts", () => {
     }
   })
 
-  it("still sends a single over-cap post as its own frame (cannot split one msg)", () => {
+  it("still sends a single over-cap post as its own frame (cannot split one msg)", async () => {
     const { bc, wv } = harness()
     const panel = wv.createPanel("v", "t", 1, {})
     const mark = bc.mock.calls.length
-    void panel.webview.postMessage({ huge: "y".repeat(20_000) }) // > cap, alone
+    const posted = panel.webview.postMessage({ huge: "y".repeat(20_000) }) // > cap, alone
     panel.dispose()
+    await posted
     const frames = bc.mock.calls.slice(mark).filter((c) => c[0] === "kamin:webview:post")
     expect(frames).toHaveLength(1)
     expect((frames[0]?.[1] as { batch: unknown[] }).batch).toHaveLength(1)

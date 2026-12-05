@@ -91,7 +91,7 @@ it("acknowledges only snapshots accepted by a current owner", () => {
 
 it("retries a transient serializer failure without another restore RPC", async () => {
   vi.useFakeTimers()
-  const entry = { viewType: "form", title: "Form", state: { draft: 42 } }
+  const entry = { extensionId: "", viewType: "form", title: "Form", state: { draft: 42 } }
   const host = new Webviews(vi.fn(), undefined, { load: () => [entry], save: vi.fn() })
   const deserialize = vi.fn().mockRejectedValueOnce(new Error("transient")).mockResolvedValue(undefined)
   try {
@@ -106,7 +106,7 @@ it("bounds permanent serializer failures and cancels the old project's retries",
   vi.useFakeTimers()
   const warning = vi.spyOn(console, "warn").mockImplementation(() => { /* expected failures */ })
   const deserialize = vi.fn().mockRejectedValue(new Error("permanent"))
-  const entry = { viewType: "form", title: "Form", state: "only A" }
+  const entry = { extensionId: "", viewType: "form", title: "Form", state: "only A" }
   let root = "A"
   let change!: (root: string | null) => void
   const host = new Webviews(vi.fn(), {

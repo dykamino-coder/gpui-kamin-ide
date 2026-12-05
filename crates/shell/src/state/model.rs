@@ -169,6 +169,7 @@ pub struct RootView {
     /// Шторка ждёт СВЕЖИЙ bridgeShowing:true (протокол false→true):
     /// залежавшийся true с прошлого показа сессии снимать шторку не должен.
     pub cover_expect_fresh: bool,
+    pub cover_target: Option<String>,
     /// Output-каналы (VS Code Output) + system-лог.
     pub output: crate::output_log::OutputChannels,
     /// Id сессии в inline-переименовании (None = никто).

@@ -28,11 +28,12 @@ export interface ActivatableExtension {
   /** Idempotent — performs require + `activate(context)`; a no-op if already
    *  active. Errors are the loader's to surface; we just await. */
   activate: () => Promise<void>
+  onTimeout?: () => void
 }
 
 export class ActivationManager {
   private readonly pending = new Map<string, ActivatableExtension>()
-  private readonly activating = new Set<string>()
+  private readonly activating = new Map<string, ActivatableExtension>()
 
   register(ext: ActivatableExtension): void {
     this.pending.set(ext.id, ext)
@@ -42,6 +43,7 @@ export class ActivationManager {
    *  activated) so its events can't trigger it later. */
   unregister(id: string): void {
     this.pending.delete(id)
+    this.activating.delete(id)
   }
 
   /** Activate `*` extensions and any `workspaceContains:<glob|path>` matched
@@ -64,11 +66,11 @@ export class ActivationManager {
   }
 
   private async run(ext: ActivatableExtension): Promise<void> {
-    if (!this.pending.has(ext.id)) return // already activated by a dep chain
+    if (this.pending.get(ext.id) !== ext) return // replaced, disabled, or activated by a dep chain
     // Remove before awaiting so a re-entrant fire (e.g. the extension running
     // its own command during activate) can't double-activate it.
     this.pending.delete(ext.id)
-    this.activating.add(ext.id)
+    this.activating.set(ext.id, ext)
     // Activate dependencies first (force-activate if still pending) so this
     // extension can read their exports. `pending.delete` + `activating` break
     // dependency cycles naturally.
@@ -77,11 +79,13 @@ export class ActivationManager {
         const dep = this.pending.get(depId)
         if (dep && !this.activating.has(depId)) await this.run(dep)
       }
+      if (this.activating.get(ext.id) !== ext) return
       await withTimeout(ext.activate(), ACTIVATION_TIMEOUT_MS, () => {
+        ext.onTimeout?.()
         console.warn(`activation of ${ext.id} exceeded ${String(ACTIVATION_TIMEOUT_MS)}ms — continuing`)
       })
     } finally {
-      this.activating.delete(ext.id)
+      if (this.activating.get(ext.id) === ext) this.activating.delete(ext.id)
     }
   }
 }
