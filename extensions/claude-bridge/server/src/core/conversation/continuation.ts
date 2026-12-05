@@ -145,12 +145,18 @@ export function foreignTo(
 }
 
 /** Whether a log entry came from the native session `target` itself: its
- *  engine wrote it under that session's id. */
+ *  engine wrote it under that session's id, or Bridge retained its stream
+ *  with the native producer's identity before a canonical row was available. */
 export function heldBy(
   target: Pick<NativeSession, 'engine' | 'nativeId' | 'previousNativeIds'>,
 ): (entry: JsonlEntry) => boolean {
   const ids = new Set([target.nativeId, ...(target.previousNativeIds ?? [])])
-  return (entry) => ids.has(entry.sessionId ?? '') && lineEngine(entry) === target.engine
+  return (entry) => {
+    const origin = entry.bridgeNativeOrigin
+    return origin
+      ? ids.has(origin.nativeId) && origin.engine === target.engine
+      : ids.has(entry.sessionId ?? '') && lineEngine(entry) === target.engine
+  }
 }
 
 /** Facts saved by the native pump, shared by every return to this store. Old

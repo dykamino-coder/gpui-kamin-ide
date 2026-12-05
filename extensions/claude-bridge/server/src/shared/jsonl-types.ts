@@ -161,6 +161,9 @@ export interface JsonlEntry {
     cumulativeDroppedTokens?: number
   }
   interruptedByUser?: boolean
+  /** Native producer of a Bridge-retained entry, independent of its public
+   * conversation/session ID. Never send it back to that native session. */
+  bridgeNativeOrigin?: { engine: string; nativeId: string }
   /** Text recovered from streaming; keyed by the original message.id. */
   bridgeRecovery?: {
     shownText: string

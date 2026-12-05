@@ -1,0 +1,80 @@
+{
+  "description": "Sanitized window-6 extract: two native compact boundaries and summaries, and their delivered assistant streams. All identifiers, timestamps and content are replaced; entry roles and absent stream ownership fields are retained.",
+  "native": [
+    {
+      "type": "system",
+      "uuid": "boundary-one",
+      "sessionId": "native-session",
+      "subtype": "compact_boundary",
+      "compactMetadata": { "trigger": "manual", "preTokens": 75000 }
+    },
+    {
+      "type": "user",
+      "uuid": "summary-one",
+      "sessionId": "native-session",
+      "isCompactSummary": true,
+      "isVisibleInTranscriptOnly": true,
+      "message": {
+        "role": "user",
+        "content": "This session is being continued. Summary: the example project was inspected."
+      }
+    },
+    {
+      "type": "system",
+      "uuid": "boundary-two",
+      "sessionId": "native-session",
+      "subtype": "compact_boundary",
+      "compactMetadata": { "trigger": "manual", "preTokens": 7300 }
+    },
+    {
+      "type": "user",
+      "uuid": "summary-two",
+      "sessionId": "native-session",
+      "isCompactSummary": true,
+      "isVisibleInTranscriptOnly": true,
+      "message": { "role": "user", "content": "This session is being continued. Summary: the example task is ready." }
+    }
+  ],
+  "streams": [
+    {
+      "type": "assistant",
+      "uuid": "stream-message-one",
+      "timestamp": "2026-01-01T00:00:01.000Z",
+      "message": {
+        "id": "message-one",
+        "role": "assistant",
+        "content": [{ "type": "text", "text": "I will summarize the earlier project inspection and outstanding work." }]
+      }
+    },
+    {
+      "type": "assistant",
+      "uuid": "stream-message-two",
+      "timestamp": "2026-01-01T00:00:02.000Z",
+      "message": {
+        "id": "message-two",
+        "role": "assistant",
+        "content": [{ "type": "text", "text": "I will retain the task state and the next step in the summary." }]
+      }
+    }
+  ],
+  "foreign": [
+    {
+      "type": "user",
+      "uuid": "foreign-question",
+      "sessionId": "foreign-session",
+      "engine": "codex",
+      "message": { "role": "user", "content": "Remember the example marker." }
+    },
+    {
+      "type": "assistant",
+      "uuid": "foreign-answer",
+      "sessionId": "foreign-session",
+      "engine": "codex",
+      "message": {
+        "id": "foreign-message",
+        "role": "assistant",
+        "content": [{ "type": "text", "text": "The example marker is retained." }]
+      }
+    }
+  ]
+}

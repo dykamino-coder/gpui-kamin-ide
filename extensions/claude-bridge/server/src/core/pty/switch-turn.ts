@@ -57,7 +57,12 @@ function size(file: string | null): number {
   }
 }
 
-function missingText(sessionId: string, file: string | null, shown: Map<string, ShownMessage>): JsonlEntry[] {
+function missingText(
+  sessionId: string,
+  file: string | null,
+  shown: Map<string, ShownMessage>,
+  nativeOrigin: JsonlEntry['bridgeNativeOrigin'],
+): JsonlEntry[] {
   if (!shown?.size) return []
   const recorded = new Map<string, string[]>()
   if (file)
@@ -114,6 +119,7 @@ function missingText(sessionId: string, file: string | null, shown: Map<string, 
       uuid,
       timestamp: message.timestamp,
       sessionId,
+      bridgeNativeOrigin: nativeOrigin,
       interruptedByUser: true,
       bridgeRecovery: {
         shownText: text,
@@ -140,9 +146,13 @@ export async function settleSwitchTurn(
   interrupt = true,
 ): Promise<{ entries: JsonlEntry[]; timedOut: boolean }> {
   const shown = freezeShown(session, snapshot, turns.get(session.id))
+  // cliConversationId may already name the public Bridge conversation. The
+  // driver owns the identity of the native process that produced this text.
+  const nativeId = driver.openedNativeId?.(session)
+  const nativeOrigin = nativeId ? { engine: driver.id, nativeId } : undefined
   const control = driver.switchTurn
   if (!interrupt || !control?.working(session))
-    return { entries: missingText(session.id, file, shown), timedOut: false }
+    return { entries: missingText(session.id, file, shown, nativeOrigin), timedOut: false }
   let interrupted = false
   void Promise.resolve()
     .then(() => control.interrupt(session))
@@ -163,7 +173,7 @@ export async function settleSwitchTurn(
       stableSince = Date.now()
     }
     if (interrupted && !control.working(session) && Date.now() - stableSince >= 200)
-      return { entries: missingText(session.id, file, shown), timedOut: false }
+      return { entries: missingText(session.id, file, shown, nativeOrigin), timedOut: false }
   }
-  return { entries: missingText(session.id, file, shown), timedOut: true }
+  return { entries: missingText(session.id, file, shown, nativeOrigin), timedOut: true }
 }
