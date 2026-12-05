@@ -8916,30 +8916,75 @@ var init_plugin_modules = __esm({
   }
 });
 
+// ../server/src/shared/component-limits.ts
+function isPublishableResource(relative) {
+  const segments = relative.split("/").filter(Boolean);
+  return segments.length > 0 && !segments.some((segment) => segment.startsWith(".") || KEY_MATERIAL.test(segment));
+}
+function createResourceBudget(bytes = PUBLICATION_RESOURCE_BYTES, files = PUBLICATION_RESOURCE_FILES) {
+  let remainingBytes = bytes;
+  let remainingFiles = files;
+  return {
+    reserve(need, count) {
+      if (need > remainingBytes || count > remainingFiles) return false;
+      remainingBytes -= need;
+      remainingFiles -= count;
+      return true;
+    }
+  };
+}
+var SYNC_MAX_BODY_BYTES, COMPONENT_MAX_ENTRIES, COMPONENT_MAX_FILE_BYTES, COMPONENT_MAX_BYTES, PUBLICATION_RESOURCE_BYTES, PUBLICATION_RESOURCE_FILES, CATALOG_MAX_BYTES, KEY_MATERIAL;
+var init_component_limits = __esm({
+  "../server/src/shared/component-limits.ts"() {
+    "use strict";
+    SYNC_MAX_BODY_BYTES = 10 * 1024 * 1024;
+    COMPONENT_MAX_ENTRIES = 2048;
+    COMPONENT_MAX_FILE_BYTES = 1024 * 1024;
+    COMPONENT_MAX_BYTES = 4 * 1024 * 1024;
+    PUBLICATION_RESOURCE_BYTES = 6 * 1024 * 1024;
+    PUBLICATION_RESOURCE_FILES = 16e3;
+    CATALOG_MAX_BYTES = 2 * SYNC_MAX_BODY_BYTES;
+    KEY_MATERIAL = /(?:^id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?$|\.(?:pem|key|p12|pfx|jks|keystore|kdbx)$)/i;
+  }
+});
+
 // src/main/sync/component-resources.ts
-async function componentResources(root) {
-  if ((await import_node_fs5.default.promises.lstat(root)).isSymbolicLink()) throw new Error("Component root must not be a symbolic link");
+function skippedComponent(what, reason) {
+  console.warn(`[sync] Skipped ${what}: ${reason instanceof Error ? reason.message : String(reason)}`);
+}
+async function componentResources(root, budget = createResourceBudget()) {
   const result = {};
   let bytes = 0;
   let count = 0;
   async function walk2(dir) {
     for (const entry of await import_node_fs5.default.promises.readdir(dir, { withFileTypes: true })) {
-      if (++count > 2048) throw new Error("Component resource file limit exceeded");
       const source = import_node_path5.default.join(dir, entry.name);
-      if (entry.isSymbolicLink()) continue;
+      const relative = import_node_path5.default.relative(root, source).split(import_node_path5.default.sep).join("/");
+      if (entry.isSymbolicLink() || !isPublishableResource(relative)) continue;
+      if (++count > COMPONENT_MAX_ENTRIES) throw new Error(`more than ${COMPONENT_MAX_ENTRIES} entries`);
       if (entry.isDirectory()) await walk2(source);
       else if (entry.isFile()) {
         const stat2 = await import_node_fs5.default.promises.stat(source);
-        if (stat2.size > 1024 * 1024) continue;
+        if (stat2.size > COMPONENT_MAX_FILE_BYTES) continue;
         const buffer = await import_node_fs5.default.promises.readFile(source);
         if (buffer.includes(0)) continue;
         bytes += buffer.length;
-        if (bytes > 8 * 1024 * 1024) throw new Error("Component resource byte limit exceeded");
-        result[import_node_path5.default.relative(root, source).split(import_node_path5.default.sep).join("/")] = { text: buffer.toString("utf8"), source };
+        if (bytes > COMPONENT_MAX_BYTES) throw new Error(`more than ${COMPONENT_MAX_BYTES} bytes of text`);
+        result[relative] = { text: buffer.toString("utf8"), source };
       }
     }
   }
-  await walk2(root);
+  try {
+    if ((await import_node_fs5.default.promises.lstat(root)).isSymbolicLink()) throw new Error("component root is a symbolic link");
+    await walk2(root);
+  } catch (error) {
+    skippedComponent(`resources of ${root}`, error);
+    return {};
+  }
+  if (!budget.reserve(bytes, Object.keys(result).length)) {
+    skippedComponent(`resources of ${root}`, "publication resource budget exhausted");
+    return {};
+  }
   return result;
 }
 var import_node_fs5, import_node_path5;
@@ -8948,6 +8993,7 @@ var init_component_resources = __esm({
     "use strict";
     import_node_fs5 = __toESM(require("node:fs"), 1);
     import_node_path5 = __toESM(require("node:path"), 1);
+    init_component_limits();
   }
 });
 
@@ -9039,7 +9085,7 @@ function substituteContent(content, sourcePath, pluginRoot, options) {
   out = out.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, pluginRoot);
   return annotateWithHostPath(out, sourcePath);
 }
-async function collectComponentFiles(pluginRoot, refs, kind, options, componentSources = {}) {
+async function collectComponentFiles(pluginRoot, refs, kind, options, componentSources = {}, budget = createResourceBudget()) {
   const out = {};
   const sourceSeen = /* @__PURE__ */ new Set();
   const accept = (filePath) => {
@@ -9084,7 +9130,7 @@ async function collectComponentFiles(pluginRoot, refs, kind, options, componentS
       componentSources[`${kind}/${rel}`] = filePath;
       out[rel] = kind === "themes" || kind === "workflows" ? raw : substituteContent(raw, filePath, pluginRoot, options);
       if (kind === "skills") {
-        for (const [relative, resource] of Object.entries(await componentResources(import_path4.default.dirname(filePath)))) {
+        for (const [relative, resource] of Object.entries(await componentResources(import_path4.default.dirname(filePath), budget))) {
           if (relative === import_path4.default.basename(filePath)) continue;
           const target = import_path4.default.posix.join(import_path4.default.posix.dirname(rel), relative);
           out[target] = resource.text;
@@ -9229,93 +9275,97 @@ function proxyManifest(manifest, fallbackName) {
   }
   return out;
 }
-async function buildPluginSnapshots(cwd) {
+async function buildPluginSnapshots(cwd, budget = createResourceBudget()) {
   const plugins = await listEnabledInstalledPlugins({ cwd });
   const result = {};
   await Promise.all(
-    plugins.map(async (plugin) => {
-      const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace);
-      const options = loadNonSensitiveOptions(plugin.key, manifest);
-      const skillsRefs = pluginSkillRefs(plugin.installPath, manifest);
-      const commandsRefs = manifest.commands !== void 0 ? manifestPathRefs(manifest.commands) : ["commands"];
-      const agentsRefs = manifest.agents !== void 0 ? manifestPathRefs(manifest.agents) : ["agents"];
-      const outputStyleRefs = manifest.outputStyles !== void 0 ? manifestPathRefs(manifest.outputStyles) : ["output-styles"];
-      const experimental = manifest.experimental && typeof manifest.experimental === "object" && !Array.isArray(manifest.experimental) ? manifest.experimental : {};
-      const themeSpec = experimental.themes ?? manifest.themes;
-      const themeRefs = themeSpec !== void 0 ? manifestPathRefs(themeSpec) : ["themes"];
-      const workflowRefs = manifest.workflows !== void 0 ? manifestPathRefs(manifest.workflows) : ["workflows"];
-      const componentSources = {};
-      const [
-        skills,
-        agents,
-        commands8,
-        workflows,
-        outputStyles,
-        themes,
-        hooks,
-        monitorHooks,
-        settings,
-        moduleTree,
-        rules
-      ] = await Promise.all([
-        collectComponentFiles(plugin.installPath, skillsRefs, "skills", options, componentSources),
-        collectComponentFiles(plugin.installPath, agentsRefs, "agents", options),
-        collectComponentFiles(plugin.installPath, commandsRefs, "commands", options, componentSources),
-        collectComponentFiles(plugin.installPath, workflowRefs, "workflows", options),
-        collectComponentFiles(plugin.installPath, outputStyleRefs, "outputStyles", options),
-        collectComponentFiles(plugin.installPath, themeRefs, "themes", options),
-        collectPluginHooks(plugin.installPath, manifest),
-        buildMonitorTriggerHooks(plugin.installPath, manifest, plugin.key),
-        readText(import_path4.default.join(plugin.installPath, "settings.json")),
-        collectPluginModuleTree(plugin.installPath, manifest, (reason) => {
-          console.warn(`[sync] Hooks modules of plugin ${plugin.key} are not synced: ${reason}`);
-        }),
-        collectComponentFiles(plugin.installPath, ["rules"], "rules", options)
-      ]);
-      if (manifest.commands && typeof manifest.commands === "object" && !Array.isArray(manifest.commands)) {
-        for (const [name, value] of Object.entries(manifest.commands)) {
-          if (!/^[\w-]+(?:\/[\w-]+)*$/.test(name) || !value || typeof value !== "object") continue;
-          const meta = value;
-          const source = typeof meta.source === "string" ? safeResolve(plugin.installPath, meta.source) : void 0;
-          if (typeof meta.source === "string" && !source) continue;
-          const raw = source ? await readText(source) : typeof meta.content === "string" ? meta.content : void 0;
-          if (raw === void 0) continue;
-          const file = `${name}.md`;
-          commands8[file] = substituteContent(
-            raw,
-            source ?? import_path4.default.join(plugin.installPath, ".claude-plugin/plugin.json"),
-            plugin.installPath,
-            options
-          );
-          componentSources[`commands/${file}`] = source ?? import_path4.default.join(plugin.installPath, ".claude-plugin/plugin.json");
-        }
-      }
-      const pluginName = plugin.name;
-      const approvedHooks = rewritePluginMcpMatchers(pluginName, filterApprovedHooks(plugin.key, hooks));
-      for (const [event, matchers] of Object.entries(monitorHooks)) {
-        approvedHooks[event] = [...approvedHooks[event] ?? [], ...matchers];
-      }
-      result[plugin.key] = {
-        id: plugin.key,
-        name: pluginName,
-        marketplace: plugin.marketplace,
-        sourceRoot: plugin.installPath,
-        componentSources,
-        manifest: proxyManifest(manifest, plugin.name),
-        skills,
-        rules,
-        agents,
-        commands: commands8,
-        workflows,
-        outputStyles,
-        themes,
-        hooks: approvedHooks,
-        settings,
-        ...moduleTree ?? {}
-      };
-    })
+    plugins.map((plugin) => snapshotPlugin(plugin).catch((error) => skippedComponent(`plugin ${plugin.key}`, error)))
   );
   return result;
+  async function snapshotPlugin(plugin) {
+    const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace);
+    const options = loadNonSensitiveOptions(plugin.key, manifest);
+    const skillsRefs = pluginSkillRefs(plugin.installPath, manifest);
+    const commandsRefs = manifest.commands !== void 0 ? manifestPathRefs(manifest.commands) : ["commands"];
+    const agentsRefs = manifest.agents !== void 0 ? manifestPathRefs(manifest.agents) : ["agents"];
+    const outputStyleRefs = manifest.outputStyles !== void 0 ? manifestPathRefs(manifest.outputStyles) : ["output-styles"];
+    const experimental = manifest.experimental && typeof manifest.experimental === "object" && !Array.isArray(manifest.experimental) ? manifest.experimental : {};
+    const themeSpec = experimental.themes ?? manifest.themes;
+    const themeRefs = themeSpec !== void 0 ? manifestPathRefs(themeSpec) : ["themes"];
+    const workflowRefs = manifest.workflows !== void 0 ? manifestPathRefs(manifest.workflows) : ["workflows"];
+    const componentSources = {};
+    const [
+      skills,
+      agents,
+      commands8,
+      workflows,
+      outputStyles,
+      themes,
+      hooks,
+      monitorHooks,
+      settings,
+      moduleTree,
+      rules
+    ] = await Promise.all([
+      collectComponentFiles(plugin.installPath, skillsRefs, "skills", options, componentSources, budget),
+      collectComponentFiles(plugin.installPath, agentsRefs, "agents", options),
+      collectComponentFiles(plugin.installPath, commandsRefs, "commands", options, componentSources),
+      collectComponentFiles(plugin.installPath, workflowRefs, "workflows", options),
+      collectComponentFiles(plugin.installPath, outputStyleRefs, "outputStyles", options),
+      collectComponentFiles(plugin.installPath, themeRefs, "themes", options),
+      collectPluginHooks(plugin.installPath, manifest),
+      buildMonitorTriggerHooks(plugin.installPath, manifest, plugin.key),
+      readText(import_path4.default.join(plugin.installPath, "settings.json")),
+      collectPluginModuleTree(plugin.installPath, manifest, (reason) => {
+        console.warn(`[sync] Hooks modules of plugin ${plugin.key} are not synced: ${reason}`);
+      }),
+      collectComponentFiles(plugin.installPath, ["rules"], "rules", options)
+    ]);
+    const declarations = (Array.isArray(manifest.commands) ? manifest.commands : [manifest.commands]).filter(
+      (item) => !!item && typeof item === "object" && !Array.isArray(item)
+    );
+    for (const declaration of declarations) {
+      for (const [name, value] of Object.entries(declaration)) {
+        if (!/^[\w-]+(?:\/[\w-]+)*$/.test(name) || !value || typeof value !== "object") continue;
+        const meta = value;
+        const source = typeof meta.source === "string" ? safeResolve(plugin.installPath, meta.source) : void 0;
+        if (typeof meta.source === "string" && !source) continue;
+        const raw = source ? await readText(source) : typeof meta.content === "string" ? meta.content : void 0;
+        if (raw === void 0) continue;
+        const file = `${name}.md`;
+        commands8[file] = substituteContent(
+          raw,
+          source ?? import_path4.default.join(plugin.installPath, ".claude-plugin/plugin.json"),
+          plugin.installPath,
+          options
+        );
+        componentSources[`commands/${file}`] = source ?? import_path4.default.join(plugin.installPath, ".claude-plugin/plugin.json");
+      }
+    }
+    const pluginName = plugin.name;
+    const approvedHooks = rewritePluginMcpMatchers(pluginName, filterApprovedHooks(plugin.key, hooks));
+    for (const [event, matchers] of Object.entries(monitorHooks)) {
+      approvedHooks[event] = [...approvedHooks[event] ?? [], ...matchers];
+    }
+    result[plugin.key] = {
+      id: plugin.key,
+      name: pluginName,
+      marketplace: plugin.marketplace,
+      sourceRoot: plugin.installPath,
+      componentSources,
+      manifest: proxyManifest(manifest, plugin.name),
+      skills,
+      rules,
+      agents,
+      commands: commands8,
+      workflows,
+      outputStyles,
+      themes,
+      hooks: approvedHooks,
+      settings,
+      ...moduleTree ?? {}
+    };
+  }
 }
 var import_fs4, import_crypto, import_os3, import_path4, MAX_TEXT_FILE_BYTES;
 var init_plugin_snapshot = __esm({
@@ -9330,6 +9380,7 @@ var init_plugin_snapshot = __esm({
     init_plugin_monitors();
     init_plugin_modules();
     init_component_resources();
+    init_component_limits();
     MAX_TEXT_FILE_BYTES = 1e5;
   }
 });
@@ -44281,6 +44332,7 @@ var import_os4 = __toESM(require("os"), 1);
 var import_crypto2 = __toESM(require("crypto"), 1);
 init_plugin_snapshot();
 init_component_resources();
+init_component_limits();
 var SYNC_DEBOUNCE_MS = 6e4;
 var lastUserSync = /* @__PURE__ */ new Map();
 var lastProjectSync = /* @__PURE__ */ new Map();
@@ -44306,67 +44358,74 @@ function annotateWithClientPath(content, absClientPath) {
     absClientPath,
     "```",
     "",
-    `Any sibling files (scripts, references, assets) referenced from here live next to that file. To read them, call the Read tool with the absolute client-side path \u2014 e.g. \`${import_path5.default.dirname(absClientPath)}/<filename>\`. Do NOT try to resolve relative paths against the session working directory; they will not exist on the server.`,
+    `Any sibling files (scripts, references, assets) referenced from here live next to that file. If Bridge listed this component's resources, read a listed file through its returned resource path; any other sibling (binary or large files) stays on the client: call the Read tool with the absolute client-side path \u2014 e.g. \`${import_path5.default.dirname(absClientPath)}/<filename>\`. Do NOT try to resolve relative paths against the session working directory; they will not exist on the server.`,
     ""
   ].join("\n");
   return content + footer;
 }
-async function readEntrypointMd(baseDir, kind, componentSources = {}, prefix = kind + "/") {
+async function readEntrypointMd(baseDir, kind, componentSources = {}, prefix = kind + "/", budget = createResourceBudget()) {
   const result = {};
   let entries2;
   try {
     entries2 = await import_fs5.default.promises.readdir(baseDir, { withFileTypes: true });
   } catch (error) {
-    if (error.code === "ENOENT") return result;
-    throw error;
+    if (error.code !== "ENOENT") skippedComponent(baseDir, error);
+    return result;
   }
   await Promise.all(
     entries2.map(async (entry) => {
       const full = import_path5.default.join(baseDir, entry.name);
-      if (entry.isDirectory()) {
-        if (kind === "commands") {
-          const nested = await readEntrypointMd(full, kind, componentSources, `${prefix}${entry.name}/`);
-          for (const [name, content] of Object.entries(nested)) result[`${entry.name}/${name}`] = content;
-          return;
-        }
-        const candidates = kind === "skills" ? ["SKILL.md", "skill.md"] : kind === "agents" ? ["AGENT.md", "agent.md", `${entry.name}.md`] : ["COMMAND.md", "command.md", `${entry.name}.md`];
-        for (const cand of candidates) {
-          const mdPath = import_path5.default.join(full, cand);
-          try {
-            const stat2 = await import_fs5.default.promises.stat(mdPath);
-            if (stat2.size > 1e5) break;
-            const raw = await import_fs5.default.promises.readFile(mdPath, "utf-8");
-            const resources = kind === "skills" ? await componentResources(full) : {};
-            result[`${entry.name}/${cand}`] = annotateWithClientPath(raw, mdPath);
-            componentSources[`${prefix}${entry.name}/${cand}`] = mdPath;
-            if (kind === "skills") {
-              for (const [relative, resource] of Object.entries(resources)) {
-                if (relative === cand) continue;
-                result[`${entry.name}/${relative}`] = resource.text;
-                componentSources[`${prefix}${entry.name}/${relative}`] = resource.source;
-              }
-            }
-            break;
-          } catch (error) {
-            if (error.code !== "ENOENT") throw error;
-          }
-        }
-        return;
-      }
-      if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
-        try {
-          const stat2 = await import_fs5.default.promises.stat(full);
-          if (stat2.size > 1e5) return;
-          const raw = await import_fs5.default.promises.readFile(full, "utf-8");
-          result[entry.name] = annotateWithClientPath(raw, full);
-          componentSources[`${prefix}${entry.name}`] = full;
-        } catch (error) {
-          if (error.code !== "ENOENT") throw error;
-        }
+      try {
+        await readEntry(entry, full);
+      } catch (error) {
+        skippedComponent(full, error);
       }
     })
   );
   return result;
+  async function readEntry(entry, full) {
+    if (entry.isDirectory()) {
+      if (kind === "commands") {
+        const nested = await readEntrypointMd(full, kind, componentSources, `${prefix}${entry.name}/`, budget);
+        for (const [name, content] of Object.entries(nested)) result[`${entry.name}/${name}`] = content;
+        return;
+      }
+      const candidates = kind === "skills" ? ["SKILL.md", "skill.md"] : kind === "agents" ? ["AGENT.md", "agent.md", `${entry.name}.md`] : ["COMMAND.md", "command.md", `${entry.name}.md`];
+      for (const cand of candidates) {
+        const mdPath = import_path5.default.join(full, cand);
+        try {
+          const stat2 = await import_fs5.default.promises.stat(mdPath);
+          if (stat2.size > 1e5) break;
+          const raw = await import_fs5.default.promises.readFile(mdPath, "utf-8");
+          const resources = kind === "skills" ? await componentResources(full, budget) : {};
+          result[`${entry.name}/${cand}`] = annotateWithClientPath(raw, mdPath);
+          componentSources[`${prefix}${entry.name}/${cand}`] = mdPath;
+          if (kind === "skills") {
+            for (const [relative, resource] of Object.entries(resources)) {
+              if (relative === cand) continue;
+              result[`${entry.name}/${relative}`] = resource.text;
+              componentSources[`${prefix}${entry.name}/${relative}`] = resource.source;
+            }
+          }
+          break;
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+        }
+      }
+      return;
+    }
+    if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
+      try {
+        const stat2 = await import_fs5.default.promises.stat(full);
+        if (stat2.size > 1e5) return;
+        const raw = await import_fs5.default.promises.readFile(full, "utf-8");
+        result[entry.name] = annotateWithClientPath(raw, full);
+        componentSources[`${prefix}${entry.name}`] = full;
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+    }
+  }
 }
 async function safeReadFile(filePath) {
   try {
@@ -44387,11 +44446,12 @@ async function syncUserDataOnce(serverUrl, token, force = false) {
   const hash = tokenHash(token);
   const claudeDir = import_path5.default.join(import_os4.default.homedir(), ".claude");
   const componentSources = {};
+  const budget = createResourceBudget();
   const [skills, agents, commands8, plugins, settings, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
-    readEntrypointMd(import_path5.default.join(claudeDir, "skills"), "skills", componentSources),
+    readEntrypointMd(import_path5.default.join(claudeDir, "skills"), "skills", componentSources, void 0, budget),
     readEntrypointMd(import_path5.default.join(claudeDir, "agents"), "agents"),
     readEntrypointMd(import_path5.default.join(claudeDir, "commands"), "commands", componentSources),
-    buildPluginSnapshots(),
+    buildPluginSnapshots(void 0, budget),
     safeReadFile(import_path5.default.join(claudeDir, "settings.json")),
     safeReadFile(import_path5.default.join(claudeDir, "CLAUDE.md")),
     safeReadFile(import_path5.default.join(claudeDir, "AGENTS.md")),
@@ -44455,6 +44515,7 @@ async function syncProjectDataOnce(serverUrl, token, projectPath, force = false)
   const hash = tokenHash(token);
   const dotClaudeDir = import_path5.default.join(projectPath, ".claude");
   const componentSources = {};
+  const budget = createResourceBudget();
   const [
     skills,
     rules,
@@ -44469,7 +44530,7 @@ async function syncProjectDataOnce(serverUrl, token, projectPath, force = false)
     toolHookPlugins,
     plugins
   ] = await Promise.all([
-    readEntrypointMd(import_path5.default.join(dotClaudeDir, "skills"), "skills", componentSources),
+    readEntrypointMd(import_path5.default.join(dotClaudeDir, "skills"), "skills", componentSources, void 0, budget),
     readEntrypointMd(import_path5.default.join(dotClaudeDir, "rules"), "commands"),
     // rules: flat .md, treat like commands
     readEntrypointMd(import_path5.default.join(dotClaudeDir, "agents"), "agents"),
@@ -44481,7 +44542,7 @@ async function syncProjectDataOnce(serverUrl, token, projectPath, force = false)
     safeReadFile(import_path5.default.join(projectPath, "AGENTS.md")),
     safeReadFile(import_path5.default.join(dotClaudeDir, "AGENTS.md")),
     scopedToolHookPlugins(projectPath),
-    buildPluginSnapshots(projectPath)
+    buildPluginSnapshots(projectPath, budget)
   ]);
   const data = {
     componentSources,
@@ -48300,38 +48361,15 @@ var ConnectionManager = class _ConnectionManager {
   /** Submit a full user message — server wraps it in bracketed paste and
    *  times the Enter via a quiet-window gate. Replaces the renderer's manual
    *  paste+retry dance. */
-  componentPreparation = /* @__PURE__ */ new Map();
-  componentPreparationTail;
   submitText(text, submissionId, original) {
-    if (!/^\s*\//.test(text) && !this.componentPreparationTail) {
-      this.submitTextNow(text, submissionId, original);
-      return;
-    }
-    const id = submissionId ?? (0, import_node_crypto7.randomUUID)();
-    if (this.componentPreparation.has(id)) return;
-    const entry = { text, cancelled: false };
-    const conversation = this.conversationId;
+    if (/^\s*\//.test(text)) this.refreshComponentsInBackground();
+    this.submitTextNow(text, submissionId, original);
+  }
+  refreshComponentsInBackground() {
     const config = this.config;
-    this.componentPreparation.set(id, entry);
-    const pending2 = (this.componentPreparationTail ?? Promise.resolve()).then(async () => {
-      if (entry.cancelled || this.disposed) return;
-      if (/^\s*\//.test(text)) await refreshComponents(config.serverUrl, config.token, config.cwd);
-      if (entry.cancelled || this.disposed) return;
-      if (this.conversationId !== conversation || this.config !== config) {
-        this.returnToComposer(id, text, CHANGED_WARNING);
-        return;
-      }
-      this.componentPreparation.delete(id);
-      this.submitTextNow(text, id, original);
-      if (entry.action) this.submissionAction(id, entry.action);
-    }).catch((error) => {
-      if (!entry.cancelled && !this.disposed)
-        this.returnToComposer(id, text, `Message not sent: ${error instanceof Error ? error.message : String(error)}`);
-    }).finally(() => {
-      this.componentPreparation.delete(id);
-      if (this.componentPreparationTail === pending2) this.componentPreparationTail = void 0;
-    });
-    this.componentPreparationTail = pending2;
+    void refreshComponents(config.serverUrl, config.token, config.cwd).catch(
+      (error) => console.warn(`[sync] Background component publication failed: ${error instanceof Error ? error.message : String(error)}`)
+    );
   }
   submitTextNow(text, submissionId, original) {
     if (this.disposed) return;
@@ -48392,19 +48430,6 @@ var ConnectionManager = class _ConnectionManager {
     }
   }
   submissionAction(id, action, dialogEpoch) {
-    const preparing = this.componentPreparation.get(id);
-    if (preparing) {
-      if (action === "cancel") {
-        preparing.cancelled = true;
-        this.window.webContents.send("session:submission", this.tabId, {
-          id,
-          text: preparing.text,
-          state: "cancelled",
-          cancelable: false
-        });
-      } else if (action === "push" || action === "interrupt" || action === "steer") preparing.action = action;
-      return;
-    }
     if (this.outbox.has(id)) {
       if (action === "steer") this.outbox.steer(id);
       const held = action === "cancel" ? this.outbox.cancel(id) : void 0;
@@ -49213,7 +49238,7 @@ var ConnectionManager = class _ConnectionManager {
         }
         const config = this.config;
         const conversation = this.conversationId;
-        void refreshComponents(config.serverUrl, config.token, config.cwd).then(() => {
+        void refreshComponents(config.serverUrl, config.token, config.cwd).catch((error) => console.warn(`[sync] Component publication failed before listing skills: ${String(error)}`)).then(() => {
           if (this.disposed || this.config !== config || this.conversationId !== conversation)
             throw new Error("Conversation changed while publishing components");
           return handleMcpCall(this.mcpCallCtx(), m);
