@@ -233,6 +233,8 @@ export type ServerMessage =
     }
   | {
       type: 'mcp:call'
+      /** Bounded Read during cold resume, before session binding. */
+      preparation?: boolean
       executorId?: string
       cancelRequested?: boolean
       taskDeadlineMs?: number

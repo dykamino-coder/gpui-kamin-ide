@@ -19,7 +19,7 @@ import { forgetDigest } from '../engine/transcript-digest'
 import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
 import { transcriptEngine } from './transcript-engine'
 import { engineDriver, engineDrivers } from './engine-drivers'
-import { withWorkspaceAttachments } from './conversation-media'
+import { preparationWorkspaceAttachments, withWorkspaceAttachments } from './conversation-media'
 import { EngineResumeUnsupportedError } from './engine-driver'
 import {
   activeSegment,
@@ -274,11 +274,15 @@ async function createAdmittedSession(
     // The segment's engine readies its native transcript; one that is gone
     // continues in a new session that gets the whole conversation.
     // Through the session's write queue: a write into it never meets the repair.
-    const prepare = engineDriver(segment.engine).prepareSegmentResume
+    const continuationDriver = withWorkspaceAttachments(
+      engineDriver(segment.engine),
+      preparationWorkspaceAttachments(ws),
+    )
+    const prepare = continuationDriver.prepareSegmentResume
     const ready = (nativeId: string) =>
       nativeSerialized({ engine: segment.engine, nativeId }, () => prepare!(segment, config))
     if (segment.nativeId && prepare && !(await ready(segment.nativeId))) segment = await restartSegmentFresh(manifest)
-    await retryNativeDelivery(manifest, engineDriver(segment.engine).continuation)
+    await retryNativeDelivery(manifest, continuationDriver.continuation)
     settingsDir = segment.settingsDir
     fs.mkdirSync(settingsDir, { recursive: true })
     config.resumeConversationId = segment.nativeId ?? undefined
@@ -1241,7 +1245,6 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     if (plan) {
       plan.segment.nativeDelivery ??= {
         from: plan.segment.syncedTo ?? 0,
-        to: UnifiedLog.of(unifiedLogPath(plan.ref)).size(),
       }
       try {
         committed.segments[committed.active] = plan.segment

@@ -15,6 +15,26 @@ const file = () => {
   return path.join(dir, 'log.jsonl')
 }
 
+it.each([
+  [10, 0],
+  [-1, 10],
+  [NaN, 10],
+  [0, NaN],
+  [0, -1],
+  [0, undefined],
+])('never acknowledges an invalid delivery range %s..%s as empty', (from, to) => {
+  const log = file()
+  fs.writeFileSync(log, '{"uuid":"entry"}\n')
+  expect(() => readLogOutside(log, from!, to!, [])).toThrow()
+  if (to !== undefined) expect(() => readLogEntries(log, from!, to)).toThrow()
+})
+
+it('validates excluded native ranges before skipping their bytes', () => {
+  const log = file()
+  fs.writeFileSync(log, '{"uuid":"entry"}\n')
+  expect(() => readLogOutside(log, 0, 17, [{ from: 15, to: 2 }])).toThrow()
+})
+
 it('does not acknowledge a missing or corrupt complete journal as an empty delivery', () => {
   const log = file()
   expect(() => readLogEntries(log)).toThrow()

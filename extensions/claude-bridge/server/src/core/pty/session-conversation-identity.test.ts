@@ -4,12 +4,51 @@ import { claudeDriver } from './claude-launch'
 import { antigravityDriver } from './antigravity-launch'
 import { acknowledgeConversationIdentity, declareConversationIdentity } from './session-conversation-identity'
 import type { PtySession } from './types'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { registerSubmission } from './submission-receipts'
+import { submittedAttachments } from '../conversation/submission-attachments'
+import { withContextBlock } from '../engine/handoff'
 
 vi.mock('./session-io', () => ({
   sendToClient: (ws: { send: (value: unknown) => void }, value: unknown) => ws.send(value),
 }))
 
 describe('versioned conversation declaration', () => {
+  it.each(['claude', 'codex', 'antigravity'] as const)(
+    'retains structural uploads before and after %s declares its native id',
+    (engine) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-submission-native-'))
+      const cwd = vi.spyOn(process, 'cwd').mockReturnValue(dir)
+      try {
+        const session = {
+          id: 'live',
+          engine,
+          ws: { send: vi.fn() },
+          conversation: { id: 'shared' },
+        } as unknown as PtySession
+        const context = {
+          owner: { scope: 'chat', tabId: 'tab', generation: 0 },
+          attachments: [{ id: 'upload', path: '/workspace/image.png', ownership: 'managed' }],
+        }
+        registerSubmission(session, 'first', 'first /workspace/image.png', context)
+        declareConversationIdentity(session, 'native')
+        registerSubmission(session, 'second', 'second /workspace/image.png', context)
+        for (const text of ['first /workspace/image.png', 'second /workspace/image.png']) {
+          expect(submittedAttachments(engine, 'native', text)).toEqual(['/workspace/image.png'])
+          expect(submittedAttachments(engine, 'native', withContextBlock(text, 'service history'))).toEqual([
+            '/workspace/image.png',
+          ])
+          expect(submittedAttachments(engine, 'shared', text)).toEqual([])
+        }
+      } finally {
+        cwd.mockRestore()
+        fs.rmSync(dir, { recursive: true, force: true })
+      }
+    },
+  )
+
   afterEach(() => vi.useRealTimers())
 
   it.each([claudeDriver, antigravityDriver])(

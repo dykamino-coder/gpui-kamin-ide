@@ -7,6 +7,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import type { ContentBlock } from '../../shared/jsonl-types'
 import type { LogItem } from './unified-log'
+import { submittedAttachments } from './submission-attachments'
 
 export const MEDIA_URI = 'bridge-media://'
 
@@ -61,8 +62,8 @@ export async function mediaData(
   )
 }
 
-/** Resolve URL sources before writing a native delivery. A failure leaves the
- * delivery unacknowledged; silently replacing unavailable media loses data. */
+/** Resolve structural attachments before native delivery. Missing originals
+ * remain visible as missing; ordinary path text is never interpreted as media. */
 export async function nativeMedia(
   items: readonly LogItem[],
   log: string,
@@ -88,7 +89,10 @@ export async function nativeMedia(
     }
     return source
   }
-  const blocks = async (content: string | ContentBlock[], uploads: boolean): Promise<string | ContentBlock[]> => {
+  const blocks = async (
+    content: string | ContentBlock[],
+    uploads: readonly string[],
+  ): Promise<string | ContentBlock[]> => {
     const explicit = new Set<string>()
     if (Array.isArray(content))
       for (const block of content) {
@@ -96,17 +100,11 @@ export async function nativeMedia(
           explicit.add(block.source.url)
       }
     const uploaded = (text: string): ContentBlock[] => {
-      if (!uploads) return []
-      // The composer appends managed upload paths on separate lines. Ordinary
-      // prose and quoted paths in assistant answers are never new attachments.
-      const paths = text.matchAll(
-        /(?:^|\n)[\t ]*((?:\/|[A-Za-z]:[\\/])[^\r\n<>"']*?[\\/]\.bridge-uploads[\\/][^\r\n<>"']+?\.(?:png|jpe?g|gif|webp))(?=[\t ]*(?:\r?$|<))/gim,
-      )
       const result: ContentBlock[] = []
-      for (const match of paths)
-        if (!explicit.has(match[1]!)) {
-          explicit.add(match[1]!)
-          result.push({ type: 'image', source: { type: 'url', url: match[1]! } })
+      for (const file of uploads)
+        if (text.includes(file) && !explicit.has(file)) {
+          explicit.add(file)
+          result.push({ type: 'attachment', source: { type: 'url', url: file } })
         }
       return result
     }
@@ -116,7 +114,7 @@ export async function nativeMedia(
     const resolved: ContentBlock[] = []
     for (const block of expanded) {
       const resolve = async (): Promise<ContentBlock> => {
-        if (block.type === 'tool_result') return { ...block, content: await blocks(block.content, uploads) }
+        if (block.type === 'tool_result') return { ...block, content: await blocks(block.content, []) }
         if (block.type !== 'image' && block.type !== 'attachment') return block
         try {
           const source = await data(block)
@@ -135,7 +133,10 @@ export async function nativeMedia(
             text: `Attachment (${source.media_type}, ${Buffer.byteLength(source.data, 'base64')} bytes). Read the complete original data with Bridge Read: {"file_path":"${MEDIA_URI}${key}"}. For large data use byte_offset and byte_limit to read successive chunks.`,
           }
         } catch (error) {
-          throw new MediaUnavailable(error)
+          return {
+            type: 'text',
+            text: `Attachment unavailable: ${error instanceof Error ? error.message : String(error)}`,
+          }
         }
       }
       resolved.push(await resolve())
@@ -144,6 +145,18 @@ export async function nativeMedia(
   }
   const result: LogItem[] = []
   for (const item of items) {
+    const content = item.entry.message?.content
+    const text =
+      typeof content === 'string'
+        ? content
+        : content
+            ?.filter((b) => b.type === 'text')
+            .map((b) => b.text)
+            .join('')
+    const uploads =
+      item.entry.type === 'user' && text !== undefined
+        ? submittedAttachments(item.entry.engine ?? 'claude', item.entry.sessionId ?? '', text)
+        : []
     result.push({
       ...item,
       entry: {
@@ -154,7 +167,7 @@ export async function nativeMedia(
                 ...item.entry.message,
                 ...(item.entry.message.content !== undefined
                   ? {
-                      content: await blocks(item.entry.message.content, item.entry.type === 'user'),
+                      content: await blocks(item.entry.message.content, uploads),
                     }
                   : {}),
               },

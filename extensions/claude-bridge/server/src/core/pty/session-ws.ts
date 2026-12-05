@@ -50,6 +50,7 @@ import { interruptClaudeTurn } from './claude-turn'
 import { rememberEffortSelection } from './effort-selection'
 import { rememberModelSelection } from './model-selection'
 import { engineDriver } from './engine-drivers'
+import { settlePreparationAttachment } from './conversation-media'
 import type { SessionConfig } from '../types/pty'
 
 /** A client's per-chat thinking display, validated: unknown values keep the default. */
@@ -956,6 +957,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         }
         case 'mcp:response':
         case 'mcp:denied': {
+          if (settlePreparationAttachment(ws, msg)) {
+            sendToClient(ws, { type: 'mcp:result-ack', requestId: msg.requestId, accepted: true })
+            break
+          }
           if (!authenticatedSessionId || sessionWsMap.get(authenticatedSessionId) !== ws) return
           if (msg.type === 'mcp:response') traceAnswered(msg.requestId, msg.timing)
           let accepted: boolean

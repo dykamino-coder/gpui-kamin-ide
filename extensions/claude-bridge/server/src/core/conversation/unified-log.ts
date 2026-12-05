@@ -423,6 +423,8 @@ export function readLogOutside(
   to: number,
   ranges: readonly { from: number; to: number }[],
 ): LogItem[] {
+  validateRange(from, to)
+  for (const range of ranges) validateRange(range.from, range.to)
   const size = fs.statSync(file).size
   if (from > size || to > size) throw new Error('Conversation journal no longer contains the requested range')
   const out: LogItem[] = []
@@ -439,7 +441,8 @@ export function readLogOutside(
 /** Entries of a log from byte `from` on, each with its own byte range. Only
  *  that part of the file is read. */
 export function readLogEntries(file: string, from = 0, to = Infinity): LogItem[] {
-  const start = Math.max(0, from)
+  validateRange(from, to, true)
+  const start = from
   let buf: Buffer
   let fd: number | undefined
   try {
@@ -470,6 +473,15 @@ export function readLogEntries(file: string, from = 0, to = Infinity): LogItem[]
     pos = nl + 1
   }
   return out
+}
+
+function validateRange(from: number, to: number, openEnd = false): void {
+  if (
+    !Number.isSafeInteger(from) ||
+    from < 0 ||
+    (!(openEnd && to === Infinity) && (!Number.isSafeInteger(to) || to < from))
+  )
+    throw new Error('Invalid conversation journal byte range')
 }
 
 /** Number of lines that end before byte `offset` (the line number there). */

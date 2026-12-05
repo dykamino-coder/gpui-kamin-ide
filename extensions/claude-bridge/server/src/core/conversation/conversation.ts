@@ -205,22 +205,10 @@ export async function planSwitch(opts: {
         }
       : opts.driver
   const prior = manifest ? lastNativeSegment(manifest, target.engine) : null
-  // Admission covers the complete native context, not just the new delta.
-  // A smaller model or a long absence needs a new bounded native context;
-  // neither asks the leaving engine to perform another model turn.
-  const rebase =
-    manifest &&
-    prior !== null &&
-    exceedsContext(
-      unifiedLogPath(base.ref),
-      manifest.segments[prior]!,
-      handoffSource(id, manifest, from, target.engine),
-      driver?.continuation,
-    )
   let reason: ContinuationFallback | undefined
   // An engine that cannot continue a native session starts a new one.
   if (manifest && prior !== null && opts.driver?.resume === 'unsupported') reason = 'no_native_resume'
-  else if (manifest && prior !== null && !rebase) {
+  else if (manifest && prior !== null) {
     await opts.storeFree?.(manifest.segments[prior]!.settingsDir)
     const resumed = await resumeSegment(manifest, prior, from, target, driver)
     if ('segment' in resumed) return { ...base, label, ...resumed }
@@ -294,10 +282,12 @@ function rememberBoundary(
   segment.historyBoundary = delivery.earlier
 }
 
-/** A source can grow while the target starts. Rebuild only the prepared
- * target when its complete context no longer fits; the source keeps running.
- * The new store receives the same bounded-history operation as a first join. */
+/** A source can grow while a first-join target starts. Rebuild only that new
+ * store when its context no longer fits; an existing native context stays intact. */
 export async function refreshSwitchContext(plan: SwitchPlan, driver: SwitchDriver): Promise<SwitchPlan | null> {
+  // The archive is not the live native context: the CLI may have compacted
+  // it already. A return keeps that context and appends only the missed turns.
+  if (plan.continuation.session === 'resume') return null
   const manifest = plan.existing ? loadManifest(plan.ref.dir) : null
   const file = manifest ? unifiedLogPath(plan.ref) : (plan.from.transcript?.file ?? nativeTranscriptPath(plan.from))
   const continuation = driver.continuation
@@ -492,8 +482,8 @@ async function resumeHeld(
   const source = handoffSource(manifest.id, manifest, from, target.engine)
   const delivery =
     (driver?.continuation?.sync || opensToWrite(driver?.continuation)) && all.length
-      ? prepareSegmentDelivery(prior, native, all, source, driver?.continuation?.budget, () => saveManifest(manifest))
-      : prepareDelivery(native, all, source, driver?.continuation?.budget)
+      ? prepareSegmentDelivery(prior, native, all, source, undefined, () => saveManifest(manifest))
+      : prepareDelivery(native, all, source, undefined)
   // Everything the native transcript holds is in the log already: the
   // session's own pump copied it before it stopped, and what Bridge writes
   // into it carries log uuids. Its copy goes on from the file's end as it is
@@ -768,9 +758,13 @@ export async function deliverOpened(
   const nativeId = session === 'resume' ? plan.segment.nativeId : opened
   const manifest = plan.existing ? loadManifest(plan.ref.dir) : null
   const log = range.file ?? unifiedLogPath(plan.ref)
+  // Unknown is not empty. Resolve a failed final snapshot with a strict read
+  // and persist the resulting cut before acknowledging any delivery.
+  const end = range.to ?? wholeLinesEnd(log, true)
+  range.to = end
   // Retry the durable cut unchanged, then drain the rest of the plan's
   // snapshot before the joining session accepts its first user turn.
-  const limit = Math.min(plan.segment.syncDelivery?.to ?? range.to, range.to)
+  const limit = Math.min(plan.segment.syncDelivery?.to ?? end, end)
   // A replacement store has none of the lost store's own ranges or receipts.
   const target = {
     engine: plan.segment.engine,
@@ -784,7 +778,7 @@ export async function deliverOpened(
     : readLogEntries(log, range.from, limit)
   const items = final ? original : wholeTurns(original)
   const through = items.length === original.length ? limit : (items.at(-1)?.end ?? range.from)
-  if (through <= range.from && range.to > range.from) return
+  if (through <= range.from && end > range.from) return
   // Only when the native delivery fails: the same turns as the hidden block
   // with the first user turn — the delta to a resumed session (without its
   // own entries), the whole conversation to a new one.
@@ -815,7 +809,7 @@ export async function deliverOpened(
       target,
       items,
       handoffSource(plan.ref.id, manifest, plan.from, target.engine),
-      budget,
+      session === 'resume' ? undefined : budget,
       () => {
         if (!manifest || session !== 'resume') return
         const index = lastNativeSegment(manifest, target.engine)
@@ -843,7 +837,7 @@ export async function deliverOpened(
       plan.segment.pendingContext = null
       plan.segment.contextBytes = 0
       plan.segment.syncDelivery = null
-      plan.segment.nativeDelivery = through < range.to ? { ...range, from: through } : null
+      plan.segment.nativeDelivery = through < end ? { ...range, from: through } : null
       // The session it started holds the conversation now: the segment's.
       if (session === 'fresh') plan.segment.nativeId = nativeId
       if (prior)

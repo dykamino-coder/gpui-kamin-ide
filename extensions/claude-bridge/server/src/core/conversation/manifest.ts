@@ -89,7 +89,7 @@ export interface ConversationSegment {
    *  that fails. `file`: the chat's transcript the log is about
    *  to be copied from (a first switch), else the log. Cleared once tried,
    *  before the switch commits. */
-  nativeDelivery?: { file?: string; from: number; to: number } | null
+  nativeDelivery?: { file?: string; from: number; to?: number } | null
 }
 
 export interface ConversationManifest {

@@ -276,10 +276,16 @@ describe('Antigravity transcript projection', () => {
       }
       const content = out.at(-1).message.content[0].content
       expect(content[0]).toEqual({ type: 'text', text: 'image result' })
-      if (kind === 'own step') {
+      if (kind === 'own step' || kind === 'oversized') {
         expect(content[1]).toEqual({
           type: 'image',
-          source: { type: 'base64', media_type: 'image/png', data: Buffer.from('native-image').toString('base64') },
+          source: {
+            type: 'base64',
+            media_type: 'image/png',
+            data: (kind === 'oversized' ? Buffer.alloc(4 * 1024 * 1024 + 1) : Buffer.from('native-image')).toString(
+              'base64',
+            ),
+          },
         })
         expect(diagnostic).not.toHaveBeenCalled()
       } else {

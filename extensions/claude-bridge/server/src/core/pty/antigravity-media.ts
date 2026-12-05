@@ -12,7 +12,6 @@ export function antigravityMedia(
 ): ContentBlock[] {
   if (!Array.isArray(row.media)) return []
   const blocks: ContentBlock[] = []
-  let remaining = 4 * 1024 * 1024
   for (const item of row.media) {
     try {
       if (!item || typeof item !== 'object' || typeof item.uri !== 'string' || typeof item.mime_type !== 'string')
@@ -30,10 +29,8 @@ export function antigravityMedia(
       const relative = path.relative(root, file)
       if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw new Error()
       const stat = fs.statSync(file)
-      if (!stat.isFile() || stat.size > remaining) throw new Error()
+      if (!stat.isFile()) throw new Error()
       const data = fs.readFileSync(file)
-      if (data.length > remaining) throw new Error()
-      remaining -= data.length
       blocks.push({
         type: 'image',
         source: { type: 'base64', media_type: item.mime_type, data: data.toString('base64') },

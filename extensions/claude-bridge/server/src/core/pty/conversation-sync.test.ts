@@ -104,7 +104,7 @@ const uuids = () =>
     .map((i) => i.entry.uuid)
 
 describe('background sync of the other engines', () => {
-  it('counts capacity incrementally and preserves the cursor when a native context is full', async () => {
+  it('counts capacity incrementally and delivers only the delta to an existing compacted native session', async () => {
     const { ref, manifest, log } = await codexRunning()
     const segment = manifest.segments[0]!
     log.append([line('large', 'assistant', 'x'.repeat(200_000)) as never])
@@ -139,8 +139,9 @@ describe('background sync of the other engines', () => {
     }
     holder.inputLimit = 120_000
     await syncConversation(ref)
-    expect(holder.sync).not.toHaveBeenCalled()
-    expect(segment.syncedTo).toBe(from)
+    expect(holder.sync).toHaveBeenCalledOnce()
+    expect(uuids()).toEqual(['new'])
+    expect(segment.syncedTo).toBe(log.size())
   })
   it('isolates unavailable media and retries a quiet conversation without another user turn', async () => {
     const { ref, manifest, log } = await codexRunning()

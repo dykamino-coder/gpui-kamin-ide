@@ -4,6 +4,7 @@ import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { prepareDelivery } from './continuation'
 import { nativeMedia, type AttachmentReader } from './media'
+import { rememberAttachments } from './submission-attachments'
 import { portableTurns } from './portable-turns'
 import type { LogItem } from './unified-log'
 import { claudeContinuation } from '../pty/claude-journal'
@@ -14,6 +15,7 @@ const drivers = { claude: claudeContinuation, codex: codexContinuation, antigrav
 const source = { engine: 'claude' as const, target: 'codex' as const, model: null, conversationId: 'chat' }
 const dirs: string[] = []
 afterEach(() => {
+  vi.restoreAllMocks()
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
 })
 const image = (bytes: number) => ({
@@ -48,6 +50,11 @@ it.each(directions)('maps uploaded pixels for %s → %s independently of their s
     return { type: 'base64', media_type: 'application/octet-stream', data: bytes.toString('base64') }
   }
   const original = `Keep whitespace.  \n${file}\n`
+  vi.spyOn(process, 'cwd').mockReturnValue(dir)
+  rememberAttachments(from, 'foreign', original, {
+    owner: { scope: 'chat', tabId: 'tab', generation: 0 },
+    attachments: [{ id: 'upload', path: file, ownership: 'managed' }],
+  })
   const shapes = [
     original,
     [{ type: 'text', text: original }],
@@ -88,9 +95,47 @@ it.each(directions)('maps uploaded pixels for %s → %s independently of their s
   }
   expect(reads).toBe(1)
   // A stopped source and a repeated delivery still have the exact original bytes.
-  expect(JSON.stringify(await nativeMedia([row('repeat', 'user', original)], path.join(dir, 'log'), dir))).toContain(
-    bytes.toString('base64'),
+  const repeated = row('repeat', 'user', original)
+  repeated.entry.engine = from as never
+  expect(JSON.stringify(await nativeMedia([repeated], path.join(dir, 'log'), dir))).toContain(bytes.toString('base64'))
+})
+
+it.each(directions)('does not invent attachments from user/tool path text for %s → %s', async (from, to) => {
+  const read = vi.fn<AttachmentReader>()
+  const example = '/workspace/.bridge-uploads/example/not-a-file.png'
+  for (const content of [
+    example,
+    [{ type: 'text', text: example }],
+    [{ type: 'tool_result', tool_use_id: 'example', content: example, is_error: true }],
+  ]) {
+    const items = [row('example', 'user', content)]
+    items[0]!.entry.engine = from as never
+    const resolved = await nativeMedia(items, '', undefined, read)
+    expect(resolved).toEqual(items)
+    expect(JSON.stringify(portableTurns(resolved, to as keyof typeof drivers))).toContain(example)
+  }
+  expect(read).not.toHaveBeenCalled()
+})
+
+it.each(directions)('marks unavailable structural attachments and continues for %s → %s', async (_from, to) => {
+  const resolved = await nativeMedia(
+    [row('missing', 'user', [{ type: 'image', source: { type: 'url', url: '/missing/original.png' } }])],
+    '',
+    undefined,
+    async () => {
+      throw new Error('original is unavailable')
+    },
   )
+  expect(JSON.stringify(portableTurns(resolved, to as keyof typeof drivers))).toContain('Attachment unavailable:')
+})
+
+it.each(directions)('retains every foreign tool failure for %s → %s', async (from, to) => {
+  const items = [
+    row('call', 'assistant', [{ type: 'tool_use', id: 'native', name: 'arbitrary_tool', input: {} }]),
+    row('result', 'user', [{ type: 'tool_result', tool_use_id: 'native', content: 'ENOENT', is_error: true }]),
+  ]
+  for (const item of items) item.entry.engine = from as never
+  expect(JSON.stringify(portableTurns(items, to as keyof typeof drivers))).toContain('ERROR')
 })
 
 it.each(Object.keys(drivers) as Array<keyof typeof drivers>)(
@@ -163,6 +208,13 @@ it('resolves Windows workspace uploads on a Linux journal host without treating 
     data: Buffer.from('89504e470d0a1a0a', 'hex').toString('base64'),
   }))
   const content = `Look.\n${file}\n`
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-windows-upload-'))
+  dirs.push(dir)
+  vi.spyOn(process, 'cwd').mockReturnValue(dir)
+  rememberAttachments('claude', 'foreign', content, {
+    owner: { scope: 'chat', tabId: 'tab', generation: 0 },
+    attachments: [{ id: 'upload', path: file, ownership: 'managed' }],
+  })
   const result = await nativeMedia(
     [row('upload', 'user', content), row('quote', 'assistant', content)],
     '',

@@ -1,5 +1,6 @@
 import { sendToClient } from './session-io'
 import type { PtySession } from './types'
+import { rememberSubmissionIdentity } from './submission-receipts'
 
 interface ConversationIdentity {
   conversationId: string
@@ -45,6 +46,7 @@ export function declareConversationIdentity(
   successor = true,
 ): void {
   nativeIdentities.set(session, conversationId)
+  rememberSubmissionIdentity(session, conversationId)
   conversationId = session.conversation?.id ?? conversationId
   const previous = session.cliConversationId
   if (successor && previous && previous !== conversationId) {

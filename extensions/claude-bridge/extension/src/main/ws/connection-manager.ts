@@ -1418,6 +1418,13 @@ export class ConnectionManager {
     outcome: Extract<ClientMessage, { type: 'mcp:response' | 'mcp:denied' }>,
   ): Promise<typeof outcome> {
     const call = this.pendingMcpCalls.get(outcome.requestId)
+    // Cold native resume reads attachments before a server session exists.
+    // This request belongs to this socket, never to the task outbox.
+    if (call?.preparation && call.toolName === 'Read' && !call.executorId) {
+      if (!this.ws || this.ws.readyState !== 1) throw new Error('Workspace disconnected during resume')
+      this.ws.send(JSON.stringify(outcome))
+      return outcome
+    }
     outcome = {
       ...outcome,
       taskOwner: call?.taskOwner,

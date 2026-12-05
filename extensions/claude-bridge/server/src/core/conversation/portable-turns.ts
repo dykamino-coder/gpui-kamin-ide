@@ -111,7 +111,7 @@ export function portableTurns(
           push('assistant', [
             {
               type: 'text',
-              text: `[${asText.get(b.tool_use_id) ?? b.tool_use_id} result] ${contentText(typeof b.content === 'string' ? b.content : b.content.filter((part) => part.type !== 'image' && part.type !== 'attachment'))}`,
+              text: `[${asText.get(b.tool_use_id) ?? b.tool_use_id} result${b.is_error ? ' ERROR' : ''}] ${contentText(typeof b.content === 'string' ? b.content : b.content.filter((part) => part.type !== 'image' && part.type !== 'attachment'))}`,
             },
           ])
           if (Array.isArray(b.content)) {
