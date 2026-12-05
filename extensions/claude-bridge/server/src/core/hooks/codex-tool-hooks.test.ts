@@ -4,6 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dispatchHook } from './dispatcher'
 import { clearSession } from './registry'
+import { clearHookNotices, hookNoticeEntries } from './hook-notices'
 import { codexToolCall, HOOK_SYNC_ERROR, registerCodexToolHooks } from './codex-tool-hooks'
 import type { PtySession } from '../pty/types'
 import type { HookExecutionResult } from './types'
@@ -41,7 +42,10 @@ beforeEach(() => {
   vi.mocked(dispatchHook).mockReset().mockResolvedValue(success)
 })
 afterEach(() => {
-  sessions.forEach((s) => clearSession(s.id))
+  sessions.forEach((s) => {
+    clearSession(s.id)
+    clearHookNotices(s.id)
+  })
   fs.rmSync(paths.home, { recursive: true, force: true })
 })
 
@@ -51,7 +55,10 @@ describe('workspace tool hook policy', () => {
     write(['owner'], guard('PreToolUse', 'Read'))
     for (const session of sessions) registerCodexToolHooks(session)
     const [a, b, c] = sessions
-    expect(await codexToolCall(a, 'Grep', {})?.before()).toContain('project commands')
+    expect(codexToolCall(a, 'Grep', {})).toBeUndefined()
+    expect(hookNoticeEntries(a.id)).toEqual([
+      expect.objectContaining({ content: expect.stringContaining('project commands') }),
+    ])
     expect(codexToolCall(b, 'Grep', {})).toBeUndefined()
     expect(await codexToolCall(b, 'Read', {})?.before()).toContain('update the client')
     expect(codexToolCall(c, 'Read', {})).toBeUndefined()
