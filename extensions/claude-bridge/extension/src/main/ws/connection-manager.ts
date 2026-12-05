@@ -2194,7 +2194,7 @@ export class ConnectionManager {
       tabId: this.tabId,
       batcher: this.batcher,
       setState: (s) => this.setState(s),
-      terminateSessionWithError: (error) => this.terminateSessionWithError(error),
+      terminateSessionWithError: (error, awaitClosed) => this.terminateSessionWithError(error, awaitClosed),
       rejectConfiguration: (error) => {
         this.clearEstablishTimer()
         this.cancelReconnect()
@@ -2588,8 +2588,18 @@ export class ConnectionManager {
   /** `session:error` is a fatal lifecycle/protocol failure. Close our socket as
    * a safeguard even when connected to an older server that only sent the
    * frame but forgot to close; the normal close path schedules reattach. */
-  private terminateSessionWithError(error: string): void {
+  private terminateSessionWithError(error: string, awaitClosed = false): void {
     this.setState({ ...this.state, status: 'error', error })
+    // The server stops the CLI after this error and still relays its SessionEnd
+    // here; it ends with session:closed. Only a server that announced the
+    // protocol promises that message; any other keeps the immediate close.
+    if (awaitClosed && this.sessionEndProtocol && this.ws?.readyState === WebSocket.OPEN) {
+      const ctx = this.mcpCallCtx()
+      waitForSessionClosed(this.ws, (msg, send) => runHookExecute({ ...ctx, send }, msg), () => {},
+        () => this.scheduleReconnect())
+      this.ws = null
+      return
+    }
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       this.ws.close(1011, 'Session error')
       return

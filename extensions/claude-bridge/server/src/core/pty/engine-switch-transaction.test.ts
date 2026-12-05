@@ -238,6 +238,32 @@ it('switches Claude to Antigravity with a synced user SessionEnd hook', async ()
   clearSession(result.session.id)
 })
 
+it.each(['codex', 'antigravity'] as const)(
+  'a switch from %s is usable before the old SessionEnd hook gives its receipt',
+  async (from) => {
+    const { getUserSyncDir } = await import('../sync/storage')
+    const dir = getUserSyncDir('synced-owner')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(
+      path.join(dir, 'settings.json'),
+      JSON.stringify({ hooks: { SessionEnd: [{ hooks: [{ type: 'command', command: 'sleep 30' }] }] } }),
+    )
+    h.userHooks = true
+    const { source } = await start(from, false)
+    const { listSession, clearSession } = await import('../hooks/registry')
+    expect(listSession(source.id)).toContainEqual(expect.objectContaining({ event: 'SessionEnd', bridgeHook: true }))
+    const to = from === 'codex' ? 'antigravity' : 'codex'
+    const began = Date.now()
+    const result = await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
+    // No receipt arrives in this fixture: waiting for it would take the
+    // reattach wait or the SessionEnd budget, never under three seconds.
+    expect(Date.now() - began).toBeLessThan(3000)
+    expect(result.session.engine ?? result.session.launchConfig!.engine).toBe(to)
+    clearSession(source.id)
+    clearSession(result.session.id)
+  },
+)
+
 describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
   it.each([false, true])('returns twice with only the missing suffix (smaller target: %s)', async (smaller) => {
     const { source } = await start(from, true)

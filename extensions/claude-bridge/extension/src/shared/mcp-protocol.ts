@@ -233,6 +233,9 @@ export type ServerMessage =
       error: string
       fatal?: boolean
       configurationRejected?: boolean
+      /** The server stops the session and relays its SessionEnd on this
+       *  socket first; session:closed ends it (sessionEndProtocol 1). */
+      awaitClosed?: true
     }
   | {
       type: 'mcp:call'

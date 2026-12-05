@@ -3,14 +3,20 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import * as conversation from '../conversation/conversation'
+import { UnifiedLog } from '../conversation/unified-log'
 import type { PtySession } from '../pty/types'
+import type { AgentEngineId } from '../../shared/agent-events'
+import { CLI_HOOK_EVENTS } from './types'
 import {
   clearHookNotices,
   flushHookNotices,
   hookNoticeEntries,
+  HOOK_SUMMARY_SUBTYPE,
+  queueConfigurationNotice,
   queueHookNotices,
   queueSessionEndNotice,
 } from './hook-notices'
+import { selectEngineHooks } from './hook-capabilities'
 
 const id = 'hook-notice-test'
 const notice = {
@@ -19,22 +25,89 @@ const notice = {
   handler: { type: 'command' as const, command: 'echo test' },
   reason: 'event is unavailable',
 }
-afterEach(() => clearHookNotices(id))
+afterEach(() => {
+  clearHookNotices(id)
+  clearHookNotices('second')
+  UnifiedLog.resetForTests()
+})
 
-describe('session-local hook service notices', () => {
-  it('keeps one stable, visible entry through registration refresh and replay', () => {
-    const send = vi.fn()
-    const session = { id, ws: { readyState: 1, bufferedAmount: 0, send } } as unknown as PtySession
-    queueHookNotices(id, 'antigravity', [notice, notice])
-    const [entry] = hookNoticeEntries(id)
-    expect(entry).toMatchObject({ type: 'system', content: expect.stringContaining('Notification (user)') })
-    flushHookNotices(session)
-    queueHookNotices(id, 'antigravity', [notice])
-    flushHookNotices(session)
-    expect(send).toHaveBeenCalledTimes(1)
-    expect(JSON.parse(send.mock.calls[0]![0]).entries).toEqual([entry])
-    expect(hookNoticeEntries(id)).toEqual([entry])
-  })
+function socket() {
+  const send = vi.fn()
+  return { send, ws: { readyState: 1, bufferedAmount: 0, send } as unknown as PtySession['ws'] }
+}
+function sent(send: ReturnType<typeof vi.fn>) {
+  return send.mock.calls.flatMap((call) => JSON.parse(call[0]).entries)
+}
+/** Every CLI event declared once by the user and once by a plugin. */
+function everyEvent() {
+  const settings = Object.fromEntries(
+    CLI_HOOK_EVENTS.map((event) => [event, [{ hooks: [{ type: 'command', command: `echo ${event}` }] }]]),
+  )
+  return settings
+}
+
+function withLog(run: (dir: string, file: string) => void) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-notice-'))
+  const file = path.join(dir, 'conversation.jsonl')
+  const locate = vi.spyOn(conversation, 'unifiedLogPath').mockReturnValue(file)
+  try {
+    run(dir, file)
+  } finally {
+    locate.mockRestore()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+const rows = (file: string) =>
+  fs.existsSync(file)
+    ? fs
+        .readFileSync(file, 'utf8')
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
+    : []
+
+describe('one collapsed notice per engine start', () => {
+  it.each(['claude', 'codex', 'antigravity'] as AgentEngineId[])(
+    '%s: every unavailable declaration is one item of a single entry',
+    (engine) => {
+      const selected = selectEngineHooks(engine, everyEvent(), { kind: 'user', client: true })
+      queueHookNotices(id, engine, selected.notices)
+      queueConfigurationNotice({ id }, 'commands/broken.md', new Error('unreadable'))
+      const { send, ws } = socket()
+      flushHookNotices({ id, ws } as PtySession)
+      flushHookNotices({ id, ws } as PtySession)
+      const entries = sent(send)
+      expect(entries).toHaveLength(1)
+      expect(entries[0]).toMatchObject({ type: 'system', subtype: HOOK_SUMMARY_SUBTYPE, engine })
+      expect(entries[0].hookSummary).toHaveLength(selected.notices.length + 1)
+      for (const item of entries[0].hookSummary) expect(item.reason).not.toMatch(/native callback|cannot observe/)
+    },
+  )
+
+  it('a switch back and forth with the same set never repeats the entry', () =>
+    withLog((dir, file) => {
+      const convo = { id: 'conversation', dir }
+      for (const [index, sessionId] of [id, 'second', id].entries()) {
+        clearHookNotices(sessionId)
+        queueHookNotices(sessionId, 'codex', [notice])
+        const { send, ws } = socket()
+        flushHookNotices({ id: sessionId, ws, conversation: convo } as PtySession)
+        expect(sent(send)).toHaveLength(index === 0 ? 1 : 0)
+      }
+      expect(rows(file).filter((row) => row.subtype === HOOK_SUMMARY_SUBTYPE)).toHaveLength(1)
+      // A changed set is new information: one more entry.
+      queueHookNotices('second', 'codex', [notice, { ...notice, event: 'TeammateIdle' as const }])
+      flushHookNotices({ id: 'second', ...socket(), conversation: convo } as unknown as PtySession)
+      expect(rows(file).filter((row) => row.subtype === HOOK_SUMMARY_SUBTYPE)).toHaveLength(2)
+    }))
+
+  it('belongs to the conversation: replay does not add a second copy after it is stored', () =>
+    withLog((dir) => {
+      queueHookNotices(id, 'antigravity', [notice])
+      flushHookNotices({ id, conversation: { id: 'conversation', dir } } as PtySession)
+      expect(hookNoticeEntries(id)).toEqual([])
+    }))
 
   it.each(['missing', 'closed', 'congested'] as const)(
     'retries a %s socket instead of silently acknowledging',
@@ -53,40 +126,55 @@ describe('session-local hook service notices', () => {
     },
   )
 
-  it('releases notices when the session ends', () => {
+  it('a chat without a log replays its notice with a stable UUID', () => {
     queueHookNotices(id, 'claude', [notice])
+    const first = hookNoticeEntries(id)
+    queueHookNotices(id, 'claude', [notice])
+    expect(hookNoticeEntries(id)).toEqual(first)
     clearHookNotices(id)
     expect(hookNoticeEntries(id)).toEqual([])
   })
+})
 
-  it.each(['success', 'error', 'unacknowledged'])(
-    'persists %s without a socket and keeps one receipt on replay',
-    (outcome) => {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-receipt-'))
-      const file = path.join(dir, 'conversation.jsonl')
-      const locate = vi.spyOn(conversation, 'unifiedLogPath').mockReturnValue(file)
-      try {
-        const session = { id, conversation: { id: 'conversation', dir } } as PtySession
-        queueSessionEndNotice(id, outcome)
-        flushHookNotices(session)
-        const send = vi.fn()
-        session.ws = { readyState: 1, bufferedAmount: 0, send } as unknown as PtySession['ws']
-        flushHookNotices(session)
-        flushHookNotices(session)
-        clearHookNotices(id)
-        const saved = fs
-          .readFileSync(file, 'utf8')
-          .trim()
-          .split('\n')
-          .map((line) => JSON.parse(line))
-        expect(saved).toHaveLength(1)
-        expect(saved[0]).toMatchObject({ type: 'system', content: `SessionEnd: ${outcome}.` })
-        expect(send).toHaveBeenCalledTimes(1)
-        expect(JSON.parse(send.mock.calls[0]![0]).entries[0].uuid).toBe(saved[0].uuid)
-      } finally {
-        locate.mockRestore()
-        fs.rmSync(dir, { recursive: true, force: true })
-      }
-    },
+describe('SessionEnd outcome', () => {
+  it('success is silent', () =>
+    withLog((dir, file) => {
+      queueSessionEndNotice(id, 'success')
+      flushHookNotices({ id, conversation: { id: 'conversation', dir } } as PtySession)
+      expect(rows(file)).toEqual([])
+    }))
+
+  it.each(['error', 'unacknowledged'])('persists %s without a socket and keeps one receipt on replay', (outcome) =>
+    withLog((dir, file) => {
+      const session = { id, conversation: { id: 'conversation', dir } } as PtySession
+      queueSessionEndNotice(id, outcome)
+      flushHookNotices(session)
+      const { send, ws } = socket()
+      session.ws = ws
+      flushHookNotices(session)
+      flushHookNotices(session)
+      expect(rows(file)).toHaveLength(1)
+      expect(rows(file)[0]).toMatchObject({ type: 'system', content: expect.stringContaining('SessionEnd') })
+      // Stored before delivery: the history replay carries it, not a second send.
+      expect(send).not.toHaveBeenCalled()
+    }),
   )
+
+  it('a failed write is retried and stored exactly once', () =>
+    withLog((dir, file) => {
+      const session = { id, conversation: { id: 'conversation', dir } } as PtySession
+      queueSessionEndNotice(id, 'error')
+      const write = vi.spyOn(fs, 'appendFileSync').mockImplementationOnce(() => {
+        throw Object.assign(new Error('no space'), { code: 'ENOSPC' })
+      })
+      try {
+        flushHookNotices(session)
+        expect(hookNoticeEntries(id)).toHaveLength(1)
+        flushHookNotices(session)
+      } finally {
+        write.mockRestore()
+      }
+      expect(rows(file)).toHaveLength(1)
+      expect(hookNoticeEntries(id)).toEqual([])
+    }))
 })

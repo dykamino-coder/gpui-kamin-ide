@@ -57,6 +57,7 @@ import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import type { SessionUsage, SessionUsageWindow } from './session-statusline'
 import { sessionInstructions } from './session-instructions'
 import { HOOK_SYNC_ERROR, refreshCodexToolHooks } from '../hooks/codex-tool-hooks'
+import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
 import { clearSession as clearHooks } from '../hooks/registry'
 import type { PtySession, SessionConfig } from './types'
 
@@ -584,6 +585,8 @@ export async function createCodexSession(
 
   deps.register(session)
   releaseEndpoint()
+  // The thread is live: Bridge saw the start the CLI cannot report to hooks.
+  void runObservedLifecycle(session, { event: 'SessionStart', source: resumed ? 'resume' : 'startup' })
   // Bridge Console: the thread's live log through the virtual PTY, buffered
   // for reattach like CLI output. The banner is the console's first frame.
   attachOutputDebounce(session)
@@ -986,6 +989,7 @@ export class CodexSessionBinding {
       case 'turn.completed':
         this.flushStream()
         this.activity(false)
+        void runObservedLifecycle(this.session, { event: 'Stop' })
         if (event.status === 'failed' && event.error) this.recordError(raw.kind, event.error.message)
         this.pushPlanLimits()
         break

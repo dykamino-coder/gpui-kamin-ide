@@ -719,8 +719,14 @@ function finalizeTeardownFor(
     void archiveTranscriptForSession(session.settingsDir, session.cliConversationId)
   }
   const complete = () => {
-    flushHookNotices(session)
-    const outcome = completeSessionEnd(session)
+    // Recording the outcome may fail (a full disk): the release below must not.
+    let outcome: ReturnType<typeof completeSessionEnd> = 'error'
+    try {
+      flushHookNotices(session)
+      outcome = completeSessionEnd(session)
+    } catch (error) {
+      console.warn('Could not record the SessionEnd outcome', sessionId, error)
+    }
     sendToClient(session.ws, { type: 'session:closed', sessionId, outcome })
     if (!session.hibernating && !session.isRestarting)
       sendToClient(session.ws, { type: 'session:exit', sessionId, code: exitCode })
@@ -944,6 +950,9 @@ async function retireSwitchedSession(old: PtySession): Promise<void> {
 function finishRetiredSessionHooks(session: PtySession, reason: string): void {
   const finish = (): void => {
     completeSessionEnd(session)
+    // A replacement registered under the same ID owns that registry now.
+    const current = sessions.get(session.id)
+    if (current && current !== session) return
     cancelSessionLocalExecs(session.id)
     clearHookSession(session.id)
     clearHookNotices(session.id)

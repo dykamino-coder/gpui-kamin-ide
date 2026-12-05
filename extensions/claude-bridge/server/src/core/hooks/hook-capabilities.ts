@@ -39,7 +39,9 @@ const profiles = {
   codex: {
     source: 'Codex 0.174.0 HookEventName; Bridge MCP tool boundary',
     native: [] as readonly string[],
-    bridge: [...TOOL_HOOK_EVENTS, 'SessionEnd'] as readonly string[],
+    // Bridge starts the thread (SessionStart), sees turn/completed (Stop) and
+    // ends the instance (SessionEnd): bridge-lifecycle.ts runs these.
+    bridge: [...TOOL_HOOK_EVENTS, 'SessionStart', 'Stop', 'SessionEnd'] as readonly string[],
     relay: true,
     nativeAsync: false,
     input: 'MCP name/arguments/result→tool_name/tool_input/tool_response; Bridge session identity',
@@ -106,7 +108,7 @@ function incompatibility(
 ): string | undefined {
   const capability = hookCapability(engine, event)
   if (capability.mode === 'unavailable')
-    return 'this event has no connected native callback and Bridge cannot observe it'
+    return 'this engine has no equivalent event'
   const clientSource =
     source.kind === 'plugin' || ((source.kind === 'user' || source.kind === 'project') && source.client === true)
   const clientRelay = clientSource || profiles[engine].relay

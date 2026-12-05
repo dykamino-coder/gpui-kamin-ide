@@ -51,9 +51,8 @@ function recordResult(session: PtySession, hookId: string, result: HookExecution
     queueHookExecutionNotice(
       session.id,
       hook,
-      unknown
-        ? 'SessionEnd has no execution receipt; it will not be retried automatically'
-        : `SessionEnd failed (${result.outcome}, exit ${result.exitCode}): ${result.stderr || result.stdout}`,
+      unknown ? 'gave no execution receipt; it will not be retried automatically' : `failed (${result.outcome})`,
+      unknown ? '' : `exit ${result.exitCode} ${result.stderr || result.stdout}`,
     )
     flushHookNotices(session)
   }

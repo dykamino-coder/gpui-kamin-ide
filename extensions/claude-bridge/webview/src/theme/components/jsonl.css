@@ -52,6 +52,44 @@
   background: transparent;
   padding: 0 14px 10px;
 }
+/* Hooks and components an engine start cannot honour: one quiet line in the
+   divider style of an engine switch, the list on demand. No accent stripe. */
+.hook-summary {
+  margin: 4px 40px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.hook-summary-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 4px 12px;
+  cursor: pointer;
+  list-style: none;
+  border-radius: var(--radius-sm);
+}
+.hook-summary-line::-webkit-details-marker { display: none; }
+.hook-summary-line:hover { background: var(--bg-sidebar); color: var(--text-secondary); }
+.hook-summary-line:focus-visible { outline: 1px solid var(--bg-overlay); outline-offset: 1px; }
+.hook-summary-title { color: var(--text-secondary); }
+.hook-summary-chevron { font-size: 8px; color: var(--text-disabled); transition: transform 0.12s; }
+.hook-summary[open] .hook-summary-chevron { transform: rotate(90deg); }
+.hook-summary-time { font-size: 10px; color: var(--text-disabled); }
+.hook-summary-list {
+  margin: 2px 0 6px;
+  padding: 6px 12px;
+  list-style: none;
+  background: var(--bg-sidebar);
+  border-radius: var(--radius-sm);
+  line-height: var(--lh-normal);
+}
+.hook-summary-list li { padding: 1px 0; overflow-wrap: anywhere; }
+.hook-summary-name { color: var(--text-primary); font-weight: 500; }
+.hook-summary-source { color: var(--text-secondary); }
 /* Assistant runs sit directly on the chat surface. Own the gutter once so
    prose, identity dots and tool summaries align in both browser and IDE. */
 .asst-merge-container {

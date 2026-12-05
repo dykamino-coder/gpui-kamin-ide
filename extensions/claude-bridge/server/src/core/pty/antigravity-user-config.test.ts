@@ -83,6 +83,28 @@ describe('Antigravity user configuration capability', () => {
     prepared.dispose()
     clearHookNotices(session.id)
   })
+  it.each([
+    ['commands/review.md', 'COLLIDING_COMMAND'],
+    ['skills/review.md', '---\ndescription: flat skill\n---\nCOLLIDING_SKILL'],
+  ])('a file occupying the name of %s excludes only that component', (component, content) => {
+    const { write, session } = fixture()
+    write('alice/user/skills/review', 'PLAIN_FILE_WITHOUT_EXTENSION')
+    write(`alice/user/${component}`, content)
+    write('alice/user/skills/healthy/SKILL.md', 'HEALTHY_NEIGHBOR')
+    const prepared = prepareAntigravityUserConfiguration(session)
+    expect(() => {
+      prepared.activate()
+      prepared.apply()
+    }).not.toThrow()
+    expect(fs.existsSync(path.join(session.settingsDir, '.agents/skills/healthy/SKILL.md'))).toBe(true)
+    expect(
+      hookNoticeEntries(session.id)
+        .map((entry) => entry.content)
+        .join('\n'),
+    ).toContain('already a file')
+    prepared.dispose()
+    clearHookNotices(session.id)
+  })
   it.each(['[file-path] | [component-name]', '[a] | [b]', 'example: value', '"unclosed', 'text\tvalue', ''])(
     'publishes a working command with tolerant frontmatter on launch and replacement: %j',
     (hint) => {

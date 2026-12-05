@@ -2,8 +2,10 @@
 
 `hook-capabilities.ts` is the execution authority for all three registration paths.
 Native means a connected native callback; Bridge means an observed boundary and
-an authenticated client command relay; unavailable means a once-per-session
-chat notice naming the event, source and reason. An unavailable declaration
+an authenticated client command relay; unavailable declarations of one session
+start are listed in ONE collapsed conversation entry (`hook_summary`: event,
+source and reason per item; `hook-notices.ts`), whose UUID derives from the
+conversation and the set, so switching back and forth never repeats it. An unavailable declaration
 never rejects chat startup or engine switching. This is not a claim that the
 underlying CLI lacks every unavailable event.
 
@@ -28,7 +30,10 @@ Evidence, checked against installed clients on 2026-12-05:
   HookEvent equivalent and is not silently equated with Stop. SessionEnd is not
   a hook callback (its other binary occurrence is authentication analytics).
 - **[B]** Bridge implementation: `antigravity-hooks.ts` (native wire adaptation),
-  `codex-tool-hooks.ts` (MCP boundaries), `proxy-rewriter.ts` (Claude native relay),
+  `codex-tool-hooks.ts` (MCP boundaries), `bridge-lifecycle.ts` (Codex thread start
+  and `turn/completed`: SessionStart with source startup/resume, Stop with
+  stop_hook_active=false; a Stop decision cannot continue the turn and is not
+  applied), `proxy-rewriter.ts` (Claude native relay),
   `session-end.ts` and `../pty/session-core.ts` (real session teardown),
   `bridge-emitter.ts` (the five Bridge events with connected producers). Bridge does not infer
   PreCompact, Notification, SubagentStop or model lifecycle from terminal text.
@@ -42,9 +47,9 @@ Evidence, checked against installed clients on 2026-12-05:
 | Notification           | Native `Notification` [C]        | Unavailable [X,B]                                                  | Unavailable [A,B]                         |
 | UserPromptSubmit       | Native `UserPromptSubmit` [C]    | Unavailable [X,B]                                                  | Native `PreInvocation` [A,B]              |
 | UserPromptExpansion    | Native `UserPromptExpansion` [C] | Unavailable [X,B]                                                  | Unavailable [A,B]                         |
-| SessionStart           | Native `SessionStart` [C]        | Unavailable (CLI `SessionStart`; transport unconnected) [X,B]      | Native `SessionStart` [A,B]               |
+| SessionStart           | Native `SessionStart` [C]        | Bridge (thread started/resumed) [B]                                | Native `SessionStart` [A,B]               |
 | SessionEnd             | Native `SessionEnd` [C]          | Bridge [B]                                                         | Bridge [B]                                |
-| Stop                   | Native `Stop` [C]                | Unavailable [X,B]                                                  | Native `Stop` [A,B]                       |
+| Stop                   | Native `Stop` [C]                | Bridge (`turn/completed`; decision not applied) [B]                | Native `Stop` [A,B]                       |
 | StopFailure            | Native `StopFailure` [C]         | Unavailable [X,B]                                                  | Unavailable [A,B]                         |
 | SubagentStart          | Native `SubagentStart` [C]       | Unavailable (CLI `SubagentStart`; transport unconnected) [X,B]     | Unavailable [A,B]                         |
 | SubagentStop           | Native `SubagentStop` [C]        | Unavailable (CLI `SubagentStop`; transport unconnected) [X,B]      | Unavailable [A,B]                         |

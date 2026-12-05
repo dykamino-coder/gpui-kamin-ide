@@ -59,6 +59,23 @@ function markdown(text: string, source: string): { meta: Metadata; body: string 
 }
 
 function write(file: string, meta: Metadata, body: string): void {
+  // Another component may already occupy a name on this path as a file (a
+  // skill "review" without extension, a command "review"). That is a conflict
+  // of these components, not a storage failure: report it as theirs.
+  for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
+    let stat: fs.Stats | undefined
+    try {
+      stat = fs.statSync(dir)
+    } catch {
+      if (path.dirname(dir) === dir) break
+      continue
+    }
+    if (!stat.isDirectory())
+      throw new Error(`${path.basename(dir)} is already a file in this configuration; ${path.basename(file)} was not created`)
+    break
+  }
+  if (fs.existsSync(file) && fs.statSync(file).isDirectory())
+    throw new Error(`${path.basename(file)} is already a directory in this configuration`)
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
   fs.writeFileSync(file, `---\n${stringify(meta)}---\n${body}`, { mode: 0o600 })
 }

@@ -1730,6 +1730,13 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
       expect(cli.messages).toContainEqual(
         expect.objectContaining({ type: 'session:error', error: launch.ANTIGRAVITY_START_UNFINISHED }),
       )
+      // The refusal promises the receipt: SessionEnd relay keeps the socket
+      // until session:closed, which the finalizer sends after the error.
+      const refusal = cli.messages.findIndex((m: { type?: string }) => m.type === 'session:error')
+      expect(cli.messages[refusal]).toMatchObject({ awaitClosed: true })
+      await vi.waitFor(() =>
+        expect(cli.messages.slice(refusal)).toContainEqual(expect.objectContaining({ type: 'session:closed' })),
+      )
       expect(cli.messages).not.toContainEqual(expect.objectContaining({ error: home.ANTIGRAVITY_SIGN_IN_REQUIRED }))
       expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
         expect.objectContaining({ reason: 'start refusal', trigger: 'start' }),
