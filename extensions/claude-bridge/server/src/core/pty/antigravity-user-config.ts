@@ -71,7 +71,9 @@ function write(file: string, meta: Metadata, body: string): void {
       continue
     }
     if (!stat.isDirectory())
-      throw new Error(`${path.basename(dir)} is already a file in this configuration; ${path.basename(file)} was not created`)
+      throw new Error(
+        `${path.basename(dir)} is already a file in this configuration; ${path.basename(file)} was not created`,
+      )
     break
   }
   if (fs.existsSync(file) && fs.statSync(file).isDirectory())

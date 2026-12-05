@@ -11,8 +11,7 @@ import { matcherAccepts } from './tool-names'
 import type { HookExecutionResult, HookInputPayload } from './types'
 
 export type ObservedLifecycle =
-  | { event: 'SessionStart'; source: 'startup' | 'resume' | 'clear' | 'compact' }
-  | { event: 'Stop' }
+  { event: 'SessionStart'; source: 'startup' | 'resume' | 'clear' | 'compact' } | { event: 'Stop' }
 
 /** A user command must not hold the turn or the start: runs in background,
  * settles once, and reports only a failure (one notice per hook and kind). */

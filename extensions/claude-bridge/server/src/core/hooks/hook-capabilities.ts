@@ -107,8 +107,7 @@ function incompatibility(
   source: HookSource,
 ): string | undefined {
   const capability = hookCapability(engine, event)
-  if (capability.mode === 'unavailable')
-    return 'this engine has no equivalent event'
+  if (capability.mode === 'unavailable') return 'this engine has no equivalent event'
   const clientSource =
     source.kind === 'plugin' || ((source.kind === 'user' || source.kind === 'project') && source.client === true)
   const clientRelay = clientSource || profiles[engine].relay

@@ -46795,7 +46795,7 @@ function handleServerMessage(msg, ctx) {
       }
       if (msg.fatal === false)
         ctx.window.webContents.send("session-restarted", ctx.tabId, { inPlace: true, engineNotice: msg.error });
-      else ctx.terminateSessionWithError(msg.error);
+      else ctx.terminateSessionWithError(msg.error, msg.awaitClosed === true);
       break;
     case "mcp:call":
       ctx.handleMcpCall(msg);
@@ -47273,6 +47273,7 @@ var ConnectionManager = class _ConnectionManager {
   recentMcpCalls = /* @__PURE__ */ new Map();
   mcpSessionId = null;
   mcpTaskOwner;
+  sessionEndProtocol = false;
   commands;
   mcpResults = new McpResultOutbox((frame) => {
     if (this.ws?.readyState !== wrapper_default.OPEN || this.ws.bufferedAmount + Buffer.byteLength(frame) > 4 * 1024 * 1024)
@@ -47950,10 +47951,14 @@ var ConnectionManager = class _ConnectionManager {
     if (this.handoffWait) return;
     this.intentionalDisconnect = true;
     this.cancelReconnect();
-    this.stopHeartbeat();
     if (this.ws?.readyState !== wrapper_default.OPEN) {
       this.submissions.end([], false);
       this.disconnect({ endSession: true });
+      return;
+    }
+    if (!this.sessionEndProtocol) {
+      this.submissions.end([], false);
+      this.disconnect({ endSession: true, linger: false });
       return;
     }
     const finish = (transferable) => {
@@ -47987,7 +47992,7 @@ var ConnectionManager = class _ConnectionManager {
       } catch {
         sent = false;
       }
-      if (sent && opts.linger !== false) {
+      if (sent && this.sessionEndProtocol && opts.linger !== false) {
         const ctx = this.mcpCallCtx();
         const mirror = this.mirror;
         const mirrorHead = this.mirrorHead;
@@ -48606,7 +48611,11 @@ var ConnectionManager = class _ConnectionManager {
       if (msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(msg.transferable);
       return;
     }
-    if (msg.type === "session:closing" || msg.type === "session:closed") return;
+    if (msg.type === "session:closed") {
+      if (!msg.sessionId || msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish();
+      return;
+    }
+    if (msg.type === "session:closing") return;
     if (msg.type === "session:submission") {
       if (!msg.actionRejected) this.submissions.receive(msg);
       msg = { ...msg, retryable: false };
@@ -48634,6 +48643,7 @@ var ConnectionManager = class _ConnectionManager {
       }
       if (msg.revision !== current2.revision || msg.conversationId !== this.conversationId) return;
     }
+    if (msg.type === "session:created") this.sessionEndProtocol = msg.sessionEndProtocol === 1;
     if (msg.type === "session:created" || msg.type === "session:restarted") this.mcpTaskOwner = msg.mcpTaskOwner;
     if (msg.type === "commands:request") {
       this.send({
@@ -48727,7 +48737,7 @@ var ConnectionManager = class _ConnectionManager {
       tabId: this.tabId,
       batcher: this.batcher,
       setState: (s) => this.setState(s),
-      terminateSessionWithError: (error) => this.terminateSessionWithError(error),
+      terminateSessionWithError: (error, awaitClosed) => this.terminateSessionWithError(error, awaitClosed),
       rejectConfiguration: (error) => {
         this.clearEstablishTimer();
         this.cancelReconnect();
@@ -49067,8 +49077,20 @@ var ConnectionManager = class _ConnectionManager {
   /** `session:error` is a fatal lifecycle/protocol failure. Close our socket as
    * a safeguard even when connected to an older server that only sent the
    * frame but forgot to close; the normal close path schedules reattach. */
-  terminateSessionWithError(error) {
+  terminateSessionWithError(error, awaitClosed = false) {
     this.setState({ ...this.state, status: "error", error });
+    if (awaitClosed && this.sessionEndProtocol && this.ws?.readyState === wrapper_default.OPEN) {
+      const ctx = this.mcpCallCtx();
+      waitForSessionClosed(
+        this.ws,
+        (msg, send) => handleHookExecute({ ...ctx, send }, msg),
+        () => {
+        },
+        () => this.scheduleReconnect()
+      );
+      this.ws = null;
+      return;
+    }
     if (this.ws && (this.ws.readyState === wrapper_default.OPEN || this.ws.readyState === wrapper_default.CONNECTING)) {
       this.ws.close(1011, "Session error");
       return;

@@ -14,10 +14,7 @@ const ok = { stdout: '', stderr: '', exitCode: 0, outcome: 'success' as const, d
 const session = { id: 'lifecycle', cwd: '/work', tokenId: 'token' } as unknown as PtySession
 const command = (name: string) => ({ type: 'command' as const, command: name })
 const settings: HookSettings = {
-  SessionStart: [
-    { hooks: [command('any-start')] },
-    { matcher: 'resume', hooks: [command('resume-only')] },
-  ],
+  SessionStart: [{ hooks: [command('any-start')] }, { matcher: 'resume', hooks: [command('resume-only')] }],
   Stop: [{ hooks: [command('on-stop')] }],
 }
 
