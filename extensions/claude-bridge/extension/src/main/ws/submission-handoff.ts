@@ -2,14 +2,14 @@ import type { SubmissionUpdate } from '../../shared/types'
 
 /** Tab-owned outbox survives manual PTY replacement, unlike server receipts. */
 export class SubmissionHandoff {
-  private pending = new Map<string, SubmissionUpdate & { text: string }>()
+  private pending = new Map<string, SubmissionUpdate & { text: string; original?: unknown }>()
   private ready = new Set<string>()
   private inFlight = new Set<string>()
 
   constructor(private emit: (update: SubmissionUpdate) => void) {}
 
-  remember(id: string, text: string): void {
-    if (!this.pending.has(id)) this.pending.set(id, { id, text, state: 'queued' })
+  remember(id: string, text: string, original?: unknown): void {
+    if (!this.pending.has(id)) this.pending.set(id, { id, text, original, state: 'queued' })
   }
 
   receive(update: SubmissionUpdate): void {
@@ -55,7 +55,7 @@ export class SubmissionHandoff {
     for (const item of this.pending.values()) this.emit({ ...item })
   }
 
-  resume(send: (text: string, id: string) => void): void {
+  resume(send: (text: string, id: string, original?: unknown) => void): void {
     for (const id of this.ready) {
       this.ready.delete(id)
       const item = this.pending.get(id)
@@ -63,11 +63,11 @@ export class SubmissionHandoff {
       this.inFlight.add(id)
       item.warning = undefined
       this.emit({ ...item })
-      send(item.text, id)
+      send(item.text, id, item.original)
     }
   }
 
-  action(id: string, action: string, connected: boolean, send: (text: string, id: string) => void): boolean {
+  action(id: string, action: string, connected: boolean, send: (text: string, id: string, original?: unknown) => void): boolean {
     const item = this.pending.get(id)
     if (!item || (!this.ready.has(id) && !item.retryable)) return false
     if (action === 'cancel') {
@@ -81,7 +81,7 @@ export class SubmissionHandoff {
       this.ready.delete(id)
       this.inFlight.add(id)
       this.emit({ ...item })
-      send(item.text, id)
+      send(item.text, id, item.original)
     } else if (action === 'push') {
       item.warning = 'Reconnect this tab before retrying delivery.'
       this.emit({ ...item })

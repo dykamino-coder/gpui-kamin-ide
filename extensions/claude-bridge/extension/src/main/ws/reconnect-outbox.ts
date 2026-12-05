@@ -12,6 +12,7 @@ export const CHANGED_WARNING =
   'Message not delivered: the chat reconnected to another conversation. Your text was returned to the composer.'
 
 export interface HeldMessage {
+  original?: unknown
   id: string
   text: string
   /** The conversation the user wrote to; delivered only into that one. */

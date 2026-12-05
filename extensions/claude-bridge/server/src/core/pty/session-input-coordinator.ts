@@ -477,6 +477,9 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
     finishSubmission(session, state, active, false)
     return
   }
+  // Admission grants the whole clear/paste/Enter transaction. Ctrl+U itself
+  // can redraw an incomplete composer; it must not revoke our own admission.
+  active.ownsComposer = true
   try {
     session.pty.write('\x15')
   } catch {
@@ -545,10 +548,8 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
       })
       active.hardTimer = setTimeout(fireEnter, INPUT_HARD_MAX_MS)
       try {
-        // Autocomplete caused by our paste belongs to this transaction. It may
-        // finish that input, but the driver's authoritative dialog guard still
-        // runs before Enter. Ownership never carries over to another send.
-        active.ownsComposer = true
+        // The driver's authoritative dialog guard still runs before Enter.
+        // Ownership never carries over to another send.
         session.pty.write(`\x1b[200~${body}\x1b[201~`)
       } catch {
         finishSubmission(session, state, active, false)

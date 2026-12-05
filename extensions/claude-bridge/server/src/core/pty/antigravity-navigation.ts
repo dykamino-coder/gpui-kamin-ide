@@ -1,7 +1,8 @@
 import { antigravityInputGrammar } from './antigravity-permission-mode'
 import { TerminalInputScreen, type InputSurface } from './terminal-input-screen'
 
-export type NavigationOutcome = 'applied' | 'new-conversation' | 'unchanged' | 'unconfirmed' | 'busy'
+export type NavigationOutcome =
+  'applied' | 'new-conversation' | 'history-cleared' | 'unchanged' | 'unconfirmed' | 'busy'
 type Request = {
   id: string
   from: string
@@ -151,10 +152,12 @@ export class AntigravityNavigation {
         request.result = { outcome: to === request.from ? 'applied' : 'new-conversation', to }
       } else {
         const deadline = now - request.deliveredAt >= 120_000
-        const quiet =
-          returned && this.screen.current.kind !== 'panel' && drained && !request.root && now - request.quietAt! >= 5000
+        const quiet = returned && this.screen.current.kind !== 'panel' && drained && now - request.quietAt! >= 5000
         if (!deadline && !quiet) return
-        request.result = { outcome: quiet && request.opened ? 'unchanged' : 'unconfirmed', to: request.from }
+        request.result = {
+          outcome: quiet && request.opened ? (request.root ? 'history-cleared' : 'unchanged') : 'unconfirmed',
+          to: request.from,
+        }
       }
     }
     this.finish(request.id, request.result.outcome, request.from, request.result.to, request.opened)

@@ -14,6 +14,14 @@ import type { PreparationControl, PreparationOutcome } from './session-input-coo
 import { submitTextToSession, writeInputToSession } from './session-io'
 import type { PtySession } from './types'
 import { SessionCliControl } from './session-cli-control'
+import { PromptFooter } from './prompt-footer'
+import { antigravityInputGrammar } from './antigravity-permission-mode'
+import redraw from './__fixtures__/antigravity-r29-composer-redraw.json'
+
+vi.mock('./antigravity-catalog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./antigravity-catalog')>()),
+  lastAntigravityModels: () => [{ id: 'gemini-4-neon-low', name: 'Gemini 4 Neon (Low)' }],
+}))
 
 const CLEAR_SETTLE_MS = 50
 const ECHO_QUIET_MS = 80
@@ -69,6 +77,50 @@ afterEach(() => {
 })
 
 describe('PTY input coordinator', () => {
+  it.each(['rewind', 'model', 'permissions'])(
+    'owns the admitted composer before its recorded clear redraw following native %s',
+    async () => {
+      const f = fakePty()
+      f.session.engine = 'antigravity'
+      const footer = new PromptFooter({ grammar: antigravityInputGrammar })
+      footer.resize(104, 30)
+      const flush = async () => {
+        let done = false
+        footer.screen.flush(() => {
+          done = true
+        })
+        await vi.advanceTimersByTimeAsync(10)
+        expect(done).toBe(true)
+      }
+      for (const chunk of redraw.ready) footer.output(chunk)
+      await flush()
+      await vi.advanceTimersByTimeAsync(301)
+      expect(footer.screen.current).toMatchObject({ kind: 'composer', complete: true })
+      expect(footer.wait(0)).toBeUndefined()
+      const control = new SessionCliControl(f.session, undefined, undefined, {
+        promptWait: () => footer.wait(0),
+      })
+      const write = f.session.pty.write.bind(f.session.pty)
+      f.session.pty.write = (data) => {
+        write(data)
+        // R29: Ctrl+U clears the restored/context draft, then the CLI redraws
+        // its composer in multiple synchronized-output frames.
+        if (data === '\x15') footer.output(redraw.redraw)
+      }
+      const delivered = vi.fn()
+      submitCoordinatedText(f.session, 'ordinary message after native command', delivered)
+      await flush()
+      expect(footer.screen.current.complete).toBe(false)
+      expect(footer.wait(0)).toBeDefined()
+      finishSubmission(f, 'ordinary message after native command')
+      vi.advanceTimersByTime(2500)
+      expect(f.pastes()).toEqual(['\x1b[200~ordinary message after native command\x1b[201~'])
+      expect(f.writes.filter((value) => value === '\r')).toHaveLength(1)
+      expect(delivered).toHaveBeenCalledExactlyOnceWith(true)
+      control.close()
+      footer.dispose()
+    },
+  )
   it.each(['claude', 'codex', 'antigravity'] as const)(
     '%s: an idle turn cannot steal an open panel; a returned empty editor releases the next send',
     (engine) => {

@@ -148,7 +148,7 @@ describe('common submission receipts', () => {
       expect(f.frames.at(-1).restore).toEqual(restore)
       expect(f.frames.at(-1).snapshot).not.toBe(true)
       const copied = submissionContext(f.session, 'id')!
-      copied.attachments.pop()
+      copied.attachments!.pop()
       expect(submissionContext(f.session, 'id')).toEqual(context())
     },
   )

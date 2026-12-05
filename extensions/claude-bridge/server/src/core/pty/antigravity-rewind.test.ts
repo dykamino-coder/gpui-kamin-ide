@@ -264,7 +264,7 @@ describe('process-journal navigation lifecycle', () => {
       }
     },
   )
-  it('root exit allows text and retains ownership before its deadline', async () => {
+  it('root exit publishes the cleared-history outcome autonomously without a following message', async () => {
     const finish = vi.fn(),
       progress = vi.fn()
     const nav = new AntigravityNavigation('rewind', vi.fn(), finish, progress)
@@ -276,15 +276,10 @@ describe('process-journal navigation lifecycle', () => {
       nav.rootExited()
       expect(progress).toHaveBeenLastCalledWith('root', true)
       nav.poll('', Date.now() + 10000)
-      expect(finish).not.toHaveBeenCalled()
-      nav.delivered('busy', old)
-      await tick()
-      expect(finish).toHaveBeenCalledWith('busy', 'busy', old, old, true)
-      nav.confirm({ requestId: 'root', from: old, to: next }) // native message sent; no keyboard shadow
-      expect(progress).toHaveBeenLastCalledWith('root', false)
-      nav.poll('')
-      expect(finish).toHaveBeenLastCalledWith('root', 'new-conversation', old, next, true)
+      expect(finish).toHaveBeenCalledExactlyOnceWith('root', 'history-cleared', old, old, true)
       expect(nav.occupied).toBe(false)
+      nav.poll('', Date.now() + 20000)
+      expect(finish).toHaveBeenCalledTimes(1)
     } finally {
       nav.dispose()
     }

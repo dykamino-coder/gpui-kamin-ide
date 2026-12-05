@@ -152,6 +152,7 @@ export interface PtySession {
     stop(): void
     getFilePath(): string | null
     replayAll?(history?: SessionConfig['history']): void
+    historyRewritten?(): void
     /** Follow an inline /resume reported by the CLI's SessionStart hook. */
     adoptResumedTranscript?(conversationId: string): boolean
     /** An engine's projection moved to another conversation's file (agy's /clear). */

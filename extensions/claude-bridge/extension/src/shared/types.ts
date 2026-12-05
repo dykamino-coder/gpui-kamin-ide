@@ -560,7 +560,7 @@ export interface KaminBridgeApi {
   // ─── PTY (per-tab) ────────────────────────────────────
   sendInput(tabId: string, data: string): void
   /** Submit a full user message via server-side paste + quiet-window Enter gate. */
-  submitText(tabId: string, text: string, submissionId?: string): void
+  submitText(tabId: string, text: string, submissionId?: string, original?: { text: string; attachments: Array<{ path: string; name: string; ext: string; dataUri?: string }> }): void
   submissionAction(
     tabId: string,
     id: string,
@@ -1185,6 +1185,7 @@ export interface SubmissionRestore extends SubmissionContext {
 }
 
 export interface SubmissionUpdate {
+  navigation?: import('../../../server/src/shared/navigation').NavigationPanel
   /** Stable rejected-send restoration operation; the host commits it atomically. */
   restore?: SubmissionRestore
   /** Addressed action refusal; never changes the delivery outcome. */
