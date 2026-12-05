@@ -4,13 +4,14 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { antigravityToolLoading, undeclaredBuiltins } from './antigravity-eager-tools'
 import { bridgeToolGate } from './antigravity-tool-gate'
-import { mcpToolsFor } from './host-declaration'
+import { mcpToolsFor, WORKSPACE_SKILLS_TOOL } from './host-declaration'
 import { sessionToolCatalog, type CatalogSource } from './mcp-session-catalog'
 import { MCP_TOOLS } from './mcp-tools-defs'
 import type { PtySession } from './types'
 
 const BUILTINS = MCP_TOOLS.map((tool) => tool.name).filter((name) => !name.startsWith('preview_'))
-const PLAN = ['EnterPlanMode', 'ExitPlanMode']
+// Bridge's own tools that are always loaded up front: plan mode and the skills list.
+const PLAN = ['EnterPlanMode', 'ExitPlanMode', WORKSPACE_SKILLS_TOOL.name]
 const host = { tools: BUILTINS, platform: 'win32', place: 'the user machine' }
 const external = (count: number, size: number, prefix = 'ext') =>
   Array.from({ length: count }, (_, i) => ({
@@ -22,7 +23,7 @@ const source = (registeredTools: ReturnType<typeof external>, declared = host) =
   ({ registeredTools, host: declared, engine: 'antigravity' }) as CatalogSource
 
 describe('antigravityToolLoading', () => {
-  it('loads exactly the declared built-ins and plan tools up front, whatever the catalog', () => {
+  it('loads exactly the declared built-ins and Bridge's own tools up front, whatever the catalog', () => {
     const subsets = [BUILTINS, BUILTINS.filter((name) => !['Bash', 'PowerShell'].includes(name)), ['Read', 'Write']]
     for (const tools of subsets)
       for (const [count, size] of [
