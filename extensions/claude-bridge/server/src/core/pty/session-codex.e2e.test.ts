@@ -1555,6 +1555,11 @@ describe('engine switch inside one chat', () => {
       } finally {
         older.close()
       }
+      // The successful reattach above transferred ownership away from this socket.
+      client.close()
+      client = await Client.open(port)
+      client.send(resume)
+      await client.next((f) => f.type === 'session:created')
       client.send({ type: 'session:end' })
       await client.next((f) => f.type === 'session:exit')
       client.close()
