@@ -1258,13 +1258,13 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(JSON.stringify(saved)).toContain('Client file content')
     expect(JSON.stringify(saved)).toContain('Denied on client')
     expect(JSON.stringify(saved)).toContain('Native tool denied')
-    // Every gateway tool known at launch, the client's too, is marked eager in
-    // mcp_config.json and called by its own name; a native tool is denied.
+    // The client's built-in tools are marked eager in mcp_config.json and called
+    // by their own name, its external tool on demand; a native tool is denied.
     const calls = saved.flatMap((r) => r.message?.content ?? []).filter((b: any) => b.type === 'tool_use')
     expect(calls.map((b: any) => b.name)).toEqual([
       'mcp_bridge_Read',
       'mcp_bridge_Read',
-      'mcp_bridge_ClientLookup',
+      'call_mcp_tool',
       'run_command',
     ])
     const exit = exited(cli.session)
@@ -1779,7 +1779,14 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
       const diagnostic = path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl')
       expect(
         (fs.existsSync(diagnostic) ? rows(diagnostic) : []).filter(
-          (row) => !['status line model', 'status line cost', 'status line shape'].includes(String(row.reason)),
+          (row) =>
+            ![
+              'status line model',
+              'status line cost',
+              'status line shape',
+              'gateway tool loading',
+              'declared tools unknown',
+            ].includes(String(row.reason)),
         ),
       ).toEqual([])
     } finally {

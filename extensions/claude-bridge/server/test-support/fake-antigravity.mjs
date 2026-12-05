@@ -573,6 +573,9 @@ async function turn(text) {
   // This turn's tools: those of servers already loaded when it starts; the
   // first turn starts loading the rest without waiting for them.
   const tools = new Set(declared)
+  // agy 1.5.24 lists the server's other tools by name and lets the model call
+  // them with call_mcp_tool {ServerName, ToolName, Arguments} (probe 06.12).
+  const onDemand = new Set([...listed].filter((name) => !declared.has(name)))
   connect().catch(() => {})
   await hook('PreInvocation', { invocationNum: 1, initialNumSteps: stepIndex, lastUserInput: text })
   // agy's footer during a turn (live 02.12); its prompt's comes back at the end.
@@ -642,7 +645,7 @@ async function turn(text) {
   if (text === 'say-interrupted')
     process.stdout.write('\r\n  ⎿ Interrupted · What should Antigravity CLI do instead?\r\n')
   const wanted = text === 'tool client' ? 'ClientLookup' : text === 'tool write' ? 'Write' : 'Read'
-  if (text.startsWith('tool ') && !tools.has(wanted)) {
+  if (text.startsWith('tool ') && !tools.has(wanted) && !onDemand.has(wanted)) {
     // The model has no declaration for the tool: it answers without calling it.
     respond({ content: `No Bridge MCP tools are available: ${text}` })
   } else if (text.startsWith('tool ') || text === 'native') {
@@ -653,7 +656,13 @@ async function turn(text) {
         : { file_path: text.endsWith('deny') ? 'denied.txt' : 'allowed.txt' }
     // A declared MCP tool is called by its name mcp_<server>_<tool> (agy's
     // format string mcp_%s_%s); run_command is a native tool.
-    const [name, args] = text === 'native' ? ['run_command', { CommandLine: 'ls' }] : [`mcp_bridge_${tool}`, input]
+    const lazy = text !== 'native' && !tools.has(tool)
+    const [name, args] =
+      text === 'native'
+        ? ['run_command', { CommandLine: 'ls' }]
+        : lazy
+          ? ['call_mcp_tool', { ServerName: 'bridge', ToolName: tool, Arguments: input }]
+          : [`mcp_bridge_${tool}`, input]
     // The hook gets the arguments as a JSON object, the transcript JSON-encodes each value.
     const callId = `call-${stepIndex}`
     const permission = await hook('PreToolUse', {
@@ -665,7 +674,7 @@ async function turn(text) {
     if (['auto_approve', 'allow'].includes(permission.decision)) {
       respond({ tool_calls: [{ name, args: encoded }] })
       if (!listed.has(tool)) throw new Error(`Gateway did not list ${tool}`)
-      const result = await rpc('tools/call', { name: tool, arguments: actual })
+      const result = await rpc('tools/call', { name: tool, arguments: lazy ? actual.Arguments : actual })
       const post = await hook('PostToolUse', {
         toolCall: { name, args: actual, id: callId },
         result: result.result,
