@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { InputControls } from './InputControls'
+import { SendButton, sendHint } from './SendButton'
 
 type Node = { type?: unknown; props?: { children?: unknown; [key: string]: unknown } }
 const kids = (node: Node): Node[] => ([] as unknown[]).concat(node.props?.children ?? []).filter(Boolean) as Node[]
@@ -23,4 +24,13 @@ it('offers the clarification inside the permanent controls row, never as an extr
 it('keeps the action visible but inactive until there is a draft to clarify with', () => {
   const button = steerButton(InputControls({ steer: { ready: false, run: vi.fn() } }) as Node)!
   expect(button.props?.disabled).toBe(true)
+})
+
+it('says on the send button that Enter queues while a turn runs', () => {
+  expect(sendHint(false, true)).toBeUndefined()
+  expect(sendHint(true, false)).toBe('Queue for the next turn (Enter)')
+  expect(sendHint(true, true)).toContain('Alt+M')
+  const props = { queueCount: 0, onClick: vi.fn() }
+  expect((SendButton({ ...props, mode: 'send', hint: sendHint(true, true) }) as Node).props?.['data-tooltip']).toContain('Queue for the next turn')
+  expect((SendButton({ ...props, mode: 'stop', hint: sendHint(true, true) }) as Node).props?.['data-tooltip']).toBe('Stop (interrupt)')
 })

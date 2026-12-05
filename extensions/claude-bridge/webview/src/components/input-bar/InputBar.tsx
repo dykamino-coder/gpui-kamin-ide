@@ -14,7 +14,7 @@ import { activeLocalQueue } from '../../signals/queue'
 import { AttachmentsArea } from './AttachmentsArea'
 import { PromptTextarea } from './PromptTextarea'
 import { ResumeNotFoundNotice } from './ResumeNotFoundNotice'
-import { SendButton } from './SendButton'
+import { sendHint, SendButton } from './SendButton'
 import type { SendMode } from './SendButton'
 import { AttachButton } from './AttachButton'
 import { VoiceButton } from './VoiceButton'
@@ -249,9 +249,9 @@ export function InputBar(): JSX.Element {
             onKeyDown={handleKeyDown}
             onPaste={onPaste}
           />
-          {!atSessionLimit && <SendButton mode={sendMode} queueCount={qCount} disabled={sendMode !== 'stop' && currentOperations.length > 0} onClick={() => handleButtonClick()} />}
+          {!atSessionLimit && <SendButton mode={sendMode} hint={sendHint(isBusy, canSteer)} queueCount={qCount} disabled={sendMode !== 'stop' && currentOperations.length > 0} onClick={() => handleButtonClick()} />}
         </div>
-        {!atSessionLimit && <InputControls steer={canSteer ? { ready: hasText, run: () => handleButtonClick(true) } : undefined} />}
+        {!atSessionLimit && <InputControls steer={canSteer ? { ready: hasText && currentOperations.length === 0, run: () => { handleButtonClick(true); textareaRef.current?.focus() } } : undefined} />}
       </div>
       {!atSessionLimit && <UsageLimitsRow />}
       <SlashAutocomplete
