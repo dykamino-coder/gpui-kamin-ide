@@ -46,7 +46,7 @@ export interface ParentDeps {
   builtinDir: string
   userExtDir: string
   /** ws.broadcast — host→renderer fire-and-forget. */
-  broadcast: (channel: string, payload: unknown) => boolean | void
+  broadcast: (channel: string, payload: unknown) => unknown
   /** ws.request — host→renderer request/response. */
   request: <T>(method: string, ...params: unknown[]) => Promise<T>
   fs: HostFs

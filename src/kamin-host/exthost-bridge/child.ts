@@ -23,6 +23,8 @@ import {
   MIRROR_SESSIONS, MIRROR_SESSIONS_ACTIVE, MIRROR_WATCH, MIRROR_WORKSPACE,
 } from "./protocol.js"
 
+const MAX_EARLY_REJECTIONS = 512
+
 export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
   const call = <T,>(method: string, ...params: unknown[]): Promise<T> => endpoint.call<T>(method, ...params)
   const requestRenderer = <T,>(method: string, ...params: unknown[]): Promise<T> =>
@@ -42,7 +44,7 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
   storage.initStorage(seed.dataDir)
 
   // ── Mirror state fed by the parent's MIRROR_* pushes ──
-  let rejectPosts: ((payload: unknown) => void) | undefined
+  const rejections: { handle?: (payload: unknown) => void } = {}
   const earlyRejections: unknown[] = []
   const watchSinks = new Set<(events: readonly WatchEvent[]) => void>()
   let sessionsSnap = seed.sessions.snapshot
@@ -51,8 +53,8 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
   const sessionActiveChange = new Set<(s: KaminSession | null) => void>()
   endpoint.onEvent((channel, payload) => {
     if (channel === HOST_WEBVIEW_REJECTED) {
-      if (rejectPosts) rejectPosts(payload)
-      else if (earlyRejections.length < 512) earlyRejections.push(payload)
+      if (rejections.handle) rejections.handle(payload)
+      else if (earlyRejections.length < MAX_EARLY_REJECTIONS) earlyRejections.push(payload)
     } else if (channel === MIRROR_WORKSPACE) setWorkspaceFolderMirror(payload as string | null)
     else if (channel === MIRROR_WATCH) { for (const fn of watchSinks) fn(payload as WatchEvent[]) }
     else if (channel === MIRROR_SESSIONS) { sessionsSnap = payload as SessionsSnapshot; for (const fn of sessionChange) fn(sessionsSnap) }
@@ -119,12 +121,13 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
     sessionsHost: buildSessionsHost(deps),
   })
 
-  rejectPosts = payload => {
+  const rejectPosts = (payload: unknown): void => {
     const frame = payload as { batch?: { targets?: Record<string, { owner: string; document: string; sequence: number }> }[] }
     for (const group of frame.batch ?? []) for (const [id, target] of Object.entries(group.targets ?? {})) {
       host.webviewMessage(id, { __kaminAck: true, ...target, accepted: false }, target.owner)
     }
   }
+  rejections.handle = rejectPosts
   for (const payload of earlyRejections.splice(0)) rejectPosts(payload)
 
   // Renderer-facing calls the parent routes here: ExtHost methods + Monaco

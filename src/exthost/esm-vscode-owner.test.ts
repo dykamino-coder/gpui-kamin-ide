@@ -1,6 +1,6 @@
 // ESM imports must retain the same extension ownership as CommonJS imports.
-import { it, expect } from "vitest"
 import { spawnSync } from "node:child_process"
+import { it, expect } from "vitest"
 
 it("scopes real ESM vscode imports and disabling one owner preserves the other", () => {
   const script = `

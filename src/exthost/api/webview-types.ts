@@ -1,7 +1,7 @@
 // Shared contracts for the webview registry and its lifecycle owners.
 import type { URI } from "vscode-uri"
 
-export type Broadcast = (channel: string, payload: unknown) => boolean | void
+export type Broadcast = (channel: string, payload: unknown) => unknown
 
 /** `webview.options` slice (d.ts WebviewOptions). */
 export interface WebviewOptions {

@@ -1,7 +1,7 @@
 // A post belongs to one document; only its JavaScript ACK confirms delivery.
 import { randomUUID } from "node:crypto"
+import type { Broadcast } from "./webview-types.js"
 
-type Broadcast = (channel: string, payload: unknown) => boolean | void
 export interface PostTarget { owner: string; document: string; sequence: number }
 interface Post extends PostTarget {
   id: string; msg: unknown; bytes: number; sent: boolean
@@ -10,15 +10,17 @@ interface Post extends PostTarget {
   timer: ReturnType<typeof setTimeout>
 }
 interface Barrier { after: number; run: () => void }
-const MAX_MESSAGE_BYTES = 1024 * 1024
-const MAX_PENDING_BYTES = 16 * MAX_MESSAGE_BYTES
-const MAX_OWNER_BYTES = 4 * MAX_MESSAGE_BYTES
+const MAX_MESSAGE_BYTES = 1_048_576
+const MAX_PENDING_BYTES = 16_777_216
+const MAX_OWNER_BYTES = 4_194_304
+const MAX_FRAME_POSTS = 8
+const MAX_FRAME_BYTES = 12_288
 const MAX_PENDING_POSTS = 512
 const ACK_DEADLINE_MS = 10_000
 
 export class WebviewPostQueue {
-  private pending = new Set<Post>()
-  private barriers = new Map<string, Barrier[]>()
+  private readonly pending = new Set<Post>()
+  private readonly barriers = new Map<string, Barrier[]>()
   private flushTimer: ReturnType<typeof setImmediate> | null = null
   private sequence = 0
   private readonly lifetime = randomUUID()
@@ -86,7 +88,7 @@ export class WebviewPostQueue {
     let bytes = 0
     for (const post of this.pending) {
       if (!this.eligible(post)) continue
-      if (batch.length >= 8 || (batch.length > 0 && bytes + post.bytes > 12 * 1024)) break
+      if (batch.length >= MAX_FRAME_POSTS || (batch.length > 0 && bytes + post.bytes > MAX_FRAME_BYTES)) break
       post.sent = true; batch.push(post); bytes += post.bytes
     }
     if (!batch.length) return
@@ -127,7 +129,8 @@ export class WebviewPostQueue {
   private release(owner: string): void {
     const barriers = this.barriers.get(owner)
     while (barriers?.length) {
-      const barrier = barriers[0]!
+      const barrier = barriers[0]
+      if (!barrier) break
       if ([...this.pending].some(post => post.owner === owner && post.sequence <= barrier.after)) break
       barriers.shift()
       try { barrier.run() }

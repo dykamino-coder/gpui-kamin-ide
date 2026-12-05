@@ -3,10 +3,10 @@
 import { describe, expect, it, vi } from "vitest"
 import { Webviews } from "./webview.js"
 
-type Target = { owner: string; document: string; sequence: number }
+interface Target { owner: string; document: string; sequence: number }
 function harness(autoAck = true) {
   const bc = vi.fn((channel: string, payload: unknown) => {
-    if (autoAck && channel === "kamin:webview:post") queueMicrotask(() => acknowledge(payload))
+    if (autoAck && channel === "kamin:webview:post") queueMicrotask(() => { acknowledge(payload) })
   })
   const wv = new Webviews(bc)
   function acknowledge(payload: unknown) {
@@ -64,7 +64,9 @@ describe("post ordering vs other broadcasts", () => {
     expect(bc).not.toHaveBeenCalledWith("kamin:webview:post", expect.anything())
     await tick()
     expect(settled).toBe(false)
-    acknowledge(bc.mock.calls.find(c => c[0] === "kamin:webview:post")![1])
+    const frame = bc.mock.calls.find(c => c[0] === "kamin:webview:post")
+    if (!frame) throw new Error("post was not emitted")
+    acknowledge(frame[1])
     await expect(p).resolves.toBe(true)
     expect(bc).toHaveBeenCalledWith("kamin:webview:post", expect.anything())
   })

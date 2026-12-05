@@ -51,15 +51,14 @@ describe("INC-2026-0055: пост получает исход даже при о
   })
 
   it("успешное вещание ждёт подтверждения показанного документа", async () => {
-    let wv: Webviews
     const bc: Broadcast = (channel, payload) => {
       if (channel !== "kamin:webview:post") return
       const frame = payload as { batch: { targets: Record<string, { owner: string; document: string; sequence: number }> }[] }
       for (const item of frame.batch) for (const [id, target] of Object.entries(item.targets)) {
-        queueMicrotask(() => wv.deliverMessage(id, { __kaminAck: true, ...target, accepted: true }, target.owner))
+        queueMicrotask(() => { wv.deliverMessage(id, { __kaminAck: true, ...target, accepted: true }, target.owner) })
       }
     }
-    wv = new Webviews(bc)
+    const wv = new Webviews(bc)
     const panel = wv.createPanel("v", "t", 1, {})
     await expect(settledWithin(panel.webview.postMessage({ ok: true }))).resolves.toBe(true)
   })

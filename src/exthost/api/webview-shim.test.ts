@@ -3,6 +3,12 @@ import { runInNewContext } from "node:vm"
 import { expect, it, vi } from "vitest"
 import { Webviews } from "./webview.js"
 
+function required<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error("expected transport item was not emitted")
+  return value
+}
+const message = (body: string): unknown => (JSON.parse(body) as { msg: unknown }).msg
+
 // Execute the production native shim, without CEF or a browser.
 function fixture(loading = false, address = { id: "test", owner: "owner", document: "document" }) {
   const source = readFileSync("crates/shell/src/host/webview_shim.rs", "utf8")
@@ -16,7 +22,7 @@ function fixture(loading = false, address = { id: "test", owner: "owner", docume
   const requests: { body: string; finish: (ok: boolean) => void }[] = []
   const synchronousRequests: string[] = []
   const delivered: unknown[] = []
-  let domReady = () => {}
+  let domReady = () => { /* replaced by the DOM listener when loading */ }
   const window = { __kaminInitialState: { saved: true }, __kaminDocument: 1,
     __kaminTarget: { owner: address.owner, document: address.document },
     dispatchEvent: (event: { data: unknown }) => { delivered.push(event.data) } } as Record<string, unknown>
@@ -32,7 +38,7 @@ function fixture(loading = false, address = { id: "test", owner: "owner", docume
       send(body: string) { if (!this.async) synchronousRequests.push(body) }
     },
     fetch: (_url: string, request: { body: string }) => new Promise(resolve => {
-      if (JSON.parse(request.body).__kaminReady) { resolve({ ok: true }); return }
+      if ((JSON.parse(request.body) as { __kaminReady?: boolean }).__kaminReady) { resolve({ ok: true }); return }
       requests.push({ body: request.body, finish: ok => { resolve({ ok, text: () => Promise.resolve(ok ? "ok" : "rejected") }) } })
     }) })
   const api = (window.acquireVsCodeApi as () => {
@@ -44,18 +50,17 @@ function fixture(loading = false, address = { id: "test", owner: "owner", docume
 
 it("routes an editor button to its extension handler and confirms the reply only after native dispatch", async () => {
   const publications: { channel: string; payload: unknown }[] = []
-  let native: ReturnType<typeof fixture> | undefined
   const host = new Webviews((channel, payload) => {
     publications.push({ channel, payload })
     if (channel === "kamin:webview:post") {
       const groups = (payload as { batch: { ids: string[]; targets: Record<string, object>; msg: unknown }[] }).batch
-      for (const group of groups) for (const id of group.ids) native?.deliver([{ ...group.targets[id], msg: group.msg }])
+      for (const group of groups) for (const id of group.ids) native.deliver([{ ...group.targets[id], msg: group.msg }])
     }
   })
   const panel = host.createPanel("audit-editor", "Editor", 2, {}, "/audit/extension", undefined, "audit.extension")
   panel.webview.html = "<button>reply</button>"
-  const page = publications.find(p => p.channel === "kamin:webview:html")!.payload as { id: string; owner: string; document: string }
-  native = fixture(false, page)
+  const page = required(publications.find(p => p.channel === "kamin:webview:html")).payload as { id: string; owner: string; document: string }
+  const native = fixture(false, page)
   let replied: Promise<boolean> | undefined
   const received: unknown[] = []
   panel.webview.onDidReceiveMessage(msg => {
@@ -63,13 +68,13 @@ it("routes an editor button to its extension handler and confirms the reply only
     replied = panel.webview.postMessage({ reply: msg })
   })
   native.api.postMessage({ button: "clicked" })
-  const request = native.requests[0]!
-  host.deliverMessage(page.id, JSON.parse(request.body).msg, page.owner)
+  const request = required(native.requests[0])
+  host.deliverMessage(page.id, message(request.body), page.owner)
   request.finish(true)
-  await vi.waitFor(() => { expect(native!.delivered).toEqual([{ reply: { button: "clicked" } }]) })
+  await vi.waitFor(() => { expect(native.delivered).toEqual([{ reply: { button: "clicked" } }]) })
   expect(received).toEqual([{ button: "clicked" }])
-  const ack = native.requests[1]!
-  host.deliverMessage(page.id, JSON.parse(ack.body).msg, page.owner)
+  const ack = required(native.requests[1])
+  host.deliverMessage(page.id, message(ack.body), page.owner)
   ack.finish(true)
   expect(await replied).toBe(true)
   host.dispose()
@@ -80,9 +85,9 @@ it("dispatches only envelopes addressed to this document and ACKs after dispatch
   f.deliver([{ owner: "owner", document: "old", sequence: 1, msg: "stale" },
     { owner: "owner", document: "document", sequence: 2, msg: "current" }])
   expect(f.delivered).toEqual(["current"])
-  f.requests[0]!.finish(true)
+  required(f.requests[0]).finish(true)
   await vi.waitFor(() => { expect(f.requests).toHaveLength(2) })
-  expect(f.requests.map(r => JSON.parse(r.body).msg)).toContainEqual({ __kaminAck: true,
+  expect(f.requests.map(r => message(r.body))).toContainEqual({ __kaminAck: true,
     owner: "owner", document: "document", sequence: 2, accepted: true })
 })
 
@@ -90,7 +95,7 @@ it("bounds the pre-DOM queue and refuses overflow rather than silently acknowled
   const f = fixture(true)
   f.deliver(Array.from({ length: 600 }, (_, i) => ({ owner: "owner", document: "document", sequence: i + 1, msg: i })))
   expect(f.delivered).toHaveLength(0)
-  expect(f.requests.some(r => JSON.parse(r.body).msg?.accepted === false)).toBe(true)
+  expect(f.requests.some(r => (message(r.body) as { accepted?: boolean } | undefined)?.accepted === false)).toBe(true)
   f.domReady()
   expect(f.delivered.length).toBeLessThanOrEqual(512)
 })
@@ -99,11 +104,11 @@ it("serializes reverse messages before fetch, so a later request cannot overtake
   const f = fixture()
   f.api.postMessage("A"); f.api.postMessage("B")
   expect(f.requests).toHaveLength(1)
-  expect(JSON.parse(f.requests[0]!.body)).toMatchObject({ transportSequence: 1, msg: "A" })
-  f.requests[0]!.finish(true)
+  expect(JSON.parse(required(f.requests[0]).body)).toMatchObject({ transportSequence: 1, msg: "A" })
+  required(f.requests[0]).finish(true)
   await vi.waitFor(() => { expect(f.requests).toHaveLength(2) })
-  expect(JSON.parse(f.requests[1]!.body)).toMatchObject({ transportSequence: 2, msg: "B" })
-  f.requests[1]!.finish(true)
+  expect(JSON.parse(required(f.requests[1]).body)).toMatchObject({ transportSequence: 2, msg: "B" })
+  required(f.requests[1]).finish(true)
 })
 
 it("updates state immediately, coalesces a burst and delivers its final value after delayed ACK", async () => {

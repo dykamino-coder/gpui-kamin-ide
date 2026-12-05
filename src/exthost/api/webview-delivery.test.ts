@@ -44,7 +44,8 @@ it("isolates controls and cancellation for two owners of the same view id", asyn
   queue.broadcastAfterPosts("html", { id: "view", owner: "project-B" })
   const groups = broadcast.mock.calls.flatMap(([, payload]) =>
     (payload as { batch?: { targets: Record<string, { owner: string; document: string; sequence: number }> }[] }).batch ?? [])
-  const target = groups.map(group => group.targets.view!).find(target => target.owner === "project-B")!
+  const target = groups.map(group => group.targets.view).find(target => target?.owner === "project-B")
+  if (!target) throw new Error("project-B post was not emitted")
   expect(broadcast.mock.calls.filter(([channel]) => channel === "html")).toHaveLength(0)
   queue.acknowledge("view", target, true)
   expect(await newPost).toBe(true)

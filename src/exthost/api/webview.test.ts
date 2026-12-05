@@ -63,7 +63,9 @@ describe("Webviews", () => {
     const bc = vi.fn()
     const wv = new Webviews(bc)
     const panel = wv.createPanel("v", "t", 1, {})
-    const owner = bc.mock.calls.find(([channel]) => channel === "kamin:webview:create")![1].owner
+    const created = bc.mock.calls.find(([channel]) => channel === "kamin:webview:create")
+    if (!created) throw new Error("panel was not created")
+    const { owner } = created[1] as { owner: string }
     const id = FIRST_PANEL_ID
     const seen: unknown[] = []
     panel.webview.onDidReceiveMessage((m) => seen.push(m))

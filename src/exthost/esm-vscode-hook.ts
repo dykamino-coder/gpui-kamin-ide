@@ -33,7 +33,8 @@ export function installEsmVscodeHook(resolveApi: (parent: string) => VscodeApi):
     load(url, context, nextLoad) {
       if (!url.startsWith(VIRTUAL_URL)) return nextLoad(url, context)
       const key = url.slice(VIRTUAL_URL.length)
-      const api = apis.get(key)!
+      const api = apis.get(key)
+      if (!api) throw new Error(`Unknown virtual vscode API: ${key}`)
       const named = Object.keys(api).filter(k => /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k))
         .map(k => `export const ${k} = __a[${JSON.stringify(k)}];`).join("\n")
       const source = `const __a = globalThis[${JSON.stringify(GLOBAL_KEY)}].get(${JSON.stringify(key)});\nexport default __a;\n${named}`
