@@ -44,6 +44,11 @@ export const codexDriver: EngineDriver = {
   navigation: async (session, args, id) => {
     const binding = codexBinding(session)
     if (!binding) return { title: 'Return to a prompt', detail: 'The session is not ready.' }
+    if (!binding.agent.navigationAvailable)
+      return {
+        title: 'Return to a prompt',
+        detail: 'This thread does not support native return. Start a new conversation to use it.',
+      }
     return binding.navigation.run(args, id)
   },
   navigationBusy: (session) => codexBinding(session)?.navigation.blocked ?? false,

@@ -11,6 +11,7 @@ export interface NavigationPanel {
   cancel?: string
   choices?: Array<{ label: string; command: string }>
   restore?: { requestId: string; draft: NavigationDraft; acknowledge: string }
+  restoreGrant?: { requestId: string; draft: NavigationDraft }
 }
 
 export function parseNavigationDraft(value: unknown): NavigationDraft | undefined {
@@ -41,7 +42,6 @@ export function parseNavigationDraft(value: unknown): NavigationDraft | undefine
       path: a.path,
       name: a.name,
       ext: a.ext,
-      ...(a.dataUri ? { dataUri: a.dataUri } : {}),
     })),
   }
 }

@@ -2,12 +2,11 @@
 // strings contain injected context and cannot be used as editable originals.
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash } from 'node:crypto'
+import { parseNavigationDraft } from '../../shared/navigation'
 import type { NavigationDraft, NavigationPanel } from '../../shared/navigation'
 
 export interface NavigationSource {
   draft: NavigationDraft
-  files: Record<string, string>
   turnId?: string
   boundary?: boolean
 }
@@ -30,7 +29,7 @@ export interface NavigationIntent {
 export interface NavigationState {
   sources: Record<string, NavigationSource>
   intent?: NavigationIntent
-  offer?: { requestId: string; draft: NavigationDraft; uncertain: boolean }
+  offer?: { requestId: string; draft: NavigationDraft; uncertain: boolean; claimedBy?: string }
   view?: { panel: NavigationPanel; choices: Record<string, NavigationChoice>; cursors: Record<string, string> }
 }
 
@@ -40,33 +39,42 @@ export function atomicWrite(file: string, content: string): void {
   fs.writeFileSync(temp, content, { mode: 0o600 })
   fs.renameSync(temp, file)
 }
-export function fingerprint(file: string): string {
-  return createHash('sha256').update(fs.readFileSync(file)).digest('hex')
-}
-
 export class NavigationStore {
   state: NavigationState
+  private generation = 0
   constructor(readonly file: string) {
     this.state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { sources: {} }
+    this.generation = (this.state as NavigationState & { generation?: number }).generation ?? 0
+    delete (this.state as NavigationState & { generation?: number }).generation
+    for (let index = 1; index <= this.generation; index++) {
+      const record = JSON.parse(fs.readFileSync(path.join(`${file}.records`, String(index)), 'utf8'))
+      Object.assign(this.state.sources, record.changed)
+      for (const id of record.deleted) delete this.state.sources[id]
+    }
   }
   update(change: (state: NavigationState) => void): void {
-    const next = structuredClone(this.state)
+    // Originals are immutable records. Updating a receipt must not clone and
+    // rewrite every earlier prompt (or every attachment preview).
+    const next = { ...structuredClone({ ...this.state, sources: {} }), sources: { ...this.state.sources } }
     change(next)
-    atomicWrite(this.file, JSON.stringify(next))
+    const generation = this.generation + 1
+    const changed = Object.fromEntries(
+      Object.entries(next.sources).filter(([id, source]) => !this.generation || source !== this.state.sources[id]),
+    )
+    const deleted = Object.keys(this.state.sources).filter((id) => !next.sources[id])
+    // A failed pointer publication leaves an uncommitted record, overwritten
+    // on retry. Neither prompt bodies nor the growing ID set are rewritten.
+    atomicWrite(path.join(`${this.file}.records`, String(generation)), JSON.stringify({ changed, deleted }))
+    atomicWrite(this.file, JSON.stringify({ ...next, sources: {}, generation }))
+    this.generation = generation
     this.state = next
   }
   remember(id: string, draft: NavigationDraft): void {
     if (this.state.sources[id]) return
-    const files: Record<string, string> = {}
-    for (const attachment of draft.attachments) {
-      try {
-        files[attachment.path] = fingerprint(attachment.path)
-      } catch {
-        /* Ineligible until the original is accessible. */
-      }
-    }
     this.update((state) => {
-      state.sources[id] = { draft: structuredClone(draft), files }
+      state.sources[id] = { draft: parseNavigationDraft(draft)! }
+      delete state.offer
+      delete state.view
     })
   }
   accepted(id: string, turnId: string): void {
@@ -75,7 +83,7 @@ export class NavigationStore {
     if (!source || source.turnId) return
     const boundary = !Object.values(this.state.sources).some((item) => item.turnId === turnId)
     this.update((state) => {
-      Object.assign(state.sources[id]!, { turnId, boundary })
+      state.sources[id] = { ...source, turnId, boundary }
     })
   }
   source(turnId: string): [string, NavigationSource] | undefined {

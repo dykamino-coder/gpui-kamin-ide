@@ -1,9 +1,10 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import type { NavigationPanel as Panel } from '../../../shared/navigation'
 import { useBridge } from '../../hooks/useBridge'
 import { activeTabId } from '../../signals/tabs'
 import { restoreOwnedDraft } from '../../lib/draft-owner'
 import { sendMessageToTab } from '../../lib/send-message'
+import { claimNavigationDraft } from '../../lib/navigation-grant'
 import { Button } from '../ui/Button'
 
 export function NavigationPanel({ panel }: { panel: Panel }) {
@@ -11,6 +12,16 @@ export function NavigationPanel({ panel }: { panel: Panel }) {
   const [restoring, setRestoring] = useState(false)
   const [notice, setNotice] = useState('')
   const tabId = activeTabId.value
+  const group = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!tabId || activeTabId.peek() !== tabId || !(panel.choices?.length || panel.cancel)) return
+    const root = group.current
+    root?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
+    return () => {
+      if (activeTabId.peek() === tabId && (!document.activeElement || document.activeElement === document.body || root?.contains(document.activeElement)))
+        document.getElementById('prompt-input')?.focus()
+    }
+  }, [tabId, panel.id, panel.choices?.[0]?.command, panel.cancel])
   const send = (command: string) => {
     if (tabId && activeTabId.peek() === tabId) sendMessageToTab(bridge, tabId, command)
   }
@@ -19,7 +30,13 @@ export function NavigationPanel({ panel }: { panel: Panel }) {
     if (!tabId || activeTabId.peek() !== tabId || !offer || restoring) return
     setRestoring(true)
     try {
-      if (await restoreOwnedDraft(tabId, offer.draft, offer.requestId)) {
+      const grant = await claimNavigationDraft(bridge, tabId, offer.requestId)
+      if (!grant || grant.requestId !== offer.requestId) {
+        setNotice('This restoration offer expired or belongs to another window.')
+        setRestoring(false)
+        return
+      }
+      if (await restoreOwnedDraft(tabId, grant.draft, grant.requestId)) {
         sendMessageToTab(bridge, tabId, offer.acknowledge)
         setNotice('Original text and attachments restored. Edit them before sending.')
         return
@@ -32,6 +49,7 @@ export function NavigationPanel({ panel }: { panel: Panel }) {
   }
   return (
     <div
+      ref={group}
       role="group"
       aria-label={panel.title}
       onKeyDown={(event) => {

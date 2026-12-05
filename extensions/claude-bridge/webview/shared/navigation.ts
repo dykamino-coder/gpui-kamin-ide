@@ -8,4 +8,5 @@ export interface NavigationPanel {
   cancel?: string
   choices?: Array<{ label: string; command: string }>
   restore?: { requestId: string; draft: WorkspaceDraft; acknowledge: string }
+  restoreGrant?: { requestId: string; draft: WorkspaceDraft }
 }

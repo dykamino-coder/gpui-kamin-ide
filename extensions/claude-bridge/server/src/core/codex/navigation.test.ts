@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CodexNavigation } from './navigation'
-import { NavigationStore, fingerprint } from './navigation-store'
+import { NavigationStore } from './navigation-store'
 import { JsonRpcError } from './jsonrpc'
 import type { HistoryPage, HistoryTurn } from './codex-session'
 
@@ -91,36 +91,86 @@ describe('native turn navigation', () => {
         }
   })
 
-  it.each(['busy', 'changed head', 'changed first item', 'changed attachment'])(
-    'refuses %s before any mutation',
-    async (reason) => {
-      const f = fixture()
-      const attachment = path.join(f.home, 'original.txt')
-      if (reason === 'changed attachment') {
-        fs.writeFileSync(attachment, 'before')
-        f.store.update((state) => {
-          state.sources['s3-0']!.draft = {
-            text: 'file',
-            attachments: [{ path: attachment, name: 'original.txt', ext: 'txt' }],
-          }
-          state.sources['s3-0']!.files = { [attachment]: fingerprint(attachment) }
-        })
-      }
-      const command = await f.choose(0)
-      if (reason === 'busy') f.hooks.busy.mockReturnValue(true)
-      if (reason === 'changed head') f.setTurns([{ id: 'new', status: 'completed' }])
-      if (reason === 'changed first item')
-        f.api.historyTurn.mockResolvedValue({
-          id: 't3',
-          items: [{ type: 'userMessage', id: 'foreign', clientId: 's3-0' }],
-        })
-      if (reason === 'changed attachment') fs.writeFileSync(attachment, 'after')
-      await f.navigation.run(command, 'operation')
-      expect(f.api.revert).not.toHaveBeenCalled()
-      expect(f.hooks.apply).not.toHaveBeenCalled()
-      expect(f.navigation.blocked).toBe(false)
+  it.each(['busy', 'changed head', 'changed first item'])('refuses %s before any mutation', async (reason) => {
+    const f = fixture()
+    const command = await f.choose(0)
+    if (reason === 'busy') f.hooks.busy.mockReturnValue(true)
+    if (reason === 'changed head') f.setTurns([{ id: 'new', status: 'completed' }])
+    if (reason === 'changed first item')
+      f.api.historyTurn.mockResolvedValue({
+        id: 't3',
+        items: [{ type: 'userMessage', id: 'foreign', clientId: 's3-0' }],
+      })
+    await f.navigation.run(command, 'operation')
+    expect(f.api.revert).not.toHaveBeenCalled()
+    expect(f.hooks.apply).not.toHaveBeenCalled()
+    expect(f.navigation.blocked).toBe(false)
+  })
+
+  it('preserves immutable client attachment references without reading client paths on the server', async () => {
+    const f = fixture(1, 0)
+    const draft = {
+      text: 'client attachment',
+      attachments: [{ path: '/client-only/bridge-upload/payload/file.png', name: 'file.png', ext: 'png' }],
+    }
+    f.store.update((state) => {
+      state.sources['s0-0'] = { ...state.sources['s0-0']!, draft }
+    })
+    const read = vi.spyOn(fs, 'readFileSync')
+    const command = await f.choose(0)
+    expect((await f.navigation.run(command, 'return')).restore?.draft).toEqual(draft)
+    expect(read.mock.calls.some(([file]) => String(file).startsWith('/client-only/'))).toBe(false)
+  })
+
+  it.each(['restore', 'keep', 'send other'])(
+    'closes a restoration offer once across windows and restart (%s)',
+    async (outcome) => {
+      const f = fixture(2, 0)
+      await f.navigation.run(await f.choose(0), 'operation')
+      const a = f.open()
+      expect((await a.run('claim operation window-a', 'claim-a')).restoreGrant?.draft.text).toContain('original 1-0')
+      expect((await f.open().run('claim operation window-b', 'claim-b')).restoreGrant).toBeUndefined()
+      if (outcome === 'restore') await a.run('acknowledge operation', 'ack')
+      if (outcome === 'keep') await a.run('dismiss operation', 'keep')
+      if (outcome === 'send other') a.store.remember('other', { text: 'my new text', attachments: [] })
+      expect(f.open().offer()).toBeUndefined()
+      expect((await f.open().run('claim operation window-a', 'stale')).restoreGrant).toBeUndefined()
     },
   )
+
+  it('lets the user explicitly accept observed history after a foreign head without repeating a lost RPC', async () => {
+    const f = fixture()
+    const command = await f.choose(0)
+    f.api.revert.mockImplementation(async () => {
+      f.setTurns([{ id: 'foreign' }])
+      throw new Error('lost')
+    })
+    await f.navigation.run(command, 'operation')
+    const restored = f.open()
+    const unknown = await restored.run('', 'reconcile')
+    expect(unknown.choices?.[0]?.command).toBe('/rewind accept-history operation')
+    await restored.run('accept-history foreign', 'stale')
+    expect(restored.blocked).toBe(true)
+    expect((await restored.run('accept-history operation', 'accept')).detail).toContain(
+      'Actual engine history accepted',
+    )
+    expect(f.open().blocked).toBe(false)
+    expect(f.api.revert).toHaveBeenCalledTimes(1)
+    expect(f.hooks.apply).not.toHaveBeenCalled()
+  })
+
+  it('writes originals incrementally instead of rewriting all earlier prompt bodies', () => {
+    const f = fixture(0)
+    const write = vi.spyOn(fs, 'writeFileSync')
+    for (let index = 0; index < 40; index++) {
+      f.store.remember(`source-${index}`, { text: 'x'.repeat(10000), attachments: [] })
+      f.store.accepted(`source-${index}`, `turn-${index}`)
+    }
+    const bytes = write.mock.calls.reduce((sum, [, data]) => sum + Buffer.byteLength(String(data)), 0)
+    expect(bytes).toBeLessThan(1000000)
+    expect(Object.keys(f.open().store.state.sources)).toHaveLength(40)
+    expect(f.open().store.source('turn-0')?.[1].draft.text).toHaveLength(10000)
+  })
 
   it('does not infer an editable original from native text or a steered message', async () => {
     const f = fixture(1)

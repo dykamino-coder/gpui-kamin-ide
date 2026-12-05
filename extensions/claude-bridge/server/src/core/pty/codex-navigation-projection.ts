@@ -7,6 +7,8 @@ import { lastUuidIn, UnifiedLog } from '../conversation/unified-log'
 import { serialized } from '../conversation/continuation'
 import { forgetDigest } from '../engine/transcript-digest'
 import { holdConversationSync, scheduleConversationSync } from './conversation-sync'
+import { buildHandoff } from '../engine/handoff'
+import type { JsonlEntry } from '../../shared/jsonl-types'
 
 interface Row {
   uuid?: string
@@ -25,8 +27,8 @@ const accounting = (row: Row) => row.type === 'system' && ['api_usage', 'api_cos
 const encode = (items: Array<{ line: string }>) => items.map((row) => `${row.line}\n`).join('')
 
 /** The mutation's prepared projection survives a crash between the RPC and
- * local publication. Native sources of previous segments are invalidated:
- * their discarded suffix must never return through an engine switch. */
+ * local publication. Only segments touched by the common chronological cut
+ * lose their native continuation; unrelated prefixes keep their identity. */
 export class CodexNavigationProjection {
   private readonly prepared: string
   constructor(
@@ -62,17 +64,39 @@ export class CodexNavigationProjection {
     const prefix = encode([...native.slice(0, cut), ...native.slice(cut).filter((row) => accounting(row.entry))])
     const ref = this.session.conversation
     let unified: string | undefined
+    let boundary: number | undefined
+    let affected: number[] = []
     if (ref) {
       const log = rows(unifiedLogPath(ref))
       const at = log.findIndex((row) => row.entry.uuid === native[cut]!.entry.uuid)
       if (at < 0) throw new Error('The conversation log has not reached this turn. History was not changed.')
-      const nativeIds = new Set(native.map((row) => row.entry.uuid).filter(Boolean))
+      boundary = Buffer.byteLength(encode(log.slice(0, at)))
+      const manifest = loadManifest(ref.dir)
+      if (!manifest) throw new Error('Conversation manifest is missing')
+      const sources = manifest.segments.map((segment) =>
+        segment.pump.file && fs.existsSync(segment.pump.file) ? rows(segment.pump.file) : [],
+      )
+      const nativeIds = new Set([...native, ...sources.flat()].map((row) => row.entry.uuid).filter(Boolean))
+      const removed = new Set(
+        log
+          .slice(at)
+          .filter((row) => !accounting(row.entry) && nativeIds.has(row.entry.uuid))
+          .map((row) => row.entry.uuid),
+      )
+      affected = manifest.segments.flatMap((segment, index) =>
+        (segment.logStart ?? 0) >= boundary! ||
+        (segment.syncedTo ?? 0) > boundary! ||
+        (segment.nativeDelivery?.to ?? 0) > boundary! ||
+        sources[index]!.some((row) => removed.has(row.entry.uuid))
+          ? [index]
+          : [],
+      )
       unified = encode([
         ...log.slice(0, at),
         ...log.slice(at).filter((row) => accounting(row.entry) || !nativeIds.has(row.entry.uuid)),
       ])
     }
-    atomicWrite(this.prepared, JSON.stringify({ prefix, unified }))
+    atomicWrite(this.prepared, JSON.stringify({ prefix, unified, boundary, affected }))
     return [
       ...new Set(
         native
@@ -84,7 +108,12 @@ export class CodexNavigationProjection {
   }
 
   apply(): void {
-    const projection = JSON.parse(fs.readFileSync(this.prepared, 'utf8')) as { prefix: string; unified?: string }
+    const projection = JSON.parse(fs.readFileSync(this.prepared, 'utf8')) as {
+      prefix: string
+      unified?: string
+      boundary?: number
+      affected: number[]
+    }
     atomicWrite(this.native, projection.prefix)
     forgetDigest(this.native)
     const ref = this.session.conversation
@@ -101,7 +130,24 @@ export class CodexNavigationProjection {
       active.syncedTo = Buffer.byteLength(projection.unified)
       active.pendingContext = null
       active.nativeDelivery = null
-      for (const segment of manifest.segments) {
+      // Reverting the first native turn also removes its one-shot fallback
+      // context. Re-deliver the retained conversation before the next prompt.
+      if (!rows(this.native).some((row) => row.entry.type === 'user')) {
+        active.pendingContext =
+          buildHandoff(
+            rows(log).map((row) => row.entry as JsonlEntry),
+            {
+              conversationId: ref.id,
+              engine: active.engine,
+              model: active.model,
+              target: active.engine,
+              engines: manifest.segments.map((segment) => segment.engine),
+            },
+          )?.text ?? null
+        active.contextBytes = Buffer.byteLength(active.pendingContext ?? '')
+      }
+      for (const index of projection.affected) {
+        const segment = manifest.segments[index]!
         if (segment === active) continue
         segment.nativeId = null
         segment.syncedTo = 0

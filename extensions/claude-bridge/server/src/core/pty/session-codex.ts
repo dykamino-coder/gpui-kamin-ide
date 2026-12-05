@@ -898,7 +898,7 @@ export class CodexSessionBinding {
       if (this.navigation.blocked) throw new Error('History navigation is unconfirmed. Open /rewind before sending.')
       if (submissionId) {
         const original = submissionOriginal(this.session, submissionId)
-        if (original) this.navigation.store.remember(submissionId, original)
+        this.navigation.store.remember(submissionId, original ?? { text: userText, attachments: [] })
       }
       // Queued behind an app-server restart, then sent to the resumed thread.
       if (this.recovering) await this.recovering

@@ -5,11 +5,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { activeTabId } from '../../signals/tabs'
 import { restoreOwnedDraft } from '../../lib/draft-owner'
 import { sendMessageToTab } from '../../lib/send-message'
+import { claimNavigationDraft } from '../../lib/navigation-grant'
 import { NavigationPanel } from './NavigationPanel'
 import type { NavigationPanel as Panel } from '../../../shared/navigation'
 
 vi.mock('../../lib/draft-owner', () => ({ restoreOwnedDraft: vi.fn() }))
 vi.mock('../../lib/send-message', () => ({ sendMessageToTab: vi.fn() }))
+vi.mock('../../lib/navigation-grant', () => ({ claimNavigationDraft: vi.fn() }))
 
 let root: HTMLDivElement
 const draft = {
@@ -30,6 +32,7 @@ beforeEach(() => {
   document.body.append(root)
   activeTabId.value = 'owner'
   window.kaminBridge = {} as Window['kaminBridge']
+  vi.mocked(claimNavigationDraft).mockResolvedValue({ requestId: 'operation', draft })
 })
 afterEach(() => {
   act(() => render(null, root))
@@ -54,11 +57,24 @@ it.each([false, 'failure'])('does not acknowledge a changed or unsaved draft (%s
   else vi.mocked(restoreOwnedDraft).mockRejectedValue(new Error('disk full'))
   await act(async () => root.querySelector('button')!.click())
   expect(sendMessageToTab).not.toHaveBeenCalled()
-  expect(root.querySelector('button')!.disabled).toBe(false)
+  await vi.waitFor(() => expect(root.querySelector('button')!.disabled).toBe(false))
   expect(root.querySelector('[role=status]')).not.toBeNull()
 })
 
+it('a stale card cannot change input before the server grants the current offer', async () => {
+  mount(offer)
+  vi.mocked(claimNavigationDraft).mockResolvedValue(undefined)
+  await act(async () => root.querySelector('button')!.click())
+  expect(claimNavigationDraft).toHaveBeenCalledExactlyOnceWith(window.kaminBridge, 'owner', 'operation')
+  expect(restoreOwnedDraft).not.toHaveBeenCalled()
+  expect(sendMessageToTab).not.toHaveBeenCalled()
+})
+
 it('navigates choices with arrows and cancels the durable picker with Escape without restoring input', () => {
+  const input = document.createElement('textarea')
+  input.id = 'prompt-input'
+  document.body.append(input)
+  input.focus()
   mount({
     title: 'Choose',
     detail: 'Boundary',
@@ -69,7 +85,7 @@ it('navigates choices with arrows and cancels the durable picker with Escape wit
     cancel: '/rewind cancel picker',
   })
   const buttons = root.querySelectorAll('button')
-  buttons[0]!.focus()
+  expect(document.activeElement).toBe(buttons[0])
   act(() => { buttons[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })) })
   expect(document.activeElement).toBe(buttons[1])
   act(() => buttons[1]!.click())
@@ -77,4 +93,7 @@ it('navigates choices with arrows and cancels the durable picker with Escape wit
   act(() => { buttons[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
   expect(sendMessageToTab).toHaveBeenLastCalledWith(window.kaminBridge, 'owner', '/rewind cancel picker')
   expect(restoreOwnedDraft).not.toHaveBeenCalled()
+  act(() => render(null, root))
+  expect(document.activeElement).toBe(input)
+  input.remove()
 })

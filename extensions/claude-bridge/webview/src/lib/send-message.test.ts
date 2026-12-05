@@ -37,6 +37,16 @@ beforeEach(() => {
 })
 
 describe('sendMessageToTab', () => {
+  it('does not duplicate attachment previews in the wire original', () => {
+    const bridge = fakeBridge()
+    rememberOriginal('tab-1', 'wire', { text: 'original', attachments: [
+      { path: '/immutable/payload', name: 'image.png', ext: 'png', dataUri: 'data:image/png;base64,' + 'A'.repeat(100_000) },
+    ] })
+    sendMessageToTab(bridge, 'tab-1', 'wire')
+    const original = vi.mocked(bridge.submitText).mock.calls[0][3]
+    expect(JSON.stringify(original).length).toBeLessThan(200)
+    expect(original).toEqual({ text: 'original', attachments: [{ path: '/immutable/payload', name: 'image.png', ext: 'png' }] })
+  })
   it('preserves the original input and attachments independently of augmented model input', () => {
     const bridge = fakeBridge()
     const draft = { text: '  original\n────\n(current)', attachments: [{ path: '/saved/image.png', name: 'image.png', ext: 'png' }] }
@@ -47,7 +57,7 @@ describe('sendMessageToTab', () => {
     sendMessageToTab(bridge, 'tab-1', augmented)
     expect(bridge.submitText).toHaveBeenCalledWith('tab-1', augmented, expect.any(String), original)
     sendMessageToTab(bridge, 'tab-1', 'next')
-    expect(bridge.submitText).toHaveBeenLastCalledWith('tab-1', 'next', expect.any(String), { text: 'next', attachments: [] })
+    expect(bridge.submitText).toHaveBeenLastCalledWith('tab-1', 'next', expect.any(String), undefined)
   })
   it.each([false, true])('keeps the submission identity when immediate clarification is %s', (steer) => {
     const bridge = fakeBridge()
@@ -76,7 +86,7 @@ describe('sendMessageToTab', () => {
 
     expect(bridge.sendInput).not.toHaveBeenCalled()
     expect(bridge.submitText).toHaveBeenCalledTimes(1)
-    expect(bridge.submitText).toHaveBeenCalledWith('tab-1', 'hello', expect.any(String), { text: 'hello', attachments: [] })
+    expect(bridge.submitText).toHaveBeenCalledWith('tab-1', 'hello', expect.any(String), undefined)
     expect(mocked.tabPromptReady.value.get('tab-1')).toBe(false)
   })
 
@@ -84,7 +94,7 @@ describe('sendMessageToTab', () => {
     vscodeApi.onHostMessage = () => () => {}
     const bridge = fakeBridge()
     sendMessageToTab(bridge, 'tab-1', 'survives browser close')
-    expect(bridge.submitText).toHaveBeenCalledWith('tab-1', 'survives browser close', expect.any(String), { text: 'survives browser close', attachments: [] })
+    expect(bridge.submitText).toHaveBeenCalledWith('tab-1', 'survives browser close', expect.any(String), undefined)
     expect(mocked.enqueueLocal).not.toHaveBeenCalled()
     delete vscodeApi.onHostMessage
   })

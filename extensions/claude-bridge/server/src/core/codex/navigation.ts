@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { HistoryPage, HistoryTurn } from './codex-session'
 import { JsonRpcError } from './jsonrpc'
-import { NavigationStore, fingerprint, type NavigationChoice } from './navigation-store'
+import { NavigationStore, type NavigationChoice } from './navigation-store'
 import type { NavigationPanel } from '../../shared/navigation'
 
 interface HistoryApi {
@@ -55,6 +55,7 @@ export class CodexNavigation {
         draft: offer.draft,
         acknowledge: `/rewind acknowledge ${offer.requestId}`,
       },
+      choices: [{ label: 'Keep my current draft', command: `/rewind dismiss ${offer.requestId}` }],
     }
   }
 
@@ -79,8 +80,33 @@ export class CodexNavigation {
   }
 
   private async execute(args: string, requestId: string): Promise<NavigationPanel> {
-    if (this.store.state.intent) return await this.reconcile()
-    const [action, token = ''] = args.trim().split(/\s+/)
+    const [action, token = '', owner = ''] = args.trim().split(/\s+/)
+    if (this.store.state.intent) {
+      if (action === 'accept-history' && token === this.store.state.intent.requestId) {
+        this.store.update((state) => {
+          delete state.intent
+        })
+        this.choices.clear()
+        this.cursors.clear()
+        return panel('Actual engine history accepted. No return is claimed. Sending is available again.')
+      }
+      return await this.reconcile()
+    }
+    if (action === 'claim') {
+      const offer = this.store.state.offer
+      if (!owner || offer?.requestId !== token || (offer.claimedBy && offer.claimedBy !== owner))
+        return panel('This restoration offer expired or belongs to another window.')
+      this.store.update((state) => {
+        state.offer!.claimedBy = owner
+      })
+      return { ...panel('Original reserved for this window.'), restoreGrant: { requestId: token, draft: offer.draft } }
+    }
+    if (action === 'dismiss' && this.store.state.offer?.requestId === token) {
+      this.store.update((state) => {
+        delete state.offer
+      })
+      return panel('Current draft kept. Restoration offer closed.')
+    }
     if (action === 'acknowledge') {
       if (this.store.state.offer?.requestId === token) {
         this.store.update((state) => {
@@ -175,14 +201,6 @@ export class CodexNavigation {
       )
         return panel('History changed. Open /rewind again to choose a current boundary.')
       const draft = source![1].draft
-      for (const attachment of draft.attachments) {
-        try {
-          if (!source![1].files[attachment.path] || fingerprint(attachment.path) !== source![1].files[attachment.path])
-            throw new Error('Changed original')
-        } catch {
-          return panel(`Attachment is no longer accessible or changed: ${attachment.name}. History was not changed.`)
-        }
-      }
       const discardedTurns = this.hooks.prepare(choice.turnId)
       const ids = Object.entries(this.store.state.sources)
       // The transcript supplies the actual suffix, independent of insertion or
@@ -231,9 +249,17 @@ export class CodexNavigation {
           'The RPC response was lost; current history is unchanged. No return is claimed. Sending is available again.',
         )
       }
-      return panel(
-        'The RPC response was lost and history differs from both recorded boundaries. Navigation remains unconfirmed; no mutation was repeated.',
-      )
+      return {
+        ...panel(
+          'The RPC response was lost and history differs from both recorded boundaries. No mutation was repeated. You can explicitly accept the actual history to release sending.',
+        ),
+        choices: [
+          {
+            label: 'Accept actual history without claiming a return',
+            command: `/rewind accept-history ${intent.requestId}`,
+          },
+        ],
+      }
     } finally {
       release()
     }

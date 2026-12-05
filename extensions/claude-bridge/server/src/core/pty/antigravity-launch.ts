@@ -298,6 +298,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   let identityPublicationPending = false
   const identity = new AntigravityConversationIdentity()
   const rewindLog = new AntigravityRewindLog(cliDebugLogPath(settingsDir))
+  // Clearing history completes before the CLI lazily creates its next UUID.
+  // Keep only the process-bound provenance observation, not a delivery receipt.
+  let clearedRewind: string | undefined
   const resumeLog = new AntigravityRewindLog(cliDebugLogPath(settingsDir))
   const inputScreen = new TerminalInputScreen(antigravityInputGrammar)
   const progress = (id: string, allowText: boolean) => {
@@ -305,10 +308,18 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   }
   const rewind = new AntigravityNavigation(
     'rewind',
-    (id, from) => rewindLog.arm(from, id),
+    (id, from) => {
+      clearedRewind = undefined
+      rewindLog.arm(from, id)
+    },
     (id, outcome, from, to) => {
       if (!session) return
-      if (outcome === 'new-conversation' || outcome === 'applied' || outcome === 'unchanged')
+      if (
+        outcome === 'new-conversation' ||
+        outcome === 'applied' ||
+        outcome === 'unchanged' ||
+        outcome === 'history-cleared'
+      )
         latchTerminalCommandOutcome(session, id, { committed: true })
       if (outcome === 'new-conversation') adopt({ conversationId: to })
       if (outcome === 'unconfirmed' || outcome === 'busy')
@@ -319,7 +330,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
           id,
         )
       else settleTerminalCommand(session, 'rewind', from, Date.now(), id)
-      rewindLog.cancel(id)
+      if (outcome === 'history-cleared') clearedRewind = id
+      else rewindLog.cancel(id)
     },
     progress,
     inputScreen,
@@ -1289,7 +1301,13 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       try {
         drain(true)
         const fork = rewindLog.poll()
-        if (fork) rewind.confirm(fork)
+        if (fork) {
+          if (fork.requestId === clearedRewind) {
+            adopt({ conversationId: fork.to })
+            rewindLog.cancel(fork.requestId)
+            clearedRewind = undefined
+          } else rewind.confirm(fork)
+        }
         if (rewindLog.rootExited) rewind.rootExited()
         const resumed = resumeLog.poll()
         if (resumed) resume.confirm(resumed)

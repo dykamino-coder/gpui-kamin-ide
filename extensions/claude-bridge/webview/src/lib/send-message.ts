@@ -9,7 +9,7 @@ import type { WorkspaceDraft } from '../../shared/workspace-draft'
 
 const originals = new Map<string, { message: string; draft: WorkspaceDraft }>()
 export function rememberOriginal(tabId: string, message: string, draft: WorkspaceDraft): void {
-  originals.set(tabId, { message, draft: structuredClone(draft) })
+  originals.set(tabId, { message, draft: { text: draft.text, attachments: draft.attachments.map(({ path, name, ext }) => ({ path, name, ext })) } })
 }
 
 /** Ship `message` to `tabId`'s PTY.
@@ -18,7 +18,7 @@ export function rememberOriginal(tabId: string, message: string, draft: Workspac
  *  webview sends one semantic frame so maintenance cannot occupy the prompt
  *  between separate clear and submit frames. `promptReady` still flips
  *  optimistically so Send becomes Stop without waiting for the server. */
-export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message: string, steer = false): void {
+export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message: string, steer = false): string {
   // Every prompt needs an identity, including before capabilities arrive: a
   // local refusal must remove exactly its optimistic row. Native CLI delivery
   // already reports receipts/fallback with this same ID.
@@ -33,6 +33,9 @@ export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message:
 
   const original = originals.get(tabId)
   originals.delete(tabId)
-  bridge.submitText(tabId, message, submissionId, original?.message === message ? original.draft : { text: message, attachments: [] })
+  const draft = original?.message === message ? original.draft : undefined
+  bridge.submitText(tabId, message, submissionId,
+    draft && (draft.text !== message || draft.attachments.length) ? draft : undefined)
   if (steer) bridge.submissionAction(tabId, submissionId, 'steer')
+  return submissionId
 }

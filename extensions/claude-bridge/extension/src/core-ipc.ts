@@ -8,6 +8,7 @@ import * as vscode from "vscode"
 import { humanWindow } from './human-window'
 import fs from "fs"
 import path from "path"
+import { randomUUID } from 'node:crypto'
 import { saveAttachment } from './attachments'
 import { transcribeAudio } from './transcription'
 import type { IpcMainInvokeEvent } from "@kaminide/host-compat"
@@ -90,11 +91,12 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
       const p = uri.fsPath
       const ext = path.extname(p).replace(/^\./, "").toLowerCase()
       const isImage = IMG_EXT.includes(ext)
-      let base64 = "", mimeType = ""
-      if (isImage) {
-        try { base64 = (await fs.promises.readFile(p)).toString("base64"); mimeType = MIME[`.${ext}`] ?? "application/octet-stream" } catch { /* unreadable — still attach by path */ }
-      }
-      out.push({ path: p, name: path.basename(p), ext, base64, mimeType, isImage })
+      // Capture once where the original lives; sends only carry this reference.
+      const encoded = (await fs.promises.readFile(p)).toString('base64')
+      const saved = await saveAttachment(encoded, path.basename(p), undefined, randomUUID())
+      const base64 = isImage ? encoded : ''
+      const mimeType = isImage ? MIME[`.${ext}`] ?? 'application/octet-stream' : ''
+      out.push({ path: saved, name: path.basename(p), ext, base64, mimeType, isImage })
     }
     return out
   }

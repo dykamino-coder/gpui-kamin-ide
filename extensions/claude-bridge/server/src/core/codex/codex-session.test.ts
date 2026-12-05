@@ -34,6 +34,19 @@ async function started(
 }
 
 describe('CodexAgentSession', () => {
+  it.each(['paginated', 'legacy', undefined, 'future'])(
+    'uses the actual resumed thread history mode %s',
+    async (historyMode) => {
+      const { session, host } = await started(
+        {
+          'thread/resume': () => ({ ...thread('old'), thread: { ...thread('old').thread, historyMode } }),
+        },
+        { resumeThreadId: 'old' },
+      )
+      expect(session.navigationAvailable).toBe(historyMode === 'paginated')
+      await host.close()
+    },
+  )
   it('reads bounded summary pages and only the first item of a chosen turn', async () => {
     const { session, host, proc } = await started({
       'thread/turns/list': () => ({ data: [{ id: 'old', status: 'completed' }], nextCursor: 'older' }),

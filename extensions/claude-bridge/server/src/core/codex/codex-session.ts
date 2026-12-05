@@ -72,6 +72,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
   readonly events = agentEventStream(() => this.conversationId() ?? this.id)
   private readonly normalizer = new CodexEventNormalizer()
   private threadId: string | null = null
+  private historyMode: unknown
   private activeTurnId: string | null = null
   /** Turns already completed, so a late turn/start response cannot revive one. */
   private readonly completed = new Set<string>()
@@ -123,6 +124,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
           })
         : await o.host.rpc.request<ThreadStartResponse>('thread/start', { ...common, historyMode: 'paginated' })
       this.threadId = response.thread.id
+      this.historyMode = response.thread.historyMode
       if (admission && this.threadId !== o.resumeThreadId) throw new Error('codex resumed a different thread')
       this.currentModel = response.model ?? response.thread.model ?? null
       // No chosen effort: the thread runs on the one its config resolves (which a
@@ -145,6 +147,10 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
 
   conversationId(): string | null {
     return this.threadId
+  }
+
+  get navigationAvailable(): boolean {
+    return this.historyMode === 'paginated'
   }
 
   /** The app-server this thread runs on was replaced (a sign-in change). */
