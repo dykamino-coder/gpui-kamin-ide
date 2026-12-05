@@ -94,7 +94,7 @@ it.each(["startup", "webview", "legacy"])("delivers snapshot and restores throug
     await call("kamin:webview:restore")
     if (activation === "startup") await host.executeCommand("audit.register")
     await expect.poll(() => publications).toContainEqual(expect.objectContaining({ html: "restored-without-command" }))
-    expect(choices).toHaveLength(activation === "legacy" ? 1 : 0)
+    expect(choices).toHaveLength(0)
     await call("kamin:webviewView:resolve", "audit.form", { provider: extensionRoot, state: { draft: "from Rust" } })
     await expect.poll(() => host.executeCommand("audit.received")).toEqual({
       views: [{ draft: "from Rust" }], panels: [{ panelDraft: "saved" }],

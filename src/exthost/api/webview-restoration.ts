@@ -78,16 +78,16 @@ export class WebviewRestoration {
     for (const entry of this.pending) {
       if (viewType !== undefined && entry.viewType !== viewType) continue
       const ownedKey = entryKey(entry)
-      // Keep unknown legacy data on disk, without handing it to a guessed owner.
+      // A sole registered owner is unambiguous; ask before disclosing to one of several.
       if (ownedKey === undefined) {
-        if (!this.choosing.has(entry) && this.chooseLegacyOwner) {
+        if (!this.choosing.has(entry)) {
           this.choosing.add(entry)
           void (async () => {
             await this.activate?.(entry.viewType)
             const owners = [...this.serializers].flatMap(([k, r]) => r.extensionId && k === key(r.extensionId, entry.viewType) ? [r.extensionId] : [])
             if (!owners.length) { this.choosing.delete(entry); return }
             if (!this.pending.has(entry)) return
-            const owner = await this.chooseLegacyOwner?.(entry, owners)
+            const owner = owners.length === 1 ? owners[0] : await this.chooseLegacyOwner?.(entry, owners)
             if (!owner || !owners.includes(owner) || !this.pending.has(entry)) return
             entry.extensionId = owner
             this.retry(entry.viewType)

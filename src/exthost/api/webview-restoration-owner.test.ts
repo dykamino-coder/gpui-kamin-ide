@@ -20,19 +20,33 @@ it("waits for the saved owner when another extension registers the same type", (
   host.dispose()
 })
 
-it("retains an unowned legacy form without disclosing it to a newly registered owner", () => {
+it("restores an unowned legacy form with its sole registered owner without a chooser", async () => {
+  const saved = { viewType: "preview", title: "legacy", state: "private" }
+  const host = new Webviews(vi.fn(), undefined, { load: () => [saved], save: vi.fn() })
+  const deserialize = vi.fn()
+  host.registerSerializer("preview", { deserializeWebviewPanel: deserialize }, "/B", "owner.B")
+  host.restore()
+  await new Promise<void>(resolve => setImmediate(resolve))
+  expect(deserialize).toHaveBeenCalledWith(expect.anything(), "private")
+  expect(saved).toHaveProperty("extensionId", "owner.B")
+  host.dispose()
+})
+
+it("retains an ambiguous legacy form without a chooser", async () => {
   const saved = { viewType: "preview", title: "legacy", state: "private" }
   const store = { load: () => [saved], save: vi.fn() }
   const host = new Webviews(vi.fn(), undefined, store)
   const deserialize = vi.fn()
   host.registerSerializer("preview", { deserializeWebviewPanel: deserialize }, "/B", "owner.B")
+  host.registerSerializer("preview", { deserializeWebviewPanel: deserialize }, "/C", "owner.C")
   host.restore()
+  await new Promise<void>(resolve => setImmediate(resolve))
   expect(deserialize).not.toHaveBeenCalled()
   host.dispose()
   expect(store.save).toHaveBeenLastCalledWith([saved], null)
 })
 
-it.each([1, 2])("requires an explicit recipient even with %i legacy candidate(s)", async count => {
+it.each([1, 2, 3])("selects the legacy owner correctly among %i candidate(s)", async count => {
   const saved = { viewType: "preview", title: "legacy", state: "private" }
   const save = vi.fn()
   const choose = vi.fn((_entry: unknown, owners: string[]) => Promise.resolve(owners.at(-1)))
@@ -45,8 +59,11 @@ it.each([1, 2])("requires an explicit recipient even with %i legacy candidate(s)
   host.restore()
   expect(serializers.every(fn => fn.mock.calls.length === 0)).toBe(true)
   await new Promise<void>(resolve => setImmediate(resolve))
-  expect(choose).toHaveBeenCalledOnce()
-  expect(choose.mock.calls[0]?.[1]).toHaveLength(count)
+  if (count === 1) expect(choose).not.toHaveBeenCalled()
+  else {
+    expect(choose).toHaveBeenCalledOnce()
+    expect(choose.mock.calls[0]?.[1]).toHaveLength(count)
+  }
   expect(serializers.at(-1)).toHaveBeenCalledWith(expect.anything(), "private")
   if (count > 1) expect(serializers[0]).not.toHaveBeenCalled()
   host.dispose()
@@ -57,6 +74,7 @@ it("keeps a cancelled legacy choice on disk without automatic disclosure", async
   const save = vi.fn(), deserialize = vi.fn(), choose = vi.fn(() => Promise.resolve(undefined))
   const host = new Webviews(vi.fn(), undefined, { load: () => [saved], save }, choose)
   host.registerSerializer("preview", { deserializeWebviewPanel: deserialize }, "/B", "owner.B")
+  host.registerSerializer("preview", { deserializeWebviewPanel: deserialize }, "/C", "owner.C")
   host.restore()
   await new Promise<void>(resolve => setImmediate(resolve))
   host.restore()
