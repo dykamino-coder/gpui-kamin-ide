@@ -59,6 +59,7 @@ pub(crate) fn handle(tx: &Sender<ShellEvent>, channel: &str, payload: &Value) ->
     };
     let id = key.as_str();
     let generation = payload.get("generation").and_then(Value::as_str);
+    let installation = payload.get("installation").and_then(Value::as_str);
     if channel == "kamin:webviewView:identity" {
         if let (Some(provider), Some(generation)) = (provider, generation) {
             host::webview_state::bind_project(
@@ -67,7 +68,7 @@ pub(crate) fn handle(tx: &Sender<ShellEvent>, channel: &str, payload: &Value) ->
                 payload.get("project").cloned().unwrap_or(Value::Null),
             );
             let (cache, jobs) = owner();
-            if let Some(stamp) = cache.begin(id, provider, generation) {
+            if let Some(stamp) = cache.begin_installation(id, provider, generation, installation) {
                 if let Err(error) = jobs.send(Job::Load(id.into(), stamp, tx.clone())) {
                     crate::web::startup_log(error);
                 }
@@ -88,6 +89,7 @@ pub(crate) fn handle(tx: &Sender<ShellEvent>, channel: &str, payload: &Value) ->
         let stamp = Stamp {
             provider: provider.into(),
             generation: generation.into(),
+            installation: installation.map(str::to_owned),
             revision,
         };
         let shared: Arc<str> = Arc::from(html);

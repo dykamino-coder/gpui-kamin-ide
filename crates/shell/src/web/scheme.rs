@@ -138,13 +138,19 @@ wrap_scheme_handler_factory! {
                 return reply("application/json",messages.into_bytes());
             }
             match path {
+                "__handoff" => {
+                    let accepted = frame.is_main()==1 && post_body(request)
+                        .and_then(|body| serde_json::from_str(&body).ok())
+                        .is_some_and(|message| super::handoff::accept(&current, &owner, incarnation, &message));
+                    reply("text/plain", if accepted { b"ok".to_vec() } else { b"rejected".to_vec() })
+                }
                 // Сообщение страницы расширению.
                 "__ipc" => {
-                    let accepted = frame.is_main()==1 && post_body(request).is_some_and(|body| {
+                    let result = if frame.is_main()==1 { post_body(request).map(|body| {
                         let valid=serde_json::from_str::<serde_json::Value>(&body).ok().is_some_and(|v|v["__view"].as_str()==Some(current.as_str()));
-                        valid && crate::ui::chat_webview::handle_inbound(body)
-                    });
-                    reply("text/plain", if accepted { b"ok".to_vec() } else { b"rejected".to_vec() })
+                        if valid { crate::host::webview_inbound::submit(body) } else { "rejected" }
+                    }).unwrap_or("rejected") } else { "rejected" };
+                    reply("text/plain", result.as_bytes().to_vec())
                 }
                 // Ответ страницы на probe `wveval` (только сборка с probe).
                 #[cfg(feature = "probe")]

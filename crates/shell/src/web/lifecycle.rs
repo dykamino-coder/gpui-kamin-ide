@@ -49,6 +49,9 @@ pub(super) fn reap_hidden_at(
             now.duration_since(*m.entry(id.clone()).or_insert(now)) >= HIDDEN_TTL
         };
         if expired {
+            if handoff::pending(&id) {
+                continue;
+            }
             println!(
                 "[cef] вью {id} скрыт дольше {}s — выгружаю renderer",
                 HIDDEN_TTL.as_secs()
@@ -99,8 +102,10 @@ pub fn ensure_html_view(view_id: &str) {
     if browsers::changed(id) {
         let (w, h) = element::last_size(id).unwrap_or((800.0, 600.0));
         let scale = browsers::scale_of(id).max(1.0);
-        browsers::close(id);
-        browsers::open(id, &url, w.round() as i32, h.round() as i32, scale);
+        let id = id.to_string();
+        browsers::close_then(&id.clone(), move || {
+            browsers::open(&id, &url, w.round() as i32, h.round() as i32, scale);
+        });
     }
 }
 

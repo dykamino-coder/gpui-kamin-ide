@@ -9,7 +9,7 @@ import { getWorkspaceFolder, onWorkspaceChange, setWorkspaceFolderMirror } from 
 
 it.each([false, true])("keeps project-owned pending and running restorations isolated (running=%s)", async (running) => {
   initStorage(mkdtempSync(join(tmpdir(), "kamin-panel-roots-")))
-  const entry = (viewType: string) => ({ viewType, title: viewType, state: { draft: viewType } })
+  const entry = (viewType: string) => ({ extensionId: "", viewType, title: viewType, state: { draft: viewType } })
   setWorkspaceFolderMirror("B")
   saveWebviewPanels([entry("B")])
   setWorkspaceFolderMirror("A")

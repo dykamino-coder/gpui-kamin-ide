@@ -119,24 +119,24 @@ pub fn stage_html(view_id: &str, html: String) -> String {
     view_url(&crate::host::webview_owner::view_id(view_id))
 }
 
-/// Разобрать сообщение страницы и передать расширению.
-///
-/// Страница шлёт POST на `/__ipc`, его принимает `web/scheme.rs`.
-pub fn handle_inbound(body: String) -> bool {
-    crate::host::webview_inbound::accept(body)
-}
-
 /// Сигнал активности остаётся UI-событием; доставка принадлежит host.
 pub(crate) fn inbound_activity(owner: &str, view_id: &str, msg: &Value) {
     if let Some(tx) = crate::host_link::event_tx() {
         let _ = tx.try_send(crate::host_link::ShellEvent::Term(TermEvent::WebviewAlive(
             owner.into(),
         )));
-        if view_id == CHAT_VIEW_ID
-            && msg.get("channel").and_then(Value::as_str) == Some("chat:bound")
-        {
-            let _ = tx.try_send(crate::host_link::ShellEvent::ChatBound);
+        if let Some(event) = bound_event(view_id, msg) {
+            let _ = tx.try_send(event);
         }
     }
     eprintln!("[wv:inbound] {view_id}");
+}
+
+/// Keep the page's actual recipient across the IPC/UI boundary.
+pub(crate) fn bound_event(view_id: &str, msg: &Value) -> Option<crate::host_link::ShellEvent> {
+    if view_id != CHAT_VIEW_ID || msg.get("channel")?.as_str()? != "chat:bound" {
+        return None;
+    }
+    let tab = msg.get("args")?.get(0)?.as_str()?;
+    (!tab.is_empty()).then(|| crate::host_link::ShellEvent::ChatBound(tab.into()))
 }

@@ -31,9 +31,10 @@ export class WebviewWorkspace {
       if (root === this.root) return
       persist()
       this.suspended = true
-      clear()
-      this.root = root
-      this.suspended = false
+      try { clear() } finally {
+        this.root = root
+        this.suspended = false
+      }
       restore(this.load())
     })
   }

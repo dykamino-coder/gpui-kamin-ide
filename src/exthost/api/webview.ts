@@ -23,6 +23,11 @@ const idOf = (n: number): string => `webview-${String(n)}`
 export class Webviews {
   private seq = 0
   private readonly lifetime = randomUUID()
+  private readonly installations = new Map<string, string>()
+  setInstallation(extensionId: string, identity: string | undefined): void {
+    if (identity === undefined) this.installations.delete(extensionId)
+    else this.installations.set(extensionId, identity)
+  }
   private readonly panels = new Map<string, PanelControls>()
   // B7b: registered `registerWebviewViewProvider` providers + the ids already
   // resolved (so a re-show doesn't re-run resolve).
@@ -133,7 +138,7 @@ export class Webviews {
     // No Rust snapshot is not a command to erase the provider's saved state.
     if (snapshot?.hasState !== false && snapshot?.provider === (registration.extensionRoot ?? "anonymous") && (snapshot.project ?? null) === this.workspace.project() && (snapshot.key === undefined || snapshot.key === stateKey)) this.viewStates.set(stateKey, snapshot.state)
     if (!this.resolvedViews.has(stateKey)) registration.generation = randomUUID()
-    const identity = { id: viewId, owner: stateKey, extensionId: registration.extensionId, provider: registration.extensionRoot ?? "anonymous", generation: registration.generation, project: this.workspace.project() }
+    const identity = { id: viewId, owner: stateKey, extensionId: registration.extensionId, provider: registration.extensionRoot ?? "anonymous", generation: registration.generation, installation: this.installations.get(registration.extensionId), project: this.workspace.project() }
     this.posts.broadcastAfterPosts("kamin:webviewView:identity", identity)
     if (this.resolvedViews.has(stateKey)) {
       const c = this.resolvedHtml.get(stateKey) // provider won't re-run → re-send cached html so a reloaded view isn't blank
@@ -158,17 +163,18 @@ export class Webviews {
       get options(): WebviewOptions { return viewOptions },
       set options(value: WebviewOptions) {
         if (!isCurrent()) return
+        const next = resolveRoots(value.localResourceRoots, registration.extensionRoot, thisWorkspaceRoots())
+        broadcast("kamin:webviewView:options", { ...identity, localResourceRoots: next.fsPaths })
         viewOptions = { ...value }
-        roots = resolveRoots(value.localResourceRoots, registration.extensionRoot, thisWorkspaceRoots())
-        broadcast("kamin:webviewView:options", { ...identity, localResourceRoots: roots.fsPaths })
+        roots = next
       },
       get html(): string { return state.html },
       set html(v: string) {
         if (!isCurrent() || (state.revision > 0 && state.html === v)) return
-        state.html = v
-        const revision = ++state.revision
-        resolvedHtml.set(stateKey, { html: v, roots: roots.fsPaths, revision })
+        const revision = state.revision + 1
         broadcast("kamin:webviewView:html", { ...identity, html: v, revision, localResourceRoots: roots.fsPaths, document: `${identity.generation}:${revision}` })
+        state.html = v; state.revision = revision
+        resolvedHtml.set(stateKey, { html: v, roots: roots.fsPaths, revision })
       },
       // d.ts (twice): "You cannot send messages to a hidden webview, even with
       // retainContextWhenHidden enabled" — so a hidden VIEW always refuses.
@@ -189,6 +195,7 @@ export class Webviews {
       show: (): void => { if (isCurrent()) broadcast("kamin:webviewView:reveal", { id: viewId, owner: stateKey }) },
     }
     this.panels.set(stateKey, {
+      document: () => `${identity.generation}:${state.revision}`,
       receiveMessage: (msg) => { recv.fire(msg) },
       setViewState: (_active, visible) => {
         this.mountedViews.set(viewId, visible)
@@ -221,13 +228,26 @@ export class Webviews {
   }
 
   /** A message the renderer relayed from the iframe → the panel's emitter. */
-  deliverMessage(id: string, msg: unknown, owner?: string): void {
+  deliverMessage(id: string, msg: unknown, owner?: string): boolean {
     if (msg && typeof msg === "object" && "__kaminAck" in msg && msg.__kaminAck === true) {
       const ack = msg as unknown as { owner: string; document: string; sequence: number; accepted: unknown }
-      if (owner === ack.owner && typeof ack.document === "string" && Number.isSafeInteger(ack.sequence)) this.posts.acknowledge(id, ack, ack.accepted === true)
-      return
+      if (owner !== ack.owner || typeof ack.document !== "string" || !Number.isSafeInteger(ack.sequence)) return false
+      this.posts.acknowledge(id, ack, ack.accepted === true)
+      return true
     }
-    deliverOwnedMessage(this.messageOwner(), id, msg, owner)
+    if (msg && typeof msg === "object" && "__kaminTransportFailed" in msg && msg.__kaminTransportFailed === true) {
+      const failure = msg as { document?: unknown }
+      if (!owner || typeof failure.document !== "string") return false
+      // Failure is a document-scoped control, never an early user message.
+      // Validate before mutating the queue: a late old notice must neither
+      // fail the replacement nor clear its already terminal failure marker.
+      const editor = this.panels.get(id)
+      const current = editor?.owner === owner ? editor :
+        this.activeViews.get(id) === owner ? this.panels.get(owner) : undefined
+      if (!current || current.document?.() !== failure.document) return false
+      if (!this.posts.failDocument(owner, failure.document)) return true
+    }
+    return deliverOwnedMessage(this.messageOwner(), id, msg, owner)
   }
   private messageOwner() { return { workspace: this.workspace, active: this.activeViews, views: this.viewProviders, panels: this.panels, early: this.early } }
   /** The renderer reported the panel's active/visible state changed. */
@@ -238,6 +258,7 @@ export class Webviews {
   /** Close every panel an extension opened — called when it's disabled so its
    *  webviews don't linger as orphaned, script-running tabs. */
   disposeForExtension(extId: string, extensionRoot?: string, contributedViews: string[] = []): void {
+    this.installations.delete(extId)
     forgetExtensionViews(extId, extensionRoot, contributedViews, this.viewOwners, this.viewStates, id => {
       this.disposeFromRenderer(id)
       this.viewProviders.delete(id)

@@ -1,0 +1,116 @@
+//! Normal document teardown waits for its last local state, independently of the POST FIFO.
+//! A failed handoff retains the renderer rather than silently losing the last input.
+use std::collections::HashMap;
+use std::sync::{
+    LazyLock, Mutex,
+    atomic::{AtomicU64, Ordering},
+};
+use std::time::{Duration, Instant};
+
+type Continuation = Box<dyn FnOnce() + Send>;
+struct Pending {
+    token: u64,
+    owner: String,
+    incarnation: u64,
+    document: u64,
+    started: Instant,
+    done: Continuation,
+}
+static PENDING: LazyLock<Mutex<HashMap<String, Pending>>> = LazyLock::new(Default::default);
+static SERIAL: AtomicU64 = AtomicU64::new(1);
+
+pub(super) fn pending(id: &str) -> bool {
+    PENDING.lock().unwrap().contains_key(id)
+}
+
+pub(super) fn before(id: &str, done: impl FnOnce() + Send + 'static) {
+    let Some((owner, incarnation, document)) = super::browsers::snapshot_address(id) else {
+        done();
+        return;
+    };
+    let token = SERIAL.fetch_add(1, Ordering::Relaxed);
+    {
+        let mut pending = PENDING.lock().unwrap();
+        if let Some(previous) = pending.get_mut(id) {
+            previous.done = Box::new(done);
+            return;
+        }
+        pending.insert(
+            id.into(),
+            Pending {
+                token,
+                owner,
+                incarnation,
+                document,
+                started: Instant::now(),
+                done: Box::new(done),
+            },
+        );
+    }
+    super::browsers::execute_script(id, &format!("window.__kaminHandoff({token})"));
+}
+
+pub(super) fn accept(id: &str, owner: &str, incarnation: u64, message: &serde_json::Value) -> bool {
+    let Some(completed) = take_completed(id, owner, incarnation, message) else {
+        return false;
+    };
+    let id = id.to_string();
+    super::input::run_on_cef(move || {
+        if super::browsers::token(&id) == Some(incarnation) {
+            (completed.done)();
+        }
+    });
+    true
+}
+
+fn take_completed(
+    id: &str,
+    owner: &str,
+    incarnation: u64,
+    message: &serde_json::Value,
+) -> Option<Pending> {
+    Some({
+        let mut pending = PENDING.lock().unwrap();
+        let p = pending.get(id)?;
+        if p.owner != owner
+            || p.incarnation != incarnation
+            || message["token"].as_u64() != Some(p.token)
+            || message["document"].as_u64() != Some(p.document)
+            || !crate::host::webview_state::receive_owned(owner, message)
+        {
+            return None;
+        }
+        pending.remove(id).unwrap()
+    })
+}
+
+pub(super) fn watchdog() {
+    let expired: Vec<_> = {
+        let mut pending = PENDING.lock().unwrap();
+        let ids: Vec<_> = pending
+            .iter()
+            .filter(|(_, p)| p.started.elapsed() >= Duration::from_secs(2))
+            .map(|(id, _)| id.clone())
+            .collect();
+        ids.into_iter()
+            .filter_map(|id| pending.remove(&id).map(|p| (id, p)))
+            .collect()
+    };
+    for (id, p) in expired {
+        super::startup_log(format!(
+            "[wv:state-handoff-failed] view={} token={} renderer-retained",
+            serde_json::json!(id),
+            p.token
+        ));
+        if super::browsers::token(&id) == Some(p.incarnation) {
+            super::browsers::execute_script(
+                &id,
+                &format!("window.__kaminCancelHandoff({})", p.token),
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "handoff_tests.rs"]
+mod tests;

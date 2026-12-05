@@ -54,7 +54,7 @@ it("keeps contributed-view delivery addressed to the loaded document after ident
 it("disposes serializer-restored panels when their owning extension is disabled", async () => {
   const sent: { channel: string; payload: unknown }[] = []
   const host = new Webviews((channel, payload) => { sent.push({ channel, payload }) }, undefined, {
-    load: () => [{ viewType: "audit.restore", title: "Restored", state: { draft: "saved" } }], save: () => { /* in-memory fixture */ },
+    load: () => [{ extensionId: "audit.extension", viewType: "audit.restore", title: "Restored", state: { draft: "saved" } }], save: () => { /* in-memory fixture */ },
   })
   host.registerSerializer("audit.restore", { deserializeWebviewPanel() { /* restored without rewriting HTML */ } }, "/audit/provider", "audit.extension")
   host.restore()

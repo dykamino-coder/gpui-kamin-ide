@@ -14,7 +14,7 @@ interface Post extends PostTarget {
   done: Promise<boolean>
   timer: ReturnType<typeof setTimeout>
 }
-interface Barrier { after: number; run: () => void }
+interface Barrier { after: number; bytes: number; run: () => unknown }
 const MAX_MESSAGE_BYTES = 1_048_576
 const MAX_PENDING_BYTES = 16_777_216
 const MAX_OWNER_BYTES = 4_194_304
@@ -22,25 +22,42 @@ const MAX_FRAME_POSTS = 8
 const MAX_FRAME_BYTES = 12_288
 const MAX_PENDING_POSTS = 512
 const ACK_DEADLINE_MS = 10_000
+const CONTROL_RETRY_MS = 250
+const MAX_CONTROL_BYTES = 33_554_432
+const MAX_PUBLICATION_BYTES = 134_217_728
+const MAX_OWNER_PUBLICATION_BYTES = 67_108_864
 
 export class WebviewPostQueue {
   private readonly pending = new Set<Post>()
   private readonly barriers = new Map<string, Barrier[]>()
   private flushTimer: ReturnType<typeof setImmediate> | null = null
+  private retryTimer: ReturnType<typeof setTimeout> | null = null
+  private readonly blocked = new Set<string>()
+  private readonly failedDocuments = new Map<string, string>()
   private sequence = 0
   private readonly lifetime = randomUUID()
   private bytes = 0
+  private controlBytes = 0
+  private controlCount = 0
 
   constructor(private readonly broadcast: Broadcast) {}
 
+  /** Forced revocation is independent of admission for extension publications. */
+  revoke(channel: string, payload: unknown): void {
+    try {
+      if (this.broadcast(channel, payload) === false) throw new Error("no shell recipient")
+    } catch (error) { transportLog.error("[webview] forced revocation recipient unavailable", error) }
+  }
+
   enqueue(id: string, msg: unknown, owner = id, document: string = this.lifetime): Promise<boolean> {
+    if (this.failedDocuments.get(owner) === document) return Promise.resolve(false)
     let bytes: number
     try { bytes = Buffer.byteLength(JSON.stringify(msg), "utf8") }
     catch { return Promise.resolve(false) }
     let ownerBytes = 0
     for (const post of this.pending) if (post.owner === owner) ownerBytes += post.bytes
     if (bytes > MAX_MESSAGE_BYTES || this.bytes + bytes > MAX_PENDING_BYTES ||
-        ownerBytes + bytes > MAX_OWNER_BYTES || this.pending.size >= MAX_PENDING_POSTS) {
+        ownerBytes + bytes > MAX_OWNER_BYTES || !this.hasCapacity(owner, bytes)) {
       transportLog.warn("[webview] post rejected: pending message quota", id)
       return Promise.resolve(false)
     }
@@ -59,12 +76,32 @@ export class WebviewPostQueue {
     return done
   }
 
+  private hasCapacity(owner: string, bytes: number): boolean {
+    let owned = 0
+    for (const post of this.pending) if (post.owner === owner) owned += post.bytes
+    for (const barrier of this.barriers.get(owner) ?? []) owned += barrier.bytes
+    return this.pending.size + this.controlCount < MAX_PENDING_POSTS &&
+      this.bytes + this.controlBytes + bytes <= MAX_PUBLICATION_BYTES &&
+      owned + bytes <= MAX_OWNER_PUBLICATION_BYTES
+  }
+
   acknowledge(id: string, target: PostTarget, accepted: boolean): void {
     for (const post of this.pending) {
       if (post.sent && post.id === id && post.owner === target.owner && post.document === target.document &&
           post.sequence === target.sequence) this.finish(post, accepted)
     }
     this.release(target.owner)
+  }
+
+  /** Terminal reverse failure closes both directions of this logical document. */
+  failDocument(owner: string, document: string): boolean {
+    if (this.failedDocuments.get(owner) === document) return false
+    this.failedDocuments.set(owner, document)
+    for (const post of this.pending) {
+      if (post.owner === owner && post.document === document) this.finish(post, false)
+    }
+    this.release(owner)
+    return true
   }
 
   private finish(post: Post, accepted: boolean): void {
@@ -80,10 +117,15 @@ export class WebviewPostQueue {
   }
 
   private schedule(): void {
-    if (this.flushTimer || ![...this.pending].some(post => this.eligible(post))) return
+    const readyControl = [...this.barriers].some(([owner, controls]) => {
+      const first = controls[0]
+      return first && !this.blocked.has(owner) && ![...this.pending].some(post => post.owner === owner && post.sequence <= first.after)
+    })
+    if (this.flushTimer || (!readyControl && ![...this.pending].some(post => this.eligible(post)))) return
     this.flushTimer = setImmediate(() => {
       this.flushTimer = null
       this.sendOneFrame()
+      for (const owner of this.barriers.keys()) this.release(owner)
       this.schedule()
     })
   }
@@ -123,31 +165,70 @@ export class WebviewPostQueue {
     const address = payload as { id?: string; owner?: string } | null
     const owner = address?.owner ?? address?.id
     if (!owner) { this.broadcast(channel, payload); return }
+    // Reserve an immutable wire snapshot before the caller mutates local state.
+    // Controls have their own per-item ceiling: HTML is not a postMessage body.
+    const wire = JSON.stringify(payload)
+    const bytes = Buffer.byteLength(wire, "utf8")
+    if (bytes > MAX_CONTROL_BYTES || !this.hasCapacity(owner, bytes)) {
+      throw new RangeError("KaminIDE webview publication capacity exceeded")
+    }
+    const snapshot: unknown = JSON.parse(wire)
     const barriers = this.barriers.get(owner) ?? []
-    barriers.push({ after: this.sequence, run: () => { this.broadcast(channel, payload) } })
+    barriers.push({ after: this.sequence, bytes, run: () => this.broadcast(channel, snapshot) })
+    this.controlBytes += bytes
+    this.controlCount++
     this.barriers.set(owner, barriers)
     this.release(owner)
-    // Preserve immediate handoff of posts queued before a control.
-    while ([...this.pending].some(post => this.eligible(post))) this.sendOneFrame()
+    this.schedule()
   }
 
   private release(owner: string): void {
     const barriers = this.barriers.get(owner)
-    while (barriers?.length) {
+    let released = 0
+    while (barriers?.length && !this.blocked.has(owner) && released++ < MAX_FRAME_POSTS) {
       const barrier = barriers[0]
       if (!barrier) break
       if ([...this.pending].some(post => post.owner === owner && post.sequence <= barrier.after)) break
-      barriers.shift()
-      try { barrier.run() }
-      catch (error) { transportLog.error("[webview] control broadcast failed", error) }
+      try {
+        if (barrier.run() === false) throw new Error("no shell recipient")
+        barriers.shift()
+        this.controlBytes -= barrier.bytes
+        this.controlCount--
+      } catch (error) {
+        this.blocked.add(owner)
+        transportLog.error("[webview] control retained for reconnect", error)
+        this.retry()
+      }
     }
     if (!barriers?.length) this.barriers.delete(owner)
     this.schedule()
   }
 
+  private retry(): void {
+    if (this.retryTimer) return
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null
+      const owners = [...this.blocked]
+      this.blocked.clear()
+      for (const owner of owners) this.release(owner)
+      this.schedule()
+    }, CONTROL_RETRY_MS)
+    this.retryTimer.unref()
+  }
+
   /** User close cancels immediately, including posts already in flight. */
   purge(owner: string): void {
+    this.failedDocuments.delete(owner)
     for (const post of this.pending) if (post.owner === owner) this.finish(post, false)
+    for (const barrier of this.barriers.get(owner) ?? []) {
+      this.controlBytes -= barrier.bytes
+      this.controlCount--
+    }
     this.barriers.delete(owner)
+    this.blocked.delete(owner)
+    if (!this.blocked.size && this.retryTimer) {
+      clearTimeout(this.retryTimer)
+      this.retryTimer = null
+    }
   }
 }

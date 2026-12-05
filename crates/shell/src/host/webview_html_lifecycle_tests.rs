@@ -14,27 +14,23 @@ fn cache(label: &str) -> Arc<HtmlCache> {
 #[test]
 fn host_audit_cache_survives_application_version_changes() {
     let cache = cache("migration");
-    let (id, provider) = ("upgrade/view", "installed/owner");
-    let key: String = format!("0.0.older\0{provider}\0{id}")
-        .bytes()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    let path = key
-        .as_bytes()
-        .chunks(100)
-        .fold(cache.root.join("webview-html-v2"), |p, s| {
-            p.join(std::str::from_utf8(s).unwrap())
-        })
-        .join("snapshot.json");
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(
-        path,
-        serde_json::json!({"html":"before upgrade"}).to_string(),
-    )
-    .unwrap();
-    let cold = cache.cold(id, provider).unwrap();
+    let install = cache.root.join("extension");
+    std::fs::create_dir_all(&install).unwrap();
+    std::fs::write(install.join("package.json"), "{}").unwrap();
+    let (id, provider) = ("upgrade/view", install.to_str().unwrap());
+    let mut stamp = cache.begin(id, provider, "before-host-upgrade").unwrap();
+    stamp.revision = 1;
+    cache.accept(id, &stamp, "before upgrade", || {});
+    cache.save(id, &stamp, "before upgrade").unwrap();
+    let reopened = HtmlCache {
+        current: Mutex::default(),
+        latest: Mutex::default(),
+        recent: Mutex::default(),
+        root: cache.root.clone(),
+    };
+    let cold = reopened.cold(id, provider).unwrap();
     let (tx, rx) = smol::channel::unbounded();
-    cache.load(id, &cold, &tx).unwrap();
+    reopened.load(id, &cold, &tx).unwrap();
     assert!(
         matches!(rx.try_recv(), Ok(ShellEvent::Term(TermEvent::WebviewHtml(_, html))) if html.ends_with("before upgrade")),
         "upgrade lost owner-qualified HTML"
@@ -85,7 +81,7 @@ fn host_audit_forget_orders_disk_deletion_before_reinstall_load() {
 }
 
 #[test]
-fn host_audit_legacy_main_document_is_migrated_without_loss() {
+fn host_audit_unverified_legacy_document_is_retained_without_execution() {
     let cache = cache("legacy-main");
     let (id, provider) = ("upgrade.form", "installed/owner");
     let legacy = cache.root.join("webview-html").join(format!("{id}.html"));
@@ -113,16 +109,20 @@ fn host_audit_legacy_main_document_is_migrated_without_loss() {
         "<form>saved in main</form>"
     );
     std::fs::write(&legacy, legacy_html).unwrap();
-    let cold = cache.cold(id, provider).unwrap();
+    let cold = cache
+        .begin_installation(id, provider, "new-installation", Some("verified-new-code"))
+        .unwrap();
     let (tx, rx) = smol::channel::unbounded();
     cache.load(id, &cold, &tx).unwrap();
     assert!(
-        matches!(rx.try_recv(), Ok(ShellEvent::Term(TermEvent::WebviewHtml(_, html))) if html.ends_with("<form>saved in main</form>") && html.matches("window.acquireVsCodeApi=").count() == 1)
+        rx.try_recv().is_err(),
+        "unknown installed code executed a legacy page"
     );
-    assert!(cache.path(id, provider).is_file());
-    assert!(
-        !legacy.exists(),
-        "legacy snapshot must not resurrect after uninstall"
+    assert!(!cache.path(id, provider).exists());
+    assert_eq!(
+        std::fs::read_to_string(&legacy).unwrap(),
+        legacy_html,
+        "unverifiable saved data must remain untouched"
     );
 }
 
