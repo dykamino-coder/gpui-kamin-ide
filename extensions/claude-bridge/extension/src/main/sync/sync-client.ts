@@ -62,7 +62,7 @@ function annotateWithClientPath(content: string, absClientPath: string): string 
     absClientPath,
     '```',
     '',
-    `Any sibling files (scripts, references, assets) referenced from here live next to that file. To read them, call the Read tool with the absolute client-side path — e.g. \`${path.dirname(absClientPath)}/<filename>\`. Do NOT try to resolve relative paths against the session working directory; they will not exist on the server.`,
+    `Any sibling files (scripts, references, assets) referenced from here live next to that file. If Bridge listed this component's resources, read a listed file through its returned resource path; any other sibling (binary or large files) stays on the client: call the Read tool with the absolute client-side path — e.g. \`${path.dirname(absClientPath)}/<filename>\`. Do NOT try to resolve relative paths against the session working directory; they will not exist on the server.`,
     '',
   ].join('\n')
   return content + footer

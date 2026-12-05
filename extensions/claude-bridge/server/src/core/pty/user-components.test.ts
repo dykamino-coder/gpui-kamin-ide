@@ -347,3 +347,28 @@ describe.each(['codex', 'antigravity'] as const)('%s runs commands whatever thei
     expect(expandComponentCommand(active, '/exec')).toMatch(/EXEC_BODY[\s\S]*not applied: executable substitution/)
   })
 })
+
+// A2: the published SKILL.md note and the session instruction give one rule for sibling files.
+it('instructs listed resources through their returned path and other siblings through the client path', async () => {
+  const { sessionInstructions } = await import('./session-instructions')
+  const text = sessionInstructions(
+    { cwd: '/project', host: { tools: ['Read'], platform: 'linux', place: 'test' } } as never,
+    'codex',
+  )
+  expect(text).toContain('bridge-component://')
+  expect(text).toContain('absolute client path from the Bridge sync note')
+  expect(text).not.toMatch(/convert them to client paths/)
+})
+
+// A3: the executor names a nested plugin skill without `name` as the menu does.
+it('names nested skills by their own folder, like the menu', () => {
+  put('plugins/pkg/skills/group/audit/SKILL.md', 'NESTED_SKILL')
+  put('user/skills/plain/SKILL.md', 'PLAIN')
+  const active = session('codex')
+  expect(
+    listComponentSkills(active)
+      .skills.map((skill) => skill.name)
+      .sort(),
+  ).toEqual(['pkg:audit', 'plain'])
+  expect(expandComponentCommand(active, '/pkg:audit')).toContain('NESTED_SKILL')
+})

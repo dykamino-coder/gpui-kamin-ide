@@ -124,3 +124,14 @@ it('publishes only what a skill needs', async () => {
   for (const file of [...PRIVATE, ...PRIVATE_EXT]) expect(isPublishableResource(file)).toBe(false)
   for (const file of PUBLIC) expect(isPublishableResource(file)).toBe(true)
 })
+
+// A2: the note never contradicts the session instruction about returned resource paths.
+it('notes listed resources by their returned path and other siblings by the client path', async () => {
+  const { claude, bodies } = home()
+  void claude
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  await syncUserData('ws://test', 'token')
+  const note = JSON.parse(bodies.at(-1)!).skills['good/SKILL.md'] as string
+  expect(note).toContain("read a listed file through its returned resource path")
+  expect(note).toContain('absolute client-side path')
+})

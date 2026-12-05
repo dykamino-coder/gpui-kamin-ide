@@ -129,3 +129,37 @@ it('collects rules from the enabled installation for this project and sends an e
   expect(await buildPluginSnapshots('/work/disabled')).toEqual({})
   expect(mocks.enabled.mock.calls).toEqual([[{ cwd: '/work/enabled' }], [{ cwd: '/work/disabled' }]])
 })
+
+// A10: every declaration shape the menu offers is published under the same names.
+it.each([
+  ['one object', { inline: { content: 'INLINE' }, nested: { source: './command.md' } }],
+  ['array of objects', [{ inline: { content: 'INLINE' } }, { nested: { source: './command.md' } }]],
+  ['array with paths and objects', ['./commands', { inline: { content: 'INLINE' }, nested: { source: './command.md' } }]],
+])('publishes declared commands from %s', async (_shape, commands) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-command-shapes-'))
+  roots.push(base)
+  fs.writeFileSync(path.join(base, 'command.md'), 'FROM_FILE')
+  mocks.enabled.mockResolvedValue([{ key: 'p@local', name: 'p', marketplace: 'local', installPath: base }])
+  mocks.manifest.mockResolvedValue({ name: 'p', commands })
+  const snapshot = (await buildPluginSnapshots(base))['p@local']!
+  expect(snapshot.commands?.['inline.md']).toContain('INLINE')
+  expect(snapshot.commands?.['nested.md']).toContain('FROM_FILE')
+})
+
+// A2n: one failing plugin is skipped; the others are still published.
+it('publishes the other plugins when one plugin fails', async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-plugin-isolation-'))
+  roots.push(base)
+  mocks.enabled.mockResolvedValue([
+    { key: 'bad@local', name: 'bad', marketplace: 'local', installPath: path.join(base, 'bad') },
+    { key: 'good@local', name: 'good', marketplace: 'local', installPath: base },
+  ])
+  mocks.manifest.mockImplementation(async (_root: string, name: string) => {
+    if (name === 'bad') throw Object.assign(new Error('EACCES: synthetic'), { code: 'EACCES' })
+    return { name, commands: { inline: { content: 'GOOD' } } }
+  })
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const snapshots = await buildPluginSnapshots(base)
+  expect(Object.keys(snapshots)).toEqual(['good@local'])
+  expect(snapshots['good@local']!.commands?.['inline.md']).toContain('GOOD')
+})

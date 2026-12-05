@@ -193,7 +193,10 @@ export function captureComponents(session: PtySession): ComponentSnapshot {
       for (const file of candidates) {
         const relative = path.relative(root, file).split(path.sep).join('/')
         const directory = kind === 'skills' && isSkill(file)
-        const defaultName = directory ? path.posix.dirname(relative) : relative.replace(/\.md$/, '')
+        // Like Claude and the menu, a skill is named by its own folder, at any depth.
+        const defaultName = directory
+          ? path.posix.basename(path.posix.dirname(relative))
+          : relative.replace(/\.md$/, '')
         const key = `${source.namespace}${kind}/${defaultName}`
         if (claimed.has(key)) continue
         claimed.add(key) // A project opt-out shadows its user fallback as well.

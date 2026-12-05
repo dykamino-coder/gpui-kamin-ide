@@ -422,8 +422,12 @@ export async function buildPluginSnapshots(
 
       // The menu also accepts named inline/source declarations. Publish the same
       // names and retain the host path for the normal Read permission decision.
-      if (manifest.commands && typeof manifest.commands === 'object' && !Array.isArray(manifest.commands)) {
-        for (const [name, value] of Object.entries(manifest.commands)) {
+      // Same normalization as the menu: one object, or objects inside an array of declarations.
+      const declarations = (Array.isArray(manifest.commands) ? manifest.commands : [manifest.commands]).filter(
+        (item): item is Record<string, unknown> => !!item && typeof item === 'object' && !Array.isArray(item),
+      )
+      for (const declaration of declarations) {
+        for (const [name, value] of Object.entries(declaration)) {
           if (!/^[\w-]+(?:\/[\w-]+)*$/.test(name) || !value || typeof value !== 'object') continue
           const meta = value as Record<string, unknown>
           const source = typeof meta.source === 'string' ? safeResolve(plugin.installPath, meta.source) : undefined
