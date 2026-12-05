@@ -37,6 +37,45 @@ describe('Antigravity user configuration capability', () => {
     return { write, session }
   }
 
+  it.each(['[file-path] | [component-name]', '[a] | [b]', 'example: value', '"unclosed', 'text\tvalue', ''])(
+    'publishes a working command with tolerant frontmatter on launch and replacement: %j',
+    (hint) => {
+      const { write, session } = fixture()
+      write(
+        'alice/user/commands/example.md',
+        `---\ndescription: Example command\nargument-hint: ${hint}\n---\nCOMMAND_BODY $ARGUMENTS`,
+      )
+      for (const state of ['starting', 'running'] as const) {
+        session.state = state
+        const prepared = prepareAntigravityUserConfiguration(session)
+        prepared.activate()
+        prepared.apply()
+        const command = fs.readFileSync(path.join(session.settingsDir, '.agents/skills/example/SKILL.md'), 'utf8')
+        expect(command).toContain('COMMAND_BODY $ARGUMENTS')
+        expect(command).toContain('description: Example command')
+        prepared.dispose()
+      }
+    },
+  )
+
+  it('materializes a command body even when its entire header is unparseable', () => {
+    const { write, session } = fixture()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    write('alice/user/commands/broken.md', '---\n[broken header\n---\nCOMMAND_BODY $ARGUMENTS')
+    const prepared = prepareAntigravityUserConfiguration(session)
+    prepared.activate()
+    prepared.apply()
+    expect(fs.readFileSync(path.join(session.settingsDir, '.agents/skills/broken/SKILL.md'), 'utf8')).toContain(
+      'COMMAND_BODY $ARGUMENTS',
+    )
+    expect(warn).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      expect.objectContaining({ source: expect.stringContaining('broken.md'), reason: 'expected key: value' }),
+    )
+    prepared.dispose()
+  })
+
   it.each([undefined, '*'])(
     'resolves inherited tools at publication while retaining accepted agent sources: %s',
     (tools) => {
