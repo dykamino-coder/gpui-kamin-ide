@@ -178,6 +178,8 @@ it('writes only current fields across text, tool calls/results, errors and all m
       'google.protobuf.Timestamp.seconds',
       'google.protobuf.Timestamp.nanos',
       'exa.cortex_pb.CortexStepUserInput.user_response',
+      'exa.cortex_pb.CortexStepUserInput.items',
+      'exa.codeium_common_pb.TextOrScopeItem.text',
       'exa.cortex_pb.CortexStepUserInput.media',
       'exa.cortex_pb.CortexStepPlannerResponse.response',
       'exa.cortex_pb.CortexStepPlannerResponse.tool_calls',
