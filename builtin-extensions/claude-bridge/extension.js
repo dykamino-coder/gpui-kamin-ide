@@ -43957,6 +43957,7 @@ function mcpStartup(initialize) {
 // src/bridge-host.ts
 var vscode5 = __toESM(require("vscode"), 1);
 var import_node_path28 = __toESM(require("node:path"), 1);
+var import_node_console = require("node:console");
 
 // src/resync-tracker.ts
 var ResyncTracker = class {
@@ -57535,6 +57536,7 @@ var InvokeDiagnostics = class {
 
 // src/bridge-host.ts
 init_bridge_state();
+var transportLog = new import_node_console.Console({ stdout: process.stderr, stderr: process.stderr });
 var HEAVY_SESSION_CHANNELS = /* @__PURE__ */ new Set([
   "jsonl-entries",
   "jsonl-subagent-entries",
@@ -57929,7 +57931,7 @@ var BridgeHost = class {
       return;
     }
     if (!resyncable) {
-      console.warn("[bridge] one-shot webview delivery refused");
+      transportLog.warn("[bridge] one-shot webview delivery refused");
       return;
     }
     this.resync.markStale(view);
