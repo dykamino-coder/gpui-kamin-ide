@@ -1,0 +1,167 @@
+import 'reflect-metadata'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const fixture = vi.hoisted(() => ({ root: '' }))
+vi.mock('./user-config-snapshot', () => ({
+  userConfigSnapshot: () => ({
+    user: path.join(fixture.root, 'user'),
+    project: path.join(fixture.root, 'project'),
+    pluginRoot: path.join(fixture.root, 'plugins'),
+  }),
+}))
+
+import { expandComponentCommand, listComponentSkills, readComponent, COMPONENT_URI } from './user-components'
+import { submitTextToSession } from './session-io'
+import { sendMcpCall } from './session-mcp-call'
+import { engineDescriptor } from '../engine/engines'
+import type { PtySession } from './types'
+
+function put(file: string, text: string) {
+  const target = path.join(fixture.root, file)
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  fs.writeFileSync(target, text)
+}
+function session(engine: 'claude' | 'codex' | 'antigravity' = 'codex'): PtySession {
+  return {
+    id: 'components',
+    state: 'running',
+    engine,
+    bearerHash: 'owner',
+    cwd: '/project',
+    host: { tools: ['Read'], platform: 'linux', place: 'test' },
+    ws: { readyState: 3 },
+    agentInput: { submit: vi.fn() },
+    mcpCallCount: 0,
+    inputCount: 0,
+    lastActivityAt: new Date(),
+  } as unknown as PtySession
+}
+beforeEach(() => {
+  fixture.root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-components-'))
+  put('plugins/pkg/.claude-plugin/plugin.json', '{"name":"pkg"}')
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+  fs.rmSync(fixture.root, { recursive: true, force: true })
+})
+
+describe.each(['claude', 'codex', 'antigravity'] as const)('%s component contract', (engine) => {
+  it.each(['user', 'project', 'plugins/pkg'])('expands %s commands on the actual submission route', (source) => {
+    put(`${source}/commands/nested/audit.md`, '---\ndescription: audit\n---\nMARK $ARGUMENTS / $1')
+    const active = session(engine)
+    const command = `/${source.startsWith('plugins') ? 'pkg:' : ''}nested/audit literal $(do-not-run)`
+    submitTextToSession(active, command)
+    const sent = vi.mocked(active.agentInput!.submit).mock.calls[0]!
+    if (engineDescriptor(engine).userComponents === 'native') expect(sent[0]).toBe(command)
+    else {
+      expect(sent[0]).toContain('MARK literal $(do-not-run) / literal')
+      expect(sent[2]).toBe(command)
+      expect(sent[0]).not.toMatch(/^\s*\//)
+    }
+  })
+  it('ordinary text neither discovers nor reads component files', () => {
+    const read = vi.spyOn(fs, 'readFileSync')
+    const active = session(engine)
+    submitTextToSession(active, 'ordinary marker')
+    expect(active.agentInput!.submit).toHaveBeenCalledWith(
+      'ordinary marker',
+      undefined,
+      'ordinary marker',
+      expect.any(Function),
+    )
+    expect(read).not.toHaveBeenCalled()
+  })
+})
+
+it.each(['user', 'project', 'plugins/pkg'])(
+  'reads %s skill and resources through actual MCP with disconnected client',
+  async (source) => {
+    put(
+      `${source}/skills/demo/SKILL.md`,
+      '---\nname: demo\ndescription: Marker skill\n---\nSKILL_MARKER See resource.txt',
+    )
+    put(`${source}/skills/demo/resource.txt`, 'RESOURCE_MARKER')
+    const active = session('antigravity')
+    const result = (await sendMcpCall(active, 'ListWorkspaceSkills', {})) as any
+    const { skills } = JSON.parse(result.content[0].text)
+    expect(skills).toHaveLength(1)
+    expect(skills[0].file_path).toMatch(new RegExp(`^${COMPONENT_URI}`))
+    const body = (await sendMcpCall(active, 'Read', { file_path: skills[0].file_path })) as any
+    expect(body.content[0].text).toContain('SKILL_MARKER')
+    expect(body.content[0].text).toContain('resource.txt')
+    const resource = skills[0].resources.find((r: any) => r.name === 'resource.txt')
+    expect(((await sendMcpCall(active, 'Read', { file_path: resource.file_path })) as any).content[0].text).toContain(
+      'RESOURCE_MARKER',
+    )
+  },
+)
+
+it('project replaces a user directory, and opt-out does not expose the user fallback', () => {
+  put('user/skills/demo/SKILL.md', 'USER')
+  put('project/skills/demo/SKILL.md', '---\ndisable-model-invocation: true\n---\nPROJECT')
+  expect(listComponentSkills(session()).skills).toEqual([])
+  expect(expandComponentCommand(session(), '/demo')).toContain('PROJECT')
+})
+
+it('a model-only skill is discoverable but cannot be explicitly invoked', () => {
+  put('user/skills/demo/SKILL.md', '---\nuser-invocable: false\n---\nMODEL_ONLY')
+  const active = session()
+  expect(listComponentSkills(active).skills).toHaveLength(1)
+  expect(() => expandComponentCommand(active, '/demo')).toThrow(/user invocation disabled/)
+})
+
+it.each(['codex', 'antigravity'] as const)('%s discovers and reads the same synchronized skills', async (engine) => {
+  put('user/skills/demo/SKILL.md', 'SKILL_MARKER')
+  const active = session(engine)
+  const catalog = (await sendMcpCall(active, 'ListWorkspaceSkills', {})) as any
+  const { skills } = JSON.parse(catalog.content[0].text)
+  expect(((await sendMcpCall(active, 'Read', { file_path: skills[0].file_path })) as any).content[0].text).toBe(
+    'SKILL_MARKER',
+  )
+})
+
+it('fails closed for symbolic links, oversized resources and ambiguous skill names', () => {
+  put('outside.txt', 'OUTSIDE')
+  fs.mkdirSync(path.join(fixture.root, 'user/skills'), { recursive: true })
+  fs.mkdirSync(path.join(fixture.root, 'outside'))
+  fs.symlinkSync(path.join(fixture.root, 'outside'), path.join(fixture.root, 'user/skills/demo'), 'junction')
+  expect(() => listComponentSkills(session())).toThrow(/Symbolic/)
+  fs.rmSync(path.join(fixture.root, 'user/skills/demo'))
+  put('user/skills/demo/SKILL.md', 'x'.repeat(1024 * 1024 + 1))
+  expect(() => listComponentSkills(session())).toThrow(/byte limit/)
+  put('user/skills/demo/SKILL.md', '---\nname: duplicate\n---\nONE')
+  put('user/skills/other/SKILL.md', '---\nname: duplicate\n---\nTWO')
+  expect(() => listComponentSkills(session())).toThrow(/Ambiguous/)
+})
+
+it('retains immutable, session-scoped resources and rejects foreign/traversal URIs', () => {
+  put('user/skills/demo/SKILL.md', 'ORIGINAL')
+  const active = session()
+  const uri = listComponentSkills(active).skills[0]!.file_path
+  put('user/skills/demo/SKILL.md', 'CHANGED')
+  expect(readComponent(active, uri, {}).content[0]!.text).toContain('ORIGINAL')
+  expect(() => readComponent(session(), uri, {})).toThrow(/expired|session/i)
+  expect(() => readComponent(active, `${uri}/../secret`, {})).toThrow(/unknown|invalid/i)
+  for (let i = 0; i < 5; i++) listComponentSkills(active)
+  expect(() => readComponent(active, uri, {})).toThrow(/expired/i)
+})
+
+it('rejects execution metadata without delivering slash text to the model', () => {
+  put('user/commands/audit.md', '---\nallowed-tools: Bash\n---\n!`danger`')
+  const active = session()
+  submitTextToSession(active, '/audit')
+  expect(active.agentInput!.submit).not.toHaveBeenCalled()
+})
+
+it('namespaces plugins and gives project commands precedence', () => {
+  put('user/commands/audit.md', 'USER')
+  put('project/commands/audit.md', 'PROJECT')
+  put('plugins/pkg/commands/audit.md', 'PLUGIN')
+  const active = session()
+  expect(expandComponentCommand(active, '/audit')).toContain('PROJECT')
+  expect(expandComponentCommand(active, '/pkg:audit')).toContain('PLUGIN')
+  expect(expandComponentCommand(active, '/model')).toBeUndefined()
+})

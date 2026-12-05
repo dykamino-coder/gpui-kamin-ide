@@ -66,6 +66,7 @@ export interface EngineDescriptor {
   /** How Bridge's standing session rules name this engine's CLI and its
    *  server-side settings directory (pty/session-instructions.ts). */
   readonly runtimeText: EngineRuntimeText
+  readonly userComponents: 'native' | 'bridge-text'
   /** Whether a runnable engine starts enabled before an administrator chooses
    *  (engine-enablement.ts). Default true; a runnable engine still awaiting
    *  live verification starts disabled. */
@@ -192,6 +193,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     network: claudeNetwork,
     mcpToolPrefix: 'mcp__user-tools__',
     runtimeText: CLAUDE_RUNTIME_TEXT,
+    userComponents: 'native',
     chat: {
       hasConsole: true,
       chatCommands: ['/help', '/compact', '/clear', '/model'],
@@ -263,7 +265,9 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     network: codexNetwork,
     mcpToolPrefix: 'mcp__bridge__',
     runtimeText: { cli: 'Codex', settingsHome: '~/.codex' },
+    userComponents: 'bridge-text',
     chat: {
+      supportsUserCommands: true,
       hasConsole: true,
       chatCommands: ['/help', '/model', '/status', '/compact'],
       icon: 'fa-robot',
@@ -345,7 +349,9 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     // agy 1.5.20 names its tools `mcp_<server>_<tool>` (single underscores).
     mcpToolPrefix: 'mcp_bridge_',
     runtimeText: { cli: 'Antigravity CLI', settingsHome: '~/.gemini' },
+    userComponents: 'bridge-text',
     chat: {
+      supportsUserCommands: true,
       hasConsole: true,
       chatCommands: ['/help', '/model'],
       icon: 'fa-rocket',

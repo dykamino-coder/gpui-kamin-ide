@@ -11,6 +11,7 @@ import { sendToClient, WS_SEND_MAX_BUFFER } from './session-io'
 import { INTERACTIVE_TOOLS } from './interactive-tools'
 import { traceSent } from './mcp-trace'
 import { MEDIA_URI, readMedia } from '../conversation/media'
+import { COMPONENT_URI, listComponentSkills, readComponent } from './user-components'
 
 /** Default MCP call timeout — most tools finish well under this. Heavy
  *  fs/shell tools (Grep/Glob/Bash/Read/etc.) hit HEAVY_TOOL_TIMEOUT_MS
@@ -93,6 +94,21 @@ export function sendMcpCall(
     try {
       if (!session.conversation) throw new Error('No active conversation for Bridge media')
       return Promise.resolve(readMedia(session.conversation.dir, input.file_path, input))
+    } catch (error) {
+      return Promise.reject(error)
+    }
+  }
+
+  if (
+    toolName === 'ListWorkspaceSkills' ||
+    (toolName === 'Read' && typeof input.file_path === 'string' && input.file_path.startsWith(COMPONENT_URI))
+  ) {
+    try {
+      return Promise.resolve(
+        toolName === 'Read'
+          ? readComponent(session, input.file_path as string, input)
+          : { content: [{ type: 'text', text: JSON.stringify(listComponentSkills(session)) }] },
+      )
     } catch (error) {
       return Promise.reject(error)
     }

@@ -31,6 +31,7 @@ import { peekEffortNote } from './effort-note'
 import { applyTypedEffort } from './typed-effort'
 import { deferSessionPublication } from './session-publication'
 import { localCommandResponse } from './local-command-responses'
+import { expandComponentCommand } from './user-components'
 
 /** Publish a title supplied by the CLI to every session view. */
 export function publishSessionTitle(session: PtySession, title: string): void {
@@ -326,6 +327,24 @@ export function submitTextToSession(session: PtySession, text: string, submissio
     session.agentInput.showStatus(text, submissionId)
     return
   }
+  let deliveryText: string
+  try {
+    deliveryText = expandComponentCommand(session, text) ?? text
+  } catch (error) {
+    if (submissionId)
+      publishSubmission(session, {
+        type: 'session:submission',
+        sessionId: session.id,
+        id: submissionId,
+        text,
+        state: 'cancelled',
+        rejected: true,
+        cancelable: false,
+        createdAt: Date.now(),
+        warning: error instanceof Error ? error.message : String(error),
+      })
+    return
+  }
   // The first turn of an engine that joined the conversation carries the
   // history as a hidden block (conversation/conversation.ts, handoff.ts).
   // Receipts keep the user's own text: it is the client's submission
@@ -337,15 +356,15 @@ export function submitTextToSession(session: PtySession, text: string, submissio
   // A slash command goes to the CLI, not to the model: with the block after it
   // the CLI reads a prompt (agy answered "/compact" + history as a turn, live
   // 02.12) or command arguments, so the history waits for the next message.
-  const command = TERMINAL_COMMAND.test(text)
+  const command = TERMINAL_COMMAND.test(deliveryText)
   const prepare: PrepareSubmission = () => {
     const ref = session.conversation
     const handoff = ref && !command ? peekTurnContext(ref) : null
-    const note = peekEffortNote(session, text)
+    const note = peekEffortNote(session, deliveryText)
     const effortNote = note?.text ?? null
     const context = handoff && effortNote ? withContextBlock(handoff, effortNote) : (handoff ?? effortNote)
     return {
-      text: context ? withContextBlock(text, context) : text,
+      text: context ? withContextBlock(deliveryText, context) : deliveryText,
       accepted: () => {
         if (ref && handoff) acknowledgeTurnContext(ref, handoff)
         note?.accepted()
@@ -357,14 +376,14 @@ export function submitTextToSession(session: PtySession, text: string, submissio
     if (!session.agentInput && !sessionCliControl(session) && !getSessionInputSnapshot(session).promptReady) {
       const ready = whenPromptReady(session, FIRST_TURN_PROMPT_WAIT_MS).then(() => {
         firstTurnGates.delete(session)
-        deliverText(session, text, submissionId, prepare)
+        deliverText(session, text, submissionId, prepare, deliveryText)
       })
       firstTurnGates.set(session, ready)
       return
     }
-    return deliverText(session, text, submissionId, prepare)
+    return deliverText(session, text, submissionId, prepare, deliveryText)
   }
-  deliverText(session, text, submissionId, prepare)
+  deliverText(session, text, submissionId, prepare, deliveryText)
 }
 
 /** A joining Claude session's first turn waits at most this long for the prompt. */
@@ -412,6 +431,7 @@ function deliverText(
   text: string,
   submissionId: string | undefined,
   prepare: PrepareSubmission,
+  deliveryText = text,
 ): void {
   if (session.state !== 'running' || (session.conversation && pendingNativeDelivery(session.conversation)))
     return submitTextToSession(session, text, submissionId)
@@ -421,7 +441,7 @@ function deliverText(
     session.agentInput.submit(prepared.text, submissionId, text, prepared.accepted)
     return
   }
-  if (sessionCliControl(session)?.submit(text, submissionId, text, prepare)) return
+  if (sessionCliControl(session)?.submit(deliveryText, submissionId, text, prepare)) return
   // A command, mention or attachment path goes through the terminal by design;
   // the client warns only when delivery fell back for another reason.
   if (submissionId) {
@@ -433,7 +453,7 @@ function deliverText(
       text,
       state: 'sending',
       cancelable: false,
-      ...(needsTerminalDelivery(text) ? {} : { warning: 'Using native terminal delivery for this message.' }),
+      ...(needsTerminalDelivery(deliveryText) ? {} : { warning: 'Using native terminal delivery for this message.' }),
       createdAt,
     })
   }
@@ -461,11 +481,11 @@ function deliverText(
       }
       submitCoordinatedText(
         session,
-        text,
+        deliveryText,
         (sent, boundary) => {
           if (sent && submissionId)
-            trackTerminalCommand(session, submissionId, text, Date.now(), undefined, undefined, boundary)
-          if (submissionId && (!sent || !sessionStartCommand(text, session)))
+            trackTerminalCommand(session, submissionId, deliveryText, Date.now(), undefined, undefined, boundary)
+          if (submissionId && (!sent || !sessionStartCommand(deliveryText, session)))
             publishSubmission(session, {
               type: 'session:submission',
               sessionId: session.id,

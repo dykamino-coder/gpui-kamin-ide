@@ -5,23 +5,25 @@
 // legacy texts.
 import type { HostDeclaration } from '../types/pty'
 import { MCP_TOOLS, READ_ONLY } from './mcp-tools-defs'
+import { engineDescriptor, isAgentEngineId } from '../engine/engines'
 
 export type { HostDeclaration }
 
 type McpTool = (typeof MCP_TOOLS)[number]
 
-/** Older hosts retain their native skill behavior. This optional catalog needs
- * an explicit host implementation and the normal client Read tool. */
+/** Authenticated, synchronized components are served by Bridge, not the host. */
 export const WORKSPACE_SKILLS_TOOL = {
   name: 'ListWorkspaceSkills',
   description:
-    'List the model-invocable text skills of this client, project and its enabled plugins. Use Read on a returned file_path for the complete instructions.',
+    'List synchronized user, project and enabled plugin text skills. Use Read on the exact returned bridge-component:// file_path for instructions and resources; these are Bridge-owned copies, not client filesystem paths.',
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   annotations: READ_ONLY,
 }
 
 export function hasWorkspaceSkills(engine?: string, host?: HostDeclaration): boolean {
-  return engine === 'codex' && !!host?.tools.includes(WORKSPACE_SKILLS_TOOL.name) && host.tools.includes('Read')
+  return (
+    isAgentEngineId(engine) && engineDescriptor(engine).userComponents === 'bridge-text' && hostHasTool(host, 'Read')
+  )
 }
 
 const PLATFORM_LABELS: Record<string, string> = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' }

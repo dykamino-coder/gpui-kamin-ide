@@ -11,6 +11,7 @@ import { bridgeClaudeMd } from './bridge-default-claude-md'
 import { syncedInstructions } from './synced-instructions'
 import { buildSystemPrompt } from './system-prompt'
 import type { SessionConfig } from './types'
+import { hasWorkspaceSkills } from './host-declaration'
 
 /** The standing rules name Claude's tool server; other engines see Bridge's tools under their own prefix. */
 const CLAUDE_TOOL_PREFIX = 'mcp__user-tools__'
@@ -20,6 +21,9 @@ export function sessionInstructions(config: SessionConfig, engine: AgentEngineId
   return [
     buildSystemPrompt(config.cwd, config.basePrompt, config.transcriptMirrorDir, config.host),
     bridgeClaudeMd(config.host, engineEntry.runtimeText),
+    hasWorkspaceSkills(engine, config.host)
+      ? 'At the start of a task, use mcp__user-tools__ListWorkspaceSkills to discover synchronized user, project and plugin skills. Read their instructions and resources with mcp__user-tools__Read using the exact returned bridge-component:// file_path. These are Bridge-owned copies: do not use a native file tool or convert them to client paths. Follow the applicable skill instructions and normal tool permissions.'
+      : '',
     ...extra,
     syncedInstructions(config.bearerHash, config.cwd),
   ]
