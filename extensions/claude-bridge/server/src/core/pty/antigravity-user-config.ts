@@ -3,7 +3,8 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import os from 'node:os'
 import { config as serverConfig } from '../config'
-import { parse, stringify } from 'yaml'
+import { stringify } from 'yaml'
+import { parseUserFrontmatter } from '../user-frontmatter'
 import { engineDescriptor } from '../engine/engines'
 import { replaceSkillsOverlay } from './skills-snapshot'
 import { userConfigSnapshot } from './user-config-snapshot'
@@ -52,13 +53,9 @@ export function verifyAntigravityAttach(session: PtySession, config: SessionConf
 type Metadata = Record<string, unknown>
 const record = (value: unknown): value is Metadata => !!value && typeof value === 'object' && !Array.isArray(value)
 
-function markdown(text: string): { meta: Metadata; body: string } {
+function markdown(text: string, source: string): { meta: Metadata; body: string } {
   text = text.replaceAll('mcp__user-tools__', engineDescriptor('antigravity').mcpToolPrefix)
-  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)
-  if (!match) return { meta: {}, body: text }
-  const meta: unknown = parse(match[1]!, { maxAliasCount: 50 })
-  if (!record(meta)) throw new Error('Invalid configuration frontmatter: expected a mapping')
-  return { meta, body: text.slice(match[0].length) }
+  return parseUserFrontmatter(text, source)
 }
 
 function write(file: string, meta: Metadata, body: string): void {
@@ -82,7 +79,7 @@ export function configuredAntigravityAgentTool(settingsDir: string, call: unknow
   if (call.name !== 'invoke_subagent' || !record(call.args)) return false
   const names = new Set<unknown>()
   const visit = (file: string) => {
-    if (file.endsWith('.md')) names.add(markdown(fs.readFileSync(file, 'utf8')).meta.name)
+    if (file.endsWith('.md')) names.add(markdown(fs.readFileSync(file, 'utf8'), file).meta.name)
   }
   walk(path.join(settingsDir, '.agents', 'agents'), visit)
   const plugins = path.join(settingsDir, '.bridge-agy-plugins')
@@ -132,7 +129,7 @@ function convertAgent(
   endpoint: PtySession['mcpEndpoint'],
 ): void {
   if (!relative.endsWith('.md')) return
-  const { meta, body } = markdown(source)
+  const { meta, body } = markdown(source, file)
   const name = typeof meta.name === 'string' ? meta.name : nameOf(relative)
   const tools =
     typeof meta.tools === 'string'
@@ -205,7 +202,7 @@ function convert(
     component((file, relative) => {
       const flat = !relative.includes('/') && /\.md$/i.test(relative)
       if (!flat && !/\/skill\.md$/i.test(relative)) return
-      const { meta, body } = markdown(fs.readFileSync(file, 'utf8'))
+      const { meta, body } = markdown(fs.readFileSync(file, 'utf8'), file)
       const name = flat ? nameOf(relative) : path.basename(path.dirname(file))
       const target = flat ? path.join(root, 'skills', name, 'SKILL.md') : path.join(path.dirname(file), 'SKILL.md')
       if (flat && fs.existsSync(target)) throw new Error(`Duplicate Antigravity skill: ${name}`)
@@ -226,7 +223,7 @@ function convert(
     commands,
     component((file, relative) => {
       if (!relative.endsWith('.md')) return
-      const { meta, body } = markdown(fs.readFileSync(file, 'utf8'))
+      const { meta, body } = markdown(fs.readFileSync(file, 'utf8'), file)
       const name = nameOf(relative)
       const target = path.join(root, 'skills', name, 'SKILL.md')
       if (fs.existsSync(target)) throw new Error(`Command and skill share the Antigravity name: ${name}`)
@@ -250,7 +247,7 @@ function convert(
     path.join(root, 'rules'),
     component((file) => {
       if (!file.endsWith('.md')) return
-      const { meta, body } = markdown(fs.readFileSync(file, 'utf8'))
+      const { meta, body } = markdown(fs.readFileSync(file, 'utf8'), file)
       const paths = typeof meta.paths === 'string' ? [meta.paths] : Array.isArray(meta.paths) ? meta.paths : []
       const patterns = paths
         .filter((item): item is string => typeof item === 'string')

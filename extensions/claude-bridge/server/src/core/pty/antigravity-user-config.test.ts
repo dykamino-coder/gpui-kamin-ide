@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { parse } from 'yaml'
 import { antigravityDriver } from './antigravity-launch'
 import { configuredAntigravityAgentTool, prepareAntigravityUserConfiguration } from './antigravity-user-config'
 import { antigravityUserHooks } from '../hooks/antigravity-hooks'
@@ -39,9 +40,6 @@ describe('Antigravity user configuration capability', () => {
   }
 
   it.each([
-    ['skills/broken/SKILL.md', '---\nname: [\n---\nbroken'],
-    ['commands/broken.md', '---\nname: [\n---\nbroken'],
-    ['agents/broken.md', '---\nname: [\n---\nbroken'],
     ['rules/broken.md', '---\npaths: ["{one}"]\n---\nbroken'],
     ['plugins/broken/.claude-plugin/plugin.json', '{invalid'],
   ])('excludes only the malformed %s and explains its source', (component, content) => {
@@ -85,6 +83,64 @@ describe('Antigravity user configuration capability', () => {
     prepared.dispose()
     clearHookNotices(session.id)
   })
+  it.each(['[file-path] | [component-name]', '[a] | [b]', 'example: value', '"unclosed', 'text\tvalue', ''])(
+    'publishes a working command with tolerant frontmatter on launch and replacement: %j',
+    (hint) => {
+      const { write, session } = fixture()
+      write(
+        'alice/user/commands/example.md',
+        `---\ndescription: Example command\nargument-hint: ${hint}\n---\nCOMMAND_BODY $ARGUMENTS`,
+      )
+      for (const state of ['starting', 'running'] as const) {
+        session.state = state
+        const prepared = prepareAntigravityUserConfiguration(session)
+        prepared.activate()
+        prepared.apply()
+        const command = fs.readFileSync(path.join(session.settingsDir, '.agents/skills/example/SKILL.md'), 'utf8')
+        expect(command).toContain('COMMAND_BODY $ARGUMENTS')
+        expect(command).toContain('description: Example command')
+        prepared.dispose()
+      }
+    },
+  )
+
+  it('materializes a command body even when its entire header is unparseable', () => {
+    const { write, session } = fixture()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    write('alice/user/commands/broken.md', '---\n[broken header\n---\nCOMMAND_BODY $ARGUMENTS')
+    const prepared = prepareAntigravityUserConfiguration(session)
+    prepared.activate()
+    prepared.apply()
+    expect(fs.readFileSync(path.join(session.settingsDir, '.agents/skills/broken/SKILL.md'), 'utf8')).toContain(
+      'COMMAND_BODY $ARGUMENTS',
+    )
+    expect(warn).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      expect.objectContaining({ source: expect.stringContaining('broken.md'), reason: 'expected key: value' }),
+    )
+    prepared.dispose()
+  })
+
+  it.each(['tools:\n- Read', 'tools: [Read', 'disallowedTools: [Write'])(
+    'never widens agent tools when recovering %s',
+    (restriction) => {
+      const { write, session } = fixture()
+      session.registeredTools = [
+        { name: 'Write', description: 'must not be exposed', inputSchema: { type: 'object' } },
+      ] as never
+      write('alice/user/agents/reviewer.md', `---\ndescription: Review: staged changes\n${restriction}\n---\nReview`)
+      const prepared = prepareAntigravityUserConfiguration(session)
+      prepared.activate()
+      prepared.apply()
+      const published = fs.readFileSync(path.join(session.settingsDir, '.agents/agents/reviewer.md'), 'utf8')
+      const native = parse(published.split('---')[1]!)
+      expect(native.mcpServers.flatMap((server: { enabledTools: string[] }) => server.enabledTools)).toEqual(
+        restriction === 'tools:\n- Read' ? ['Read'] : [],
+      )
+      prepared.dispose()
+    },
+  )
 
   it.each([undefined, '*'])(
     'resolves inherited tools at publication while retaining accepted agent sources: %s',
