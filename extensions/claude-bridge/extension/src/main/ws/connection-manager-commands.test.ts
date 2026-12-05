@@ -46,49 +46,26 @@ function connected() {
   return { manager, frames, publish }
 }
 
-it('keeps ordinary submission synchronous and waits for publication before a slash command and its followers', async () => {
-  const { manager, frames } = connected()
-  manager.submitText('ordinary', 'first')
-  expect(frames).toContainEqual(expect.objectContaining({ data: 'ordinary' }))
-  expect(fixture.refresh).not.toHaveBeenCalled()
-  let release!: () => void
-  fixture.refresh.mockImplementation(
-    () =>
-      new Promise<void>((resolve) => {
-        release = resolve
-      }),
-  )
-  manager.submitText('/task', 'command')
-  manager.submitText('following', 'next')
-  await vi.waitFor(() => expect(fixture.refresh).toHaveBeenCalledTimes(1))
-  expect(frames.filter((f) => f.type === 'session:submitText').map((f) => f.data)).toEqual(['ordinary'])
-  release()
-  await vi.waitFor(() =>
-    expect(frames.filter((f) => f.type === 'session:submitText').map((f) => f.data)).toEqual([
-      'ordinary',
-      '/task',
-      'following',
-    ]),
-  )
+// Class: no message waits for, or is refused by, component publication. Expansion
+// uses the server's current snapshot; publication only refreshes it in the background.
+const MESSAGES = ['ordinary', '/compact', '/model gpt', '/etc/hosts what is this?', '/task arg', '  /pkg:nested/task']
+const PUBLICATION: Record<string, () => Promise<void>> = {
+  pending: () => new Promise<void>(() => {}),
+  failing: () => Promise.reject(new Error('publication failed')),
+  ok: () => Promise.resolve(),
+}
+it.each(Object.keys(PUBLICATION))('sends every message at once while publication is %s', async (state) => {
+  const { manager, frames, publish } = connected()
+  fixture.refresh.mockImplementation(PUBLICATION[state]!)
+  MESSAGES.forEach((text, index) => manager.submitText(text, `id-${index}`))
+  // Synchronous: in order, before any publication settles.
+  expect(frames.filter((f) => f.type === 'session:submitText').map((f) => f.data)).toEqual(MESSAGES)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(publish.mock.calls.filter((call) => call[2]?.rejected)).toEqual([])
+  // Freshness is a background refresh for slash text only; ordinary text keeps the zero-scan path.
+  expect(fixture.refresh).toHaveBeenCalledTimes(MESSAGES.filter((text) => /^\s*\//.test(text)).length)
 })
 
-it.each(['cancel', 'failure'])('does not execute a command after publication %s', async (outcome) => {
-  const { manager, frames, publish } = connected()
-  let finish!: (value?: unknown) => void
-  fixture.refresh.mockImplementation(
-    () =>
-      new Promise<void>((resolve, reject) => {
-        finish = (value) => (outcome === 'cancel' ? resolve() : reject(value))
-      }),
-  )
-  manager.submitText('/task', 'command')
-  await vi.waitFor(() => expect(fixture.refresh).toHaveBeenCalled())
-  if (outcome === 'cancel') manager.submissionAction('command', 'cancel')
-  finish(outcome === 'failure' ? new Error('publication failed') : undefined)
-  await vi.waitFor(() => expect((manager as any).componentPreparationTail).toBeUndefined())
-  expect(frames.filter((f) => f.type === 'session:submitText')).toEqual([])
-  expect(publish).toHaveBeenCalled()
-})
 afterEach(() => {
   for (const manager of managers.splice(0)) manager.disconnect({ endSession: true })
   vi.clearAllMocks()
