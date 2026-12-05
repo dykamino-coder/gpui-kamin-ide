@@ -39,4 +39,3 @@ export function fixture(loading = false, address = { id: "test", owner: "owner",
   return { api, requests, synchronousRequests, delivered, domReady: () => { domReady() },
     deliver: (batch: unknown[]) => { (window.__kaminDeliver as (batch: unknown[]) => void)(batch) } }
 }
-
