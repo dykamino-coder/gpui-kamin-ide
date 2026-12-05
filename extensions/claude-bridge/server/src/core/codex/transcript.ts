@@ -128,7 +128,10 @@ export class CodexTranscriptProjector {
       case 'context.compaction': {
         const e = this.system(event, 'Conversation compacted', 'info', event.id)
         e.subtype = 'compact_boundary'
-        e.compactMetadata = { trigger: 'auto' }
+        // app-server contextCompaction has no plaintext summary. Its encrypted
+        // replacement does not remove original messages/tools from the rollout;
+        // native continuation transfers those originals, not this summary.
+        e.compactMetadata = { trigger: 'auto', contextExport: 'unavailable' }
         return [e]
       }
       case 'turn.completed':

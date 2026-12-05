@@ -35,6 +35,14 @@ export const FALLBACK_MODELS: readonly CodexModelInfo[] = [
   isDefault: id === DEFAULT_MODEL_ID,
   defaultReasoningEffort: 'high',
   reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  capacity: {
+    windowTokens: 1_000_000,
+    reserveTokens: 20_000,
+    requestInputLimitTokens: null,
+    compact: 'command',
+    automaticCompaction: 'unproven',
+    source: 'catalog',
+  },
 }))
 
 /** The list of `engine`: its server's reply, else the legacy fallback. */

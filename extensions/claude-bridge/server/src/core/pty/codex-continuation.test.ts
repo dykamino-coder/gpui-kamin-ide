@@ -1,3 +1,7 @@
+import fs from 'node:fs'
+import fsp from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The other engines' turns written into a codex thread as history items, with
@@ -15,6 +19,7 @@ import { opensToWrite } from '../conversation/continuation'
 import { portableTurns } from '../conversation/portable-turns'
 import type { LogItem } from '../conversation/unified-log'
 import { codexContinuation, codexItems } from './codex-continuation'
+import { withContextBlock } from '../engine/handoff'
 
 const entry = (uuid: string, type: 'user' | 'assistant', content: string | ContentBlock[], extra = {}) =>
   ({ type, uuid, parentUuid: null, message: { role: type, content }, ...extra }) as JsonlEntry
@@ -22,7 +27,7 @@ const entry = (uuid: string, type: 'user' | 'assistant', content: string | Conte
 /** A conversation as the unified log holds it after Claude and Gemini turns. */
 function conversation(): LogItem[] {
   const entries: JsonlEntry[] = [
-    entry('u1', 'user', 'Read the notes.\n\n<bridge-context>\nhidden history\n</bridge-context>'),
+    entry('u1', 'user', withContextBlock('Read the notes.', '<bridge-context>\nhidden history\n</bridge-context>')),
     entry('a0', 'assistant', [{ type: 'thinking', thinking: 'Claude reasoning, signed for Claude' }]),
     entry('a1', 'assistant', [
       { type: 'text', text: 'Reading.' },
@@ -39,11 +44,12 @@ function conversation(): LogItem[] {
   return entries.map((e, i) => ({ entry: e, offset: i, end: i + 1 }))
 }
 
-function setup(extra: Record<string, (p: any) => unknown> = {}) {
+function setup(extra: Record<string, (p: any) => unknown> = {}, canInject = true) {
   const proc = new FakeCodexProcess({
     'thread/start': () => ({ thread: { id: 'seeded-1', model: 'gpt-6', cwd: '/s', path: null }, model: 'gpt-6' }),
     'thread/resume': (p) => ({ thread: { id: p.threadId, model: 'gpt-6', cwd: '/s', path: null }, model: 'gpt-6' }),
-    'thread/inject_items': () => ({}),
+    ...(canInject ? { 'thread/inject_items': () => ({}) } : {}),
+    'thread/read': () => ({ thread: { path: null } }),
     'thread/unsubscribe': () => ({ status: 'unsubscribed' }),
     ...extra,
   })
@@ -54,6 +60,27 @@ function setup(extra: Record<string, (p: any) => unknown> = {}) {
 
 const target = { engine: 'codex' as const, nativeId: 'thread-1', settingsDir: '/s', model: 'gpt-6' }
 const context = { conversationId: 'c', log: '' }
+
+it.each([false, true])('retains tool result error=%s in the native output, including images', (isError) => {
+  const rows = [
+    entry('call', 'assistant', [{ type: 'tool_use', id: 't', name: 'mcp__bridge__Read', input: {} }]),
+    entry('result', 'user', [
+      {
+        type: 'tool_result',
+        tool_use_id: 't',
+        is_error: isError,
+        content: [
+          { type: 'text', text: ' literal failure \n' },
+          { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'aGVsbG8=' } },
+        ],
+      },
+    ]),
+  ].map((entry, offset) => ({ entry, offset, end: offset + 1 }))
+  const result = codexItems(rows).find((item) => item.type === 'function_call_output')!
+  expect(JSON.stringify(result)).toContain('literal failure')
+  expect(JSON.stringify(result)).toContain('aGVsbG8=')
+  expect(JSON.stringify(result).includes('[tool result error]')).toBe(isError)
+})
 
 describe('codex thread history of the other engines turns', () => {
   beforeEach(() => {
@@ -74,13 +101,20 @@ describe('codex thread history of the other engines turns', () => {
       },
       { type: 'function_call_output', call_id: 'toolu_1', output: 'FALCON' },
       { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'The notes say FALCON.' }] },
-      // A tool codex does not have: told as text; the cut call is gone.
+      // Unknown and interrupted calls retain everything the user saw.
       {
         type: 'message',
         role: 'assistant',
         content: [{ type: 'output_text', text: '[tool view_file] {"AbsolutePath":"/w/a"}' }],
       },
       { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '[view_file result] alpha' }] },
+      {
+        type: 'message',
+        role: 'assistant',
+        content: [
+          { type: 'output_text', text: '[tool mcp_bridge_Bash interrupted; result unavailable] {"command":"ls"}' },
+        ],
+      },
     ])
   })
 
@@ -88,12 +122,14 @@ describe('codex thread history of the other engines turns', () => {
     const { proc, host } = setup()
     host.attach('thread-1', { onNotification() {}, onGap() {}, onExit() {} })
     expect(await codexContinuation.syncOpen!(target, conversation(), context)).toEqual({ kind: 'delivered' })
-    expect(proc.requests('thread/inject_items')).toEqual([{ threadId: 'thread-1', items: codexItems(conversation()) }])
+    expect(proc.requests('thread/inject_items')).toEqual([
+      { threadId: 'thread-1', items: codexItems(conversation(), undefined, true) },
+    ])
     // The session keeps it: no resume or unsubscribe of its thread, no turn.
     expect(proc.requests('thread/resume')).toEqual([])
     expect(proc.requests('thread/unsubscribe')).toEqual([])
     expect(proc.requests('turn/start')).toEqual([])
-    expect(codexContinuation.sync).toBeUndefined()
+    expect(codexContinuation.sync).toBeTypeOf('function')
   })
 
   it('writes into the app-server that holds the thread after the terminal replaced the current one', async () => {
@@ -111,7 +147,7 @@ describe('codex thread history of the other engines turns', () => {
     holder.host = current
     expect(await codexContinuation.syncOpen!(target, conversation(), context)).toEqual({ kind: 'delivered' })
     expect(procs[0]!.requests('thread/inject_items')).toEqual([
-      { threadId: 'thread-1', items: codexItems(conversation()) },
+      { threadId: 'thread-1', items: codexItems(conversation(), undefined, true) },
     ])
     expect(procs[1]!.requests('thread/inject_items')).toEqual([])
   })
@@ -133,6 +169,14 @@ describe('codex thread history of the other engines turns', () => {
     })
     host.attach('thread-1', { onNotification() {}, onGap() {}, onExit() {} })
     await expect(codexContinuation.syncOpen!(target, conversation(), context)).rejects.toThrow('inject_items')
+  })
+  it.each(['sync', 'syncOpen'] as const)('declares an unavailable injection capability for %s', async (op) => {
+    const { host } = setup({}, false)
+    if (op === 'syncOpen') host.attach('thread-1', { onNotification() {}, onGap() {}, onExit() {} })
+    expect(await codexContinuation[op]!(target, conversation(), context)).toEqual({
+      kind: 'fallback',
+      reason: 'no_native_sync',
+    })
   })
   it('starts no thread of its own: a chat codex never ran in gets its history in the session’s own new thread', () => {
     // No seed: the joining session starts its thread as any chat does (its
@@ -229,4 +273,97 @@ describe('codex thread history of the other engines turns', () => {
       new CodexEventNormalizer().normalize('rawResponseItem/completed', { threadId: 't', turnId: 'u', item }),
     ).toEqual([])
   })
+})
+
+it('background delivery resumes and releases an idle thread without a model turn', async () => {
+  const { host, proc } = setup()
+  expect(await codexContinuation.sync!(target, conversation(), context)).toEqual({ kind: 'delivered' })
+  expect(proc.requests('thread/resume')).toHaveLength(1)
+  expect(proc.requests('thread/inject_items')).toHaveLength(1)
+  expect(proc.requests('thread/unsubscribe')).toEqual([{ threadId: target.nativeId }])
+  expect(proc.requests('turn/start')).toHaveLength(0)
+  expect(host.owner(target.nativeId)).toBeFalsy()
+})
+
+it('background resume supplies a valid transport even for disabled MCP servers', async () => {
+  const { proc } = setup({
+    'thread/resume': (p) => {
+      // The real 0.170.0 CLI rejects this before inject_items: disabled
+      // servers still deserialize an McpServerTransportConfig.
+      for (const server of Object.values(p.config.mcp_servers) as Record<string, unknown>[]) {
+        if (typeof server.url !== 'string' && typeof server.command !== 'string')
+          throw new Error('failed to load configuration: invalid transport in mcp_servers.bridge')
+        expect(server.enabled).toBe(false)
+        expect(server.required).toBe(false)
+        expect(server.http_headers).toBeUndefined()
+      }
+      return { thread: { id: p.threadId, path: null } }
+    },
+  })
+  expect(await codexContinuation.sync!(target, conversation(), context)).toEqual({ kind: 'delivered' })
+  expect(proc.requests('thread/inject_items')).toHaveLength(1)
+  expect(proc.requests('turn/start')).toHaveLength(0)
+})
+
+it.each(['absent', 'empty', 'partial'].flatMap((initial) => ['open', 'background'].map((mode) => ({ initial, mode }))))(
+  'uses durable receipts with an initially $initial rollout in $mode delivery after a failed response',
+  async ({ initial, mode }) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-receipts-'))
+    const rollout = path.join(dir, 'rollout.jsonl')
+    if (initial !== 'absent') {
+      const accepted = initial === 'partial' ? codexItems(conversation(), undefined, true).slice(0, 2) : []
+      fs.writeFileSync(
+        rollout,
+        accepted.map((payload) => JSON.stringify({ type: 'response_item', payload }) + '\n').join(''),
+      )
+    }
+    let fail = true
+    const { proc, host } = setup({
+      'thread/read': () => ({ thread: { path: rollout } }),
+      'thread/inject_items': (p) => {
+        fs.appendFileSync(
+          rollout,
+          p.items.map((payload: unknown) => JSON.stringify({ type: 'response_item', payload })).join('\n') + '\n',
+        )
+        if (fail) {
+          fail = false
+          throw new Error('response lost after native flush')
+        }
+        return {}
+      },
+    })
+    const detach =
+      mode === 'open' ? host.attach(target.nativeId, { onNotification() {}, onGap() {}, onExit() {} }) : () => {}
+    const sync = mode === 'open' ? codexContinuation.syncOpen! : codexContinuation.sync!
+    try {
+      await expect(sync(target, conversation(), context)).rejects.toThrow('response lost')
+      expect(await sync(target, conversation(), context)).toEqual({ kind: 'delivered' })
+      expect(proc.requests('thread/inject_items')).toHaveLength(1)
+      const rows = fs
+        .readFileSync(rollout, 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line).payload.id)
+      expect(new Set(rows).size).toBe(rows.length)
+      expect(rows).toEqual(codexItems(conversation(), undefined, true).map((item) => item.id))
+    } finally {
+      detach()
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  },
+)
+
+it.each(['EACCES', 'EIO'])('does not inject without readable receipts on %s', async (code) => {
+  const { proc, host } = setup({ 'thread/read': () => ({ thread: { path: '/unreadable-rollout.jsonl' } }) })
+  const detach = host.attach(target.nativeId, { onNotification() {}, onGap() {}, onExit() {} })
+  const read = vi
+    .spyOn(fsp, 'open')
+    .mockRejectedValueOnce(Object.assign(new Error('cannot read durable receipts'), { code }))
+  try {
+    await expect(codexContinuation.syncOpen!(target, conversation(), context)).rejects.toMatchObject({ code })
+    expect(proc.requests('thread/inject_items')).toHaveLength(0)
+  } finally {
+    read.mockRestore()
+    detach()
+  }
 })

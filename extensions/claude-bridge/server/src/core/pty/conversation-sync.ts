@@ -17,19 +17,24 @@ import {
   hasTurns,
   idleNativeSessions,
   nativeSerialized,
-  prepareDelivery,
+  readNativeDelta,
+  prepareSegmentDelivery,
   serialized,
   syncNative,
   wholeTurns,
 } from '../conversation/continuation'
-import { UnifiedLog, readLogEntries } from '../conversation/unified-log'
+import { UnifiedLog } from '../conversation/unified-log'
+import { MediaUnavailable } from '../conversation/media'
+import { legacyContextReceipts } from '../conversation/legacy-context'
 import { warnLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
+import { withWorkspaceAttachments, workspaceAttachments } from './conversation-media'
 
 /** Quiet time after the last copied entry before the sync runs (ms). */
 export const SYNC_QUIET_MS = 2_000
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
+const retries = new Map<string, number>()
 // Settings directories of sessions a switch is still stopping: their native
 // store has a writer until the process exits.
 const retiring = new Map<string, Promise<void>>()
@@ -70,6 +75,11 @@ export function holdConversationSync(ref: ConversationRef): () => void {
 /** Entries reached the conversation's log: sync the other engines' sessions
  *  once it is quiet. */
 export function scheduleConversationSync(ref: ConversationRef, quietMs = SYNC_QUIET_MS): void {
+  retries.delete(ref.id)
+  armSync(ref, quietMs)
+}
+
+function armSync(ref: ConversationRef, quietMs: number): void {
   const prev = timers.get(ref.id)
   if (prev) clearTimeout(prev)
   const timer = setTimeout(() => {
@@ -93,63 +103,109 @@ export function syncConversation(ref: ConversationRef): Promise<void> {
     const { engineDriver } = await import('./engine-drivers')
     const log = unifiedLogPath(ref)
     const running = activeSegment(manifest)
-    for (const { segment, from } of idleNativeSessions(manifest, UnifiedLog.of(log).size())) {
-      const continuation = engineDriver(segment.engine).continuation
+    const snapshotEnd = UnifiedLog.of(log).size()
+    let retry = false
+    for (const { segment, from: initialFrom } of idleNativeSessions(manifest, snapshotEnd)) {
+      const driver = withWorkspaceAttachments(engineDriver(segment.engine), async (file) => {
+        // Resolve only on a cache miss. A resumed conversation can read media
+        // through its current host without keeping a retired session alive.
+        const { getAllSessions } = await import('./session-core')
+        const session = getAllSessions().find((s) => s.conversation?.id === ref.id && s.state === 'running')
+        if (!session) throw new Error('The workspace is disconnected')
+        return workspaceAttachments(session)(file)
+      })
+      const continuation = driver.continuation
       if (!continuation?.sync) continue
       await nativeStoreFree(segment.settingsDir)
-      const items = wholeTurns(readLogEntries(log, from))
-      if (items.length === 0) continue
       const target = {
         engine: segment.engine,
         nativeId: segment.nativeId!,
+        previousNativeIds: segment.previousNativeIds,
         settingsDir: segment.settingsDir,
         model: segment.model,
       }
-      const delivery = prepareDelivery(
-        target,
-        items,
-        {
-          conversationId: manifest.id,
-          engine: running.engine,
-          model: running.model,
-          engines: [...new Set(manifest.segments.map((s) => s.engine))],
-          target: segment.engine,
-        },
-        continuation.budget,
-      )
-      // Only the session's own late entries since: nothing to write.
-      const outcome =
-        hasTurns(delivery.items) || delivery.earlier
-          ? await nativeSerialized(target, () =>
-              syncNative(continuation, target, delivery.items, {
-                conversationId: manifest.id,
-                log,
-                ...(delivery.earlier ? { earlier: delivery.earlier } : {}),
-              }),
-            )
-          : ({ kind: 'delivered' } as const)
-      if (outcome.kind === 'delivered') {
-        segment.syncedTo = items[items.length - 1]!.end
-        segment.syncFallback = null
-      } else {
-        if (segment.syncFallback !== outcome.reason)
-          warnLog('Conversation: native session not synced', {
-            id: manifest.id,
+      let from = initialFrom
+      try {
+        while (from < snapshotEnd) {
+          const to = Math.min(segment.syncDelivery?.to ?? snapshotEnd, snapshotEnd)
+          const all = readNativeDelta(log, segment.syncDelivery?.from ?? from, to, manifest, target)
+          const items = wholeTurns(all)
+          const through = items.length === all.length ? to : (items.at(-1)?.end ?? from)
+          if (items.length === 0) {
+            if (through > from) {
+              segment.syncedTo = through
+              segment.syncDelivery = null
+              saveManifest(manifest)
+              from = through
+              continue
+            }
+            break
+          }
+          const delivery = prepareSegmentDelivery(
+            segment,
+            target,
+            items,
+            {
+              conversationId: manifest.id,
+              engine: running.engine,
+              model: running.model,
+              engines: [...new Set(manifest.segments.map((s) => s.engine))],
+              target: segment.engine,
+              legacyContexts: legacyContextReceipts(manifest, log),
+            },
+            undefined,
+            () => saveManifest(manifest),
+          )
+          // Only the session's own late entries since: nothing to write.
+          const outcome =
+            hasTurns(delivery.items) || delivery.earlier
+              ? await nativeSerialized(target, () =>
+                  syncNative(continuation, target, delivery.items, {
+                    conversationId: manifest.id,
+                    conversationDir: manifest.dir,
+                    log,
+                    ...(delivery.earlier ? { earlier: delivery.earlier } : {}),
+                  }),
+                )
+              : ({ kind: 'delivered' } as const)
+          if (outcome.kind === 'delivered') {
+            segment.syncedTo = through
+            segment.syncDelivery = null
+            segment.syncFallback = null
+          } else {
+            if (segment.syncFallback !== outcome.reason)
+              warnLog('Conversation: native session not synced', {
+                id: manifest.id,
+                engine: segment.engine,
+                reason: outcome.reason,
+                ...(outcome.detail ? { error: outcome.detail } : {}),
+              })
+            segment.syncFallback = outcome.reason
+          }
+          lifecycleLog('native_sync', {
+            conversationId: manifest.id,
             engine: segment.engine,
-            reason: outcome.reason,
-            ...(outcome.detail ? { error: outcome.detail } : {}),
+            delivery: outcome.kind === 'delivered' ? 'native' : 'block',
+            ...(outcome.kind === 'fallback' ? { fallback: outcome.reason } : {}),
+            entries: items.length,
           })
-        segment.syncFallback = outcome.reason
+          saveManifest(manifest)
+          if (outcome.kind !== 'delivered' || through <= from) break
+          from = through
+        }
+      } catch (error) {
+        if (!(error instanceof MediaUnavailable)) throw error
+        // One target's unavailable media must not starve another target, or
+        // require a new user message to recover. Retain the persisted cut.
+        retry = true
+        warnLog('Conversation: media delivery deferred', { id: ref.id, engine: segment.engine, error: String(error) })
       }
-      lifecycleLog('native_sync', {
-        conversationId: manifest.id,
-        engine: segment.engine,
-        delivery: outcome.kind === 'delivered' ? 'native' : 'block',
-        ...(outcome.kind === 'fallback' ? { fallback: outcome.reason } : {}),
-        entries: items.length,
-      })
-      saveManifest(manifest)
     }
+    if (retry && !timers.has(ref.id)) {
+      const attempt = Math.min(4, (retries.get(ref.id) ?? 0) + 1)
+      retries.set(ref.id, attempt)
+      armSync(ref, Math.min(30_000, SYNC_QUIET_MS * 2 ** (attempt - 1)))
+    } else if (!retry) retries.delete(ref.id)
   })
 }
 
@@ -157,6 +213,7 @@ export function syncConversation(ref: ConversationRef): Promise<void> {
 export function resetConversationSyncForTests(): void {
   for (const t of timers.values()) clearTimeout(t)
   timers.clear()
+  retries.clear()
   retiring.clear()
   held.clear()
 }

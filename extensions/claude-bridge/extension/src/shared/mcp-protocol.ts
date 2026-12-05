@@ -109,6 +109,7 @@ export type ClientMessage =
       type: 'session:switch-engine'
       engine: import('./types').AgentEngine
       model: string
+      shownTurn?: unknown
     }
   | { type: 'session:delete-data'; conversationId: string }
   | {
@@ -232,6 +233,8 @@ export type ServerMessage =
     }
   | {
       type: 'mcp:call'
+      /** Bounded Read during cold resume, before session binding. */
+      preparation?: boolean
       executorId?: string
       cancelRequested?: boolean
       taskDeadlineMs?: number
@@ -287,6 +290,7 @@ export type ServerMessage =
   | { type: 'session:tree-update'; tree: unknown[] }
   | {
       type: 'session:restarted'
+      engineNotice?: string
       codexCollaboration?: import('./types').TabInfo['codexCollaboration']
       mcpTaskOwner?: string
       sessionId: string

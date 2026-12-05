@@ -44896,6 +44896,7 @@ async function handleMcpCall(ctx, msg) {
   mcpDiagnostic("request-received", correlation);
   const controller = new AbortController();
   const call = {
+    preparation: msg.preparation === true && msg.toolName === "Read" && !msg.executorId,
     toolName: msg.toolName,
     input: msg.input,
     taskOwner: msg.taskOwner,
@@ -46971,7 +46972,8 @@ function handleServerMessage(msg, ctx) {
         sessionId: msg.sessionId,
         effort: msg.effort,
         model: msg.model,
-        ...engine ? { engine } : {}
+        ...engine ? { engine } : {},
+        ...msg.engineNotice ? { engineNotice: msg.engineNotice } : {}
       });
       ctx.noteClaudePermissions?.(void 0);
       ctx.noteCollaboration?.(msg.codexCollaboration);
@@ -48081,6 +48083,11 @@ var ConnectionManager = class _ConnectionManager {
   }
   async queueMcpResult(outcome) {
     const call = this.pendingMcpCalls.get(outcome.requestId);
+    if (call?.preparation && call.toolName === "Read" && !call.executorId) {
+      if (!this.ws || this.ws.readyState !== 1) throw new Error("Workspace disconnected during resume");
+      this.ws.send(JSON.stringify(outcome));
+      return outcome;
+    }
     outcome = {
       ...outcome,
       taskOwner: call?.taskOwner,
@@ -48217,24 +48224,24 @@ var ConnectionManager = class _ConnectionManager {
    *  other engine continues this chat on that engine (same tab, same
    *  conversation): the server stops this engine and starts the other one
    *  with the conversation so far. */
-  changeModel(model, picked) {
+  changeModel(model, picked, shownTurn) {
     const engine = picked ?? this.getEngine();
     if (engine !== this.getEngine()) {
-      this.switchEngine(engine, model);
+      this.switchEngine(engine, model, shownTurn);
       return;
     }
     this.chosenModel = model;
     this.send({ type: "session:change-model", model });
   }
   /** Continue the chat on `engine`; session:restarted reports the result. */
-  switchEngine(engine, model) {
+  switchEngine(engine, model, shownTurn) {
     this.switchUndo ??= {
       engine: this.config.engine,
       chosenModel: this.chosenModel
     };
     this.chosenModel = model;
     this.config = { ...this.config, engine };
-    this.send({ type: "session:switch-engine", engine, model });
+    this.send({ type: "session:switch-engine", engine, model, ...shownTurn === void 0 ? {} : { shownTurn } });
   }
   /** What a pending engine switch changed in the tab; a refusal restores it. */
   switchUndo = null;
@@ -50011,9 +50018,9 @@ function registerSessionsIPC(ctx) {
     const conn = tm()?.getConnection(tabId);
     if (conn) conn.changeEffort(effort);
   });
-  ipcMain.on("change-model", (_event, tabId, model, engine) => {
+  ipcMain.on("change-model", (_event, tabId, model, engine, shownTurn) => {
     const conn = tm()?.getConnection(tabId);
-    if (conn) conn.changeModel(model, isAgentEngine(engine) ? engine : void 0);
+    if (conn) conn.changeModel(model, isAgentEngine(engine) ? engine : void 0, shownTurn);
   });
   ipcMain.on("engine:models", (_event, tabId, engine, preferences) => {
     if (isAgentEngine(engine))

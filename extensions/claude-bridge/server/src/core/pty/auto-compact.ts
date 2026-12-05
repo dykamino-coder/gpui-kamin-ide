@@ -2,6 +2,8 @@
 // CLI environment (session-settings.ts) and the context meter in the chat
 // (`autoCompactAt` in `session:usage`, session-statusline.ts).
 
+import { NATIVE_OUTPUT_RESERVE_TOKENS } from '../engine/native-capacity'
+
 /** Window the CLI compacts against (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`). */
 export const AUTO_COMPACT_WINDOW_TOKENS = 530_000
 /** Share of that window at which the CLI compacts (`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`). */
@@ -16,7 +18,7 @@ export function autoCompactEnv(): Record<string, string> {
 }
 
 /** Output tokens the CLI keeps free below the window before applying the percentage. */
-export const CLI_OUTPUT_RESERVE_TOKENS = 20_000
+export const CLI_OUTPUT_RESERVE_TOKENS = NATIVE_OUTPUT_RESERVE_TOKENS
 /** Minimum distance the CLI keeps between the threshold and the reserved window. */
 export const CLI_COMPACT_BUFFER_TOKENS = 13_000
 

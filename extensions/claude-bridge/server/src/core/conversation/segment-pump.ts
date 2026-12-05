@@ -29,6 +29,7 @@ export interface SegmentPumpOptions {
   /** Native files modified before this are not the segment's (ms). */
   since: number
   onProgress?: (position: PumpPosition) => void
+  onCopiedRange?: (range: { from: number; to: number }) => void
   /** Native session id, from the transcript file name. */
   onNativeId?: (id: string) => void
   /** After the final copy of stop(). */
@@ -146,7 +147,10 @@ export class SegmentPump {
           /* a torn line is skipped, like the transcript watcher does */
         }
       }
+      const from = this.options.log.size()
       this.options.log.append(entries)
+      const to = this.options.log.size()
+      if (to > from) this.options.onCopiedRange?.({ from, to })
       this.position = { file, pos: this.position.pos + end + 1 }
       this.options.onProgress?.(this.at)
     } finally {

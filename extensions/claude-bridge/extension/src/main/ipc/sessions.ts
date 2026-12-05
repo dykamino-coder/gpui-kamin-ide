@@ -234,9 +234,9 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     if (conn) conn.changeEffort(effort)
   })
 
-  ipcMain.on('change-model', (_event: IpcMainEvent, tabId: string, model: string, engine?: unknown) => {
+  ipcMain.on('change-model', (_event: IpcMainEvent, tabId: string, model: string, engine?: unknown, shownTurn?: unknown) => {
     const conn = tm()?.getConnection(tabId)
-    if (conn) conn.changeModel(model, isAgentEngine(engine) ? engine : undefined)
+    if (conn) conn.changeModel(model, isAgentEngine(engine) ? engine : undefined, shownTurn)
   })
 
   // The model list of an engine without its own selector request (reply: engine:models).

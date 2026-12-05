@@ -41,14 +41,17 @@ import { withSyncSnapshotLock } from '../sync/lock'
 import { createCliModTransport, CLI_MOD_PLUGIN } from './cli-mod-transport'
 import { CliHandlerConditions, hasCliHandlerConditions } from '../hooks/cli-handler-conditions'
 import { BASH_HOME_ENV } from '../hooks/hook-environment'
-import { SessionCliControl } from './session-cli-control'
+import { SessionCliControl, sessionCliControl } from './session-cli-control'
+import { getSessionInputSnapshot } from './session-input-coordinator'
+import { interruptSessionToolCalls } from './mcp-foreground-calls'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
 import { changeClaudeSettings } from './claude-turn'
-import { listClaudeModels } from './claude-models'
+import { claudeNativeCapacity, listClaudeModels } from './claude-models'
 import { claudeContinuation } from './claude-journal'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { CommandRefusalScreen } from './command-refusal-screen'
 import { driverSettles, refuseTerminalCommand } from './terminal-command-receipts'
+import { nativeConversationIdentity } from './session-conversation-identity'
 import { claudeInputGrammar } from './claude-input-grammar'
 import { TerminalInputScreen } from './terminal-input-screen'
 
@@ -67,6 +70,7 @@ export const claudeDriver: EngineDriver = {
     compact: 'compact',
   },
   terminalCommandPromptFallback: ['resume', 'clear'],
+  terminalCommandRequiresArgument: ['resume'],
   informationCommands: {
     help: {
       opensPanel: true,
@@ -81,8 +85,19 @@ export const claudeDriver: EngineDriver = {
     },
   },
   resume: 'native',
+  switchTurn: {
+    working: (session) => {
+      const state = getSessionInputSnapshot(session)
+      return state.promptObserved && !state.promptReady
+    },
+    interrupt: (session) => {
+      if (!sessionCliControl(session)?.interrupt()) session.pty.write('\x1b')
+      interruptSessionToolCalls(session)
+    },
+  },
   liveSource: 'proxy',
   listModels: listClaudeModels,
+  nativeCapacity: async (model) => claudeNativeCapacity(model),
   prepareNativeResume: repairTranscriptForResume,
   launch: launchClaude,
   // A swept Claude transcript comes back from the archive (INC-2026-0054) and
@@ -99,6 +114,7 @@ export const claudeDriver: EngineDriver = {
   // The other engines' turns are written into its own transcript while it
   // does not run (claude-journal.ts).
   continuation: claudeContinuation,
+  openedNativeId: nativeConversationIdentity,
   // A codex-only level such as `minimal` has no Claude `--effort`: Claude
   // starts on its default then.
   switchEffort: (effort) => (CLAUDE_EFFORTS.has(effort) ? effort : undefined),

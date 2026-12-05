@@ -152,6 +152,7 @@ const makeSession = (id: string, ws: Socket) => ({
   tokenId: 'token',
   effort: 'high',
   model: 'test',
+  state: 'running',
   settingsDir: 'fixture',
   registeredTools: [],
   jsonlWatcher: { replayAll: vi.fn() },
@@ -164,6 +165,7 @@ beforeEach(() => {
   h.write.mockReset()
   h.rememberEffort.mockReset()
   h.restartEffort.mockReset()
+  h.restartModel.mockReset()
   h.create.mockReset()
   h.resolve.mockReset().mockResolvedValue({ userName: 'tester', tokenId: 'token' })
   h.detach.mockReset()
@@ -182,6 +184,26 @@ afterEach(() => {
   vi.useRealTimers()
 })
 describe('INC-2026-0013 actual WebSocket startup ownership', () => {
+  it('keeps only the last Antigravity model requested during a turn and restarts once at idle', async () => {
+    const initial = makeSession('deferred-model', socket) as any
+    initial.engine = 'antigravity'
+    let busy = true
+    initial.agentInput = { liveWork: () => (busy ? 'turn' : null) }
+    initial.cliConversationId = 'native'
+    h.sessions.set(initial.id, initial)
+    h.create.mockResolvedValue(initial)
+    await socket.message({ type: 'session:create', token: 'synthetic' })
+    for (const model of ['first-pick', 'second-pick', 'last-pick'])
+      await socket.message({ type: 'session:change-model', model })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(h.restartModel).not.toHaveBeenCalled()
+    const replacement = { ...makeSession('replacement', socket), engine: 'antigravity' }
+    h.restartModel.mockResolvedValue(replacement)
+    busy = false
+    await vi.advanceTimersByTimeAsync(100)
+    expect(h.restartModel).toHaveBeenCalledExactlyOnceWith(initial.id, 'last-pick', socket, 'tester', 'token')
+    expect(h.destroy).not.toHaveBeenCalled()
+  })
   it('freezes and acknowledges transferable submissions before destroying an explicitly ended session', async () => {
     const session = makeSession('handoff', socket)
     h.sessions.set(session.id, session)

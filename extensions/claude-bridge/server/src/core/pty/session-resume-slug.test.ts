@@ -134,6 +134,88 @@ describe('independent Antigravity conversations stay resumable', () => {
 })
 
 describe('resume by id stays within the caller token', () => {
+  it.each([false, true])('rejects a newer sibling sharing only an ancestor (compacted=%s)', async (compacted) => {
+    const helpers = await freshHelpers()
+    const settingsDir = path.join(home, 'settings')
+    const dir = path.join(home, '.claude', 'projects', slugOf(settingsDir))
+    fs.mkdirSync(dir, { recursive: true })
+    const root = { type: 'user', uuid: CONV, parentUuid: null }
+    const tip = { type: 'assistant', uuid: SESSION, parentUuid: CONV }
+    const sibling = { type: 'assistant', uuid: TOKEN, parentUuid: CONV }
+    const base = [root, tip]
+    const candidate: object[] = [root, tip, sibling]
+    if (compacted) {
+      candidate.push({
+        type: 'system',
+        subtype: 'compact_boundary',
+        uuid: '00000000-0000-4000-8000-000000000002',
+        parentUuid: null,
+        logicalParentUuid: TOKEN,
+      })
+      candidate.push({
+        type: 'user',
+        uuid: '00000000-0000-4000-8000-000000000003',
+        parentUuid: '00000000-0000-4000-8000-000000000002',
+        isCompactSummary: true,
+      })
+    }
+    fs.writeFileSync(path.join(dir, 'base.jsonl'), base.map((row) => JSON.stringify(row)).join('\n') + '\n')
+    fs.writeFileSync(path.join(dir, 'sibling.jsonl'), candidate.map((row) => JSON.stringify(row)).join('\n') + '\n')
+    fs.utimesSync(path.join(dir, 'base.jsonl'), 100, 100)
+    fs.utimesSync(path.join(dir, 'sibling.jsonl'), 200, 200)
+    expect(await helpers.resolveNewestInChain(settingsDir, 'base')).toBeNull()
+  })
+
+  it('follows the requested tip through five compact boundaries, not the newest sibling', async () => {
+    const helpers = await freshHelpers()
+    const settingsDir = path.join(home, 'settings')
+    const dir = path.join(home, '.claude', 'projects', slugOf(settingsDir))
+    fs.mkdirSync(dir, { recursive: true })
+    const root = { type: 'user', uuid: CONV, parentUuid: null }
+    const tip = { type: 'assistant', uuid: SESSION, parentUuid: CONV }
+    const rows: object[] = [root, tip]
+    let parent = SESSION
+    for (let n = 10; n < 20; n += 2) {
+      const boundary = `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+      const summary = `00000000-0000-4000-8000-${String(n + 1).padStart(12, '0')}`
+      rows.push({
+        type: 'system',
+        subtype: 'compact_boundary',
+        uuid: boundary,
+        parentUuid: null,
+        logicalParentUuid: parent,
+      })
+      rows.push({ type: 'user', uuid: summary, parentUuid: boundary, isCompactSummary: true })
+      parent = summary
+    }
+    const files = {
+      base: [root, tip],
+      continued: rows,
+      sibling: [root, { type: 'assistant', uuid: TOKEN, parentUuid: CONV }],
+    }
+    for (const [i, [id, records]] of Object.entries(files).entries()) {
+      const file = path.join(dir, `${id}.jsonl`)
+      fs.writeFileSync(file, records.map((row) => JSON.stringify(row)).join('\n') + '\n')
+      fs.utimesSync(file, 100 + i, 100 + i)
+    }
+    expect(await helpers.resolveNewestInChain(settingsDir, 'base')).toBe('continued')
+  })
+
+  it('cannot prove ancestry from identical invalid or empty UUIDs', async () => {
+    const helpers = await freshHelpers()
+    const settingsDir = path.join(home, 'settings')
+    const dir = path.join(home, '.claude', 'projects', slugOf(settingsDir))
+    fs.mkdirSync(dir, { recursive: true })
+    for (const uuid of ['', 'not-a-uuid']) {
+      for (const [index, id] of ['base', 'newest'].entries()) {
+        const file = path.join(dir, `${id}.jsonl`)
+        fs.writeFileSync(file, JSON.stringify({ type: 'user', uuid }) + '\n')
+        fs.utimesSync(file, 100 + index, 100 + index)
+      }
+      expect(await helpers.resolveNewestInChain(settingsDir, 'base')).toBeNull()
+    }
+  })
+
   it('uses transcript ancestry independently of nested metadata', async () => {
     for (const kind of ['nested UUID', 'nested timestamp', 'shared transcript']) {
       const helpers = await freshHelpers()

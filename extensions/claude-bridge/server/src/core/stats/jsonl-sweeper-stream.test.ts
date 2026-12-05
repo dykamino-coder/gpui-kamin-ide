@@ -6,6 +6,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, w
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { claudeRecords } from '../pty/claude-journal'
 
 /**
  * INC-2026-0078: the sweeper streams the unread range, bounds every write
@@ -87,6 +88,51 @@ async function rows(sessionId: string): Promise<number> {
 }
 
 describe('jsonl sweeper — streamed, bounded, durable', { timeout: 120_000 }, () => {
+  it('never bills imported prompts or tool results, including a later sweep of their result', async () => {
+    const imported = claudeRecords(
+      [
+        {
+          offset: 0,
+          end: 1,
+          entry: { type: 'user', uuid: 'import-prompt', message: { role: 'user', content: 'Imported title' } },
+        },
+        {
+          offset: 1,
+          end: 2,
+          entry: {
+            type: 'assistant',
+            uuid: 'import-call',
+            message: { role: 'assistant', content: [{ type: 'tool_use', id: 'call', name: 'Read', input: {} }] },
+          },
+        },
+        {
+          offset: 2,
+          end: 3,
+          entry: {
+            type: 'user',
+            uuid: 'import-result',
+            message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call', content: 'file' }] },
+          },
+        },
+      ] as any,
+      { sessionId: 'imported', cwd: dir, model: 'claude-test', parent: null },
+    )
+    const p = transcript(
+      'imported',
+      imported
+        .slice(0, 2)
+        .map((e) => JSON.stringify(e))
+        .join('\n') + '\n',
+    )
+    await sweeper.sweepOneByPath(p)
+    expect(await rows('imported')).toBe(0)
+    appendFileSync(p, JSON.stringify(imported[2]) + '\n')
+    await sweeper.sweepOneByPath(p)
+    expect(await rows('imported')).toBe(0)
+    appendFileSync(p, userText('imported', 'Real title'))
+    await sweeper.sweepOneByPath(p)
+    expect(await rows('imported')).toBe(1)
+  })
   it('classifies snapshot records by top-level type and indexes nested snapshot payloads exactly once', async () => {
     const record =
       JSON.stringify({

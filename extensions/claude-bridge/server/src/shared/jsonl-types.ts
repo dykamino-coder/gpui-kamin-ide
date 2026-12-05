@@ -17,11 +17,6 @@ export interface TextBlock {
   text: string
 }
 
-export interface ImageBlock {
-  type: 'image'
-  source: { type: 'base64'; media_type: string; data: string }
-}
-
 export interface ToolUseBlock {
   type: 'tool_use'
   id?: string
@@ -33,9 +28,22 @@ export interface ToolResultBlock {
   type: 'tool_result'
   tool_use_id: string
   content: string | ContentBlock[]
+  is_error?: boolean
 }
 
-export type ContentBlock = ThinkingBlock | TextBlock | ImageBlock | ToolUseBlock | ToolResultBlock
+export interface ImageBlock {
+  type: 'image'
+  source: { type: 'base64'; media_type: string; data: string } | { type: 'url'; url: string }
+}
+
+/** Non-image bytes in a provider's media result. Kept losslessly in the
+ * unified journal; native adapters expose an immutable Bridge Read file. */
+export interface AttachmentBlock {
+  type: 'attachment'
+  source: { type: 'base64'; media_type: string; data: string } | { type: 'url'; url: string }
+}
+
+export type ContentBlock = ThinkingBlock | TextBlock | ToolUseBlock | ToolResultBlock | ImageBlock | AttachmentBlock
 
 // ---------------------------------------------------------------------------
 // JSONL entry (one line in the .jsonl file)
@@ -141,6 +149,8 @@ export interface JsonlEntry {
   // Field names match the CLI's actual compact_boundary payload (verified on
   // real 2.1.x transcripts) — NOT the `*TokenCount` guesses that never resolved.
   compactMetadata?: {
+    /** The native API exposes only an opaque provider payload, not a summary. */
+    contextExport?: 'unavailable'
     trigger?: string
     preTokens?: number
     postTokens?: number
@@ -151,6 +161,15 @@ export interface JsonlEntry {
     cumulativeDroppedTokens?: number
   }
   interruptedByUser?: boolean
+  /** Native producer of a Bridge-retained entry, independent of its public
+   * conversation/session ID. Never send it back to that native session. */
+  bridgeNativeOrigin?: { engine: string; nativeId: string }
+  /** Text recovered from streaming; keyed by the original message.id. */
+  bridgeRecovery?: {
+    shownText: string
+    origin?: { messageId: string; sourceUuid: string; start: number; end: number }
+  }
+  bridgeRecoveryMatched?: number
   skippedByUser?: boolean
   attachment?: {
     type?: string

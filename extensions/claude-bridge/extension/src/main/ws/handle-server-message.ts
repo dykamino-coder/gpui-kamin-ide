@@ -545,6 +545,7 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
         effort: msg.effort,
         model: msg.model,
         ...(engine ? { engine } : {}),
+        ...(msg.engineNotice ? { engineNotice: msg.engineNotice } : {}),
       })
       ctx.noteClaudePermissions?.(undefined)
       ctx.noteCollaboration?.(msg.codexCollaboration)

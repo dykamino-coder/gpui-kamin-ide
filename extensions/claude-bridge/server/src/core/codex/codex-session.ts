@@ -69,6 +69,13 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
   private effort: string | undefined
   private collaborationMode: CollaborationMode | undefined
   private readonly idleWaiters = new Set<() => void>()
+  private compaction:
+    | {
+        turnId?: string
+        recorded: boolean
+        finish(error?: Error): void
+      }
+    | undefined
   private detach: (() => void) | undefined
   private stopped = false
   /** Submissions go out one at a time: a second message sent while the first
@@ -148,6 +155,30 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
   onNotification(method: string, params: unknown, emittedAtMs: unknown): void {
     const turnId = (params as { turn?: { id?: string } } | undefined)?.turn?.id
     if (method === 'turn/started' && turnId && !this.completed.has(turnId)) this.activeTurnId = turnId
+    const compact = this.compaction
+    if (compact) {
+      if (method === 'turn/started' && turnId && !this.completed.has(turnId)) compact.turnId ??= turnId
+      const item = params as { turnId?: string; item?: { type?: string } } | undefined
+      if (
+        method === 'item/completed' &&
+        item?.turnId &&
+        !this.completed.has(item.turnId) &&
+        item.item?.type === 'contextCompaction'
+      ) {
+        compact.turnId ??= item.turnId
+        if (item.turnId === compact.turnId) compact.recorded = true
+      }
+      if (method === 'turn/completed' && turnId && turnId === compact.turnId) {
+        const turn = (params as { turn: { status?: string; error?: { message?: string } } }).turn
+        compact.finish(
+          turn.status === 'completed' && compact.recorded
+            ? undefined
+            : new Error(
+                `codex compaction failed: ${turn.error?.message ?? (turn.status === 'completed' ? 'missing completion receipt' : turn.status) ?? 'missing completion receipt'}`,
+              ),
+        )
+      }
+    }
     for (const event of this.normalizer.normalize(method, params, emittedAtMs)) this.events.emit(event)
     if (method === 'turn/completed' && turnId) {
       this.completed.add(turnId)
@@ -159,10 +190,12 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
   }
 
   onGap(droppedEvents: number): void {
+    this.compaction?.finish(new Error('codex compaction receipt lost in event gap'))
     this.events.emit({ kind: 'stream.gap', threadId: this.threadId ?? '', at: Date.now(), droppedEvents })
   }
 
   onExit(exit: CodexExit): void {
+    this.compaction?.finish(new Error('codex exited before compaction completed'))
     this.activeTurnId = null
     this.releaseIdle()
     this.detach = undefined
@@ -253,7 +286,29 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     const next = this.sending.then(async () => {
       await this.waitForIdle()
       const threadId = this.requireThread()
-      await this.options.host.rpc.request('thread/compact/start', { threadId })
+      let finish!: (error?: Error) => void
+      const receipt = new Promise<void>((resolve, reject) => {
+        let settled = false
+        finish = (error) => {
+          if (settled) return
+          settled = true
+          clearTimeout(timer)
+          if (this.compaction?.finish === finish) this.compaction = undefined
+          if (error) reject(error)
+          else resolve()
+        }
+        const timer = setTimeout(() => finish(new Error('codex compaction completion timed out')), 120_000)
+        timer.unref?.()
+      })
+      // Notifications can arrive before the RPC acknowledgement (or its error).
+      // Observe rejection immediately while still waiting for that acknowledgement.
+      void receipt.catch(() => undefined)
+      this.compaction = { recorded: false, finish }
+      try {
+        await Promise.all([this.options.host.rpc.request('thread/compact/start', { threadId }), receipt])
+      } finally {
+        finish(new Error('codex compaction did not complete'))
+      }
     })
     this.sending = next.catch(() => undefined)
     return next
@@ -341,6 +396,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
   async stop(reason = 'stopped'): Promise<void> {
     if (this.stopped) return
     this.stopped = true
+    this.compaction?.finish(new Error('codex compaction cancelled: session stopped'))
     const host = this.options.host
     const threadId = this.threadId
     if (threadId && host.alive) {

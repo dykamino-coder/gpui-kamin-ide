@@ -86,11 +86,13 @@ export function sessionStartCommand(
 ): { source: SessionStartSource; target?: string } | undefined {
   const match = parseTerminalCommand(text)
   const name = match?.name ?? ''
-  const commands = engineDriver(session?.engine ?? 'claude').terminalCommands
+  const driver = engineDriver(session?.engine ?? 'claude')
+  const commands = driver.terminalCommands
   const source = match && commands && Object.hasOwn(commands, name) ? commands[name] : undefined
   if (!match || !source) return undefined
   // The CLI reads the command line only; a context block may follow it.
   const arg = match.argument
+  if (!arg && driver.terminalCommandRequiresArgument?.includes(name)) return undefined
   // A resume by title or search term cannot be checked against the id.
   return source === 'resume' && CONVERSATION_ID.test(arg) ? { source, target: arg.toLowerCase() } : { source }
 }
