@@ -22,13 +22,8 @@ impl RootView {
         visible: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        // Оригинал снимает скелет, как только пришёл html
-        // (`ContributedContainerBody.tsx:87`, `hasHtml`). Ждать сообщения ОТ
-        // страницы нельзя: обычное contributed-вью нашу шину не дёргает и
-        // висело в скелете до «This panel didn't load».
         let owner = crate::host::webview_owner::key(&d.id);
-        let alive =
-            self.webviews_alive.contains(&owner) || crate::ui::chat_webview::has_html(&d.id);
+        let alive = crate::ui::chat_webview::has_html(&d.id);
         // Оригинал (`ContributedContainerBody.tsx:25-28`): backoff
         // 350ms × 1.5 до 3s, до 45 попыток (~2 мин). Плоские 5s давали
         // «Connecting to session…» на полминуты — шесть пустых кругов.
@@ -82,22 +77,22 @@ impl RootView {
         let covers_chat = covers_chat || d.id == crate::native_acceptance::VIEW;
         // Крышка: непрозрачна до готовности, потом фейд 180 мс
         // (`.loader` → `.loaderHidden`)
-        const READY_FALLBACK_MS: u128 = 1200;
         const FADE_MS: f32 = 180.0;
         // `LOAD_WATCHDOG_MS`: html есть, а вью так и не ожил — вместо крышки
         // карточка Retry (`WebviewPanelView.tsx:26-31`)
         const LOAD_WATCHDOG_MS: u128 = 20_000;
         let mut stalled = false;
         let cover = if crate::ui::chat_webview::has_html(&d.id) {
-            let pinged = self.webviews_alive.contains(&owner);
+            let pinged = crate::web::ready(&d.id);
             let e = self
                 .webview_cover
                 .entry(owner.clone())
                 .or_insert_with(|| (std::time::Instant::now(), None));
-            if e.1.is_none() && (pinged || e.0.elapsed().as_millis() >= READY_FALLBACK_MS) {
+            if e.1.is_none() && pinged {
                 e.1 = Some(std::time::Instant::now());
             }
-            stalled = e.1.is_none() && e.0.elapsed().as_millis() >= LOAD_WATCHDOG_MS;
+            stalled = crate::web::failed(&d.id)
+                || (e.1.is_none() && e.0.elapsed().as_millis() >= LOAD_WATCHDOG_MS);
             match e.1 {
                 None => Some(1.0_f32),
                 Some(t) => {

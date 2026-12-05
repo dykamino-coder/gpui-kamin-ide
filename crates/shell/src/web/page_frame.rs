@@ -44,7 +44,7 @@ pub(crate) fn arrived(id: &str) {
 
 /// The web view painted frame `key` 1:1 for the physical size `want`, and
 /// nothing else of its paint depends on the frame. `None`: it did not.
-pub(crate) fn painted(id: &'static str, key: Option<FrameKey>, want: (i32, i32)) {
+pub(crate) fn painted(id: &str, key: Option<FrameKey>, want: (i32, i32)) {
     if let Ok(mut painted) = PAINTED.lock() {
         match key {
             Some(key) => {

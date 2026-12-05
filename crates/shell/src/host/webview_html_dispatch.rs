@@ -93,7 +93,24 @@ pub(crate) fn handle(tx: &Sender<ShellEvent>, channel: &str, payload: &Value) ->
         let shared: Arc<str> = Arc::from(html);
         let publication = prepare(id, html);
         cache.accept_shared(id, &stamp, shared.clone(), || {
-            // Очередь и публикация в UI следуют порядку принятых ревизий.
+            // Адрес документа меняется атомарно с принятой публикацией.
+            let document = payload
+                .get("document")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("{generation}:{revision}"));
+            let roots = payload
+                .get("localResourceRoots")
+                .and_then(Value::as_array)
+                .map(|values| {
+                    values
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            host::webview_page::publish(id, &document, roots);
             if let Err(error) = jobs.send(Job::Save(id.into())) {
                 crate::web::startup_log(error);
             }

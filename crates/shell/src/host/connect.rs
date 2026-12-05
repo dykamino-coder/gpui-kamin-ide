@@ -185,7 +185,7 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
         let (disc_tx, disc_state, own) = (tx.clone(), state.clone(), endpoint.clone());
         let on_disconnect = Arc::new(move || {
             #[cfg(test)]
-            super::workspace_test_trace::record(format_args!("disconnect generation={generation}"));
+            trace(format_args!("disconnect generation={generation}"));
             *client_slot().lock().unwrap() = None;
             deferred::forget(generation);
             let _ = disc_tx.try_send(ShellEvent::WsDisconnected);
@@ -205,7 +205,7 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
             Ok(client) => {
                 let client = Arc::new(client);
                 #[cfg(test)]
-                super::workspace_test_trace::record(format_args!(
+                trace(format_args!(
                     "connected generation={generation} client={:p}",
                     client.as_ref()
                 ));
@@ -243,4 +243,9 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
             }
         }
     });
+}
+
+#[cfg(test)]
+fn trace(event: std::fmt::Arguments<'_>) {
+    super::workspace_test_trace::record(event);
 }

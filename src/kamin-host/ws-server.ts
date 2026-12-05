@@ -17,7 +17,7 @@ export interface WsRpcServer {
   port: number
   token: string
   /** Fire-and-forget event to every connected client. */
-  broadcast(channel: string, payload: unknown): void
+  broadcast(channel: string, payload: unknown): boolean
   /** Request/response toward the native shell. Targets the most-recently
    *  connected client — the single app process in practice. Rejects if the
    *  shell WebSocket is not attached. */
@@ -108,6 +108,7 @@ export function startWsRpcServer(methods: MethodTable): Promise<WsRpcServer> {
         token,
         broadcast: (channel, payload) => {
           for (const c of clients) c.emit(channel, payload)
+          return clients.size > 0
         },
         request: <T>(method: string, ...params: unknown[]): Promise<T> => {
           const target = [...clients].at(-1)

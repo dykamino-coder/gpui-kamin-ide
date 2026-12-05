@@ -1,34 +1,133 @@
-import { readFileSync } from "node:fs"
-import { runInNewContext } from "node:vm"
 import { expect, it, vi } from "vitest"
+import { createBridgeTransport } from "../../../extensions/claude-bridge/browser-client/src/transport.js"
+import { fixture } from "./webview-shim-fixture.js"
+import { Webviews } from "./webview.js"
 
-// Execute the production native shim, without CEF or a browser.
-function fixture() {
-  const source = readFileSync("crates/shell/src/host/webview_shim.rs", "utf8")
-  const body = source.split("let body = concat!(")[1]?.split("\n    );")[0] ?? ""
-  const script = body.split("\n").map(line => line.trim()).filter(line => line.startsWith('"'))
-    .map(line => JSON.parse(line.replace(/,$/, "")) as string).join("")
-    .replaceAll("__VIEW__", '"test"').replaceAll("__STATE_LIMIT__", "1048576")
-    .replace(/^<script>|<\/script>$/g, "")
-  const requests: { body: string; finish: (ok: boolean) => void }[] = []
-  const synchronousRequests: string[] = []
-  const window = { __kaminInitialState: { saved: true }, __kaminDocument: 1 } as Record<string, unknown>
-  runInNewContext(script, { window, document: { readyState: "complete" }, TextEncoder, console, setTimeout, clearTimeout,
-    XMLHttpRequest: class {
-      status = 200
-      responseText = "ok"
-      private async = true
-      open(_method: string, _url: string, async: boolean) { this.async = async }
-      send(body: string) { if (!this.async) synchronousRequests.push(body) }
-    },
-    fetch: (_url: string, request: { body: string }) => new Promise(resolve => {
-      requests.push({ body: request.body, finish: ok => { resolve({ ok, text: () => Promise.resolve(ok ? "ok" : "rejected") }) } })
-    }) })
-  const api = (window.acquireVsCodeApi as () => {
-    setState: (state: unknown) => unknown; getState: () => unknown
-  })()
-  return { api, requests, synchronousRequests }
+function required<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error("expected transport item was not emitted")
+  return value
 }
+const message = (body: string): unknown => (JSON.parse(body) as { msg: unknown }).msg
+
+
+it("routes an editor button to its extension handler and confirms the reply only after native dispatch", async () => {
+  const publications: { channel: string; payload: unknown }[] = []
+  const host = new Webviews((channel, payload) => {
+    publications.push({ channel, payload })
+    if (channel === "kamin:webview:post") {
+      const groups = (payload as { batch: { ids: string[]; targets: Record<string, object>; msg: unknown }[] }).batch
+      for (const group of groups) for (const id of group.ids) native.deliver([{ ...group.targets[id], msg: group.msg }])
+    }
+  })
+  const panel = host.createPanel("audit-editor", "Editor", 2, {}, "/audit/extension", undefined, "audit.extension")
+  panel.webview.html = "<button>reply</button>"
+  const page = required(publications.find(p => p.channel === "kamin:webview:html")).payload as { id: string; owner: string; document: string }
+  const native = fixture(false, page)
+  let replied: Promise<boolean> | undefined
+  const received: unknown[] = []
+  panel.webview.onDidReceiveMessage(msg => {
+    received.push(msg)
+    replied = panel.webview.postMessage({ reply: msg })
+  })
+  native.api.postMessage({ button: "clicked" })
+  const request = required(native.requests[0])
+  host.deliverMessage(page.id, message(request.body), page.owner)
+  request.finish(true)
+  await vi.waitFor(() => { expect(native.delivered).toEqual([{ reply: { button: "clicked" } }]) })
+  expect(received).toEqual([{ button: "clicked" }])
+  const ack = required(native.requests[1])
+  host.deliverMessage(page.id, message(ack.body), page.owner)
+  ack.finish(true)
+  expect(await replied).toBe(true)
+  host.dispose()
+})
+
+it("dispatches only envelopes addressed to this document and ACKs after dispatch", async () => {
+  const f = fixture()
+  f.deliver([{ owner: "owner", document: "old", sequence: 1, msg: "stale" },
+    { owner: "owner", document: "document", sequence: 2, msg: "current" }])
+  expect(f.delivered).toEqual(["current"])
+  required(f.requests[0]).finish(true)
+  await vi.waitFor(() => { expect(f.requests).toHaveLength(2) })
+  expect(f.requests.map(r => message(r.body))).toContainEqual({ __kaminAck: true,
+    owner: "owner", document: "document", sequence: 2, accepted: true })
+})
+
+it("bounds the pre-DOM queue and refuses overflow rather than silently acknowledging it", () => {
+  const f = fixture(true)
+  f.deliver(Array.from({ length: 600 }, (_, i) => ({ owner: "owner", document: "document", sequence: i + 1, msg: i })))
+  expect(f.delivered).toHaveLength(0)
+  expect(f.requests.some(r => (message(r.body) as { accepted?: boolean } | undefined)?.accepted === false)).toBe(true)
+  f.domReady()
+  expect(f.delivered.length).toBeLessThanOrEqual(512)
+})
+
+it("serializes reverse messages before fetch, so a later request cannot overtake an earlier one", async () => {
+  const f = fixture()
+  f.api.postMessage("A"); f.api.postMessage("B")
+  expect(f.requests).toHaveLength(1)
+  expect(JSON.parse(required(f.requests[0]).body)).toMatchObject({ transportSequence: 1, msg: "A" })
+  required(f.requests[0]).finish(true)
+  await vi.waitFor(() => { expect(f.requests).toHaveLength(2) })
+  expect(JSON.parse(required(f.requests[1]).body)).toMatchObject({ transportSequence: 2, msg: "B" })
+  required(f.requests[1]).finish(true)
+})
+
+it("carries a 1.5 MiB attachment and retries a refused POST without losing FIFO or its sequence", async () => {
+  const f = fixture()
+  let receive: (frame: unknown) => void = () => { throw new Error("transport has not subscribed") }
+  const bridge = createBridgeTransport({ postMessage: value => { f.api.postMessage(value) },
+    getState: () => f.api.getState(), setState: value => f.api.setState(value),
+    onHostMessage: callback => { receive = callback; return () => { receive = () => { throw new Error("transport unsubscribed") } } } })
+  const base64 = Buffer.alloc(1.5 * 1024 * 1024, 65).toString("base64")
+  const result = bridge.inv("save-dropped-file", base64, "audit.pdf", "audit-operation")
+  try {
+    const first = required(f.requests[0])
+    expect(message(first.body)).toMatchObject({ kind: "invoke", id: 1,
+      channel: "save-dropped-file", args: [base64, "audit.pdf", "audit-operation"] })
+    first.finish(false)
+    await vi.waitFor(() => { expect(f.requests).toHaveLength(2) })
+    expect(required(f.requests[1]).body).toBe(first.body)
+    required(f.requests[1]).finish(true)
+    await vi.waitFor(() => { expect(f.requests).toHaveLength(3) })
+    expect(JSON.parse(required(f.requests[2]).body)).toMatchObject({ transportSequence: 2,
+      msg: { kind: "invoke-diagnostic", stage: "renderer-sent" } })
+    required(f.requests[2]).finish(true)
+  } finally {
+    receive({ kind: "invoke-reply", id: 1, generation: bridge.generation, ok: true, result: "saved.pdf" })
+    await result
+  }
+})
+
+it("does not reserve a transport sequence for an unserializable message", () => {
+  const f = fixture()
+  const circular: { self?: unknown } = {}; circular.self = circular
+  expect(() => { f.api.postMessage(circular) }).toThrow()
+  f.api.postMessage("valid")
+  expect(JSON.parse(required(f.requests[0]).body)).toMatchObject({ transportSequence: 1, msg: "valid" })
+  required(f.requests[0]).finish(true)
+})
+
+it("keeps the loaded document address across identical HTML assignments", async () => {
+  const publications: { channel: string; payload: unknown }[] = []
+  const host = new Webviews((channel, payload) => { publications.push({ channel, payload }) })
+  const panel = host.createPanel("same-html", "Same", 1, {})
+  panel.webview.html = "<button>same</button>"
+  const page = required(publications.find(p => p.channel === "kamin:webview:html")).payload as { id: string; owner: string; document: string }
+  const native = fixture(false, page)
+  const unchanged = panel.webview.html
+  panel.webview.html = unchanged
+  const result = panel.webview.postMessage("after identical HTML")
+  await vi.waitFor(() => { expect(publications.some(p => p.channel === "kamin:webview:post")).toBe(true) })
+  const post = required(publications.find(p => p.channel === "kamin:webview:post")).payload as { batch: { targets: Record<string, object>; msg: unknown }[] }
+  for (const group of post.batch) native.deliver([{ ...group.targets[page.id], msg: group.msg }])
+  expect(native.delivered).toEqual(["after identical HTML"])
+  const ack = required(native.requests[0])
+  host.deliverMessage(page.id, message(ack.body), page.owner)
+  ack.finish(true)
+  expect(await result).toBe(true)
+  host.dispose()
+})
 
 it("updates state immediately, coalesces a burst and delivers its final value after delayed ACK", async () => {
   const { api, requests, synchronousRequests } = fixture()

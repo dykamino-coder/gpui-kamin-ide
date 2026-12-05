@@ -249,7 +249,7 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     provideDocumentSemanticTokens: (uri) => languageFeatures.provideDocumentSemanticTokens(uri, langOf(uri)),
     provideWorkspaceSymbols: (query) => languageFeatures.provideWorkspaceSymbols(query),
     webviewMessage: (id, msg, owner) => { webviews.deliverMessage(id, msg, owner) },
-    webviewViewState: (id, active, visible) => { webviews.updateViewState(id, active, visible) },
+    webviewViewState: (id, active, visible, column) => { webviews.updateViewState(id, active, visible, column) },
     webviewDisposed: (id) => { webviews.disposeFromRenderer(id) },
     resolveWebviewView: (viewId, snapshot) => { webviews.resolveView(viewId, snapshot) },
     restoreWebviews: () => { webviews.restore(type => loader.activateByWebviewPanel(type)) },

@@ -68,10 +68,21 @@ impl RootView {
             // редакторов начались с нуля. Вью возвращает разбор канала
             // (`ws_events/views.rs`), а открытые документы знает только
             // модель — она и засевает их заново (BR-04).
-            ShellEvent::HostEvent(channel, _) if channel == "kamin:exthost:respawned" => {
+            ShellEvent::HostEvent(channel, value) if channel == "kamin:exthost:respawned" => {
+                self.ed.panels.apply(&channel, &value);
                 self.reseed_exthost_documents(cx);
             }
-            ShellEvent::HostEvent(_, _) => {} // маршрутизация в сторы — след. фазы
+            ShellEvent::HostEvent(channel, value) => {
+                self.ed.panels.apply(&channel, &value);
+                if matches!(
+                    channel.as_str(),
+                    "kamin:webview:create" | "kamin:webview:reveal"
+                ) {
+                    self.layout.file_panel_visible = true;
+                    self.layout.file_panel_mode = "editor".into();
+                }
+                cx.notify();
+            }
             // Сюда диспетчер чужого не пришлёт
             _ => {}
         }

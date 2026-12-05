@@ -55,3 +55,40 @@ it('sends the commands snapshot only to chat views and the diagnostic logs to no
   expect(f.got.get('tools')).toEqual(['mcp-servers-changed'])
   expect(f.got.get('customize')).toEqual(['mcp:test-log', 'mcp:test-log-cleared', 'logs:entry', 'mcp-servers-changed'])
 })
+
+it('coalesces refused state delivery into one resync and never replays a one-shot', async () => {
+  const f = fanOut()
+  const resync = vi.fn()
+  const stale = vi.fn()
+  const view = { postMessage: vi.fn(async () => false) }
+  Object.assign(f.host, { webviews: new Set([view]), webviewRoles: new Map([[view, 'chat']]),
+    resync: { isHidden: () => false, markStale: stale, setVisible: () => true } })
+  f.host.setResyncHandler(resync)
+  f.host.broadcast('toast:show', 'once')
+  await new Promise(resolve => setImmediate(resolve))
+  expect(resync).not.toHaveBeenCalled()
+  f.host.broadcast('tab:switched', 'a')
+  f.host.broadcast('tab:switched', 'b')
+  await new Promise(resolve => setImmediate(resolve))
+  expect(stale).toHaveBeenCalled()
+  expect(resync).toHaveBeenCalledTimes(1)
+  f.host.broadcast('tab:switched', 'still refused')
+  await new Promise(resolve => setImmediate(resolve))
+  expect(resync).toHaveBeenCalledTimes(1)
+  expect(view.postMessage).toHaveBeenCalledTimes(4)
+})
+
+it('does not feed delivery failures back into the captured console transport', async () => {
+  const f = fanOut()
+  const view = { postMessage: vi.fn(async () => false) }
+  Object.assign(f.host, { webviews: new Set([view]), webviewRoles: new Map([[view, 'chat']]) })
+  const captured = vi.spyOn(console, 'warn').mockImplementation(() => {
+    if (view.postMessage.mock.calls.length < 8) f.host.broadcast('logs:entry', 'delivery warning')
+  })
+  try {
+    f.host.broadcast('toast:show', 'one-shot')
+    await new Promise(resolve => setImmediate(resolve))
+    expect(captured).not.toHaveBeenCalled()
+    expect(view.postMessage).toHaveBeenCalledTimes(1)
+  } finally { captured.mockRestore() }
+})

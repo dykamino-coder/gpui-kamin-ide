@@ -33,9 +33,13 @@ pub mod requests_tree;
 pub mod show_message;
 pub mod status;
 pub(crate) mod view_resolution;
+pub(crate) mod webview_delivery;
+pub(crate) mod webview_editor;
 pub(crate) mod webview_html;
+pub(crate) mod webview_inbound;
 pub(crate) mod webview_inventory;
 pub(crate) mod webview_owner;
+pub(crate) mod webview_page;
 pub(crate) mod webview_resolve;
 pub(crate) mod webview_shim;
 pub(crate) mod webview_state;
@@ -45,6 +49,8 @@ pub mod ws_events;
 mod webview_connection_claim_tests;
 #[cfg(test)]
 mod webview_owner_tests;
+#[cfg(test)]
+mod webview_protocol_tests;
 #[cfg(test)]
 mod webview_revision_tests;
 #[cfg(test)]

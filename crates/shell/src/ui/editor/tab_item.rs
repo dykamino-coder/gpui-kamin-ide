@@ -2,13 +2,12 @@
 //!
 //! Тело цикла вынесено из `editor_tabs_bar` как есть (`plan/100-refactor-250.md`).
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use crate::host::events::EdEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::editor::tab_name::base_name;
 use gpui::prelude::*;
 use gpui::{SharedString, div, px};
-use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
@@ -28,35 +27,13 @@ pub(crate) fn tab_item(
     let (path, dirty, pinned) = &tabs[i];
     let is_active = i == active;
     let name = base_name(path);
-    let hover_bg = tint(rgba(p.bg_surface), 0.5);
-    let group = SharedString::from(format!("ftab-g-{i}"));
-    let mut tab = div()
-        .id(SharedString::from(format!("ftab-{i}")))
+    let group = SharedString::from(format!("ftab-{i}"));
+    let mut tab = super::tab_chrome::tab(group.clone(), is_active, p)
         // Регион ПЕРВОГО таба — досье 111; полоса целиком это 109/110
         .when(i == 0, |t| {
             t.relative()
                 .child(crate::probe::registry::probe_area("file-viewer-tab"))
         })
-        .group(group.clone())
-        // якорь для абсолютного `.dropIndicator`
-        .relative()
-        .flex()
-        .items_center()
-        .gap(px(6.0))
-        .h(px(24.0))
-        // `.tab { flex-shrink: 0 }` — при переполнении табы НЕ сжимаются,
-        // лишние уходят в «▾» (ревью ц.13)
-        .flex_shrink_0()
-        // .tab padding 4/6/4/10 (ревью ц.1: было 8/4)
-        .pl(px(10.0))
-        .pr(px(6.0))
-        .rounded(px(m::RADIUS_SM))
-        .text_size(px(11.0))
-        // `letter-spacing: 0.02em` (`FileViewerTabs.module.css:95`)
-        .letter_spacing(px(11.0 * 0.02))
-        .font_weight(gpui::FontWeight::MEDIUM)
-        .text_color(rgba(p.text_secondary))
-        .cursor_pointer()
         // `.tabDragging { opacity: 0.3 }` — исходный таб гаснет, пока
         // его тащат (`FileViewerTabs.module.css:159`, ревью ц.17)
         .when(dragging == Some(i), |t| t.opacity(0.3))
@@ -109,27 +86,7 @@ pub(crate) fn tab_item(
                 .w(px(14.0))
                 .h(px(14.0)),
         )
-        .child({
-            // `.tab:hover { color: text-primary }` красит подпись;
-            // собственный `.hover()` до дочернего текста не доходит
-            // (замеры ц.20) — только через группу
-            let hover_fg = rgba(p.text_primary);
-            let g = group.clone();
-            // `.label { white-space: nowrap }` (`FileViewerTabs.module.css:123`)
-            div()
-                .whitespace_nowrap()
-                .child(name)
-                .when(!is_active, move |d| {
-                    d.group_hover(g, move |st| st.text_color(hover_fg))
-                })
-        });
-    if is_active {
-        tab = tab
-            .bg(tint(rgba(p.accent_primary), 0.16))
-            .text_color(rgba(p.text_primary));
-    } else {
-        tab = tab.hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)));
-    }
+        .child(super::tab_chrome::label(name, group.clone(), is_active, p));
     // `.dropIndicator`: абсолютная полоса 2px accent, top/bottom 5, r1 —
     // НЕ левая рамка таба (та съедала 2px ширины у соседей)
     // Индикатор — в ЦЕНТРЕ ЗАЗОРА (`before.left − strip.left − GAP_HALF`,
@@ -170,35 +127,23 @@ pub(crate) fn tab_item(
         // .close: opacity 0 → .7 на hover таба/активном → 1 + bg-overlay
         // 60% на своём hover; r-xs
         let tx = tx.clone();
-        let mut close = div()
-            .id(SharedString::from(format!("ftabx-{i}")))
-            .w(px(16.0))
-            .h(px(16.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(m::RADIUS_XS))
-            .hover({
-                let hb = tint(rgba(p.bg_overlay), 0.6);
-                move |s| s.bg(hb).opacity(1.0)
-            })
-            // `FileViewerTabs.tsx:188`: у грязного таба подсказка
-            // предупреждает о потере правок
-            .tooltip(crate::ui::tooltip::tooltip(if *dirty {
-                "Discard & close"
-            } else {
-                "Close"
-            }))
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
-                cx.stop_propagation();
-                let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseEditorTab(i)));
-            })
-            .child(crate::ui::icon::codicon("\u{ea76}", 11.0));
-        close = if is_active {
-            close.opacity(0.7)
+        let close = super::tab_chrome::close(
+            SharedString::from(format!("ftabx-{i}")),
+            group,
+            is_active,
+            p,
+        )
+        // `FileViewerTabs.tsx:188`: у грязного таба подсказка
+        // предупреждает о потере правок
+        .tooltip(crate::ui::tooltip::tooltip(if *dirty {
+            "Discard & close"
         } else {
-            close.opacity(0.0).group_hover(group, |s| s.opacity(0.7))
-        };
+            "Close"
+        }))
+        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+            cx.stop_propagation();
+            let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseEditorTab(i)));
+        });
         tab = tab.child(close);
     }
     strip = strip.child(tab);

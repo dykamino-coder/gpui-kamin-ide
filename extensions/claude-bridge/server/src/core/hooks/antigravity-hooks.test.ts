@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PtySession } from '../pty/types'
 import { listSession, clearSession } from './registry'
 import { antigravityUserHooks, registerAntigravityHooks, withAntigravityUserHooks } from './antigravity-hooks'
+import { clearHookNotices, hookNoticeEntries } from './hook-notices'
 
 const state = vi.hoisted(() => ({ root: '', dispatch: vi.fn() }))
 vi.mock('./dispatcher', () => ({ dispatchHook: state.dispatch }))
@@ -38,6 +39,8 @@ beforeEach(() => {
 afterEach(() => {
   clearSession('alice')
   clearSession('bob')
+  clearHookNotices('alice')
+  clearHookNotices('bob')
   fs.rmSync(state.root, { recursive: true, force: true })
 })
 
@@ -126,13 +129,24 @@ it('deduplicates prompt notifications and defers post-tool context without repla
   expect(state.dispatch).toHaveBeenCalledTimes(5)
 })
 
-it('fails closed after an unsupported hook upload and recovers after correction', async () => {
+it('reports an unsupported hook without refusing the chat or its tool calls', async () => {
   const own = session()
   write('user/settings.json', { hooks: { PreToolUse: [{ hooks: [command('async', { async: true })] }] } })
-  expect(() => registerAntigravityHooks(own)).toThrow('synchronous')
-  expect(await antigravityUserHooks(own, 'PreToolUse', tool)).toMatchObject({ decision: 'deny' })
-  expect(await antigravityUserHooks(own, 'PreInvocation', {})).toEqual({ terminationBehavior: 'terminate' })
+  expect(() => registerAntigravityHooks(own)).not.toThrow()
+  expect(listSession(own.id)).toEqual([])
+  expect(hookNoticeEntries(own.id)).toEqual([
+    expect.objectContaining({ content: expect.stringContaining('synchronous') }),
+  ])
+  expect(await antigravityUserHooks(own, 'PreToolUse', tool)).toEqual({})
+  expect(await antigravityUserHooks(own, 'PreInvocation', {})).toEqual({})
   write('user/settings.json', { hooks: {} })
   registerAntigravityHooks(own)
   expect(await antigravityUserHooks(own, 'PreToolUse', tool)).toEqual({})
+})
+
+it('admits the target of a Claude to Antigravity switch with a synced SessionEnd hook', () => {
+  write('user/settings.json', { hooks: { SessionEnd: [{ hooks: [command('true')] }] } })
+  const target = session()
+  expect(() => registerAntigravityHooks(target)).not.toThrow()
+  expect(listSession(target.id)).toEqual([expect.objectContaining({ event: 'SessionEnd', bridgeHook: true })])
 })

@@ -58,7 +58,7 @@ export function exthostMethods(exthost: ExtHostHandle, userExtDir: string): [str
     ["kamin:lang:semanticTokens", (uri) => invoke("provideDocumentSemanticTokens", uri)],
     ["kamin:lang:workspaceSymbol", (query) => invoke("provideWorkspaceSymbols", query)],
     ["kamin:webview:inbound", (id, msg, owner) => invoke("webviewMessage", id, msg, owner)],
-    ["kamin:webview:viewState", (id, active, visible) => invoke("webviewViewState", id, active, visible)],
+    ["kamin:webview:viewState", (id, active, visible, column) => invoke("webviewViewState", id, active, visible, column)],
     ["kamin:webview:closed", (id) => invoke("webviewDisposed", id)],
     ["kamin:webviewView:resolve", (viewId, snapshot) => invoke("resolveWebviewView", viewId, snapshot)],
     ["kamin:webview:restore", () => invoke("restoreWebviews")],
