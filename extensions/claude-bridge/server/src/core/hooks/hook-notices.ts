@@ -184,7 +184,9 @@ function summaryEntry(state: SessionNotices, scope: string): Summary | undefined
     ...(hooks ? [`${plural(hooks, 'hook')} will not run${state.engine ? ` on ${state.engine}` : ''}`] : []),
     ...(components ? [`${plural(components, 'configuration component')} skipped`] : []),
     ...(ended.length
-      ? [`${plural(ended.length, 'SessionEnd hook')} did not finish${ended[0].engine ? ` on ${ended[0].engine}` : ''}`]
+      ? [
+          `${plural(ended.length, 'SessionEnd hook')} did not finish${ended[0]?.engine ? ` on ${ended[0]?.engine}` : ''}`,
+        ]
       : []),
   ]
   return {

@@ -110,7 +110,8 @@ function recordResult(session: PtySession, hookId: string, result: HookExecution
   // was not called either, the CLI ended without firing SessionEnd at all.
   const observable = closing.hooks.some((item) => internal(item) && item.event === 'SessionEnd')
   const notRun = !called && observable && !closing.fired
-  closing.outcome = unknown && !notRun ? 'unacknowledged' : closing.outcome === 'unacknowledged' ? closing.outcome : 'error'
+  closing.outcome =
+    unknown && !notRun ? 'unacknowledged' : closing.outcome === 'unacknowledged' ? closing.outcome : 'error'
   const detail = `${result.stderr || result.stdout}`.trim().slice(0, 200)
   queueSessionEndItem(
     session.id,
@@ -159,7 +160,9 @@ export function startBridgeSessionEnd(session: PtySession, reason: string): Prom
   const closing = sessionClosing(session, reason)
   reason = closing.reason ?? reason
   if (closing.bridge) return closing.bridge
-  const user = closing.hooks.filter((h) => !internal(h) && h.event === 'SessionEnd' && matcherAccepts(h.matcher, reason))
+  const user = closing.hooks.filter(
+    (h) => !internal(h) && h.event === 'SessionEnd' && matcherAccepts(h.matcher, reason),
+  )
   const hooks = user.filter((h) => h.bridgeHook)
   closing.matched ||= user.length > 0
   for (const hook of user) {

@@ -54,6 +54,27 @@ it('draws the switch with the model name the selector shows', () => {
   expect(text(render(SystemEntry({ entry: marker('gpt-6.1-sol', 'codex') })))).toContain('→ GPT-6.1-Sol')
 })
 
+it.each(KNOWN_ENGINES)('draws the $name hook summary as the switch divider: rules on both sides', info => {
+  const entry = {
+    type: 'system',
+    subtype: 'hook_summary',
+    uuid: 'h1',
+    engine: info.id,
+    hookSummary: [
+      { kind: 'hook', event: 'UserPromptSubmit', source: 'user', reason: 'no equivalent event' },
+      { kind: 'session-end', event: 'SessionEnd', source: 'user', reason: 'did not run', engine: 'claude' },
+    ],
+  } as unknown as JsonlEntryData
+  const details = render(SystemEntry({ entry }))
+  expect(details.props.class).toContain('hook-summary')
+  const line = render((details.props.children as VNodeLike[]).find(child => child?.type === 'summary'))
+  const kids = (line.props.children as VNodeLike[]).filter(Boolean)
+  expect(kids[0]!.props.class).toBe('hook-summary-rule')
+  expect(kids[kids.length - 1]!.props.class).toContain('hook-summary-rule-end')
+  expect(text(line)).toContain(`1 hook won't run on ${info.name}`)
+  expect(text(line)).toContain('1 SessionEnd hook did not finish on Claude')
+})
+
 it('falls back to the model id the server wrote, and counts as a drawn row', () => {
   const entry = marker('gpt-unknown', 'codex')
   expect(text(render(SystemEntry({ entry })))).toContain('→ gpt-unknown')

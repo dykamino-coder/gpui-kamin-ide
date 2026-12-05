@@ -192,6 +192,8 @@ describe('hook relay during session teardown', () => {
       const hook = listSession(session.id).find((h) => h.event === 'SessionEnd')!
       hook.bridgeHook = true
       hook.codexToolHook = true
+      // As antigravity-hooks.ts registers it: the instance owns only its own.
+      if (engine === 'antigravity') hook.antigravityHook = true
       let acknowledge!: () => void
       vi.mocked(dispatchHook).mockImplementationOnce(
         () =>
@@ -250,9 +252,7 @@ describe('hook relay during session teardown', () => {
     expect(sessions.has(session.id)).toBe(false)
     expect(dispatchHook).toHaveBeenCalledTimes(1)
     expect(
-      vi.mocked(session.ws.send).mock.calls.some(([frame]) =>
-        String(frame).includes('without an execution receipt'),
-      ),
+      vi.mocked(session.ws.send).mock.calls.some(([frame]) => String(frame).includes('without an execution receipt')),
     ).toBe(true)
   })
 
@@ -359,7 +359,13 @@ describe('hook relay during session teardown', () => {
       .filter((m) => m.type === 'jsonl:entries')
       .flatMap((m) => m.entries)
   const bridgeObserver = (id: string) =>
-    [...registerSessionHooks(id, { SessionEnd: [{ hooks: [{ type: 'command', command: ':' }] }] }, { kind: 'bridge' }).values()][0]
+    [
+      ...registerSessionHooks(
+        id,
+        { SessionEnd: [{ hooks: [{ type: 'command', command: ':' }] }] },
+        { kind: 'bridge' },
+      ).values(),
+    ][0]
 
   it('a Bridge-internal SessionEnd observer without a receipt never reaches the chat', async () => {
     const { session } = seedSession('internal-end')
@@ -384,7 +390,7 @@ describe('hook relay during session teardown', () => {
     const observer = bridgeObserver(session.id)
     destroySession(session.id)
     if (fired) {
-      const res = await app.request(relayRequest(session.id, 'SessionEnd', observer.id))
+      const res = await app.request(relayRequest(session.id, 'SessionEnd', observer!.id))
       expect(res.status).toBe(200)
     }
     finalizeSessionTeardown(session.id, 'pty-exit', 0)
@@ -394,7 +400,12 @@ describe('hook relay during session teardown', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ type: 'system', subtype: 'hook_summary' })
     expect(rows[0].hookSummary).toEqual([
-      expect.objectContaining({ kind: 'session-end', event: 'SessionEnd', source: 'user', reason: expect.stringMatching(reason) }),
+      expect.objectContaining({
+        kind: 'session-end',
+        event: 'SessionEnd',
+        source: 'user',
+        reason: expect.stringMatching(reason),
+      }),
     ])
   })
 

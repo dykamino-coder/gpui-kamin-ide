@@ -207,10 +207,7 @@ describe('SessionEnd outcome', () => {
           HOOK_SUMMARY_SUBTYPE,
         ])
         expect(stored[2]).toMatchObject({ engine })
-        expect(stored[2].hookSummary.map((item: { kind: string }) => item.kind).sort()).toEqual([
-          'hook',
-          'session-end',
-        ])
+        expect(stored[2].hookSummary.map((item: { kind: string }) => item.kind).sort()).toEqual(['hook', 'session-end'])
         expect(stored.filter((row) => row.type === 'system' && !row.subtype)).toEqual([])
       }),
   )
