@@ -16,6 +16,31 @@ function fixture() {
   return { client, calls, rendered, saved: (next: WorkspaceDraftState) => { saved = next } }
 }
 describe('host-owned composer drafts', () => {
+  it('restores a navigation original only through a fresh durable CAS and recovers a lost reply', async () => {
+    const f = fixture()
+    await tick()
+    const original = { text: 'exact\n────\n(current)', attachments: [] }
+    const restoring = f.client.restore('tab', original)
+    await tick()
+    expect(f.rendered.at(-1)).toBe('')
+    expect(f.calls[0].base).toBe(0)
+    f.saved({ revision: 1, value: original })
+    f.calls[0].reject(new Error('reply lost'))
+    expect(await restoring).toBe(false)
+    expect(await f.client.restore('tab', original)).toBe(true)
+    expect(f.rendered.at(-1)).toBe(original.text)
+    expect(f.calls).toHaveLength(1)
+  })
+  it('does not overwrite another window or local input while restoring a navigation offer', async () => {
+    const f = fixture()
+    await tick()
+    f.saved(state(1, 'other window'))
+    expect(await f.client.restore('tab', value('original'))).toBe(false)
+    expect(f.calls).toHaveLength(0)
+    f.client.save('tab', value('new typing'))
+    expect(await f.client.restore('tab', value('original'))).toBe(false)
+    expect(f.calls.map(call => call.text)).toEqual(['new typing'])
+  })
   it('applies a received refusal to newer local typing and preserves attachments', async () => {
     const { client, calls, rendered } = fixture()
     await tick()

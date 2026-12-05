@@ -17,6 +17,7 @@ export interface SubmissionRestore extends SubmissionContext {
 }
 
 export interface SubmissionUpdate {
+  navigation?: import('./navigation.js').NavigationPanel
   /** Stable rejected-send restoration operation; the host commits it atomically. */
   restore?: SubmissionRestore
   /** Local CLI output, without a model turn or terminal panel. */

@@ -507,11 +507,11 @@ describe('codex chat over the Bridge session WebSocket', () => {
       const current = getSession(session.sessionId)!
       const { listSession } = await import('../hooks/registry')
       expect(listSession(current.id).map((h) => [h.event, h.source.kind])).toEqual([
-        ['PreToolUse', 'project'],
         ['PreToolUse', 'plugin'],
         ['PostToolUse', 'plugin'],
         ['PostToolUseFailure', 'plugin'],
       ])
+      await a.next((f) => f.type === 'jsonl:entries' && JSON.stringify(f.entries).includes('project commands'))
       async function call(name: string, args: Record<string, unknown>) {
         const response = await app.request('/mcp/' + current.id, {
           method: 'POST',
@@ -527,9 +527,11 @@ describe('codex chat over the Bridge session WebSocket', () => {
         const json = JSON.parse(body.startsWith(':') ? body.split('data: ')[1]!.trim() : body)
         return json.result
       }
-      expect(await call('Grep', { pattern: 'example' })).toMatchObject({ isError: true })
+      expect(await call('Grep', { pattern: 'example' })).toMatchObject({
+        content: [{ type: 'text', text: 'host ran Grep' }],
+      })
       expect(await call('Read', { file_path: 'restricted.txt' })).toMatchObject({ isError: true })
-      expect(a.mcpCalls).toHaveLength(0)
+      expect(a.mcpCalls.map((c) => c.toolName)).toEqual(['Grep'])
       expect(await call('project_sessions_list', {})).toMatchObject({ isError: true })
       current.registeredResources = [
         { uri: 'test://fixture/example', rawUri: 'test://fixture/example', name: 'example', serverId: 'fixture' },
@@ -545,13 +547,13 @@ describe('codex chat over the Bridge session WebSocket', () => {
         }),
       })
       expect((await resource.json()).error.message).toContain('blocked by the hook')
-      expect(a.mcpCalls).toHaveLength(0)
+      expect(a.mcpCalls).toHaveLength(1)
       expect(await call('Read', { file_path: 'sample.txt' })).toMatchObject({
         content: [{ type: 'text', text: 'host ran Read' }],
       })
       a.mcpReply = () => ({ isError: true, content: [{ type: 'text', text: 'unavailable fixture' }] })
       expect(await call('Read', { file_path: 'gone.txt' })).toMatchObject({ isError: true })
-      expect(a.mcpCalls.map((c) => c.input.file_path)).toEqual(['sample.txt', 'gone.txt'])
+      expect(a.mcpCalls.map((c) => c.input.file_path)).toEqual([undefined, 'sample.txt', 'gone.txt'])
       expect(hookEvents).toEqual([
         'PreToolUse',
         'PreToolUse',

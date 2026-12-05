@@ -31,12 +31,14 @@ import {
   takeTurnContext,
   unifiedLogPath,
 } from './conversation'
-import { activeSegment, loadManifest, resetManifestCacheForTests } from './manifest'
+import { activeSegment, loadManifest, resetManifestCacheForTests, saveManifest } from './manifest'
 import { UnifiedLog, readLogEntries, wholeLinesEnd } from './unified-log'
 import { foreignTo } from './continuation'
 import { UnknownEngineError } from '../engine/engines'
 import { archivedTranscriptPath } from '../pty/transcript-archive'
 import { AntigravityTranscript } from '../pty/antigravity-transcript'
+import { CodexNavigationProjection } from '../pty/codex-navigation-projection'
+import type { PtySession } from '../pty/types'
 import { claudeContinuation } from '../pty/claude-journal'
 
 const NATIVE = '11111111-2222-4333-8444-555555555555'
@@ -90,6 +92,157 @@ async function planFirst() {
 }
 
 describe('engine switch: plan and commit', () => {
+  it('preserves the entire prefix manifest even when later segments reuse its native identity and file', async () => {
+    const engines = ['claude', 'codex', 'antigravity'] as const
+    for (const earlyEngine of engines) {
+      for (const shared of [false, true]) {
+        for (const selected of [0, 1]) {
+          const { plan } = await planFirst()
+          const manifest = commitSwitch(plan)
+          const template = activeSegment(manifest)
+          const all: any[] = []
+          const order = [earlyEngine, 'codex', earlyEngine, 'codex'] as const
+          manifest.segments = order.map((engine, index) => {
+            const file = path.join(home, `${engine}-${index}.jsonl`)
+            const entries = Array.from({ length: index === 1 ? 2 : 1 }, (_, turn) => ({
+              ...JSON.parse(line(`${index}-${turn}`, null, 'user', `${engine} turn ${index}-${turn}`)),
+              turnId: `${index}-${turn}`,
+            }))
+            fs.writeFileSync(file, entries.map((entry) => JSON.stringify(entry) + '\n').join(''))
+            const logStart = Buffer.byteLength(all.map((entry) => JSON.stringify(entry) + '\n').join(''))
+            all.push(...entries)
+            return {
+              ...template,
+              engine,
+              nativeId: `native-${engine}-${index}`,
+              settingsDir: path.join(home, engine),
+              logStart,
+              syncedTo: logStart,
+              pump: { file, pos: fs.statSync(file).size },
+              nativeDelivery: null,
+              pendingContext: null,
+            }
+          })
+          manifest.active = 3
+          if (shared) {
+            for (const [early, late] of [
+              [0, 2],
+              [1, 3],
+            ]) {
+              const prefix = manifest.segments[early!]!
+              const suffix = manifest.segments[late!]!
+              fs.appendFileSync(prefix.pump.file!, fs.readFileSync(suffix.pump.file!))
+              suffix.nativeId = prefix.nativeId
+              suffix.pump = { ...prefix.pump, pos: fs.statSync(prefix.pump.file!).size }
+            }
+          } else {
+            // The active resumed thread contains the earlier selected turns too.
+            fs.writeFileSync(
+              manifest.segments[3]!.pump.file!,
+              fs.readFileSync(manifest.segments[1]!.pump.file!, 'utf8') +
+                fs.readFileSync(manifest.segments[3]!.pump.file!, 'utf8'),
+            )
+          }
+          // Progress is a transcript watermark, not a chronological segment end.
+          for (const segment of manifest.segments) {
+            segment.syncedTo = Buffer.byteLength(all.map((entry) => JSON.stringify(entry) + '\n').join(''))
+            segment.nativeDelivery = { from: 0, to: segment.syncedTo } as typeof segment.nativeDelivery
+          }
+          fs.writeFileSync(unifiedLogPath(plan.ref), all.map((entry) => JSON.stringify(entry) + '\n').join(''))
+          UnifiedLog.invalidate(unifiedLogPath(plan.ref))
+          saveManifest(manifest)
+          const before = structuredClone(loadManifest(plan.ref.dir)!)
+          const native = activeSegment(manifest).pump.file!
+          const projection = new CodexNavigationProjection({ conversation: plan.ref } as PtySession, native, () => {})
+          projection.prepare(`1-${selected}`)
+          projection.apply()
+          const remaining = fs
+            .readFileSync(unifiedLogPath(plan.ref), 'utf8')
+            .trim()
+            .split('\n')
+            .filter(Boolean)
+            .map((entry) => JSON.parse(entry).uuid)
+          const cut = all.findIndex((entry) => entry.uuid === `1-${selected}`)
+          expect(remaining).toEqual(all.slice(0, cut).map((entry) => entry.uuid))
+          const after = loadManifest(plan.ref.dir)!
+          expect(after.segments[0]).toEqual(before.segments[0])
+          if (selected === 1) expect(after.segments[1]).toEqual(before.segments[1])
+          else expect(after.segments[1]!.nativeId).toBeNull()
+          expect(after.segments[2]!.nativeId).toBeNull()
+          expect(after.segments[3]!.nativeId).toBe(before.segments[3]!.nativeId)
+        }
+      }
+    }
+  })
+  it('redelivers retained cross-engine context when the first native turn is removed', async () => {
+    const { plan } = await planFirst()
+    const manifest = commitSwitch(plan)
+    const native = path.join(home, 'first-native.jsonl')
+    const first = { ...JSON.parse(line('first-native', null, 'user', 'REMOVE THIS')), turnId: 'first' }
+    fs.writeFileSync(native, JSON.stringify(first) + '\n')
+    UnifiedLog.of(unifiedLogPath(plan.ref)).append([first])
+    activeSegment(manifest).pump = { file: native, pos: fs.statSync(native).size }
+    saveManifest(manifest)
+    const projection = new CodexNavigationProjection({ conversation: plan.ref } as PtySession, native, () => {})
+    projection.prepare('first')
+    projection.apply()
+    expect(takeTurnContext(plan.ref)).toContain('FALCON')
+    expect(takeTurnContext(plan.ref)).toBeNull()
+  })
+  it('delivers only the retained branch after native rewind, replay, and switching back to a previous engine', async () => {
+    for (const steerCount of [0, 1, 4]) {
+      const { chat, plan } = await planFirst()
+      const manifest = commitSwitch(plan)
+      const native = path.join(plan.segment.settingsDir, 'codex.jsonl')
+      fs.mkdirSync(path.dirname(native), { recursive: true })
+      const retained = JSON.parse(line(`keep-${steerCount}`, null, 'user', 'RETAINED original'))
+      retained.turnId = 'keep'
+      const removed = Array.from({ length: steerCount + 1 }, (_, i) => ({
+        ...JSON.parse(line(`discard-${steerCount}-${i}`, retained.uuid, 'user', `REMOVED-${i}`)),
+        turnId: 'discard',
+      }))
+      const expense = { type: 'system', subtype: 'api_usage', uuid: `cost-${steerCount}`, usage: { input_tokens: 42 } }
+      fs.writeFileSync(native, [retained, ...removed, expense].map((row) => JSON.stringify(row)).join('\n') + '\n')
+      const bridgeOnly = { type: 'system', uuid: `bridge-${steerCount}`, content: 'Bridge-owned record' }
+      UnifiedLog.of(unifiedLogPath(plan.ref)).append([retained, ...removed, expense, bridgeOnly])
+      activeSegment(manifest).nativeId = `thread-${steerCount}`
+      activeSegment(manifest).pump = { file: native, pos: fs.statSync(native).size }
+      saveManifest(manifest)
+      const reset = vi.fn()
+      const replay = vi.fn()
+      const projection = new CodexNavigationProjection(
+        { conversation: plan.ref, jsonlWatcher: { historyRewritten: replay } } as unknown as PtySession,
+        native,
+        reset,
+      )
+      projection.prepare('discard')
+      projection.apply()
+      projection.apply() // Publication can be retried after a crash; no duplicate prefix.
+      expect(replay).toHaveBeenCalledTimes(2)
+      expect(fs.readFileSync(native, 'utf8')).not.toContain('REMOVED')
+      expect(fs.readFileSync(unifiedLogPath(plan.ref), 'utf8')).toContain('api_usage')
+      expect(fs.readFileSync(unifiedLogPath(plan.ref), 'utf8')).toContain('Bridge-owned record')
+      expect(manifest.segments[0]!.nativeId).toBe(NATIVE)
+      const next = (await planSwitch({
+        manifest,
+        sessionsDir: chat.sessionsDir,
+        from: {
+          engine: 'codex',
+          nativeId: `thread-${steerCount}`,
+          settingsDir: plan.segment.settingsDir,
+          model: 'gpt-6-luna',
+        },
+        target: { engine: 'claude', model: 'claude-haiku-5-5' },
+      }))!
+      expect(next.continuation.session).toBe('resume')
+      commitSwitch(next)
+      const received = takeTurnContext(next.ref)
+      expect(received).not.toContain('FALCON') // Already in the untouched native Claude session.
+      expect(received).toContain('RETAINED original')
+      expect(received).not.toContain('REMOVED')
+      expect(takeTurnContext(next.ref)).toBeNull()
+    }
+  })
   it.each(['claude', 'codex', 'antigravity'] as const)(
     'recovers an unknown final cut before cold Resume of %s',
     async (engine) => {

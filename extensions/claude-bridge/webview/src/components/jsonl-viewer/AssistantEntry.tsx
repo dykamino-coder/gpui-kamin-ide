@@ -15,6 +15,7 @@ import { contentWithThinkingDuration } from './thinking-duration'
 import { MessageActions } from './MessageActions'
 import { streamingView } from '../../utils/bridge-context'
 import { EngineIcon } from '../common/EngineIcon'
+import { NavigationPanel } from './NavigationPanel'
 
 interface AssistantEntryProps {
   entry: JsonlEntryData
@@ -149,7 +150,9 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
           defaultName={`assistant-${entry.timestamp ?? Date.now()}.md`}
         />
       </div>
-      {entry.localCommand && typeof content === 'string'
+      {entry.localCommand && entry.navigation
+        ? <NavigationPanel panel={entry.navigation} />
+        : entry.localCommand && typeof content === 'string'
         ? <><div style="max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin-bottom:8px">{content}</div><OpenTerminalButton primary /></>
         : typeof content === 'string'
         ? <JsonlTextBlock text={content} />

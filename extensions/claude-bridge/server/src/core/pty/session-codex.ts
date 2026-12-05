@@ -1,4 +1,7 @@
-import { publishSubmission } from './submission-receipts'
+import { publishSubmission, submissionOriginal } from './submission-receipts'
+import { NavigationStore } from '../codex/navigation-store'
+import { CodexNavigation } from '../codex/navigation'
+import { CodexNavigationProjection } from './codex-navigation-projection'
 // ============================================================================
 // A Bridge session whose agent is a codex thread instead of a Claude CLI PTY.
 //
@@ -638,6 +641,7 @@ export function codexBinding(session: PtySession): CodexSessionBinding | undefin
 
 /** Event stream of one codex session → transcript file, live stream and status frames. */
 export class CodexSessionBinding {
+  readonly navigation: CodexNavigation
   private readonly projector: CodexTranscriptProjector
   private offEvents: () => void
   private current: CodexAgentSession
@@ -666,6 +670,21 @@ export class CodexSessionBinding {
     this.current = agent
     this.stallMs = hooks?.stallMs ?? (Number(process.env.BRIDGE_CODEX_STALL_MS) || DEFAULT_STALL_MS)
     this.projector = new CodexTranscriptProjector(cwd || undefined, lastUuid(transcriptPath))
+    const projection = new CodexNavigationProjection(session, transcriptPath, (parent) => {
+      this.projector.resetParent(parent)
+      const threadId = this.agent.conversationId()
+      if (threadId)
+        writeCodexChoice(session.settingsDir, threadId, {
+          ...loadCodexChoice(session.settingsDir, threadId),
+          context: undefined,
+        })
+    })
+    this.navigation = new CodexNavigation(new NavigationStore(`${transcriptPath}.navigation-state`), () => this.agent, {
+      busy: () => this.turnOpen || this.agent.running || this.delivering > 0 || !!this.recovering,
+      hold: () => projection.hold(),
+      prepare: (turnId) => projection.prepare(turnId),
+      apply: () => projection.apply(),
+    })
     this.offEvents = agent.events.subscribe((event) => this.onEvent(event))
   }
 
@@ -821,7 +840,7 @@ export class CodexSessionBinding {
    *  on its way to the thread, or a thread being resumed. */
   liveWork(): 'turn' | 'submission' | null {
     if (this.turnOpen || this.agent.running) return 'turn'
-    if (this.delivering > 0 || this.recovering) return 'submission'
+    if (this.delivering > 0 || this.recovering || this.navigation.blocked) return 'submission'
     return null
   }
 
@@ -829,6 +848,21 @@ export class CodexSessionBinding {
   replay(): void {
     this.activity(this.turnOpen)
     this.pushPlanLimits()
+    const offer = this.navigation.current()
+    if (offer)
+      sendToClient(this.session.ws, {
+        type: 'session:submission',
+        sessionId: this.session.id,
+        id: `navigation:${offer.id}`,
+        text: '/rewind',
+        state: 'read',
+        committed: true,
+        cancelable: false,
+        snapshot: true,
+        createdAt: Date.now(),
+        localResponse: offer.detail,
+        navigation: offer,
+      })
   }
 
   /** The ChatGPT plan windows for the status row under the chat input, tagged
@@ -861,6 +895,11 @@ export class CodexSessionBinding {
     accepted?: () => void,
   ): Promise<void> {
     try {
+      if (this.navigation.blocked) throw new Error('History navigation is unconfirmed. Open /rewind before sending.')
+      if (submissionId) {
+        const original = submissionOriginal(this.session, submissionId)
+        this.navigation.store.remember(submissionId, original ?? { text: userText, attachments: [] })
+      }
       // Queued behind an app-server restart, then sent to the resumed thread.
       if (this.recovering) await this.recovering
       const account = await this.runtime.accountStatus()
@@ -929,6 +968,8 @@ export class CodexSessionBinding {
 
   private onEvent(raw: AgentEvent): void {
     if (this.disposed) return
+    if (raw.kind === 'turn.requestAccepted' && raw.clientUserMessageId)
+      this.navigation.store.accepted(raw.clientUserMessageId, raw.turnId)
     this.hooks?.console?.(this.console.render(this.explain(raw)))
     if (raw.kind === 'session.exited') {
       this.trackStall(raw)

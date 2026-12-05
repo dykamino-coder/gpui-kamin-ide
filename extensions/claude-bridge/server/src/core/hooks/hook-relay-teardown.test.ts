@@ -15,10 +15,13 @@ vi.mock('./dispatcher', async (importOriginal) => ({
   })),
 }))
 
-import { destroySession, sendMcpCall, sessions } from '../pty/session-core'
+import { destroySession, finalizeSessionTeardown, sendMcpCall, sessions } from '../pty/session-core'
 import { handleMcpResponse, pendingMcpCalls, rejectAllPending } from '../pty/session-mcp-call'
 import type { PtySession } from '../types/pty'
-import { clearSession, registerSessionHooks } from './registry'
+import { clearSession, listSession, registerSessionHooks } from './registry'
+import { dispatchHook } from './dispatcher'
+import { BRIDGE_SESSION_END_MS } from './session-end'
+import { clearHookNotices } from './hook-notices'
 import { createHooksRoutes } from './routes'
 import type { HookSettings } from './types'
 
@@ -87,6 +90,7 @@ describe('hook relay during session teardown', () => {
 
   beforeEach(() => {
     vi.useFakeTimers()
+    vi.mocked(dispatchHook).mockClear()
   })
 
   afterEach(() => {
@@ -94,6 +98,7 @@ describe('hook relay during session teardown', () => {
     vi.useRealTimers()
     for (const id of [...sessions.keys()]) {
       clearSession(id)
+      clearHookNotices(id)
       sessions.delete(id)
     }
   })
@@ -168,5 +173,76 @@ describe('hook relay during session teardown', () => {
 
     const res = await app.request(relayRequest('relay-timeout', 'SessionEnd', hookId))
     expect(res.status).toBe(404)
+  })
+
+  it.each(['codex', 'antigravity'] as const)(
+    '%s: waits for one authenticated SessionEnd receipt before cleanup',
+    async (engine) => {
+      const { session } = seedSession(`bridge-end-${engine}`)
+      session.engine = engine
+      const hook = listSession(session.id).find((h) => h.event === 'SessionEnd')!
+      hook.bridgeHook = true
+      hook.codexToolHook = true
+      let acknowledge!: () => void
+      vi.mocked(dispatchHook).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            acknowledge = () => resolve({ stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 1 })
+          }),
+      )
+      const socket = session.ws
+      destroySession(session.id)
+      finalizeSessionTeardown(session.id, 'pty-exit', 0)
+      finalizeSessionTeardown(session.id, 'pty-exit', 0)
+      expect(sessions.get(session.id)).toBe(session)
+      expect(dispatchHook).toHaveBeenCalledTimes(1)
+      expect(dispatchHook).toHaveBeenCalledWith(
+        session.id,
+        hook.id,
+        expect.objectContaining({ hook_event_name: 'SessionEnd', cwd: '/work' }),
+        socket,
+        'token-1',
+        { cwd: '/work' },
+      )
+      acknowledge()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(sessions.has(session.id)).toBe(false)
+      expect(listSession(session.id)).toEqual([])
+    },
+  )
+
+  it('bounds a missing receipt and reports the skipped hook before cleanup', async () => {
+    const { session } = seedSession('bridge-end-timeout')
+    const hook = listSession(session.id).find((h) => h.event === 'SessionEnd')!
+    hook.bridgeHook = true
+    vi.mocked(dispatchHook).mockImplementationOnce(() => new Promise(() => {}))
+    destroySession(session.id)
+    finalizeSessionTeardown(session.id, 'pty-exit', 0)
+    await vi.advanceTimersByTimeAsync(BRIDGE_SESSION_END_MS)
+    expect(sessions.has(session.id)).toBe(false)
+    expect(dispatchHook).toHaveBeenCalledTimes(1)
+    expect(
+      vi.mocked(session.ws.send).mock.calls.some(([frame]) => String(frame).includes('did not acknowledge SessionEnd')),
+    ).toBe(true)
+  })
+
+  it('does not clean up a replacement session while the old hook receipt is pending', async () => {
+    const { session } = seedSession('bridge-end-replacement')
+    listSession(session.id).find((h) => h.event === 'SessionEnd')!.bridgeHook = true
+    let acknowledge!: () => void
+    vi.mocked(dispatchHook).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          acknowledge = () => resolve({ stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 1 })
+        }),
+    )
+    destroySession(session.id)
+    finalizeSessionTeardown(session.id, 'pty-exit', 0)
+    const replacement = { ...session, teardown: undefined } as PtySession
+    sessions.set(session.id, replacement)
+    acknowledge()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sessions.get(session.id)).toBe(replacement)
+    expect(listSession(session.id)).not.toEqual([])
   })
 })

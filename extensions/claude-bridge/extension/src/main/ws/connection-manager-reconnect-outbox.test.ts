@@ -52,6 +52,17 @@ it('holds messages written during the reconnect, shows it, and sends them in ord
   expect(f.sent()).toHaveLength(2)
 })
 
+it.each([false, true])('preserves the Bridge original with attachments, reconnect=%s', reconnect => {
+  const f = fixture()
+  const original = { text: 'original\n────\n(current)', attachments: [{ name: 'image.png', path: '/workspace/image.png', type: 'image' }] }
+  if (reconnect) f.drop()
+  f.manager.submitText('original with injected context', 'source', original)
+  if (reconnect) f.back()
+  expect(f.sent()).toEqual([{ type: 'session:submitText', data: 'original with injected context', submissionId: 'source', submissionContext: { original } }])
+  f.back()
+  expect(f.sent()).toHaveLength(1)
+})
+
 it('returns the text to the composer when the chat is not back within the hold time', () => {
   const f = fixture()
   f.drop()

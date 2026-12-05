@@ -84,6 +84,8 @@ import { conversationIdentityStamp } from './session-conversation-identity'
 import { forgetSwitchTurn, settleSwitchTurn } from './switch-turn'
 import { UnifiedLog } from '../conversation/unified-log'
 import { holdSessionPublication } from './session-publication'
+import { clearHookNotices, flushHookNotices } from '../hooks/hook-notices'
+import { startBridgeSessionEnd } from '../hooks/session-end'
 
 // Re-export the per-session MCP-call helpers so callers that historically
 // imported them from session-core/session-manager keep working.
@@ -331,6 +333,7 @@ async function createAdmittedSession(
         sessions.set(session.id, session)
         startMcpTaskDelivery(() => [...sessions.values()])
         registered(session)
+        flushHookNotices(session)
       },
       finalizeExit: (id, exitCode) => finalizeSessionTeardown(id, 'pty-exit', exitCode),
       recordCompactLink,
@@ -589,6 +592,7 @@ export function destroySession(sessionId: string, reason: DestroyReason = 'unspe
   session.state = 'exiting'
   session.outputDebounce?.dispose()
   session.teardown = { startedAt: Date.now(), timer: null, finalized: false }
+  startBridgeSessionEnd(session, reason)
   session.jsonlWatcher?.stop()
   // The exiting CLI must not keep a server→client MCP stream (or a pending
   // tools/list_changed) alive past its session.
@@ -650,6 +654,7 @@ export function hibernateSession(sessionId: string): Promise<void> {
   const session = sessions.get(sessionId)
   if (!session || session.teardown) return Promise.resolve()
   session.hibernating = true
+  startBridgeSessionEnd(session, 'hibernate')
   session.ws = HIBERNATED_WS
   const done = new Promise<void>((resolve) => {
     const off = eventBus.on('session:destroyed', (event) => {
@@ -690,6 +695,7 @@ export function finalizeSessionTeardown(
 /** Instance-bound half of the finalizer. Everything scheduled ahead of time
  *  goes through here: a timer armed for one session must never tear down a
  *  later session that happens to carry the same id. */
+const finalizingHooks = new WeakSet<PtySession>()
 function finalizeTeardownFor(
   session: PtySession,
   reason: 'session-end' | 'pty-exit' | 'timeout',
@@ -697,6 +703,8 @@ function finalizeTeardownFor(
 ): void {
   const sessionId = session.id
   if (sessions.get(sessionId) !== session) return
+  if (finalizingHooks.has(session)) return
+  finalizingHooks.add(session)
   const teardown = session.teardown
   if (teardown) {
     if (teardown.finalized) return
@@ -721,15 +729,22 @@ function finalizeTeardownFor(
   } else if (session.cliConversationId) {
     void archiveTranscriptForSession(session.settingsDir, session.cliConversationId)
   }
-  cancelSessionLocalExecs(sessionId)
-  clearHookSession(sessionId)
-  cleanupSession(sessionId)
-  eventBus.emit('session:destroyed', {
-    sessionId,
-    tokenId: session.tokenId,
-    userName: session.userName,
-    exitCode,
-  })
+  const complete = () => {
+    if (sessions.get(sessionId) !== session) return
+    cancelSessionLocalExecs(sessionId)
+    clearHookSession(sessionId)
+    clearHookNotices(sessionId)
+    cleanupSession(sessionId)
+    eventBus.emit('session:destroyed', {
+      sessionId,
+      tokenId: session.tokenId,
+      userName: session.userName,
+      exitCode,
+    })
+  }
+  const delivery = startBridgeSessionEnd(session, reason)
+  if (delivery) void delivery.then(complete)
+  else complete()
 }
 
 /** The model and effort a restart launches with (an engine driver's
@@ -970,6 +985,8 @@ export async function switchSessionEngine(
   const t0 = performance.now()
   const fromEngine = old.engine
   if (!fromEngine) throw new Error('Session has no engine')
+  if (engineDriver(fromEngine).navigationBusy?.(old))
+    throw new Error('History navigation must be reconciled before switching engines')
   const known = old.conversation ? loadManifest(old.conversation.dir) : null
   debugLog('Switching engine', { sessionId, from: fromEngine, to: target.engine, model: target.model })
 

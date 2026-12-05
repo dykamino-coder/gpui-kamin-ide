@@ -100,6 +100,24 @@ export function captureDraftOwner(): DraftOwner | undefined {
   return tabId ? entry(tabId).current.owner : undefined
 }
 export function draftOwner(tabId: string): DraftOwner { return entry(tabId).current.owner }
+/** Explicit restoration waits for persisted input and cannot overwrite another
+ * generation or a draft typed while it was loading. Snapshot delivery never calls this. */
+export async function restoreOwnedDraft(tabId: string, value: WorkspaceDraft, operationId: string): Promise<boolean> {
+  const e = entry(tabId)
+  const owner = e.current.owner
+  if (e.loading) await e.loading
+  if (e.current.owner !== owner || !e.loaded || e.current.applied.has(operationId)) return false
+  const port = inputDraftPort()
+  if (port) {
+    if (!port.restore || !await port.restore(tabId, value)) return false
+  } else {
+    if (JSON.stringify(e.current.value) !== JSON.stringify(value) && (e.current.value.text || e.current.value.attachments.length)) return false
+    writeDraft(owner, structuredClone(value))
+    flushOwnedDraft(owner)
+  }
+  e.current.applied.add(operationId)
+  return true
+}
 export function ownsDraft(owner: DraftOwner): boolean { return states.has(owner) }
 export function draftValue(owner: DraftOwner): WorkspaceDraft { return states.get(owner)?.value ?? { text: '', attachments: [] } }
 export function writeDraft(owner: DraftOwner, value: WorkspaceDraft): void {

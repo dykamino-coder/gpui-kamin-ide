@@ -165,8 +165,8 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     tm()?.sendInput(tabId, data)
   })
 
-  ipcMain.on('pty-submit-text', (_event: IpcMainEvent, tabId: string, text: string, submissionId?: string) => {
-    tm()?.submitText(tabId, text, submissionId)
+  ipcMain.on('pty-submit-text', (_event: IpcMainEvent, tabId: string, text: string, submissionId?: string, original?: unknown) => {
+    tm()?.submitText(tabId, text, submissionId, original)
   })
 
   ipcMain.on(

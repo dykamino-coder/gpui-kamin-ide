@@ -212,6 +212,10 @@ export class UnifiedLog {
     return log
   }
 
+  static invalidate(file: string): void {
+    writers.delete(path.resolve(file))
+  }
+
   /** Tests: forget shared writers. */
   static resetForTests(): void {
     writers.clear()
