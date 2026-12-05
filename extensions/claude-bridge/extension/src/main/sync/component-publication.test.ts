@@ -93,7 +93,7 @@ it.each(Object.keys(FAILURES))('publishes everything else when one component fai
     expect(Object.keys(body.skills).filter((key) => key.startsWith('bad/') && key !== 'bad/SKILL.md')).toEqual([])
   // One visible line names the skipped component.
   expect(warn.mock.calls.filter((call) => String(call[0]).includes(`${path.sep}bad`))).toHaveLength(1)
-})
+}, 60_000) // The entry-limit fixture writes more than two thousand files.
 
 it('keeps every body within the server limits and every entrypoint when resources exceed the budget', async () => {
   const { write, bodies } = home()

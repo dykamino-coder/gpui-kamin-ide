@@ -266,26 +266,30 @@ const BROKEN: Record<string, () => void> = {
   },
   'broken provenance': () => put('user/.bridge-component-sources.json', '{broken'),
 }
-it.each(Object.keys(BROKEN))('%s skips only that component and delivers everything else', (broken) => {
-  put('user/commands/good.md', 'GOOD_COMMAND $ARGUMENTS')
-  put('project/skills/proj/SKILL.md', 'PROJECT_SKILL')
-  put('plugins/pkg/commands/plug.md', 'PLUGIN_COMMAND')
-  put('user/skills/valid/SKILL.md', 'VALID')
-  BROKEN[broken]!()
-  const active = session('codex')
-  const listed = listComponentSkills(active)
-  expect(listed.skills.map((skill) => skill.name).sort()).toEqual(['proj', 'valid'])
-  expect(listed.incomplete.length).toBeGreaterThanOrEqual(1)
-  for (const [command, marker] of <Array<[string, string]>>[
-    ['/good x', 'GOOD_COMMAND x'],
-    ['/proj', 'PROJECT_SKILL'],
-    ['/pkg:plug', 'PLUGIN_COMMAND'],
-    ['/valid', 'VALID'],
-  ])
-    expect(expandComponentCommand(active, command)).toContain(marker)
-  submitTextToSession(active, '/etc/hosts what is this?')
-  expect(vi.mocked(active.agentInput!.submit).mock.calls.at(-1)![0]).toBe('/etc/hosts what is this?')
-})
+it.each(Object.keys(BROKEN))(
+  '%s skips only that component and delivers everything else',
+  (broken) => {
+    put('user/commands/good.md', 'GOOD_COMMAND $ARGUMENTS')
+    put('project/skills/proj/SKILL.md', 'PROJECT_SKILL')
+    put('plugins/pkg/commands/plug.md', 'PLUGIN_COMMAND')
+    put('user/skills/valid/SKILL.md', 'VALID')
+    BROKEN[broken]!()
+    const active = session('codex')
+    const listed = listComponentSkills(active)
+    expect(listed.skills.map((skill) => skill.name).sort()).toEqual(['proj', 'valid'])
+    expect(listed.incomplete.length).toBeGreaterThanOrEqual(1)
+    for (const [command, marker] of <Array<[string, string]>>[
+      ['/good x', 'GOOD_COMMAND x'],
+      ['/proj', 'PROJECT_SKILL'],
+      ['/pkg:plug', 'PLUGIN_COMMAND'],
+      ['/valid', 'VALID'],
+    ])
+      expect(expandComponentCommand(active, command)).toContain(marker)
+    submitTextToSession(active, '/etc/hosts what is this?')
+    expect(vi.mocked(active.agentInput!.submit).mock.calls.at(-1)![0]).toBe('/etc/hosts what is this?')
+  },
+  60_000,
+) // The file-limit fixture writes more than two thousand files.
 
 it('a catalog that cannot be captured never refuses a message', () => {
   put('user/commands/good.md', 'GOOD')
