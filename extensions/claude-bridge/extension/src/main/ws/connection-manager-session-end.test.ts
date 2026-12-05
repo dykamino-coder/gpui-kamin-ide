@@ -23,7 +23,7 @@ class FakeSocket extends EventEmitter {
   close = vi.fn(() => { this.readyState = 3; this.emit('close', 1000, Buffer.from('')) })
 }
 
-function fixture(protocol: 1 | undefined = 1) {
+function fixture(protocol: 1 | null = 1) {
   vi.useFakeTimers()
   const manager = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic', cwd: '' } as any,
     { webContents: { send: vi.fn() } } as any, 'tab')
@@ -54,7 +54,7 @@ it('accepts the empty-session receipt when rebind races with session creation', 
 
 it.each([
   ['a modern server that will finish the session', 1, true, false],
-  ['an older server', undefined, true, true],
+  ['an older server', null, true, true],
   ['a fatal error without a promised receipt', 1, false, true],
 ] as const)('fatal session:error from %s', async (_name, protocol, awaitClosed, closesAtOnce) => {
   const { manager, socket } = fixture(protocol)

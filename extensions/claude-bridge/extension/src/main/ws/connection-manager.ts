@@ -1167,12 +1167,6 @@ export class ConnectionManager {
       this.disconnect({ endSession: true })
       return
     }
-    // Older servers cannot acknowledge closing. Do not hold their transport.
-    if (!this.sessionEndProtocol) {
-      this.submissions.end([], false)
-      this.disconnect({ endSession: true, linger: false })
-      return
-    }
     const finish = (transferable?: string[]) => {
       if (!this.handoffWait) return
       this.handoffWait = undefined
