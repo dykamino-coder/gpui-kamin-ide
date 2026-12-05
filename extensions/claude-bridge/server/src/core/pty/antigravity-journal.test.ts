@@ -8,11 +8,87 @@ import { antigravityDriver } from './antigravity-launch'
 import type { LogItem } from '../conversation/unified-log'
 import { antigravityDatabase, hasAntigravitySteps, importedAntigravityStep } from './antigravity-journal'
 import { AntigravityTranscript } from './antigravity-transcript'
+import { claudeRecords } from './claude-journal'
+import { codexItems } from './codex-continuation'
+import { contentText } from '../conversation/portable-turns'
 
 let home = ''
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-native-'))
   vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', home)
+})
+
+const engines = ['claude', 'codex', 'antigravity'] as const
+const directions = engines.flatMap((source) =>
+  engines.filter((target) => target !== source).map((target) => ({ source, target })),
+)
+
+it.each(directions)('delivers both roles in native readable fields: $source -> $target', async ({ source, target }) => {
+  for (const variant of ['plain', 'attachment-marker', 'after-compaction'] as const) {
+    const user = `  USER ${source} ${variant} [attachment: example.png]\n literal  `
+    const assistant = `  ASSISTANT ${source} ${variant}\n literal  `
+    const foreign: LogItem[] = [
+      ...items(user, `${variant}-user`),
+      ...items(assistant, `${variant}-assistant`).map((item) => ({
+        ...item,
+        entry: {
+          ...item.entry,
+          type: 'assistant' as const,
+          message: { role: 'assistant' as const, content: [{ type: 'text' as const, text: assistant }] },
+        },
+      })),
+    ].map((item) => ({ ...item, entry: { ...item.entry, engine: source } }))
+    if (variant === 'attachment-marker') foreign[0]!.entry.message!.content = [{ type: 'text', text: user }]
+    if (variant === 'after-compaction') {
+      foreign.unshift({
+        ...foreign[0]!,
+        entry: {
+          ...foreign[0]!.entry,
+          uuid: 'summary',
+          isMeta: true,
+          isCompactSummary: true,
+          message: { role: 'user', content: 'Native compacted context' },
+        },
+      })
+    }
+    let delivered: Array<{ role: string; text: string }>
+    if (target === 'claude') {
+      delivered = claudeRecords(foreign, { sessionId: 'test', cwd: home, model: 'test', parent: null })
+        .filter((entry) => entry.message)
+        .map((entry) => ({ role: entry.message!.role!, text: contentText(entry.message!.content ?? '') }))
+    } else if (target === 'codex') {
+      delivered = codexItems(foreign).flatMap((item) =>
+        item.type === 'message'
+          ? [{ role: item.role, text: item.content.flatMap((part) => ('text' in part ? [part.text] : [])).join('\n') }]
+          : [],
+      )
+    } else {
+      const seeded = await antigravityDriver.continuation!.seed!(
+        { engine: target, settingsDir: home, model: null },
+        foreign,
+        { conversationId: variant, log: '' },
+      )
+      if (seeded.kind !== 'seeded') throw new Error('not seeded')
+      const db = new Database(antigravityDatabase(seeded.nativeId)!)
+      try {
+        delivered = (
+          db.prepare('SELECT step_type,step_payload FROM steps ORDER BY idx').all() as Array<{
+            step_type: number
+            step_payload: Buffer
+          }>
+        ).map((row) => {
+          const isUser = row.step_type === 14
+          const body = fields(fields(row.step_payload).get(isUser ? 19 : 20)![0]!)
+          // Current CLI: CortexStepUserInput.user_response=2, NOT deprecated query=1.
+          return { role: isUser ? 'user' : 'assistant', text: body.get(isUser ? 2 : 1)?.[0]?.toString() ?? '' }
+        })
+      } finally {
+        db.close()
+      }
+    }
+    expect(delivered.filter((turn) => turn.text === user)).toEqual([{ role: 'user', text: user }])
+    expect(delivered.filter((turn) => turn.text === assistant)).toEqual([{ role: 'assistant', text: assistant }])
+  }
 })
 
 it('does not resume a database named at startup before any step was written', () => {
@@ -28,6 +104,60 @@ it('does not resume a database named at startup before any step was written', ()
     expect(hasAntigravitySteps(id)).toBe(false)
     db.exec('INSERT INTO steps VALUES (0)')
     expect(hasAntigravitySteps(id)).toBe(true)
+  } finally {
+    db.close()
+  }
+})
+
+it('repairs deprecated text fields in existing imports once, retaining media, receipts and native steps', async () => {
+  const foreign = items('previously imported user text')
+  foreign[0]!.entry.message!.content = [
+    { type: 'text', text: 'previously imported user text' },
+    { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'aGVsbG8=' } } as never,
+  ]
+  foreign.push(...items('rewound step', 'rewound'))
+  const target = { engine: 'antigravity' as const, settingsDir: home, model: null }
+  const context = { conversationId: 'existing', log: '' }
+  const seeded = await antigravityDriver.continuation!.seed!(target, foreign, context)
+  if (seeded.kind !== 'seeded') throw new Error('not seeded')
+  const db = new Database(antigravityDatabase(seeded.nativeId)!)
+  try {
+    // Reproduce the old writer exactly: only the USER_INPUT string tag differs.
+    const originals = db.prepare('SELECT idx,step_payload FROM steps ORDER BY idx').all() as Array<{
+      idx: number
+      step_payload: Buffer
+    }>
+    for (const row of originals) {
+      const payload = Buffer.from(row.step_payload)
+      const body = fields(payload).get(19)![0]!
+      expect(body[0]).toBe(18)
+      payload[payload.indexOf(body)] = 10 // deprecated query=1 instead of user_response=2
+      db.prepare('UPDATE steps SET step_payload=? WHERE idx=?').run(payload, row.idx)
+    }
+    const legacy = (db.prepare('SELECT step_payload FROM steps WHERE idx=0').get() as { step_payload: Buffer })
+      .step_payload
+    db.prepare('INSERT INTO steps (idx,step_type,metadata,step_payload) VALUES (100,14,?,?)').run(
+      Buffer.from('native'),
+      legacy,
+    )
+    db.prepare('UPDATE steps SET metadata=? WHERE idx=1').run(Buffer.from('rewound'))
+    db.exec('DELETE FROM bridge_import_migrations')
+    const before = db.prepare('SELECT idx,metadata,step_payload FROM steps ORDER BY idx').all() as Array<{
+      idx: number
+      metadata: Buffer
+      step_payload: Buffer
+    }>
+    await antigravityDriver.continuation!.sync!({ ...target, nativeId: seeded.nativeId }, [], context)
+    await antigravityDriver.continuation!.sync!({ ...target, nativeId: seeded.nativeId }, [], context)
+    const after = db.prepare('SELECT idx,metadata,step_payload FROM steps ORDER BY idx').all() as typeof before
+    expect(after).toHaveLength(3)
+    expect(after[0]!.metadata).toEqual(before[0]!.metadata)
+    const repaired = fields(fields(after[0]!.step_payload).get(19)![0]!)
+    expect(repaired.get(2)![0]!.toString()).toBe('previously imported user text')
+    expect(repaired.has(1)).toBe(false)
+    expect(repaired.get(9)).toEqual(fields(fields(before[0]!.step_payload).get(19)![0]!).get(9))
+    expect(after.slice(1)).toEqual(before.slice(1))
+    expect(importedAntigravityStep(seeded.nativeId, 0)).toBe(true)
   } finally {
     db.close()
   }

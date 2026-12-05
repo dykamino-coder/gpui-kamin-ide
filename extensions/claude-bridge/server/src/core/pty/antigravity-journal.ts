@@ -50,6 +50,69 @@ const bytes = (field: number, value: Buffer | string) => {
 }
 const message = (...fields: Buffer[]) => Buffer.concat(fields)
 
+/** Retain unknown protobuf fields byte for byte when repairing old imports. */
+function protobufFields(input: Buffer): Array<{ field: number; wire: number; raw: Buffer; value: Buffer }> {
+  let offset = 0
+  const read = () => {
+    let value = 0
+    let scale = 1
+    for (let count = 0; count < 10 && offset < input.length; count++) {
+      const byte = input[offset++]!
+      value += (byte & 127) * scale
+      if (!(byte & 128)) return value
+      scale *= 128
+    }
+    throw new Error('Invalid imported protobuf varint')
+  }
+  const fields = []
+  while (offset < input.length) {
+    const start = offset
+    const tag = read()
+    const wire = tag % 8
+    let value: Buffer = Buffer.alloc(0)
+    if (wire === 2) {
+      const size = read()
+      value = input.subarray(offset, offset + size)
+      offset += size
+    } else if (wire === 0) read()
+    else if (wire === 1 || wire === 5) offset += wire === 1 ? 8 : 4
+    else throw new Error('Invalid imported protobuf wire type')
+    if (offset > input.length) throw new Error('Truncated imported protobuf field')
+    fields.push({ field: Math.floor(tag / 8), wire, raw: input.subarray(start, offset), value })
+  }
+  return fields
+}
+
+function repairImportedUserInputs(db: Database.Database): void {
+  db.exec('CREATE TABLE IF NOT EXISTS bridge_import_migrations (name text PRIMARY KEY)')
+  const migration = 'user_response_2'
+  if (db.prepare('SELECT 1 FROM bridge_import_migrations WHERE name=?').get(migration)) return
+  const update = db.prepare('UPDATE steps SET step_payload=? WHERE idx=?')
+  // Receipts must match the current metadata: never modify CLI-authored or rewound steps.
+  const imported = db.prepare(`SELECT s.idx,s.step_payload FROM bridge_imports b
+    JOIN steps s ON s.idx=b.idx AND s.metadata=b.metadata WHERE s.step_type=14 AND s.step_format=0`)
+  for (const row of imported.all() as Array<{ idx: number; step_payload: Buffer }>) {
+    const envelope = protobufFields(row.step_payload)
+    let changed = false
+    const repaired = envelope.map((field) => {
+      if (field.field !== 19 || field.wire !== 2) return field.raw
+      const body = protobufFields(field.value)
+      if (body.some((part) => part.field === 2 && part.wire === 2 && part.value.length)) return field.raw
+      const query = body.find((part) => part.field === 1 && part.wire === 2)
+      if (!query) return field.raw
+      changed = true
+      return bytes(
+        19,
+        message(
+          ...body.filter((part) => part.field !== 2).map((part) => (part === query ? bytes(2, part.value) : part.raw)),
+        ),
+      )
+    })
+    if (changed) update.run(message(...repaired), row.idx)
+  }
+  db.prepare('INSERT INTO bridge_import_migrations VALUES (?)').run(migration)
+}
+
 function images(content: string | ContentBlock[]): Buffer[] {
   if (typeof content === 'string') return []
   return content.flatMap((block) => {
@@ -107,7 +170,7 @@ function steps(items: readonly LogItem[], earlier?: string): Step[] {
           timestamp,
           type: 14,
           field: 19,
-          body: message(bytes(1, 'Attachment from the preceding assistant response.'), ...pics.map((p) => bytes(9, p))),
+          body: message(bytes(2, 'Attachment from the preceding assistant response.'), ...pics.map((p) => bytes(9, p))),
         })
     } else {
       if (text || pics.length)
@@ -116,7 +179,8 @@ function steps(items: readonly LogItem[], earlier?: string): Step[] {
           timestamp,
           type: 14,
           field: 19,
-          body: message(bytes(1, text), ...pics.map((p) => bytes(9, p))),
+          // cortex.proto: user_response=2; query=1 is deprecated and ignored by the model.
+          body: message(bytes(2, text), ...pics.map((p) => bytes(9, p))),
         })
       for (const b of blocks)
         if (b.type === 'tool_result') {
@@ -169,6 +233,7 @@ function write(file: string, items: readonly LogItem[], earlier?: string, seedId
       db.exec(
         'CREATE TABLE IF NOT EXISTS bridge_imports (key text PRIMARY KEY,idx integer NOT NULL,metadata blob NOT NULL)',
       )
+      repairImportedUserInputs(db)
       const present = db.prepare(
         'SELECT 1 FROM bridge_imports b JOIN steps s ON s.idx=b.idx AND s.metadata=b.metadata WHERE b.key=?',
       )
