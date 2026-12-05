@@ -1,317 +1,163 @@
-//! Браузеры CEF по идентификатору вью: создание, размер, закрытие.
-//!
-//! Каждый вью — отдельный offscreen-браузер. Размер ему задаём МЫ: элемент
-//! интерфейса на своём кадре сообщает границы, браузер под них подстраивается
-//! (`plan/101-cef.md`, Ф2).
-//!
-//! **Про блокировки.** CEF отвечает СИНХРОННО и на том же потоке:
-//! `was_resized()` тут же спрашивает у нас `view_rect`. Поэтому ни один вызов
-//! в CEF не делается с захваченным мьютексом — иначе поток UI берёт свой же
-//! мьютекс повторно и встаёт намертво (поймано: окно перестало отвечать
-//! probe — `metric` работал, `screenshot` нет).
-
-use std::collections::{HashMap, HashSet};
-use std::sync::{LazyLock, Mutex};
-
-use cef::rc::*;
+//! Реестр экземпляров CEF. Вызовы CEF всегда вне блокировки автомата.
+pub(crate) use super::browser_size::{
+    nudge, resize, resize_pending, scale_of, take_dance, wanted_size,
+};
+use super::runtime::{Phase, Runtime};
 use cef::*;
-
-use super::render_handler::ViewRender;
-
-/// Живые браузеры по id вью.
-static BROWSERS: LazyLock<Mutex<HashMap<String, Browser>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
-type ViewSize = (i32, i32, f32);
-
-/// Размер вью в ЛОГИЧЕСКИХ px (CEF сам умножает его на масштаб; физические
-/// сверстали бы страницу шире панели) и масштаб экрана. Отдельно от браузеров:
-/// карту читают `view_rect` и `screen_info` изнутри вызова CEF, когда мьютекс
-/// браузеров может быть занят.
-static SIZES: LazyLock<Mutex<HashMap<String, ViewSize>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
-cef::wrap_client! {
-    struct ViewClient {
-        render: RenderHandler,
-        life: LifeSpanHandler,
-        display: DisplayHandler,
-        download: DownloadHandler,
-        context_menu: ContextMenuHandler,
-        requests: RequestHandler,
+use std::sync::{LazyLock, Mutex};
+use std::time::Instant;
+static RUNTIME: LazyLock<Mutex<Runtime<Browser>>> =
+    LazyLock::new(|| Mutex::new(Runtime::default()));
+pub(super) fn token(id: &str) -> Option<u64> {
+    let r = RUNTIME.lock().ok()?;
+    let e = r.entries.get(id)?;
+    r.current(id, e.incarnation).then_some(e.incarnation)
+}
+pub(super) fn publish<T>(id: &str, token: u64, f: impl FnOnce() -> T) -> Option<T> {
+    let r = RUNTIME.lock().ok()?;
+    r.current(id, token).then(f)
+}
+/// Capture and use a document address without crossing a renderer replacement.
+pub(super) fn with_owner<T>(id: &str, owner: &str, f: impl FnOnce(u64) -> T) -> Option<T> {
+    let r = RUNTIME.lock().ok()?;
+    let e = r.entries.get(id)?;
+    (e.owner == owner
+        && crate::host::webview_owner::key(id) == owner
+        && r.current(id, e.incarnation))
+    .then(|| f(e.incarnation))
+}
+pub(super) fn document_ready(id: &str, incarnation: u64, document: u64) -> bool {
+    let mut r = RUNTIME.lock().unwrap();
+    let Some(e) = r.entries.get(id) else {
+        return false;
+    };
+    if !r.current(id, incarnation)
+        || e.owner != crate::host::webview_owner::key(id)
+        || !crate::host::webview_state::accepts_document(&e.owner, document)
+    {
+        return false;
     }
-    impl Client {
-        fn request_handler(&self) -> Option<RequestHandler> {
-            Some(self.requests.clone())
-        }
-        fn render_handler(&self) -> Option<RenderHandler> {
-            Some(self.render.clone())
-        }
-        fn life_span_handler(&self) -> Option<LifeSpanHandler> {
-            Some(self.life.clone())
-        }
-        fn display_handler(&self) -> Option<DisplayHandler> {
-            Some(self.display.clone())
-        }
-        fn download_handler(&self) -> Option<DownloadHandler> {
-            Some(self.download.clone())
-        }
-        fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
-            Some(self.context_menu.clone())
-        }
+    r.proof(id, incarnation, true, false, Instant::now());
+    true
+}
+pub(super) fn created(id: &str, token: u64, browser: Browser) -> Result<bool, Browser> {
+    RUNTIME
+        .lock()
+        .unwrap()
+        .created(id, token, browser, Instant::now())
+}
+pub(super) fn pending_scale(id: &str) {
+    if let Some(e) = RUNTIME.lock().unwrap().entries.get_mut(id) {
+        e.notify = true;
     }
 }
-
-cef::wrap_display_handler! {
-    struct ViewDisplay {
-        id: String,
-    }
-    impl DisplayHandler {
-        /// Форма курсора: в offscreen-режиме окном управляем мы, CEF лишь
-        /// сообщает желаемую форму (рука над ссылкой, каретка над текстом).
-        fn on_cursor_change(
-            &self,
-            _browser: Option<&mut Browser>,
-            _cursor: cef::sys::HCURSOR,
-            type_: CursorType,
-            _custom: Option<&CursorInfo>,
-        ) -> ::std::os::raw::c_int {
-            if super::cursors::set(&self.id, super::cursors::from_cef(*type_.as_ref())) {
-                super::repaint_requested();
-            }
-            1
-        }
-    }
+pub(super) fn accelerated(id: &str) -> bool {
+    RUNTIME
+        .lock()
+        .unwrap()
+        .entries
+        .get(id)
+        .is_some_and(|e| e.accelerated)
 }
-
-cef::wrap_download_handler! {
-    struct ViewDownload {
-        id: String,
-    }
-    impl DownloadHandler {
-        /// Скачивание разрешено любым ссылкам и кнопкам страницы.
-        fn can_download(
-            &self,
-            _browser: Option<&mut Browser>,
-            _url: Option<&CefString>,
-            _request_method: Option<&CefString>,
-        ) -> ::std::os::raw::c_int {
-            1
-        }
-
-        /// Старт скачивания: системный диалог «Сохранить как» показывает сам
-        /// CEF (`show_dialog = 1`); путь не навязываем — выберет пользователь.
-        fn on_before_download(
-            &self,
-            _browser: Option<&mut Browser>,
-            _item: Option<&mut DownloadItem>,
-            _suggested_name: Option<&CefString>,
-            callback: Option<&mut BeforeDownloadCallback>,
-        ) -> ::std::os::raw::c_int {
-            if let Some(cb) = callback {
-                cb.cont(None, 1);
-            }
-            1
-        }
-    }
+pub(super) fn exhausted(id: &str) -> bool {
+    RUNTIME
+        .lock()
+        .unwrap()
+        .entries
+        .get(id)
+        .is_some_and(|e| e.phase == Phase::Failed)
 }
-
-cef::wrap_request_handler! {
-    struct ViewRequests {
-        id: String,
+pub(super) fn ready(id: &str) -> bool {
+    RUNTIME
+        .lock()
+        .unwrap()
+        .entries
+        .get(id)
+        .is_some_and(|e| e.phase == Phase::Ready)
+}
+pub(super) fn proof(id: &str, token: u64, js: bool, frame: bool) {
+    RUNTIME
+        .lock()
+        .unwrap()
+        .proof(id, token, js, frame, Instant::now());
+}
+pub(super) fn changed(id: &str) -> bool {
+    let revision = crate::ui::chat_webview::html_rev(id);
+    RUNTIME
+        .lock()
+        .unwrap()
+        .changed(id, revision, Instant::now())
+}
+pub(super) fn failed(id: &str, token: u64) {
+    let browser = {
+        let mut r = RUNTIME.lock().unwrap();
+        if !r.current(id, token) {
+            return;
+        }
+        let browser = r.failure(id, token, Instant::now());
+        forget_rendering(id);
+        browser
+    };
+    close_handle(browser);
+    super::repaint_requested();
+}
+pub(super) fn watchdog() {
+    let overdue = RUNTIME.lock().unwrap().overdue(Instant::now());
+    for (id, token) in overdue {
+        failed(&id, token);
     }
-    impl RequestHandler {
-        /// Renderer этого вью умер (падение, OOM, убит системой).
-        ///
-        /// Сам ребёнок в этот момент записать о себе уже ничего не может —
-        /// пишем МЫ, и в тот же `crash.log`, что и его перехватчик. Без этого
-        /// у человека оставалась только системная модалка «KaminIDE has
-        /// stopped working» при живой оболочке (скрин с рабочей машины).
-        ///
-        /// И сразу лечим: страница после смерти renderer'а мертва навсегда,
-        /// пока её не перезагрузить — иначе панель просто застывает.
-        fn on_render_process_terminated(
-            &self,
-            browser: Option<&mut Browser>,
-            status: TerminationStatus,
-            error_code: ::std::os::raw::c_int,
-            error_string: Option<&CefString>,
-        ) {
-            // Не пишем error_string: Chromium может вернуть URL/путь. Для
-            // incident trail достаточно allowlisted status + opaque view ref.
-            let _ = error_string;
-            let status = format!("{:?}", *status.as_ref());
-            kamin_crash::note_renderer_termination(&self.id, &status, error_code);
-            super::diag::renderer_died();
-            if let Some(browser) = browser
-                && let Some(frame) = browser.main_frame()
-            {
-                use cef::ImplFrame as _;
-                let url = CefStringUtf16::from(&frame.url());
-                frame.load_url(Some(&url));
-            }
-            super::repaint_requested();
+    if RUNTIME
+        .lock()
+        .unwrap()
+        .entries
+        .values()
+        .any(|e| e.phase == Phase::Retry && e.retry_due(Instant::now()))
+    {
+        super::repaint_requested();
+    }
+    for id in ids() {
+        if accelerated(&id)
+            && super::blank_probe::is_blank(&id)
+            && let Some(token) = token(&id)
+        {
+            failed(&id, token);
         }
     }
 }
-
-cef::wrap_life_span_handler! {
-    struct ViewLife {
-        id: String,
-    }
-    impl LifeSpanHandler {
-        /// Браузер готов — только ЗДЕСЬ мы получаем на него ссылку: создание
-        /// асинхронное, потому что синхронное разрешено лишь с потока CEF.
-        fn on_after_created(&self, browser: Option<&mut Browser>) {
-            let Some(browser) = browser else { return };
-            // В offscreen-режиме браузер считается скрытым, пока не сказано
-            // иначе. Говорим ФАКТ: пока шло создание, вью могло уйти с экрана.
-            if let Some(host) = browser.host() {
-                host.was_hidden(super::visibility::hidden_flag(&self.id));
-            }
-            if let Ok(mut map) = BROWSERS.lock() {
-                map.insert(self.id.clone(), browser.clone());
-            }
-            if let Ok(mut set) = STARTING.lock() {
-                set.remove(&self.id);
-            }
-            // Отложенное уведомление о смене scale: пока браузер создавался,
-            // DPI мог измениться (RDP-реконнект), а `on_browser` тогда терял
-            // задачу молча — CEF оставался в старом масштабе навсегда.
-            let pending = NOTIFY_PENDING
-                .lock()
-                .map(|mut p| p.remove(&self.id))
-                .unwrap_or(false);
-            if pending && let Some(host) = browser.host() {
-                host.notify_screen_info_changed();
-                host.was_resized();
-            }
-            super::process::exit::opened();
-        }
-
-        /// CEF закрыл браузер: выход ждёт последнего (INC-2026-0122).
-        fn on_before_close(&self, _browser: Option<&mut Browser>) {
-            super::process::exit::closed();
-        }
-    }
-}
-
-/// Вью, которым смена scale не доехала (браузер ещё создавался).
-static NOTIFY_PENDING: LazyLock<Mutex<HashSet<String>>> =
-    LazyLock::new(|| Mutex::new(HashSet::new()));
-
-/// Вью, чей браузер уже заказан, но ещё не создан. Без этого списка отрисовка
-/// заказывала бы его каждый кадр: `open` зовётся из `render`.
-static STARTING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
-
-/// Когда браузер вью был заказан — для ватчдога «вью без кадров».
-static OPENED_AT: LazyLock<Mutex<HashMap<String, std::time::Instant>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
-/// Давность заказа браузера вью (None — не заказывался).
-pub(crate) fn opened_ago(id: &str) -> Option<std::time::Duration> {
-    OPENED_AT.lock().ok()?.get(id).map(|t| t.elapsed())
-}
-
-/// Выполнить JS в странице вью (расширение → страница).
-pub(crate) fn execute_script(id: &str, js: &str) {
-    let js = js.to_string();
-    super::input::on_browser(id, move |host| {
-        if let Some(frame) = host.browser().and_then(|b| b.main_frame()) {
-            // Адрес скрипта обязателен: с пустым (NULL) местом вызова CEF
-            // валит процесс без паники — ловилось на первой же доставке
-            // сообщения странице.
-            let url: cef::CefString = "kamin://deliver".into();
-            frame.execute_java_script(Some(&js.as_str().into()), Some(&url), 0);
-        }
-    });
-}
-
-/// Шаг назад по истории вью.
-pub(crate) fn go_back(id: &str) {
-    super::input::on_browser(id, |host| {
-        if let Some(browser) = host.browser() {
-            browser.go_back();
-        }
-    });
-}
-
-/// Шаг вперёд по истории вью.
-pub(crate) fn go_forward(id: &str) {
-    super::input::on_browser(id, |host| {
-        if let Some(browser) = host.browser() {
-            browser.go_forward();
-        }
-    });
-}
-
-/// Открыть инструменты разработчика отдельным окном.
-pub(crate) fn open_devtools(id: &str) {
-    super::input::on_browser(id, |host| {
-        let info = cef::WindowInfo {
-            bounds: cef::Rect {
-                x: 100,
-                y: 100,
-                width: 1200,
-                height: 800,
-            },
-            ..Default::default()
-        };
-        host.show_dev_tools(Some(&info), None, None, None);
-    });
-}
-
-/// Открыть в существующем вью другой адрес.
-pub(crate) fn navigate(id: &str, url: &str) {
-    let url = url.to_string();
-    super::input::on_browser(id, move |host| {
-        if let Some(frame) = host.browser().and_then(|b| b.main_frame()) {
-            frame.load_url(Some(&url.as_str().into()));
-        }
-    });
-}
-
-/// Перечитать страницу вью: HTML отдаст обработчик схемы.
-pub(crate) fn reload(id: &str) {
-    super::input::on_browser(id, |host| {
-        if let Some(browser) = host.browser() {
-            browser.reload_ignore_cache();
-        }
-    });
-}
-
-/// Открыт ли уже браузер этого вью.
+pub(crate) use super::browser_actions::{
+    execute_script, go_back, go_forward, navigate, open_devtools, reload,
+};
 pub(crate) fn exists(id: &str) -> bool {
-    BROWSERS.lock().map(|m| m.contains_key(id)).unwrap_or(false)
+    handle(id).is_some()
 }
-
-/// Заказан ли браузер вью (создан или в процессе создания).
+#[cfg(test)]
 fn claimed(id: &str) -> bool {
-    exists(id) || STARTING.lock().map(|s| s.contains(id)).unwrap_or(false)
+    token(id).is_some()
 }
-
-/// Создать браузер вью и загрузить `url`. Повторный вызов игнорируется.
 pub(crate) fn open(id: &str, url: &str, width: i32, height: i32, scale: f32) {
-    if !super::process::is_live() || claimed(id) {
+    if !super::process::is_live() {
         return;
     }
-    set_wanted(id, width, height, scale);
-    if let Ok(mut set) = STARTING.lock() {
-        set.insert(id.to_string());
-    }
-    if let Ok(mut map) = OPENED_AT.lock() {
-        map.insert(id.to_string(), std::time::Instant::now());
-    }
-    let accelerated = super::profile::record(id);
-
-    let mut client = ViewClient::new(
-        ViewRender::new(id.to_string()),
-        ViewLife::new(id.to_string()),
-        ViewDisplay::new(id.to_string()),
-        ViewDownload::new(id.to_string()),
-        super::context_menu::ViewContextMenu::new(id.to_string()),
-        ViewRequests::new(id.to_string()),
-    );
+    let owner = crate::host::webview_owner::key(id);
+    let revision = crate::ui::chat_webview::html_rev(id);
+    let incarnation = {
+        let mut r = RUNTIME.lock().unwrap();
+        if r.entries.get(id).is_some_and(|e| e.owner != owner) {
+            let old = r.dispose(id);
+            forget_instance(id);
+            drop(r);
+            close_handle(old);
+            r = RUNTIME.lock().unwrap();
+        }
+        let Some(token) = r.request(id, &owner, revision, super::sw_mode(), Instant::now()) else {
+            return;
+        };
+        r.navigating(id, token, url, Instant::now());
+        token
+    };
+    super::browser_size::set_wanted(id, width, height, scale);
+    let accelerated = accelerated(id);
+    let mut client = super::browser_client::create(id, incarnation);
     let window_info = WindowInfo {
         windowless_rendering_enabled: 1,
         // В software-режиме (RDP) общие текстуры выключены: с ними CEF без
@@ -357,232 +203,115 @@ pub(crate) fn open(id: &str, url: &str, width: i32, height: i32, scale: f32) {
     );
     if ok != 1 {
         eprintln!("[cef] заказ браузера вью {id} отклонён");
-        if let Ok(mut set) = STARTING.lock() {
-            set.remove(id);
-        }
-        super::profile::forget(id);
+        failed(id, incarnation);
     }
 }
 
-/// Размер вью в логических px (это читает `view_rect`).
-pub(crate) fn wanted_size(id: &str) -> Option<(i32, i32)> {
-    SIZES.lock().ok()?.get(id).map(|(w, h, _)| (*w, *h))
-}
-
-/// Масштаб экрана для вью (это читает `screen_info`).
-pub(crate) fn scale_of(id: &str) -> f32 {
-    SIZES
-        .lock()
-        .ok()
-        .and_then(|m| m.get(id).map(|(_, _, s)| *s))
-        .unwrap_or(1.0)
-}
-
-/// Запомнить желаемый размер и масштаб. `true` — что-то изменилось.
-fn set_wanted(id: &str, width: i32, height: i32, scale: f32) -> bool {
-    let (w, h) = (width.max(1), height.max(1));
-    let Ok(mut sizes) = SIZES.lock() else {
-        return false;
-    };
-    let next = (w, h, scale);
-    if sizes.get(id).is_some_and(|cur| *cur == next) {
-        return false;
-    }
-    sizes.insert(id.to_string(), next);
-    true
-}
-
-/// Ссылка на браузер — чтобы звать CEF уже без мьютекса.
 pub(crate) fn handle(id: &str) -> Option<Browser> {
-    BROWSERS.lock().ok()?.get(id).cloned()
+    RUNTIME.lock().ok()?.entries.get(id)?.browser.clone()
 }
-
-/// Идентификаторы всех живых браузеров.
+pub(super) fn handle_current(id: &str, token: u64) -> Option<Browser> {
+    let r = RUNTIME.lock().ok()?;
+    if !r.current(id, token) {
+        return None;
+    }
+    r.entries.get(id)?.browser.clone()
+}
 pub(crate) fn ids() -> Vec<String> {
-    BROWSERS
+    RUNTIME.lock().unwrap().entries.keys().cloned().collect()
+}
+pub(super) fn reapable() -> Vec<String> {
+    RUNTIME.lock().unwrap().reapable()
+}
+pub(super) fn loaded(id: &str, incarnation: u64) {
+    RUNTIME
         .lock()
-        .map(|m| m.keys().cloned().collect())
-        .unwrap_or_default()
+        .unwrap()
+        .loaded(id, incarnation, Instant::now());
 }
-
-/// Закрыть браузер вью и забыть всё его состояние. Возврат вью поднимет
-/// браузер заново из HTML-стора (`ensure_html_view`) — как при первом открытии.
+pub(super) fn navigating(id: &str, incarnation: u64, url: &str) {
+    RUNTIME
+        .lock()
+        .unwrap()
+        .navigating(id, incarnation, url, Instant::now());
+}
+fn close_handle(browser: Option<Browser>) {
+    if let Some(browser) = browser {
+        super::input::run_on_cef(move || {
+            if let Some(host) = browser.host() {
+                host.close_browser(1);
+            }
+        });
+    }
+}
+fn forget_rendering(id: &str) {
+    super::forget_messages(id);
+    super::shared_texture::forget_view(id);
+    super::copy_frame::forget_renderer(id);
+    super::frames::forget_view(id);
+    super::popup::forget_view(id);
+    super::cursors::forget_view(id);
+    super::blank_probe::forget_view(id);
+}
+fn forget_instance(id: &str) {
+    forget_rendering(id);
+    super::copy_frame::forget_view(id);
+}
 pub(crate) fn close(id: &str) {
-    let browser = BROWSERS.lock().ok().and_then(|mut m| m.remove(id));
-    if let Ok(mut m) = SIZES.lock() {
-        m.remove(id);
-    }
-    if let Ok(mut m) = PENDING.lock() {
-        m.remove(id);
-    }
-    if let Ok(mut m) = NUDGES.lock() {
-        m.remove(id);
-    }
-    if let Ok(mut d) = DANCE.lock() {
-        d.remove(id);
-    }
-    if let Ok(mut m) = OPENED_AT.lock() {
-        m.remove(id);
-    }
-    super::profile::forget(id);
-    let Some(browser) = browser else { return };
-    // Методы браузера живут на потоке CEF; force=1 — без beforeunload-диалогов.
-    super::input::run_on_cef(move || {
-        if let Some(host) = browser.host() {
-            host.close_browser(1);
-        }
-    });
+    let browser = {
+        let mut r = RUNTIME.lock().unwrap();
+        let browser = r.suspend(id);
+        forget_rendering(id);
+        super::browser_size::forget(id);
+        browser
+    };
+    close_handle(browser);
+}
+pub(crate) fn dispose(id: &str) {
+    let browser = {
+        let mut r = RUNTIME.lock().unwrap();
+        super::element_registry::forget(id);
+        super::drag::forget(id);
+        crate::probe::registry::forget(id);
+        super::lifecycle::forget(id);
+        let browser = r.dispose(id);
+        forget_instance(id);
+        super::browser_size::forget(id);
+        browser
+    };
+    close_handle(browser);
+}
+/// Идентичность запроса проверяется по живому CEF browser, не по URL страницы.
+pub(super) fn request_view(browser: &Browser) -> Option<(String, String, u64)> {
+    let identifier = browser.identifier();
+    let runtime = RUNTIME.lock().ok()?;
+    runtime.entries.iter().find_map(|(id, e)| {
+        (runtime.current(id, e.incarnation)
+            && e.browser
+                .as_ref()
+                .is_some_and(|b| b.identifier() == identifier))
+        .then(|| (id.clone(), e.owner.clone(), e.incarnation))
+    })
 }
 
-/// След подталкиваний вью: (начало серии, последнее подталкивание).
-/// Серия рвётся, когда подталкиваний не было дольше 100 мс.
-static NUDGES: LazyLock<Mutex<HashMap<String, (std::time::Instant, std::time::Instant)>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
-/// «Танец на 1px» взведён: следующий `view_rect` отдаст высоту на пиксель
-/// меньше — это сбрасывает залипший `hold_resize` внутри CEF.
-static DANCE: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
-
-/// Съесть флаг танца (зовёт `view_rect`).
-pub(crate) fn take_dance(id: &str) -> bool {
-    DANCE.lock().map(|mut d| d.remove(id)).unwrap_or(false)
-}
-
-/// Повторить запрос кадра нужного размера.
-///
-/// Chromium рисует по изменениям, и один запрос иногда пропадает на быстром
-/// драге: панель остаётся с кадром прежнего размера (ловится стендом
-/// `scripts/check_web_resize.py`). Дёргаем только при реальном расхождении.
-///
-/// Если расхождение живёт дольше [`STUCK_AFTER`] — это залипший `hold_resize`
-/// CEF (известный баг cefsharp#4953: после серии `WasResized` с несовпадающими
-/// кадрами новые вызовы игнорируются). Обход оттуда же — «танец на 1px»: один
-/// `view_rect` отвечает высотой на пиксель меньше, следующий — настоящей, и
-/// цепочка ресайза заводится заново.
-pub(crate) fn nudge(id: &str) {
-    let dance = {
-        let now = std::time::Instant::now();
-        let Ok(mut map) = NUDGES.lock() else {
+/// Поздняя очистка старого проекта не затрагивает новый экземпляр с тем же id.
+pub(crate) fn dispose_owner(id: &str, owner: &str) {
+    let browser = {
+        let mut runtime = RUNTIME.lock().unwrap();
+        if runtime.entries.get(id).is_none_or(|e| e.owner != owner) {
             return;
-        };
-        let entry = map
-            .entry(id.to_string())
-            .or_insert((now, now - std::time::Duration::from_secs(1)));
-        // Пауза в подталкиваниях — расхождение успевало сходиться; новая серия.
-        if now.duration_since(entry.1) > std::time::Duration::from_millis(100) {
-            entry.0 = now;
         }
-        let stuck = now.duration_since(entry.0) >= STUCK_AFTER;
-        entry.1 = now;
-        if stuck {
-            entry.0 = now;
-            if let Ok(mut d) = DANCE.lock() {
-                d.insert(id.to_string());
-            }
-        }
-        stuck
+        let browser = runtime.dispose(id);
+        super::lifecycle::forget(id);
+        super::element_registry::forget(id);
+        super::drag::forget(id);
+        crate::probe::registry::forget(id);
+        forget_instance(id);
+        super::browser_size::forget(id);
+        browser
     };
-    super::input::on_browser(id, move |host| {
-        host.was_resized();
-        if dance {
-            // Второй вызов — уже с настоящим размером (флаг съел первый).
-            host.was_resized();
-        }
-        // Одного `was_resized` мало: Chromium пересчитывает раскладку, но на
-        // статичной странице кадр не шлёт — панель остаётся с прежним.
-        host.invalidate(PaintElementType::from(
-            cef::sys::cef_paint_element_type_t::PET_VIEW,
-        ));
-    });
+    close_handle(browser);
 }
-
-/// Вью, которым CEF ещё не сказали новый размер, и когда сказали в прошлый раз.
-static PENDING: LazyLock<Mutex<HashMap<String, (bool, std::time::Instant)>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
-/// Как часто вообще беспокоим CEF ресайзом. Каждый кадр нельзя: у CEF есть
-/// баг залипания (`hold_resize`) — при потоке `WasResized` с несовпадающими
-/// кадрами дальнейшие вызовы игнорируются (issue cefsharp#4953; мы ловили
-/// «просили 480, он спросил 638 и замер»). 33 мс — два кадра дисплея:
-/// быстрее прежних 50 мс, но всё ещё серия, а не поток.
-const RESIZE_EVERY: std::time::Duration = std::time::Duration::from_millis(33);
-
-/// Если размер завис дольше этого — применяем «танец на 1px» (см. [`nudge`]).
-const STUCK_AFTER: std::time::Duration = std::time::Duration::from_millis(250);
-
-/// Состояние запроса размера вью: (ждёт отправки, когда отправлен).
-pub(crate) fn resize_pending(id: &str) -> Option<(bool, std::time::Instant)> {
-    PENDING.lock().ok()?.get(id).copied()
-}
-
-/// Сообщить браузеру новый размер. Зовётся КАЖДЫЙ кадр из отрисовки панели:
-/// сначала запоминаем цель, потом, не чаще `RESIZE_EVERY`, говорим CEF.
-/// Досылка гарантирована: флаг снимается только после отправки, а звать нас
-/// продолжают каждый кадр. Под драгом размер квантуется (`frame_size`).
-pub(crate) fn resize(id: &str, width: i32, height: i32, scale: f32) {
-    let (width, height) = super::frame_size::for_drag(width, height);
-    // Смена МАСШТАБА (не размера) — DPI доехал позже создания браузера
-    // (загрузка под RDP): одного was_resized мало, CEF перечитывает scale
-    // только по notify_screen_info_changed. Без него страница жила в чужом
-    // масштабе до случайного пересоздания («вебвью вдвое меньше», прод).
-    // Уведомление — строго ПОСЛЕ set_wanted: колбэк screen_info читает SIZES.
-    let scale_changed = wanted_size(id).is_some() && scale_of(id) != scale;
-    let changed = set_wanted(id, width, height, scale);
-    if scale_changed {
-        // Вне дебаунса ниже: его «отложили» съел бы одноразовый флаг — на
-        // следующем вызове scale_of уже новый и уведомление не ушло бы никогда.
-        //
-        // Если браузер ещё STARTING, `on_browser` МОЛЧА теряет задачу — CEF
-        // остаётся в старом scale навсегда, и все кадры приходят в чужом
-        // физическом размере («вебвью вдвое меньше», вечный big_mismatch).
-        // Ставим флаг и досылаем после создания (`on_after_created`).
-        if handle(id).is_some() {
-            super::input::on_browser(id, |host| {
-                host.notify_screen_info_changed();
-                host.was_resized();
-            });
-        } else if let Ok(mut p) = NOTIFY_PENDING.lock() {
-            p.insert(id.to_string());
-        }
-    }
-    if changed && let Ok(mut pending) = PENDING.lock() {
-        {
-            pending
-                .entry(id.to_string())
-                .and_modify(|(dirty, _)| *dirty = true)
-                .or_insert((true, std::time::Instant::now() - RESIZE_EVERY));
-        }
-    }
-    let send = match PENDING.lock() {
-        Ok(mut pending) => match pending.get_mut(id) {
-            Some((dirty, at)) if *dirty && at.elapsed() >= RESIZE_EVERY => {
-                *dirty = false;
-                *at = std::time::Instant::now();
-                true
-            }
-            _ => false,
-        },
-        Err(_) => false,
-    };
-    if !send {
-        // Отложили — значит нужен ЕЩЁ ОДИН кадр, иначе досылать будет некому:
-        // размер мы отправляем только из отрисовки панели, а отрисовка
-        // случается лишь по заказу. После драга заказов нет (статичная
-        // страница кадров не шлёт), и панель навсегда оставалась с чужим
-        // размером (замер стендом: просили 480, кадр остался 689).
-        if PENDING
-            .lock()
-            .map(|p| p.get(id).is_some_and(|(dirty, _)| *dirty))
-            .unwrap_or(false)
-        {
-            super::repaint_requested();
-        }
-        return;
-    }
-    // ВАЖНО: `was_resized` — метод потока CEF. Вызов из отрисовки (наш поток)
-    // то срабатывал, то нет, и панель оставалась со старым кадром — ровно
-    // та же ошибка, что валила приложение на вводе.
-    super::input::on_browser(id, |host| {
-        host.was_resized();
-    });
-}
+#[cfg(test)]
+#[path = "browser_tests.rs"]
+mod tests;

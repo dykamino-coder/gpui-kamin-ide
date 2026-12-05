@@ -107,7 +107,7 @@ pub(super) fn keys() -> Vec<String> {
     owner().0.current.lock().unwrap().keys().cloned().collect()
 }
 
-fn prepare(id: &str, html: &str) -> String {
+pub(crate) fn prepare(id: &str, html: &str) -> String {
     format!(
         "{}{}",
         super::webview_shim::vscode_api_shim(&super::webview_owner::view_id(id)),

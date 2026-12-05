@@ -72,9 +72,8 @@ impl RootView {
                                 // а общий /czShared раздела не содержит — вью
                                 // не поднимался и страница была пустой. Ensure
                                 // идемпотентен (как в webview_body_dyn).
-                                let contrib_id = crate::ui::webview_body::static_view_id(
-                                    self.cz.customize_contrib.as_deref().unwrap_or_default(),
-                                );
+                                let contrib_id =
+                                    self.cz.customize_contrib.as_deref().unwrap_or_default();
                                 #[cfg(windows)]
                                 if crate::web::enabled() {
                                     crate::web::ensure_html_view(contrib_id);

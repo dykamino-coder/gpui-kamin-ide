@@ -53,5 +53,6 @@ pub mod term_grid;
 pub mod terminal_body;
 pub mod tools;
 
+mod editor_panels;
 mod sync_web_visibility;
 mod webview_visibility;

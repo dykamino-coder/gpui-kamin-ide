@@ -45,6 +45,11 @@ export function registerMountedProvider(route: MessageOwner, owners: Map<string,
 }
 
 export function deliverOwnedMessage(route: MessageOwner, id: string, msg: unknown, owner?: string): void {
+  const editor = route.panels.get(id)
+  if (editor?.owner !== undefined) {
+    if (owner === editor.owner) editor.receiveMessage(msg)
+    return
+  }
   const registration = route.views.get(id)
   let key = route.active.get(id) ?? (registration ? route.workspace.key(registration.extensionRoot, id, registration.extensionId) : id)
   if (!registration && owner !== undefined) {

@@ -15,7 +15,7 @@ import {
   CHILD_INVOKE, CHILD_READY,
   EXTHOST_ROLE_ARG, EXTHOST_ROLE_VALUE,
   type ExtHostSeed, type HostEnvOp, type HostFsOp, type HostSessionOp,
-  HOST_BROADCAST, HOST_ENV, HOST_FS, HOST_LIST_FILES, HOST_REQUEST_RENDERER, HOST_SEED, HOST_SESSION,
+  HOST_BROADCAST, HOST_WEBVIEW_REJECTED, HOST_ENV, HOST_FS, HOST_LIST_FILES, HOST_REQUEST_RENDERER, HOST_SEED, HOST_SESSION,
   MIRROR_SESSIONS, MIRROR_SESSIONS_ACTIVE, MIRROR_WATCH, MIRROR_WORKSPACE,
 } from "./protocol.js"
 
@@ -46,7 +46,7 @@ export interface ParentDeps {
   builtinDir: string
   userExtDir: string
   /** ws.broadcast — host→renderer fire-and-forget. */
-  broadcast: (channel: string, payload: unknown) => void
+  broadcast: (channel: string, payload: unknown) => unknown
   /** ws.request — host→renderer request/response. */
   request: <T>(method: string, ...params: unknown[]) => Promise<T>
   fs: HostFs
@@ -203,7 +203,7 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
     ep.onEvent((channel, payload) => {
       if (channel === HOST_BROADCAST) {
         const b = payload as { channel: string; payload: unknown }
-        deps.broadcast(b.channel, b.payload)
+        if (deps.broadcast(b.channel, b.payload) === false && b.channel === "kamin:webview:post") ep.emit(HOST_WEBVIEW_REJECTED, b.payload)
       } else if (channel === CHILD_READY) {
         respawnAttempts = 0 // a clean activation clears the crash-loop backoff
         // A RE-ready (after a crash) means the child's mirror/registry restarted

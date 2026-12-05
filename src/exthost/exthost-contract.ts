@@ -105,7 +105,7 @@ export interface ExtHost extends Disposable {
   provideWorkspaceSymbols(query: string): Promise<WorkspaceSymbolDto[]>
   /** B7a: inbound webview events relayed from the renderer's iframes. */
   webviewMessage(id: string, msg: unknown, owner?: string): void
-  webviewViewState(id: string, active: boolean, visible: boolean): void
+  webviewViewState(id: string, active: boolean, visible: boolean, column?: number): void
   webviewDisposed(id: string): void
   /** B7b: renderer asks to resolve a webview view (its sidebar body mounted). */
   resolveWebviewView(viewId: string, snapshot?: { provider: string; state: unknown; hasState?: boolean; project?: string | null }): void
