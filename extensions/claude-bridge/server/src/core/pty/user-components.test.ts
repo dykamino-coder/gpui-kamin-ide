@@ -75,6 +75,13 @@ describe.each(['claude', 'codex', 'antigravity'] as const)('%s component contrac
       expect(sent[2]).toBe(invocation)
     }
   })
+  it('strips the matching quotes of a quoted positional argument', () => {
+    if (engineDescriptor(engine).userComponents === 'native') return
+    put('user/commands/quoted.md', 'FIRST=[$1] SECOND=[$2]')
+    const active = session(engine)
+    submitTextToSession(active, `/quoted "two words" 'x y'`)
+    expect(vi.mocked(active.agentInput!.submit).mock.calls[0]![0]).toContain('FIRST=[two words] SECOND=[x y]')
+  })
   it.each(['user', 'project', 'plugins/pkg'])('expands %s commands on the actual submission route', (source) => {
     put(`${source}/commands/nested/audit.md`, '---\ndescription: audit\n---\nMARK $ARGUMENTS / $1')
     const active = session(engine)

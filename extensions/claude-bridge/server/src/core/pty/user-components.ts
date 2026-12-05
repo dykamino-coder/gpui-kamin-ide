@@ -34,7 +34,7 @@ export function expandComponentCommand(session: PtySession, text: string): strin
   const component = currentCatalog(session)?.components.find((entry) => entry.name === name)
   if (!component || !component.userInvocable) return undefined
   const args = command[2] ?? ''
-  const positional = args.match(/"[^"]*"|'[^']*'|\S+/g)?.map((part) => part.replace(/^(["'])(.*)$/, '$2')) ?? []
+  const positional = args.match(/"[^"]*"|'[^']*'|\S+/g)?.map((part) => part.replace(/^(["'])(.*)\1$/, '$2')) ?? []
   const body = component.body.replace(/\$ARGUMENTS|\{\{args\}\}|\$([1-9])/g, (_, index) =>
     index ? (positional[Number(index) - 1] ?? '') : args,
   )
