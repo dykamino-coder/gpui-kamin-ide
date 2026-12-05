@@ -7,7 +7,7 @@ import { antigravityToolRules } from './antigravity-rules'
 import { userConfigSnapshot, type UserConfigRoots } from '../pty/user-config-snapshot'
 import type { PtySession } from '../pty/types'
 import type { HookEvent, HookInputPayload, HookExecutionResult } from './types'
-import { hookCapability, selectEngineHooks } from './hook-capabilities'
+import { hookBlockedReason, hookCapability, selectEngineHooks } from './hook-capabilities'
 import { queueHookNotices, flushHookNotices } from './hook-notices'
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -49,7 +49,13 @@ export function invalidateAntigravityHookPolicy(
 function declarations(merged: ReturnType<typeof prepareAntigravityHooks>) {
   return Object.entries(merged.hooks).flatMap(([event, groups]) =>
     (groups ?? []).flatMap((group) =>
-      group.hooks.map((handler) => [event, group.matcher, handler, merged.sourceByMatcher.get(group)]),
+      group.hooks.map((handler) => [
+        event,
+        group.matcher,
+        handler,
+        merged.sourceByMatcher.get(group),
+        hookBlockedReason(handler),
+      ]),
     ),
   )
 }
@@ -57,7 +63,7 @@ function declarations(merged: ReturnType<typeof prepareAntigravityHooks>) {
 function currentDeclarations(session: PtySession) {
   return listSession(session.id)
     .filter((hook) => hook.antigravityHook)
-    .map((hook) => [hook.event, hook.matcher, hook.handler, hook.source])
+    .map((hook) => [hook.event, hook.matcher, hook.handler, hook.source, hook.blockedReason])
 }
 
 export function prepareAntigravityHooks(tokenHash: string, cwd: string, roots?: UserConfigRoots) {
@@ -82,7 +88,7 @@ export function registerAntigravityHooks(
     const next = declarations(merged)
     const existing = listSession(session.id).filter((hook) => hook.antigravityHook)
     const identity = (hook: (typeof existing)[number]) =>
-      JSON.stringify([hook.event, hook.matcher, hook.handler, hook.source])
+      JSON.stringify([hook.event, hook.matcher, hook.handler, hook.source, hook.blockedReason])
     const current = currentDeclarations(session)
     configurationErrors.delete(session)
     pendingPolicies.delete(session)
@@ -213,7 +219,7 @@ export async function antigravityUserHooks(
     if (toolEvent && ![rawName, bareName, toolName].some((name) => matcherAccepts(hook.matcher, name))) continue
     if (event === 'SessionStart' && hook.matcher && !matcherAccepts(hook.matcher, String(payload.source ?? '')))
       continue
-    if (hook.handler.if !== undefined) {
+    if (!hook.blockedReason && hook.handler.if !== undefined) {
       if (!toolEvent) continue
       const rule = parseRule(hook.handler.if)
       if (!rule || ![bareName, rawName, toolName].includes(rule.tool)) continue

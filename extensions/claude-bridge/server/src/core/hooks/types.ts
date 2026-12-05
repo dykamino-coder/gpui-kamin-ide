@@ -121,6 +121,8 @@ export type HookSettings = Partial<Record<HookEvent, HookMatcher[]>>
  *  inserted into the proxy URL so an incoming webhook can be matched back to
  *  its original handler. */
 export interface RegisteredHook {
+  /** Trusted admission result; never taken from user JSON. */
+  blockedReason?: string
   /** Executed at an observed Bridge lifecycle boundary, not by the CLI. */
   bridgeHook?: true
   antigravityHook?: true

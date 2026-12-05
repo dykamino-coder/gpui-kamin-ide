@@ -83,7 +83,7 @@ export async function dispatchHook(
     return errorResult(`Unknown hook ${hookId} for session ${sessionId}`)
   }
   const start = Date.now()
-  if (reg.serverCondition) {
+  if (!reg.blockedReason && reg.serverCondition) {
     if (!conditionHolds(reg.serverCondition, payload, conditionContext)) {
       return { stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 }
     }
@@ -92,7 +92,9 @@ export async function dispatchHook(
   let result: HookExecutionResult
   let auditNote: string | undefined
   try {
-    if (reg.effectiveHost === 'local') {
+    if (reg.blockedReason) {
+      result = { stdout: '', stderr: reg.blockedReason, exitCode: 2, outcome: 'error', durationMs: 0 }
+    } else if (reg.effectiveHost === 'local') {
       // An open socket is used at once, in the same tick as before.
       const ws = openClientWs(wsSource) ?? (await waitForReattach(sessionId, wsSource))
       if (ws) {

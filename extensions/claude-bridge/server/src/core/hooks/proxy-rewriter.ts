@@ -137,7 +137,8 @@ export function rewriteHooksForCli(
         // filtering settings hooks must not introduce a server-side limit.
         const once = h.once
         if (h.type === 'http' && !condition.serverRule) return translated
-        if (h.type === 'command' && reg.effectiveHost === 'server' && !condition.serverRule) return translated
+        if (!reg.blockedReason && h.type === 'command' && reg.effectiveHost === 'server' && !condition.serverRule)
+          return translated
 
         const proxyUrl = `${proxyOrigin}/api/hooks/${sessionId}/${encodeURIComponent(event)}/${reg.id}`
 

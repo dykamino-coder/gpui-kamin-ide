@@ -30,7 +30,7 @@ Evidence, checked against installed clients on 2026-12-05:
 - **[B]** Bridge implementation: `antigravity-hooks.ts` (native wire adaptation),
   `codex-tool-hooks.ts` (MCP boundaries), `proxy-rewriter.ts` (Claude native relay),
   `session-end.ts` and `../pty/session-core.ts` (real session teardown),
-  `bridge-emitter.ts` (the seven existing Bridge events). Bridge does not infer
+  `bridge-emitter.ts` (the five Bridge events with connected producers). Bridge does not infer
   PreCompact, Notification, SubagentStop or model lifecycle from terminal text.
 
 | Canonical HookEvent    | Claude                           | ChatGPT / Codex                                                    | Antigravity                               |
@@ -67,9 +67,9 @@ Evidence, checked against installed clients on 2026-12-05:
 | WorktreeCreate         | Native `WorktreeCreate` [C]      | Unavailable [X,B]                                                  | Unavailable [A,B]                         |
 | WorktreeRemove         | Native `WorktreeRemove` [C]      | Unavailable [X,B]                                                  | Unavailable [A,B]                         |
 | BridgeReconnect        | Bridge [B]                       | Bridge [B]                                                         | Bridge [B]                                |
-| MicAudioDetected       | Bridge [B]                       | Bridge [B]                                                         | Bridge [B]                                |
+| MicAudioDetected       | Unavailable (no producer) [B]     | Unavailable (no producer) [B]                                       | Unavailable (no producer) [B]              |
 | ConnectorStatusChanged | Bridge [B]                       | Bridge [B]                                                         | Bridge [B]                                |
-| AutoUpdateAvailable    | Bridge [B]                       | Bridge [B]                                                         | Bridge [B]                                |
+| AutoUpdateAvailable    | Unavailable (no producer) [B]     | Unavailable (no producer) [B]                                       | Unavailable (no producer) [B]              |
 | PluginInstalled        | Bridge [B]                       | Bridge [B]                                                         | Bridge [B]                                |
 | PluginUninstalled      | Bridge [B]                       | Bridge [B]                                                         | Bridge [B]                                |
 | MarketplaceUpdated     | Bridge [B]                       | Bridge [B]                                                         | Bridge [B]                                |
@@ -81,8 +81,12 @@ host, provenance and conditions. Native Claude declarations retain CLI semantics
 Client relay paths accept reviewed user/plugin synchronous command declarations
 on local/auto; unsupported handlers, remote hosts, project commands and conditions
 requiring unavailable fields are skipped with a notice. Invalid regex matchers
-also produce a notice. Malformed or unauthenticated sync publications remain
-security errors; they are not capability rejections.
+also produce a notice. Unsupported protective PreToolUse declarations retain a
+server-side guard: matched tools are denied with the declaration reason until
+the hook is repaired, while chat startup and healthy neighboring hooks continue.
+Malformed hook declarations are isolated with their source and reason.
+Unauthenticated publications and atomic publication failures remain security or
+infrastructure errors; they are not capability rejections.
 
 The map records the connected payload contract: Claude native JSON and command
 stdout/stderr/exit status pass through; Codex MCP names/arguments/results become

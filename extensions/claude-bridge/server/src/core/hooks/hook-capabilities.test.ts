@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { BRIDGE_HOOK_EVENTS, CLI_HOOK_EVENTS, type HookHandler } from './types'
-import { hookCapability, selectEngineHooks, TOOL_HOOK_EVENTS } from './hook-capabilities'
+import { hookBlockedReason, hookCapability, selectEngineHooks, TOOL_HOOK_EVENTS } from './hook-capabilities'
 
 describe('hook portability never rejects a chat', () => {
   const engines = ['claude', 'codex', 'antigravity'] as const
@@ -22,10 +22,13 @@ describe('hook portability never rejects a chat', () => {
             : { kind: 'user' as const, client: true as const }
           const selected = selectEngineHooks(engine, { [event]: [{ hooks: [handler] }] }, source)
           const accepted = selected.hooks[event]?.flatMap((g) => g.hooks) ?? []
-          expect(accepted.length + selected.notices.length, name).toBe(1)
+          expect(accepted.length + selected.notices.length, name).toBe(
+            event === 'PreToolUse' && selected.notices.length ? 2 : 1,
+          )
           if (selected.notices.length) {
             expect(selected.notices[0]).toMatchObject({ event, source })
             expect(selected.notices[0]!.reason).not.toBe('')
+            if (event === 'PreToolUse') expect(selected.notices[0]!.reason).toContain(hookBlockedReason(accepted[0]!)!)
           }
         }
       })
