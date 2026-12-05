@@ -31,23 +31,15 @@ import {
   takeTurnContext,
   unifiedLogPath,
 } from './conversation'
-<<<<<<< HEAD
 import { activeSegment, loadManifest, resetManifestCacheForTests, saveManifest } from './manifest'
-import { UnifiedLog } from './unified-log'
-import { UnknownEngineError } from '../engine/engines'
-import { archivedTranscriptPath } from '../pty/transcript-archive'
-import { AntigravityTranscript } from '../pty/antigravity-transcript'
-import { CodexNavigationProjection } from '../pty/codex-navigation-projection'
-import type { PtySession } from '../pty/types'
-=======
-import { activeSegment, loadManifest, resetManifestCacheForTests } from './manifest'
 import { UnifiedLog, readLogEntries, wholeLinesEnd } from './unified-log'
 import { foreignTo } from './continuation'
 import { UnknownEngineError } from '../engine/engines'
 import { archivedTranscriptPath } from '../pty/transcript-archive'
 import { AntigravityTranscript } from '../pty/antigravity-transcript'
+import { CodexNavigationProjection } from '../pty/codex-navigation-projection'
+import type { PtySession } from '../pty/types'
 import { claudeContinuation } from '../pty/claude-journal'
->>>>>>> origin/main
 
 const NATIVE = '11111111-2222-4333-8444-555555555555'
 let home = ''
@@ -100,7 +92,6 @@ async function planFirst() {
 }
 
 describe('engine switch: plan and commit', () => {
-<<<<<<< HEAD
   it('preserves the entire prefix manifest even when later segments reuse its native identity and file', async () => {
     const engines = ['claude', 'codex', 'antigravity'] as const
     for (const earlyEngine of engines) {
@@ -252,7 +243,6 @@ describe('engine switch: plan and commit', () => {
       expect(takeTurnContext(next.ref)).toBeNull()
     }
   })
-=======
   it.each(['claude', 'codex', 'antigravity'] as const)(
     'recovers an unknown final cut before cold Resume of %s',
     async (engine) => {
@@ -317,7 +307,6 @@ describe('engine switch: plan and commit', () => {
     expect(fs.readFileSync(chat.native, 'utf8').match(/UNRECORDED PARTIAL/g)).toHaveLength(1)
   })
 
->>>>>>> origin/main
   it('plans without touching the conversation (B1: a failed start changes nothing)', async () => {
     const { chat, plan } = await planFirst()
     expect(plan.existing).toBe(false)

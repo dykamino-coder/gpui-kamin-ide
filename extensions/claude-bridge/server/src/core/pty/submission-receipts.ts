@@ -50,14 +50,11 @@ export function registerSubmission(session: PtySession, id: string, text: string
     )
     if (settled) items.delete(settled[0])
   }
-<<<<<<< HEAD
   items.set(id, {
     text,
     context: parseSubmissionContext(context),
     original: parseNavigationDraft((context as { original?: unknown } | undefined)?.original),
   })
-=======
-  items.set(id, { text, context: parseSubmissionContext(context) })
   rememberSubmissionAttachments(session, items.get(id)!)
 }
 
@@ -74,7 +71,6 @@ function rememberSubmissionAttachments(session: PtySession, entry: Entry): void 
 export function rememberSubmissionIdentity(session: PtySession, nativeId: string): void {
   nativeSubmissionIds.set(session, nativeId)
   for (const entry of receipts.get(session)?.values() ?? []) rememberSubmissionAttachments(session, entry)
->>>>>>> origin/main
 }
 
 export function submissionOriginal(session: PtySession, id: string): NavigationDraft | undefined {
