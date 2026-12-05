@@ -52,7 +52,7 @@ describe('renderer connection state', () => {
     )
 
     expect(terminateSessionWithError).toHaveBeenCalledOnce()
-    expect(terminateSessionWithError).toHaveBeenCalledWith('Session not found')
+    expect(terminateSessionWithError).toHaveBeenCalledWith('Session not found', false)
   })
 
   it('shows a recoverable configuration rejection without closing the session', () => {

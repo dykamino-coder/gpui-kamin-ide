@@ -7,7 +7,9 @@ const fixture = vi.hoisted(() => ({
   stop: vi.fn(),
   remoteStop: vi.fn(),
   clear: vi.fn(),
+  refresh: vi.fn(),
 }))
+vi.mock('../sync/sync-client', () => ({ refreshComponents: fixture.refresh }))
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/tools/shell', () => ({
@@ -20,6 +22,50 @@ vi.mock('../mcp/tools/shell', () => ({
 }))
 import { ConnectionManager } from './connection-manager'
 const managers: ConnectionManager[] = []
+
+function connected() {
+  const publish = vi.fn()
+  const frames: any[] = []
+  const manager = new ConnectionManager(
+    { serverUrl: 'ws://synthetic', token: 'synthetic', cwd: '/work' } as ConnectionConfig,
+    { webContents: { send: publish } } as unknown as BrowserWindow,
+    'tab',
+  )
+  managers.push(manager)
+  const internal = manager as any
+  internal.state = { status: 'authenticated' }
+  internal.conversationId = 'conversation'
+  internal.ws = {
+    readyState: 1,
+    bufferedAmount: 0,
+    send: (s: string) => frames.push(JSON.parse(s)),
+    removeAllListeners: vi.fn(),
+    on: vi.fn(),
+    close: vi.fn(),
+  }
+  return { manager, frames, publish }
+}
+
+// Class: no message waits for, or is refused by, component publication. Expansion
+// uses the server's current snapshot; publication only refreshes it in the background.
+const MESSAGES = ['ordinary', '/compact', '/model gpt', '/etc/hosts what is this?', '/task arg', '  /pkg:nested/task']
+const PUBLICATION: Record<string, () => Promise<void>> = {
+  pending: () => new Promise<void>(() => {}),
+  failing: () => Promise.reject(new Error('publication failed')),
+  ok: () => Promise.resolve(),
+}
+it.each(Object.keys(PUBLICATION))('sends every message at once while publication is %s', async (state) => {
+  const { manager, frames, publish } = connected()
+  fixture.refresh.mockImplementation(PUBLICATION[state]!)
+  MESSAGES.forEach((text, index) => manager.submitText(text, `id-${index}`))
+  // Synchronous: in order, before any publication settles.
+  expect(frames.filter((f) => f.type === 'session:submitText').map((f) => f.data)).toEqual(MESSAGES)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(publish.mock.calls.filter((call) => call[2]?.rejected)).toEqual([])
+  // Freshness is a background refresh for slash text only; ordinary text keeps the zero-scan path.
+  expect(fixture.refresh).toHaveBeenCalledTimes(MESSAGES.filter((text) => /^\s*\//.test(text)).length)
+})
+
 afterEach(() => {
   for (const manager of managers.splice(0)) manager.disconnect({ endSession: true })
   vi.clearAllMocks()

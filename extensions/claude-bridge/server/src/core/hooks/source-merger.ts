@@ -20,58 +20,39 @@ interface MergedHooks {
   sourceByMatcher: Map<HookMatcher, HookSource>
 }
 
-/** Append matchers from `src` into `acc` keeping order. */
+/** Preserve malformed declarations for the total admission classifier. Losing
+ * one here would silently authorize a tool whose protective hook is broken. */
+function normalizeHooks(value: unknown): HookSettings {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { PreToolUse: [{ hooks: [null as never] }] }
+  return Object.fromEntries(
+    Object.entries(value).map(([event, groups]) => [
+      event,
+      (Array.isArray(groups) ? groups : [groups]).map((group) =>
+        group && typeof group === 'object' ? group : { hooks: [group] },
+      ),
+    ]),
+  ) as HookSettings
+}
 function pushAll(acc: HookSettings, src: HookSettings | undefined): void {
   if (!src) return
-  for (const [event, matchers] of Object.entries(src)) {
-    if (!Array.isArray(matchers)) continue
-    const e = event as HookEvent
-    if (!acc[e]) acc[e] = []
-    for (const m of matchers) {
-      if (m && Array.isArray(m.hooks)) acc[e]!.push(m)
-    }
-  }
+  for (const [event, groups] of Object.entries(src)) (acc[event as HookEvent] ??= []).push(...groups!)
 }
-
-/** A malformed tool policy must not turn into an empty list of guards. */
-function validateToolHooks(hooks: HookSettings | undefined): void {
-  if (hooks === undefined) return
-  if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) throw new Error('Invalid hook settings')
-  for (const event of ['PreToolUse', 'PostToolUse', 'PostToolUseFailure'] as const) {
-    const groups = hooks[event]
-    if (groups === undefined) continue
-    if (!Array.isArray(groups)) throw new Error('Invalid hook groups')
-    for (const group of groups) {
-      if (!group || !Array.isArray(group.hooks)) throw new Error('Invalid hook group')
-      if (group.matcher !== undefined) {
-        if (typeof group.matcher !== 'string') throw new Error('Invalid hook matcher')
-        if (group.matcher !== '*') new RegExp(group.matcher)
-      }
-      for (const handler of group.hooks) {
-        if (
-          !handler ||
-          typeof handler.type !== 'string' ||
-          (handler.if !== undefined && typeof handler.if !== 'string')
-        )
-          throw new Error('Invalid hook handler')
-        if (handler.type === 'command' && (typeof handler.command !== 'string' || !handler.command.trim()))
-          throw new Error('Invalid hook command')
-      }
-    }
-  }
+export function unavailableHooks(reason: string): HookSettings {
+  // An unreadable snapshot may contain a protective policy. Keep the chat
+  // available, but do not infer authorization from missing declarations.
+  return { PreToolUse: [{ hooks: [{ type: 'command', command: '', description: reason } as never] }] }
 }
-
-function readJsonHooks(filePath: string, strict = false): HookSettings | undefined {
+function unreadableHooks(filePath: string): HookSettings {
+  return unavailableHooks(`Unreadable hook settings: ${filePath}`)
+}
+function readJsonHooks(filePath: string, _strict = false): HookSettings | undefined {
+  if (!fs.existsSync(filePath)) return undefined
   try {
-    if (!fs.existsSync(filePath)) return undefined
-    const raw = fs.readFileSync(filePath, 'utf-8')
-    const parsed = JSON.parse(raw) as { hooks?: HookSettings }
-    if (strict && (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))) throw new Error()
-    if (strict) validateToolHooks(parsed.hooks)
-    return parsed.hooks
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'))
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return unreadableHooks(filePath)
+    return parsed.hooks === undefined ? undefined : normalizeHooks(parsed.hooks)
   } catch {
-    if (strict) throw new Error('Cannot load the workspace hook settings')
-    return undefined
+    return unreadableHooks(filePath)
   }
 }
 
@@ -152,26 +133,18 @@ interface SyncedPluginHooks {
   hooks: HookSettings
 }
 
-function loadSyncedPluginHooks(filePath: string | undefined, strict = false): SyncedPluginHooks[] {
+function loadSyncedPluginHooks(filePath: string | undefined, _strict = false): SyncedPluginHooks[] {
   if (!filePath || !fs.existsSync(filePath)) return []
   try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as Array<{
-      id?: string
-      sourceRoot?: string
-      hooks?: HookSettings
-    }>
-    if (!Array.isArray(parsed)) throw new Error()
-    return parsed.flatMap((entry) => {
-      if (!entry?.id || !entry.sourceRoot || !entry.hooks || typeof entry.hooks !== 'object') {
-        if (strict) throw new Error()
-        return []
-      }
-      if (strict) validateToolHooks(entry.hooks)
-      return [{ id: entry.id, sourceRoot: entry.sourceRoot, hooks: entry.hooks }]
-    })
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'))
+    if (!Array.isArray(parsed)) throw new Error('Invalid plugin hook snapshot')
+    return parsed.map((entry, index) => ({
+      id: typeof entry?.id === 'string' ? entry.id : `invalid-plugin-${index}`,
+      sourceRoot: typeof entry?.sourceRoot === 'string' ? entry.sourceRoot : filePath,
+      hooks: normalizeHooks(entry?.hooks),
+    }))
   } catch {
-    if (strict) throw new Error('Cannot load the workspace plugin hook snapshot')
-    return []
+    return [{ id: 'unreadable-plugin-snapshot', sourceRoot: filePath, hooks: unreadableHooks(filePath) }]
   }
 }
 
@@ -287,7 +260,7 @@ function appendClientPlugins(
 
 /** Only inputs published by this client identity. A path supplied by a remote
  * project never selects a settings file on the Bridge container. */
-export function mergeClientHooks(userCwd: string | undefined, settings: string[], plugins: string): MergedHooks {
+export function mergeClientHooks(userCwd: string | undefined, settings: string[], plugins?: string): MergedHooks {
   const hooks: HookSettings = {}
   const sourceByMatcher = new Map<HookMatcher, HookSource>()
   if (!settings[0] || !hooksDisabled(settings[0])) {

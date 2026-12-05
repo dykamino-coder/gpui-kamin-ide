@@ -749,6 +749,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // бы серверу свой Google. Чату — понятный отказ без ссылки и кода; процесс,
   // ждущий код, завершается. Вход — администратор в консоли дашборда (loginCommand).
   let refused = false
+  // Only a registered session is finalized (SessionEnd, then session:closed).
+  let registered = false
   let cliExited = false
   // A CLI held in a question may not exit on the polite signal: the same
   // escalation as the core's destroySession.
@@ -790,6 +792,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       type: 'session:error',
       sessionId: session.id,
       error: trigger === 'start' ? ANTIGRAVITY_START_UNFINISHED : ANTIGRAVITY_SIGN_IN_REQUIRED,
+      // Stopping the CLI below still runs SessionEnd through this socket; the
+      // teardown finalizer ends it with session:closed.
+      ...(registered ? { awaitClosed: true } : {}),
     })
     stopCli()
   }
@@ -1332,6 +1337,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     session.arrowsNavigate = () => promptFooter.arrowsNavigate()
     control.parser.report = questionBeforePrompt
     host.register(session)
+    registered = true
     // A chat that names its model at launch shows its limits at once.
     if (session.model) publishUsage()
     if (!committed)

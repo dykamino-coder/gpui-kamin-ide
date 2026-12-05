@@ -112,15 +112,15 @@ it('retains unconfirmed native delivery with a visible reason and working retry/
   expect(f.rows().at(-1)).toMatchObject({ id: 'cancel', state: 'cancelled' })
 })
 
-it('bounds a missing handoff reply, keeps its outcome visible, and queues an immediate reconnect', () => {
+it('waits for the server handoff outcome before reconnecting even when hooks take longer than two seconds', () => {
   const f = fixture()
   f.manager.submitText('unknown', 'lost')
   f.manager.disconnectForRebind()
   f.manager.connect()
   const connect = vi.spyOn(f.manager, 'connect').mockImplementation(() => {})
-  vi.advanceTimersByTime(2000)
-  expect(connect).toHaveBeenCalledOnce()
-  expect(f.rows().at(-1)).toMatchObject({ id: 'lost', state: 'uncertain', retryable: true, warning: expect.stringContaining('did not confirm') })
+  vi.advanceTimersByTime(60_000)
+  expect(connect).not.toHaveBeenCalled()
+  expect(f.socket.close).not.toHaveBeenCalled()
   f.internal.dispatchMessage({ type: 'session:handoff', sessionId: 'old', transferable: ['lost'] })
   expect(connect).toHaveBeenCalledOnce()
 })

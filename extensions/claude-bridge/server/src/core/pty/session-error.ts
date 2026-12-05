@@ -2,6 +2,11 @@ import { WebSocket as WS } from 'ws'
 
 type ErrorSocket = Pick<WS, 'readyState' | 'send' | 'close'>
 
+/** A rejected action leaves the authenticated session and its CLI alive. */
+export function sendActionError(ws: ErrorSocket, error: string): void {
+  if (ws.readyState === WS.OPEN) ws.send(JSON.stringify({ type: 'session:error', error, fatal: false }))
+}
+
 /** Keep the socket available for configuration repair and explicit retry. */
 export function sendConfigurationError(ws: ErrorSocket, error: string): void {
   if (ws.readyState === WS.OPEN)

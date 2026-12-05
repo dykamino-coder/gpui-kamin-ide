@@ -230,6 +230,11 @@ export class UnifiedLog {
     }
   }
 
+  /** Whether the log already stores a row with this UUID. */
+  has(uuid: string): boolean {
+    return this.seen.has(uuid)
+  }
+
   /** A new segment starts: its entries chain onto what the log holds now. */
   beginSegment(): void {
     this.segment = new Set()
@@ -286,6 +291,9 @@ export class UnifiedLog {
     const pending = new Map<string, JsonlEntry[]>()
     const indexed: { id: string; range: LineRange }[] = []
     let offset = this.size()
+    const start = offset
+    const lastBefore = this.last
+    const added: string[] = []
     for (const raw of entries) {
       const e = { ...(raw as Entry) }
       if (e.uuid && this.seen.has(e.uuid)) continue
@@ -360,6 +368,7 @@ export class UnifiedLog {
       if (typeof e.uuid === 'string' && e.uuid) {
         if (this.seen.has(e.uuid)) continue
         this.seen.add(e.uuid)
+        added.push(e.uuid)
         const keepsParent =
           e.subtype === 'compact_boundary' || (typeof e.parentUuid === 'string' && this.segment.has(e.parentUuid))
         if (!keepsParent && !e.isSidechain) e.parentUuid = this.last
@@ -379,8 +388,23 @@ export class UnifiedLog {
       offset = end
     }
     if (lines.length === 0) return
-    fs.mkdirSync(path.dirname(this.file), { recursive: true })
-    fs.appendFileSync(this.file, lines.join('\n') + '\n')
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true })
+      fs.appendFileSync(this.file, lines.join('\n') + '\n')
+    } catch (error) {
+      // An unwritten row is not stored: a retry of the same UUID writes it.
+      try {
+        if (fs.existsSync(this.file)) fs.truncateSync(this.file, start)
+      } catch {
+        /* the next reader cuts a torn tail */
+      }
+      this.last = lastBefore
+      for (const id of added) {
+        this.seen.delete(id)
+        this.segment.delete(id)
+      }
+      throw error
+    }
     for (const { id, range } of indexed) {
       const rows = this.assistantRows.get(id) ?? []
       rows.push(range)

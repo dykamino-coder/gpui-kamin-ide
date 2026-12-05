@@ -55,7 +55,7 @@ describe('workspace tool hook policy', () => {
     write(['owner'], guard('PreToolUse', 'Read'))
     for (const session of sessions) registerCodexToolHooks(session)
     const [a, b, c] = sessions
-    expect(codexToolCall(a, 'Grep', {})).toBeUndefined()
+    expect(await codexToolCall(a, 'Grep', {})?.before()).toContain('project commands')
     expect(hookNoticeEntries(a.id)).toEqual([
       expect.objectContaining({ content: expect.stringContaining('project commands') }),
     ])
@@ -85,7 +85,11 @@ describe('workspace tool hook policy', () => {
     expect(codexToolCall(a, 'Glob', {})).toBeUndefined()
     expect(codexToolCall(b, 'Glob', {})).toBeUndefined()
     fs.unlinkSync(path.join(paths.home, 'owner', 'b', 'codex-tool-hooks.json'))
-    expect(() => registerCodexToolHooks(b)).toThrow(HOOK_SYNC_ERROR)
+    expect(() => registerCodexToolHooks(b)).not.toThrow()
+    expect(await codexToolCall(b, 'Read', {})?.before()).toContain(HOOK_SYNC_ERROR)
+    expect(hookNoticeEntries(b.id)).toEqual([
+      expect.objectContaining({ content: expect.stringContaining('Missing snapshot') }),
+    ])
   })
 
   it('honors a user policy when only the project disabled its hooks', async () => {
@@ -144,10 +148,35 @@ describe('workspace tool hook policy', () => {
     complete(success)
     expect(await pending).toContain('configuration changed')
     write(['owner'], { hooks: { PreToolUse: [{ matcher: 'Read', hooks: null }] } })
-    expect(() => registerCodexToolHooks(a)).toThrow()
-    expect(await codexToolCall(a, 'Read', {})?.before()).toBe(HOOK_SYNC_ERROR)
+    expect(() => registerCodexToolHooks(a)).not.toThrow()
+    expect(await codexToolCall(a, 'Read', {})?.before()).toContain('the hook handler must be an object')
+    expect(codexToolCall(a, 'Write', {})).toBeUndefined()
     write(['owner'], {})
     registerCodexToolHooks(a)
     expect(codexToolCall(a, 'Read', {})).toBeUndefined()
+  })
+
+  it.each([
+    { type: 'prompt', prompt: 'protect writes' },
+    { ...local, async: true },
+    { ...local, host: 'server' },
+    { ...local, if: 'unsupported(???' },
+    { ...local, command: '' },
+  ])('keeps chat registration available without authorizing a tool whose guard is unusable: %j', async (handler) => {
+    const a = sessions[0]!
+    write(['owner'], {
+      hooks: {
+        PreToolUse: [
+          { matcher: 'Write', hooks: [handler] },
+          { matcher: 'Read', hooks: [local] },
+        ],
+      },
+    })
+    expect(() => registerCodexToolHooks(a)).not.toThrow()
+    expect(await codexToolCall(a, 'Write', {})?.before()).toContain('Tool was not run')
+    expect(dispatchHook).not.toHaveBeenCalled()
+    expect(await codexToolCall(a, 'Read', {})?.before()).toBeUndefined()
+    expect(dispatchHook).toHaveBeenCalledOnce()
+    expect(hookNoticeEntries(a.id)).toHaveLength(1)
   })
 })

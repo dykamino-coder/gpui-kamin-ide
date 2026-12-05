@@ -387,6 +387,7 @@ export interface SavedSession {
 // ---------------------------------------------------------------------------
 
 export interface SyncPluginData {
+  componentSources?: Record<string, string>
   rules?: Record<string, string>
   id: string
   name: string
@@ -413,6 +414,7 @@ export interface SyncPluginFile {
 }
 
 export interface SyncUserData {
+  componentSources?: Record<string, string>
   rules?: Record<string, string>
   toolHookPlugins?: Array<{ id: string; sourceRoot: string; hooks: Record<string, unknown[]> }>
   skills: Record<string, string> // relativePath → fileContent
@@ -425,6 +427,7 @@ export interface SyncUserData {
 }
 
 export interface SyncProjectData {
+  componentSources?: Record<string, string>
   plugins?: Record<string, SyncPluginData>
   toolHookPlugins?: Array<{ id: string; sourceRoot: string; hooks: Record<string, unknown[]> }>
   skills: Record<string, string>

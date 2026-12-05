@@ -50,6 +50,7 @@ vi.mock('./session-statusline', () => ({
 }))
 vi.mock('./session-io', () => ({
   sendToClient: vi.fn(),
+  trySendToClient: vi.fn(() => 'sent'),
   writeInputToSession: vi.fn(),
   submitTextToSession: vi.fn(),
   resizeSessionTerminal: vi.fn(),
@@ -247,7 +248,9 @@ it('hands the auto-compact policy to the spawned CLI at the --settings level', a
 it('passes large native hook declarations through a file instead of an oversized argv value', async () => {
   fs.writeFileSync(
     path.join(h.sync, 'settings.json'),
-    JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'prompt', prompt: 'x'.repeat(150_000) }] }] } }),
+    JSON.stringify({
+      hooks: { Stop: [{ matcher: 'x'.repeat(150_000), hooks: [{ type: 'command', command: 'echo ok' }] }] },
+    }),
   )
   await core.createSession(socket, 'synthetic', 'owner', { resumeConversationId: conversation, bearerHash: 'owner' })
   const call = h.spawn.mock.calls[0]!

@@ -18,6 +18,7 @@ import { bridgeClaudeMd } from './bridge-default-claude-md'
 import type { HostDeclaration } from './host-declaration'
 import { getDisallowedBuiltinTools } from './session-env'
 import { userConfigSnapshot } from './user-config-snapshot'
+import { replaceSkillsOverlay, type ConfigurationRejection } from './skills-snapshot'
 import { preModelSwitchAllowMatcher } from './live-switch'
 import { writeStatusLineScript } from './session-statusline'
 import { autoCompactEnv } from './auto-compact'
@@ -358,9 +359,14 @@ export function copyDirRecursive(src: string, dest: string): void {
 
 /** Rebuild the exact effective skills tree for one live or new session.
  * User skills form the base and project skills override matching paths. */
-export function refreshSessionSkills(settingsDir: string, tokenId: string, userCwd: string | undefined): void {
+export function refreshSessionSkills(
+  settingsDir: string,
+  tokenId: string,
+  userCwd: string | undefined,
+  reject?: ConfigurationRejection,
+): void {
   const destination = path.join(settingsDir, '.claude', 'skills')
-  userConfigSnapshot(tokenId, userCwd).overlay(destination, 'skills')
+  userConfigSnapshot(tokenId, userCwd).overlay(destination, 'skills', reject)
   debugLog('[sync] Rebuilt effective session skills', {
     tokenId,
     project: userCwd,
@@ -391,7 +397,12 @@ export function pickInstructionFile(
  * - Project CLAUDE.md pair, or the AGENTS.md pair when the project has no CLAUDE.md → CLAUDE.md slots
  * - Project files → copied into settingsDir (except .mcp.json and settings.json)
  */
-export function applySyncData(settingsDir: string, tokenId: string, userCwd: string | undefined): void {
+export function applySyncData(
+  settingsDir: string,
+  tokenId: string,
+  userCwd: string | undefined,
+  reject?: ConfigurationRejection,
+): void {
   try {
     const hash = tokenId
     const userDir = getUserSyncDir(hash)
@@ -399,10 +410,10 @@ export function applySyncData(settingsDir: string, tokenId: string, userCwd: str
 
     // Initial spawn and live reload must use identical overlay semantics. A
     // local copy also prevents project files from mutating the user snapshot.
-    refreshSessionSkills(settingsDir, hash, userCwd)
+    refreshSessionSkills(settingsDir, hash, userCwd, reject)
     const snapshot = userConfigSnapshot(hash, userCwd)
     for (const component of ['rules', 'agents', 'commands'])
-      snapshot.overlay(path.join(claudeDir, component), component)
+      snapshot.overlay(path.join(claudeDir, component), component, reject)
 
     // ─── User-level sync ───
     if (fs.existsSync(userDir)) {
@@ -411,8 +422,7 @@ export function applySyncData(settingsDir: string, tokenId: string, userCwd: str
       // session restart (same contract as Claude Code's plugin configuration).
       const syncedPlugins = path.join(userDir, 'plugins')
       const sessionPlugins = path.join(settingsDir, '.bridge-plugins')
-      fs.rmSync(sessionPlugins, { recursive: true, force: true })
-      if (fs.existsSync(syncedPlugins)) copyDirRecursive(syncedPlugins, sessionPlugins)
+      replaceSkillsOverlay(sessionPlugins, syncedPlugins, undefined, reject)
 
       // Append user instructions (idempotent strip + append): CLAUDE.md, or
       // AGENTS.md when the user has no CLAUDE.md (same rule as the project).

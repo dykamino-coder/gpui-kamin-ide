@@ -17,7 +17,6 @@ import { CodexNavigationProjection } from './codex-navigation-projection'
 // codex's own rollout (CODEX_HOME) stays the source of truth for resume.
 // ============================================================================
 
-import { hasWorkspaceSkills } from './host-declaration'
 import { createHash, randomUUID } from 'crypto'
 import fs from 'fs'
 import os from 'os'
@@ -57,6 +56,7 @@ import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import type { SessionUsage, SessionUsageWindow } from './session-statusline'
 import { sessionInstructions } from './session-instructions'
 import { HOOK_SYNC_ERROR, refreshCodexToolHooks } from '../hooks/codex-tool-hooks'
+import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
 import { clearSession as clearHooks } from '../hooks/registry'
 import type { PtySession, SessionConfig } from './types'
 
@@ -334,15 +334,7 @@ export function codexEffort(effort: unknown, supported?: readonly string[]): str
 function developerInstructions(config: SessionConfig): string {
   // Same session context every engine receives (session-instructions.ts); a
   // resumed thread that was not given the synced files gets them with its next turn.
-  return sessionInstructions(
-    config,
-    'codex',
-    hasWorkspaceSkills('codex', config.host)
-      ? [
-          'At the start of a task, use mcp__bridge__ListWorkspaceSkills to discover current user, project and enabled plugin skills on the client. For a matching skill, use mcp__bridge__Read on its file_path and follow the applicable instructions. Resolve references from that file on the client. All ordinary tool permissions continue to apply.',
-        ]
-      : [],
-  )
+  return sessionInstructions(config, 'codex')
 }
 
 export async function createCodexSession(
@@ -584,6 +576,8 @@ export async function createCodexSession(
 
   deps.register(session)
   releaseEndpoint()
+  // The thread is live: Bridge saw the start the CLI cannot report to hooks.
+  void runObservedLifecycle(session, { event: 'SessionStart', source: resumed ? 'resume' : 'startup' })
   // Bridge Console: the thread's live log through the virtual PTY, buffered
   // for reattach like CLI output. The banner is the console's first frame.
   attachOutputDebounce(session)
@@ -603,7 +597,7 @@ export async function createCodexSession(
     session.state = 'exited'
     binding.dispose()
     // An engine switch ends this engine on purpose; the chat goes on.
-    if (!session.isRestarting) sendToClient(session.ws, { type: 'session:exit', code: exitCode, sessionId })
+    if (session.isRestarting) return
     deps.finalizeExit(sessionId, exitCode)
   })
 
@@ -986,6 +980,7 @@ export class CodexSessionBinding {
       case 'turn.completed':
         this.flushStream()
         this.activity(false)
+        void runObservedLifecycle(this.session, { event: 'Stop' })
         if (event.status === 'failed' && event.error) this.recordError(raw.kind, event.error.message)
         this.pushPlanLimits()
         break

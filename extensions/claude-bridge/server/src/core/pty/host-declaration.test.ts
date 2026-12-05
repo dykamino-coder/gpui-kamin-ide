@@ -146,20 +146,27 @@ describe('tools/list serves exactly the declared built-in tools', () => {
 })
 
 describe('text skill catalog capability', () => {
-  it('only advertises and routes the catalog to an explicitly capable Codex session', async () => {
+  it.each([
+    ['codex', ['Read', 'ListWorkspaceSkills']],
+    ['antigravity', ['Read', 'ListWorkspaceSkills', 'EnterPlanMode', 'ExitPlanMode']],
+  ] as const)('serves the Bridge-owned catalog to %s when Read is available', async (engine, expected) => {
     const catalog = 'ListWorkspaceSkills'
     const host = declare(['Read', catalog], 'win32', 'test host')
-    session.engine = 'codex'
-    expect(builtin(await listed(host))).toEqual(['Read', catalog])
+    session.engine = engine as 'codex' | 'antigravity'
+    expect(builtin(await listed(host))).toEqual(expected)
     expect((await request('tools/call', { name: catalog })).status).toBe(200)
-    for (const older of [undefined, declare(['Read'], 'win32', 'old'), declare([catalog], 'linux', 'without Read')]) {
+    for (const older of [undefined, declare(['Read'], 'win32', 'old')]) {
+      expect(builtin(await listed(older))).toContain(catalog)
+      expect((await request('tools/call', { name: catalog })).status).toBe(200)
+    }
+    for (const older of [declare([catalog], 'linux', 'without Read')]) {
       expect(builtin(await listed(older))).not.toContain(catalog)
       expect((await request('tools/call', { name: catalog })).status).toBe(400)
     }
     session.engine = 'claude'
     expect(builtin(await listed(host))).not.toContain(catalog)
     expect((await request('tools/call', { name: catalog })).status).toBe(400)
-    expect(mocks.call).toHaveBeenCalledOnce()
+    expect(mocks.call).toHaveBeenCalledTimes(3)
   })
 })
 

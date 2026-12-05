@@ -53,6 +53,9 @@ export interface SubmissionUpdate {
   /** The old CLI was ended; an explicit retry may now submit to its replacement. */
   retryable?: boolean
   warning?: string
+  /** How the message was handled, for the view that sent it (a user command
+   *  ran without settings this engine does not enforce). Never message text. */
+  notice?: string
   capable?: boolean
   /** Server time (ms) the server first accepted this id; same clock as the CLI
    *  transcript timestamps, so a transcript row can be checked against it. */

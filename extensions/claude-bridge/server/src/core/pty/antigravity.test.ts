@@ -1146,8 +1146,10 @@ async function start(options: StartOptions = {}) {
         s.engine = 'antigravity'
         core.sessions.set(s.id, s)
       },
-      // Как ядро: вышедшая сессия покидает реестр (шлюз ищет живую по endpoint).
-      finalizeExit: (id) => void core.sessions.delete(id),
+      // The core's own finalizer: the exited session leaves the registry (the
+      // gateway looks a live one up by endpoint) and SessionEnd settles with
+      // session:closed, as the production host wires it (session-core.ts).
+      finalizeExit: (id, exitCode) => core.finalizeSessionTeardown(id, 'pty-exit', exitCode),
       recordCompactLink: () => {},
       followCompactLinks: (id) => id,
       cleanupSessionDir: () => {},
@@ -1729,6 +1731,13 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
       await exit
       expect(cli.messages).toContainEqual(
         expect.objectContaining({ type: 'session:error', error: launch.ANTIGRAVITY_START_UNFINISHED }),
+      )
+      // The refusal promises the receipt: SessionEnd relay keeps the socket
+      // until session:closed, which the finalizer sends after the error.
+      const refusal = cli.messages.findIndex((m: { type?: string }) => m.type === 'session:error')
+      expect(cli.messages[refusal]).toMatchObject({ awaitClosed: true })
+      await vi.waitFor(() =>
+        expect(cli.messages.slice(refusal)).toContainEqual(expect.objectContaining({ type: 'session:closed' })),
       )
       expect(cli.messages).not.toContainEqual(expect.objectContaining({ error: home.ANTIGRAVITY_SIGN_IN_REQUIRED }))
       expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(

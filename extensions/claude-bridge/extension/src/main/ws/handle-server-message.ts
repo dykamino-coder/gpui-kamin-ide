@@ -56,7 +56,7 @@ export interface HandlerCtx {
   isIntentionallyDisconnected: () => boolean
   /** Fatal protocol/lifecycle failure: close the socket and reattach rather
    *  than inventing an authenticated state locally. */
-  terminateSessionWithError: (error: string) => void
+  terminateSessionWithError: (error: string, awaitClosed?: boolean) => void
   rejectConfiguration: (error: string) => void
   /** Background (warm-pool) tab — live streaming has no render target. */
   isRendererMuted?: () => boolean
@@ -207,7 +207,7 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       }
       if (msg.fatal === false)
         ctx.window.webContents.send('session-restarted', ctx.tabId, { inPlace: true, engineNotice: msg.error })
-      else ctx.terminateSessionWithError(msg.error)
+      else ctx.terminateSessionWithError(msg.error, msg.awaitClosed === true)
       break
 
     case 'mcp:call':

@@ -26,6 +26,7 @@ afterEach(() => {
 function session(id: string): PtySession {
   const value = {
     id,
+    ws: { readyState: 1, send: vi.fn() },
     state: 'running',
     createdAt: new Date(),
     lastActivityAt: new Date(),

@@ -1,4 +1,4 @@
-import { receiveSubmission, noteSubmissionRows, forgetSubmissions, forgetModCapability, shouldToastDelivery, submissions } from '../signals/submissions'
+import { receiveSubmission, noteSubmissionRows, forgetSubmissions, forgetModCapability, shouldToastDelivery, shouldToastNotice, submissions } from '../signals/submissions'
 import { dropQueueOnEngineSwitch } from '../signals/queue'
 import { forgetCompaction, noteCompactionRows } from '../signals/compaction'
 import { forgetOtherEngineUsage, setTabUsage } from '../signals/session-usage'
@@ -595,6 +595,7 @@ export function useBridgeListeners(
       const shown = data.id ? submissions.peek().get(tabId)?.find(item => item.id === data.id) : undefined
       receiveSubmission(tabId, data)
       if (shouldToastDelivery(data, shown)) showToast({ type: 'info', title: 'Message delivery', message: data.warning })
+      if (shouldToastNotice(data, shown)) showToast({ type: 'info', title: 'Command', message: data.notice })
     })
 
     const unsubSessionActivity = bridge.onSessionActivity((tabId: string, data) => {

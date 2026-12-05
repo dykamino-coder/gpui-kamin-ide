@@ -406,7 +406,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     }
   }, 90_000)
 
-  it('rev59: applies accepted A after rejected B and releases the tool policy gate', async () => {
+  it('rev59: isolates a colliding command and releases the accepted tool policy gate', async () => {
     await upload('tok-a', 'user', { settings: hookSettings('old-policy') })
     const own = await chat('/work/rev59-immutable')
     let release!: (value: Record<string, unknown>) => void
@@ -419,7 +419,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       await expect.poll(() => own.client.hookCalls.length, { timeout: 20_000 }).toBe(1)
       const accepted = { settings: hookSettings('accepted-A'), skills: { 'fresh/SKILL.md': 'ACCEPTED_A' } }
       await upload('tok-a', 'user', accepted)
-      await upload('tok-a', 'user', { ...accepted, commands: { 'fresh.md': 'CONFLICT_B' } }, true)
+      await upload('tok-a', 'user', { ...accepted, commands: { 'fresh.md': 'CONFLICT_B' } })
       release(success({ hookSpecificOutput: { permissionDecision: 'allow' } }))
       await turn
       await expect.poll(() => own.loaded().skills.fresh, { timeout: 20_000 }).toBeTruthy()
@@ -586,7 +586,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     }
   }, 90_000)
 
-  it('keeps a chat available and visibly skips unsupported conditional tool arguments', async () => {
+  it('keeps chat available but blocks a tool with an unsupported protective condition', async () => {
     const hash = createHash('sha256').update('tok-a').digest('hex').slice(0, 16)
     const response = await fetch(`http://127.0.0.1:${port}/api/sync/${hash}/user`, {
       method: 'POST',
@@ -602,7 +602,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       )
       await own.send('tool read')
       expect(own.client.hookCalls).toHaveLength(0)
-      expect(own.client.mcpCalls).toHaveLength(1)
+      expect(own.client.mcpCalls).toHaveLength(0)
     } finally {
       own.close()
     }
@@ -714,7 +714,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     }
   }, 90_000)
 
-  it('visibly skips unreviewed project and shared-server hooks without executing them or blocking chat', async () => {
+  it('keeps chat available but blocks tools protected by unreviewed project and shared-server hooks', async () => {
     await upload('tok-a', 'user', { settings: hookSettings('safe-user') })
     const own = await chat('/work/trust')
     try {
@@ -745,7 +745,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       await own.client.next((f) => f.type === 'jsonl:entries' && JSON.stringify(f.entries).includes('http handlers'))
       await own.send('tool read')
       expect(own.client.hookCalls).toHaveLength(0)
-      expect(own.client.mcpCalls).toHaveLength(1)
+      expect(own.client.mcpCalls).toHaveLength(0)
     } finally {
       own.close()
     }
@@ -854,25 +854,22 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     }
   }, 90_000)
 
-  it('retains the complete old snapshot on a command collision and defers successful replacement until parent idle', async () => {
+  it('isolates a colliding command without rejecting a chat and defers replacement until parent idle', async () => {
     const old = { skills: { 'old/SKILL.md': 'OLD_SKILL' }, settings: hookSettings('old-hook') }
     await upload('tok-a', 'user', old)
     const own = await chat('/work/atomic')
     try {
-      const before = own.loaded()
-      await upload(
-        'tok-a',
-        'user',
-        {
-          skills: { 'new/SKILL.md': 'NEW_SKILL' },
-          settings: hookSettings('new-hook'),
-          commands: { 'team/check.md': 'one', 'team-check.md': 'two' },
-        },
-        true,
-      )
-      expect(own.loaded()).toEqual(before)
+      await upload('tok-a', 'user', {
+        skills: { 'new/SKILL.md': 'NEW_SKILL' },
+        settings: hookSettings('new-hook'),
+        commands: { 'team/check.md': 'one', 'team-check.md': 'two' },
+      })
+      await expect
+        .poll(() => Object.keys(own.loaded().skills).sort(), { timeout: 20_000 })
+        .toEqual(['new', 'team-check'])
       await own.send('tool read')
-      expect(own.client.hookCalls.at(-1)?.command).toBe('old-hook')
+      expect(own.client.hookCalls.at(-1)?.command).toBe('new-hook')
+      expect(JSON.stringify(own.client.frames)).toContain('Command and skill share the Antigravity name')
       const fresh = await Client.open(port)
       fresh.send({
         type: 'session:create',
@@ -883,24 +880,26 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
         engine: 'antigravity',
       })
       expect(await fresh.next((f) => f.type === 'session:error' || f.type === 'session:created')).toMatchObject({
-        type: 'session:error',
-        error: expect.stringMatching(/command|skill/i),
+        type: 'session:created',
       })
       fresh.close()
       const turn = own.send('wait for Stop')
       await expect
         .poll(() => fs.existsSync(path.join(own.session.settingsDir, 'fake-stop.pending')), { timeout: 20_000 })
         .toBe(true)
-      await upload('tok-a', 'user', { skills: { 'new/SKILL.md': 'NEW_SKILL' }, settings: hookSettings('new-hook') })
-      expect(fs.readFileSync(path.join(own.session.settingsDir, '.agents/skills/old/SKILL.md'), 'utf8')).toContain(
-        'OLD_SKILL',
+      await upload('tok-a', 'user', {
+        skills: { 'latest/SKILL.md': 'LATEST_SKILL' },
+        settings: hookSettings('latest-hook'),
+      })
+      expect(fs.readFileSync(path.join(own.session.settingsDir, '.agents/skills/new/SKILL.md'), 'utf8')).toContain(
+        'NEW_SKILL',
       )
-      expect(fs.existsSync(path.join(own.session.settingsDir, '.agents/skills/new/SKILL.md'))).toBe(false)
+      expect(fs.existsSync(path.join(own.session.settingsDir, '.agents/skills/latest/SKILL.md'))).toBe(false)
       fs.writeFileSync(path.join(own.session.settingsDir, 'fake-stop.release'), '')
       await turn
-      await expect.poll(() => Object.keys(own.loaded().skills), { timeout: 20_000 }).toEqual(['new'])
+      await expect.poll(() => Object.keys(own.loaded().skills), { timeout: 20_000 }).toEqual(['latest'])
       await own.send('tool read')
-      expect(own.client.hookCalls.at(-1)?.command).toBe('new-hook')
+      expect(own.client.hookCalls.at(-1)?.command).toBe('latest-hook')
     } finally {
       own.close()
     }
