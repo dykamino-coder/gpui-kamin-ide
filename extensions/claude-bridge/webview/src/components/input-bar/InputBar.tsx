@@ -248,15 +248,11 @@ export function InputBar(): JSX.Element {
             onInput={handleInput}
             onKeyDown={handleKeyDown}
             onPaste={onPaste}
+            canSteer={canSteer}
           />
           {!atSessionLimit && <SendButton mode={sendMode} queueCount={qCount} disabled={sendMode !== 'stop' && currentOperations.length > 0} onClick={() => handleButtonClick()} />}
         </div>
         {!atSessionLimit && <InputControls />}
-        {canSteer && (
-          <div class="input-steering-hint" role="status">
-            Alt+M: clarify the current turn · Enter: queue the next turn
-          </div>
-        )}
       </div>
       {!atSessionLimit && <UsageLimitsRow />}
       <SlashAutocomplete
