@@ -5,56 +5,14 @@ impl RootView {
     pub(crate) fn editor_panels_content(
         &mut self,
         files: AnyElement,
+        window: &mut gpui::Window,
         cx: &mut Context<Self>,
         p: &'static kamin_theme::Palette,
     ) -> AnyElement {
         if self.ed.panels.tabs.is_empty() || self.layout.file_panel_mode == "web" {
             return files;
         }
-        let mut strip = div().flex().gap(px(8.)).flex_shrink_0().child(
-            div()
-                .id("editor-files")
-                .cursor_pointer()
-                .child("Files")
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.ed.panels.select_files();
-                    cx.notify();
-                })),
-        );
-        for panel in self.ed.panels.tabs.clone() {
-            let id = panel.id.clone();
-            let close = id.clone();
-            strip = strip.child(
-                div()
-                    .id(format!("panel-tab-{id}"))
-                    .flex()
-                    .gap(px(6.))
-                    .child(
-                        div()
-                            .id(format!("panel-select-{id}"))
-                            .cursor_pointer()
-                            .child(panel.title)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.ed.panels.select(&id, false);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        div()
-                            .id(format!("panel-close-{close}"))
-                            .cursor_pointer()
-                            .child("×")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                crate::host::webview_editor::close(&close);
-                                this.ed.panels.remove(&close);
-                                if let Some(c) = crate::host_link::client() {
-                                    c.send("kamin:webview:closed", vec![serde_json::json!(close)]);
-                                }
-                                cx.notify();
-                            })),
-                    ),
-            );
-        }
+        let strip = self.editor_panel_tabs(window, cx, p);
         let body = {
             let mut groups = div().flex().size_full().min_h(px(0.));
             let mut files = Some(files);
@@ -95,6 +53,7 @@ impl RootView {
             .flex_col()
             .size_full()
             .min_h(px(0.))
+            .min_w(px(0.))
             .child(strip)
             .child(div().flex_1().min_h(px(0.)).child(body))
             .into_any_element()

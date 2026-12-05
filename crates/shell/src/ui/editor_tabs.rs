@@ -65,22 +65,8 @@ pub fn editor_tabs_bar(
             scroll.set_offset(gpui::point(px(-(acc + aw - view_w)), px(0.0)));
         }
     }
-    let mut strip = div()
-        .id("editor-tabs-strip")
-        .relative()
-        .child(crate::probe::registry::probe_area("editor-tabs-bar"))
-        .flex()
-        .items_center()
-        .gap(px(4.0))
-        .flex_1()
-        .min_w(px(0.))
-        .px(px(m::SPACE_2))
-        // .strip padding 4px по вертикали симметрично (ревью ц.1)
-        .py(px(m::SPACE_1))
-        // Скролл, а не обрез: колесо/тачпад листают стрип (plan/99 п.42);
-        // «▾»-меню со ВСЕМИ файлами остаётся.
-        .overflow_x_scroll()
-        .track_scroll(scroll);
+    let mut strip = crate::ui::editor::tab_chrome::strip("editor-tabs-strip", scroll)
+        .child(crate::probe::registry::probe_area("editor-tabs-bar"));
     // Цель вставки считается на СТРИПЕ по СЕРЕДИНАМ табов, как
     // `FileViewerTabs.tsx:112-117`: первый таб, чья середина правее курсора;
     // если такого нет — вставка ПОСЛЕ последнего (`over == len`).

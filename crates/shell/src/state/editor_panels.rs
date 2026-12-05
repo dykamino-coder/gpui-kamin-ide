@@ -18,6 +18,9 @@ pub(crate) struct Panels {
     pub tabs: Vec<Panel>,
     pub selected: BTreeMap<i64, Selection>,
     pub focused: Option<i64>,
+    pub tabs_scroll: gpui::ScrollHandle,
+    pub tabs_revealed: Option<Selection>,
+    pub tabs_overflow_open: bool,
 }
 impl Default for Panels {
     fn default() -> Self {
@@ -25,6 +28,9 @@ impl Default for Panels {
             tabs: Vec::new(),
             selected: BTreeMap::from([(1, Selection::Files)]),
             focused: Some(1),
+            tabs_scroll: gpui::ScrollHandle::new(),
+            tabs_revealed: None,
+            tabs_overflow_open: false,
         }
     }
 }
