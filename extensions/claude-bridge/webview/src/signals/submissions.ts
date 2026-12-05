@@ -162,6 +162,12 @@ export function shouldToastDelivery(data: SubmissionUpdate, shown: Submission | 
   return !!data.warning && isLiveDeliveryOutcome(data, shown)
 }
 
+/** A handling notice is shown once, in the view that sent the message; a
+ *  replayed receipt or another view keeps it silent. */
+export function shouldToastNotice(data: SubmissionUpdate, shown: Submission | undefined): boolean {
+  return !!data.notice && !data.snapshot && !!shown?.originatedHere && shown.notice !== data.notice
+}
+
 function isLiveDeliveryOutcome(data: SubmissionUpdate, shown: Submission | undefined): boolean {
   if (data.snapshot) return false
   // Action refusals are unicast to the view that performed the action, which

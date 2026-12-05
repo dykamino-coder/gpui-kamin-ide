@@ -71,6 +71,8 @@ it.each([
     engines.value = KNOWN_ENGINES.map((info) => ({
       ...info,
       chatCommands: catalog,
+      // Only the registry's catalog: user commands are covered below.
+      supportsUserCommands: false,
     }));
     await act(async () => render(<Probe />, root));
     await act(async () => hook[1].onInput("/"));
@@ -102,11 +104,14 @@ it("switches catalogs and fetches user commands for the active tab only", async 
     render(<Probe tabId="two" />, root);
   });
   await act(async () => hook[1].onInput("/"));
+  // Antigravity takes user commands too; they are fetched for this tab only.
   expect(hook[0].matches.map((command) => command.name)).toEqual([
     "/help",
     "/model",
+    "/native",
   ]);
-  expect(state.bridge.listSkills).not.toHaveBeenCalled();
+  expect(state.bridge.listSkills).toHaveBeenCalledWith("two");
+  expect(state.bridge.listSkills).not.toHaveBeenCalledWith("one");
   await act(async () => {
     state.active.value = "one";
     render(<Probe tabId="one" />, root);

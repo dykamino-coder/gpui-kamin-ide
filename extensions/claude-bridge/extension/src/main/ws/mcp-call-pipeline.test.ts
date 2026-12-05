@@ -8,6 +8,22 @@ vi.mock('../mcp/executor', () => ({ executeTool: execute }))
 
 afterEach(() => vi.clearAllMocks())
 
+describe('component reads use the host Read policy', () => {
+  it.each(['user', 'project', 'plugin'])('denies %s component before execution', async (source) => {
+    const permissions = new PermissionManager()
+    permissions.setSessionPermission('Read', 'deny')
+    const denyMcp = vi.fn()
+    const ctx = {
+      window: { webContents: { send: vi.fn() } }, tabId: 'component',
+      pendingMcpCalls: new Map(), pendingPermissions: new Map(),
+      permissionMode: () => 'default', permissionManager: permissions, denyMcp,
+    } as unknown as McpCallCtx
+    await handleMcpCall(ctx, { requestId: source, toolName: 'Read', input: { file_path: `/host/${source}/SKILL.md` } })
+    expect(denyMcp).toHaveBeenCalledWith(source, 'Permission denied by policy')
+    expect(execute).not.toHaveBeenCalled()
+  })
+})
+
 describe('planning workspace boundary', () => {
   it.each([
     ['Read', true], ['AskUserQuestion', true], ['ExitPlanMode', true],

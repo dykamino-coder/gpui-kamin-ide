@@ -4,6 +4,7 @@ import fs from 'fs'
 import os from 'os'
 import {
   loadEnabledPluginsMap,
+  listEnabledInstalledPlugins,
   decodeYamlScalar,
   parseYamlList,
   parseYamlBool,
@@ -64,12 +65,14 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
     if (skillsCache && now - skillsCache.at < SKILLS_TTL_MS) return skillsCache.rows
     if (skillsInFlight) return skillsInFlight
     const generation = skillsCacheGeneration
-    const request = scanSkills().then((rows) => {
-      if (generation === skillsCacheGeneration) skillsCache = { at: Date.now(), rows }
-      return rows
-    }).finally(() => {
-      if (skillsInFlight === request) skillsInFlight = null
-    })
+    const request = scanSkills()
+      .then((rows) => {
+        if (generation === skillsCacheGeneration) skillsCache = { at: Date.now(), rows }
+        return rows
+      })
+      .finally(() => {
+        if (skillsInFlight === request) skillsInFlight = null
+      })
     skillsInFlight = request
     return request
   })
@@ -81,10 +84,7 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
       description: string
       path: string
       source: string
-      /** Raw `name:` field from frontmatter (if author supplied one). CLI's
-       *  `userFacingName()` falls back to this and `findCommand` matches it,
-       *  so when present we prefer it as the user-visible slash form
-       *  (mirrors what the CLI's own typeahead inserts). */
+      /** Optional label; invocation always uses the canonical catalog name. */
       displayName?: string
       argumentHint?: string
       shell?: string
@@ -93,19 +93,31 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
       disableModelInvocation?: boolean
     }
 
-    function parseSkillContent(filePath: string, fileName: string, source: string, content: string, overrideName?: string): SkillRow | null {
+    function parseSkillContent(
+      filePath: string,
+      fileName: string,
+      source: string,
+      content: string,
+      overrideName?: string,
+    ): SkillRow | null {
       const fm = extractFrontmatter(content) ?? ''
       const match = (key: string): string | undefined => matchYamlField(fm, key)
-      const userInvocable = match('user-invocable')
+      const userInvocable = match('user-invocable') ?? match('userInvocable')
       if (userInvocable && parseYamlBool(userInvocable) === false) return null
 
-      const rawName = match('name')?.trim().replace(/^["']|["']$/g, '')
-      const name = overrideName ?? rawName ?? fileName.replace(/\.md$/, '')
+      const rawName = match('name')
+        ?.trim()
+        .replace(/^["']|["']$/g, '')
+      const name = overrideName ?? rawName ?? fileName.replace(/\.md$/i, '')
       let description = match('description')
       description = description ? decodeYamlScalar(description) : firstBodyLine(content, fileName)
 
       const row: SkillRow = {
-        name, fileName, description, path: filePath, source,
+        name,
+        fileName,
+        description,
+        path: filePath,
+        source,
       }
       if (rawName) row.displayName = rawName
       const argumentHint = match('argument-hint') ?? match('argumentHint')
@@ -125,114 +137,134 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
     }
 
     async function safeReadFile(p: string): Promise<string | null> {
-      try { return await fs.promises.readFile(p, 'utf-8') } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error }
+      try {
+        return await fs.promises.readFile(p, 'utf-8')
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+        throw error
+      }
     }
 
-    const enabledPlugins = await loadEnabledPluginsMap()
+    async function scanCommandsDir(dir: string, prefix = ''): Promise<{ relName: string; filePath: string }[]> {
+      let entries: import('fs').Dirent[]
+      try {
+        entries = await fs.promises.readdir(dir, { withFileTypes: true })
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+        throw error
+      }
+      const nested = await Promise.all(
+        entries.map(async (e) => {
+          if (e.isDirectory()) {
+            return scanCommandsDir(path.join(dir, e.name), prefix ? `${prefix}/${e.name}` : e.name)
+          }
+          if (e.isFile() && e.name.toLowerCase().endsWith('.md')) {
+            const name = e.name.replace(/\.md$/i, '')
+            return [{ relName: prefix ? `${prefix}/${name}` : name, filePath: path.join(dir, e.name) }]
+          }
+          return [] as { relName: string; filePath: string }[]
+        }),
+      )
+      return nested.flat()
+    }
 
     async function scanSkillDirs(skillsDir: string, source: string): Promise<SkillRow[]> {
       let dirs: import('fs').Dirent[]
-      try { dirs = (await fs.promises.readdir(skillsDir, { withFileTypes: true })).filter(d => d.isDirectory()) }
-      catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error }
-      const rows = await Promise.all(dirs.map(async (d): Promise<SkillRow | null> => {
-        const skillMd = path.join(skillsDir, d.name, 'SKILL.md')
-        const content = await safeReadFile(skillMd)
-        if (content === null) return null
-        return parseSkillContent(skillMd, d.name, source, content, d.name)
-      }))
+      try {
+        dirs = (await fs.promises.readdir(skillsDir, { withFileTypes: true })).filter((d) => d.isDirectory())
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+        throw error
+      }
+      const rows = await Promise.all(
+        dirs.map(async (d): Promise<SkillRow | null> => {
+          const entry = (await fs.promises.readdir(path.join(skillsDir, d.name), { withFileTypes: true })).find(
+            (file) => file.isFile() && file.name.toLowerCase() === 'skill.md',
+          )
+          if (!entry) return null
+          const skillMd = path.join(skillsDir, d.name, entry.name)
+          const content = await safeReadFile(skillMd)
+          if (content === null) return null
+          return parseSkillContent(skillMd, d.name, source, content)
+        }),
+      )
       return rows.filter((r): r is SkillRow => r !== null)
     }
 
     const { projectClaudeDir, userClaudeDir } = skillRoots(cwd)
-    const projectPromise = (async (): Promise<SkillRow[]> => {
-      if (!projectClaudeDir) return []
-      // Legacy `.claude/commands/*.md` still load in the CLI next to skills.
-      const commandsDir = path.join(projectClaudeDir, 'commands')
-      let files: string[] = []
-      try { files = (await fs.promises.readdir(commandsDir)).filter(f => f.endsWith('.md')) }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
-      const [commands, skills] = await Promise.all([
-        Promise.all(files.map(async (f): Promise<SkillRow | null> => {
-          const filePath = path.join(commandsDir, f)
-          const content = await safeReadFile(filePath)
-          if (content === null) return null
-          return parseSkillContent(filePath, f, 'project', content)
-        })),
-        scanSkillDirs(path.join(projectClaudeDir, 'skills'), 'project'),
-      ])
-      return [...skills, ...commands.filter((r): r is SkillRow => r !== null)]
-    })()
+    async function scanCommands(dir: string, source: string): Promise<SkillRow[]> {
+      const files = await scanCommandsDir(dir)
+      const rows = await Promise.all(
+        files.map(async (command) => {
+          const content = await safeReadFile(command.filePath)
+          return content === null
+            ? null
+            : parseSkillContent(command.filePath, path.basename(command.filePath), source, content, command.relName)
+        }),
+      )
+      return rows.filter((row): row is SkillRow => row !== null)
+    }
+    const projectPromise = projectClaudeDir
+      ? Promise.all([
+          scanSkillDirs(path.join(projectClaudeDir, 'skills'), 'project'),
+          scanCommands(path.join(projectClaudeDir, 'commands'), 'project'),
+        ]).then((rows) => rows.flat())
+      : Promise.resolve([])
+    const userPromise = Promise.all([
+      scanSkillDirs(path.join(userClaudeDir, 'skills'), 'user'),
+      scanCommands(path.join(userClaudeDir, 'commands'), 'user'),
+    ]).then((rows) => rows.flat())
 
-    const userPromise = scanSkillDirs(path.join(userClaudeDir, 'skills'), 'user')
-
-    const pluginsFile = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
     const pluginsPromise = (async (): Promise<SkillRow[]> => {
-      const raw = await safeReadFile(pluginsFile)
-      if (!raw) return []
-      const data = JSON.parse(raw)
-      if (data.version !== 2 || !data.plugins) return []
-
-      async function scanCommandsDir(dir: string, prefix = ''): Promise<{ relName: string; filePath: string }[]> {
-        let entries: import('fs').Dirent[]
-        try { entries = await fs.promises.readdir(dir, { withFileTypes: true }) }
-        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error }
-        const nested = await Promise.all(entries.map(async (e) => {
-          if (e.isDirectory()) {
-            return scanCommandsDir(path.join(dir, e.name), prefix ? `${prefix}/${e.name}` : e.name)
-          }
-          if (e.name.endsWith('.md')) {
-            const name = e.name.replace(/\.md$/, '')
-            return [{ relName: prefix ? `${prefix}/${name}` : name, filePath: path.join(dir, e.name) }]
-          }
-          return [] as { relName: string; filePath: string }[]
-        }))
-        return nested.flat()
-      }
+      const installed = await listEnabledInstalledPlugins({ cwd: cwd ?? undefined })
 
       async function scanSkillFiles(dir: string): Promise<string[]> {
         let entries: import('fs').Dirent[]
-        try { entries = await fs.promises.readdir(dir, { withFileTypes: true }) }
-        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error }
-        const nested = await Promise.all(entries.map(async (entry): Promise<string[]> => {
-          const full = path.join(dir, entry.name)
-          if (entry.isDirectory()) return scanSkillFiles(full)
-          return entry.isFile() && entry.name.toLowerCase() === 'skill.md' ? [full] : []
-        }))
+        try {
+          entries = await fs.promises.readdir(dir, { withFileTypes: true })
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+          throw error
+        }
+        const nested = await Promise.all(
+          entries.map(async (entry): Promise<string[]> => {
+            const full = path.join(dir, entry.name)
+            if (entry.isDirectory()) return scanSkillFiles(full)
+            return entry.isFile() && entry.name.toLowerCase() === 'skill.md' ? [full] : []
+          }),
+        )
         return nested.flat()
       }
 
       const perPlugin = await Promise.all(
-        Object.entries(data.plugins as Record<string, any[]>).map(async ([key, entries]) => {
-          if (enabledPlugins.get(key) === false) return []
-          const at = key.lastIndexOf('@')
-          const pluginName = at > 0 ? key.slice(0, at) : key
-          const marketplace = at > 0 ? key.slice(at + 1) : ''
-          const entry = entries[0]
-          if (!entry?.installPath) return []
-          const pluginRoot = entry.installPath
+        installed.map(async ({ name: pluginName, marketplace, installPath: pluginRoot }) => {
           const rows: SkillRow[] = []
 
           const manifest = await readEffectivePluginManifest(pluginRoot, pluginName, marketplace)
 
           const commandsDirLocal = path.join(pluginRoot, 'commands')
           const cmds = manifest.commands === undefined ? await scanCommandsDir(commandsDirLocal) : []
-          const scanRows = await Promise.all(cmds.map(async (cmd): Promise<SkillRow | null> => {
-            const content = await safeReadFile(cmd.filePath)
-            if (content === null) return null
-            return parseSkillContent(
-              cmd.filePath,
-              path.basename(cmd.filePath),
-              `plugin:${pluginName}`,
-              content,
-              cmd.relName,
-            )
-          }))
+          const scanRows = await Promise.all(
+            cmds.map(async (cmd): Promise<SkillRow | null> => {
+              const content = await safeReadFile(cmd.filePath)
+              if (content === null) return null
+              return parseSkillContent(
+                cmd.filePath,
+                path.basename(cmd.filePath),
+                `plugin:${pluginName}`,
+                content,
+                cmd.relName,
+              )
+            }),
+          )
           for (const r of scanRows) if (r) rows.push(r)
 
           const marketplaceRootSource = fs.existsSync(path.join(pluginRoot, '.claude-plugin', 'marketplace.json'))
           const skillRefs = [
             ...(!(marketplaceRootSource && manifest.skills !== undefined) ? ['skills'] : []),
-            ...(Array.isArray(manifest.skills) ? manifest.skills : [manifest.skills]).filter((v): v is string => typeof v === 'string'),
+            ...(Array.isArray(manifest.skills) ? manifest.skills : [manifest.skills]).filter(
+              (v): v is string => typeof v === 'string',
+            ),
           ]
           const skillPaths = new Set<string>()
           for (const ref of skillRefs) {
@@ -240,7 +272,12 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
             const relative = path.relative(pluginRoot, resolved)
             if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) continue
             let stat: fs.Stats
-            try { stat = await fs.promises.stat(resolved) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error }
+            try {
+              stat = await fs.promises.stat(resolved)
+            } catch (error) {
+              if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
+              throw error
+            }
             if (stat.isDirectory()) {
               for (const filePath of await scanSkillFiles(resolved)) skillPaths.add(filePath)
             } else if (stat.isFile() && path.basename(resolved).toLowerCase() === 'skill.md') {
@@ -251,21 +288,28 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
             const content = await safeReadFile(skillMd)
             if (content === null) continue
             const skillName = path.basename(path.dirname(skillMd))
-            const parsed = parseSkillContent(skillMd, skillName, `plugin:${pluginName}`, content, skillName)
+            const parsed = parseSkillContent(skillMd, skillName, `plugin:${pluginName}`, content)
             if (parsed) rows.push(parsed)
           }
 
           const spec = manifest?.commands
-          const items: unknown[] = Array.isArray(spec) ? spec
-            : (typeof spec === 'string' || (spec && typeof spec === 'object' && !Array.isArray(spec))) ? [spec]
-            : []
-          const seenPaths = new Set(scanRows.filter(Boolean).map(r => (r as SkillRow).path))
+          const items: unknown[] = Array.isArray(spec)
+            ? spec
+            : typeof spec === 'string' || (spec && typeof spec === 'object' && !Array.isArray(spec))
+              ? [spec]
+              : []
+          const seenPaths = new Set(scanRows.filter(Boolean).map((r) => (r as SkillRow).path))
           for (const item of items) {
             if (typeof item === 'string') {
               const resolved = resolvePluginComponentPath(pluginRoot, item)
               if (!resolved) continue
               let stat: fs.Stats
-              try { stat = await fs.promises.stat(resolved) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error }
+              try {
+                stat = await fs.promises.stat(resolved)
+              } catch (error) {
+                if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
+                throw error
+              }
               const declared = stat.isDirectory()
                 ? await scanCommandsDir(resolved)
                 : [{ relName: path.basename(resolved, '.md'), filePath: resolved }]
@@ -279,14 +323,17 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
                   content,
                   command.relName,
                 )
-                if (parsed) { rows.push(parsed); seenPaths.add(command.filePath) }
+                if (parsed) {
+                  rows.push(parsed)
+                  seenPaths.add(command.filePath)
+                }
               }
             } else if (item && typeof item === 'object' && !Array.isArray(item)) {
               for (const [cmdName, meta] of Object.entries(item as Record<string, any>)) {
                 if (!meta || typeof meta !== 'object') continue
-                const srcPath = typeof meta.source === 'string'
-                  ? resolvePluginComponentPath(pluginRoot, meta.source)
-                  : null
+                const srcPath =
+                  typeof meta.source === 'string' ? resolvePluginComponentPath(pluginRoot, meta.source) : null
+                if (typeof meta.source === 'string' && !srcPath) continue
                 let content: string | null = null
                 if (srcPath) content = await safeReadFile(srcPath)
                 else if (typeof meta.content === 'string') content = meta.content
@@ -337,16 +384,25 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
       skills?: string[]
     }
 
-    async function parseAgent(filePath: string, source: string, overrideName?: string, contentOverride?: string): Promise<AgentInfo | null> {
+    async function parseAgent(
+      filePath: string,
+      source: string,
+      overrideName?: string,
+      contentOverride?: string,
+    ): Promise<AgentInfo | null> {
       let content: string
       if (typeof contentOverride === 'string') content = contentOverride
       else {
-        try { content = await fs.promises.readFile(filePath, 'utf-8') } catch { return null }
+        try {
+          content = await fs.promises.readFile(filePath, 'utf-8')
+        } catch {
+          return null
+        }
       }
       const fm = extractFrontmatter(content) ?? ''
       const match = (key: string): string | undefined => matchYamlField(fm, key)
       const fileName = path.basename(filePath)
-      let name = overrideName ?? fileName.replace(/\.md$/, '')
+      let name = overrideName ?? fileName.replace(/\.md$/i, '')
       let description = ''
       let model: string | null = null
       let tools: string[] = []
@@ -396,10 +452,13 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
 
     async function scanAgentsDir(dir: string, source: string): Promise<AgentInfo[]> {
       let files: import('fs').Dirent[]
-      try { files = await fs.promises.readdir(dir, { withFileTypes: true }) }
-      catch { return [] }
-      const mdFiles = files.filter(f => f.isFile() && f.name.endsWith('.md'))
-      const parsed = await Promise.all(mdFiles.map(f => parseAgent(path.join(dir, f.name), source)))
+      try {
+        files = await fs.promises.readdir(dir, { withFileTypes: true })
+      } catch {
+        return []
+      }
+      const mdFiles = files.filter((f) => f.isFile() && f.name.endsWith('.md'))
+      const parsed = await Promise.all(mdFiles.map((f) => parseAgent(path.join(dir, f.name), source)))
       return parsed.filter((p): p is AgentInfo => p !== null)
     }
 
@@ -411,19 +470,29 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
     if (userCwd) projectCwds.add(userCwd)
     try {
       for (const cwd of tm?.getDistinctCwds() ?? []) projectCwds.add(cwd)
-    } catch { /* tabManager may not be ready */ }
+    } catch {
+      /* tabManager may not be ready */
+    }
     const projectPromise = Promise.all(
-      [...projectCwds].map(cwd => scanAgentsDir(path.join(cwd, '.claude', 'agents'), 'project')),
-    ).then(arrs => arrs.flat())
+      [...projectCwds].map((cwd) => scanAgentsDir(path.join(cwd, '.claude', 'agents'), 'project')),
+    ).then((arrs) => arrs.flat())
 
     const userPromise = scanAgentsDir(path.join(os.homedir(), '.claude', 'agents'), 'user')
 
     const pluginsPromise = (async (): Promise<AgentInfo[]> => {
       const pluginsFile = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
       let raw: string
-      try { raw = await fs.promises.readFile(pluginsFile, 'utf-8') } catch { return [] }
+      try {
+        raw = await fs.promises.readFile(pluginsFile, 'utf-8')
+      } catch {
+        return []
+      }
       let data: any
-      try { data = JSON.parse(raw) } catch { return [] }
+      try {
+        data = JSON.parse(raw)
+      } catch {
+        return []
+      }
       if (data.version !== 2 || !data.plugins) return []
 
       const perPlugin = await Promise.all(
@@ -436,35 +505,47 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
           if (!entry?.installPath) return []
           const pluginRoot = entry.installPath
           const manifest = await readEffectivePluginManifest(pluginRoot, pluginName, marketplace)
-          const scanned = manifest.agents === undefined
-            ? await scanAgentsDir(path.join(pluginRoot, 'agents'), `plugin:${pluginName}`)
-            : []
-          const seenPaths = new Set(scanned.map(a => a.path))
+          const scanned =
+            manifest.agents === undefined
+              ? await scanAgentsDir(path.join(pluginRoot, 'agents'), `plugin:${pluginName}`)
+              : []
+          const seenPaths = new Set(scanned.map((a) => a.path))
 
           const spec = manifest?.agents
-          const items: unknown[] = Array.isArray(spec) ? spec
-            : (typeof spec === 'string' || (spec && typeof spec === 'object' && !Array.isArray(spec))) ? [spec]
-            : []
+          const items: unknown[] = Array.isArray(spec)
+            ? spec
+            : typeof spec === 'string' || (spec && typeof spec === 'object' && !Array.isArray(spec))
+              ? [spec]
+              : []
           for (const item of items) {
             if (typeof item === 'string') {
               const resolved = resolvePluginComponentPath(pluginRoot, item)
               if (!resolved) continue
               let stat: fs.Stats
-              try { stat = await fs.promises.stat(resolved) } catch { continue }
+              try {
+                stat = await fs.promises.stat(resolved)
+              } catch {
+                continue
+              }
               if (stat.isDirectory()) {
                 for (const parsed of await scanAgentsDir(resolved, `plugin:${pluginName}`)) {
-                  if (!seenPaths.has(parsed.path)) { scanned.push(parsed); seenPaths.add(parsed.path) }
+                  if (!seenPaths.has(parsed.path)) {
+                    scanned.push(parsed)
+                    seenPaths.add(parsed.path)
+                  }
                 }
               } else if (!seenPaths.has(resolved)) {
                 const parsed = await parseAgent(resolved, `plugin:${pluginName}`)
-                if (parsed) { scanned.push(parsed); seenPaths.add(resolved) }
+                if (parsed) {
+                  scanned.push(parsed)
+                  seenPaths.add(resolved)
+                }
               }
             } else if (item && typeof item === 'object' && !Array.isArray(item)) {
               for (const [agentName, meta] of Object.entries(item as Record<string, any>)) {
                 if (!meta || typeof meta !== 'object') continue
-                const srcPath = typeof meta.source === 'string'
-                  ? resolvePluginComponentPath(pluginRoot, meta.source)
-                  : null
+                const srcPath =
+                  typeof meta.source === 'string' ? resolvePluginComponentPath(pluginRoot, meta.source) : null
                 const contentOverride = typeof meta.content === 'string' ? meta.content : undefined
                 const parsed = await parseAgent(
                   srcPath ?? path.join(pluginRoot, `${agentName}.md`),
@@ -497,14 +578,26 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
     const enabled = await loadEnabledPluginsMap()
     const pluginsFile = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json')
     let raw: string
-    try { raw = await fs.promises.readFile(pluginsFile, 'utf-8') } catch { return [] }
+    try {
+      raw = await fs.promises.readFile(pluginsFile, 'utf-8')
+    } catch {
+      return []
+    }
     let data: any
-    try { data = JSON.parse(raw) } catch { return [] }
+    try {
+      data = JSON.parse(raw)
+    } catch {
+      return []
+    }
     if (data.version !== 2 || !data.plugins) return []
 
     async function readMdMeta(p: string): Promise<{ description: string } | null> {
       let content: string
-      try { content = await fs.promises.readFile(p, 'utf-8') } catch { return null }
+      try {
+        content = await fs.promises.readFile(p, 'utf-8')
+      } catch {
+        return null
+      }
       const fm = extractFrontmatter(content) ?? ''
       const desc = matchYamlField(fm, 'description')
       return {
@@ -535,23 +628,31 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
             if (!meta) continue
             rows.push({ name: f.name.replace(/\.md$/, ''), description: meta.description, path: fp, source })
           }
-        } catch { /* no dir */ }
+        } catch {
+          /* no dir */
+        }
       }
 
       const spec = manifest?.outputStyles
-      const items: unknown[] = Array.isArray(spec) ? spec
-        : (typeof spec === 'string' || (spec && typeof spec === 'object' && !Array.isArray(spec))) ? [spec]
-        : []
+      const items: unknown[] = Array.isArray(spec)
+        ? spec
+        : typeof spec === 'string' || (spec && typeof spec === 'object' && !Array.isArray(spec))
+          ? [spec]
+          : []
       for (const item of items) {
         if (typeof item === 'string') {
           const resolved = resolvePluginComponentPath(pluginRoot, item)
           if (!resolved) continue
           let stat: fs.Stats
-          try { stat = await fs.promises.stat(resolved) } catch { continue }
+          try {
+            stat = await fs.promises.stat(resolved)
+          } catch {
+            continue
+          }
           const files = stat.isDirectory()
             ? (await fs.promises.readdir(resolved, { withFileTypes: true }))
-              .filter(file => file.isFile() && file.name.endsWith('.md'))
-              .map(file => path.join(resolved, file.name))
+                .filter((file) => file.isFile() && file.name.endsWith('.md'))
+                .map((file) => path.join(resolved, file.name))
             : [resolved]
           for (const filePath of files) {
             const meta = await readMdMeta(filePath)
@@ -561,11 +662,13 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
         } else if (item && typeof item === 'object' && !Array.isArray(item)) {
           for (const [styleName, m] of Object.entries(item as Record<string, any>)) {
             if (!m || typeof m !== 'object') continue
-            const srcPath = typeof m.source === 'string'
-              ? resolvePluginComponentPath(pluginRoot, m.source)
-              : null
-            const description = typeof m.description === 'string' ? m.description
-              : (srcPath ? (await readMdMeta(srcPath))?.description ?? '' : '')
+            const srcPath = typeof m.source === 'string' ? resolvePluginComponentPath(pluginRoot, m.source) : null
+            const description =
+              typeof m.description === 'string'
+                ? m.description
+                : srcPath
+                  ? ((await readMdMeta(srcPath))?.description ?? '')
+                  : ''
             rows.push({
               name: styleName,
               description,

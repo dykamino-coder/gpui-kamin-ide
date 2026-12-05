@@ -249,7 +249,7 @@ function convert(
       write(
         target,
         { name, description: description(meta, body, name) },
-        `Apply this command to the user's arguments. Resolve $ARGUMENTS and {{args}} as the complete argument string, and $1, $2, etc. as positional arguments.\n\n${body}`,
+        `Apply this command to the user's arguments as Claude Code does: $ARGUMENTS is the complete argument string; split it like a shell line (quotes group words and are dropped), then $0, $1, etc. and $ARGUMENTS[0], $ARGUMENTS[1], etc. are the arguments counting from zero.\n\n${body}`,
       )
     }),
   )

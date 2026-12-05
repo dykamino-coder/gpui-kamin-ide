@@ -125,6 +125,7 @@ export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
   {
     hasConsole: true,
     chatCommands: ['/help', '/model', '/status', '/compact'],
+    supportsUserCommands: true,
     brandIcon: ENGINE_ICONS.codex,
     id: 'codex',
     name: 'ChatGPT',
@@ -142,6 +143,7 @@ export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
   {
     hasConsole: true,
     chatCommands: ['/help', '/model'],
+    supportsUserCommands: true,
     brandIcon: ENGINE_ICONS.antigravity,
     id: 'antigravity',
     name: 'Antigravity',

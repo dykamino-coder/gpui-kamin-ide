@@ -1,3 +1,4 @@
+import { refreshComponents } from '../sync/sync-client'
 import WebSocket from 'ws'
 import { DEFAULT_WORKSPACE_PERMISSION, PERMISSION_RESET_NOTICE, nativePermission, permissionSelection, type PermissionSelection, workspacePermission as workspaceMode } from '../../../../server/src/shared/permission-policy'
 import * as vscode from 'vscode'
@@ -1304,6 +1305,21 @@ export class ConnectionManager {
    *  times the Enter via a quiet-window gate. Replaces the renderer's manual
    *  paste+retry dance. */
   submitText(text: string, submissionId?: string, original?: unknown): void {
+    // No message waits for, or is refused by, component publication (main's
+    // contract for every engine). Expansion uses the server's current snapshot;
+    // a slash message only refreshes it in the background for later commands.
+    if (/^\s*\//.test(text)) this.refreshComponentsInBackground()
+    this.submitTextNow(text, submissionId, original)
+  }
+
+  private refreshComponentsInBackground(): void {
+    const config = this.config
+    void refreshComponents(config.serverUrl, config.token, config.cwd).catch((error) =>
+      console.warn(`[sync] Background component publication failed: ${error instanceof Error ? error.message : String(error)}`),
+    )
+  }
+
+  private submitTextNow(text: string, submissionId?: string, original?: unknown): void {
     if (this.disposed) return
     // An OPEN transport alone does not identify the destination CLI. Never
     // retain a new prompt across resume/identity recovery or session handoff.
@@ -2460,7 +2476,21 @@ export class ConnectionManager {
       noteReplayCompleteForIdle: () => this.idleTracker.noteReplayComplete(),
       notifyActivity: (working, hookDriven) => ConnectionManager.onActivity?.(this.tabId, working, hookDriven),
       handleMcpCall: (m) => {
-        void runMcpCall(this.mcpCallCtx(), m)
+        if (m.toolName !== 'ListWorkspaceSkills') {
+          void runMcpCall(this.mcpCallCtx(), m)
+          return
+        }
+        const config = this.config
+        const conversation = this.conversationId
+        // Freshness is best effort: a failed publication lists the current snapshot.
+        void refreshComponents(config.serverUrl, config.token, config.cwd)
+          .catch((error) => console.warn(`[sync] Component publication failed before listing skills: ${String(error)}`))
+          .then(() => {
+            if (this.disposed || this.config !== config || this.conversationId !== conversation)
+              throw new Error('Conversation changed while publishing components')
+            return runMcpCall(this.mcpCallCtx(), m)
+          })
+          .catch((error) => this.denyMcp(m.requestId, String(error)))
       },
       handleHookExecute: (m) => {
         void runHookExecute(this.mcpCallCtx(), m)

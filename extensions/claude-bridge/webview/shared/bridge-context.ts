@@ -15,8 +15,12 @@ export function withoutBridgeContext(text: string): string {
   if (start < 0) return text
   const end = text.lastIndexOf(CLOSE)
   if (end < start) return text
-  return `${text.slice(0, start)}\n${text.slice(end + CLOSE.length)}`.trim()
+  // The server signs each block with a marker line before it; the block may
+  // come after the user's text or, for an expanded user command, before it.
+  return `${text.slice(0, start)}\n${text.slice(end + CLOSE.length)}`.replace(SIGNATURE, '').trim()
 }
+
+const SIGNATURE = /<!-- bridge-context hmac=[a-f0-9]{64} length=\d+ -->\n?/g
 
 /** The visible part of an answer that is still streaming. The closing tag of a
  *  quoted block arrives deltas later, and `withoutBridgeContext` keeps a block
