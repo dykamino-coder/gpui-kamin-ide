@@ -190,6 +190,8 @@ export interface HookInputPayload {
 /** Hook execution outcome — bridge → CLI shape (mirrors what a real script
  *  would print to stdout/stderr + exit code). */
 export interface HookExecutionResult {
+  /** Set by the transport, independently of the command's stderr. */
+  receipt?: 'acknowledged' | 'unacknowledged'
   stdout: string
   stderr: string
   exitCode: number

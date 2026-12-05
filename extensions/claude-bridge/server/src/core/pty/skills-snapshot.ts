@@ -28,9 +28,10 @@ function copyOverlay(source: string, destination: string, reject?: Configuration
     } else {
       // Read failures belong to this source component. Destination failures
       // remain infrastructure failures and must not publish a partial snapshot.
-      let content: Buffer
+      let mode: number
       try {
-        content = fs.readFileSync(sourcePath)
+        fs.accessSync(sourcePath, fs.constants.R_OK)
+        mode = fs.statSync(sourcePath).mode
       } catch (error) {
         if (!reject) throw error
         reject(sourcePath, error)
@@ -44,7 +45,8 @@ function copyOverlay(source: string, destination: string, reject?: Configuration
         fs.rmSync(destinationPath, { recursive: true, force: true })
       }
       fs.mkdirSync(path.dirname(destinationPath), { recursive: true })
-      fs.writeFileSync(destinationPath, content)
+      fs.copyFileSync(sourcePath, destinationPath)
+      fs.chmodSync(destinationPath, mode)
     }
   }
 }

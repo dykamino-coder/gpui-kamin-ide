@@ -110,6 +110,8 @@ function incompatibility(
   const clientSource =
     source.kind === 'plugin' || ((source.kind === 'user' || source.kind === 'project') && source.client === true)
   const clientRelay = clientSource || profiles[engine].relay
+  if (capability.mode === 'bridge' && !clientRelay && !['command', 'http'].includes(handler.type))
+    return `${handler.type} handlers have no Bridge executor`
   if (clientRelay) {
     if (handler.type !== 'command')
       return `${handler.type} handlers require an unavailable native executor; use a synchronous client command`
@@ -152,26 +154,24 @@ export function selectEngineHooks(
       const source = (typeof sourceFn === 'function' ? sourceFn(value) : sourceFn) ?? { kind: 'user' }
       const accepted: HookHandler[] = []
       let matcher = group.matcher
+      let matcherReason: string | undefined
+      if (matcher !== undefined && typeof matcher !== 'string') {
+        matcherReason = 'the matcher must be a string'
+        matcher = '*'
+      } else if (matcher && matcher !== '*') {
+        try { new RegExp(matcher) } catch {
+          matcherReason = 'the matcher is not a valid regular expression'
+          matcher = '*'
+        }
+      }
       for (const candidate of Array.isArray(group.hooks) ? group.hooks : [group.hooks]) {
         const handler =
           candidate && typeof candidate === 'object'
             ? (candidate as HookHandler)
             : ({ type: 'command', command: '' } as HookHandler)
-        let reason = !known
+        const reason = matcherReason ?? (!known
           ? 'unknown hook event'
-          : (malformedHandler(candidate) ?? incompatibility(engine, event, handler, source))
-        if (matcher !== undefined && typeof matcher !== 'string') {
-          reason = 'the matcher must be a string'
-          matcher = '*'
-        }
-        if (group.matcher && group.matcher !== '*') {
-          try {
-            new RegExp(group.matcher)
-          } catch {
-            reason = 'the matcher is not a valid regular expression'
-            matcher = '*'
-          }
-        }
+          : (malformedHandler(candidate) ?? incompatibility(engine, event, handler, source)))
         if (reason) {
           notices.push({
             event,

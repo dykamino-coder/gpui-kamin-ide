@@ -7,6 +7,17 @@ import { conversationIdentityStamp } from '../pty/session-conversation-identity'
 import type { HookNotice } from './hook-capabilities'
 import { UnifiedLog } from '../conversation/unified-log'
 import { unifiedLogPath } from '../conversation/conversation'
+import type { RegisteredHook } from './types'
+
+export function queueHookExecutionNotice(sessionId: string, hook: RegisteredHook, reason: string): void {
+  const key = JSON.stringify(['execution', hook.id, reason])
+  let queue = pending.get(sessionId)
+  if (!queue) pending.set(sessionId, (queue = new Map()))
+  if (!queue.has(key)) queue.set(key, {
+    type: 'system', uuid: randomUUID(), timestamp: new Date().toISOString(),
+    content: `Hook ${hook.event} (${JSON.stringify(hook.source)}): ${reason}.`,
+  })
+}
 
 // A refresh replaces registry ids, not the user's session. Keep notification
 // identity separate so reconnects and repeated syncs do not repeat warnings.
@@ -67,7 +78,10 @@ export function flushHookNotices(session: PtySession): void {
   if (!queue?.size) return
   // Persist before delivery: a closed tab, sleeping client or replacement
   // socket must still see the result when it next opens this conversation.
-  if (session.conversation) UnifiedLog.of(unifiedLogPath(session.conversation)).append([...queue.values()])
+  if (session.conversation) {
+    try { UnifiedLog.of(unifiedLogPath(session.conversation)).append([...queue.values()]) }
+    catch (error) { console.warn('Could not persist hook notices; retained for retry', session.id, error) }
+  }
   if (!session.ws) return
   let seen = reported.get(session.id)
   if (!seen) reported.set(session.id, (seen = new Set()))

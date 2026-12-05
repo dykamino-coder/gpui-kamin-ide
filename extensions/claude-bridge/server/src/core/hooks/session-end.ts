@@ -3,7 +3,8 @@ import type { PtySession } from '../pty/types'
 import { nativeConversationIdentity } from '../pty/session-conversation-identity'
 import { listSession } from './registry'
 import { dispatchHook } from './dispatcher'
-import { queueHookNotices, flushHookNotices, queueSessionEndNotice } from './hook-notices'
+import { queueHookExecutionNotice, flushHookNotices, queueSessionEndNotice } from './hook-notices'
+import { cancelSessionLocalExecs } from './dispatcher'
 import type { HookExecutionResult, RegisteredHook } from './types'
 import { matcherAccepts } from './tool-names'
 
@@ -16,8 +17,12 @@ interface Closing {
   hooks: RegisteredHook[]
   reason?: string
   bridge?: Promise<void>
+  settled?: boolean
+  matched?: boolean
 }
 const closings = new WeakMap<PtySession, Closing>()
+// One budget for the old instance, not ten minutes per user command.
+export const SESSION_END_TIMEOUT_MS = 60_000
 
 export function sessionClosing(session: PtySession, reason?: string): Closing {
   let closing = closings.get(session)
@@ -36,24 +41,16 @@ export function sessionClosing(session: PtySession, reason?: string): Closing {
 function recordResult(session: PtySession, hookId: string, result: HookExecutionResult): void {
   if (result.outcome === 'success' && result.exitCode === 0) return
   const closing = sessionClosing(session)
+  if (closing.settled) return
   const unknown =
-    result.outcome === 'timeout' ||
-    result.outcome === 'cancelled' ||
-    /disconnect|unavailable|not connected|no client|WS is not open/i.test(result.stderr)
+    result.receipt === 'unacknowledged' ||
+    (result.receipt !== 'acknowledged' && (result.outcome === 'timeout' || result.outcome === 'cancelled'))
   closing.outcome = unknown ? 'unacknowledged' : closing.outcome === 'unacknowledged' ? closing.outcome : 'error'
   const hook = closing.hooks.find((item) => item.id === hookId)
   if (hook) {
-    queueHookNotices(session.id, session.engine ?? 'claude', [
-      {
-        event: hook.event,
-        source: hook.source,
-        matcher: hook.matcher,
-        handler: hook.handler,
-        reason: unknown
+    queueHookExecutionNotice(session.id, hook, unknown
           ? 'SessionEnd has no execution receipt; it will not be retried automatically'
-          : `SessionEnd failed (${result.outcome}, exit ${result.exitCode}): ${result.stderr || result.stdout}`,
-      },
-    ])
+          : `SessionEnd failed (${result.outcome}, exit ${result.exitCode}): ${result.stderr || result.stdout}`)
     flushHookNotices(session)
   }
 }
@@ -69,6 +66,7 @@ export function nativeSessionEnd(
   // Their receipts cannot acknowledge the later destruction of the instance.
   if (!session.teardown && !session.isRestarting && (reason === 'clear' || reason === 'resume')) return run()
   const closing = sessionClosing(session)
+  closing.matched = true
   const previous = closing.native.get(hookId)
   if (previous && (session.teardown || session.isRestarting)) return previous
   const delivery = Promise.resolve()
@@ -96,6 +94,7 @@ export function startBridgeSessionEnd(session: PtySession, reason: string): Prom
   const hooks = closing.hooks.filter(
     (h) => h.bridgeHook && h.event === 'SessionEnd' && matcherAccepts(h.matcher, reason),
   )
+  closing.matched ||= closing.hooks.some((h) => h.event === 'SessionEnd' && matcherAccepts(h.matcher, reason))
   for (const hook of closing.hooks) {
     if (
       hook.event === 'SessionEnd' &&
@@ -112,7 +111,7 @@ export function startBridgeSessionEnd(session: PtySession, reason: string): Prom
       })
   }
   if (!hooks.length && !closing.native.size) return undefined
-  closing.bridge = Promise.all([
+  const delivery = Promise.all([
     ...closing.native.values(),
     ...hooks.map(async (hook) => {
       try {
@@ -128,6 +127,7 @@ export function startBridgeSessionEnd(session: PtySession, reason: string): Prom
           () => session.ws,
           session.tokenId,
           { cwd: session.cwd },
+          { timeoutMs: SESSION_END_TIMEOUT_MS },
         )
         recordResult(session, hook.id, result)
       } catch (error) {
@@ -141,15 +141,29 @@ export function startBridgeSessionEnd(session: PtySession, reason: string): Prom
       }
     }),
   ]).then(() => {})
+  closing.bridge = new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      recordResult(session, hooks[0]?.id ?? '', {
+        stdout: '', stderr: 'SessionEnd delivery budget expired without a receipt',
+        exitCode: -1, outcome: 'timeout', durationMs: SESSION_END_TIMEOUT_MS, receipt: 'unacknowledged',
+      })
+      cancelSessionLocalExecs(session.id)
+      resolve()
+    }, SESSION_END_TIMEOUT_MS)
+    void delivery.finally(() => { clearTimeout(timer); resolve() })
+  })
   return closing.bridge
 }
 
 export function completeSessionEnd(session: PtySession): SessionEndOutcome {
   const closing = sessionClosing(session)
-  if (closing.hooks.some((hook) => hook.event === 'SessionEnd')) {
-    queueSessionEndNotice(session.id, closing.outcome)
-    flushHookNotices(session)
-  }
-  closing.resolve(closing.outcome)
+  if (closing.settled) return closing.outcome
+  closing.settled = true
+  try {
+    if (closing.matched) {
+      queueSessionEndNotice(session.id, closing.outcome)
+      flushHookNotices(session)
+    }
+  } finally { closing.resolve(closing.outcome) }
   return closing.outcome
 }
