@@ -3,6 +3,7 @@ import {
   publishSubmission,
   registerSubmission,
   replaySubmissionReceipt,
+  setSubmissionNotice,
 } from './submission-receipts'
 // ============================================================================
 // PTY Session I/O — input/output buffering, debounce, startup auto-responder
@@ -26,12 +27,12 @@ import { hasPendingTerminalCommand, sessionStartCommand, trackTerminalCommand } 
 import { acknowledgeTurnContext, peekTurnContext, pendingNativeDelivery } from '../conversation/conversation'
 import type { PrepareSubmission } from './cli-submissions'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
-import { withContextBlock } from '../engine/handoff'
+import { withContextBlock, withLeadingContextBlock } from '../engine/handoff'
 import { peekEffortNote } from './effort-note'
 import { applyTypedEffort } from './typed-effort'
 import { deferSessionPublication } from './session-publication'
 import { localCommandResponse } from './local-command-responses'
-import { expandComponentCommand } from './user-components'
+import { componentInvocation } from './user-components'
 
 /** Publish a title supplied by the CLI to every session view. */
 export function publishSessionTitle(session: PtySession, title: string): void {
@@ -328,8 +329,11 @@ export function submitTextToSession(session: PtySession, text: string, submissio
     return
   }
   let deliveryText: string
+  let invocation: ReturnType<typeof componentInvocation>
   try {
-    deliveryText = expandComponentCommand(session, text) ?? text
+    invocation = componentInvocation(session, text)
+    deliveryText = invocation?.input ?? text
+    if (invocation?.notice && submissionId) setSubmissionNotice(session, submissionId, invocation.notice)
   } catch (error) {
     if (submissionId)
       publishSubmission(session, {
@@ -356,15 +360,25 @@ export function submitTextToSession(session: PtySession, text: string, submissio
   // A slash command goes to the CLI, not to the model: with the block after it
   // the CLI reads a prompt (agy answered "/compact" + history as a turn, live
   // 02.12) or command arguments, so the history waits for the next message.
-  const command = TERMINAL_COMMAND.test(deliveryText)
+  // A user command expanded for the model is a message, not a CLI command.
+  const command = !invocation && TERMINAL_COMMAND.test(deliveryText)
   const prepare: PrepareSubmission = () => {
     const ref = session.conversation
     const handoff = ref && !command ? peekTurnContext(ref) : null
     const note = peekEffortNote(session, deliveryText)
     const effortNote = note?.text ?? null
     const context = handoff && effortNote ? withContextBlock(handoff, effortNote) : (handoff ?? effortNote)
+    // An expanded command keeps one hidden region before the user's text, so
+    // the chat strips it as one block (webview shared/bridge-context.ts).
+    const input = invocation
+      ? context
+        ? withLeadingContextBlock(text, withContextBlock(invocation.block, context))
+        : invocation.input
+      : context
+        ? withContextBlock(deliveryText, context)
+        : deliveryText
     return {
-      text: context ? withContextBlock(deliveryText, context) : deliveryText,
+      text: input,
       accepted: () => {
         if (ref && handoff) acknowledgeTurnContext(ref, handoff)
         note?.accepted()

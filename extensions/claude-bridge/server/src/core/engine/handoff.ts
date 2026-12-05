@@ -64,27 +64,40 @@ function signingKey(create: boolean): Buffer | null {
 
 /** Only authenticated, length-delimited context added by Bridge is hidden. */
 export function withoutContextBlocks(text: string): string {
-  const marker = /\n\n<!-- bridge-context hmac=([a-f0-9]{64}) length=(\d+) -->\n/g
+  const marker = /(^|\n\n)<!-- bridge-context hmac=([a-f0-9]{64}) length=(\d+) -->\n/g
   if (!text.includes('<!-- bridge-context hmac=')) return text
   const key = signingKey(false)
   if (!key) return text
   let match: RegExpExecArray | null
   while ((match = marker.exec(text))) {
-    const length = Number(match[2])
+    const length = Number(match[3])
     if (!Number.isSafeInteger(length)) continue
     const start = match.index + match[0].length
     const block = text.slice(start, start + length)
-    if (block.length !== length || createHmac('sha256', key).update(block).digest('hex') !== match[1]) continue
-    text = text.slice(0, match.index) + text.slice(start + length)
+    if (block.length !== length || createHmac('sha256', key).update(block).digest('hex') !== match[2]) continue
+    // A leading block is separated from the user's text by a blank line.
+    const end = match[1] === '' && text.startsWith('\n\n', start + length) ? start + length + 2 : start + length
+    text = text.slice(0, match.index) + text.slice(end)
     marker.lastIndex = match.index
   }
   return text
 }
 
+function contextMarker(block: string): string {
+  const signature = createHmac('sha256', signingKey(true)!).update(block).digest('hex')
+  return `<!-- bridge-context hmac=${signature} length=${block.length} -->\n${block}`
+}
+
 /** A user message with Bridge's hidden context after it. */
 export function withContextBlock(text: string, block: string): string {
-  const signature = createHmac('sha256', signingKey(true)!).update(block).digest('hex')
-  return `${text}\n\n<!-- bridge-context hmac=${signature} length=${block.length} -->\n${block}`
+  return `${text}\n\n${contextMarker(block)}`
+}
+
+/** A user message with Bridge's hidden context before it: the message must not
+ *  open with what it starts with (a typed `/command` the engine's CLI would
+ *  take as its own command), while the chat still shows only the user's text. */
+export function withLeadingContextBlock(text: string, block: string): string {
+  return `${contextMarker(block)}\n\n${text}`
 }
 
 export interface LegacyContextReceipt {

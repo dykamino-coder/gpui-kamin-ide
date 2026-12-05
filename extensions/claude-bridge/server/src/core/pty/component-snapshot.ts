@@ -5,6 +5,7 @@ import { parseUserFrontmatter } from '../user-frontmatter'
 import { userConfigSnapshot } from './user-config-snapshot'
 import type { PtySession } from './types'
 import { logger } from '../logger'
+import { argumentNames } from './component-arguments'
 import {
   CATALOG_MAX_BYTES,
   COMPONENT_MAX_BYTES,
@@ -27,6 +28,8 @@ export interface Component {
   unsupported?: string
   disabled: boolean
   userInvocable: boolean
+  /** Names of the positional arguments (`arguments` in the header): `$name` is the N-th one. */
+  argumentNames: string[]
 }
 export interface ComponentSnapshot {
   components: Component[]
@@ -270,6 +273,7 @@ export function captureComponents(session: PtySession): ComponentSnapshot {
           resources,
           disabled: metadata?.['disable-model-invocation'] === true,
           userInvocable: metadata?.['user-invocable'] !== false,
+          argumentNames: argumentNames(metadata?.arguments),
           ...(ignored.length ? { unsupported: ignored.join(', ') } : {}),
         }
       }

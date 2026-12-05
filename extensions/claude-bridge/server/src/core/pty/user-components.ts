@@ -2,6 +2,8 @@ import { engineDescriptor, isAgentEngineId } from '../engine/engines'
 import { captureComponents, componentText, COMPONENT_URI } from './component-snapshot'
 import type { PtySession } from './types'
 import { logger } from '../logger'
+import { CONTEXT_TAG, withLeadingContextBlock } from '../engine/handoff'
+import { substituteArguments } from './component-arguments'
 
 export { COMPONENT_URI }
 function usesCatalog(session: PtySession): boolean {
@@ -22,9 +24,23 @@ function currentCatalog(session: PtySession) {
   }
 }
 
-/** Slash expansion is model input only; delivery identity remains the original.
- *  Never throws: an unknown, non-invocable or unavailable command is delivered as typed. */
-export function expandComponentCommand(session: PtySession, text: string): string | undefined {
+export interface ComponentInvocation {
+  /** What the engine receives: the user's own text with the expansion as hidden context before it. */
+  input: string
+  /** The hidden expansion alone, for a caller that adds more hidden context to it. */
+  block: string
+  /** One line for the user about settings this engine does not enforce. */
+  notice?: string
+}
+
+/** A typed user command, as the model input of an engine without native user commands.
+ *  The expansion is the model's input, never the user's message: it travels as
+ *  Bridge's hidden context (engine/handoff.ts), so the chat, its reload, the
+ *  replay tail and the history another engine receives all keep exactly what
+ *  the user typed — as Claude's own transcript keeps the command line and its
+ *  expansion apart. Never throws: an unknown, non-invocable or unavailable
+ *  command is delivered as typed. */
+export function componentInvocation(session: PtySession, text: string): ComponentInvocation | undefined {
   const command = /^\s*\/([\w:/-]+)(?:\s+([\s\S]*))?$/.exec(text)
   if (!command || !usesCatalog(session)) return undefined
   const name = command[1]
@@ -33,32 +49,27 @@ export function expandComponentCommand(session: PtySession, text: string): strin
   // The catalog is ordered by source precedence, across both component kinds.
   const component = currentCatalog(session)?.components.find((entry) => entry.name === name)
   if (!component || !component.userInvocable) return undefined
-  const args = command[2] ?? ''
-  const positional = args.match(/"[^"]*"|'[^']*'|\S+/g)?.map((part) => part.replace(/^(["'])(.*)\1$/, '$2')) ?? []
-  const body = component.body.replace(/\$ARGUMENTS|\{\{args\}\}|\$([1-9])/g, (_, index) =>
-    index ? (positional[Number(index) - 1] ?? '') : args,
-  )
-  // Placeholder substitution is presentation, never ownership of invocation data.
-  // Keep the complete tail, including editor context and attachment references.
-  const invocation = args
-    ? `
-
-Invocation input (verbatim):
-${args}`
-    : ''
-  return `User component /${name}:
-${body}${ignoredNote(component.unsupported)}
-
-Component resources: ${JSON.stringify(component.resources)}${invocation}`
+  const args = (command[2] ?? '').trim()
+  const notice = component.unsupported
+    ? `/${name}: this engine does not enforce ${component.unsupported}; the command ran without them.`
+    : undefined
+  const block = [
+    `<${CONTEXT_TAG}>`,
+    `Bridge note, not written by the user: the user's message below runs their command /${name}.`,
+    'Its instructions follow with the arguments filled in; carry them out as the answer to that message.',
+    `<user-component name="${name}">`,
+    substituteArguments(component.body, args, component.argumentNames),
+    '</user-component>',
+    `Component resources: ${JSON.stringify(component.resources)}`,
+    ...(notice ? [`Settings not applied: ${component.unsupported}.`] : []),
+    `</${CONTEXT_TAG}>`,
+  ].join('\n')
+  return { input: withLeadingContextBlock(text, block), block, ...(notice ? { notice } : {}) }
 }
 
-/** The one visible note for settings this engine cannot enforce (menu and executor agree). */
-function ignoredNote(ignored: string | undefined): string {
-  return ignored
-    ? `
-
-Note: this engine does not enforce these component settings, so they were not applied: ${ignored}.`
-    : ''
+/** The engine's input for a typed user command; undefined when it is not one. */
+export function expandComponentCommand(session: PtySession, text: string): string | undefined {
+  return componentInvocation(session, text)?.input
 }
 
 export function listComponentSkills(session: PtySession) {

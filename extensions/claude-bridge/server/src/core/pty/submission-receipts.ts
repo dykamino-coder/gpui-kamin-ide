@@ -11,6 +11,15 @@ interface Entry {
   original?: NavigationDraft
   receipt?: Record<string, unknown>
   delivering?: boolean
+  /** A line for the sender about how the message was handled (never part of its text). */
+  notice?: string
+}
+
+/** Every later receipt of this submission carries the notice; the view that
+ *  sent the message shows it once. */
+export function setSubmissionNotice(session: PtySession, id: string, notice: string): void {
+  const entry = entries(session).get(id)
+  if (entry) entry.notice = notice
 }
 const receipts = new WeakMap<PtySession, Map<string, Entry>>()
 const nativeSubmissionIds = new WeakMap<PtySession, string>()
@@ -112,6 +121,7 @@ export function publishSubmission(session: PtySession, receipt: Record<string, u
   entry.receipt = {
     ...receipt,
     text: entry.text,
+    ...(entry.notice ? { notice: entry.notice } : {}),
     ...(receipt.rejected && entry.context
       ? {
           restore: {

@@ -72,7 +72,10 @@ it('expands a command through the actual terminal queue while retaining the orig
     submitTextToSession(active, '/audit-user ARG', 'command')
     vi.advanceTimersByTime(3000)
     expect(writes.join('')).toContain('Reply exactly TERMINAL_MARKER ARG')
-    expect(writes.join('')).not.toContain('/audit-user ARG')
+    // The typed line rides after the hidden expansion: the paste never opens
+    // with a `/` the CLI would take as its own command.
+    expect(writes.join('')).not.toMatch(/\x1b\[200~\s*\//)
+    expect(writes.join('')).toMatch(/-->\n<bridge-context>[\s\S]*<\/bridge-context>\n\n\/audit-user ARG/)
     expect(frames.filter((frame) => frame.id === 'command').length).toBeGreaterThan(0)
     expect(frames.filter((frame) => frame.id === 'command').every((frame) => frame.text === '/audit-user ARG')).toBe(
       true,

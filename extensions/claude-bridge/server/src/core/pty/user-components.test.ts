@@ -13,7 +13,21 @@ vi.mock('./user-config-snapshot', () => ({
   }),
 }))
 
-import { expandComponentCommand, listComponentSkills, readComponent, COMPONENT_URI } from './user-components'
+import {
+  componentInvocation,
+  expandComponentCommand,
+  listComponentSkills,
+  readComponent,
+  COMPONENT_URI,
+} from './user-components'
+import { withContextBlock, withLeadingContextBlock, withoutContextBlocks } from '../engine/handoff'
+import { portableTurns } from '../conversation/portable-turns'
+
+/** The signed hidden block a delivered command opens with. */
+function expansionBlock(delivered: string): string {
+  const marker = /^<!-- bridge-context hmac=[a-f0-9]{64} length=(\d+) -->\n/.exec(delivered)!
+  return delivered.slice(marker[0].length, marker[0].length + Number(marker[1]))
+}
 import { submitTextToSession } from './session-io'
 import { sendMcpCall, handleMcpResponse, handleMcpDenied, pendingMcpCalls } from './session-mcp-call'
 import { engineDescriptor } from '../engine/engines'
@@ -75,12 +89,36 @@ describe.each(['claude', 'codex', 'antigravity'] as const)('%s component contrac
       expect(sent[2]).toBe(invocation)
     }
   })
-  it('strips the matching quotes of a quoted positional argument', () => {
+  it('numbers quoted positional arguments from zero, as Claude Code does', () => {
     if (engineDescriptor(engine).userComponents === 'native') return
-    put('user/commands/quoted.md', 'FIRST=[$1] SECOND=[$2]')
+    put('user/commands/quoted.md', '---\nargument-hint: [what]\n---\nZERO=[$0] ONE=[$1] TWO=[$2]')
     const active = session(engine)
     submitTextToSession(active, `/quoted "two words" 'x y'`)
-    expect(vi.mocked(active.agentInput!.submit).mock.calls[0]![0]).toContain('FIRST=[two words] SECOND=[x y]')
+    expect(vi.mocked(active.agentInput!.submit).mock.calls[0]![0]).toContain('ZERO=[two words] ONE=[x y] TWO=[$2]')
+  })
+  // The chat, its reload, the replay tail and another engine's history all
+  // read the stored row: it must give back exactly what the user typed.
+  it('keeps the expansion out of the user message on every view of the row', () => {
+    if (engineDescriptor(engine).userComponents === 'native') return
+    put('user/commands/live.md', '---\nallowed-tools: Read\nmodel: sonnet\n---\nARG=[$1] ALL=[$ARGUMENTS]')
+    const active = session(engine)
+    const typed = '/live "two words" tail'
+    submitTextToSession(active, typed, 'live-1')
+    const sent = vi.mocked(active.agentInput!.submit).mock.calls[0]!
+    expect(sent[0]).toContain('ARG=[tail] ALL=["two words" tail]')
+    expect(sent[0]).not.toMatch(/^\s*\//)
+    expect(withoutContextBlocks(sent[0])).toBe(typed)
+    // With history for a joining engine in the same hidden region.
+    const joined = withLeadingContextBlock(
+      typed,
+      withContextBlock(expansionBlock(sent[0]), '<bridge-context>\nH\n</bridge-context>'),
+    )
+    expect(withoutContextBlocks(joined)).toBe(typed)
+    const row = { type: 'user', uuid: 'u1', message: { role: 'user', content: sent[0] } }
+    expect(portableTurns([{ entry: row } as never], 'claude').map((turn) => turn.content)).toEqual([typed])
+    // The unenforced settings reach the sender once as a notice, not as message text.
+    expect(componentInvocation(active, typed)?.notice).toMatch(/^\/live: .*allowed-tools, model/)
+    expect(withoutContextBlocks(sent[0])).not.toContain('allowed-tools')
   })
   it.each(['user', 'project', 'plugins/pkg'])('expands %s commands on the actual submission route', (source) => {
     put(`${source}/commands/nested/audit.md`, '---\ndescription: audit\n---\nMARK $ARGUMENTS / $1')
@@ -90,7 +128,7 @@ describe.each(['claude', 'codex', 'antigravity'] as const)('%s component contrac
     const sent = vi.mocked(active.agentInput!.submit).mock.calls[0]!
     if (engineDescriptor(engine).userComponents === 'native') expect(sent[0]).toBe(command)
     else {
-      expect(sent[0]).toContain('MARK literal $(do-not-run) / literal')
+      expect(sent[0]).toContain('MARK literal $(do-not-run) / $(do-not-run)')
       expect(sent[2]).toBe(command)
       expect(sent[0]).not.toMatch(/^\s*\//)
     }
