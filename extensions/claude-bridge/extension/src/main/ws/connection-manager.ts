@@ -52,7 +52,7 @@ import {
   tabWorkingDirectory,
   type McpCallCtx,
 } from './mcp-call-pipeline'
-import { lingerForSessionEnd } from './session-end-linger'
+import { lingerForSessionEnd, SESSION_END_HOOK_WINDOW_MS } from './session-end-linger'
 
 import type { TabInfo, WorkspacePermissionMode } from '../../shared/types'
 export type PermissionMode = WorkspacePermissionMode
@@ -273,6 +273,7 @@ export class ConnectionManager {
 
   // Reconnect
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  private fatalSessionEndTimer: ReturnType<typeof setTimeout> | null = null
   // Heartbeat watchdog. Server sends ping every 15s; we listen for the implicit
   // pong responses through ws.on('pong') AND for any inbound traffic. If 30s
   // pass with neither, we tear the socket down ourselves — half-open
@@ -638,6 +639,7 @@ export class ConnectionManager {
     })
 
     this.ws.on('close', (code, reason) => {
+      this.clearFatalSessionEndTimer()
       this.stopHeartbeat()
       this.clearEstablishTimer() // socket gone; the next open re-arms it
       // Dropped before proving stable → keep the escalating backoff (don't let a
@@ -1079,6 +1081,7 @@ export class ConnectionManager {
   disconnectForRebind(): void {
     if (this.handoffWait) return
     this.intentionalDisconnect = true
+    this.clearFatalSessionEndTimer()
     this.cancelReconnect()
     this.stopHeartbeat()
     if (this.ws?.readyState !== WebSocket.OPEN) {
@@ -1109,6 +1112,7 @@ export class ConnectionManager {
   disconnect(opts: { endSession?: boolean; linger?: boolean } = {}): void {
     const terminal = opts.endSession || this.disposed
     this.intentionalDisconnect = true
+    this.clearFatalSessionEndTimer()
     this.cancelReconnect()
     this.stopHeartbeat()
     this.clearEstablishTimer()
@@ -2096,6 +2100,7 @@ export class ConnectionManager {
       batcher: this.batcher,
       setState: (s) => this.setState(s),
       terminateSessionWithError: (error) => this.terminateSessionWithError(error),
+      isAwaitingSessionEndHooks: () => this.fatalSessionEndTimer !== null,
       rejectConfiguration: (error) => {
         this.clearEstablishTimer()
         this.cancelReconnect()
@@ -2454,11 +2459,26 @@ export class ConnectionManager {
     ConnectionManager.onStatus?.(this.tabId, rendererState.status)
   }
 
-  /** `session:error` is a fatal lifecycle/protocol failure. Close our socket as
-   * a safeguard even when connected to an older server that only sent the
-   * frame but forgot to close; the normal close path schedules reattach. */
+  /** Keep an established session's relay alive while its CLI exits: the server
+   * runs SessionEnd after that exit and publishes any hook failure on this same
+   * connection. A bounded close still handles servers that never finish. */
   private terminateSessionWithError(error: string): void {
     this.setState({ ...this.state, status: 'error', error })
+    if (this.ws?.readyState === WebSocket.OPEN && this.state.sessionId) {
+      if (this.fatalSessionEndTimer) return
+      this.cancelReconnect()
+      this.clearEstablishTimer()
+      this.clearStabilityTimer()
+      this.stopHeartbeat()
+      const socket = this.ws
+      // Includes the CLI's forced-exit grace (3s), then the server's bounded
+      // SessionEnd relay (4s), plus delivery of its final visible notice.
+      this.fatalSessionEndTimer = setTimeout(() => {
+        this.fatalSessionEndTimer = null
+        if (this.ws === socket) socket.close(1011, 'Session error')
+      }, 2 * SESSION_END_HOOK_WINDOW_MS)
+      return
+    }
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       this.ws.close(1011, 'Session error')
       return
@@ -2466,9 +2486,16 @@ export class ConnectionManager {
     this.scheduleReconnect()
   }
 
+  private clearFatalSessionEndTimer(): void {
+    if (this.fatalSessionEndTimer) {
+      clearTimeout(this.fatalSessionEndTimer)
+      this.fatalSessionEndTimer = null
+    }
+  }
+
   /** Schedule reconnect with exponential backoff. 1s, 2s, 4s, 8s, 16s, 30s. */
   private scheduleReconnect(): void {
-    if (this.intentionalDisconnect) return
+    if (this.intentionalDisconnect || this.fatalSessionEndTimer) return
     if (this.reconnectTimer) return
     if (this.resumeParked) {
       // INC-2026-0070: repeated fast exits of the resumed CLI. Re-resuming would

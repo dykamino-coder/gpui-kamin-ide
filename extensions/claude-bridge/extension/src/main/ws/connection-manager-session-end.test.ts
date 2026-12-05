@@ -23,19 +23,60 @@ class FakeSocket extends EventEmitter {
   close = vi.fn(() => { this.readyState = 3; this.emit('close', 1000, Buffer.from('')) })
 }
 
-function fixture() {
+function fixture(engine = 'claude') {
   vi.useFakeTimers()
+  const publish = vi.fn()
   const manager = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic', cwd: '' } as any,
-    { webContents: { send: vi.fn() } } as any, 'tab')
+    { webContents: { send: publish }, isDestroyed: () => false } as any, 'tab')
   managers.push(manager)
   const socket = new FakeSocket()
   const internal = manager as any
   internal.ws = socket
-  internal.dispatchMessage({ type: 'session:created', sessionId: 'pty-1' })
-  return { manager, socket }
+  internal.dispatchMessage({ type: 'session:created', sessionId: 'pty-1', engine })
+  return { manager, socket, internal, publish }
 }
 
 const relayed = { type: 'hook:execute', requestId: 'r1', sessionId: 'pty-1', event: 'SessionEnd', command: 'marker', payload: {}, timeoutMs: 1000 }
+
+it.each(['claude', 'codex', 'antigravity'])('keeps %s fatal teardown reachable for its final hook and visible notice', async engine => {
+  const { manager, socket, internal, publish } = fixture(engine)
+  internal.dispatchMessage({ type: 'session:conversation-id', sessionId: 'pty-1', conversationId: 'conversation-1', revision: 1 })
+  internal.dispatchMessage({ type: 'session:error', error: 'CLI failed' })
+  expect(socket.close).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(900)
+  internal.dispatchMessage({ type: 'session:exit', code: 1 })
+  expect(manager.getState()).toMatchObject({ status: 'error', sessionId: 'pty-1', error: 'CLI failed' })
+  internal.dispatchMessage(relayed)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(executeHook).toHaveBeenCalledOnce()
+  expect(socket.sent.at(-1)).toMatchObject({ type: 'hook:response', requestId: 'r1', result: { outcome: 'success' } })
+  const notice = { type: 'system', uuid: 'hook-notice', message: { content: 'Hook SessionEnd could not run: command failed' } }
+  internal.dispatchMessage({ type: 'jsonl:entries', sessionId: 'pty-1', conversationId: 'conversation-1', revision: 1, entries: [notice], replay: true })
+  await vi.advanceTimersByTimeAsync(50)
+  expect(publish).toHaveBeenCalledWith('jsonl-entries', 'tab', [notice])
+  expect(socket.close).not.toHaveBeenCalled()
+})
+
+it('bounds fatal teardown even when the server repeats the failure or never exits', async () => {
+  const { socket, internal } = fixture()
+  internal.dispatchMessage({ type: 'session:error', error: 'first failure' })
+  await vi.advanceTimersByTimeAsync(SESSION_END_HOOK_WINDOW_MS)
+  internal.dispatchMessage({ type: 'session:error', error: 'repeated failure' })
+  await vi.advanceTimersByTimeAsync(SESSION_END_HOOK_WINDOW_MS - 1)
+  expect(socket.close).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(socket.close).toHaveBeenCalledExactlyOnceWith(1011, 'Session error')
+})
+
+it('cancels fatal teardown timers on explicit disconnect', async () => {
+  const { manager, socket, internal } = fixture()
+  internal.dispatchMessage({ type: 'session:error', error: 'failure' })
+  manager.disconnect()
+  expect(vi.getTimerCount()).toBe(0)
+  await vi.advanceTimersByTimeAsync(2 * SESSION_END_HOOK_WINDOW_MS)
+  expect(socket.close).toHaveBeenCalledOnce()
+  expect(vi.getTimerCount()).toBe(0)
+})
 
 it('runs the SessionEnd hook relayed after session:end and answers on the same socket', async () => {
   const { manager, socket } = fixture()
