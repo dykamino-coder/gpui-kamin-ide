@@ -67,7 +67,9 @@ export class CodexTranscriptProjector {
     this.parent = parentUuid
   }
 
-  resetParent(parent: string | null): void { this.parent = parent }
+  resetParent(parent: string | null): void {
+    this.parent = parent
+  }
 
   /** The model the next turn runs on (a model change in the chat). */
   setModel(model: string | null): void {
@@ -120,7 +122,11 @@ export class CodexTranscriptProjector {
       }
       case 'turn.requestAccepted': {
         const parent = this.parent
-        const entry = this.entry(event, `turn-request:${event.turnId}:${event.clientUserMessageId ?? "start"}`, 'system')
+        const entry = this.entry(
+          event,
+          `turn-request:${event.turnId}:${event.clientUserMessageId ?? 'start'}`,
+          'system',
+        )
         this.parent = parent
         entry.subtype = 'codex_turn_request'
         entry.turnId = event.turnId

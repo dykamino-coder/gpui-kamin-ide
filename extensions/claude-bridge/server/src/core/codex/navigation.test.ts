@@ -3,12 +3,15 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CodexNavigation } from './navigation'
-import { NavigationStore } from './navigation-store'
+import { NavigationStore, fingerprint } from './navigation-store'
 import { JsonRpcError } from './jsonrpc'
-import type { HistoryTurn } from './codex-session'
+import type { HistoryPage, HistoryTurn } from './codex-session'
 
 const homes: string[] = []
-afterEach(() => { vi.restoreAllMocks(); for (const home of homes.splice(0)) fs.rmSync(home, { recursive: true, force: true }) })
+afterEach(() => {
+  vi.restoreAllMocks()
+  for (const home of homes.splice(0)) fs.rmSync(home, { recursive: true, force: true })
+})
 function fixture(count = 4, steers = 2) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-navigation-'))
   homes.push(home)
@@ -19,15 +22,35 @@ function fixture(count = 4, steers = 2) {
       store.remember(`s${i}-${j}`, { text: `original ${i}-${j}\n────\n(current)`, attachments: [] })
       store.accepted(`s${i}-${j}`, `t${i}`)
     }
-    turns.unshift({ id: `t${i}`, status: 'completed', items: [{ type: 'userMessage', id: `i${i}`, clientId: `s${i}-0` }] })
+    turns.unshift({
+      id: `t${i}`,
+      status: 'completed',
+      items: [{ type: 'userMessage', id: `i${i}`, clientId: `s${i}-0` }],
+    })
   }
   const api = {
-    history: vi.fn(async () => ({ data: turns.map(({ items: _, ...turn }) => turn), nextCursor: null })),
-    historyTurn: vi.fn(async (id: string) => turns.find(turn => turn.id === id)!),
-    revert: vi.fn(async (id: string) => { turns = turns.slice(turns.findIndex(turn => turn.id === id) + 1) }),
+    history: vi.fn(async (_cursor?: string): Promise<HistoryPage> => ({
+      data: turns.map(({ items: _, ...turn }) => turn),
+      nextCursor: null,
+    })),
+    // thread/items/list has no turn status; status belongs to turns/list.
+    historyTurn: vi.fn(async (id: string): Promise<HistoryTurn> => ({
+      id,
+      items: turns.find((turn) => turn.id === id)?.items,
+    })),
+    revert: vi.fn(async (id: string) => {
+      turns = turns.slice(turns.findIndex((turn) => turn.id === id) + 1)
+    }),
   }
   const release = vi.fn()
-  const hooks = { busy: vi.fn(() => false), hold: vi.fn(async () => release), prepare: vi.fn(), apply: vi.fn() }
+  const hooks = {
+    busy: vi.fn(() => false),
+    hold: vi.fn(async () => release),
+    prepare: vi.fn((id: string) =>
+      turns.slice(0, turns.findIndex((turn) => turn.id === id) + 1).map((turn) => turn.id),
+    ),
+    apply: vi.fn(),
+  }
   const open = () => new CodexNavigation(new NavigationStore(store.file), () => api, hooks)
   const navigation = new CodexNavigation(store, () => api, hooks)
   const choose = async (index: number) => {
@@ -35,49 +58,141 @@ function fixture(count = 4, steers = 2) {
     const picked = await navigation.run(listed.choices![index]!.command.replace('/rewind ', ''), 'pick')
     return picked.choices![0]!.command.replace('/rewind ', '')
   }
-  return { home, store, api, hooks, release, navigation, open, choose, setTurns: (value: HistoryTurn[]) => { turns = value } }
+  return {
+    home,
+    store,
+    api,
+    hooks,
+    release,
+    navigation,
+    open,
+    choose,
+    setTurns: (value: HistoryTurn[]) => {
+      turns = value
+    },
+  }
 }
 
 describe('native turn navigation', () => {
   it('removes whole turns for arbitrary steer multiplicities and preserves the exact Bridge original', async () => {
-    for (let count = 1; count <= 6; count++) for (let steers = 0; steers <= 3; steers++) {
-      const f = fixture(count, steers)
-      const command = await f.choose(count - 1)
-      const result = await f.navigation.run(command, 'operation')
-      expect(f.api.revert).toHaveBeenCalledExactlyOnceWith('t0')
-      expect(f.api.historyTurn.mock.calls.every(call => /^t\d+$/.test(call[0]))).toBe(true)
-      expect(result.restore?.draft).toEqual({ text: 'original 0-0\n────\n(current)', attachments: [] })
-      expect(f.store.state.sources).toEqual({})
-      expect(f.navigation.blocked).toBe(false)
-      expect(f.hooks.apply).toHaveBeenCalledTimes(1)
-      expect(f.release).toHaveBeenCalledTimes(1)
-    }
+    for (let count = 1; count <= 6; count++)
+      for (let steers = 0; steers <= 3; steers++)
+        for (let target = 0; target < count; target++) {
+          const f = fixture(count, steers)
+          const command = await f.choose(count - target - 1)
+          const result = await f.navigation.run(command, 'operation')
+          expect(f.api.revert).toHaveBeenCalledExactlyOnceWith(`t${target}`)
+          expect(f.api.historyTurn.mock.calls.every((call) => /^t\d+$/.test(call[0]))).toBe(true)
+          expect(result.restore?.draft).toEqual({ text: `original ${target}-0\n────\n(current)`, attachments: [] })
+          expect(Object.keys(f.store.state.sources)).toHaveLength(target * (steers + 1))
+          expect(f.navigation.blocked).toBe(false)
+          expect(f.hooks.apply).toHaveBeenCalledTimes(1)
+          expect(f.release).toHaveBeenCalledTimes(1)
+        }
   })
 
-  it.each(['busy', 'changed head', 'changed first item', 'changed attachment'])('refuses %s before any mutation', async reason => {
-    const f = fixture()
-    const attachment = path.join(f.home, 'original.txt')
-    if (reason === 'changed attachment') {
-      fs.writeFileSync(attachment, 'before')
-      f.store.update(state => { delete state.sources['s3-0'] })
-      f.store.remember('s3-0', { text: 'file', attachments: [{ path: attachment, name: 'original.txt', ext: 'txt' }] })
-      f.store.accepted('s3-0', 't3')
-    }
-    const command = await f.choose(0)
-    if (reason === 'busy') f.hooks.busy.mockReturnValue(true)
-    if (reason === 'changed head') f.setTurns([{ id: 'new', status: 'completed' }])
-    if (reason === 'changed first item') f.api.historyTurn.mockResolvedValue({ id: 't3', items: [{ type: 'userMessage', id: 'foreign', clientId: 's3-0' }] })
-    if (reason === 'changed attachment') fs.writeFileSync(attachment, 'after')
-    await f.navigation.run(command, 'operation')
-    expect(f.api.revert).not.toHaveBeenCalled()
-    expect(f.hooks.apply).not.toHaveBeenCalled()
-    expect(f.navigation.blocked).toBe(false)
-  })
+  it.each(['busy', 'changed head', 'changed first item', 'changed attachment'])(
+    'refuses %s before any mutation',
+    async (reason) => {
+      const f = fixture()
+      const attachment = path.join(f.home, 'original.txt')
+      if (reason === 'changed attachment') {
+        fs.writeFileSync(attachment, 'before')
+        f.store.update((state) => {
+          state.sources['s3-0']!.draft = {
+            text: 'file',
+            attachments: [{ path: attachment, name: 'original.txt', ext: 'txt' }],
+          }
+          state.sources['s3-0']!.files = { [attachment]: fingerprint(attachment) }
+        })
+      }
+      const command = await f.choose(0)
+      if (reason === 'busy') f.hooks.busy.mockReturnValue(true)
+      if (reason === 'changed head') f.setTurns([{ id: 'new', status: 'completed' }])
+      if (reason === 'changed first item')
+        f.api.historyTurn.mockResolvedValue({
+          id: 't3',
+          items: [{ type: 'userMessage', id: 'foreign', clientId: 's3-0' }],
+        })
+      if (reason === 'changed attachment') fs.writeFileSync(attachment, 'after')
+      await f.navigation.run(command, 'operation')
+      expect(f.api.revert).not.toHaveBeenCalled()
+      expect(f.hooks.apply).not.toHaveBeenCalled()
+      expect(f.navigation.blocked).toBe(false)
+    },
+  )
 
   it('does not infer an editable original from native text or a steered message', async () => {
     const f = fixture(1)
     f.api.historyTurn.mockResolvedValue({ id: 't0', items: [{ type: 'userMessage', id: 'i0', clientId: 's0-1' }] })
     expect((await f.navigation.run('', 'list')).choices).toEqual([])
+    expect(f.api.revert).not.toHaveBeenCalled()
+  })
+
+  it('persists the bounded picker and confirmation across restart without taking ownership of input', async () => {
+    const f = fixture()
+    const listed = await f.navigation.run('', 'list')
+    const restored = f.open()
+    expect(restored.current()).toEqual(listed)
+    expect(restored.blocked).toBe(false)
+    const picked = await restored.run(listed.choices![1]!.command.replace('/rewind ', ''), 'pick')
+    expect(f.open().current()).toEqual(picked)
+    const cancelled = await f.open().run(picked.cancel!.replace('/rewind ', ''), 'cancel')
+    expect(cancelled.detail).toContain('cancelled')
+    expect(f.open().current()).toEqual(cancelled)
+    expect(f.api.revert).not.toHaveBeenCalled()
+  })
+
+  it('does not let another picker cancellation close the current picker', async () => {
+    const f = fixture()
+    const old = await f.navigation.run('', 'old')
+    const current = await f.navigation.run('', 'current')
+    expect(await f.navigation.run(old.cancel!.replace('/rewind ', ''), 'stale')).toEqual(current)
+    expect(f.open().current()).toEqual(current)
+  })
+
+  it('reads only one bounded page and its boundary neighbour, with first-item lookups only', async () => {
+    const f = fixture(60, 0)
+    f.api.history.mockImplementation(async (cursor?: string) => {
+      const start = Number(cursor ?? 0)
+      return {
+        data: Array.from({ length: 20 }, (_, i) => ({ id: `t${59 - start - i}`, status: 'completed' })),
+        nextCursor: start < 40 ? String(start + 20) : null,
+      }
+    })
+    const first = await f.navigation.run('', 'page1')
+    expect(f.api.history.mock.calls).toEqual([[undefined], ['20']])
+    expect(f.api.historyTurn).toHaveBeenCalledTimes(20)
+    expect(first.choices).toHaveLength(21)
+    const older = first.choices!.at(-1)!.command.replace('/rewind ', '')
+    f.api.history.mockClear()
+    f.api.historyTurn.mockClear()
+    const second = await f.open().run(older, 'page2')
+    expect(f.api.history.mock.calls).toEqual([['20'], [], ['40']])
+    expect(f.api.historyTurn).toHaveBeenCalledTimes(20)
+    expect(second.choices![0]!.label).toContain('original 39-0')
+    expect(f.api.revert).not.toHaveBeenCalled()
+  })
+
+  it('uses native turn membership rather than source insertion order to discard steers', async () => {
+    const f = fixture(4, 3)
+    f.store.update((state) => {
+      state.sources = Object.fromEntries(Object.entries(state.sources).reverse())
+    })
+    const command = await f.choose(1)
+    await f.navigation.run(command, 'operation')
+    expect(Object.values(f.store.state.sources).every((source) => ['t0', 't1'].includes(source.turnId!))).toBe(true)
+    expect(Object.keys(f.store.state.sources)).toHaveLength(8)
+  })
+
+  it.each(['inProgress', 'review'])('rechecks eligibility at commit (%s)', async (status) => {
+    const f = fixture()
+    const command = await f.choose(0)
+    f.api.history.mockResolvedValue({
+      data: [{ id: 't3', status }],
+      nextCursor: null,
+    })
+    await f.navigation.run(command, 'operation')
     expect(f.api.revert).not.toHaveBeenCalled()
   })
 
@@ -92,29 +207,34 @@ describe('native turn navigation', () => {
     expect(f.hooks.apply).not.toHaveBeenCalled()
   })
 
-  it.each(['shortened', 'unchanged', 'foreign'])('reconciles a lost reply with %s history after restart without repeating RPC', async outcome => {
-    const f = fixture()
-    const command = await f.choose(0)
-    f.api.revert.mockImplementation(async () => {
-      if (outcome === 'shortened') f.setTurns([{ id: 't2' }])
-      if (outcome === 'foreign') f.setTurns([{ id: 'foreign' }])
-      throw new Error('transport lost')
-    })
-    expect((await f.navigation.run(command, 'operation')).detail).toContain('unconfirmed')
-    const restored = f.open()
-    expect(restored.blocked).toBe(true)
-    const result = await restored.run('', 'retry')
-    expect(f.api.revert).toHaveBeenCalledTimes(1)
-    expect(restored.blocked).toBe(outcome === 'foreign')
-    expect(!!result.restore).toBe(outcome === 'shortened')
-    if (outcome === 'shortened') expect(result.detail).toContain('authorship of the change is unconfirmed')
-    expect(f.hooks.apply).toHaveBeenCalledTimes(outcome === 'shortened' ? 1 : 0)
-  })
+  it.each(['shortened', 'unchanged', 'foreign'])(
+    'reconciles a lost reply with %s history after restart without repeating RPC',
+    async (outcome) => {
+      const f = fixture()
+      const command = await f.choose(0)
+      f.api.revert.mockImplementation(async () => {
+        if (outcome === 'shortened') f.setTurns([{ id: 't2' }])
+        if (outcome === 'foreign') f.setTurns([{ id: 'foreign' }])
+        throw new Error('transport lost')
+      })
+      expect((await f.navigation.run(command, 'operation')).detail).toContain('unconfirmed')
+      const restored = f.open()
+      expect(restored.blocked).toBe(true)
+      const result = await restored.run('', 'retry')
+      expect(f.api.revert).toHaveBeenCalledTimes(1)
+      expect(restored.blocked).toBe(outcome === 'foreign')
+      expect(!!result.restore).toBe(outcome === 'shortened')
+      if (outcome === 'shortened') expect(result.detail).toContain('authorship of the change is unconfirmed')
+      expect(f.hooks.apply).toHaveBeenCalledTimes(outcome === 'shortened' ? 1 : 0)
+    },
+  )
 
   it('retains an intent across projection/publication failures and replays an offer until explicit acknowledgement', async () => {
     const f = fixture()
     const command = await f.choose(0)
-    f.hooks.apply.mockImplementationOnce(() => { throw new Error('disk unavailable') })
+    f.hooks.apply.mockImplementationOnce(() => {
+      throw new Error('disk unavailable')
+    })
     await expect(f.navigation.run(command, 'operation')).rejects.toThrow('disk unavailable')
     const restored = f.open()
     expect(restored.blocked).toBe(true)
@@ -131,8 +251,14 @@ describe('native turn navigation', () => {
   it('keeps its in-memory operation when an atomic outcome write fails', () => {
     const f = fixture(1)
     const before = structuredClone(f.store.state)
-    vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => { throw new Error('disk full') })
-    expect(() => f.store.update(state => { state.sources = {} })).toThrow('disk full')
+    vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
+      throw new Error('disk full')
+    })
+    expect(() =>
+      f.store.update((state) => {
+        state.sources = {}
+      }),
+    ).toThrow('disk full')
     expect(f.store.state).toEqual(before)
     expect(f.open().store.state).toEqual(before)
   })

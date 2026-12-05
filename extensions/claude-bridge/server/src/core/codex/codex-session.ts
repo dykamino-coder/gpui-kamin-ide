@@ -283,7 +283,10 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
         ...(submissionId ? { clientUserMessageId: submissionId } : {}),
       })
       this.events.emit({
-        kind: 'turn.requestAccepted', threadId, turnId: response.turnId, at: Date.now(),
+        kind: 'turn.requestAccepted',
+        threadId,
+        turnId: response.turnId,
+        at: Date.now(),
         requestedEffort: this.effort ?? null,
         ...(submissionId ? { clientUserMessageId: submissionId } : {}),
       })
@@ -298,16 +301,24 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
   /** Bounded, newest-first history. No transcript-sized thread/read response. */
   history(cursor?: string): Promise<HistoryPage> {
     return this.options.host.rpc.request('thread/turns/list', {
-      threadId: this.requireThread(), limit: 20, sortDirection: 'desc', itemsView: 'summary',
+      threadId: this.requireThread(),
+      limit: 20,
+      sortDirection: 'desc',
+      itemsView: 'summary',
       ...(cursor ? { cursor } : {}),
     })
   }
 
   async historyTurn(turnId: string): Promise<HistoryTurn> {
-    const result = await this.options.host.rpc.request<{ data: Array<{ item: NonNullable<HistoryTurn['items']>[number] }> }>('thread/items/list', {
-      threadId: this.requireThread(), turnId, sortDirection: 'asc', limit: 1,
+    const result = await this.options.host.rpc.request<{
+      data: Array<{ item: NonNullable<HistoryTurn['items']>[number] }>
+    }>('thread/items/list', {
+      threadId: this.requireThread(),
+      turnId,
+      sortDirection: 'asc',
+      limit: 1,
     })
-    return { id: turnId, items: result.data.map(row => row.item) }
+    return { id: turnId, items: result.data.map((row) => row.item) }
   }
 
   /** Serialized with sends; callers must retain an intent before invoking it.
@@ -317,7 +328,8 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
       if (this.activeTurnId) throw new Error('Wait for the current turn before returning to a prompt.')
       const threadId = this.requireThread()
       const response = await this.options.host.rpc.request<{ thread: { id: string } }>('thread/revert', {
-        threadId, beforeTurnId,
+        threadId,
+        beforeTurnId,
       })
       if (response.thread.id !== threadId) throw new Error('Revert returned a different conversation.')
     })

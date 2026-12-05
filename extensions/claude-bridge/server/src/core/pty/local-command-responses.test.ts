@@ -58,22 +58,27 @@ describe('driver-declared information commands from chat', () => {
       expect(f.frames.filter((frame) => frame.id === 'next-rewind-request')).toHaveLength(1)
     },
   )
-  it.each(['claude', 'codex', 'antigravity'] as const)('routes declared navigation through the same request contract for %s', async engine => {
-    const f = fixture(engine)
-    vi.restoreAllMocks()
-    const panel = { title: 'Choose a prompt', detail: 'Whole turns only.' }
-    const navigation = vi.fn().mockResolvedValue(panel)
-    vi.spyOn(drivers, 'engineDriver').mockReturnValue({ ...drivers.engineDriver(engine), navigation })
-    submitTextToSession(f.session, '/rewind page:opaque', 'request-one')
-    await vi.waitFor(() => expect(f.frames.at(-1)).toMatchObject({ id: 'request-one', committed: true, navigation: panel }))
-    submitTextToSession(f.session, '/rewind page:opaque', 'request-one')
-    expect(navigation).toHaveBeenCalledExactlyOnceWith(f.session, 'page:opaque', 'request-one')
-    expect(f.session.pty.write).not.toHaveBeenCalled()
-    f.frames.length = 0
-    replaySubmissionReceipts(f.session)
-    expect(f.frames.filter(frame => frame.id === 'request-one')).toHaveLength(1)
-    expect(f.frames[0]).toMatchObject({ navigation: panel, snapshot: true })
-  })
+  it.each(['claude', 'codex', 'antigravity'] as const)(
+    'routes declared navigation through the same request contract for %s',
+    async (engine) => {
+      const f = fixture(engine)
+      vi.restoreAllMocks()
+      const panel = { title: 'Choose a prompt', detail: 'Whole turns only.' }
+      const navigation = vi.fn().mockResolvedValue(panel)
+      vi.spyOn(drivers, 'engineDriver').mockReturnValue({ ...drivers.engineDriver(engine), navigation })
+      submitTextToSession(f.session, '/rewind page:opaque', 'request-one')
+      await vi.waitFor(() =>
+        expect(f.frames.at(-1)).toMatchObject({ id: 'request-one', committed: true, navigation: panel }),
+      )
+      submitTextToSession(f.session, '/rewind page:opaque', 'request-one')
+      expect(navigation).toHaveBeenCalledExactlyOnceWith(f.session, 'page:opaque', 'request-one')
+      expect(f.session.pty.write).not.toHaveBeenCalled()
+      f.frames.length = 0
+      replaySubmissionReceipts(f.session)
+      expect(f.frames.filter((frame) => frame.id === 'request-one')).toHaveLength(1)
+      expect(f.frames[0]).toMatchObject({ navigation: panel, snapshot: true })
+    },
+  )
   it.each(['claude', 'antigravity'] as const)('keeps native %s rewind on its existing navigation path', (engine) => {
     const f = fixture(engine)
     vi.restoreAllMocks()

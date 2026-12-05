@@ -48,17 +48,27 @@ export function registerSubmission(session: PtySession, id: string, text: string
     )
     if (settled) items.delete(settled[0])
   }
-  items.set(id, { text, context: parseSubmissionContext(context), original: parseNavigationDraft((context as { original?: unknown } | undefined)?.original) })
+  items.set(id, {
+    text,
+    context: parseSubmissionContext(context),
+    original: parseNavigationDraft((context as { original?: unknown } | undefined)?.original),
+  })
 }
 
 export function submissionOriginal(session: PtySession, id: string): NavigationDraft | undefined {
   return parseNavigationDraft(receipts.get(session)?.get(id)?.original)
 }
 
-export function submissionContext(session: PtySession, id: string): (Partial<SubmissionContext> & { original?: NavigationDraft }) | undefined {
+export function submissionContext(
+  session: PtySession,
+  id: string,
+): (Partial<SubmissionContext> & { original?: NavigationDraft }) | undefined {
   const entry = receipts.get(session)?.get(id)
   if (!entry) return
-  return { ...parseSubmissionContext(entry.context), ...(entry.original ? { original: parseNavigationDraft(entry.original) } : {}) }
+  return {
+    ...parseSubmissionContext(entry.context),
+    ...(entry.original ? { original: parseNavigationDraft(entry.original) } : {}),
+  }
 }
 
 /** Native asynchronous delivery has no queue receipt until acceptance/failure. */

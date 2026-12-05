@@ -1185,7 +1185,7 @@ export interface SubmissionRestore extends SubmissionContext {
 }
 
 export interface SubmissionUpdate {
-  navigation?: import('../../../webview/shared/navigation').NavigationPanel
+  navigation?: import('../../../server/src/shared/navigation').NavigationPanel
   /** Stable rejected-send restoration operation; the host commits it atomically. */
   restore?: SubmissionRestore
   /** Addressed action refusal; never changes the delivery outcome. */

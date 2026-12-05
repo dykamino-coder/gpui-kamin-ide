@@ -8,19 +8,32 @@ import { serialized } from '../conversation/continuation'
 import { forgetDigest } from '../engine/transcript-digest'
 import { holdConversationSync, scheduleConversationSync } from './conversation-sync'
 
-interface Row { uuid?: string; turnId?: string; type?: string; subtype?: string }
+interface Row {
+  uuid?: string
+  turnId?: string
+  type?: string
+  subtype?: string
+}
 function rows(file: string): Array<{ line: string; entry: Row }> {
-  return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => ({ line, entry: JSON.parse(line) }))
+  return fs
+    .readFileSync(file, 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => ({ line, entry: JSON.parse(line) }))
 }
 const accounting = (row: Row) => row.type === 'system' && ['api_usage', 'api_cost'].includes(row.subtype ?? '')
-const encode = (items: Array<{ line: string }>) => items.map(row => `${row.line}\n`).join('')
+const encode = (items: Array<{ line: string }>) => items.map((row) => `${row.line}\n`).join('')
 
 /** The mutation's prepared projection survives a crash between the RPC and
  * local publication. Native sources of previous segments are invalidated:
  * their discarded suffix must never return through an engine switch. */
 export class CodexNavigationProjection {
   private readonly prepared: string
-  constructor(private session: PtySession, private native: string, private reset: (parent: string | null) => void) {
+  constructor(
+    private session: PtySession,
+    private native: string,
+    private reset: (parent: string | null) => void,
+  ) {
     this.prepared = `${native}.navigation-projection`
   }
 
@@ -31,27 +44,43 @@ export class CodexNavigationProjection {
       if (ref) await serialized(ref.id, async () => {})
       this.session.segmentPump?.stop()
       this.session.segmentPump = undefined
-    } catch (error) { release(); throw error }
+    } catch (error) {
+      release()
+      throw error
+    }
     return () => {
       if (ref) this.session.segmentPump = startSegmentPump(ref, () => scheduleConversationSync(ref)) ?? undefined
       release()
     }
   }
 
-  prepare(turnId: string): void {
+  prepare(turnId: string): string[] {
     const native = rows(this.native)
-    const cut = native.findIndex(row => row.entry.turnId === turnId && row.entry.type === 'user')
-    if (cut < 0) throw new Error('The original turn boundary is absent from the Bridge transcript. History was not changed.')
-    const prefix = encode([...native.slice(0, cut), ...native.slice(cut).filter(row => accounting(row.entry))])
+    const cut = native.findIndex((row) => row.entry.turnId === turnId && row.entry.type === 'user')
+    if (cut < 0)
+      throw new Error('The original turn boundary is absent from the Bridge transcript. History was not changed.')
+    const prefix = encode([...native.slice(0, cut), ...native.slice(cut).filter((row) => accounting(row.entry))])
     const ref = this.session.conversation
     let unified: string | undefined
     if (ref) {
       const log = rows(unifiedLogPath(ref))
-      const at = log.findIndex(row => row.entry.uuid === native[cut]!.entry.uuid)
+      const at = log.findIndex((row) => row.entry.uuid === native[cut]!.entry.uuid)
       if (at < 0) throw new Error('The conversation log has not reached this turn. History was not changed.')
-      unified = encode([...log.slice(0, at), ...log.slice(at).filter(row => accounting(row.entry))])
+      const nativeIds = new Set(native.map((row) => row.entry.uuid).filter(Boolean))
+      unified = encode([
+        ...log.slice(0, at),
+        ...log.slice(at).filter((row) => accounting(row.entry) || !nativeIds.has(row.entry.uuid)),
+      ])
     }
     atomicWrite(this.prepared, JSON.stringify({ prefix, unified }))
+    return [
+      ...new Set(
+        native
+          .slice(cut)
+          .map((row) => row.entry.turnId)
+          .filter((id): id is string => !!id),
+      ),
+    ]
   }
 
   apply(): void {

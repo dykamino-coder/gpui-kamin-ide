@@ -44,10 +44,17 @@ describe('CodexAgentSession', () => {
     expect(await session.historyTurn('old')).toMatchObject({ items: [{ id: 'first' }] })
     await session.revert('old')
     expect(proc.requests('thread/turns/list')[0]).toEqual({
-      threadId: 't1', limit: 20, sortDirection: 'desc', itemsView: 'summary', cursor: 'cursor',
+      threadId: 't1',
+      limit: 20,
+      sortDirection: 'desc',
+      itemsView: 'summary',
+      cursor: 'cursor',
     })
     expect(proc.requests('thread/items/list')[0]).toEqual({
-      threadId: 't1', turnId: 'old', sortDirection: 'asc', limit: 1,
+      threadId: 't1',
+      turnId: 'old',
+      sortDirection: 'asc',
+      limit: 1,
     })
     expect(proc.requests('thread/read')).toEqual([])
     await host.close()

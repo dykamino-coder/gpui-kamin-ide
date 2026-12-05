@@ -952,7 +952,8 @@ export async function switchSessionEngine(
   const t0 = performance.now()
   const fromEngine = old.engine
   if (!fromEngine) throw new Error('Session has no engine')
-  if (engineDriver(fromEngine).navigationBusy?.(old)) throw new Error('History navigation must be reconciled before switching engines')
+  if (engineDriver(fromEngine).navigationBusy?.(old))
+    throw new Error('History navigation must be reconciled before switching engines')
   const known = old.conversation ? loadManifest(old.conversation.dir) : null
   debugLog('Switching engine', { sessionId, from: fromEngine, to: target.engine, model: target.model })
 

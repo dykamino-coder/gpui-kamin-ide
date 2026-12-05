@@ -673,11 +673,17 @@ export class CodexSessionBinding {
     const projection = new CodexNavigationProjection(session, transcriptPath, (parent) => {
       this.projector.resetParent(parent)
       const threadId = this.agent.conversationId()
-      if (threadId) writeCodexChoice(session.settingsDir, threadId, { ...loadCodexChoice(session.settingsDir, threadId), context: undefined })
+      if (threadId)
+        writeCodexChoice(session.settingsDir, threadId, {
+          ...loadCodexChoice(session.settingsDir, threadId),
+          context: undefined,
+        })
     })
     this.navigation = new CodexNavigation(new NavigationStore(`${transcriptPath}.navigation-state`), () => this.agent, {
       busy: () => this.turnOpen || this.agent.running || this.delivering > 0 || !!this.recovering,
-      hold: () => projection.hold(), prepare: (turnId) => projection.prepare(turnId), apply: () => projection.apply(),
+      hold: () => projection.hold(),
+      prepare: (turnId) => projection.prepare(turnId),
+      apply: () => projection.apply(),
     })
     this.offEvents = agent.events.subscribe((event) => this.onEvent(event))
   }
@@ -842,12 +848,21 @@ export class CodexSessionBinding {
   replay(): void {
     this.activity(this.turnOpen)
     this.pushPlanLimits()
-    const offer = this.navigation.offer()
-    if (offer) sendToClient(this.session.ws, {
-      type: 'session:submission', sessionId: this.session.id, id: `navigation:${offer.restore!.requestId}`,
-      text: '/rewind', state: 'read', committed: true, cancelable: false, snapshot: true,
-      createdAt: Date.now(), localResponse: offer.detail, navigation: offer,
-    })
+    const offer = this.navigation.current()
+    if (offer)
+      sendToClient(this.session.ws, {
+        type: 'session:submission',
+        sessionId: this.session.id,
+        id: `navigation:${offer.id}`,
+        text: '/rewind',
+        state: 'read',
+        committed: true,
+        cancelable: false,
+        snapshot: true,
+        createdAt: Date.now(),
+        localResponse: offer.detail,
+        navigation: offer,
+      })
   }
 
   /** The ChatGPT plan windows for the status row under the chat input, tagged
@@ -953,7 +968,8 @@ export class CodexSessionBinding {
 
   private onEvent(raw: AgentEvent): void {
     if (this.disposed) return
-    if (raw.kind === 'turn.requestAccepted' && raw.clientUserMessageId) this.navigation.store.accepted(raw.clientUserMessageId, raw.turnId)
+    if (raw.kind === 'turn.requestAccepted' && raw.clientUserMessageId)
+      this.navigation.store.accepted(raw.clientUserMessageId, raw.turnId)
     this.hooks?.console?.(this.console.render(this.explain(raw)))
     if (raw.kind === 'session.exited') {
       this.trackStall(raw)

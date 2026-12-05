@@ -58,8 +58,12 @@ export function localCommandResponse(session: PtySession, text: string, id: stri
   emit(session, receipt)
   if (navigate) {
     void navigate(session, text.replace(/^\s*\/rewind\s*/, ''), id).then(
-      panel => finishNavigation(panel),
-      error => finishNavigation({ title: 'Return to a prompt', detail: String(error instanceof Error ? error.message : error) }),
+      (panel) => finishNavigation(panel),
+      (error) =>
+        finishNavigation({
+          title: 'Return to a prompt',
+          detail: String(error instanceof Error ? error.message : error),
+        }),
     )
     return true
   }

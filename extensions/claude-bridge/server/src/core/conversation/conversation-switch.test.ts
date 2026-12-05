@@ -97,25 +97,39 @@ describe('engine switch: plan and commit', () => {
       const retained = JSON.parse(line(`keep-${steerCount}`, null, 'user', 'RETAINED original'))
       retained.turnId = 'keep'
       const removed = Array.from({ length: steerCount + 1 }, (_, i) => ({
-        ...JSON.parse(line(`discard-${steerCount}-${i}`, retained.uuid, 'user', `REMOVED-${i}`)), turnId: 'discard',
+        ...JSON.parse(line(`discard-${steerCount}-${i}`, retained.uuid, 'user', `REMOVED-${i}`)),
+        turnId: 'discard',
       }))
       const expense = { type: 'system', subtype: 'api_usage', uuid: `cost-${steerCount}`, usage: { input_tokens: 42 } }
-      fs.writeFileSync(native, [retained, ...removed, expense].map(row => JSON.stringify(row)).join('\n') + '\n')
-      UnifiedLog.of(unifiedLogPath(plan.ref)).append([retained, ...removed, expense])
+      fs.writeFileSync(native, [retained, ...removed, expense].map((row) => JSON.stringify(row)).join('\n') + '\n')
+      const bridgeOnly = { type: 'system', uuid: `bridge-${steerCount}`, content: 'Bridge-owned record' }
+      UnifiedLog.of(unifiedLogPath(plan.ref)).append([retained, ...removed, expense, bridgeOnly])
       activeSegment(manifest).nativeId = `thread-${steerCount}`
       saveManifest(manifest)
       const reset = vi.fn()
       const replay = vi.fn()
-      const projection = new CodexNavigationProjection({ conversation: plan.ref, jsonlWatcher: { historyRewritten: replay } } as unknown as PtySession, native, reset)
+      const projection = new CodexNavigationProjection(
+        { conversation: plan.ref, jsonlWatcher: { historyRewritten: replay } } as unknown as PtySession,
+        native,
+        reset,
+      )
       projection.prepare('discard')
       projection.apply()
       projection.apply() // Publication can be retried after a crash; no duplicate prefix.
       expect(replay).toHaveBeenCalledTimes(2)
       expect(fs.readFileSync(native, 'utf8')).not.toContain('REMOVED')
       expect(fs.readFileSync(unifiedLogPath(plan.ref), 'utf8')).toContain('api_usage')
+      expect(fs.readFileSync(unifiedLogPath(plan.ref), 'utf8')).toContain('Bridge-owned record')
       expect(manifest.segments[0]!.nativeId).toBeNull()
-      const next = (await planSwitch({ manifest, sessionsDir: chat.sessionsDir,
-        from: { engine: 'codex', nativeId: `thread-${steerCount}`, settingsDir: plan.segment.settingsDir, model: 'gpt-6-luna' },
+      const next = (await planSwitch({
+        manifest,
+        sessionsDir: chat.sessionsDir,
+        from: {
+          engine: 'codex',
+          nativeId: `thread-${steerCount}`,
+          settingsDir: plan.segment.settingsDir,
+          model: 'gpt-6-luna',
+        },
         target: { engine: 'claude', model: 'claude-haiku-5-5' },
       }))!
       expect(next.continuation.session).toBe('fresh')
