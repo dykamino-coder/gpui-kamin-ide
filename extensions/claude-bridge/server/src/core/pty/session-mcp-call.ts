@@ -12,6 +12,7 @@ import { INTERACTIVE_TOOLS } from './interactive-tools'
 import { traceSent } from './mcp-trace'
 import { MEDIA_URI, readMedia } from '../conversation/media'
 import { COMPONENT_URI, listComponentSkills, readComponent } from './user-components'
+import { componentSourcePath } from './component-snapshot'
 
 /** Default MCP call timeout — most tools finish well under this. Heavy
  *  fs/shell tools (Grep/Glob/Bash/Read/etc.) hit HEAVY_TOOL_TIMEOUT_MS
@@ -99,16 +100,22 @@ export function sendMcpCall(
     }
   }
 
-  if (
-    toolName === 'ListWorkspaceSkills' ||
-    (toolName === 'Read' && typeof input.file_path === 'string' && input.file_path.startsWith(COMPONENT_URI))
-  ) {
+  if (toolName === 'ListWorkspaceSkills') {
     try {
-      return Promise.resolve(
-        toolName === 'Read'
-          ? readComponent(session, input.file_path as string, input)
-          : { content: [{ type: 'text', text: JSON.stringify(listComponentSkills(session)) }] },
-      )
+      return Promise.resolve({ content: [{ type: 'text', text: JSON.stringify(listComponentSkills(session)) }] })
+    } catch (error) {
+      return Promise.reject(error)
+    }
+  }
+
+  // Use the existing client Read pipeline (including allow/deny/ask and retry).
+  // Only an authorized successful read may expose the immutable published copy.
+  let componentResult: unknown
+  if (toolName === 'Read' && typeof input.file_path === 'string' && input.file_path.startsWith(COMPONENT_URI)) {
+    try {
+      const uri = input.file_path
+      componentResult = readComponent(session, uri, input)
+      input = { ...input, file_path: componentSourcePath(session, uri) }
     } catch (error) {
       return Promise.reject(error)
     }
@@ -126,7 +133,11 @@ export function sendMcpCall(
   return new Promise((resolveRaw, rejectRaw) => {
     const resolve = (value: unknown): void => {
       signal?.removeEventListener('abort', abort)
-      resolveRaw(value)
+      resolveRaw(
+        componentResult !== undefined && !(value && typeof value === 'object' && 'isError' in value && value.isError)
+          ? componentResult
+          : value,
+      )
     }
     const reject = (error: Error): void => {
       signal?.removeEventListener('abort', abort)

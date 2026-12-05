@@ -8,6 +8,7 @@ import os from 'os'
 import crypto from 'crypto'
 import type { SyncUserData, SyncProjectData } from '../../shared/sync-types'
 import { buildPluginSnapshots, scopedToolHookPlugins } from './plugin-snapshot'
+import { componentResources } from './component-resources'
 
 // ---------------------------------------------------------------------------
 // Debounce state
@@ -78,9 +79,11 @@ function annotateWithClientPath(content: string, absClientPath: string): string 
  *   agents/<name>.md                  (flat .md) + agents/<name>/agent.md
  *   commands/<name>.md                (flat .md) + commands/<subdir>/<name>.md
  */
-async function readEntrypointMd(
+export async function readEntrypointMd(
   baseDir: string,
   kind: 'skills' | 'agents' | 'commands',
+  componentSources: Record<string, string> = {},
+  prefix = kind + '/',
 ): Promise<Record<string, string>> {
   const result: Record<string, string> = {}
   let entries: fs.Dirent[]
@@ -91,7 +94,7 @@ async function readEntrypointMd(
     const full = path.join(baseDir, entry.name)
     if (entry.isDirectory()) {
       if (kind === 'commands') {
-        const nested = await readEntrypointMd(full, kind)
+        const nested = await readEntrypointMd(full, kind, componentSources, `${prefix}${entry.name}/`)
         for (const [name, content] of Object.entries(nested)) result[`${entry.name}/${name}`] = content
         return
       }
@@ -109,6 +112,14 @@ async function readEntrypointMd(
           if (stat.size > 100_000) break
           const raw = await fs.promises.readFile(mdPath, 'utf-8')
           result[`${entry.name}/${cand}`] = annotateWithClientPath(raw, mdPath)
+          componentSources[`${prefix}${entry.name}/${cand}`] = mdPath
+          if (kind === 'skills') {
+            for (const [relative, resource] of Object.entries(await componentResources(full))) {
+              if (relative === cand) continue
+              result[`${entry.name}/${relative}`] = resource.text
+              componentSources[`${prefix}${entry.name}/${relative}`] = resource.source
+            }
+          }
           break
         } catch { /* try next candidate */ }
       }
@@ -120,6 +131,7 @@ async function readEntrypointMd(
         if (stat.size > 100_000) return
         const raw = await fs.promises.readFile(full, 'utf-8')
         result[entry.name] = annotateWithClientPath(raw, full)
+        componentSources[`${prefix}${entry.name}`] = full
       } catch { /* skip */ }
     }
   }))
@@ -153,11 +165,12 @@ async function syncUserDataOnce(serverUrl: string, token: string): Promise<SyncR
 
   const hash = tokenHash(token)
   const claudeDir = path.join(os.homedir(), '.claude')
+  const componentSources: Record<string, string> = {}
 
   const [skills, agents, commands, plugins, settings, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
-    readEntrypointMd(path.join(claudeDir, 'skills'), 'skills'),
+    readEntrypointMd(path.join(claudeDir, 'skills'), 'skills', componentSources),
     readEntrypointMd(path.join(claudeDir, 'agents'), 'agents'),
-    readEntrypointMd(path.join(claudeDir, 'commands'), 'commands'),
+    readEntrypointMd(path.join(claudeDir, 'commands'), 'commands', componentSources),
     buildPluginSnapshots(),
     safeReadFile(path.join(claudeDir, 'settings.json')),
     safeReadFile(path.join(claudeDir, 'CLAUDE.md')),
@@ -165,7 +178,7 @@ async function syncUserDataOnce(serverUrl: string, token: string): Promise<SyncR
     scopedToolHookPlugins(),
     readEntrypointMd(path.join(claudeDir, 'rules'), 'commands'),
   ])
-  const data: SyncUserData = { skills, rules, agents, commands, plugins, settings, claudeMd, agentsMd, toolHookPlugins }
+  const data: SyncUserData = { skills, rules, agents, commands, plugins, settings, claudeMd, agentsMd, toolHookPlugins, componentSources }
 
   const url = `${toHttpUrl(serverUrl)}/api/sync/${hash}/user`
 
@@ -219,12 +232,13 @@ async function syncProjectDataOnce(serverUrl: string, token: string, projectPath
 
   const hash = tokenHash(token)
   const dotClaudeDir = path.join(projectPath, '.claude')
+  const componentSources: Record<string, string> = {}
 
   const [skills, rules, agents, commands, settings, claudeMd, dotClaudeMd, claudeJson, agentsMd, dotAgentsMd, toolHookPlugins, plugins] = await Promise.all([
-    readEntrypointMd(path.join(dotClaudeDir, 'skills'), 'skills'),
+    readEntrypointMd(path.join(dotClaudeDir, 'skills'), 'skills', componentSources),
     readEntrypointMd(path.join(dotClaudeDir, 'rules'), 'commands'),  // rules: flat .md, treat like commands
     readEntrypointMd(path.join(dotClaudeDir, 'agents'), 'agents'),
-    readEntrypointMd(path.join(dotClaudeDir, 'commands'), 'commands'),
+    readEntrypointMd(path.join(dotClaudeDir, 'commands'), 'commands', componentSources),
     safeReadFile(path.join(dotClaudeDir, 'settings.json')),
     safeReadFile(path.join(projectPath, 'CLAUDE.md')),
     safeReadFile(path.join(dotClaudeDir, 'CLAUDE.md')),
@@ -235,6 +249,7 @@ async function syncProjectDataOnce(serverUrl: string, token: string, projectPath
     buildPluginSnapshots(projectPath),
   ])
   const data: SyncProjectData = {
+    componentSources,
     skills, rules, agents, commands, settings, claudeMd, dotClaudeMd, claudeJson, agentsMd, dotAgentsMd, projectPath, toolHookPlugins, plugins,
   }
 

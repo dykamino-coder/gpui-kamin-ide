@@ -185,6 +185,7 @@ async function writePluginSnapshots(userDir: string, plugins: SyncUserData['plug
     await writeFileMap(path.join(root, 'rules'), plugin.rules ?? {})
     await writeFileMap(path.join(root, 'agents'), plugin.agents ?? {})
     await writeFileMap(path.join(root, 'commands'), plugin.commands ?? {})
+    await fsp.writeFile(path.join(root, '.bridge-component-sources.json'), JSON.stringify(plugin.componentSources ?? {}), 'utf-8')
     await writeFileMap(path.join(root, 'workflows'), plugin.workflows ?? {})
     await writeFileMap(path.join(root, 'output-styles'), plugin.outputStyles ?? {})
     await writeFileMap(path.join(root, 'themes'), plugin.themes ?? {})
@@ -394,6 +395,7 @@ export function createSyncRoutes(): Hono {
         else await fsp.rm(path.join(userDir, 'AGENTS.md'), { force: true })
         debugLog('[sync] User AGENTS.md synced', { tokenId: hash, present: body.agentsMd !== undefined })
 
+        await fsp.writeFile(path.join(userDir, '.bridge-component-sources.json'), JSON.stringify(body.componentSources ?? {}), 'utf-8')
         await transaction.commit()
         const telemetry = skillsUpdate.present
           ? recordSkillsSnapshot(hash, 'user', undefined, body.skills!, skillsUpdate.changed)
@@ -524,6 +526,7 @@ export function createSyncRoutes(): Hono {
         // Store the projectPath for later lookup
         await fsp.writeFile(path.join(projDir, '_projectPath.txt'), body.projectPath, 'utf-8')
 
+        await fsp.writeFile(path.join(projDir, '.bridge-component-sources.json'), JSON.stringify(body.componentSources ?? {}), 'utf-8')
         await transaction.commit()
         const telemetry = skillsUpdate.present
           ? recordSkillsSnapshot(hash, 'project', body.projectPath, body.skills!, skillsUpdate.changed)

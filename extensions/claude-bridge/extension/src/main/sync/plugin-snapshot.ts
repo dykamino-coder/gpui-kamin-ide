@@ -7,6 +7,7 @@ import type { SyncPluginData } from '../../shared/sync-types'
 import { listEnabledInstalledPlugins, pluginSkillRefs, readEffectivePluginManifest, substituteUserConfig } from '../plugin-helpers'
 import { buildMonitorTriggerHooks } from '../plugin-monitors'
 import { collectPluginModuleTree } from './plugin-modules'
+import { componentResources } from './component-resources'
 
 const MAX_TEXT_FILE_BYTES = 100_000
 
@@ -107,6 +108,7 @@ async function collectComponentFiles(
   refs: string[],
   kind: ComponentKind,
   options: Record<string, unknown>,
+  componentSources: Record<string, string> = {},
 ): Promise<Record<string, string>> {
   const out: Record<string, string> = {}
   const sourceSeen = new Set<string>()
@@ -154,9 +156,18 @@ async function collectComponentFiles(
 
       const raw = await readText(filePath)
       if (raw === undefined) continue
+      componentSources[`${kind}/${rel}`] = filePath
       out[rel] = kind === 'themes' || kind === 'workflows'
         ? raw
         : substituteContent(raw, filePath, pluginRoot, options)
+      if (kind === 'skills') {
+        for (const [relative, resource] of Object.entries(await componentResources(path.dirname(filePath)))) {
+          if (relative === path.basename(filePath)) continue
+          const target = path.posix.join(path.posix.dirname(rel), relative)
+          out[target] = resource.text
+          componentSources[`${kind}/${target}`] = resource.source
+        }
+      }
     }
   }
   return out
@@ -329,10 +340,11 @@ export async function buildPluginSnapshots(cwd?: string): Promise<Record<string,
 
     const workflowRefs = manifest.workflows !== undefined ? manifestPathRefs(manifest.workflows) : ['workflows']
 
+    const componentSources: Record<string, string> = {}
     const [skills, agents, commands, workflows, outputStyles, themes, hooks, monitorHooks, settings, moduleTree, rules] = await Promise.all([
-      collectComponentFiles(plugin.installPath, skillsRefs, 'skills', options),
+      collectComponentFiles(plugin.installPath, skillsRefs, 'skills', options, componentSources),
       collectComponentFiles(plugin.installPath, agentsRefs, 'agents', options),
-      collectComponentFiles(plugin.installPath, commandsRefs, 'commands', options),
+      collectComponentFiles(plugin.installPath, commandsRefs, 'commands', options, componentSources),
       collectComponentFiles(plugin.installPath, workflowRefs, 'workflows', options),
       collectComponentFiles(plugin.installPath, outputStyleRefs, 'outputStyles', options),
       collectComponentFiles(plugin.installPath, themeRefs, 'themes', options),
@@ -355,6 +367,7 @@ export async function buildPluginSnapshots(cwd?: string): Promise<Record<string,
       name: pluginName,
       marketplace: plugin.marketplace,
       sourceRoot: plugin.installPath,
+      componentSources,
       manifest: proxyManifest(manifest, plugin.name),
       skills,
       rules,

@@ -21,6 +21,7 @@ export interface Component {
 export interface ComponentSnapshot {
   components: Component[]
   files: Map<string, string>
+  sourcePaths: Map<string, string>
 }
 const UNSUPPORTED = [
   'hooks',
@@ -42,7 +43,7 @@ const snapshots = new WeakMap<PtySession, ComponentSnapshot[]>()
 export function captureComponents(session: PtySession): ComponentSnapshot {
   if (!session.bearerHash) throw new Error('User components require an authenticated session')
   const roots = userConfigSnapshot(session.bearerHash, session.cwd)
-  const result: ComponentSnapshot = { components: [], files: new Map() }
+  const result: ComponentSnapshot = { components: [], files: new Map(), sourcePaths: new Map() }
   const sources = [
     ...(roots.project ? [{ root: roots.project, source: 'project', namespace: '' }] : []),
     { root: roots.user, source: 'user', namespace: '' },
@@ -90,6 +91,10 @@ export function captureComponents(session: PtySession): ComponentSnapshot {
   const claimed = new Set<string>()
   const named = new Set<string>()
   for (const source of sources) {
+    const provenanceFile = path.join(source.root, '.bridge-component-sources.json')
+    const provenance: Record<string, string> = fs.existsSync(provenanceFile)
+      ? JSON.parse(fs.readFileSync(provenanceFile, 'utf8'))
+      : {}
     for (const kind of ['commands', 'skills'] as const) {
       const root = path.join(source.root, kind)
       const files = walk(root)
@@ -126,6 +131,8 @@ export function captureComponents(session: PtySession): ComponentSnapshot {
           const name = path.relative(path.dirname(file), other).split(path.sep).join('/')
           const file_path = prefix + name.split('/').map(encodeURIComponent).join('/')
           result.files.set(file_path, other === file ? body : read(other))
+          const originalPath = provenance[path.relative(source.root, other).split(path.sep).join('/')]
+          if (typeof originalPath === 'string') result.sourcePaths.set(file_path, originalPath)
           return { name, file_path }
         })
         const file_path = resources.find((resource) => resource.name === path.basename(file))!.file_path
@@ -158,4 +165,14 @@ export function componentText(session: PtySession, uri: string): string {
     if (text !== undefined) return text
   }
   throw new Error('Unknown or expired component URI for this session; discover skills again')
+}
+
+/** Policy always sees the authenticated publisher's path, never a model-supplied footer. */
+export function componentSourcePath(session: PtySession, uri: string): string {
+  componentText(session, uri)
+  for (const snapshot of snapshots.get(session) ?? []) {
+    const original = snapshot.sourcePaths.get(uri)
+    if (original) return original
+  }
+  throw new Error('Component has no authenticated source path; synchronize configuration again')
 }

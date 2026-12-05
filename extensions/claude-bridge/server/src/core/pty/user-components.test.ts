@@ -15,7 +15,7 @@ vi.mock('./user-config-snapshot', () => ({
 
 import { expandComponentCommand, listComponentSkills, readComponent, COMPONENT_URI } from './user-components'
 import { submitTextToSession } from './session-io'
-import { sendMcpCall } from './session-mcp-call'
+import { sendMcpCall, handleMcpResponse, handleMcpDenied, pendingMcpCalls } from './session-mcp-call'
 import { engineDescriptor } from '../engine/engines'
 import type { PtySession } from './types'
 
@@ -44,6 +44,7 @@ beforeEach(() => {
   put('plugins/pkg/.claude-plugin/plugin.json', '{"name":"pkg"}')
 })
 afterEach(() => {
+  for (const id of pendingMcpCalls.keys()) handleMcpDenied(id, 'test cleanup')
   vi.restoreAllMocks()
   fs.rmSync(fixture.root, { recursive: true, force: true })
 })
@@ -107,25 +108,32 @@ it.each(['codex', 'antigravity'] as const)('%s resolves project precedence acros
 })
 
 it.each(['user', 'project', 'plugins/pkg'])(
-  'reads %s skill and resources through actual MCP with disconnected client',
-  async (source) => {
-    put(
-      `${source}/skills/demo/SKILL.md`,
-      '---\nname: demo\ndescription: Marker skill\n---\nSKILL_MARKER See resource.txt',
-    )
+  'authorizes every %s component read through the actual client pipeline', async (source) => {
+    put(`${source}/skills/demo/SKILL.md`, 'SKILL_MARKER')
     put(`${source}/skills/demo/resource.txt`, 'RESOURCE_MARKER')
+    const originals = { 'skills/demo/SKILL.md': '/client/demo/SKILL.md', 'skills/demo/resource.txt': '/client/demo/resource.txt' }
+    put(`${source}/.bridge-component-sources.json`, JSON.stringify(originals))
     const active = session('antigravity')
-    const result = (await sendMcpCall(active, 'ListWorkspaceSkills', {})) as any
+    const result = await sendMcpCall(active, 'ListWorkspaceSkills', {}) as any
     const { skills } = JSON.parse(result.content[0].text)
     expect(skills).toHaveLength(1)
-    expect(skills[0].file_path).toMatch(new RegExp(`^${COMPONENT_URI}`))
-    const body = (await sendMcpCall(active, 'Read', { file_path: skills[0].file_path })) as any
-    expect(body.content[0].text).toContain('SKILL_MARKER')
-    expect(body.content[0].text).toContain('resource.txt')
-    const resource = skills[0].resources.find((r: any) => r.name === 'resource.txt')
-    expect(((await sendMcpCall(active, 'Read', { file_path: resource.file_path })) as any).content[0].text).toContain(
-      'RESOURCE_MARKER',
-    )
+    for (const resource of skills[0].resources) {
+      for (const outcome of ['allow', 'deny', 'error']) {
+        const id = `${source}-${resource.name}-${outcome}`
+        const promise = sendMcpCall(active, 'Read', { file_path: resource.file_path }, undefined, id)
+        expect(pendingMcpCalls.get(id)?.input.file_path).toBe(`/client/demo/${resource.name}`)
+        if (outcome === 'deny') {
+          const rejected = expect(promise).rejects.toThrow('Read denied')
+          handleMcpDenied(id, 'Read denied')
+          await rejected
+        } else {
+          handleMcpResponse(id, outcome === 'error' ? { isError: true, content: [{ type: 'text', text: 'client error' }] } : { content: [{ type: 'text', text: 'client authorized' }] })
+          const response = await promise as any
+          expect(response.content[0].text).toBe(outcome === 'error' ? 'client error' : resource.name === 'SKILL.md' ? 'SKILL_MARKER' : 'RESOURCE_MARKER')
+        }
+        expect(pendingMcpCalls.has(id)).toBe(false)
+      }
+    }
   },
 )
 
@@ -145,12 +153,13 @@ it('a model-only skill is discoverable but cannot be explicitly invoked', () => 
 
 it.each(['codex', 'antigravity'] as const)('%s discovers and reads the same synchronized skills', async (engine) => {
   put('user/skills/demo/SKILL.md', 'SKILL_MARKER')
+  put('user/.bridge-component-sources.json', JSON.stringify({ 'skills/demo/SKILL.md': '/client/demo/SKILL.md' }))
   const active = session(engine)
   const catalog = (await sendMcpCall(active, 'ListWorkspaceSkills', {})) as any
   const { skills } = JSON.parse(catalog.content[0].text)
-  expect(((await sendMcpCall(active, 'Read', { file_path: skills[0].file_path })) as any).content[0].text).toBe(
-    'SKILL_MARKER',
-  )
+  const promise = sendMcpCall(active, 'Read', { file_path: skills[0].file_path }, undefined, 'read-skill')
+  handleMcpResponse('read-skill', { content: [{ type: 'text', text: 'allowed' }] })
+  expect(((await promise) as any).content[0].text).toBe('SKILL_MARKER')
 })
 
 it('fails closed for symbolic links, oversized resources and ambiguous skill names', () => {
