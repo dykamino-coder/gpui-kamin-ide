@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -23,6 +23,25 @@ afterEach(() => {
 })
 
 describe('replaceSkillsOverlay', () => {
+  it('copies large resources without loading their contents and preserves executable permissions', () => {
+    const root = tempDir()
+    const user = path.join(root, 'user')
+    const destination = path.join(root, 'session', 'skills')
+    write(user, 'large/run', 'resource')
+    const resource = path.join(user, 'large/run')
+    fs.truncateSync(resource, 64 * 1024 * 1024)
+    fs.chmodSync(resource, 0o755)
+    const read = vi.spyOn(fs, 'readFileSync')
+    try {
+      replaceSkillsOverlay(destination, user)
+      expect(read).not.toHaveBeenCalled()
+    } finally {
+      read.mockRestore()
+    }
+    const copied = fs.statSync(path.join(destination, 'large/run'))
+    expect(copied.size).toBe(64 * 1024 * 1024)
+    if (process.platform !== 'win32') expect(copied.mode & 0o777).toBe(0o755)
+  })
   it('uses user skills as the base and project skills as the override', () => {
     const root = tempDir()
     const user = path.join(root, 'user')

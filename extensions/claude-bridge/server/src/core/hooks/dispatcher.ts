@@ -77,13 +77,24 @@ export async function dispatchHook(
   wsSource: ClientWsSource,
   auditTokenId?: string,
   conditionContext: PathRuleContext = {},
+  budget: { timeoutMs?: number } = {},
 ): Promise<HookExecutionResult> {
-  const reg = getHook(sessionId, hookId)
+  const registered = getHook(sessionId, hookId)
+  const reg =
+    registered && budget.timeoutMs !== undefined
+      ? {
+          ...registered,
+          handler: {
+            ...registered.handler,
+            timeout: Math.min(registered.handler.timeout ?? DEFAULT_TIMEOUT_MS / 1000, budget.timeoutMs / 1000),
+          },
+        }
+      : registered
   if (!reg) {
     return errorResult(`Unknown hook ${hookId} for session ${sessionId}`)
   }
   const start = Date.now()
-  if (reg.serverCondition) {
+  if (!reg.blockedReason && reg.serverCondition) {
     if (!conditionHolds(reg.serverCondition, payload, conditionContext)) {
       return { stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 }
     }
@@ -92,7 +103,9 @@ export async function dispatchHook(
   let result: HookExecutionResult
   let auditNote: string | undefined
   try {
-    if (reg.effectiveHost === 'local') {
+    if (reg.blockedReason) {
+      result = { stdout: '', stderr: reg.blockedReason, exitCode: 2, outcome: 'error', durationMs: 0 }
+    } else if (reg.effectiveHost === 'local') {
       // An open socket is used at once, in the same tick as before.
       const ws = openClientWs(wsSource) ?? (await waitForReattach(sessionId, wsSource))
       if (ws) {
@@ -104,11 +117,14 @@ export async function dispatchHook(
         result = { stdout: '', stderr: '', exitCode: 0, outcome: 'cancelled', durationMs: Date.now() - start }
       } else {
         absentClientReported.add(sessionId)
-        result = errorResult(
-          'Client-host WS is not open — local hooks are skipped until the client reconnects',
-          start,
-          reg,
-        )
+        result = {
+          ...errorResult(
+            'Client-host WS is not open — local hooks are skipped until the client reconnects',
+            start,
+            reg,
+          ),
+          receipt: 'unacknowledged',
+        }
       }
     } else if (reg.effectiveHost === 'server') {
       result = await dispatchServer(reg, payload, start)
@@ -158,7 +174,10 @@ async function dispatchLocal(reg: RegisteredHook, payload: HookInputPayload, ws:
     return errorResult(`Only command hooks dispatch to local; got type ${reg.handler.type}`)
   }
   if (ws.readyState !== 1) {
-    return errorResult('Client-host WS is not open — local hook unavailable', Date.now(), reg)
+    return {
+      ...errorResult('Client-host WS is not open — local hook unavailable', Date.now(), reg),
+      receipt: 'unacknowledged',
+    }
   }
   const start = Date.now()
   const requestId = randomUUID()
@@ -176,7 +195,7 @@ async function dispatchLocal(reg: RegisteredHook, payload: HookInputPayload, ws:
     const disconnected = () => {
       // This line is the report of the disconnect; later hooks stay quiet.
       absentClientReported.add(reg.sessionId)
-      finish(errorResult('Client-host WS disconnected during local hook', start, reg))
+      finish({ ...errorResult('Client-host WS disconnected during local hook', start, reg), receipt: 'unacknowledged' })
     }
     const timer = setTimeout(() => {
       finish({
@@ -233,7 +252,7 @@ export function handleLocalHookResponse(
     warnLog('Hook response for unknown requestId', { requestId })
     return
   }
-  pending.resolve(result)
+  pending.resolve({ ...result, receipt: 'acknowledged' })
 }
 
 /** Cancel any pending local execs for a session (called on PTY teardown). */

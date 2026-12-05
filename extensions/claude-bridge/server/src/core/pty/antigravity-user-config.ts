@@ -22,6 +22,7 @@ import type { PtySession } from './types'
 import type { SessionConfig } from '../types/pty'
 import { getProjectSyncDir } from '../sync/storage'
 import { EngineConfigurationError } from './engine-driver'
+import { queueConfigurationNotice } from '../hooks/hook-notices'
 
 /** A failed upload is not permission to launch against an older user's data. */
 export function assertAntigravitySnapshot(config: SessionConfig): void {
@@ -58,6 +59,25 @@ function markdown(text: string, source: string): { meta: Metadata; body: string 
 }
 
 function write(file: string, meta: Metadata, body: string): void {
+  // Another component may already occupy a name on this path as a file (a
+  // skill "review" without extension, a command "review"). That is a conflict
+  // of these components, not a storage failure: report it as theirs.
+  for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
+    let stat: fs.Stats | undefined
+    try {
+      stat = fs.statSync(dir)
+    } catch {
+      if (path.dirname(dir) === dir) break
+      continue
+    }
+    if (!stat.isDirectory())
+      throw new Error(
+        `${path.basename(dir)} is already a file in this configuration; ${path.basename(file)} was not created`,
+      )
+    break
+  }
+  if (fs.existsSync(file) && fs.statSync(file).isDirectory())
+    throw new Error(`${path.basename(file)} is already a directory in this configuration`)
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
   fs.writeFileSync(file, `---\n${stringify(meta)}---\n${body}`, { mode: 0o600 })
 }
@@ -181,64 +201,88 @@ function convert(
   endpoint: PtySession['mcpEndpoint'],
   cwd: string,
   agents: { file: string; relative: string; source: string }[],
+  reject: (file: string, error: unknown) => void,
 ): void {
+  const component = (visit: (file: string, relative: string) => void) => (file: string, relative: string) => {
+    try {
+      visit(file, relative)
+    } catch (error) {
+      // Conversion errors describe one declaration. Publication/storage errors
+      // still fail atomically; they are not evidence of a bad user component.
+      if ((error as NodeJS.ErrnoException).syscall) throw error
+      fs.rmSync(file, { force: true })
+      reject(file, error)
+    }
+  }
   // agy 1.5.21's embedded migration guide: commands become invocable skills;
   // skills require name + description, agents subagent/mainAgent, rules trigger.
-  walk(path.join(root, 'skills'), (file, relative) => {
-    const flat = !relative.includes('/') && /\.md$/i.test(relative)
-    if (!flat && !/\/skill\.md$/i.test(relative)) return
-    const { meta, body } = markdown(fs.readFileSync(file, 'utf8'), file)
-    const name = flat ? nameOf(relative) : path.basename(path.dirname(file))
-    const target = flat ? path.join(root, 'skills', name, 'SKILL.md') : path.join(path.dirname(file), 'SKILL.md')
-    if (flat && fs.existsSync(target)) throw new Error(`Duplicate Antigravity skill: ${name}`)
-    if (target !== file) fs.rmSync(file)
-    write(
-      target,
-      {
-        ...meta,
-        name,
-        description: description(meta, body, name),
-        ...(meta['user-invocable'] === false ? { 'disable-slash-command': true } : {}),
-      },
-      body,
-    )
-  })
-  walk(commands, (file, relative) => {
-    if (!relative.endsWith('.md')) return
-    const { meta, body } = markdown(fs.readFileSync(file, 'utf8'), file)
-    const name = nameOf(relative)
-    const target = path.join(root, 'skills', name, 'SKILL.md')
-    if (fs.existsSync(target)) throw new Error(`Command and skill share the Antigravity name: ${name}`)
-    write(
-      target,
-      { name, description: description(meta, body, name) },
-      `Apply this command to the user's arguments. Resolve $ARGUMENTS and {{args}} as the complete argument string, and $1, $2, etc. as positional arguments.\n\n${body}`,
-    )
-  })
-  walk(path.join(root, 'agents'), (file, relative) => {
-    const source = fs.readFileSync(file, 'utf8')
-    convertAgent(file, relative, source, availableTools, endpoint)
-    agents.push({ file, relative, source })
-  })
+  walk(
+    path.join(root, 'skills'),
+    component((file, relative) => {
+      const flat = !relative.includes('/') && /\.md$/i.test(relative)
+      if (!flat && !/\/skill\.md$/i.test(relative)) return
+      const { meta, body } = markdown(fs.readFileSync(file, 'utf8'), file)
+      const name = flat ? nameOf(relative) : path.basename(path.dirname(file))
+      const target = flat ? path.join(root, 'skills', name, 'SKILL.md') : path.join(path.dirname(file), 'SKILL.md')
+      if (flat && fs.existsSync(target)) throw new Error(`Duplicate Antigravity skill: ${name}`)
+      if (target !== file) fs.rmSync(file)
+      write(
+        target,
+        {
+          ...meta,
+          name,
+          description: description(meta, body, name),
+          ...(meta['user-invocable'] === false ? { 'disable-slash-command': true } : {}),
+        },
+        body,
+      )
+    }),
+  )
+  walk(
+    commands,
+    component((file, relative) => {
+      if (!relative.endsWith('.md')) return
+      const { meta, body } = markdown(fs.readFileSync(file, 'utf8'), file)
+      const name = nameOf(relative)
+      const target = path.join(root, 'skills', name, 'SKILL.md')
+      if (fs.existsSync(target)) throw new Error(`Command and skill share the Antigravity name: ${name}`)
+      write(
+        target,
+        { name, description: description(meta, body, name) },
+        `Apply this command to the user's arguments. Resolve $ARGUMENTS and {{args}} as the complete argument string, and $1, $2, etc. as positional arguments.\n\n${body}`,
+      )
+    }),
+  )
+  walk(
+    path.join(root, 'agents'),
+    component((file, relative) => {
+      const source = fs.readFileSync(file, 'utf8')
+      convertAgent(file, relative, source, availableTools, endpoint)
+      agents.push({ file, relative, source })
+    }),
+  )
   const conditionalRules: { patterns: string[]; body: string }[] = []
-  walk(path.join(root, 'rules'), (file) => {
-    if (!file.endsWith('.md')) return
-    const { meta, body } = markdown(fs.readFileSync(file, 'utf8'), file)
-    const paths = typeof meta.paths === 'string' ? [meta.paths] : Array.isArray(meta.paths) ? meta.paths : []
-    const patterns = paths
-      .filter((item): item is string => typeof item === 'string')
-      .flatMap((pattern) => expandBraces(pattern))
-      .map((item) => {
-        const normalized = item.replaceAll('\\', '/')
-        if (normalized.startsWith('/') || /^[a-z]:\//i.test(normalized)) return normalized
-        return `${cwd.replaceAll('\\', '/').replace(/\/$/, '')}/${normalized}`
-      })
-    const native = patterns.length ? { trigger: 'glob', globs: patterns.join(',') } : { trigger: 'always_on' }
-    if (Buffer.byteLength(body, 'utf8') > 24_000)
-      throw new Error('Antigravity rules are limited to 24000 bytes per file; split the rule')
-    write(file, native, body)
-    if (patterns.length) conditionalRules.push({ patterns, body })
-  })
+  walk(
+    path.join(root, 'rules'),
+    component((file) => {
+      if (!file.endsWith('.md')) return
+      const { meta, body } = markdown(fs.readFileSync(file, 'utf8'), file)
+      const paths = typeof meta.paths === 'string' ? [meta.paths] : Array.isArray(meta.paths) ? meta.paths : []
+      const patterns = paths
+        .filter((item): item is string => typeof item === 'string')
+        .flatMap((pattern) => expandBraces(pattern))
+        .map((item) => {
+          const normalized = item.replaceAll('\\', '/')
+          if (normalized.startsWith('/') || /^[a-z]:\//i.test(normalized)) return normalized
+          return `${cwd.replaceAll('\\', '/').replace(/\/$/, '')}/${normalized}`
+        })
+      const native = patterns.length ? { trigger: 'glob', globs: patterns.join(',') } : { trigger: 'always_on' }
+      if (Buffer.byteLength(body, 'utf8') > 24_000)
+        throw new Error('Antigravity rules are limited to 24000 bytes per file; split the rule')
+      write(file, native, body)
+      if (patterns.length) conditionalRules.push({ patterns, body })
+    }),
+  )
   fs.writeFileSync(path.join(root, 'bridge-conditional-rules.json'), JSON.stringify(conditionalRules))
 }
 
@@ -271,33 +315,65 @@ function prepareGenerationFiles(session: PtySession, roots?: UserConfigRoots) {
     const workspace = path.join(stage, 'workspace')
     fs.mkdirSync(workspace)
     for (const component of ['skills', 'agents', 'commands', 'rules'])
-      snapshot.overlay(path.join(workspace, component), component)
-    convert(workspace, path.join(workspace, 'commands'), availableTools, session.mcpEndpoint, cwd, agents)
+      snapshot.overlay(path.join(workspace, component), component, (source, error) => {
+        if (session.id) queueConfigurationNotice(session, source, error)
+      })
+    const workspaceSource = (file: string) => {
+      const relative = path.relative(workspace, file)
+      const project = snapshot.project && path.join(snapshot.project, relative)
+      return project && fs.existsSync(project) ? project : path.join(snapshot.user, relative)
+    }
+    const reject = (file: string, error: unknown) => {
+      if (session.id) queueConfigurationNotice(session, workspaceSource(file), error)
+    }
+    convert(workspace, path.join(workspace, 'commands'), availableTools, session.mcpEndpoint, cwd, agents, reject)
     const plugins = snapshot.pluginRoot
     const pluginStage = path.join(workspace, 'plugins')
     if (fs.existsSync(plugins)) {
       for (const entry of fs.readdirSync(plugins, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue
         const source = path.join(plugins, entry.name)
-        const manifest: unknown = JSON.parse(fs.readFileSync(path.join(source, '.claude-plugin/plugin.json'), 'utf8'))
-        if (!record(manifest)) throw new Error('Invalid synced plugin manifest')
-        // agy namespaces slash commands by directory basename, not manifest.name.
-        if (typeof manifest.name !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/i.test(manifest.name))
-          throw new Error('Invalid Antigravity plugin name')
-        const target = path.join(pluginStage, manifest.name)
-        if (fs.existsSync(target)) throw new Error(`Duplicate Antigravity plugin name: ${manifest.name}`)
+        const manifestFile = path.join(source, '.claude-plugin/plugin.json')
+        let manifest: unknown
+        try {
+          manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'))
+          if (!record(manifest)) throw new Error('Invalid synced plugin manifest')
+          // agy namespaces slash commands by directory basename, not manifest.name.
+          if (typeof manifest.name !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/i.test(manifest.name))
+            throw new Error('Invalid Antigravity plugin name')
+          const target = path.join(pluginStage, manifest.name)
+          if (fs.existsSync(target)) throw new Error(`Duplicate Antigravity plugin name: ${manifest.name}`)
+        } catch (error) {
+          if (session.id) queueConfigurationNotice(session, manifestFile, error)
+          continue
+        }
+        // Validated above, before creating any part of this plugin generation.
+        const plugin = manifest as Metadata & { name: string }
+        const target = path.join(pluginStage, plugin.name)
         fs.mkdirSync(target, { recursive: true })
         fs.writeFileSync(
           path.join(target, 'plugin.json'),
           JSON.stringify({
-            name: manifest.name,
-            version: manifest.version || '0.0.0',
-            description: manifest.description,
+            name: plugin.name,
+            version: plugin.version || '0.0.0',
+            description: plugin.description,
           }),
         )
         for (const component of ['skills', 'agents', 'commands', 'rules'])
-          replaceSkillsOverlay(path.join(target, component), path.join(source, component))
-        convert(target, path.join(target, 'commands'), availableTools, session.mcpEndpoint, cwd, agents)
+          replaceSkillsOverlay(path.join(target, component), path.join(source, component), undefined, (file, error) => {
+            if (session.id) queueConfigurationNotice(session, file, error)
+          })
+        convert(
+          target,
+          path.join(target, 'commands'),
+          availableTools,
+          session.mcpEndpoint,
+          cwd,
+          agents,
+          (file, error) => {
+            if (session.id) queueConfigurationNotice(session, path.join(source, path.relative(target, file)), error)
+          },
+        )
       }
     }
     fs.writeFileSync(

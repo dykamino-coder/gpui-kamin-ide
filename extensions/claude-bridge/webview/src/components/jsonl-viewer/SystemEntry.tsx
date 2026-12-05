@@ -8,6 +8,7 @@ import { engineCatalogs, engineInfo } from '../../signals/agent'
 import { entryOf, modelOption, modelsOf } from '../../lib/model-options'
 import { engineName } from '../../lib/engine-icon'
 import { EngineIcon } from '../common/EngineIcon'
+import { HookSummary } from './HookSummary'
 
 function formatNumber(n: number | undefined): string {
   if (n === undefined || n === null) return '—'
@@ -166,6 +167,7 @@ export function SystemEntry({ entry }: { entry: JsonlEntryData }): JSX.Element |
   if (entry.subtype === 'api_error') return <ApiErrorBlock entry={entry} />
   if (entry.subtype === 'away_summary') return <AwaySummaryBlock entry={entry} />
   if (entry.subtype === 'model_fallback') return <ModelFallbackBlock entry={entry} />
+  if (entry.subtype === 'hook_summary') return <HookSummary entry={entry} />
   // turn_duration / other meta subtypes are CLI timing bookkeeping — hide.
   if (entry.subtype === 'turn_duration') return null
   // CLI ≥2.1.219: init-событие несёт mcp_server_errors — MCP из конфига,
@@ -175,7 +177,7 @@ export function SystemEntry({ entry }: { entry: JsonlEntryData }): JSX.Element |
     const errs = (entry as { mcp_server_errors?: { name?: string; error?: string }[] }).mcp_server_errors
     if (!errs || errs.length === 0) return null
     return (
-      <div class="jsonl-entry" style="margin:6px 0;padding:8px 12px;border-left:2px solid var(--accent-red);background:color-mix(in srgb, var(--accent-red) 8%, transparent);border-radius:6px;font-size:12px">
+      <div class="jsonl-entry" style="margin:6px 0;padding:8px 12px;border:1px solid var(--tint-red-border);background:color-mix(in srgb, var(--accent-red) 8%, transparent);border-radius:6px;font-size:12px">
         <div style="color:var(--accent-red);font-weight:600;margin-bottom:4px">MCP серверы не поднялись</div>
         {errs.map((e, i) => (
           <div key={i} style="color:var(--text-secondary)">

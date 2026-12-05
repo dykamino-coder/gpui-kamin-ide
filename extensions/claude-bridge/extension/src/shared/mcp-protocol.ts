@@ -205,6 +205,7 @@ export type ServerMessage =
     }
   | {
       type: 'session:created'
+      sessionEndProtocol?: 1
       codexCollaboration?: import('./types').TabInfo['codexCollaboration']
       mcpTaskOwner?: string
       resumeNotFound?: boolean
@@ -224,12 +225,17 @@ export type ServerMessage =
       sessionId?: string
     } & import('./types').CodexAccountInfo)
   | { type: 'session:output'; data: string }
+  | { type: 'session:closing'; sessionId: string }
+  | { type: 'session:closed'; sessionId: string; outcome: 'success' | 'error' | 'unacknowledged' }
   | { type: 'session:exit'; code: number; sessionId: string }
   | {
       type: 'session:error'
       error: string
       fatal?: boolean
       configurationRejected?: boolean
+      /** The server stops the session and relays its SessionEnd on this
+       *  socket first; session:closed ends it (sessionEndProtocol 1). */
+      awaitClosed?: true
     }
   | {
       type: 'mcp:call'

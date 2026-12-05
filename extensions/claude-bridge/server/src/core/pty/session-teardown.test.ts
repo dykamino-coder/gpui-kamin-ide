@@ -85,11 +85,13 @@ describe('session teardown window', () => {
     expect(destroyed).toEqual([])
   })
 
-  it('closes the window on the first SessionEnd and ignores a duplicate callback', () => {
+  it('waits for CLI exit after a SessionEnd callback and ignores a duplicate callback', () => {
     fakeSession('teardown-once')
     destroySession('teardown-once')
 
     finalizeSessionTeardown('teardown-once', 'session-end', -1)
+    expect(sessions.has('teardown-once')).toBe(true)
+    finalizeSessionTeardown('teardown-once', 'pty-exit', 0)
     expect(sessions.has('teardown-once')).toBe(false)
     expect(listSession('teardown-once')).toHaveLength(0)
     expect(destroyed).toEqual(['teardown-once'])
@@ -126,7 +128,7 @@ describe('session teardown window', () => {
   it('never lets a predecessor timer tear down a reused session id', () => {
     fakeSession('reused-id')
     destroySession('reused-id')
-    finalizeSessionTeardown('reused-id', 'session-end', -1)
+    finalizeSessionTeardown('reused-id', 'pty-exit', 0)
     destroyed.length = 0
 
     // Same id, new session instance — the old teardown timer is still armed.
@@ -150,7 +152,7 @@ describe('session teardown window', () => {
     expect(isSessionTearingDown('detach-grace')).toBe(true)
     expect(listSession('detach-grace')).toHaveLength(1)
 
-    finalizeSessionTeardown('detach-grace', 'session-end', -1)
+    finalizeSessionTeardown('detach-grace', 'pty-exit', 0)
     expect(sessions.has('detach-grace')).toBe(false)
     expect(destroyed).toEqual(['detach-grace'])
   })

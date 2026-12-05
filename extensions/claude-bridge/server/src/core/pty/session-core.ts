@@ -84,8 +84,21 @@ import { conversationIdentityStamp } from './session-conversation-identity'
 import { forgetSwitchTurn, settleSwitchTurn } from './switch-turn'
 import { UnifiedLog } from '../conversation/unified-log'
 import { holdSessionPublication } from './session-publication'
-import { clearHookNotices, flushHookNotices } from '../hooks/hook-notices'
-import { startBridgeSessionEnd } from '../hooks/session-end'
+import {
+  abandonHookSummary,
+  clearHookNotices,
+  flushHookNotices,
+  holdHookSummary,
+  releaseHookSummary,
+} from '../hooks/hook-notices'
+import {
+  startBridgeSessionEnd,
+  sessionClosing,
+  completeSessionEnd,
+  rememberSessionHooks,
+  keepSessionHooks,
+  forgetSessionHooks,
+} from '../hooks/session-end'
 
 // Re-export the per-session MCP-call helpers so callers that historically
 // imported them from session-core/session-manager keep working.
@@ -585,14 +598,15 @@ export function destroySession(sessionId: string, reason: DestroyReason = 'unspe
   }
   // The CLI fires SessionEnd on its way out, so the hook registry and the
   // session lookup have to survive the kill: clearing them here is what made
-  // that relay call answer `Unknown session`. Instead open a bounded teardown
-  // window — normal MCP and hook traffic is already refused (see
+  // that relay call answer `Unknown session`. Keep the instance until its
+  // delivery settles — normal MCP and hook traffic is already refused (see
   // isSessionTearingDown), only the exiting session's own SessionEnd still
   // resolves, and every path funnels into the single idempotent finalizer.
   session.state = 'exiting'
   session.outputDebounce?.dispose()
   session.teardown = { startedAt: Date.now(), timer: null, finalized: false }
-  startBridgeSessionEnd(session, reason)
+  sessionClosing(session, reason)
+  sendToClient(session.ws, { type: 'session:closing', sessionId })
   session.jsonlWatcher?.stop()
   // The exiting CLI must not keep a server→client MCP stream (or a pending
   // tools/list_changed) alive past its session.
@@ -633,15 +647,10 @@ export function destroySession(sessionId: string, reason: DestroyReason = 'unspe
         })
     }, KILL_ESCALATE_MS + 2000)
   }
-  // Backstop: a CLI that never fires SessionEnd (no hook, or it died first)
-  // must not leave the registration alive.
+  // Bound stopping the CLI, not delivery of SessionEnd. Once stopped, the
+  // finalizer waits for the executor's actual receipt/deadline.
   session.teardown.timer = setTimeout(() => finalizeTeardownFor(session, 'timeout', -1), TEARDOWN_GRACE_MS)
 }
-
-/** A closed stand-in for the client socket of a hibernating session: late
- *  sends from the exiting CLI (activity, receipts, MCP rejections) carry the
- *  old session id and must not reach the chat that is about to be woken. */
-const HIBERNATED_WS = { readyState: 3, bufferedAmount: 0, send() {}, close() {}, terminate() {} } as unknown as WS
 
 /**
  * Stop an idle session's CLI on purpose. The teardown is the ordinary one
@@ -652,18 +661,10 @@ const HIBERNATED_WS = { readyState: 3, bufferedAmount: 0, send() {}, close() {},
  */
 export function hibernateSession(sessionId: string): Promise<void> {
   const session = sessions.get(sessionId)
-  if (!session || session.teardown) return Promise.resolve()
+  if (!session) return Promise.resolve()
+  if (session.teardown) return sessionClosing(session).done.then(() => {})
   session.hibernating = true
-  startBridgeSessionEnd(session, 'hibernate')
-  session.ws = HIBERNATED_WS
-  const done = new Promise<void>((resolve) => {
-    const off = eventBus.on('session:destroyed', (event) => {
-      const data = (event?.data ?? event) as { sessionId?: string }
-      if (data?.sessionId !== sessionId) return
-      off()
-      resolve()
-    })
-  })
+  const done = sessionClosing(session).done.then(() => {})
   destroySession(sessionId, 'hibernate')
   return done
 }
@@ -688,7 +689,7 @@ export function finalizeSessionTeardown(
   // fires SessionEnd while it keeps running (`/clear`, in-session `/resume`);
   // finalizing on that rejected the live CLI's in-flight tools with
   // `Session destroyed` and unregistered its MCP endpoint (INC-2026-0093).
-  if (reason !== 'pty-exit' && !session.teardown) return
+  if (reason === 'session-end' || (reason !== 'pty-exit' && !session.teardown)) return
   finalizeTeardownFor(session, reason, exitCode)
 }
 
@@ -705,6 +706,7 @@ function finalizeTeardownFor(
   if (sessions.get(sessionId) !== session) return
   if (finalizingHooks.has(session)) return
   finalizingHooks.add(session)
+  sessionClosing(session)
   const teardown = session.teardown
   if (teardown) {
     if (teardown.finalized) return
@@ -730,6 +732,17 @@ function finalizeTeardownFor(
     void archiveTranscriptForSession(session.settingsDir, session.cliConversationId)
   }
   const complete = () => {
+    // Recording the outcome may fail (a full disk): the release below must not.
+    let outcome: ReturnType<typeof completeSessionEnd> = 'error'
+    try {
+      flushHookNotices(session)
+      outcome = completeSessionEnd(session)
+    } catch (error) {
+      console.warn('Could not record the SessionEnd outcome', sessionId, error)
+    }
+    sendToClient(session.ws, { type: 'session:closed', sessionId, outcome })
+    if (!session.hibernating && !session.isRestarting)
+      sendToClient(session.ws, { type: 'session:exit', sessionId, code: exitCode })
     if (sessions.get(sessionId) !== session) return
     cancelSessionLocalExecs(sessionId)
     clearHookSession(sessionId)
@@ -783,6 +796,7 @@ export async function restartWithSettings(
   }
   session.isRestarting = true
   destroySession(sessionId, settings.model !== session.model ? 'model_restart' : 'effort_restart')
+  await sessionClosing(session).done
   return createSession(ws, userName, tokenId, {
     ...engineSwitchLaunchContext(session.launchConfig),
     engine: session.engine,
@@ -870,7 +884,9 @@ async function restartResumed(
   // Kill current PTY and WAIT for it to exit — spawning the new --resume CLI
   // while the old one is still flushing used to interleave two writers on
   // the same conversation JSONL (chain forks / torn lines).
+  sessionClosing(session, 'restart')
   await killPtyAndWait(session)
+  finishRetiredSessionHooks(session, 'restart')
   // The CLI flushed its transcript on the way out: copy the rest (conversations).
   session.segmentPump?.stop()
 
@@ -930,14 +946,41 @@ export interface EngineSwitchResult {
  *  through the pump's last copy (the log skips entries it already has). */
 async function retireSwitchedSession(old: PtySession): Promise<void> {
   const t0 = performance.now()
+  retiring.add(old)
   try {
+    sessionClosing(old, 'engine_switch')
     await killPtyAndWait(old)
+    finishRetiredSessionHooks(old, 'engine_switch')
+  } catch (error) {
+    settleSwitchNotices(old)
+    throw error
   } finally {
     old.segmentPump?.stop()
     if (old.conversation) void archiveConversation(old.conversation).catch(() => {})
     else if (old.cliConversationId) void archiveTranscriptForSession(old.settingsDir, old.cliConversationId)
     debugLog('Switched-away engine stopped', { sessionId: old.id, ms: Math.round(performance.now() - t0) })
   }
+}
+
+/** The retiring instance owns its receipt. Starting its replacement must not
+ * wait for user code; keep the old relay registration alive until settlement. */
+function finishRetiredSessionHooks(session: PtySession, reason: string): void {
+  const finish = (): void => {
+    completeSessionEnd(session)
+    forgetSessionHooks(session)
+    // One summary for the switch: the joining engine's set and the leaving
+    // engine's SessionEnd outcome, after the switch marker.
+    settleSwitchNotices(session)
+    // A replacement registered under the same ID owns that registry now.
+    const current = sessions.get(session.id)
+    if (current && current !== session) return
+    cancelSessionLocalExecs(session.id)
+    clearHookSession(session.id)
+    clearHookNotices(session.id)
+  }
+  const delivery = startBridgeSessionEnd(session, reason)
+  if (delivery) void delivery.then(finish, finish)
+  else finish()
 }
 
 /** The chat's effort as the joining engine takes it (its driver's scale);
@@ -996,6 +1039,10 @@ export async function switchSessionEngine(
   // segment: the background sync stays off this conversation meanwhile.
   const releaseSync = known ? holdConversationSync({ id: known.id, dir: known.dir }) : () => {}
   let stagedDir: string | undefined
+  // The leaving instance's declarations, before the joining engine registers
+  // under the same ID; the switch's hook summary waits for its SessionEnd.
+  rememberSessionHooks(old)
+  holdHookSummary(sessionId)
   try {
     old.segmentPump?.flush()
     const nativeId = known ? activeSegment(known).nativeId : old.cliConversationId
@@ -1037,6 +1084,25 @@ export async function switchSessionEngine(
   } finally {
     if (stagedDir) fs.rmSync(stagedDir, { recursive: true, force: true })
     releaseSync()
+    if (!retiring.has(old)) {
+      // Abandoned before the leaving engine stopped: it keeps the chat, and
+      // the failed target's declarations are not reported.
+      keepSessionHooks(old)
+      abandonHookSummary(old.id)
+    }
+  }
+}
+
+/** Instances an engine switch is stopping; they release the held summary. */
+const retiring = new WeakSet<PtySession>()
+
+function settleSwitchNotices(old: PtySession): void {
+  releaseHookSummary(old.id)
+  const current = sessions.get(old.id) ?? old
+  try {
+    flushHookNotices(current)
+  } catch (error) {
+    warnLog('Engine switch: hook summary could not be delivered', { sessionId: old.id, error: String(error) })
   }
 }
 

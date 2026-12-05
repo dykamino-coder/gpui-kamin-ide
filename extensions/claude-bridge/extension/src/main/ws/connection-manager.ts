@@ -53,7 +53,7 @@ import {
   tabWorkingDirectory,
   type McpCallCtx,
 } from './mcp-call-pipeline'
-import { lingerForSessionEnd } from './session-end-linger'
+import { waitForSessionClosed } from './session-close'
 
 import type { TabInfo, WorkspacePermissionMode } from '../../shared/types'
 export type PermissionMode = WorkspacePermissionMode
@@ -318,6 +318,7 @@ export class ConnectionManager {
   private readonly recentMcpCalls = new Map<string, number>()
   private mcpSessionId: string | null = null
   private mcpTaskOwner: string | undefined
+  private sessionEndProtocol = false
   private readonly commands: ClientCommands
   private readonly mcpResults = new McpResultOutbox((frame) => {
     if (this.ws?.readyState !== WebSocket.OPEN || this.ws.bufferedAmount + Buffer.byteLength(frame) > 4 * 1024 * 1024)
@@ -724,6 +725,7 @@ export class ConnectionManager {
       // pending stability reset fire and restart the blink at the base delay).
       this.clearStabilityTimer()
       this.ws = null
+      if (this.handoffWait) { this.handoffWait.finish(); return }
       if (!this.intentionalDisconnect) {
         const reasonStr = reason?.toString() || ''
         this.setState({
@@ -1160,19 +1162,16 @@ export class ConnectionManager {
     if (this.handoffWait) return
     this.intentionalDisconnect = true
     this.cancelReconnect()
-    this.stopHeartbeat()
     if (this.ws?.readyState !== WebSocket.OPEN) {
       this.submissions.end([], false)
       this.disconnect({ endSession: true })
       return
     }
-    const timer = setTimeout(() => finish(), 2000)
     const finish = (transferable?: string[]) => {
       if (!this.handoffWait) return
-      clearTimeout(timer)
       this.handoffWait = undefined
       this.submissions.end(transferable ?? [], transferable !== undefined)
-      // A handoff already ended the session with its own reply: no window.
+      // The server acknowledged the session's closing phase.
       this.disconnect({ endSession: true, linger: false })
       const reconnect = this.reconnectAfterHandoff
       this.reconnectAfterHandoff = false
@@ -1188,6 +1187,7 @@ export class ConnectionManager {
 
   disconnect(opts: { endSession?: boolean; linger?: boolean } = {}): void {
     const terminal = opts.endSession || this.disposed
+    let waitingForClose = false
     this.intentionalDisconnect = true
     this.cancelReconnect()
     this.stopHeartbeat()
@@ -1201,11 +1201,17 @@ export class ConnectionManager {
       } catch {
         sent = false
       }
-      // The CLI fires SessionEnd while it exits and the server relays the
-      // local hooks to this socket: keep it for that window (BR-18A).
-      if (sent && opts.linger !== false) {
+      // Continue the relay until the server acknowledges all SessionEnd work.
+      if (sent && this.sessionEndProtocol && opts.linger !== false) {
         const ctx = this.mcpCallCtx()
-        lingerForSessionEnd(this.ws, (msg, send) => runHookExecute({ ...ctx, send }, msg))
+        const mirror = this.mirror
+        const mirrorHead = this.mirrorHead
+        waitingForClose = true
+        waitForSessionClosed(this.ws, (msg, send) => runHookExecute({ ...ctx, send }, msg),
+          (msg) => {
+            const entry = msg as { type?: string; entries?: { _pos?: number; uuid?: string }[] }
+            if (entry.type === 'jsonl:entries' && entry.entries && mirrorHead) void mirror?.append(entry.entries, mirrorHead)
+          }, () => { if (terminal) void mirror?.close() })
         this.ws = null
       }
     }
@@ -1234,7 +1240,7 @@ export class ConnectionManager {
     // close / free-from-memory) — a transient disconnect keeps it so the reopened
     // socket keeps appending. Without this, its file descriptor leaked for every
     // opened-then-closed tab over a long app session.
-    if (terminal) void this.mirror?.close()
+    if (terminal && !waitingForClose) void this.mirror?.close()
     // Висящий idle-debounce умирает вместе с сессией: иначе тост «Session
     // finished» стрелял для уже закрытого таба (аудит #70 C14).
     if (terminal) this.idleTracker.dispose()
@@ -2030,6 +2036,11 @@ export class ConnectionManager {
       if (msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(msg.transferable)
       return
     }
+    if (msg.type === 'session:closed') {
+      if (!msg.sessionId || msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish()
+      return
+    }
+    if (msg.type === 'session:closing') return
     if (msg.type === 'session:submission') {
       if (!msg.actionRejected) this.submissions.receive(msg)
       msg = { ...msg, retryable: false }
@@ -2064,6 +2075,7 @@ export class ConnectionManager {
       if (msg.revision !== current.revision || msg.conversationId !== this.conversationId) return
     }
 
+    if (msg.type === 'session:created') this.sessionEndProtocol = msg.sessionEndProtocol === 1
     if (msg.type === 'session:created' || msg.type === 'session:restarted') this.mcpTaskOwner = msg.mcpTaskOwner
     if (msg.type === 'commands:request') {
       this.send({
@@ -2176,7 +2188,7 @@ export class ConnectionManager {
       tabId: this.tabId,
       batcher: this.batcher,
       setState: (s) => this.setState(s),
-      terminateSessionWithError: (error) => this.terminateSessionWithError(error),
+      terminateSessionWithError: (error, awaitClosed) => this.terminateSessionWithError(error, awaitClosed),
       rejectConfiguration: (error) => {
         this.clearEstablishTimer()
         this.cancelReconnect()
@@ -2570,8 +2582,18 @@ export class ConnectionManager {
   /** `session:error` is a fatal lifecycle/protocol failure. Close our socket as
    * a safeguard even when connected to an older server that only sent the
    * frame but forgot to close; the normal close path schedules reattach. */
-  private terminateSessionWithError(error: string): void {
+  private terminateSessionWithError(error: string, awaitClosed = false): void {
     this.setState({ ...this.state, status: 'error', error })
+    // The server stops the CLI after this error and still relays its SessionEnd
+    // here; it ends with session:closed. Only a server that announced the
+    // protocol promises that message; any other keeps the immediate close.
+    if (awaitClosed && this.sessionEndProtocol && this.ws?.readyState === WebSocket.OPEN) {
+      const ctx = this.mcpCallCtx()
+      waitForSessionClosed(this.ws, (msg, send) => runHookExecute({ ...ctx, send }, msg), () => {},
+        () => this.scheduleReconnect())
+      this.ws = null
+      return
+    }
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       this.ws.close(1011, 'Session error')
       return
