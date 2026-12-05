@@ -236,19 +236,14 @@ describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
         const delivered = h.received.slice(before).filter((id) => turns.has(id))
         expect(delivered).toContain(uuid)
         expect(new Set(delivered).size).toBe(delivered.length)
-        if (!smaller) {
-          expect(delivered).toEqual([uuid])
-          expect(delivered.reduce((n, id) => n + Buffer.byteLength(String(turns.get(id)!.message!.content)), 0)).toBe(
-            2_000,
-          )
-        }
+        expect(delivered).toEqual([uuid])
+        expect(delivered.reduce((n, id) => n + Buffer.byteLength(String(turns.get(id)!.message!.content)), 0)).toBe(
+          2_000,
+        )
         expect(log.filter((i) => i.entry.uuid === uuid)).toHaveLength(1)
       }
     }
-    if (smaller) {
-      expect(current.cliConversationId).not.toBe(originalTarget)
-      expect(h.boundaries.at(-1)).toContain('earlier messages')
-    } else expect(current.cliConversationId).toBe(originalTarget)
+    expect(current.cliConversationId).toBe(originalTarget)
   })
   it.each([0.5, 1, 3])(
     'accepts %s× capacity without a source model turn, with the same visible boundary',

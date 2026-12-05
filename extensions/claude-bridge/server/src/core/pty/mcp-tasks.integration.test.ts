@@ -320,42 +320,46 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
   it.each([false, true])(
     'bounds a legacy delivered task after restart even if stop was requested=%s',
     async (stopped) => {
-      const now = Date.now()
-      const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
-      try {
-        Object.assign(session.ws, { readyState: 0 })
-        const id = await create()
-        const owner = session.mcpEndpoint!.id
-        await tasks.mcpTasks.offerLegacy(owner, id, () => true)
-        await tasks.mcpTasks.update(owner, id, (task) => {
-          task.executionDeadlineMs = now + 1
-          task.cancelRequested = stopped
-        })
-        // Persisted image is exactly the crash window before the legacy ws.send.
-        const recovered = new McpTaskStore(path.join(mock.home, '.claude', 'bridge-mcp', 'tasks'))
-        expect(await recovered.get(owner, id)).toMatchObject({ delivered: true, status: 'working' })
-        clock.mockReturnValue(now + 2)
-        ready()
-        await vi.waitFor(
-          async () =>
-            expect(await tasks.mcpTasks.get(owner, id)).toMatchObject({
-              status: 'indeterminate',
-              cancelRequested: true,
-            }),
-          { timeout: 3000 },
-        )
-        expect(
-          await tasks.settleMcpTask(session, {
-            type: 'mcp:response',
-            requestId: id,
-            taskOwner: owner,
-            result: 'late factual success',
+      Object.assign(session.ws, { readyState: 0 })
+      const id = await create()
+      const owner = session.mcpEndpoint!.id
+      await tasks.mcpTasks.offerLegacy(owner, id, () => true)
+      await tasks.mcpTasks.update(owner, id, (task) => {
+        task.executionDeadlineMs = Date.now() + 60_000
+        task.cancelRequested = stopped
+      })
+      // Persisted image is exactly the crash window before the legacy ws.send.
+      // Restart from a snapshot: two live stores must not maintain one directory.
+      const snapshot = path.join(mock.home, `legacy-restart-${id}`)
+      await fs.mkdir(snapshot)
+      await fs.copyFile(
+        path.join(mock.home, '.claude', 'bridge-mcp', 'tasks', `${id}.json`),
+        path.join(snapshot, `${id}.json`),
+      )
+      const recovered = new McpTaskStore(snapshot)
+      expect(await recovered.get(owner, id)).toMatchObject({ delivered: true, status: 'working' })
+      await tasks.mcpTasks.update(owner, id, (task) => {
+        // A valid expired deadline cannot precede the persisted creation time.
+        task.executionDeadlineMs = Date.parse(task.createdAt)
+      })
+      ready()
+      await vi.waitFor(
+        async () =>
+          expect(await tasks.mcpTasks.get(owner, id)).toMatchObject({
+            status: 'indeterminate',
+            cancelRequested: true,
           }),
-        ).toBe(true)
-        expect(await tasks.mcpTasks.get(owner, id)).toMatchObject({ status: 'completed' })
-      } finally {
-        clock.mockRestore()
-      }
+        { timeout: 3000 },
+      )
+      expect(
+        await tasks.settleMcpTask(session, {
+          type: 'mcp:response',
+          requestId: id,
+          taskOwner: owner,
+          result: 'late factual success',
+        }),
+      ).toBe(true)
+      expect(await tasks.mcpTasks.get(owner, id)).toMatchObject({ status: 'completed' })
     },
   )
 

@@ -326,7 +326,17 @@ describe('project session tools for Claude and ChatGPT chats', () => {
       return { content: [{ type: 'image', mimeType: 'image/png', data: pixels.toString('base64') }] }
     }
     try {
-      await say(client, `Remember this attachment\n${file}`, 'switch-attachment')
+      const submitted = client.frames.length
+      client.send({
+        type: 'session:submitText',
+        data: `Remember this attachment\n${file}`,
+        submissionId: 'switch-attachment',
+        submissionContext: {
+          owner: { scope: 'chat', tabId: 'switch-attachment', generation: 0 },
+          attachments: [{ id: 'image', path: file, ownership: 'managed' }],
+        },
+      })
+      await client.next((f) => f.type === 'session:submission' && f.id === 'switch-attachment', 10_000, submitted)
       await client.entry((e) => e.type === 'assistant' && text(e).startsWith('echo: Remember this attachment'))
       const from = client.frames.length
       client.send({ type: 'session:switch-engine', engine: 'claude', model: 'sonnet' })

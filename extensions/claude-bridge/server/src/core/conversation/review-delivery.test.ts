@@ -7,7 +7,7 @@ import type { AgentEngineId } from '../../shared/agent-events'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import { prepareSegmentDelivery, seedNative, syncNative } from './continuation'
 import type { ConversationSegment } from './manifest'
-import { MediaUnavailable, nativeMedia } from './media'
+import { nativeMedia } from './media'
 import { portableTurns } from './portable-turns'
 import type { LogItem } from './unified-log'
 import { withContextBlock, withoutContextBlocks } from '../engine/handoff'
@@ -199,43 +199,47 @@ it.each(engines)(
   },
 )
 
-it.each(engines)('does not acknowledge unavailable media, then retries with pixels: %s', async (engine) => {
-  const dir = temp()
-  const file = path.join(dir, 'image.png')
-  const entries = [item('pixels', [{ type: 'image', source: { type: 'url', url: file } }], 0)]
-  const context = { conversationId: 'c', log: path.join(dir, 'log.jsonl') }
-  const write = async () => {
-    await nativeMedia(entries, context.log)
-    return { kind: 'delivered' as const }
-  }
-  const target = { engine, nativeId: 'target', settingsDir: dir, model: null }
-  await expect(syncNative({ sync: write }, target, entries, context)).rejects.toBeInstanceOf(MediaUnavailable)
-  await expect(
-    seedNative(
-      {
-        seed: async () => {
-          await write()
-          return { kind: 'seeded', nativeId: 'target' }
+it.each(engines)(
+  'marks unavailable media without blocking continuation, then resolves available pixels: %s',
+  async (engine) => {
+    const dir = temp()
+    const file = path.join(dir, 'image.png')
+    const entries = [item('pixels', [{ type: 'image', source: { type: 'url', url: file } }], 0)]
+    const context = { conversationId: 'c', log: path.join(dir, 'log.jsonl') }
+    const write = async () => {
+      await nativeMedia(entries, context.log)
+      return { kind: 'delivered' as const }
+    }
+    const target = { engine, nativeId: 'target', settingsDir: dir, model: null }
+    expect(await syncNative({ sync: write }, target, entries, context)).toEqual({ kind: 'delivered' })
+    expect(JSON.stringify(await nativeMedia(entries, context.log))).toContain('Attachment unavailable:')
+    await expect(
+      seedNative(
+        {
+          seed: async () => {
+            await write()
+            return { kind: 'seeded', nativeId: 'target' }
+          },
         },
-      },
-      target,
-      entries,
-      context,
-    ),
-  ).rejects.toBeInstanceOf(MediaUnavailable)
-  fs.writeFileSync(file, 'original pixels')
-  expect(await syncNative({ sync: write }, target, entries, context)).toEqual({ kind: 'delivered' })
-  expect(JSON.stringify(await nativeMedia(entries, context.log))).toContain(
-    Buffer.from('original pixels').toString('base64'),
-  )
-  const blocked = path.join(dir, 'not-a-directory')
-  fs.writeFileSync(blocked, 'x')
-  const attachment = [
-    item(
-      'file',
-      [{ type: 'attachment', source: { type: 'base64', media_type: 'application/octet-stream', data: 'eA==' } }],
-      0,
-    ),
-  ]
-  await expect(nativeMedia(attachment, context.log, blocked)).rejects.toBeInstanceOf(MediaUnavailable)
-})
+        target,
+        entries,
+        context,
+      ),
+    ).resolves.toEqual({ kind: 'seeded', nativeId: 'target' })
+    fs.writeFileSync(file, 'original pixels')
+    expect(await syncNative({ sync: write }, target, entries, context)).toEqual({ kind: 'delivered' })
+    expect(JSON.stringify(await nativeMedia(entries, context.log))).toContain(
+      Buffer.from('original pixels').toString('base64'),
+    )
+    const blocked = path.join(dir, 'not-a-directory')
+    fs.writeFileSync(blocked, 'x')
+    const attachment = [
+      item(
+        'file',
+        [{ type: 'attachment', source: { type: 'base64', media_type: 'application/octet-stream', data: 'eA==' } }],
+        0,
+      ),
+    ]
+    expect(JSON.stringify(await nativeMedia(attachment, context.log, blocked))).toContain('Attachment unavailable:')
+  },
+)
