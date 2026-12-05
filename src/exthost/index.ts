@@ -196,9 +196,6 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     executeCommand: (id, ...args) => registry.executeCommand(id, ...args),
     listExtensions: () => loader.list(),
     setExtensionEnabled: async (id, enabled) => {
-      // Close the extension's open webview panels first (they aren't in its
-      // subscriptions), then unload/reload it.
-      if (!enabled) webviews.disposeForExtension(id, loader.list().find((extension) => extension.id === id)?.extensionPath, loader.contributedWebviews(id))
       await loader.setExtensionEnabled(id, enabled)
       opts.broadcast("kamin:extensions:changed", { id, enabled })
     },
@@ -208,9 +205,6 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
       return descriptor
     },
     uninstallExtension: (id) => {
-      // Close the extension's open webview panels (not in its subscriptions),
-      // then unload it and hand back its dir for deletion.
-      webviews.disposeForExtension(id, loader.list().find((extension) => extension.id === id)?.extensionPath, loader.contributedWebviews(id))
       const dir = loader.uninstall(id)
       opts.broadcast("kamin:extensions:changed", { id, enabled: false })
       return dir

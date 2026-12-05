@@ -252,7 +252,11 @@ export class ExtensionLoader {
    *  its cached api so a later enable rebuilds fresh. */
   private unloadOne(id: string): void {
     const ext = this.loaded.get(id)
-    if (!ext) return
+    if (!ext) {
+      // Uninstalling a disabled extension must also forget its persisted views.
+      this.opts.webviews.disposeForExtension(id, this.known.get(id)?.path, this.contributedWebviews(id))
+      return
+    }
     try { ext.module?.deactivate?.() } catch (err) { console.warn(`KaminIDE: deactivate threw for ${id}:`, err) }
     for (const s of [...ext.subscriptions, ...ext.contributions]) {
       try { s.dispose() } catch (err) { console.warn(`KaminIDE: dispose threw for ${id}:`, err) }

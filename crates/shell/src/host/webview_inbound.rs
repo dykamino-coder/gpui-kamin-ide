@@ -193,7 +193,3 @@ pub(crate) fn submit(body: String) -> &'static str {
     start_worker();
     if notice { "ok" } else { "pending" }
 }
-
-pub(crate) fn accept(body: String) -> bool {
-    submit(body) == "ok"
-}

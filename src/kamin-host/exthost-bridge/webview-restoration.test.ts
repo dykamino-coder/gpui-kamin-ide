@@ -72,7 +72,7 @@ it.each(["startup", "webview"])("delivers snapshot and restores through real RPC
     readClipboard: () => Promise.resolve(""), emitOutputEvent: () => undefined,
     workspaceHost: buildWorkspaceHost(deps), storage: buildStorageHost(unused), env: buildEnvHost(deps),
     sessionsHost: buildSessionsHost(deps),
-    webviewStore: { load: () => [{ viewType: "audit.panel", title: "Saved", state: { panelDraft: "saved" } }], save: () => undefined,
+    webviewStore: { load: () => [{ extensionId: "audit.restoration", viewType: "audit.panel", title: "Saved", state: { panelDraft: "saved" } }], save: () => undefined,
       loadViewState: key => loadViewState(root, key), saveViewState: (key, state) => { saveViewState(root, key, state) } },
   })
   try {
