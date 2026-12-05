@@ -19,6 +19,7 @@ import type { ExtensionFacade } from "./api/types.js"
 import { createKaminideApi, type KaminideApi } from "./api-kaminide.js"
 import { createVscodeApi } from "./api.js"
 import type { VscodeApi } from "./api.js"
+import { installEsmVscodeHook, loadExtensionModule } from "./esm-vscode-hook.js"
 import { installationIdentity } from "./installation-identity.js"
 import {
   makeContext, makeFacade, facadeSetActive, facadeSetExports,
@@ -31,7 +32,6 @@ import {
 import { installVscodeRequireHook } from "./loader-hook.js"
 import { installFromDir, uninstallSideloaded, type KnownEntry, type SideloadOps } from "./loader-install.js"
 import type { LoaderOptions } from "./loader-options.js"
-import { ExtensionModuleContext } from "./module-context.js"
 
 interface ExtModule {
   activate?: (ctx: unknown) => unknown
@@ -47,7 +47,6 @@ export interface LoadedExtension {
   contributions: Disposable[]
   /** The required CJS module — kept so `unloadAll` can call `deactivate()`. */
   module?: ExtModule
-  context?: ExtensionModuleContext
 }
 
 export class ExtensionLoader {
@@ -82,8 +81,9 @@ export class ExtensionLoader {
     if (this.hookInstalled) return
     this.hookInstalled = true
     installVscodeRequireHook((id) => this.requireFromHere(id), (p) => this.resolveApi(p), () => this.resolveKaminideApi())
-    // Extension source (including npm dependencies) runs in the installation's
-    // own context, so ESM needs no process-global virtual-API cache.
+    // ESM extensions `import` vscode instead of require'ing it — a separate
+    // resolver that re-exports the global namespace api.
+    installEsmVscodeHook(parent => this.resolveApi(parent))
   }
 
   /** The shared `kaminide` module — built once on first `require('kaminide')`. */
@@ -95,10 +95,6 @@ export class ExtensionLoader {
   /** Cached per-extension `vscode` api for the module at `parentPath`. */
   private resolveApi(parentPath: string): VscodeApi {
     const extId = findOwningExtension(parentPath, this.ownerCache) ?? "unknown"
-    return this.apiForOwner(extId)
-  }
-
-  private apiForOwner(extId: string): VscodeApi {
     let api = this.vscodeCache.get(extId)
     if (!api) {
       // Pass ONLY the NsHooks fields (not LoaderOptions' builtinDir/storage/
@@ -174,10 +170,6 @@ export class ExtensionLoader {
       events: normalizeActivationEvents(manifest),
       deps: parseExtensionDependencies(manifest),
       activate: () => this.activateOne(id, manifest, extPath, mainPath),
-      onTimeout: () => {
-        const entry = this.loaded.get(id)
-        if (entry?.descriptor === descriptor) this.failActivation(id, entry, new Error("Activation timed out"))
-      },
     })
   }
 
@@ -190,39 +182,22 @@ export class ExtensionLoader {
     if (!entry || entry.descriptor.active) return
     try {
       this.opts.webviews.setInstallation(id, installationIdentity(extPath))
-      const installation = new ExtensionModuleContext(this.apiForOwner(id), this.resolveKaminideApi())
-      entry.context = installation
-      const context = makeContext(extPath, entry.subscriptions, entry.facade, this.opts.storage, this.opts.env, id)
-      const ext = await installation.load(mainPath, manifest.type === "module" || mainPath.endsWith(".mjs")) as ExtModule
-      installation.generation.assertLive()
-      entry.module = ext
+      // ESM extensions load via import(); CJS via require — see loadExtensionModule.
+      const ext = await loadExtensionModule(mainPath, manifest, (p) => this.requireFromHere(p)) as ExtModule
+      const subscriptions: Disposable[] = []
+      const context = makeContext(extPath, subscriptions, entry.facade, this.opts.storage, this.opts.env, id)
       let exports: unknown
       if (typeof ext.activate === "function") {
         exports = await Promise.resolve(ext.activate(context))
       }
-      installation.generation.assertLive()
-      if (this.loaded.get(id) !== entry) return
+      entry.module = ext
+      entry.subscriptions = subscriptions
       entry.descriptor.active = true
       facadeSetActive(entry.facade, true)
       facadeSetExports(entry.facade, exports)
       applyCommandTitles(this.opts.registry, manifest)
     } catch (err) {
-      if (this.loaded.get(id) === entry && !entry.descriptor.activationError) this.failActivation(id, entry, err)
-    }
-  }
-
-  private failActivation(id: string, entry: LoadedExtension, err: unknown): void {
-      for (const subscription of entry.subscriptions.splice(0)) {
-        try { subscription.dispose() } catch (error) { console.warn("Activation cleanup failed", error) }
-      }
-      entry.context?.dispose()
-      delete entry.context
-      delete entry.module
-      entry.subscriptions.length = 0
-      this.vscodeCache.delete(id)
-      this.opts.webviews.disposeForExtension(id, entry.descriptor.extensionPath, this.contributedWebviews(id))
       entry.descriptor.active = false
-      facadeSetActive(entry.facade, false)
       // Extensions can `throw` ANYTHING — undefined (golang.Go), a plain object
       // with a `message` (redhat.java's "needs a JDK"), a string. Reading
       // `.stack`/`.message` off a non-object crashes THIS handler, and that
@@ -238,6 +213,7 @@ export class ExtensionLoader {
         severity: "error",
         message: `Extension ${id} failed to activate: ${detail.split("\n")[0]}`,
       })
+    }
   }
 
   unloadAll(): void {
@@ -281,10 +257,6 @@ export class ExtensionLoader {
     for (const s of [...ext.subscriptions, ...ext.contributions]) {
       try { s.dispose() } catch (err) { console.warn(`KaminIDE: dispose threw for ${id}:`, err) }
     }
-    ext.context?.dispose()
-    delete ext.context
-    delete ext.module
-    ext.subscriptions.length = 0
     this.opts.webviews.disposeForExtension(id, ext.descriptor.extensionPath, this.contributedWebviews(id))
     this.loaded.delete(id)
     this.vscodeCache.delete(id)

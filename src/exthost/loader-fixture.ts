@@ -93,8 +93,7 @@ function stubSessionsHost(): SessionsHost {
   }
 }
 
-export function makeLoader(registry: Registry, webviews = new Webviews(() => { /* no-op */ }),
-  showInputBox: () => Promise<string | undefined> = () => Promise.resolve(undefined)): ExtensionLoader {
+export function makeLoader(registry: Registry, webviews = new Webviews(() => { /* no-op */ })): ExtensionLoader {
   return new ExtensionLoader({
     builtinDir,
     // No sideloaded extensions in the unit harness — a non-existent dir scans empty.
@@ -102,7 +101,7 @@ export function makeLoader(registry: Registry, webviews = new Webviews(() => { /
     registry,
     emitNotification: () => { /* no-op */ },
     showMessage: () => Promise.resolve(undefined),
-    showInputBox,
+    showInputBox: () => Promise.resolve(undefined),
     showQuickPick: () => Promise.resolve(null),
     showOpenDialog: () => Promise.resolve(null),
     showSaveDialog: () => Promise.resolve(null),
@@ -122,4 +121,3 @@ export function makeLoader(registry: Registry, webviews = new Webviews(() => { /
     sessionsApi: new SessionsApi(stubSessionsHost()),
   })
 }
-

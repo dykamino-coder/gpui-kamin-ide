@@ -234,7 +234,6 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
     tFork = Date.now()
     console.error(`[boot] fork exthost: ${selfScript} execArgv=${JSON.stringify(process.execArgv)}`)
     const proc = fork(selfScript, [`--${EXTHOST_ROLE_ARG}=${EXTHOST_ROLE_VALUE}`], {
-      execArgv: [...new Set([...process.execArgv, "--experimental-vm-modules"])],
       silent: true,
       // `advanced` (structured clone) IPC, not the default `json`: extensions
       // round-trip binary data through vscode.workspace.fs (Uint8Array). With
