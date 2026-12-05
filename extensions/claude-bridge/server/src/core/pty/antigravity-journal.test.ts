@@ -10,7 +10,6 @@ import { antigravityDatabase, hasAntigravitySteps, importedAntigravityStep } fro
 import { AntigravityTranscript } from './antigravity-transcript'
 import { claudeRecords } from './claude-journal'
 import { codexItems } from './codex-continuation'
-import { contentText } from '../conversation/portable-turns'
 
 let home = ''
 beforeEach(() => {
@@ -24,7 +23,7 @@ const directions = engines.flatMap((source) =>
 )
 
 it.each(directions)('delivers both roles in native readable fields: $source -> $target', async ({ source, target }) => {
-  for (const variant of ['plain', 'attachment-marker', 'after-compaction'] as const) {
+  for (const variant of ['plain', 'attachment-marker', 'image-attachment', 'after-compaction'] as const) {
     const user = `  USER ${source} ${variant} [attachment: example.png]\n literal  `
     const assistant = `  ASSISTANT ${source} ${variant}\n literal  `
     const foreign: LogItem[] = [
@@ -39,6 +38,13 @@ it.each(directions)('delivers both roles in native readable fields: $source -> $
       })),
     ].map((item) => ({ ...item, entry: { ...item.entry, engine: source } }))
     if (variant === 'attachment-marker') foreign[0]!.entry.message!.content = [{ type: 'text', text: user }]
+    if (variant === 'image-attachment') {
+      // Real attachments on both roles: an assistant image becomes a separate
+      // native carrier in Antigravity and must not displace either text.
+      const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'aGVsbG8=' } } as never
+      foreign[0]!.entry.message!.content = [{ type: 'text', text: user }, image]
+      foreign[1]!.entry.message!.content = [{ type: 'text', text: assistant }, image]
+    }
     if (variant === 'after-compaction') {
       foreign.unshift({
         ...foreign[0]!,
@@ -55,7 +61,15 @@ it.each(directions)('delivers both roles in native readable fields: $source -> $
     if (target === 'claude') {
       delivered = claudeRecords(foreign, { sessionId: 'test', cwd: home, model: 'test', parent: null })
         .filter((entry) => entry.message)
-        .map((entry) => ({ role: entry.message!.role!, text: contentText(entry.message!.content ?? '') }))
+        .map((entry) => {
+          const content = entry.message!.content ?? ''
+          // Text blocks only: an image block is a separate part, not text.
+          const text =
+            typeof content === 'string'
+              ? content
+              : content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n')
+          return { role: entry.message!.role!, text }
+        })
     } else if (target === 'codex') {
       delivered = codexItems(foreign).flatMap((item) =>
         item.type === 'message'
@@ -265,7 +279,7 @@ const items = (text: string, uuid = 'foreign-user'): LogItem[] => [
   } as LogItem,
 ]
 
-// Native agy 1.5.25 descriptors: Media.mime_type=1, inline_data=2;
+// Native agy 1.5.24 descriptors: Media.mime_type=1, inline_data=2;
 // CortexStepUserInput.media=9; CortexStepMcpTool.media=6. images=5 is deprecated.
 function fields(buffer: Buffer): Map<number, Buffer[]> {
   let offset = 0
