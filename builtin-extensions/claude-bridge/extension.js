@@ -47956,11 +47956,6 @@ var ConnectionManager = class _ConnectionManager {
       this.disconnect({ endSession: true });
       return;
     }
-    if (!this.sessionEndProtocol) {
-      this.submissions.end([], false);
-      this.disconnect({ endSession: true, linger: false });
-      return;
-    }
     const finish = (transferable) => {
       if (!this.handoffWait) return;
       this.handoffWait = void 0;
