@@ -123,7 +123,7 @@ fn execute(worker: &HtmlCache, job: &Job) -> Result<(), String> {
         Job::Save(id) => {
             let saved = worker.latest.lock().unwrap().get(id).cloned();
             saved.map_or(Ok(()), |(provider, html)| {
-                worker.save_latest(id, &provider, &html)
+                worker.save_latest(id, &provider.provider, &html)
             })
         }
         Job::Forget(id, provider) => worker.delete_snapshot(id, provider),

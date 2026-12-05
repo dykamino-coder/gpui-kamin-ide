@@ -5,10 +5,12 @@
 pub mod client;
 pub mod endpoint;
 pub mod frame;
+mod request;
 
 pub use client::{RETRY_DELAY_MS, WsClient};
 pub use endpoint::{Endpoint, EventListener, HostReply, HostRequestHandler, RequestResult};
 pub use frame::RpcFrame;
+pub use request::PendingRequest;
 
 #[cfg(test)]
 #[path = "endpoint_tests.rs"]

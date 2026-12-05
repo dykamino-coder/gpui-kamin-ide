@@ -59,6 +59,10 @@ fn button(b: gpui::MouseButton) -> Option<MouseButtonType> {
 /// Работа, которую надо выполнить на потоке CEF.
 type Job = Box<dyn FnOnce() + Send>;
 
+#[cfg(test)]
+#[path = "cef_test_dispatch.rs"]
+pub(super) mod test_dispatch;
+
 pub(crate) fn on_browser(id: &str, f: impl FnOnce(&cef::BrowserHost) + Send + 'static) {
     let Some(token) = super::browsers::token(id) else {
         return;
@@ -77,6 +81,11 @@ pub(crate) fn on_browser(id: &str, f: impl FnOnce(&cef::BrowserHost) + Send + 's
 /// живут только там).
 pub(crate) fn run_on_cef(f: impl FnOnce() + Send + 'static) {
     use cef::{ImplTask, Task, ThreadId, WrapTask, rc::*};
+
+    #[cfg(test)]
+    if test_dispatch::intercept() {
+        return;
+    }
 
     let job = std::sync::Mutex::new(Some(Box::new(f) as Box<dyn FnOnce() + Send>));
 

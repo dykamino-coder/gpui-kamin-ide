@@ -34,6 +34,7 @@ export interface Tab {
 interface TabCreationOptions {
   background?: boolean
   workspacePermission?: unknown
+  permissionSelection?: unknown
   restored?: Pick<Tab, 'id' | 'label' | 'createdAt' | 'effort'>
 }
 
@@ -121,7 +122,7 @@ export class TabManager {
     this.folderCounters.set(folderName, counter)
     const label = opts.restored?.label ?? `#${counter}`
 
-    const connection = new ConnectionManager(config, this.window, tabId, undefined, opts.workspacePermission)
+    const connection = new ConnectionManager(config, this.window, tabId, undefined, opts.workspacePermission, opts.permissionSelection)
 
     connection.prepareHookSnapshot = () => this.triggerSync(config, false)
     const tab: Tab = {
@@ -448,6 +449,7 @@ export class TabManager {
       tabId,
       config.conversationId,
       opts.workspacePermission,
+      opts.permissionSelection,
     )
 
     connection.prepareHookSnapshot = () => this.triggerSync(config, false)
@@ -631,6 +633,7 @@ export class TabManager {
       model: tab.model,
       engine: tab.connection.getEngine(),
       workspacePermission: tab.connection.getWorkspacePermission(),
+      permissionSelection: tab.connection.getPermissionSelection(),
       claudePermissions: tab.connection.claudePermissions,
       codexCollaboration: tab.connection.codexCollaboration,
       sessionTitle: tab.sessionTitle,

@@ -39,8 +39,8 @@ impl HtmlCache {
         let stamp = self.current.lock().unwrap().get(id).cloned();
         let Some(stamp) = stamp else { return Ok(()) };
         let latest = self.latest.lock().unwrap().get(id).cloned();
-        if let Some((provider, html)) = latest {
-            self.save_latest(id, &provider, &html)?;
+        if let Some((stamp, html)) = latest {
+            self.save_latest(id, &stamp.provider, &html)?;
         }
         let archived = storage::archive(&self.root, id)?;
         let mut current = self.current.lock().unwrap();

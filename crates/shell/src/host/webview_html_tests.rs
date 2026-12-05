@@ -40,7 +40,7 @@ pub(crate) fn verify_cache_revisions() {
     let path = cache.path(id, "extension/a");
     let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
     std::fs::create_dir_all(&tmp).unwrap();
-    assert!(cache.save(id, &live, "failed replacement").is_err());
+    assert!(cache.save(id, &live, "live").is_err());
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(
         saved["html"], "latest",
@@ -165,7 +165,11 @@ fn host_audit_cold_html_precedes_registration_and_forget_is_owner_scoped() {
         root: root.clone(),
     };
     let id = "cold/view";
-    let mut stamp = cache.begin(id, "installed/owner", "first").unwrap();
+    let installation = root.join("extension");
+    std::fs::create_dir_all(&installation).unwrap();
+    std::fs::write(installation.join("package.json"), "{}").unwrap();
+    let provider = installation.to_str().unwrap();
+    let mut stamp = cache.begin(id, provider, "first").unwrap();
     stamp.revision = 1;
     assert!(cache.accept(id, &stamp, "saved document", || {}));
     cache.save(id, &stamp, "saved document").unwrap();
@@ -175,7 +179,7 @@ fn host_audit_cold_html_precedes_registration_and_forget_is_owner_scoped() {
         recent: Mutex::default(),
         root,
     };
-    let stamp = cold.cold(id, "installed/owner").unwrap();
+    let stamp = cold.cold(id, provider).unwrap();
     let (tx, rx) = smol::channel::unbounded();
     cold.load(id, &stamp, &tx).unwrap();
     assert!(
@@ -183,12 +187,17 @@ fn host_audit_cold_html_precedes_registration_and_forget_is_owner_scoped() {
     );
     assert!(!cold.forget(id, "foreign/owner", || panic!("foreign owner")));
     assert_eq!(cold.current.lock().unwrap().get(id), Some(&stamp));
-    let live = cold.begin(id, "installed/owner", "live").unwrap();
+    let live = cold.begin(id, provider, "live").unwrap();
+    assert!(cold.publish_resident(id, &live, &tx));
+    assert!(
+        matches!(rx.try_recv().unwrap(), ShellEvent::Term(TermEvent::WebviewHtml(_, html)) if html.ends_with("saved document")),
+        "registration lost the disk-loaded page already shown in this session"
+    );
     assert!(cold.cold(id, "outdated/inventory").is_none());
     assert_eq!(cold.current.lock().unwrap().get(id), Some(&live));
     let mut resolution = super::super::view_resolution::ViewResolution::default();
     resolution.accept_html(id, "saved");
-    assert!(cold.forget(id, "installed/owner", || resolution.forget(id)));
+    assert!(cold.forget(id, provider, || resolution.forget(id)));
     assert!(!resolution.is_requested(id));
     assert!(
         resolution.accept_html(id, "saved"),

@@ -175,11 +175,6 @@
   align-items: center;
 }
 .input-controls-spacer { flex: 1; }
-.input-steering-hint {
-  padding: 0 12px 8px;
-  color: var(--text-muted);
-  font-size: 11px;
-}
 .input-control-select {
   background: transparent;
   border: none;

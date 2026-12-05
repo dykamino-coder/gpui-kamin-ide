@@ -2,26 +2,43 @@
 use super::*;
 
 impl HtmlCache {
+    #[cfg(test)]
     pub(super) fn begin(&self, id: &str, provider: &str, generation: &str) -> Option<Stamp> {
+        let identity = installation::identity(std::path::Path::new(provider))
+            .unwrap_or_else(|_| "test-fixture".into());
+        self.begin_installation(id, provider, generation, Some(&identity))
+    }
+
+    pub(super) fn begin_installation(
+        &self,
+        id: &str,
+        provider: &str,
+        generation: &str,
+        installation: Option<&str>,
+    ) -> Option<Stamp> {
         self.touch(id);
         let mut current = self.current.lock().unwrap();
         let stamp = Stamp {
             provider: provider.into(),
             generation: generation.into(),
+            installation: installation.map(str::to_owned),
             revision: 0,
         };
-        if current
-            .get(id)
-            .is_some_and(|old| old.provider == provider && old.generation == generation)
-        {
+        if current.get(id).is_some_and(|old| {
+            old.provider == provider
+                && old.generation == generation
+                && old.installation == stamp.installation
+        }) {
             return None;
         }
         crate::host::webview_state::bind(id, provider);
         current.insert(id.into(), stamp.clone());
-        self.latest
-            .lock()
-            .unwrap()
-            .retain(|key, (owner, _)| key != id || owner == provider);
+        self.latest.lock().unwrap().retain(|key, (owner, _)| {
+            key != id
+                || (owner.provider == provider
+                    && owner.installation.is_some()
+                    && owner.installation == stamp.installation)
+        });
         Some(stamp)
     }
 
@@ -34,6 +51,7 @@ impl HtmlCache {
         let stamp = Stamp {
             provider: provider.into(),
             generation: "cold-inventory".into(),
+            installation: None,
             revision: 0,
         };
         crate::host::webview_state::bind(id, provider);
@@ -78,6 +96,7 @@ impl HtmlCache {
         };
         if old.provider != stamp.provider
             || old.generation != stamp.generation
+            || old.installation != stamp.installation
             || old.revision >= stamp.revision
         {
             return false;
@@ -86,7 +105,7 @@ impl HtmlCache {
         self.latest
             .lock()
             .unwrap()
-            .insert(id.into(), (stamp.provider.clone(), html));
+            .insert(id.into(), (stamp.clone(), html));
         publish();
         true
     }

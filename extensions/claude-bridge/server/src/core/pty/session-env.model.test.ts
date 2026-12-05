@@ -129,3 +129,12 @@ it('starts a retained native permission mode directly and rejects ambiguous laun
   ])
     expect(() => buildClaudeArgs({ ...retained, extraArgs: [flag] })).toThrow('Conflicting')
 })
+
+it.each(['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'] as const)(
+  'launches the explicitly retained %s permission mode after resume',
+  (mode) => {
+    const args = buildClaudeArgs({ ...session(), resumeConversationId: 'existing', claudePermissionMode: mode })
+    expect(args[args.indexOf('--permission-mode') + 1]).toBe(mode)
+    expect(args).not.toContain('--dangerously-skip-permissions')
+  },
+)

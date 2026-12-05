@@ -190,7 +190,7 @@ export class BridgeHost {
   cmdSetPermissionMode(mode: string): boolean {
     const a = this.activeConn()
     if (!a?.conn) return false
-    return a.conn.setPermissionMode(mode)
+    return a.conn.selectPermissionMode(mode)
   }
   cmdCloseSession(): boolean {
     const id = this.tabManager.getActiveTabId()
@@ -396,7 +396,8 @@ export class BridgeHost {
     })
 
     // ui-tools delivers AskUserQuestion/ExitPlanMode answers back through the PTY.
-    setupUiTools(this.sink, () => this.tabManager.getActiveTabId(), (tabId, text) => this.tabManager.sendInput(tabId, text))
+    setupUiTools(this.sink, () => this.tabManager.getActiveTabId(), (tabId, text) => this.tabManager.sendInput(tabId, text),
+      tabId => this.tabManager.getConnection(tabId)?.finishPlanMode())
 
     // The sidebar asks to reveal the center chat panel when a session activates.
     if (opts?.onOpenPermissionConsole) ipcMain.on("bridge:open-console", (_event, id: string) => {

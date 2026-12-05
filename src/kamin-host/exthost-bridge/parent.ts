@@ -11,6 +11,7 @@ import type { MessagePortLike } from "../port.js"
 import { SLOW_FRAME_MS, isRpcFrame } from "../protocol.js"
 import { RpcEndpoint } from "../rpc.js"
 import { dropEnvCollection, syncEnvCollection } from "../services/env-collection.js"
+import { serveBroadcast } from "./broadcast.js"
 import {
   CHILD_INVOKE, CHILD_READY,
   EXTHOST_ROLE_ARG, EXTHOST_ROLE_VALUE,
@@ -200,6 +201,7 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
     ep.handle(HOST_SESSION, (op, ...a) => onSession(op as HostSessionOp, a))
     ep.handle(HOST_ENV, (op, ...a) => { onEnv(op as HostEnvOp, a) })
     ep.handle(HOST_REQUEST_RENDERER, (method, params) => deps.request(method as string, ...(params as unknown[])))
+    serveBroadcast(ep, deps.broadcast)
     ep.onEvent((channel, payload) => {
       if (channel === HOST_BROADCAST) {
         const b = payload as { channel: string; payload: unknown }

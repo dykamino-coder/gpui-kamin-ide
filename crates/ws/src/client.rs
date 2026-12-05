@@ -29,6 +29,9 @@ pub struct WsClient {
 }
 
 impl WsClient {
+    pub fn request_pending(&self, method: &str, params: Vec<Value>) -> crate::PendingRequest {
+        crate::PendingRequest::new(self.endpoint.clone(), method, params)
+    }
     /// Подключение к `ws://127.0.0.1:{port}/rpc?token={token}`.
     /// `on_disconnect` дёргается один раз при смерти сокета (после fail_all).
     #[allow(

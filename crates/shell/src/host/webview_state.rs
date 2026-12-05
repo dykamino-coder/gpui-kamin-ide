@@ -98,6 +98,7 @@ pub(crate) fn for_provider(id: &str) -> Value {
 }
 
 pub(crate) fn forget(id: &str) {
+    super::webview_inbound::forget(id);
     STATES.lock().unwrap().remove(id);
 }
 
@@ -122,7 +123,11 @@ pub(crate) fn receive(message: &Value) -> bool {
         return false;
     };
     let key = super::webview_owner::key(id);
-    let id = key.as_str();
+    receive_owned(&key, message)
+}
+
+/// Final handoff is authenticated by the old browser, even after workspace changes.
+pub(crate) fn receive_owned(id: &str, message: &Value) -> bool {
     let Some(document) = message.get("document").and_then(Value::as_u64) else {
         return false;
     };

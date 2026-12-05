@@ -54,6 +54,14 @@ impl Endpoint {
 
     /// Отправляет req и возвращает receiver результата.
     pub fn request(&self, method: &str, params: Vec<Value>) -> Receiver<RequestResult> {
+        self.start_request(method, params).1
+    }
+
+    pub(crate) fn start_request(
+        &self,
+        method: &str,
+        params: Vec<Value>,
+    ) -> (u64, Receiver<RequestResult>) {
         let (tx, rx) = channel();
         let id = {
             let mut s = self.shared.lock().unwrap();
@@ -67,7 +75,11 @@ impl Endpoint {
             method: method.into(),
             params,
         });
-        rx
+        (id, rx)
+    }
+
+    pub(crate) fn cancel(&self, id: u64) {
+        self.shared.lock().unwrap().pending.remove(&id);
     }
 
     /// Обработка входящего кадра (вызывается reader-потоком транспорта).

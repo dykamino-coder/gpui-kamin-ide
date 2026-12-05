@@ -32,12 +32,91 @@ impl RootView {
         if self.loader_tick.is_some() {
             return;
         }
+        let timer = cx.background_executor().timer(super::loader_schedule::TICK);
         self.loader_tick = Some(cx.spawn(async move |view, cx| {
-            smol::Timer::after(super::loader_schedule::TICK).await;
+            timer.await;
             let _ = view.update(cx, |view, cx| {
                 view.loader_tick = None;
                 cx.notify();
             });
         }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{AppContext as _, Entity, IntoElement, Render, TestAppContext};
+
+    struct Fixture(Entity<RootView>);
+    impl Render for Fixture {
+        fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
+            gpui::div()
+        }
+    }
+
+    #[gpui::test]
+    fn host_audit_switches_share_the_window_loader_tick(cx: &mut TestAppContext) {
+        let (tx, _rx) = smol::channel::unbounded();
+        let executor = cx.background_executor.clone();
+        let (fixture, visual) =
+            cx.add_window_view(|_, cx| Fixture(cx.new(|cx| RootView::initial_state(tx, cx))));
+        visual.update(|_, cx| {
+            let root = fixture.read(cx).0.clone();
+            root.update(cx, |root, cx| {
+                for i in 0..100 {
+                    root.apply(
+                        crate::host_link::ShellEvent::ActivateSession(format!("timer-{i}")),
+                        cx,
+                    );
+                    assert!(
+                        root.loader_tick.is_some(),
+                        "every switch uses the window's pending tick"
+                    );
+                }
+            });
+        });
+        executor.run_until_parked();
+        executor.advance_clock(super::super::loader_schedule::TICK);
+        executor.run_until_parked();
+        visual.update(|_, cx| {
+            let root = fixture.read(cx).0.clone();
+            root.update(cx, |root, _| {
+                assert!(root.loader_tick.is_none(), "one-shot clears after firing")
+            });
+        });
+    }
+
+    #[gpui::test]
+    fn host_audit_bound_recipient_survives_page_to_state_routing(cx: &mut TestAppContext) {
+        use crate::host_link::ShellEvent;
+        let (tx, _rx) = smol::channel::unbounded();
+        let (fixture, visual) =
+            cx.add_window_view(|_, cx| Fixture(cx.new(|cx| RootView::initial_state(tx, cx))));
+        visual.update(|_, cx| {
+            let root = fixture.read(cx).0.clone();
+            root.update(cx, |root, cx| {
+                for engine in ["claude", "codex", "antigravity"] {
+                    let b = format!("{engine}-B");
+                    let c = format!("{engine}-C");
+                    root.chat_cover = Some((std::time::Instant::now(), None));
+                    root.apply(ShellEvent::ActivateSession(b.clone()), cx);
+                    root.apply(ShellEvent::ActivateSession(c.clone()), cx);
+                    let event = |id: &str| {
+                        crate::ui::chat_webview::bound_event(
+                            crate::ui::chat_webview::CHAT_VIEW_ID,
+                            &serde_json::json!({"channel": "chat:bound", "args": [id]}),
+                        )
+                        .expect("real Bridge message carries tab identity")
+                    };
+                    root.apply(event(&b), cx);
+                    assert!(root.cover_expect_fresh, "late B cannot reveal C");
+                    assert!(root.chat_cover.as_ref().unwrap().1.is_none());
+                    root.apply(event(&c), cx);
+                    assert!(!root.cover_expect_fresh);
+                    assert!(root.chat_cover.as_ref().unwrap().1.is_some());
+                }
+            });
+        });
     }
 }
