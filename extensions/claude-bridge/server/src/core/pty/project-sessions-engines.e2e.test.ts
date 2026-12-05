@@ -370,6 +370,13 @@ describe('project session tools for Claude and ChatGPT chats', () => {
 
     // Cold server boundary: no sessions or provider process survive. Rebind the
     // real WebSocket listener and reload the manifest from disk.
+    // This test keeps Node alive: stop timers that a real process exit removes,
+    // including the pump's final copy, before taking the disk snapshot below.
+    for (const live of getAllSessions()) {
+      live.jsonlWatcher?.stop()
+      live.segmentPump?.stop()
+      live.statusLineWatcher?.stop()
+    }
     shutdownAll()
     await runtimeMod.shutdownCodexRuntime()
     await new Promise<void>((resolve) => server.close(() => resolve()))

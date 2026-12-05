@@ -5,10 +5,10 @@
 // (engines.ts), so a gateway call and its full result stay a tool call under
 // the target's prefix, and a call the target itself made (an earlier session
 // of it) keeps its own name. What the target cannot take natively stays only
-// in the unified log: provider signatures and side chains. Readable reasoning
-// is delivered as attributed text. A call to a tool the target lacks is told as
-// assistant text, call and result. A call whose result the items do not hold
-// (a turn cut by the switch) is preserved as attributed interrupted-call text,
+// in the unified log: provider signatures, private reasoning and side chains.
+// Reasoning is never manufactured into assistant text. A call to a tool the
+// target lacks is told as assistant text, call and result. A call whose result
+// the items do not hold (a turn cut by the switch) is preserved as attributed interrupted-call text,
 // as are its full arguments. Only authenticated Bridge context is left out.
 // Images stay image blocks; each driver writes them in its own form.
 
@@ -119,12 +119,10 @@ export function portableTurns(
             if (media.length) push('user', media)
           }
         }
-      } else if (b.type === 'thinking') {
-        if (b.thinking) blocks.push({ type: 'text', text: `[${lineEngine(entry)} reasoning]\n${b.thinking}` })
       } else if (b.type === 'image' || b.type === 'attachment') {
         blocks.push(b)
       }
-      // Another engine's thinking is not the target's own reasoning.
+      // Structured thinking stays in the source journal and unified log.
     }
     if (blocks.length === 0) continue
     // A tool result is the user side of the exchange; the rest keeps its role.

@@ -90,11 +90,6 @@ describe('codex thread history of the other engines turns', () => {
   it('gives codex the conversation as its own items: messages, gateway calls under its names, full results', () => {
     expect(codexItems(conversation())).toEqual([
       { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Read the notes.' }] },
-      {
-        type: 'message',
-        role: 'assistant',
-        content: [{ type: 'output_text', text: '[claude reasoning]\nClaude reasoning, signed for Claude' }],
-      },
       { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Reading.' }] },
       // As codex records its own MCP calls: the server's namespace, the tool's name.
       {

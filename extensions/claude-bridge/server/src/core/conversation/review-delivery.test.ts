@@ -35,6 +35,55 @@ const item = (
   entry: { type, uuid: id, engine, sessionId: 'source', message: { role: type, content } } as JsonlEntry,
 })
 
+it.each(pairs.filter(([from, to]) => from !== to))(
+  'keeps private reasoning in its source without manufacturing assistant text: %s → %s',
+  (from, to) => {
+    const privateThinking = 'PRIVATE_ANALYSIS: infer the image from previous turns'
+    const literal = '  Explain the literal example [antigravity reasoning]\nwithout trimming.  '
+    const entries = [
+      item('user', literal, 0, from),
+      item(
+        'thinking-only',
+        [{ type: 'thinking', thinking: privateThinking, signature: 'opaque' }],
+        100,
+        from,
+        'assistant',
+      ),
+      item(
+        'answer',
+        [
+          { type: 'thinking', thinking: privateThinking, signature: 'opaque' },
+          { type: 'text', text: '  Actual visible answer.\n' },
+          { type: 'tool_use', id: 'read', name: 'mcp__bridge__Read', input: { file_path: '/image.png' } },
+        ],
+        200,
+        from,
+        'assistant',
+      ),
+      item(
+        'result',
+        [{ type: 'tool_result', tool_use_id: 'read', content: 'actual result', is_error: true }],
+        300,
+        from,
+      ),
+    ]
+    const original = JSON.stringify(entries)
+    const turns = portableTurns(entries, to)
+    const delivered = JSON.stringify(turns.map(({ content }) => content))
+    expect(delivered).not.toContain(privateThinking)
+    expect(delivered).not.toContain('opaque')
+    expect(turns.map(({ key }) => key)).toEqual(['user', 'answer', 'result'])
+    expect(turns[0]!.content).toBe(literal)
+    expect(turns[1]!.content).toMatchObject([
+      { type: 'text', text: '  Actual visible answer.\n' },
+      { type: 'tool_use', id: 'read', input: { file_path: '/image.png' } },
+    ])
+    expect(turns[2]!.content).toMatchObject([{ type: 'tool_result', tool_use_id: 'read', is_error: true }])
+    expect(JSON.stringify(entries)).toBe(original)
+    expect(portableTurns(entries, to)).toEqual(turns)
+  },
+)
+
 it.each(engines)('preserves a failed tool result and its original image-bearing message for %s', (engine) => {
   const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'cGl4ZWxz' } }
   const entries = [
