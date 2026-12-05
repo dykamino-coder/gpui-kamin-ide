@@ -56910,6 +56910,7 @@ var vscode4 = __toESM(require("vscode"), 1);
 init_human_window();
 var import_fs35 = __toESM(require("fs"), 1);
 var import_path35 = __toESM(require("path"), 1);
+var import_node_crypto9 = require("node:crypto");
 
 // src/attachments.ts
 var import_promises11 = __toESM(require("node:fs/promises"), 1);
@@ -57250,15 +57251,11 @@ function registerCoreIpc(context, configStore, tabs) {
       const p = uri.fsPath;
       const ext = import_path35.default.extname(p).replace(/^\./, "").toLowerCase();
       const isImage = IMG_EXT.includes(ext);
-      let base64 = "", mimeType = "";
-      if (isImage) {
-        try {
-          base64 = (await import_fs35.default.promises.readFile(p)).toString("base64");
-          mimeType = MIME[`.${ext}`] ?? "application/octet-stream";
-        } catch {
-        }
-      }
-      out.push({ path: p, name: import_path35.default.basename(p), ext, base64, mimeType, isImage });
+      const encoded = (await import_fs35.default.promises.readFile(p)).toString("base64");
+      const saved = await saveAttachment(encoded, import_path35.default.basename(p), void 0, (0, import_node_crypto9.randomUUID)());
+      const base64 = isImage ? encoded : "";
+      const mimeType = isImage ? MIME[`.${ext}`] ?? "application/octet-stream" : "";
+      out.push({ path: saved, name: import_path35.default.basename(p), ext, base64, mimeType, isImage });
     }
     return out;
   };
@@ -57416,9 +57413,9 @@ function registerSyncIPC(ctx) {
 }
 
 // src/invoke-diagnostics.ts
-var import_node_crypto9 = require("node:crypto");
-var key = (0, import_node_crypto9.randomBytes)(32);
-var boot = (0, import_node_crypto9.randomBytes)(8).toString("hex");
+var import_node_crypto10 = require("node:crypto");
+var key = (0, import_node_crypto10.randomBytes)(32);
+var boot = (0, import_node_crypto10.randomBytes)(8).toString("hex");
 var MAX_INPUT_CHARS = 256;
 var MAX_ID = Number.MAX_SAFE_INTEGER;
 var rendererStages = /* @__PURE__ */ new Set(["renderer-sent", "renderer-received", "renderer-duplicate", "renderer-unknown", "renderer-other-document", "renderer-ended", "renderer-send-threw"]);
@@ -57437,7 +57434,7 @@ var knownChannels = /* @__PURE__ */ new Set([
 ]);
 function ref(domain, value) {
   const input = typeof value === "string" && value.length <= MAX_INPUT_CHARS ? value : "unavailable";
-  return (0, import_node_crypto9.createHmac)("sha256", key).update(domain).update(input).digest("hex").slice(0, 24);
+  return (0, import_node_crypto10.createHmac)("sha256", key).update(domain).update(input).digest("hex").slice(0, 24);
 }
 function safeId(value) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= MAX_ID ? value : 0;
