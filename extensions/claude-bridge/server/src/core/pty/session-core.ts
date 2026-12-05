@@ -867,11 +867,7 @@ async function restartResumed(
   // the same conversation JSONL (chain forks / torn lines).
   sessionClosing(session, 'restart')
   await killPtyAndWait(session)
-  await startBridgeSessionEnd(session, 'restart')
-  completeSessionEnd(session)
-  cancelSessionLocalExecs(sessionId)
-  clearHookSession(sessionId)
-  clearHookNotices(sessionId)
+  finishRetiredSessionHooks(session, 'restart')
   // The CLI flushed its transcript on the way out: copy the rest (conversations).
   session.segmentPump?.stop()
 
@@ -934,19 +930,27 @@ async function retireSwitchedSession(old: PtySession): Promise<void> {
   try {
     sessionClosing(old, 'engine_switch')
     await killPtyAndWait(old)
-    await startBridgeSessionEnd(old, 'engine_switch')
-    completeSessionEnd(old)
+    finishRetiredSessionHooks(old, 'engine_switch')
   } finally {
-    if (!sessions.has(old.id) || sessions.get(old.id) === old) {
-      cancelSessionLocalExecs(old.id)
-      clearHookSession(old.id)
-      clearHookNotices(old.id)
-    }
     old.segmentPump?.stop()
     if (old.conversation) void archiveConversation(old.conversation).catch(() => {})
     else if (old.cliConversationId) void archiveTranscriptForSession(old.settingsDir, old.cliConversationId)
     debugLog('Switched-away engine stopped', { sessionId: old.id, ms: Math.round(performance.now() - t0) })
   }
+}
+
+/** The retiring instance owns its receipt. Starting its replacement must not
+ * wait for user code; keep the old relay registration alive until settlement. */
+function finishRetiredSessionHooks(session: PtySession, reason: string): void {
+  const finish = (): void => {
+    completeSessionEnd(session)
+    cancelSessionLocalExecs(session.id)
+    clearHookSession(session.id)
+    clearHookNotices(session.id)
+  }
+  const delivery = startBridgeSessionEnd(session, reason)
+  if (delivery) void delivery.then(finish, finish)
+  else finish()
 }
 
 /** The chat's effort as the joining engine takes it (its driver's scale);

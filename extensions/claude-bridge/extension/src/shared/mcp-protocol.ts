@@ -205,6 +205,7 @@ export type ServerMessage =
     }
   | {
       type: 'session:created'
+      sessionEndProtocol?: 1
       codexCollaboration?: import('./types').TabInfo['codexCollaboration']
       mcpTaskOwner?: string
       resumeNotFound?: boolean

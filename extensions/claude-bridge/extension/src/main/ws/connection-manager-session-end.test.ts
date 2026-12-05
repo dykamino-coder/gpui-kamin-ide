@@ -23,7 +23,7 @@ class FakeSocket extends EventEmitter {
   close = vi.fn(() => { this.readyState = 3; this.emit('close', 1000, Buffer.from('')) })
 }
 
-function fixture() {
+function fixture(protocol: 1 | undefined = 1) {
   vi.useFakeTimers()
   const manager = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic', cwd: '' } as any,
     { webContents: { send: vi.fn() } } as any, 'tab')
@@ -31,11 +31,26 @@ function fixture() {
   const socket = new FakeSocket()
   const internal = manager as any
   internal.ws = socket
-  internal.dispatchMessage({ type: 'session:created', sessionId: 'pty-1' })
+  internal.dispatchMessage({ type: 'session:created', sessionId: 'pty-1', sessionEndProtocol: protocol })
   return { manager, socket }
 }
 
 const relayed = { type: 'hook:execute', requestId: 'r1', sessionId: 'pty-1', event: 'SessionEnd', command: 'marker', payload: {}, timeoutMs: 1000 }
+
+it('does not wait for an acknowledgement unsupported by an older server', () => {
+  const { manager, socket } = fixture()
+  ;(manager as any).dispatchMessage({ type: 'session:created', sessionId: 'pty-1' })
+  manager.disconnect({ endSession: true })
+  expect(socket.close).toHaveBeenCalledOnce()
+})
+
+it('accepts the empty-session receipt when rebind races with session creation', () => {
+  const { manager, socket } = fixture()
+  manager.disconnectForRebind()
+  ;(manager as any).dispatchMessage({ type: 'session:closed', sessionId: '', outcome: 'success' })
+  expect(socket.close).toHaveBeenCalledOnce()
+  expect((manager as any).handoffWait).toBeUndefined()
+})
 
 it('runs the SessionEnd hook relayed after session:end and answers on the same socket', async () => {
   const { manager, socket } = fixture()

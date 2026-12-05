@@ -103,7 +103,7 @@ export const SWITCH_RETURNED_WARNING =
   'The chat moved to the other engine before this queued message was confirmed, so it was not sent on. ' +
   'Check the chat; your text is back in the input.'
 import { eventBus } from '../events/bus'
-import { sendSessionError, sendConfigurationError } from './session-error'
+import { sendSessionError, sendConfigurationError, sendActionError } from './session-error'
 import { sessionClosing } from '../hooks/session-end'
 import { EngineConfigurationError, type SettingsOutcome } from './engine-driver'
 import { deferSettings } from './deferred-settings'
@@ -804,6 +804,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               ws.send(
                 JSON.stringify({
                   type: 'session:created',
+                  sessionEndProtocol: 1,
                   sessionId: session.id,
                   mcpTaskOwner: session.mcpEndpoint?.id,
                   codexCollaboration: codexBinding(session)?.agent.collaboration,
@@ -1138,6 +1139,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               ws.send(
                 JSON.stringify({
                   type: 'session:created',
+                  sessionEndProtocol: 1,
                   sessionId: live.id,
                   mcpTaskOwner: live.mcpEndpoint?.id,
                   codexCollaboration: codexBinding(live)?.agent.collaboration,
@@ -1228,6 +1230,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               ws.send(
                 JSON.stringify({
                   type: 'session:created',
+                  sessionEndProtocol: 1,
                   sessionId: session.id,
                   mcpTaskOwner: session.mcpEndpoint?.id,
                   codexCollaboration: codexBinding(session)?.agent.collaboration,
@@ -1346,11 +1349,11 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           const isModel = msg.type === 'session:change-model'
           const value: unknown = msg.type === 'session:change-model' ? msg.model : msg.effort
           if (isModel && !isSafeModelId(value)) {
-            sendError(ws, 'Unsupported model id')
+            sendActionError(ws, 'Unsupported model id')
             return
           }
           if (typeof value !== 'string') {
-            sendError(ws, `Unsupported effort level: ${String(value).slice(0, 32)}`)
+            sendActionError(ws, `Unsupported effort level: ${String(value).slice(0, 32)}`)
             return
           }
           const sessionId = authenticatedSessionId
@@ -1359,7 +1362,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           // CLI's stdin (INC-2026-0053): a lost write goes to the restart.
           const applySettings = async (outcome: SettingsOutcome): Promise<void> => {
             if (outcome.kind === 'refused') {
-              sendError(ws, outcome.reason)
+              sendActionError(ws, outcome.reason)
               return
             }
             if (outcome.kind === 'applied') {
@@ -1390,7 +1393,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             // A restart ends the CLI process: never in the middle of a turn.
             const work = session.agentInput?.liveWork?.() ?? sessionCliControl(session)?.liveWork()
             if (work === 'turn') {
-              sendError(ws, 'The model and effort can change when this turn ends.')
+              sendActionError(ws, 'The model and effort can change when this turn ends.')
               return
             }
             const reason = isModel ? 'model' : 'effort'
@@ -1445,7 +1448,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               if (!ownsStartup(operation)) return
               const errMsg = err instanceof Error ? err.message : String(err)
               errorLog(`Failed to change ${reason}`, { error: errMsg })
-              sendError(ws, `Failed to change ${reason}: ${errMsg}`)
+              sendActionError(ws, `Failed to change ${reason}: ${errMsg}`)
             } finally {
               if (startup === operation) startup = undefined
             }
@@ -1586,7 +1589,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         case 'session:delete-data': {
           if (!authenticatedUser || !authenticatedTokenId) {
             warnLog('Session data deletion refused: unauthenticated connection')
-            sendError(ws, 'Authentication required to delete session data')
+            sendActionError(ws, 'Authentication required to delete session data')
             break
           }
           const convId = msg.conversationId
@@ -1793,7 +1796,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           const { fromTs, toTs } = msg // WsMsgJsonlSegmentRequest — already narrowed
           if (msg.paged) {
             if (msg.beforePos !== undefined && (!Number.isSafeInteger(msg.beforePos) || msg.beforePos < 0)) {
-              sendError(ws, 'Invalid history cursor')
+              sendActionError(ws, 'Invalid history cursor')
               break
             }
             const sessionId = authenticatedSessionId
@@ -1823,7 +1826,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                   }),
                 )
             } catch {
-              if (ws.readyState === ws.OPEN) sendError(ws, 'History page unavailable')
+              if (ws.readyState === ws.OPEN) sendActionError(ws, 'History page unavailable')
             }
             break
           }

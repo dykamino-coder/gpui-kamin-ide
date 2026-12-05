@@ -335,6 +335,7 @@ export class ConnectionManager {
   private readonly recentMcpCalls = new Map<string, number>()
   private mcpSessionId: string | null = null
   private mcpTaskOwner: string | undefined
+  private sessionEndProtocol = false
   private readonly commands: ClientCommands
   private readonly mcpResults = new McpResultOutbox((frame) => {
     if (this.ws?.readyState !== WebSocket.OPEN || this.ws.bufferedAmount + Buffer.byteLength(frame) > 4 * 1024 * 1024)
@@ -1081,10 +1082,15 @@ export class ConnectionManager {
     if (this.handoffWait) return
     this.intentionalDisconnect = true
     this.cancelReconnect()
-    this.stopHeartbeat()
     if (this.ws?.readyState !== WebSocket.OPEN) {
       this.submissions.end([], false)
       this.disconnect({ endSession: true })
+      return
+    }
+    // Older servers cannot acknowledge closing. Do not hold their transport.
+    if (!this.sessionEndProtocol) {
+      this.submissions.end([], false)
+      this.disconnect({ endSession: true, linger: false })
       return
     }
     const finish = (transferable?: string[]) => {
@@ -1122,7 +1128,7 @@ export class ConnectionManager {
         sent = false
       }
       // Continue the relay until the server acknowledges all SessionEnd work.
-      if (sent && opts.linger !== false) {
+      if (sent && this.sessionEndProtocol && opts.linger !== false) {
         const ctx = this.mcpCallCtx()
         const mirror = this.mirror
         const mirrorHead = this.mirrorHead
@@ -1955,7 +1961,11 @@ export class ConnectionManager {
       if (msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(msg.transferable)
       return
     }
-    if (msg.type === 'session:closing' || msg.type === 'session:closed') return
+    if (msg.type === 'session:closed') {
+      if (!msg.sessionId || msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish()
+      return
+    }
+    if (msg.type === 'session:closing') return
     if (msg.type === 'session:submission') {
       if (!msg.actionRejected) this.submissions.receive(msg)
       msg = { ...msg, retryable: false }
@@ -1990,6 +2000,7 @@ export class ConnectionManager {
       if (msg.revision !== current.revision || msg.conversationId !== this.conversationId) return
     }
 
+    if (msg.type === 'session:created') this.sessionEndProtocol = msg.sessionEndProtocol === 1
     if (msg.type === 'session:created' || msg.type === 'session:restarted') this.mcpTaskOwner = msg.mcpTaskOwner
     if (msg.type === 'commands:request') {
       this.send({
