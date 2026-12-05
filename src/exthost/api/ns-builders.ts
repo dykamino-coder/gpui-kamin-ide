@@ -271,7 +271,7 @@ export function buildWindow(h: NsHooks, extId: string, editors: EditorsApi) {
       return new Disposable(() => { reg.dispose() })
     },
     registerWebviewPanelSerializer: (viewType: string, serializer: { deserializeWebviewPanel: (panel: unknown, state: unknown) => void | Promise<void> }) => {
-      const reg = h.webviews.registerSerializer(viewType, serializer, extensionRoot())
+      const reg = h.webviews.registerSerializer(viewType, serializer, extensionRoot(), extId)
       return new Disposable(() => { reg.dispose() })
     },
     registerCustomEditorProvider: () => new Disposable(() => {}),

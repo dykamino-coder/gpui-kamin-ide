@@ -232,7 +232,7 @@ impl RootView {
     /// Гарантировать видимую file-панель в режиме Files (открытие файла из
     /// дерева/поиска/симболов): панель вкл + Web→Files, с персистом.
     pub(crate) fn reveal_file_panel(&mut self) {
-        self.ed.show_file_tabs = true;
+        self.ed.panels.select_files();
         if !self.layout.file_panel_visible {
             self.layout.file_panel_visible = true;
             crate::layout_store::save_patch(serde_json::json!({ "filePanelVisible": true }));

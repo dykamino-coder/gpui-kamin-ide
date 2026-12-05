@@ -194,17 +194,18 @@ fn set_hidden(id: &str, hidden: bool) {
 
 /// Сообщить exthost, что вью скрыто/показано (`kamin:webview:viewState`).
 pub(crate) fn notify_view_state(id: &str, visible: bool) {
-    let id = id.to_string();
-    std::thread::spawn(move || {
-        if let Some(c) = crate::host_link::client() {
-            let _ = c.request(
-                "kamin:webview:viewState",
-                vec![
-                    serde_json::json!(id),
-                    serde_json::json!(visible), // active
-                    serde_json::json!(visible),
-                ],
-            );
-        }
-    });
+    // Редакторские панели получают active/visible/column только от модели групп.
+    if crate::host::webview_page::editor_owner(id).is_some() {
+        return;
+    }
+    if let Some(c) = crate::host_link::client() {
+        c.send(
+            "kamin:webview:viewState",
+            vec![
+                serde_json::json!(id),
+                serde_json::json!(visible), // active
+                serde_json::json!(visible),
+            ],
+        );
+    }
 }

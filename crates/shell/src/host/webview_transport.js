@@ -2,25 +2,31 @@
 (function () {
   var s=window.__kaminInitialState,n=0,d=window.__kaminDocument,V=__VIEW__;
   var target=window.__kaminTarget,serial=0,out=[],outBytes=0,sending=false;
-  var LIMIT=1048576,COUNT=512,BYTES=4194304;
+  // Includes base64 attachments and their envelope; native uses the same ceiling.
+  var LIMIT=33554432,COUNT=512,BYTES=67108864;
   function size(v){return new TextEncoder().encode(v).length}
   function send(){
     if(sending||!out.length)return;
     sending=true;
     var item=out[0];
-    fetch('/__ipc',{method:'POST',body:item.body})
+    var request;
+    try{request=fetch('/__ipc',{method:'POST',body:item.body})}catch(error){request=Promise.reject(error)}
+    Promise.resolve(request)
       .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})
       .then(function(t){if(t!=='ok')throw new Error('message refused')})
-      .catch(function(e){out=[];outBytes=0;console.error('KaminIDE postMessage: delivery uncertain; document transport stopped',e);P=function(){return false}})
-      .then(function(){if(out.length){out.shift();outBytes-=item.bytes};sending=false;send()});
+      .then(function(){out.shift();outBytes-=item.bytes;sending=false;send()},function(e){
+        // Retry the identical sequence: native accepts duplicates without dispatching twice.
+        console.warn('KaminIDE postMessage: retrying',e);
+        setTimeout(function(){sending=false;send()},250);
+      });
   }
   function P(o){
-    o.__view=V;o.document=d;o.transportSequence=++serial;
+    o.__view=V;o.document=d;o.transportSequence=serial+1;
     var body=JSON.stringify(o),bytes=size(body);
     if(bytes>LIMIT||out.length>=COUNT||outBytes+bytes>BYTES){
-      --serial;console.warn('KaminIDE postMessage: queue full');return false;
+      throw new RangeError('KaminIDE postMessage: message or queue capacity exceeded');
     }
-    out.push({body:body,bytes:bytes});outBytes+=bytes;send();return true;
+    ++serial;out.push({body:body,bytes:bytes});outBytes+=bytes;send();return true;
   }
   var pending=null,busy=false,retry=null;
   function S(){
@@ -46,7 +52,10 @@
     }};
   window.acquireVsCodeApi=function(){return api};
   var q=[],qBytes=0,ready=document.readyState!=='loading';
-  function ack(e,accepted){P({__kaminWebview:true,msg:{__kaminAck:true,owner:e.owner,document:e.document,sequence:e.sequence,accepted:accepted}})}
+  function ack(e,accepted){
+    try{P({__kaminWebview:true,msg:{__kaminAck:true,owner:e.owner,document:e.document,sequence:e.sequence,accepted:accepted}})}
+    catch(error){console.warn('KaminIDE ACK capacity exceeded; sender will not receive success',error)}
+  }
   function matches(e){return target&&e.owner===target.owner&&e.document===target.document}
   function D(e){
     if(!matches(e)){ack(e,false);return}

@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs"
-import { runInNewContext } from "node:vm"
 import { expect, it, vi } from "vitest"
+import { createBridgeTransport } from "../../../extensions/claude-bridge/browser-client/src/transport.js"
+import { fixture } from "./webview-shim-fixture.js"
 import { Webviews } from "./webview.js"
 
 function required<T>(value: T | undefined): T {
@@ -9,44 +9,6 @@ function required<T>(value: T | undefined): T {
 }
 const message = (body: string): unknown => (JSON.parse(body) as { msg: unknown }).msg
 
-// Execute the production native shim, without CEF or a browser.
-function fixture(loading = false, address = { id: "test", owner: "owner", document: "document" }) {
-  const source = readFileSync("crates/shell/src/host/webview_shim.rs", "utf8")
-  const body = source.split("let body = concat!(")[1]?.split("\n    );")[0] ?? ""
-  const script = (source.includes('include_str!("webview_transport.js")')
-    ? readFileSync("crates/shell/src/host/webview_transport.js", "utf8")
-    : body.split("\n").map(line => line.trim()).filter(line => line.startsWith('"'))
-      .map(line => JSON.parse(line.replace(/,$/, "")) as string).join(""))
-    .replaceAll("__VIEW__", JSON.stringify(address.id)).replaceAll("__STATE_LIMIT__", "1048576")
-    .trim().replace(/^<script>|<\/script>$/g, "")
-  const requests: { body: string; finish: (ok: boolean) => void }[] = []
-  const synchronousRequests: string[] = []
-  const delivered: unknown[] = []
-  let domReady = () => { /* replaced by the DOM listener when loading */ }
-  const window = { __kaminInitialState: { saved: true }, __kaminDocument: 1,
-    __kaminTarget: { owner: address.owner, document: address.document },
-    dispatchEvent: (event: { data: unknown }) => { delivered.push(event.data) } } as Record<string, unknown>
-  runInNewContext(script, { window, document: { readyState: loading ? "loading" : "complete",
-    addEventListener: (_name: string, callback: () => void) => { domReady = callback } },
-    MessageEvent: class { data: unknown; constructor(_name: string, init: { data: unknown }) { this.data = init.data } },
-    TextEncoder, console, setTimeout, clearTimeout,
-    XMLHttpRequest: class {
-      status = 200
-      responseText = "ok"
-      private async = true
-      open(_method: string, _url: string, async: boolean) { this.async = async }
-      send(body: string) { if (!this.async) synchronousRequests.push(body) }
-    },
-    fetch: (_url: string, request: { body: string }) => new Promise(resolve => {
-      if ((JSON.parse(request.body) as { __kaminReady?: boolean }).__kaminReady) { resolve({ ok: true }); return }
-      requests.push({ body: request.body, finish: ok => { resolve({ ok, text: () => Promise.resolve(ok ? "ok" : "rejected") }) } })
-    }) })
-  const api = (window.acquireVsCodeApi as () => {
-    setState: (state: unknown) => unknown; getState: () => unknown; postMessage: (msg: unknown) => void
-  })()
-  return { api, requests, synchronousRequests, delivered, domReady: () => { domReady() },
-    deliver: (batch: unknown[]) => { (window.__kaminDeliver as (batch: unknown[]) => void)(batch) } }
-}
 
 it("routes an editor button to its extension handler and confirms the reply only after native dispatch", async () => {
   const publications: { channel: string; payload: unknown }[] = []
@@ -109,6 +71,62 @@ it("serializes reverse messages before fetch, so a later request cannot overtake
   await vi.waitFor(() => { expect(f.requests).toHaveLength(2) })
   expect(JSON.parse(required(f.requests[1]).body)).toMatchObject({ transportSequence: 2, msg: "B" })
   required(f.requests[1]).finish(true)
+})
+
+it("carries a 1.5 MiB attachment and retries a refused POST without losing FIFO or its sequence", async () => {
+  const f = fixture()
+  let receive: (frame: unknown) => void = () => { throw new Error("transport has not subscribed") }
+  const bridge = createBridgeTransport({ postMessage: value => { f.api.postMessage(value) },
+    getState: () => f.api.getState(), setState: value => f.api.setState(value),
+    onHostMessage: callback => { receive = callback; return () => { receive = () => { throw new Error("transport unsubscribed") } } } })
+  const base64 = Buffer.alloc(1.5 * 1024 * 1024, 65).toString("base64")
+  const result = bridge.inv("save-dropped-file", base64, "audit.pdf", "audit-operation")
+  try {
+    const first = required(f.requests[0])
+    expect(message(first.body)).toMatchObject({ kind: "invoke", id: 1,
+      channel: "save-dropped-file", args: [base64, "audit.pdf", "audit-operation"] })
+    first.finish(false)
+    await vi.waitFor(() => { expect(f.requests).toHaveLength(2) })
+    expect(required(f.requests[1]).body).toBe(first.body)
+    required(f.requests[1]).finish(true)
+    await vi.waitFor(() => { expect(f.requests).toHaveLength(3) })
+    expect(JSON.parse(required(f.requests[2]).body)).toMatchObject({ transportSequence: 2,
+      msg: { kind: "invoke-diagnostic", stage: "renderer-sent" } })
+    required(f.requests[2]).finish(true)
+  } finally {
+    receive({ kind: "invoke-reply", id: 1, generation: bridge.generation, ok: true, result: "saved.pdf" })
+    await result
+  }
+})
+
+it("does not reserve a transport sequence for an unserializable message", () => {
+  const f = fixture()
+  const circular: { self?: unknown } = {}; circular.self = circular
+  expect(() => { f.api.postMessage(circular) }).toThrow()
+  f.api.postMessage("valid")
+  expect(JSON.parse(required(f.requests[0]).body)).toMatchObject({ transportSequence: 1, msg: "valid" })
+  required(f.requests[0]).finish(true)
+})
+
+it("keeps the loaded document address across identical HTML assignments", async () => {
+  const publications: { channel: string; payload: unknown }[] = []
+  const host = new Webviews((channel, payload) => { publications.push({ channel, payload }) })
+  const panel = host.createPanel("same-html", "Same", 1, {})
+  panel.webview.html = "<button>same</button>"
+  const page = required(publications.find(p => p.channel === "kamin:webview:html")).payload as { id: string; owner: string; document: string }
+  const native = fixture(false, page)
+  const unchanged = panel.webview.html
+  panel.webview.html = unchanged
+  const result = panel.webview.postMessage("after identical HTML")
+  await vi.waitFor(() => { expect(publications.some(p => p.channel === "kamin:webview:post")).toBe(true) })
+  const post = required(publications.find(p => p.channel === "kamin:webview:post")).payload as { batch: { targets: Record<string, object>; msg: unknown }[] }
+  for (const group of post.batch) native.deliver([{ ...group.targets[page.id], msg: group.msg }])
+  expect(native.delivered).toEqual(["after identical HTML"])
+  const ack = required(native.requests[0])
+  host.deliverMessage(page.id, message(ack.body), page.owner)
+  ack.finish(true)
+  expect(await result).toBe(true)
+  host.dispose()
 })
 
 it("updates state immediately, coalesces a burst and delivers its final value after delayed ACK", async () => {

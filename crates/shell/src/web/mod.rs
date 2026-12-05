@@ -8,7 +8,9 @@
 mod acceptance;
 mod availability;
 mod blank_probe;
+mod browser_actions;
 mod browser_client;
+mod browser_load;
 mod browser_size;
 mod browsers;
 mod lifecycle;
@@ -391,3 +393,5 @@ pub(crate) fn dispose(id: &str) {
 }
 
 pub(crate) use browsers::dispose_owner;
+#[cfg(test)]
+pub(crate) use visibility::notify_view_state;

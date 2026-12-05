@@ -9,8 +9,10 @@ cef::wrap_client! {
         download: DownloadHandler,
         context_menu: ContextMenuHandler,
         requests: RequestHandler,
+        load: LoadHandler,
     }
     impl Client {
+        fn load_handler(&self) -> Option<LoadHandler> { Some(self.load.clone()) }
         fn request_handler(&self) -> Option<RequestHandler> {
             Some(self.requests.clone())
         }
@@ -160,5 +162,6 @@ pub(super) fn create(id: &str, incarnation: u64) -> Client {
         ViewDownload::new(id.into()),
         super::context_menu::ViewContextMenu::new(id.into()),
         ViewRequests::new(id.into(), incarnation),
+        super::browser_load::ViewLoad::new(id.into(), incarnation),
     )
 }

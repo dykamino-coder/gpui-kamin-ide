@@ -61,7 +61,7 @@ export class Webviews {
     this.restoration = new WebviewRestoration(this.workspace.load(), (entry, registration) => {
       const id = idOf(this.seq + 1)
       this.restoringIds.add(id)
-      const panel = this.createPanel(entry.viewType, entry.title, 1, { enableScripts: true }, registration.extensionRoot, entry.state)
+      const panel = this.createPanel(entry.viewType, entry.title, 1, { enableScripts: true }, registration.extensionRoot, entry.state, registration.extensionId)
       return { panel, finish: (success) => {
         if (!success) panel.dispose()
         this.restoringIds.delete(id)
@@ -98,8 +98,8 @@ export class Webviews {
   }
 
   /** `window.registerWebviewPanelSerializer(viewType, serializer)`. */
-  registerSerializer(viewType: string, serializer: WebviewPanelSerializerLike, extensionRoot?: string): { dispose: () => void } {
-    return this.restoration.register(viewType, serializer, extensionRoot)
+  registerSerializer(viewType: string, serializer: WebviewPanelSerializerLike, extensionRoot?: string, extensionId?: string): { dispose: () => void } {
+    return this.restoration.register(viewType, serializer, extensionRoot, extensionId)
   }
 
   /** Renderer reports a panel's latest getState/setState value → persist it. */
@@ -164,7 +164,7 @@ export class Webviews {
       },
       get html(): string { return state.html },
       set html(v: string) {
-        if (!isCurrent()) return
+        if (!isCurrent() || (state.revision > 0 && state.html === v)) return
         state.html = v
         const revision = ++state.revision
         resolvedHtml.set(stateKey, { html: v, roots: roots.fsPaths, revision })

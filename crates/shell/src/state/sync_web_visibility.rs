@@ -46,7 +46,7 @@ impl RootView {
             self.layout.file_panel_mode == "web",
             self.cz.customize_contrib.clone(),
         );
-        let shown = layout.file && self.layout.file_panel_mode != "web" && !self.ed.show_file_tabs;
+        let shown = layout.file && self.layout.file_panel_mode != "web";
         for (id, active, is_visible) in self.ed.panels.states(shown) {
             if is_visible {
                 visible.push(id.clone());

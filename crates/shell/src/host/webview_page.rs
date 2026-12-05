@@ -34,6 +34,12 @@ pub(crate) fn editor_id(owner: &str) -> Option<String> {
 pub(crate) fn editor_owner(id: &str) -> Option<String> {
     EDITORS.lock().unwrap().get(id).cloned()
 }
+pub(crate) fn reset_editors() {
+    let ids: Vec<_> = EDITORS.lock().unwrap().keys().cloned().collect();
+    for id in ids {
+        super::webview_editor::close(&id);
+    }
+}
 
 pub(crate) fn register_editor(id: &str, owner: &str) -> bool {
     if editor_id(owner).as_deref() != Some(id) {

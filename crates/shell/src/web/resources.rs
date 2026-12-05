@@ -78,6 +78,30 @@ pub(super) fn load(owner: &str, encoded: &str) -> Option<(&'static str, Vec<u8>)
 mod tests {
     use super::*;
     #[test]
+    fn host_audit_public_options_wire_updates_resource_access_without_html() {
+        let _serial = crate::host::view_resolution::serial_test();
+        let (tx, _rx) = smol::channel::unbounded();
+        crate::host::ws_events::dispatch(&tx, "kamin:workspace:changed", &serde_json::Value::Null);
+        // Same payload asserted at the public TS setter boundary.
+        let mut wire: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../src/exthost/api/webview-options-wire.json"
+        ))
+        .unwrap();
+        let dir = std::env::temp_dir().join(format!("kamin-options-wire-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("allowed.txt");
+        std::fs::write(&file, b"allowed").unwrap();
+        wire["localResourceRoots"] = serde_json::json!([dir.to_string_lossy()]);
+        crate::host::ws_events::dispatch(&tx, "kamin:webviewView:options", &wire);
+        let owner = crate::host::webview_owner::key(wire["id"].as_str().unwrap());
+        assert_eq!(load(&owner, &file.to_string_lossy()).unwrap().1, b"allowed");
+        wire["localResourceRoots"] = serde_json::json!([]);
+        crate::host::ws_events::dispatch(&tx, "kamin:webviewView:options", &wire);
+        assert!(load(&owner, &file.to_string_lossy()).is_none());
+        crate::host::webview_page::forget(&owner);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
     fn host_audit_resource_grant_is_live_and_confined() {
         let dir = std::env::temp_dir().join(format!("kamin-resource-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("root")).unwrap();
@@ -98,6 +122,7 @@ mod tests {
 
 #[test]
 fn host_audit_resource_request_keeps_original_owner() {
+    let _serial = crate::host::view_resolution::serial_test();
     let id = "host-audit-resource-owner-replacement";
     let old = serde_json::json!(["editor", "old", "1", id, true]).to_string();
     let new = serde_json::json!(["editor", "new", "2", id, true]).to_string();

@@ -16,6 +16,7 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
     match channel {
         // The new child has no providers/views from the previous generation.
         "kamin:exthost:respawned" => {
+            crate::host::webview_page::reset_editors();
             view_resolution().lock().unwrap().reset();
             request_status(on_event_tx.clone());
             // Модели событие тоже нужно: у нового ребёнка пустые зеркала
@@ -81,7 +82,7 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
         channel if crate::host::webview_editor::handle(on_event_tx, channel, payload) => {}
         "kamin:webviewView:options" => {
             if let Some(owner) = crate::host::webview_owner::identity(payload, true) {
-                let roots = payload["roots"]
+                let roots = payload["localResourceRoots"]
                     .as_array()
                     .map(|a| {
                         a.iter()

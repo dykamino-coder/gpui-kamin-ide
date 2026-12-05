@@ -7,8 +7,9 @@ use std::sync::{
     mpsc::{SyncSender, sync_channel},
 };
 
-pub(crate) const MAX_BODY: usize = 1024 * 1024 + 4096;
-const MAX_PENDING: usize = 16 * 1024 * 1024;
+// Включает base64-вложения и JSON-конверт; совпадает с webview_transport.js.
+pub(crate) const MAX_BODY: usize = 32 * 1024 * 1024;
+const MAX_PENDING: usize = 64 * 1024 * 1024;
 struct Message {
     id: String,
     owner: String,
@@ -16,12 +17,12 @@ struct Message {
     value: Value,
     bytes: usize,
 }
-static SEQUENCES: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Default::default);
+static SEQUENCES: LazyLock<Mutex<HashMap<(String, u64), u64>>> = LazyLock::new(Default::default);
 static BYTES: AtomicUsize = AtomicUsize::new(0);
 static SENDER: OnceLock<SyncSender<Message>> = OnceLock::new();
 
 pub(crate) fn forget(owner: &str) {
-    SEQUENCES.lock().unwrap().remove(owner);
+    SEQUENCES.lock().unwrap().retain(|(key, _), _| key != owner);
 }
 
 fn sender() -> &'static SyncSender<Message> {
@@ -77,7 +78,12 @@ pub(crate) fn accept(body: String) -> bool {
         return false;
     }
     let mut sequences = SEQUENCES.lock().unwrap();
-    let previous = sequences.get(&owner).copied().unwrap_or(0);
+    let address = (owner.clone(), document);
+    let previous = sequences.get(&address).copied().unwrap_or(0);
+    // Ответ POST мог потеряться после принятия: повтор подтверждаем без второй доставки.
+    if sequence > 0 && sequence <= previous {
+        return true;
+    }
     if sequence != previous + 1 {
         crate::web::startup_log(format!(
             "[wv:reverse-rejected] view={id:?} expected={} actual={sequence}",
@@ -105,7 +111,8 @@ pub(crate) fn accept(body: String) -> bool {
         BYTES.fetch_sub(bytes, Ordering::Relaxed);
         return false;
     }
-    sequences.insert(owner, sequence);
+    sequences.retain(|(key, revision), _| key != &owner || *revision == document);
+    sequences.insert(address, sequence);
     true
 }
 

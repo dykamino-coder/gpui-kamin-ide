@@ -17,7 +17,7 @@ impl RootView {
                 .cursor_pointer()
                 .child("Files")
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.ed.show_file_tabs = true;
+                    this.ed.panels.select_files();
                     cx.notify();
                 })),
         );
@@ -36,7 +36,6 @@ impl RootView {
                             .child(panel.title)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.ed.panels.select(&id, false);
-                                this.ed.show_file_tabs = false;
                                 cx.notify();
                             })),
                     )
@@ -56,24 +55,38 @@ impl RootView {
                     ),
             );
         }
-        let body = if self.ed.show_file_tabs {
-            files
-        } else {
+        let body = {
             let mut groups = div().flex().size_full().min_h(px(0.));
-            for id in self.ed.panels.selected.values() {
-                groups = groups.child(div().flex_1().min_w(px(0.)).h_full().child(
-                    crate::ui::webview_body::webview_body_dyn(
-                        id.clone(),
-                        true,
-                        (
-                            "Panel",
-                            crate::ui::panel_placeholder::SlotIcon::CenterBottom,
-                        ),
-                        None,
-                        &self.tx,
-                        p,
-                    ),
-                ));
+            let mut files = Some(files);
+            for (column, selected) in self.ed.panels.selected.clone() {
+                let content = match selected {
+                    crate::state::editor_panels::Selection::Files => files.take().unwrap(),
+                    crate::state::editor_panels::Selection::Panel(id) => {
+                        crate::ui::webview_body::webview_body_dyn(
+                            id.clone(),
+                            true,
+                            (
+                                "Panel",
+                                crate::ui::panel_placeholder::SlotIcon::CenterBottom,
+                            ),
+                            None,
+                            &self.tx,
+                            p,
+                        )
+                        .into_any_element()
+                    }
+                };
+                groups = groups.child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .h_full()
+                        .capture_any_mouse_down(cx.listener(move |this, _, _, cx| {
+                            this.ed.panels.focused = Some(column);
+                            cx.notify();
+                        }))
+                        .child(content),
+                );
             }
             groups.into_any_element()
         };

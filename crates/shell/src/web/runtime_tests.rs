@@ -39,6 +39,11 @@ fn host_audit_runtime_requested_timeout_and_crashes_share_finite_local_budget() 
         now += Duration::from_secs(3);
     }
     assert!(r.request("a", "a-owner", Some(1), false, now).is_none());
+    r.dispose("a"); // RetryView explicitly ends the failed generation.
+    let manual = r.request("a", "a-owner", Some(1), false, now).unwrap();
+    r.created("a", manual, 3, now).unwrap();
+    r.proof("a", manual, true, true, now);
+    assert_eq!(r.entries["a"].phase, Phase::Ready);
     assert_eq!(r.entries["b"].phase, Phase::Ready);
     assert!(r.entries["b"].accelerated);
     assert_eq!(r.entries["b"].browser, Some(2));
@@ -68,4 +73,28 @@ fn host_audit_early_proofs_are_preserved_when_create_callback_arrives() {
     r.proof("early", token, true, true, now);
     r.created("early", token, (), now).unwrap();
     assert_eq!(r.entries["early"].phase, Phase::Ready);
+}
+
+#[test]
+fn host_audit_external_readiness_uses_load_and_frame_but_internal_needs_transport() {
+    let mut r = Runtime::default();
+    let now = Instant::now();
+    let token = r.request("browser", "browser", None, false, now).unwrap();
+    r.created("browser", token, (), now).unwrap();
+    r.navigating("browser", token, "https://example.org/", now);
+    r.proof("browser", token, false, true, now);
+    r.loaded("browser", token, now);
+    assert_eq!(r.entries["browser"].phase, Phase::Ready);
+    r.navigating("browser", token, "http://kamin.localhost/panel", now);
+    r.proof("browser", token, false, true, now);
+    r.loaded("browser", token, now);
+    assert_eq!(r.entries["browser"].phase, Phase::Loading);
+    r.proof("browser", token, true, false, now);
+    assert_eq!(r.entries["browser"].phase, Phase::Ready);
+    r.suspend("browser");
+    let new = r.request("browser", "browser", None, false, now).unwrap();
+    r.created("browser", new, (), now).unwrap();
+    r.navigating("browser", new, "https://example.org/", now);
+    r.loaded("browser", token, now);
+    assert!(!r.entries["browser"].js);
 }

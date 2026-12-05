@@ -27,6 +27,7 @@ pub(super) struct Entry<T> {
     pub notify: bool,
     pub js: bool,
     pub frame: bool,
+    pub external: bool,
     pub started: Instant,
     ready_at: Option<Instant>,
     retry_at: Instant,
@@ -88,6 +89,7 @@ impl<T> Runtime<T> {
             notify: false,
             js: false,
             frame: false,
+            external: false,
             started: now,
             ready_at: None,
             retry_at: now,
@@ -200,3 +202,6 @@ mod tests;
 #[cfg(test)]
 #[path = "respawn_tests.rs"]
 mod recovery_tests;
+
+#[path = "runtime_navigation.rs"]
+mod navigation;

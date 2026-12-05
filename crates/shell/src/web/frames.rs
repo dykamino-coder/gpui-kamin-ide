@@ -12,6 +12,7 @@ use gpui::RenderImage;
 /// Готовый к отрисовке кадр (BGRA — как раз то, что ждёт `RenderImage`).
 pub(crate) struct Frame {
     pub(crate) image: Arc<RenderImage>,
+    pub(crate) presented: bool,
 }
 
 static FRAMES: LazyLock<Mutex<HashMap<String, Frame>>> =
@@ -25,7 +26,9 @@ pub(crate) fn forget_view(id: &str) {
     if let Ok(mut map) = FRAMES.lock()
         && let Some(frame) = map.remove(id)
     {
-        retire(frame.image);
+        if frame.presented {
+            retire(frame.image);
+        }
     }
 }
 
@@ -65,7 +68,10 @@ pub(crate) fn cleanup_pending() -> bool {
 
 /// Последний software-кадр вью (поток отрисовки).
 pub(crate) fn get(id: &str) -> Option<Arc<RenderImage>> {
-    FRAMES.lock().ok()?.get(id).map(|f| f.image.clone())
+    FRAMES.lock().ok()?.get_mut(id).map(|f| {
+        f.presented = true;
+        f.image.clone()
+    })
 }
 
 /// Положить свежий кадр вью. Старый вытесняется и возвращается наружу, чтобы
@@ -73,8 +79,15 @@ pub(crate) fn get(id: &str) -> Option<Arc<RenderImage>> {
 pub(crate) fn put(id: &str, buffer: &[u8], width: i32, height: i32) -> Option<Arc<RenderImage>> {
     let frame = image_from_bgra(buffer, width, height)?;
     let mut map = FRAMES.lock().ok()?;
-    map.insert(id.to_string(), Frame { image: frame })
-        .map(|old| old.image)
+    map.insert(
+        id.to_string(),
+        Frame {
+            image: frame,
+            presented: false,
+        },
+    )
+    .filter(|old| old.presented)
+    .map(|old| old.image)
 }
 
 /// BGRA-буфер CEF → картинка gpui. `RenderImage` хранит именно BGRA, поэтому

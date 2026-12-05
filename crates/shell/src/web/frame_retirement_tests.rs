@@ -51,6 +51,7 @@ fn host_audit_h39_retirement_releases_all_actual_atlas_entries(cx: &mut TestAppC
             ids[index % 2].into(),
             Frame {
                 image: image.clone(),
+                presented: true,
             },
         );
         if let Some(old) = old {
@@ -75,4 +76,23 @@ fn host_audit_h39_retirement_releases_all_actual_atlas_entries(cx: &mut TestAppC
             "every displaced image must leave the atlas, including entries beyond 256"
         );
     });
+}
+
+#[test]
+fn host_audit_unseen_software_frames_are_released_without_ui_progress() {
+    let id = "host-audit-software-burst";
+    put(id, &[0; 16], 2, 2);
+    let shown = get(id).unwrap();
+    assert!(put(id, &[1; 16], 2, 2).is_some());
+    let mut previous = None;
+    for _ in 0..2000 {
+        if let Some(previous) = previous.take() {
+            assert_eq!(std::sync::Weak::strong_count(&previous), 0);
+        }
+        previous = Some(Arc::downgrade(&FRAMES.lock().unwrap()[id].image));
+        assert!(put(id, &[2; 16], 2, 2).is_none());
+    }
+    assert_eq!(previous.unwrap().strong_count(), 0);
+    forget_view(id);
+    assert_eq!(Arc::strong_count(&shown), 1);
 }

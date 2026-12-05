@@ -20,7 +20,16 @@ const NEVER_REAP: &[&str] = &["claudeBridgeChat"];
 pub(crate) fn reap_hidden() {
     let (visible, retained) = visibility::reap_sets();
     let now = std::time::Instant::now();
-    for id in browsers::ids() {
+    reap_hidden_at(browsers::reapable(), &visible, &retained, now);
+}
+
+pub(super) fn reap_hidden_at(
+    ids: Vec<String>,
+    visible: &std::collections::HashSet<String>,
+    retained: &std::collections::HashSet<String>,
+    now: std::time::Instant,
+) {
+    for id in ids {
         if NEVER_REAP.contains(&id.as_str()) {
             continue;
         }

@@ -62,6 +62,7 @@ impl RootView {
                 self.view_resolve_tries.insert(id, 45);
             }
             ShellEvent::Term(TermEvent::RetryView(id)) => {
+                crate::web::dispose(&id);
                 let id = crate::host::webview_owner::key(&id);
                 // Сброс бюджета: следующий кадр отправит resolve заново
                 self.view_resolve_tries.remove(&id);

@@ -49,7 +49,7 @@ export function createEditorPanel(host: PanelHost, id: string, owner: string, vi
       broadcast("kamin:webview:options", { id, owner, localResourceRoots: roots.fsPaths })
     },
     get html(): string { return state.html },
-    set html(v: string) { if (state.disposed) return; state.html = v; broadcast("kamin:webview:html", { id, owner, document: `${owner}:${++state.revision}`, html: v, localResourceRoots: roots.fsPaths }) },
+    set html(v: string) { if (state.disposed || (state.revision > 0 && state.html === v)) return; state.html = v; broadcast("kamin:webview:html", { id, owner, document: `${owner}:${++state.revision}`, html: v, localResourceRoots: roots.fsPaths }) },
     postMessage: (msg: unknown): Promise<boolean> => {
       // false when the panel can't receive (disposed, or hidden with no
       // retainContextWhenHidden — its iframe is unmounted). A RETAINED hidden
