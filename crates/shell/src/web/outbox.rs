@@ -6,9 +6,14 @@ use std::sync::{LazyLock, Mutex};
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 const VIEW_BYTES: usize = 4 * 1024 * 1024;
 const MAX_COUNT: usize = 512;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Address {
+    pub owner: String,
+    pub document: u64,
+    pub incarnation: u64,
+}
 struct Batch {
-    owner: String,
-    document: Option<u64>,
+    address: Address,
     json: String,
 }
 #[derive(Default)]
@@ -18,40 +23,48 @@ struct Pending {
 }
 static PENDING: LazyLock<Mutex<Pending>> = LazyLock::new(Default::default);
 
-pub(crate) fn push(view_id: &str, json: String) -> bool {
-    let owner = crate::host::webview_owner::key(view_id);
-    let document = crate::host::webview_state::document(&owner);
-    let mut pending = PENDING.lock().unwrap();
-    let view = pending.views.get(view_id);
-    let bytes = view.map_or(0, |b| b.iter().map(|b| b.json.len()).sum::<usize>());
-    if json.len() > VIEW_BYTES
-        || pending.bytes + json.len() > MAX_BYTES
-        || bytes + json.len() > VIEW_BYTES
-        || view.is_some_and(|b| b.len() >= MAX_COUNT)
-    {
-        drop(pending);
+impl Pending {
+    fn insert(&mut self, view_id: &str, address: Address, json: String) -> Result<(), String> {
+        let view = self.views.get(view_id);
+        let bytes = view.map_or(0, |b| b.iter().map(|b| b.json.len()).sum::<usize>());
+        if json.len() > VIEW_BYTES
+            || self.bytes + json.len() > MAX_BYTES
+            || bytes + json.len() > VIEW_BYTES
+            || view.is_some_and(|b| b.len() >= MAX_COUNT)
+        {
+            return Err(json);
+        }
+        self.bytes += json.len();
+        self.views
+            .entry(view_id.into())
+            .or_default()
+            .push(Batch { address, json });
+        Ok(())
+    }
+    fn remove(&mut self, id: &str) -> Vec<Batch> {
+        let batches = self.views.remove(id).unwrap_or_default();
+        self.bytes -= batches.iter().map(|b| b.json.len()).sum::<usize>();
+        batches
+    }
+    fn drain_current(&mut self, id: &str, address: &Address) -> (Vec<Batch>, Vec<Batch>) {
+        self.remove(id)
+            .into_iter()
+            .partition(|batch| &batch.address == address)
+    }
+}
+
+pub(super) fn push(view_id: &str, address: Address, json: String) -> bool {
+    let result = PENDING.lock().unwrap().insert(view_id, address, json);
+    if let Err(json) = result {
         reject(view_id, &json, "outbox-capacity");
         return false;
     }
-    pending.bytes += json.len();
-    pending
-        .views
-        .entry(view_id.into())
-        .or_default()
-        .push(Batch {
-            owner,
-            document,
-            json,
-        });
     super::diag_outbox::pushed(view_id);
     true
 }
 
 fn remove(id: &str) -> Vec<Batch> {
-    let mut pending = PENDING.lock().unwrap();
-    let batches = pending.views.remove(id).unwrap_or_default();
-    pending.bytes -= batches.iter().map(|b| b.json.len()).sum::<usize>();
-    batches
+    PENDING.lock().unwrap().remove(id)
 }
 
 pub(crate) fn reject(id: &str, json: &str, reason: &str) {
@@ -68,19 +81,21 @@ pub(crate) fn forget(view_id: &str) {
     }
 }
 
-pub(crate) fn take_all(view_id: &str) -> String {
-    let owner = crate::host::webview_owner::key(view_id);
-    let document = crate::host::webview_state::document(&owner);
+pub(super) fn take_all(view_id: &str, address: &Address) -> String {
     let mut accepted = Vec::new();
-    for batch in remove(view_id) {
-        if batch.owner == owner && batch.document == document {
-            if let Ok(Value::Array(mut messages)) = serde_json::from_str(&batch.json) {
-                accepted.append(&mut messages);
-            }
-        } else {
-            reject(view_id, &batch.json, "document-replaced");
+    let (current, stale) = PENDING.lock().unwrap().drain_current(view_id, address);
+    for batch in current {
+        if let Ok(Value::Array(mut messages)) = serde_json::from_str(&batch.json) {
+            accepted.append(&mut messages);
         }
+    }
+    for batch in stale {
+        reject(view_id, &batch.json, "document-replaced");
     }
     super::diag_outbox::taken(view_id);
     serde_json::to_string(&accepted).unwrap()
 }
+
+#[cfg(test)]
+#[path = "outbox_tests.rs"]
+mod tests;

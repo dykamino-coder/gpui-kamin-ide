@@ -82,7 +82,11 @@ export class Webviews {
     this.viewStates.flush()
     this.workspace.dispose()
     this.restoration.replace([])
-    for (const id of [...this.activeViews.keys(), ...this.panelMeta.keys()]) this.posts.purge(id)
+    for (const owner of this.activeViews.values()) this.posts.purge(owner)
+    for (const id of this.panelMeta.keys()) {
+      const owner = this.panels.get(id)?.owner
+      if (owner) this.posts.purge(owner)
+    }
   }
 
   flushState(): boolean { return this.viewStates.flush() }
@@ -129,7 +133,7 @@ export class Webviews {
     // No Rust snapshot is not a command to erase the provider's saved state.
     if (snapshot?.hasState !== false && snapshot?.provider === (registration.extensionRoot ?? "anonymous") && (snapshot.project ?? null) === this.workspace.project() && (snapshot.key === undefined || snapshot.key === stateKey)) this.viewStates.set(stateKey, snapshot.state)
     if (!this.resolvedViews.has(stateKey)) registration.generation = randomUUID()
-    const identity = { id: viewId, extensionId: registration.extensionId, provider: registration.extensionRoot ?? "anonymous", generation: registration.generation, project: this.workspace.project() }
+    const identity = { id: viewId, owner: stateKey, extensionId: registration.extensionId, provider: registration.extensionRoot ?? "anonymous", generation: registration.generation, project: this.workspace.project() }
     this.posts.broadcastAfterPosts("kamin:webviewView:identity", identity)
     if (this.resolvedViews.has(stateKey)) {
       const c = this.resolvedHtml.get(stateKey) // provider won't re-run → re-send cached html so a reloaded view isn't blank
@@ -182,7 +186,7 @@ export class Webviews {
       badge: undefined as unknown,
       onDidDispose: onDispose.event,
       onDidChangeVisibility: onVisibility.event,
-      show: (): void => { if (isCurrent()) broadcast("kamin:webviewView:reveal", { id: viewId }) },
+      show: (): void => { if (isCurrent()) broadcast("kamin:webviewView:reveal", { id: viewId, owner: stateKey }) },
     }
     this.panels.set(stateKey, {
       receiveMessage: (msg) => { recv.fire(msg) },
@@ -194,7 +198,7 @@ export class Webviews {
       },
       fireDispose: () => {
         disposed = true
-        this.posts.purge(viewId) // renderer already dropped the iframe
+        this.posts.purge(stateKey) // renderer already dropped this owner's iframe
         this.panels.delete(stateKey)
         this.resolvedViews.delete(stateKey)
         this.resolvedHtml.delete(stateKey)
@@ -304,7 +308,7 @@ export class Webviews {
         // WITHOUT re-broadcasting a dispose back to the renderer.
         if (state.disposed) return
         state.disposed = true
-        this.posts.purge(id) // its iframe is already gone — don't broadcast into a dead id
+        this.posts.purge(owner) // its iframe is already gone — don't broadcast into a dead id
         this.panels.delete(id)
         dropMeta()
         onDispose.fire()

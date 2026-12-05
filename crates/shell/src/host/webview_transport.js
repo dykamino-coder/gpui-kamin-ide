@@ -55,7 +55,7 @@
   if(!ready){document.addEventListener('DOMContentLoaded',function(){
     ready=true;signalReady();var batch=q;q=[];qBytes=0;for(var j=0;j<batch.length;j++)D(batch[j]);
   })}
-  function signalReady(){fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminReady:true,__view:V,document:d})}).catch(function(e){console.warn('KaminIDE readiness failed',e)})}
+  function signalReady(){fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminReady:true,__view:V,document:d,incarnation:window.__kaminIncarnation})}).catch(function(e){console.warn('KaminIDE readiness failed',e)})}
   if(ready)signalReady();
   window.__kaminDeliver=function(batch){
     for(var i=0;i<batch.length;i++){

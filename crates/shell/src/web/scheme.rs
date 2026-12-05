@@ -50,8 +50,17 @@ fn document_html(view_id: &str, resource_type: ResourceType) -> Option<String> {
     crate::ui::chat_webview::stored_html(view_id)
 }
 
-fn html_reply(view_id: &str, resource_type: ResourceType) -> Option<ResourceHandler> {
-    let html = document_html(view_id, resource_type).unwrap_or_else(|| {
+fn html_reply(
+    view_id: &str,
+    owner: &str,
+    incarnation: u64,
+    resource_type: ResourceType,
+) -> Option<ResourceHandler> {
+    let html = super::browsers::with_owner(view_id, owner, |current| {
+        (current == incarnation).then(|| document_html(view_id, resource_type))
+    })
+    .flatten()?
+    .unwrap_or_else(|| {
         println!("[cef] HTML вью {view_id} ещё не готов");
         String::new()
     });
@@ -60,7 +69,11 @@ fn html_reply(view_id: &str, resource_type: ResourceType) -> Option<ResourceHand
         kamin_theme::current_is_light(),
     );
     let motion = super::gpu_mode::reduced_motion_block();
-    reply("text/html", format!("{theme}{motion}{html}").into_bytes())
+    reply(
+        "text/html",
+        format!("<script>window.__kaminIncarnation={incarnation};</script>{theme}{motion}{html}")
+            .into_bytes(),
+    )
 }
 
 /// Ответ произвольным телом.
@@ -145,8 +158,9 @@ wrap_scheme_handler_factory! {
             if authority!="kamin.localhost" { return None; }
             if let Some(view_id)=path.strip_prefix("__pull/") {
                 let document=query.strip_prefix("document=")?.parse::<u64>().ok()?;
-                if view_id!=current || frame.is_main()!=1 || !crate::host::webview_state::accepts_document(view_id,document) { return None; }
-                return reply("application/json",super::outbox::take_all(view_id).into_bytes());
+                if view_id!=current || frame.is_main()!=1 { return None; }
+                let messages=super::documents::pull(view_id,&owner,incarnation,document)?;
+                return reply("application/json",messages.into_bytes());
             }
             match path {
                 // Сообщение страницы расширению.
@@ -168,7 +182,7 @@ wrap_scheme_handler_factory! {
                 // Своего значка у наших страниц нет — отдаём прозрачную точку,
                 // иначе браузер каждый раз пишет в лог «страницы нет».
                 "favicon.ico" => reply("image/gif", TRANSPARENT_DOT.to_vec()),
-                view_id if view_id==current => html_reply(view_id, request.resource_type()),
+                view_id if view_id==current => html_reply(view_id, &owner, incarnation, request.resource_type()),
                 _ => None,
             }
         }

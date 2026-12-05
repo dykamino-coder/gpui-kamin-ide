@@ -38,6 +38,7 @@ mod diag_outbox;
 mod diag_sink;
 pub(crate) mod diag_views;
 pub(crate) mod diag_why;
+mod documents;
 mod drag;
 #[cfg(test)]
 mod drag_tests;
@@ -278,14 +279,12 @@ pub(crate) fn forget_messages(view_id: &str) {
     PULL_PENDING.lock().unwrap().remove(view_id);
 }
 
-pub fn deliver(view_id: &str, json: String) {
+pub fn deliver(view_id: &str, owner: &str, document: &str, json: String) {
     diag_why::post(view_id);
     let id = view_id;
-    if !browsers::exists(id) {
-        outbox::reject(id, &json, "page-not-mounted");
+    if !documents::enqueue(id, owner, document, json) {
         return;
     }
-    outbox::push(id, json);
     // Страница заберёт ВСЁ накопленное для себя: пачки идут быстрее, чем она
     // успевает приходить, и нумеровать их незачем.
     //
@@ -380,13 +379,12 @@ pub(crate) fn ready(id: &str) -> bool {
 pub(crate) fn failed(id: &str) -> bool {
     browsers::exhausted(id)
 }
-pub(crate) fn document_ready(id: &str) -> bool {
-    let Some(token) = browsers::token(id) else {
-        return false;
-    };
-    browsers::proof(id, token, true, false);
-    repaint_requested();
-    true
+pub(crate) fn document_ready(id: &str, incarnation: u64, document: u64) -> bool {
+    let accepted = browsers::document_ready(id, incarnation, document);
+    if accepted {
+        repaint_requested();
+    }
+    accepted
 }
 pub(crate) fn dispose(id: &str) {
     browsers::dispose(id);

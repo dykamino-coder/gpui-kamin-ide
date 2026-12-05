@@ -17,6 +17,29 @@ pub(super) fn publish<T>(id: &str, token: u64, f: impl FnOnce() -> T) -> Option<
     let r = RUNTIME.lock().ok()?;
     r.current(id, token).then(f)
 }
+/// Capture and use a document address without crossing a renderer replacement.
+pub(super) fn with_owner<T>(id: &str, owner: &str, f: impl FnOnce(u64) -> T) -> Option<T> {
+    let r = RUNTIME.lock().ok()?;
+    let e = r.entries.get(id)?;
+    (e.owner == owner
+        && crate::host::webview_owner::key(id) == owner
+        && r.current(id, e.incarnation))
+    .then(|| f(e.incarnation))
+}
+pub(super) fn document_ready(id: &str, incarnation: u64, document: u64) -> bool {
+    let mut r = RUNTIME.lock().unwrap();
+    let Some(e) = r.entries.get(id) else {
+        return false;
+    };
+    if !r.current(id, incarnation)
+        || e.owner != crate::host::webview_owner::key(id)
+        || !crate::host::webview_state::accepts_document(&e.owner, document)
+    {
+        return false;
+    }
+    r.proof(id, incarnation, true, false, Instant::now());
+    true
+}
 pub(super) fn created(id: &str, token: u64, browser: Browser) -> Result<bool, Browser> {
     RUNTIME
         .lock()
@@ -302,18 +325,6 @@ pub(crate) fn dispose(id: &str) {
     };
     close_handle(browser);
 }
-#[test]
-fn host_audit_h19_close_cancels_pending_creation() {
-    let id = "host-audit-pending-creation";
-    RUNTIME
-        .lock()
-        .unwrap()
-        .request(id, id, None, false, Instant::now());
-    close(id);
-    assert!(!claimed(id));
-    RUNTIME.lock().unwrap().dispose(id);
-}
-
 /// Идентичность запроса проверяется по живому CEF browser, не по URL страницы.
 pub(super) fn request_view(browser: &Browser) -> Option<(String, String, u64)> {
     let identifier = browser.identifier();
@@ -345,15 +356,6 @@ pub(crate) fn dispose_owner(id: &str, owner: &str) {
     };
     close_handle(browser);
 }
-#[test]
-fn host_audit_stale_owner_cleanup_preserves_new_renderer() {
-    let id = "host-audit-owner-cleanup";
-    RUNTIME
-        .lock()
-        .unwrap()
-        .request(id, "new-owner", None, false, Instant::now());
-    dispose_owner(id, "old-owner");
-    assert!(claimed(id));
-    dispose_owner(id, "new-owner");
-    assert!(!claimed(id));
-}
+#[cfg(test)]
+#[path = "browser_tests.rs"]
+mod tests;

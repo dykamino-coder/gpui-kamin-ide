@@ -43,7 +43,7 @@ export class WebviewPostQueue {
       timer: setTimeout(() => {
         console.warn("[webview] post acceptance uncertain: ACK deadline", id, post.sequence)
         this.finish(post, false)
-        this.release(id)
+        this.release(owner)
       }, ACK_DEADLINE_MS) }
     post.timer.unref()
     this.pending.add(post)
@@ -57,7 +57,7 @@ export class WebviewPostQueue {
       if (post.sent && post.id === id && post.owner === target.owner && post.document === target.document &&
           post.sequence === target.sequence) this.finish(post, accepted)
     }
-    this.release(id)
+    this.release(target.owner)
   }
 
   private finish(post: Post, accepted: boolean): void {
@@ -68,7 +68,7 @@ export class WebviewPostQueue {
   }
 
   private eligible(post: Post): boolean {
-    const barrier = this.barriers.get(post.id)?.[0]
+    const barrier = this.barriers.get(post.owner)?.[0]
     return !post.sent && (!barrier || post.sequence <= barrier.after)
   }
 
@@ -105,7 +105,7 @@ export class WebviewPostQueue {
     try { if (this.broadcast("kamin:webview:post", { batch: groups }) === false) throw new Error("no shell recipient") }
     catch (error) {
       for (const post of batch) this.finish(post, false)
-      for (const id of new Set(batch.map(post => post.id))) this.release(id)
+      for (const owner of new Set(batch.map(post => post.owner))) this.release(owner)
       console.error("[webview] post broadcast failed", error)
     }
   }
@@ -113,32 +113,33 @@ export class WebviewPostQueue {
   /** Extension controls wait for preceding posts of this recipient only.
    * A deadline releases uncertain posts; neither a neighbor nor the host waits. */
   broadcastAfterPosts(channel: string, payload: unknown): void {
-    const id = (payload as { id?: string } | null)?.id
-    if (!id) { this.broadcast(channel, payload); return }
-    const barriers = this.barriers.get(id) ?? []
+    const address = payload as { id?: string; owner?: string } | null
+    const owner = address?.owner ?? address?.id
+    if (!owner) { this.broadcast(channel, payload); return }
+    const barriers = this.barriers.get(owner) ?? []
     barriers.push({ after: this.sequence, run: () => { this.broadcast(channel, payload) } })
-    this.barriers.set(id, barriers)
-    this.release(id)
+    this.barriers.set(owner, barriers)
+    this.release(owner)
     // Preserve immediate handoff of posts queued before a control.
     while ([...this.pending].some(post => this.eligible(post))) this.sendOneFrame()
   }
 
-  private release(id: string): void {
-    const barriers = this.barriers.get(id)
+  private release(owner: string): void {
+    const barriers = this.barriers.get(owner)
     while (barriers?.length) {
       const barrier = barriers[0]!
-      if ([...this.pending].some(post => post.id === id && post.sequence <= barrier.after)) break
+      if ([...this.pending].some(post => post.owner === owner && post.sequence <= barrier.after)) break
       barriers.shift()
       try { barrier.run() }
       catch (error) { console.error("[webview] control broadcast failed", error) }
     }
-    if (!barriers?.length) this.barriers.delete(id)
+    if (!barriers?.length) this.barriers.delete(owner)
     this.schedule()
   }
 
   /** User close cancels immediately, including posts already in flight. */
-  purge(id: string): void {
-    for (const post of this.pending) if (post.id === id) this.finish(post, false)
-    this.barriers.delete(id)
+  purge(owner: string): void {
+    for (const post of this.pending) if (post.owner === owner) this.finish(post, false)
+    this.barriers.delete(owner)
   }
 }

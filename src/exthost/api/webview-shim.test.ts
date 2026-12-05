@@ -1,23 +1,24 @@
 import { readFileSync } from "node:fs"
 import { runInNewContext } from "node:vm"
 import { expect, it, vi } from "vitest"
+import { Webviews } from "./webview.js"
 
 // Execute the production native shim, without CEF or a browser.
-function fixture(loading = false) {
+function fixture(loading = false, address = { id: "test", owner: "owner", document: "document" }) {
   const source = readFileSync("crates/shell/src/host/webview_shim.rs", "utf8")
   const body = source.split("let body = concat!(")[1]?.split("\n    );")[0] ?? ""
   const script = (source.includes('include_str!("webview_transport.js")')
     ? readFileSync("crates/shell/src/host/webview_transport.js", "utf8")
     : body.split("\n").map(line => line.trim()).filter(line => line.startsWith('"'))
       .map(line => JSON.parse(line.replace(/,$/, "")) as string).join(""))
-    .replaceAll("__VIEW__", '"test"').replaceAll("__STATE_LIMIT__", "1048576")
+    .replaceAll("__VIEW__", JSON.stringify(address.id)).replaceAll("__STATE_LIMIT__", "1048576")
     .trim().replace(/^<script>|<\/script>$/g, "")
   const requests: { body: string; finish: (ok: boolean) => void }[] = []
   const synchronousRequests: string[] = []
   const delivered: unknown[] = []
   let domReady = () => {}
   const window = { __kaminInitialState: { saved: true }, __kaminDocument: 1,
-    __kaminTarget: { owner: "owner", document: "document" },
+    __kaminTarget: { owner: address.owner, document: address.document },
     dispatchEvent: (event: { data: unknown }) => { delivered.push(event.data) } } as Record<string, unknown>
   runInNewContext(script, { window, document: { readyState: loading ? "loading" : "complete",
     addEventListener: (_name: string, callback: () => void) => { domReady = callback } },
@@ -40,6 +41,39 @@ function fixture(loading = false) {
   return { api, requests, synchronousRequests, delivered, domReady: () => { domReady() },
     deliver: (batch: unknown[]) => { (window.__kaminDeliver as (batch: unknown[]) => void)(batch) } }
 }
+
+it("routes an editor button to its extension handler and confirms the reply only after native dispatch", async () => {
+  const publications: { channel: string; payload: unknown }[] = []
+  let native: ReturnType<typeof fixture> | undefined
+  const host = new Webviews((channel, payload) => {
+    publications.push({ channel, payload })
+    if (channel === "kamin:webview:post") {
+      const groups = (payload as { batch: { ids: string[]; targets: Record<string, object>; msg: unknown }[] }).batch
+      for (const group of groups) for (const id of group.ids) native?.deliver([{ ...group.targets[id], msg: group.msg }])
+    }
+  })
+  const panel = host.createPanel("audit-editor", "Editor", 2, {}, "/audit/extension", undefined, "audit.extension")
+  panel.webview.html = "<button>reply</button>"
+  const page = publications.find(p => p.channel === "kamin:webview:html")!.payload as { id: string; owner: string; document: string }
+  native = fixture(false, page)
+  let replied: Promise<boolean> | undefined
+  const received: unknown[] = []
+  panel.webview.onDidReceiveMessage(msg => {
+    received.push(msg)
+    replied = panel.webview.postMessage({ reply: msg })
+  })
+  native.api.postMessage({ button: "clicked" })
+  const request = native.requests[0]!
+  host.deliverMessage(page.id, JSON.parse(request.body).msg, page.owner)
+  request.finish(true)
+  await vi.waitFor(() => { expect(native!.delivered).toEqual([{ reply: { button: "clicked" } }]) })
+  expect(received).toEqual([{ button: "clicked" }])
+  const ack = native.requests[1]!
+  host.deliverMessage(page.id, JSON.parse(ack.body).msg, page.owner)
+  ack.finish(true)
+  expect(await replied).toBe(true)
+  host.dispose()
+})
 
 it("dispatches only envelopes addressed to this document and ACKs after dispatch", async () => {
   const f = fixture()

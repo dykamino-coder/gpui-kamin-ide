@@ -44,9 +44,25 @@ fn host_audit_h39_retirement_releases_all_actual_atlas_entries(cx: &mut TestAppC
         },
     );
     visual.update(|window, _| assert!(images.iter().all(|i| window.has_image_atlas_entry(i))));
-    for image in &images {
-        retire(image.clone());
+    // Two mounted views; repeated replacements happen while the UI is delayed.
+    let ids = ["host-audit-atlas-first", "host-audit-atlas-last"];
+    for (index, image) in images.iter().enumerate() {
+        let old = FRAMES.lock().unwrap().insert(
+            ids[index % 2].into(),
+            Frame {
+                image: image.clone(),
+            },
+        );
+        if let Some(old) = old {
+            retire(old.image);
+        }
     }
+    forget_view(ids[0]);
+    assert!(get(ids[0]).is_none());
+    assert!(get(ids[1]).is_some());
+    forget_view(ids[1]);
+    assert!(get(ids[1]).is_none());
+    assert!(cleanup_pending());
     visual.update(|window, _| {
         for image in take_retired() {
             window.drop_image(image).unwrap();

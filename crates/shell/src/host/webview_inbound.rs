@@ -51,14 +51,12 @@ pub(crate) fn accept(body: String) -> bool {
         let Some(id) = value["__view"].as_str() else {
             return false;
         };
-        let owner = super::webview_owner::key(id);
-        if !value["document"]
-            .as_u64()
-            .is_some_and(|d| super::webview_state::accepts_document(&owner, d))
-        {
+        let (Some(document), Some(incarnation)) =
+            (value["document"].as_u64(), value["incarnation"].as_u64())
+        else {
             return false;
-        }
-        return crate::web::document_ready(id);
+        };
+        return crate::web::document_ready(id, incarnation, document);
     }
     if value["__kaminWebview"] != true {
         return false;
