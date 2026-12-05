@@ -859,16 +859,11 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     await upload('tok-a', 'user', old)
     const own = await chat('/work/atomic')
     try {
-      await upload(
-        'tok-a',
-        'user',
-        {
-          skills: { 'new/SKILL.md': 'NEW_SKILL' },
-          settings: hookSettings('new-hook'),
-          commands: { 'team/check.md': 'one', 'team-check.md': 'two' },
-        },
-        true,
-      )
+      await upload('tok-a', 'user', {
+        skills: { 'new/SKILL.md': 'NEW_SKILL' },
+        settings: hookSettings('new-hook'),
+        commands: { 'team/check.md': 'one', 'team-check.md': 'two' },
+      })
       await expect
         .poll(() => Object.keys(own.loaded().skills).sort(), { timeout: 20_000 })
         .toEqual(['new', 'team-check'])
