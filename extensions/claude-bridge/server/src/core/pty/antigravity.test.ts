@@ -1146,8 +1146,10 @@ async function start(options: StartOptions = {}) {
         s.engine = 'antigravity'
         core.sessions.set(s.id, s)
       },
-      // Как ядро: вышедшая сессия покидает реестр (шлюз ищет живую по endpoint).
-      finalizeExit: (id) => void core.sessions.delete(id),
+      // The core's own finalizer: the exited session leaves the registry (the
+      // gateway looks a live one up by endpoint) and SessionEnd settles with
+      // session:closed, as the production host wires it (session-core.ts).
+      finalizeExit: (id, exitCode) => core.finalizeSessionTeardown(id, 'pty-exit', exitCode),
       recordCompactLink: () => {},
       followCompactLinks: (id) => id,
       cleanupSessionDir: () => {},

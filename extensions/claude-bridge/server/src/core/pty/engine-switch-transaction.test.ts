@@ -169,7 +169,8 @@ import { readLogEntries } from '../conversation/unified-log'
 import { isTurnEntry } from '../conversation/continuation'
 import { observeSwitchTurn } from './switch-turn'
 
-const ws = { readyState: 1, send: vi.fn(), close: vi.fn() } as any
+// A ws WebSocket is an EventEmitter: a client-run hook listens for its close.
+const ws = { readyState: 1, send: vi.fn(), close: vi.fn(), once: vi.fn(), off: vi.fn() } as any
 const engines = ['claude', 'codex', 'antigravity'] as const
 const pairs = engines.flatMap((from) => engines.filter((to) => to !== from).map((to) => ({ from, to })))
 beforeEach(() => {
