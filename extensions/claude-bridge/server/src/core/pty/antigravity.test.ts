@@ -2240,6 +2240,52 @@ describe('Antigravity model and effort through its driver', () => {
     expect(resumed.session).toMatchObject({ model: 'fake-pro-low', effort: 'low' })
   }, 40000)
 
+  it('repairs earlier imported user turns before agy opens the conversation, without a new delivery', async () => {
+    const journal = await import('./antigravity-journal')
+    const { wire } = await import('../native-format-map/protobuf')
+    const { default: Database } = await import('better-sqlite3')
+    type Row = { step_payload: Buffer }
+    const dir = path.join(root, 'legacy-import')
+    const entry = { type: 'user', uuid: 'legacy', timestamp: '2026-12-01T12:00:00Z', engine: 'codex' }
+    const seeded = await journal.antigravityContinuation.seed!(
+      { engine: 'antigravity', settingsDir: dir, model: null },
+      [{ offset: 0, end: 100, entry: { ...entry, message: { role: 'user', content: 'earlier user text' } } } as never],
+      { conversationId: 'legacy', log: '' },
+    )
+    if (seeded.kind !== 'seeded') throw new Error('not seeded')
+    const file = journal.antigravityDatabase(seeded.nativeId)!
+    const userInput = (payload: Buffer) => wire(wire(payload).find((field) => field.number === 19)!.value as Buffer)
+    const db = new Database(file)
+    try {
+      // The former writer's text field: deprecated query=1 instead of user_response=2, no marker.
+      const payload = Buffer.from((db.prepare('SELECT step_payload FROM steps WHERE idx=0').get() as Row).step_payload)
+      payload[payload.indexOf(Buffer.from('earlier user text')) - 2] = 10
+      db.prepare('UPDATE steps SET step_payload=? WHERE idx=0').run(payload)
+      db.exec('DELETE FROM bridge_import_migrations')
+      expect(userInput(payload).map((field) => field.number)).not.toContain(2)
+    } finally {
+      db.close()
+    }
+    const resumed = await start({
+      resume: { settingsDir: dir, cliConversationId: seeded.nativeId } as unknown as PtySession,
+      model: null,
+      prompt: false,
+    })
+    const done = exited(resumed.session)
+    resumed.session.pty.kill()
+    await done
+    const check = new Database(file, { readonly: true })
+    try {
+      const repaired = userInput(
+        (check.prepare('SELECT step_payload FROM steps WHERE idx=0').get() as Row).step_payload,
+      )
+      expect(repaired.map((field) => field.number)).toEqual([2, 3])
+      expect(String(repaired[0]!.value)).toBe('earlier user text')
+    } finally {
+      check.close()
+    }
+  }, 40000)
+
   it('starts the pinned agy outside the dev harness, and PATH agy without a pinned path', async () => {
     const catalog = await import('./antigravity-catalog')
     const dev = process.env.BRIDGE_DEV_FAKE_CLI
