@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { antigravityDriver } from './antigravity-launch'
 import { configuredAntigravityAgentTool, prepareAntigravityUserConfiguration } from './antigravity-user-config'
 import { antigravityUserHooks } from '../hooks/antigravity-hooks'
+import { clearHookNotices, hookNoticeEntries } from '../hooks/hook-notices'
 import type { PtySession } from './types'
 
 const state = vi.hoisted(() => ({ root: '' }))
@@ -36,6 +37,54 @@ describe('Antigravity user configuration capability', () => {
     } as unknown as PtySession
     return { write, session }
   }
+
+  it.each([
+    ['skills/broken/SKILL.md', '---\nname: [\n---\nbroken'],
+    ['commands/broken.md', '---\nname: [\n---\nbroken'],
+    ['agents/broken.md', '---\nname: [\n---\nbroken'],
+    ['rules/broken.md', '---\npaths: ["{one}"]\n---\nbroken'],
+    ['plugins/broken/.claude-plugin/plugin.json', '{invalid'],
+  ])('excludes only the malformed %s and explains its source', (component, content) => {
+    const { write, session } = fixture()
+    write(`alice/user/${component}`, content)
+    write('alice/user/skills/healthy/SKILL.md', 'HEALTHY_NEIGHBOR')
+    const prepared = prepareAntigravityUserConfiguration(session)
+    prepared.activate()
+    prepared.apply()
+    expect(fs.readFileSync(path.join(session.settingsDir, '.agents/skills/healthy/SKILL.md'), 'utf8')).toContain(
+      'HEALTHY_NEIGHBOR',
+    )
+    expect(
+      hookNoticeEntries(session.id)
+        .map((entry) => entry.content)
+        .join('\n'),
+    ).toContain(component)
+    prepared.dispose()
+    clearHookNotices(session.id)
+  })
+
+  it.each(['command', 'plugin'])('isolates a duplicate %s name without rejecting the session', (kind) => {
+    const { write, session } = fixture()
+    if (kind === 'command') {
+      write('alice/user/skills/shared/SKILL.md', 'ACCEPTED_SKILL')
+      write('alice/user/commands/shared.md', 'COLLIDING_COMMAND')
+    } else {
+      write('alice/user/plugins/one/.claude-plugin/plugin.json', '{"name":"shared"}')
+      write('alice/user/plugins/two/.claude-plugin/plugin.json', '{"name":"shared"}')
+    }
+    write('alice/user/skills/healthy/SKILL.md', 'HEALTHY_NEIGHBOR')
+    const prepared = prepareAntigravityUserConfiguration(session)
+    prepared.activate()
+    prepared.apply()
+    expect(fs.existsSync(path.join(session.settingsDir, '.agents/skills/healthy/SKILL.md'))).toBe(true)
+    expect(
+      hookNoticeEntries(session.id)
+        .map((entry) => entry.content)
+        .join('\n'),
+    ).toMatch(/share|Duplicate/)
+    prepared.dispose()
+    clearHookNotices(session.id)
+  })
 
   it.each([undefined, '*'])(
     'resolves inherited tools at publication while retaining accepted agent sources: %s',

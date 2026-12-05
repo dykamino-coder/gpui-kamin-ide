@@ -29,6 +29,7 @@ import { buildSessionEnv as buildEnv, modelForResume } from './session-env'
 import { watchSessionStatusLine } from './session-statusline'
 import { buildSessionClaudeArgs } from './session-plugin-args'
 import { writeSessionSettings, writeSessionClaudeMd, applySyncData, refreshSessionSkills } from './session-settings'
+import { queueConfigurationNotice, flushHookNotices } from '../hooks/hook-notices'
 import { modelForResumeWithSelection } from './model-selection'
 import { effortForResume } from './effort-selection'
 import { repairTranscriptForResume, lastModelEntryForResume } from './session-resume-helpers'
@@ -81,7 +82,12 @@ export const claudeDriver: EngineDriver = {
     reloadSkillsCommand: '/reload-skills',
     retainOnRefreshFailure: true,
     refresh: (session) => {
-      if (session.bearerHash) refreshSessionSkills(session.settingsDir, session.bearerHash, session.cwd)
+      if (session.bearerHash) {
+        refreshSessionSkills(session.settingsDir, session.bearerHash, session.cwd, (source, error) =>
+          queueConfigurationNotice(session, source, error),
+        )
+        flushHookNotices(session)
+      }
     },
   },
   resume: 'native',
@@ -184,7 +190,9 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
   if (config.bearerHash) {
     await withSyncSnapshotLock(config.bearerHash, () => {
       signal?.throwIfAborted()
-      applySyncData(settingsDir, config.bearerHash!, userCwd)
+      applySyncData(settingsDir, config.bearerHash!, userCwd, (source, error) =>
+        queueConfigurationNotice({ id: sessionId }, source, error),
+      )
     })
   }
 

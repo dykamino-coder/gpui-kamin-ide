@@ -103,7 +103,8 @@ export const SWITCH_RETURNED_WARNING =
   'The chat moved to the other engine before this queued message was confirmed, so it was not sent on. ' +
   'Check the chat; your text is back in the input.'
 import { eventBus } from '../events/bus'
-import { sendSessionError as sendError, sendConfigurationError } from './session-error'
+import { sendSessionError, sendConfigurationError } from './session-error'
+import { sessionClosing } from '../hooks/session-end'
 import { EngineConfigurationError, type SettingsOutcome } from './engine-driver'
 import { deferSettings } from './deferred-settings'
 import { EngineDisabledError } from '../engine/engine-enablement'
@@ -345,6 +346,16 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       if (operation.reason === 'ended' || operation.reason === 'replaced')
         destroySession(session.id, operation.destroyReason)
       else detachSession(session.id)
+    }
+    const sendError: typeof sendSessionError = (socket, error, code, reason) => {
+      const session =
+        authenticatedSessionId && sessionWsMap.get(authenticatedSessionId) === socket
+          ? getSession(authenticatedSessionId)
+          : undefined
+      if (!session) return sendSessionError(socket, error, code, reason)
+      const done = sessionClosing(session).done
+      retireBinding('explicit_end')
+      void done.then(() => sendSessionError(socket, error, code, reason))
     }
 
     // Heartbeat: detect half-open sockets that the OS hasn't reported as
@@ -846,20 +857,23 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         }
 
         case 'session:end': {
-          if (msg.handoff && authenticatedSessionId) {
-            const session = getSession(authenticatedSessionId)
-            sendToClient(ws, {
-              type: 'session:handoff',
-              sessionId: authenticatedSessionId,
-              transferable: session ? (sessionCliControl(session)?.handoff() ?? []) : [],
-            })
-          }
           cancelStartup('ended')
           const ending =
             authenticatedSessionId && sessionWsMap.get(authenticatedSessionId) === ws
               ? getSession(authenticatedSessionId)
               : undefined
+          const done = ending ? sessionClosing(ending).done : Promise.resolve()
+          const transferable = ending ? (sessionCliControl(ending)?.handoff() ?? []) : []
           retireBinding('explicit_end')
+          void done.then(() => {
+            if (msg.handoff && ending)
+              sendToClient(ws, {
+                type: 'session:handoff',
+                sessionId: ending.id,
+                transferable,
+              })
+            else if (!ending) sendToClient(ws, { type: 'session:closed', sessionId: '', outcome: 'success' })
+          })
           if (ending)
             void cancelEndedSessionTasks(ending).catch((error) =>
               debugLog('ended session task cancel failed', { error: (error as Error).message }),

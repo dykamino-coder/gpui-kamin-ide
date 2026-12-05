@@ -103,6 +103,10 @@ it('includes the UTF-8 serialized new frame in the outbound budget', () => {
 it('stops output immediately when the teardown grace window opens', () => {
   emit('pending')
   destroySession(session.id)
+  expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: 'session:closing', sessionId: session.id }), {
+    compress: true,
+  })
+  ws.send.mockClear()
   emit('late output during CLI exit')
   vi.advanceTimersByTime(32)
   expect(ws.send).not.toHaveBeenCalled()

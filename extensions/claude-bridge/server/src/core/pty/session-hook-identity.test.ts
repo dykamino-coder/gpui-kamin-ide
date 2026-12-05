@@ -50,6 +50,7 @@ vi.mock('./session-statusline', () => ({
 }))
 vi.mock('./session-io', () => ({
   sendToClient: vi.fn(),
+  trySendToClient: vi.fn(() => 'sent'),
   writeInputToSession: vi.fn(),
   submitTextToSession: vi.fn(),
   resizeSessionTerminal: vi.fn(),

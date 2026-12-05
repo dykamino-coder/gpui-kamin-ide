@@ -85,7 +85,6 @@ export function wireInteractiveLifecycle(launch: EngineLaunch, session: PtySessi
     lifecycleLog('pty_exit', { sessionId: session.id, exitCode, suppressed: session.isRestarting })
     if (session.isRestarting) return
     session.state = 'exited'
-    if (!session.hibernating) sendToClient(session.ws, { type: 'session:exit', code: exitCode, sessionId: session.id })
     launch.host.finalizeExit(session.id, exitCode)
   })
   eventBus.emit('session:created', {

@@ -1,9 +1,19 @@
 import fs from 'fs'
 import path from 'path'
 
-function copyOverlay(source: string, destination: string): void {
+export type ConfigurationRejection = (source: string, error: unknown) => void
+
+function copyOverlay(source: string, destination: string, reject?: ConfigurationRejection): void {
+  let entries: fs.Dirent[]
+  try {
+    entries = fs.readdirSync(source, { withFileTypes: true })
+  } catch (error) {
+    if (!reject) throw error
+    reject(source, error)
+    return
+  }
   fs.mkdirSync(destination, { recursive: true })
-  for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+  for (const entry of entries) {
     const sourcePath = path.join(source, entry.name)
     const destinationPath = path.join(destination, entry.name)
     if (entry.isDirectory()) {
@@ -14,8 +24,18 @@ function copyOverlay(source: string, destination: string): void {
       } catch {
         fs.rmSync(destinationPath, { recursive: true, force: true })
       }
-      copyOverlay(sourcePath, destinationPath)
+      copyOverlay(sourcePath, destinationPath, reject)
     } else {
+      // Read failures belong to this source component. Destination failures
+      // remain infrastructure failures and must not publish a partial snapshot.
+      let content: Buffer
+      try {
+        content = fs.readFileSync(sourcePath)
+      } catch (error) {
+        if (!reject) throw error
+        reject(sourcePath, error)
+        continue
+      }
       try {
         if (fs.existsSync(destinationPath) && fs.statSync(destinationPath).isDirectory()) {
           fs.rmSync(destinationPath, { recursive: true, force: true })
@@ -24,24 +44,29 @@ function copyOverlay(source: string, destination: string): void {
         fs.rmSync(destinationPath, { recursive: true, force: true })
       }
       fs.mkdirSync(path.dirname(destinationPath), { recursive: true })
-      fs.copyFileSync(sourcePath, destinationPath)
+      fs.writeFileSync(destinationPath, content)
     }
   }
 }
 
 /** Build an exact user + project skills snapshot in a staging directory and
  * replace the session-local tree only after the overlay is complete. */
-export function replaceSkillsOverlay(destination: string, userSource: string, projectSource?: string | null): void {
+export function replaceSkillsOverlay(
+  destination: string,
+  userSource: string,
+  projectSource?: string | null,
+  reject?: ConfigurationRejection,
+): void {
   fs.mkdirSync(path.dirname(destination), { recursive: true })
   const staging = fs.mkdtempSync(`${destination}.staging-`)
   let installed = false
   try {
     if (fs.existsSync(userSource)) {
-      copyOverlay(userSource, staging)
+      copyOverlay(userSource, staging, reject)
       installed = true
     }
     if (projectSource && fs.existsSync(projectSource)) {
-      copyOverlay(projectSource, staging)
+      copyOverlay(projectSource, staging, reject)
       installed = true
     }
 

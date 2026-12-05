@@ -224,6 +224,8 @@ export type ServerMessage =
       sessionId?: string
     } & import('./types').CodexAccountInfo)
   | { type: 'session:output'; data: string }
+  | { type: 'session:closing'; sessionId: string }
+  | { type: 'session:closed'; sessionId: string; outcome: 'success' | 'error' | 'unacknowledged' }
   | { type: 'session:exit'; code: number; sessionId: string }
   | {
       type: 'session:error'

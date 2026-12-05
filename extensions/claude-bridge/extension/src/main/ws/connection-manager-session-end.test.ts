@@ -7,14 +7,14 @@ vi.mock('../plugin-monitors', () => ({ handleMonitorTriggerCommand: vi.fn(async 
 const executeHook = vi.fn(async () => ({ stdout: 'ok', stderr: '', exitCode: 0, outcome: 'success', durationMs: 3 }))
 vi.mock('../hooks/executor', () => ({ executeHook }))
 import { ConnectionManager } from './connection-manager'
-import { endSessionEndLingers, SESSION_END_HOOK_WINDOW_MS } from './session-end-linger'
+import { closeSessionEndTransports } from './session-close'
 
 // BR-18A: on a tab close the client sent `session:end` and closed its socket in
 // the same tick, so the server's relay of the session's own local SessionEnd
 // hook found no client and the hook never ran.
 
 const managers: ConnectionManager[] = []
-afterEach(() => { managers.splice(0).forEach(m => m.dispose()); vi.useRealTimers(); executeHook.mockClear() })
+afterEach(() => { managers.splice(0).forEach(m => m.dispose()); closeSessionEndTransports(); vi.useRealTimers(); executeHook.mockClear() })
 
 class FakeSocket extends EventEmitter {
   readyState = 1
@@ -49,7 +49,7 @@ it('runs the SessionEnd hook relayed after session:end and answers on the same s
   expect(socket.sent.at(-1)).toMatchObject({ type: 'hook:response', requestId: 'r1', result: { outcome: 'success' } })
 })
 
-it('closes the socket when the window ends, and never later than a running hook', async () => {
+it('waits for server completion even after a slow hook has replied', async () => {
   const { manager, socket } = fixture()
   let finish!: () => void
   executeHook.mockImplementationOnce(() => new Promise(resolve => {
@@ -57,20 +57,22 @@ it('closes the socket when the window ends, and never later than a running hook'
   }))
   manager.disconnect({ endSession: true })
   socket.emit('message', Buffer.from(JSON.stringify(relayed)))
-  await vi.advanceTimersByTimeAsync(SESSION_END_HOOK_WINDOW_MS)
+  await vi.advanceTimersByTimeAsync(60000)
   expect(socket.close).not.toHaveBeenCalled()
   finish()
   await vi.advanceTimersByTimeAsync(0)
   expect(socket.sent.at(-1)).toMatchObject({ type: 'hook:response', requestId: 'r1' })
+  expect(socket.close).not.toHaveBeenCalled()
+  socket.emit('message', Buffer.from(JSON.stringify({ type: 'session:closed', sessionId: 'pty-1', outcome: 'success' })))
   expect(socket.close).toHaveBeenCalledOnce()
 })
 
-it('closes an idle ended socket at the end of the window', async () => {
+it('closes immediately on the server receipt when there are no handlers', async () => {
   const { manager, socket } = fixture()
   manager.disconnect({ endSession: true })
-  await vi.advanceTimersByTimeAsync(SESSION_END_HOOK_WINDOW_MS - 1)
+  await vi.advanceTimersByTimeAsync(60000)
   expect(socket.close).not.toHaveBeenCalled()
-  await vi.advanceTimersByTimeAsync(1)
+  socket.emit('message', Buffer.from(JSON.stringify({ type: 'session:closed', sessionId: 'pty-1', outcome: 'success' })))
   expect(socket.close).toHaveBeenCalledOnce()
 })
 
@@ -85,10 +87,10 @@ it('closes ended sockets at once when the host shuts down, and only once', async
   const { manager, socket } = fixture()
   manager.disconnect({ endSession: true })
   expect(socket.close).not.toHaveBeenCalled()
-  endSessionEndLingers()
+  closeSessionEndTransports()
   expect(socket.close).toHaveBeenCalledOnce()
-  endSessionEndLingers()
-  await vi.advanceTimersByTimeAsync(SESSION_END_HOOK_WINDOW_MS)
+  closeSessionEndTransports()
+  await vi.advanceTimersByTimeAsync(60000)
   expect(socket.close).toHaveBeenCalledOnce()
   expect(vi.getTimerCount()).toBe(0)
 })

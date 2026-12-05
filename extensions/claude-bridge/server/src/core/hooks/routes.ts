@@ -19,7 +19,8 @@ import { Hono } from 'hono'
 import { dispatchHook } from './dispatcher'
 import { commandLabel, HTTP_HOOK_RELAY, httpHookAnswer } from './http-hook-answer'
 import { getSession } from '../pty/session-manager'
-import { finalizeSessionTeardown, isSessionTearingDown } from '../pty/session-core'
+import { isSessionTearingDown } from '../pty/session-core'
+import { nativeSessionEnd } from './session-end'
 import { settleTerminalCommand } from '../pty/terminal-command-receipts'
 import type { HookInputPayload } from './types'
 import { warnLog } from '../logging'
@@ -176,23 +177,21 @@ export function createHooksRoutes(): Hono {
     // A running session passes a reader, so a hook that arrives while the
     // client reconnects waits for the new socket. A session that is shutting
     // down has no client to wait for.
-    const clientWs = isSessionTearingDown(sessionId) ? (session.ws ?? null) : () => session.ws ?? null
-    const result = await dispatchHook(sessionId, hookId, payload, clientWs, session.tokenId, {
-      // Relative file arguments execute in the client home when the tab has
-      // no folder. The CLI's synthetic cwd is not their resolution root.
-      cwd: session.cwd || session.host?.home,
-      home: session.host?.home,
-      bashHome: c.req.header(BASH_HOME_HEADER),
-    })
+    const run = () =>
+      dispatchHook(sessionId, hookId, payload, () => session.ws ?? null, session.tokenId, {
+        // Relative file arguments execute in the client home when the tab has
+        // no folder. The CLI's synthetic cwd is not their resolution root.
+        cwd: session.cwd || session.host?.home,
+        home: session.host?.home,
+        bashHome: c.req.header(BASH_HOME_HEADER),
+      })
+    const result = await (event === 'SessionEnd' ? nativeSessionEnd(session, hookId, run, payload.reason) : run())
     c.header('X-Bridge-Hook-Exit-Code', String(result.exitCode))
 
     // The SessionEnd this window was held open for has been served, so close it
     // instead of waiting out the timeout. Idempotent: a duplicate callback finds
     // the window already finalized and the session already gone. A SessionEnd
     // from a running CLI (`/clear`, `/resume`) opens no window and ends nothing.
-    if (event === 'SessionEnd' && isSessionTearingDown(sessionId)) {
-      finalizeSessionTeardown(sessionId, 'session-end', -1)
-    }
 
     if (commandRelay) {
       return c.json({ result }, 200)

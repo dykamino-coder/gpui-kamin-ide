@@ -603,7 +603,7 @@ export async function createCodexSession(
     session.state = 'exited'
     binding.dispose()
     // An engine switch ends this engine on purpose; the chat goes on.
-    if (!session.isRestarting) sendToClient(session.ws, { type: 'session:exit', code: exitCode, sessionId })
+    if (session.isRestarting) return
     deps.finalizeExit(sessionId, exitCode)
   })
 

@@ -229,6 +229,7 @@ describe('INC-2026-0054: беседа, которую больше не откр
     const { archivedTranscriptPath } = await import('./transcript-archive')
     sessions.set('s-1', {
       id: 's-1',
+      ws: { readyState: 1, send() {} },
       settingsDir,
       cliConversationId: CONV,
       tokenId: TOKEN,

@@ -52,7 +52,7 @@ import {
   tabWorkingDirectory,
   type McpCallCtx,
 } from './mcp-call-pipeline'
-import { lingerForSessionEnd } from './session-end-linger'
+import { waitForSessionClosed } from './session-close'
 
 import type { TabInfo, WorkspacePermissionMode } from '../../shared/types'
 export type PermissionMode = WorkspacePermissionMode
@@ -644,6 +644,7 @@ export class ConnectionManager {
       // pending stability reset fire and restart the blink at the base delay).
       this.clearStabilityTimer()
       this.ws = null
+      if (this.handoffWait) { this.handoffWait.finish(); return }
       if (!this.intentionalDisconnect) {
         const reasonStr = reason?.toString() || ''
         this.setState({
@@ -1086,13 +1087,11 @@ export class ConnectionManager {
       this.disconnect({ endSession: true })
       return
     }
-    const timer = setTimeout(() => finish(), 2000)
     const finish = (transferable?: string[]) => {
       if (!this.handoffWait) return
-      clearTimeout(timer)
       this.handoffWait = undefined
       this.submissions.end(transferable ?? [], transferable !== undefined)
-      // A handoff already ended the session with its own reply: no window.
+      // The server acknowledged the session's closing phase.
       this.disconnect({ endSession: true, linger: false })
       const reconnect = this.reconnectAfterHandoff
       this.reconnectAfterHandoff = false
@@ -1108,6 +1107,7 @@ export class ConnectionManager {
 
   disconnect(opts: { endSession?: boolean; linger?: boolean } = {}): void {
     const terminal = opts.endSession || this.disposed
+    let waitingForClose = false
     this.intentionalDisconnect = true
     this.cancelReconnect()
     this.stopHeartbeat()
@@ -1121,11 +1121,17 @@ export class ConnectionManager {
       } catch {
         sent = false
       }
-      // The CLI fires SessionEnd while it exits and the server relays the
-      // local hooks to this socket: keep it for that window (BR-18A).
+      // Continue the relay until the server acknowledges all SessionEnd work.
       if (sent && opts.linger !== false) {
         const ctx = this.mcpCallCtx()
-        lingerForSessionEnd(this.ws, (msg, send) => runHookExecute({ ...ctx, send }, msg))
+        const mirror = this.mirror
+        const mirrorHead = this.mirrorHead
+        waitingForClose = true
+        waitForSessionClosed(this.ws, (msg, send) => runHookExecute({ ...ctx, send }, msg),
+          (msg) => {
+            const entry = msg as { type?: string; entries?: { _pos?: number; uuid?: string }[] }
+            if (entry.type === 'jsonl:entries' && entry.entries && mirrorHead) void mirror?.append(entry.entries, mirrorHead)
+          }, () => { if (terminal) void mirror?.close() })
         this.ws = null
       }
     }
@@ -1154,7 +1160,7 @@ export class ConnectionManager {
     // close / free-from-memory) — a transient disconnect keeps it so the reopened
     // socket keeps appending. Without this, its file descriptor leaked for every
     // opened-then-closed tab over a long app session.
-    if (terminal) void this.mirror?.close()
+    if (terminal && !waitingForClose) void this.mirror?.close()
     // Висящий idle-debounce умирает вместе с сессией: иначе тост «Session
     // finished» стрелял для уже закрытого таба (аудит #70 C14).
     if (terminal) this.idleTracker.dispose()
@@ -1949,6 +1955,7 @@ export class ConnectionManager {
       if (msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(msg.transferable)
       return
     }
+    if (msg.type === 'session:closing' || msg.type === 'session:closed') return
     if (msg.type === 'session:submission') {
       if (!msg.actionRejected) this.submissions.receive(msg)
       msg = { ...msg, retryable: false }
