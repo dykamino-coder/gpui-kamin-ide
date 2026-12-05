@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentEvent } from '../../shared/agent-events'
+import { portableTurns } from '../conversation/portable-turns'
 import { GATE_TRACE, loadTrace, notifications, threadByPrompt } from './fixtures/load'
 import { CodexEventNormalizer } from './normalize'
 import { CodexTranscriptProjector, type CodexTranscriptEntry } from './transcript'
@@ -66,6 +67,47 @@ describe('CodexTranscriptProjector', () => {
     const p = new CodexTranscriptProjector()
     return events.flatMap((e) => p.project(e))
   }
+
+  it('preserves notice ancestry across every reply/resume ordering without making notices model turns', () => {
+    const messages: AgentEvent[] = [
+      { ...base, kind: 'message.user', id: 'u1', turnId: 't1', text: 'remember 42' },
+      { ...base, kind: 'message.assistant', id: 'a1', turnId: 't1', text: 'remembered' },
+      { ...base, kind: 'message.user', id: 'u2', turnId: 't2', text: 'still there?' },
+    ]
+    // Every placement of the ordered restart/recovered pair among the turns,
+    // including equal timestamps, and every point at which a new binding seeds
+    // its projector from the persisted chain. No scheduling or clock assumptions.
+    for (let stopped = 0; stopped <= messages.length; stopped++) {
+      for (let recovered = stopped; recovered <= messages.length; recovered++) {
+        const events: AgentEvent[] = []
+        for (let slot = 0; slot <= messages.length; slot++) {
+          if (slot === stopped) events.push({ ...base, kind: 'notice', level: 'warning', message: 'stopped' })
+          if (slot === recovered) events.push({ ...base, kind: 'notice', level: 'warning', message: 'recovered' })
+          if (slot < messages.length) events.push(messages[slot]!)
+        }
+        for (let resume = 0; resume <= events.length; resume++) {
+          let projector = new CodexTranscriptProjector('/work/ws')
+          const entries: CodexTranscriptEntry[] = []
+          events.forEach((event, index) => {
+            if (index === resume) projector = new CodexTranscriptProjector('/work/ws', entries.at(-1)?.uuid)
+            entries.push(...projector.project(event))
+          })
+          entries.forEach((entry, index) => {
+            expect(entry.parentUuid).toBe(index === 0 ? null : entries[index - 1]!.uuid)
+          })
+          expect(new Set(entries.map((entry) => entry.uuid)).size).toBe(entries.length)
+          expect(entries.filter((entry) => entry.type === 'system').map((entry) => entry.content)).toEqual([
+            'stopped',
+            'recovered',
+          ])
+          const items = entries.map((entry, offset) => ({ entry, offset, end: offset + 1 }))
+          for (const target of ['claude', 'codex', 'antigravity'] as const) {
+            expect(portableTurns(items, target).map((turn) => turn.entry?.uuid)).toEqual(['u1', 'a1', 'u2'])
+          }
+        }
+      }
+    }
+  })
 
   it('marks failures, interrupts, compaction and reroutes as system entries', () => {
     const entries = project(
