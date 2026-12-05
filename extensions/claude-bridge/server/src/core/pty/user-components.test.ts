@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const fixture = vi.hoisted(() => ({ root: '' }))
+const fixture = vi.hoisted(() => ({ root: '', generation: Date.now() }))
 vi.mock('./user-config-snapshot', () => ({
   userConfigSnapshot: () => ({
     user: path.join(fixture.root, 'user'),
@@ -23,6 +23,11 @@ function put(file: string, text: string) {
   const target = path.join(fixture.root, file)
   fs.mkdirSync(path.dirname(target), { recursive: true })
   fs.writeFileSync(target, text)
+  // Production sync atomically replaces a publication root; model that version
+  // boundary without replacing the test fixture's child paths.
+  const publication = path.join(fixture.root, file.split('/')[0]!)
+  const stamp = new Date(++fixture.generation)
+  fs.utimesSync(publication, stamp, stamp)
 }
 function session(engine: 'claude' | 'codex' | 'antigravity' = 'codex'): PtySession {
   return {
@@ -39,6 +44,12 @@ function session(engine: 'claude' | 'codex' | 'antigravity' = 'codex'): PtySessi
     lastActivityAt: new Date(),
   } as unknown as PtySession
 }
+async function discover(active: PtySession) {
+  const pending = sendMcpCall(active, 'ListWorkspaceSkills', {}, undefined, 'discover-components')
+  handleMcpResponse('discover-components', { content: [] })
+  return (await pending) as any
+}
+
 beforeEach(() => {
   fixture.root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-components-'))
   put('plugins/pkg/.claude-plugin/plugin.json', '{"name":"pkg"}')
@@ -108,13 +119,17 @@ it.each(['codex', 'antigravity'] as const)('%s resolves project precedence acros
 })
 
 it.each(['user', 'project', 'plugins/pkg'])(
-  'authorizes every %s component read through the actual client pipeline', async (source) => {
+  'authorizes every %s component read through the actual client pipeline',
+  async (source) => {
     put(`${source}/skills/demo/SKILL.md`, 'SKILL_MARKER')
     put(`${source}/skills/demo/resource.txt`, 'RESOURCE_MARKER')
-    const originals = { 'skills/demo/SKILL.md': '/client/demo/SKILL.md', 'skills/demo/resource.txt': '/client/demo/resource.txt' }
+    const originals = {
+      'skills/demo/SKILL.md': '/client/demo/SKILL.md',
+      'skills/demo/resource.txt': '/client/demo/resource.txt',
+    }
     put(`${source}/.bridge-component-sources.json`, JSON.stringify(originals))
     const active = session('antigravity')
-    const result = await sendMcpCall(active, 'ListWorkspaceSkills', {}) as any
+    const result = await discover(active)
     const { skills } = JSON.parse(result.content[0].text)
     expect(skills).toHaveLength(1)
     for (const resource of skills[0].resources) {
@@ -127,9 +142,16 @@ it.each(['user', 'project', 'plugins/pkg'])(
           handleMcpDenied(id, 'Read denied')
           await rejected
         } else {
-          handleMcpResponse(id, outcome === 'error' ? { isError: true, content: [{ type: 'text', text: 'client error' }] } : { content: [{ type: 'text', text: 'client authorized' }] })
-          const response = await promise as any
-          expect(response.content[0].text).toBe(outcome === 'error' ? 'client error' : resource.name === 'SKILL.md' ? 'SKILL_MARKER' : 'RESOURCE_MARKER')
+          handleMcpResponse(
+            id,
+            outcome === 'error'
+              ? { isError: true, content: [{ type: 'text', text: 'client error' }] }
+              : { content: [{ type: 'text', text: 'client authorized' }] },
+          )
+          const response = (await promise) as any
+          expect(response.content[0].text).toBe(
+            outcome === 'error' ? 'client error' : resource.name === 'SKILL.md' ? 'SKILL_MARKER' : 'RESOURCE_MARKER',
+          )
         }
         expect(pendingMcpCalls.has(id)).toBe(false)
       }
@@ -155,14 +177,14 @@ it.each(['codex', 'antigravity'] as const)('%s discovers and reads the same sync
   put('user/skills/demo/SKILL.md', 'SKILL_MARKER')
   put('user/.bridge-component-sources.json', JSON.stringify({ 'skills/demo/SKILL.md': '/client/demo/SKILL.md' }))
   const active = session(engine)
-  const catalog = (await sendMcpCall(active, 'ListWorkspaceSkills', {})) as any
+  const catalog = await discover(active)
   const { skills } = JSON.parse(catalog.content[0].text)
   const promise = sendMcpCall(active, 'Read', { file_path: skills[0].file_path }, undefined, 'read-skill')
   handleMcpResponse('read-skill', { content: [{ type: 'text', text: 'allowed' }] })
   expect(((await promise) as any).content[0].text).toBe('SKILL_MARKER')
 })
 
-it('fails closed for symbolic links, oversized resources and ambiguous skill names', () => {
+it('fails closed for symbolic links and oversized resources, isolating ambiguous names', () => {
   put('outside.txt', 'OUTSIDE')
   fs.mkdirSync(path.join(fixture.root, 'user/skills'), { recursive: true })
   fs.mkdirSync(path.join(fixture.root, 'outside'))
@@ -173,7 +195,8 @@ it('fails closed for symbolic links, oversized resources and ambiguous skill nam
   expect(() => listComponentSkills(session())).toThrow(/byte limit/)
   put('user/skills/demo/SKILL.md', '---\nname: duplicate\n---\nONE')
   put('user/skills/other/SKILL.md', '---\nname: duplicate\n---\nTWO')
-  expect(() => listComponentSkills(session())).toThrow(/Ambiguous/)
+  put('user/skills/valid/SKILL.md', 'VALID')
+  expect(listComponentSkills(session()).skills.map((skill) => skill.name)).toEqual(['valid'])
 })
 
 it('retains immutable, session-scoped resources and rejects foreign/traversal URIs', () => {
@@ -184,8 +207,34 @@ it('retains immutable, session-scoped resources and rejects foreign/traversal UR
   expect(readComponent(active, uri, {}).content[0]!.text).toContain('ORIGINAL')
   expect(() => readComponent(session(), uri, {})).toThrow(/expired|session/i)
   expect(() => readComponent(active, `${uri}/../secret`, {})).toThrow(/unknown|invalid/i)
-  for (let i = 0; i < 5; i++) listComponentSkills(active)
-  expect(() => readComponent(active, uri, {})).toThrow(/expired/i)
+  const read = vi.spyOn(fs, 'readFileSync')
+  listComponentSkills(active)
+  read.mockClear()
+  for (let i = 0; i < 8; i++) listComponentSkills(active)
+  expect(read).not.toHaveBeenCalled()
+  for (let i = 0; i < 8; i++) {
+    put('user/skills/demo/SKILL.md', `VERSION ${i}`)
+    listComponentSkills(active)
+  }
+  expect(readComponent(active, uri, {}).content[0]!.text).toContain('ORIGINAL')
+})
+
+it.each(['disable-model-invocation', 'disableModelInvocation'])(
+  'normalizes BOM, quoted boolean and %s metadata',
+  (key) => {
+    put('user/skills/disabled/skill.md', `\uFEFF---\n${key}: "true"\n---\nDISABLED`)
+    put('user/skills/valid/skill.md', 'VALID')
+    expect(listComponentSkills(session()).skills.map((skill) => skill.name)).toEqual(['valid'])
+  },
+)
+
+it('recovers malformed metadata per field and isolates invalid/ambiguous plugins', () => {
+  put('user/skills/broken/SKILL.md', '---\ndescription: value: broken\ndisable-model-invocation: true\n---\nBROKEN')
+  put('user/skills/valid/skill.md', 'VALID')
+  put('plugins/invalid/.claude-plugin/plugin.json', '{broken')
+  put('plugins/duplicate/.claude-plugin/plugin.json', '{"name":"pkg"}')
+  put('plugins/pkg/skills/demo/SKILL.md', 'AMBIGUOUS')
+  expect(listComponentSkills(session()).skills.map((skill) => skill.name)).toEqual(['valid'])
 })
 
 it('rejects execution metadata without delivering slash text to the model', () => {
@@ -203,4 +252,14 @@ it('namespaces plugins and gives project commands precedence', () => {
   expect(expandComponentCommand(active, '/audit')).toContain('PROJECT')
   expect(expandComponentCommand(active, '/pkg:audit')).toContain('PLUGIN')
   expect(expandComponentCommand(active, '/model')).toBeUndefined()
+})
+
+it('discovers only after the publishing client has acknowledged a fresh snapshot', async () => {
+  put('user/skills/old/SKILL.md', 'OLD')
+  const active = session()
+  const pending = sendMcpCall(active, 'ListWorkspaceSkills', {}, undefined, 'refresh-catalog')
+  fs.rmSync(path.join(fixture.root, 'user/skills/old'), { recursive: true })
+  put('user/skills/new/SKILL.md', 'NEW')
+  handleMcpResponse('refresh-catalog', { content: [] })
+  expect(JSON.parse(((await pending) as any).content[0].text).skills.map((s: any) => s.name)).toEqual(['new'])
 })

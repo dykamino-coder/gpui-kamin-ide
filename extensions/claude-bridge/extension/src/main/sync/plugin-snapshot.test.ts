@@ -14,8 +14,46 @@ vi.mock('../plugin-monitors', () => ({ buildMonitorTriggerHooks: async () => ({}
 vi.mock('./plugin-modules', () => ({ collectPluginModuleTree: async () => undefined }))
 
 import { buildPluginSnapshots } from './plugin-snapshot'
+import { readEntrypointMd } from './sync-client'
 
 const roots: string[] = []
+it('publishes skill neighbors and their original policy paths from every source', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-component-tree-'))
+  roots.push(root)
+  for (const source of ['user', 'project', 'plugin']) {
+    const base = path.join(root, source)
+    fs.mkdirSync(path.join(base, 'skills/a/references'), { recursive: true })
+    fs.writeFileSync(path.join(base, 'skills/a/SKILL.md'), 'Read references/check.md')
+    fs.writeFileSync(path.join(base, 'skills/a/references/check.md'), `${source}_RESOURCE`)
+    if (source === 'plugin') {
+      mocks.enabled.mockResolvedValue([{ key: 'p@local', name: 'p', marketplace: 'local', installPath: base }])
+      mocks.manifest.mockResolvedValue({
+        name: 'p',
+        commands: {
+          inline: { content: 'INLINE' },
+          nested: { source: './command.md' },
+          escape: { source: '../outside.md', content: 'MUST_NOT_PUBLISH' },
+        },
+      })
+      fs.mkdirSync(path.join(base, '.claude-plugin'), { recursive: true })
+      fs.writeFileSync(path.join(base, 'command.md'), 'FROM_FILE')
+      const snapshot = (await buildPluginSnapshots(root))['p@local']!
+      expect(snapshot.skills?.['a/references/check.md']).toContain('plugin_RESOURCE')
+      expect(snapshot.componentSources?.['skills/a/references/check.md']).toBe(
+        path.join(base, 'skills/a/references/check.md'),
+      )
+      expect(snapshot.commands?.['inline.md']).toContain('INLINE')
+      expect(snapshot.commands?.['nested.md']).toContain('FROM_FILE')
+      expect(snapshot.commands?.['escape.md']).toBeUndefined()
+      expect(snapshot.componentSources?.['commands/inline.md']).toBe(path.join(base, '.claude-plugin/plugin.json'))
+    } else {
+      const sources: Record<string, string> = {}
+      const files = await readEntrypointMd(path.join(base, 'skills'), 'skills', sources)
+      expect(files['a/references/check.md']).toContain(`${source}_RESOURCE`)
+      expect(sources['skills/a/references/check.md']).toBe(path.join(base, 'skills/a/references/check.md'))
+    }
+  }
+})
 afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true })
   vi.clearAllMocks()
@@ -30,18 +68,30 @@ it('uses actual project enablement and the installation selected for that projec
   const b = path.join(home, 'project-b')
   const userRoot = path.join(home, 'user-install')
   const projectRoot = path.join(home, 'project-install')
-  for (const [root, body] of [[userRoot, 'USER_RULE'], [projectRoot, 'PROJECT_RULE']]) {
+  for (const [root, body] of [
+    [userRoot, 'USER_RULE'],
+    [projectRoot, 'PROJECT_RULE'],
+  ]) {
     fs.mkdirSync(path.join(root!, 'rules'), { recursive: true })
     fs.writeFileSync(path.join(root!, 'rules/review.md'), body!)
   }
   fs.mkdirSync(path.join(home, '.claude/plugins'), { recursive: true })
-  fs.writeFileSync(path.join(home, '.claude/settings.json'), JSON.stringify({ enabledPlugins: { 'review@local': true } }))
-  fs.writeFileSync(path.join(home, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: {
-    'review@local': [
-      { scope: 'project', projectPath: a, installPath: projectRoot },
-      { scope: 'user', installPath: userRoot },
-    ],
-  } }))
+  fs.writeFileSync(
+    path.join(home, '.claude/settings.json'),
+    JSON.stringify({ enabledPlugins: { 'review@local': true } }),
+  )
+  fs.writeFileSync(
+    path.join(home, '.claude/plugins/installed_plugins.json'),
+    JSON.stringify({
+      version: 2,
+      plugins: {
+        'review@local': [
+          { scope: 'project', projectPath: a, installPath: projectRoot },
+          { scope: 'user', installPath: userRoot },
+        ],
+      },
+    }),
+  )
   fs.mkdirSync(path.join(b, '.claude'), { recursive: true })
   fs.writeFileSync(path.join(b, '.claude/settings.json'), JSON.stringify({ enabledPlugins: { 'review@local': false } }))
   const actual = await vi.importActual<typeof import('../plugin-helpers')>('../plugin-helpers')
@@ -49,7 +99,9 @@ it('uses actual project enablement and the installation selected for that projec
   mocks.manifest.mockResolvedValue({ name: 'review' })
   expect((await buildPluginSnapshots(a))['review@local']?.rules?.['review.md']).toContain('PROJECT_RULE')
   expect(await buildPluginSnapshots(b)).toEqual({})
-  expect((await buildPluginSnapshots(path.join(home, 'project-c')))['review@local']?.rules?.['review.md']).toContain('USER_RULE')
+  expect((await buildPluginSnapshots(path.join(home, 'project-c')))['review@local']?.rules?.['review.md']).toContain(
+    'USER_RULE',
+  )
 })
 
 it('collects rules from the enabled installation for this project and sends an explicit empty override', async () => {
@@ -57,9 +109,18 @@ it('collects rules from the enabled installation for this project and sends an e
   roots.push(root)
   fs.mkdirSync(path.join(root, 'rules'))
   fs.writeFileSync(path.join(root, 'rules', 'review.md'), '---\npaths: src/**\n---\nPROJECT_PLUGIN_RULE')
-  mocks.enabled.mockImplementation(async ({ cwd }: { cwd?: string }) => cwd === '/work/disabled' ? [] : [{
-    key: 'review@local', name: 'review', marketplace: 'local', installPath: root,
-  }])
+  mocks.enabled.mockImplementation(async ({ cwd }: { cwd?: string }) =>
+    cwd === '/work/disabled'
+      ? []
+      : [
+          {
+            key: 'review@local',
+            name: 'review',
+            marketplace: 'local',
+            installPath: root,
+          },
+        ],
+  )
   mocks.manifest.mockResolvedValue({ name: 'review' })
 
   const enabled = await buildPluginSnapshots('/work/enabled')

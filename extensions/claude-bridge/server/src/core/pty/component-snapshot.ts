@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { parse } from 'yaml'
+import { parseUserFrontmatter } from '../user-frontmatter'
 import { userConfigSnapshot } from './user-config-snapshot'
 import type { PtySession } from './types'
 
@@ -24,6 +24,7 @@ export interface ComponentSnapshot {
   sourcePaths: Map<string, string>
 }
 const UNSUPPORTED = [
+  'tools',
   'hooks',
   'allowed-tools',
   'disallowed-tools',
@@ -38,11 +39,53 @@ const MAX_BYTES = 8 * 1024 * 1024
 const MAX_FILES = 2048
 const MAX_FILE = 1024 * 1024
 const snapshots = new WeakMap<PtySession, ComponentSnapshot[]>()
+// Sync replaces these roots atomically. A publication identity, not a lookup count,
+// invalidates the cache. Sessions retain issued immutable resources until disposal.
+const published = new Map<string, ComponentSnapshot>()
+const allocations: Array<{ reference: WeakRef<ComponentSnapshot>; bytes: number }> = []
+const sizes = new WeakMap<ComponentSnapshot, number>()
+function admit(snapshot: ComponentSnapshot, bytes: number) {
+  let total = bytes
+  for (let i = allocations.length - 1; i >= 0; i--) {
+    if (!allocations[i]!.reference.deref()) allocations.splice(i, 1)
+    else total += allocations[i]!.bytes
+  }
+  // Never evict an issued URI. Refuse a new publication if live sessions hold
+  // the process budget; unchanged publications share the same immutable object.
+  if (total > 32 * MAX_BYTES) throw new Error('Component resource budget exceeded; close inactive sessions')
+  sizes.set(snapshot, bytes)
+  allocations.push({ reference: new WeakRef(snapshot), bytes })
+}
+function publicationKey(roots: string[]): string {
+  return JSON.stringify(
+    roots.map((root) => {
+      try {
+        const stat = fs.lstatSync(root)
+        return [root, stat.dev, stat.ino, stat.ctimeMs, stat.mtimeMs]
+      } catch {
+        return [root, null]
+      }
+    }),
+  )
+}
+function retain(session: PtySession, snapshot: ComponentSnapshot): ComponentSnapshot {
+  const retained = snapshots.get(session) ?? []
+  if (!retained.includes(snapshot)) {
+    const bytes = [...retained, snapshot].reduce((sum, entry) => sum + (sizes.get(entry) ?? 0), 0)
+    if (bytes > 32 * MAX_BYTES) throw new Error('Session component resource budget exceeded; start a new session')
+    retained.push(snapshot)
+    snapshots.set(session, retained)
+  }
+  return snapshot
+}
 
 /** Only synchronized, authenticated roots; never discover the server user's home. */
 export function captureComponents(session: PtySession): ComponentSnapshot {
   if (!session.bearerHash) throw new Error('User components require an authenticated session')
   const roots = userConfigSnapshot(session.bearerHash, session.cwd)
+  const version = publicationKey([roots.user, ...(roots.project ? [roots.project] : []), roots.pluginRoot])
+  const cached = published.get(version)
+  if (cached) return retain(session, cached)
   const result: ComponentSnapshot = { components: [], files: new Map(), sourcePaths: new Map() }
   const sources = [
     ...(roots.project ? [{ root: roots.project, source: 'project', namespace: '' }] : []),
@@ -79,18 +122,29 @@ export function captureComponents(session: PtySession): ComponentSnapshot {
   }
   // Enabled plugins have already been materialized by authenticated sync.
   const namespaces = new Set<string>()
+  const duplicateNamespaces = new Set<string>()
   for (const file of walk(roots.pluginRoot).filter(
     (file) => path.basename(file) === 'plugin.json' && path.basename(path.dirname(file)) === '.claude-plugin',
   )) {
-    const manifest = JSON.parse(read(file))
-    if (typeof manifest.name !== 'string' || !/^[\w-]+$/.test(manifest.name) || namespaces.has(manifest.name))
-      throw new Error('Invalid or ambiguous plugin namespace')
+    let manifest: Record<string, unknown>
+    try {
+      manifest = JSON.parse(read(file))
+    } catch {
+      continue
+    }
+    if (typeof manifest.name !== 'string' || !/^[\w-]+$/.test(manifest.name)) continue
+    if (namespaces.has(manifest.name)) {
+      duplicateNamespaces.add(`${manifest.name}:`)
+      continue
+    }
     namespaces.add(manifest.name)
     sources.push({ root: path.dirname(path.dirname(file)), source: 'plugin', namespace: `${manifest.name}:` })
   }
   const claimed = new Set<string>()
   const named = new Set<string>()
+  const ambiguous = new Set<string>()
   for (const source of sources) {
+    if (duplicateNamespaces.has(source.namespace)) continue
     const provenanceFile = path.join(source.root, '.bridge-component-sources.json')
     const provenance: Record<string, string> = fs.existsSync(provenanceFile)
       ? JSON.parse(fs.readFileSync(provenanceFile, 'utf8'))
@@ -101,25 +155,30 @@ export function captureComponents(session: PtySession): ComponentSnapshot {
       const candidates = files.filter((file) =>
         kind === 'commands'
           ? file.endsWith('.md')
-          : path.basename(file) === 'SKILL.md' || (path.dirname(file) === root && file.endsWith('.md')),
+          : path.basename(file).toLowerCase() === 'skill.md' || (path.dirname(file) === root && file.endsWith('.md')),
       )
       for (const file of candidates) {
         const relative = path.relative(root, file).split(path.sep).join('/')
-        const directory = kind === 'skills' && path.basename(file) === 'SKILL.md'
+        const directory = kind === 'skills' && path.basename(file).toLowerCase() === 'skill.md'
         const defaultName = directory ? path.posix.dirname(relative) : relative.replace(/\.md$/, '')
         const key = `${source.namespace}${kind}/${defaultName}`
         if (claimed.has(key)) continue
         claimed.add(key) // A project opt-out shadows its user fallback as well.
-        const raw = read(file)
-        const front = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw)
-        const metadata = front ? parse(front[1]!) : {}
-        if (metadata && (typeof metadata !== 'object' || Array.isArray(metadata)))
-          throw new Error('Invalid component metadata')
-        const body = front ? raw.slice(front[0].length) : raw
+        const raw = read(file).replace(/^\uFEFF/, '')
+        const { meta, body } = parseUserFrontmatter(raw, file)
+        const metadata = Object.fromEntries(
+          Object.entries(meta).map(([key, value]) => [
+            key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`),
+            value === 'true' ? true : value === 'false' ? false : value,
+          ]),
+        )
         const name =
           source.namespace + (kind === 'skills' && typeof metadata?.name === 'string' ? metadata.name : defaultName)
         const identity = `${kind}/${name}`
-        if (named.has(identity)) throw new Error(`Ambiguous component name: ${name}`)
+        if (named.has(identity)) {
+          ambiguous.add(identity)
+          continue
+        }
         named.add(identity)
         const unsupported = UNSUPPORTED.filter((key) => metadata?.[key] !== undefined)
         if (/!`|```!/.test(body)) unsupported.push('executable substitution')
@@ -151,10 +210,15 @@ export function captureComponents(session: PtySession): ComponentSnapshot {
       }
     }
   }
-  const retained = snapshots.get(session) ?? []
-  retained.push(result)
-  snapshots.set(session, retained.slice(-4))
-  return result
+  result.components = result.components.filter((component) => !ambiguous.has(`${component.kind}/${component.name}`))
+  admit(result, bytes)
+  published.set(version, result)
+  while (
+    published.size > 32 ||
+    [...published.values()].reduce((sum, entry) => sum + (sizes.get(entry) ?? 0), 0) > 4 * MAX_BYTES
+  )
+    published.delete(published.keys().next().value!)
+  return retain(session, result)
 }
 
 export function componentText(session: PtySession, uri: string): string {

@@ -3,6 +3,7 @@ import path from 'node:path'
 
 /** Publish bounded text resources with their policy path. Never follow links. */
 export async function componentResources(root: string): Promise<Record<string, { text: string; source: string }>> {
+  if ((await fs.promises.lstat(root)).isSymbolicLink()) throw new Error('Component root must not be a symbolic link')
   const result: Record<string, { text: string; source: string }> = {}
   let bytes = 0
   let count = 0

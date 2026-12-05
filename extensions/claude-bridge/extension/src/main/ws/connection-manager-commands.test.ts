@@ -7,7 +7,9 @@ const fixture = vi.hoisted(() => ({
   stop: vi.fn(),
   remoteStop: vi.fn(),
   clear: vi.fn(),
+  refresh: vi.fn(),
 }))
+vi.mock('../sync/sync-client', () => ({ refreshComponents: fixture.refresh }))
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/tools/shell', () => ({
@@ -20,6 +22,73 @@ vi.mock('../mcp/tools/shell', () => ({
 }))
 import { ConnectionManager } from './connection-manager'
 const managers: ConnectionManager[] = []
+
+function connected() {
+  const publish = vi.fn()
+  const frames: any[] = []
+  const manager = new ConnectionManager(
+    { serverUrl: 'ws://synthetic', token: 'synthetic', cwd: '/work' } as ConnectionConfig,
+    { webContents: { send: publish } } as unknown as BrowserWindow,
+    'tab',
+  )
+  managers.push(manager)
+  const internal = manager as any
+  internal.state = { status: 'authenticated' }
+  internal.conversationId = 'conversation'
+  internal.ws = {
+    readyState: 1,
+    bufferedAmount: 0,
+    send: (s: string) => frames.push(JSON.parse(s)),
+    removeAllListeners: vi.fn(),
+    on: vi.fn(),
+    close: vi.fn(),
+  }
+  return { manager, frames, publish }
+}
+
+it('keeps ordinary submission synchronous and waits for publication before a slash command and its followers', async () => {
+  const { manager, frames } = connected()
+  manager.submitText('ordinary', 'first')
+  expect(frames).toContainEqual(expect.objectContaining({ data: 'ordinary' }))
+  expect(fixture.refresh).not.toHaveBeenCalled()
+  let release!: () => void
+  fixture.refresh.mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        release = resolve
+      }),
+  )
+  manager.submitText('/task', 'command')
+  manager.submitText('following', 'next')
+  await vi.waitFor(() => expect(fixture.refresh).toHaveBeenCalledTimes(1))
+  expect(frames.filter((f) => f.type === 'session:submitText').map((f) => f.data)).toEqual(['ordinary'])
+  release()
+  await vi.waitFor(() =>
+    expect(frames.filter((f) => f.type === 'session:submitText').map((f) => f.data)).toEqual([
+      'ordinary',
+      '/task',
+      'following',
+    ]),
+  )
+})
+
+it.each(['cancel', 'failure'])('does not execute a command after publication %s', async (outcome) => {
+  const { manager, frames, publish } = connected()
+  let finish!: (value?: unknown) => void
+  fixture.refresh.mockImplementation(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        finish = (value) => (outcome === 'cancel' ? resolve() : reject(value))
+      }),
+  )
+  manager.submitText('/task', 'command')
+  await vi.waitFor(() => expect(fixture.refresh).toHaveBeenCalled())
+  if (outcome === 'cancel') manager.submissionAction('command', 'cancel')
+  finish(outcome === 'failure' ? new Error('publication failed') : undefined)
+  await vi.waitFor(() => expect((manager as any).componentPreparationTail).toBeUndefined())
+  expect(frames.filter((f) => f.type === 'session:submitText')).toEqual([])
+  expect(publish).toHaveBeenCalled()
+})
 afterEach(() => {
   for (const manager of managers.splice(0)) manager.disconnect({ endSession: true })
   vi.clearAllMocks()

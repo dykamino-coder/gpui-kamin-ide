@@ -1,3 +1,4 @@
+import { refreshComponents } from '../sync/sync-client'
 import WebSocket from 'ws'
 import * as vscode from 'vscode'
 import { humanWindow } from '../../human-window'
@@ -1217,7 +1218,54 @@ export class ConnectionManager {
   /** Submit a full user message — server wraps it in bracketed paste and
    *  times the Enter via a quiet-window gate. Replaces the renderer's manual
    *  paste+retry dance. */
+  private componentPreparation = new Map<
+    string,
+    { text: string; cancelled: boolean; action?: 'push' | 'interrupt' | 'steer' }
+  >()
+  private componentPreparationTail: Promise<void> | undefined
+
   submitText(text: string, submissionId?: string, original?: unknown): void {
+    // Ordinary messages keep main's zero-scan path. Commands publish before
+    // execution, and following submissions cannot overtake that publication.
+    if (!/^\s*\//.test(text) && !this.componentPreparationTail) {
+      this.submitTextNow(text, submissionId, original)
+      return
+    }
+    const id = submissionId ?? randomUUID()
+    if (this.componentPreparation.has(id)) return
+    const entry = { text, cancelled: false } as {
+      text: string
+      cancelled: boolean
+      action?: 'push' | 'interrupt' | 'steer'
+    }
+    const conversation = this.conversationId
+    const config = this.config
+    this.componentPreparation.set(id, entry)
+    const pending = (this.componentPreparationTail ?? Promise.resolve())
+      .then(async () => {
+        if (entry.cancelled || this.disposed) return
+        if (/^\s*\//.test(text)) await refreshComponents(config.serverUrl, config.token, config.cwd)
+        if (entry.cancelled || this.disposed) return
+        if (this.conversationId !== conversation || this.config !== config) {
+          this.returnToComposer(id, text, CHANGED_WARNING)
+          return
+        }
+        this.componentPreparation.delete(id)
+        this.submitTextNow(text, id, original)
+        if (entry.action) this.submissionAction(id, entry.action)
+      })
+      .catch((error) => {
+        if (!entry.cancelled && !this.disposed)
+          this.returnToComposer(id, text, `Message not sent: ${error instanceof Error ? error.message : String(error)}`)
+      })
+      .finally(() => {
+        this.componentPreparation.delete(id)
+        if (this.componentPreparationTail === pending) this.componentPreparationTail = undefined
+      })
+    this.componentPreparationTail = pending
+  }
+
+  private submitTextNow(text: string, submissionId?: string, original?: unknown): void {
     if (this.disposed) return
     // An OPEN transport alone does not identify the destination CLI. Never
     // retain a new prompt across resume/identity recovery or session handoff.
@@ -1294,6 +1342,19 @@ export class ConnectionManager {
     action: 'cancel' | 'push' | 'interrupt' | 'steer' | 'close-dialog' | 'dismiss',
     dialogEpoch?: string,
   ): void {
+    const preparing = this.componentPreparation.get(id)
+    if (preparing) {
+      if (action === 'cancel') {
+        preparing.cancelled = true
+        this.window.webContents.send('session:submission', this.tabId, {
+          id,
+          text: preparing.text,
+          state: 'cancelled',
+          cancelable: false,
+        })
+      } else if (action === 'push' || action === 'interrupt' || action === 'steer') preparing.action = action
+      return
+    }
     if (this.outbox.has(id)) {
       if (action === 'steer') this.outbox.steer(id)
       // Send now / interrupt cannot run before the chat is back; it is sent then anyway.
@@ -2335,7 +2396,19 @@ export class ConnectionManager {
       noteReplayCompleteForIdle: () => this.idleTracker.noteReplayComplete(),
       notifyActivity: (working, hookDriven) => ConnectionManager.onActivity?.(this.tabId, working, hookDriven),
       handleMcpCall: (m) => {
-        void runMcpCall(this.mcpCallCtx(), m)
+        if (m.toolName !== 'ListWorkspaceSkills') {
+          void runMcpCall(this.mcpCallCtx(), m)
+          return
+        }
+        const config = this.config
+        const conversation = this.conversationId
+        void refreshComponents(config.serverUrl, config.token, config.cwd)
+          .then(() => {
+            if (this.disposed || this.config !== config || this.conversationId !== conversation)
+              throw new Error('Conversation changed while publishing components')
+            return runMcpCall(this.mcpCallCtx(), m)
+          })
+          .catch((error) => this.denyMcp(m.requestId, String(error)))
       },
       handleHookExecute: (m) => {
         void runHookExecute(this.mcpCallCtx(), m)

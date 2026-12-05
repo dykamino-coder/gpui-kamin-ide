@@ -100,14 +100,6 @@ export function sendMcpCall(
     }
   }
 
-  if (toolName === 'ListWorkspaceSkills') {
-    try {
-      return Promise.resolve({ content: [{ type: 'text', text: JSON.stringify(listComponentSkills(session)) }] })
-    } catch (error) {
-      return Promise.reject(error)
-    }
-  }
-
   // Use the existing client Read pipeline (including allow/deny/ask and retry).
   // Only an authorized successful read may expose the immutable published copy.
   let componentResult: unknown
@@ -133,11 +125,18 @@ export function sendMcpCall(
   return new Promise((resolveRaw, rejectRaw) => {
     const resolve = (value: unknown): void => {
       signal?.removeEventListener('abort', abort)
-      resolveRaw(
-        componentResult !== undefined && !(value && typeof value === 'object' && 'isError' in value && value.isError)
-          ? componentResult
-          : value,
-      )
+      const failed = value && typeof value === 'object' && 'isError' in value && value.isError
+      try {
+        resolveRaw(
+          !failed && toolName === 'ListWorkspaceSkills'
+            ? { content: [{ type: 'text', text: JSON.stringify(listComponentSkills(session)) }] }
+            : componentResult !== undefined && !failed
+              ? componentResult
+              : value,
+        )
+      } catch (error) {
+        rejectRaw(error)
+      }
     }
     const reject = (error: Error): void => {
       signal?.removeEventListener('abort', abort)
