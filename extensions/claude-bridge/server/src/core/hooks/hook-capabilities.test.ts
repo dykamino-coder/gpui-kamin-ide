@@ -6,27 +6,43 @@ describe('hook portability never rejects a chat', () => {
   const engines = ['claude', 'codex', 'antigravity'] as const
   it.each(engines)('%s: rejects every handler of a malformed matcher group', (engine) => {
     for (const matcher of [42, '[']) {
-      const selected = selectEngineHooks(engine, {
-        BridgeReconnect: [{ matcher: matcher as string, hooks: [
-          { type: 'command', command: 'first' },
-          { type: 'command', command: 'second' },
-          { type: 'command', command: 'third' },
-        ] }],
-      }, { kind: 'user', client: true })
+      const selected = selectEngineHooks(
+        engine,
+        {
+          BridgeReconnect: [
+            {
+              matcher: matcher as string,
+              hooks: [
+                { type: 'command', command: 'first' },
+                { type: 'command', command: 'second' },
+                { type: 'command', command: 'third' },
+              ],
+            },
+          ],
+        },
+        { kind: 'user', client: true },
+      )
       expect(selected.hooks.BridgeReconnect ?? []).toEqual([])
       expect(selected.notices).toHaveLength(3)
       expect(new Set(selected.notices.map((notice) => notice.reason)).size).toBe(1)
     }
   })
 
-  it.each(['prompt', 'agent'] as const)('reports unsupported server %s handlers instead of accepting an unexecutable hook', (type) => {
-    const selected = selectEngineHooks('claude', {
-      BridgeReconnect: [{ hooks: [{ type, prompt: 'check' }] }],
-    }, { kind: 'user' })
-    expect(selected.hooks.BridgeReconnect ?? []).toEqual([])
-    expect(selected.notices).toHaveLength(1)
-    expect(selected.notices[0]?.reason).toContain('executor')
-  })
+  it.each(['prompt', 'agent'] as const)(
+    'reports unsupported server %s handlers instead of accepting an unexecutable hook',
+    (type) => {
+      const selected = selectEngineHooks(
+        'claude',
+        {
+          BridgeReconnect: [{ hooks: [{ type, prompt: 'check' }] }],
+        },
+        { kind: 'user' },
+      )
+      expect(selected.hooks.BridgeReconnect ?? []).toEqual([])
+      expect(selected.notices).toHaveLength(1)
+      expect(selected.notices[0]?.reason).toContain('executor')
+    },
+  )
   const cases: [string, HookHandler, boolean][] = [
     ['command', { type: 'command', command: 'echo ok' }, false],
     ['non-command', { type: 'prompt', prompt: 'check' }, false],

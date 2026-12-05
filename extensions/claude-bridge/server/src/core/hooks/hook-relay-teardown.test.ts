@@ -301,14 +301,24 @@ describe('hook relay during session teardown', () => {
   it.each([
     ['acknowledged', 'timeout', 'No execution receipt was mentioned by the command', 'error'],
     ['unacknowledged', 'error', 'ordinary refusal', 'unacknowledged'],
-  ] as const)('classifies %s/%s by the receipt protocol, not stderr wording', async (receipt, outcome, stderr, expected) => {
-    const { session } = seedSession(`receipt-${receipt}`)
-    listSession(session.id).find((hook) => hook.event === 'SessionEnd')!.bridgeHook = true
-    vi.mocked(dispatchHook).mockResolvedValueOnce({ stdout: '', stderr, exitCode: 124, outcome, durationMs: 1, receipt })
-    await startBridgeSessionEnd(session, 'close')
-    expect(completeSessionEnd(session)).toBe(expected)
-    await expect(sessionClosing(session).done).resolves.toBe(expected)
-  })
+  ] as const)(
+    'classifies %s/%s by the receipt protocol, not stderr wording',
+    async (receipt, outcome, stderr, expected) => {
+      const { session } = seedSession(`receipt-${receipt}`)
+      listSession(session.id).find((hook) => hook.event === 'SessionEnd')!.bridgeHook = true
+      vi.mocked(dispatchHook).mockResolvedValueOnce({
+        stdout: '',
+        stderr,
+        exitCode: 124,
+        outcome,
+        durationMs: 1,
+        receipt,
+      })
+      await startBridgeSessionEnd(session, 'close')
+      expect(completeSessionEnd(session)).toBe(expected)
+      await expect(sessionClosing(session).done).resolves.toBe(expected)
+    },
+  )
 
   it.each(['close', 'hibernate', 'error', 'engine_switch', 'restart', 'pty-exit'])(
     '%s: keeps the instance receipt, reports refusal, and reads the replacement socket',

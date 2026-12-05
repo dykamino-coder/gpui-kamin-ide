@@ -48,9 +48,13 @@ function recordResult(session: PtySession, hookId: string, result: HookExecution
   closing.outcome = unknown ? 'unacknowledged' : closing.outcome === 'unacknowledged' ? closing.outcome : 'error'
   const hook = closing.hooks.find((item) => item.id === hookId)
   if (hook) {
-    queueHookExecutionNotice(session.id, hook, unknown
-          ? 'SessionEnd has no execution receipt; it will not be retried automatically'
-          : `SessionEnd failed (${result.outcome}, exit ${result.exitCode}): ${result.stderr || result.stdout}`)
+    queueHookExecutionNotice(
+      session.id,
+      hook,
+      unknown
+        ? 'SessionEnd has no execution receipt; it will not be retried automatically'
+        : `SessionEnd failed (${result.outcome}, exit ${result.exitCode}): ${result.stderr || result.stdout}`,
+    )
     flushHookNotices(session)
   }
 }
@@ -144,13 +148,20 @@ export function startBridgeSessionEnd(session: PtySession, reason: string): Prom
   closing.bridge = new Promise<void>((resolve) => {
     const timer = setTimeout(() => {
       recordResult(session, hooks[0]?.id ?? '', {
-        stdout: '', stderr: 'SessionEnd delivery budget expired without a receipt',
-        exitCode: -1, outcome: 'timeout', durationMs: SESSION_END_TIMEOUT_MS, receipt: 'unacknowledged',
+        stdout: '',
+        stderr: 'SessionEnd delivery budget expired without a receipt',
+        exitCode: -1,
+        outcome: 'timeout',
+        durationMs: SESSION_END_TIMEOUT_MS,
+        receipt: 'unacknowledged',
       })
       cancelSessionLocalExecs(session.id)
       resolve()
     }, SESSION_END_TIMEOUT_MS)
-    void delivery.finally(() => { clearTimeout(timer); resolve() })
+    void delivery.finally(() => {
+      clearTimeout(timer)
+      resolve()
+    })
   })
   return closing.bridge
 }
@@ -164,6 +175,8 @@ export function completeSessionEnd(session: PtySession): SessionEndOutcome {
       queueSessionEndNotice(session.id, closing.outcome)
       flushHookNotices(session)
     }
-  } finally { closing.resolve(closing.outcome) }
+  } finally {
+    closing.resolve(closing.outcome)
+  }
   return closing.outcome
 }

@@ -159,7 +159,9 @@ export function selectEngineHooks(
         matcherReason = 'the matcher must be a string'
         matcher = '*'
       } else if (matcher && matcher !== '*') {
-        try { new RegExp(matcher) } catch {
+        try {
+          new RegExp(matcher)
+        } catch {
           matcherReason = 'the matcher is not a valid regular expression'
           matcher = '*'
         }
@@ -169,9 +171,11 @@ export function selectEngineHooks(
           candidate && typeof candidate === 'object'
             ? (candidate as HookHandler)
             : ({ type: 'command', command: '' } as HookHandler)
-        const reason = matcherReason ?? (!known
-          ? 'unknown hook event'
-          : (malformedHandler(candidate) ?? incompatibility(engine, event, handler, source)))
+        const reason =
+          matcherReason ??
+          (!known
+            ? 'unknown hook event'
+            : (malformedHandler(candidate) ?? incompatibility(engine, event, handler, source)))
         if (reason) {
           notices.push({
             event,
