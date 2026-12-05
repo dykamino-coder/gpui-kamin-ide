@@ -201,6 +201,20 @@ jobs:
           export BRIDGE_CODEX_BIN="$RUNNER_TEMP/codex/node_modules/@openai/codex/bin/codex.js"
           node "$BRIDGE_CODEX_BIN" --version | grep -F "$version"
           BRIDGE_CODEX_GATE=1 npx vitest run src/core/codex/tool-gate.codex.test.ts
+      - name: Antigravity journal writer against the image-pinned CLI schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="$(sed -n 's/^ARG AGY_URL=//p' Dockerfile)"
+          checksum="$(sed -n 's/^ARG AGY_SHA512=//p' Dockerfile)"
+          test -n "$url" && test -n "$checksum"
+          mkdir -p "$RUNNER_TEMP/agy-schema"
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/agy-schema/cli.tar.gz"
+          printf '%s  %s\n' "$checksum" "$RUNNER_TEMP/agy-schema/cli.tar.gz" | sha512sum --check
+          tar -xzf "$RUNNER_TEMP/agy-schema/cli.tar.gz" -C "$RUNNER_TEMP/agy-schema"
+          export AGY_SCHEMA_BINARY="$RUNNER_TEMP/agy-schema/antigravity"
+          chmod +x "$AGY_SCHEMA_BINARY"
+          npx vitest run src/core/pty/antigravity-journal-schema.test.ts
       - name: Check formatting of changed Bridge server files
         env:
           BASE_SHA: ${{ needs.scope.outputs.base_sha }}

@@ -47,7 +47,12 @@ import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } fro
 import { AntigravityTranscript } from './antigravity-transcript'
 import { antigravityPlannerPreview, antigravityThinking, antigravityThinkingExpanded } from './antigravity-thinking'
 import { antigravityTitle } from './antigravity-title'
-import { antigravityContinuation, hasAntigravitySteps, importedAntigravityStep } from './antigravity-journal'
+import {
+  antigravityContinuation,
+  hasAntigravitySteps,
+  importedAntigravityStep,
+  repairAntigravityJournal,
+} from './antigravity-journal'
 import { autoCompactThreshold } from './auto-compact'
 import {
   driverSettles,
@@ -1238,7 +1243,12 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       throw new Error('Conflicting launch flags for the selected Antigravity permission mode.')
     const args: string[] = ['--settings', sessionSettings, ...modeFlags]
     if (config.model) args.push('--model', config.model)
-    if (config.resumeConversationId) args.push('--conversation', config.resumeConversationId)
+    if (config.resumeConversationId) {
+      // Every CLI start on an existing conversation (resume, wake, restart):
+      // repair earlier imports before agy reads them, not only on new delivery.
+      repairAntigravityJournal(config.resumeConversationId)
+      args.push('--conversation', config.resumeConversationId)
+    }
     // This process's log is the provenance of a zero-history rewind's new root.
     // Shared-home logs cannot establish which Bridge session owns that root.
     if (extra.some((arg) => /^--log-file(?:=|$)/.test(arg)))
