@@ -6,15 +6,8 @@ import { DropdownTrigger } from './DropdownTrigger'
 import { DropdownOption } from './DropdownOption'
 import { useBridge } from '../../hooks/useBridge'
 import { activeTabId, tabs } from '../../signals/tabs'
-import type { WorkspacePermissionMode } from '../../../shared/types'
-
-const WORKSPACE_OPTIONS = [
-  { value: 'ask', icon: 'fa-shield-halved', name: 'Use approval rules', description: 'Ask for tools that need approval.' },
-  { value: 'readOnly', icon: 'fa-book-open', name: 'Read tools only', description: 'Allow file reads and searches. Block edits, shell and external tools.' },
-  { value: 'acceptEdits', icon: 'fa-code', name: 'Accept file edits', description: 'Allow file edits by default. Explicit tool rules still apply.' },
-  { value: 'dontAsk', icon: 'fa-ban', name: 'Deny on prompt', description: 'Deny any tool that would require a prompt.' },
-  { value: 'bypassPermissions', icon: 'fa-triangle-exclamation', name: 'Allow workspace tools', description: 'Skip the workspace host approval prompt.' },
-] satisfies { value: WorkspacePermissionMode; icon: string; name: string; description: string }[]
+import { DEFAULT_WORKSPACE_PERMISSION, PERMISSION_OPTIONS } from '../../../../server/src/shared/permission-policy'
+import { effectiveTabPermission, permissionOptions } from './permission-state'
 
 export function WorkspaceApprovalsDropdown(): JSX.Element {
   const [openedFor, setOpenedFor] = useState<string | null>(null)
@@ -22,16 +15,19 @@ export function WorkspaceApprovalsDropdown(): JSX.Element {
   const tab = tabs.value.find(t => t.id === activeTabId.value)
   const target = tab ? JSON.stringify([tab.id, tab.engine, tab.sessionId]) : null
   const open = target !== null && openedFor === target
-  const workspace = WORKSPACE_OPTIONS.find(o => o.value === tab?.workspacePermission)
+  const policy = effectiveTabPermission(tab)
+  const workspace = permissionOptions.find(o => o.value === policy)!
+  const bridgePolicy = PERMISSION_OPTIONS.find(o => o.value === (tab?.workspacePermission ?? DEFAULT_WORKSPACE_PERMISSION))!
   const close = () => setOpenedFor(null)
   return (
     <Dropdown open={open} onToggle={() => setOpenedFor(open ? null : target)} align="left"
-      trigger={<DropdownTrigger icon={workspace?.icon ?? 'fa-shield-halved'} label="Bridge tools" open={open} />}>
+      trigger={<DropdownTrigger icon={workspace?.icon ?? 'fa-shield-halved'} label={`Bridge tools: ${workspace!.name}`} open={open} />}>
       <div class={styles.groupLabel}>Workspace tool approvals</div>
-      {WORKSPACE_OPTIONS.map(opt =>
+      <div class={styles.notice}>Bridge policy: {bridgePolicy.name}. These choices change Bridge approvals only; engine restrictions still apply.</div>
+      {permissionOptions.filter(opt => opt.value !== 'auto' || policy === 'auto').map(opt =>
         <DropdownOption key={opt.value} icon={opt.icon} name={opt.name} description={opt.description}
-          selected={workspace?.value === opt.value} disabled={!workspace}
-          onClick={() => { close(); if (tab && workspace) bridge.changePermissionMode(tab.id, opt.value, tab.sessionId) }} />
+          selected={policy === opt.value} disabled={!tab || opt.value === 'auto'}
+          onClick={() => { close(); if (tab) bridge.changePermissionMode(tab.id, opt.value, tab.sessionId, true) }} />
       )}
     </Dropdown>
   )

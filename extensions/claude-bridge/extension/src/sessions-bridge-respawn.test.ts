@@ -30,6 +30,7 @@ vi.mock('./main/ws/connection-manager', () => ({ ConnectionManager: class {
   getState = () => ({ status: this.status, authority: 'synthetic', revision: 1 })
   getExtendedState = () => ({ status: this.status })
   getWorkspacePermission = () => 'bypassPermissions' as const
+  getPermissionSelection = () => undefined
   getEngine = () => this.config.engine ?? 'claude'
   replayJsonlToRenderer = vi.fn()
 } }))

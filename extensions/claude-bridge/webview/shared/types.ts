@@ -263,6 +263,8 @@ export type WorkspacePermissionMode = 'ask' | 'acceptEdits' | 'readOnly' | 'dont
 export interface TabInfo {
   /** Policy enforced by this tab's workspace host for incoming tool calls. */
   workspacePermission?: WorkspacePermissionMode
+  /** Saved unified choice: its engine half is what a refused change retries. */
+  permissionSelection?: { workspace: WorkspacePermissionMode; engine?: WorkspacePermissionMode; origin: 'manual' | 'default' }
   claudePermissions?: {
     available: string[]
     selected?: string
@@ -931,7 +933,7 @@ export interface KaminBridgeApi {
   openPermissionConsole(tabId: string): void
   changeClaudePermissionMode(tabId: string, sessionId: string, mode: string): void
   changeCodexCollaboration(tabId: string, sessionId: string, mode: 'default' | 'plan'): void
-  changePermissionMode(tabId: string, mode: string, sessionId?: string): void
+  changePermissionMode(tabId: string, mode: string, sessionId?: string, workspaceOnly?: boolean): void
 
   // ─── Effort ────────────────────────────────────────
   changeEffort(tabId: string, effort: string): void

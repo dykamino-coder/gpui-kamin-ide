@@ -1651,7 +1651,11 @@ describe('engine switch inside one chat', () => {
       // Same shape as Claude Code 2.1.328: authenticated startup has the native
       // identity, with no permission_mode until UserPromptSubmit or Stop.
       const startup = await client.next((f) => f.type === 'session:claude-permissions' && f.available?.includes('plan'))
-      expect(startup.selected).toBeUndefined()
+      // The spawn arguments already establish the effective mode before that hook.
+      expect(startup.selected).toBe('bypassPermissions')
+      // Mode availability no longer implies that SessionStart has supplied the
+      // native identity. Wait for its permission publication before restarting.
+      await client.next((f) => f.type === 'session:claude-permissions' && !!pristineClaudeChatId(session))
       const id = pristineClaudeChatId(session)!
       expect(id).toBeTruthy()
       expect(session.cliConversationId).toBeNull()
@@ -1727,7 +1731,7 @@ describe('engine switch inside one chat', () => {
         cursor,
       )
       expect(requested.requested).toBe('plan')
-      expect(requested.selected).toBeUndefined()
+      expect(requested.selected).toBe('plan')
       expect((await observe(getSession(fresh.sessionId)!, 'plan')).status).toBe(200)
       await client.next((f) => f.type === 'session:claude-permissions' && f.selected === 'plan', 10000, cursor)
       client.send({ type: 'session:end' })
