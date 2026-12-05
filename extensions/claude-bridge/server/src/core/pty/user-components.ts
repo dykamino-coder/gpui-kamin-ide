@@ -19,9 +19,8 @@ export function expandComponentCommand(session: PtySession, text: string): strin
   if (engineDescriptor(session.engine!).chat.slashCommands.some((entry) => entry.name.replace(/^\//, '') === name))
     return undefined
   const snapshot = captureComponents(session)
-  const component =
-    snapshot.components.find((entry) => entry.kind === 'commands' && entry.name === name) ??
-    snapshot.components.find((entry) => entry.kind === 'skills' && entry.name === name)
+  // The catalog is ordered by source precedence, across both component kinds.
+  const component = snapshot.components.find((entry) => entry.name === name)
   if (!component) return undefined
   if (!component.userInvocable || component.unsupported)
     throw new Error(`/${name} cannot be expanded: ${component.unsupported ?? 'user invocation disabled'}`)
@@ -30,7 +29,10 @@ export function expandComponentCommand(session: PtySession, text: string): strin
   const body = component.body.replace(/\$ARGUMENTS|\{\{args\}\}|\$([1-9])/g, (_, index) =>
     index ? (positional[Number(index) - 1] ?? '') : args,
   )
-  return `User component /${name}:\n${body}\n\nComponent resources: ${JSON.stringify(component.resources)}`
+  // Placeholder substitution is presentation, never ownership of invocation data.
+  // Keep the complete tail, including editor context and attachment references.
+  const invocation = args ? `\n\nInvocation input (verbatim):\n${args}` : ''
+  return `User component /${name}:\n${body}\n\nComponent resources: ${JSON.stringify(component.resources)}${invocation}`
 }
 
 export function listComponentSkills(session: PtySession) {

@@ -49,6 +49,19 @@ afterEach(() => {
 })
 
 describe.each(['claude', 'codex', 'antigravity'] as const)('%s component contract', (engine) => {
+  it.each(['user', 'project', 'plugins/pkg'])('retains all invocation input for every %s template', (source) => {
+    const tail =
+      'FIRST SECOND\n\n```json editor-context\n{"textInSelectedRange":"SELECTED_MARKER"}\n```\n/client/image.png'
+    for (const template of ['BODY', 'BODY $1', 'BODY $ARGUMENTS', 'BODY {{args}}']) {
+      put(`${source}/commands/audit.md`, template)
+      const active = session(engine)
+      const invocation = `/${source.startsWith('plugins') ? 'pkg:' : ''}audit ${tail}`
+      submitTextToSession(active, invocation)
+      const sent = vi.mocked(active.agentInput!.submit).mock.calls[0]!
+      expect(sent[0]).toContain(tail)
+      expect(sent[2]).toBe(invocation)
+    }
+  })
   it.each(['user', 'project', 'plugins/pkg'])('expands %s commands on the actual submission route', (source) => {
     put(`${source}/commands/nested/audit.md`, '---\ndescription: audit\n---\nMARK $ARGUMENTS / $1')
     const active = session(engine)
@@ -74,6 +87,23 @@ describe.each(['claude', 'codex', 'antigravity'] as const)('%s component contrac
     )
     expect(read).not.toHaveBeenCalled()
   })
+})
+
+it.each(['codex', 'antigravity'] as const)('%s resolves project precedence across component kinds', (engine) => {
+  for (const [projectKind, userKind] of [
+    ['skills', 'commands'],
+    ['commands', 'skills'],
+  ] as const) {
+    fs.rmSync(path.join(fixture.root, 'user'), { recursive: true, force: true })
+    fs.rmSync(path.join(fixture.root, 'project'), { recursive: true, force: true })
+    put(`user/${userKind}/audit.md`, 'USER_BODY')
+    put(`project/${projectKind}/audit.md`, 'PROJECT_BODY')
+    const active = session(engine)
+    submitTextToSession(active, '/audit')
+    const sent = vi.mocked(active.agentInput!.submit).mock.calls[0]![0]
+    expect(sent).toContain('PROJECT_BODY')
+    expect(sent).not.toContain('USER_BODY')
+  }
 })
 
 it.each(['user', 'project', 'plugins/pkg'])(
