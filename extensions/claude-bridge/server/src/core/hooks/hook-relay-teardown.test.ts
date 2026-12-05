@@ -20,7 +20,13 @@ import { handleMcpResponse, pendingMcpCalls, rejectAllPending } from '../pty/ses
 import type { PtySession } from '../types/pty'
 import { clearSession, listSession, registerSessionHooks } from './registry'
 import { dispatchHook } from './dispatcher'
-import { completeSessionEnd, sessionClosing, startBridgeSessionEnd } from './session-end'
+import {
+  completeSessionEnd,
+  forgetSessionHooks,
+  rememberSessionHooks,
+  sessionClosing,
+  startBridgeSessionEnd,
+} from './session-end'
 import { clearHookNotices } from './hook-notices'
 import { createHooksRoutes } from './routes'
 import type { HookSettings } from './types'
@@ -244,7 +250,9 @@ describe('hook relay during session teardown', () => {
     expect(sessions.has(session.id)).toBe(false)
     expect(dispatchHook).toHaveBeenCalledTimes(1)
     expect(
-      vi.mocked(session.ws.send).mock.calls.some(([frame]) => String(frame).includes('no execution receipt')),
+      vi.mocked(session.ws.send).mock.calls.some(([frame]) =>
+        String(frame).includes('without an execution receipt'),
+      ),
     ).toBe(true)
   })
 
@@ -340,6 +348,80 @@ describe('hook relay during session teardown', () => {
       await expect(closing.done).resolves.toBe('error')
       expect(dispatchHook).toHaveBeenCalledTimes(1)
       expect(replacement.send.mock.calls.some(([frame]) => String(frame).includes('Command refused'))).toBe(true)
+    },
+  )
+
+  /** Every chat row a session delivered: summaries and standalone lines. */
+  const chatRows = (session: PtySession) =>
+    vi
+      .mocked(session.ws.send)
+      .mock.calls.map(([frame]) => JSON.parse(String(frame)))
+      .filter((m) => m.type === 'jsonl:entries')
+      .flatMap((m) => m.entries)
+  const bridgeObserver = (id: string) =>
+    [...registerSessionHooks(id, { SessionEnd: [{ hooks: [{ type: 'command', command: ':' }] }] }, { kind: 'bridge' }).values()][0]
+
+  it('a Bridge-internal SessionEnd observer without a receipt never reaches the chat', async () => {
+    const { session } = seedSession('internal-end')
+    clearSession(session.id)
+    bridgeObserver(session.id)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      destroySession(session.id)
+      finalizeSessionTeardown(session.id, 'pty-exit', 0)
+      await expect(sessionClosing(session).done).resolves.toBe('success')
+    } finally {
+      warn.mockRestore()
+    }
+    expect(chatRows(session)).toEqual([])
+  })
+
+  it.each([
+    ['the CLI never fired SessionEnd', false, /did not run/],
+    ['the CLI fired SessionEnd but the user hook never answered', true, /without an execution receipt/],
+  ])('%s: one item of one collapsed entry, no standalone line', async (_label, fired, reason) => {
+    const { session } = seedSession(`user-end-${String(fired)}`)
+    const observer = bridgeObserver(session.id)
+    destroySession(session.id)
+    if (fired) {
+      const res = await app.request(relayRequest(session.id, 'SessionEnd', observer.id))
+      expect(res.status).toBe(200)
+    }
+    finalizeSessionTeardown(session.id, 'pty-exit', 0)
+    await sessionClosing(session).done
+    await vi.advanceTimersByTimeAsync(0)
+    const rows = chatRows(session)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ type: 'system', subtype: 'hook_summary' })
+    expect(rows[0].hookSummary).toEqual([
+      expect.objectContaining({ kind: 'session-end', event: 'SessionEnd', source: 'user', reason: expect.stringMatching(reason) }),
+    ])
+  })
+
+  const flags = {
+    claude: {},
+    codex: { codexToolHook: true },
+    antigravity: { codexToolHook: true, antigravityHook: true },
+  } as const
+  const engines = Object.keys(flags) as (keyof typeof flags)[]
+  it.each(engines.flatMap((from) => engines.filter((to) => to !== from).map((to) => [from, to] as const)))(
+    '%s → %s: the leaving instance answers only for its own declarations',
+    (from, to) => {
+      const { session: old } = seedSession(`own-${from}-${to}`)
+      clearSession(old.id)
+      const register = (engine: keyof typeof flags) => {
+        const regs = [...registerSessionHooks(old.id, HOOKS, { kind: 'user' }).values()]
+        for (const reg of regs) Object.assign(reg, flags[engine])
+        return regs
+      }
+      old.engine = from
+      const mine = register(from)
+      rememberSessionHooks(old)
+      register(to)
+      expect(sessionClosing(old, 'engine_switch').hooks).toEqual(mine)
+      forgetSessionHooks(old)
+      expect(listSession(old.id).some((hook) => mine.includes(hook))).toBe(false)
+      expect(listSession(old.id)).toHaveLength(mine.length)
     },
   )
 })

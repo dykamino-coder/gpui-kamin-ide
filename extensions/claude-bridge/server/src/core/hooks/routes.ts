@@ -20,7 +20,7 @@ import { dispatchHook } from './dispatcher'
 import { commandLabel, HTTP_HOOK_RELAY, httpHookAnswer } from './http-hook-answer'
 import { getSession } from '../pty/session-manager'
 import { isSessionTearingDown } from '../pty/session-core'
-import { nativeSessionEnd } from './session-end'
+import { nativeSessionEnd, observeSessionEndFired } from './session-end'
 import { settleTerminalCommand } from '../pty/terminal-command-receipts'
 import type { HookInputPayload } from './types'
 import { warnLog } from '../logging'
@@ -147,6 +147,9 @@ export function createHooksRoutes(): Hono {
       // its shell spawn). A user's real hook for the same event still dispatches.
       const reg = listSession(sessionId).find((h) => h.id === hookId)
       if (reg?.source.kind === 'bridge') {
+        // The CLI runs every SessionEnd matcher together: this call proves the
+        // user's SessionEnd hooks were started (session-end.ts).
+        if (event === 'SessionEnd') observeSessionEndFired(session, payload.reason)
         if (reg.event === event && payload.hook_event_name === event && (commandRelay || httpRelay))
           observeClaudePermission(session, payload)
         if (commandRelay) {

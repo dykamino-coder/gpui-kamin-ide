@@ -9,7 +9,7 @@ import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
 import { record } from '../pty/mcp-modern'
 import type { PtySession } from '../pty/types'
 import { mergeClientHooks, unavailableHooks } from './source-merger'
-import { clearSession, registerSessionHooks, listSession } from './registry'
+import { removeSessionHooks, registerSessionHooks, listSession } from './registry'
 import { dispatchHook } from './dispatcher'
 import { hookBlockedReason, hookCapability, selectEngineHooks, TOOL_HOOK_EVENTS } from './hook-capabilities'
 import { queueHookNotices, flushHookNotices } from './hook-notices'
@@ -73,7 +73,9 @@ export function registerCodexToolHooks(session: PtySession, incomingProtocol?: n
     .digest('hex')
   if (snapshots.get(session) === signature) return
   snapshots.set(session, signature)
-  clearSession(session.id)
+  // Only Codex's own declarations: a leaving engine under the same session
+  // ID keeps its registrations until its SessionEnd settles.
+  removeSessionHooks(session.id, (hook) => hook.codexToolHook === true && !hook.antigravityHook)
   const registered = registerSessionHooks(session.id, selected.hooks, (m) => selected.sourceByMatcher.get(m)!)
   for (const hook of registered.values()) {
     hook.codexToolHook = true

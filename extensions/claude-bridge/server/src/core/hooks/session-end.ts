@@ -1,9 +1,9 @@
 // A delivery belongs to the session instance, never to a socket or a grace timer.
 import type { PtySession } from '../pty/types'
 import { nativeConversationIdentity } from '../pty/session-conversation-identity'
-import { listSession } from './registry'
+import { listSession, removeSessionHooks } from './registry'
 import { dispatchHook } from './dispatcher'
-import { queueHookExecutionNotice, flushHookNotices, queueSessionEndNotice } from './hook-notices'
+import { flushHookNotices, queueSessionEndItem } from './hook-notices'
 import { cancelSessionLocalExecs } from './dispatcher'
 import type { HookExecutionResult, RegisteredHook } from './types'
 import { matcherAccepts } from './tool-names'
@@ -19,10 +19,54 @@ interface Closing {
   bridge?: Promise<void>
   settled?: boolean
   matched?: boolean
+  /** Bridge's own SessionEnd observer was called: the CLI did fire SessionEnd. */
+  fired?: boolean
+  /** Hooks whose outcome is recorded: one answer per hook and instance. */
+  answered: Set<string>
 }
 const closings = new WeakMap<PtySession, Closing>()
+/** The declarations this instance registered, taken before a replacement
+ * under the same session ID registers (or clears) its own. */
+const owned = new WeakMap<PtySession, RegisteredHook[]>()
 // One budget for the old instance, not ten minutes per user command.
 export const SESSION_END_TIMEOUT_MS = 60_000
+
+/** Bridge-internal declarations (status observers) are never the user's:
+ * their outcome goes to the server log, never into the chat. */
+function internal(hook: RegisteredHook): boolean {
+  return hook.source.kind === 'bridge'
+}
+
+/** Which engine registered a declaration (codex-tool-hooks.ts,
+ * antigravity-hooks.ts, proxy-rewriter.ts). One session ID hosts the
+ * registrations of every engine the chat moved through. */
+function registeredBy(session: PtySession, hook: RegisteredHook): boolean {
+  if (session.engine === 'antigravity') return hook.antigravityHook === true
+  if (session.engine === 'codex') return hook.codexToolHook === true && !hook.antigravityHook
+  return !hook.codexToolHook && !hook.antigravityHook
+}
+
+function ownHooks(session: PtySession): RegisteredHook[] {
+  return owned.get(session) ?? listSession(session.id).filter((hook) => registeredBy(session, hook))
+}
+
+/** Taken when an engine switch begins, before the joining engine registers. */
+export function rememberSessionHooks(session: PtySession): void {
+  owned.set(session, ownHooks(session))
+}
+
+/** The switch was abandoned: the instance keeps running and owns the live
+ * registry again (a settings refresh may re-register). */
+export function keepSessionHooks(session: PtySession): void {
+  owned.delete(session)
+}
+
+/** The settled instance's registrations leave the shared registry; the
+ * joining engine's own stay. */
+export function forgetSessionHooks(session: PtySession): void {
+  const mine = new Set(ownHooks(session))
+  removeSessionHooks(session.id, (hook) => mine.has(hook))
+}
 
 export function sessionClosing(session: PtySession, reason?: string): Closing {
   let closing = closings.get(session)
@@ -31,31 +75,53 @@ export function sessionClosing(session: PtySession, reason?: string): Closing {
     const done = new Promise<SessionEndOutcome>((finish) => {
       resolve = finish
     })
-    closing = { done, resolve, native: new Map(), outcome: 'success', hooks: listSession(session.id) }
+    closing = { done, resolve, native: new Map(), outcome: 'success', hooks: ownHooks(session), answered: new Set() }
     closings.set(session, closing)
   }
   closing.reason ??= reason
   return closing
 }
 
-function recordResult(session: PtySession, hookId: string, result: HookExecutionResult): void {
-  if (result.outcome === 'success' && result.exitCode === 0) return
+/** These commands end a native conversation, but leave this CLI instance alive. */
+function conversationOnly(session: PtySession, reason: unknown): boolean {
+  return !session.teardown && !session.isRestarting && (reason === 'clear' || reason === 'resume')
+}
+
+/** Bridge's status observer for SessionEnd was called by the CLI. */
+export function observeSessionEndFired(session: PtySession, reason?: unknown): void {
+  if (conversationOnly(session, reason)) return
+  sessionClosing(session).fired = true
+}
+
+function recordResult(session: PtySession, hookId: string, result: HookExecutionResult, called = true): void {
   const closing = sessionClosing(session)
-  if (closing.settled) return
+  if (closing.settled || closing.answered.has(hookId)) return
+  closing.answered.add(hookId)
+  if (result.outcome === 'success' && result.exitCode === 0) return
+  const hook = closing.hooks.find((item) => item.id === hookId)
+  if (!hook || internal(hook)) {
+    console.warn('Bridge SessionEnd observer did not settle', session.id, hookId, result.outcome, result.stderr)
+    return
+  }
   const unknown =
     result.receipt === 'unacknowledged' ||
     (result.receipt !== 'acknowledged' && (result.outcome === 'timeout' || result.outcome === 'cancelled'))
-  closing.outcome = unknown ? 'unacknowledged' : closing.outcome === 'unacknowledged' ? closing.outcome : 'error'
-  const hook = closing.hooks.find((item) => item.id === hookId)
-  if (hook) {
-    queueHookExecutionNotice(
-      session.id,
-      hook,
-      unknown ? 'gave no execution receipt; it will not be retried automatically' : `failed (${result.outcome})`,
-      unknown ? '' : `exit ${result.exitCode} ${result.stderr || result.stdout}`,
-    )
-    flushHookNotices(session)
-  }
+  // The CLI runs every SessionEnd matcher together: when Bridge's own observer
+  // was not called either, the CLI ended without firing SessionEnd at all.
+  const observable = closing.hooks.some((item) => internal(item) && item.event === 'SessionEnd')
+  const notRun = !called && observable && !closing.fired
+  closing.outcome = unknown && !notRun ? 'unacknowledged' : closing.outcome === 'unacknowledged' ? closing.outcome : 'error'
+  const detail = `${result.stderr || result.stdout}`.trim().slice(0, 200)
+  queueSessionEndItem(
+    session.id,
+    session.engine,
+    hook,
+    notRun
+      ? 'did not run: the engine stopped without firing SessionEnd'
+      : unknown
+        ? 'ran without an execution receipt; whether it finished is unknown'
+        : `failed (exit ${result.exitCode}${detail ? `: ${detail}` : ''})`,
+  )
 }
 
 /** A native callback during closing shares the same receipt and is never rerun. */
@@ -65,9 +131,8 @@ export function nativeSessionEnd(
   run: () => Promise<HookExecutionResult>,
   reason?: unknown,
 ): Promise<HookExecutionResult> {
-  // These commands end a native conversation, but leave this CLI instance alive.
   // Their receipts cannot acknowledge the later destruction of the instance.
-  if (!session.teardown && !session.isRestarting && (reason === 'clear' || reason === 'resume')) return run()
+  if (conversationOnly(session, reason)) return run()
   const closing = sessionClosing(session)
   closing.matched = true
   const previous = closing.native.get(hookId)
@@ -94,24 +159,23 @@ export function startBridgeSessionEnd(session: PtySession, reason: string): Prom
   const closing = sessionClosing(session, reason)
   reason = closing.reason ?? reason
   if (closing.bridge) return closing.bridge
-  const hooks = closing.hooks.filter(
-    (h) => h.bridgeHook && h.event === 'SessionEnd' && matcherAccepts(h.matcher, reason),
-  )
-  closing.matched ||= closing.hooks.some((h) => h.event === 'SessionEnd' && matcherAccepts(h.matcher, reason))
-  for (const hook of closing.hooks) {
-    if (
-      hook.event === 'SessionEnd' &&
-      !hook.bridgeHook &&
-      matcherAccepts(hook.matcher, reason) &&
-      !closing.native.has(hook.id)
-    )
-      recordResult(session, hook.id, {
-        stdout: '',
-        stderr: 'Native CLI exited without a SessionEnd receipt',
-        exitCode: -1,
-        outcome: 'cancelled',
-        durationMs: 0,
-      })
+  const user = closing.hooks.filter((h) => !internal(h) && h.event === 'SessionEnd' && matcherAccepts(h.matcher, reason))
+  const hooks = user.filter((h) => h.bridgeHook)
+  closing.matched ||= user.length > 0
+  for (const hook of user) {
+    if (!hook.bridgeHook && !closing.native.has(hook.id))
+      recordResult(
+        session,
+        hook.id,
+        {
+          stdout: '',
+          stderr: 'Native CLI exited without a SessionEnd receipt',
+          exitCode: -1,
+          outcome: 'cancelled',
+          durationMs: 0,
+        },
+        false,
+      )
   }
   if (!hooks.length && !closing.native.size) return undefined
   const delivery = Promise.all([
@@ -146,14 +210,15 @@ export function startBridgeSessionEnd(session: PtySession, reason: string): Prom
   ]).then(() => {})
   closing.bridge = new Promise<void>((resolve) => {
     const timer = setTimeout(() => {
-      recordResult(session, hooks[0]?.id ?? '', {
-        stdout: '',
-        stderr: 'SessionEnd delivery budget expired without a receipt',
-        exitCode: -1,
-        outcome: 'timeout',
-        durationMs: SESSION_END_TIMEOUT_MS,
-        receipt: 'unacknowledged',
-      })
+      for (const hook of user)
+        recordResult(session, hook.id, {
+          stdout: '',
+          stderr: 'SessionEnd delivery budget expired without a receipt',
+          exitCode: -1,
+          outcome: 'timeout',
+          durationMs: SESSION_END_TIMEOUT_MS,
+          receipt: 'unacknowledged',
+        })
       cancelSessionLocalExecs(session.id)
       resolve()
     }, SESSION_END_TIMEOUT_MS)
@@ -170,10 +235,7 @@ export function completeSessionEnd(session: PtySession): SessionEndOutcome {
   if (closing.settled) return closing.outcome
   closing.settled = true
   try {
-    if (closing.matched) {
-      queueSessionEndNotice(session.id, closing.outcome)
-      flushHookNotices(session)
-    }
+    if (closing.matched) flushHookNotices(session)
   } finally {
     closing.resolve(closing.outcome)
   }

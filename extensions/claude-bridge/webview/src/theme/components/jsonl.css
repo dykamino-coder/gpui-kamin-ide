@@ -55,32 +55,47 @@
 /* Hooks and components an engine start cannot honour: one quiet line in the
    divider style of an engine switch, the list on demand. No accent stripe. */
 .hook-summary {
-  margin: 4px 40px;
+  margin: 6px 40px;
   padding: 0;
   background: transparent;
   border: none;
+  border-radius: 0;
+  box-shadow: none;
   color: var(--text-muted);
-  font-size: var(--fs-xs);
+  font-size: 11px;
 }
 .hook-summary-line {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 4px 12px;
+  gap: 10px;
+  padding: 6px 12px;
   cursor: pointer;
   list-style: none;
   border-radius: var(--radius-sm);
 }
+/* Same side rules as the engine-switch divider (SystemEntry EngineSwitch). */
+.hook-summary-rule {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(to right, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent);
+}
+.hook-summary-rule-end {
+  background: linear-gradient(to left, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent);
+}
 .hook-summary-line::-webkit-details-marker { display: none; }
-.hook-summary-line:hover { background: var(--bg-sidebar); color: var(--text-secondary); }
+.hook-summary-line:hover { color: var(--text-secondary); }
+.hook-summary-line:hover .hook-summary-title { color: var(--text-primary); }
 .hook-summary-line:focus-visible { outline: 1px solid var(--bg-overlay); outline-offset: 1px; }
 .hook-summary-title { color: var(--text-secondary); }
 .hook-summary-chevron { font-size: 8px; color: var(--text-disabled); transition: transform 0.12s; }
 .hook-summary[open] .hook-summary-chevron { transform: rotate(90deg); }
 .hook-summary-time { font-size: 10px; color: var(--text-disabled); }
 .hook-summary-list {
-  margin: 2px 0 6px;
+  /* Centred under the centred title, as wide as its longest line. */
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 2px auto 6px;
   padding: 6px 12px;
   list-style: none;
   background: var(--bg-sidebar);

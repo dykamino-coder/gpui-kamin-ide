@@ -17,22 +17,31 @@ import type { HookSource, RegisteredHook } from './types'
 export const HOOK_SUMMARY_SUBTYPE = 'hook_summary'
 
 export interface HookSummaryItem {
-  kind: 'hook' | 'component'
+  /** `session-end`: a user SessionEnd hook of the engine that just stopped
+   *  did not finish (not run, no receipt, or failed). */
+  kind: 'hook' | 'component' | 'session-end'
   /** The hook event; absent for a configuration component. */
   event?: string
   source: string
   reason: string
+  /** For `session-end`: the engine whose instance ended. */
+  engine?: AgentEngineId
 }
 
 interface SessionNotices {
   engine?: AgentEngineId
   items: Map<string, HookSummaryItem>
   timestamp: string
-  /** Single notices: execution failures and a SessionEnd outcome. */
+  /** Single notices: execution failures of hooks Bridge ran itself. */
   single: Map<string, JsonlEntry>
   /** UUIDs stored in the conversation log or delivered on this session. */
   persisted: Set<string>
   delivered: Set<string>
+  /** Item keys already stored in the conversation log as a summary. */
+  flushed: Set<string>
+  /** An engine switch is in progress: the summary waits for the leaving
+   *  engine's SessionEnd so the switch gets ONE entry, after its marker. */
+  held?: boolean
   /** The conversation (else session) the summary UUID is derived from. */
   scope?: string
 }
@@ -50,6 +59,7 @@ function notices(sessionId: string): SessionNotices {
         single: new Map(),
         persisted: new Set(),
         delivered: new Set(),
+        flushed: new Set(),
       }),
     )
   return state
@@ -61,9 +71,50 @@ export function sourceLabel(source: HookSource): string {
   return source.kind
 }
 
+function itemKey(item: HookSummaryItem): string {
+  return JSON.stringify([item.kind, item.event ?? '', item.source, item.reason, item.engine ?? ''])
+}
+
 function addItem(state: SessionNotices, item: HookSummaryItem): void {
-  const key = JSON.stringify([item.kind, item.event ?? '', item.source, item.reason])
+  const key = itemKey(item)
   if (!state.items.has(key)) state.items.set(key, item)
+}
+
+/** An engine switch starts: the joining engine's declarations replace the
+ * leaving one's, and the summary is held until the leaving instance settles
+ * its SessionEnd (releaseHookSummary). Stored entries stay deduplicated. */
+export function holdHookSummary(sessionId: string): void {
+  const state = notices(sessionId)
+  state.items.clear()
+  state.flushed.clear()
+  state.engine = undefined
+  state.held = true
+}
+
+/** The leaving instance settled (or the switch was abandoned): the summary of
+ * this switch is due now, dated after the switch marker. */
+export function releaseHookSummary(sessionId: string): void {
+  const state = sessions.get(sessionId)
+  if (!state?.held) return
+  state.held = false
+  state.timestamp = new Date().toISOString()
+}
+
+/** A user SessionEnd hook of an ending instance did not finish. It becomes an
+ * item of the collapsed summary, never a standalone chat line. */
+export function queueSessionEndItem(
+  sessionId: string,
+  engine: AgentEngineId | undefined,
+  hook: RegisteredHook,
+  reason: string,
+): void {
+  addItem(notices(sessionId), {
+    kind: 'session-end',
+    event: hook.event,
+    source: sourceLabel(hook.source),
+    reason,
+    ...(engine ? { engine } : {}),
+  })
 }
 
 /** Declarations the engine of this session start cannot honour. */
@@ -99,22 +150,6 @@ export function queueHookExecutionNotice(
   })
 }
 
-/** Only an outcome the user must act on is shown; success is silent. */
-export function queueSessionEndNotice(sessionId: string, outcome: string): void {
-  if (outcome === 'success') return
-  const state = notices(sessionId)
-  if (!state.single.has('session-end-result'))
-    state.single.set('session-end-result', {
-      type: 'system',
-      uuid: randomUUID(),
-      timestamp: new Date().toISOString(),
-      content:
-        outcome === 'unacknowledged'
-          ? 'SessionEnd hooks gave no receipt; whether they ran is unknown.'
-          : 'A SessionEnd hook failed.',
-    })
-}
-
 function stableUuid(...parts: string[]): string {
   const h = createHash('sha256').update(JSON.stringify(parts)).digest('hex')
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`
@@ -124,44 +159,68 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`
 }
 
-function summaryEntry(state: SessionNotices, scope: string): JsonlEntry | undefined {
-  if (!state.items.size) return undefined
-  const items = [...state.items.values()].sort((a, b) =>
-    JSON.stringify([a.kind, a.event, a.source, a.reason]).localeCompare(
-      JSON.stringify([b.kind, b.event, b.source, b.reason]),
-    ),
-  )
+interface Summary {
+  entry: JsonlEntry
+  keys: string[]
+}
+
+/** The start set is always shown whole (its UUID dedupes a repeated start);
+ * SessionEnd items already stored are not repeated. A later SessionEnd of an
+ * instance whose start set is stored (closing the chat) is its own entry. */
+function summaryEntry(state: SessionNotices, scope: string): Summary | undefined {
+  if (state.held) return undefined
+  const all = [...state.items.entries()]
+  const pending = all.filter(([key]) => !state.flushed.has(key))
+  if (!pending.length) return undefined
+  const startPending = pending.some(([, item]) => item.kind !== 'session-end')
+  const chosen = all
+    .filter(([key, item]) => (item.kind === 'session-end' ? !state.flushed.has(key) : startPending))
+    .sort(([a], [b]) => a.localeCompare(b))
+  const items = chosen.map(([, item]) => item)
   const hooks = items.filter((item) => item.kind === 'hook').length
-  const components = items.length - hooks
+  const ended = items.filter((item) => item.kind === 'session-end')
+  const components = items.length - hooks - ended.length
   const parts = [
     ...(hooks ? [`${plural(hooks, 'hook')} will not run${state.engine ? ` on ${state.engine}` : ''}`] : []),
     ...(components ? [`${plural(components, 'configuration component')} skipped`] : []),
+    ...(ended.length
+      ? [`${plural(ended.length, 'SessionEnd hook')} did not finish${ended[0].engine ? ` on ${ended[0].engine}` : ''}`]
+      : []),
   ]
   return {
-    type: 'system',
-    subtype: HOOK_SUMMARY_SUBTYPE,
-    uuid: stableUuid(scope, state.engine ?? '', JSON.stringify(items)),
-    timestamp: state.timestamp,
-    engine: state.engine,
-    hookSummary: items,
-    // A client without the collapsed view shows this one block as plain text.
-    content: [
-      `${parts.join('; ')}. Chat remains available.`,
-      ...items.map((item) => `- ${item.event ? `${item.event} (${item.source})` : item.source}: ${item.reason}`),
-    ].join('\n'),
-  } as JsonlEntry
+    keys: chosen.map(([key]) => key),
+    entry: {
+      type: 'system',
+      subtype: HOOK_SUMMARY_SUBTYPE,
+      // A SessionEnd outcome is an event of its own: the same text at a later
+      // switch is new information, so its time is part of the identity.
+      uuid: stableUuid(scope, state.engine ?? '', JSON.stringify(items), ended.length ? state.timestamp : ''),
+      timestamp: state.timestamp,
+      engine: state.engine ?? ended[0]?.engine,
+      hookSummary: items,
+      // A client without the collapsed view shows this one block as plain text.
+      content: [
+        `${parts.join('; ')}. Chat remains available.`,
+        ...items.map((item) => `- ${item.event ? `${item.event} (${item.source})` : item.source}: ${item.reason}`),
+      ].join('\n'),
+    } as JsonlEntry,
+  }
 }
 
 function entriesOf(state: SessionNotices, scope: string): JsonlEntry[] {
+  return withSummary(state, scope).entries
+}
+
+function withSummary(state: SessionNotices, scope: string): { entries: JsonlEntry[]; summary?: Summary } {
   const summary = summaryEntry(state, scope)
-  return [...(summary ? [summary] : []), ...state.single.values()]
+  return { summary, entries: [...(summary ? [summary.entry] : []), ...state.single.values()] }
 }
 
 export function flushHookNotices(session: PtySession): void {
   const state = sessions.get(session.id)
   if (!state) return
   state.scope = session.conversation?.id ?? session.id
-  const entries = entriesOf(state, state.scope)
+  const { entries, summary } = withSummary(state, state.scope)
   if (!entries.length) return
   // Persist before delivery: a closed tab, sleeping client or replacement
   // socket must still see the result when it next opens this conversation.
@@ -173,6 +232,7 @@ export function flushHookNotices(session: PtySession): void {
       fresh = entries.filter((entry) => !log.has(entry.uuid as string))
       log.append(fresh)
       for (const entry of entries) state.persisted.add(entry.uuid as string)
+      for (const key of summary?.keys ?? []) state.flushed.add(key)
     } catch (error) {
       console.warn('Could not persist hook notices; retained for retry', session.id, error)
     }

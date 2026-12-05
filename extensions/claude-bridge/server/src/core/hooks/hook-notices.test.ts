@@ -13,10 +13,13 @@ import {
   hookNoticeEntries,
   HOOK_SUMMARY_SUBTYPE,
   queueConfigurationNotice,
+  holdHookSummary,
   queueHookNotices,
-  queueSessionEndNotice,
+  queueSessionEndItem,
+  releaseHookSummary,
 } from './hook-notices'
 import { selectEngineHooks } from './hook-capabilities'
+import type { RegisteredHook } from './types'
 
 const id = 'hook-notice-test'
 const notice = {
@@ -136,34 +139,35 @@ describe('one collapsed notice per engine start', () => {
   })
 })
 
-describe('SessionEnd outcome', () => {
-  it('success is silent', () =>
-    withLog((dir, file) => {
-      queueSessionEndNotice(id, 'success')
-      flushHookNotices({ id, conversation: { id: 'conversation', dir } } as PtySession)
-      expect(rows(file)).toEqual([])
-    }))
+const endHook = {
+  id: 'end-1',
+  sessionId: id,
+  event: 'SessionEnd',
+  handler: { type: 'command', command: 'notify' },
+  source: { kind: 'user' },
+  effectiveHost: 'local',
+} as unknown as RegisteredHook
 
-  it.each(['error', 'unacknowledged'])('persists %s without a socket and keeps one receipt on replay', (outcome) =>
+describe('SessionEnd outcome', () => {
+  it('persists without a socket and keeps one receipt on replay', () =>
     withLog((dir, file) => {
       const session = { id, conversation: { id: 'conversation', dir } } as PtySession
-      queueSessionEndNotice(id, outcome)
+      queueSessionEndItem(id, 'claude', endHook, 'did not run')
       flushHookNotices(session)
       const { send, ws } = socket()
       session.ws = ws
       flushHookNotices(session)
       flushHookNotices(session)
       expect(rows(file)).toHaveLength(1)
-      expect(rows(file)[0]).toMatchObject({ type: 'system', content: expect.stringContaining('SessionEnd') })
+      expect(rows(file)[0]).toMatchObject({ subtype: HOOK_SUMMARY_SUBTYPE, hookSummary: [{ kind: 'session-end' }] })
       // Stored before delivery: the history replay carries it, not a second send.
       expect(send).not.toHaveBeenCalled()
-    }),
-  )
+    }))
 
   it('a failed write is retried and stored exactly once', () =>
     withLog((dir, file) => {
       const session = { id, conversation: { id: 'conversation', dir } } as PtySession
-      queueSessionEndNotice(id, 'error')
+      queueSessionEndItem(id, 'claude', endHook, 'failed (exit 1)')
       const write = vi.spyOn(fs, 'appendFileSync').mockImplementationOnce(() => {
         throw Object.assign(new Error('no space'), { code: 'ENOSPC' })
       })
@@ -177,4 +181,37 @@ describe('SessionEnd outcome', () => {
       expect(rows(file)).toHaveLength(1)
       expect(hookNoticeEntries(id)).toEqual([])
     }))
+
+  it.each(['claude', 'codex', 'antigravity'] as AgentEngineId[])(
+    'a switch to %s is ONE entry: the joining set and the leaving SessionEnd, after the switch marker',
+    (engine) =>
+      withLog((dir, file) => {
+        const session = { id, conversation: { id: 'conversation', dir } } as PtySession
+        // The start before the switch is already stored.
+        queueHookNotices(id, 'claude', [notice])
+        flushHookNotices(session)
+        holdHookSummary(id)
+        queueHookNotices(id, engine, [{ ...notice, event: 'TeammateIdle' as const }])
+        flushHookNotices(session)
+        expect(rows(file)).toHaveLength(1)
+        UnifiedLog.of(file).append([{ type: 'system', subtype: 'engine_switch', uuid: 'marker' } as never])
+        queueSessionEndItem(id, 'claude', endHook, 'did not run')
+        flushHookNotices(session)
+        releaseHookSummary(id)
+        flushHookNotices(session)
+        flushHookNotices(session)
+        const stored = rows(file)
+        expect(stored.map((row) => row.uuid === 'marker' || row.subtype)).toEqual([
+          HOOK_SUMMARY_SUBTYPE,
+          true,
+          HOOK_SUMMARY_SUBTYPE,
+        ])
+        expect(stored[2]).toMatchObject({ engine })
+        expect(stored[2].hookSummary.map((item: { kind: string }) => item.kind).sort()).toEqual([
+          'hook',
+          'session-end',
+        ])
+        expect(stored.filter((row) => row.type === 'system' && !row.subtype)).toEqual([])
+      }),
+  )
 })

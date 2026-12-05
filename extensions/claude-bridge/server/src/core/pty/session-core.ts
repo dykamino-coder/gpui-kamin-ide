@@ -84,8 +84,15 @@ import { conversationIdentityStamp } from './session-conversation-identity'
 import { forgetSwitchTurn, settleSwitchTurn } from './switch-turn'
 import { UnifiedLog } from '../conversation/unified-log'
 import { holdSessionPublication } from './session-publication'
-import { clearHookNotices, flushHookNotices } from '../hooks/hook-notices'
-import { startBridgeSessionEnd, sessionClosing, completeSessionEnd } from '../hooks/session-end'
+import { clearHookNotices, flushHookNotices, holdHookSummary, releaseHookSummary } from '../hooks/hook-notices'
+import {
+  startBridgeSessionEnd,
+  sessionClosing,
+  completeSessionEnd,
+  rememberSessionHooks,
+  keepSessionHooks,
+  forgetSessionHooks,
+} from '../hooks/session-end'
 
 // Re-export the per-session MCP-call helpers so callers that historically
 // imported them from session-core/session-manager keep working.
@@ -933,10 +940,14 @@ export interface EngineSwitchResult {
  *  through the pump's last copy (the log skips entries it already has). */
 async function retireSwitchedSession(old: PtySession): Promise<void> {
   const t0 = performance.now()
+  retiring.add(old)
   try {
     sessionClosing(old, 'engine_switch')
     await killPtyAndWait(old)
     finishRetiredSessionHooks(old, 'engine_switch')
+  } catch (error) {
+    settleSwitchNotices(old)
+    throw error
   } finally {
     old.segmentPump?.stop()
     if (old.conversation) void archiveConversation(old.conversation).catch(() => {})
@@ -950,6 +961,10 @@ async function retireSwitchedSession(old: PtySession): Promise<void> {
 function finishRetiredSessionHooks(session: PtySession, reason: string): void {
   const finish = (): void => {
     completeSessionEnd(session)
+    forgetSessionHooks(session)
+    // One summary for the switch: the joining engine's set and the leaving
+    // engine's SessionEnd outcome, after the switch marker.
+    settleSwitchNotices(session)
     // A replacement registered under the same ID owns that registry now.
     const current = sessions.get(session.id)
     if (current && current !== session) return
@@ -1018,6 +1033,10 @@ export async function switchSessionEngine(
   // segment: the background sync stays off this conversation meanwhile.
   const releaseSync = known ? holdConversationSync({ id: known.id, dir: known.dir }) : () => {}
   let stagedDir: string | undefined
+  // The leaving instance's declarations, before the joining engine registers
+  // under the same ID; the switch's hook summary waits for its SessionEnd.
+  rememberSessionHooks(old)
+  holdHookSummary(sessionId)
   try {
     old.segmentPump?.flush()
     const nativeId = known ? activeSegment(known).nativeId : old.cliConversationId
@@ -1059,6 +1078,24 @@ export async function switchSessionEngine(
   } finally {
     if (stagedDir) fs.rmSync(stagedDir, { recursive: true, force: true })
     releaseSync()
+    if (!retiring.has(old)) {
+      // Abandoned before the leaving engine stopped: it keeps the chat.
+      keepSessionHooks(old)
+      settleSwitchNotices(old)
+    }
+  }
+}
+
+/** Instances an engine switch is stopping; they release the held summary. */
+const retiring = new WeakSet<PtySession>()
+
+function settleSwitchNotices(old: PtySession): void {
+  releaseHookSummary(old.id)
+  const current = sessions.get(old.id) ?? old
+  try {
+    flushHookNotices(current)
+  } catch (error) {
+    warnLog('Engine switch: hook summary could not be delivered', { sessionId: old.id, error: String(error) })
   }
 }
 
