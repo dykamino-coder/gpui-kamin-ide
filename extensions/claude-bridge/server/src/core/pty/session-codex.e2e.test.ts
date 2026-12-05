@@ -1653,6 +1653,9 @@ describe('engine switch inside one chat', () => {
       const startup = await client.next((f) => f.type === 'session:claude-permissions' && f.available?.includes('plan'))
       // The spawn arguments already establish the effective mode before that hook.
       expect(startup.selected).toBe('bypassPermissions')
+      // Mode availability no longer implies that SessionStart has supplied the
+      // native identity. Wait for its permission publication before restarting.
+      await client.next((f) => f.type === 'session:claude-permissions' && !!pristineClaudeChatId(session))
       const id = pristineClaudeChatId(session)!
       expect(id).toBeTruthy()
       expect(session.cliConversationId).toBeNull()
