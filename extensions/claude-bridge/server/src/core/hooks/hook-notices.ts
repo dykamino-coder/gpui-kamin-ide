@@ -100,6 +100,17 @@ export function releaseHookSummary(sessionId: string): void {
   state.timestamp = new Date().toISOString()
 }
 
+/** The switch was abandoned before the leaving engine stopped: what the
+ * joining engine queued is not this chat's state; nothing is written. */
+export function abandonHookSummary(sessionId: string): void {
+  const state = sessions.get(sessionId)
+  if (!state?.held) return
+  state.held = false
+  state.items.clear()
+  state.flushed.clear()
+  state.engine = undefined
+}
+
 /** A user SessionEnd hook of an ending instance did not finish. It becomes an
  * item of the collapsed summary, never a standalone chat line. */
 export function queueSessionEndItem(

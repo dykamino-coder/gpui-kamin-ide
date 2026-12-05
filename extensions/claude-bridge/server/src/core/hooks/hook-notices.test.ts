@@ -13,6 +13,7 @@ import {
   hookNoticeEntries,
   HOOK_SUMMARY_SUBTYPE,
   queueConfigurationNotice,
+  abandonHookSummary,
   holdHookSummary,
   queueHookNotices,
   queueSessionEndItem,
@@ -147,6 +148,16 @@ const endHook = {
   source: { kind: 'user' },
   effectiveHost: 'local',
 } as unknown as RegisteredHook
+
+it('an abandoned switch reports nothing of the target that never took over', () =>
+  withLog((dir, file) => {
+    const session = { id, conversation: { id: 'conversation', dir } } as PtySession
+    holdHookSummary(id)
+    queueHookNotices(id, 'codex', [notice])
+    abandonHookSummary(id)
+    flushHookNotices(session)
+    expect(rows(file)).toEqual([])
+  }))
 
 describe('SessionEnd outcome', () => {
   it('persists without a socket and keeps one receipt on replay', () =>

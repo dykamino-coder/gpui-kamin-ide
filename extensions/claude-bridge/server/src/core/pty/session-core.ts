@@ -84,7 +84,13 @@ import { conversationIdentityStamp } from './session-conversation-identity'
 import { forgetSwitchTurn, settleSwitchTurn } from './switch-turn'
 import { UnifiedLog } from '../conversation/unified-log'
 import { holdSessionPublication } from './session-publication'
-import { clearHookNotices, flushHookNotices, holdHookSummary, releaseHookSummary } from '../hooks/hook-notices'
+import {
+  abandonHookSummary,
+  clearHookNotices,
+  flushHookNotices,
+  holdHookSummary,
+  releaseHookSummary,
+} from '../hooks/hook-notices'
 import {
   startBridgeSessionEnd,
   sessionClosing,
@@ -1079,9 +1085,10 @@ export async function switchSessionEngine(
     if (stagedDir) fs.rmSync(stagedDir, { recursive: true, force: true })
     releaseSync()
     if (!retiring.has(old)) {
-      // Abandoned before the leaving engine stopped: it keeps the chat.
+      // Abandoned before the leaving engine stopped: it keeps the chat, and
+      // the failed target's declarations are not reported.
       keepSessionHooks(old)
-      settleSwitchNotices(old)
+      abandonHookSummary(old.id)
     }
   }
 }
