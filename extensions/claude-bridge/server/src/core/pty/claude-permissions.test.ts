@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   observeClaudePermission,
+  noteLaunchedClaudeMode,
   permissionChangeBlocker,
   publishClaudePermissions,
   pristineClaudeChatId,
@@ -59,6 +60,24 @@ function fixture(id = 'chat-one', owner = 'owner-one') {
 }
 
 describe('native Claude permission selection', () => {
+  it.each([undefined, 'default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'] as const)(
+    'reports actual launch %s before a hook, without treating a pending request as applied',
+    (mode) => {
+      const a = fixture()
+      a.session.launchConfig = { claudePermissionMode: mode }
+      noteLaunchedClaudeMode(a.session)
+      publishClaudePermissions(a.session)
+      expect(a.frames.at(-1)).toMatchObject({
+        selected: mode ?? 'bypassPermissions',
+        available: ['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'],
+      })
+      a.session.launchConfig!.claudePermissionMode = mode === 'plan' ? 'default' : 'plan'
+      publishClaudePermissions(a.session)
+      expect(a.frames.at(-1).selected).toBe(mode ?? 'bypassPermissions')
+      a.hook('acceptEdits')
+      expect(a.frames.at(-1).selected).toBe('acceptEdits')
+    },
+  )
   it('keeps requested distinct from the main CLI observation, including native-only modes', () => {
     const a = fixture()
     a.session.launchConfig = { claudePermissionMode: 'plan' }
@@ -72,7 +91,7 @@ describe('native Claude permission selection', () => {
     a.hook('bypassPermissions')
     expect(a.frames.at(-1)).toMatchObject({
       selected: 'bypassPermissions',
-      available: ['default', 'acceptEdits', 'plan'],
+      available: ['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'],
       requested: 'plan',
     })
     a.hook('plan')

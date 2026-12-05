@@ -213,9 +213,9 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     return manager && manager.getActiveTabId() === tabId ? manager.getConnection(tabId) : undefined
   }
 
-  ipcMain.on('change-permission-mode', (_event: IpcMainEvent, tabId: string, mode: string, sessionId?: string) => {
+  ipcMain.on('change-permission-mode', (_event: IpcMainEvent, tabId: string, mode: string, sessionId?: string, workspaceOnly?: boolean) => {
     const conn = activeMenuConnection(tabId)
-    if (conn && (sessionId === undefined || sessionId === conn.getSessionId())) conn.setPermissionMode(mode)
+    if (conn && (sessionId === undefined || sessionId === conn.getSessionId())) conn.selectPermissionMode(mode, workspaceOnly)
   })
 
   ipcMain.on(

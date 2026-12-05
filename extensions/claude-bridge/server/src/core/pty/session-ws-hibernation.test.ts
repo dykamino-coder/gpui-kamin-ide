@@ -244,7 +244,7 @@ describe('idle hibernation on the session socket', () => {
       await mode('plan')
       ctl.parser.feed('\x1b]7501;state=idle:app=claude-code\x07')
       await mode('plan', 'other')
-      await mode('bypassPermissions')
+      await mode('unknown-mode')
       expect(h.hibernate).not.toHaveBeenCalled()
       const fresh = makeSession('s-resumed', socket)
       h.create.mockImplementationOnce(async (...args) => {
