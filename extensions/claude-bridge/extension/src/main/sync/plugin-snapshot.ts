@@ -12,7 +12,8 @@ import {
 } from '../plugin-helpers'
 import { buildMonitorTriggerHooks } from '../plugin-monitors'
 import { collectPluginModuleTree } from './plugin-modules'
-import { componentResources } from './component-resources'
+import { componentResources, skippedComponent } from './component-resources'
+import { createResourceBudget, type ResourceBudget } from '../../../../server/src/shared/component-limits'
 
 const MAX_TEXT_FILE_BYTES = 100_000
 
@@ -122,6 +123,7 @@ async function collectComponentFiles(
   kind: ComponentKind,
   options: Record<string, unknown>,
   componentSources: Record<string, string> = {},
+  budget: ResourceBudget = createResourceBudget(),
 ): Promise<Record<string, string>> {
   const out: Record<string, string> = {}
   const sourceSeen = new Set<string>()
@@ -174,7 +176,7 @@ async function collectComponentFiles(
       componentSources[`${kind}/${rel}`] = filePath
       out[rel] = kind === 'themes' || kind === 'workflows' ? raw : substituteContent(raw, filePath, pluginRoot, options)
       if (kind === 'skills') {
-        for (const [relative, resource] of Object.entries(await componentResources(path.dirname(filePath)))) {
+        for (const [relative, resource] of Object.entries(await componentResources(path.dirname(filePath), budget))) {
           if (relative === path.basename(filePath)) continue
           const target = path.posix.join(path.posix.dirname(rel), relative)
           out[target] = resource.text
@@ -355,12 +357,20 @@ function proxyManifest(manifest: Record<string, unknown>, fallbackName: string):
   return out
 }
 
-export async function buildPluginSnapshots(cwd?: string): Promise<Record<string, SyncPluginData>> {
+export async function buildPluginSnapshots(
+  cwd?: string,
+  budget: ResourceBudget = createResourceBudget(),
+): Promise<Record<string, SyncPluginData>> {
   const plugins = await listEnabledInstalledPlugins({ cwd })
   const result: Record<string, SyncPluginData> = {}
 
+  // One failing plugin is skipped with one line; the others and the rest of sync proceed.
   await Promise.all(
-    plugins.map(async (plugin) => {
+    plugins.map((plugin) => snapshotPlugin(plugin).catch((error) => skippedComponent(`plugin ${plugin.key}`, error))),
+  )
+  return result
+
+  async function snapshotPlugin(plugin: (typeof plugins)[number]): Promise<void> {
       const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace)
       const options = loadNonSensitiveOptions(plugin.key, manifest)
 
@@ -395,7 +405,7 @@ export async function buildPluginSnapshots(cwd?: string): Promise<Record<string,
         moduleTree,
         rules,
       ] = await Promise.all([
-        collectComponentFiles(plugin.installPath, skillsRefs, 'skills', options, componentSources),
+        collectComponentFiles(plugin.installPath, skillsRefs, 'skills', options, componentSources, budget),
         collectComponentFiles(plugin.installPath, agentsRefs, 'agents', options),
         collectComponentFiles(plugin.installPath, commandsRefs, 'commands', options, componentSources),
         collectComponentFiles(plugin.installPath, workflowRefs, 'workflows', options),
@@ -454,8 +464,5 @@ export async function buildPluginSnapshots(cwd?: string): Promise<Record<string,
         settings,
         ...(moduleTree ?? {}),
       }
-    }),
-  )
-
-  return result
+  }
 }

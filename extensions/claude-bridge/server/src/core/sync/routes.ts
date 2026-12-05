@@ -27,6 +27,7 @@ export { getProjectSyncDir, getUserSyncDir } from './storage'
 import { writePluginModuleTree } from './plugin-modules'
 import { readSkillsReloadTelemetry, recordSkillsSnapshot } from './skills-reload-telemetry'
 import { configurationTransaction } from './configuration-transaction'
+import { SYNC_MAX_BODY_BYTES, SYNC_MAX_NODES } from '../../shared/component-limits'
 import { sendToClient } from '../pty/session-io'
 import type { SkillsReloadContext } from './skills-reload-telemetry'
 
@@ -35,9 +36,10 @@ import type { SkillsReloadContext } from './skills-reload-telemetry'
 // ---------------------------------------------------------------------------
 
 const TOKEN_HASH_RE = /^[a-f0-9]{16}$/
-const MAX_SYNC_BODY_BYTES = 10 * 1024 * 1024
+// Shared with the publishing client, which keeps every body within them.
+const MAX_SYNC_BODY_BYTES = SYNC_MAX_BODY_BYTES
 const MAX_SYNC_STRING_BYTES = 1024 * 1024
-const MAX_SYNC_NODES = 25_000
+const MAX_SYNC_NODES = SYNC_MAX_NODES
 
 // ---------------------------------------------------------------------------
 // Helpers
