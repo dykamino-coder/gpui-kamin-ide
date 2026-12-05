@@ -166,22 +166,9 @@ impl<T> Runtime<T> {
     pub fn dispose(&mut self, id: &str) -> Option<T> {
         self.entries.remove(id)?.browser
     }
-    pub fn changed(&mut self, id: &str, revision: Option<u64>, now: Instant) -> bool {
-        let Some(e) = self.entries.get_mut(id) else {
-            return false;
-        };
-        if e.revision == revision {
-            return false;
-        }
-        e.revision = revision;
-        e.js = false;
-        e.frame = false;
-        e.ready_at = None;
-        e.started = now;
-        if e.browser.is_some() {
-            e.phase = Phase::Loading;
-        }
-        true
+    // Observation must preserve the OLD renderer address until its final snapshot arrives.
+    pub fn changed(&self, id: &str, revision: Option<u64>, _now: Instant) -> bool {
+        self.entries.get(id).is_some_and(|e| e.revision != revision)
     }
     pub fn overdue(&self, now: Instant) -> Vec<(String, u64)> {
         self.entries

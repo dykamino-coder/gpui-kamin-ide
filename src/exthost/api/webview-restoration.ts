@@ -4,6 +4,8 @@ import type { PersistedPanel } from "./webview.js"
 const RETRY_DELAY_MS = 500
 const MAX_ATTEMPTS = 4
 
+export type ChooseLegacyOwner = (entry: PersistedPanel, owners: string[]) => Promise<string | undefined>
+
 interface Serializer {
   deserializeWebviewPanel: (panel: unknown, state: unknown) => void | Promise<void>
 }
@@ -20,10 +22,11 @@ export class WebviewRestoration {
   private ready = false
   private activate: ((viewType: string) => Promise<void>) | undefined
   private readonly activating = new Set<string>()
+  private readonly choosing = new Set<PersistedPanel>()
   private retryTimer: ReturnType<typeof setTimeout> | undefined
   private readonly failures = new Map<PersistedPanel, { count: number; next: number }>()
 
-  constructor(saved: PersistedPanel[], private readonly create: (entry: PersistedPanel, registration: Registration) => Attempt) {
+  constructor(saved: PersistedPanel[], private readonly create: (entry: PersistedPanel, registration: Registration) => Attempt, private readonly chooseLegacyOwner?: ChooseLegacyOwner) {
     this.pending = new Set(saved)
   }
 
@@ -59,6 +62,7 @@ export class WebviewRestoration {
       attempt.cancel()
     }
     this.pending.clear()
+    this.choosing.clear()
     this.failures.clear()
     for (const entry of saved) this.pending.add(entry)
     if (this.ready) this.retry()
@@ -75,7 +79,22 @@ export class WebviewRestoration {
       if (viewType !== undefined && entry.viewType !== viewType) continue
       const ownedKey = entryKey(entry)
       // Keep unknown legacy data on disk, without handing it to a guessed owner.
-      if (ownedKey === undefined) continue
+      if (ownedKey === undefined) {
+        if (!this.choosing.has(entry) && this.chooseLegacyOwner) {
+          this.choosing.add(entry)
+          void (async () => {
+            await this.activate?.(entry.viewType)
+            const owners = [...this.serializers].flatMap(([k, r]) => r.extensionId && k === key(r.extensionId, entry.viewType) ? [r.extensionId] : [])
+            if (!owners.length) { this.choosing.delete(entry); return }
+            if (!this.pending.has(entry)) return
+            const owner = await this.chooseLegacyOwner?.(entry, owners)
+            if (!owner || !owners.includes(owner) || !this.pending.has(entry)) return
+            entry.extensionId = owner
+            this.retry(entry.viewType)
+          })().catch((error: unknown) => { console.warn("webview: legacy restoration choice failed", error) })
+        }
+        continue
+      }
       const registration = this.serializers.get(ownedKey)
       if (!registration && this.activate && !this.activating.has(entry.viewType)) {
         this.activating.add(entry.viewType)

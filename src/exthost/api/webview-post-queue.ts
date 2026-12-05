@@ -14,7 +14,7 @@ interface Post extends PostTarget {
   done: Promise<boolean>
   timer: ReturnType<typeof setTimeout>
 }
-interface Barrier { after: number; bytes: number; run: () => unknown }
+interface Barrier { after: number; bytes: number; run: () => unknown; waiting?: boolean }
 const MAX_MESSAGE_BYTES = 1_048_576
 const MAX_PENDING_BYTES = 16_777_216
 const MAX_OWNER_BYTES = 4_194_304
@@ -45,7 +45,11 @@ export class WebviewPostQueue {
   /** Forced revocation is independent of admission for extension publications. */
   revoke(channel: string, payload: unknown): void {
     try {
-      if (this.broadcast(channel, payload) === false) throw new Error("no shell recipient")
+      const result = this.broadcast(channel, payload)
+      if (result === false) throw new Error("no shell recipient")
+      if (result instanceof Promise) void result.then(accepted => {
+        if (accepted === false) transportLog.error("[webview] forced revocation failed: no shell recipient")
+      }, (error: unknown) => { transportLog.error("[webview] forced revocation failed", error) })
     } catch (error) { transportLog.error("[webview] forced revocation recipient unavailable", error) }
   }
 
@@ -119,7 +123,7 @@ export class WebviewPostQueue {
   private schedule(): void {
     const readyControl = [...this.barriers].some(([owner, controls]) => {
       const first = controls[0]
-      return first && !this.blocked.has(owner) && ![...this.pending].some(post => post.owner === owner && post.sequence <= first.after)
+      return first && !first.waiting && !this.blocked.has(owner) && ![...this.pending].some(post => post.owner === owner && post.sequence <= first.after)
     })
     if (this.flushTimer || (!readyControl && ![...this.pending].some(post => this.eligible(post)))) return
     this.flushTimer = setImmediate(() => {
@@ -151,12 +155,18 @@ export class WebviewPostQueue {
       group.owners[post.id] = post.owner
       group.targets[post.id] = { owner: post.owner, document: post.document, sequence: post.sequence }
     }
-    try { if (this.broadcast("kamin:webview:post", { batch: groups }) === false) throw new Error("no shell recipient") }
-    catch (error) {
+    const reject = (error: unknown): void => {
       for (const post of batch) this.finish(post, false)
       for (const owner of new Set(batch.map(post => post.owner))) this.release(owner)
       transportLog.error("[webview] post broadcast failed", error)
     }
+    try {
+      const result = this.broadcast("kamin:webview:post", { batch: groups })
+      if (result === false) reject(new Error("no shell recipient"))
+      else if (result instanceof Promise) void result.then(accepted => {
+        if (accepted === false) reject(new Error("no shell recipient"))
+      }, reject)
+    } catch (error) { reject(error) }
   }
 
   /** Extension controls wait for preceding posts of this recipient only.
@@ -187,10 +197,26 @@ export class WebviewPostQueue {
     let released = 0
     while (barriers?.length && !this.blocked.has(owner) && released++ < MAX_FRAME_POSTS) {
       const barrier = barriers[0]
-      if (!barrier) break
+      if (!barrier || barrier.waiting) break
       if ([...this.pending].some(post => post.owner === owner && post.sequence <= barrier.after)) break
       try {
-        if (barrier.run() === false) throw new Error("no shell recipient")
+        const result = barrier.run()
+        if (result === false) throw new Error("no shell recipient")
+        if (result instanceof Promise) {
+          barrier.waiting = true
+          void result.then(accepted => {
+            if (this.barriers.get(owner)?.[0] !== barrier) return
+            barrier.waiting = false
+            if (accepted === false) { this.blocked.add(owner); this.retry(); return }
+            barriers.shift(); this.controlBytes -= barrier.bytes; this.controlCount--
+            this.release(owner)
+          }, (error: unknown) => {
+            if (this.barriers.get(owner)?.[0] !== barrier) return
+            barrier.waiting = false; this.blocked.add(owner); this.retry()
+            transportLog.error("[webview] control retained for reconnect", error)
+          })
+          break
+        }
         barriers.shift()
         this.controlBytes -= barrier.bytes
         this.controlCount--

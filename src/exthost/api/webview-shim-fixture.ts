@@ -39,6 +39,7 @@ export function fixture(loading = false, address = { id: "test", owner: "owner",
     setState: (state: unknown) => unknown; getState: () => unknown; postMessage: (msg: unknown) => void
   })()
   return { api, requests, synchronousRequests, delivered, domReady: () => { domReady() },
+    complete: (sequence: number, result = "ok", document = 1) => { (window.__kaminReverseComplete as (document: number, sequence: number, result: string) => void)(document, sequence, result) },
     handoff: (token: number) => { (window.__kaminHandoff as (token: number) => void)(token) },
     cancelHandoff: (token: number) => { (window.__kaminCancelHandoff as (token: number) => void)(token) },
     deliver: (batch: unknown[]) => { (window.__kaminDeliver as (batch: unknown[]) => void)(batch) } }

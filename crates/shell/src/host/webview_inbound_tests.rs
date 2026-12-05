@@ -136,3 +136,6 @@ fn host_audit_reconnect_retries_notice_but_never_uncertain_action() {
     assert_eq!(notice.result, "ok");
     assert!(notice.job.is_none());
 }
+
+#[path = "webview_inbound_admission_tests.rs"]
+mod admission_tests;

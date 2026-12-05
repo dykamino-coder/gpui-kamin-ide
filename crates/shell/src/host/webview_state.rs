@@ -98,6 +98,7 @@ pub(crate) fn for_provider(id: &str) -> Value {
 }
 
 pub(crate) fn forget(id: &str) {
+    super::webview_inbound::forget(id);
     STATES.lock().unwrap().remove(id);
 }
 

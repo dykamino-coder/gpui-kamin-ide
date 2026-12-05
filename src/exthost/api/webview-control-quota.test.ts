@@ -94,3 +94,41 @@ describe("webview publication admission", () => {
     panel.dispose()
   })
 })
+
+
+it("revokes contributed owners and pending deserializers despite another full owner", async () => {
+  let root = "A"
+  let change!: (root: string | null) => void
+  const saved = { extensionId: "restorer", viewType: "preview", title: "saved", state: "form" }
+  const bc = vi.fn()
+  const views = new Webviews(bc, { getFolderPath: () => root,
+    onDidChangeFolder: fn => { change = fn; return () => { /* done */ } } },
+  { load: () => root === "A" ? [saved] : [], save: vi.fn() })
+  let restored!: { onDidDispose: (fn: () => void) => void }
+  const cancelled = vi.fn()
+  views.registerSerializer("preview", { deserializeWebviewPanel: panel => {
+    restored = panel as typeof restored
+    restored.onDidDispose(cancelled)
+    return new Promise<void>(() => { /* cancelled by workspace */ })
+  } }, "/restore", "restorer")
+  views.restore()
+  for (const id of ["contributed.first", "contributed.second"]) {
+    views.registerWebviewViewProvider(id, { resolveWebviewView: vi.fn() }, "/contributed", "contributor")
+    views.resolveView(id)
+  }
+  const blocker = views.createPanel("blocker", "blocking", 1, {}, "/other", undefined, "other")
+  const pending = blocker.webview.postMessage("hold")
+  for (let i = 0; i < 512; i++) {
+    try { blocker.title = String(i) } catch { break }
+  }
+  expect(() => { views.disposeForExtension("contributor", "/contributed", ["contributed.first", "contributed.second"]) }).not.toThrow()
+  expect(bc.mock.calls.filter(([channel]) => channel === "kamin:webviewView:forget")).toHaveLength(2)
+  root = "B"
+  expect(() => { change(root) }).not.toThrow()
+  expect(cancelled).toHaveBeenCalledOnce()
+  await expect(pending).resolves.toBe(false)
+  const neighbor = views.createPanel("next", "B", 1, {})
+  neighbor.webview.html = "B ready"
+  expect(neighbor.webview.html).toBe("B ready")
+  views.dispose()
+})

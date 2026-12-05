@@ -7,7 +7,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-type Continuation = Box<dyn FnOnce() + Send>;
+type Continuation = Box<dyn FnOnce() -> bool + Send>;
 struct Pending {
     token: u64,
     owner: String,
@@ -24,6 +24,14 @@ pub(super) fn pending(id: &str) -> bool {
 }
 
 pub(super) fn before(id: &str, done: impl FnOnce() + Send + 'static) {
+    before_guarded(id, move || {
+        done();
+        true
+    });
+}
+
+// A delayed destructive action revalidates its reason on the renderer thread.
+pub(super) fn before_guarded(id: &str, done: impl FnOnce() -> bool + Send + 'static) {
     let Some((owner, incarnation, document)) = super::browsers::snapshot_address(id) else {
         done();
         return;
@@ -56,11 +64,18 @@ pub(super) fn accept(id: &str, owner: &str, incarnation: u64, message: &serde_js
     };
     let id = id.to_string();
     super::input::run_on_cef(move || {
-        if super::browsers::token(&id) == Some(incarnation) {
-            (completed.done)();
-        }
+        finish(&id, completed);
     });
     true
+}
+
+fn finish(id: &str, completed: Pending) {
+    if super::browsers::token(id) == Some(completed.incarnation) && !(completed.done)() {
+        super::browsers::execute_script(
+            id,
+            &format!("window.__kaminCancelHandoff({})", completed.token),
+        );
+    }
 }
 
 fn take_completed(

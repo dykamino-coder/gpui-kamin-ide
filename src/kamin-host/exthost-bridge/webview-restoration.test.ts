@@ -26,7 +26,7 @@ function endpoints(): [RpcEndpoint, RpcEndpoint] {
   return [new RpcEndpoint(port(0)), new RpcEndpoint(port(1))]
 }
 
-it.each(["startup", "webview"])("delivers snapshot and restores through real RPC with %s activation", async (activation) => {
+it.each(["startup", "webview", "legacy"])("delivers snapshot and restores through real RPC with %s activation", async (activation) => {
   const root = mkdtempSync(join(tmpdir(), "kamin-webview-rpc-"))
   const extensionRoot = join(root, "extensions", "fixture")
   mkdirSync(extensionRoot, { recursive: true })
@@ -48,7 +48,7 @@ it.each(["startup", "webview"])("delivers snapshot and restores through real RPC
           deserializeWebviewPanel(panel, state) { received.panels.push(state); panel.webview.html = 'restored-without-command'; }
         }));
       };
-      ${activation === "webview" ? "register();" : ""}
+      ${activation !== "startup" ? "register();" : ""}
       context.subscriptions.push(vscode.commands.registerCommand('audit.register', register));
       context.subscriptions.push(vscode.commands.registerCommand('audit.received', () => received));
     };
@@ -65,14 +65,15 @@ it.each(["startup", "webview"])("delivers snapshot and restores through real RPC
     },
   }
   const publications: unknown[] = []
+  const choices: unknown[] = []
   const host = await startExtHost({
     builtinDir: join(root, "empty"), userExtDir: join(root, "extensions"), broadcast: (_method, payload) => { publications.push(payload) },
-    showMessage: () => Promise.resolve(undefined), showInputBox: () => Promise.resolve(undefined), showQuickPick: () => Promise.resolve(null),
+    showMessage: () => Promise.resolve(undefined), showInputBox: () => Promise.resolve(undefined), showQuickPick: (items) => { choices.push(items); return Promise.resolve([0]) },
     showOpenDialog: () => Promise.resolve(null), showSaveDialog: () => Promise.resolve(null), openExternal: () => Promise.resolve(false),
     readClipboard: () => Promise.resolve(""), emitOutputEvent: () => undefined,
     workspaceHost: buildWorkspaceHost(deps), storage: buildStorageHost(unused), env: buildEnvHost(deps),
     sessionsHost: buildSessionsHost(deps),
-    webviewStore: { load: () => [{ extensionId: "audit.restoration", viewType: "audit.panel", title: "Saved", state: { panelDraft: "saved" } }], save: () => undefined,
+    webviewStore: { load: () => [{ ...(activation === "legacy" ? {} : { extensionId: "audit.restoration" }), viewType: "audit.panel", title: "Saved", state: { panelDraft: "saved" } }], save: () => undefined,
       loadViewState: key => loadViewState(root, key), saveViewState: (key, state) => { saveViewState(root, key, state) } },
   })
   try {
@@ -93,6 +94,7 @@ it.each(["startup", "webview"])("delivers snapshot and restores through real RPC
     await call("kamin:webview:restore")
     if (activation === "startup") await host.executeCommand("audit.register")
     await expect.poll(() => publications).toContainEqual(expect.objectContaining({ html: "restored-without-command" }))
+    expect(choices).toHaveLength(activation === "legacy" ? 1 : 0)
     await call("kamin:webviewView:resolve", "audit.form", { provider: extensionRoot, state: { draft: "from Rust" } })
     await expect.poll(() => host.executeCommand("audit.received")).toEqual({
       views: [{ draft: "from Rust" }], panels: [{ panelDraft: "saved" }],

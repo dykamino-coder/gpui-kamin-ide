@@ -291,6 +291,16 @@ pub(super) fn close_then(id: &str, done: impl FnOnce() + Send + 'static) {
         done();
     });
 }
+pub(super) fn close_if(id: &str, eligible: impl FnOnce() -> bool + Send + 'static) {
+    let id = id.to_string();
+    super::handoff::before_guarded(&id.clone(), move || {
+        if !eligible() {
+            return false;
+        }
+        close_now(&id);
+        true
+    });
+}
 fn close_now(id: &str) {
     let browser = {
         let mut r = RUNTIME.lock().unwrap();
@@ -334,14 +344,24 @@ pub(super) fn request_view(browser: &Browser) -> Option<(String, String, u64)> {
 
 /// Поздняя очистка старого проекта не затрагивает новый экземпляр с тем же id.
 pub(crate) fn dispose_owner(id: &str, owner: &str) {
+    // Reject a stale initiator BEFORE asking the current renderer to seal its state.
+    if RUNTIME
+        .lock()
+        .unwrap()
+        .entries
+        .get(id)
+        .is_none_or(|e| e.owner != owner)
+    {
+        return;
+    }
     let (id, owner) = (id.to_string(), owner.to_string());
-    super::handoff::before(&id.clone(), move || dispose_owner_now(&id, &owner));
+    super::handoff::before_guarded(&id.clone(), move || dispose_owner_now(&id, &owner));
 }
-fn dispose_owner_now(id: &str, owner: &str) {
+pub(super) fn dispose_owner_now(id: &str, owner: &str) -> bool {
     let browser = {
         let mut runtime = RUNTIME.lock().unwrap();
         if runtime.entries.get(id).is_none_or(|e| e.owner != owner) {
-            return;
+            return false;
         }
         let browser = runtime.dispose(id);
         super::lifecycle::forget(id);
@@ -353,6 +373,25 @@ fn dispose_owner_now(id: &str, owner: &str) {
         browser
     };
     close_handle(browser);
+    true
+}
+#[cfg(test)]
+pub(super) fn ready_fixture(
+    id: &str,
+    owner: &str,
+    revision: u64,
+) -> (u64, Box<cef::sys::_cef_browser_t>) {
+    use cef::rc::ConvertReturnValue;
+    let mut raw = Box::new(unsafe { std::mem::zeroed::<cef::sys::_cef_browser_t>() });
+    let browser: Browser = (&mut *raw as *mut cef::sys::_cef_browser_t).wrap_result();
+    let now = Instant::now();
+    let mut runtime = RUNTIME.lock().unwrap();
+    let token = runtime
+        .request(id, owner, Some(revision), false, now)
+        .unwrap();
+    assert!(runtime.created(id, token, browser, now).is_ok());
+    runtime.proof(id, token, true, true, now);
+    (token, raw)
 }
 #[cfg(test)]
 #[path = "browser_tests.rs"]

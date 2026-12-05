@@ -52,19 +52,19 @@ pub(super) fn reap_hidden_at(
             if handoff::pending(&id) {
                 continue;
             }
-            println!(
-                "[cef] вью {id} скрыт дольше {}s — выгружаю renderer",
-                HIDDEN_TTL.as_secs()
-            );
-            if let Ok(mut m) = HIDDEN_AT.lock() {
-                m.remove(&id);
-            }
-            // Renderer уходит — exthost обязан узнать, иначе копит посты и HTML
-            // для несуществующего iframe. Скрытым вью его уже уведомили
-            // (`visibility::sleep_hidden`), но выгрузка — отдельное событие:
-            // вью могло пропасть из раскладки минуя обычный путь.
-            visibility::notify_view_state(&id, false);
-            browsers::close(&id);
+            browsers::close_if(&id.clone(), move || {
+                let (visible, retained) = visibility::reap_sets();
+                if visible.contains(&id) || retained.contains(&id) {
+                    return false;
+                }
+                println!(
+                    "[cef] вью {id} скрыт дольше {}s — выгружаю renderer",
+                    HIDDEN_TTL.as_secs()
+                );
+                HIDDEN_AT.lock().unwrap().remove(&id);
+                visibility::notify_view_state(&id, false);
+                true
+            });
         }
     }
 }

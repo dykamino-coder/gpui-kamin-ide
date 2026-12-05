@@ -1,5 +1,32 @@
 //! Команды действующему браузеру. CEF вызывается через очередь его потока.
 use cef::*;
+/// Завершение адресовано исходному документу, включая отложенный вызов CEF.
+pub(crate) fn reverse_complete(id: &str, owner: &str, document: u64, sequence: u64, result: &str) {
+    let Some(token) = super::browsers::with_owner(id, owner, |token| token) else {
+        return;
+    };
+    let (id, owner) = (id.to_string(), owner.to_string());
+    let js = format!(
+        "window.__kaminReverseComplete?.({document},{sequence},{})",
+        serde_json::json!(result)
+    );
+    super::input::run_on_cef(move || {
+        if !crate::host::webview_state::accepts_document(&owner, document)
+            || super::browsers::with_owner(&id, &owner, |current| current == token) != Some(true)
+        {
+            return;
+        }
+        if let Some(frame) =
+            super::browsers::handle_current(&id, token).and_then(|b| b.main_frame())
+        {
+            frame.execute_java_script(
+                Some(&js.as_str().into()),
+                Some(&"kamin://deliver".into()),
+                0,
+            );
+        }
+    });
+}
 /// Выполнить JS в странице вью (расширение → страница).
 pub(crate) fn execute_script(id: &str, js: &str) {
     let js = js.to_string();

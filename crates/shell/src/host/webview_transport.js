@@ -11,32 +11,47 @@
     clearTimeout(item.deadline);
     console.error('KaminIDE transport failed',V,item.sequence,reason);
     // Out of band: this notice cannot wait behind the failed FIFO. Native retains it on reconnect.
-    var controller=new AbortController(),timer=setTimeout(function(){controller.abort()},2000);
-    fetch('/__ipc',{method:'POST',signal:controller.signal,body:JSON.stringify({
-      __kaminTransportFailed:true,__view:V,document:d,transportSequence:item.sequence,
-      targetDocument:target&&target.document,sequence:item.sequence,reason:reason
-    })}).catch(function(e){console.error('KaminIDE failure notice unavailable',e)})
-      .finally(function(){clearTimeout(timer)});
+    var notice=JSON.stringify({__kaminTransportFailed:true,__view:V,document:d,
+      transportSequence:item.sequence,targetDocument:target&&target.document,reason:reason});
+    var attempts=0;
+    function report(){
+      var controller=new AbortController(),timer=setTimeout(function(){controller.abort()},2000);
+      fetch('/__ipc',{method:'POST',signal:controller.signal,body:notice})
+        .then(function(r){return r.text()}).then(function(status){
+          if(status!=='ok')throw new Error(status);
+        }).catch(function(e){
+          if(++attempts<8)setTimeout(report,250);
+          else console.error('KaminIDE failure notice unavailable after bounded retries',e);
+        }).finally(function(){clearTimeout(timer)});
+    }
+    report();
   }
+  window.__kaminReverseComplete=function(document,sequence,result){
+    var item=out[0];
+    if(document===d&&item&&item.sequence===sequence&&item.complete)item.complete(result,true);
+  };
+
   function send(){
     if(failed||sending||!out.length)return;
     sending=true;
     var item=out[0],finished=false,controller=new AbortController();
     if(!item.deadline)item.deadline=setTimeout(function(){fail(item,'delivery deadline')},30000);
     var timer=setTimeout(function(){complete('timeout');controller.abort()},2000),request;
-    function complete(status){
-      if(finished||failed)return;finished=true;clearTimeout(timer);sending=false;
+    function complete(status,native){
+      if((finished&&!native)||failed||out[0]!==item)return;finished=true;clearTimeout(timer);sending=false;
       if(status==='ok'){
         clearTimeout(item.deadline);out.shift();outBytes-=item.bytes;send();return;
       }
       if(status==='cancelled'){fail(item,'document cancelled');return}
       // Capacity belongs to the shared receiver, not to this document's fault budget.
       // Native does not return busy after accepting this serial.
-      if(status==='busy'){clearTimeout(item.deadline);item.deadline=null}
+      if(status==='pending')item.poll=true;
       if(status!=='pending'&&status!=='busy'&&++item.attempts>=8){fail(item,'delivery refused');return}
       setTimeout(send,250);
     }
-    try{request=fetch('/__ipc',{method:'POST',body:item.body,signal:controller.signal})}catch(error){request=Promise.reject(error)}
+    item.complete=complete;
+    var body=item.poll?JSON.stringify({__kaminStatus:true,__view:V,document:d,transportSequence:item.sequence}):item.body;
+    try{request=fetch('/__ipc',{method:'POST',body:body,signal:controller.signal})}catch(error){request=Promise.reject(error)}
     Promise.resolve(request)
       .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})
       .then(complete,function(){complete('error')});

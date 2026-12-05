@@ -64,6 +64,7 @@ pub(crate) fn tick() {
         .collect();
     for (address, sequence, mut job) in jobs {
         let result = progress(&address, &mut job);
+        let mut completed = false;
         let mut queue = QUEUE.lock().unwrap();
         if let Some(entry) = queue.entries.get_mut(&address)
             && entry.sequence == sequence
@@ -71,6 +72,7 @@ pub(crate) fn tick() {
             && entry.result == "pending"
         {
             if let Some(result) = result {
+                completed = !job.notice;
                 entry.result = result;
                 entry.bytes = 0;
                 if result != "ok" {
@@ -81,7 +83,12 @@ pub(crate) fn tick() {
                 }
             } else {
                 entry.job = Some(job);
+                continue;
             }
+        }
+        drop(queue);
+        if completed {
+            crate::web::reverse_complete(&job.id, &address.0, address.1, sequence, result.unwrap());
         }
     }
 }

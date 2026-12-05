@@ -15,7 +15,7 @@ it("terminates the document FIFO after bounded refusal and explicitly reports th
       await vi.advanceTimersByTimeAsync(250)
     }
     const failure = page.requests[8]
-    expect(JSON.parse(failure?.body ?? "{}")).toMatchObject({ __kaminTransportFailed: true, sequence: 1 })
+    expect(JSON.parse(failure?.body ?? "{}")).toMatchObject({ __kaminTransportFailed: true, transportSequence: 1 })
     failure?.finish(true)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(page.requests).toHaveLength(9)
@@ -45,6 +45,8 @@ it("expires a hung response body, ignores its late success, and blocks listeners
     page.api.postMessage("body hung")
     page.requests[0]?.respond("ok", new Promise(resolve => { finish = resolve }))
     await vi.advanceTimersByTimeAsync(30_000)
+    page.requests.at(-1)?.finish(true)
+    await vi.advanceTimersByTimeAsync(0)
     const count = page.requests.length
     finish("ok")
     await vi.advanceTimersByTimeAsync(1000)
@@ -72,19 +74,40 @@ it("polls an accepted RPC without consuming its fault budget or overtaking it", 
   } finally { vi.useRealTimers() }
 })
 
-it("waits for shared capacity for longer than a delivery deadline without failing the document", async () => {
+it("bounds permanent capacity refusal and retries the terminal notice until acknowledged", async () => {
   vi.useFakeTimers()
   try {
     const page = fixture()
     page.api.postMessage("waiting for capacity")
-    for (let i = 0; i < 260; i++) {
+    for (let i = 0; i < 120; i++) {
       page.requests[i]?.respond("busy")
       await vi.advanceTimersByTimeAsync(250)
     }
-    expect(page.requests).toHaveLength(261)
-    expect(page.requests.every(r => (JSON.parse(r.body) as Record<string, unknown>).transportSequence === 1)).toBe(true)
-    page.requests[260]?.respond("pending")
-    await vi.advanceTimersByTimeAsync(30_000)
-    expect(page.requests.some(r => (JSON.parse(r.body) as Record<string, unknown>).__kaminTransportFailed)).toBe(true)
+    expect(JSON.parse(page.requests.at(-1)?.body ?? "{}")).toMatchObject({ __kaminTransportFailed: true })
+    page.requests.at(-1)?.respond("busy")
+    await vi.advanceTimersByTimeAsync(250)
+    expect(JSON.parse(page.requests.at(-1)?.body ?? "{}")).toMatchObject({ __kaminTransportFailed: true })
+    page.requests.at(-1)?.respond("ok")
+    await vi.advanceTimersByTimeAsync(0)
+    const count = page.requests.length
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(page.requests).toHaveLength(count)
+  } finally { vi.useRealTimers() }
+})
+
+it("acknowledges 64 executed commands without waiting for a polling interval", async () => {
+  vi.useFakeTimers()
+  try {
+    const page = fixture()
+    page.deliver(Array.from({ length: 64 }, (_, i) => ({ owner: "owner", document: "document", sequence: i + 1, msg: i })))
+    expect(page.delivered).toHaveLength(64)
+    for (let i = 0; i < 64; i++) {
+      expect(JSON.parse(page.requests[i]?.body ?? "{}")).toMatchObject({ msg: { __kaminAck: true, accepted: true, sequence: i + 1 } })
+      page.requests[i]?.respond("pending")
+      await vi.advanceTimersByTimeAsync(0)
+      page.complete(i + 1)
+    }
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.requests).toHaveLength(64)
   } finally { vi.useRealTimers() }
 })

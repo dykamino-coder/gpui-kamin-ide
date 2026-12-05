@@ -42,10 +42,6 @@ impl HtmlCache {
         super::super::webview_state::storage::restore(&self.root, id);
         // Unknown legacy pages stay on disk without execution or migration.
         // A cold inventory verifies installed bytes on this worker, never UI.
-        let expected = match &stamp.installation {
-            Some(value) => value.clone(),
-            None => installation::identity(std::path::Path::new(&stamp.provider))?,
-        };
         let path = self.path(id, &stamp.provider);
         let snapshot = match std::fs::read(&path) {
             Ok(bytes) => {
@@ -54,6 +50,20 @@ impl HtmlCache {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(error.to_string()),
         };
+        let Some(html) = snapshot.get("html").and_then(serde_json::Value::as_str) else {
+            return Ok(());
+        };
+        if snapshot
+            .get("installation")
+            .and_then(serde_json::Value::as_str)
+            .is_none()
+        {
+            return Ok(());
+        }
+        let expected = match &stamp.installation {
+            Some(value) => value.clone(),
+            None => installation::identity(std::path::Path::new(&stamp.provider))?,
+        };
         if snapshot
             .get("installation")
             .and_then(serde_json::Value::as_str)
@@ -61,10 +71,7 @@ impl HtmlCache {
         {
             return Ok(());
         }
-        let Some(html) = self.read_html(id, &stamp.provider)? else {
-            return Ok(());
-        };
-        let publication = prepare(id, &html);
+        let publication = prepare(id, html);
         let current = self.current.lock().unwrap();
         if current.get(id) == Some(stamp) {
             self.latest.lock().unwrap().insert(
@@ -74,7 +81,7 @@ impl HtmlCache {
                         installation: Some(expected),
                         ..stamp.clone()
                     },
-                    Arc::from(html.as_str()),
+                    Arc::from(html),
                 ),
             );
             publish(tx, id, publication);

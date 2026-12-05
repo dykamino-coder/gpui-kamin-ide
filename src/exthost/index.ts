@@ -28,7 +28,13 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
   const languageFeatures = new LanguageFeatures()
   setRevealBroadcast(opts.broadcast)
   const diagnostics = new Diagnostics(opts.broadcast)
-  const webviews = new Webviews(opts.broadcast, opts.workspaceHost, opts.webviewStore)
+  const webviews = new Webviews(opts.broadcast, opts.workspaceHost, opts.webviewStore, async (entry, owners) => {
+    const selected = await opts.showQuickPick(owners.map(label => ({ label })), {
+      title: `Restore saved panel: ${entry.title}`,
+      placeHolder: "Choose the extension allowed to receive this saved panel and its state",
+    })
+    return selected?.[0] === undefined ? undefined : owners[selected[0]]
+  })
   const treeViews = new TreeViews(opts.broadcast)
   const fileDecorations = new FileDecorations(opts.broadcast)
   const statusBar = new StatusBar(opts.broadcast)

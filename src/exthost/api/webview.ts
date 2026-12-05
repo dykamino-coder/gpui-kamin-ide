@@ -6,7 +6,7 @@ import { EarlyViewMessages } from "./webview-early.js"
 import { acceptSnapshot, deliverOwnedMessage, disposeMountedMessage, forgetExtensionViews, registerMountedProvider, resolveMountedProvider } from "./webview-owner.js"
 import { createEditorPanel } from "./webview-panel.js"
 import { WebviewPostQueue } from "./webview-post-queue.js"
-import { WebviewRestoration } from "./webview-restoration.js"
+import { WebviewRestoration, type ChooseLegacyOwner } from "./webview-restoration.js"
 import { WebviewStateCache } from "./webview-state-cache.js"
 import type { Broadcast, CreateWebviewOptions, PanelControls, PersistedPanel, ViewRegistration, WebviewOptions, WebviewPanelSerializerLike, WebviewStore, WebviewViewProvider, WorkspaceRootsHost } from "./webview-types.js"
 export type { CreateWebviewOptions, PersistedPanel, WebviewOptions, WebviewPanelOptions, WebviewStore } from "./webview-types.js"
@@ -23,8 +23,8 @@ const idOf = (n: number): string => `webview-${String(n)}`
 export class Webviews {
   private seq = 0
   private readonly lifetime = randomUUID()
-  private readonly installations = new Map<string, string>()
-  setInstallation(extensionId: string, identity: string | undefined): void {
+  private readonly installations = new Map<string, string | (() => Promise<string | undefined>)>()
+  setInstallation(extensionId: string, identity: string | (() => Promise<string | undefined>) | undefined): void {
     if (identity === undefined) this.installations.delete(extensionId)
     else this.installations.set(extensionId, identity)
   }
@@ -59,8 +59,15 @@ export class Webviews {
   // workspaceHost is optional so unit tests can `new Webviews(broadcast)`; when
   // absent, default localResourceRoots simply omit the workspace folder. store
   // is optional too (no cross-restart persistence in tests).
-  constructor(private readonly broadcast: Broadcast, workspaceHost?: WorkspaceRootsHost, store?: WebviewStore) {
-    this.posts = new WebviewPostQueue(broadcast)
+  constructor(private readonly broadcast: Broadcast, workspaceHost?: WorkspaceRootsHost, store?: WebviewStore, chooseLegacyOwner?: ChooseLegacyOwner) {
+    this.posts = new WebviewPostQueue((channel, payload) => {
+      const data = payload as { extensionId?: string; installation?: unknown }
+      const identity = data.extensionId ? this.installations.get(data.extensionId) : undefined
+      if (typeof identity === "function" && ["kamin:webviewView:identity", "kamin:webviewView:html"].includes(channel)) {
+        return identity().then(installation => broadcast(channel, { ...data, installation }))
+      }
+      return broadcast(channel, payload)
+    })
     this.workspace = new WebviewWorkspace(workspaceHost, store)
     this.viewStates = new WebviewStateCache(store)
     this.restoration = new WebviewRestoration(this.workspace.load(), (entry, registration) => {
@@ -68,11 +75,11 @@ export class Webviews {
       this.restoringIds.add(id)
       const panel = this.createPanel(entry.viewType, entry.title, 1, { enableScripts: true }, registration.extensionRoot, entry.state, registration.extensionId)
       return { panel, finish: (success) => {
-        if (!success) panel.dispose()
+        if (!success) this.panels.get(id)?.hostDispose?.()
         this.restoringIds.delete(id)
         this.persist()
       } }
-    })
+    }, chooseLegacyOwner)
     this.workspace.listen(() => {
       this.restoration.replace([])
       for (const id of [...this.panelMeta.keys()]) this.panels.get(id)?.hostDispose?.()
@@ -138,7 +145,8 @@ export class Webviews {
     // No Rust snapshot is not a command to erase the provider's saved state.
     if (snapshot?.hasState !== false && snapshot?.provider === (registration.extensionRoot ?? "anonymous") && (snapshot.project ?? null) === this.workspace.project() && (snapshot.key === undefined || snapshot.key === stateKey)) this.viewStates.set(stateKey, snapshot.state)
     if (!this.resolvedViews.has(stateKey)) registration.generation = randomUUID()
-    const identity = { id: viewId, owner: stateKey, extensionId: registration.extensionId, provider: registration.extensionRoot ?? "anonymous", generation: registration.generation, installation: this.installations.get(registration.extensionId), project: this.workspace.project() }
+    const installation = this.installations.get(registration.extensionId)
+    const identity = { id: viewId, owner: stateKey, extensionId: registration.extensionId, provider: registration.extensionRoot ?? "anonymous", generation: registration.generation, installation: typeof installation === "string" ? installation : undefined, project: this.workspace.project() }
     this.posts.broadcastAfterPosts("kamin:webviewView:identity", identity)
     if (this.resolvedViews.has(stateKey)) {
       const c = this.resolvedHtml.get(stateKey) // provider won't re-run → re-send cached html so a reloaded view isn't blank
@@ -262,6 +270,6 @@ export class Webviews {
     forgetExtensionViews(extId, extensionRoot, contributedViews, this.viewOwners, this.viewStates, id => {
       this.disposeFromRenderer(id)
       this.viewProviders.delete(id)
-    }, id => { this.posts.broadcastAfterPosts("kamin:webviewView:forget", { id, extensionId: extId, provider: extensionRoot }) }, this.panels, this.panelOwner)
+    }, id => { this.posts.revoke("kamin:webviewView:forget", { id, extensionId: extId, provider: extensionRoot }) }, this.panels, this.panelOwner)
   }
 }

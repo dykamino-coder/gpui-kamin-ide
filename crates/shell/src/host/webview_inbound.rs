@@ -1,6 +1,8 @@
 //! POST подтверждается результатом RPC, а не местом в очереди. Один работник опрашивает все RPC.
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
+#[cfg(not(test))]
+use std::sync::Condvar;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -25,10 +27,14 @@ struct Entry {
 #[derive(Default)]
 struct Queue {
     entries: HashMap<Address, Entry>,
-    waiting: VecDeque<(Address, Instant)>,
+    waiting: VecDeque<(Address, Instant, usize)>,
 }
+#[cfg(not(test))]
+static WAKE: Condvar = Condvar::new();
 static QUEUE: LazyLock<Mutex<Queue>> = LazyLock::new(Default::default);
 
+#[path = "webview_inbound_admission.rs"]
+mod admission;
 #[path = "webview_inbound_worker.rs"]
 mod worker;
 pub(super) use worker::tick;
@@ -39,7 +45,7 @@ mod tests;
 pub(crate) fn forget(owner: &str) {
     let mut queue = QUEUE.lock().unwrap();
     queue.entries.retain(|(key, _), _| key != owner);
-    queue.waiting.retain(|((key, _), _)| key != owner);
+    queue.waiting.retain(|((key, _), _, _)| key != owner);
 }
 
 fn start_worker() {
@@ -51,7 +57,11 @@ fn start_worker() {
             std::thread::spawn(|| {
                 loop {
                     tick();
-                    std::thread::sleep(Duration::from_millis(20));
+                    let mut queue = QUEUE.lock().unwrap();
+                    while !queue.entries.values().any(|entry| entry.job.is_some()) {
+                        queue = WAKE.wait(queue).unwrap();
+                    }
+                    drop(WAKE.wait_timeout(queue, Duration::from_millis(10)).unwrap());
                 }
             });
         });
@@ -87,8 +97,9 @@ pub(crate) fn submit(body: String) -> &'static str {
             "cancelled"
         };
     }
+    let status = value["__kaminStatus"] == true;
     let notice = value["__kaminTransportFailed"] == true;
-    if value["__kaminWebview"] != true && !notice {
+    if value["__kaminWebview"] != true && !notice && !status {
         return "rejected";
     }
     let (Some(id), Some(document), Some(sequence)) = (
@@ -106,6 +117,17 @@ pub(crate) fn submit(body: String) -> &'static str {
     }
     let address = (owner, document);
     let mut queue = QUEUE.lock().unwrap();
+    if status {
+        return queue
+            .entries
+            .get(&address)
+            .filter(|e| e.sequence == sequence)
+            .map_or("rejected", |e| e.result);
+    }
+    // Retired revisions cannot consume admission capacity for their successor.
+    queue
+        .entries
+        .retain(|(owner, revision), _| owner != &address.0 || *revision == document);
     if let Some(entry) = queue.entries.get(&address) {
         if !notice {
             if sequence == entry.sequence {
@@ -123,51 +145,12 @@ pub(crate) fn submit(body: String) -> &'static str {
     } else if sequence != 1 && !notice {
         return "rejected";
     }
-    // Tickets prevent a continuously publishing owner from stealing every freed slot.
-    queue
-        .waiting
-        .retain(|(_, at)| at.elapsed() < Duration::from_secs(30));
-    if !notice {
-        if !queue.waiting.iter().any(|(key, _)| key == &address) {
-            if queue.waiting.len() >= 512 {
-                return "busy";
-            }
-            queue.waiting.push_back((address.clone(), Instant::now()));
-        }
-        let bytes: usize = queue.entries.values().map(|entry| entry.bytes).sum();
-        let own: usize = queue
-            .entries
-            .iter()
-            .filter(|(key, _)| key.0 == address.0)
-            .map(|(_, entry)| entry.bytes)
-            .sum();
-        if queue
-            .waiting
-            .front()
-            .is_some_and(|(key, _)| key != &address)
-            || bytes + body.len() > MAX_PENDING
-            || own + body.len() > MAX_BODY
-            || (!queue.entries.contains_key(&address)
-                && queue.entries.values().filter(|entry| !entry.notice).count() >= 512)
-        {
-            return "busy";
-        }
-    }
-    queue.waiting.retain(|(key, _)| key != &address);
-    // Normal controls and payload have the same bounded owner lifetime.
-    queue
-        .entries
-        .retain(|(key, revision), _| key != &address.0 || *revision == document);
-    // A notice reserves a small, separate control slot. Never retain its original body.
-    if notice
-        && !queue.entries.contains_key(&address)
-        && queue.entries.values().filter(|entry| entry.notice).count() >= 512
-    {
+    if !admission::accept(&mut queue, &address, body.len(), notice) {
         return "busy";
     }
     let value = if notice {
         json!({"msg":{"__kaminTransportFailed":true,
-        "document":value["targetDocument"].as_str().filter(|s| s.len() <= 128),
+        "document":value["targetDocument"].as_str(),
         "sequence":sequence, "reason":value["reason"].as_str().unwrap_or("delivery failed").chars().take(128).collect::<String>()}})
     } else {
         value.clone()
@@ -191,5 +174,7 @@ pub(crate) fn submit(body: String) -> &'static str {
     );
     drop(queue);
     start_worker();
+    #[cfg(not(test))]
+    WAKE.notify_one();
     if notice { "ok" } else { "pending" }
 }

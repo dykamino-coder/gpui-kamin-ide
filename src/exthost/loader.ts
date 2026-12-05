@@ -181,7 +181,8 @@ export class ExtensionLoader {
     const entry = this.loaded.get(id)
     if (!entry || entry.descriptor.active) return
     try {
-      this.opts.webviews.setInstallation(id, installationIdentity(extPath))
+      let identity: Promise<string | undefined> | undefined
+      this.opts.webviews.setInstallation(id, () => identity ??= installationIdentity(extPath))
       // ESM extensions load via import(); CJS via require — see loadExtensionModule.
       const ext = await loadExtensionModule(mainPath, manifest, (p) => this.requireFromHere(p)) as ExtModule
       const subscriptions: Disposable[] = []
