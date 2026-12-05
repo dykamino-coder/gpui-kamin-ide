@@ -1,6 +1,6 @@
 // A post belongs to one document; only its JavaScript ACK confirms delivery.
-import { randomUUID } from "node:crypto"
 import { Console } from "node:console"
+import { randomUUID } from "node:crypto"
 import type { Broadcast } from "./webview-types.js"
 
 // Extensions may forward the global console to a webview. Transport failures
