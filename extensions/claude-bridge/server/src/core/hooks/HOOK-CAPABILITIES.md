@@ -67,9 +67,9 @@ Evidence, checked against installed clients on 2026-12-05:
 | WorktreeCreate         | Native `WorktreeCreate` [C]      | Unavailable [X,B]                                                  | Unavailable [A,B]                         |
 | WorktreeRemove         | Native `WorktreeRemove` [C]      | Unavailable [X,B]                                                  | Unavailable [A,B]                         |
 | BridgeReconnect        | Bridge [B]                       | Bridge [B]                                                         | Bridge [B]                                |
-| MicAudioDetected       | Unavailable (no producer) [B]     | Unavailable (no producer) [B]                                       | Unavailable (no producer) [B]              |
+| MicAudioDetected       | Unavailable (no producer) [B]    | Unavailable (no producer) [B]                                      | Unavailable (no producer) [B]             |
 | ConnectorStatusChanged | Bridge [B]                       | Bridge [B]                                                         | Bridge [B]                                |
-| AutoUpdateAvailable    | Unavailable (no producer) [B]     | Unavailable (no producer) [B]                                       | Unavailable (no producer) [B]              |
+| AutoUpdateAvailable    | Unavailable (no producer) [B]    | Unavailable (no producer) [B]                                      | Unavailable (no producer) [B]             |
 | PluginInstalled        | Bridge [B]                       | Bridge [B]                                                         | Bridge [B]                                |
 | PluginUninstalled      | Bridge [B]                       | Bridge [B]                                                         | Bridge [B]                                |
 | MarketplaceUpdated     | Bridge [B]                       | Bridge [B]                                                         | Bridge [B]                                |
