@@ -12,7 +12,13 @@
 import { randomUUID } from 'crypto'
 import fs from 'fs'
 import path from 'path'
-import { forgetClaudeMode, publishClaudePermissions, restoredClaudeMode, retainClaudeMode } from './claude-permissions'
+import {
+  forgetClaudeMode,
+  noteLaunchedClaudeMode,
+  publishClaudePermissions,
+  restoredClaudeMode,
+  retainClaudeMode,
+} from './claude-permissions'
 import { createProxyUsageRecorder } from '../stats/proxy-usage'
 import { claudeInvocation, devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
@@ -407,13 +413,15 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     control.close()
     inputScreen.dispose()
   })
+  noteLaunchedClaudeMode(session)
   host.register(session)
   attachClaudeCommandReceipts(session)
 
   // Auto-answer interactive startup prompts:
   // 1. "Yes, I trust this folder" (Enter to confirm — option 1 is default)
   // 2. Effort level selection (legacy startup prompt; IS_DEMO=1 skips it)
-  if (!config.claudePermissionMode) attachStartupAutoResponder(session)
+  if (!config.claudePermissionMode || config.claudePermissionMode === 'bypassPermissions')
+    attachStartupAutoResponder(session)
 
   // Wire PTY output → WS with debounce (same pattern as terminal.ts)
   attachOutputDebounce(session)

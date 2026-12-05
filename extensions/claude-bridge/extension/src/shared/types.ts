@@ -262,6 +262,8 @@ export type WorkspacePermissionMode = 'ask' | 'acceptEdits' | 'readOnly' | 'dont
 export interface TabInfo {
   /** Policy enforced by this tab's workspace host for incoming tool calls. */
   workspacePermission?: WorkspacePermissionMode
+  /** Explicit unified engine + Bridge choice (absent on legacy chats). */
+  permissionSelection?: WorkspacePermissionMode
   claudePermissions?: {
     available: string[]
     selected?: string

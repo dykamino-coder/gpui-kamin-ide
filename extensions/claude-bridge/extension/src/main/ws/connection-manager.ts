@@ -1,4 +1,5 @@
 import WebSocket from 'ws'
+import { DEFAULT_WORKSPACE_PERMISSION, nativePermission, workspacePermission as workspaceMode } from '../../../../server/src/shared/permission-policy'
 import * as vscode from 'vscode'
 import { humanWindow } from '../../human-window'
 import { randomUUID } from 'node:crypto'
@@ -56,24 +57,6 @@ import { lingerForSessionEnd } from './session-end-linger'
 
 import type { TabInfo, WorkspacePermissionMode } from '../../shared/types'
 export type PermissionMode = WorkspacePermissionMode
-
-function workspaceMode(value: unknown): PermissionMode | undefined {
-  switch (value) {
-    case 'plan':
-      return 'readOnly'
-    case 'default':
-    case 'auto':
-      return 'ask'
-    case 'ask':
-    case 'readOnly':
-    case 'acceptEdits':
-    case 'dontAsk':
-    case 'bypassPermissions':
-      return value
-    default:
-      return undefined
-  }
-}
 
 /** Streaming protocol this client speaks. >=1 tells the server to send
  *  incremental `streaming:delta` frames between boundary snapshots instead of a
@@ -381,7 +364,10 @@ export class ConnectionManager {
   private batcher: JsonlBatcher
 
   // Permission mode (controls which tools need user approval)
-  private permissionMode: PermissionMode = 'bypassPermissions'
+  private permissionMode: PermissionMode = DEFAULT_WORKSPACE_PERMISSION
+  private permissionChoiceSaved = false
+  private restoredWorkspacePermission = false
+  private appliedPermissionChoice: string | undefined
   private permissionManager = new PermissionManager()
 
   private tabId: string
@@ -411,8 +397,17 @@ export class ConnectionManager {
     tabId: string,
     conversationId?: string,
     restoredPermission?: unknown,
+    restoredSelection?: unknown,
   ) {
-    if (restoredPermission !== undefined) this.permissionMode = workspaceMode(restoredPermission) ?? 'ask'
+    if (restoredPermission !== undefined) {
+      this.restoredWorkspacePermission = true
+      this.permissionMode = workspaceMode(restoredPermission) ?? 'ask'
+    }
+    const selection = workspaceMode(restoredSelection)
+    if (selection) {
+      this.permissionMode = selection
+      this.permissionChoiceSaved = true
+    }
     this.config = config
     this.engine = config.engine
     this.pendingModel = config.model ?? null
@@ -496,6 +491,34 @@ export class ConnectionManager {
     }
     return true
   }
+  /** A user choice controls both approval layers and is durable even if unchanged. */
+  selectPermissionMode(value: string): boolean {
+    const mode = workspaceMode(value)
+    if (!mode) return false
+    this.permissionChoiceSaved = true
+    this.appliedPermissionChoice = undefined
+    const changed = mode !== this.permissionMode
+    this.setPermissionMode(mode)
+    if (!changed) ConnectionManager.onWorkspacePermission?.(this.tabId, mode)
+    this.applyPermissionChoice()
+    return true
+  }
+
+  private applyPermissionChoice(): void {
+    if (!this.permissionChoiceSaved || this.state.status !== 'authenticated' || this.engineModes() !== 'session') return
+    const sessionId = this.getSessionId()
+    const info = ConnectionManager.engines.find(info => info.id === this.getEngine())
+    const mode = nativePermission(this.permissionMode, !!info?.workspacePermissionsFollowMode)
+    const key = JSON.stringify([this.getEngine(), sessionId, mode])
+    if (!sessionId || !this.claudePermissions?.available.includes(mode) || this.appliedPermissionChoice === key) return
+    this.appliedPermissionChoice = key
+    if (this.claudePermissions.selected !== mode) this.changeClaudePermissionMode(mode, sessionId)
+  }
+
+  getPermissionSelection(): PermissionMode | undefined {
+    return this.permissionChoiceSaved ? this.permissionMode : undefined
+  }
+
   getSessionId(): string | undefined {
     return this.state.sessionId
   }
@@ -1742,6 +1765,7 @@ export class ConnectionManager {
     if (engine && engine !== this.engine) {
       this.claudePermissions = undefined
       this.codexCollaboration = undefined
+      this.appliedPermissionChoice = undefined
     }
     if (engine) this.engine = engine
     const wanted = this.pendingModel
@@ -2282,6 +2306,7 @@ export class ConnectionManager {
       },
       isIntentionallyDisconnected: () => this.intentionalDisconnect,
       notifyAuthenticated: () => {
+        this.applyPermissionChoice()
         this.submissions.resume((text, id, original) => this.submitText(text, id, original))
         this.flushOutbox()
         ConnectionManager.onAuthenticated?.(this)
@@ -2294,8 +2319,13 @@ export class ConnectionManager {
         // with collaboration modes reports those through noteCollaboration).
         if (id === undefined || (id === this.getSessionId() && this.engineModes() === 'session')) {
           this.claudePermissions = value
+          if (!value) this.appliedPermissionChoice = undefined
           const info = ConnectionManager.engines.find((info) => info.id === this.getEngine())
-          if (info?.workspacePermissionsFollowMode && value?.selected) this.setPermissionMode(value.selected)
+          // A gateway's native 'default' delegates approval to Bridge; it is not
+          // a request to replace the user's policy with 'ask'.
+          if (!this.permissionChoiceSaved && !this.restoredWorkspacePermission && info?.workspacePermissionsFollowMode && value?.selected && value.selected !== 'default')
+            this.setPermissionMode(value.selected)
+          this.applyPermissionChoice()
         }
       },
       noteCollaboration: (value, id) => {

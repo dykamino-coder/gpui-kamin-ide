@@ -1,5 +1,5 @@
-// The interactive CLI owns its permission mode. Report only an observation
-// from this terminal, and retain explicit launch choices across a cold resume.
+// The interactive CLI owns its permission mode. Report actual launch arguments
+// until a native observation arrives; retain explicit choices across cold resume.
 import fs from 'node:fs'
 import path from 'node:path'
 import type { PtySession } from './types'
@@ -21,6 +21,11 @@ import type { HookInputPayload } from '../hooks/types'
 import { publishEngineModes } from './permission-modes'
 
 const observed = new WeakMap<PtySession, { mode: string; id: string }>()
+// Capture actual launch arguments once; launchConfig later holds pending requests.
+const launched = new WeakMap<PtySession, string>()
+export function noteLaunchedClaudeMode(session: PtySession): void {
+  launched.set(session, session.launchConfig?.claudePermissionMode ?? 'bypassPermissions')
+}
 // SessionStart is the native CLI's prompt-ready signal before a transcript exists.
 const pristineIds = new WeakMap<PtySession, string>()
 export function observedClaudeMode(session: PtySession): string | undefined {
@@ -32,7 +37,7 @@ export function publishClaudePermissions(session: PtySession, reason?: string) {
   if (session.engine === 'codex') return
   // An engine whose driver declares its modes reports them itself.
   if (session.permissionModes) return publishEngineModes(session, session.permissionModes, reason)
-  const selected = observedClaudeMode(session)
+  const selected = observedClaudeMode(session) ?? launched.get(session)
   const supported =
     selected !== undefined || pristineIds.has(session) || sessionCliControl(session)?.pinnedModReady() === true
   sendToClient(session.ws, {
@@ -57,7 +62,7 @@ export function observeClaudePermission(session: PtySession, payload: HookInputP
     const first = pristineIds.get(session) !== payload.session_id
     pristineIds.set(session, payload.session_id)
     // The pinned CLI omits permission_mode on startup. A registered native
-    // startup announces its basic interactive modes, never a selected value.
+    // startup announces its interactive modes; selection comes from launch or hooks.
     if (first && !payload.permission_mode) publishClaudePermissions(session)
   } else if (['Notification', 'UserPromptSubmit', 'SessionEnd'].includes(payload.hook_event_name))
     pristineIds.delete(session)

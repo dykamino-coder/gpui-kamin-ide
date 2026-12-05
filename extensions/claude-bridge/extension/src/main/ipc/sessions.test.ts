@@ -25,7 +25,7 @@ function setup() {
     set: vi.fn((next: typeof stored) => { stored = next }),
     getDefaultEngine: () => 'claude',
   }
-  const connection = { changeClaudePermissionMode: vi.fn(), setPermissionMode: vi.fn(), changeCodexCollaboration: vi.fn(), getSessionId: () => 'live' }
+  const connection = { changeClaudePermissionMode: vi.fn(), selectPermissionMode: vi.fn(), changeCodexCollaboration: vi.fn(), getSessionId: () => 'live' }
   const tabs = { createTab: vi.fn(() => 'tab-1'), getActiveTabId: () => 'active', getConnection: vi.fn(() => connection) }
   registerSessionsIPC({
     configStore: configStore as never,
@@ -76,7 +76,7 @@ it('ignores all permission menu actions delivered after another tab becomes acti
   }
   ipc.handlers.get('change-permission-mode')!({}, 'active', 'ask', 'old')
   const conn = tabs.getConnection()
-  expect(conn.setPermissionMode).not.toHaveBeenCalled()
+  expect(conn.selectPermissionMode).not.toHaveBeenCalled()
   ipc.handlers.get('change-permission-mode')!({}, 'active', 'ask', 'live')
-  expect(conn.setPermissionMode).toHaveBeenCalledWith('ask')
+  expect(conn.selectPermissionMode).toHaveBeenCalledWith('ask')
 })

@@ -44186,6 +44186,47 @@ var import_websocket = __toESM(require_websocket(), 1);
 var import_websocket_server = __toESM(require_websocket_server(), 1);
 var wrapper_default = import_websocket.default;
 
+// ../server/src/shared/permission-policy.ts
+var DEFAULT_WORKSPACE_PERMISSION = "bypassPermissions";
+var PERMISSION_OPTIONS = [
+  {
+    value: "ask",
+    icon: "fa-shield-halved",
+    name: "Manual",
+    description: "Use approval rules. Ask before tools that need approval."
+  },
+  {
+    value: "readOnly",
+    icon: "fa-book-open",
+    name: "Plan",
+    description: "Read and plan only. Block edits and commands."
+  },
+  {
+    value: "acceptEdits",
+    icon: "fa-code",
+    name: "Accept edits",
+    description: "Allow file edits. Ask before commands that need approval."
+  },
+  { value: "dontAsk", icon: "fa-ban", name: "Deny on prompt", description: "Deny tools that would require approval." },
+  {
+    value: "bypassPermissions",
+    icon: "fa-shield-halved",
+    name: "Bypass permissions",
+    description: "Run tools without engine or Bridge approval questions."
+  }
+];
+function workspacePermission(value) {
+  if (value === "default" || value === "auto") return "ask";
+  if (value === "plan") return "readOnly";
+  return PERMISSION_OPTIONS.find((option) => option.value === value)?.value;
+}
+function nativePermission(policy, gateway) {
+  if (policy === "ask") return "default";
+  if (policy === "readOnly") return "plan";
+  if (gateway && (policy === "bypassPermissions" || policy === "dontAsk")) return "default";
+  return policy;
+}
+
 // src/main/ws/connection-manager.ts
 init_human_window();
 var import_node_crypto7 = require("node:crypto");
@@ -47064,23 +47105,6 @@ function lingerForSessionEnd(sock, runHook, windowMs = SESSION_END_HOOK_WINDOW_M
 // src/main/ws/connection-manager.ts
 var MIRROR_PAINT_RECORDS = 200;
 var REPLAY_TAIL_MAX = 4500;
-function workspaceMode(value) {
-  switch (value) {
-    case "plan":
-      return "readOnly";
-    case "default":
-    case "auto":
-      return "ask";
-    case "ask":
-    case "readOnly":
-    case "acceptEdits":
-    case "dontAsk":
-    case "bypassPermissions":
-      return value;
-    default:
-      return void 0;
-  }
-}
 var CLIENT_STREAM_PROTOCOL = 1;
 var SESSION_LIMIT_CLOSE_CODE = 4002;
 var INVALID_TOKEN_CLOSE_CODE = 4001;
@@ -47274,7 +47298,10 @@ var ConnectionManager = class _ConnectionManager {
   cachedStreamingEntry = null;
   batcher;
   // Permission mode (controls which tools need user approval)
-  permissionMode = "bypassPermissions";
+  permissionMode = DEFAULT_WORKSPACE_PERMISSION;
+  permissionChoiceSaved = false;
+  restoredWorkspacePermission = false;
+  appliedPermissionChoice;
   permissionManager = new PermissionManager();
   tabId;
   /** Читается claude-bridge.getSessionInfo (тест-команды) — потому public. */
@@ -47294,8 +47321,16 @@ var ConnectionManager = class _ConnectionManager {
   /** Fingerprint the server last reported for the transcript file. Stored with
    *  the mirror so a later run can prove its copy is still a prefix. */
   mirrorHead = null;
-  constructor(config, window8, tabId, conversationId, restoredPermission) {
-    if (restoredPermission !== void 0) this.permissionMode = workspaceMode(restoredPermission) ?? "ask";
+  constructor(config, window8, tabId, conversationId, restoredPermission, restoredSelection) {
+    if (restoredPermission !== void 0) {
+      this.restoredWorkspacePermission = true;
+      this.permissionMode = workspacePermission(restoredPermission) ?? "ask";
+    }
+    const selection = workspacePermission(restoredSelection);
+    if (selection) {
+      this.permissionMode = selection;
+      this.permissionChoiceSaved = true;
+    }
     this.config = config;
     this.engine = config.engine;
     this.pendingModel = config.model ?? null;
@@ -47354,7 +47389,7 @@ var ConnectionManager = class _ConnectionManager {
     return this.permissionMode;
   }
   setPermissionMode(value) {
-    const mode = workspaceMode(value);
+    const mode = workspacePermission(value);
     if (!mode) return false;
     if (mode !== this.permissionMode) {
       this.permissionMode = mode;
@@ -47363,6 +47398,31 @@ var ConnectionManager = class _ConnectionManager {
       _ConnectionManager.onSessionInfo?.(this.tabId);
     }
     return true;
+  }
+  /** A user choice controls both approval layers and is durable even if unchanged. */
+  selectPermissionMode(value) {
+    const mode = workspacePermission(value);
+    if (!mode) return false;
+    this.permissionChoiceSaved = true;
+    this.appliedPermissionChoice = void 0;
+    const changed = mode !== this.permissionMode;
+    this.setPermissionMode(mode);
+    if (!changed) _ConnectionManager.onWorkspacePermission?.(this.tabId, mode);
+    this.applyPermissionChoice();
+    return true;
+  }
+  applyPermissionChoice() {
+    if (!this.permissionChoiceSaved || this.state.status !== "authenticated" || this.engineModes() !== "session") return;
+    const sessionId = this.getSessionId();
+    const info = _ConnectionManager.engines.find((info2) => info2.id === this.getEngine());
+    const mode = nativePermission(this.permissionMode, !!info?.workspacePermissionsFollowMode);
+    const key2 = JSON.stringify([this.getEngine(), sessionId, mode]);
+    if (!sessionId || !this.claudePermissions?.available.includes(mode) || this.appliedPermissionChoice === key2) return;
+    this.appliedPermissionChoice = key2;
+    if (this.claudePermissions.selected !== mode) this.changeClaudePermissionMode(mode, sessionId);
+  }
+  getPermissionSelection() {
+    return this.permissionChoiceSaved ? this.permissionMode : void 0;
   }
   getSessionId() {
     return this.state.sessionId;
@@ -48297,6 +48357,7 @@ var ConnectionManager = class _ConnectionManager {
     if (engine && engine !== this.engine) {
       this.claudePermissions = void 0;
       this.codexCollaboration = void 0;
+      this.appliedPermissionChoice = void 0;
     }
     if (engine) this.engine = engine;
     const wanted = this.pendingModel;
@@ -48733,6 +48794,7 @@ var ConnectionManager = class _ConnectionManager {
       },
       isIntentionallyDisconnected: () => this.intentionalDisconnect,
       notifyAuthenticated: () => {
+        this.applyPermissionChoice();
         this.submissions.resume((text, id, original) => this.submitText(text, id, original));
         this.flushOutbox();
         _ConnectionManager.onAuthenticated?.(this);
@@ -48743,8 +48805,11 @@ var ConnectionManager = class _ConnectionManager {
       noteClaudePermissions: (value, id) => {
         if (id === void 0 || id === this.getSessionId() && this.engineModes() === "session") {
           this.claudePermissions = value;
+          if (!value) this.appliedPermissionChoice = void 0;
           const info = _ConnectionManager.engines.find((info2) => info2.id === this.getEngine());
-          if (info?.workspacePermissionsFollowMode && value?.selected) this.setPermissionMode(value.selected);
+          if (!this.permissionChoiceSaved && !this.restoredWorkspacePermission && info?.workspacePermissionsFollowMode && value?.selected && value.selected !== "default")
+            this.setPermissionMode(value.selected);
+          this.applyPermissionChoice();
         }
       },
       noteCollaboration: (value, id) => {
@@ -49241,7 +49306,7 @@ var TabManager = class {
     const counter = opts.restored ? Math.max(this.folderCounters.get(folderName) ?? 0, Number(opts.restored.label.slice(1))) : (this.folderCounters.get(folderName) ?? 0) + 1;
     this.folderCounters.set(folderName, counter);
     const label = opts.restored?.label ?? `#${counter}`;
-    const connection = new ConnectionManager(config, this.window, tabId, void 0, opts.workspacePermission);
+    const connection = new ConnectionManager(config, this.window, tabId, void 0, opts.workspacePermission, opts.permissionSelection);
     connection.prepareHookSnapshot = () => this.triggerSync(config, false);
     const tab = {
       id: tabId,
@@ -49483,7 +49548,8 @@ var TabManager = class {
       this.window,
       tabId,
       config.conversationId,
-      opts.workspacePermission
+      opts.workspacePermission,
+      opts.permissionSelection
     );
     connection.prepareHookSnapshot = () => this.triggerSync(config, false);
     const tab = {
@@ -49629,6 +49695,7 @@ var TabManager = class {
       model: tab.model,
       engine: tab.connection.getEngine(),
       workspacePermission: tab.connection.getWorkspacePermission(),
+      permissionSelection: tab.connection.getPermissionSelection(),
       claudePermissions: tab.connection.claudePermissions,
       codexCollaboration: tab.connection.codexCollaboration,
       sessionTitle: tab.sessionTitle,
@@ -50005,7 +50072,7 @@ function registerSessionsIPC(ctx) {
   }
   ipcMain.on("change-permission-mode", (_event, tabId, mode, sessionId) => {
     const conn = activeMenuConnection(tabId);
-    if (conn && (sessionId === void 0 || sessionId === conn.getSessionId())) conn.setPermissionMode(mode);
+    if (conn && (sessionId === void 0 || sessionId === conn.getSessionId())) conn.selectPermissionMode(mode);
   });
   ipcMain.on(
     "claude:change-permission-mode",
@@ -58205,7 +58272,7 @@ var NativeRespawnState = class {
     for (const tab of saved.tabs) {
       if (tab.nativeId && !nativeSessions.get(tab.nativeId)?.open) continue;
       const config = { ...cfg, cwd: tab.cwd, engine: tab.engine, model: tab.model };
-      const opts = { background: true, workspacePermission: tab.workspacePermission, restored: { id: tab.id, label: tab.label, createdAt: tab.createdAt } };
+      const opts = { background: true, workspacePermission: tab.workspacePermission, permissionSelection: tab.permissionSelection, restored: { id: tab.id, label: tab.label, createdAt: tab.createdAt } };
       if (tab.conversationId) {
         this.tm.resumeSession({ ...config, conversationId: tab.conversationId, sessionLabel: tab.sessionTitle }, opts);
       } else {
@@ -58226,7 +58293,7 @@ var NativeRespawnState = class {
       parent: process.ppid,
       generation: this.generation,
       scope: this.scope(),
-      tabs: this.tm.listTabs().map(({ id, label, createdAt, cwd, conversationId, sessionTitle, engine, model, workspacePermission }) => ({
+      tabs: this.tm.listTabs().map(({ id, label, createdAt, cwd, conversationId, sessionTitle, engine, model, workspacePermission: workspacePermission2, permissionSelection }) => ({
         id,
         label,
         createdAt,
@@ -58234,7 +58301,8 @@ var NativeRespawnState = class {
         conversationId,
         sessionTitle,
         engine,
-        workspacePermission,
+        workspacePermission: workspacePermission2,
+        permissionSelection,
         model: model ?? this.tm.getTab(id)?.config.model,
         nativeId: this.tabToNative.get(id)
       })),
@@ -58290,7 +58358,7 @@ var SessionsBridge = class {
     };
     ConnectionManager.onWorkspacePermission = (tabId, mode) => {
       const kid = this.tabToKamin.get(tabId);
-      if (kid) void kaminide.sessions.updateSession(kid, { metadata: { bridgeWorkspacePermission: mode } });
+      if (kid) void kaminide.sessions.updateSession(kid, { metadata: { bridgeWorkspacePermission: mode, bridgePermissionSelection: this.host.getTabManager().getConnection(tabId)?.getPermissionSelection() ?? null } });
       this.recovery?.save();
     };
     const prevTitle = ConnectionManager.onSessionTitle;
@@ -58389,7 +58457,7 @@ var SessionsBridge = class {
         conversationId: meta.conversationId,
         sessionLabel: s.name,
         ...meta.engine ? { engine: meta.engine } : {}
-      }, { background: true, workspacePermission: s.metadata?.bridgeWorkspacePermission });
+      }, { background: true, workspacePermission: s.metadata?.bridgeWorkspacePermission, permissionSelection: s.metadata?.bridgePermissionSelection });
       if (tabId) {
         this.kaminToTab.set(s.id, tabId);
         this.tabToKamin.set(tabId, s.id);
@@ -58526,11 +58594,11 @@ var SessionsBridge = class {
         conversationId: meta.conversationId,
         sessionLabel: s.name,
         ...meta.engine ? { engine: meta.engine } : {}
-      }, { workspacePermission: s.metadata?.bridgeWorkspacePermission });
+      }, { workspacePermission: s.metadata?.bridgeWorkspacePermission, permissionSelection: s.metadata?.bridgePermissionSelection });
     } else {
       const choice = agentForNewChat(meta, this.pendingChoice, this.host.getConfigStore().getDefaultEngine());
       if (!meta?.engine) this.pendingChoice = null;
-      tabId = tm.createTab({ serverUrl: cfg.serverUrl, token: cfg.token, cwd, ...choice }, { workspacePermission: s.metadata?.bridgeWorkspacePermission });
+      tabId = tm.createTab({ serverUrl: cfg.serverUrl, token: cfg.token, cwd, ...choice }, { workspacePermission: s.metadata?.bridgeWorkspacePermission, permissionSelection: s.metadata?.bridgePermissionSelection });
     }
     if (tabId) {
       this.kaminToTab.set(s.id, tabId);

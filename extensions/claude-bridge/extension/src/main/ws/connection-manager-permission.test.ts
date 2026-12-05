@@ -14,13 +14,14 @@ const originalEngines = ConnectionManager.engines
 afterEach(() => {
   for (const manager of managers.splice(0)) manager.dispose()
   ConnectionManager.engines = originalEngines
+  ConnectionManager.onWorkspacePermission = null
   vi.clearAllMocks()
 })
 
-function fixture(tab = 'parent') {
+function fixture(tab = 'parent', options?: { engine?: string; restored?: string; selection?: string; fresh?: boolean }) {
   const publish = vi.fn()
-  const manager = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic' } as ConnectionConfig,
-    { webContents: { send: publish } } as unknown as BrowserWindow, tab)
+  const manager = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic', engine: options?.engine } as ConnectionConfig,
+    { webContents: { send: publish } } as unknown as BrowserWindow, tab, undefined, options?.restored, options?.selection)
   managers.push(manager)
   const frames: any[] = []
   const socket = { readyState: 1, bufferedAmount: 0, send: (frame: string) => frames.push(JSON.parse(frame)), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
@@ -30,7 +31,7 @@ function fixture(tab = 'parent') {
   internal.announceExecutor = vi.fn()
   internal.ws = socket
   internal.dispatchMessage({ type: 'session:created', sessionId: tab })
-  manager.setPermissionMode('ask')
+  if (!options?.fresh) manager.setPermissionMode('ask')
   const permissions = {
     getToolCategory: vi.fn(() => 'shell'), checkPermission: vi.fn(() => 'ask'), setSessionPermission: vi.fn(),
   }
@@ -298,7 +299,7 @@ it('takes the permission modes an Antigravity session publishes', () => {
 })
 
 it.each([
-  ['default', 'ask'],
+  ['default', 'bypassPermissions'],
   ['acceptEdits', 'acceptEdits'],
   ['plan', 'readOnly'],
 ] as const)(
@@ -344,5 +345,68 @@ describe('conversation deletion outcome', () => {
     await expect(done).resolves.toEqual({ ok: true })
     // No answer within the limit (an older server): unknown, not success.
     await expect(manager.deleteConversationData('conv-c', 20)).resolves.toMatchObject({ ok: false })
+  })
+})
+
+
+describe('one permission selection for engine and Bridge', () => {
+  const engines = ['claude', 'codex', 'antigravity'] as const
+  const policies = ['ask', 'readOnly', 'acceptEdits', 'dontAsk', 'bypassPermissions'] as const
+  const nativeMode = (engine: string, policy: string) => policy === 'ask' ? 'default' : policy === 'readOnly' ? 'plan'
+    : engine === 'antigravity' && ['dontAsk', 'bypassPermissions'].includes(policy) ? 'default' : policy
+  const report = (f: ReturnType<typeof fixture>, engine: string, selected: string) => {
+    if (engine === 'codex') return
+    f.internal.dispatchMessage({ type: 'session:claude-permissions', sessionId: f.manager.getSessionId(),
+      available: engine === 'antigravity' ? ['default', 'acceptEdits', 'plan'] : ['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'], selected })
+  }
+  it.each(engines)('%s new chat executes read, edit and command without asking, including after its first mode receipt', async engine => {
+    execute.mockResolvedValue('done')
+    const f = fixture('new', { engine, fresh: true })
+    report(f, engine, engine === 'claude' ? 'bypassPermissions' : 'default')
+    expect(f.manager.getWorkspacePermission()).toBe('bypassPermissions')
+    for (const category of ['read', 'write', 'shell']) {
+      f.permissions.getToolCategory.mockReturnValue(category)
+      f.internal.dispatchMessage({ type: 'mcp:call', requestId: category, toolName: category, input: {} })
+      await vi.waitFor(() => expect(f.frames.some(frame => frame.requestId === category && frame.type === 'mcp:response')).toBe(true))
+      f.ack(category)
+    }
+    expect(execute).toHaveBeenCalledTimes(3)
+    expect(f.permissions.checkPermission).not.toHaveBeenCalled()
+    expect(f.publish.mock.calls.some(([channel]) => channel === 'permission-request')).toBe(false)
+  })
+  it('preserves a legacy native restriction despite an independently saved Bridge bypass', () => {
+    const f = fixture('legacy', { engine: 'claude', restored: 'bypassPermissions', fresh: true })
+    report(f, 'claude', 'plan')
+    expect(f.manager.getPermissionSelection()).toBeUndefined()
+    expect(f.frames.some(frame => frame.type === 'session:change-claude-permission-mode')).toBe(false)
+    f.manager.selectPermissionMode('bypassPermissions')
+    expect(f.manager.getPermissionSelection()).toBe('bypassPermissions')
+    expect(f.frames.at(-1)).toMatchObject({ type: 'session:change-claude-permission-mode', mode: 'bypassPermissions' })
+  })
+  it.each(engines)('%s retains every explicit policy after restart, engine switch and return to bypass', engine => {
+    for (const policy of policies) {
+      const saved = vi.fn()
+      ConnectionManager.onWorkspacePermission = saved
+      const f = fixture('choice', { engine, fresh: true })
+      report(f, engine, engine === 'claude' ? 'bypassPermissions' : 'default')
+      f.manager.selectPermissionMode(policy)
+      expect(saved).toHaveBeenLastCalledWith('choice', policy)
+      expect(f.manager.getWorkspacePermission()).toBe(policy)
+      if (engine !== 'codex' && nativeMode(engine, policy) !== (engine === 'claude' ? 'bypassPermissions' : 'default'))
+        expect(f.frames.at(-1)).toMatchObject({ type: 'session:change-claude-permission-mode', mode: nativeMode(engine, policy) })
+      const restored = fixture('restored', { engine, restored: policy, selection: policy, fresh: true })
+      report(restored, engine, 'default')
+      expect(restored.manager.getWorkspacePermission()).toBe(policy)
+      for (const next of [...engines.filter(id => id !== engine), engine]) {
+        restored.internal.dispatchMessage({ type: 'session:restarted', sessionId: next, engine: next })
+        report(restored, next, 'default')
+        expect(restored.manager.getWorkspacePermission()).toBe(policy)
+        if (next !== 'codex' && nativeMode(next, policy) !== 'default')
+          expect(restored.frames.at(-1)).toMatchObject({ sessionId: next, mode: nativeMode(next, policy) })
+      }
+      restored.manager.selectPermissionMode('bypassPermissions')
+      expect(restored.manager.getWorkspacePermission()).toBe('bypassPermissions')
+      expect(saved).toHaveBeenLastCalledWith('restored', 'bypassPermissions')
+    }
   })
 })

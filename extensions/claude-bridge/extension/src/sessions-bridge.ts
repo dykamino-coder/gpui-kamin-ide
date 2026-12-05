@@ -56,7 +56,7 @@ export class SessionsBridge {
     }
     ConnectionManager.onWorkspacePermission = (tabId, mode) => {
       const kid = this.tabToKamin.get(tabId)
-      if (kid) void kaminide.sessions.updateSession(kid, { metadata: { bridgeWorkspacePermission: mode } })
+      if (kid) void kaminide.sessions.updateSession(kid, { metadata: { bridgeWorkspacePermission: mode, bridgePermissionSelection: this.host.getTabManager().getConnection(tabId)?.getPermissionSelection() ?? null } })
       this.recovery?.save()
     }
     const prevTitle = ConnectionManager.onSessionTitle
@@ -186,7 +186,7 @@ export class SessionsBridge {
         conversationId: meta.conversationId!,
         sessionLabel: s.name,
         ...(meta.engine ? { engine: meta.engine } : {}),
-      }, { background: true, workspacePermission: s.metadata?.bridgeWorkspacePermission })
+      }, { background: true, workspacePermission: s.metadata?.bridgeWorkspacePermission, permissionSelection: s.metadata?.bridgePermissionSelection })
       if (tabId) {
         this.kaminToTab.set(s.id, tabId)
         this.tabToKamin.set(tabId, s.id)
@@ -326,11 +326,11 @@ export class SessionsBridge {
       tabId = tm.resumeSession({
         serverUrl: cfg.serverUrl, token: cfg.token, cwd, conversationId: meta.conversationId, sessionLabel: s.name,
         ...(meta.engine ? { engine: meta.engine } : {}),
-      }, { workspacePermission: s.metadata?.bridgeWorkspacePermission })
+      }, { workspacePermission: s.metadata?.bridgeWorkspacePermission, permissionSelection: s.metadata?.bridgePermissionSelection })
     } else {
       const choice = agentForNewChat(meta, this.pendingChoice, this.host.getConfigStore().getDefaultEngine())
       if (!meta?.engine) this.pendingChoice = null
-      tabId = tm.createTab({ serverUrl: cfg.serverUrl, token: cfg.token, cwd, ...choice }, { workspacePermission: s.metadata?.bridgeWorkspacePermission })
+      tabId = tm.createTab({ serverUrl: cfg.serverUrl, token: cfg.token, cwd, ...choice }, { workspacePermission: s.metadata?.bridgeWorkspacePermission, permissionSelection: s.metadata?.bridgePermissionSelection })
     }
     if (tabId) {
       this.kaminToTab.set(s.id, tabId)

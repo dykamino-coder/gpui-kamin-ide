@@ -8,6 +8,7 @@ vi.mock('./ws/connection-manager', () => ({ ConnectionManager: class {
   dispose = vi.fn()
   getState = () => ({ status: 'authenticated', authority: 'session', revision: 1 })
   getWorkspacePermission = () => 'bypassPermissions' as const
+  getPermissionSelection = () => undefined
   getEngine = () => 'claude' as const
   setRendererMuted = vi.fn()
   getExtendedState = () => ({ status: this.status })
