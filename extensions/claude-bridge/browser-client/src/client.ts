@@ -305,7 +305,12 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
     },
     switchTab(id) { live().snd('tab:switch', id); active = id },
     closeTab(id) { live().snd('tab:close', id) },
-    submitPrompt(tab, text, submissionId, original) { live().snd('pty-submit-text', tab, text, submissionId, original) },
+    submitPrompt(tab, text, submissionId, original) {
+      const args: unknown[] = [tab, text]
+      if (submissionId !== undefined || original !== undefined) args.push(submissionId)
+      if (original !== undefined) args.push(original)
+      live().snd('pty-submit-text', ...args)
+    },
     interrupt(tab) { live().snd('session:interrupt', tab) },
     onJsonlEntries: listener => on('jsonl-entries', (tab, entries) => listener(tab as TabId, Array.isArray(entries) ? entries as JsonlEntry[] : [])),
     onStreaming: listener => on('streaming-entry', (tab, entry) => listener(tab as TabId, entry as JsonlEntry)),

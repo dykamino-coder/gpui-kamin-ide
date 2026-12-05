@@ -19,7 +19,7 @@ vi.mock('../../lib/storage', () => ({ storage: {
 vi.mock('../../lib/input-draft-port', () => ({ inputDraftPort: () => f.port }))
 const bridge = { ...f.bridge, getEditorSelection: f.selection, interruptSession: f.stop }
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridge }))
-vi.mock('../../lib/send-message', () => ({ sendMessageToTab: (...args: unknown[]) => f.sent(...args) }))
+vi.mock('../../lib/send-message', () => ({ sendMessageToTab: (...args: unknown[]) => f.sent(...args), rememberOriginal: vi.fn() }))
 vi.mock('../../hooks/useInputHistory', () => ({ useInputHistory: () => ({ push() {}, reset() {} }) }))
 vi.mock('../../hooks/useClipboardPaste', () => ({ useClipboardPaste: () => ({ onPaste() {} }) }))
 vi.mock('../../hooks/useVoiceInput', () => ({ useVoiceInput: () => [{}, { setVisible() {} }] }))

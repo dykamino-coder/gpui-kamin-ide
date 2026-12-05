@@ -45555,8 +45555,8 @@ var SubmissionHandoff = class {
   pending = /* @__PURE__ */ new Map();
   ready = /* @__PURE__ */ new Set();
   inFlight = /* @__PURE__ */ new Set();
-  remember(id, text) {
-    if (!this.pending.has(id)) this.pending.set(id, { id, text, state: "queued" });
+  remember(id, text, original) {
+    if (!this.pending.has(id)) this.pending.set(id, { id, text, original, state: "queued" });
   }
   receive(update) {
     if (!update.id) return;
@@ -45607,7 +45607,7 @@ var SubmissionHandoff = class {
       this.inFlight.add(id);
       item.warning = void 0;
       this.emit({ ...item });
-      send(item.text, id);
+      send(item.text, id, item.original);
     }
   }
   action(id, action, connected, send) {
@@ -45624,7 +45624,7 @@ var SubmissionHandoff = class {
       this.ready.delete(id);
       this.inFlight.add(id);
       this.emit({ ...item });
-      send(item.text, id);
+      send(item.text, id, item.original);
     } else if (action === "push") {
       item.warning = "Reconnect this tab before retrying delivery.";
       this.emit({ ...item });
@@ -47916,7 +47916,7 @@ var ConnectionManager = class _ConnectionManager {
   /** Submit a full user message — server wraps it in bracketed paste and
    *  times the Enter via a quiet-window gate. Replaces the renderer's manual
    *  paste+retry dance. */
-  submitText(text, submissionId) {
+  submitText(text, submissionId, original) {
     if (this.disposed) return;
     const reject = () => this.returnToComposer(
       submissionId ?? (0, import_node_crypto7.randomUUID)(),
@@ -47930,7 +47930,7 @@ var ConnectionManager = class _ConnectionManager {
     if (this.state.status !== "authenticated" || this.ws?.readyState !== wrapper_default.OPEN) {
       const conversationId = this.conversationId;
       if (submissionId && conversationId && !this.pendingNewConversation && !this.resumeParked && !this.intentionalDisconnect) {
-        this.outbox.hold({ id: submissionId, text, conversationId });
+        this.outbox.hold({ id: submissionId, text, conversationId, original });
         return;
       }
       reject();
@@ -47941,14 +47941,15 @@ var ConnectionManager = class _ConnectionManager {
         JSON.stringify({
           type: "session:submitText",
           data: text,
-          submissionId
+          submissionId,
+          ...original === void 0 ? {} : { submissionContext: { original } }
         })
       );
     } catch {
       reject();
       return;
     }
-    if (submissionId) this.submissions.remember(submissionId, text);
+    if (submissionId) this.submissions.remember(submissionId, text, original);
   }
   /** Refuse a prompt: the webview puts the text back into the composer and says why. */
   returnToComposer(id, text, warning) {
@@ -47968,7 +47969,7 @@ var ConnectionManager = class _ConnectionManager {
   flushOutbox() {
     for (const held of this.outbox.take()) {
       if (!this.identityHold && this.conversationId === held.conversationId) {
-        this.submitText(held.text, held.id);
+        this.submitText(held.text, held.id, held.original);
         if (held.action) this.submissionAction(held.id, held.action);
       } else this.returnToComposer(held.id, held.text, CHANGED_WARNING);
     }
@@ -47990,7 +47991,7 @@ var ConnectionManager = class _ConnectionManager {
       id,
       action,
       this.state.status === "authenticated",
-      (text, id2) => this.submitText(text, id2)
+      (text, id2, original) => this.submitText(text, id2, original)
     ))
       return;
     this.send({
@@ -48724,7 +48725,7 @@ var ConnectionManager = class _ConnectionManager {
       },
       isIntentionallyDisconnected: () => this.intentionalDisconnect,
       notifyAuthenticated: () => {
-        this.submissions.resume((text, id) => this.submitText(text, id));
+        this.submissions.resume((text, id, original) => this.submitText(text, id, original));
         this.flushOutbox();
         _ConnectionManager.onAuthenticated?.(this);
       },
@@ -49396,8 +49397,8 @@ var TabManager = class {
     this.tabs.get(tabId)?.connection.sendInput(data);
   }
   /** Submit a user message via the server-side quiet-window Enter gate. */
-  submitText(tabId, text, submissionId) {
-    this.tabs.get(tabId)?.connection.submitText(text, submissionId);
+  submitText(tabId, text, submissionId, original) {
+    this.tabs.get(tabId)?.connection.submitText(text, submissionId, original);
   }
   submissionAction(tabId, id, action, dialogEpoch) {
     this.tabs.get(tabId)?.connection.submissionAction(id, action, dialogEpoch);
@@ -49963,8 +49964,8 @@ function registerSessionsIPC(ctx) {
   ipcMain.on("pty-input", (_event, tabId, data) => {
     tm()?.sendInput(tabId, data);
   });
-  ipcMain.on("pty-submit-text", (_event, tabId, text, submissionId) => {
-    tm()?.submitText(tabId, text, submissionId);
+  ipcMain.on("pty-submit-text", (_event, tabId, text, submissionId, original) => {
+    tm()?.submitText(tabId, text, submissionId, original);
   });
   ipcMain.on(
     "submission-action",
