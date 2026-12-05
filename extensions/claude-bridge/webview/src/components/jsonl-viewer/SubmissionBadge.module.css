@@ -31,7 +31,7 @@
 }
 
 /* Not yet received by the CLI: the user's own message stays dimmed. */
-:global(.jsonl-entry-user):has(.status[data-state='queued'], .status[data-state='sending'], .status[data-state='native'], .status[data-state='fallback']) :global(.entry-text) {
+:global(.jsonl-entry-user):has(.status[data-state='queued'], .status[data-state='sending'], .status[data-state='native'], .status[data-state='uncertain']) :global(.entry-text) {
   opacity: 0.5;
 }
 
