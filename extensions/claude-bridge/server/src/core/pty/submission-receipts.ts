@@ -1,12 +1,14 @@
 // All delivery paths share addressed receipts, including native agentInput.
 import type { PtySession } from './types'
 import { sendToClient } from './session-io'
+import { parseNavigationDraft, type NavigationDraft } from '../../shared/navigation'
 import { parseSubmissionContext, type SubmissionContext } from '../types/submission'
 import { rememberAttachments } from '../conversation/submission-attachments'
 
 interface Entry {
   text: string
   context?: SubmissionContext
+  original?: NavigationDraft
   receipt?: Record<string, unknown>
   delivering?: boolean
 }
@@ -48,7 +50,11 @@ export function registerSubmission(session: PtySession, id: string, text: string
     )
     if (settled) items.delete(settled[0])
   }
-  items.set(id, { text, context: parseSubmissionContext(context) })
+  items.set(id, {
+    text,
+    context: parseSubmissionContext(context),
+    original: parseNavigationDraft((context as { original?: unknown } | undefined)?.original),
+  })
   rememberSubmissionAttachments(session, items.get(id)!)
 }
 
@@ -67,8 +73,20 @@ export function rememberSubmissionIdentity(session: PtySession, nativeId: string
   for (const entry of receipts.get(session)?.values() ?? []) rememberSubmissionAttachments(session, entry)
 }
 
-export function submissionContext(session: PtySession, id: string): SubmissionContext | undefined {
-  return parseSubmissionContext(receipts.get(session)?.get(id)?.context)
+export function submissionOriginal(session: PtySession, id: string): NavigationDraft | undefined {
+  return parseNavigationDraft(receipts.get(session)?.get(id)?.original)
+}
+
+export function submissionContext(
+  session: PtySession,
+  id: string,
+): (Partial<SubmissionContext> & { original?: NavigationDraft }) | undefined {
+  const entry = receipts.get(session)?.get(id)
+  if (!entry) return
+  return {
+    ...parseSubmissionContext(entry.context),
+    ...(entry.original ? { original: parseNavigationDraft(entry.original) } : {}),
+  }
 }
 
 /** Native asynchronous delivery has no queue receipt until acceptance/failure. */

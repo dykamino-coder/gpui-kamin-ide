@@ -88,6 +88,35 @@ export class WorkspaceDraftClient {
     this.save(id, value)
     for (const listener of entry.listeners) listener(structuredClone(value))
   }
+  /** Explicit navigation action: acknowledge only a durable CAS. A fresh read
+   * protects another window; equality recovers an accepted write whose reply was lost. */
+  async restore(id: string, value: WorkspaceDraft): Promise<boolean> {
+    const entry = this.entry(id)
+    if (entry.desired || entry.flight || entry.blocked) return false
+    const serial = entry.serial
+    value = this.snapshot(value)
+    try {
+      const state = await this.calls.get(id)
+      if (this.entries.get(id) !== entry || entry.serial !== serial || entry.flight || entry.blocked) return false
+      if (state.revision < entry.state.revision) return false
+      entry.state = { ...state, value: this.snapshot(state.value) }
+      entry.loaded = true
+      if (equal(state.value, value)) { this.emit(entry); return true }
+      if (state.value.text || state.value.attachments.length) { this.emit(entry); return false }
+      entry.flight = { base: state.revision, value }
+      const result = await this.calls.update(id, state.revision, value)
+      this.observe(id, result.state)
+      return result.accepted
+    } catch { return false }
+    finally {
+      // A local edit made during this request retains its own value and is saved next.
+      if (entry.flight?.value === value) {
+        entry.flight = undefined
+        if (!entry.blocked && entry.desired !== undefined) void this.pump(id, entry)
+      }
+      this.changed()
+    }
+  }
   resolve(id: string, keepLocal: boolean): void {
     const entry = this.entry(id)
     if (!entry.loaded || entry.flight) return

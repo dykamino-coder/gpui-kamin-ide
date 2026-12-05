@@ -1,5 +1,4 @@
-// ============================================================================
-// What the session core asks of an agent engine's driver.
+// =====================================================================// What the session core asks of an agent engine's driver.
 //
 // The core (session-core.ts) owns the settings directory and its compact
 // chain, the conversation manifest, the choice of engine, admission, the
@@ -9,8 +8,7 @@
 //
 // Ремонт родного журнала и параметры возобновления принадлежат драйверу;
 // ядро перезапускает сеанс с прежним движком и его конфигурацией.
-// ============================================================================
-
+// =====================================================================
 import type { WebSocket as WS } from 'ws'
 import type { AgentEngineId } from '../../shared/agent-events'
 import type { ConversationContinuation } from '../conversation/continuation'
@@ -69,6 +67,13 @@ export type SettingsOutcome =
 
 export interface EngineDriver {
   readonly id: AgentEngineId
+  /** Native history navigation; terminal drivers keep their existing protocol. */
+  navigation?(
+    session: PtySession,
+    arguments_: string,
+    requestId: string,
+  ): Promise<import('../../shared/navigation').NavigationPanel>
+  navigationBusy?(session: PtySession): boolean
   /** Normal turn interruption and authoritative native completion, before an
    * engine switch retires the process. The core bounds the wait. */
   readonly switchTurn?: {

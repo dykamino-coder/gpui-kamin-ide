@@ -9,7 +9,7 @@ vi.mock('../../lib/storage', () => ({ storage: {
   getItem: (k: string) => f.storage.get(k) ?? null,
   setItem: (k: string, v: string) => f.storage.set(k, v), removeItem: (k: string) => f.storage.delete(k),
 } }))
-vi.mock('../../lib/send-message', () => ({ sendMessageToTab: vi.fn() }))
+vi.mock('../../lib/send-message', () => ({ sendMessageToTab: vi.fn(), rememberOriginal: vi.fn() }))
 vi.mock('../../lib/rejected-input-draft', () => ({ bindRejectedInputDraft: () => () => {}, appendDraftText: (a: string, b: string) => a + b }))
 import { useInputDraft } from './useInputDraft'
 import { useClipboardPaste } from '../../hooks/useClipboardPaste'

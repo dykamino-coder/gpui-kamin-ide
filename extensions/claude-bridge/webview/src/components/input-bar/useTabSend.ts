@@ -8,7 +8,7 @@ import { pendingAttachments as attachSignal } from '../../signals/ui'
 import { activeSelectionByTab, attachActiveFile, hostEditorSelection } from '../../signals/file-viewer'
 import { activeTabId } from '../../signals/tabs'
 import { abortStreamingForTab } from '../../signals/jsonl'
-import { sendMessageToTab } from '../../lib/send-message'
+import { sendMessageToTab, rememberOriginal } from '../../lib/send-message'
 import type { WorkspaceDraft } from '../../../shared/workspace-draft'
 
 export interface TabSendHandle {
@@ -53,8 +53,9 @@ export function useTabSend(bridge: KaminBridgeApi): TabSendHandle {
     const trimmed = text.trim()
     if (!trimmed && !fileContext && attachments.length === 0) return null
     const imagePaths = attachments.length > 0 ? '\n' + attachments.map(a => a.path).join('\n') : ''
-    if (!trimmed && fileContext) return fileContext.trimStart() + imagePaths
-    return text + fileContext + imagePaths
+    const message = !trimmed && fileContext ? fileContext.trimStart() + imagePaths : text + fileContext + imagePaths
+    if (tabId) rememberOriginal(tabId, message, { text, attachments })
+    return message
   }
 
   function sendToTerminal(tabId: string, message: string, steer = false): void {

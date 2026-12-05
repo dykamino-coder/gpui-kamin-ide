@@ -1395,6 +1395,10 @@ export class JsonlWatcher {
     return { lower, upper }
   }
 
+  historyRewritten(): void {
+    if (this.filePath) this.replayRewrittenFile(this.filePath)
+  }
+
   private replayRewrittenFile(filePath: string): void {
     if (this.stopped || this.filePath !== filePath) return
     // Reuse the existing cache/mirror reset event, without changing the

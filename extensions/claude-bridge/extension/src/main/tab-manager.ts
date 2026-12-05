@@ -342,8 +342,8 @@ export class TabManager {
   }
 
   /** Submit a user message via the server-side quiet-window Enter gate. */
-  submitText(tabId: string, text: string, submissionId?: string): void {
-    this.tabs.get(tabId)?.connection.submitText(text, submissionId)
+  submitText(tabId: string, text: string, submissionId?: string, original?: unknown): void {
+    this.tabs.get(tabId)?.connection.submitText(text, submissionId, original)
   }
 
   submissionAction(
