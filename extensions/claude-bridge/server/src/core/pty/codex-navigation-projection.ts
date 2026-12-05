@@ -77,20 +77,9 @@ export class CodexNavigationProjection {
         segment.pump.file && fs.existsSync(segment.pump.file) ? rows(segment.pump.file) : [],
       )
       const nativeIds = new Set([...native, ...sources.flat()].map((row) => row.entry.uuid).filter(Boolean))
-      const removed = new Set(
-        log
-          .slice(at)
-          .filter((row) => !accounting(row.entry) && nativeIds.has(row.entry.uuid))
-          .map((row) => row.entry.uuid),
-      )
-      affected = manifest.segments.flatMap((segment, index) =>
-        (segment.logStart ?? 0) >= boundary! ||
-        (segment.syncedTo ?? 0) > boundary! ||
-        (segment.nativeDelivery?.to ?? 0) > boundary! ||
-        sources[index]!.some((row) => removed.has(row.entry.uuid))
-          ? [index]
-          : [],
-      )
+      // Synchronization cursors and native files can cover several segments
+      // of a resumed process. Only chronological ownership defines the cut.
+      affected = manifest.segments.flatMap((segment, index) => ((segment.logStart ?? 0) >= boundary! ? [index] : []))
       unified = encode([
         ...log.slice(0, at),
         ...log.slice(at).filter((row) => accounting(row.entry) || !nativeIds.has(row.entry.uuid)),

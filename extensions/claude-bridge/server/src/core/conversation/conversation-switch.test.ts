@@ -88,62 +88,84 @@ async function planFirst() {
 }
 
 describe('engine switch: plan and commit', () => {
-  it('uses one chronological cut for every engine order and preserves unrelated native continuations', async () => {
+  it('preserves the entire prefix manifest even when later segments reuse its native identity and file', async () => {
     const engines = ['claude', 'codex', 'antigravity'] as const
-    for (const order of [
-      [0, 1, 2],
-      [0, 2, 1],
-      [1, 0, 2],
-      [1, 2, 0],
-      [2, 0, 1],
-      [2, 1, 0],
-    ]) {
-      for (const selected of [0, 1]) {
-        const { plan } = await planFirst()
-        const manifest = commitSwitch(plan)
-        const template = activeSegment(manifest)
-        const all: any[] = []
-        manifest.segments = order.map((index) => {
-          const engine = engines[index]!
-          const file = path.join(home, `${engine}-${selected}.jsonl`)
-          const entries = Array.from({ length: engine === 'codex' ? 2 : 1 }, (_, turn) => ({
-            ...JSON.parse(line(`${engine}-${turn}`, null, 'user', `${engine} turn ${turn}`)),
-            turnId: `${engine}-${turn}`,
-          }))
-          fs.writeFileSync(file, entries.map((entry) => JSON.stringify(entry) + '\n').join(''))
-          const logStart = Buffer.byteLength(all.map((entry) => JSON.stringify(entry) + '\n').join(''))
-          all.push(...entries)
-          return {
-            ...template,
-            engine,
-            nativeId: `native-${engine}`,
-            settingsDir: path.join(home, engine),
-            logStart,
-            syncedTo: logStart,
-            pump: { file, pos: fs.statSync(file).size },
-            nativeDelivery: null,
-            pendingContext: null,
+    for (const earlyEngine of engines) {
+      for (const shared of [false, true]) {
+        for (const selected of [0, 1]) {
+          const { plan } = await planFirst()
+          const manifest = commitSwitch(plan)
+          const template = activeSegment(manifest)
+          const all: any[] = []
+          const order = [earlyEngine, 'codex', earlyEngine, 'codex'] as const
+          manifest.segments = order.map((engine, index) => {
+            const file = path.join(home, `${engine}-${index}.jsonl`)
+            const entries = Array.from({ length: index === 1 ? 2 : 1 }, (_, turn) => ({
+              ...JSON.parse(line(`${index}-${turn}`, null, 'user', `${engine} turn ${index}-${turn}`)),
+              turnId: `${index}-${turn}`,
+            }))
+            fs.writeFileSync(file, entries.map((entry) => JSON.stringify(entry) + '\n').join(''))
+            const logStart = Buffer.byteLength(all.map((entry) => JSON.stringify(entry) + '\n').join(''))
+            all.push(...entries)
+            return {
+              ...template,
+              engine,
+              nativeId: `native-${engine}-${index}`,
+              settingsDir: path.join(home, engine),
+              logStart,
+              syncedTo: logStart,
+              pump: { file, pos: fs.statSync(file).size },
+              nativeDelivery: null,
+              pendingContext: null,
+            }
+          })
+          manifest.active = 3
+          if (shared) {
+            for (const [early, late] of [
+              [0, 2],
+              [1, 3],
+            ]) {
+              const prefix = manifest.segments[early!]!
+              const suffix = manifest.segments[late!]!
+              fs.appendFileSync(prefix.pump.file!, fs.readFileSync(suffix.pump.file!))
+              suffix.nativeId = prefix.nativeId
+              suffix.pump = { ...prefix.pump, pos: fs.statSync(prefix.pump.file!).size }
+            }
+          } else {
+            // The active resumed thread contains the earlier selected turns too.
+            fs.writeFileSync(
+              manifest.segments[3]!.pump.file!,
+              fs.readFileSync(manifest.segments[1]!.pump.file!, 'utf8') +
+                fs.readFileSync(manifest.segments[3]!.pump.file!, 'utf8'),
+            )
           }
-        })
-        manifest.active = order.indexOf(1)
-        fs.writeFileSync(unifiedLogPath(plan.ref), all.map((entry) => JSON.stringify(entry) + '\n').join(''))
-        UnifiedLog.invalidate(unifiedLogPath(plan.ref))
-        saveManifest(manifest)
-        const native = activeSegment(manifest).pump.file!
-        const projection = new CodexNavigationProjection({ conversation: plan.ref } as PtySession, native, () => {})
-        projection.prepare(`codex-${selected}`)
-        projection.apply()
-        const remaining = fs
-          .readFileSync(unifiedLogPath(plan.ref), 'utf8')
-          .trim()
-          .split('\n')
-          .filter(Boolean)
-          .map((entry) => JSON.parse(entry).uuid)
-        const cut = all.findIndex((entry) => entry.uuid === `codex-${selected}`)
-        expect(remaining).toEqual(all.slice(0, cut).map((entry) => entry.uuid))
-        for (let i = 0; i < manifest.segments.length; i++) {
-          const segment = manifest.segments[i]!
-          expect(segment.nativeId).toBe(i > manifest.active ? null : `native-${segment.engine}`)
+          // Progress is a transcript watermark, not a chronological segment end.
+          for (const segment of manifest.segments) {
+            segment.syncedTo = Buffer.byteLength(all.map((entry) => JSON.stringify(entry) + '\n').join(''))
+            segment.nativeDelivery = { from: 0, to: segment.syncedTo } as typeof segment.nativeDelivery
+          }
+          fs.writeFileSync(unifiedLogPath(plan.ref), all.map((entry) => JSON.stringify(entry) + '\n').join(''))
+          UnifiedLog.invalidate(unifiedLogPath(plan.ref))
+          saveManifest(manifest)
+          const before = structuredClone(loadManifest(plan.ref.dir)!)
+          const native = activeSegment(manifest).pump.file!
+          const projection = new CodexNavigationProjection({ conversation: plan.ref } as PtySession, native, () => {})
+          projection.prepare(`1-${selected}`)
+          projection.apply()
+          const remaining = fs
+            .readFileSync(unifiedLogPath(plan.ref), 'utf8')
+            .trim()
+            .split('\n')
+            .filter(Boolean)
+            .map((entry) => JSON.parse(entry).uuid)
+          const cut = all.findIndex((entry) => entry.uuid === `1-${selected}`)
+          expect(remaining).toEqual(all.slice(0, cut).map((entry) => entry.uuid))
+          const after = loadManifest(plan.ref.dir)!
+          expect(after.segments[0]).toEqual(before.segments[0])
+          if (selected === 1) expect(after.segments[1]).toEqual(before.segments[1])
+          else expect(after.segments[1]!.nativeId).toBeNull()
+          expect(after.segments[2]!.nativeId).toBeNull()
+          expect(after.segments[3]!.nativeId).toBe(before.segments[3]!.nativeId)
         }
       }
     }

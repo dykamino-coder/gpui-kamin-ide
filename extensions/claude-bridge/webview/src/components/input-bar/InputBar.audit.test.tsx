@@ -33,6 +33,8 @@ vi.mock('./ScrollDownPill', () => ({ ScrollDownPill: () => null }))
 vi.mock('./ActiveFileStatusBar', () => ({ ActiveFileStatusBar: () => null }))
 
 import { InputBar } from './InputBar'
+import { NavigationPanel } from '../jsonl-viewer/NavigationPanel'
+import type { NavigationPanel as Panel } from '../../../shared/navigation'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
@@ -73,6 +75,66 @@ async function mount() { await act(() => render(<InputBar />, root)); await tick
 
 
 
+
+it('opens the keyboard picker from the real composer before passive effects, navigates and returns focus', async () => {
+  tabs.value = tabs.peek().map((tab) => ({ ...tab, engine: 'codex' }))
+  let panel: Panel | undefined
+  const view = () => (
+    <>
+      <InputBar />
+      {panel && <NavigationPanel panel={panel} />}
+    </>
+  )
+  await act(() => render(view(), root))
+  await tick()
+  const key = (value: string) =>
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: value,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+  for (const finish of ['Enter', 'Escape']) {
+    field().focus()
+    await type('/rewind')
+    await enter()
+    await tick()
+    // Slash completion may consume the first Enter; the second submits its command.
+    if (!f.sent.mock.calls.some((call) => call[2] === '/rewind')) await enter()
+    expect(f.sent).toHaveBeenLastCalledWith(bridge, activeTabId.peek(), '/rewind', false)
+    panel = {
+      id: 'picker-' + finish,
+      title: 'Choose',
+      detail: 'Boundary',
+      choices: [
+        { label: 'first', command: '/rewind pick first' },
+        { label: 'middle', command: '/rewind pick middle' },
+      ],
+      cancel: '/rewind cancel picker',
+    }
+    // Real server responses commit outside act; a hidden window may not paint.
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    render(view(), root)
+    const buttons = root.querySelectorAll('[role=group] button')
+    expect(document.activeElement).toBe(buttons[0])
+    key('ArrowDown')
+    expect(document.activeElement).toBe(buttons[1])
+    key('ArrowUp')
+    expect(document.activeElement).toBe(buttons[0])
+    key('ArrowDown')
+    key(finish)
+    expect(f.sent).toHaveBeenLastCalledWith(
+      bridge,
+      activeTabId.peek(),
+      finish === 'Enter' ? '/rewind pick middle' : '/rewind cancel picker',
+    )
+    panel = undefined
+    render(view(), root)
+    expect(document.activeElement).toBe(field())
+    f.sent.mockClear()
+  }
+})
 
 it('A3 clears the whole projection while B loads; B2 remounts a loaded conflicting draft', async () => {
   const callbacks = new Map<string, (value: WorkspaceDraft) => void>()

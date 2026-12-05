@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { NavigationPanel as Panel } from '../../../shared/navigation'
 import { useBridge } from '../../hooks/useBridge'
 import { activeTabId } from '../../signals/tabs'
@@ -13,12 +13,15 @@ export function NavigationPanel({ panel }: { panel: Panel }) {
   const [notice, setNotice] = useState('')
   const tabId = activeTabId.value
   const group = useRef<HTMLDivElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!tabId || activeTabId.peek() !== tabId || !(panel.choices?.length || panel.cancel)) return
     const root = group.current
     root?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
     return () => {
-      if (activeTabId.peek() === tabId && (!document.activeElement || document.activeElement === document.body || root?.contains(document.activeElement)))
+      if (
+        activeTabId.peek() === tabId &&
+        (!document.activeElement || document.activeElement === document.body || root?.contains(document.activeElement))
+      )
         document.getElementById('prompt-input')?.focus()
     }
   }, [tabId, panel.id, panel.choices?.[0]?.command, panel.cancel])
@@ -57,6 +60,10 @@ export function NavigationPanel({ panel }: { panel: Panel }) {
           event.preventDefault()
           event.stopPropagation()
           send(panel.cancel)
+        } else if (event.key === 'Enter' && event.target instanceof HTMLButtonElement) {
+          event.preventDefault()
+          event.stopPropagation()
+          event.target.click()
         } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
           const index = buttons.indexOf(event.target as HTMLButtonElement)
