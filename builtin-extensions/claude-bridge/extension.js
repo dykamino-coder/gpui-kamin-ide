@@ -44896,6 +44896,7 @@ async function handleMcpCall(ctx, msg) {
   mcpDiagnostic("request-received", correlation);
   const controller = new AbortController();
   const call = {
+    preparation: msg.preparation === true && msg.toolName === "Read" && !msg.executorId,
     toolName: msg.toolName,
     input: msg.input,
     taskOwner: msg.taskOwner,
@@ -48082,6 +48083,11 @@ var ConnectionManager = class _ConnectionManager {
   }
   async queueMcpResult(outcome) {
     const call = this.pendingMcpCalls.get(outcome.requestId);
+    if (call?.preparation && call.toolName === "Read" && !call.executorId) {
+      if (!this.ws || this.ws.readyState !== 1) throw new Error("Workspace disconnected during resume");
+      this.ws.send(JSON.stringify(outcome));
+      return outcome;
+    }
     outcome = {
       ...outcome,
       taskOwner: call?.taskOwner,
