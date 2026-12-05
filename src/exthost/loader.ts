@@ -82,7 +82,7 @@ export class ExtensionLoader {
     installVscodeRequireHook((id) => this.requireFromHere(id), (p) => this.resolveApi(p), () => this.resolveKaminideApi())
     // ESM extensions `import` vscode instead of require'ing it — a separate
     // resolver that re-exports the global namespace api.
-    installEsmVscodeHook(this.resolveApi("__esm_global__"))
+    installEsmVscodeHook(parent => this.resolveApi(parent))
   }
 
   /** The shared `kaminide` module — built once on first `require('kaminide')`. */

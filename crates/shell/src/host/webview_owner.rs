@@ -36,8 +36,11 @@ struct Ownership {
 static OWNERS: LazyLock<Mutex<Ownership>> = LazyLock::new(Default::default);
 
 pub(crate) fn key(id: &str) -> String {
-    if ViewOwnerKey::parse(id).is_some() {
+    if ViewOwnerKey::parse(id).is_some() || super::webview_page::editor_id(id).is_some() {
         return id.into();
+    }
+    if let Some(owner) = super::webview_page::editor_owner(id) {
+        return owner;
     }
     with_key(id, |key| key)
 }
@@ -46,7 +49,7 @@ pub(crate) fn key(id: &str) -> String {
 pub(super) fn with_key<T>(id: &str, action: impl FnOnce(String) -> T) -> T {
     let owner = OWNERS.lock().unwrap();
     #[cfg(test)]
-    super::workspace_test_trace::record(format_args!("with_key {id} registry={owner:?}"));
+    trace(format_args!("with_key {id} registry={owner:?}"));
     let key = match (&owner.project, owner.descriptors.get(id)) {
         (Some(root), Some((extension, provider))) => {
             ViewOwnerKey(extension.clone(), provider.clone(), id.into(), root.clone()).storage()
@@ -57,10 +60,16 @@ pub(super) fn with_key<T>(id: &str, action: impl FnOnce(String) -> T) -> T {
 }
 
 pub(crate) fn view_id(key: &str) -> String {
+    if let Some(id) = super::webview_page::editor_id(key) {
+        return id;
+    }
     ViewOwnerKey::parse(key).map_or_else(|| key.into(), |key| key.2)
 }
 
 pub(crate) fn active(key: &str) -> bool {
+    if let Some(id) = super::webview_page::editor_id(key) {
+        return super::webview_page::editor_owner(&id).as_deref() == Some(key);
+    }
     let Some(owner) = ViewOwnerKey::parse(key) else {
         return true;
     };
@@ -80,17 +89,17 @@ pub(super) fn identity(payload: &Value, registration: bool) -> Option<String> {
     };
     let mut owner = OWNERS.lock().unwrap();
     #[cfg(test)]
-    super::workspace_test_trace::record(format_args!(
+    trace(format_args!(
         "identity registration={registration} payload={payload} registry={owner:?}"
     ));
     if owner.project.as_ref() != Some(&project) {
         #[cfg(test)]
-        super::workspace_test_trace::record(format_args!("identity rejected: project mismatch"));
+        trace(format_args!("identity rejected: project mismatch"));
         return None;
     }
     if !registration && owner.descriptors.get(id) != Some(&(extension.into(), provider.into())) {
         #[cfg(test)]
-        super::workspace_test_trace::record(format_args!("identity rejected: owner mismatch"));
+        trace(format_args!("identity rejected: owner mismatch"));
         return None;
     }
     if registration {
@@ -105,7 +114,7 @@ pub(super) fn identity(payload: &Value, registration: bool) -> Option<String> {
         .descriptors
         .insert(id.into(), (extension.into(), provider.into()));
     #[cfg(test)]
-    super::workspace_test_trace::record(format_args!("identity accepted registry={owner:?}"));
+    trace(format_args!("identity accepted registry={owner:?}"));
     Some(ViewOwnerKey(extension.into(), provider.into(), id.into(), project).storage())
 }
 
@@ -113,7 +122,7 @@ pub(super) fn inventory(descriptors: HashMap<String, (String, String)>, tx: &Sen
     {
         let mut owner = OWNERS.lock().unwrap();
         #[cfg(test)]
-        super::workspace_test_trace::record(format_args!(
+        trace(format_args!(
             "inventory incoming={descriptors:?} registry={owner:?}"
         ));
         owner.descriptors = descriptors
@@ -148,9 +157,7 @@ pub(super) fn workspace(root: Option<String>, tx: &Sender<ShellEvent>) {
     {
         let mut owner = OWNERS.lock().unwrap();
         #[cfg(test)]
-        super::workspace_test_trace::record(format_args!(
-            "workspace root={root:?} registry={owner:?}"
-        ));
+        trace(format_args!("workspace root={root:?} registry={owner:?}"));
         if owner.project.as_ref() == Some(&root) {
             return;
         }
@@ -230,4 +237,9 @@ pub(super) fn owned_keys(extension: &str, provider: &str, id: &str) -> Vec<Strin
                 .is_some_and(|key| key.0 == extension && key.1 == provider && key.2 == id)
         })
         .collect()
+}
+
+#[cfg(test)]
+fn trace(event: std::fmt::Arguments<'_>) {
+    super::workspace_test_trace::record(event);
 }

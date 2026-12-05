@@ -43957,6 +43957,7 @@ function mcpStartup(initialize) {
 // src/bridge-host.ts
 var vscode5 = __toESM(require("vscode"), 1);
 var import_node_path28 = __toESM(require("node:path"), 1);
+var import_node_console = require("node:console");
 
 // src/resync-tracker.ts
 var ResyncTracker = class {
@@ -57535,6 +57536,7 @@ var InvokeDiagnostics = class {
 
 // src/bridge-host.ts
 init_bridge_state();
+var transportLog = new import_node_console.Console({ stdout: process.stderr, stderr: process.stderr });
 var HEAVY_SESSION_CHANNELS = /* @__PURE__ */ new Set([
   "jsonl-entries",
   "jsonl-subagent-entries",
@@ -57821,6 +57823,7 @@ var BridgeHost = class {
       dispose: () => {
         sub.dispose();
         this.webviews.delete(webview);
+        this.deliveryFailures?.delete(webview);
         this.invokeDiagnostics.detach(webview);
         this.resync.forget(webview);
         this.deferredReplies.forget(webview);
@@ -57837,6 +57840,7 @@ var BridgeHost = class {
   /** A tracked webview view's visibility changed; resync if this reveal has a
    *  recorded gap (see ResyncTracker.setVisible). */
   setWebviewVisible(webview, visible) {
+    this.deliveryFailures?.delete(webview);
     this.invokeDiagnostics.setHidden(webview, !visible);
     if (visible) void this.flushDeferredReplies(webview);
     if (this.resync.setVisible(webview, visible)) this.onResyncNeeded?.();
@@ -57903,6 +57907,7 @@ var BridgeHost = class {
       this.deferredReplies.forget(view);
     }
     this.webviews.clear();
+    this.deliveryFailures?.clear();
   }
   /** Public event fan-out — push a host→renderer event (e.g. editor-selection)
    *  to every attached webview, same shape the vendored `webContents.send` uses. */
@@ -57914,6 +57919,36 @@ var BridgeHost = class {
    *  of the conversation (the customize sections). Skipping the send avoids the
    *  per-panel structured-clone on the host thread; the webview side (role-gated
    *  useBridgeListeners) is the belt to this suspenders. */
+  // A refusal latches until successful delivery or a visibility transition. A failed
+  // resync must not recursively schedule another snapshot forever.
+  deliveryFailures;
+  resyncScheduled = false;
+  deliveryResult(view, resyncable, accepted) {
+    if (!this.webviews.has(view)) return;
+    const failed = this.deliveryFailures ??= /* @__PURE__ */ new Set();
+    if (accepted) {
+      failed.delete(view);
+      return;
+    }
+    if (!resyncable) {
+      transportLog.warn("[bridge] one-shot webview delivery refused");
+      return;
+    }
+    this.resync.markStale(view);
+    if (failed.has(view)) return;
+    failed.add(view);
+    if (this.resyncScheduled) return;
+    this.resyncScheduled = true;
+    queueMicrotask(() => {
+      this.resyncScheduled = false;
+      let needed = false;
+      for (const candidate of failed) {
+        if (this.webviews.has(candidate) && !this.resync.isHidden(candidate))
+          needed = this.resync.setVisible(candidate, true) || needed;
+      }
+      if (needed) this.onResyncNeeded?.();
+    });
+  }
   post(msg) {
     const channel = typeof msg.channel === "string" ? msg.channel : "";
     const heavy = HEAVY_SESSION_CHANNELS.has(channel);
@@ -57929,7 +57964,14 @@ var BridgeHost = class {
         if (resyncable) this.resync.markStale(wv);
         continue;
       }
-      void wv.postMessage(msg);
+      try {
+        void Promise.resolve(wv.postMessage(msg)).then(
+          (accepted) => this.deliveryResult(wv, resyncable, accepted),
+          () => this.deliveryResult(wv, resyncable, false)
+        );
+      } catch {
+        this.deliveryResult(wv, resyncable, false);
+      }
     }
   }
   async onMessage(msg, source) {

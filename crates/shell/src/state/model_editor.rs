@@ -6,6 +6,7 @@ use crate::state::editor_tab::EditorTab;
 
 #[derive(Default)]
 pub struct EditorState {
+    pub(crate) panels: super::editor_panels::Panels,
     /// RMB-меню файл-таба редактора.
     pub editor_tab_menu: Option<crate::ui::editor_tabs::EditorTabMenu>,
     /// Sticky-scroll кэш: (path, first_visible, липкие (idx, текст)).

@@ -50,7 +50,7 @@ export function buildInvokeTable(host: ExtHost, revive: (arg: unknown) => unknow
     provideWorkspaceSymbols: (query) => host.provideWorkspaceSymbols(s(query)),
     // ── webviews (B7) ──
     webviewMessage: (id, msg, owner) => { host.webviewMessage(s(id), msg, typeof owner === "string" ? owner : undefined) },
-    webviewViewState: (id, active, visible) => { host.webviewViewState(s(id), active as boolean, visible as boolean) },
+    webviewViewState: (id, active, visible, column) => { host.webviewViewState(s(id), active as boolean, visible as boolean, typeof column === "number" ? column : undefined) },
     webviewDisposed: (id) => { host.webviewDisposed(s(id)) },
     resolveWebviewView: (viewId, snapshot) => { host.resolveWebviewView(s(viewId), snapshot as { provider: string; state: unknown; hasState?: boolean } | undefined) },
     restoreWebviews: () => { host.restoreWebviews() },

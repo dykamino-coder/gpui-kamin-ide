@@ -12,6 +12,7 @@ use gpui::RenderImage;
 /// Готовый к отрисовке кадр (BGRA — как раз то, что ждёт `RenderImage`).
 pub(crate) struct Frame {
     pub(crate) image: Arc<RenderImage>,
+    pub(crate) presented: bool,
 }
 
 static FRAMES: LazyLock<Mutex<HashMap<String, Frame>>> =
@@ -25,7 +26,9 @@ pub(crate) fn forget_view(id: &str) {
     if let Ok(mut map) = FRAMES.lock()
         && let Some(frame) = map.remove(id)
     {
-        retire(frame.image);
+        if frame.presented {
+            retire(frame.image);
+        }
     }
 }
 
@@ -34,12 +37,9 @@ static RETIRED: LazyLock<Mutex<Vec<Arc<RenderImage>>>> = LazyLock::new(|| Mutex:
 /// Отложить выброс текстуры до ближайшего кадра.
 pub(crate) fn retire(image: Arc<RenderImage>) {
     if let Ok(mut q) = RETIRED.lock() {
-        // Больше пары десятков за кадр не накопится, но страховка дешевле
-        // разбирательства с распухшим атласом.
-        if q.len() < 256 {
-            q.push(image);
-        }
+        q.push(image);
     }
+    super::wake_pump();
 }
 
 /// Кадры, отложенные на ОДИН такт: их текстуру мог держать кадр, который
@@ -61,9 +61,17 @@ pub(crate) fn take_retired() -> Vec<Arc<RenderImage>> {
     std::mem::replace(&mut *cooling, fresh)
 }
 
+/// Очистка требует второго такта даже после закрытия последнего браузера.
+pub(crate) fn cleanup_pending() -> bool {
+    RETIRED.lock().is_ok_and(|q| !q.is_empty()) || COOLING.lock().is_ok_and(|q| !q.is_empty())
+}
+
 /// Последний software-кадр вью (поток отрисовки).
 pub(crate) fn get(id: &str) -> Option<Arc<RenderImage>> {
-    FRAMES.lock().ok()?.get(id).map(|f| f.image.clone())
+    FRAMES.lock().ok()?.get_mut(id).map(|f| {
+        f.presented = true;
+        f.image.clone()
+    })
 }
 
 /// Положить свежий кадр вью. Старый вытесняется и возвращается наружу, чтобы
@@ -71,8 +79,15 @@ pub(crate) fn get(id: &str) -> Option<Arc<RenderImage>> {
 pub(crate) fn put(id: &str, buffer: &[u8], width: i32, height: i32) -> Option<Arc<RenderImage>> {
     let frame = image_from_bgra(buffer, width, height)?;
     let mut map = FRAMES.lock().ok()?;
-    map.insert(id.to_string(), Frame { image: frame })
-        .map(|old| old.image)
+    map.insert(
+        id.to_string(),
+        Frame {
+            image: frame,
+            presented: false,
+        },
+    )
+    .filter(|old| old.presented)
+    .map(|old| old.image)
 }
 
 /// BGRA-буфер CEF → картинка gpui. `RenderImage` хранит именно BGRA, поэтому
@@ -89,3 +104,7 @@ fn image_from_bgra(buffer: &[u8], width: i32, height: i32) -> Option<Arc<RenderI
     let img = image::RgbaImage::from_raw(w, h, buffer[..expect].to_vec())?;
     Some(Arc::new(RenderImage::new([image::Frame::new(img)])))
 }
+
+#[cfg(test)]
+#[path = "frame_retirement_tests.rs"]
+mod tests;

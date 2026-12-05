@@ -7,7 +7,7 @@ const MAX_ATTEMPTS = 4
 interface Serializer {
   deserializeWebviewPanel: (panel: unknown, state: unknown) => void | Promise<void>
 }
-interface Registration { serializer: Serializer; extensionRoot: string | undefined }
+interface Registration { serializer: Serializer; extensionRoot: string | undefined; extensionId: string | undefined }
 interface Attempt { panel: unknown; finish: (success: boolean) => void }
 
 export class WebviewRestoration {
@@ -26,8 +26,8 @@ export class WebviewRestoration {
 
   entries(): PersistedPanel[] { return [...this.pending] }
 
-  register(viewType: string, serializer: Serializer, extensionRoot?: string): { dispose: () => void } {
-    const registration = { serializer, extensionRoot }
+  register(viewType: string, serializer: Serializer, extensionRoot?: string, extensionId?: string): { dispose: () => void } {
+    const registration = { serializer, extensionRoot, extensionId }
     this.serializers.set(viewType, registration)
     for (const entry of this.pending) if (entry.viewType === viewType) this.failures.delete(entry)
     for (const [entry, attempt] of this.running) {

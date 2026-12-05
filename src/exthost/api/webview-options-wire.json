@@ -1,0 +1,7 @@
+{
+  "id": "audit-options-wire",
+  "extensionId": "audit.extension",
+  "provider": "/audit/provider",
+  "project": null,
+  "localResourceRoots": ["/audit/resources"]
+}
