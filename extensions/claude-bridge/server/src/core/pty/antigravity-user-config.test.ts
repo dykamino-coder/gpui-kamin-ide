@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { parse } from 'yaml'
 import { antigravityDriver } from './antigravity-launch'
 import { configuredAntigravityAgentTool, prepareAntigravityUserConfiguration } from './antigravity-user-config'
 import { antigravityUserHooks } from '../hooks/antigravity-hooks'
@@ -75,6 +76,26 @@ describe('Antigravity user configuration capability', () => {
     )
     prepared.dispose()
   })
+
+  it.each(['tools:\n- Read', 'tools: [Read', 'disallowedTools: [Write'])(
+    'never widens agent tools when recovering %s',
+    (restriction) => {
+      const { write, session } = fixture()
+      session.registeredTools = [
+        { name: 'Write', description: 'must not be exposed', inputSchema: { type: 'object' } },
+      ] as never
+      write('alice/user/agents/reviewer.md', `---\ndescription: Review: staged changes\n${restriction}\n---\nReview`)
+      const prepared = prepareAntigravityUserConfiguration(session)
+      prepared.activate()
+      prepared.apply()
+      const published = fs.readFileSync(path.join(session.settingsDir, '.agents/agents/reviewer.md'), 'utf8')
+      const native = parse(published.split('---')[1]!)
+      expect(native.mcpServers.flatMap((server: { enabledTools: string[] }) => server.enabledTools)).toEqual(
+        restriction === 'tools:\n- Read' ? ['Read'] : [],
+      )
+      prepared.dispose()
+    },
+  )
 
   it.each([undefined, '*'])(
     'resolves inherited tools at publication while retaining accepted agent sources: %s',
