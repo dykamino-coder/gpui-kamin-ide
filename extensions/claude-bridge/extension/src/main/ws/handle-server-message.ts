@@ -54,9 +54,10 @@ export interface HandlerCtx {
    *  round-trip; cleared on compaction (the file changed). */
   setSegmentIndex: (index: { boundaries: { ts: string }[]; counts: number[] } | null) => void
   isIntentionallyDisconnected: () => boolean
-  /** Fatal protocol/lifecycle failure: close the socket and reattach rather
-   *  than inventing an authenticated state locally. */
+  /** Fatal lifecycle failure: drain the final authenticated hooks, then reattach. */
   terminateSessionWithError: (error: string) => void
+  /** Preserve the session identity until its final relayed hook and notice arrive. */
+  isAwaitingSessionEndHooks?: () => boolean
   rejectConfiguration: (error: string) => void
   /** Background (warm-pool) tab — live streaming has no render target. */
   isRendererMuted?: () => boolean
@@ -191,10 +192,9 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
 
     case 'session:exit':
       ctx.window.webContents.send('pty-exit', ctx.tabId, msg.code)
-      ctx.setState({ status: 'disconnected' })
-      // Break the ghost-resume blink BEFORE the reconnect: if this was a resume
-      // that authenticated then died fast, drop the dead conversationId so the
-      // next attempt starts fresh instead of re-resuming the same dead id.
+      if (!ctx.isAwaitingSessionEndHooks?.()) ctx.setState({ status: 'disconnected' })
+      // Record a fast exit before reconnect; repeated failed resumes are parked
+      // for the user rather than silently replacing their conversation.
       ctx.noteSessionExit()
       // Session ended — schedule reconnect so user can start a new session.
       if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect()
