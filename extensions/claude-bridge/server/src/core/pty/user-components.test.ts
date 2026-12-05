@@ -18,6 +18,7 @@ import { submitTextToSession } from './session-io'
 import { sendMcpCall, handleMcpResponse, handleMcpDenied, pendingMcpCalls } from './session-mcp-call'
 import { engineDescriptor } from '../engine/engines'
 import type { PtySession } from './types'
+import { COMPONENT_MAX_BYTES, COMPONENT_MAX_ENTRIES, COMPONENT_MAX_FILE_BYTES } from '../../shared/component-limits'
 
 function put(file: string, text: string) {
   const target = path.join(fixture.root, file)
@@ -170,7 +171,8 @@ it('a model-only skill is discoverable but cannot be explicitly invoked', () => 
   put('user/skills/demo/SKILL.md', '---\nuser-invocable: false\n---\nMODEL_ONLY')
   const active = session()
   expect(listComponentSkills(active).skills).toHaveLength(1)
-  expect(() => expandComponentCommand(active, '/demo')).toThrow(/user invocation disabled/)
+  // As in Claude, it is not a user command: the text is delivered as typed.
+  expect(expandComponentCommand(active, '/demo')).toBeUndefined()
 })
 
 it.each(['codex', 'antigravity'] as const)('%s discovers and reads the same synchronized skills', async (engine) => {
@@ -182,21 +184,6 @@ it.each(['codex', 'antigravity'] as const)('%s discovers and reads the same sync
   const promise = sendMcpCall(active, 'Read', { file_path: skills[0].file_path }, undefined, 'read-skill')
   handleMcpResponse('read-skill', { content: [{ type: 'text', text: 'allowed' }] })
   expect(((await promise) as any).content[0].text).toBe('SKILL_MARKER')
-})
-
-it('fails closed for symbolic links and oversized resources, isolating ambiguous names', () => {
-  put('outside.txt', 'OUTSIDE')
-  fs.mkdirSync(path.join(fixture.root, 'user/skills'), { recursive: true })
-  fs.mkdirSync(path.join(fixture.root, 'outside'))
-  fs.symlinkSync(path.join(fixture.root, 'outside'), path.join(fixture.root, 'user/skills/demo'), 'junction')
-  expect(() => listComponentSkills(session())).toThrow(/Symbolic/)
-  fs.rmSync(path.join(fixture.root, 'user/skills/demo'))
-  put('user/skills/demo/SKILL.md', 'x'.repeat(1024 * 1024 + 1))
-  expect(() => listComponentSkills(session())).toThrow(/byte limit/)
-  put('user/skills/demo/SKILL.md', '---\nname: duplicate\n---\nONE')
-  put('user/skills/other/SKILL.md', '---\nname: duplicate\n---\nTWO')
-  put('user/skills/valid/SKILL.md', 'VALID')
-  expect(listComponentSkills(session()).skills.map((skill) => skill.name)).toEqual(['valid'])
 })
 
 it('retains immutable, session-scoped resources and rejects foreign/traversal URIs', () => {
@@ -237,13 +224,6 @@ it('recovers malformed metadata per field and isolates invalid/ambiguous plugins
   expect(listComponentSkills(session()).skills.map((skill) => skill.name)).toEqual(['valid'])
 })
 
-it('rejects execution metadata without delivering slash text to the model', () => {
-  put('user/commands/audit.md', '---\nallowed-tools: Bash\n---\n!`danger`')
-  const active = session()
-  submitTextToSession(active, '/audit')
-  expect(active.agentInput!.submit).not.toHaveBeenCalled()
-})
-
 it('namespaces plugins and gives project commands precedence', () => {
   put('user/commands/audit.md', 'USER')
   put('project/commands/audit.md', 'PROJECT')
@@ -262,4 +242,108 @@ it('discovers only after the publishing client has acknowledged a fresh snapshot
   put('user/skills/new/SKILL.md', 'NEW')
   handleMcpResponse('refresh-catalog', { content: [] })
   expect(JSON.parse(((await pending) as any).content[0].text).skills.map((s: any) => s.name)).toEqual(['new'])
+})
+
+// Class (A2n/A3n): one broken component or resource is skipped with one diagnostic;
+// every other component of every source still lists, expands and is delivered.
+const BROKEN: Record<string, () => void> = {
+  'symbolic link': () => {
+    fs.mkdirSync(path.join(fixture.root, 'outside'), { recursive: true })
+    fs.writeFileSync(path.join(fixture.root, 'outside/SKILL.md'), 'OUTSIDE')
+    fs.mkdirSync(path.join(fixture.root, 'user/skills'), { recursive: true })
+    fs.symlinkSync(path.join(fixture.root, 'outside'), path.join(fixture.root, 'user/skills/bad'), 'junction')
+  },
+  'oversized entrypoint': () => put('user/skills/bad/SKILL.md', 'x'.repeat(COMPONENT_MAX_FILE_BYTES + 1)),
+  'binary entrypoint': () => put('user/skills/bad/SKILL.md', 'BAD\0'),
+  'too many files': () => {
+    put('user/skills/bad/SKILL.md', 'BAD')
+    for (let i = 0; i <= COMPONENT_MAX_ENTRIES; i++) put(`user/skills/bad/many/f${i}.txt`, 'x')
+  },
+  'too much text': () => {
+    put('user/skills/bad/SKILL.md', 'BAD')
+    const chunk = 'y'.repeat(COMPONENT_MAX_FILE_BYTES - 16)
+    for (let i = 0; i * chunk.length <= COMPONENT_MAX_BYTES; i++) put(`user/skills/bad/d${i}.txt`, chunk)
+  },
+  'broken provenance': () => put('user/.bridge-component-sources.json', '{broken'),
+}
+it.each(Object.keys(BROKEN))('%s skips only that component and delivers everything else', (broken) => {
+  put('user/commands/good.md', 'GOOD_COMMAND $ARGUMENTS')
+  put('project/skills/proj/SKILL.md', 'PROJECT_SKILL')
+  put('plugins/pkg/commands/plug.md', 'PLUGIN_COMMAND')
+  put('user/skills/valid/SKILL.md', 'VALID')
+  BROKEN[broken]!()
+  const active = session('codex')
+  const listed = listComponentSkills(active)
+  expect(listed.skills.map((skill) => skill.name).sort()).toEqual(['proj', 'valid'])
+  expect(listed.incomplete.length).toBeGreaterThanOrEqual(1)
+  for (const [command, marker] of <Array<[string, string]>>[
+    ['/good x', 'GOOD_COMMAND x'],
+    ['/proj', 'PROJECT_SKILL'],
+    ['/pkg:plug', 'PLUGIN_COMMAND'],
+    ['/valid', 'VALID'],
+  ])
+    expect(expandComponentCommand(active, command)).toContain(marker)
+  submitTextToSession(active, '/etc/hosts what is this?')
+  expect(vi.mocked(active.agentInput!.submit).mock.calls.at(-1)![0]).toBe('/etc/hosts what is this?')
+})
+
+it('a catalog that cannot be captured never refuses a message', () => {
+  put('user/commands/good.md', 'GOOD')
+  const active = session('codex')
+  vi.spyOn(fs, 'existsSync').mockImplementation(() => {
+    throw new Error('synthetic catalog failure')
+  })
+  submitTextToSession(active, '/good now')
+  expect(active.agentInput!.submit).toHaveBeenCalledWith('/good now', undefined, '/good now', expect.any(Function))
+  expect(listComponentSkills(active).skills).toEqual([])
+})
+
+// Class (A4n): hidden files, hidden folders and key material are never catalog resources.
+it('never exposes hidden files or key material as skill resources', () => {
+  put('user/skills/s/SKILL.md', 'S')
+  for (const file of ['.env', '.git/config', 'sub/.cache/x.md', 'id_rsa', 'cert.pem', 'ref.md', 'sub/ok.md'])
+    put(`user/skills/s/${file}`, 'DATA')
+  // A template SKILL.md inside a skill is that skill's resource, not another skill (B5n).
+  put('user/skills/s/templates/SKILL.md', 'TEMPLATE')
+  const skills = listComponentSkills(session('codex')).skills
+  expect(skills.map((skill) => skill.name)).toEqual(['s'])
+  expect(skills[0]!.resources.map((resource) => resource.name).sort()).toEqual(
+    ['SKILL.md', 'ref.md', 'sub/ok.md', 'templates/SKILL.md'].sort(),
+  )
+})
+
+// Class (A5n/A9): ordinary Claude settings and damaged headers never refuse a command;
+// the engine cannot enforce them, so the command runs with one note, and menu and executor agree.
+const SETTINGS = [
+  'allowed-tools: Bash(git:*)',
+  'model: opus',
+  'tools: Read',
+  'disallowed-tools: Write',
+  'hooks: {}',
+  'context: fork',
+  'agent: reviewer',
+  'paths: src/**',
+  'shell: bash',
+  'effort: high',
+  'description: value: broken',
+]
+describe.each(['codex', 'antigravity'] as const)('%s runs commands whatever their settings', (engine) => {
+  it.each(SETTINGS)('%s', (setting) => {
+    put('user/commands/audit.md', `---\n${setting}\n---\nAUDIT_BODY $ARGUMENTS`)
+    put('user/skills/review/SKILL.md', `---\n${setting}\n---\nREVIEW_BODY`)
+    const active = session(engine)
+    submitTextToSession(active, '/audit now')
+    const sent = vi.mocked(active.agentInput!.submit).mock.calls.at(-1)!
+    expect(sent[0]).toContain('AUDIT_BODY now')
+    expect(sent[2]).toBe('/audit now')
+    expect(listComponentSkills(active).skills.map((skill) => skill.name)).toEqual(['review'])
+    expect(expandComponentCommand(active, '/review')).toContain('REVIEW_BODY')
+  })
+  it('damaged header and executable substitution', () => {
+    put('user/commands/broken.md', '---\nnot yaml at all\nBROKEN_BODY')
+    put('user/commands/exec.md', 'EXEC_BODY !`danger`')
+    const active = session(engine)
+    expect(expandComponentCommand(active, '/broken')).toContain('BROKEN_BODY')
+    expect(expandComponentCommand(active, '/exec')).toMatch(/EXEC_BODY[\s\S]*not applied: executable substitution/)
+  })
 })
