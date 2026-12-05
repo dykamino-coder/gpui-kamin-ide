@@ -7,6 +7,18 @@ interface SendButtonProps {
   queueCount: number
   onClick: () => void
   disabled?: boolean
+  /** Replaces the default tooltip of the send mode while a turn is running. */
+  hint?: string
+}
+
+// While a turn runs, Enter queues the draft for the next turn; say so where the
+// user looks before pressing it, and name the clarification shortcut when the
+// engine accepts one (its own button may be squeezed out on a narrow panel).
+export function sendHint(busy: boolean, canSteer: boolean): string | undefined {
+  if (!busy) return undefined
+  return canSteer
+    ? 'Queue for the next turn (Enter) · Alt+M clarifies the current turn'
+    : 'Queue for the next turn (Enter)'
 }
 
 const CONFIG: Record<SendMode, { icon: string; tooltip: string; className: string }> = {
@@ -15,12 +27,12 @@ const CONFIG: Record<SendMode, { icon: string; tooltip: string; className: strin
   stop:  { icon: 'fas fa-stop',          tooltip: 'Stop (interrupt)',       className: 'send-btn send-btn-stop' },
 }
 
-export function SendButton({ mode, queueCount, onClick, disabled }: SendButtonProps): JSX.Element {
+export function SendButton({ mode, queueCount, onClick, disabled, hint }: SendButtonProps): JSX.Element {
   const cfg = CONFIG[mode]
   return (
     <button
       class={cfg.className}
-      data-tooltip={cfg.tooltip}
+      data-tooltip={mode === 'send' && hint ? hint : cfg.tooltip}
       type="button"
       aria-label={mode === 'stop' ? 'Stop' : 'Send'}
       disabled={disabled}
