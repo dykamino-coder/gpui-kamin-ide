@@ -25,6 +25,8 @@ export type CreateWebviewOptions = WebviewPanelOptions & WebviewOptions
  *  reach the extension-facing emitters. */
 export interface PanelControls {
   owner?: string
+  /** Logical document currently published by this mounted provider/panel. */
+  document?: () => string
   receiveMessage: (msg: unknown) => void
   setViewState: (active: boolean, visible: boolean, column?: number) => void
   fireDispose: () => void

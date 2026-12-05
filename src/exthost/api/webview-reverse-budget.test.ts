@@ -19,7 +19,7 @@ it("terminates the document FIFO after bounded refusal and explicitly reports th
     failure?.finish(true)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(page.requests).toHaveLength(9)
-    expect(() => page.api.postMessage("later")).toThrow(/transport failed/)
+    expect(() => { page.api.postMessage("later") }).toThrow(/transport failed/)
   } finally { vi.useRealTimers() }
 })
 
@@ -33,7 +33,7 @@ it("bounds a hung POST as well as explicit refusals, without delivering a differ
     expect(messages.filter(m => m.__kaminWebview)).toHaveLength(8)
     expect(messages.filter(m => m.__kaminWebview).every(m => m.transportSequence === 1)).toBe(true)
     expect(messages.some(m => m.__kaminTransportFailed === true)).toBe(true)
-    expect(() => page.api.postMessage("later")).toThrow(/transport failed/)
+    expect(() => { page.api.postMessage("later") }).toThrow(/transport failed/)
   } finally { vi.useRealTimers() }
 })
 
@@ -51,7 +51,7 @@ it("expires a hung response body, ignores its late success, and blocks listeners
     page.deliver([{ owner: "owner", document: "document", sequence: 1, msg: "must not execute" }])
     expect(page.requests).toHaveLength(count)
     expect(page.delivered).toEqual([])
-    expect(() => page.api.postMessage("late")).toThrow(/transport failed/)
+    expect(() => { page.api.postMessage("late") }).toThrow(/transport failed/)
   } finally { vi.useRealTimers() }
 })
 
@@ -69,5 +69,22 @@ it("polls an accepted RPC without consuming its fault budget or overtaking it", 
     page.requests[12]?.finish(true)
     await vi.advanceTimersByTimeAsync(30_000)
     expect(page.requests).toHaveLength(13)
+  } finally { vi.useRealTimers() }
+})
+
+it("waits for shared capacity for longer than a delivery deadline without failing the document", async () => {
+  vi.useFakeTimers()
+  try {
+    const page = fixture()
+    page.api.postMessage("waiting for capacity")
+    for (let i = 0; i < 260; i++) {
+      page.requests[i]?.respond("busy")
+      await vi.advanceTimersByTimeAsync(250)
+    }
+    expect(page.requests).toHaveLength(261)
+    expect(page.requests.every(r => (JSON.parse(r.body) as Record<string, unknown>).transportSequence === 1)).toBe(true)
+    page.requests[260]?.respond("pending")
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(page.requests.some(r => (JSON.parse(r.body) as Record<string, unknown>).__kaminTransportFailed)).toBe(true)
   } finally { vi.useRealTimers() }
 })

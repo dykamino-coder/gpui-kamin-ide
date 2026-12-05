@@ -22,6 +22,7 @@ const MAX_FRAME_POSTS = 8
 const MAX_FRAME_BYTES = 12_288
 const MAX_PENDING_POSTS = 512
 const ACK_DEADLINE_MS = 10_000
+const CONTROL_RETRY_MS = 250
 const MAX_CONTROL_BYTES = 33_554_432
 const MAX_PUBLICATION_BYTES = 134_217_728
 const MAX_OWNER_PUBLICATION_BYTES = 67_108_864
@@ -116,8 +117,10 @@ export class WebviewPostQueue {
   }
 
   private schedule(): void {
-    const readyControl = [...this.barriers].some(([owner, controls]) =>
-      !this.blocked.has(owner) && ![...this.pending].some(post => post.owner === owner && post.sequence <= controls[0]!.after))
+    const readyControl = [...this.barriers].some(([owner, controls]) => {
+      const first = controls[0]
+      return first && !this.blocked.has(owner) && ![...this.pending].some(post => post.owner === owner && post.sequence <= first.after)
+    })
     if (this.flushTimer || (!readyControl && ![...this.pending].some(post => this.eligible(post)))) return
     this.flushTimer = setImmediate(() => {
       this.flushTimer = null
@@ -209,7 +212,7 @@ export class WebviewPostQueue {
       this.blocked.clear()
       for (const owner of owners) this.release(owner)
       this.schedule()
-    }, 250)
+    }, CONTROL_RETRY_MS)
     this.retryTimer.unref()
   }
 

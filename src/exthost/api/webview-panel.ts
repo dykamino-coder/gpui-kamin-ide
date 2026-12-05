@@ -119,6 +119,7 @@ export function createEditorPanel(host: PanelHost, id: string, owner: string, vi
   if (ownerExtId !== undefined) host.panelOwner.set(id, ownerExtId)
   host.panels.set(id, {
     owner,
+    document: () => `${owner}:${state.revision}`,
     receiveMessage: (msg) => { recv.fire(msg) },
     hostDispose: () => {
       if (state.disposed) return

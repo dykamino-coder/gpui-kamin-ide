@@ -4,7 +4,7 @@ import { Webviews } from "./webview.js"
 
 it("waits for the saved owner when another extension registers the same type", () => {
   const saved = { extensionId: "owner.A", viewType: "preview", title: "A", state: { secret: "A" } }
-  const store = { load: () => [saved], save: vi.fn() }
+  const store = { load: () => [saved], save: vi.fn<(entries: unknown[], root?: string | null) => void>() }
   const host = new Webviews(vi.fn(), undefined, store)
   const a = vi.fn(), b = vi.fn()
   host.registerSerializer("preview", { deserializeWebviewPanel: b }, "/B", "owner.B")

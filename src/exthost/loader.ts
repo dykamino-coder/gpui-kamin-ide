@@ -19,12 +19,11 @@ import type { ExtensionFacade } from "./api/types.js"
 import { createKaminideApi, type KaminideApi } from "./api-kaminide.js"
 import { createVscodeApi } from "./api.js"
 import type { VscodeApi } from "./api.js"
-import { ExtensionModuleContext } from "./module-context.js"
 import { installationIdentity } from "./installation-identity.js"
 import {
   makeContext, makeFacade, facadeSetActive, facadeSetExports,
 } from "./loader-context.js"
-import { applyStaticContributions, applyCommandTitles } from "./loader-contributes.js"
+import { applyStaticContributions, applyCommandTitles, contributedWebviewIds } from "./loader-contributes.js"
 import {
   discoverExtensions, coerceManifestString, resolveExtensionMain, parseConfigDefaults,
   buildDescriptor, normalizeActivationEvents, findOwningExtension, parseExtensionDependencies, manifestId,
@@ -32,6 +31,7 @@ import {
 import { installVscodeRequireHook } from "./loader-hook.js"
 import { installFromDir, uninstallSideloaded, type KnownEntry, type SideloadOps } from "./loader-install.js"
 import type { LoaderOptions } from "./loader-options.js"
+import { ExtensionModuleContext } from "./module-context.js"
 
 interface ExtModule {
   activate?: (ctx: unknown) => unknown
@@ -307,14 +307,7 @@ export class ExtensionLoader {
     return out
   }
 
-  contributedWebviews(id: string): string[] {
-    const contributes = this.known.get(id)?.manifest.contributes as { views?: unknown } | undefined
-    const views = contributes?.views
-    if (!views || typeof views !== "object") return []
-    return Object.values(views).flatMap(entries => Array.isArray(entries)
-      ? entries.filter((view: unknown): view is { type: string; id: string } => !!view && typeof view === "object"
-        && "type" in view && view.type === "webview" && "id" in view && typeof view.id === "string").map(view => view.id) : [])
-  }
+  contributedWebviews(id: string): string[] { return contributedWebviewIds(this.known.get(id)?.manifest) }
 
   /** Public-shape Extension list — what `vscode.extensions.all` returns. */
   listFacades(): readonly ExtensionFacade[] {

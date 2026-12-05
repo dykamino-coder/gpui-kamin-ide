@@ -25,49 +25,50 @@ export class ModuleGeneration {
     const object = value as object
     const prior = this.wrapped.get(object)
     if (prior) return prior as T
-    const generation = this
     const unwrap = (v: unknown): unknown => v && (typeof v === "object" || typeof v === "function")
-      ? generation.originals.get(v as object) ?? v : v
+      ? this.originals.get(v) ?? v : v
     const result = (v: unknown): unknown => {
       if (v && typeof (v as { then?: unknown }).then === "function") return Promise.resolve(v).then(next => {
-        if (!generation.live) {
-          generation.own(next)
-          generation.disposeResources()
-          generation.assertLive()
+        if (!this.live) {
+          this.own(next)
+          this.disposeResources()
+          this.assertLive()
         }
-        return generation.api(generation.own(next))
+        return this.api(this.own(next))
       })
-      return generation.api(generation.own(v))
+      return this.api(this.own(v))
     }
     // A neutral target avoids Proxy invariants on frozen API members and class
     // prototypes. The real object's receiver is preserved for private fields.
-    const target = typeof value === "function" ? function () {}.bind(undefined)
+    const target = typeof value === "function" ? function () { /* neutral callable target */ }.bind(undefined)
       : Array.isArray(value) ? [] : {}
     const proxy = new Proxy(target, {
-      get(_target, key) {
-        generation.assertLive()
-        return generation.api(Reflect.get(object, key, object))
+      get: (_target, key) => {
+        this.assertLive()
+        const member: unknown = Reflect.get(object, key, object)
+        return this.api(member)
       },
-      set(_target, key, next) {
-        generation.assertLive()
+      set: (_target, key, next) => {
+        this.assertLive()
         return Reflect.set(object, key, unwrap(next), object)
       },
-      has(_target, key) { generation.assertLive(); return Reflect.has(object, key) },
-      ownKeys() { generation.assertLive(); return Reflect.ownKeys(object) },
-      getOwnPropertyDescriptor(_target, key) {
-        generation.assertLive()
+      has: (_target, key) => { this.assertLive(); return Reflect.has(object, key) },
+      ownKeys: () => { this.assertLive(); return Reflect.ownKeys(object) },
+      getOwnPropertyDescriptor: (_target, key) => {
+        this.assertLive()
         if (Array.isArray(value) && key === "length") return Reflect.getOwnPropertyDescriptor(target, key)
         const descriptor = Reflect.getOwnPropertyDescriptor(object, key)
+        const member: unknown = Reflect.get(object, key, object)
         return descriptor && { configurable: true, enumerable: descriptor.enumerable ?? false,
-          writable: true, value: generation.api(Reflect.get(object, key, object)) }
+          writable: true, value: this.api(member) }
       },
-      getPrototypeOf() { generation.assertLive(); return Reflect.getPrototypeOf(object) },
-      apply(_target, receiver, args) {
-        generation.assertLive()
+      getPrototypeOf: () => { this.assertLive(); return Reflect.getPrototypeOf(object) },
+      apply: (_target, receiver, args) => {
+        this.assertLive()
         return result(Reflect.apply(object as (...a: unknown[]) => unknown, unwrap(receiver), args.map(unwrap)))
       },
-      construct(_target, args) {
-        generation.assertLive()
+      construct: (_target, args) => {
+        this.assertLive()
         return result(Reflect.construct(object as new (...a: unknown[]) => object, args.map(unwrap))) as object
       },
     })

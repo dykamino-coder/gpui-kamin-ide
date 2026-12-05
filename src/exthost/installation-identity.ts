@@ -3,6 +3,9 @@ import { createHash } from "node:crypto"
 import { closeSync, fstatSync, lstatSync, openSync, readdirSync, readSync } from "node:fs"
 import { join } from "node:path"
 
+const U64_BYTES = 8
+const HASH_CHUNK_BYTES = 65_536
+
 export function installationIdentity(root: string): string | undefined {
   try {
     if (lstatSync(root).isSymbolicLink()) throw new Error("installation root is a symlink")
@@ -20,8 +23,8 @@ export function installationIdentity(root: string): string | undefined {
     visit("")
     paths.sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
     const hash = createHash("sha256")
-    const integer = (n: number): void => { const bytes = Buffer.alloc(8); bytes.writeBigUInt64LE(BigInt(n)); hash.update(bytes) }
-    const buffer = Buffer.alloc(64 * 1024)
+    const integer = (n: number): void => { const bytes = Buffer.alloc(U64_BYTES); bytes.writeBigUInt64LE(BigInt(n)); hash.update(bytes) }
+    const buffer = Buffer.alloc(HASH_CHUNK_BYTES)
     for (const path of paths) {
       const name = Buffer.from(path)
       integer(name.length); hash.update(name)

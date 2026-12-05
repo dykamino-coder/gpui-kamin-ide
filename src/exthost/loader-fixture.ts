@@ -11,7 +11,7 @@ import { TreeViews } from "./api/tree-views.js"
 import { Webviews } from "./api/webview.js"
 import type { EnvHost, SessionsHost, StorageHost, WorkspaceHost } from "./host-services.js"
 import { ExtensionLoader } from "./loader.js"
-import { Registry } from "./registry.js"
+import type { Registry } from "./registry.js"
 
 // Relative to THIS file (src/exthost/) → repo's builtin-extensions/, so the
 // test doesn't depend on the vitest working directory.
@@ -93,7 +93,8 @@ function stubSessionsHost(): SessionsHost {
   }
 }
 
-export function makeLoader(registry: Registry, webviews = new Webviews(() => { /* no-op */ })): ExtensionLoader {
+export function makeLoader(registry: Registry, webviews = new Webviews(() => { /* no-op */ }),
+  showInputBox: () => Promise<string | undefined> = () => Promise.resolve(undefined)): ExtensionLoader {
   return new ExtensionLoader({
     builtinDir,
     // No sideloaded extensions in the unit harness — a non-existent dir scans empty.
@@ -101,7 +102,7 @@ export function makeLoader(registry: Registry, webviews = new Webviews(() => { /
     registry,
     emitNotification: () => { /* no-op */ },
     showMessage: () => Promise.resolve(undefined),
-    showInputBox: () => Promise.resolve(undefined),
+    showInputBox,
     showQuickPick: () => Promise.resolve(null),
     showOpenDialog: () => Promise.resolve(null),
     showSaveDialog: () => Promise.resolve(null),

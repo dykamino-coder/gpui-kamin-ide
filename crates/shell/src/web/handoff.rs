@@ -51,20 +51,8 @@ pub(super) fn before(id: &str, done: impl FnOnce() + Send + 'static) {
 }
 
 pub(super) fn accept(id: &str, owner: &str, incarnation: u64, message: &serde_json::Value) -> bool {
-    let completed = {
-        let mut pending = PENDING.lock().unwrap();
-        let Some(p) = pending.get(id) else {
-            return false;
-        };
-        if p.owner != owner
-            || p.incarnation != incarnation
-            || message["token"].as_u64() != Some(p.token)
-            || message["document"].as_u64() != Some(p.document)
-            || !crate::host::webview_state::receive_owned(owner, message)
-        {
-            return false;
-        }
-        pending.remove(id).unwrap()
+    let Some(completed) = take_completed(id, owner, incarnation, message) else {
+        return false;
     };
     let id = id.to_string();
     super::input::run_on_cef(move || {
@@ -73,6 +61,27 @@ pub(super) fn accept(id: &str, owner: &str, incarnation: u64, message: &serde_js
         }
     });
     true
+}
+
+fn take_completed(
+    id: &str,
+    owner: &str,
+    incarnation: u64,
+    message: &serde_json::Value,
+) -> Option<Pending> {
+    Some({
+        let mut pending = PENDING.lock().unwrap();
+        let p = pending.get(id)?;
+        if p.owner != owner
+            || p.incarnation != incarnation
+            || message["token"].as_u64() != Some(p.token)
+            || message["document"].as_u64() != Some(p.document)
+            || !crate::host::webview_state::receive_owned(owner, message)
+        {
+            return None;
+        }
+        pending.remove(id).unwrap()
+    })
 }
 
 pub(super) fn watchdog() {
@@ -101,3 +110,7 @@ pub(super) fn watchdog() {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "handoff_tests.rs"]
+mod tests;

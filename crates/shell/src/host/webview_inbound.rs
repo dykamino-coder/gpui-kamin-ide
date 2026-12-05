@@ -29,6 +29,13 @@ struct Queue {
 }
 static QUEUE: LazyLock<Mutex<Queue>> = LazyLock::new(Default::default);
 
+#[path = "webview_inbound_worker.rs"]
+mod worker;
+pub(super) use worker::tick;
+#[cfg(test)]
+#[path = "webview_inbound_tests.rs"]
+mod tests;
+
 pub(crate) fn forget(owner: &str) {
     let mut queue = QUEUE.lock().unwrap();
     queue.entries.retain(|(key, _), _| key != owner);
@@ -48,81 +55,6 @@ fn start_worker() {
                 }
             });
         });
-    }
-}
-
-fn progress(address: &Address, job: &mut Job) -> Option<&'static str> {
-    if !super::webview_owner::active(&address.0)
-        || !super::webview_state::accepts_document(&address.0, address.1)
-    {
-        return Some("cancelled");
-    }
-    // A terminal notice is retained (one per document) until a host connection accepts it.
-    if !job.notice && job.started.elapsed() >= Duration::from_secs(25) {
-        return Some("rejected");
-    }
-    if let Some(request) = &job.request {
-        if let Some(result) = request.poll() {
-            job.request = None;
-            if result.is_ok_and(|value| value == true) {
-                return Some("ok");
-            }
-            if !job.notice {
-                return Some("rejected");
-            }
-        }
-        return None;
-    }
-    if let Some((generation, client)) = crate::host_link::current_link() {
-        // A failed notice is retried on reconnect, never in a hot loop on one connection.
-        if job.link == Some(generation) {
-            return None;
-        }
-        job.link = Some(generation);
-        let msg = job.value.get("msg").cloned().unwrap_or(Value::Null);
-        crate::ui::chat_webview::inbound_activity(&address.0, &job.id, &msg);
-        job.request = Some(client.request_pending(
-            "kamin:webview:inbound",
-            vec![json!(job.id), msg, json!(address.0)],
-        ));
-    }
-    None
-}
-
-pub(super) fn tick() {
-    let jobs: Vec<_> = QUEUE
-        .lock()
-        .unwrap()
-        .entries
-        .iter_mut()
-        .filter_map(|(key, entry)| {
-            entry
-                .job
-                .take()
-                .map(|job| (key.clone(), entry.sequence, job))
-        })
-        .collect();
-    for (address, sequence, mut job) in jobs {
-        let result = progress(&address, &mut job);
-        let mut queue = QUEUE.lock().unwrap();
-        if let Some(entry) = queue.entries.get_mut(&address)
-            && entry.sequence == sequence
-            && entry.notice == job.notice
-            && entry.result == "pending"
-        {
-            if let Some(result) = result {
-                entry.result = result;
-                entry.bytes = 0;
-                if result != "ok" {
-                    crate::web::startup_log(format!(
-                        "[wv:reverse-{result}] view={:?} document={} sequence={sequence}",
-                        job.id, address.1
-                    ));
-                }
-            } else {
-                entry.job = Some(job);
-            }
-        }
     }
 }
 

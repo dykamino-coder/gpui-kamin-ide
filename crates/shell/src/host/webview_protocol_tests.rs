@@ -4,14 +4,17 @@ use serde_json::{Value, json};
 use std::sync::{Arc, mpsc};
 use tungstenite::Message;
 
-struct Receiver {
-    client: Arc<WsClient>,
+pub(super) struct Receiver {
+    pub(super) client: Arc<WsClient>,
     previous: Option<crate::host_link::Link>,
     received: mpsc::Receiver<(String, Vec<Value>)>,
     server: Option<std::thread::JoinHandle<()>>,
 }
 impl Receiver {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
+        Self::with_reply(u64::MAX, true)
+    }
+    pub(super) fn with_reply(generation: u64, accepted: bool) -> Self {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let (send, received) = mpsc::channel();
@@ -23,12 +26,17 @@ impl Receiver {
                 else {
                     continue;
                 };
+                let unanswered = method == "kamin:webview:inbound"
+                    && params.get(1).is_some_and(|msg| msg == "never replies");
                 send.send((method, params)).unwrap();
+                if unanswered {
+                    continue;
+                }
                 ws.send(Message::text(
                     serde_json::to_string(&RpcFrame::Res {
                         id,
                         ok: true,
-                        value: Some(Value::Bool(true)),
+                        value: Some(Value::Bool(accepted)),
                         error: None,
                     })
                     .unwrap(),
@@ -49,7 +57,7 @@ impl Receiver {
         let previous = crate::host_link::client_slot()
             .lock()
             .unwrap()
-            .replace((u64::MAX, client.clone()));
+            .replace((generation, client.clone()));
         Self {
             client,
             previous,
@@ -57,7 +65,7 @@ impl Receiver {
             server: Some(server),
         }
     }
-    fn next(&self, wanted: &str) -> Vec<Value> {
+    pub(super) fn next(&self, wanted: &str) -> Vec<Value> {
         loop {
             // A deadline detects a broken route; success is synchronized by the actual RPC.
             let (method, params) = self

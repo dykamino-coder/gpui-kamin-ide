@@ -195,6 +195,7 @@ export class Webviews {
       show: (): void => { if (isCurrent()) broadcast("kamin:webviewView:reveal", { id: viewId, owner: stateKey }) },
     }
     this.panels.set(stateKey, {
+      document: () => `${identity.generation}:${state.revision}`,
       receiveMessage: (msg) => { recv.fire(msg) },
       setViewState: (_active, visible) => {
         this.mountedViews.set(viewId, visible)
@@ -237,6 +238,13 @@ export class Webviews {
     if (msg && typeof msg === "object" && "__kaminTransportFailed" in msg && msg.__kaminTransportFailed === true) {
       const failure = msg as { document?: unknown }
       if (!owner || typeof failure.document !== "string") return false
+      // Failure is a document-scoped control, never an early user message.
+      // Validate before mutating the queue: a late old notice must neither
+      // fail the replacement nor clear its already terminal failure marker.
+      const editor = this.panels.get(id)
+      const current = editor?.owner === owner ? editor :
+        this.activeViews.get(id) === owner ? this.panels.get(owner) : undefined
+      if (!current || current.document?.() !== failure.document) return false
       if (!this.posts.failDocument(owner, failure.document)) return true
     }
     return deliverOwnedMessage(this.messageOwner(), id, msg, owner)

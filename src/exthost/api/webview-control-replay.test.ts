@@ -25,7 +25,8 @@ it.each(["false", "throw"])("replays a setter after delayed %s without changing 
   const frame = bc.mock.calls.find(([channel]) => channel === "kamin:webview:post")?.[1] as {
     batch: { targets: Record<string, { owner: string; document: string; sequence: number }> }[]
   }
-  const target = frame.batch[0]!.targets["webview-1"]!
+  const target = frame.batch[0]?.targets["webview-1"]
+  if (!target) throw new Error("post target missing")
   online = false
   views.deliverMessage("webview-1", { __kaminAck: true, ...target, accepted: true }, target.owner)
   expect(await pending).toBe(true)

@@ -30,6 +30,9 @@
         clearTimeout(item.deadline);out.shift();outBytes-=item.bytes;send();return;
       }
       if(status==='cancelled'){fail(item,'document cancelled');return}
+      // Capacity belongs to the shared receiver, not to this document's fault budget.
+      // Native does not return busy after accepting this serial.
+      if(status==='busy'){clearTimeout(item.deadline);item.deadline=null}
       if(status!=='pending'&&status!=='busy'&&++item.attempts>=8){fail(item,'delivery refused');return}
       setTimeout(send,250);
     }

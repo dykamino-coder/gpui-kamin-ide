@@ -1,14 +1,15 @@
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { Webviews } from "./api/webview.js"
-import { makeLoader } from "./loader-fixture.js"
-import { Registry } from "./registry.js"
 import { installationIdentity } from "./installation-identity.js"
+import { makeLoader } from "./loader-fixture.js"
+import type { LoadedExtension } from "./loader.js"
+import { Registry } from "./registry.js"
 
 const roots: string[] = []
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
+afterEach(() => { vi.useRealTimers(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
 
 function installation(name: string, esm: boolean, revision = 1): string {
   const root = mkdtempSync(join(tmpdir(), "kamin-generation-"))
@@ -39,18 +40,21 @@ describe("installation graph ownership through the real loader", () => {
     try {
       expect((await loader.installFromDir(source)).activationError).toBeUndefined()
       webviews.resolveView("cached.view")
-      const first = pages().at(-1)!.value
+      const first = pages().at(-1)?.value
+      if (!first) throw new Error("first HTML publication missing")
       expect(first.installation).toBe(installationIdentity(first.provider as string))
       expect(first.html).toContain("cached-1")
       await loader.setExtensionEnabled("audit.cached", false)
       writeFileSync(join(source, "node_modules", "shared-library", "index.js"), "const v=require('vscode');exports.open=()=>v.window.createWebviewPanel('preview','cached-2',1,{})")
       expect((await loader.installFromDir(source)).activationError).toBeUndefined()
       webviews.resolveView("cached.view")
-      const second = pages().at(-1)!.value
+      const second = pages().at(-1)?.value
+      if (!second) throw new Error("replacement HTML publication missing")
       expect(second.html).toContain("cached-2")
       expect(second.installation).toBe(installationIdentity(second.provider as string))
       expect(second.installation).not.toBe(first.installation)
-      const identity = publications.filter(p => p.channel === "kamin:webviewView:identity").at(-1)!.value
+      const identity = publications.filter(p => p.channel === "kamin:webviewView:identity").at(-1)?.value
+      if (!identity) throw new Error("identity publication missing")
       expect(identity.installation).toBe(second.installation)
     } finally { loader.unloadAll(); webviews.dispose() }
   })
@@ -100,6 +104,68 @@ describe("installation graph ownership through the real loader", () => {
       expect(result.active).toBe(false)
       expect(result.activationError).toContain("activation rejected")
       expect(registry.hasCommand("failure.leak")).toBe(false)
+    } finally { loader.unloadAll() }
+  })
+
+  it("revokes a timed-out activation and callbacks retained across its await", async () => {
+    vi.useFakeTimers()
+    const registry = new Registry()
+    let entered!: () => void
+    const waiting = new Promise<void>(resolve => { entered = resolve })
+    let resume!: (value: string) => void
+    const input = new Promise<string>(resolve => { resume = resolve })
+    const loader = makeLoader(registry, undefined, () => { entered(); return input })
+    const root = installation("timeout", false)
+    writeFileSync(join(root, "main.cjs"), `const v=require('vscode');exports.activate=async()=>{
+      v.commands.registerCommand('timeout.early',()=>v.window.createWebviewPanel('late','late',1,{}));
+      await v.window.showInputBox();v.commands.registerCommand('timeout.late',()=>1)
+    }`)
+    try {
+      const installing = loader.installFromDir(root)
+      await waiting
+      const commands = (registry as unknown as { commands: Map<string, { handler: () => unknown }> }).commands
+      const retained = commands.get("timeout.early")?.handler
+      if (!retained) throw new Error("early command missing")
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect((await installing).activationError).toContain("timed out")
+      expect(registry.hasCommand("timeout.early")).toBe(false)
+      expect(() => retained()).toThrow(/unloaded/)
+      resume("continue")
+      // Drains the actual activation continuation rather than waiting wall-clock time.
+      await vi.runAllTimersAsync()
+      expect(registry.hasCommand("timeout.late")).toBe(false)
+    } finally { loader.unloadAll() }
+  })
+
+  it("releases every graph root on repeated large ESM replacements while its neighbor stays live", async () => {
+    const registry = new Registry()
+    const loader = makeLoader(registry)
+    const a = installation("large", true)
+    const b = installation("neighbor", true)
+    const entries = (loader as unknown as { loaded: Map<string, LoadedExtension> }).loaded
+    const imports: string[] = []
+    for (let index = 0; index < 64; index++) {
+      writeFileSync(join(a, `part${index}.mjs`), `export default '${"x".repeat(16_384)}'`)
+      imports.push(`import p${index} from './part${index}.mjs'`)
+    }
+    writeFileSync(join(a, "main.mjs"), `${imports.join(";")};import v from 'vscode';
+      export function activate(){setInterval(()=>{},100000);v.commands.registerCommand('large.bytes',()=>${imports.map((_, i) => `p${i}.length`).join("+")})}`)
+    try {
+      expect((await loader.installFromDir(b)).activationError).toBeUndefined()
+      for (let revision = 0; revision < 8; revision++) {
+        expect((await loader.installFromDir(a)).activationError).toBeUndefined()
+        expect(await registry.executeCommand("large.bytes")).toBe(64 * 16_384)
+        const context = entries.get("audit.large")?.context as unknown as {
+          context: unknown; modules: Map<unknown, unknown>; intervals: Set<unknown>;
+          esm: { modules: Map<unknown, unknown>; linking: Map<unknown, unknown>; evaluating: Map<unknown, unknown> }
+        }
+        expect(context.esm.modules.size).toBeGreaterThanOrEqual(65)
+        await loader.setExtensionEnabled("audit.large", false)
+        expect(context.context).toBeUndefined()
+        for (const roots of [context.modules, context.intervals, context.esm.modules, context.esm.linking, context.esm.evaluating]) expect(roots.size).toBe(0)
+        expect(entries.has("audit.large")).toBe(false)
+        expect(await registry.executeCommand("neighbor.open")).toHaveProperty("title", "neighbor-1")
+      }
     } finally { loader.unloadAll() }
   })
 })

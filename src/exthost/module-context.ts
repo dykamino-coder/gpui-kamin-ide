@@ -2,13 +2,14 @@
 // own extension source modules; dropping this object releases the whole graph.
 import { readFileSync } from "node:fs"
 import { createRequire, isBuiltin } from "node:module"
+import type * as NodeModule from "node:module"
 import { dirname, extname } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { createContext, Script, type Context } from "node:vm"
-import { ModuleGeneration } from "./module-generation.js"
 import { EsmGraph } from "./module-context-esm.js"
+import { ModuleGeneration } from "./module-generation.js"
 
-interface CommonModule { exports: unknown; filename: string; loaded: boolean; require?: NodeRequire }
+interface CommonModule { exports: unknown; filename: string; loaded: boolean; require?: NodeJS.Require }
 
 export class ExtensionModuleContext {
   readonly generation = new ModuleGeneration()
@@ -60,10 +61,12 @@ export class ExtensionModuleContext {
     if (specifier === "kaminide") return { filename: specifier, value: this.generation.api(this.kaminide), external: true }
     const require = createRequire(parent)
     if (specifier === "module" || specifier === "node:module") {
-      const builtin = require(specifier) as typeof import("node:module")
-      return { filename: specifier, external: true, value: {
-        ...builtin, createRequire: (path: string | URL) => this.makeRequire(path instanceof URL ? fileURLToPath(path) : path),
-      } }
+      const builtin = require(specifier) as typeof NodeModule
+      return { filename: specifier, external: true, value: new Proxy(builtin, {
+        get: (target, key, receiver): unknown => key === "createRequire"
+          ? (path: string | URL) => this.makeRequire(path instanceof URL ? fileURLToPath(path) : path)
+          : Reflect.get(target, key, receiver),
+      }) }
     }
     if (isBuiltin(specifier)) return { filename: specifier, value: require(specifier), external: true }
     const filename = specifier.startsWith("file:") ? fileURLToPath(specifier) : require.resolve(specifier)
@@ -87,7 +90,7 @@ export class ExtensionModuleContext {
         module.require = require
         const script = new Script(`(function(exports,require,module,__filename,__dirname){${source}\n})`, {
           filename,
-          importModuleDynamically: async specifier => this.esm.import(specifier, filename),
+          importModuleDynamically: async specifier => await this.esm.import(specifier, filename),
         })
         const fn = script.runInContext(this.currentContext()) as (...args: unknown[]) => void
         fn.call(module.exports, module.exports, require, module, filename, dirname(filename))
@@ -97,12 +100,14 @@ export class ExtensionModuleContext {
     } catch (error) { this.modules.delete(filename); throw error }
   }
 
-  private makeRequire(filename: string): NodeRequire {
+  private makeRequire(filename: string): NodeJS.Require {
     const native = createRequire(filename)
     return Object.assign((id: string) => this.require(id, filename), {
-      resolve: Object.assign((id: string) => this.resolve(id, filename).filename, { paths: native.resolve.paths }),
+      resolve: Object.assign((id: string) => this.resolve(id, filename).filename, { paths: (id: string) => native.resolve.paths(id) }),
+      // Preserve CommonJS compatibility for packages inspecting require.extensions.
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
       cache: Object.fromEntries(this.modules), extensions: native.extensions, main: undefined,
-    }) as unknown as NodeRequire
+    }) as unknown as NodeJS.Require
   }
 
   async load(filename: string, esm: boolean): Promise<unknown> {
