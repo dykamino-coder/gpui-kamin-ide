@@ -47237,7 +47237,7 @@ function handleServerMessage(msg, ctx) {
       }
       if (msg.fatal === false)
         ctx.window.webContents.send("session-restarted", ctx.tabId, { inPlace: true, engineNotice: msg.error });
-      else ctx.terminateSessionWithError(msg.error);
+      else ctx.terminateSessionWithError(msg.error, msg.awaitClosed === true);
       break;
     case "mcp:call":
       ctx.handleMcpCall(msg);
@@ -47518,53 +47518,42 @@ function chatReplayTail(entries2, max) {
   return newestInFileOrder(kept, max);
 }
 
-// src/main/ws/session-end-linger.ts
-var SESSION_END_HOOK_WINDOW_MS = 5e3;
-var lingering = /* @__PURE__ */ new Set();
-function endSessionEndLingers() {
-  for (const close of [...lingering]) close();
+// src/main/ws/session-close.ts
+var closing = /* @__PURE__ */ new Set();
+function closeSessionEndTransports() {
+  for (const close of [...closing]) close();
 }
-function lingerForSessionEnd(sock, runHook, windowMs = SESSION_END_HOOK_WINDOW_MS) {
-  let running = 0;
-  let windowOver = false;
+function waitForSessionClosed(sock, runHook, onMessage = () => {
+}, onClosed = () => {
+}) {
   let closed = false;
-  const close = () => {
+  const finish = () => {
     if (closed) return;
     closed = true;
-    clearTimeout(timer);
-    lingering.delete(close);
+    closing.delete(finish);
+    onClosed();
     if (sock.readyState === wrapper_default.OPEN || sock.readyState === wrapper_default.CONNECTING) sock.close();
   };
   const send = (reply) => {
     if (sock.readyState === wrapper_default.OPEN) sock.send(JSON.stringify(reply));
   };
   sock.removeAllListeners();
-  sock.on("error", () => {
-  });
+  sock.on("error", finish);
+  sock.on("close", finish);
   sock.on("message", (raw) => {
+    if (closed) return;
     let msg;
     try {
       msg = JSON.parse(raw.toString());
     } catch {
       return;
     }
-    if (msg?.type !== "hook:execute" || closed) return;
-    running++;
-    void runHook(msg, send).finally(() => {
-      running--;
-      if (windowOver && running === 0) close();
+    if (msg.type === "hook:execute") void runHook(msg, send).catch(() => {
     });
+    else if (msg.type === "session:closed") finish();
+    else onMessage(msg);
   });
-  sock.on("close", () => {
-    closed = true;
-    clearTimeout(timer);
-    lingering.delete(close);
-  });
-  lingering.add(close);
-  const timer = setTimeout(() => {
-    windowOver = true;
-    if (running === 0) close();
-  }, windowMs);
+  closing.add(finish);
 }
 
 // src/main/ws/connection-manager.ts
@@ -47726,6 +47715,7 @@ var ConnectionManager = class _ConnectionManager {
   recentMcpCalls = /* @__PURE__ */ new Map();
   mcpSessionId = null;
   mcpTaskOwner;
+  sessionEndProtocol = false;
   commands;
   mcpResults = new McpResultOutbox((frame) => {
     if (this.ws?.readyState !== wrapper_default.OPEN || this.ws.bufferedAmount + Buffer.byteLength(frame) > 4 * 1024 * 1024)
@@ -48037,6 +48027,10 @@ var ConnectionManager = class _ConnectionManager {
       this.clearEstablishTimer();
       this.clearStabilityTimer();
       this.ws = null;
+      if (this.handoffWait) {
+        this.handoffWait.finish();
+        return;
+      }
       if (!this.intentionalDisconnect) {
         const reasonStr = reason?.toString() || "";
         this.setState({
@@ -48399,16 +48393,13 @@ var ConnectionManager = class _ConnectionManager {
     if (this.handoffWait) return;
     this.intentionalDisconnect = true;
     this.cancelReconnect();
-    this.stopHeartbeat();
     if (this.ws?.readyState !== wrapper_default.OPEN) {
       this.submissions.end([], false);
       this.disconnect({ endSession: true });
       return;
     }
-    const timer = setTimeout(() => finish(), 2e3);
     const finish = (transferable) => {
       if (!this.handoffWait) return;
-      clearTimeout(timer);
       this.handoffWait = void 0;
       this.submissions.end(transferable ?? [], transferable !== void 0);
       this.disconnect({ endSession: true, linger: false });
@@ -48425,6 +48416,7 @@ var ConnectionManager = class _ConnectionManager {
   }
   disconnect(opts = {}) {
     const terminal = opts.endSession || this.disposed;
+    let waitingForClose = false;
     this.intentionalDisconnect = true;
     this.cancelReconnect();
     this.stopHeartbeat();
@@ -48437,9 +48429,22 @@ var ConnectionManager = class _ConnectionManager {
       } catch {
         sent = false;
       }
-      if (sent && opts.linger !== false) {
+      if (sent && this.sessionEndProtocol && opts.linger !== false) {
         const ctx = this.mcpCallCtx();
-        lingerForSessionEnd(this.ws, (msg, send) => handleHookExecute({ ...ctx, send }, msg));
+        const mirror = this.mirror;
+        const mirrorHead = this.mirrorHead;
+        waitingForClose = true;
+        waitForSessionClosed(
+          this.ws,
+          (msg, send) => handleHookExecute({ ...ctx, send }, msg),
+          (msg) => {
+            const entry = msg;
+            if (entry.type === "jsonl:entries" && entry.entries && mirrorHead) void mirror?.append(entry.entries, mirrorHead);
+          },
+          () => {
+            if (terminal) void mirror?.close();
+          }
+        );
         this.ws = null;
       }
     }
@@ -48454,7 +48459,7 @@ var ConnectionManager = class _ConnectionManager {
     }
     this.batcher.flushMain();
     this.batcher.flushSubagent();
-    if (terminal) void this.mirror?.close();
+    if (terminal && !waitingForClose) void this.mirror?.close();
     if (terminal) this.idleTracker.dispose();
     this.mcpResults.detach();
     if (terminal) {
@@ -49053,6 +49058,11 @@ var ConnectionManager = class _ConnectionManager {
       if (msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(msg.transferable);
       return;
     }
+    if (msg.type === "session:closed") {
+      if (!msg.sessionId || msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish();
+      return;
+    }
+    if (msg.type === "session:closing") return;
     if (msg.type === "session:submission") {
       if (!msg.actionRejected) this.submissions.receive(msg);
       msg = { ...msg, retryable: false };
@@ -49080,6 +49090,7 @@ var ConnectionManager = class _ConnectionManager {
       }
       if (msg.revision !== current2.revision || msg.conversationId !== this.conversationId) return;
     }
+    if (msg.type === "session:created") this.sessionEndProtocol = msg.sessionEndProtocol === 1;
     if (msg.type === "session:created" || msg.type === "session:restarted") this.mcpTaskOwner = msg.mcpTaskOwner;
     if (msg.type === "commands:request") {
       this.send({
@@ -49173,7 +49184,7 @@ var ConnectionManager = class _ConnectionManager {
       tabId: this.tabId,
       batcher: this.batcher,
       setState: (s) => this.setState(s),
-      terminateSessionWithError: (error) => this.terminateSessionWithError(error),
+      terminateSessionWithError: (error, awaitClosed) => this.terminateSessionWithError(error, awaitClosed),
       rejectConfiguration: (error) => {
         this.clearEstablishTimer();
         this.cancelReconnect();
@@ -49523,8 +49534,20 @@ var ConnectionManager = class _ConnectionManager {
   /** `session:error` is a fatal lifecycle/protocol failure. Close our socket as
    * a safeguard even when connected to an older server that only sent the
    * frame but forgot to close; the normal close path schedules reattach. */
-  terminateSessionWithError(error) {
+  terminateSessionWithError(error, awaitClosed = false) {
     this.setState({ ...this.state, status: "error", error });
+    if (awaitClosed && this.sessionEndProtocol && this.ws?.readyState === wrapper_default.OPEN) {
+      const ctx = this.mcpCallCtx();
+      waitForSessionClosed(
+        this.ws,
+        (msg, send) => handleHookExecute({ ...ctx, send }, msg),
+        () => {
+        },
+        () => this.scheduleReconnect()
+      );
+      this.ws = null;
+      return;
+    }
     if (this.ws && (this.ws.readyState === wrapper_default.OPEN || this.ws.readyState === wrapper_default.CONNECTING)) {
       this.ws.close(1011, "Session error");
       return;
@@ -49938,7 +49961,7 @@ var TabManager = class {
     for (const tab of this.tabs.values()) tab.connection.dispose();
     this.tabs.clear();
     this.activeTabId = null;
-    endSessionEndLingers();
+    closeSessionEndTransports();
   }
   /**
    * Number of open tabs.

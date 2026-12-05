@@ -133,6 +133,7 @@ import { attachSessionWebSocket, getSessionWs } from './session-ws'
 import { SessionCliControl } from './session-cli-control'
 import { sendToClient } from './session-io'
 import { cancelEndedSessionTasks } from './mcp-tasks'
+import { completeSessionEnd } from '../hooks/session-end'
 class Socket extends EventEmitter {
   readyState: number = WebSocket.OPEN
   send = vi.fn()
@@ -204,7 +205,7 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
     expect(h.restartModel).toHaveBeenCalledExactlyOnceWith(initial.id, 'last-pick', socket, 'tester', 'token')
     expect(h.destroy).not.toHaveBeenCalled()
   })
-  it('freezes and acknowledges transferable submissions before destroying an explicitly ended session', async () => {
+  it('freezes submissions before stopping CLI and acknowledges handoff after SessionEnd completes', async () => {
     const session = makeSession('handoff', socket)
     h.sessions.set(session.id, session)
     h.create.mockResolvedValueOnce(session)
@@ -215,13 +216,15 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
     vi.mocked(cancelEndedSessionTasks).mockClear()
     h.destroy.mockImplementationOnce(() => {
       expect(handoff).toHaveBeenCalledOnce()
-      expect(sendToClient).toHaveBeenCalledWith(socket, {
-        type: 'session:handoff',
-        sessionId: 'handoff',
-        transferable: ['one', 'two'],
-      })
+      expect(sendToClient).not.toHaveBeenCalled()
+      completeSessionEnd(session as any)
     })
     await socket.message({ type: 'session:end', handoff: true })
+    expect(sendToClient).toHaveBeenCalledWith(socket, {
+      type: 'session:handoff',
+      sessionId: 'handoff',
+      transferable: ['one', 'two'],
+    })
     expect(h.destroy).toHaveBeenCalledWith('handoff', 'explicit_end')
     expect(getSessionWs('handoff')).toBeUndefined()
     // The ending client aborts its calls, so their tasks are settled here.

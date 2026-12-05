@@ -8,10 +8,10 @@ import { getProjectSyncDir, getUserSyncDir } from '../sync/storage'
 import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
 import { record } from '../pty/mcp-modern'
 import type { PtySession } from '../pty/types'
-import { mergeClientHooks } from './source-merger'
-import { clearSession, registerSessionHooks, listSession } from './registry'
+import { mergeClientHooks, unavailableHooks } from './source-merger'
+import { removeSessionHooks, registerSessionHooks, listSession } from './registry'
 import { dispatchHook } from './dispatcher'
-import { hookCapability, selectEngineHooks, TOOL_HOOK_EVENTS } from './hook-capabilities'
+import { hookBlockedReason, hookCapability, selectEngineHooks, TOOL_HOOK_EVENTS } from './hook-capabilities'
 import { queueHookNotices, flushHookNotices } from './hook-notices'
 import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli } from './tool-names'
 import { conditionHolds, parseRule } from './hook-condition'
@@ -37,16 +37,23 @@ export function registerCodexToolHooks(session: PtySession, incomingProtocol?: n
   let merged
   try {
     if (incomingProtocol === 1 || session.launchConfig?.codexHookProtocol === 1) scopedSessions.add(session)
-    if (scopedSessions.has(session) && !fs.existsSync(scopedPlugins)) throw new Error(HOOK_SYNC_ERROR)
+    const missingScopedSnapshot = scopedSessions.has(session) && !fs.existsSync(scopedPlugins)
     merged = mergeClientHooks(
       session.cwd,
       settings,
-      fs.existsSync(scopedPlugins) ? scopedPlugins : path.join(user, 'plugins.json'),
+      missingScopedSnapshot
+        ? undefined
+        : fs.existsSync(scopedPlugins)
+          ? scopedPlugins
+          : path.join(user, 'plugins.json'),
     )
-  } catch (error) {
-    snapshots.set(session, null)
-    clearSession(session.id)
-    throw error
+    if (missingScopedSnapshot) {
+      const guards = unavailableHooks(`${HOOK_SYNC_ERROR} Missing snapshot: ${scopedPlugins}`).PreToolUse!
+      ;(merged.hooks.PreToolUse ??= []).push(...guards)
+      for (const guard of guards) merged.sourceByMatcher.set(guard, { kind: 'user', client: true })
+    }
+  } catch {
+    merged = { hooks: unavailableHooks(HOOK_SYNC_ERROR), sourceByMatcher: new Map() }
   }
   const selected = selectEngineHooks(
     'codex',
@@ -59,14 +66,16 @@ export function registerCodexToolHooks(session: PtySession, incomingProtocol?: n
     .update(
       JSON.stringify(
         Object.entries(selected.hooks).map(([event, groups]) =>
-          (groups ?? []).map((m) => [event, m, selected.sourceByMatcher.get(m)]),
+          (groups ?? []).map((m) => [event, m, selected.sourceByMatcher.get(m), m.hooks.map(hookBlockedReason)]),
         ),
       ),
     )
     .digest('hex')
   if (snapshots.get(session) === signature) return
   snapshots.set(session, signature)
-  clearSession(session.id)
+  // Only Codex's own declarations: a leaving engine under the same session
+  // ID keeps its registrations until its SessionEnd settles.
+  removeSessionHooks(session.id, (hook) => hook.codexToolHook === true && !hook.antigravityHook)
   const registered = registerSessionHooks(session.id, selected.hooks, (m) => selected.sourceByMatcher.get(m)!)
   for (const hook of registered.values()) {
     hook.codexToolHook = true
@@ -152,16 +161,25 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
         ...data,
       }
       const applies = matchesCondition(h)
-      if (applies === false) continue
-      let reason: string | undefined
-      if (session.launchConfig?.codexHookProtocol !== 1) reason = 'update the client to verify the local hook'
-      else if (applies === undefined) reason = 'unsupported hook condition'
-      else {
-        const result = await dispatchHook(session.id, h.id, payload, () => session.ws ?? null, session.tokenId, context)
-        reason =
-          snapshots.get(session) !== signature
-            ? 'hook configuration changed during execution; retry the call'
-            : hookProblem(event, result)
+      if (!h.blockedReason && applies === false) continue
+      let reason: string | undefined = h.blockedReason
+      if (!reason) {
+        if (session.launchConfig?.codexHookProtocol !== 1) reason = 'update the client to verify the local hook'
+        else if (applies === undefined) reason = 'unsupported hook condition'
+        else {
+          const result = await dispatchHook(
+            session.id,
+            h.id,
+            payload,
+            () => session.ws ?? null,
+            session.tokenId,
+            context,
+          )
+          reason =
+            snapshots.get(session) !== signature
+              ? 'hook configuration changed during execution; retry the call'
+              : hookProblem(event, result)
+        }
       }
       if (reason)
         return (

@@ -6,6 +6,18 @@ import type { HookEvent, HookHandler, HookMatcher, HookSettings, HookSource } fr
 import { parseRule } from './hook-condition'
 
 export const TOOL_HOOK_EVENTS = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure'] as const
+// Only events with an actual producer, not every name exposed by the UI.
+const observedBridgeEvents: readonly string[] = [
+  'BridgeReconnect',
+  'ConnectorStatusChanged',
+  'PluginInstalled',
+  'PluginUninstalled',
+  'MarketplaceUpdated',
+]
+const blockedHandlers = new WeakMap<HookHandler, string>()
+export function hookBlockedReason(handler: HookHandler): string | undefined {
+  return blockedHandlers.get(handler)
+}
 type Mode = 'native' | 'bridge' | 'unavailable'
 export interface HookCapability {
   mode: Mode
@@ -20,14 +32,18 @@ const profiles = {
     native: CLI_HOOK_EVENTS as readonly string[],
     bridge: [] as readonly string[],
     relay: false,
+    nativeAsync: true,
     input: 'native JSON stdin/HTTP body (unchanged)',
     output: 'native stdout/stderr/exit code or HTTP body',
   },
   codex: {
     source: 'Codex 0.174.0 HookEventName; Bridge MCP tool boundary',
     native: [] as readonly string[],
-    bridge: [...TOOL_HOOK_EVENTS, 'SessionEnd'] as readonly string[],
+    // Bridge starts the thread (SessionStart), sees turn/completed (Stop) and
+    // ends the instance (SessionEnd): bridge-lifecycle.ts runs these.
+    bridge: [...TOOL_HOOK_EVENTS, 'SessionStart', 'Stop', 'SessionEnd'] as readonly string[],
     relay: true,
+    nativeAsync: false,
     input: 'MCP name/arguments/result→tool_name/tool_input/tool_response; Bridge session identity',
     output: 'allow/block/error; unsupported transformations reported as tool error',
   },
@@ -36,6 +52,7 @@ const profiles = {
     native: ['SessionStart', 'UserPromptSubmit', ...TOOL_HOOK_EVENTS, 'Stop'] as readonly string[],
     bridge: ['SessionEnd'] as readonly string[],
     relay: true,
+    nativeAsync: false,
     input: 'conversationId→session_id; toolCall.{id,name,args}→tool_use_id,tool_name,tool_input; lastUserInput→prompt',
     output: 'decision/reason; updatedInput; injectSteps; overwriteResult; terminationBehavior',
   },
@@ -63,7 +80,7 @@ export function hookCapability(engine: AgentEngineId, event: HookEvent): HookCap
   const profile = profiles[engine]
   const mode: Mode = profile.native.includes(event)
     ? 'native'
-    : (BRIDGE_HOOK_EVENTS as readonly string[]).includes(event) || profile.bridge.includes(event)
+    : observedBridgeEvents.includes(event) || profile.bridge.includes(event)
       ? 'bridge'
       : 'unavailable'
   return {
@@ -90,13 +107,17 @@ function incompatibility(
   source: HookSource,
 ): string | undefined {
   const capability = hookCapability(engine, event)
-  if (capability.mode === 'unavailable')
-    return 'this event has no connected native callback and Bridge cannot observe it'
-  const clientRelay = capability.mode === 'bridge' || profiles[engine].relay
+  if (capability.mode === 'unavailable') return 'this engine has no equivalent event'
+  const clientSource =
+    source.kind === 'plugin' || ((source.kind === 'user' || source.kind === 'project') && source.client === true)
+  const clientRelay = clientSource || profiles[engine].relay
+  if (capability.mode === 'bridge' && !clientRelay && !['command', 'http'].includes(handler.type))
+    return `${handler.type} handlers have no Bridge executor`
   if (clientRelay) {
     if (handler.type !== 'command')
       return `${handler.type} handlers require an unavailable native executor; use a synchronous client command`
-    if (handler.async || handler.asyncRewake) return 'this relay supports synchronous commands only'
+    if ((handler.async || handler.asyncRewake) && !(capability.mode === 'native' && profiles[engine].nativeAsync))
+      return 'this relay supports synchronous commands only'
     if (handler.host && handler.host !== 'auto' && handler.host !== 'local')
       return 'synced commands must execute on the authenticated client'
     if (source.kind === 'project') return 'project commands require a reviewed user or plugin declaration'
@@ -124,29 +145,75 @@ export function selectEngineHooks(
   const hooks: HookSettings = {}
   const sourceByMatcher = new Map<HookMatcher, HookSource>()
   const notices: HookNotice[] = []
-  for (const [name, groups] of Object.entries(settings)) {
+  for (const [name, groups] of Object.entries(
+    settings && typeof settings === 'object' ? settings : { PreToolUse: [{ hooks: [null] }] },
+  )) {
     const event = name as HookEvent
-    for (const group of groups ?? []) {
-      const source = typeof sourceFn === 'function' ? sourceFn(group) : sourceFn
+    const known = ([...CLI_HOOK_EVENTS, ...BRIDGE_HOOK_EVENTS] as readonly string[]).includes(name)
+    for (const value of Array.isArray(groups) ? groups : [{ hooks: [groups] }]) {
+      const group = value && typeof value === 'object' ? value : { hooks: [value] }
+      const source = (typeof sourceFn === 'function' ? sourceFn(value) : sourceFn) ?? { kind: 'user' }
       const accepted: HookHandler[] = []
-      for (const handler of group.hooks) {
-        let reason = incompatibility(engine, event, handler, source)
-        if (group.matcher && group.matcher !== '*') {
-          try {
-            new RegExp(group.matcher)
-          } catch {
-            reason = 'the matcher is not a valid regular expression'
-          }
+      let matcher = group.matcher
+      let matcherReason: string | undefined
+      if (matcher !== undefined && typeof matcher !== 'string') {
+        matcherReason = 'the matcher must be a string'
+        matcher = '*'
+      } else if (matcher && matcher !== '*') {
+        try {
+          new RegExp(matcher)
+        } catch {
+          matcherReason = 'the matcher is not a valid regular expression'
+          matcher = '*'
         }
-        if (reason) notices.push({ event, source, matcher: group.matcher, handler, reason })
-        else accepted.push(handler)
+      }
+      for (const candidate of Array.isArray(group.hooks) ? group.hooks : [group.hooks]) {
+        const handler =
+          candidate && typeof candidate === 'object'
+            ? (candidate as HookHandler)
+            : ({ type: 'command', command: '' } as HookHandler)
+        const reason =
+          matcherReason ??
+          (!known
+            ? 'unknown hook event'
+            : (malformedHandler(candidate) ?? incompatibility(engine, event, handler, source)))
+        if (reason) {
+          notices.push({
+            event,
+            source,
+            matcher: group.matcher,
+            handler,
+            reason:
+              event === 'PreToolUse'
+                ? `${reason}; matching tools remain blocked until this policy is repaired`
+                : reason,
+          })
+          if (event === 'PreToolUse') {
+            // A broken protective declaration cannot authorize the tool. This
+            // metadata is server-owned and cannot be supplied in synced JSON.
+            const guard: HookHandler = { type: 'command', command: '', host: 'server' }
+            blockedHandlers.set(guard, reason)
+            accepted.push(guard)
+          }
+        } else accepted.push(handler)
       }
       if (accepted.length) {
-        const selected = { ...group, hooks: accepted }
+        const selected = { ...group, matcher, hooks: accepted }
         ;(hooks[event] ??= []).push(selected)
         sourceByMatcher.set(selected, source)
       }
     }
   }
   return { hooks, sourceByMatcher, notices }
+}
+
+function malformedHandler(value: unknown): string | undefined {
+  if (!value || typeof value !== 'object') return 'the hook handler must be an object'
+  const h = value as HookHandler
+  if (!['command', 'prompt', 'agent', 'http', 'mcp_tool'].includes(h.type)) return 'unknown handler type'
+  if (h.type === 'command' && (typeof h.command !== 'string' || !h.command.trim()))
+    return `the hook command is empty or invalid${'description' in h ? ` (${h.description})` : ''}`
+  if (h.if !== undefined && typeof h.if !== 'string') return 'the condition must be a string'
+  if (h.timeout !== undefined && (typeof h.timeout !== 'number' || !Number.isFinite(h.timeout) || h.timeout <= 0))
+    return 'the timeout must be positive'
 }

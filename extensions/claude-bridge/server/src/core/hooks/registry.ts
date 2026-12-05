@@ -5,6 +5,7 @@
 
 import { randomUUID } from 'crypto'
 import type { HookEvent, HookHandler, HookMatcher, HookSettings, HookSource, RegisteredHook } from './types'
+import { hookBlockedReason } from './hook-capabilities'
 import { resolveHost } from './host-resolver'
 
 /** Map<sessionId, Map<hookId, RegisteredHook>>. */
@@ -71,6 +72,7 @@ export function registerSessionHooks(
           handler: h,
           source,
           effectiveHost,
+          blockedReason: hookBlockedReason(h),
         }
         bucket.set(id, reg)
         annotated.set(h, reg)

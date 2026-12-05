@@ -121,6 +121,8 @@ export type HookSettings = Partial<Record<HookEvent, HookMatcher[]>>
  *  inserted into the proxy URL so an incoming webhook can be matched back to
  *  its original handler. */
 export interface RegisteredHook {
+  /** Trusted admission result; never taken from user JSON. */
+  blockedReason?: string
   /** Executed at an observed Bridge lifecycle boundary, not by the CLI. */
   bridgeHook?: true
   antigravityHook?: true
@@ -188,6 +190,8 @@ export interface HookInputPayload {
 /** Hook execution outcome — bridge → CLI shape (mirrors what a real script
  *  would print to stdout/stderr + exit code). */
 export interface HookExecutionResult {
+  /** Set by the transport, independently of the command's stderr. */
+  receipt?: 'acknowledged' | 'unacknowledged'
   stdout: string
   stderr: string
   exitCode: number

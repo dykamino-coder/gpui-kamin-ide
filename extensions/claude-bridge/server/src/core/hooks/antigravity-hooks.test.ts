@@ -129,15 +129,26 @@ it('deduplicates prompt notifications and defers post-tool context without repla
   expect(state.dispatch).toHaveBeenCalledTimes(5)
 })
 
-it('reports an unsupported hook without refusing the chat or its tool calls', async () => {
+it('admits the chat while an unsupported protective hook blocks matching tools', async () => {
   const own = session()
   write('user/settings.json', { hooks: { PreToolUse: [{ hooks: [command('async', { async: true })] }] } })
   expect(() => registerAntigravityHooks(own)).not.toThrow()
-  expect(listSession(own.id)).toEqual([])
+  expect(listSession(own.id)).toEqual([
+    expect.objectContaining({ event: 'PreToolUse', blockedReason: expect.stringContaining('synchronous') }),
+  ])
   expect(hookNoticeEntries(own.id)).toEqual([
     expect.objectContaining({ content: expect.stringContaining('synchronous') }),
   ])
-  expect(await antigravityUserHooks(own, 'PreToolUse', tool)).toEqual({})
+  state.dispatch.mockResolvedValueOnce({
+    exitCode: 2,
+    outcome: 'error',
+    stdout: '',
+    stderr: 'this relay supports synchronous commands only',
+  })
+  expect(await antigravityUserHooks(own, 'PreToolUse', tool)).toEqual({
+    decision: 'deny',
+    reason: 'this relay supports synchronous commands only',
+  })
   expect(await antigravityUserHooks(own, 'PreInvocation', {})).toEqual({})
   write('user/settings.json', { hooks: {} })
   registerAntigravityHooks(own)

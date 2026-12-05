@@ -29,6 +29,10 @@ export function systemEntryDraws(entry: JsonlEntryData): boolean {
   const sub = entry.subtype
   if (sub === 'compact_boundary' || sub === 'api_error' || sub === 'model_fallback') return true
   if (sub === 'turn_duration') return false
+  if (sub === 'hook_summary') {
+    const items = (entry as { hookSummary?: unknown[] }).hookSummary
+    return Array.isArray(items) && items.length > 0
+  }
   if (sub === 'init') {
     const errs = (entry as { mcp_server_errors?: unknown[] }).mcp_server_errors
     return Array.isArray(errs) && errs.length > 0

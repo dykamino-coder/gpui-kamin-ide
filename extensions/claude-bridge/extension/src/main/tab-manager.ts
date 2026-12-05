@@ -4,7 +4,7 @@ import os from 'os'
 import { randomUUID } from 'crypto'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { ConnectionManager } from './ws/connection-manager'
-import { endSessionEndLingers } from './ws/session-end-linger'
+import { closeSessionEndTransports } from './ws/session-close'
 import { syncUserData, syncProjectData, resetSyncTimers } from './sync/sync-client'
 import { hostGeneration } from './host-generation'
 import type { ConnectionConfig, ConnectionState, TabInfo, PermissionDecision } from '../shared/types'
@@ -509,7 +509,7 @@ export class TabManager {
     this.tabs.clear()
     this.activeTabId = null
     // A closed tab may still hold its socket for its SessionEnd hooks.
-    endSessionEndLingers()
+    closeSessionEndTransports()
   }
 
   /**

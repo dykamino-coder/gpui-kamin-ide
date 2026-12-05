@@ -1,7 +1,7 @@
 import path from 'node:path'
 import fs from 'node:fs'
 import { getProjectSyncDir, getUserSyncDir } from '../sync/storage'
-import { replaceSkillsOverlay } from './skills-snapshot'
+import { replaceSkillsOverlay, type ConfigurationRejection } from './skills-snapshot'
 
 /** One authenticated snapshot and precedence for every engine adapter. */
 export interface UserConfigRoots {
@@ -19,8 +19,8 @@ export function userConfigSnapshot(tokenHash: string, cwd?: string, roots?: User
     settings: [path.join(user, 'settings.json'), ...(project ? [path.join(project, 'settings.json')] : [])],
     plugins: path.join(pluginOwner, 'plugins.json'),
     pluginRoot: path.join(pluginOwner, 'plugins'),
-    overlay(destination: string, component: string) {
-      replaceSkillsOverlay(destination, path.join(user, component), project && path.join(project, component))
+    overlay(destination: string, component: string, reject?: ConfigurationRejection) {
+      replaceSkillsOverlay(destination, path.join(user, component), project && path.join(project, component), reject)
     },
   }
 }
