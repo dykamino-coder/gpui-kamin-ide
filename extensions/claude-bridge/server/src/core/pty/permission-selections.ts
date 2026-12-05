@@ -7,7 +7,7 @@ import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { getDataDir } from '../stats/database/lifecycle'
 
-export const selectableClaudeModes = ['default', 'acceptEdits', 'plan'] as const
+export const selectableClaudeModes = ['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'] as const
 export type ClaudeMode = (typeof selectableClaudeModes)[number]
 export function isClaudeMode(mode: unknown): mode is ClaudeMode {
   return selectableClaudeModes.some((candidate) => candidate === mode)

@@ -12,7 +12,13 @@
 import { randomUUID } from 'crypto'
 import fs from 'fs'
 import path from 'path'
-import { forgetClaudeMode, publishClaudePermissions, restoredClaudeMode, retainClaudeMode } from './claude-permissions'
+import {
+  forgetClaudeMode,
+  noteLaunchedClaudeMode,
+  publishClaudePermissions,
+  restoredClaudeMode,
+  retainClaudeMode,
+} from './claude-permissions'
 import { createProxyUsageRecorder } from '../stats/proxy-usage'
 import { claudeInvocation, devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
@@ -350,6 +356,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
   }
   let pty: ReturnType<typeof import('node-pty').spawn>
   let cliMod: Awaited<ReturnType<typeof createCliModTransport>>
+  let args: string[] | undefined
   try {
     cliMod = await createCliModTransport(sessionId, {
       command: claudeCmd,
@@ -369,7 +376,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
       }
     }
     fs.writeFileSync(cliSettingsFile, cliSettings, { mode: 0o600, flag: 'wx' })
-    const args = buildSessionClaudeArgs(config, settingsDir, cliSettingsFile)
+    args = buildSessionClaudeArgs(config, settingsDir, cliSettingsFile)
     if (cliMod) args.push('--plugin-dir', cliMod.hookConditions ? cliMod.conditionsPlugin() : CLI_MOD_PLUGIN)
     pty = await spawnInteractivePty(launch, claudeCmd, [...(developmentCli?.prefix ?? []), ...args], env)
     pty.onExit(removeCliSettings)
@@ -407,13 +414,15 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     control.close()
     inputScreen.dispose()
   })
+  noteLaunchedClaudeMode(session, args)
   host.register(session)
   attachClaudeCommandReceipts(session)
 
   // Auto-answer interactive startup prompts:
   // 1. "Yes, I trust this folder" (Enter to confirm — option 1 is default)
   // 2. Effort level selection (legacy startup prompt; IS_DEMO=1 skips it)
-  if (!config.claudePermissionMode) attachStartupAutoResponder(session)
+  if (!config.claudePermissionMode || config.claudePermissionMode === 'bypassPermissions')
+    attachStartupAutoResponder(session)
 
   // Wire PTY output → WS with debounce (same pattern as terminal.ts)
   attachOutputDebounce(session)
