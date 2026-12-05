@@ -17,7 +17,7 @@ it('keeps a rejected configuration reason visible in chat and console until reco
   document.body.append(root)
   const reason = 'Antigravity cannot safely run http hooks. Use a client command hook.'
   const tab = { id: 'config-rejected', engine: 'antigravity', status: 'error', error: reason } as TabInfo
-  window.kaminBridge = new Proxy({ getConfig: async () => ({}) }, {
+  window.kaminBridge = new Proxy({ getConfig: async () => ({}), listSkills: async () => [] }, {
     get: (obj, key) => key in obj ? Reflect.get(obj, key) : () => () => {},
   }) as unknown as KaminBridgeApi
   activeTabId.value = tab.id
@@ -41,7 +41,7 @@ it('explains a refused slot in chat and console, keeps the draft, and unlocks th
   const root = document.createElement('div')
   document.body.append(root)
   const tab = { id: 'slot-test', engine: 'codex', status: 'connecting', refusal: 'session-limit' } as TabInfo
-  window.kaminBridge = new Proxy({ getConfig: async () => ({}) }, {
+  window.kaminBridge = new Proxy({ getConfig: async () => ({}), listSkills: async () => [] }, {
     get: (obj, key) => key in obj ? Reflect.get(obj, key) : () => () => {},
   }) as unknown as KaminBridgeApi
   activeTabId.value = tab.id
@@ -70,7 +70,7 @@ it('follows the active turn when an independent MCP catalog is still loading', a
   const { mcpLoading, tabPromptReady } = await import('../../signals/connection')
   const { tabActivity } = await import('../../signals/ui')
   const tab = { id: 'progress-test', engine: 'codex', status: 'connected', sessionId: 'fixture' } as TabInfo
-  window.kaminBridge = new Proxy({ getConfig: async () => ({}) }, {
+  window.kaminBridge = new Proxy({ getConfig: async () => ({}), listSkills: async () => [] }, {
     get: (obj, key) => key in obj ? Reflect.get(obj, key) : () => () => {},
   }) as unknown as KaminBridgeApi
   const root = document.createElement('div')
