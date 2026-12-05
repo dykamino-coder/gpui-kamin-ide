@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
   offline: false,
   inputLimit: null as number | null,
   boundaries: [] as string[],
+  userHooks: false,
 }))
 vi.mock('os', async (original) => {
   const real = await original<typeof import('os')>()
@@ -34,6 +35,10 @@ vi.mock('./session-settings', async (original) => ({
   },
 }))
 vi.mock('../engine/engine-enablement', () => ({ engineEnabled: () => true }))
+vi.mock('../sync/storage', () => ({
+  getUserSyncDir: (owner: string) => path.join(h.root, owner, 'user'),
+  getProjectSyncDir: (owner: string) => path.join(h.root, owner, 'project'),
+}))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), infoLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
 vi.mock('./engine-drivers', () => {
   const make = (id: AgentEngineId): EngineDriver => ({
@@ -134,6 +139,15 @@ vi.mock('./engine-drivers', () => {
           resize() {},
         },
       } as unknown as PtySession
+      if (h.userHooks) {
+        session.bearerHash = 'synced-owner'
+        // Exercise the real target preparation and registration boundary. PTY
+        // launch is simulated; hook classification/relay registration is not.
+        const { registerAntigravityHooks } = await import('../hooks/antigravity-hooks')
+        const { registerCodexToolHooks } = await import('../hooks/codex-tool-hooks')
+        if (id === 'antigravity') registerAntigravityHooks(session)
+        if (id === 'codex') registerCodexToolHooks(session)
+      }
       launch.host.register(session)
       return session
     },
@@ -174,6 +188,7 @@ beforeEach(() => {
     offline: false,
     inputLimit: null,
     boundaries: [],
+    userHooks: false,
   })
 })
 afterEach(async () => {
@@ -195,6 +210,33 @@ async function start(engine: AgentEngineId, busy: boolean) {
   h.events = []
   return { source, file }
 }
+
+it('switches Claude to Antigravity with a synced user SessionEnd hook', async () => {
+  const { getUserSyncDir } = await import('../sync/storage')
+  const dir = getUserSyncDir('synced-owner')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(
+    path.join(dir, 'settings.json'),
+    JSON.stringify({
+      hooks: { SessionEnd: [{ hooks: [{ type: 'command', command: 'true' }] }] },
+    }),
+  )
+  const { source } = await start('claude', false)
+  h.userHooks = true
+  const result = await core.switchSessionEngine(source.id, { engine: 'antigravity', model: null }, ws, 'tester', 'tid')
+  expect(result.session.engine ?? result.session.launchConfig!.engine).toBe('antigravity')
+  const { listSession } = await import('../hooks/registry')
+  expect(listSession(result.session.id)).toEqual([
+    expect.objectContaining({
+      event: 'SessionEnd',
+      bridgeHook: true,
+      source: expect.objectContaining({ kind: 'user' }),
+    }),
+  ])
+  // Avoid waiting for a real remote client receipt in fixture teardown.
+  const { clearSession } = await import('../hooks/registry')
+  clearSession(result.session.id)
+})
 
 describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
   it.each([false, true])('returns twice with only the missing suffix (smaller target: %s)', async (smaller) => {

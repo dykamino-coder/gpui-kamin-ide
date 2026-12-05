@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest'
+import { BRIDGE_HOOK_EVENTS, CLI_HOOK_EVENTS, type HookHandler } from './types'
+import { hookCapability, selectEngineHooks, TOOL_HOOK_EVENTS } from './hook-capabilities'
+
+describe('hook portability never rejects a chat', () => {
+  const engines = ['claude', 'codex', 'antigravity'] as const
+  const cases: [string, HookHandler, boolean][] = [
+    ['command', { type: 'command', command: 'echo ok' }, false],
+    ['non-command', { type: 'prompt', prompt: 'check' }, false],
+    ['async', { type: 'command', command: 'echo ok', async: true }, false],
+    ['asyncRewake', { type: 'command', command: 'echo ok', asyncRewake: true }, false],
+    ['host', { type: 'command', command: 'echo ok', host: 'server' }, false],
+    ['project', { type: 'command', command: 'echo ok' }, true],
+    ['condition', { type: 'command', command: 'echo ok', if: 'unsupported(???' }, false],
+  ]
+  for (const engine of engines)
+    for (const event of [...CLI_HOOK_EVENTS, ...BRIDGE_HOOK_EVENTS])
+      it(`${engine}/${event}: all incompatible declarations have an explicit outcome`, () => {
+        for (const [name, handler, project] of cases) {
+          const source = project
+            ? { kind: 'project' as const, projectPath: '/workspace', client: true as const }
+            : { kind: 'user' as const, client: true as const }
+          const selected = selectEngineHooks(engine, { [event]: [{ hooks: [handler] }] }, source)
+          const accepted = selected.hooks[event]?.flatMap((g) => g.hooks) ?? []
+          expect(accepted.length + selected.notices.length, name).toBe(1)
+          if (selected.notices.length) {
+            expect(selected.notices[0]).toMatchObject({ event, source })
+            expect(selected.notices[0]!.reason).not.toBe('')
+          }
+        }
+      })
+
+  it.each(engines)('%s: one map covers every event and preserves native event names', (engine) => {
+    for (const event of [...CLI_HOOK_EVENTS, ...BRIDGE_HOOK_EVENTS]) {
+      const capability = hookCapability(engine, event)
+      expect(capability.source).toBeTruthy()
+      expect(['native', 'bridge', 'unavailable']).toContain(capability.mode)
+    }
+  })
+
+  it.each(['codex', 'antigravity'] as const)(
+    '%s: SessionEnd runs through Bridge, unavailable events are reported',
+    (engine) => {
+      const selected = selectEngineHooks(
+        engine,
+        {
+          SessionEnd: [{ hooks: [{ type: 'command', command: 'echo ended' }] }],
+          Notification: [{ hooks: [{ type: 'command', command: 'echo notification' }] }],
+        },
+        { kind: 'user', client: true },
+      )
+      expect(selected.hooks.SessionEnd).toHaveLength(1)
+      expect(selected.notices).toMatchObject([{ event: 'Notification' }])
+      expect(hookCapability(engine, 'SessionEnd').mode).toBe('bridge')
+    },
+  )
+
+  it.each(['codex', 'antigravity'] as const)('%s: supported tool conditions remain executable', (engine) => {
+    for (const event of TOOL_HOOK_EVENTS) {
+      const selected = selectEngineHooks(
+        engine,
+        { [event]: [{ hooks: [{ type: 'command', command: 'check', if: 'Read(*)' }] }] },
+        { kind: 'user', client: true },
+      )
+      expect(selected.notices).toEqual([])
+      expect(selected.hooks[event]).toHaveLength(1)
+    }
+  })
+})

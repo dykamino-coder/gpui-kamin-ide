@@ -1,5 +1,5 @@
-// Codex has no client-side native hook runtime. Its authenticated MCP endpoint
-// is the common execution boundary for workspace, external and Bridge tools.
+// The connected execution boundary is the authenticated MCP endpoint.
+// CLI events without a connected relay are classified by the common map.
 import { createHash, randomUUID } from 'node:crypto'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -11,6 +11,8 @@ import type { PtySession } from '../pty/types'
 import { mergeClientHooks } from './source-merger'
 import { clearSession, registerSessionHooks, listSession } from './registry'
 import { dispatchHook } from './dispatcher'
+import { hookCapability, selectEngineHooks, TOOL_HOOK_EVENTS } from './hook-capabilities'
+import { queueHookNotices, flushHookNotices } from './hook-notices'
 import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli } from './tool-names'
 import { conditionHolds, parseRule } from './hook-condition'
 import type { HookExecutionResult, HookInputPayload, RegisteredHook } from './types'
@@ -18,7 +20,7 @@ import type { HookExecutionResult, HookInputPayload, RegisteredHook } from './ty
 export const HOOK_SYNC_ERROR =
   'Workspace hooks could not be synchronized. Reconnect this chat after workspace sync succeeds.'
 
-const events = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure'] as const
+const events = TOOL_HOOK_EVENTS
 type ToolEvent = (typeof events)[number]
 
 const snapshots = new WeakMap<PtySession, string | null>()
@@ -46,19 +48,30 @@ export function registerCodexToolHooks(session: PtySession, incomingProtocol?: n
     clearSession(session.id)
     throw error
   }
-  const tools = Object.fromEntries(events.map((event) => [event, merged.hooks[event] ?? []]))
+  const selected = selectEngineHooks(
+    'codex',
+    merged.hooks,
+    (group) => merged.sourceByMatcher.get(group) ?? { kind: 'user', client: true },
+  )
+  queueHookNotices(session.id, 'codex', selected.notices)
+  flushHookNotices(session)
   const signature = createHash('sha256')
     .update(
       JSON.stringify(
-        events.map((event) => (merged.hooks[event] ?? []).map((m) => [event, m, merged.sourceByMatcher.get(m)])),
+        Object.entries(selected.hooks).map(([event, groups]) =>
+          (groups ?? []).map((m) => [event, m, selected.sourceByMatcher.get(m)]),
+        ),
       ),
     )
     .digest('hex')
   if (snapshots.get(session) === signature) return
   snapshots.set(session, signature)
   clearSession(session.id)
-  const registered = registerSessionHooks(session.id, tools, (m) => merged.sourceByMatcher.get(m)!)
-  for (const hook of registered.values()) hook.codexToolHook = true
+  const registered = registerSessionHooks(session.id, selected.hooks, (m) => selected.sourceByMatcher.get(m)!)
+  for (const hook of registered.values()) {
+    hook.codexToolHook = true
+    if (hookCapability('codex', hook.event).mode === 'bridge') hook.bridgeHook = true
+  }
 }
 
 export async function refreshCodexToolHooks(session: PtySession, signal?: AbortSignal, incomingProtocol?: number) {
@@ -143,9 +156,6 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
       let reason: string | undefined
       if (session.launchConfig?.codexHookProtocol !== 1) reason = 'update the client to verify the local hook'
       else if (applies === undefined) reason = 'unsupported hook condition'
-      else if (h.source.kind === 'project') reason = 'project commands require a reviewed plugin or user hook'
-      else if (h.handler.type !== 'command' || h.effectiveHost !== 'local')
-        reason = 'this hook requires a different execution host or engine'
       else {
         const result = await dispatchHook(session.id, h.id, payload, () => session.ws ?? null, session.tokenId, context)
         reason =
