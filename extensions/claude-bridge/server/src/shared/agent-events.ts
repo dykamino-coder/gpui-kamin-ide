@@ -49,7 +49,7 @@ export type AgentEvent = Base &
     /** Earlier frames were omitted; consumers must reread authoritative history. */
     | { kind: 'stream.gap'; droppedEvents: number }
     | { kind: 'turn.started'; turnId: string }
-    | { kind: 'turn.requestAccepted'; turnId: string; requestedEffort: string | null }
+    | { kind: 'turn.requestAccepted'; turnId: string; requestedEffort: string | null; clientUserMessageId?: string }
     | {
         kind: 'turn.completed'
         turnId: string

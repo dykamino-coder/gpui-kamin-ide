@@ -68,6 +68,9 @@ export type SettingsOutcome =
 
 export interface EngineDriver {
   readonly id: AgentEngineId
+  /** Native history navigation; terminal drivers keep their existing protocol. */
+  navigation?(session: PtySession, arguments_: string, requestId: string): Promise<import('../../shared/navigation').NavigationPanel>
+  navigationBusy?(session: PtySession): boolean
   readonly inputGrammar?: TerminalInputGrammar
   /** Gateway-owned plan approval, for engines without a native plan review tool. */
   planModeGateway?(session: PtySession, mode: 'plan' | 'acceptEdits', signal: AbortSignal): Promise<void>

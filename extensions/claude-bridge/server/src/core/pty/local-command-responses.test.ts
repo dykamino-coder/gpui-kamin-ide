@@ -31,7 +31,7 @@ function fixture(engine: PtySession['engine'] = 'claude', read?: () => Promise<s
 
 describe('driver-declared information commands from chat', () => {
   it.each(['/rewind', ' /rewind ', '/rewind previous-turn', '/rewind\n'])(
-    'settles %j locally without sending an unsupported slash command to the Codex model',
+    'settles %j honestly before the native navigation binding is ready, without sending it to the model',
     async (text) => {
       const f = fixture('codex')
       vi.restoreAllMocks()
@@ -43,10 +43,10 @@ describe('driver-declared information commands from chat', () => {
           id: 'rewind-request',
           state: 'read',
           committed: true,
-          localResponse: expect.stringContaining('not available in Bridge'),
+          localResponse: 'The session is not ready.',
+          navigation: { title: 'Return to a prompt', detail: 'The session is not ready.' },
         }),
       )
-      expect(f.frames.at(-1).localResponse).toContain('Codex supports it in its native terminal')
       submitTextToSession(f.session, text, 'rewind-request')
       submitTextToSession(f.session, text, 'next-rewind-request')
       await vi.waitFor(() => expect(f.frames.at(-1)).toMatchObject({ id: 'next-rewind-request', committed: true }))
@@ -58,6 +58,22 @@ describe('driver-declared information commands from chat', () => {
       expect(f.frames.filter((frame) => frame.id === 'next-rewind-request')).toHaveLength(1)
     },
   )
+  it.each(['claude', 'codex', 'antigravity'] as const)('routes declared navigation through the same request contract for %s', async engine => {
+    const f = fixture(engine)
+    vi.restoreAllMocks()
+    const panel = { title: 'Choose a prompt', detail: 'Whole turns only.' }
+    const navigation = vi.fn().mockResolvedValue(panel)
+    vi.spyOn(drivers, 'engineDriver').mockReturnValue({ ...drivers.engineDriver(engine), navigation })
+    submitTextToSession(f.session, '/rewind page:opaque', 'request-one')
+    await vi.waitFor(() => expect(f.frames.at(-1)).toMatchObject({ id: 'request-one', committed: true, navigation: panel }))
+    submitTextToSession(f.session, '/rewind page:opaque', 'request-one')
+    expect(navigation).toHaveBeenCalledExactlyOnceWith(f.session, 'page:opaque', 'request-one')
+    expect(f.session.pty.write).not.toHaveBeenCalled()
+    f.frames.length = 0
+    replaySubmissionReceipts(f.session)
+    expect(f.frames.filter(frame => frame.id === 'request-one')).toHaveLength(1)
+    expect(f.frames[0]).toMatchObject({ navigation: panel, snapshot: true })
+  })
   it.each(['claude', 'antigravity'] as const)('keeps native %s rewind on its existing navigation path', (engine) => {
     const f = fixture(engine)
     vi.restoreAllMocks()

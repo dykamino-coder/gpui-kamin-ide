@@ -5,6 +5,12 @@
 import type { KaminBridgeApi } from '../../shared/types'
 import { tabPromptReady, lastSendAt } from '../signals/connection'
 import { optimisticSubmission } from '../signals/submissions'
+import type { WorkspaceDraft } from '../../shared/workspace-draft'
+
+const originals = new Map<string, { message: string; draft: WorkspaceDraft }>()
+export function rememberOriginal(tabId: string, message: string, draft: WorkspaceDraft): void {
+  originals.set(tabId, { message, draft: structuredClone(draft) })
+}
 
 /** Ship `message` to `tabId`'s PTY.
  *
@@ -25,6 +31,8 @@ export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message:
   next.set(tabId, false)
   tabPromptReady.value = next
 
-  bridge.submitText(tabId, message, submissionId)
+  const original = originals.get(tabId)
+  originals.delete(tabId)
+  bridge.submitText(tabId, message, submissionId, original?.message === message ? original.draft : { text: message, attachments: [] })
   if (steer) bridge.submissionAction(tabId, submissionId, 'steer')
 }

@@ -231,6 +231,7 @@ export function pendingSubmissionRows(entries: JsonlEntryData[], items: Submissi
               localCommand: true,
               localResponseKind: item.localResponseKind,
               localResponseTitle: item.localResponseTitle,
+              navigation: item.navigation,
               message: { role: 'assistant', content: item.localResponse },
             },
           ]

@@ -29,11 +29,13 @@ import {
   takeTurnContext,
   unifiedLogPath,
 } from './conversation'
-import { activeSegment, loadManifest, resetManifestCacheForTests } from './manifest'
+import { activeSegment, loadManifest, resetManifestCacheForTests, saveManifest } from './manifest'
 import { UnifiedLog } from './unified-log'
 import { UnknownEngineError } from '../engine/engines'
 import { archivedTranscriptPath } from '../pty/transcript-archive'
 import { AntigravityTranscript } from '../pty/antigravity-transcript'
+import { CodexNavigationProjection } from '../pty/codex-navigation-projection'
+import type { PtySession } from '../pty/types'
 
 const NATIVE = '11111111-2222-4333-8444-555555555555'
 let home = ''
@@ -86,6 +88,45 @@ async function planFirst() {
 }
 
 describe('engine switch: plan and commit', () => {
+  it('delivers only the retained branch after native rewind, replay, and switching back to a previous engine', async () => {
+    for (const steerCount of [0, 1, 4]) {
+      const { chat, plan } = await planFirst()
+      const manifest = commitSwitch(plan)
+      const native = path.join(plan.segment.settingsDir, 'codex.jsonl')
+      fs.mkdirSync(path.dirname(native), { recursive: true })
+      const retained = JSON.parse(line(`keep-${steerCount}`, null, 'user', 'RETAINED original'))
+      retained.turnId = 'keep'
+      const removed = Array.from({ length: steerCount + 1 }, (_, i) => ({
+        ...JSON.parse(line(`discard-${steerCount}-${i}`, retained.uuid, 'user', `REMOVED-${i}`)), turnId: 'discard',
+      }))
+      const expense = { type: 'system', subtype: 'api_usage', uuid: `cost-${steerCount}`, usage: { input_tokens: 42 } }
+      fs.writeFileSync(native, [retained, ...removed, expense].map(row => JSON.stringify(row)).join('\n') + '\n')
+      UnifiedLog.of(unifiedLogPath(plan.ref)).append([retained, ...removed, expense])
+      activeSegment(manifest).nativeId = `thread-${steerCount}`
+      saveManifest(manifest)
+      const reset = vi.fn()
+      const replay = vi.fn()
+      const projection = new CodexNavigationProjection({ conversation: plan.ref, jsonlWatcher: { historyRewritten: replay } } as unknown as PtySession, native, reset)
+      projection.prepare('discard')
+      projection.apply()
+      projection.apply() // Publication can be retried after a crash; no duplicate prefix.
+      expect(replay).toHaveBeenCalledTimes(2)
+      expect(fs.readFileSync(native, 'utf8')).not.toContain('REMOVED')
+      expect(fs.readFileSync(unifiedLogPath(plan.ref), 'utf8')).toContain('api_usage')
+      expect(manifest.segments[0]!.nativeId).toBeNull()
+      const next = (await planSwitch({ manifest, sessionsDir: chat.sessionsDir,
+        from: { engine: 'codex', nativeId: `thread-${steerCount}`, settingsDir: plan.segment.settingsDir, model: 'gpt-6-luna' },
+        target: { engine: 'claude', model: 'claude-haiku-5-5' },
+      }))!
+      expect(next.continuation.session).toBe('fresh')
+      commitSwitch(next)
+      const received = takeTurnContext(next.ref)
+      expect(received).toContain('FALCON')
+      expect(received).toContain('RETAINED original')
+      expect(received).not.toContain('REMOVED')
+      expect(takeTurnContext(next.ref)).toBeNull()
+    }
+  })
   it('plans without touching the conversation (B1: a failed start changes nothing)', async () => {
     const { chat, plan } = await planFirst()
     expect(plan.existing).toBe(false)

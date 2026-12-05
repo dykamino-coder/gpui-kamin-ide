@@ -34,6 +34,24 @@ async function started(
 }
 
 describe('CodexAgentSession', () => {
+  it('reads bounded summary pages and only the first item of a chosen turn', async () => {
+    const { session, host, proc } = await started({
+      'thread/turns/list': () => ({ data: [{ id: 'old', status: 'completed' }], nextCursor: 'older' }),
+      'thread/items/list': () => ({ data: [{ item: { type: 'userMessage', id: 'first', clientId: 'submission' } }] }),
+      'thread/revert': () => thread('t1'),
+    })
+    expect(await session.history('cursor')).toMatchObject({ nextCursor: 'older' })
+    expect(await session.historyTurn('old')).toMatchObject({ items: [{ id: 'first' }] })
+    await session.revert('old')
+    expect(proc.requests('thread/turns/list')[0]).toEqual({
+      threadId: 't1', limit: 20, sortDirection: 'desc', itemsView: 'summary', cursor: 'cursor',
+    })
+    expect(proc.requests('thread/items/list')[0]).toEqual({
+      threadId: 't1', turnId: 'old', sortDirection: 'asc', limit: 1,
+    })
+    expect(proc.requests('thread/read')).toEqual([])
+    await host.close()
+  })
   it('delivers notifications during repeated warm resumes and releases failed admissions', async () => {
     for (const running of [false, true]) {
       let fail = true
@@ -128,6 +146,7 @@ describe('CodexAgentSession', () => {
         cwd: '/w',
         approvalPolicy: 'never',
         sandbox: 'read-only',
+        historyMode: 'paginated',
         config,
         developerInstructions: 'be Bridge',
       },
@@ -191,7 +210,8 @@ describe('CodexAgentSession', () => {
     session.setEffort('xhigh')
     await session.send('more', 'sub-2')
     expect(events.filter((e) => e.kind === 'turn.requestAccepted')).toEqual([
-      expect.objectContaining({ turnId: 'u1', requestedEffort: 'high' }),
+      expect.objectContaining({ turnId: 'u1', requestedEffort: 'high', clientUserMessageId: 'sub-1' }),
+      expect.objectContaining({ turnId: 'u1', clientUserMessageId: 'sub-2' }),
     ])
     expect(proc.requests('turn/steer')).toEqual([
       {

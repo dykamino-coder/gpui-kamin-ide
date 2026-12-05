@@ -1217,7 +1217,7 @@ export class ConnectionManager {
   /** Submit a full user message — server wraps it in bracketed paste and
    *  times the Enter via a quiet-window gate. Replaces the renderer's manual
    *  paste+retry dance. */
-  submitText(text: string, submissionId?: string): void {
+  submitText(text: string, submissionId?: string, original?: unknown): void {
     if (this.disposed) return
     // An OPEN transport alone does not identify the destination CLI. Never
     // retain a new prompt across resume/identity recovery or session handoff.
@@ -1242,7 +1242,7 @@ export class ConnectionManager {
         !this.resumeParked &&
         !this.intentionalDisconnect
       ) {
-        this.outbox.hold({ id: submissionId, text, conversationId })
+        this.outbox.hold({ id: submissionId, text, conversationId, original })
         return
       }
       reject()
@@ -1254,13 +1254,14 @@ export class ConnectionManager {
           type: 'session:submitText',
           data: text,
           submissionId,
+          ...(original === undefined ? {} : { submissionContext: { original } }),
         }),
       )
     } catch {
       reject()
       return
     }
-    if (submissionId) this.submissions.remember(submissionId, text)
+    if (submissionId) this.submissions.remember(submissionId, text, original)
   }
 
   /** Refuse a prompt: the webview puts the text back into the composer and says why. */
@@ -1282,7 +1283,7 @@ export class ConnectionManager {
   private flushOutbox(): void {
     for (const held of this.outbox.take()) {
       if (!this.identityHold && this.conversationId === held.conversationId) {
-        this.submitText(held.text, held.id)
+        this.submitText(held.text, held.id, held.original)
         if (held.action) this.submissionAction(held.id, held.action)
       } else this.returnToComposer(held.id, held.text, CHANGED_WARNING)
     }
@@ -1309,8 +1310,8 @@ export class ConnectionManager {
     if (
       action !== 'close-dialog' &&
       action !== 'dismiss' &&
-      this.submissions.action(id, action, this.state.status === 'authenticated', (text, id) =>
-        this.submitText(text, id),
+      this.submissions.action(id, action, this.state.status === 'authenticated', (text, id, original) =>
+        this.submitText(text, id, original),
       )
     )
       return
@@ -2274,7 +2275,7 @@ export class ConnectionManager {
       },
       isIntentionallyDisconnected: () => this.intentionalDisconnect,
       notifyAuthenticated: () => {
-        this.submissions.resume((text, id) => this.submitText(text, id))
+        this.submissions.resume((text, id, original) => this.submitText(text, id, original))
         this.flushOutbox()
         ConnectionManager.onAuthenticated?.(this)
       },

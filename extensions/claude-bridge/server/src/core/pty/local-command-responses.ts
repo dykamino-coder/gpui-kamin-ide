@@ -14,6 +14,7 @@ interface LocalReceipt {
   localResponse?: string
   localResponseKind?: 'session-help'
   localResponseEngine?: PtySession['engine']
+  navigation?: import('../../shared/navigation').NavigationPanel
 }
 const responses = new WeakMap<PtySession, Map<string, LocalReceipt>>()
 const sources = new WeakMap<PtySession, Map<object, Promise<string | undefined>>>()
@@ -31,8 +32,9 @@ export function localCommandResponse(session: PtySession, text: string, id: stri
     return true
   }
   const name = /^\s*\/([\w-]+)(?:\s|$)/.exec(text)?.[1]
+  const navigate = name === 'rewind' && session.engine ? engineDriver(session.engine).navigation : undefined
   const command = name && session.engine ? engineDriver(session.engine).informationCommands?.[name] : undefined
-  if (!command?.opensPanel) return false
+  if (!command?.opensPanel && !navigate) return false
   let items = responses.get(session)
   if (!items) responses.set(session, (items = new Map()))
   if (items.size >= 256) {
@@ -54,6 +56,18 @@ export function localCommandResponse(session: PtySession, text: string, id: stri
   const receipt: LocalReceipt = { id, text, state: 'sending', cancelable: false, createdAt: Date.now() }
   items.set(id, receipt)
   emit(session, receipt)
+  if (navigate) {
+    void navigate(session, text.replace(/^\s*\/rewind\s*/, ''), id).then(
+      panel => finishNavigation(panel),
+      error => finishNavigation({ title: 'Return to a prompt', detail: String(error instanceof Error ? error.message : error) }),
+    )
+    return true
+  }
+  function finishNavigation(panel: import('../../shared/navigation').NavigationPanel): void {
+    Object.assign(receipt, { state: 'read', committed: true, localResponse: panel.detail, navigation: panel })
+    emit(session, receipt)
+  }
+  if (!command) return true
   if (command.source === 'session-menu') {
     Object.assign(receipt, {
       state: 'read',

@@ -55,6 +55,17 @@ export interface TurnContext {
   delivered(): void
 }
 
+export interface HistoryTurn {
+  id: string
+  status?: string
+  items?: Array<{ type: string; id: string; clientId?: string; content?: Array<{ type: string; text?: string }> }>
+}
+
+export interface HistoryPage {
+  data: HistoryTurn[]
+  nextCursor?: string | null
+}
+
 export class CodexAgentSession implements AgentSession, ThreadSink {
   readonly engine = 'codex' as const
   readonly capabilities: AgentCapabilities = { nativeSteer: true, liveModelSwitch: true, normalizedTranscript: true }
@@ -110,7 +121,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
             ...common,
             excludeTurns: true,
           })
-        : await o.host.rpc.request<ThreadStartResponse>('thread/start', common)
+        : await o.host.rpc.request<ThreadStartResponse>('thread/start', { ...common, historyMode: 'paginated' })
       this.threadId = response.thread.id
       if (admission && this.threadId !== o.resumeThreadId) throw new Error('codex resumed a different thread')
       this.currentModel = response.model ?? response.thread.model ?? null
@@ -235,6 +246,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
       turnId: turn.id,
       at: Date.now(),
       requestedEffort: requestedEffort ?? null,
+      ...(submissionId ? { clientUserMessageId: submissionId } : {}),
     })
     if (turn.status === 'inProgress' && this.activeTurnId === null && !this.completed.has(turn.id)) {
       this.activeTurnId = turn.id
@@ -264,10 +276,15 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     if (!turnId) return this.deliver(text, submissionId, context)
     const threadId = this.requireThread()
     try {
-      await this.options.host.rpc.request<TurnSteerResponse>('turn/steer', {
+      const response = await this.options.host.rpc.request<TurnSteerResponse>('turn/steer', {
         threadId,
         input: textInput(text),
         expectedTurnId: turnId,
+        ...(submissionId ? { clientUserMessageId: submissionId } : {}),
+      })
+      this.events.emit({
+        kind: 'turn.requestAccepted', threadId, turnId: response.turnId, at: Date.now(),
+        requestedEffort: this.effort ?? null,
         ...(submissionId ? { clientUserMessageId: submissionId } : {}),
       })
     } catch (error) {
@@ -276,6 +293,36 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
         return this.deliver(text, submissionId, context)
       throw error
     }
+  }
+
+  /** Bounded, newest-first history. No transcript-sized thread/read response. */
+  history(cursor?: string): Promise<HistoryPage> {
+    return this.options.host.rpc.request('thread/turns/list', {
+      threadId: this.requireThread(), limit: 20, sortDirection: 'desc', itemsView: 'summary',
+      ...(cursor ? { cursor } : {}),
+    })
+  }
+
+  async historyTurn(turnId: string): Promise<HistoryTurn> {
+    const result = await this.options.host.rpc.request<{ data: Array<{ item: NonNullable<HistoryTurn['items']>[number] }> }>('thread/items/list', {
+      threadId: this.requireThread(), turnId, sortDirection: 'asc', limit: 1,
+    })
+    return { id: turnId, items: result.data.map(row => row.item) }
+  }
+
+  /** Serialized with sends; callers must retain an intent before invoking it.
+   * A transport error is ambiguous and must never be reported as a refusal. */
+  revert(beforeTurnId: string): Promise<void> {
+    const next = this.sending.then(async () => {
+      if (this.activeTurnId) throw new Error('Wait for the current turn before returning to a prompt.')
+      const threadId = this.requireThread()
+      const response = await this.options.host.rpc.request<{ thread: { id: string } }>('thread/revert', {
+        threadId, beforeTurnId,
+      })
+      if (response.thread.id !== threadId) throw new Error('Revert returned a different conversation.')
+    })
+    this.sending = next.catch(() => undefined)
+    return next
   }
 
   async interrupt(): Promise<void> {

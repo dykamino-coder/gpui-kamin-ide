@@ -1,0 +1,158 @@
+import { randomUUID } from 'node:crypto'
+import type { HistoryPage, HistoryTurn } from './codex-session'
+import { JsonRpcError } from './jsonrpc'
+import { NavigationStore, fingerprint } from './navigation-store'
+import type { NavigationPanel } from '../../shared/navigation'
+
+interface HistoryApi {
+  history(cursor?: string): Promise<HistoryPage>
+  historyTurn(id: string): Promise<HistoryTurn>
+  revert(id: string): Promise<void>
+}
+interface Choice { turnId: string; baseline: string; previous: string | null; firstId: string }
+export interface NavigationHooks {
+  busy(): boolean
+  hold(): Promise<() => void>
+  prepare(turnId: string): void
+  apply(): void
+}
+const title = 'Return to a prompt'
+const panel = (detail: string): NavigationPanel => ({ title, detail })
+
+/** Only a response to our mutation confirms it. Notifications merely invalidate
+ * history. A lost response is reconciled without repeating the mutation. */
+export class CodexNavigation {
+  private choices = new Map<string, Choice>()
+  private cursors = new Map<string, string>()
+  private working = false
+  constructor(readonly store: NavigationStore, private api: () => HistoryApi, private hooks: NavigationHooks) {}
+  get blocked(): boolean { return this.working || !!this.store.state.intent }
+
+  offer(): NavigationPanel | undefined {
+    const offer = this.store.state.offer
+    if (!offer) return
+    return {
+      title,
+      detail: offer.uncertain
+        ? 'The RPC response was lost. The shortened history was observed and synchronized; authorship of the change is unconfirmed. Files were not reverted.'
+        : 'Returned to the selected prompt. That whole turn and all later turns were removed. Files were not reverted.',
+      restore: { requestId: offer.requestId, draft: offer.draft, acknowledge: `/rewind acknowledge ${offer.requestId}` },
+    }
+  }
+
+  async run(args: string, requestId: string): Promise<NavigationPanel> {
+    if (this.working) return panel('History navigation is already in progress.')
+    this.working = true
+    try {
+      if (this.store.state.intent) return await this.reconcile()
+      const [action, token = ''] = args.trim().split(/\s+/)
+      if (action === 'acknowledge') {
+        if (this.store.state.offer?.requestId === token) {
+          this.store.update(state => { delete state.offer })
+        }
+        return panel('Draft restoration acknowledged.')
+      }
+      if (action === 'cancel') return panel('Return cancelled. History was not changed.')
+      if (!action && this.offer()) return this.offer()!
+      if (action === 'confirm') return await this.commit(token, requestId)
+      if (action === 'pick') {
+        const choice = this.choices.get(token)
+        if (!choice) return panel('This choice expired. Open /rewind again.')
+        const source = this.store.source(choice.turnId)![1]
+        return { title, detail: `Remove the whole turn beginning with “${source.draft.text.slice(0, 160)}” and ALL later turns, including steered messages. Files will not be reverted.`, choices: [
+          { label: 'Remove this turn and later turns', command: `/rewind confirm ${token}` },
+          { label: 'Cancel', command: '/rewind cancel' },
+        ] }
+      }
+      if (action === 'page' && !this.cursors.has(token)) return panel('This page expired. Open /rewind again.')
+      return await this.list(action === 'page' ? this.cursors.get(token) : undefined)
+    } finally { this.working = false }
+  }
+
+  private async list(cursor?: string): Promise<NavigationPanel> {
+    const page = await this.api().history(cursor)
+    // Each page is bounded. Summary turns do not require loading old items.
+    const head = cursor ? (await this.api().history()).data[0]?.id : page.data[0]?.id
+    this.choices.clear()
+    this.cursors.clear()
+    const choices: NonNullable<NavigationPanel['choices']> = []
+    for (let i = 0; i < page.data.length; i++) {
+      const turn = page.data[i]!
+      const source = this.store.source(turn.id)
+      if (!source || !head || !['completed', 'failed', 'interrupted'].includes(turn.status ?? '')) continue
+      const first = (await this.api().historyTurn(turn.id)).items?.[0]
+      if (first?.type !== 'userMessage' || first.clientId !== source[0]) continue
+      let previous = page.data[i + 1]?.id ?? null
+      if (!previous && page.nextCursor) previous = (await this.api().history(page.nextCursor)).data[0]?.id ?? null
+      const token = randomUUID()
+      this.choices.set(token, { turnId: turn.id, baseline: head, previous, firstId: first.id })
+      choices.push({ label: source[1].draft.text.slice(0, 100) || '[Attachments]', command: `/rewind pick ${token}` })
+    }
+    if (page.nextCursor) {
+      const token = randomUUID()
+      this.cursors.set(token, page.nextCursor)
+      choices.push({ label: 'Older turns', command: `/rewind page ${token}` })
+    }
+    return { title, detail: choices.length ? 'Choose the first prompt of a completed turn. Steered messages are part of that turn.' : 'No eligible Bridge originals on this page. Older or legacy prompts cannot be reconstructed safely.', choices }
+  }
+
+  private async commit(token: string, requestId: string): Promise<NavigationPanel> {
+    const choice = this.choices.get(token)
+    if (!choice) return panel('This choice expired. Open /rewind again.')
+    if (this.hooks.busy()) return panel('Wait for the current delivery or turn before returning.')
+    const release = await this.hooks.hold()
+    try {
+      const head = (await this.api().history()).data[0]?.id
+      if (head !== choice.baseline) return panel('History changed. Open /rewind again to choose a current boundary.')
+      const first = (await this.api().historyTurn(choice.turnId)).items?.[0]
+      const source = this.store.source(choice.turnId)
+      if (head !== choice.baseline || first?.id !== choice.firstId || first.clientId !== source?.[0])
+        return panel('History changed. Open /rewind again to choose a current boundary.')
+      const draft = source![1].draft
+      for (const attachment of draft.attachments) {
+        try {
+          if (!source![1].files[attachment.path] || fingerprint(attachment.path) !== source![1].files[attachment.path]) throw new Error('Changed original')
+        } catch { return panel(`Attachment is no longer accessible or changed: ${attachment.name}. History was not changed.`) }
+      }
+      this.hooks.prepare(choice.turnId)
+      const ids = Object.keys(this.store.state.sources)
+      this.store.update(state => { state.intent = { requestId, ...choice, draft, discarded: ids.slice(ids.indexOf(source![0])) } })
+      try { await this.api().revert(choice.turnId) } catch (error) {
+        if (error instanceof JsonRpcError) {
+          this.store.update(state => { delete state.intent })
+          return panel(`The engine refused the return: ${error.message}. History was not changed.`)
+        }
+        return panel('The RPC response was lost. Outcome is unconfirmed; sending and engine switching are paused. Open /rewind to reconcile without repeating the operation.')
+      }
+      this.store.update(state => { state.intent!.confirmed = true })
+      return this.finish(false)
+    } finally { release() }
+  }
+
+  private async reconcile(): Promise<NavigationPanel> {
+    const intent = this.store.state.intent!
+    const release = await this.hooks.hold()
+    try {
+      if (intent.confirmed) return this.finish(false)
+      const head = (await this.api().history()).data[0]?.id ?? null
+      if (head === intent.previous) return this.finish(true)
+      if (head === intent.baseline) {
+        this.store.update(state => { delete state.intent })
+        return panel('The RPC response was lost; current history is unchanged. No return is claimed. Sending is available again.')
+      }
+      return panel('The RPC response was lost and history differs from both recorded boundaries. Navigation remains unconfirmed; no mutation was repeated.')
+    } finally { release() }
+  }
+
+  private finish(uncertain: boolean): NavigationPanel {
+    const intent = this.store.state.intent!
+    this.hooks.apply()
+    this.store.update(state => {
+      state.offer = { requestId: intent.requestId, draft: intent.draft, uncertain }
+      for (const id of intent.discarded) delete state.sources[id]
+      delete state.intent
+    })
+    this.choices.clear()
+    return this.offer()!
+  }
+}

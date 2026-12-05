@@ -56,7 +56,7 @@ export interface BridgeClient {
   resumeSession(conversationId: string, options?: CreateTabOptions & { label?: string }): Promise<TabId>
   switchTab(id: TabId): void
   closeTab(id: TabId): void
-  submitPrompt(tab: TabId, text: string, submissionId?: string): void
+  submitPrompt(tab: TabId, text: string, submissionId?: string, original?: unknown): void
   interrupt(tab: TabId): void
   onJsonlEntries(listener: (tab: TabId, entries: JsonlEntry[]) => void): Dispose
   onStreaming(listener: (tab: TabId, entry: JsonlEntry) => void): Dispose
@@ -305,7 +305,7 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
     },
     switchTab(id) { live().snd('tab:switch', id); active = id },
     closeTab(id) { live().snd('tab:close', id) },
-    submitPrompt(tab, text, submissionId) { live().snd('pty-submit-text', tab, text, ...(submissionId ? [submissionId] : [])) },
+    submitPrompt(tab, text, submissionId, original) { live().snd('pty-submit-text', tab, text, submissionId, original) },
     interrupt(tab) { live().snd('session:interrupt', tab) },
     onJsonlEntries: listener => on('jsonl-entries', (tab, entries) => listener(tab as TabId, Array.isArray(entries) ? entries as JsonlEntry[] : [])),
     onStreaming: listener => on('streaming-entry', (tab, entry) => listener(tab as TabId, entry as JsonlEntry)),

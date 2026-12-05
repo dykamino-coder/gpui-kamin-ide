@@ -17,7 +17,7 @@ vi.mock('../signals/queue', () => ({ enqueueLocal: mocked.enqueueLocal }))
 
 const { receiveSubmission, forgetSubmissions } = await import('../signals/submissions')
 
-const { sendMessageToTab } = await import('./send-message')
+const { sendMessageToTab, rememberOriginal } = await import('./send-message')
 
 function fakeBridge(): KaminBridgeApi {
   return {
@@ -37,6 +37,18 @@ beforeEach(() => {
 })
 
 describe('sendMessageToTab', () => {
+  it('preserves the original input and attachments independently of augmented model input', () => {
+    const bridge = fakeBridge()
+    const draft = { text: '  original\n────\n(current)', attachments: [{ path: '/saved/image.png', name: 'image.png', ext: 'png' }] }
+    const original = structuredClone(draft)
+    const augmented = `${draft.text}\nEditor context\n/saved/image.png`
+    rememberOriginal('tab-1', augmented, draft)
+    draft.attachments.length = 0
+    sendMessageToTab(bridge, 'tab-1', augmented)
+    expect(bridge.submitText).toHaveBeenCalledWith('tab-1', augmented, expect.any(String), original)
+    sendMessageToTab(bridge, 'tab-1', 'next')
+    expect(bridge.submitText).toHaveBeenLastCalledWith('tab-1', 'next', expect.any(String), { text: 'next', attachments: [] })
+  })
   it.each([false, true])('keeps the submission identity when immediate clarification is %s', (steer) => {
     const bridge = fakeBridge()
     sendMessageToTab(bridge, 'tab-1', 'clarification', steer)
@@ -64,7 +76,7 @@ describe('sendMessageToTab', () => {
 
     expect(bridge.sendInput).not.toHaveBeenCalled()
     expect(bridge.submitText).toHaveBeenCalledTimes(1)
-    expect(bridge.submitText).toHaveBeenCalledWith('tab-1', 'hello', expect.any(String))
+    expect(bridge.submitText).toHaveBeenCalledWith('tab-1', 'hello', expect.any(String), { text: 'hello', attachments: [] })
     expect(mocked.tabPromptReady.value.get('tab-1')).toBe(false)
   })
 
@@ -72,7 +84,7 @@ describe('sendMessageToTab', () => {
     vscodeApi.onHostMessage = () => () => {}
     const bridge = fakeBridge()
     sendMessageToTab(bridge, 'tab-1', 'survives browser close')
-    expect(bridge.submitText).toHaveBeenCalledWith('tab-1', 'survives browser close', expect.any(String))
+    expect(bridge.submitText).toHaveBeenCalledWith('tab-1', 'survives browser close', expect.any(String), { text: 'survives browser close', attachments: [] })
     expect(mocked.enqueueLocal).not.toHaveBeenCalled()
     delete vscodeApi.onHostMessage
   })

@@ -38,6 +38,7 @@ export interface JsonlMessage {
 }
 
 export interface JsonlEntryData {
+  navigation?: import('../../shared/navigation').NavigationPanel
   /** Engine supplied by the transcript normalizer or local reply; legacy Claude entries omit it. */
   engine?: string
   localCommand?: boolean

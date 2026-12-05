@@ -39,13 +39,14 @@ export const codexDriver: EngineDriver = {
   id: 'codex',
   informationCommands: {
     help: { opensPanel: true, source: 'session-menu' },
-    rewind: {
-      opensPanel: true,
-      read: async () =>
-        'Returning to a previous prompt is not available in Bridge for this engine yet. Codex supports it in its native terminal (Esc, Esc), but this Bridge session uses app-server and cannot open that picker. No message was sent to the model.',
-    },
   },
   userConfiguration: { refresh: registerCodexToolHooks },
+  navigation: async (session, args, id) => {
+    const binding = codexBinding(session)
+    if (!binding) return { title: 'Return to a prompt', detail: 'The session is not ready.' }
+    return binding.navigation.run(args, id)
+  },
+  navigationBusy: (session) => codexBinding(session)?.navigation.blocked ?? false,
   resume: 'native',
   modelCatalog: codexModelCatalog,
   continuation: codexContinuation,
