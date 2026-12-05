@@ -11,6 +11,8 @@
 import { config } from '../config'
 import type { HookHandler, HookMatcher, HookSettings, HookSource } from './types'
 import { registerSessionHooks } from './registry'
+import { hookCapability, selectEngineHooks } from './hook-capabilities'
+import { queueHookNotices } from './hook-notices'
 import { matcherForCli } from './tool-names'
 import { conditionForCli } from './hook-condition'
 import { HTTP_HOOK_EVENTS, HTTP_HOOK_RELAY } from './http-hook-answer'
@@ -105,11 +107,17 @@ export function rewriteHooksForCli(
   hooks: HookSettings,
   sourceFn: HookSource | ((m: HookMatcher) => HookSource),
 ): HookSettings {
-  const annotated = registerSessionHooks(sessionId, hooks, sourceFn)
+  const selected = selectEngineHooks('claude', hooks, sourceFn)
+  queueHookNotices(sessionId, 'claude', selected.notices)
+  const annotated = registerSessionHooks(sessionId, selected.hooks, (m) => selected.sourceByMatcher.get(m)!)
+  for (const hook of annotated.values()) {
+    if (hookCapability('claude', hook.event).mode === 'bridge') hook.bridgeHook = true
+  }
   const out: HookSettings = {}
   const proxyOrigin = `http://127.0.0.1:${config.port}`
 
-  for (const [event, matchers] of Object.entries(hooks)) {
+  for (const [event, matchers] of Object.entries(selected.hooks)) {
+    if (hookCapability('claude', event as keyof HookSettings).mode !== 'native') continue
     if (!Array.isArray(matchers)) continue
     const newMatchers = matchers.map((m) => {
       if (!m || !Array.isArray(m.hooks)) return m

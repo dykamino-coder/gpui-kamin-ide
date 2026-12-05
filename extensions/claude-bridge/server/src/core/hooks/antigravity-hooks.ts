@@ -7,21 +7,11 @@ import { antigravityToolRules } from './antigravity-rules'
 import { userConfigSnapshot, type UserConfigRoots } from '../pty/user-config-snapshot'
 import type { PtySession } from '../pty/types'
 import type { HookEvent, HookInputPayload, HookExecutionResult } from './types'
-import { BRIDGE_HOOK_EVENTS } from './types'
+import { hookCapability, selectEngineHooks } from './hook-capabilities'
+import { queueHookNotices, flushHookNotices } from './hook-notices'
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
-// agy 1.5.21 docs/hooks has six events, synchronous command handlers only.
-// Synced commands run only through the authenticated client relay.
-const events = new Set<HookEvent>([
-  'SessionStart',
-  'UserPromptSubmit',
-  'PreToolUse',
-  'PostToolUse',
-  'PostToolUseFailure',
-  'Stop',
-  ...BRIDGE_HOOK_EVENTS,
-])
 const configurationErrors = new WeakMap<PtySession, string>()
 const executedOnce = new WeakSet<object>()
 const policyVersions = new WeakMap<PtySession, number>()
@@ -73,34 +63,11 @@ function currentDeclarations(session: PtySession) {
 export function prepareAntigravityHooks(tokenHash: string, cwd: string, roots?: UserConfigRoots) {
   const snapshot = userConfigSnapshot(tokenHash, cwd, roots)
   const merged = mergeClientHooks(cwd, snapshot.settings, snapshot.plugins)
-  for (const [event, groups] of Object.entries(merged.hooks)) {
-    if (!groups?.length) continue
-    if (!events.has(event as HookEvent)) throw new Error(`Antigravity has no native ${event} hook event`)
-    for (const group of groups) {
-      if (group.matcher && group.matcher !== '*') new RegExp(group.matcher)
-      const source = merged.sourceByMatcher.get(group)
-      for (const handler of group.hooks) {
-        if (handler.type !== 'command')
-          throw new Error(`Antigravity cannot safely run ${handler.type} hooks. Use a client command hook.`)
-        if (handler.async || handler.asyncRewake) throw new Error('Antigravity hooks are synchronous')
-        if (handler.host && handler.host !== 'auto' && handler.host !== 'local')
-          throw new Error('Synced Antigravity hooks must run on the client, never the shared server')
-        if (source?.kind === 'project') throw new Error('Project commands require a reviewed plugin or user hook')
-        if (handler.if !== undefined) {
-          const rule = parseRule(handler.if)
-          const tool = rule?.tool.replace(/^(?:mcp_bridge_|mcp__user-tools__)/, '')
-          if (
-            !rule ||
-            !['PreToolUse', 'PostToolUse', 'PostToolUseFailure'].includes(event) ||
-            (rule.content !== undefined &&
-              !['Bash', 'PowerShell', 'Read', 'Write', 'Edit', 'NotebookEdit', 'Glob', 'Grep'].includes(tool!))
-          )
-            throw new Error(`Unsupported Antigravity hook condition: ${handler.if}`)
-        }
-      }
-    }
-  }
-  return merged
+  return selectEngineHooks(
+    'antigravity',
+    merged.hooks,
+    (group) => merged.sourceByMatcher.get(group) ?? { kind: 'user', client: true },
+  )
 }
 
 export function registerAntigravityHooks(
@@ -110,6 +77,8 @@ export function registerAntigravityHooks(
   if (!session.bearerHash) return
   try {
     const merged = prepared ?? prepareAntigravityHooks(session.bearerHash, session.cwd)
+    queueHookNotices(session.id, 'antigravity', merged.notices)
+    flushHookNotices(session)
     const next = declarations(merged)
     const existing = listSession(session.id).filter((hook) => hook.antigravityHook)
     const identity = (hook: (typeof existing)[number]) =>
@@ -128,6 +97,7 @@ export function registerAntigravityHooks(
     )
     for (const hook of registered.values()) {
       hook.antigravityHook = true
+      if (hookCapability('antigravity', hook.event).mode === 'bridge') hook.bridgeHook = true
       // Reuse the existing client declaration verifier and wire capability.
       hook.codexToolHook = true
       if (consumed.has(identity(hook))) executedOnce.add(hook)
@@ -196,7 +166,7 @@ export async function antigravityUserHooks(
     )
       return {}
     event = 'Stop'
-  } else if (events.has(nativeEvent as HookEvent)) event = nativeEvent as HookEvent
+  } else if (hookCapability('antigravity', nativeEvent as HookEvent).mode === 'native') event = nativeEvent as HookEvent
   else return {}
   const call = record(native.toolCall) ? native.toolCall : {}
   if (['PreToolUse', 'PostToolUse'].includes(nativeEvent) && (typeof call.id !== 'string' || !call.id)) {

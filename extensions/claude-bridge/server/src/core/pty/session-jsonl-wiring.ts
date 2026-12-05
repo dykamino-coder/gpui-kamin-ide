@@ -17,6 +17,7 @@ import { handleJsonlUserEntry } from './session-stats-recorder'
 import { accumulateJsonlStats, resetJsonlStats } from './session-jsonl-stats'
 import type { PtySession, SessionConfig } from './types'
 import type { JsonlEntry } from '../../shared/jsonl-types'
+import { hookNoticeEntries, flushHookNotices } from '../hooks/hook-notices'
 
 export interface JsonlWiringHooks {
   /** Persist old→new id when the conversation file changes (auto-compact). */
@@ -88,7 +89,7 @@ function startJsonlWatcher(
       return trySendToClient(session.ws, {
         type: 'jsonl:entries',
         ...identityStamp,
-        entries: leanEntries(entries),
+        entries: leanEntries(replay ? [...entries, ...hookNoticeEntries(session.id)] : entries),
         ...(replay ? { replay: true } : {}),
       })
     },
@@ -104,6 +105,7 @@ function startJsonlWatcher(
       const prev = session.cliConversationId
       declareConversationIdentity(session, conversationId, reason !== 'resume' ? hooks.recordCompactLink : undefined)
       identityStamp = conversationIdentityStamp(session)
+      flushHookNotices(session)
       hooks.onConversationId?.(conversationId)
       // INC-2026-0070: every identity the client is told to adopt, old→new.
       // `discovered` with previousRef equal to conversationRef confirms the

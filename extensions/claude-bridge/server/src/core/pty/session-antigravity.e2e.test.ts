@@ -320,7 +320,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     return { client, session, loaded, send, close }
   }
 
-  it('rev58: accepts shared source edits when only Antigravity rejects an HTTP hook', async () => {
+  it('accepts source edits and keeps both existing and new chats available with an unsupported HTTP hook', async () => {
     await upload('tok-a', 'user', { settings: hookSettings('old-hook') })
     const own = await chat('/work/rev58-http')
     try {
@@ -337,25 +337,20 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       })
       expect(response.status).toBe(200)
       const body = await response.json()
-      expect(body.configurationErrors).toContainEqual(
-        expect.objectContaining({ engine: 'antigravity', error: expect.stringContaining('http') }),
-      )
-      const error = await own.client.next((f) => f.type === 'session:error')
-      expect(error).toMatchObject({ fatal: false, error: expect.stringContaining('http') })
+      expect(body.configurationErrors).toBeUndefined()
+      await own.client.next((f) => f.type === 'jsonl:entries' && JSON.stringify(f.entries).includes('http handlers'))
       expect(own.client.ws.readyState).toBe(WebSocket.OPEN)
       const { getUserSyncDir } = await import('../sync/storage')
       expect(fs.readFileSync(path.join(getUserSyncDir(hash), 'skills/http-safe/SKILL.md'), 'utf8')).toBe('SHARED_SKILL')
-      const rejected = await Client.open(port)
+      const fresh = await chat('/work/rev58-http')
       try {
-        rejected.send({ type: 'session:create', token: 'tok-a', engine: 'antigravity', cwd: '/work/rev58-http' })
-        expect(await rejected.next((f) => f.type === 'session:error')).toMatchObject({
-          fatal: false,
-          configurationRejected: true,
-          error: expect.stringContaining('http'),
-        })
-        expect(rejected.ws.readyState).toBe(WebSocket.OPEN)
+        await fresh.client.next(
+          (f) => f.type === 'jsonl:entries' && JSON.stringify(f.entries).includes('http handlers'),
+        )
+        await fresh.send('hello')
+        expect(fresh.client.frames.some((f) => f.type === 'session:error')).toBe(false)
       } finally {
-        rejected.close()
+        fresh.close()
       }
     } finally {
       own.close()
@@ -591,7 +586,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     }
   }, 90_000)
 
-  it('rev58: rejects unsupported conditional tool arguments instead of silently skipping a hook', async () => {
+  it('keeps a chat available and visibly skips unsupported conditional tool arguments', async () => {
     const hash = createHash('sha256').update('tok-a').digest('hex').slice(0, 16)
     const response = await fetch(`http://127.0.0.1:${port}/api/sync/${hash}/user`, {
       method: 'POST',
@@ -599,9 +594,18 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       body: JSON.stringify({ settings: hookSettings('unsafe-condition', { if: 'invoke_subagent(secret)' }) }),
     })
     const body = await response.json()
-    expect(body.configurationErrors).toContainEqual(
-      expect.objectContaining({ engine: 'antigravity', error: expect.stringContaining('condition') }),
-    )
+    expect(body.configurationErrors).toBeUndefined()
+    const own = await chat('/work/unsupported-condition')
+    try {
+      await own.client.next(
+        (f) => f.type === 'jsonl:entries' && JSON.stringify(f.entries).includes('condition requires'),
+      )
+      await own.send('tool read')
+      expect(own.client.hookCalls).toHaveLength(0)
+      expect(own.client.mcpCalls).toHaveLength(1)
+    } finally {
+      own.close()
+    }
   })
 
   it('loads user and project rules into the CLI discovery tree without leaking to another owner', async () => {
@@ -710,51 +714,37 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     }
   }, 90_000)
 
-  it('refuses unreviewed project and shared-server hook execution before publishing a snapshot', async () => {
+  it('visibly skips unreviewed project and shared-server hooks without executing them or blocking chat', async () => {
     await upload('tok-a', 'user', { settings: hookSettings('safe-user') })
     const own = await chat('/work/trust')
     try {
-      const rejected = await upload(
-        'tok-a',
-        'project',
-        { projectPath: '/work/trust', settings: hookSettings('unsafe') },
-        true,
-      )
-      expect(rejected.details).toContain('reviewed plugin')
-      await upload(
-        'tok-a',
-        'project',
-        {
-          projectPath: '/work/trust',
-          plugins: {
-            'checks@local': plugin({
-              PreToolUse: [{ hooks: [{ type: 'command', command: 'unsafe', host: 'server' }] }],
-            }),
-          },
-        },
-        true,
-      )
-      await upload(
-        'tok-a',
-        'user',
-        {
-          settings: JSON.stringify({
-            hooks: {
-              PreToolUse: [
-                {
-                  hooks: [
-                    { type: 'http', url: 'https://example.invalid', headers: { Authorization: '$SERVER_SECRET' } },
-                  ],
-                },
-              ],
-            },
+      await upload('tok-a', 'project', { projectPath: '/work/trust', settings: hookSettings('unsafe') })
+      await own.client.next((f) => f.type === 'jsonl:entries' && JSON.stringify(f.entries).includes('project commands'))
+      await upload('tok-a', 'project', {
+        projectPath: '/work/trust',
+        plugins: {
+          'checks@local': plugin({
+            PreToolUse: [{ hooks: [{ type: 'command', command: 'unsafe', host: 'server' }] }],
           }),
         },
-        true,
+      })
+      await own.client.next(
+        (f) => f.type === 'jsonl:entries' && JSON.stringify(f.entries).includes('authenticated client'),
       )
+      await upload('tok-a', 'user', {
+        settings: JSON.stringify({
+          hooks: {
+            PreToolUse: [
+              {
+                hooks: [{ type: 'http', url: 'https://example.invalid', headers: { Authorization: '$SERVER_SECRET' } }],
+              },
+            ],
+          },
+        }),
+      })
+      await own.client.next((f) => f.type === 'jsonl:entries' && JSON.stringify(f.entries).includes('http handlers'))
       await own.send('tool read')
-      expect(own.client.hookCalls).toHaveLength(1)
-      expect(own.client.hookCalls[0]).toMatchObject({ command: 'safe-user', codexToolHook: { source: 'user' } })
+      expect(own.client.hookCalls).toHaveLength(0)
       expect(own.client.mcpCalls).toHaveLength(1)
     } finally {
       own.close()
