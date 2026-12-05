@@ -1,4 +1,4 @@
-import type { WorkspaceDraft } from './workspace-draft'
+import type { WorkspaceDraft } from './workspace-draft.js'
 
 /** An explicit offer; receiving or replaying it never changes a draft. */
 export interface NavigationPanel {
