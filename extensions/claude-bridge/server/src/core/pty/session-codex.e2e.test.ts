@@ -2089,21 +2089,29 @@ describe('engine switch inside one chat', () => {
     }
   }, 60_000)
 
-  it('an app-server without thread/inject_items: ChatGPT gets the Claude turns as the hidden block', async () => {
+  it('an app-server without thread/inject_items leaves the native Claude session working', async () => {
     const client = await Client.open(port)
     const working = runtimeMod.codexRuntime()
     try {
       await createChat(client, { engine: 'claude' })
       await say(client, '/fake-note EGRET-1', 'e1')
       await client.entry((e) => e.type === 'assistant' && text(e) === 'noted: EGRET-1', 15_000)
-      // Like an app-server before 0.170: the native write fails, the block goes instead.
+      // No native write capability: reject the switch before stopping Claude.
       runtimeMod.setCodexRuntimeForTests(newRuntime({ FAKE_CODEX_NO_INJECT: '1' }))
       const join = await switchTo(client, 'codex', 'gpt-fake')
-      expect(join.restarted).toMatchObject({ type: 'session:restarted' })
-      expect(join.restarted.engineSwitch.contextBytes).toBeGreaterThan(0)
-      const mark = client.frames.length
-      await say(client, 'recall EGRET-1', 'e2')
+      expect(join.restarted).toMatchObject({ type: 'session:engine-switch-failed' })
+      expect(join.restarted.error).toContain('could not accept the conversation')
+      expect(client.frames.slice(join.from).some((f) => f.type === 'session:restarted')).toBe(false)
+      let mark = client.frames.length
+      await say(client, '/fake-recall EGRET-1', 'e2')
       expect(text(await answerAfter(client, mark, 'recall:'))).toContain('noted: EGRET-1')
+      await say(client, '/fake-note EGRET-2', 'e3')
+      await client.entry((e) => e.type === 'assistant' && text(e) === 'noted: EGRET-2', 15_000)
+      const back = await switchTo(client, 'codex', 'gpt-fake')
+      expect(back.restarted).toMatchObject({ type: 'session:engine-switch-failed' })
+      mark = client.frames.length
+      await say(client, '/fake-recall EGRET-2', 'e4')
+      expect(text(await answerAfter(client, mark, 'recall:'))).toContain('noted: EGRET-2')
     } finally {
       client.send({ type: 'session:end' })
       client.close()
@@ -2188,12 +2196,17 @@ describe('engine switch inside one chat', () => {
 
     // Reopened (thread/resume): the chat still shows and runs High.
     const conversationId = client.frames.filter((f) => f.type === 'session:conversation-id').at(-1)!.conversationId
+    const { findSessionByConversation } = await import('./session-core')
     client.send({ type: 'session:end' })
+    // The end and resume travel on different sockets. Wait for the old owner
+    // to stop; otherwise a valid live reattach need not call thread/resume.
+    await vi.waitFor(() => expect(findSessionByConversation('tid-a', conversationId)).toBeUndefined())
     client.close()
     client = await Client.open(port)
     rpc = rpcCount()
     client.send({ type: 'session:resume', token: 'tok-a', conversationId, protocolVersion: 1, cwd: '/work/project' })
     expect(await client.next((f) => f.type === 'session:created', 15_000)).toMatchObject({ effort: 'high' })
+    expect(client.frames.find((f) => f.type === 'session:created')?.reattached).not.toBe(true)
     expect(rpcSince(rpc).some((r) => r.method === 'thread/resume')).toBe(true)
     expect(await turn('r1', 'r1')).toEqual({ ran: 'high', sent: ['high'] })
 

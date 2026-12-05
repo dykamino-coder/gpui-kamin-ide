@@ -435,7 +435,10 @@ describe('hybrid message receipts', () => {
       else accepted?.()
       return true
     })
-    f.queue.submit('command', `/${command}`)
+    const needsArgument = engineDrivers()
+      .find((driver) => driver.id === engine)
+      ?.terminalCommandRequiresArgument?.includes(command)
+    f.queue.submit('command', `/${command}${needsArgument ? ' old chat' : ''}`)
     if (route === 'arm') f.armed[0]!()
     if (outcome === 'committed') expect(settleTerminalCommand(f.session, source, '')).toBe(true)
     if (outcome === 'rejected') expect(refuseTerminalCommand(f.session, source, 'CLI refused')).toBe(true)
@@ -470,6 +473,30 @@ describe('hybrid message receipts', () => {
       expect(receipts[0].rejected).toBeUndefined()
     }
   })
+
+  it.each(['mod', 'fallback', 'arm'] as const)(
+    'bare /resume via %s finishes once without a SessionStart hook',
+    (route) => {
+      const f = fixture(route === 'arm')
+      f.session.engine = 'claude'
+      driverSettles(f.session)
+      f.mod.submit = vi.fn((_text, fallback, _id, accepted) => {
+        if (route === 'fallback') fallback()
+        else accepted?.()
+        return true
+      })
+      f.queue.submit('picker', '/resume')
+      if (route === 'arm') f.armed[0]!()
+      vi.advanceTimersByTime(61000)
+      expect(settleTerminalCommand(f.session, 'resume', '')).toBe(false)
+      f.queue.close()
+      closeTerminalCommands(f.session)
+      f.armed.forEach((accepted) => accepted())
+      expect(f.frames.filter((frame) => frame.id === 'picker' && (frame.committed || frame.rejected))).toEqual([
+        expect.objectContaining({ committed: true }),
+      ])
+    },
+  )
 
   it.each(['mod', 'fallback', 'arm'] as const)('PTY loss closes active and queued %s deliveries once', (route) => {
     const f = fixture(route === 'arm')

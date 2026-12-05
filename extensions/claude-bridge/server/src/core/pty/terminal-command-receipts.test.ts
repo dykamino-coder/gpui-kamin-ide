@@ -38,6 +38,13 @@ import {
 const A = '0b6e1f1c-5a8a-4c4e-9d43-3f6a3c1f2b10'
 const B = '7d2c9e40-1f3b-4a55-8e61-2c9b0d4e6f71'
 const session = (): PtySession => ({ id: 's1', ws: null }) as unknown as PtySession
+it('does not wait for SessionStart when /resume only opens the native picker', () => {
+  const s = session()
+  expect(sessionStartCommand('/resume', s)).toBeUndefined()
+  trackTerminalCommand(s, 'picker', '/resume', Date.now())
+  expect(settleTerminalCommand(s, 'resume', A)).toBe(false)
+  expect(sessionStartCommand(`/resume ${A}`, s)).toEqual({ source: 'resume', target: A })
+})
 const settledIds = () => sent.map((msg) => msg.id)
 
 describe('terminal command receipts', () => {
@@ -173,7 +180,9 @@ describe('terminal command receipts', () => {
     s.engine = driver.id
     driverSettles(s)
     trackTerminalCommand(s, 'test', `/${command}`, 1)
-    const declared = Object.hasOwn(driver.terminalCommands ?? {}, command.toLowerCase())
+    const declared =
+      Object.hasOwn(driver.terminalCommands ?? {}, command.toLowerCase()) &&
+      !driver.terminalCommandRequiresArgument?.includes(command)
     expect(!!sessionStartCommand(`/${command}`, s)).toBe(declared)
     expect(hasPendingTerminalCommand(s)).toBe(declared)
   })
@@ -232,7 +241,7 @@ describe('terminal command receipts', () => {
   it('a command without a refusal notification closes on a fresh ready prompt', () => {
     const s = session()
     driverSettles(s)
-    trackTerminalCommand(s, 'picker', '/resume', 1)
+    trackTerminalCommand(s, 'picker', '/resume old chat', 1)
     terminalCommandPromptReady(s)
     terminalCommandPromptReady(s)
     expect(hasPendingTerminalCommand(s)).toBe(false)

@@ -316,6 +316,46 @@ describe('project session tools for Claude and ChatGPT chats', () => {
     }
   })
 
+  it('settles workspace attachment reads while the engine switch is preparing', async () => {
+    const client = await chat('codex', { cwd: '/work/switch-attachment' })
+    const file = '/workspace/.bridge-uploads/switch-test/pasted-image.png'
+    const pixels = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(1024, 17)])
+    client.mcpReply = (frame) => {
+      expect(frame.toolName).toBe('Read')
+      expect(frame.input.file_path).toBe(file)
+      return { content: [{ type: 'image', mimeType: 'image/png', data: pixels.toString('base64') }] }
+    }
+    try {
+      const submitted = client.frames.length
+      client.send({
+        type: 'session:submitText',
+        data: `Remember this attachment\n${file}`,
+        submissionId: 'switch-attachment',
+        submissionContext: {
+          owner: { scope: 'chat', tabId: 'switch-attachment', generation: 0 },
+          attachments: [{ id: 'image', path: file, ownership: 'managed' }],
+        },
+      })
+      await client.next((f) => f.type === 'session:submission' && f.id === 'switch-attachment', 10_000, submitted)
+      await client.entry((e) => e.type === 'assistant' && text(e).startsWith('echo: Remember this attachment'))
+      const from = client.frames.length
+      client.send({ type: 'session:switch-engine', engine: 'claude', model: 'sonnet' })
+      const result = await client.next(
+        (f) => f.type === 'session:restarted' || f.type === 'session:config-rejected',
+        5000,
+        from,
+      )
+      expect(result.type).toBe('session:restarted')
+      expect(client.mcpCalls).toHaveLength(1)
+      expect(client.frames.slice(from)).toContainEqual(
+        expect.objectContaining({ type: 'mcp:result-ack', accepted: true }),
+      )
+    } finally {
+      client.send({ type: 'session:end' })
+      client.close()
+    }
+  }, 15_000)
+
   it('reports the saved engine by product name on cold resume after restart without changing the chat', async () => {
     const { setEngineEnabled } = await import('../engine/engine-enablement')
     const { shutdownAll } = await import('./session-core')
@@ -340,6 +380,13 @@ describe('project session tools for Claude and ChatGPT chats', () => {
 
     // Cold server boundary: no sessions or provider process survive. Rebind the
     // real WebSocket listener and reload the manifest from disk.
+    // This test keeps Node alive: stop timers that a real process exit removes,
+    // including the pump's final copy, before taking the disk snapshot below.
+    for (const live of getAllSessions()) {
+      live.jsonlWatcher?.stop()
+      live.segmentPump?.stop()
+      live.statusLineWatcher?.stop()
+    }
     shutdownAll()
     await runtimeMod.shutdownCodexRuntime()
     await new Promise<void>((resolve) => server.close(() => resolve()))

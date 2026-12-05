@@ -167,6 +167,18 @@ describe('agent engine on the client connection', () => {
     expect(frames.some((f) => f.type === 'session:change-model' && f.model === 'gpt-6.1-sol')).toBe(false)
   })
 
+  it('shows the native history fallback notice after a successful switch', () => {
+    const { internal, sent } = manager({ engine: 'claude' })
+    const engineNotice = 'The history is included with your next message.'
+    internal.dispatchMessage({
+      type: 'session:restarted', sessionId: 's2', engine: 'codex', engineNotice,
+      engineSwitch: { prepareMs: 2, startMs: 90, contextBytes: 1200 },
+    })
+    expect(sent.filter((e) => e.channel === 'session-restarted').at(-1)?.args[1]).toMatchObject({
+      sessionId: 's2', engine: 'codex', engineNotice,
+    })
+  })
+
   it('tells the user why an engine switch was refused, without a restart', () => {
     const { internal, sent } = manager({ engine: 'claude' })
     internal.dispatchMessage({ type: 'session:engine-switch-failed', error: 'ChatGPT is not signed in on this Bridge server.' })

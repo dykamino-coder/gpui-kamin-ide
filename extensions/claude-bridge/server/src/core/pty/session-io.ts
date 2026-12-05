@@ -21,13 +21,15 @@ import {
 } from './session-input-coordinator'
 import type { SendOutcome } from './jsonl-replay'
 import { needsTerminalDelivery, sessionCliControl } from './session-cli-control'
+import { observeSwitchTurn } from './switch-turn'
 import { hasPendingTerminalCommand, sessionStartCommand, trackTerminalCommand } from './terminal-command-receipts'
-import { acknowledgeTurnContext, peekTurnContext } from '../conversation/conversation'
+import { acknowledgeTurnContext, peekTurnContext, pendingNativeDelivery } from '../conversation/conversation'
 import type { PrepareSubmission } from './cli-submissions'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import { withContextBlock } from '../engine/handoff'
 import { peekEffortNote } from './effort-note'
 import { applyTypedEffort } from './typed-effort'
+import { deferSessionPublication } from './session-publication'
 import { localCommandResponse } from './local-command-responses'
 
 /** Publish a title supplied by the CLI to every session view. */
@@ -181,12 +183,18 @@ export function trySendToClient(ws: WS, msg: Record<string, unknown>): SendOutco
   const bytes = Buffer.byteLength(frame, 'utf8')
   if (bytes > WS_SEND_MAX_BUFFER) return 'oversized'
   if ((ws.bufferedAmount ?? 0) + bytes > WS_SEND_MAX_BUFFER) return 'backpressured'
+  const deferred = deferSessionPublication(msg.sessionId, bytes, () => {
+    // Re-enter the normal guards after rollback; retain an immutable frame.
+    trySendToClient(ws, JSON.parse(frame))
+  })
+  if (deferred) return 'sent'
   try {
     // Live terminal and token-stream frames are frequent and short-lived:
     // compressing them cost the main thread more than any other WS work
     // under load (permessage-deflate). One-shot payloads (transcript entries,
     // snapshots, replays) stay compressed.
     ws.send(frame, { compress: !UNCOMPRESSED_TYPES.has(msg.type as string) })
+    observeSwitchTurn(msg)
     return 'sent'
   } catch {
     return 'closed'
@@ -279,7 +287,8 @@ export function writeInputToSession(session: PtySession, data: string): boolean 
  */
 export function submitTextToSession(session: PtySession, text: string, submissionId?: string, context?: unknown): void {
   if (submissionId) registerSubmission(session, submissionId, text, context)
-  if (session.state !== 'running') {
+  const pendingHistory = !!session.conversation && pendingNativeDelivery(session.conversation)
+  if (session.state !== 'running' || pendingHistory) {
     // Without a receipt the client keeps its optimistic Queued bubble forever.
     if (submissionId)
       publishSubmission(session, {
@@ -290,7 +299,9 @@ export function submitTextToSession(session: PtySession, text: string, submissio
         state: 'cancelled',
         rejected: true,
         cancelable: false,
-        warning: 'Session is not running; this message was not delivered.',
+        warning: pendingHistory
+          ? 'Native continuation is pending; this message was not delivered. Resume the conversation to retry.'
+          : 'Session is not running; this message was not delivered.',
         createdAt: Date.now(),
       })
     return
@@ -402,7 +413,8 @@ function deliverText(
   submissionId: string | undefined,
   prepare: PrepareSubmission,
 ): void {
-  if (session.state !== 'running') return submitTextToSession(session, text, submissionId)
+  if (session.state !== 'running' || (session.conversation && pendingNativeDelivery(session.conversation)))
+    return submitTextToSession(session, text, submissionId)
   if (session.agentInput) {
     if (submissionId) beginSubmissionDelivery(session, submissionId)
     const prepared = prepare()

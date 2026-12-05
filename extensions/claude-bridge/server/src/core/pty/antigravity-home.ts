@@ -93,7 +93,9 @@ export function bridgeSettings(statusCommand: string, trusted: readonly string[]
     // terminal, sandboxed or not.
     permissions: {
       allow: ['mcp(bridge/*)'],
-      deny: ['read_file(*)', 'write_file(*)', 'command(*)', 'read_url(*)', 'execute_url(*)'],
+      // PreToolUse checks read_file against the current conversation's image
+      // artifacts. A deny rule here also overrides its auto_approve decision.
+      deny: ['write_file(*)', 'command(*)', 'read_url(*)', 'execute_url(*)'],
       ask: [],
     },
     statusLine: { type: 'command', command: statusCommand, stack_with_default: true },

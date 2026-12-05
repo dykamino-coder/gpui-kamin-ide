@@ -15,7 +15,6 @@ import { NO_REPAIR, repairJsonlTail, type JsonlRepairStats } from './jsonl-repai
 import { transcriptEngine } from './transcript-engine'
 import { MANIFEST_FILE } from '../conversation/manifest'
 import { readJsonlLines } from './jsonl-lines'
-import { isTranscriptRecord } from '../../shared/jsonl-record'
 
 export type { JsonlRepairStats } from './jsonl-repair'
 
@@ -223,9 +222,9 @@ export async function repairJsonl(jsonlPath: string): Promise<JsonlRepairStats> 
  * точки и хвост «пропадает» в осиротевшем файле. Watcher всё равно тейлит
  * самый свежий файл каталога — резюмим его же.
  *
- * Проба «кандидат — потомок X»: форк копирует историю, значит либо есть
- * пересечение UUID записей верхнего уровня с X. Время и вложенные UUID
- * не доказывают родство. Не уверены — null
+ * Проба «кандидат — потомок X»: его активная родительская цепочка доходит
+ * до tip X, в том числе через logicalParentUuid границ compact. Общий
+ * предок двух ветвей и UUID вне активной цепочки не доказывают продолжение.
  * (fail-safe: резюмим что просили).
  */
 export async function resolveNewestInChain(settingsDir: string, conversationId: string): Promise<string | null> {
@@ -249,55 +248,64 @@ export async function resolveNewestInChain(settingsDir: string, conversationId: 
       }
     }
     files.sort((a, b) => b.mtime - a.mtime)
-    const newest = files[0]
-    if (!newest) return null
-    if (newest.id === conversationId) return null // уже tip
+    const base = files.find((f) => f.id === conversationId)
+    if (!base || files[0]?.id === conversationId) return null
     const basePath = path.join(dir, `${conversationId}.jsonl`)
     if (!fs.existsSync(basePath)) return null // базы нет — не с чем сверять
     // Antigravity /clear creates independent chats in the same settings dir.
     // Touching an older projection on resume must never make it a successor.
     if (transcriptEngine(basePath) === 'antigravity') return null
-    // Первые `max` uuid — потоково, без чтения всего файла: проба нужна только
-    // голове, а целый 100+ МБ кандидат раньше читался синхронно на каждом резюме.
-    const uuidsOf = async (p: string, max: number): Promise<Set<string>> => {
-      const out = new Set<string>()
-      const ac = new AbortController()
-      try {
-        for await (const line of readJsonlLines(p, { signal: ac.signal })) {
-          let record: unknown
-          try {
-            record = JSON.parse(line.text)
-          } catch {
-            continue // An incomplete record cannot establish ancestry.
-          }
-          if (isTranscriptRecord(record)) {
-            const uuid = (record as { uuid?: unknown }).uuid
-            if (typeof uuid === 'string') out.add(uuid)
-          }
-          if (out.size >= max) break
-        }
-      } catch (error) {
-        warnLog('Cannot inspect transcript ancestry', { file: p, error: String(error) })
-        out.clear()
-      }
-      return out
-    }
-    const candPath = path.join(dir, `${newest.id}.jsonl`)
-    if (transcriptEngine(candPath) === 'antigravity') return null
-    const baseUuids = await uuidsOf(basePath, 200)
-    const candUuids = await uuidsOf(candPath, 200)
-    let related = false
-    for (const u of candUuids) {
-      if (baseUuids.has(u)) {
-        related = true
-        break
+    const baseTip = (await ancestryTail(basePath)).at(-1)?.uuid
+    if (!baseTip) return null
+    for (const candidate of files) {
+      if (candidate.id === conversationId || candidate.mtime < base.mtime) continue
+      const candidatePath = path.join(dir, `${candidate.id}.jsonl`)
+      if (transcriptEngine(candidatePath) === 'antigravity') continue
+      const rows = await ancestryTail(candidatePath)
+      const parents = new Map(rows.map((row) => [row.uuid, row.parent]))
+      const seen = new Set<string>()
+      let tip: string | null = rows.at(-1)?.uuid ?? null
+      while (tip && !seen.has(tip)) {
+        if (tip === baseTip) return candidate.id
+        seen.add(tip)
+        tip = parents.get(tip) ?? null
       }
     }
-    return related ? newest.id : null
+    return null
   } catch (e) {
     warnLog('resolveNewestInChain failed', { conversationId, error: String(e) })
     return null
   }
+}
+
+/** Bounded, asynchronous tail proof: an absent link means no proven successor,
+ * never a guess from the head of a potentially hundred-megabyte transcript. */
+async function ancestryTail(file: string): Promise<Array<{ uuid: string; parent: string | null }>> {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  const size = (await fsp.stat(file)).size
+  const start = Math.max(0, size - 8 * 1024 * 1024)
+  const rows: Array<{ uuid: string; parent: string | null }> = []
+  let first = true
+  for await (const line of readJsonlLines(file, { start, end: size })) {
+    if (first && start > 0) {
+      first = false
+      continue // The range can start inside a record.
+    }
+    first = false
+    if (!line.terminated) continue
+    try {
+      const row = JSON.parse(line.text)
+      const compact = row.type === 'system' && row.subtype === 'compact_boundary'
+      if (row.isSidechain || (!compact && row.type !== 'user' && row.type !== 'assistant')) continue
+      if (typeof row.uuid !== 'string' || !uuid.test(row.uuid)) continue
+      const parent = compact ? (row.logicalParentUuid ?? row.parentUuid) : row.parentUuid
+      rows.push({ uuid: row.uuid, parent: typeof parent === 'string' && uuid.test(parent) ? parent : null })
+      if (rows.length > 200) rows.shift()
+    } catch {
+      /* A torn or invalid record proves no parent link. */
+    }
+  }
+  return rows
 }
 
 /**

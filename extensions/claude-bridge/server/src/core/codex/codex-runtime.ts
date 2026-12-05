@@ -33,6 +33,7 @@ import { probeCodexNetwork, type CodexNetworkReport } from './network-probe'
 import { currentModels } from './model-list-filter'
 import { parseCodexRateLimits } from './codex-rate-limits'
 import { observationTime } from '../engine/observation'
+import { catalogCapacity } from '../engine/native-capacity'
 import type { EngineRateLimits } from '../../shared/engine-rate-limits'
 
 export interface CodexAccountStatus {
@@ -98,6 +99,7 @@ export interface CodexModelOption {
   isDefault: boolean
   defaultReasoningEffort: string | null
   reasoningEfforts: string[]
+  capacity?: import('../engine/native-capacity').NativeCapacity
 }
 
 export interface CodexRuntimeOptions {
@@ -546,6 +548,7 @@ export class CodexRuntime {
 
   private async readModels(): Promise<NonNullable<CodexRuntime['modelList']>> {
     const host = await this.host()
+    const catalog = await this.catalog
     const out: Array<
       CodexModelOption & { hidden: boolean; upgrade: string | null; upgradeInfo: { model?: string | null } | null }
     > = []
@@ -580,6 +583,7 @@ export class CodexRuntime {
           reasoningEfforts: (m.supportedReasoningEfforts ?? [])
             .map((e) => (typeof e === 'string' ? e : e.reasoningEffort))
             .filter((e): e is string => typeof e === 'string'),
+          capacity: catalogCapacity(catalog?.models.find((entry) => entry.slug === m.model || entry.slug === m.id)),
         })
       }
       cursor = res.nextCursor

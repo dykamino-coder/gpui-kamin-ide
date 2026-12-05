@@ -107,6 +107,7 @@ export type ServerMessage =
   | { type: 'session:error'; error: string }
   | {
       type: 'mcp:call'
+      preparation?: boolean
       requestId: string
       toolName: string
       input: Record<string, unknown>

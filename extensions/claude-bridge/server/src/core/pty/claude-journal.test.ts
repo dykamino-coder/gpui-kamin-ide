@@ -22,6 +22,9 @@ import { noteRetiring, resetConversationSyncForTests, syncConversation } from '.
 import { SegmentPump } from '../conversation/segment-pump'
 import { UnifiedLog, readLogEntries, type LogItem } from '../conversation/unified-log'
 import { claudeContinuation, claudeRecords, recordUuid, toolUseId } from './claude-journal'
+import { codexContinuation } from './codex-continuation'
+import { readJournalCursor } from './claude-journal-cursor'
+import { withContextBlock } from '../engine/handoff'
 import { lastModelEntryForResume, repairTranscriptForResume } from './session-resume-helpers'
 
 let home = ''
@@ -36,6 +39,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   resetConversationSyncForTests()
   resetManifestCacheForTests()
   UnifiedLog.resetForTests()
@@ -55,7 +59,12 @@ const entry = (uuid: string, type: 'user' | 'assistant', content: string | Conte
 function conversation(): LogItem[] {
   const codex = { engine: 'codex' }
   const entries: JsonlEntry[] = [
-    entry(U1, 'user', 'Read the notes.\n\n<bridge-context>\nhidden history\n</bridge-context>', codex),
+    entry(
+      U1,
+      'user',
+      withContextBlock('Read the notes.', '<bridge-context>\nhidden history\n</bridge-context>'),
+      codex,
+    ),
     entry('r1', 'assistant', [{ type: 'thinking', thinking: 'GPT reasoning, unsigned for Claude' }], codex),
     entry(
       'call_1:tool_use',
@@ -184,10 +193,17 @@ describe('Claude transcript of the other engines turns', () => {
       // A tool Claude does not have: told as text, call and result.
       { uuid: recordUuid('g1'), type: 'assistant', blocks: [{ text: '[tool view_file] {"AbsolutePath":"/w/a.txt"}' }] },
       { uuid: recordUuid('g2'), type: 'assistant', blocks: [{ text: '[view_file result] alpha' }] },
+      {
+        uuid: recordUuid('g3'),
+        type: 'assistant',
+        blocks: [{ text: '[tool mcp_bridge_Bash interrupted; result unavailable] {"command":"ls"}' }],
+      },
     ])
-    // The gateway call is the one Claude itself makes; the cut call is gone.
+    // The gateway call remains native; the interrupted call remains visible as text.
     expect(back.some((e) => JSON.stringify(e).includes('mcp__user-tools__Read'))).toBe(true)
-    expect(back.some((e) => JSON.stringify(e).includes('Bash'))).toBe(false)
+    expect(back.some((e) => JSON.stringify(e).includes('[tool mcp_bridge_Bash interrupted; result unavailable]'))).toBe(
+      true,
+    )
     expect(back.some((e) => JSON.stringify(e).includes('GPT reasoning'))).toBe(false)
     // One parent chain, as the CLI walks it.
     back.forEach((e, i) => expect(e.parentUuid).toBe(i === 0 ? null : back[i - 1]!.uuid))
@@ -285,7 +301,7 @@ describe('Claude transcript of the other engines turns', () => {
       .map((l) => JSON.parse(l) as JsonlEntry)
     const uuids = lines.map((l) => l.uuid)
     expect(new Set(uuids).size).toBe(uuids.length)
-    expect(lines).toHaveLength(fixtureLines().length + 6)
+    expect(lines).toHaveLength(fixtureLines().length + 7)
     // One chain from the newest record back to the first, each parent before it.
     lines.forEach((l, i) => expect(l.parentUuid).toBe(i === 0 ? null : lines[i - 1]!.uuid))
   })
@@ -402,6 +418,9 @@ describe('Claude transcript of the other engines turns', () => {
       ] as Array<[(r: Record<string, any>) => Record<string, unknown>, string[]]>) {
         const mine = union(ours, pick)
         const cli = union(theirs, pick)
+        // Native optional user field (also present in the installed CLI's
+        // serializer); this fixture contains only ordinary live prompts.
+        if (type === 'user') cli.add('isMeta')
         expect([...mine].filter((k) => !cli.has(k))).toEqual([])
         expect([...cli].filter((k) => !mine.has(k)).sort()).toEqual([...bound].sort())
       }
@@ -441,6 +460,76 @@ describe('Claude transcript of the other engines turns', () => {
     expect((result!.message!.content as ContentBlock[])[0]).toMatchObject({ type: 'tool_result' })
   })
 
+  it('reads only newly appended transcript bytes after a checkpoint, including after restart', async () => {
+    const settingsDir = path.join(home, 'segment')
+    const target = { engine: 'claude' as const, nativeId: U1, settingsDir, model: null }
+    const file = path.join(slugDirOf(settingsDir), `${U1}.jsonl`)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, fixtureLines().join('\n') + '\n')
+    const context = { conversationId: 'c', log: '' }
+    await claudeContinuation.sync!(target, conversation(), context)
+    let bytes = 0
+    const nativeFds = new Set<number>()
+    const open = fs.openSync.bind(fs)
+    const read = fs.readSync.bind(fs)
+    const asyncOpen = fs.promises.open.bind(fs.promises)
+    const spies = [
+      vi.spyOn(fs, 'openSync').mockImplementation(((p: fs.PathLike, ...args: unknown[]) => {
+        const fd = Reflect.apply(open, fs, [p, ...args]) as number
+        if (String(p) === file) nativeFds.add(fd)
+        else nativeFds.delete(fd)
+        return fd
+      }) as typeof fs.openSync),
+      vi.spyOn(fs, 'readSync').mockImplementation(((fd: number, ...args: unknown[]) => {
+        const n = Reflect.apply(read, fs, [fd, ...args]) as number
+        if (nativeFds.has(fd)) bytes += n
+        return n
+      }) as typeof fs.readSync),
+      vi.spyOn(fs.promises, 'open').mockImplementation(async (...args) => {
+        const fh = await asyncOpen(...args)
+        if (String(args[0]) === file) {
+          const original = fh.read.bind(fh)
+          fh.read = (async (...a: unknown[]) => {
+            const result = (await Reflect.apply(original, fh, a)) as { bytesRead: number; buffer: Buffer }
+            bytes += result.bytesRead
+            return result
+          }) as typeof fh.read
+        }
+        return fh
+      }),
+    ]
+    try {
+      await claudeContinuation.sync!(target, conversation(), context)
+      expect(bytes).toBe(0)
+      const tail = JSON.stringify(entry('native-tail', 'user', 'новый ход', { sessionId: U1 })) + '\n'
+      fs.appendFileSync(file, tail)
+      await claudeContinuation.sync!(target, conversation(), context)
+      expect(bytes).toBe(Buffer.byteLength(tail))
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+  })
+
+  it('recovers an append lost before checkpoint and repairs a torn UTF-8 tail', async () => {
+    const file = path.join(home, 'native.jsonl')
+    const first = JSON.stringify(entry('first', 'user', 'one')) + '\n'
+    fs.writeFileSync(file, first)
+    await readJournalCursor(file)
+    const next = JSON.stringify(entry('second', 'assistant', 'два')) + '\n'
+    fs.appendFileSync(file, Buffer.concat([Buffer.from(next), Buffer.from([0x7b, 0x22, 0xd0])]))
+    const recovered = await readJournalCursor(file)
+    expect(recovered.uuids).toEqual(['first', 'second'])
+    expect(recovered.parent).toBe('second')
+    expect(fs.readFileSync(file, 'utf8')).toBe(first + next)
+    expect((await readJournalCursor(file)).uuids).toEqual(['first', 'second'])
+    // Truncation and replacement invalidate the old native UUID index.
+    fs.writeFileSync(file, first)
+    expect((await readJournalCursor(file)).uuids).toEqual(['first'])
+    fs.renameSync(file, `${file}.old`)
+    fs.writeFileSync(file, next)
+    expect((await readJournalCursor(file)).uuids).toEqual(['second'])
+  })
+
   it('removes a written session no engine went on to run', async () => {
     const settingsDir = path.join(home, 'segment')
     const seeded = await claudeContinuation.seed!(
@@ -456,6 +545,15 @@ describe('Claude transcript of the other engines turns', () => {
   })
 
   it('the background never writes a transcript while its CLI runs or is still stopping', async () => {
+    const { engineDriver } = await import('./engine-drivers')
+    vi.spyOn(engineDriver('codex'), 'nativeCapacity').mockResolvedValue({
+      windowTokens: null,
+      requestInputLimitTokens: null,
+      reserveTokens: 20_000,
+      compact: 'unsupported',
+      automaticCompaction: 'unproven',
+      source: 'unavailable',
+    })
     const sessionsDir = path.join(home, '.claude', 'bridge-sessions', 'tok')
     const settingsDir = path.join(sessionsDir, 'chat-1')
     const id = '11111111-2222-4333-8444-555555555555'
@@ -467,6 +565,7 @@ describe('Claude transcript of the other engines turns', () => {
       sessionsDir,
       from: { engine: 'claude', nativeId: id, settingsDir, model: 'claude-opus-5-5' },
       target: { engine: 'codex', model: null },
+      driver: { continuation: codexContinuation },
     }))!
     const manifest = commitSwitch(plan)
     activeSegment(manifest).nativeId = 'thread-1'

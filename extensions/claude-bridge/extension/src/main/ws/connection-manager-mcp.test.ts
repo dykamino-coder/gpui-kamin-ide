@@ -23,6 +23,18 @@ function manager(tab: string) {
 }
 
 describe('INC-2026-0057 manager lifecycle', () => {
+  it.each(['response', 'denied'] as const)('delivers cold resume Read %s before session binding exactly once', async (kind) => {
+    const m = manager('cold-resume')
+    m.internal.mcpSessionId = null
+    m.internal.pendingMcpCalls.set('cold', { toolName: 'Read', input: { file_path: '/image.png' }, preparation: true })
+    const outcome = kind === 'response'
+      ? { type: 'mcp:response', requestId: 'cold', result: { content: [{ type: 'image', data: 'cGl4ZWxz', mimeType: 'image/png' }] } }
+      : { type: 'mcp:denied', requestId: 'cold', reason: 'permission denied' }
+    await expect(m.internal.queueMcpResult(outcome)).resolves.toEqual(outcome)
+    expect(m.frames.map(frame => JSON.parse(frame))).toEqual([outcome])
+    expect(m.internal.mcpSessionId).toBeNull()
+  })
+
   it('only terminal disposal aborts execution, without ending the server session', async () => {
     execute.mockImplementation((_name, _input, context) => new Promise(resolve => {
       context.signal.addEventListener('abort', () => resolve('cancelled'), { once: true })

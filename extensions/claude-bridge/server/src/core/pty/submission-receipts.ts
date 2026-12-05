@@ -2,6 +2,7 @@
 import type { PtySession } from './types'
 import { sendToClient } from './session-io'
 import { parseSubmissionContext, type SubmissionContext } from '../types/submission'
+import { rememberAttachments } from '../conversation/submission-attachments'
 
 interface Entry {
   text: string
@@ -10,6 +11,7 @@ interface Entry {
   delivering?: boolean
 }
 const receipts = new WeakMap<PtySession, Map<string, Entry>>()
+const nativeSubmissionIds = new WeakMap<PtySession, string>()
 const queueOwners = new WeakMap<PtySession, (id: string) => boolean>()
 // Terminal tombstones contain IDs only: no draft text, context or attachments.
 const dismissed = new WeakMap<PtySession, Set<string>>()
@@ -47,6 +49,22 @@ export function registerSubmission(session: PtySession, id: string, text: string
     if (settled) items.delete(settled[0])
   }
   items.set(id, { text, context: parseSubmissionContext(context) })
+  rememberSubmissionAttachments(session, items.get(id)!)
+}
+
+function rememberSubmissionAttachments(session: PtySession, entry: Entry): void {
+  const nativeId =
+    nativeSubmissionIds.get(session) ??
+    session.launchConfig?.resumeConversationId ??
+    (!session.conversation ? session.cliConversationId : undefined)
+  if (entry.context?.attachments.length && nativeId)
+    rememberAttachments(session.engine ?? 'claude', nativeId, entry.text, entry.context)
+}
+
+/** Flush submissions accepted before the CLI declared its native identity. */
+export function rememberSubmissionIdentity(session: PtySession, nativeId: string): void {
+  nativeSubmissionIds.set(session, nativeId)
+  for (const entry of receipts.get(session)?.values() ?? []) rememberSubmissionAttachments(session, entry)
 }
 
 export function submissionContext(session: PtySession, id: string): SubmissionContext | undefined {
@@ -72,6 +90,7 @@ export function publishSubmission(session: PtySession, receipt: Record<string, u
   }
   registerSubmission(session, id, String(receipt.text ?? ''))
   const entry = entries(session).get(id)!
+  if (receipt.committed && !receipt.rejected) rememberSubmissionAttachments(session, entry)
   entry.receipt = {
     ...receipt,
     text: entry.text,

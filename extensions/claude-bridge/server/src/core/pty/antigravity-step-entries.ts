@@ -2,6 +2,8 @@
 // line format and its kinds: antigravity-steps.ts). The caller keeps the
 // cursor: it chains entries, writes them and shows a turn note once.
 import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import type { ContentBlock, JsonlEntry, ToolResultBlock } from '../../shared/jsonl-types'
 import { ENGINE_USAGE_SUBTYPE, type EngineUsageBlock } from '../../shared/engine-accounting'
 import { HIDDEN_STATUSES, stepKind, toolArgs, userRequest, withoutStepTimes } from './antigravity-steps'
@@ -39,12 +41,32 @@ export interface StepContext {
   turnStarted(): void
   /** Whether a compaction was asked for in the chat (`/compact`) or is agy's own. */
   compactTrigger?(): 'manual' | 'auto'
+  resolvedMedia?: ContentBlock[]
   diagnostic(reason: string): void
   /** Resolve only media belonging to this native conversation and step. */
   media?(row: Record<string, unknown>): ContentBlock[]
 }
 
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+/** agy 1.5.21's chatconverters.mediaSummary: mime_type and uri (CLI Go
+ * type metadata). Inline/file images become bytes, not a textual reference. */
+export function stepMedia(row: Record<string, unknown>): ContentBlock[] {
+  if (!Array.isArray(row.media)) return []
+  return row.media.flatMap((media): ContentBlock[] => {
+    if (!object(media) || typeof media.uri !== 'string') return []
+    const uri = media.uri
+    const inline = /^data:([^;,]+);base64,(.*)$/s.exec(uri)
+    const mime = inline?.[1] ?? (typeof media.mime_type === 'string' ? media.mime_type : 'application/octet-stream')
+    const type = mime.startsWith('image/') ? 'image' : 'attachment'
+    if (inline) return [{ type, source: { type: 'base64', media_type: mime, data: inline[2]! } }]
+    if (uri.startsWith('file:') || uri.startsWith('/')) {
+      const file = uri.startsWith('file:') ? fileURLToPath(uri) : uri
+      return [{ type, source: { type: 'base64', media_type: mime, data: fs.readFileSync(file).toString('base64') } }]
+    }
+    return [{ type, source: { type: 'url', url: uri } }]
+  })
+}
 
 /** The pending call a tool step at `index` answers. agy gives a response's
  *  calls the steps right after it, in call order, and writes each line when
@@ -144,7 +166,13 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
       ctx.turnStarted()
       write({
         ...base(id(), 'user'),
-        message: { role: 'user', content: [{ type: 'text', text: userRequest(text, ctx.modeCommands) }] },
+        message: {
+          role: 'user',
+          content: [
+            { type: 'text', text: userRequest(text, ctx.modeCommands) },
+            ...(ctx.resolvedMedia ?? ctx.media?.(row) ?? stepMedia(row)),
+          ],
+        },
       })
       return
     case 'planner': {
@@ -152,6 +180,7 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
       const blocks: ContentBlock[] = []
       if (typeof row.thinking === 'string' && row.thinking) blocks.push({ type: 'thinking', thinking: row.thinking })
       if (text) blocks.push({ type: 'text', text })
+      blocks.push(...(ctx.resolvedMedia ?? ctx.media?.(row) ?? stepMedia(row)))
       const toolCalls = Array.isArray(row.tool_calls) ? row.tool_calls : []
       toolCalls.forEach((call, k) => {
         if (!object(call) || typeof call.name !== 'string') return
@@ -218,13 +247,12 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
           message: { role: 'assistant', content: [{ type: 'tool_use', id: callId, name, input: {} }] },
         })
       }
+      const media = ctx.resolvedMedia ?? ctx.media?.(row) ?? stepMedia(row)
       const block: ToolResultBlock & { is_error?: boolean } = {
         type: 'tool_result',
         tool_use_id: callId,
-        content: result,
+        content: media.length ? [{ type: 'text', text: result }, ...media] : result,
       }
-      const media = ctx.media?.(row) ?? []
-      if (media.length) block.content = [...(result ? [{ type: 'text' as const, text: result }] : []), ...media]
       if (failed) block.is_error = true
       write({ ...base(id(), 'user'), message: { role: 'user', content: [block] } })
     }

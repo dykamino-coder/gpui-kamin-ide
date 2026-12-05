@@ -7,10 +7,13 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { antigravityMedia } from './antigravity-media'
 import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE } from '../../shared/engine-accounting'
+import type { ContentBlock } from '../../shared/jsonl-types'
+import { mediaData } from '../conversation/media'
 import { FINISHED_STATUSES, HIDDEN_STATUSES, UNFINISHED_STATUSES } from './antigravity-steps'
 import { AntigravityStepStream } from './antigravity-step-stream'
 import {
   projectStep,
+  stepMedia,
   type AntigravityEntry,
   type NoteLevel as Level,
   type PendingCall,
@@ -50,7 +53,8 @@ const isCall = (c: unknown): c is PendingCall =>
 export class AntigravityTranscript {
   private cursor: Cursor = { input: 0, output: 0, parent: null }
   private position = 0
-  private pending = Buffer.alloc(0)
+  private pending: Buffer[] = []
+  private readonly media = new Map<string, { blocks?: ContentBlock[]; retryAt: number }>()
   /** Projected steps: step_index → digest of its line, kept in `${output}.steps`. */
   private steps = new Map<number, string>()
   /** step_index → the chat's last entry before the step (its parent; null: the
@@ -80,6 +84,7 @@ export class AntigravityTranscript {
     private readonly diagnostic: (reason: string) => void,
     /** The slash commands agy puts before a request in one of its modes. */
     private readonly modeCommands: readonly string[] = [],
+    private readonly importedStep: (index: number) => boolean = () => false,
     private readonly replay?: { legacyOffsets?: boolean; origins: Map<string, string> },
   ) {
     fs.mkdirSync(path.dirname(output), { recursive: true })
@@ -113,9 +118,18 @@ export class AntigravityTranscript {
           if (parent) this.before.set(Number(index), parent === '-' ? null : parent)
         }
     } catch (error) {
-      if (fs.existsSync(`${output}.cursor`) || fs.existsSync(output)) throw error
+      // Older empty projections have no cursor until their first committed step.
+      // Only that empty state is recoverable; never reset uncommitted history.
+      if (
+        fs.existsSync(`${output}.cursor`) ||
+        (fs.existsSync(output) &&
+          (fs.statSync(output).size > 0 ||
+            (fs.existsSync(`${output}.steps`) && fs.statSync(`${output}.steps`).size > 0)))
+      )
+        throw error
       fs.writeFileSync(output, '', { mode: 0o600 })
       fs.writeFileSync(`${output}.steps`, '', { mode: 0o600 })
+      this.saveCursor()
     }
     // Offsets and step digests belong to one representation of native history.
     // Older versions projected transcript.jsonl, whose DONE rows are previews.
@@ -150,10 +164,18 @@ export class AntigravityTranscript {
         if (fs.existsSync(file)) fs.unlinkSync(file)
       }
       const origins = new Map<string, string>()
-      const mapper = new AntigravityTranscript(source, output, this.nativeId, this.diagnostic, this.modeCommands, {
-        origins,
-        legacyOffsets,
-      })
+      const mapper = new AntigravityTranscript(
+        source,
+        output,
+        this.nativeId,
+        this.diagnostic,
+        this.modeCommands,
+        this.importedStep,
+        {
+          origins,
+          legacyOffsets,
+        },
+      )
       while (true) {
         const before = mapper.bytesRead
         mapper.drain()
@@ -290,7 +312,7 @@ export class AntigravityTranscript {
         if (chunkBytes >= 65536) flush()
       }
       const buffer = Buffer.allocUnsafe(65536)
-      for (let budget = 4 * 1024 * 1024; budget > 0;) {
+      reading: for (let budget = 4 * 1024 * 1024; budget > 0;) {
         const n = fs.readSync(fd, buffer, 0, Math.min(buffer.length, budget), this.position)
         if (!n) break
         budget -= n
@@ -299,14 +321,21 @@ export class AntigravityTranscript {
         for (let i = 0; i < n; i++) {
           if (buffer[i] !== 10) continue
           const part = buffer.subarray(start, i)
-          const line = Buffer.concat([this.pending, part]).toString('utf8').trim()
-          if (line) this.consume(line, this.position + i + 1, emit)
-          this.pending = Buffer.alloc(0)
+          const line = Buffer.concat([...this.pending, part])
+            .toString('utf8')
+            .trim()
+          if (line && this.consume(line, this.position + i + 1, emit) === false) {
+            // The media bytes must exist before this row is acknowledged.
+            this.position = this.cursor.input
+            this.pending = []
+            break reading
+          }
+          this.pending = []
           this.cursor.input = this.position + i + 1
           start = i + 1
         }
         const rest = buffer.subarray(start, n)
-        this.pending = Buffer.concat([this.pending, rest])
+        if (rest.length) this.pending.push(Buffer.from(rest))
         this.position += n
       }
       flush()
@@ -477,7 +506,7 @@ export class AntigravityTranscript {
     this.position = 0
     this.cursor.input = 0
     this.cursor.ordinal = 0
-    this.pending = Buffer.alloc(0)
+    this.pending = []
   }
 
   private stepRecord(index: number, digest: string): string {
@@ -537,7 +566,7 @@ export class AntigravityTranscript {
     })
   }
 
-  private consume(line: string, offset: number, emit: (encoded: string) => void): void {
+  private consume(line: string, offset: number, emit: (encoded: string) => void): false | void {
     let row: unknown
     try {
       row = JSON.parse(line)
@@ -560,6 +589,42 @@ export class AntigravityTranscript {
       this.diagnostic(`unknown step status ${status.slice(0, 40)}`)
       return
     }
+    if (index !== null && this.importedStep(index)) return
+    let media: ContentBlock[]
+    const mediaKey = createHash('sha256').update(line).digest('hex')
+    try {
+      const cached = this.media.get(mediaKey)
+      if (cached?.blocks) media = cached.blocks
+      else {
+        if (cached && Date.now() < cached.retryAt) return false
+        media = Array.isArray(row.media)
+          ? row.media.flatMap((item) =>
+              object(item) && typeof item.uri === 'string' && (item.uri.startsWith('file:') || item.uri.startsWith('/'))
+                ? antigravityMedia(this.input, { ...row, media: [item] }, this.diagnostic, true)
+                : stepMedia({ ...row, media: [item] }),
+            )
+          : []
+        if (media.some((b) => (b.type === 'image' || b.type === 'attachment') && b.source.type === 'url')) {
+          this.media.set(mediaKey, { retryAt: Infinity })
+          void Promise.all(
+            media.map(async (b) =>
+              b.type === 'image' || b.type === 'attachment' ? { ...b, source: await mediaData(b) } : b,
+            ),
+          ).then(
+            (blocks) => this.media.set(mediaKey, { blocks, retryAt: 0 }),
+            () => {
+              this.media.set(mediaKey, { retryAt: Date.now() + 5000 })
+              this.diagnostic('media data unavailable; native row not acknowledged')
+            },
+          )
+          return false
+        }
+      }
+    } catch {
+      this.diagnostic('media data unavailable; native row not acknowledged')
+      return false
+    }
+    this.media.delete(mediaKey)
     if (index !== null && !unfinished) {
       this.stream.finish(index)
       const digest = createHash('sha256').update(line).digest('hex').slice(0, 16)
@@ -595,6 +660,7 @@ export class AntigravityTranscript {
     const context = {
       nativeId: this.nativeId,
       modeCommands: this.modeCommands,
+      resolvedMedia: media,
       key,
       index,
       calls: (this.cursor.calls ??= []),
