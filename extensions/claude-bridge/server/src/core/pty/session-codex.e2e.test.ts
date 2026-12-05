@@ -63,6 +63,7 @@ const FAKE_CODEX = fileURLToPath(new URL('../../../test-support/fake-codex.mjs',
 type Frame = Record<string, any> & { type: string }
 
 class Client {
+  private static readonly sockets = new Set<WebSocket>()
   readonly frames: Frame[] = []
   private waiters: Array<{ pred: (f: Frame) => boolean; resolve: (f: Frame) => void }> = []
   /** Answers every mcp:call like the KaminIDE host would. */
@@ -70,6 +71,8 @@ class Client {
   readonly mcpCalls: Frame[] = []
 
   private constructor(readonly ws: WebSocket) {
+    Client.sockets.add(ws)
+    ws.once('close', () => Client.sockets.delete(ws))
     ws.on('message', (raw) => {
       const frame = JSON.parse(String(raw)) as Frame
       this.frames.push(frame)
@@ -95,6 +98,23 @@ class Client {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/session`)
     await new Promise((resolve, reject) => ws.once('open', resolve).once('error', reject))
     return new Client(ws)
+  }
+
+  /** An assertion can skip close(), and an ended session no longer owns its
+   * socket. Release test-owned transports even when shutdownAll cannot find them. */
+  static async closeAll(): Promise<void> {
+    await Promise.all(
+      [...Client.sockets].map(
+        (ws) =>
+          new Promise<void>((resolve) => {
+            ws.once('close', () => resolve())
+            // Flush any queued session:end before the close handshake, just
+            // as an ordinary client does. Destroying the transport here can
+            // discard the frame and leave a live binding for the next test.
+            ws.close()
+          }),
+      ),
+    )
   }
 
   send(msg: Frame): void {
@@ -131,6 +151,20 @@ class Client {
 
   close(): void {
     this.ws.close()
+  }
+
+  async end(sessionId: string): Promise<void> {
+    const { eventBus } = await import('../events/bus')
+    // Sending a frame is not an acknowledgement: runtime.close() may otherwise
+    // beat session:end and restart a binding that is still alive on the server.
+    await new Promise<void>((resolve) => {
+      const off = eventBus.on('session:destroyed', (event) => {
+        if ((event.data as { sessionId: string }).sessionId !== sessionId) return
+        off()
+        resolve()
+      })
+      this.send({ type: 'session:end' })
+    })
   }
 }
 
@@ -206,7 +240,10 @@ beforeAll(async () => {
   installUpgradeHandler(server as never)
 }, 30_000)
 
+afterEach(() => Client.closeAll())
+
 afterAll(async () => {
+  await Client.closeAll()
   const { shutdownAll } = await import('./session-core')
   shutdownAll()
   await runtimeMod.shutdownCodexRuntime()
@@ -221,6 +258,18 @@ afterAll(async () => {
 }, 30_000)
 
 describe('codex chat over the Bridge session WebSocket', () => {
+  it('releases a test-owned socket even after the session registry has retired its binding', async () => {
+    const client = await Client.open(port)
+    const created = await createChat(client, { engine: 'codex' })
+    await client.end(created.sessionId)
+    // session:end retires the binding, not its transport. A failed assertion
+    // here used to leave a socket that shutdownAll cannot close, blocking the
+    // HTTP server's afterAll. The failure hook owns these sockets independently.
+    expect(client.ws.readyState).toBe(WebSocket.OPEN)
+    await Client.closeAll()
+    expect(client.ws.readyState).toBe(WebSocket.CLOSED)
+  })
+
   let threadId = ''
 
   it('creates a codex chat, streams the answer and writes the normalized transcript', async () => {
@@ -726,40 +775,73 @@ describe('codex chat over the Bridge session WebSocket', () => {
     client.close()
   }, 30_000)
 
-  it('resumes a codex chat after the app-server and the session are gone', async () => {
-    const client = await Client.open(port)
-    await createChat(client, { engine: 'codex' })
-    await say(client, 'remember 42', 'r1')
-    const first = await client.entry((e) => text(e).startsWith('echo: remember 42'))
-    const conv = (await client.next((f) => f.type === 'session:conversation-id')).conversationId
-    client.send({ type: 'session:end' })
-    client.close()
-    // Process restart: the shared app-server goes away, a new runtime starts it again.
-    await runtimeMod.codexRuntime().close()
-    runtimeMod.setCodexRuntimeForTests(newRuntime())
+  it.each(['session first', 'app-server first'] as const)(
+    'resumes a codex chat after the app-server and the session are gone (%s)',
+    async (order) => {
+      const client = await Client.open(port)
+      const created = await createChat(client, { engine: 'codex' })
+      await say(client, 'remember 42', 'r1')
+      const first = await client.entry((e) => text(e).startsWith('echo: remember 42'))
+      const conv = (await client.next((f) => f.type === 'session:conversation-id')).conversationId
+      const notices: Array<Record<string, any>> = []
+      if (order === 'app-server first') {
+        // Force the other legal order without sleeps: the still-live binding
+        // reports the exit and successful recovery before the session ends.
+        await runtimeMod.codexRuntime().close()
+        notices.push(
+          await client.entry(
+            (e) =>
+              e.type === 'system' &&
+              e.content === 'The ChatGPT app-server stopped. Restarting it and resuming this conversation…',
+          ),
+        )
+        notices.push(
+          await client.entry(
+            (e) =>
+              e.type === 'system' &&
+              e.content ===
+                'Resumed the conversation on a restarted ChatGPT app-server. A reply that was in progress was cut off; send the message again if it is missing.',
+          ),
+        )
+        expect(notices.map((e) => e.parentUuid)).toEqual([first.uuid, notices[0]!.uuid])
+        expect(notices.every((e) => e.level === 'warning' && !e.message)).toBe(true)
+      }
+      await client.end(created.sessionId)
+      client.close()
+      // Process restart: the shared app-server goes away, a new runtime starts it again.
+      await runtimeMod.codexRuntime().close()
+      runtimeMod.setCodexRuntimeForTests(newRuntime())
 
-    const again = await Client.open(port)
-    // No engine hint: the transcript decides.
-    again.send({
-      type: 'session:resume',
-      token: 'tok-a',
-      conversationId: conv,
-      protocolVersion: 1,
-      cwd: '/work/project',
-    })
-    expect(await again.next((f) => f.type === 'session:created')).toMatchObject({ engine: 'codex' })
-    await again.entry((e) => e.uuid === first.uuid) // history replayed
-    const history = await again.next((f) => f.type === 'session:output' && String(f.data).includes('Recent messages'))
-    expect(history.data).toContain('remember 42')
-    expect(history.data).toContain('echo: remember 42')
-    await say(again, 'still there?', 'r2')
-    const next = await again.entry((e) => text(e).startsWith('echo: still there?'))
-    expect(next.sessionId).toBe(conv)
-    const user = await again.entry((e) => e.type === 'user' && text(e) === 'still there?')
-    expect(user.parentUuid).toBe(first.uuid) // one chain across the restart
-    again.send({ type: 'session:end' })
-    again.close()
-  }, 30_000)
+      const again = await Client.open(port)
+      // No engine hint: the transcript decides.
+      again.send({
+        type: 'session:resume',
+        token: 'tok-a',
+        conversationId: conv,
+        protocolVersion: 1,
+        cwd: '/work/project',
+      })
+      expect(await again.next((f) => f.type === 'session:created')).toMatchObject({ engine: 'codex' })
+      await again.entry((e) => e.uuid === first.uuid) // history replayed
+      for (const notice of notices) {
+        expect(await again.entry((e) => e.uuid === notice.uuid)).toMatchObject(notice)
+      }
+      const history = await again.next((f) => f.type === 'session:output' && String(f.data).includes('Recent messages'))
+      expect(history.data).toContain('remember 42')
+      expect(history.data).toContain('echo: remember 42')
+      await say(again, 'still there?', 'r2')
+      const next = await again.entry((e) => text(e).startsWith('echo: still there?'))
+      expect(next.sessionId).toBe(conv)
+      const user = await again.entry((e) => e.type === 'user' && text(e) === 'still there?')
+      // A visible system notice is a chain node, not a model turn. Preserve the
+      // exact chain through both notices instead of assuming a direct parent.
+      expect(user.parentUuid).toBe(notices.at(-1)?.uuid ?? first.uuid)
+      expect(next.parentUuid).toBe(user.uuid)
+      again.send({ type: 'session:end' })
+      again.close()
+    },
+    30_000,
+  )
 
   it('lets an idle ChatGPT chat sleep instead of ending it, and wakes it with the next message', async () => {
     const { sweepIdleSessions } = await import('./session-hibernation')
