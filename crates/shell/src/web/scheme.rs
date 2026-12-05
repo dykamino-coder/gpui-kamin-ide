@@ -10,6 +10,10 @@
 use cef::rc::*;
 use cef::*;
 
+#[path = "scheme_response.rs"]
+mod response;
+use response::reply;
+
 /// Прозрачная точка 1×1 — ответ на запрос значка вкладки.
 const TRANSPARENT_DOT: &[u8] = &[
     0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -74,35 +78,6 @@ fn html_reply(
         format!("<script>window.__kaminIncarnation={incarnation};</script>{theme}{motion}{html}")
             .into_bytes(),
     )
-}
-
-/// Ответ произвольным телом.
-///
-/// Тело ВСЕГДА непустое: на пустом потоке ответ не завершался, запросы
-/// копились и упирались в предел одновременных соединений — страница после
-/// десятка сообщений замолкала совсем.
-fn reply(mime: &str, body: Vec<u8>) -> Option<ResourceHandler> {
-    let mut handler = cef::wrapper::byte_read_handler::ByteReadHandler::new(std::sync::Arc::new(
-        std::sync::Mutex::new(cef::wrapper::byte_read_handler::ByteStream::new(body)),
-    ));
-    let stream = stream_reader_create_for_handler(Some(&mut handler))?;
-    Some(
-        cef::wrapper::stream_resource_handler::StreamResourceHandler::new(
-            200,
-            "OK".into(),
-            mime.to_string(),
-            Some(resource_headers()),
-            Some(stream),
-        ),
-    )
-}
-
-/// Only the private page origin can read resources; browser identity is checked first.
-fn resource_headers() -> CefStringMultimap {
-    let mut headers = CefStringMultimap::new();
-    headers.append("Access-Control-Allow-Origin", "http://kamin.localhost");
-    headers.append("X-Content-Type-Options", "nosniff");
-    headers
 }
 
 /// Собрать тело POST-запроса.
