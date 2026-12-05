@@ -248,11 +248,10 @@ export function InputBar(): JSX.Element {
             onInput={handleInput}
             onKeyDown={handleKeyDown}
             onPaste={onPaste}
-            canSteer={canSteer}
           />
           {!atSessionLimit && <SendButton mode={sendMode} queueCount={qCount} disabled={sendMode !== 'stop' && currentOperations.length > 0} onClick={() => handleButtonClick()} />}
         </div>
-        {!atSessionLimit && <InputControls />}
+        {!atSessionLimit && <InputControls steer={canSteer ? { ready: hasText, run: () => handleButtonClick(true) } : undefined} />}
       </div>
       {!atSessionLimit && <UsageLimitsRow />}
       <SlashAutocomplete

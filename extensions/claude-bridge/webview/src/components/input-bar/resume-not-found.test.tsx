@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { activeTabId, tabs } from '../../signals/tabs'
-import { PromptTextarea, STEER_PLACEHOLDER } from './PromptTextarea'
+import { PromptTextarea } from './PromptTextarea'
 import { ResumeNotFoundNotice } from './ResumeNotFoundNotice'
 import { SEND } from '../../lib/bridge-channels'
 import { WidgetActions } from '../widgets/WidgetActions'
@@ -35,12 +35,4 @@ it('renders the persistent choice and wires both explicit actions', () => {
   expect(onRetry).toHaveBeenCalledTimes(1)
   expect(SEND.chooseNewConversation).toBe('session:choose-new')
   expect(SEND.retryStoredConversation).toBe('session:retry-stored')
-})
-
-it('keeps the steering hint in the placeholder instead of a row that resizes the input', () => {
-  activeTabId.value = 'a'
-  tabs.value = [{ id: 'a', status: 'connected' } as any]
-  const props = { onInput: vi.fn(), onKeyDown: vi.fn(), onPaste: vi.fn() }
-  expect(PromptTextarea({ ...props, canSteer: true }).props.placeholder).toBe(STEER_PLACEHOLDER)
-  expect(PromptTextarea(props).props.placeholder).not.toBe(STEER_PLACEHOLDER)
 })

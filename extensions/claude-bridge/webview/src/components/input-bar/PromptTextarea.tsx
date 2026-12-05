@@ -9,14 +9,7 @@ interface PromptTextareaProps {
   onInput: (value: string) => void
   onKeyDown: (e: KeyboardEvent) => void
   onPaste: (e: ClipboardEvent) => void
-  /** The running turn accepts a clarification (Alt+M) besides a queued message. */
-  canSteer?: boolean
 }
-
-// The busy hint lives in the placeholder: a separate row under the controls
-// appeared and vanished with every turn and made the whole input jump.
-export const QUEUE_PLACEHOLDER = 'Type to queue message... (will send when ready)'
-export const STEER_PLACEHOLDER = 'Enter: queue the next turn · Alt+M: clarify the current turn'
 
 export function getPlaceholder(mcp: boolean, connStatus: string, promptReady: boolean, refusal?: ConnectionRefusal): string {
   // A refused tab keeps retrying; say why instead of a bare "Connecting" (BR-05B).
@@ -30,7 +23,7 @@ export function getPlaceholder(mcp: boolean, connStatus: string, promptReady: bo
   return 'Type your message... (Enter to send, Shift+Enter for new line)'
 }
 
-export function PromptTextarea({ textareaRef: externalRef, onInput, onKeyDown, onPaste, canSteer = false }: PromptTextareaProps): JSX.Element {
+export function PromptTextarea({ textareaRef: externalRef, onInput, onKeyDown, onPaste }: PromptTextareaProps): JSX.Element {
   const internalRef = useRef<HTMLTextAreaElement>(null)
   const ref = externalRef ?? internalRef
 
@@ -48,10 +41,8 @@ export function PromptTextarea({ textareaRef: externalRef, onInput, onKeyDown, o
   const resumeNotFound = tab?.resumeNotFound === true
   const placeholder = resumeNotFound
     ? 'Choose Retry or Start new conversation to continue.'
-    : canSteer
-    ? STEER_PLACEHOLDER
     : isBusy
-    ? QUEUE_PLACEHOLDER
+    ? 'Type to queue message... (will send when ready)'
     : getPlaceholder(mcp, connStatus, isPromptReady, tab?.refusal)
 
   function handleInput(): void {
