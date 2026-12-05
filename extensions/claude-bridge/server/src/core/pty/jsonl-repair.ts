@@ -4,10 +4,12 @@
 // Every corruption this repair exists for is produced at the END of the file:
 //  - a mid-write kill leaves a torn (unparseable) last line, and entries
 //    written after it may point at the torn entry's uuid;
-//  - an interrupted stream persists an `assistant` with `stop_reason: null`,
+//  - a damaged stream persists an unmarked `assistant` with `stop_reason: null`,
 //    after which the CLI appends `<synthetic>` placeholders whose message.id is
 //    a UUID, not a `msg_*` id. The next request then sends that id as
 //    `previous_message_id` and the API rejects it forever.
+// A CLI-marked `isAbortedMidStream` response with a real message id is durable
+// conversation content, not that corruption: keep its bytes and null stop reason.
 //
 // The previous implementation read, split and JSON-parsed the WHOLE transcript
 // synchronously on the server's only JS thread, on every resume — 0.3–1 s of a
@@ -21,7 +23,7 @@
 //   2. re-parent entries that pointed at a dropped entry to that entry's own
 //      (resolved) parent, which is the nearest preceding kept entry in the
 //      chain;
-//   3. truncate after the last completed real assistant / compaction
+//   3. truncate after the last completed / explicitly aborted real assistant / compaction
 //      checkpoint when a broken assistant follows it.
 // When step 3 needs an anchor that is older than the window, the window grows
 // (bounded); past the bound the tail is left alone rather than guessed.
@@ -75,6 +77,7 @@ type Entry = {
   uuid?: unknown
   parentUuid?: unknown
   isCompactSummary?: unknown
+  isAbortedMidStream?: unknown
   message?: { id?: unknown; model?: unknown; stop_reason?: unknown; content?: unknown }
 }
 
@@ -196,12 +199,12 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
     relinkedParents++
   }
 
-  // Tail truncation anchored at the last completed assistant or checkpoint.
+  // Explicitly aborted CLI responses are also durable truncation anchors.
   const kept = lines.filter((l) => !l.drop)
   let lastGood = -1
   for (let i = kept.length - 1; i >= 0; i--) {
     const e = kept[i]!.obj as Entry
-    if (isCompletedRealAssistant(e) || isCompactCheckpoint(e)) {
+    if (isCompletedRealAssistant(e) || isInterruptedRealAssistant(e) || isCompactCheckpoint(e)) {
       lastGood = i
       break
     }
@@ -299,6 +302,17 @@ export function isCompletedRealAssistant(e: Entry | null): boolean {
   return true
 }
 
+/** The CLI deliberately saved an interrupted response, including its shown text. */
+function isInterruptedRealAssistant(e: Entry | null): boolean {
+  return (
+    e?.type === 'assistant' &&
+    e.isAbortedMidStream === true &&
+    typeof e.message?.id === 'string' &&
+    e.message.id.startsWith('msg_') &&
+    e.message.model !== '<synthetic>'
+  )
+}
+
 /** A CLI-written compaction checkpoint: legitimate, resumable state that the
  *  repair must never treat as corruption or truncate across. Detects every
  *  on-disk shape: the `compact_boundary` system entry, `type:"compact-summary"`,
@@ -322,6 +336,6 @@ export function isBrokenAssistant(e: Entry | null): boolean {
   if (!m) return false
   if (m.model === '<synthetic>') return true
   if (typeof m.id !== 'string' || !m.id.startsWith('msg_')) return true
-  if (m.stop_reason === null) return true
+  if (m.stop_reason === null && !isInterruptedRealAssistant(e)) return true
   return false
 }

@@ -19,6 +19,7 @@ export function tabWorkingDirectory(configured: string | undefined): string {
 }
 
 export interface PendingMcpExecution {
+  preparation?: boolean
   toolName: string
   input: Record<string, unknown>
   taskOwner?: string
@@ -181,6 +182,7 @@ export async function handleMcpCall(
     taskDeadlineMs?: number
     executorId?: string
     cancelRequested?: boolean
+    preparation?: boolean
   },
 ): Promise<void> {
   if (ctx.pendingMcpCalls.has(msg.requestId)) return
@@ -189,6 +191,7 @@ export async function handleMcpCall(
   mcpDiagnostic('request-received', correlation)
   const controller = new AbortController()
   const call: PendingMcpExecution = {
+    preparation: msg.preparation === true && msg.toolName === 'Read' && !msg.executorId,
     toolName: msg.toolName,
     input: msg.input,
     taskOwner: msg.taskOwner,

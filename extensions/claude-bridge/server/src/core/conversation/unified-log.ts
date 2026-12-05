@@ -11,7 +11,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
+import { StringDecoder } from 'node:string_decoder'
 import type { AgentEngineId } from '../../shared/agent-events'
 import { noteAppended } from '../engine/transcript-digest'
 import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE, ENGINE_USAGE_SUBTYPE } from '../../shared/engine-accounting'
@@ -22,7 +23,7 @@ export const ENGINE_SWITCH_SUBTYPE = 'engine_switch'
 
 /** Rows that hang on the chain but never parent the next entry: sub-agent side
  *  chains, usage records (`system/api_usage`) and engine-reported cost. */
-function offChain(e: { isSidechain?: unknown; type?: unknown; subtype?: unknown }): boolean {
+export function offChain(e: { isSidechain?: unknown; type?: unknown; subtype?: unknown }): boolean {
   return (
     Boolean(e.isSidechain) ||
     (e.type === 'system' &&
@@ -39,7 +40,7 @@ const SCAN_CHUNK = 1024 * 1024
 
 /** Lines of `file` from the end backwards, read in chunks; stops when `visit`
  *  returns true. */
-export function visitLinesBackwards(file: string, visit: (line: string) => boolean): void {
+export function visitLinesBackwards(file: string, visit: (line: string) => boolean, strict = false): void {
   let fd: number | undefined
   try {
     fd = fs.openSync(file, 'r')
@@ -60,8 +61,8 @@ export function visitLinesBackwards(file: string, visit: (line: string) => boole
       carry = Buffer.from(data.subarray(0, end))
     }
     if (carry.length) visit(carry.toString('utf8'))
-  } catch {
-    /* no log */
+  } catch (error) {
+    if (strict) throw error
   } finally {
     if (fd !== undefined) fs.closeSync(fd)
   }
@@ -115,23 +116,64 @@ export function cutTornTail(file: string): void {
 /** Uuids the log holds: an entry copied again (a pump position saved late
  *  before a crash, a compaction successor that repeats its history) is not
  *  appended twice. */
-function uuidsIn(file: string): Set<string> {
+type LineRange = { offset: number; end: number }
+
+function textOf(entry: JsonlEntry): string {
+  const content = entry.message?.content
+  return typeof content === 'string'
+    ? content
+    : (content
+        ?.filter((b) => b.type === 'text')
+        .map((b) => b.text)
+        .join('') ?? '')
+}
+
+function uuidsIn(
+  file: string,
+  recovered: Map<string, { shown: string; matched: number }>,
+  assistantRows: Map<string, LineRange[]>,
+): Set<string> {
   const out = new Set<string>()
   let fd: number | undefined
   try {
     fd = fs.openSync(file, 'r')
     const buf = Buffer.allocUnsafe(SCAN_CHUNK)
     let carry = ''
+    const decoder = new StringDecoder('utf8')
     let pos = 0
+    let lineOffset = 0
     for (;;) {
       const n = fs.readSync(fd, buf, 0, SCAN_CHUNK, pos)
       if (n === 0) break
       pos += n
       // Whole lines only: a uuid never spans two chunks.
-      const nl = buf.lastIndexOf(10, n - 1)
-      const text = carry + buf.toString('utf8', 0, nl === -1 ? 0 : nl + 1)
-      carry = nl === -1 ? carry + buf.toString('utf8', 0, n) : buf.toString('utf8', nl + 1, n)
+      const decoded = carry + decoder.write(buf.subarray(0, n))
+      const nl = decoded.lastIndexOf('\n')
+      const text = decoded.slice(0, nl + 1)
+      carry = decoded.slice(nl + 1)
       for (const m of text.matchAll(/"uuid":"([^"]+)"/g)) out.add(m[1]!)
+      for (const line of text.split('\n').slice(0, -1)) {
+        const offset = lineOffset
+        lineOffset += Buffer.byteLength(line) + 1
+        if (/"type"\s*:\s*"assistant"/.test(line)) {
+          try {
+            const entry = JSON.parse(line) as JsonlEntry
+            if (entry.message?.id) {
+              const rows = assistantRows.get(entry.message.id) ?? []
+              rows.push({ offset, end: lineOffset })
+              assistantRows.set(entry.message.id, rows)
+            }
+            if (entry.message?.id && entry.bridgeRecovery)
+              recovered.set(entry.message.id, { shown: entry.bridgeRecovery.shownText, matched: 0 })
+            if (entry.message?.id && entry.bridgeRecoveryMatched !== undefined) {
+              const state = recovered.get(entry.message.id)
+              if (state) state.matched = Math.max(state.matched, entry.bridgeRecoveryMatched)
+            }
+          } catch {
+            /* invalid records are not receipts */
+          }
+        }
+      }
     }
     for (const m of carry.matchAll(/"uuid":"([^"]+)"/g)) out.add(m[1]!)
   } catch {
@@ -152,11 +194,15 @@ export class UnifiedLog {
   /** Uuids of the segment being copied: parents inside it are kept. */
   private segment = new Set<string>()
   private readonly seen: Set<string>
+  private readonly recovered = new Map<string, { shown: string; matched: number }>()
+  // Keep offsets, not hundreds of MB of assistant text. Recovery reads only
+  // rows of its provider message, including rows from an earlier segment.
+  private readonly assistantRows = new Map<string, LineRange[]>()
 
   constructor(readonly file: string) {
     cutTornTail(file)
     this.last = lastUuidIn(file)
-    this.seen = uuidsIn(file)
+    this.seen = uuidsIn(file, this.recovered, this.assistantRows)
   }
   /** The shared writer of `file` (see `writers`). */
   static of(file: string): UnifiedLog {
@@ -189,11 +235,128 @@ export class UnifiedLog {
     this.segment = new Set()
   }
 
+  /** Recovery has Bridge's session ID. Only a canonical receipt from the
+   * target native store proves that a shown range is already there. Read the
+   * indexed rows of that provider message, never the preceding transcript. */
+  missingFrom(items: readonly LogItem[], owns: (entry: JsonlEntry) => boolean): LogItem[] {
+    return items.flatMap((item) => {
+      const origin = item.entry.bridgeRecovery?.origin
+      if (!origin) return [item]
+      let covered = 0
+      for (const range of this.assistantRows.get(origin.messageId) ?? []) {
+        for (const { entry } of readLogEntries(this.file, range.offset, range.end)) {
+          if (!entry.bridgeRecovery && owns(entry)) covered = Math.max(covered, entry.bridgeRecoveryMatched ?? 0)
+        }
+      }
+      const start = Math.max(origin.start, Math.min(origin.end, covered))
+      if (start >= origin.end) return []
+      if (start === origin.start) return [item]
+      return [
+        {
+          ...item,
+          entry: {
+            ...item.entry,
+            uuid: `${item.entry.uuid}:range:${start}:${origin.end}`,
+            bridgeRecovery: { ...item.entry.bridgeRecovery!, origin: { ...origin, start } },
+            message: {
+              ...item.entry.message!,
+              content: [{ type: 'text', text: textOf(item.entry).slice(start - origin.start) }],
+            },
+          },
+        },
+      ]
+    })
+  }
+
+  /** Undo an unpublished switch marker if persisting its manifest failed.
+   * Keep this shared writer alive: a source pump may still hold it. */
+  rollback(size: number): void {
+    fs.truncateSync(this.file, size)
+    this.last = lastUuidIn(this.file)
+    this.segment.clear()
+    this.recovered.clear()
+    this.assistantRows.clear()
+    this.seen.clear()
+    for (const id of uuidsIn(this.file, this.recovered, this.assistantRows)) this.seen.add(id)
+  }
+
   append(entries: readonly JsonlEntry[]): void {
     if (entries.length === 0) return
     const lines: string[] = []
+    const pending = new Map<string, JsonlEntry[]>()
+    const indexed: { id: string; range: LineRange }[] = []
+    let offset = this.size()
     for (const raw of entries) {
       const e = { ...(raw as Entry) }
+      if (e.uuid && this.seen.has(e.uuid)) continue
+      const messageKey = e.message?.id ? e.message.id : null
+      if (messageKey && e.bridgeRecovery && e.message) {
+        const shown = e.bridgeRecovery.shownText
+        const existing = [
+          ...(this.assistantRows.get(messageKey) ?? []).flatMap((range) =>
+            readLogEntries(this.file, range.offset, range.end).map(({ entry }) => textOf(entry)),
+          ),
+          ...(pending.get(messageKey) ?? []).map(textOf),
+        ].join('')
+        const covered = existing.startsWith(shown) ? shown.length : shown.startsWith(existing) ? existing.length : 0
+        const start = e.bridgeRecovery.origin?.start ?? shown.length - textOf(e).length
+        const skip = Math.max(0, covered - start)
+        const matched = this.recovered.get(messageKey)?.matched ?? covered
+        this.recovered.set(messageKey, { shown, matched })
+        e.bridgeRecoveryMatched = matched
+        const remaining = textOf(e).slice(skip)
+        // The canonical row can precede recovery, including in this same batch.
+        // No second visible row or native import is needed for a covered range.
+        if (!remaining) continue
+        e.bridgeRecovery = {
+          ...e.bridgeRecovery,
+          origin: {
+            messageId: messageKey,
+            sourceUuid: e.bridgeRecovery.origin?.sourceUuid ?? e.uuid ?? messageKey,
+            start: start + Math.min(skip, textOf(e).length),
+            end: shown.length,
+          },
+        }
+        e.message = { ...e.message, content: [{ type: 'text', text: remaining }] }
+      } else if (messageKey && this.recovered.has(messageKey) && e.message) {
+        const state = this.recovered.get(messageKey)!
+        const shown = state.shown
+        const content = e.message.content
+        const text =
+          typeof content === 'string'
+            ? content
+            : (content
+                ?.filter((b) => b.type === 'text')
+                .map((b) => b.text)
+                .join('') ?? '')
+        // Only an exact prefix proves identity. A coincidental substring is
+        // never grounds for dropping native text.
+        const unmatched = shown.slice(state.matched)
+        let overlap = text.startsWith(shown)
+          ? shown.length
+          : unmatched.startsWith(text)
+            ? text.length
+            : text.startsWith(unmatched)
+              ? unmatched.length
+              : 0
+        if (overlap > 0) {
+          state.matched = text.startsWith(shown) ? shown.length : Math.min(shown.length, state.matched + overlap)
+          e.bridgeRecoveryMatched = state.matched
+        }
+        const remaining =
+          typeof content === 'string'
+            ? content.slice(overlap)
+            : content?.flatMap((block): ContentBlock[] => {
+                if (block.type !== 'text') return [block]
+                const skip = Math.min(overlap, block.text.length)
+                overlap -= skip
+                const text = block.text.slice(skip)
+                return text ? [{ ...block, text }] : []
+              })
+        // Keep an empty native row as a durable receipt; replay must not
+        // subtract the same chunk from the recovered answer twice.
+        e.message = { ...e.message, content: remaining ?? [] }
+      }
       if (typeof e.uuid === 'string' && e.uuid) {
         if (this.seen.has(e.uuid)) continue
         this.seen.add(e.uuid)
@@ -203,11 +366,26 @@ export class UnifiedLog {
         this.segment.add(e.uuid)
         if (!offChain(e)) this.last = e.uuid
       }
-      lines.push(JSON.stringify(e))
+      const line = JSON.stringify(e)
+      lines.push(line)
+      const end = offset + Buffer.byteLength(line) + 1
+      if (e.type === 'assistant' && messageKey) {
+        // Until the append is committed these rows are read from this batch.
+        const rows = pending.get(messageKey) ?? []
+        rows.push(e)
+        pending.set(messageKey, rows)
+        indexed.push({ id: messageKey, range: { offset, end } })
+      }
+      offset = end
     }
     if (lines.length === 0) return
     fs.mkdirSync(path.dirname(this.file), { recursive: true })
     fs.appendFileSync(this.file, lines.join('\n') + '\n')
+    for (const { id, range } of indexed) {
+      const rows = this.assistantRows.get(id) ?? []
+      rows.push(range)
+      this.assistantRows.set(id, rows)
+    }
     noteAppended(this.file)
   }
 
@@ -241,19 +419,49 @@ export interface LogItem {
   end: number
 }
 
+/** Skip exact native ranges before doing any I/O. Callers use complete-line
+ *  bounds and still apply whole-turn and native-identity filtering. */
+export function readLogOutside(
+  file: string,
+  from: number,
+  to: number,
+  ranges: readonly { from: number; to: number }[],
+): LogItem[] {
+  validateRange(from, to)
+  for (const range of ranges) validateRange(range.from, range.to)
+  const size = fs.statSync(file).size
+  if (from > size || to > size) throw new Error('Conversation journal no longer contains the requested range')
+  const out: LogItem[] = []
+  let at = from
+  for (const range of [...ranges].sort((a, b) => a.from - b.from)) {
+    if (range.to <= at || range.from >= to) continue
+    if (range.from > at) for (const item of readLogEntries(file, at, Math.min(range.from, to))) out.push(item)
+    at = Math.max(at, range.to)
+  }
+  if (at < to) for (const item of readLogEntries(file, at, to)) out.push(item)
+  return out
+}
+
 /** Entries of a log from byte `from` on, each with its own byte range. Only
  *  that part of the file is read. */
-export function readLogEntries(file: string, from = 0): LogItem[] {
-  const start = Math.max(0, from)
+export function readLogEntries(file: string, from = 0, to = Infinity): LogItem[] {
+  validateRange(from, to, true)
+  const start = from
   let buf: Buffer
   let fd: number | undefined
   try {
     fd = fs.openSync(file, 'r')
-    const size = fs.fstatSync(fd).size
+    const available = fs.fstatSync(fd).size
+    if (start > available || (Number.isFinite(to) && to > available))
+      throw new Error('Conversation journal no longer contains the requested range')
+    const size = Math.min(available, to)
     buf = Buffer.alloc(Math.max(0, size - start))
-    if (buf.length) fs.readSync(fd, buf, 0, buf.length, start)
-  } catch {
-    return []
+    let read = 0
+    while (read < buf.length) {
+      const count = fs.readSync(fd, buf, read, buf.length - read, start + read)
+      if (!count) throw new Error(`Conversation journal ended before byte ${start + buf.length}`)
+      read += count
+    }
   } finally {
     if (fd !== undefined) fs.closeSync(fd)
   }
@@ -264,15 +472,20 @@ export function readLogEntries(file: string, from = 0): LogItem[] {
     if (nl < 0) break // torn last line
     const line = buf.subarray(pos, nl).toString('utf8')
     if (line.trim()) {
-      try {
-        out.push({ entry: JSON.parse(line) as JsonlEntry, offset: start + pos, end: start + nl + 1 })
-      } catch {
-        /* torn line */
-      }
+      out.push({ entry: JSON.parse(line) as JsonlEntry, offset: start + pos, end: start + nl + 1 })
     }
     pos = nl + 1
   }
   return out
+}
+
+function validateRange(from: number, to: number, openEnd = false): void {
+  if (
+    !Number.isSafeInteger(from) ||
+    from < 0 ||
+    (!(openEnd && to === Infinity) && (!Number.isSafeInteger(to) || to < from))
+  )
+    throw new Error('Invalid conversation journal byte range')
 }
 
 /** Number of lines that end before byte `offset` (the line number there). */
@@ -321,13 +534,14 @@ export function seedUnifiedLog(file: string, source: string): void {
 
 /** Byte where the whole lines of `file` end (a torn last line excluded); 0
  *  when there is no file. A position a reader of the file has reached. */
-export function wholeLinesEnd(file: string): number {
+export function wholeLinesEnd(file: string, required = false): number {
   let fd: number | undefined
   try {
     fd = fs.openSync(file, 'r')
     return wholeLinesEndOf(fd)
-  } catch {
-    return 0
+  } catch (error) {
+    if (!required && (error as NodeJS.ErrnoException).code === 'ENOENT') return 0
+    throw error
   } finally {
     if (fd !== undefined) fs.closeSync(fd)
   }
@@ -338,7 +552,12 @@ function wholeLinesEndOf(fd: number): number {
   for (let pos = fs.fstatSync(fd).size; pos > 0;) {
     const len = Math.min(SCAN_CHUNK, pos)
     pos -= len
-    fs.readSync(fd, buf, 0, len, pos)
+    let read = 0
+    while (read < len) {
+      const n = fs.readSync(fd, buf, read, len - read, pos + read)
+      if (!n) throw new Error('Conversation journal changed during final boundary read')
+      read += n
+    }
     const nl = buf.subarray(0, len).lastIndexOf(10)
     if (nl !== -1) return pos + nl + 1
   }

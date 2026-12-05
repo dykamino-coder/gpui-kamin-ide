@@ -5,12 +5,14 @@
 // (engines.ts), so a gateway call and its full result stay a tool call under
 // the target's prefix, and a call the target itself made (an earlier session
 // of it) keeps its own name. What the target cannot take natively stays only
-// in the unified log: another engine's reasoning (signed or encrypted for its
-// own provider) and side chains. A call to a tool the target lacks is told as
-// assistant text, call and result. A call whose result the items do not hold
-// (a turn cut by the switch) is left out, as are Bridge's hidden context
-// blocks. Images stay image blocks; each driver writes them in its own form.
+// in the unified log: provider signatures, private reasoning and side chains.
+// Reasoning is never manufactured into assistant text. A call to a tool the
+// target lacks is told as assistant text, call and result. A call whose result
+// the items do not hold (a turn cut by the switch) is preserved as attributed interrupted-call text,
+// as are its full arguments. Only authenticated Bridge context is left out.
+// Images stay image blocks; each driver writes them in its own form.
 
+import { createHash } from 'node:crypto'
 import type { AgentEngineId } from '../../shared/agent-events'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
 import { lineEngine } from '../../shared/engine-accounting'
@@ -25,7 +27,7 @@ export interface PortableTurn {
   entry: JsonlEntry | null
   /** Unique within one delivery and the same every time the same items are
    *  given: the entry's uuid for its first turn, `<uuid>#k` for the k-th
-   *  further one, `earlier:<first uuid>` for the digest. A driver derives its
+   *  further one, `earlier:<content hash>` for the digest. A driver derives its
    *  records' ids from it, so a repeated write finds what it wrote before. */
   key: string
   role: 'user' | 'assistant'
@@ -65,10 +67,11 @@ export function portableTurns(
   const out: PortableTurn[] = []
   if (options.earlier) {
     const first = items.find((i) => isTurnEntry(i.entry))?.entry ?? null
-    out.push({ entry: first, key: `earlier:${first?.uuid ?? ''}`, role: 'user', content: options.earlier })
+    const digest = createHash('sha256').update(options.earlier).digest('hex')
+    out.push({ entry: first, key: `earlier:${digest}`, role: 'user', content: options.earlier })
   }
   for (const { entry } of items) {
-    if (!isTurnEntry(entry) || entry.isMeta) continue
+    if (!isTurnEntry(entry) || (entry.isMeta && !entry.isCompactSummary)) continue
     const content = entry.message?.content
     if (content === undefined) continue
     let k = 0
@@ -78,7 +81,7 @@ export function portableTurns(
     }
     const role = entry.type as 'user' | 'assistant'
     if (typeof content === 'string') {
-      const own = withoutContextBlocks(content).trim()
+      const own = withoutContextBlocks(content)
       if (own) push(role, role === 'assistant' ? [{ type: 'text', text: own }] : own)
       continue
     }
@@ -86,9 +89,14 @@ export function portableTurns(
     const blocks: ContentBlock[] = []
     for (const b of content) {
       if (b.type === 'text') {
-        const own = withoutContextBlocks(b.text).trim()
+        const own = withoutContextBlocks(b.text)
         if (own) blocks.push({ type: 'text', text: own })
-      } else if (b.type === 'tool_use' && b.id && results.has(b.id)) {
+      } else if (b.type === 'tool_use' && (!b.id || !results.has(b.id))) {
+        blocks.push({
+          type: 'text',
+          text: `[tool ${b.name} interrupted; result unavailable] ${JSON.stringify(b.input ?? {})}`,
+        })
+      } else if (b.type === 'tool_use' && b.id) {
         const name = ownEngine ? b.name : gatewayToolFor(b.name, target)
         if (name) {
           answered.add(b.id)
@@ -98,14 +106,23 @@ export function portableTurns(
           blocks.push({ type: 'text', text: `[tool ${b.name}] ${JSON.stringify(b.input ?? {})}` })
         }
       } else if (b.type === 'tool_result') {
-        if (answered.has(b.tool_use_id))
-          blocks.push({ type: 'tool_result', tool_use_id: callId(b.tool_use_id), content: b.content })
-        else if (asText.has(b.tool_use_id))
-          push('assistant', [{ type: 'text', text: `[${asText.get(b.tool_use_id)} result] ${contentText(b.content)}` }])
-      } else if ((b.type as string) === 'image') {
+        if (answered.has(b.tool_use_id)) blocks.push({ ...b, tool_use_id: callId(b.tool_use_id) })
+        else {
+          push('assistant', [
+            {
+              type: 'text',
+              text: `[${asText.get(b.tool_use_id) ?? b.tool_use_id} result${b.is_error ? ' ERROR' : ''}] ${contentText(typeof b.content === 'string' ? b.content : b.content.filter((part) => part.type !== 'image' && part.type !== 'attachment'))}`,
+            },
+          ])
+          if (Array.isArray(b.content)) {
+            const media = b.content.filter((part) => part.type === 'image' || part.type === 'attachment')
+            if (media.length) push('user', media)
+          }
+        }
+      } else if (b.type === 'image' || b.type === 'attachment') {
         blocks.push(b)
       }
-      // Another engine's thinking is not the target's own reasoning.
+      // Structured thinking stays in the source journal and unified log.
     }
     if (blocks.length === 0) continue
     // A tool result is the user side of the exchange; the rest keeps its role.

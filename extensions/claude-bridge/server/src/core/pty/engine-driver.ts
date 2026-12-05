@@ -14,6 +14,7 @@
 import type { WebSocket as WS } from 'ws'
 import type { AgentEngineId } from '../../shared/agent-events'
 import type { ConversationContinuation } from '../conversation/continuation'
+import type { NativeCapacity } from '../engine/native-capacity'
 import type { ConversationManifest, ConversationSegment } from '../conversation/manifest'
 import type { PtySession, SessionConfig } from './types'
 import type { UserConfigRoots } from './user-config-snapshot'
@@ -68,6 +69,7 @@ export type SettingsOutcome =
 
 export interface EngineDriver {
   readonly id: AgentEngineId
+<<<<<<< HEAD
   /** Native history navigation; terminal drivers keep their existing protocol. */
   navigation?(
     session: PtySession,
@@ -75,11 +77,21 @@ export interface EngineDriver {
     requestId: string,
   ): Promise<import('../../shared/navigation').NavigationPanel>
   navigationBusy?(session: PtySession): boolean
+=======
+  /** Normal turn interruption and authoritative native completion, before an
+   * engine switch retires the process. The core bounds the wait. */
+  readonly switchTurn?: {
+    working(session: PtySession): boolean
+    interrupt(session: PtySession): void | Promise<void>
+  }
+>>>>>>> origin/main
   readonly inputGrammar?: TerminalInputGrammar
   /** Gateway-owned plan approval, for engines without a native plan review tool. */
   planModeGateway?(session: PtySession, mode: 'plan' | 'acceptEdits', signal: AbortSignal): Promise<void>
   /** Only commands with a driver-owned completion signal may wait for it. */
   readonly terminalCommands?: Readonly<Record<string, 'resume' | 'clear' | 'compact' | 'rewind'>>
+  /** With no argument these commands open a picker, without a completion event. */
+  readonly terminalCommandRequiresArgument?: readonly string[]
   /** A fresh ready prompt without a completion closes these commands as refused. */
   readonly terminalCommandPromptFallback?: readonly string[]
   /** Local informational commands that open terminal panels. Chat never types
@@ -140,12 +152,17 @@ export interface EngineDriver {
    *  the unified log (conversation/continuation.ts). Absent: what it missed
    *  reaches it as a hidden block with the next user turn. */
   readonly continuation?: ConversationContinuation
+  /** Capacity of the exact selected model, from the native catalog/status. */
+  nativeCapacity?(model: string | null): Promise<NativeCapacity>
   /** The native session a started session has open (its own new one
    *  included), for a continuation that writes it then (syncOpen). */
   openedNativeId?(session: PtySession): string | null
   /** The chat's effort as this engine takes it after a switch; undefined: the
    *  engine's own default. */
   switchEffort(effort: string): string | undefined
+  /** Picks during a turn replace one desired settings record. Resolve that
+   * record through changeSettings and restart with it once the turn ends. */
+  readonly settingsAtIdle?: boolean
   /** Change the running chat's model or effort. The driver decides how: in
    *  place (a live CLI command, a per-turn setting) or by a restart with launch
    *  flags; the core does the bookkeeping and the restart. */
@@ -185,6 +202,7 @@ export interface EngineModel {
   isDefault: boolean
   defaultReasoningEffort: string | null
   reasoningEfforts: string[]
+  capacity?: NativeCapacity
   /** Font Awesome icon of the entry in the selector; absent: the engine's. */
   icon?: string
   /** The model id of each level, for an entry whose levels are variants of its

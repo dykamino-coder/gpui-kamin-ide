@@ -22,6 +22,8 @@ import {
   ensureSegmentTranscript,
   noteSegmentModel,
   planSwitch,
+  refreshSwitchContext,
+  retryNativeDelivery,
   restartSegmentFresh,
   segmentSubagentsDir,
   slugDirOf,
@@ -29,6 +31,7 @@ import {
   takeTurnContext,
   unifiedLogPath,
 } from './conversation'
+<<<<<<< HEAD
 import { activeSegment, loadManifest, resetManifestCacheForTests, saveManifest } from './manifest'
 import { UnifiedLog } from './unified-log'
 import { UnknownEngineError } from '../engine/engines'
@@ -36,6 +39,15 @@ import { archivedTranscriptPath } from '../pty/transcript-archive'
 import { AntigravityTranscript } from '../pty/antigravity-transcript'
 import { CodexNavigationProjection } from '../pty/codex-navigation-projection'
 import type { PtySession } from '../pty/types'
+=======
+import { activeSegment, loadManifest, resetManifestCacheForTests } from './manifest'
+import { UnifiedLog, readLogEntries, wholeLinesEnd } from './unified-log'
+import { foreignTo } from './continuation'
+import { UnknownEngineError } from '../engine/engines'
+import { archivedTranscriptPath } from '../pty/transcript-archive'
+import { AntigravityTranscript } from '../pty/antigravity-transcript'
+import { claudeContinuation } from '../pty/claude-journal'
+>>>>>>> origin/main
 
 const NATIVE = '11111111-2222-4333-8444-555555555555'
 let home = ''
@@ -88,6 +100,7 @@ async function planFirst() {
 }
 
 describe('engine switch: plan and commit', () => {
+<<<<<<< HEAD
   it('preserves the entire prefix manifest even when later segments reuse its native identity and file', async () => {
     const engines = ['claude', 'codex', 'antigravity'] as const
     for (const earlyEngine of engines) {
@@ -239,6 +252,72 @@ describe('engine switch: plan and commit', () => {
       expect(takeTurnContext(next.ref)).toBeNull()
     }
   })
+=======
+  it.each(['claude', 'codex', 'antigravity'] as const)(
+    'recovers an unknown final cut before cold Resume of %s',
+    async (engine) => {
+      const { plan } = await planFirst()
+      const manifest = commitSwitch(plan)
+      const segment = activeSegment(manifest)
+      segment.engine = engine
+      segment.nativeId = 'native-kept'
+      segment.syncedTo = 0
+      segment.syncDelivery = null
+      segment.nativeDelivery = { from: 0 }
+      const sync = vi.fn(async () => ({ kind: 'delivered' as const }))
+      await retryNativeDelivery(manifest, { sync })
+      expect(sync).toHaveBeenCalledOnce()
+      expect(JSON.stringify(sync.mock.calls)).toContain('FALCON')
+      expect(segment.syncedTo).toBe(wholeLinesEnd(unifiedLogPath(plan.ref), true))
+      expect(segment.nativeDelivery).toBeNull()
+      expect(segment.nativeId).toBe('native-kept')
+    },
+  )
+
+  it('preserves missing interrupted text on the first switch and delivers it back to its original engine', async () => {
+    const chat = claudeChat()
+    const nativeEnd = fs.statSync(chat.native).size
+    const staged = path.join(home, 'staged.jsonl')
+    fs.copyFileSync(chat.native, staged)
+    const partial = { ...JSON.parse(line('partial', 'a1', 'assistant', 'UNRECORDED PARTIAL')), interruptedByUser: true }
+    new UnifiedLog(staged).append([partial])
+    const options = {
+      manifest: null,
+      sessionsDir: chat.sessionsDir,
+      from: {
+        engine: 'claude',
+        nativeId: NATIVE,
+        settingsDir: chat.settingsDir,
+        model: null,
+        transcript: { file: staged, nativeEnd },
+      },
+      target: { engine: 'codex', model: null },
+    } as const
+    // Failed starts do not write the native file or a manifest; the retry sees the same text.
+    const failed = (await planSwitch(options))!
+    const plan = (await planSwitch(options))!
+    expect(plan.segment.pendingContext).toContain('UNRECORDED PARTIAL')
+    expect(plan.segment.pendingContext?.replaceAll(plan.ref.id, 'CHAT')).toBe(
+      failed.segment.pendingContext?.replaceAll(failed.ref.id, 'CHAT'),
+    )
+    expect(fs.statSync(chat.native).size).toBe(nativeEnd)
+    const manifest = commitSwitch(plan)
+    expect(manifest.segments[0]!.pump).toEqual({ file: chat.native, pos: nativeEnd })
+    expect(manifest.segments[0]!.ownRanges).toEqual([{ from: 0, to: nativeEnd }])
+    const back = (await planSwitch({
+      manifest,
+      sessionsDir: chat.sessionsDir,
+      from: { engine: 'codex', nativeId: 'thread', settingsDir: plan.segment.settingsDir, model: null },
+      target: { engine: 'claude', model: null },
+      driver: { continuation: claudeContinuation },
+    }))!
+    expect(back.continuation).toEqual({ session: 'resume', delivery: 'native' })
+    expect(back.segment.pendingContext).toBeNull()
+    expect(fs.readFileSync(unifiedLogPath(plan.ref), 'utf8').match(/"uuid":"partial"/g)).toHaveLength(1)
+    expect(fs.readFileSync(chat.native, 'utf8').match(/UNRECORDED PARTIAL/g)).toHaveLength(1)
+  })
+
+>>>>>>> origin/main
   it('plans without touching the conversation (B1: a failed start changes nothing)', async () => {
     const { chat, plan } = await planFirst()
     expect(plan.existing).toBe(false)
@@ -365,6 +444,57 @@ async function planReturn(driver?: Parameters<typeof planSwitch>[0]['driver']) {
 }
 
 describe('engine switch: return to the engine its own session', () => {
+  it.each(['claude', 'codex', 'antigravity'] as const)(
+    'retains the %s native session and its compaction for every missing volume',
+    async (engine) => {
+      for (const compacted of [false, true])
+        for (const missing of [0, 50, 5000]) {
+          const { chat, plan } = await planFirst()
+          const manifest = commitSwitch(plan)
+          const prior = manifest.segments[0]!
+          prior.engine = engine
+          const other = engine === 'codex' ? 'antigravity' : 'codex'
+          activeSegment(manifest).engine = other
+          activeSegment(manifest).nativeId = 'other-native'
+          prior.syncedTo = wholeLinesEnd(unifiedLogPath(plan.ref))
+          const nativeText = compacted ? 'NATIVE COMPACTION SUMMARY' : 'native turns'
+          fs.writeFileSync(chat.native, nativeText)
+          if (missing)
+            UnifiedLog.of(unifiedLogPath(plan.ref)).append([
+              {
+                ...JSON.parse(line('missing', null, 'assistant', 'x'.repeat(missing))),
+                engine: other,
+                sessionId: 'other-native',
+              },
+            ])
+          const sync = vi.fn(async () => ({ kind: 'delivered' as const }))
+          const seed = vi.fn(async () => ({ kind: 'fallback' as const, reason: 'no_native_seed' as const }))
+          const driver = {
+            continuation: {
+              sync,
+              seed,
+              budget: { tokens: 100, capacity: 100, estimate: (value: unknown) => JSON.stringify(value).length },
+            },
+          }
+          const back = (await planSwitch({
+            manifest,
+            sessionsDir: chat.sessionsDir,
+            from: { engine: other, nativeId: 'other-native', settingsDir: plan.segment.settingsDir, model: null },
+            target: { engine, model: 'smaller-model' },
+            driver,
+          }))!
+          expect(back.continuation.session).toBe('resume')
+          expect(back.segment.nativeId).toBe(NATIVE)
+          expect(back.segment.settingsDir).toBe(chat.settingsDir)
+          expect(seed).not.toHaveBeenCalled()
+          expect(JSON.stringify(sync.mock.calls)).toContain(missing ? 'x'.repeat(missing) : '')
+          expect(JSON.stringify(sync.mock.calls)).not.toContain('FALCON')
+          expect(await refreshSwitchContext(back, driver)).toBeNull()
+          expect(fs.readFileSync(chat.native, 'utf8')).toBe(nativeText)
+        }
+    },
+  )
+
   it('continues the earlier native session and hands over only what happened since it left', async () => {
     const { chat, manifest, back } = await planReturn()
     expect(back.segment).toMatchObject({ engine: 'claude', nativeId: NATIVE, settingsDir: chat.settingsDir })
@@ -583,12 +713,14 @@ describe('engine switch: return to the engine its own session', () => {
     expect(back.segment.pendingContext).toBeNull()
     expect(back.segment.contextBytes).toBe(0)
     // The session will hold what the plan read, the same range it is given.
-    expect(back.segment.syncedTo).toBe(back.segment.nativeDelivery!.to)
+    expect(back.segment.syncedTo).toBeLessThan(back.segment.nativeDelivery!.to!)
+    fs.appendFileSync(unifiedLogPath(back.ref), line('after-plan', null, 'user', 'FOREIGN-AFTER-PLAN') + '\n')
     await deliverOpened(back, { syncOpen }, null)
     expect(syncOpen).toHaveBeenCalledTimes(1)
     expect(back.continuation).toEqual({ session: 'resume', delivery: 'block', reason: 'native_sync_failed' })
     expect(back.segment.pendingContext).toContain('teal')
     expect(back.segment.pendingContext).not.toContain('CLAUDE-LATE-LINE')
+    expect(back.segment.pendingContext).not.toContain('FOREIGN-AFTER-PLAN')
     expect(back.segment.contextBytes).toBe(Buffer.byteLength(back.segment.pendingContext!))
   })
 
@@ -598,6 +730,32 @@ describe('engine switch: return to the engine its own session', () => {
     await deliverOpened(back, { syncOpen }, null)
     expect(back.continuation).toEqual({ session: 'resume', delivery: 'native' })
     expect(back.segment.pendingContext).toBeNull()
+  })
+
+  it('an opened session retries a frozen cut and then receives the remaining planned tail', async () => {
+    const syncOpen = vi.fn(async () => ({ kind: 'delivered' as const }))
+    const { back: initial, manifest, chat, plan } = await planReturn({ continuation: { syncOpen } })
+    const range = initial.segment.nativeDelivery!
+    const rows = readLogEntries(unifiedLogPath(initial.ref), range.from, range.to)
+    const cut = rows.find((item) => item.entry.uuid === 'c1')!
+    manifest.segments[0]!.syncDelivery = { from: range.from, to: cut.end, nativeFrom: range.from }
+    const back = (await planSwitch({
+      manifest,
+      sessionsDir: chat.sessionsDir,
+      from: { engine: 'codex', nativeId: 'thread-1', settingsDir: plan.segment.settingsDir, model: null },
+      target: { engine: 'claude', model: null },
+      driver: { continuation: { syncOpen } },
+    }))!
+    expect(back.segment.nativeDelivery!.to).toBe(range.to)
+    await deliverOpened(back, { syncOpen }, null)
+    expect(syncOpen).toHaveBeenCalledTimes(2)
+    const ids = syncOpen.mock.calls.map((call) =>
+      (call as unknown as [unknown, Array<{ entry: { uuid: string } }>])[1].map((item) => item.entry.uuid),
+    )
+    expect(ids[0]).toContain('c1')
+    expect(ids[0]).not.toContain('c4')
+    expect(ids[1]).toEqual(['c2', 'c3', 'c4'])
+    expect(back.segment.syncedTo).toBe(range.to)
   })
 
   it('an engine that cannot continue a native session starts a new one with the whole conversation', async () => {
@@ -695,6 +853,42 @@ describe('engine switch: first-turn context', () => {
 })
 
 describe('engine switch: segment files', () => {
+  it('retains old native ownership when compaction or clear changes the native id', async () => {
+    const { plan } = await planFirst()
+    const manifest = commitSwitch(plan)
+    const segment = activeSegment(manifest)
+    const dir = slugDirOf(segment.settingsDir)
+    fs.mkdirSync(dir, { recursive: true })
+    const first = path.join(dir, 'native-before-clear.jsonl')
+    fs.writeFileSync(first, line('old-own', null, 'user', 'own before clear') + '\n')
+    const pump = startSegmentPump(plan.ref)!
+    try {
+      const second = path.join(dir, 'native-after-clear.jsonl')
+      fs.writeFileSync(second, line('new-own', null, 'user', 'own after clear') + '\n')
+      const later = new Date(fs.statSync(first).mtimeMs + 1000)
+      fs.utimesSync(second, later, later)
+      pump.flush()
+    } finally {
+      pump.stop()
+    }
+    resetManifestCacheForTests()
+    const saved = activeSegment(loadManifest(plan.ref.dir)!)
+    expect(saved.nativeId).toBe('native-after-clear')
+    expect(saved.previousNativeIds).toEqual(['native-before-clear'])
+    const items = ['native-before-clear', 'native-after-clear'].map((sessionId, i) => ({
+      offset: i,
+      end: i + 1,
+      entry: {
+        type: 'user' as const,
+        uuid: `own-${i}`,
+        sessionId,
+        engine: 'codex' as const,
+        message: { role: 'user' as const, content: 'own' },
+      },
+    }))
+    expect(foreignTo({ ...saved, nativeId: saved.nativeId! }, items)).toEqual([])
+  })
+
   it('archives every segment and restores a swept native transcript (S6, INC-2026-0054)', async () => {
     const { chat, plan } = await planFirst()
     commitSwitch(plan)

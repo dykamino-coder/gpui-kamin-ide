@@ -10,6 +10,7 @@ import { debugLog, warnLog } from '../logging'
 import { sendToClient, WS_SEND_MAX_BUFFER } from './session-io'
 import { INTERACTIVE_TOOLS } from './interactive-tools'
 import { traceSent } from './mcp-trace'
+import { MEDIA_URI, readMedia } from '../conversation/media'
 
 /** Default MCP call timeout — most tools finish well under this. Heavy
  *  fs/shell tools (Grep/Glob/Bash/Read/etc.) hit HEAVY_TOOL_TIMEOUT_MS
@@ -87,6 +88,15 @@ export function sendMcpCall(
     mcpLastError: session.mcpLastError,
     lastActivityAt: session.lastActivityAt.toISOString(),
   })
+
+  if (toolName === 'Read' && typeof input.file_path === 'string' && input.file_path.startsWith(MEDIA_URI)) {
+    try {
+      if (!session.conversation) throw new Error('No active conversation for Bridge media')
+      return Promise.resolve(readMedia(session.conversation.dir, input.file_path, input))
+    } catch (error) {
+      return Promise.reject(error)
+    }
+  }
 
   const message = { type: 'mcp:call', requestId, toolName, input }
   try {

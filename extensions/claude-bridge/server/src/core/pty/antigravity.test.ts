@@ -268,12 +268,24 @@ describe('Antigravity transcript projection', () => {
           ],
         }),
       )
+      if (kind === 'missing') {
+        // A native step can arrive before its media file; leave it pending
+        // instead of committing an irreversible text-only replacement.
+        expect(out).toEqual([])
+        return
+      }
       const content = out.at(-1).message.content[0].content
       expect(content[0]).toEqual({ type: 'text', text: 'image result' })
-      if (kind === 'own step') {
+      if (kind === 'own step' || kind === 'oversized') {
         expect(content[1]).toEqual({
           type: 'image',
-          source: { type: 'base64', media_type: 'image/png', data: Buffer.from('native-image').toString('base64') },
+          source: {
+            type: 'base64',
+            media_type: 'image/png',
+            data: (kind === 'oversized' ? Buffer.alloc(4 * 1024 * 1024 + 1) : Buffer.from('native-image')).toString(
+              'base64',
+            ),
+          },
         })
         expect(diagnostic).not.toHaveBeenCalled()
       } else {
@@ -819,6 +831,49 @@ describe('Antigravity transcript projection', () => {
     expect(JSON.stringify(out)).not.toContain('rewound')
   })
 
+  it.each(['missing', 'empty', 'unfinished'])(
+    'resumes an empty projection with %s input before its first turn',
+    (inputState) => {
+      const input = path.join(root, 'transcript.jsonl'),
+        output = path.join(root, 'projected.jsonl')
+      const line = stepLine('USER_INPUT', { content: 'first after empty resume' })
+      if (inputState !== 'missing') fs.writeFileSync(input, inputState === 'empty' ? '' : line.slice(0, -1))
+      new AntigravityTranscript(input, output, 'native', () => {}).drain()
+      expect(JSON.parse(fs.readFileSync(`${output}.cursor`, 'utf8'))).toMatchObject({
+        input: 0,
+        output: 0,
+        parent: null,
+      })
+      const resumed = new AntigravityTranscript(input, output, 'native', () => {})
+      fs.writeFileSync(input, line)
+      resumed.drain()
+      resumed.drain()
+      expect(rows(output)).toHaveLength(1)
+      expect(rows(output)[0].message.content).toEqual([{ type: 'text', text: 'first after empty resume' }])
+    },
+  )
+
+  it('recovers a legacy empty projection without its cursor', () => {
+    const input = path.join(root, 'transcript.jsonl'),
+      output = path.join(root, 'projected.jsonl')
+    fs.writeFileSync(output, '')
+    fs.writeFileSync(`${output}.steps`, '')
+    const resumed = new AntigravityTranscript(input, output, 'native', () => {})
+    fs.writeFileSync(input, stepLine('USER_INPUT', { content: 'legacy resume' }))
+    resumed.drain()
+    expect(rows(output)).toHaveLength(1)
+  })
+
+  it.each(['projection', 'steps', 'cursor'])('preserves a damaged %s rather than resetting its history', (damaged) => {
+    const input = path.join(root, 'transcript.jsonl'),
+      output = path.join(root, 'projected.jsonl')
+    const file = damaged === 'projection' ? output : `${output}.${damaged}`
+    fs.writeFileSync(output, '')
+    fs.writeFileSync(file, 'damaged history')
+    expect(() => new AntigravityTranscript(input, output, 'native', () => {})).toThrow()
+    expect(fs.readFileSync(file, 'utf8')).toBe('damaged history')
+  })
+
   it.each(['native DB', 'journal'] as const)(
     'streams growing %s snapshots once and stores one final answer',
     (source) => {
@@ -985,7 +1040,7 @@ describe('Antigravity transcript projection', () => {
     const diagnostic = vi.fn()
     fs.writeFileSync(input, 'x'.repeat(1100000) + '\n' + stepLine('USER_INPUT', { content: 'ok' }))
     new AntigravityTranscript(input, output, 'native', diagnostic).drain()
-    expect(diagnostic).toHaveBeenCalled()
+    expect(diagnostic).toHaveBeenCalledWith('invalid JSON')
     const original = fs.readFileSync(output, 'utf8')
     fs.appendFileSync(output, '{crash')
     new AntigravityTranscript(input, output, 'native', diagnostic).drain()
@@ -1126,6 +1181,40 @@ const signIn = () => {
 }
 
 describe('Antigravity interactive driver through a real PTY and fake CLI', () => {
+  it('reads an image offloaded by the native session without granting project file access', async () => {
+    const cli = await start()
+    const id = cli.session.cliConversationId!
+    const settings = JSON.parse(
+      fs.readFileSync(path.join(cli.session.settingsDir, '.bridge-agy-settings.json'), 'utf8'),
+    )
+    expect(settings.permissions.deny).not.toContain('read_file(*)')
+    const brain = path.join(root, 'antigravity-home', '.gemini', 'antigravity-cli', 'brain')
+    const media = path.join(brain, id, '.system_generated', 'steps', '3', 'media_0.png')
+    fs.mkdirSync(path.dirname(media), { recursive: true })
+    fs.writeFileSync(media, Buffer.from('89504e470d0a1a0a00000000', 'hex'))
+    const read = (file: string, name = 'read_file') =>
+      cli.session.nativeHooks?.('PreToolUse', {
+        conversationId: id,
+        toolCall: { id: 'offloaded-image', name, args: { Path: file } },
+      })
+    expect(await read(media)).toMatchObject({ decision: 'auto_approve' })
+    const project = path.join(root, 'project-image.png')
+    fs.copyFileSync(media, project)
+    expect(await read(project)).toMatchObject({ decision: 'deny' })
+    const linked = path.join(path.dirname(media), 'media_1.png')
+    fs.symlinkSync(project, linked)
+    expect(await read(linked)).toMatchObject({ decision: 'deny' })
+    const text = path.join(path.dirname(media), 'media_2.png')
+    fs.writeFileSync(text, 'a project file is not an image')
+    expect(await read(text)).toMatchObject({ decision: 'deny' })
+    expect(await read(media, 'write_file')).toMatchObject({ decision: 'deny' })
+    const other = path.join(brain, 'other-conversation', '.system_generated', 'steps', '3', 'media_0.png')
+    fs.mkdirSync(path.dirname(other), { recursive: true })
+    fs.copyFileSync(media, other)
+    expect(await read(other)).toMatchObject({ decision: 'deny' })
+    expect(await read(path.dirname(media))).toMatchObject({ decision: 'deny' })
+  }, 60000)
+
   it('runs text and client tools, denies native tools, finishes only on Stop and resumes without duplicates', async () => {
     const cli = await start()
     // The shared home is prepared once: hooks, statuses, a resume and another
@@ -1195,31 +1284,36 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect((await import('./antigravity-home')).antigravityAccount().loggedIn).toBe(true)
   }, 60000)
 
-  it('gives the first message of a new and of a resumed agy Bridge tools: /mcp loads them before it', async () => {
-    // agy loads its MCP servers for /mcp or while a turn is prepared, and that
-    // turn does not wait for them (fake-antigravity.mjs, as agy 1.5.20 live).
-    const { submitTextToSession } = await import('./session-io')
-    const first = async (resume?: PtySession) => {
-      const cli = await start({ resume, prompt: false })
-      // Sent at once, before agy's prompt: Bridge holds it until /mcp loaded the gateway.
-      submitTextToSession(cli.session, 'tool allow')
-      // A resumed chat already ends with the same answer: its turn ends with Stop.
-      await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end tool allow')
-      expect(chat(cli.projection()).at(-1)?.message.content?.[0]?.text).toBe('Fake response: tool allow')
-      expect(cli.messages.filter((m) => m.type === 'mcp:call').map((m) => m.toolName ?? m.name)).toEqual(['Read'])
-      expect(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-mcp-panel.txt'), 'utf8')).toBe(
-        resume ? 'opened\nopened\n' : 'opened\n',
-      )
-      return cli
-    }
-    const cli = await first()
-    const exit = exited(cli.session)
-    cli.session.pty.write('/exit\r')
-    await exit
-    const resumed = await first(cli.session)
-    expect(JSON.stringify(chat(resumed.projection()))).not.toContain('No Bridge MCP tools')
-    expect(cli.messages.concat(resumed.messages).filter((m) => m.type === 'session:error')).toEqual([])
-  }, 60000)
+  it.each([false, true])(
+    'gives the first message of a new and resumed agy Bridge tools, missing startup status=%s',
+    async (missingStatus) => {
+      if (missingStatus) vi.stubEnv('FAKE_AGY_NO_INITIAL_STATUS', '1')
+      // agy loads its MCP servers for /mcp or while a turn is prepared, and that
+      // turn does not wait for them (fake-antigravity.mjs, as agy 1.5.20 live).
+      const { submitTextToSession } = await import('./session-io')
+      const first = async (resume?: PtySession) => {
+        const cli = await start({ resume, prompt: false })
+        // Sent at once, before agy's prompt: Bridge holds it until /mcp loaded the gateway.
+        submitTextToSession(cli.session, 'tool allow')
+        // A resumed chat already ends with the same answer: its turn ends with Stop.
+        await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end tool allow')
+        expect(chat(cli.projection()).at(-1)?.message.content?.[0]?.text).toBe('Fake response: tool allow')
+        expect(cli.messages.filter((m) => m.type === 'mcp:call').map((m) => m.toolName ?? m.name)).toEqual(['Read'])
+        expect(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-mcp-panel.txt'), 'utf8')).toBe(
+          resume ? 'opened\nopened\n' : 'opened\n',
+        )
+        return cli
+      }
+      const cli = await first()
+      const exit = exited(cli.session)
+      cli.session.pty.write('/exit\r')
+      await exit
+      const resumed = await first(cli.session)
+      expect(JSON.stringify(chat(resumed.projection()))).not.toContain('No Bridge MCP tools')
+      expect(cli.messages.concat(resumed.messages).filter((m) => m.type === 'session:error')).toEqual([])
+    },
+    60000,
+  )
 
   describe('when loading Bridge tools at the first prompt fails', () => {
     const writes = (session: PtySession) => {
@@ -1240,23 +1334,27 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
         launch.setAntigravityMcpLoadLimitForTests(undefined)
       }
     }
-    const notice = "Antigravity did not load Bridge's tools before your first message"
-
     for (const [mode, what] of [
       ['silent', 'no tools/list'],
       ['norow', 'no loaded server row'],
     ] as const) {
-      it(`sends the first message with a notice when /mcp gives ${what} and the panel closes`, async () => {
+      it(`returns the first message unsent when /mcp gives ${what} and the panel closes`, async () => {
         vi.stubEnv('FAKE_AGY_MCP_PANEL', mode)
         await withLimit(600, async () => {
           const { submitTextToSession } = await import('./session-io')
           const cli = await start({ prompt: false })
+          const seen = writes(cli.session)
+          const exit = exited(cli.session)
           submitTextToSession(cli.session, 'first text')
-          await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end first text')
+          await exit
+          expect(seen.join('')).not.toContain('first text')
+          expect(cli.output()).not.toContain('turn-end')
           expect(cli.messages).toContainEqual(
-            expect.objectContaining({ type: 'session:output', data: expect.stringContaining(notice) }),
+            expect.objectContaining({ type: 'session:output', data: expect.stringContaining('first text') }),
           )
-          expect(cli.messages.filter((m) => m.type === 'session:error')).toEqual([])
+          expect(cli.messages).toContainEqual(
+            expect.objectContaining({ type: 'session:error', error: expect.stringContaining('tools were not loaded') }),
+          )
           expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
             expect.objectContaining({ reason: 'bridge tools not loaded before the first message', listed: 'false' }),
           )

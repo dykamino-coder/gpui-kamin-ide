@@ -874,7 +874,7 @@ export interface KaminBridgeApi {
   // ─── Model ────────────────────────────────────────
   /** `engine`: the selector group the model was picked from (one id can be
    *  offered by two engines). */
-  changeModel(tabId: string, model: string, engine?: AgentEngine): void
+  changeModel(tabId: string, model: string, engine?: AgentEngine, shownTurn?: unknown): void
 
   // ─── Agent engine (Claude / ChatGPT via codex) ─────
   /** Ask the tab's server for the GPT model list and ChatGPT account state. */

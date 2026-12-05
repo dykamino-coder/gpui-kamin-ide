@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../shared/agent-events'
 import { CodexHost } from './codex-host'
 import { CodexAgentSession } from './codex-session'
@@ -190,15 +190,121 @@ describe('CodexAgentSession', () => {
     expect(proc.requests('turn/start')).toHaveLength(1)
     proc.notify('turn/started', { threadId: 't1', turn: { id: 'u1' } })
     await flush()
-    const compacting = session.compact()
+    let finished = false
+    const compacting = session.compact().then(() => {
+      finished = true
+    })
     await flush()
     // The turn is still running: nothing is sent yet.
     expect(proc.requests('thread/compact/start')).toEqual([])
     proc.notify('turn/completed', { threadId: 't1', turn: { id: 'u1', status: 'completed', error: null, items: [] } })
+    await flush()
+    expect(finished).toBe(false)
+    proc.notify('turn/started', { threadId: 't1', turn: { id: 'compact-1' } })
+    proc.notify('item/completed', {
+      threadId: 't1',
+      turnId: 'compact-1',
+      item: { type: 'contextCompaction', id: 'c1' },
+    })
+    await flush()
+    expect(finished).toBe(false)
+    proc.notify('turn/completed', { threadId: 't1', turn: { id: 'compact-1', status: 'completed', error: null } })
     await compacting
     expect(proc.requests('thread/compact/start')).toEqual([{ threadId: 't1' }])
     expect(proc.requests('turn/start')).toHaveLength(1)
     expect(proc.requests('turn/steer')).toEqual([])
+  })
+
+  it.each(['failed', 'interrupted', 'exit', 'missing-receipt'])(
+    'rejects compaction without a successful native receipt: %s',
+    async (failure) => {
+      const { proc, session } = await started({ 'thread/compact/start': () => ({}) })
+      const compacting = session.compact()
+      const rejected = expect(compacting).rejects.toThrow(/compact|exited/i)
+      await flush()
+      proc.notify('turn/started', { threadId: 't1', turn: { id: 'c1' } })
+      if (failure !== 'missing-receipt')
+        proc.notify('item/completed', { threadId: 't1', turnId: 'c1', item: { type: 'contextCompaction', id: 'ci' } })
+      if (failure === 'exit') session.onExit({ code: 1, signal: null })
+      else
+        proc.notify('turn/completed', {
+          threadId: 't1',
+          turn: { id: 'c1', status: failure === 'missing-receipt' ? 'completed' : failure, error: null },
+        })
+      await rejected
+    },
+  )
+
+  it('accepts a compaction receipt that precedes the RPC acknowledgement', async () => {
+    const { proc, session } = await started({
+      'thread/compact/start': () => {
+        proc.notify('turn/started', { threadId: 't1', turn: { id: 'c1' } })
+        proc.notify('item/completed', { threadId: 't1', turnId: 'c1', item: { type: 'contextCompaction', id: 'ci' } })
+        proc.notify('turn/completed', { threadId: 't1', turn: { id: 'c1', status: 'completed' } })
+        return {}
+      },
+    })
+    await session.compact()
+  })
+
+  it('does not accept delayed receipts from an earlier compaction on repeated returns', async () => {
+    const { proc, session } = await started({ 'thread/compact/start': () => ({}) })
+    const complete = (id: string) => {
+      proc.notify('turn/started', { threadId: 't1', turn: { id } })
+      proc.notify('item/completed', { threadId: 't1', turnId: id, item: { type: 'contextCompaction', id } })
+      proc.notify('turn/completed', { threadId: 't1', turn: { id, status: 'completed' } })
+    }
+    const first = session.compact()
+    await flush()
+    complete('first')
+    await first
+    let finished = false
+    const second = session.compact().then(() => {
+      finished = true
+    })
+    await flush()
+    complete('first')
+    proc.notify('item/completed', { threadId: 't1', item: { type: 'contextCompaction', id: 'malformed' } })
+    proc.notify('turn/completed', { threadId: 't1', turn: { status: 'completed' } })
+    await flush()
+    expect(finished).toBe(false)
+    complete('second')
+    await second
+    expect(proc.requests('thread/compact/start')).toHaveLength(2)
+  })
+
+  it('releases a failed compact request so a retry can get its own receipt', async () => {
+    let fail = true
+    const { proc, session } = await started({
+      'thread/compact/start': () => {
+        if (fail) throw new Error('compact rejected')
+        return {}
+      },
+    })
+    await expect(session.compact()).rejects.toThrow('compact rejected')
+    fail = false
+    const retried = session.compact()
+    await flush()
+    proc.notify('turn/started', { threadId: 't1', turn: { id: 'retry' } })
+    proc.notify('item/completed', { threadId: 't1', turnId: 'retry', item: { type: 'contextCompaction', id: 'ci' } })
+    proc.notify('turn/completed', { threadId: 't1', turn: { id: 'retry', status: 'completed' } })
+    await retried
+  })
+
+  it.each(['stop', 'gap', 'timeout'])('rejects an unconfirmed compaction on %s', async (failure) => {
+    vi.useFakeTimers()
+    try {
+      const { session } = await started({ 'thread/compact/start': () => ({}) })
+      const compacting = session.compact()
+      const rejected = expect(compacting).rejects.toThrow(/compact/i)
+      await vi.advanceTimersByTimeAsync(0)
+      if (failure === 'stop') await session.stop()
+      else if (failure === 'gap') session.onGap(1)
+      else await vi.advanceTimersByTimeAsync(120_000)
+      await rejected
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('emits session.started, then the thread notifications it owns', async () => {

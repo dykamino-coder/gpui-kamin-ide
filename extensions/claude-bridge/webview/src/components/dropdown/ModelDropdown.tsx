@@ -10,6 +10,8 @@ import styles from './ModelDropdown.module.css'
 import { currentModel } from '../../signals/ui'
 import { useBridge } from '../../hooks/useBridge'
 import { activeTabId, tabs } from '../../signals/tabs'
+import { jsonlEntriesByTab } from '../../signals/jsonl'
+import { switchTurnSnapshot } from '../../signals/switch-turn-snapshot'
 import {
   catalogRequest,
   catalogsLoading,
@@ -131,7 +133,10 @@ export function ModelDropdown(): JSX.Element {
     // 'switch': the same chat continues on the other agent (the connection
     // routes a model of another engine to an engine switch).
     if (plan.kind === 'change') currentModel.value = picked
-    if (tabId) bridge.changeModel(tabId, picked, engine)
+    if (tabId) {
+      if (plan.kind === 'switch') bridge.changeModel(tabId, picked, engine, switchTurnSnapshot(jsonlEntriesByTab.peek().get(tabId) ?? []))
+      else bridge.changeModel(tabId, picked, engine)
+    }
   }
 
   function openDashboard(): void {

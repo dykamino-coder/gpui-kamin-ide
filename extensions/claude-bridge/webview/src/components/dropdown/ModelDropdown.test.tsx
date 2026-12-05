@@ -235,7 +235,7 @@ describe('two-level model selector built from the engine registry', () => {
     expect(pickNote(node, 'ChatGPT')).toBe('A pick continues this chat on ChatGPT.')
     expect(pickNote(node, 'Claude')).toBeUndefined()
     gptOption.onClick()
-    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'gpt-5.5', 'codex')
+    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'gpt-5.5', 'codex', expect.objectContaining({ entries: expect.any(Array) }))
     expect(f.bridge.newAgentSession).not.toHaveBeenCalled()
     submenu(render(), 'Claude').find(o => o.name === 'Sonnet 5.5')!.onClick()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-sonnet-5-5', 'claude')
@@ -250,7 +250,7 @@ describe('two-level model selector built from the engine registry', () => {
     expect(opus).toMatchObject({ selected: false, description: 'Default for new sessions, 1M-token context' })
     expect(pickNote(node, 'Claude')).toBe('A pick continues this chat on Claude.')
     opus.onClick()
-    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-5', 'claude')
+    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-5', 'claude', expect.objectContaining({ entries: expect.any(Array) }))
     expect(f.bridge.newAgentSession).not.toHaveBeenCalled()
   })
 
@@ -409,7 +409,7 @@ describe('model selector with a family-variant engine', () => {
     expect(pickNote(node, 'Antigravity')).toBe('A pick continues this chat on Antigravity.')
     expect(submenu(node, 'Claude').find(o => o.name === 'Opus 5.5')?.selected).toBe(true)
     agyOpus.onClick()
-    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-5-medium', 'antigravity')
+    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-5-medium', 'antigravity', expect.objectContaining({ entries: expect.any(Array) }))
   })
 
   it('selects the family of any variant, picking it again changes nothing, another family keeps the level', () => {

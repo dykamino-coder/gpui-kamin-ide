@@ -36,6 +36,11 @@ export interface ConversationSegment {
   engine: AgentEngineId
   /** Native session id (Claude conversation / codex thread); null until known. */
   nativeId: string | null
+  /** Earlier ids in this same native session lineage (e.g. /clear). */
+  previousNativeIds?: string[]
+  /** Exact unified-log ranges copied from this native session. Unlike segment
+   *  boundaries these do not include late writes from a leaving engine. */
+  ownRanges?: Array<{ from: number; to: number }>
   /** The segment engine's own settings directory (its transcript slug). */
   settingsDir: string
   model: string | null
@@ -51,10 +56,30 @@ export interface ConversationSegment {
   pendingContext?: string | null
   /** Size of the history the segment started with (UTF-8 bytes). */
   contextBytes?: number
+  /** Cached migration receipt for the first native user turn, never a
+   * heuristic that hides arbitrary user markup. null: inspected, no insert. */
+  legacyContext?: { uuid: string; bytes: number; sha256: string } | null
   /** Byte offset in the unified log up to which the segment's native session
    *  holds the conversation: its own turns and what Bridge delivered to it
    *  since (continuation.ts). Absent: where the next segment begins. */
   syncedTo?: number
+  /** First unified-log byte loaded into this native context. Older history
+   * remains readable through the project-session tools. */
+  contextFrom?: number
+  /** Identical receipt shown to the target and the user. */
+  historyBoundary?: string
+  /** Frozen admission allowance for this model, not the old media budget. */
+  inputCapacity?: number
+  /** Frozen before a native write: a retry must use the same summary and cut,
+   *  even if more turns have reached the log since a partial write. */
+  syncDelivery?: {
+    from: number
+    to: number
+    nativeFrom: number
+    mediaFrom?: number
+    mediaBudget?: number
+    earlier?: string
+  } | null
   /** Why the native session could not be brought up to date natively the last
    *  time it was tried (diagnostics; cleared once it is). */
   syncFallback?: string | null
@@ -64,7 +89,7 @@ export interface ConversationSegment {
    *  that fails. `file`: the chat's transcript the log is about
    *  to be copied from (a first switch), else the log. Cleared once tried,
    *  before the switch commits. */
-  nativeDelivery?: { file?: string; from: number; to: number } | null
+  nativeDelivery?: { file?: string; from: number; to?: number } | null
 }
 
 export interface ConversationManifest {
@@ -142,8 +167,16 @@ export function loadManifest(dir: string): ConversationManifest | null {
 }
 
 export function saveManifest(manifest: ConversationManifest): void {
-  loaded.set(path.resolve(manifest.dir), manifest)
   writeManifest(manifest)
+  loaded.set(path.resolve(manifest.dir), manifest)
+}
+
+/** Publish a switch only after its replacement is durable. Existing pumps
+ * retain the shared object's identity. */
+export function replaceManifest(current: ConversationManifest, replacement: ConversationManifest): void {
+  writeManifest(replacement)
+  Object.assign(current, replacement)
+  loaded.set(path.resolve(current.dir), current)
 }
 
 /** The conversation was deleted: drop its in-memory manifest. */

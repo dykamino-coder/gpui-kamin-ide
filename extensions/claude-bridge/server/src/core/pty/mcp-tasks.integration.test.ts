@@ -325,16 +325,30 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
       const owner = session.mcpEndpoint!.id
       await tasks.mcpTasks.offerLegacy(owner, id, () => true)
       await tasks.mcpTasks.update(owner, id, (task) => {
-        task.executionDeadlineMs = Date.now() - 1
+        task.executionDeadlineMs = Date.now() + 60_000
         task.cancelRequested = stopped
       })
       // Persisted image is exactly the crash window before the legacy ws.send.
-      const recovered = new McpTaskStore(path.join(mock.home, '.claude', 'bridge-mcp', 'tasks'))
+      // Restart from a snapshot: two live stores must not maintain one directory.
+      const snapshot = path.join(mock.home, `legacy-restart-${id}`)
+      await fs.mkdir(snapshot)
+      await fs.copyFile(
+        path.join(mock.home, '.claude', 'bridge-mcp', 'tasks', `${id}.json`),
+        path.join(snapshot, `${id}.json`),
+      )
+      const recovered = new McpTaskStore(snapshot)
       expect(await recovered.get(owner, id)).toMatchObject({ delivered: true, status: 'working' })
+      await tasks.mcpTasks.update(owner, id, (task) => {
+        // A valid expired deadline cannot precede the persisted creation time.
+        task.executionDeadlineMs = Date.parse(task.createdAt)
+      })
       ready()
       await vi.waitFor(
         async () =>
-          expect(await tasks.mcpTasks.get(owner, id)).toMatchObject({ status: 'indeterminate', cancelRequested: true }),
+          expect(await tasks.mcpTasks.get(owner, id)).toMatchObject({
+            status: 'indeterminate',
+            cancelRequested: true,
+          }),
         { timeout: 3000 },
       )
       expect(

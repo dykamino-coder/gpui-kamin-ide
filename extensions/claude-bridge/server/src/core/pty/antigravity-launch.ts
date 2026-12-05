@@ -2,6 +2,7 @@
 // Живой поток и история пока из хвоста журнала: транспорт модели/CA не установлены.
 // Дом CLI общий на сервер (antigravity-home.ts); сессионное — в каталоге сессии.
 import fs from 'node:fs'
+import { observedCapacity, observeNativeWindow } from '../engine/native-capacity'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { stripVTControlCharacters } from 'node:util'
@@ -46,6 +47,7 @@ import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } fro
 import { AntigravityTranscript } from './antigravity-transcript'
 import { antigravityPlannerPreview, antigravityThinking, antigravityThinkingExpanded } from './antigravity-thinking'
 import { antigravityTitle } from './antigravity-title'
+import { antigravityContinuation, hasAntigravitySteps, importedAntigravityStep } from './antigravity-journal'
 import { autoCompactThreshold } from './auto-compact'
 import {
   driverSettles,
@@ -60,10 +62,11 @@ import { TerminalInputScreen } from './terminal-input-screen'
 import { antigravityInputGrammar } from './antigravity-permission-mode'
 import { PromptFooter } from './prompt-footer'
 import { AntigravityConversationIdentity } from './antigravity-conversation-identity'
+import { bridgeToolName, toolArgs } from './antigravity-steps'
+import { isNativeMediaRead } from './native-media-read'
 import { AntigravityRewindLog } from './antigravity-rewind-log'
 import { AntigravityNavigation } from './antigravity-navigation'
 import { ANTIGRAVITY_TERMINAL_COMMANDS } from '../../shared/antigravity-chat-commands'
-import { bridgeToolName } from './antigravity-steps'
 import {
   AGY_HOOK_BASE_ENV,
   ANTIGRAVITY_SIGN_IN_REQUIRED,
@@ -72,9 +75,9 @@ import {
   prepareAntigravityHome,
   writeAntigravitySessionSettings,
 } from './antigravity-home'
-import { AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
-import { prepareAtFirstPrompt } from './session-input-coordinator'
-import { declareConversationIdentity } from './session-conversation-identity'
+import { AGY_KEYS_ELSEWHERE, AGY_KEYS_NAVIGATE, AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
+import { getSessionInputSnapshot, prepareAtFirstPrompt } from './session-input-coordinator'
+import { declareConversationIdentity, nativeConversationIdentity } from './session-conversation-identity'
 import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
 import { whenMcpToolsListed } from './mcp-tools-listed'
 import { MCP_TOOL_TIMEOUT_MS } from './mcp-call-timeout'
@@ -193,8 +196,8 @@ const abortedAs = <T>(signal: AbortSignal, value: T) =>
     if (signal.aborted) resolve(value)
     else signal.addEventListener('abort', () => resolve(value), { once: true })
   })
-const AGY_TOOLS_LATER =
-  "\r\n[Bridge: Antigravity did not load Bridge's tools before your first message; they are available from the next one.]\r\n"
+export const ANTIGRAVITY_TOOLS_UNAVAILABLE =
+  'Your message was not sent because Bridge tools were not loaded in Antigravity. Start the chat again to retry.'
 
 const nativeModes = new WeakMap<PtySession, NativeModeControl>()
 export const antigravityDriver: EngineDriver = {
@@ -218,20 +221,41 @@ export const antigravityDriver: EngineDriver = {
     refresh: refreshAntigravityUserConfiguration,
   },
   resume: 'native',
+  switchTurn: {
+    working: (session) => {
+      const state = getSessionInputSnapshot(session)
+      return state.promptObserved && !state.promptReady
+    },
+    interrupt: (session) => {
+      session.onUserInterrupt?.()
+      session.pty.write('\x03')
+    },
+  },
   liveSource: 'transcript',
+  continuation: antigravityContinuation,
+  openedNativeId: nativeConversationIdentity,
   // agy's effort is the variant named by its model id (antigravity-models.ts):
   // the model picked for agy carries it, another engine's level does not.
   switchEffort: () => undefined,
   changeSettings: changeAntigravitySettings,
+  settingsAtIdle: true,
   listModels: listAntigravityModels,
+  nativeCapacity: async (model) => ({
+    ...observedCapacity('antigravity', model, 'command'),
+    // Native resume rejects larger inputs with 400 INVALID_ARGUMENT before a
+    // turn (or /compact) can run. This is a request limit, not a model window.
+    requestInputLimitTokens: 1_048_576,
+  }),
   // SessionStart names the conversation before agy writes its transcript: an
   // empty chat has nothing to resume yet.
   hasNativeConversation(dir, id) {
+    if (hasAntigravitySteps(id)) return true
     const { appDir } = prepareAntigravityHome()
     const input = validId(id) ? savedTranscript(appDir, dir, id) : undefined
     return !!input && fs.existsSync(input)
   },
   async prepareSegmentResume(segment) {
+    if (segment.nativeId && hasAntigravitySteps(segment.nativeId)) return true
     const { appDir } = prepareAntigravityHome()
     const input =
       segment.nativeId && validId(segment.nativeId)
@@ -240,6 +264,7 @@ export const antigravityDriver: EngineDriver = {
     return !!input && fs.existsSync(input)
   },
   async prepareNativeResume(dir, id) {
+    if (hasAntigravitySteps(id)) return
     const { appDir } = prepareAntigravityHome()
     const input = validId(id) ? savedTranscript(appDir, dir, id) : undefined
     if (!input || !fs.existsSync(input)) throw new Error('Antigravity native transcript is unavailable')
@@ -462,6 +487,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       id,
       diagnostic,
       AGY_MODE_COMMANDS,
+      (index) => importedAntigravityStep(id, index),
     )
     nextTranscript.thinking = (index) => antigravityThinking(appDir, id, index)
     nextTranscript.streaming = (entry) => {
@@ -609,6 +635,18 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       case 'PreToolUse': {
         if (configuredAntigravityAgentTool(settingsDir, payload.toolCall))
           return { decision: 'auto_approve', reason: 'Configured agent orchestration; child tools use Bridge' }
+        const call = payload.toolCall
+        if (
+          conversation &&
+          payload.conversationId === conversation.nativeId &&
+          record(call) &&
+          call.name === 'read_file' &&
+          isNativeMediaRead(
+            toolArgs(call.args).Path,
+            path.join(appDir, 'brain', conversation.nativeId, '.system_generated', 'steps'),
+          )
+        )
+          return { decision: 'auto_approve', reason: 'Read native conversation image artifact' }
         // Только шлюз Bridge. Окончательное разрешение/отказ принимает клиент
         // существующим mcp:call → mcp:response/mcp:denied, без второго диалога.
         // Тот же каталог, что отдаёт tools/list шлюза: встроенные, серверные и внешние.
@@ -846,6 +884,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const { used_percentage: percent, context_window_size: size } = window
     if (typeof percent !== 'number' || typeof size !== 'number' || !(percent > 0) || !(size > 0)) return
     if (session?.model) agyModelWindows.set(session.model, size)
+    if (session) observeNativeWindow('antigravity', session.model, size)
     conversation?.transcript.context(Math.round((percent / 100) * size))
   }
   // agy's own cost of the conversation (StatusLineData.cost {total_usd,
@@ -918,6 +957,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // other state, a later `authenticating` is a refresh — or a stale status
   // run arriving late — and a failed refresh shows the sign-in link (`output`).
   let past = false
+  let initialPromptObserved = false
   let authTimer: NodeJS.Timeout | undefined
   const authenticating = () => {
     if (refused || past || authTimer) return
@@ -926,6 +966,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     authTimer.unref()
   }
   const started = () => {
+    initialPromptObserved = true
     past = true
     clearTimeout(authTimer)
     authTimer = undefined
@@ -1029,19 +1070,26 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // Ctrl+C stops the waits for the gateway, not the closing of the panel.
     const waiting = AbortSignal.any([ended, control.cancelled])
     const limit = mcpLoadMs ?? AGY_STARTUP_TIMEOUT_MS
-    const toolsLater = (detail: Record<string, string>) => {
+    const toolsUnavailable = (detail: Record<string, string>): PreparationOutcome => {
       diagnostic('bridge tools not loaded before the first message', detail)
-      sendToClient(session!.ws, { type: 'session:output', sessionId: session!.id, data: AGY_TOOLS_LATER })
+      refused = true
+      const held = control.held()
+      if (held.length)
+        sendToClient(session!.ws, {
+          type: 'session:output',
+          sessionId: session!.id,
+          data: `\r\n${AGY_NOT_SENT}\r\n${held.join('\r\n\r\n').replace(/\r?\n/g, '\r\n')}\r\n`,
+        })
+      sendToClient(session!.ws, { type: 'session:error', sessionId: session!.id, error: ANTIGRAVITY_TOOLS_UNAVAILABLE })
+      stopCli()
+      return 'drop'
     }
     const seen = await Promise.race([prompt, abortedAs(waiting, false)])
     if (over()) return 'drop'
     // Nothing typed yet, so the screen is agy's own.
     if (control.cancelled.aborted) return 'again'
     if (!seen) {
-      // The message goes on, and agy loads the tools with that first turn for
-      // the next one (live turns 8–11).
-      toolsLater({ prompt: 'not seen' })
-      return 'done'
+      return toolsUnavailable({ prompt: 'not seen' })
     }
     const listed = whenMcpToolsListed(session!, limit, waiting)
     const shown = nextOutput(AGY_MCP_LOADED, limit, waiting)
@@ -1076,7 +1124,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       return 'drop'
     }
     if (control.cancelled.aborted && !loaded) return 'again'
-    if (!loaded) toolsLater({ listed: 'false' })
+    if (!loaded) return toolsUnavailable({ listed: 'false' })
     return 'done'
   }
   let timer: NodeJS.Timeout | undefined
@@ -1300,6 +1348,13 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       })
       try {
         drain(true)
+        // Bootstrap once when the CLI reaches its first editable prompt
+        // without publishing an idle Status hook.
+        if (!initialPromptObserved && promptFooter.ready(0)) {
+          initialPromptObserved = true
+          started()
+          control?.nativeStatus('idle')
+        }
         const fork = rewindLog.poll()
         if (fork) {
           if (fork.requestId === clearedRewind) {

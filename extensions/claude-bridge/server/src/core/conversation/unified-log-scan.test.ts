@@ -1,8 +1,8 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { lastUuidIn, seedUnifiedLog, UnifiedLog } from './unified-log'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { lastUuidIn, readLogEntries, seedUnifiedLog, UnifiedLog, wholeLinesEnd } from './unified-log'
 
 let dir = ''
 beforeEach(() => {
@@ -15,6 +15,88 @@ const row = (uuid: string, extra: Record<string, unknown> = {}, pad = 0) =>
   JSON.stringify({ type: 'assistant', uuid, message: { content: 'ж'.repeat(pad) }, ...extra })
 
 describe('unified log scans read in chunks', () => {
+  it('requires the final journal to exist', () => {
+    const missing = path.join(dir, 'missing.jsonl')
+    expect(wholeLinesEnd(missing)).toBe(0)
+    expect(() => wholeLinesEnd(missing, true)).toThrow()
+  })
+  it.each([false, true].flatMap((restart) => [0, 4, 10].map((covered) => ({ restart, covered }))))(
+    'subtracts only the target native receipt: %j',
+    ({ restart, covered }) => {
+      const file = path.join(dir, 'receipts.jsonl')
+      const text = '0123456789'
+      let log = UnifiedLog.of(file)
+      log.append([
+        {
+          type: 'assistant',
+          uuid: 'recovery',
+          sessionId: 'bridge',
+          message: { id: 'provider', content: text },
+          bridgeRecovery: {
+            shownText: text,
+            origin: { messageId: 'provider', sourceUuid: 'stream', start: 0, end: text.length },
+          },
+        },
+      ])
+      // A receipt from a different native ID must not suppress the range.
+      fs.appendFileSync(
+        file,
+        row('foreign', {
+          sessionId: 'other',
+          message: { id: 'provider', content: '' },
+          bridgeRecoveryMatched: text.length,
+        }) + '\n',
+      )
+      fs.appendFileSync(
+        file,
+        row('receipt', {
+          sessionId: 'target',
+          message: { id: 'provider', content: '' },
+          bridgeRecoveryMatched: covered,
+        }) + '\n',
+      )
+      // Rebuild the offset index, as a fresh process would after a restart.
+      if (restart) UnifiedLog.resetForTests()
+      log = restart ? UnifiedLog.of(file) : new UnifiedLog(file)
+      const items = readLogEntries(file).filter(({ entry }) => entry.uuid === 'recovery')
+      const missing = log.missingFrom(items, (entry) => entry.sessionId === 'target')
+      expect(missing.map(({ entry }) => entry.message?.content)).toEqual(
+        covered === text.length ? [] : [[{ type: 'text', text: text.slice(covered) }]],
+      )
+      expect(log.missingFrom(items, (entry) => entry.sessionId === 'target')).toEqual(missing)
+      if (covered > 0 && covered < text.length) {
+        expect(missing[0]?.entry.bridgeRecovery?.origin).toMatchObject({ start: covered, end: text.length })
+        expect(missing[0]?.entry.uuid).toBe(`recovery:range:${covered}:${text.length}`)
+      }
+    },
+  )
+  it('propagates read failures instead of acknowledging an empty final tail', () => {
+    const file = path.join(dir, 'failure.jsonl')
+    fs.writeFileSync(file, row('tail') + '\n')
+    const spy = vi.spyOn(fs, 'readSync').mockImplementation(() => {
+      throw new Error('read failed')
+    })
+    try {
+      expect(() => wholeLinesEnd(file)).toThrow('read failed')
+    } finally {
+      spy.mockRestore()
+    }
+  })
+  it('completes short reads before finding the final newline', () => {
+    const file = path.join(dir, 'short.jsonl')
+    const text = row('tail') + '\n'
+    fs.writeFileSync(file, text)
+    const read = fs.readSync.bind(fs)
+    const spy = vi
+      .spyOn(fs, 'readSync')
+      .mockImplementation(((fd: number, buffer: Buffer, offset: number, length: number, position: number) =>
+        read(fd, buffer, offset, Math.min(length, 3), position)) as typeof fs.readSync)
+    try {
+      expect(wholeLinesEnd(file)).toBe(Buffer.byteLength(text))
+    } finally {
+      spy.mockRestore()
+    }
+  })
   it('finds the last main-chain uuid behind side chains, usage rows and lines over a chunk', () => {
     const file = path.join(dir, 'a.jsonl')
     fs.writeFileSync(
@@ -59,5 +141,42 @@ describe('unified log scans read in chunks', () => {
     expect(fs.readFileSync(log, 'utf8')).toBe('')
     seedUnifiedLog(log, path.join(dir, 'missing.jsonl'))
     expect(fs.readFileSync(log, 'utf8')).toBe('')
+  })
+
+  it.each([false, true])('recovery checks only its indexed native rows, restart=%s', (restart) => {
+    const file = path.join(dir, 'recovery.jsonl')
+    const prefix = Array.from({ length: 300 }, (_, i) => row(`unrelated-${i}`, {}, 4_000)).join('\n') + '\n'
+    const text = '001 Новая строка.\n002 Ещё один фрагмент.'
+    const native = { type: 'assistant' as const, uuid: 'native', message: { id: 'provider', content: text } }
+    fs.writeFileSync(file, prefix)
+    let log = new UnifiedLog(file)
+    log.append([native])
+    if (restart) log = new UnifiedLog(file)
+    const before = log.size()
+    let bytes = 0
+    const read = fs.readSync.bind(fs)
+    const spy = vi.spyOn(fs, 'readSync').mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
+      const n = read(...args)
+      bytes += n
+      return n
+    }) as typeof fs.readSync)
+    try {
+      log.append([
+        {
+          ...native,
+          uuid: 'recovery',
+          interruptedByUser: true,
+          bridgeRecovery: {
+            shownText: text,
+            origin: { messageId: 'provider', sourceUuid: 'stream', start: 0, end: text.length },
+          },
+        },
+      ])
+      expect(log.size()).toBe(before)
+      expect(bytes).toBeGreaterThan(0)
+      expect(bytes).toBeLessThan(1024)
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
