@@ -29,3 +29,12 @@
   flex-basis: 100%;
   white-space: normal;
 }
+
+/* Not yet received by the CLI: the user's own message stays dimmed. */
+:global(.jsonl-entry-user):has(.status[data-state='queued'], .status[data-state='sending'], .status[data-state='native'], .status[data-state='fallback']) :global(.entry-text) {
+  opacity: 0.5;
+}
+
+:global(.jsonl-entry-user) :global(.entry-text) {
+  transition: opacity 0.15s ease-out;
+}

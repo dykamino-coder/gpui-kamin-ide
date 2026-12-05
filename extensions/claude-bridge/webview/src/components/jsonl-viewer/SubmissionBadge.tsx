@@ -10,10 +10,12 @@ import styles from './SubmissionBadge.module.css'
 export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Element | null {
   const bridge = useBridge()
   const tabId = activeTabId.value
-  const item = tabId ? submissions.value.get(tabId)?.find(i => i.id === entry.submissionId || i.uuid === entry.uuid) : undefined
+  const item = tabId ? submissions.value.get(tabId)?.find(i => i.id === entry.submissionId || (entry.uuid !== undefined && i.uuid === entry.uuid)) : undefined
   if (!item || !tabId) return null
   const read = item.state === 'read'
   const uncertain = item.state === 'uncertain'
+  // A delivered message needs no caption: the bubble is dimmed until the CLI has it (module CSS).
+  if (read && !item.warning && item.localResponse === undefined) return null
   const label = item.localResponse !== undefined ? 'Local' : read ? 'Read' : uncertain ? 'Unconfirmed' : item.state === 'sending' ? 'Sending' : item.state === 'fallback' ? 'Sent' : 'Queued'
   const explanation = item.warning || (item.localResponse !== undefined ? 'Local CLI information; no model turn was started.' : read ? 'CLI has received this message in its conversation.' : item.state === 'native' ? 'Queued in CLI for its next step.' : item.state === 'sending' ? 'Delivering this message to CLI.' : 'Waiting for delivery to CLI.')
   const action = (name: 'cancel' | 'push' | 'interrupt' | 'dismiss') => bridge.submissionAction(tabId, item.id, name)
