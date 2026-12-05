@@ -3,6 +3,20 @@
 import { describe, expect, it, vi } from "vitest"
 import { Webviews } from "./webview.js"
 
+interface Target { owner: string; document: string; sequence: number }
+function harness(autoAck = true) {
+  const bc = vi.fn((channel: string, payload: unknown) => {
+    if (autoAck && channel === "kamin:webview:post") queueMicrotask(() => { acknowledge(payload) })
+  })
+  const wv = new Webviews(bc)
+  function acknowledge(payload: unknown) {
+    for (const group of (payload as { batch: { targets: Record<string, Target> }[] }).batch)
+      for (const [id, target] of Object.entries(group.targets))
+        wv.deliverMessage(id, { __kaminAck: true, ...target, accepted: true }, target.owner)
+  }
+  return { bc, wv, acknowledge }
+}
+const tick = () => new Promise<void>(resolve => setImmediate(resolve))
 const FIRST_PANEL_ID = "webview-1"
 
 describe("Webviews — post relay", () => {
@@ -15,44 +29,50 @@ describe("post ordering vs other broadcasts", () => {
   const channelsAfter = (bc: ReturnType<typeof vi.fn>, from: number): string[] =>
     bc.mock.calls.slice(from).map((c) => c[0] as string)
 
-  it("delivers a queued post BEFORE the dispose that follows it", () => {
-    const bc = vi.fn()
-    const panel = new Webviews(bc).createPanel("v", "t", 1, {})
+  it("delivers a queued post BEFORE the dispose that follows it", async () => {
+    const { bc, wv } = harness()
+    const panel = wv.createPanel("v", "t", 1, {})
     const mark = bc.mock.calls.length
     void panel.webview.postMessage({ final: "state" })
     panel.dispose()
+    await tick()
     expect(channelsAfter(bc, mark)).toEqual(["kamin:webview:post", "kamin:webview:dispose"])
   })
 
-  it("delivers a queued post BEFORE a following html/title/reveal", () => {
-    const bc = vi.fn()
-    const panel = new Webviews(bc).createPanel("v", "t", 1, {})
+  it("delivers a queued post BEFORE a following html/title/reveal", async () => {
+    const { bc, wv } = harness()
+    const panel = wv.createPanel("v", "t", 1, {})
     const mark = bc.mock.calls.length
     void panel.webview.postMessage({ a: 1 })
     panel.webview.html = "<p>next</p>"
     void panel.webview.postMessage({ b: 2 })
     panel.title = "Renamed"
+    await tick()
     expect(channelsAfter(bc, mark)).toEqual([
       "kamin:webview:post", "kamin:webview:html",
       "kamin:webview:post", "kamin:webview:title",
     ])
   })
 
-  it("postMessage resolves only once the frame carrying it is broadcast", async () => {
-    const bc = vi.fn()
-    const panel = new Webviews(bc).createPanel("v", "t", 1, {})
+  it("postMessage resolves only once the document acknowledges it", async () => {
+    const { bc, wv, acknowledge } = harness(false)
+    const panel = wv.createPanel("v", "t", 1, {})
     let settled = false
     const p = panel.webview.postMessage({ x: 1 }).then((ok) => { settled = true; return ok })
     await Promise.resolve() // drain microtasks: a premature resolve lands here
     expect(settled).toBe(false)
     expect(bc).not.toHaveBeenCalledWith("kamin:webview:post", expect.anything())
-    await expect(p).resolves.toBe(true) // the setImmediate frame settles it
+    await tick()
+    expect(settled).toBe(false)
+    const frame = bc.mock.calls.find(c => c[0] === "kamin:webview:post")
+    if (!frame) throw new Error("post was not emitted")
+    acknowledge(frame[1])
+    await expect(p).resolves.toBe(true)
     expect(bc).toHaveBeenCalledWith("kamin:webview:post", expect.anything())
   })
 
   it("resolves false and sends nothing for posts still queued when the RENDERER closes the tab", async () => {
-    const bc = vi.fn()
-    const wv = new Webviews(bc)
+    const { bc, wv } = harness()
     const panel = wv.createPanel("v", "t", 1, {})
     const mark = bc.mock.calls.length
     const p = panel.webview.postMessage({ lost: true })
@@ -62,8 +82,7 @@ describe("post ordering vs other broadcasts", () => {
   })
 
   it("keeps posts for OTHER panels when one is closed by the renderer", async () => {
-    const bc = vi.fn()
-    const wv = new Webviews(bc)
+    const { bc, wv } = harness()
     const doomed = wv.createPanel("v", "a", 1, {})
     const alive = wv.createPanel("v", "b", 1, {})
     const dead = doomed.webview.postMessage({ n: 1 })
@@ -71,15 +90,14 @@ describe("post ordering vs other broadcasts", () => {
     wv.disposeFromRenderer(FIRST_PANEL_ID)
     await expect(dead).resolves.toBe(false)
     await expect(kept).resolves.toBe(true)
-    expect(bc).toHaveBeenCalledWith("kamin:webview:post", { batch: [{ ids: ["webview-2"], msg: { n: 2 } }] })
+    expect(bc).toHaveBeenCalledWith("kamin:webview:post", expect.objectContaining({ batch: [expect.objectContaining({ ids: ["webview-2"], msg: { n: 2 } })] }))
   })
 
   it("carries a fanned-out payload ONCE, with an id list", async () => {
     // BridgeHost.post() hands the SAME object to every attached webview. The
     // host→renderer hop is JSON.stringify, which has no reference dedup — so
     // without grouping, one payload crossed the wire N times.
-    const bc = vi.fn()
-    const wv = new Webviews(bc)
+    const { bc, wv } = harness()
     const a = wv.createPanel("v", "a", 1, {})
     const b = wv.createPanel("v", "b", 1, {})
     const mark = bc.mock.calls.length
@@ -96,8 +114,7 @@ describe("post ordering vs other broadcasts", () => {
   })
 
   it("keeps DISTINCT payloads separate", async () => {
-    const bc = vi.fn()
-    const wv = new Webviews(bc)
+    const { bc, wv } = harness()
     const a = wv.createPanel("v", "a", 1, {})
     const b = wv.createPanel("v", "b", 1, {})
     const mark = bc.mock.calls.length
@@ -107,23 +124,24 @@ describe("post ordering vs other broadcasts", () => {
     expect(batch).toHaveLength(2) // different objects → not grouped
   })
 
-  it("keeps the frame cap when draining synchronously ahead of a dispose", () => {
-    const bc = vi.fn()
-    const panel = new Webviews(bc).createPanel("v", "t", 1, {})
+  it("keeps the frame cap when draining synchronously ahead of a dispose", async () => {
+    const { bc, wv } = harness()
+    const panel = wv.createPanel("v", "t", 1, {})
     const mark = bc.mock.calls.length
     for (let i = 0; i < 20; i++) void panel.webview.postMessage({ i })
     panel.dispose() // forces the drain — must not merge into one huge frame
     const frames = bc.mock.calls.slice(mark).filter((c) => c[0] === "kamin:webview:post")
     expect(frames).toHaveLength(3) // 8 + 8 + 4, cap intact
     expect(frames.map((f) => (f[1] as { batch: unknown[] }).batch.length)).toEqual([8, 8, 4])
+    await tick()
     expect(channelsAfter(bc, mark).at(-1)).toBe("kamin:webview:dispose")
   })
 
   // Size cap: a DLP heap hook only wedges LARGE allocations, so a frame must
   // stay small even when the 8-post COUNT cap is nowhere near reached.
   it("splits a batch by serialised size, not just post count", () => {
-    const bc = vi.fn()
-    const panel = new Webviews(bc).createPanel("v", "t", 1, {})
+    const { bc, wv } = harness()
+    const panel = wv.createPanel("v", "t", 1, {})
     const mark = bc.mock.calls.length
     const big = "x".repeat(5000) // ~5KB each — 3 of them = ~15KB > the 12KB cap
     for (let i = 0; i < 3; i++) void panel.webview.postMessage({ big, i })
@@ -137,8 +155,8 @@ describe("post ordering vs other broadcasts", () => {
   })
 
   it("still sends a single over-cap post as its own frame (cannot split one msg)", () => {
-    const bc = vi.fn()
-    const panel = new Webviews(bc).createPanel("v", "t", 1, {})
+    const { bc, wv } = harness()
+    const panel = wv.createPanel("v", "t", 1, {})
     const mark = bc.mock.calls.length
     void panel.webview.postMessage({ huge: "y".repeat(20_000) }) // > cap, alone
     panel.dispose()

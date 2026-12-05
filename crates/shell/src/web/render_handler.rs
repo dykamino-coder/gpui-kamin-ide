@@ -9,12 +9,14 @@ use cef::*;
 cef::wrap_render_handler! {
     pub(crate) struct ViewRender {
         id: String,
+        incarnation: u64,
     }
     impl RenderHandler {
         /// Размер вью в логических px. Берём тот, что запросил элемент
         /// интерфейса; пока не запросил — минимальный ненулевой (CEF не
         /// принимает нулевой прямоугольник).
         fn view_rect(&self, _browser: Option<&mut Browser>, rect: Option<&mut Rect>) {
+            if super::browsers::token(&self.id) != Some(self.incarnation) { return; }
             if let Some(rect) = rect {
                 let (w, h) = super::browsers::wanted_size(&self.id).unwrap_or((1, 1));
                 // «Танец на 1px»: разово отдаём высоту меньше — сбрасывает
@@ -41,6 +43,7 @@ cef::wrap_render_handler! {
             screen_x: Option<&mut ::std::os::raw::c_int>,
             screen_y: Option<&mut ::std::os::raw::c_int>,
         ) -> ::std::os::raw::c_int {
+            if super::browsers::token(&self.id) != Some(self.incarnation) { return 0; }
             let Some((sx, sy)) = super::element::screen_point(&self.id, view_x, view_y) else {
                 return 0;
             };
@@ -55,17 +58,21 @@ cef::wrap_render_handler! {
 
         /// Попап страницы (дропдаун `<select>`): показать/спрятать.
         fn on_popup_show(&self, _browser: Option<&mut Browser>, show: ::std::os::raw::c_int) {
+            super::browsers::publish(&self.id, self.incarnation, || {
             if show == 0 {
                 super::popup::hide(&self.id);
                 super::repaint_requested();
             }
+            });
         }
 
         /// Прямоугольник попапа в координатах вью (CSS px).
         fn on_popup_size(&self, _browser: Option<&mut Browser>, rect: Option<&Rect>) {
+            super::browsers::publish(&self.id, self.incarnation, || {
             if let Some(r) = rect {
                 super::popup::set_rect(&self.id, r.x, r.y, r.width, r.height);
             }
+            });
         }
 
         /// Масштаб экрана: без него CEF рисует как при 100 %, и на мониторе
@@ -75,6 +82,7 @@ cef::wrap_render_handler! {
             _browser: Option<&mut Browser>,
             screen_info: Option<&mut ScreenInfo>,
         ) -> ::std::os::raw::c_int {
+            if super::browsers::token(&self.id) != Some(self.incarnation) { return 0; }
             let Some(info) = screen_info else { return 0 };
             let (w, h) = super::browsers::wanted_size(&self.id).unwrap_or((1, 1));
             info.device_scale_factor = super::browsers::scale_of(&self.id);
@@ -93,13 +101,14 @@ cef::wrap_render_handler! {
             dirty_rects: Option<&[Rect]>,
             info: Option<&AcceleratedPaintInfo>,
         ) {
+            let mut painted = false;
+            super::browsers::publish(&self.id, self.incarnation, || {
             let Some(info) = info else { return };
+            if info.extra.coded_size.width <= 0 || info.extra.coded_size.height <= 0 || info.shared_texture_handle.is_null() { return; }
             super::diag_why::frame(&self.id, "accelerated/received");
             // Браузер вью уже пересоздан в software (или закрыт): поздний
             // accelerated-кадр старого перебил бы его кадры (INC-2026-0073).
-            if !super::profile::accelerated(&self.id) {
-                return;
-            }
+
             if type_.as_ref() == &cef::sys::cef_paint_element_type_t::PET_POPUP {
                 // Дропдаун `<select>`: отдельная текстура поверх кадра.
                 super::popup::put(
@@ -147,6 +156,9 @@ cef::wrap_render_handler! {
             );
             // A page frame wakes the pump without a window draw (`page_frame`).
             super::page_frame::arrived(&self.id);
+            painted = true;
+            });
+            if painted { super::browsers::proof(&self.id, self.incarnation, false, true); }
         }
 
         /// Готовый кадр в оперативке — запасной путь: без GPU (виртуалка,
@@ -162,6 +174,8 @@ cef::wrap_render_handler! {
             width: ::std::os::raw::c_int,
             height: ::std::os::raw::c_int,
         ) {
+            let mut painted = false;
+            super::browsers::publish(&self.id, self.incarnation, || {
             if buffer.is_null() || width <= 0 || height <= 0 {
                 return;
             }
@@ -227,6 +241,9 @@ cef::wrap_render_handler! {
                 super::frames::retire(old);
             }
             super::repaint_requested();
+            painted = true;
+            });
+            if painted { super::browsers::proof(&self.id, self.incarnation, false, true); }
         }
     }
 }

@@ -56,6 +56,8 @@ pub(crate) fn bind_project(id: &str, provider: &str, project: Value) {
 /// Только навигация главного документа меняет поколение; чтение ресурса — нет.
 pub(crate) fn begin_document(id: &str) {
     let key = super::webview_owner::key(id);
+    crate::web::forget_messages(id);
+    super::webview_inbound::forget(&key);
     let id = key.as_str();
     let mut states = STATES.lock().unwrap();
     let snapshot = states.entry(id.into()).or_default();
@@ -107,6 +109,14 @@ pub(crate) fn accepts_document(id: &str, document: u64) -> bool {
         .is_some_and(|s| s.document == document)
 }
 
+pub(crate) fn document(id: &str) -> Option<u64> {
+    STATES
+        .lock()
+        .unwrap()
+        .get(&super::webview_owner::key(id))
+        .map(|s| s.document)
+}
+
 pub(crate) fn receive(message: &Value) -> bool {
     let Some(id) = message.get("__view").and_then(Value::as_str) else {
         return false;
@@ -143,4 +153,11 @@ pub(crate) fn receive(message: &Value) -> bool {
     drop(states);
     sync::wake();
     true
+}
+
+/// Serializer seeds the same snapshot used by every new renderer document.
+pub(crate) fn seed(owner: &str, state: Option<Value>) {
+    if let Some(snapshot) = STATES.lock().unwrap().get_mut(owner) {
+        snapshot.state = state.map(Arc::new);
+    }
 }

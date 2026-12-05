@@ -27,7 +27,7 @@ pub(crate) fn request_view(client: &WsClient, id: &str) {
             .as_ref()
             .is_some_and(|(_, active)| std::ptr::eq(client, active.as_ref()));
         #[cfg(test)]
-        super::workspace_test_trace::record(format_args!(
+        trace(format_args!(
             "request_view id={id} client={client:p} generation={:?} active={active}",
             link.as_ref().map(|(generation, _)| generation)
         ));
@@ -65,7 +65,7 @@ pub(super) fn retry(client: Arc<WsClient>, generation: u64) {
                 break;
             }
             #[cfg(test)]
-            super::workspace_test_trace::record(format_args!(
+            trace(format_args!(
                 "retry generation={generation} attempt={_attempt} client={:p}",
                 client.as_ref()
             ));
@@ -81,4 +81,9 @@ pub(super) fn retry(client: Arc<WsClient>, generation: u64) {
             std::thread::sleep(Duration::from_secs(2));
         }
     });
+}
+
+#[cfg(test)]
+fn trace(event: std::fmt::Arguments<'_>) {
+    super::workspace_test_trace::record(event);
 }

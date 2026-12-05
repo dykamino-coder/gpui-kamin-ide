@@ -2,15 +2,18 @@
 #[test]
 fn host_audit_forget_then_first_html_reloads_the_live_browser() {
     let id = "audit-document-lifetime";
+    let now = std::time::Instant::now();
+    let mut runtime = super::runtime::Runtime::<()>::default();
+    runtime.request(id, id, None, false, now).unwrap();
     crate::ui::chat_webview::stage_html(id, "old DOM".into());
-    assert!(super::html_changed(id));
-    assert!(!super::html_changed(id));
+    assert!(runtime.changed(id, crate::ui::chat_webview::html_rev(id), now));
+    assert!(!runtime.changed(id, crate::ui::chat_webview::html_rev(id), now));
     crate::ui::chat_webview::drop_html(id);
     crate::ui::chat_webview::stage_html(id, "new DOM".into());
     assert!(
-        super::html_changed(id),
+        runtime.changed(id, crate::ui::chat_webview::html_rev(id), now),
         "live CEF retained the forgotten DOM"
     );
-    assert!(!super::html_changed(id));
+    assert!(!runtime.changed(id, crate::ui::chat_webview::html_rev(id), now));
     crate::ui::chat_webview::drop_html(id);
 }

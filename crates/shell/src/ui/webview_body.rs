@@ -23,24 +23,6 @@ pub(crate) fn gap_wrap(el: impl IntoElement) -> AnyElement {
         .into_any_element()
 }
 
-/// webview_body для ДИНАМИЧЕСКОГО view-id (contributed тулы; без probe_area —
-/// probe-реестр требует 'static id).
-/// Кэш-leak динамических view-id: probe-реестр и fwd-замыкания требуют
-/// &'static str; набор вью мал и стабилен — утечка единовременная.
-pub(crate) fn static_view_id(id: &str) -> &'static str {
-    static CACHE: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<String, &'static str>>,
-    > = std::sync::OnceLock::new();
-    let m = CACHE.get_or_init(Default::default);
-    let mut g = m.lock().unwrap();
-    if let Some(v) = g.get(id) {
-        return v;
-    }
-    let leaked: &'static str = Box::leak(id.to_string().into_boxed_str());
-    g.insert(id.to_string(), leaked);
-    leaked
-}
-
 pub fn webview_body_dyn(
     id: String,
     alive: bool,
@@ -55,7 +37,7 @@ pub fn webview_body_dyn(
     // отдельного окна.
     #[cfg(windows)]
     if crate::web::enabled() && has_html && alive {
-        let sid = static_view_id(&id);
+        let sid = id.as_str();
         // Поднимаем вью моста и перечитываем страницу, если стор её обновил.
         crate::web::ensure_html_view(&id);
         return gpui::div()
