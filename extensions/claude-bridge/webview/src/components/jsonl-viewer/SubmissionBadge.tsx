@@ -15,7 +15,8 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
   const read = item.state === 'read'
   const uncertain = item.state === 'uncertain'
   // A delivered message needs no caption: the bubble is dimmed until the CLI has it (module CSS).
-  if (read && !item.warning && item.localResponse === undefined) return null
+  // A wait reason left on the receipt from before delivery no longer applies.
+  if (read && item.localResponse === undefined) return null
   const label = item.localResponse !== undefined ? 'Local' : read ? 'Read' : uncertain ? 'Unconfirmed' : item.state === 'sending' ? 'Sending' : item.state === 'fallback' ? 'Sent' : 'Queued'
   const explanation = item.warning || (item.localResponse !== undefined ? 'Local CLI information; no model turn was started.' : read ? 'CLI has received this message in its conversation.' : item.state === 'native' ? 'Queued in CLI for its next step.' : item.state === 'sending' ? 'Delivering this message to CLI.' : 'Waiting for delivery to CLI.')
   const action = (name: 'cancel' | 'push' | 'interrupt' | 'dismiss') => bridge.submissionAction(tabId, item.id, name)

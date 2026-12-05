@@ -73,7 +73,8 @@ it('shows why delivery is waiting without hovering and preserves the addressed a
 })
 it('shows no caption for a delivered message and keeps one while it waits', () => {
   activeTabId.value = 'tab'
-  receiveSubmission('tab', { id: 'delivered', text: 'done', state: 'read' })
+  receiveSubmission('tab', { id: 'delivered', text: 'done', state: 'queued', warning: 'Waiting for the CLI to finish its current turn.' })
+  receiveSubmission('tab', { id: 'delivered', state: 'read' })
   receiveSubmission('tab', { id: 'pending', text: 'wait', state: 'queued' })
   act(() => render(<SubmissionBadge entry={{ submissionId: 'delivered' } as JsonlEntryData} />, root))
   expect(root.textContent).toBe('')
