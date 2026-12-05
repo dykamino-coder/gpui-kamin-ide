@@ -12,7 +12,8 @@ import { warnLog } from '../logging'
 import { HOOK_RELAY_TOKEN_ENV } from '../hooks/proxy-rewriter'
 import { devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
-import { sessionOffersTool, sessionToolCatalog, sessionToolReadOnly } from './mcp-session-catalog'
+import { sessionOffersTool, sessionToolReadOnly } from './mcp-session-catalog'
+import { antigravityToolLoading } from './antigravity-eager-tools'
 import { restoredEngineMode, retainModeSelection } from './permission-selections'
 import { observeEngineMode } from './permission-modes'
 import { antigravityPermissionMode, antigravityPromptFrame } from './antigravity-permission-mode'
@@ -68,7 +69,7 @@ import { antigravityInputGrammar } from './antigravity-permission-mode'
 import { PromptFooter } from './prompt-footer'
 import { AntigravityConversationIdentity } from './antigravity-conversation-identity'
 import { bridgeToolName, toolArgs } from './antigravity-steps'
-import { isNativeMediaRead } from './native-media-read'
+import { isGatewaySchemaRead, isNativeMediaRead } from './native-media-read'
 import { AntigravityRewindLog } from './antigravity-rewind-log'
 import { AntigravityNavigation } from './antigravity-navigation'
 import { ANTIGRAVITY_TERMINAL_COMMANDS } from '../../shared/antigravity-chat-commands'
@@ -652,6 +653,14 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
           )
         )
           return { decision: 'auto_approve', reason: 'Read native conversation image artifact' }
+        // A gateway tool loaded on demand: agy points the model at its schema
+        // file before `call_mcp_tool` (antigravity-eager-tools.ts).
+        if (
+          record(call) &&
+          call.name === 'read_file' &&
+          isGatewaySchemaRead(toolArgs(call.args).Path, path.join(appDir, 'mcp', AGY_MCP_SERVER))
+        )
+          return { decision: 'auto_approve', reason: 'Read Bridge gateway tool schema' }
         // Только шлюз Bridge. Окончательное разрешение/отказ принимает клиент
         // существующим mcp:call → mcp:response/mcp:denied, без второго диалога.
         // Тот же каталог, что отдаёт tools/list шлюза: встроенные, серверные и внешние.
@@ -1171,15 +1180,22 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       )
     const workspace = path.join(settingsDir, '.agents')
     fs.mkdirSync(workspace, { recursive: true, mode: 0o700 })
-    // agy declares to the model only the tools mcp_config.json marks eager
-    // (McpServer.tools: name → {eager, background}); the rest are loaded on
-    // demand and the model saw none of them (live turns 6–8). Marked: every
-    // tool the gateway offers at launch, the carried client tools included.
-    const eager = sessionToolCatalog({
+    // agy declares up front only the tools mcp_config.json marks eager
+    // (McpServer.tools: name → {eager, background}) and drops the largest of
+    // them when they exceed its customization budget: the client's built-in
+    // tools are always marked, the others within a bounded share and the rest
+    // stay on demand (antigravity-eager-tools.ts).
+    const loading = antigravityToolLoading({
       registeredTools: config.carryRegistrations?.registeredTools ?? [],
       host: config.host,
       engine: 'antigravity',
-    }).tools.map((tool) => [tool.name, { eager: true }])
+    })
+    if (loading.onDemand.length)
+      diagnostic('gateway tools on demand', {
+        eager: String(loading.eager.length),
+        onDemand: String(loading.onDemand.length),
+      })
+    const eager = loading.eager.map((name) => [name, { eager: true }])
     fs.writeFileSync(
       path.join(workspace, 'mcp_config.json'),
       JSON.stringify({
