@@ -23,7 +23,7 @@ const source = (registeredTools: ReturnType<typeof external>, declared = host) =
   ({ registeredTools, host: declared, engine: 'antigravity' }) as CatalogSource
 
 describe('antigravityToolLoading', () => {
-  it('loads exactly the declared built-ins and Bridge's own tools up front, whatever the catalog', () => {
+  it('loads exactly the declared built-ins and the Bridge tools up front, whatever the catalog', () => {
     const subsets = [BUILTINS, BUILTINS.filter((name) => !['Bash', 'PowerShell'].includes(name)), ['Read', 'Write']]
     for (const tools of subsets)
       for (const [count, size] of [
