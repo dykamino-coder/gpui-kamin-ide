@@ -208,7 +208,7 @@ pub(crate) fn open(id: &str, url: &str, width: i32, height: i32, scale: f32) {
         let mut r = RUNTIME.lock().unwrap();
         if r.entries.get(id).is_some_and(|e| e.owner != owner) {
             let old = r.dispose(id);
-            forget_rendering(id);
+            forget_instance(id);
             drop(r);
             close_handle(old);
             r = RUNTIME.lock().unwrap();
@@ -295,11 +295,15 @@ fn close_handle(browser: Option<Browser>) {
 fn forget_rendering(id: &str) {
     super::forget_messages(id);
     super::shared_texture::forget_view(id);
-    super::copy_frame::forget_view(id);
+    super::copy_frame::forget_renderer(id);
     super::frames::forget_view(id);
     super::popup::forget_view(id);
     super::cursors::forget_view(id);
     super::blank_probe::forget_view(id);
+}
+fn forget_instance(id: &str) {
+    forget_rendering(id);
+    super::copy_frame::forget_view(id);
 }
 pub(crate) fn close(id: &str) {
     let browser = {
@@ -319,7 +323,7 @@ pub(crate) fn dispose(id: &str) {
         crate::probe::registry::forget(id);
         super::lifecycle::forget(id);
         let browser = r.dispose(id);
-        forget_rendering(id);
+        forget_instance(id);
         super::browser_size::forget(id);
         browser
     };
@@ -350,7 +354,7 @@ pub(crate) fn dispose_owner(id: &str, owner: &str) {
         super::element_registry::forget(id);
         super::drag::forget(id);
         crate::probe::registry::forget(id);
-        forget_rendering(id);
+        forget_instance(id);
         super::browser_size::forget(id);
         browser
     };

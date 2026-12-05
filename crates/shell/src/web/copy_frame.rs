@@ -45,14 +45,23 @@ pub(crate) fn frame_arrived(id: &str) {
     }
 }
 
-/// Забыть свою текстуру одного вью (закрытие браузера).
-pub(crate) fn forget_view(id: &str) {
+/// Drop renderer resources while retaining the view's producer recovery budget.
+/// Restarting the producer must not grant another unbounded set of retries.
+pub(crate) fn forget_renderer(id: &str) {
     frame_arrived(id);
-    if let Ok(mut recovery) = RECOVERY.lock() {
-        recovery.remove(id);
+    if let Ok(mut copied) = COPIED.lock() {
+        copied.remove(id);
     }
     if let Ok(mut map) = OWN.lock() {
         map.remove(id);
+    }
+}
+
+/// Forget the view itself, including its lifetime recovery budget.
+pub(crate) fn forget_view(id: &str) {
+    forget_renderer(id);
+    if let Ok(mut recovery) = RECOVERY.lock() {
+        recovery.remove(id);
     }
 }
 
@@ -246,7 +255,7 @@ pub(crate) fn copy_damage_into_own(
                     let view = id.strip_suffix("::popup").unwrap_or(id);
                     let mut budget = RECOVERY.lock().ok()?.get(view).cloned().unwrap_or_default();
                     let retry = budget.take();
-                    forget_view(view);
+                    forget_renderer(view);
                     super::shared_texture::forget_view(view);
                     super::popup::forget_view(view);
                     RECOVERY.lock().ok()?.insert(view.to_string(), budget);
