@@ -1,8 +1,9 @@
 //! Путь scheme main-frame/resource и IPC: снимок переживает смену HTML/браузера,
 //! запоздалый документ и обратный порядок POST не меняют последнюю форму.
 
+use crate::host::webview_inbound::submit;
 use crate::host::webview_shim::vscode_api_shim;
-use crate::ui::chat_webview::{handle_inbound, stage_html, stored_html};
+use crate::ui::chat_webview::{stage_html, stored_html};
 use serde_json::json;
 
 fn document(id: &str) -> (String, u64) {
@@ -24,9 +25,9 @@ fn document(id: &str) -> (String, u64) {
 fn host_audit_state_survives_document_rebuild_and_rejects_stale_writes() {
     let id = "host-audit-state";
     let send = |document, sequence, state| {
-        handle_inbound(json!({
+        submit(json!({
         "__view": id, "__kaminState": true, "document": document, "sequence": sequence, "state": state,
-    }).to_string())
+    }).to_string()) == "ok"
     };
     stage_html(id, format!("{}<form>first</form>", vscode_api_shim(id)));
     let (_, first) = document(id);
@@ -60,9 +61,10 @@ fn host_audit_state_survives_document_rebuild_and_rejects_stale_writes() {
             .unwrap()
             .contains("window.__kaminInitialState=null;")
     );
-    assert!(handle_inbound(
-        json!({"__view":id,"__kaminState":true,"document":second,"sequence":2}).to_string()
-    ));
+    assert_eq!(
+        submit(json!({"__view":id,"__kaminState":true,"document":second,"sequence":2}).to_string()),
+        "ok"
+    );
     assert!(
         document(id)
             .0

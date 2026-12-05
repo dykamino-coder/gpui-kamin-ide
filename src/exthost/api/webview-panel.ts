@@ -22,10 +22,6 @@ export function createEditorPanel(host: PanelHost, id: string, owner: string, vi
   // ORDERED wrapper: html/title/reveal/dispose must not overtake queued posts.
   const broadcast = host.posts.broadcastAfterPosts.bind(host.posts)
   const enqueuePost = host.posts.enqueue.bind(host.posts)
-  // Track for cross-restart persistence; seed the saved state on restore.
-  if (host.workspace.active()) host.panelMeta.set(id, { viewType, title, state: restoreState })
-  host.panelProviders.set(id, extensionRoot ?? "anonymous")
-  if (ownerExtId !== undefined) host.panelOwner.set(id, ownerExtId)
   const updateMeta = (patch: Partial<PersistedPanel>): void => {
     const meta = host.panelMeta.get(id)
     if (meta) { Object.assign(meta, patch); host.persist() }
@@ -44,12 +40,17 @@ export function createEditorPanel(host: PanelHost, id: string, owner: string, vi
     get options(): WebviewOptions { return effectiveOptions },
     set options(value: WebviewOptions) {
       if (state.disposed) return
+      const next = resolveRoots(value.localResourceRoots, extensionRoot, workspaceRoots())
+      broadcast("kamin:webview:options", { id, owner, localResourceRoots: next.fsPaths })
       effectiveOptions = { ...value }
-      roots = resolveRoots(value.localResourceRoots, extensionRoot, workspaceRoots())
-      broadcast("kamin:webview:options", { id, owner, localResourceRoots: roots.fsPaths })
+      roots = next
     },
     get html(): string { return state.html },
-    set html(v: string) { if (state.disposed || (state.revision > 0 && state.html === v)) return; state.html = v; broadcast("kamin:webview:html", { id, owner, document: `${owner}:${++state.revision}`, html: v, localResourceRoots: roots.fsPaths }) },
+    set html(v: string) {
+      if (state.disposed || (state.revision > 0 && state.html === v)) return
+      broadcast("kamin:webview:html", { id, owner, document: `${owner}:${state.revision + 1}`, html: v, localResourceRoots: roots.fsPaths })
+      state.html = v; state.revision++
+    },
     postMessage: (msg: unknown): Promise<boolean> => {
       // false when the panel can't receive (disposed, or hidden with no
       // retainContextWhenHidden — its iframe is unmounted). A RETAINED hidden
@@ -66,20 +67,27 @@ export function createEditorPanel(host: PanelHost, id: string, owner: string, vi
     cspSource: WEBVIEW_CSP_SOURCE,
   }
 
-  const dispose = (): void => {
-    if (state.disposed) return
+  const finishDispose = (): void => {
     state.disposed = true
     host.panels.delete(id)
     dropMeta()
-    broadcast("kamin:webview:dispose", { id, owner })
     onDispose.fire()
+  }
+  const dispose = (): void => {
+    if (state.disposed) return
+    broadcast("kamin:webview:dispose", { id, owner })
+    finishDispose()
   }
 
   const panel = {
     webview,
     viewType,
     get title(): string { return state.title },
-    set title(v: string) { if (state.disposed) return; state.title = v; updateMeta({ title: v }); broadcast("kamin:webview:title", { id, owner, title: v }) },
+    set title(v: string) {
+      if (state.disposed) return
+      broadcast("kamin:webview:title", { id, owner, title: v })
+      state.title = v; updateMeta({ title: v })
+    },
     iconPath: undefined as unknown,
     options: panelOptions,
     get viewColumn(): number { return state.viewColumn },
@@ -89,17 +97,37 @@ export function createEditorPanel(host: PanelHost, id: string, owner: string, vi
     onDidDispose: onDispose.event,
     reveal: (viewColumn?: number, preserveFocus?: boolean): void => {
       if (state.disposed) return
-      if (typeof viewColumn === "number") state.viewColumn = viewColumn
-      broadcast("kamin:webview:reveal", { id, owner, viewColumn: state.viewColumn, preserveFocus: preserveFocus ?? false })
+      const column = typeof viewColumn === "number" ? viewColumn : state.viewColumn
+      broadcast("kamin:webview:reveal", { id, owner, viewColumn: column, preserveFocus: preserveFocus ?? false })
+      state.viewColumn = column
     },
     dispose,
   }
 
-  if (state.disposed) { host.panelProviders.delete(id); host.panelOwner.delete(id); return panel }
+  if (state.disposed) return panel
+  // Admission precedes registry/persistence mutation, including panel creation.
+  broadcast("kamin:webview:create", {
+    id, viewType, title, ownerExtId, owner,
+    provider: extensionRoot ?? "anonymous", kind: "editor", viewColumn: state.viewColumn,
+    preserveFocus: typeof showOptions === "object" && showOptions !== null && "preserveFocus" in showOptions && Boolean(showOptions.preserveFocus),
+    localResourceRoots: roots.fsPaths,
+    retainContextWhenHidden: panelOptions.retainContextWhenHidden ?? false,
+    initialState: restoreState,
+  })
+  host.panelMeta.set(id, { extensionId: ownerExtId ?? "", viewType, title, state: restoreState })
+  host.panelProviders.set(id, extensionRoot ?? "anonymous")
+  if (ownerExtId !== undefined) host.panelOwner.set(id, ownerExtId)
   host.panels.set(id, {
     owner,
+    document: () => `${owner}:${state.revision}`,
     receiveMessage: (msg) => { recv.fire(msg) },
-    hostDispose: dispose,
+    hostDispose: () => {
+      if (state.disposed) return
+      // Revocation must free capacity even if normal publication is saturated.
+      host.posts.purge(owner)
+      finishDispose()
+      host.posts.revoke("kamin:webview:dispose", { id, owner })
+    },
     setViewState: (active, visible, column) => {
       if (active === state.active && visible === state.visible && (column === undefined || column === state.viewColumn)) return
       if (column !== undefined) state.viewColumn = column
@@ -110,26 +138,11 @@ export function createEditorPanel(host: PanelHost, id: string, owner: string, vi
       // Renderer-initiated close (user shut the tab): fire onDidDispose
       // WITHOUT re-broadcasting a dispose back to the renderer.
       if (state.disposed) return
-      state.disposed = true
-      host.posts.purge(owner) // its iframe is already gone — don't broadcast into a dead id
-      host.panels.delete(id)
-      dropMeta()
-      onDispose.fire()
+      host.posts.purge(owner)
+      finishDispose()
     },
   })
 
-  // Send a serializable payload (raw `options` holds Uri[] roots that don't
-  // survive the WS hop): the renderer needs the resolved root fs paths to
-  // forward to the Rust resource handler, plus retainContextWhenHidden (B7c-2c).
-  broadcast("kamin:webview:create", {
-    id, viewType, title, ownerExtId, // ownerExtId → tab icon (renderer)
-    owner, provider: extensionRoot ?? "anonymous", kind: "editor", viewColumn: state.viewColumn,
-    preserveFocus: typeof showOptions === "object" && showOptions !== null && "preserveFocus" in showOptions && Boolean(showOptions.preserveFocus),
-    localResourceRoots: roots.fsPaths,
-    retainContextWhenHidden: panelOptions.retainContextWhenHidden ?? false,
-    // Seed getState across a cross-restart restore (undefined for fresh panels).
-    initialState: restoreState,
-  })
   host.persist()
   return panel
 }

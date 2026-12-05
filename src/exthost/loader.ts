@@ -20,10 +20,11 @@ import { createKaminideApi, type KaminideApi } from "./api-kaminide.js"
 import { createVscodeApi } from "./api.js"
 import type { VscodeApi } from "./api.js"
 import { installEsmVscodeHook, loadExtensionModule } from "./esm-vscode-hook.js"
+import { installationIdentity } from "./installation-identity.js"
 import {
   makeContext, makeFacade, facadeSetActive, facadeSetExports,
 } from "./loader-context.js"
-import { applyStaticContributions, applyCommandTitles } from "./loader-contributes.js"
+import { applyStaticContributions, applyCommandTitles, contributedWebviewIds } from "./loader-contributes.js"
 import {
   discoverExtensions, coerceManifestString, resolveExtensionMain, parseConfigDefaults,
   buildDescriptor, normalizeActivationEvents, findOwningExtension, parseExtensionDependencies, manifestId,
@@ -180,6 +181,8 @@ export class ExtensionLoader {
     const entry = this.loaded.get(id)
     if (!entry || entry.descriptor.active) return
     try {
+      let identity: Promise<string | undefined> | undefined
+      this.opts.webviews.setInstallation(id, () => identity ??= installationIdentity(extPath))
       // ESM extensions load via import(); CJS via require — see loadExtensionModule.
       const ext = await loadExtensionModule(mainPath, manifest, (p) => this.requireFromHere(p)) as ExtModule
       const subscriptions: Disposable[] = []
@@ -215,19 +218,7 @@ export class ExtensionLoader {
   }
 
   unloadAll(): void {
-    for (const [id, ext] of this.loaded) {
-      // VS Code calls the extension's deactivate() before disposing the
-      // context subscriptions — external resources get a chance to close.
-      try { ext.module?.deactivate?.() } catch (err) {
-        console.warn(`KaminIDE: deactivate threw for ${id}:`, err)
-      }
-      for (const s of [...ext.subscriptions, ...ext.contributions]) {
-        try { s.dispose() } catch (err) {
-          console.warn(`KaminIDE: dispose threw for ${id}:`, err)
-        }
-      }
-    }
-    this.loaded.clear()
+    for (const id of [...this.loaded.keys()]) this.unloadOne(id)
     // Drop cached api shims + owner lookups so a re-load yields fresh
     // `extensions.all` closures rather than serving stale facades.
     this.vscodeCache.clear()
@@ -262,11 +253,16 @@ export class ExtensionLoader {
    *  its cached api so a later enable rebuilds fresh. */
   private unloadOne(id: string): void {
     const ext = this.loaded.get(id)
-    if (!ext) return
+    if (!ext) {
+      // Uninstalling a disabled extension must also forget its persisted views.
+      this.opts.webviews.disposeForExtension(id, this.known.get(id)?.path, this.contributedWebviews(id))
+      return
+    }
     try { ext.module?.deactivate?.() } catch (err) { console.warn(`KaminIDE: deactivate threw for ${id}:`, err) }
     for (const s of [...ext.subscriptions, ...ext.contributions]) {
       try { s.dispose() } catch (err) { console.warn(`KaminIDE: dispose threw for ${id}:`, err) }
     }
+    this.opts.webviews.disposeForExtension(id, ext.descriptor.extensionPath, this.contributedWebviews(id))
     this.loaded.delete(id)
     this.vscodeCache.delete(id)
     for (const [path, owner] of this.ownerCache) if (owner === id) this.ownerCache.delete(path)
@@ -288,14 +284,7 @@ export class ExtensionLoader {
     return out
   }
 
-  contributedWebviews(id: string): string[] {
-    const contributes = this.known.get(id)?.manifest.contributes as { views?: unknown } | undefined
-    const views = contributes?.views
-    if (!views || typeof views !== "object") return []
-    return Object.values(views).flatMap(entries => Array.isArray(entries)
-      ? entries.filter((view: unknown): view is { type: string; id: string } => !!view && typeof view === "object"
-        && "type" in view && view.type === "webview" && "id" in view && typeof view.id === "string").map(view => view.id) : [])
-  }
+  contributedWebviews(id: string): string[] { return contributedWebviewIds(this.known.get(id)?.manifest) }
 
   /** Public-shape Extension list — what `vscode.extensions.all` returns. */
   listFacades(): readonly ExtensionFacade[] {

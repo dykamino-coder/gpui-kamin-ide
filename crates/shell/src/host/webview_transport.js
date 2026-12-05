@@ -1,54 +1,105 @@
 <script>// Транспорт документа: ограниченные очереди, порядок POST и ACK после dispatch.
 (function () {
   var s=window.__kaminInitialState,n=0,d=window.__kaminDocument,V=__VIEW__;
-  var target=window.__kaminTarget,serial=0,out=[],outBytes=0,sending=false;
+  var target=window.__kaminTarget,serial=0,out=[],outBytes=0,sending=false,failed=false;
   // Includes base64 attachments and their envelope; native uses the same ceiling.
   var LIMIT=33554432,COUNT=512,BYTES=67108864;
   function size(v){return new TextEncoder().encode(v).length}
-  function send(){
-    if(sending||!out.length)return;
-    sending=true;
+  function fail(item,reason){
+    if(failed)return;
+    failed=true;out=[];outBytes=0;q=[];qBytes=0;
+    clearTimeout(item.deadline);
+    console.error('KaminIDE transport failed',V,item.sequence,reason);
+    // Out of band: this notice cannot wait behind the failed FIFO. Native retains it on reconnect.
+    var notice=JSON.stringify({__kaminTransportFailed:true,__view:V,document:d,
+      transportSequence:item.sequence,targetDocument:target&&target.document,reason:reason});
+    var attempts=0;
+    function report(){
+      var controller=new AbortController(),timer=setTimeout(function(){controller.abort()},2000);
+      fetch('/__ipc',{method:'POST',signal:controller.signal,body:notice})
+        .then(function(r){return r.text()}).then(function(status){
+          if(status!=='ok')throw new Error(status);
+        }).catch(function(e){
+          if(++attempts<8)setTimeout(report,250);
+          else console.error('KaminIDE failure notice unavailable after bounded retries',e);
+        }).finally(function(){clearTimeout(timer)});
+    }
+    report();
+  }
+  window.__kaminReverseComplete=function(document,sequence,result){
     var item=out[0];
-    var request;
-    try{request=fetch('/__ipc',{method:'POST',body:item.body})}catch(error){request=Promise.reject(error)}
+    if(document===d&&item&&item.sequence===sequence&&item.complete)item.complete(result,true);
+  };
+
+  function send(){
+    if(failed||sending||!out.length)return;
+    sending=true;
+    var item=out[0],finished=false,controller=new AbortController();
+    if(!item.deadline)item.deadline=setTimeout(function(){fail(item,'delivery deadline')},30000);
+    var timer=setTimeout(function(){complete('timeout');controller.abort()},2000),request;
+    function complete(status,native){
+      if((finished&&!native)||failed||out[0]!==item)return;finished=true;clearTimeout(timer);sending=false;
+      if(status==='ok'){
+        clearTimeout(item.deadline);out.shift();outBytes-=item.bytes;send();return;
+      }
+      if(status==='cancelled'){fail(item,'document cancelled');return}
+      // Capacity belongs to the shared receiver, not to this document's fault budget.
+      // Native does not return busy after accepting this serial.
+      if(status==='pending')item.poll=true;
+      if(status!=='pending'&&status!=='busy'&&++item.attempts>=8){fail(item,'delivery refused');return}
+      setTimeout(send,250);
+    }
+    item.complete=complete;
+    var body=item.poll?JSON.stringify({__kaminStatus:true,__view:V,document:d,transportSequence:item.sequence}):item.body;
+    try{request=fetch('/__ipc',{method:'POST',body:body,signal:controller.signal})}catch(error){request=Promise.reject(error)}
     Promise.resolve(request)
       .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})
-      .then(function(t){if(t!=='ok')throw new Error('message refused')})
-      .then(function(){out.shift();outBytes-=item.bytes;sending=false;send()},function(e){
-        // Retry the identical sequence: native accepts duplicates without dispatching twice.
-        console.warn('KaminIDE postMessage: retrying',e);
-        setTimeout(function(){sending=false;send()},250);
-      });
+      .then(complete,function(){complete('error')});
   }
   function P(o){
+    if(failed)throw new Error('KaminIDE transport failed for this document');
     o.__view=V;o.document=d;o.transportSequence=serial+1;
     var body=JSON.stringify(o),bytes=size(body);
     if(bytes>LIMIT||out.length>=COUNT||outBytes+bytes>BYTES){
       throw new RangeError('KaminIDE postMessage: message or queue capacity exceeded');
     }
-    ++serial;out.push({body:body,bytes:bytes});outBytes+=bytes;send();return true;
+    ++serial;out.push({body:body,bytes:bytes,sequence:serial,attempts:0,deadline:null});outBytes+=bytes;send();return true;
   }
-  var pending=null,busy=false,retry=null;
+  var pending=null,busy=false,retry=null,sealed=null,stateJson=JSON.stringify(s);
+  // Seal on the renderer thread before native may replace the document. This bypasses
+  // an outstanding state POST; its higher sequence makes that older POST harmless.
+  window.__kaminHandoff=function(token){
+    if(sealed!==null)return;sealed=token;
+    if(retry){clearTimeout(retry);retry=null}
+    var body=JSON.stringify({token:token,document:d,sequence:++n,state:stateJson===undefined?undefined:JSON.parse(stateJson)});
+    fetch('/__handoff',{method:'POST',body:body}).catch(function(e){console.error('KaminIDE state handoff failed',e)});
+  };
+  window.__kaminCancelHandoff=function(token){
+    if(sealed!==token)return;sealed=null;
+    pending=JSON.stringify({__view:V,__kaminState:true,document:d,sequence:++n,state:stateJson===undefined?undefined:JSON.parse(stateJson)});S();
+  };
   function S(){
-    if(busy||!pending)return;
+    if(sealed!==null||busy||!pending)return;
     var o=pending;pending=null;busy=true;
     Promise.resolve().then(function(){return fetch('/__ipc',{method:'POST',body:o})})
       .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})
       .then(function(t){if(t!=='ok')throw new Error('snapshot rejected')})
       .then(function(){busy=false;S()},function(e){
-        busy=false;console.warn('KaminIDE setState: retrying snapshot',e);
+        busy=false;if(sealed!==null)return;
+        console.warn('KaminIDE setState: retrying snapshot',e);
         if(pending){S()}else{
-          var v=JSON.parse(o);v.sequence=++n;pending=JSON.stringify(v);
+          pending=JSON.stringify({__view:V,__kaminState:true,document:d,sequence:++n,state:stateJson===undefined?undefined:JSON.parse(stateJson)});
           retry=setTimeout(function(){retry=null;S()},500);
         }
       });
   }
   var api={postMessage:function(m){P({__kaminWebview:true,msg:m})},
     getState:function(){return s},setState:function(v){
+      if(sealed!==null)throw new Error('KaminIDE document is handing off its final state');
       var j=JSON.stringify(v);
       if(j!==undefined&&size(j)>__STATE_LIMIT__){throw new RangeError('KaminIDE setState: snapshot exceeds __STATE_LIMIT__ UTF-8 bytes')}
       pending=JSON.stringify({__view:V,__kaminState:true,document:d,sequence:++n,state:j===undefined?undefined:JSON.parse(j)});
-      s=v;if(retry){clearTimeout(retry);retry=null}S();return v;
+      s=v;stateJson=j;if(retry){clearTimeout(retry);retry=null}S();return v;
     }};
   window.acquireVsCodeApi=function(){return api};
   var q=[],qBytes=0,ready=document.readyState!=='loading';
@@ -58,6 +109,9 @@
   }
   function matches(e){return target&&e.owner===target.owner&&e.document===target.document}
   function D(e){
+    // Once reverse delivery has failed, reject BEFORE any extension listener can run.
+    // An action dispatched before failure may have an uncertain ACK; it is never replayed here.
+    if(failed)return;
     if(!matches(e)){ack(e,false);return}
     window.dispatchEvent(new MessageEvent('message',{data:e.msg}));ack(e,true);
   }
@@ -67,6 +121,7 @@
   function signalReady(){fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminReady:true,__view:V,document:d,incarnation:window.__kaminIncarnation})}).catch(function(e){console.warn('KaminIDE readiness failed',e)})}
   if(ready)signalReady();
   window.__kaminDeliver=function(batch){
+    if(failed)return;
     for(var i=0;i<batch.length;i++){
       var e=batch[i];
       if(!matches(e)){ack(e,false);continue}

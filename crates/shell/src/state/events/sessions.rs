@@ -64,7 +64,7 @@ impl RootView {
                             .and_then(|s| s.metadata.as_ref())
                             .and_then(|m| m.get("bridgeShowing"))
                             .and_then(serde_json::Value::as_bool);
-                        match showing {
+                        match showing.filter(|_| snap.active_session_id == self.cover_target) {
                             Some(false) => self.cover_expect_fresh = false,
                             Some(true) if !self.cover_expect_fresh => {
                                 if let Some((_, cleared @ None)) = self.chat_cover.as_mut() {
@@ -196,30 +196,20 @@ impl RootView {
                     crate::host_link::t0().elapsed().as_secs_f32()
                 );
                 self.cover_expect_fresh = true;
+                self.cover_target = Some(id.clone());
                 self.pending_view_resolve = true;
-                // Пульс кадров на жизнь шторки: грейс/фейд/таймаут считаются в
-                // рендере, а без событий кадров нет (точные заказы) — шторка
-                // зависала навсегда, если подтверждение не пришло.
-                if let Some(tx) = crate::host_link::event_tx() {
-                    std::thread::spawn(move || {
-                        for _ in 0..30 {
-                            std::thread::sleep(std::time::Duration::from_millis(120));
-                            if tx.try_send(ShellEvent::CoverTick).is_err() {
-                                break;
-                            }
-                        }
-                    });
-                }
+                // Один тик принадлежит окну; видимый лоадер перевзводит его
+                // при отрисовке. Быстрые переключения не создают работников.
+                self.schedule_loader_tick(cx);
                 crate::ui::sessions_list::activate_session(id);
             }
-            // Пульс шторки: состояние не меняет, кадр заказывает сам факт
-            // события (needs_frame=true) — рендер пересчитает грейс/фейд/таймаут.
-            ShellEvent::CoverTick => {}
             // Чат нарисовал свой активный таб — шторку можно снимать сразу.
-            // Отчёт свежий по построению: bound ставится только на ТЕКУЩИЙ
-            // активный таб вебвью, так что залежаться он не может дольше
-            // времени доставки (десятки мс); таймаут остаётся страховкой.
-            ShellEvent::ChatBound => {
+            // IPC может задержаться за следующим выбором: чужой tab не
+            // подтверждает текущий переход даже при том же владельце webview.
+            ShellEvent::ChatBound(tab) => {
+                if self.cover_target.as_deref() != Some(tab.as_str()) {
+                    return;
+                }
                 self.cover_expect_fresh = false;
                 if let Some((_, cleared @ None)) = self.chat_cover.as_mut() {
                     *cleared = Some(std::time::Instant::now());

@@ -28,7 +28,13 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
   const languageFeatures = new LanguageFeatures()
   setRevealBroadcast(opts.broadcast)
   const diagnostics = new Diagnostics(opts.broadcast)
-  const webviews = new Webviews(opts.broadcast, opts.workspaceHost, opts.webviewStore)
+  const webviews = new Webviews(opts.broadcast, opts.workspaceHost, opts.webviewStore, async (entry, owners) => {
+    const selected = await opts.showQuickPick(owners.map(label => ({ label })), {
+      title: `Restore saved panel: ${entry.title}`,
+      placeHolder: "Choose the extension allowed to receive this saved panel and its state",
+    })
+    return selected?.[0] === undefined ? undefined : owners[selected[0]]
+  })
   const treeViews = new TreeViews(opts.broadcast)
   const fileDecorations = new FileDecorations(opts.broadcast)
   const statusBar = new StatusBar(opts.broadcast)
@@ -196,9 +202,6 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     executeCommand: (id, ...args) => registry.executeCommand(id, ...args),
     listExtensions: () => loader.list(),
     setExtensionEnabled: async (id, enabled) => {
-      // Close the extension's open webview panels first (they aren't in its
-      // subscriptions), then unload/reload it.
-      if (!enabled) webviews.disposeForExtension(id, loader.list().find((extension) => extension.id === id)?.extensionPath, loader.contributedWebviews(id))
       await loader.setExtensionEnabled(id, enabled)
       opts.broadcast("kamin:extensions:changed", { id, enabled })
     },
@@ -208,9 +211,6 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
       return descriptor
     },
     uninstallExtension: (id) => {
-      // Close the extension's open webview panels (not in its subscriptions),
-      // then unload it and hand back its dir for deletion.
-      webviews.disposeForExtension(id, loader.list().find((extension) => extension.id === id)?.extensionPath, loader.contributedWebviews(id))
       const dir = loader.uninstall(id)
       opts.broadcast("kamin:extensions:changed", { id, enabled: false })
       return dir
@@ -248,7 +248,7 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     provideCodeActions: (uri, range) => languageFeatures.provideCodeActions(uri, langOf(uri), range),
     provideDocumentSemanticTokens: (uri) => languageFeatures.provideDocumentSemanticTokens(uri, langOf(uri)),
     provideWorkspaceSymbols: (query) => languageFeatures.provideWorkspaceSymbols(query),
-    webviewMessage: (id, msg, owner) => { webviews.deliverMessage(id, msg, owner) },
+    webviewMessage: (id, msg, owner) => webviews.deliverMessage(id, msg, owner),
     webviewViewState: (id, active, visible, column) => { webviews.updateViewState(id, active, visible, column) },
     webviewDisposed: (id) => { webviews.disposeFromRenderer(id) },
     resolveWebviewView: (viewId, snapshot) => { webviews.resolveView(viewId, snapshot) },

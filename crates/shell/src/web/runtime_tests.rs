@@ -62,7 +62,9 @@ fn host_audit_runtime_html_is_not_readiness_and_initial_revision_is_consumed() {
     r.proof("a", token, false, true, now);
     assert_eq!(r.entries["a"].phase, Phase::Ready);
     assert!(r.changed("a", Some(8), now));
-    assert_eq!(r.entries["a"].phase, Phase::Loading);
+    assert_eq!(r.entries["a"].phase, Phase::Ready);
+    assert_eq!(r.entries["a"].revision, Some(7));
+    assert!(r.entries["a"].js);
 }
 
 #[test]

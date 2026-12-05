@@ -12,6 +12,7 @@ import type { RpcEndpoint } from "../rpc.js"
 import * as config from "../services/config.js"
 import * as storage from "../services/storage.js"
 import { setWorkspaceFolderMirror } from "../services/workspace.js"
+import { childBroadcast } from "./broadcast.js"
 import { installChildCrashContainment } from "./child-crash.js"
 import { buildInvokeTable } from "./child-invoke.js"
 import { buildEnvHost, buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps } from "./child-proxies.js"
@@ -19,7 +20,7 @@ import { dismissOnPeerDisconnect } from "./dismiss-on-disconnect.js"
 import {
   CHILD_INVOKE, CHILD_READY,
   type ExtHostSeed,
-  HOST_BROADCAST, HOST_WEBVIEW_REJECTED, HOST_REQUEST_RENDERER, HOST_SEED,
+  HOST_WEBVIEW_REJECTED, HOST_REQUEST_RENDERER, HOST_SEED,
   MIRROR_SESSIONS, MIRROR_SESSIONS_ACTIVE, MIRROR_WATCH, MIRROR_WORKSPACE,
 } from "./protocol.js"
 
@@ -34,7 +35,7 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
   // на настоящем транспорте, а не только через живого ребёнка (BR-19).
   const requestDismissible = <T,>(dismissed: T, method: string, ...params: unknown[]): Promise<T> =>
     dismissOnPeerDisconnect(requestRenderer<T>(method, ...params), dismissed)
-  const broadcast = (channel: string, payload: unknown): void => { endpoint.emit(HOST_BROADCAST, { channel, payload }) }
+  const broadcast = childBroadcast(endpoint)
 
   const markBooted = installChildCrashContainment(broadcast)
 

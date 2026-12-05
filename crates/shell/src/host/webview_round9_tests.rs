@@ -14,7 +14,7 @@ fn host_audit_r9_a2_disk_page_returns_without_waiting_for_worker() {
         "kamin:webviewView:identity",
         &serde_json::json!({
             "id":id,"extensionId":"r9.owner","provider":"/r9.owner",
-            "project":"r9-A","generation":"r9-A"
+            "project":"r9-A","generation":"r9-A","installation":"r9-fixture"
         }),
     );
     let key = ownership::key(id);
@@ -22,7 +22,7 @@ fn host_audit_r9_a2_disk_page_returns_without_waiting_for_worker() {
     let stamp = cache.current.lock().unwrap().get(&key).unwrap().clone();
     let path = cache.path(&key, &stamp.provider);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(&path, r#"{"html":"cold-A/T2"}"#).unwrap();
+    std::fs::write(&path, r#"{"html":"cold-A/T2","installation":"r9-fixture"}"#).unwrap();
     cache.load(&key, &stamp, &tx).unwrap();
     assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|event| matches!(event,
         ShellEvent::Term(TermEvent::WebviewHtml(k, html)) if k == key && html.ends_with("cold-A/T2"))));

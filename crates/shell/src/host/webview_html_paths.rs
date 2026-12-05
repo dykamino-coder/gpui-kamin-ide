@@ -2,6 +2,8 @@
 use super::HtmlCache;
 use std::path::{Path, PathBuf};
 
+// Historical migration fixtures only; executable snapshots use verified load().
+#[cfg(test)]
 fn legacy_document<'a>(id: &str, html: &'a str) -> &'a str {
     // Main сохранял уже подготовленный документ. Убираем только его shim:
     // иначе старый acquireVsCodeApi перекроет актуальный протокол снимков.
@@ -65,6 +67,7 @@ impl HtmlCache {
         )
     }
 
+    #[cfg(test)]
     pub(super) fn read_html(&self, id: &str, provider: &str) -> Result<Option<String>, String> {
         let path = self.path(id, provider);
         if let Some(html) = candidate(&path, false, id) {
@@ -179,6 +182,7 @@ impl HtmlCache {
     }
 }
 
+#[cfg(test)]
 fn candidate(path: &Path, raw: bool, id: &str) -> Option<String> {
     let result = if raw {
         std::fs::read_to_string(path)
@@ -204,6 +208,7 @@ fn candidate(path: &Path, raw: bool, id: &str) -> Option<String> {
     }
 }
 
+#[cfg(test)]
 fn read_snapshot(path: &Path) -> Result<String, String> {
     let text = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
     let snapshot: serde_json::Value =

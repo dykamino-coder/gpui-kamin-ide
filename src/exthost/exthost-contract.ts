@@ -104,7 +104,7 @@ export interface ExtHost extends Disposable {
   /** Workspace symbols (Go to Symbol in Workspace, Ctrl+T) — query, not per-doc. */
   provideWorkspaceSymbols(query: string): Promise<WorkspaceSymbolDto[]>
   /** B7a: inbound webview events relayed from the renderer's iframes. */
-  webviewMessage(id: string, msg: unknown, owner?: string): void
+  webviewMessage(id: string, msg: unknown, owner?: string): boolean
   webviewViewState(id: string, active: boolean, visible: boolean, column?: number): void
   webviewDisposed(id: string): void
   /** B7b: renderer asks to resolve a webview view (its sidebar body mounted). */

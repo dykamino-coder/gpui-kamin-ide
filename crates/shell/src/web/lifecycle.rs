@@ -49,19 +49,22 @@ pub(super) fn reap_hidden_at(
             now.duration_since(*m.entry(id.clone()).or_insert(now)) >= HIDDEN_TTL
         };
         if expired {
-            println!(
-                "[cef] вью {id} скрыт дольше {}s — выгружаю renderer",
-                HIDDEN_TTL.as_secs()
-            );
-            if let Ok(mut m) = HIDDEN_AT.lock() {
-                m.remove(&id);
+            if handoff::pending(&id) {
+                continue;
             }
-            // Renderer уходит — exthost обязан узнать, иначе копит посты и HTML
-            // для несуществующего iframe. Скрытым вью его уже уведомили
-            // (`visibility::sleep_hidden`), но выгрузка — отдельное событие:
-            // вью могло пропасть из раскладки минуя обычный путь.
-            visibility::notify_view_state(&id, false);
-            browsers::close(&id);
+            browsers::close_if(&id.clone(), move || {
+                let (visible, retained) = visibility::reap_sets();
+                if visible.contains(&id) || retained.contains(&id) {
+                    return false;
+                }
+                println!(
+                    "[cef] вью {id} скрыт дольше {}s — выгружаю renderer",
+                    HIDDEN_TTL.as_secs()
+                );
+                HIDDEN_AT.lock().unwrap().remove(&id);
+                visibility::notify_view_state(&id, false);
+                true
+            });
         }
     }
 }
@@ -99,8 +102,10 @@ pub fn ensure_html_view(view_id: &str) {
     if browsers::changed(id) {
         let (w, h) = element::last_size(id).unwrap_or((800.0, 600.0));
         let scale = browsers::scale_of(id).max(1.0);
-        browsers::close(id);
-        browsers::open(id, &url, w.round() as i32, h.round() as i32, scale);
+        let id = id.to_string();
+        browsers::close_then(&id.clone(), move || {
+            browsers::open(&id, &url, w.round() as i32, h.round() as i32, scale);
+        });
     }
 }
 

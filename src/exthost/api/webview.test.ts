@@ -164,7 +164,7 @@ describe("Webviews", () => {
     const store = fakeStore()
     const wv = new Webviews(vi.fn(), undefined, store)
     const panel = wv.createPanel("md.preview", "Doc", 1, {})
-    expect(store.current()).toEqual([{ viewType: "md.preview", title: "Doc", state: undefined }])
+    expect(store.current()).toEqual([{ extensionId: "", viewType: "md.preview", title: "Doc", state: undefined }])
     panel.title = "Doc2"
     expect(store.current()[0]?.title).toBe("Doc2")
     wv.persistPanelState(FIRST_PANEL_ID, { scroll: 5 })
@@ -175,7 +175,7 @@ describe("Webviews", () => {
 
   it("restore re-creates saved panels that have a serializer + deserializes them", () => {
     const bc = vi.fn()
-    const store = fakeStore([{ viewType: "md.preview", title: "Doc", state: { n: 1 } }])
+    const store = fakeStore([{ extensionId: "", viewType: "md.preview", title: "Doc", state: { n: 1 } }])
     const wv = new Webviews(bc, undefined, store)
     const seen: unknown[] = []
     wv.registerSerializer("md.preview", { deserializeWebviewPanel: (_p, state) => { seen.push(state) } })
@@ -187,7 +187,7 @@ describe("Webviews", () => {
 
   it("restore waits for a registered serializer, and restores each saved panel once", () => {
     const bc = vi.fn()
-    const store = fakeStore([{ viewType: "ghost", title: "G", state: undefined }])
+    const store = fakeStore([{ extensionId: "", viewType: "ghost", title: "G", state: undefined }])
     const wv = new Webviews(bc, undefined, store)
     wv.restore()
     expect(bc).not.toHaveBeenCalledWith("kamin:webview:create", expect.anything())
