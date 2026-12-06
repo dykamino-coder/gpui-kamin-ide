@@ -64,11 +64,30 @@ export function canonicalTransferItems(): LogItem[] {
       ],
     },
   ]
-  return entries.map((message, i) => ({
+  const base = entries.map((message, i) => ({
     offset: i * 100,
     end: (i + 1) * 100,
     entry: { uuid: `canonical-${i}`, timestamp: '2026-12-01T12:00:00.123Z', type: message.role, message },
   })) as LogItem[]
+  return [
+    ...base,
+    {
+      offset: base.length * 100,
+      end: (base.length + 1) * 100,
+      entry: {
+        uuid: '00000000-0000-4000-8000-000000000099',
+        timestamp: '2026-12-01T12:01:00.000Z',
+        type: 'system',
+        subtype: 'engine_switch',
+        fromEngine: 'claude',
+        fromModel: 'claude-sonnet-4-6',
+        engine: 'antigravity',
+        model: 'gemini-4-neon-high',
+        level: 'info',
+        content: '→ gemini-4-neon-high',
+      } as unknown as JsonlEntry,
+    },
+  ]
 }
 
 function checkClaudeBlock(block: Record<string, unknown>, label: string, problems: string[]): void {

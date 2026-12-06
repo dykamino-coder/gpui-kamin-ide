@@ -239,7 +239,9 @@ export const antigravityDriver: EngineDriver = {
     },
   },
   liveSource: 'transcript',
-  continuation: antigravityContinuation,
+  get continuation() {
+    return antigravityContinuation
+  },
   openedNativeId: nativeConversationIdentity,
   // agy's effort is the variant named by its model id (antigravity-models.ts):
   // the model picked for agy carries it, another engine's level does not.

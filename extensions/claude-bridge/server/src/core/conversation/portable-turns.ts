@@ -19,6 +19,7 @@ import { lineEngine } from '../../shared/engine-accounting'
 import { gatewayToolFor } from '../engine/engines'
 import { withoutContextBlocks } from '../engine/handoff'
 import { isTurnEntry } from './continuation'
+import { formatSwitchNotice, isSwitchEntry, updateTrackedAgent, type AgentIdentity } from './switch-record'
 import type { LogItem } from './unified-log'
 
 export interface PortableTurn {
@@ -31,6 +32,8 @@ export interface PortableTurn {
    *  records' ids from it, so a repeated write finds what it wrote before. */
   key: string
   role: 'user' | 'assistant'
+  /** True for synthetic Bridge system/switch/boundary notes (not real user prompts). */
+  meta?: boolean
   /** Text, or blocks: text, image, tool_use (target-named), tool_result. */
   content: string | ContentBlock[]
 }
@@ -68,9 +71,16 @@ export function portableTurns(
   if (options.earlier) {
     const first = items.find((i) => isTurnEntry(i.entry))?.entry ?? null
     const digest = createHash('sha256').update(options.earlier).digest('hex')
-    out.push({ entry: first, key: `earlier:${digest}`, role: 'user', content: options.earlier })
+    out.push({ entry: first, key: `earlier:${digest}`, role: 'user', meta: true, content: options.earlier })
   }
+  let tracked: AgentIdentity | null = null
   for (const { entry } of items) {
+    if (isSwitchEntry(entry)) {
+      const text = formatSwitchNotice(entry, tracked)
+      out.push({ entry, key: entry.uuid, role: 'user', meta: true, content: text })
+      tracked = updateTrackedAgent(tracked, entry)
+      continue
+    }
     if (!isTurnEntry(entry) || (entry.isMeta && !entry.isCompactSummary)) continue
     const content = entry.message?.content
     if (content === undefined) continue
@@ -80,6 +90,7 @@ export function portableTurns(
       k++
     }
     const role = entry.type as 'user' | 'assistant'
+    tracked = updateTrackedAgent(tracked, entry)
     if (typeof content === 'string') {
       const own = withoutContextBlocks(content)
       if (own) push(role, role === 'assistant' ? [{ type: 'text', text: own }] : own)

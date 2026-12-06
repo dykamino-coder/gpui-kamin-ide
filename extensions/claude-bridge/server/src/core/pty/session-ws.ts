@@ -116,6 +116,7 @@ import { EngineDisabledError } from '../engine/engine-enablement'
 import { notifyToolListChanged, replaceRegisteredTools } from './mcp-tool-notify'
 import { normalizeHostDeclaration, sameHostDeclaration } from './host-declaration'
 import { noteSegmentModel } from '../conversation/conversation'
+import { recordInPlaceModelSwitch } from './model-switch-record'
 
 /**
  * Map: sessionId → WS client.
@@ -1427,7 +1428,11 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 rememberEffortSelection(conversationId, session.effort)
               if (session.model && session.model !== before.model) {
                 if (conversationId) rememberModelSelection(conversationId, session.model)
-                if (session.conversation) noteSegmentModel(session.conversation, session.model)
+                if (isModel) {
+                  await recordInPlaceModelSwitch(session, before.model ?? null, session.model)
+                } else if (session.conversation) {
+                  noteSegmentModel(session.conversation, session.model)
+                }
               }
               ws.send(
                 JSON.stringify({
@@ -1548,7 +1553,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               try {
                 newSession = await restartWithSettings(
                   oldSessionId,
-                  { model: outcome.model, effort: outcome.effort },
+                  { model: outcome.model, effort: outcome.effort, reason },
                   ws,
                   authenticatedUser!,
                   session.tokenId,
