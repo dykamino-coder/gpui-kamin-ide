@@ -1,69 +1,16 @@
-//! Contributed-вью расширений внутри панели: хедер вью, секция дерева
-//! (`TreeDataProvider`) и секция вебвью (`WebviewView`).
-//!
-//! Вынесено из `root.rs` без изменения поведения.
+//! Contributed extension tree views inside a panel (`TreeDataProvider`).
+//! The view title is shown on the panel tab, so sections draw no header.
 
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
-use kamin_metrics as m;
 use kamin_theme::Palette;
 
-use crate::colors::rgba;
 use crate::host_link;
 use crate::root::RootView;
 
 impl RootView {
-    pub(crate) fn contrib_view_header(
-        &self,
-        d: &crate::activity::DynView,
-        p: &'static Palette,
-    ) -> AnyElement {
-        let meta = self.trees.get(&d.id).map(|t| &t.meta);
-        let title = meta
-            .and_then(|m| m.title.clone())
-            .unwrap_or_else(|| d.name.clone());
-        let mut row = div()
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .px(px(m::SPACE_3))
-            .py(px(m::SPACE_1))
-            .text_size(px(m::FS_XS))
-            .letter_spacing(px(m::FS_XS * 0.04))
-            .text_color(rgba(p.text_muted))
-            .child(gpui::SharedString::from(title.to_uppercase()));
-        if let Some(desc) = meta.and_then(|m| m.description.clone()) {
-            row = row.child(
-                div()
-                    .ml(px(m::SPACE_2))
-                    .font_weight(gpui::FontWeight::NORMAL)
-                    .opacity(0.55)
-                    .child(gpui::SharedString::from(desc.to_uppercase())),
-            );
-        }
-        if let Some((value, tip)) = meta.and_then(|m| m.badge.clone()) {
-            let mut badge = div()
-                .id(gpui::SharedString::from(format!("badge:{}", d.id)))
-                .ml_auto()
-                .min_w(px(18.0))
-                .px(px(5.0))
-                .rounded(px(9.0))
-                .bg(rgba(p.accent_primary))
-                .text_color(rgba(p.bg_base))
-                .text_size(px(m::FS_XS * 0.75))
-                .line_height(px(16.0))
-                .text_center()
-                .child(gpui::SharedString::from(value.to_uppercase()));
-            if let Some(t) = tip {
-                badge = badge.tooltip(crate::ui::tooltip::tooltip(t));
-            }
-            row = row.child(badge);
-        }
-        row.into_any_element()
-    }
-
-    /// Секция contributed tree-вью: хедер + тело TreeViewBody.
-    /// Корневой уровень и мета запрашиваются при первом показе.
+    /// Contributed tree view section: the TreeViewBody, no header.
+    /// The root level and meta are requested on first show.
     pub(crate) fn contributed_tree_section(
         &mut self,
         d: &crate::activity::DynView,
@@ -111,7 +58,6 @@ impl RootView {
             .flex_col()
             .size_full()
             .min_h(px(0.))
-            .child(self.contrib_view_header(d, p))
             .child(crate::ui::contributed_tree::tree_view_body(
                 &d.id,
                 self.trees.get(&d.id),

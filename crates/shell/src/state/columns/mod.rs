@@ -13,4 +13,5 @@ pub mod file_tree_top;
 pub mod file_web;
 pub mod main;
 pub mod right;
+mod right_rails;
 pub mod wraps;

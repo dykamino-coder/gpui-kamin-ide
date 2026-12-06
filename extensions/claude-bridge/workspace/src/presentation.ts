@@ -98,6 +98,18 @@ export class WorkspacePresentation {
       if (!receipt.committed) this.reconcileTranscript(args[0], this.entries(args[0]))
       this.persist()
     }
+    if (channel === 'tab:created' && typeof args[0]?.id === 'string' && typeof args[0]?.engine === 'string') {
+      this.engines.set(args[0].id, args[0].engine)
+    }
+    if (channel === 'tab:list-changed' && Array.isArray(args[0])) {
+      for (const tab of args[0]) {
+        if (typeof tab?.id === 'string' && typeof tab?.engine === 'string') {
+          const before = this.engines.get(tab.id)
+          this.engines.set(tab.id, tab.engine)
+          if (before && before !== tab.engine) this.endQueueOnEngineSwitch(tab.id)
+        }
+      }
+    }
     if (channel === 'session-restarted' && typeof args[1]?.engine === 'string') {
       const tabId = String(args[0])
       const before = this.engines.get(tabId)

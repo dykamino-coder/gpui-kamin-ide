@@ -7,13 +7,17 @@ const mocked = vi.hoisted(() => ({
   tabPromptReady: { value: new Map<string, boolean>() },
   tabActivity: { value: new Map<string, { isWorking: boolean }>() },
   enqueueLocal: vi.fn(),
+  removeLocalQueueItem: vi.fn(),
 }))
 vi.mock('../signals/connection', () => ({
   lastSendAt: mocked.lastSendAt,
   tabPromptReady: mocked.tabPromptReady,
 }))
 vi.mock('../signals/ui', () => ({ tabActivity: mocked.tabActivity }))
-vi.mock('../signals/queue', () => ({ enqueueLocal: mocked.enqueueLocal }))
+vi.mock('../signals/queue', () => ({
+  enqueueLocal: mocked.enqueueLocal,
+  removeLocalQueueItem: mocked.removeLocalQueueItem,
+}))
 
 const { receiveSubmission, forgetSubmissions } = await import('../signals/submissions')
 

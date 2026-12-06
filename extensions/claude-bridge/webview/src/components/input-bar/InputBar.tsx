@@ -35,6 +35,9 @@ import { engineInfo } from '../../signals/agent'
 import { captureDraftOwner, draftOperations, ownsDraft } from '../../lib/draft-owner'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
+/** Dormant tabs this view already asked to attach. */
+const wokenDormant = new Set<string>()
+
 export function InputBar(): JSX.Element {
   const bridge = useBridge()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -50,9 +53,12 @@ export function InputBar(): JSX.Element {
 
   // Show voice button when Whisper URL is configured or mic bridge connected
   useEffect(() => {
-    bridge.getConfig().then((cfg: any) => {
-      if (cfg.whisperUrl) voiceHandlers.setVisible(true)
-    }).catch(() => {})
+    bridge
+      .getConfig()
+      .then((cfg: any) => {
+        if (cfg.whisperUrl) voiceHandlers.setVisible(true)
+      })
+      .catch(() => {})
   }, [])
 
   const tabId = activeTabId.value
@@ -60,7 +66,7 @@ export function InputBar(): JSX.Element {
   // produced false negatives (Stop button stuck on idle sessions). Kept the
   // signal for potential future use, but don't block Send on it.
   const isPromptReady = tabId ? (tabPromptReady.value.get(tabId) ?? false) : false
-  const tab = tabs.value.find(t => t.id === tabId)
+  const tab = tabs.value.find((t) => t.id === tabId)
   const atSessionLimit = waitingForSessionSlot(tab)
   const connStatus = tab?.status ?? 'disconnected'
   const isDisconnected = connStatus === 'disconnected' || connStatus === 'error' || connStatus === 'connecting'
@@ -90,20 +96,33 @@ export function InputBar(): JSX.Element {
   useAppendToInputBridge(textareaRef, setHasText)
   useAutoFocusOnTabSwitch(tabId ?? undefined, textareaRef)
 
-  const operations = draftOperations.value.filter(op => op.owner.tabId === tabId && ownsDraft(op.owner))
+  const operations = draftOperations.value.filter((op) => op.owner.tabId === tabId && ownsDraft(op.owner))
   const currentOwner = tabId ? captureDraftOwner() : undefined
-  const currentOperations = operations.filter(op => op.owner === currentOwner)
-  const sendMode: SendMode = (isBusy && !hasText) ? 'stop' : 'send'
-  const preparationType = currentOperations.find(op => op.type !== 'file' && op.type !== 'file-picker')?.type ?? currentOperations[0]?.type ?? 'file'
-  const preparationReason = currentOperations.some(op => op.status === 'failed') ? 'Resolve the failed attachment or transcription before sending.'
-    : { file: 'Attaching file…', 'file-picker': 'Choosing file…', microphone: 'Requesting microphone access…', recording: 'Recording…', transcribing: 'Transcribing…' }[preparationType]
+  const currentOperations = operations.filter((op) => op.owner === currentOwner)
+  const sendMode: SendMode = isBusy && !hasText ? 'stop' : 'send'
+  const preparationType =
+    currentOperations.find((op) => op.type !== 'file' && op.type !== 'file-picker')?.type ??
+    currentOperations[0]?.type ??
+    'file'
+  const preparationReason = currentOperations.some((op) => op.status === 'failed')
+    ? 'Resolve the failed attachment or transcription before sending.'
+    : {
+        file: 'Attaching file…',
+        'file-picker': 'Choosing file…',
+        microphone: 'Requesting microphone access…',
+        recording: 'Recording…',
+        transcribing: 'Transcribing…',
+      }[preparationType]
 
   function handleButtonClick(steer = false): void {
     if (!tabId) return
     // Stop must work even while the transcript is still downloading — a resumed
     // session can be mid-generation during that 15-20s window, which is exactly
     // when interrupting matters most. Only SEND is gated below.
-    if (sendMode === 'stop') { send.stop(tabId); return }
+    if (sendMode === 'stop') {
+      send.stop(tabId)
+      return
+    }
     if (tab?.resumeNotFound || atSessionLimit) return
 
     // Never send into the gap between "session selected" and "session shown", or
@@ -113,7 +132,7 @@ export function InputBar(): JSX.Element {
     const owner = captureDraftOwner()
     if (!owner) return
     // Re-read at the event boundary: a picker can start before the next render.
-    if (draftOperations.peek().some(op => op.owner === owner)) return
+    if (draftOperations.peek().some((op) => op.owner === owner)) return
     try {
       const message = send.buildMessage(textareaRef.current)
       if (!message) return
@@ -129,13 +148,24 @@ export function InputBar(): JSX.Element {
       clearDraft()
       slashHandlers.hide()
     } catch (error) {
-      showToast({ type: 'error', title: 'Message delivery', message: error instanceof Error ? error.message : String(error) })
+      showToast({
+        type: 'error',
+        title: 'Message delivery',
+        message: error instanceof Error ? error.message : String(error),
+      })
     }
-
   }
 
   function handleKeyDown(e: KeyboardEvent): void {
-    if (canSteer && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.isComposing && e.key.toLowerCase() === 'm') {
+    if (
+      canSteer &&
+      e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.shiftKey &&
+      !e.isComposing &&
+      e.key.toLowerCase() === 'm'
+    ) {
       e.preventDefault()
       e.stopPropagation()
       if (hasText) handleButtonClick(true)
@@ -180,7 +210,9 @@ export function InputBar(): JSX.Element {
           // so without this the textarea stayed at its single-line height
           // when navigating to a long historical prompt.
           el.dispatchEvent(new Event('input', { bubbles: true }))
-          requestAnimationFrame(() => { el.selectionStart = el.selectionEnd = prev.length })
+          requestAnimationFrame(() => {
+            el.selectionStart = el.selectionEnd = prev.length
+          })
         }
       } else if (e.key === 'ArrowDown' && (val === '' || atLastLine)) {
         const next = history.navigate(tabId, 'down', val)
@@ -189,13 +221,17 @@ export function InputBar(): JSX.Element {
           el.value = next
           setHasText(!!next)
           el.dispatchEvent(new Event('input', { bubbles: true }))
-          requestAnimationFrame(() => { el.selectionStart = el.selectionEnd = next.length })
+          requestAnimationFrame(() => {
+            el.selectionStart = el.selectionEnd = next.length
+          })
         }
       }
       return
     }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
+      // Empty Enter never interrupts a running turn; only clicking Stop does.
+      if (sendMode === 'stop') return
       handleButtonClick()
     }
   }
@@ -206,7 +242,15 @@ export function InputBar(): JSX.Element {
     // Typing into a chat whose CLI the server stopped: start it now, so the
     // message finds it (nearly) ready. Once per sleep; the server ignores it
     // for a chat that is awake.
-    if (tabId && value.trim() && tabHibernation.peek().get(tabId) === 'asleep') {
+    // A restored (dormant) chat attaches to its conversation on the same act.
+    if (tabId && value.trim() && tab?.dormant) {
+      // One wake per tab: the dormant flag clears only when the host's list
+      // update arrives, and every keystroke before that must not re-ask.
+      if (!wokenDormant.has(tabId)) {
+        wokenDormant.add(tabId)
+        bridge.warmSession(tabId)
+      }
+    } else if (tabId && value.trim() && tabHibernation.peek().get(tabId) === 'asleep') {
       setTabHibernation(tabId, 'waking')
       bridge.warmSession(tabId)
     }
@@ -222,12 +266,23 @@ export function InputBar(): JSX.Element {
   }
 
   return (
-    <div class={`input-bar${sendGate(connStatus, isNotReady) !== 'send' && sendMode !== 'stop' ? ' disabled' : ''}`} id="input-bar" title={isNotReady && sendMode !== 'stop' ? 'Loading the session…' : undefined} style={{ position: 'relative' }}>
-      {tab?.resumeNotFound && tabId && <ResumeNotFoundNotice
-        onNew={() => bridge.chooseNewConversation(tabId)}
-        onRetry={() => bridge.retryStoredConversation(tabId)}
-      />}
-      {atSessionLimit && <div role="status" class="session-limit-notice"><strong>Session limit reached.</strong> {SESSION_LIMIT_NOTICE}</div>}
+    <div
+      class={`input-bar${sendGate(connStatus, isNotReady) !== 'send' && sendMode !== 'stop' ? ' disabled' : ''}`}
+      id="input-bar"
+      title={isNotReady && sendMode !== 'stop' ? 'Loading the session…' : undefined}
+      style={{ position: 'relative' }}
+    >
+      {tab?.resumeNotFound && tabId && (
+        <ResumeNotFoundNotice
+          onNew={() => bridge.chooseNewConversation(tabId)}
+          onRetry={() => bridge.retryStoredConversation(tabId)}
+        />
+      )}
+      {atSessionLimit && (
+        <div role="status" class="session-limit-notice">
+          <strong>Session limit reached.</strong> {SESSION_LIMIT_NOTICE}
+        </div>
+      )}
       {connStatus === 'error' && tab?.error && (
         <ConnectionErrorNotice
           error={tab.error}
@@ -238,26 +293,56 @@ export function InputBar(): JSX.Element {
       <ActiveFileStatusBar />
       <div class="input-wrapper">
         <AttachmentsArea />
-        {operations.length > 0 && <div role="status" class="draft-operations">
-          <span>{preparationReason}</span>
-          {operations.map(op => <div key={op.id}>
-            <span>{op.label}{op.status === 'failed' ? `: ${op.error}` : ''}</span>
-            {op.status === 'failed' && <button type="button" onClick={op.retry}>Retry</button>}
-            <button type="button" onClick={op.discard}>Discard</button>
-          </div>)}
-        </div>}
+        {operations.length > 0 && (
+          <div role="status" class="draft-operations">
+            <span>{preparationReason}</span>
+            {operations.map((op) => (
+              <div key={op.id}>
+                <span>
+                  {op.label}
+                  {op.status === 'failed' ? `: ${op.error}` : ''}
+                </span>
+                {op.status === 'failed' && (
+                  <button type="button" onClick={op.retry}>
+                    Retry
+                  </button>
+                )}
+                <button type="button" onClick={op.discard}>
+                  Discard
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         <div class="input-textarea-row">
           <AttachButton />
           <VoiceButton voiceState={voiceState} onToggle={voiceHandlers.toggle} />
-          <PromptTextarea
-            textareaRef={textareaRef}
-            onInput={handleInput}
-            onKeyDown={handleKeyDown}
-            onPaste={onPaste}
-          />
-          {!atSessionLimit && <SendButton mode={sendMode} hint={sendHint(isBusy, canSteer)} queueCount={qCount} disabled={sendMode !== 'stop' && currentOperations.length > 0} onClick={() => handleButtonClick()} />}
+          <PromptTextarea textareaRef={textareaRef} onInput={handleInput} onKeyDown={handleKeyDown} onPaste={onPaste} />
+          {!atSessionLimit && (
+            <SendButton
+              mode={sendMode}
+              hint={sendHint(isBusy, canSteer)}
+              queueCount={qCount}
+              disabled={sendMode !== 'stop' && currentOperations.length > 0}
+              onClick={() => handleButtonClick()}
+            />
+          )}
         </div>
-        {!atSessionLimit && <InputControls steer={canSteer ? { ready: hasText && currentOperations.length === 0, run: () => { handleButtonClick(true); textareaRef.current?.focus() } } : undefined} />}
+        {!atSessionLimit && (
+          <InputControls
+            steer={
+              canSteer
+                ? {
+                    ready: hasText && currentOperations.length === 0,
+                    run: () => {
+                      handleButtonClick(true)
+                      textareaRef.current?.focus()
+                    },
+                  }
+                : undefined
+            }
+          />
+        )}
       </div>
       {!atSessionLimit && <UsageLimitsRow />}
       <SlashAutocomplete

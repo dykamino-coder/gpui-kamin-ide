@@ -36,8 +36,14 @@ impl RootView {
                 self.sidebar_activity = id;
                 // ...и переключает ТЕЛО сайдбара: у оригинала
                 // `Sidebar.tsx:81-85` рендерит `ActivityBody` активного тула
-                self.activity
-                    .set_active(crate::activity::PanelSlot::Sidebar, id);
+                // A strip click on a hidden sidebar shows it with that tool.
+                let patch = crate::state::layout_flags::activate_from_rail(
+                    &mut self.activity,
+                    &mut self.layout,
+                    crate::activity::PanelSlot::Sidebar,
+                    id,
+                );
+                self.persist_layout_patch(patch);
                 // Списку расширений нужны данные — тянем при активации тула
                 // (в Customize это делает открытие страницы Extensions)
                 if id == "extensions" && self.cz.extensions.is_none() {
@@ -45,11 +51,8 @@ impl RootView {
                 }
             }
             ShellEvent::ToggleSidebar => {
-                self.sidebar_visible = !self.sidebar_visible;
-                crate::layout_store::save_patch(
-                    serde_json::json!({"sidebarVisible": self.sidebar_visible}),
-                );
-                self.persist_active_session_layout();
+                let show = !self.layout.sidebar_visible;
+                self.apply_layout_flags(&["sidebar"], show);
             }
             ShellEvent::OverwriteLayoutPreset(name) => {
                 let mut presets = crate::layout_store::load_presets();

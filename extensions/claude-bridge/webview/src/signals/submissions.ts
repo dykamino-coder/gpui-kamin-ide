@@ -94,21 +94,25 @@ function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere 
   // its transcript row is the message itself, so the receipt adds no row.
   if (item.state === 'read' && !item.uuid && modCapabilities.peek().get(tabId) !== true) item.committed = true
   item.fallbackQueue = mergeFallbackQueue(existing?.fallbackQueue, data.fallbackQueue)
-  if (item.state === 'fallback') {
-    // `committed`: the server saw the CLI complete this terminal command
-    // (SessionStart after /resume, /clear, /compact), which no row can show.
-    if (item.committed || item.fallbackQueue?.consumed || item.fallbackQueue?.dismissed)
-      removeLocalQueueItem(tabId, item.id)
-    else if (item.text && existing?.state !== 'fallback') {
-      enqueueLocal(tabId, item.text, {
-        id: item.id,
-        ...item.fallbackQueue,
-        hostOwned: !!item.fallbackQueue,
-      })
-      // Старый host без метаданных использует desktop matcher. Browser host
-      // сам принимает решение, даже когда принявшая строка уже вне replay window.
-      reconcileQueueWithEntries(tabId)
-    }
+  if (
+    item.committed ||
+    item.rejected ||
+    item.state === 'read' ||
+    item.state === 'cancelled' ||
+    item.state === 'uncertain' ||
+    item.fallbackQueue?.consumed ||
+    item.fallbackQueue?.dismissed
+  ) {
+    removeLocalQueueItem(tabId, item.id)
+  } else if (item.state === 'fallback' && item.text && existing?.state !== 'fallback') {
+    enqueueLocal(tabId, item.text, {
+      id: item.id,
+      ...item.fallbackQueue,
+      hostOwned: !!item.fallbackQueue,
+    })
+    // Legacy host without metadata uses the desktop matcher. Browser host
+    // settles items directly even when the matching row is outside the replay window.
+    reconcileQueueWithEntries(tabId)
   }
   if (
     item.uuid &&

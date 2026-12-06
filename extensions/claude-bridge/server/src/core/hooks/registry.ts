@@ -28,6 +28,17 @@ export function removeSessionHooks(sessionId: string, predicate: (hook: Register
   if (bucket) for (const [id, hook] of bucket) if (predicate(hook)) bucket.delete(id)
 }
 
+/** Re-insert previously snapshotted hooks (e.g. deferred SessionEnd of a sleeping chat). */
+export function restoreSessionHooks(sessionId: string, hooks: RegisteredHook[]): void {
+  if (!hooks.length) return
+  let bucket = bySession.get(sessionId)
+  if (!bucket) {
+    bucket = new Map()
+    bySession.set(sessionId, bucket)
+  }
+  for (const hook of hooks) bucket.set(hook.id, hook)
+}
+
 /**
  * Register every hook in a HookSettings JSON. Returns the same object
  * with each handler annotated by `__hookId` for the rewriter to use.

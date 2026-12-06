@@ -89,6 +89,7 @@ vi.mock('./session-manager', () => ({
       : h.restartEffort(id, s.effort, ...rest),
   getSessionTree: () => [],
   deleteSessionByConversationId: h.deleteData,
+  detachGraceMs: () => 600_000,
   hibernateSession: h.hibernate,
 }))
 // Inert boundaries for the opt-in real PTY test. No user settings/provider.
@@ -572,13 +573,15 @@ describe('sleepAction', () => {
       expect(sleepAction(type)).toBe('wake')
     for (const type of [
       'session:resize',
+      'session:conversation-id-ack',
+      'mcp:executor-ready',
+      'mcp:receipt',
       'mcp:response',
       'elicitation:response',
-      'hook:response',
       'mcp:register-external-tools',
     ])
       expect(sleepAction(type)).toBe('ignore')
-    for (const type of ['commands:list', 'commands:report', 'codex:models', 'engine:models'])
+    for (const type of ['hook:response', 'commands:list', 'commands:report', 'codex:models', 'engine:models'])
       expect(sleepAction(type)).toBe('pass')
     for (const type of ['session:end', 'session:create', 'session:resume']) expect(sleepAction(type)).toBe('release')
   })

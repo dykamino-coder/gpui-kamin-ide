@@ -3,10 +3,9 @@
 //! Куски цепочки перенесены дословно (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
-use crate::host::events::CzEvent;
 use crate::probe::registry::probe_area;
 use crate::ui::focus_ring::FocusRing;
-use crate::ui::icon::{FA_GEAR, FA_PLUS, fa};
+use crate::ui::icon::{FA_PLUS, fa};
 use crate::ui::titlebar::TitlebarState;
 use crate::ui::titlebar_buttons::action_button;
 use gpui::prelude::*;
@@ -104,38 +103,7 @@ pub(crate) fn left_cluster(
                             move |st| st.text_color(tp)
                         })
                         .into_any_element(),
-                ))
-                .when(!state.sidebar_visible, |row| {
-                    row.child(
-                        div()
-                            .w(px(1.0))
-                            .h(px(14.0))
-                            .mx(px(m::SPACE_1))
-                            .bg(rgba(p.bg_surface)),
-                    )
-                    .child(action_button(
-                        "customize-gear",
-                        m::ICON_BUTTON_ROUND,
-                        m::RADIUS_SM,
-                        if state.customize_open {
-                            "Close Customize"
-                        } else {
-                            "Customize"
-                        },
-                        p,
-                        state.customize_open,
-                        false,
-                        {
-                            let tx = state.tx.clone();
-                            move |_, _| {
-                                let _ = tx.try_send(crate::host_link::ShellEvent::Cz(
-                                    CzEvent::ToggleCustomize,
-                                ));
-                            }
-                        },
-                        fa(FA_GEAR, 12.0).into_any_element(),
-                    ))
-                }),
+                )),
         )
         .into_any_element()
 }

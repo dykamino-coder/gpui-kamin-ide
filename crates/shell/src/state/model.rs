@@ -37,7 +37,6 @@ pub struct RootView {
     >,
     /// Активная активность слота sidebar (DEFAULT: "projects")
     pub sidebar_activity: &'static str,
-    pub sidebar_visible: bool,
     /// Оверфлоу-дропдаун табов сессий: Some((x,y)) = открыт (рисуется в
     /// OVERLAY-окне — поверх вебвью; в main уходил под wv2-чайлд чата).
     pub tabs_overflow_open: Option<(f32, f32)>,

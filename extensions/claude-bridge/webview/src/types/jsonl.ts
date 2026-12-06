@@ -63,6 +63,7 @@ export interface JsonlEntryData {
   /** For system entries */
   content?: string
   subtype?: string
+  level?: string
   /** For assistant entries */
   model?: string
   usage?: MessageUsage

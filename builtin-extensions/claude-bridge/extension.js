@@ -14207,7 +14207,8 @@ async function verifyCodexToolHook(req, declaration, cwd) {
   }
   const groups = hooks?.[req.event];
   const h = declaration.handler;
-  if (!h || h.type !== "command" || req.command !== h.command || req.shell !== h.shell || req.timeoutMs !== (h.timeout ?? 600) * 1e3 || !(0, import_node_util.isDeepStrictEqual)(req.args, h.args) || !groups?.some(
+  const maxTimeoutMs = (h?.timeout ?? 600) * 1e3;
+  if (!h || h.type !== "command" || req.command !== h.command || req.shell !== h.shell || typeof req.timeoutMs !== "number" || !Number.isFinite(req.timeoutMs) || req.timeoutMs <= 0 || req.timeoutMs > maxTimeoutMs || !(0, import_node_util.isDeepStrictEqual)(req.args, h.args) || !groups?.some(
     (group) => group.matcher === declaration.matcher && group.hooks?.some((handler2) => (0, import_node_util.isDeepStrictEqual)(handler2, h))
   )) {
     throw new Error(
@@ -44690,8 +44691,7 @@ function permissionSelection(value) {
         workspace: workspacePermission(record.beforePlan.workspace),
         engine: workspacePermission(record.beforePlan.engine)
       }
-    } : {},
-    ...record.resetNotice ? { resetNotice: true } : {}
+    } : {}
   };
 }
 function workspacePermission(value) {
@@ -47763,9 +47763,11 @@ var ConnectionManager = class _ConnectionManager {
   // Permission mode (controls which tools need user approval)
   permissionMode = DEFAULT_WORKSPACE_PERMISSION;
   permissionChoice;
+  permissionResetNotice = false;
   restoredWorkspacePermission = false;
   appliedPermissionChoice;
   permissionRetryReason;
+  hibernating = false;
   permissionManager = new PermissionManager();
   tabId;
   /** Читается claude-bridge.getSessionInfo (тест-команды) — потому public. */
@@ -47791,8 +47793,11 @@ var ConnectionManager = class _ConnectionManager {
       this.permissionMode = workspacePermission(restoredPermission) ?? "ask";
     }
     this.permissionChoice = permissionSelection(restoredSelection);
-    if (!this.permissionChoice && config.engine === "antigravity" && restoredPermission === "ask")
-      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default", resetNotice: true };
+    if (!this.permissionChoice && config.engine === "antigravity" && (restoredPermission === "ask" || restoredPermission === DEFAULT_WORKSPACE_PERMISSION)) {
+      const effectiveBeforeReset = this.permissionMode;
+      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
+      this.permissionResetNotice = effectiveBeforeReset !== DEFAULT_WORKSPACE_PERMISSION;
+    }
     if (!this.permissionChoice && restoredPermission === void 0)
       this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
     if (this.permissionChoice) this.permissionMode = this.permissionChoice.workspace;
@@ -47875,9 +47880,9 @@ var ConnectionManager = class _ConnectionManager {
       workspace: mode,
       engine: workspaceOnly ? previous?.engine : mode,
       origin: "manual",
-      ...beforePlan ? { beforePlan } : {},
-      ...previous?.resetNotice ? { resetNotice: true } : {}
+      ...beforePlan ? { beforePlan } : {}
     };
+    this.permissionResetNotice = false;
     if (!workspaceOnly) {
       this.appliedPermissionChoice = void 0;
       this.permissionRetryReason = void 0;
@@ -47908,8 +47913,7 @@ var ConnectionManager = class _ConnectionManager {
       workspace: "readOnly",
       engine: "readOnly",
       origin: choice?.origin ?? "manual",
-      beforePlan: { workspace: this.permissionMode, engine: choice?.engine },
-      ...choice?.resetNotice ? { resetNotice: true } : {}
+      beforePlan: { workspace: this.permissionMode, engine: choice?.engine }
     };
     this.appliedPermissionChoice = void 0;
     if (this.permissionMode === "readOnly") _ConnectionManager.onWorkspacePermission?.(this.tabId, "readOnly");
@@ -47940,7 +47944,7 @@ var ConnectionManager = class _ConnectionManager {
     _ConnectionManager.onSessionInfo?.(this.tabId);
   }
   permissionNotice() {
-    return this.permissionChoice?.resetNotice ? [{
+    return this.permissionResetNotice ? [{
       type: "system",
       subtype: "permissions_reset",
       uuid: `permissions-reset:${this.conversationId ?? this.tabId}`,
@@ -48342,7 +48346,7 @@ var ConnectionManager = class _ConnectionManager {
     }
   }
   announceExecutor() {
-    if (this.executorAnnouncement || this.state.status !== "authenticated" || !this.mcpSessionId || !this.mcpTaskOwner)
+    if (this.hibernating || this.executorAnnouncement || this.state.status !== "authenticated" || !this.mcpSessionId || !this.mcpTaskOwner)
       return;
     const sessionId = this.mcpSessionId;
     const socket = this.ws;
@@ -48392,6 +48396,24 @@ var ConnectionManager = class _ConnectionManager {
     }
   }
   /**
+   * Manual Reconnect: if a live session is still open, hand off its queued
+   * submissions cleanly before opening the replacement session so queued
+   * messages survive instead of being dropped.
+   */
+  reconnect() {
+    if (this.disposed) return;
+    if (this.handoffWait) {
+      this.reconnectAfterHandoff = true;
+      return;
+    }
+    if (this.ws?.readyState === wrapper_default.OPEN) {
+      this.reconnectAfterHandoff = true;
+      this.disconnectForRebind();
+      return;
+    }
+    this.connect();
+  }
+  /**
    * Intentionally disconnect. Cancels any pending reconnect.
    *
    * `endSession: true` (explicit user Disconnect / tab close) also tells the
@@ -48403,6 +48425,7 @@ var ConnectionManager = class _ConnectionManager {
   disconnectForRebind() {
     if (this.handoffWait) return;
     this.intentionalDisconnect = true;
+    this.hibernating = false;
     this.cancelReconnect();
     if (this.ws?.readyState !== wrapper_default.OPEN) {
       this.submissions.end([], false);
@@ -48429,6 +48452,7 @@ var ConnectionManager = class _ConnectionManager {
     const terminal = opts.endSession || this.disposed;
     let waitingForClose = false;
     this.intentionalDisconnect = true;
+    this.hibernating = false;
     this.cancelReconnect();
     this.stopHeartbeat();
     this.clearEstablishTimer();
@@ -49102,7 +49126,13 @@ var ConnectionManager = class _ConnectionManager {
       if (msg.revision !== current2.revision || msg.conversationId !== this.conversationId) return;
     }
     if (msg.type === "session:created") this.sessionEndProtocol = msg.sessionEndProtocol === 1;
-    if (msg.type === "session:created" || msg.type === "session:restarted") this.mcpTaskOwner = msg.mcpTaskOwner;
+    if (msg.type === "session:created" || msg.type === "session:restarted") {
+      this.hibernating = false;
+      this.mcpTaskOwner = msg.mcpTaskOwner;
+    }
+    if (msg.type === "session:activity" && typeof msg.hibernation === "string") {
+      this.hibernating = msg.hibernation !== "awake";
+    }
     if (msg.type === "commands:request") {
       this.send({
         type: "commands:report",
@@ -49201,6 +49231,10 @@ var ConnectionManager = class _ConnectionManager {
       },
       rejectConfiguration: (error) => {
         this.clearEstablishTimer();
+        if (this.hookSyncFailed) {
+          this.scheduleReconnect();
+          return;
+        }
         this.cancelReconnect();
         this.setState({
           ...this.state,
@@ -49629,6 +49663,8 @@ var TabManager = class {
   tabs = /* @__PURE__ */ new Map();
   // Foreground startup owns the initial connect until user/project sync settles.
   pendingConnect = /* @__PURE__ */ new Set();
+  // Restored tabs that must not attach to a server session until the user acts.
+  dormant = /* @__PURE__ */ new Set();
   activeTabId = null;
   // Monotonic switch sequence. Every `tab:switched` carries the seq at which it
   // was emitted; the webview keeps the highest it has seen and rejects any lower
@@ -49687,7 +49723,13 @@ var TabManager = class {
    * Automatically connects and becomes the active tab.
    */
   createTab(config, opts = {}) {
-    const tabId = opts.restored?.id ?? (0, import_crypto4.randomUUID)();
+    const tabId = opts.restored?.id ?? opts.id ?? (0, import_crypto4.randomUUID)();
+    const existing = this.tabs.get(tabId);
+    if (existing) {
+      if ((existing.config.cwd ?? "") !== (config.cwd ?? ""))
+        throw new Error(`tab ${tabId} already belongs to another chat`);
+      return tabId;
+    }
     const folderName = config.cwd ? import_path10.default.basename(config.cwd) : "default";
     tabLog(
       `createTab: tabId=${tabId.slice(0, 8)} folder=${folderName} cwd=${config.cwd || "none"} total=${this.tabs.size + 1} stack=${new Error().stack?.split("\n").slice(1, 4).map((l) => l.trim()).join(" | ")}`
@@ -49695,7 +49737,14 @@ var TabManager = class {
     const counter = opts.restored ? Math.max(this.folderCounters.get(folderName) ?? 0, Number(opts.restored.label.slice(1))) : (this.folderCounters.get(folderName) ?? 0) + 1;
     this.folderCounters.set(folderName, counter);
     const label = opts.restored?.label ?? `#${counter}`;
-    const connection = new ConnectionManager(config, this.window, tabId, void 0, opts.workspacePermission, opts.permissionSelection);
+    const connection = new ConnectionManager(
+      config,
+      this.window,
+      tabId,
+      void 0,
+      opts.workspacePermission,
+      opts.permissionSelection
+    );
     connection.prepareHookSnapshot = () => this.triggerSync(config, false);
     const tab = {
       id: tabId,
@@ -49708,7 +49757,8 @@ var TabManager = class {
       effort: opts.restored?.effort ?? config.effort
     };
     this.tabs.set(tabId, tab);
-    if (!opts.background) this.pendingConnect.add(tabId);
+    if (opts.dormant) this.dormant.add(tabId);
+    if (!opts.background && !opts.dormant) this.pendingConnect.add(tabId);
     if (!opts.background) this.activeTabId = tabId;
     this.window.webContents.send("tab:created", this.getTabInfo(tab));
     if (!opts.background) this.emitSwitched(tabId);
@@ -49722,10 +49772,8 @@ var TabManager = class {
       const otherRefs = [...this.tabs.values()].filter((t) => t.id !== tabId && t.config.cwd === config.cwd).length;
       if (otherRefs === 0) this.onProjectOpened?.(config.cwd);
     }
-    if (opts.background) {
-      connection.setRendererMuted(true);
-      return tabId;
-    }
+    if (opts.background) connection.setRendererMuted(true);
+    if (opts.background || opts.dormant) return tabId;
     this.connectAfterSync(tab);
     return tabId;
   }
@@ -49748,8 +49796,9 @@ var TabManager = class {
     const tab = this.tabs.get(tabId);
     if (!tab) return;
     this.pendingConnect.delete(tabId);
+    this.dormant.delete(tabId);
     this.window.webContents.send("bridge:console-reset", tabId);
-    tab.connection.connect();
+    tab.connection.reconnect();
   }
   /**
    * Close a tab and disconnect its session.
@@ -49761,10 +49810,17 @@ var TabManager = class {
     this.activeTabId = null;
     for (const id of ids) this.closeTab(id);
   }
+  /** Close any tab, active or not. Idempotent: an id this host does not hold
+   *  still gets `tab:closed`, so a view that kept a row the host had already
+   *  dropped (a child respawn, a lost event) converges instead of keeping it. */
   closeTab(tabId) {
     const tab = this.tabs.get(tabId);
-    if (!tab) return;
+    if (!tab) {
+      if (typeof tabId === "string" && tabId) this.window.webContents.send("tab:closed", tabId);
+      return;
+    }
     this.pendingConnect.delete(tabId);
+    this.dormant.delete(tabId);
     this.onTabClosing?.(tab);
     tab.connection.disconnect({ endSession: true });
     const closedCwd = tab.config.cwd;
@@ -49791,7 +49847,7 @@ var TabManager = class {
     if (!tab) return;
     tabLog(`switchTab: tabId=${tabId.slice(0, 8)} seq=${this.switchSeq + 1}`);
     tab.connection.setRendererMuted(false);
-    if (!this.pendingConnect.has(tabId) && tab.connection.getExtendedState().status === "disconnected") {
+    if (!this.pendingConnect.has(tabId) && !this.dormant.has(tabId) && tab.connection.getExtendedState().status === "disconnected") {
       tab.connection.connect();
     }
     this.activeTabId = tabId;
@@ -49852,15 +49908,33 @@ var TabManager = class {
   interruptSession(tabId) {
     this.tabs.get(tabId)?.connection.interruptSession();
   }
+  /** The user typed in the chat: a dormant tab attaches now, a live one asks
+   *  the server to wake a hibernated CLI. */
   warmSession(tabId) {
+    if (this.wake(tabId)) return;
     this.tabs.get(tabId)?.connection.warmSession();
   }
   sendInput(tabId, data) {
+    this.wake(tabId);
     this.tabs.get(tabId)?.connection.sendInput(data);
   }
   /** Submit a user message via the server-side quiet-window Enter gate. */
   submitText(tabId, text, submissionId, original) {
+    this.wake(tabId);
     this.tabs.get(tabId)?.connection.submitText(text, submissionId, original);
+  }
+  isDormant(tabId) {
+    return this.dormant.has(tabId);
+  }
+  /** First user act in a dormant tab: attach it to its conversation. */
+  wake(tabId) {
+    const tab = this.tabs.get(tabId);
+    if (!tab || !this.dormant.delete(tabId)) return false;
+    tab.connection.setRendererMuted(false);
+    this.pendingConnect.add(tabId);
+    this.connectAfterSync(tab);
+    this.notifyTabListChanged();
+    return true;
   }
   submissionAction(tabId, id, action, dialogEpoch) {
     this.tabs.get(tabId)?.connection.submissionAction(id, action, dialogEpoch);
@@ -49924,7 +49998,9 @@ var TabManager = class {
    * the user data, and a burst of warm-pool resumes must not become a sync storm.
    */
   resumeSession(config, opts = {}) {
-    const tabId = opts.restored?.id ?? (0, import_crypto4.randomUUID)();
+    const tabId = opts.restored?.id ?? opts.id ?? (0, import_crypto4.randomUUID)();
+    if (this.tabs.has(tabId)) return tabId;
+    for (const open of this.tabs.values()) if (open.conversationId === config.conversationId) return open.id;
     const folderName = config.cwd ? import_path10.default.basename(config.cwd) : "default";
     tabLog(
       `resumeSession: tabId=${tabId.slice(0, 8)} convId=${config.conversationId.slice(0, 8)} folder=${folderName} label=${config.sessionLabel || "none"} bg=${opts.background ? 1 : 0} total=${this.tabs.size + 1}`
@@ -49954,11 +50030,13 @@ var TabManager = class {
       effort: opts.restored?.effort ?? config.effort
     };
     this.tabs.set(tabId, tab);
-    if (!opts.background) this.pendingConnect.add(tabId);
+    if (opts.dormant) this.dormant.add(tabId);
+    if (!opts.background && !opts.dormant) this.pendingConnect.add(tabId);
     if (!opts.background) this.activeTabId = tabId;
     this.window.webContents.send("tab:created", this.getTabInfo(tab));
     if (!opts.background) this.emitSwitched(tabId);
     this.notifyTabListChanged();
+    if (opts.dormant && !opts.background) return tabId;
     if (opts.background) {
       connection.setRendererMuted(true);
       return tabId;
@@ -49976,6 +50054,7 @@ var TabManager = class {
   /** Terminal client disposal, without ending the server's CLI sessions. */
   dispose() {
     this.pendingConnect.clear();
+    this.dormant.clear();
     for (const tab of this.tabs.values()) tab.connection.dispose();
     this.tabs.clear();
     this.activeTabId = null;
@@ -50082,6 +50161,7 @@ var TabManager = class {
       refusal: connection.refusal,
       effort: tab.effort,
       model: tab.model,
+      dormant: this.dormant.has(tab.id) || void 0,
       engine: tab.connection.getEngine(),
       workspacePermission: tab.connection.getWorkspacePermission(),
       permissionSelection: tab.connection.getPermissionSelection(),
@@ -50288,6 +50368,15 @@ var ConfigStore = class {
 init_host_compat();
 var import_fs11 = __toESM(require("fs"), 1);
 var import_path12 = __toESM(require("path"), 1);
+
+// src/main/tab-id.ts
+function requestedTabId(id) {
+  if (id === void 0 || id === null || id === "") return null;
+  if (typeof id !== "string" || !/^[A-Za-z0-9_-]{8,128}$/.test(id)) throw new Error("tab:create: tabId is malformed");
+  return id;
+}
+
+// src/main/ipc/sessions.ts
 init_ui_tools();
 init_session_activation();
 
@@ -50349,7 +50438,9 @@ function registerSessionsIPC(ctx) {
       serverUrl: config.serverUrl,
       token: config.token
     });
-    const tabId = tm()?.createTab(config) ?? null;
+    const { tabId: requested, ...tabConfig } = config;
+    const id = requestedTabId(requested);
+    const tabId = tm()?.createTab(tabConfig, id ? { id } : {}) ?? null;
     if (tabId) updateUiToolsActiveTab(tabId);
     return tabId;
   });
@@ -50428,9 +50519,12 @@ function registerSessionsIPC(ctx) {
   ipcMain.on("pty-input", (_event, tabId, data) => {
     tm()?.sendInput(tabId, data);
   });
-  ipcMain.on("pty-submit-text", (_event, tabId, text, submissionId, original) => {
-    tm()?.submitText(tabId, text, submissionId, original);
-  });
+  ipcMain.on(
+    "pty-submit-text",
+    (_event, tabId, text, submissionId, original) => {
+      tm()?.submitText(tabId, text, submissionId, original);
+    }
+  );
   ipcMain.on(
     "submission-action",
     (_event, tabId, id, action, dialogEpoch) => {
@@ -50459,10 +50553,14 @@ function registerSessionsIPC(ctx) {
     const manager = tm();
     return manager && manager.getActiveTabId() === tabId ? manager.getConnection(tabId) : void 0;
   }
-  ipcMain.on("change-permission-mode", (_event, tabId, mode, sessionId, workspaceOnly) => {
-    const conn = activeMenuConnection(tabId);
-    if (conn && (sessionId === void 0 || sessionId === conn.getSessionId())) conn.selectPermissionMode(mode, workspaceOnly);
-  });
+  ipcMain.on(
+    "change-permission-mode",
+    (_event, tabId, mode, sessionId, workspaceOnly) => {
+      const conn = activeMenuConnection(tabId);
+      if (conn && (sessionId === void 0 || sessionId === conn.getSessionId()))
+        conn.selectPermissionMode(mode, workspaceOnly);
+    }
+  );
   ipcMain.on(
     "claude:change-permission-mode",
     (_event, tabId, sessionId, mode) => {
@@ -50476,10 +50574,13 @@ function registerSessionsIPC(ctx) {
     const conn = tm()?.getConnection(tabId);
     if (conn) conn.changeEffort(effort);
   });
-  ipcMain.on("change-model", (_event, tabId, model, engine, shownTurn) => {
-    const conn = tm()?.getConnection(tabId);
-    if (conn) conn.changeModel(model, isAgentEngine(engine) ? engine : void 0, shownTurn);
-  });
+  ipcMain.on(
+    "change-model",
+    (_event, tabId, model, engine, shownTurn) => {
+      const conn = tm()?.getConnection(tabId);
+      if (conn) conn.changeModel(model, isAgentEngine(engine) ? engine : void 0, shownTurn);
+    }
+  );
   ipcMain.on("engine:models", (_event, tabId, engine, preferences) => {
     if (isAgentEngine(engine))
       tm()?.getConnection(tabId)?.requestEngineModels(engine, preferences === true);
@@ -50514,10 +50615,15 @@ function registerSessionsIPC(ctx) {
         token: config.token
       });
       const saved = ctx.configStore.getSavedSessions().find((session) => session.conversationId === config.conversationId);
-      return tm()?.resumeSession({
-        ...config,
-        sessionLabel: config.sessionLabel ?? saved?.label
-      }) ?? null;
+      const { tabId: requested, ...resumeConfig } = config;
+      const id = requestedTabId(requested);
+      return tm()?.resumeSession(
+        {
+          ...resumeConfig,
+          sessionLabel: config.sessionLabel ?? saved?.label
+        },
+        id ? { id } : {}
+      ) ?? null;
     }
   );
   ipcMain.handle("session:get-saved", () => {
@@ -58660,13 +58766,20 @@ var NativeRespawnState = class {
     } catch {
       return false;
     }
-    if (!saved || !Array.isArray(saved.tabs) || saved.parent !== process.ppid || saved.generation >= this.generation || saved.scope !== this.scope()) return false;
+    if (!saved || !Array.isArray(saved.tabs) || saved.parent !== process.ppid || saved.generation >= this.generation || saved.scope !== this.scope())
+      return false;
     const nativeSessions = new Map(sessions3.map((s) => [s.id, s]));
     const cfg = this.config();
     for (const tab of saved.tabs) {
       if (tab.nativeId && !nativeSessions.get(tab.nativeId)?.open) continue;
       const config = { ...cfg, cwd: tab.cwd, engine: tab.engine, model: tab.model };
-      const opts = { background: true, workspacePermission: tab.workspacePermission, permissionSelection: tab.permissionSelection, restored: { id: tab.id, label: tab.label, createdAt: tab.createdAt } };
+      const opts = {
+        background: true,
+        dormant: tab.dormant === true,
+        workspacePermission: tab.workspacePermission,
+        permissionSelection: tab.permissionSelection,
+        restored: { id: tab.id, label: tab.label, createdAt: tab.createdAt }
+      };
       if (tab.conversationId) {
         this.tm.resumeSession({ ...config, conversationId: tab.conversationId, sessionLabel: tab.sessionTitle }, opts);
       } else {
@@ -58687,19 +58800,34 @@ var NativeRespawnState = class {
       parent: process.ppid,
       generation: this.generation,
       scope: this.scope(),
-      tabs: this.tm.listTabs().map(({ id, label, createdAt, cwd, conversationId, sessionTitle, engine, model, workspacePermission: workspacePermission2, permissionSelection: permissionSelection2 }) => ({
-        id,
-        label,
-        createdAt,
-        cwd,
-        conversationId,
-        sessionTitle,
-        engine,
-        workspacePermission: workspacePermission2,
-        permissionSelection: permissionSelection2,
-        model: model ?? this.tm.getTab(id)?.config.model,
-        nativeId: this.tabToNative.get(id)
-      })),
+      tabs: this.tm.listTabs().map(
+        ({
+          id,
+          label,
+          createdAt,
+          cwd,
+          conversationId,
+          sessionTitle,
+          engine,
+          model,
+          workspacePermission: workspacePermission2,
+          permissionSelection: permissionSelection2,
+          dormant
+        }) => ({
+          id,
+          label,
+          createdAt,
+          cwd,
+          conversationId,
+          sessionTitle,
+          engine,
+          workspacePermission: workspacePermission2,
+          permissionSelection: permissionSelection2,
+          dormant,
+          model: model ?? this.tm.getTab(id)?.config.model,
+          nativeId: this.tabToNative.get(id)
+        })
+      ),
       activeTabId: this.tm.getActiveTabId(),
       activeNativeId: this.nativeActive()?.id
     };
@@ -58748,11 +58876,20 @@ var SessionsBridge = class {
       const tm = this.host.getTabManager();
       const cwd = tm.getTab(tabId)?.config.cwd ?? null;
       const meta = bridgeMetaFor(conversationId, cwd, tm.getConnection(tabId)?.getEngine());
-      void kaminide.sessions.updateSession(kid, { metadata: { bridge: meta }, ...conversationId === null ? { name: "New conversation" } : {} });
+      void kaminide.sessions.updateSession(kid, {
+        metadata: { bridge: meta },
+        ...conversationId === null ? { name: "New conversation" } : {}
+      });
     };
     ConnectionManager.onWorkspacePermission = (tabId, mode) => {
       const kid = this.tabToKamin.get(tabId);
-      if (kid) void kaminide.sessions.updateSession(kid, { metadata: { bridgeWorkspacePermission: mode, bridgePermissionSelection: this.host.getTabManager().getConnection(tabId)?.getPermissionSelection() ?? null } });
+      if (kid)
+        void kaminide.sessions.updateSession(kid, {
+          metadata: {
+            bridgeWorkspacePermission: mode,
+            bridgePermissionSelection: this.host.getTabManager().getConnection(tabId)?.getPermissionSelection() ?? null
+          }
+        });
       this.recovery?.save();
     };
     const prevTitle = ConnectionManager.onSessionTitle;
@@ -58782,10 +58919,12 @@ var SessionsBridge = class {
       if (kid) kaminide.sessions.setActiveSession(kid);
     });
     this.subs.push({ dispose: onDisplayedTabChange(() => this.publishDisplayGap()) });
-    this.subs.push(kaminide.sessions.onDidChangeActiveSession((s) => {
-      this.onActive(s);
-      this.publishDisplayGap();
-    }));
+    this.subs.push(
+      kaminide.sessions.onDidChangeActiveSession((s) => {
+        this.onActive(s, false, true);
+        this.publishDisplayGap();
+      })
+    );
     this.subs.push(kaminide.sessions.onDidChangeSessions((e) => this.onSessionsChanged(e)));
     ipcMain.on("agent:new-session", (_event, engine, model) => {
       void this.openAgentChat(engine, model).catch(() => {
@@ -58798,6 +58937,12 @@ var SessionsBridge = class {
         this.scheduleWarmRestore();
       }
     });
+    const tm0 = this.host.getTabManager();
+    const prevClosing = tm0.onTabClosing;
+    tm0.onTabClosing = (tab) => {
+      prevClosing?.(tab);
+      this.noteTabClosed(tab.id);
+    };
     let respawned = false;
     if (this.storageDir) {
       const tm = this.host.getTabManager();
@@ -58812,7 +58957,7 @@ var SessionsBridge = class {
       respawned = this.recovery.restore(kaminide.sessions.all, kaminide.sessions.active);
       this.subs.push({ dispose: tm.onDidChangeTabs(() => this.recovery?.save()) });
     }
-    if (!this.host.getTabManager().getActiveTabId()) this.onActive(kaminide.sessions.active);
+    if (!this.host.getTabManager().getActiveTabId()) this.onActive(kaminide.sessions.active, !respawned);
     this.recovery?.save();
     if (!respawned) this.scheduleWarmRestore();
   }
@@ -58838,20 +58983,28 @@ var SessionsBridge = class {
     if (!cfg.token) return;
     const tm = this.host.getTabManager();
     const activeId = kaminide.sessions.active?.id;
-    const candidates = kaminide.sessions.all.filter((s) => s.open && s.id !== activeId).filter((s) => {
+    const candidates = kaminide.sessions.all.filter((s) => s.open && s.id !== activeId && !this.closedSessions.has(s.id)).filter((s) => {
       const t = this.kaminToTab.get(s.id);
       return !(t && tm.getTab(t));
     }).filter((s) => !!s.metadata?.bridge?.conversationId).sort((a, b) => b.lastOpened - a.lastOpened).slice(0, WARM_POOL_MAX);
     for (const s of candidates) {
       const meta = readBridgeMeta(s.metadata);
-      const tabId = tm.resumeSession({
-        serverUrl: cfg.serverUrl,
-        token: cfg.token,
-        cwd: this.projectFolder(s),
-        conversationId: meta.conversationId,
-        sessionLabel: s.name,
-        ...meta.engine ? { engine: meta.engine } : {}
-      }, { background: true, workspacePermission: s.metadata?.bridgeWorkspacePermission, permissionSelection: s.metadata?.bridgePermissionSelection });
+      const tabId = tm.resumeSession(
+        {
+          serverUrl: cfg.serverUrl,
+          token: cfg.token,
+          cwd: this.projectFolder(s),
+          conversationId: meta.conversationId,
+          sessionLabel: s.name,
+          ...meta.engine ? { engine: meta.engine } : {}
+        },
+        {
+          background: true,
+          dormant: true,
+          workspacePermission: s.metadata?.bridgeWorkspacePermission,
+          permissionSelection: s.metadata?.bridgePermissionSelection
+        }
+      );
       if (tabId) {
         this.kaminToTab.set(s.id, tabId);
         this.tabToKamin.set(tabId, s.id);
@@ -58859,17 +59012,20 @@ var SessionsBridge = class {
       }
     }
     candidates.forEach((s, i) => {
-      const t = setTimeout(() => {
-        this.prefillTimers.delete(t);
-        const tabId = this.kaminToTab.get(s.id);
-        const conn = tabId ? this.host.getTabManager().getConnection(tabId) : void 0;
-        if (!conn) return;
-        void conn.replayFromMirror().then(() => {
-          conn.replayJsonlToRenderer();
-        }).catch(() => {
-          conn.replayJsonlToRenderer();
-        });
-      }, PREFILL_START_MS + i * PREFILL_STAGGER_MS);
+      const t = setTimeout(
+        () => {
+          this.prefillTimers.delete(t);
+          const tabId = this.kaminToTab.get(s.id);
+          const conn = tabId ? this.host.getTabManager().getConnection(tabId) : void 0;
+          if (!conn) return;
+          void conn.replayFromMirror().then(() => {
+            conn.replayJsonlToRenderer();
+          }).catch(() => {
+            conn.replayJsonlToRenderer();
+          });
+        },
+        PREFILL_START_MS + i * PREFILL_STAGGER_MS
+      );
       this.prefillTimers.add(t);
     });
   }
@@ -58963,8 +59119,22 @@ var SessionsBridge = class {
     void kaminide.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });
   }
   lastPublishedGap = "";
-  onActive(s) {
+  /** Native sessions whose chat tab was closed. Only the user opening the
+   *  session again brings the tab back; the warm pool and a config change do not. */
+  closedSessions = /* @__PURE__ */ new Set();
+  /** A tab closed (by anyone): drop its mapping and keep its session closed. */
+  noteTabClosed(tabId) {
+    const kid = this.tabToKamin.get(tabId);
+    if (kid !== void 0) this.closedSessions.add(kid);
+    this.forgetTab(tabId);
+  }
+  onActive(s, restoring = false, userOpened = false) {
     if (!s) return;
+    if (userOpened) this.closedSessions.delete(s.id);
+    else if (this.closedSessions.has(s.id)) {
+      this.openChat();
+      return;
+    }
     const tm = this.host.getTabManager();
     const existing = this.kaminToTab.get(s.id);
     if (existing && tm.getTab(existing)) {
@@ -58981,18 +59151,32 @@ var SessionsBridge = class {
     const meta = readBridgeMeta(s.metadata);
     let tabId;
     if (meta?.conversationId) {
-      tabId = tm.resumeSession({
-        serverUrl: cfg.serverUrl,
-        token: cfg.token,
-        cwd,
-        conversationId: meta.conversationId,
-        sessionLabel: s.name,
-        ...meta.engine ? { engine: meta.engine } : {}
-      }, { workspacePermission: s.metadata?.bridgeWorkspacePermission, permissionSelection: s.metadata?.bridgePermissionSelection });
+      tabId = tm.resumeSession(
+        {
+          serverUrl: cfg.serverUrl,
+          token: cfg.token,
+          cwd,
+          conversationId: meta.conversationId,
+          sessionLabel: s.name,
+          ...meta.engine ? { engine: meta.engine } : {}
+        },
+        {
+          ...restoring ? { dormant: true } : {},
+          workspacePermission: s.metadata?.bridgeWorkspacePermission,
+          permissionSelection: s.metadata?.bridgePermissionSelection
+        }
+      );
     } else {
       const choice = agentForNewChat(meta, this.pendingChoice, this.host.getConfigStore().getDefaultEngine());
       if (!meta?.engine) this.pendingChoice = null;
-      tabId = tm.createTab({ serverUrl: cfg.serverUrl, token: cfg.token, cwd, ...choice }, { workspacePermission: s.metadata?.bridgeWorkspacePermission, permissionSelection: s.metadata?.bridgePermissionSelection });
+      tabId = tm.createTab(
+        { serverUrl: cfg.serverUrl, token: cfg.token, cwd, ...choice },
+        {
+          ...restoring ? { dormant: true } : {},
+          workspacePermission: s.metadata?.bridgeWorkspacePermission,
+          permissionSelection: s.metadata?.bridgePermissionSelection
+        }
+      );
     }
     if (tabId) {
       this.kaminToTab.set(s.id, tabId);

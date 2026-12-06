@@ -111,3 +111,20 @@ it('draws in-engine Antigravity model switch with one divider line matching Clau
   expect(text(node)).toContain('→ Gemini 4 Neon')
   expect(systemEntryDraws(entry)).toBe(true)
 })
+
+it('draws permissions_reset as a quiet status line, never a raw SYSTEM (PERMISSIONS_RESET) card', () => {
+  const entry = {
+    type: 'system',
+    subtype: 'permissions_reset',
+    uuid: 'pr-1',
+    content: 'Permissions for this chat were reset to the default (Bypass permissions).',
+  } as unknown as JsonlEntryData
+  const node = render(SystemEntry({ entry }))
+  expect(node.props['data-permissions-reset']).toBe('')
+  expect(String(node.props.class)).not.toContain('jsonl-entry-system')
+  expect(text(node)).toContain('Permissions for this chat were reset to the default (Bypass permissions).')
+  expect(text(node)).not.toContain('System')
+  expect(text(node)).not.toContain('permissions_reset')
+  expect(systemEntryDraws(entry)).toBe(true)
+  expect(systemEntryDraws({ ...entry, content: '   ' })).toBe(false)
+})

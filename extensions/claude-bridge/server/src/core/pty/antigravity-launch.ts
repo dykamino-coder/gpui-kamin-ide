@@ -19,7 +19,7 @@ import { observeEngineMode } from './permission-modes'
 import { antigravityPermissionMode, antigravityPromptFrame } from './antigravity-permission-mode'
 import { NativeModeControl } from './native-mode-control'
 import { attachOutputDebounce, publishSessionTitle, sendToClient, writeInputToSession } from './session-io'
-import { agyUsageWindows, lastAntigravityBuckets, loadAntigravityUsage } from './antigravity-usage'
+import { agyUsageWindows, lastAntigravityBuckets, loadAntigravityUsage, onAntigravityUsage } from './antigravity-usage'
 import {
   AGY_EFFORTS,
   agyEffortOf,
@@ -65,7 +65,7 @@ import {
 } from './terminal-command-receipts'
 import { CommandRefusalScreen } from './command-refusal-screen'
 import { TerminalInputScreen } from './terminal-input-screen'
-import { antigravityInputGrammar } from './antigravity-permission-mode'
+import { antigravityInputGrammar, antigravitySurveyDismissKey } from './antigravity-permission-mode'
 import { PromptFooter } from './prompt-footer'
 import { AntigravityConversationIdentity } from './antigravity-conversation-identity'
 import { toolArgs } from './antigravity-steps'
@@ -1170,9 +1170,12 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     return 'done'
   }
   let timer: NodeJS.Timeout | undefined
+  let disposeSurvey: (() => void) | undefined
   const stop = () => {
     cliExited = true
     if (timer) clearInterval(timer)
+    disposeSurvey?.()
+    disposeSurvey = undefined
     clearTimeout(authTimer)
     endWaits()
     refusalScreen.dispose()
@@ -1328,6 +1331,15 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         return why && `Waiting for Antigravity: ${why}.`
       },
     })
+    let dismissedSurveyPanel = 0
+    disposeSurvey = inputScreen.subscribe((facts) => {
+      if (cliExited || session?.state !== 'running' || !facts.complete || facts.kind !== 'panel') return
+      if (facts.panel === dismissedSurveyPanel) return
+      const key = antigravitySurveyDismissKey(inputScreen.lines)
+      if (!key) return
+      dismissedSurveyPanel = facts.panel
+      write(key)
+    })
     driverNavigation(session, (source) =>
       ['rewind', 'resume', 'clear'].includes(source) && (rewind.occupied || resume.occupied)
         ? 'Занято: предыдущая навигация ещё не завершена.'
@@ -1347,6 +1359,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     registered = true
     // A chat that names its model at launch shows its limits at once.
     if (session.model) publishUsage()
+    // The quota is the shared account's: a read made for another chat or the
+    // engine card is this chat's news too, or an idle chat keeps an old figure.
+    onAntigravityUsage(() => publishUsage(), cliLife.signal)
     if (!committed)
       session.attachTranscript = () => {
         committed = true

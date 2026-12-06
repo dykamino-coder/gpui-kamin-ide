@@ -120,8 +120,8 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
   // Propagate the agent accent through a CSS variable so nested `.tool-name`
   // chips match the same pink/red/green hue the session's header uses.
   const cardStyle = entry.localCommand
-    ? `border-left:none;--agent-color:${roleColor}`
-    : `border-left-color:${roleColor};--agent-color:${roleColor}`
+    ? `--agent-color:${roleColor}`
+    : `--agent-color:${roleColor}`
 
   return (
     <div class="jsonl-entry jsonl-entry-assistant" style={cardStyle}>

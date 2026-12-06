@@ -62,12 +62,22 @@ fn host_audit_unanswered_reverse_rpc_expires_without_blocking_neighbor_or_redisp
     assert_eq!(submit(body.clone()), "pending");
     a.expire();
     tick();
-    assert_eq!(submit(body), "rejected");
-    assert_eq!(submit(a.body(2, "must not overtake")), "rejected");
-    let queue = QUEUE.lock().unwrap();
-    let failed = &queue.entries[&(a.owner.clone(), a.document)];
-    assert_eq!(failed.bytes, 0);
-    assert!(failed.job.is_none());
+    // Expired: final and never redispatched (the same sequence answers
+    // "expired"), but the document is not dead: its successor is admitted.
+    assert_eq!(submit(body), "expired");
+    {
+        let queue = QUEUE.lock().unwrap();
+        let expired = &queue.entries[&(a.owner.clone(), a.document)];
+        assert_eq!(expired.bytes, 0);
+        assert!(expired.job.is_none());
+    }
+    assert_eq!(submit(a.body(3, "must stay in order")), "rejected");
+    assert_eq!(submit(a.body(2, "after one missed deadline")), "pending");
+    tick();
+    assert_eq!(
+        receiver.next("kamin:webview:inbound")[1],
+        json!("after one missed deadline")
+    );
 }
 
 #[test]
@@ -85,11 +95,12 @@ fn host_audit_reverse_admission_reserves_capacity_and_waits_fairly_for_release()
     for _ in 0..260 {
         assert_eq!(submit(c.body(1, &"x".repeat(4096))), "busy");
     }
+    // No host link: A was never dispatched, so it cannot expire. It stays
+    // queued (and keeps its capacity) until a host is there to take it.
     a.expire();
     tick();
-    assert_eq!(submit(c.body(1, &"x".repeat(4096))), "pending");
-    // C owns the next released ticket; A cannot steal it by immediately publishing again.
-    assert_eq!(submit(a.body(1, &large)), "rejected");
+    assert_eq!(submit(a.body(1, &large)), "pending");
+    assert_eq!(submit(c.body(1, &"x".repeat(4096))), "busy");
 }
 
 #[test]
@@ -123,14 +134,32 @@ fn host_audit_reconnect_retries_notice_but_never_uncertain_action() {
             "a rejected notice hot-looped on the same link"
         );
     }
+    // The host died holding A's request; even past the expiry age A is not
+    // final: it waits for the next host.
+    a.expire();
     tick();
-    assert_eq!(submit(a.body(1, "never replies")), "rejected");
+    assert_eq!(submit(a.body(1, "never replies")), "pending");
     let receiver = crate::host::webview_protocol_tests::Receiver::with_reply(u64::MAX - 1, true);
     tick();
-    assert_eq!(receiver.next("kamin:webview:inbound")[0], b.id);
+    let mut delivered = vec![
+        receiver.next("kamin:webview:inbound")[0].clone(),
+        receiver.next("kamin:webview:inbound")[0].clone(),
+    ];
+    delivered.sort_by_key(|v| v.to_string());
+    let mut expected = vec![json!(a.id), json!(b.id)];
+    expected.sort_by_key(|v| v.to_string());
+    assert_eq!(
+        delivered, expected,
+        "the respawned host receives A once, and the notice"
+    );
     receiver.client.request("fixture:barrier", vec![]).unwrap();
     receiver.next("fixture:barrier");
     tick();
+    // Dispatched to a LIVE host and unanswered: only now can it become final.
+    assert_eq!(submit(a.body(1, "never replies")), "pending");
+    a.expire();
+    tick();
+    assert_eq!(submit(a.body(1, "never replies")), "expired");
     let queue = QUEUE.lock().unwrap();
     let notice = &queue.entries[&(b.owner.clone(), b.document)];
     assert_eq!(notice.result, "ok");

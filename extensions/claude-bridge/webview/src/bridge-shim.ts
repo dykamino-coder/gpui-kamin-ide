@@ -1,7 +1,10 @@
 // Kamin bridge API over the shared host postMessage transport.
-import { inv, snd, sub } from "./lib/bridge-transport.js"
-import { INVOKE, SEND, EVENT } from "./lib/bridge-channels.js"
-import { reconnectNonce } from "./signals/connection.js"
+import { inv, snd, sub } from './lib/bridge-transport.js'
+import { INVOKE, SEND, EVENT } from './lib/bridge-channels.js'
+import { reconnectNonce } from './signals/connection.js'
+import { createTabExplicit, resumeTabExplicit } from './lib/tab-create.js'
+import { onUndelivered } from './lib/undelivered.js'
+import type { ConnectionConfig } from '../shared/types'
 
 type AnyFn = (...args: unknown[]) => unknown
 const bridge: Record<string, AnyFn> = {}
@@ -15,13 +18,16 @@ for (const [name, channel] of Object.entries(EVENT)) {
 // ─── Specials (arg reshape / dynamic channel / sync return) ──────────────────
 
 // saveTextAs(text, defaultName) — preload wraps both into one object arg.
-bridge.saveTextAs = (text, defaultName) => inv("save-text-as", { text, defaultName })
+bridge.saveTextAs = (text, defaultName) => inv('save-text-as', { text, defaultName })
 // hooksGetLog(limit?) — preload defaults the limit to 200.
-bridge.hooksGetLog = (limit) => inv("hooks:get-log", (limit as number) ?? 200)
+bridge.hooksGetLog = (limit) => inv('hooks:get-log', (limit as number) ?? 200)
 // FilePanel PTY — preload packs args into a single object payload.
-bridge.ptyWrite = (ptyId, data) => snd("pty:write", { ptyId, data })
-bridge.ptyResize = (ptyId, cols, rows) => snd("pty:resize", { ptyId, cols, rows })
-bridge.ptyKill = (ptyId) => snd("pty:kill", { ptyId })
+bridge.ptyWrite = (ptyId, data) => snd('pty:write', { ptyId, data })
+bridge.ptyResize = (ptyId, cols, rows) => snd('pty:resize', { ptyId, cols, rows })
+bridge.ptyKill = (ptyId) => snd('pty:kill', { ptyId })
+// createTab(config) — caller-minted id; a failed create is undone (lib/tab-create.ts).
+bridge.createTab = (config) => createTabExplicit(inv, snd, config as ConnectionConfig)
+bridge.resumeSession = (config) => resumeTabExplicit(inv, snd, config as ConnectionConfig & { conversationId: string })
 // External-MCP elicitation reply uses a per-request dynamic channel.
 bridge.respondMcpElicitation = (requestId, payload) => snd(`mcp-elicitation-response:${requestId as string}`, payload)
 // Retained legacy generic invoke; the host enforces its registered channel set.
@@ -29,8 +35,12 @@ bridge.invoke = (channel, ...args) => inv(String(channel), ...args)
 
 // getVersion() is synchronous in preload (sendSync). Prefetch once and serve
 // from cache; the version string is only shown in the About/header.
-let cachedVersion = ""
-void inv("get-version").then((v) => { cachedVersion = typeof v === "string" ? v : "" }).catch(() => {})
+let cachedVersion = ''
+void inv('get-version')
+  .then((v) => {
+    cachedVersion = typeof v === 'string' ? v : ''
+  })
+  .catch(() => {})
 bridge.getVersion = () => cachedVersion
 
 ;(window as unknown as { kaminBridge: unknown }).kaminBridge = bridge
@@ -45,4 +55,9 @@ bridge.getVersion = () => cachedVersion
 // and cleanly re-subscribes (its effect cleanup removes every old handler first,
 // so no double-registration) and re-pulls missed entries via a replay — all
 // without reloading the iframe. Registered at MODULE load so it survives the wedge.
-sub("bridge:reconnected", () => { reconnectNonce.value++ })
+sub('transport:undelivered', (channel, args) => {
+  onUndelivered(String(channel), Array.isArray(args) ? args : [])
+})
+sub('bridge:reconnected', () => {
+  reconnectNonce.value++
+})

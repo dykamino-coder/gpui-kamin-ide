@@ -57,6 +57,7 @@ mod theme;
 mod theme_sync;
 mod toast;
 mod ui;
+mod update_check;
 mod updater;
 mod web;
 mod when;

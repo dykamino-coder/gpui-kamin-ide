@@ -52,7 +52,7 @@ export function ToolGroupEntry({ entry, toolResults }: ToolGroupEntryProps): JSX
   return (
     <div
       class={`jsonl-entry jsonl-entry-assistant${expanded ? ' tool-burst-expanded' : ''}`}
-      style={`border-left-color:${accent};--agent-color:${accent}`}
+      style={`--agent-color:${accent}`}
     >
       <ToolGroupSummary
         ranked={ranked}

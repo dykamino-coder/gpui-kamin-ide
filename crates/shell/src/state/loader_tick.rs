@@ -12,7 +12,7 @@ impl RootView {
         let sessions = self.sessions.as_ref();
         let open = sessions.is_some_and(|s| s.sessions.iter().any(|s| s.open));
         match slot.as_str() {
-            "sidebar" => self.sidebar_visible,
+            "sidebar" => self.layout.sidebar_visible,
             "main" => {
                 self.layout.main_visible && sessions.is_some_and(|s| s.active_session_id.is_some())
             }

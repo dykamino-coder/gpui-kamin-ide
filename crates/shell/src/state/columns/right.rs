@@ -104,12 +104,13 @@ impl RootView {
                                 )
                                 .into_any_element()
                                 },
-                                crate::activity::PanelSlot::RightTop,
-                                self.activity.state(crate::activity::PanelSlot::RightTop),
-                                self.tool_drag_over_index(crate::activity::PanelSlot::RightTop),
-                                self.tool_dragging_in(crate::activity::PanelSlot::RightTop),
-                                false,
-                                &self.tx,
+                                // With the bottom card hidden its rail stays: both rails share
+                                // the column next to the top card.
+                                if right_bottom_on {
+                                    self.slot_rail(crate::activity::PanelSlot::RightTop, false, p)
+                                } else {
+                                    self.right_rail_stack(p)
+                                },
                             )),
                     );
             if right_bottom_on {
@@ -171,12 +172,7 @@ impl RootView {
                                 )
                                 .into_any_element()
                             },
-                            crate::activity::PanelSlot::RightBottom,
-                            self.activity.state(crate::activity::PanelSlot::RightBottom),
-                            self.tool_drag_over_index(crate::activity::PanelSlot::RightBottom),
-                            self.tool_dragging_in(crate::activity::PanelSlot::RightBottom),
-                            true,
-                            &self.tx,
+                            self.slot_rail(crate::activity::PanelSlot::RightBottom, true, p),
                         ),
                     ));
             }

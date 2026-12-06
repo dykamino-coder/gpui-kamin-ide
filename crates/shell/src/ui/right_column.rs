@@ -3,14 +3,9 @@
 //! Rail = pinned-плитки activity-модели слота: press → ToolPress (dnd/клик),
 //! RMB → меню Hide / Move to (единая механика со стрип-табами).
 
-use crate::ui::rail::rail;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_theme::Palette;
-use smol::channel::Sender;
-
-use crate::activity::{PanelSlot, PanelState};
-use crate::host_link::ShellEvent;
 
 /// Гап-обёртка карты (4px → 8px между соседями, как .body gap);
 /// min_w 0 — карта сжимается, rail стоит. Вертикального паддинга НЕТ:
@@ -29,26 +24,15 @@ fn gap_wrap(el: AnyElement) -> AnyElement {
         .into_any_element()
 }
 
-/// Строка правой колонки: [gap_wrap(card)][rail 48].
-#[allow(clippy::too_many_arguments)]
-pub fn card_with_rail(
-    p: &Palette,
-    card: AnyElement,
-    slot: PanelSlot,
-    state: &PanelState,
-    // DnD рейла: индекс вставки и id перетаскиваемого тула
-    drop_index: Option<usize>,
-    dragging: Option<&str>,
-    rail_bottom: bool,
-    tx: &Sender<ShellEvent>,
-) -> AnyElement {
-    // rail_bottom=false → верхняя карта (pt 4, pb 0); true → нижняя (pt 0,
-    // pb 4): смежные к ручке паддинги убраны — грип строго по центру зазора.
+/// A right-column row: [gap_wrap(card)][rail]. The rail is built by the
+/// caller (`RootView::slot_rail` / `right_rail_stack`) so it can also be shown
+/// without a card when the panel is hidden.
+pub fn card_with_rail(_p: &Palette, card: AnyElement, rail: AnyElement) -> AnyElement {
     div()
         .flex()
         .size_full()
         .min_w(px(0.))
         .child(gap_wrap(card))
-        .child(rail(slot, state, drop_index, dragging, p, rail_bottom, tx))
+        .child(rail)
         .into_any_element()
 }

@@ -1,6 +1,6 @@
-//! Тело кадра: строка из колонок и ручек сплиттеров.
+//! Frame body: a row of columns and splitter handles.
 //!
-//! Вынесено из `render` как есть (`plan/100-refactor-250.md`).
+//! Moved out of `render` as is (`plan/100-refactor-250.md`).
 
 use crate::host::events::CzEvent;
 use crate::host_link::ShellEvent;
@@ -17,8 +17,8 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 
 impl RootView {
-    /// Тело окна: [activity][sidebar][chat][file][right] с ручками
-    /// сплиттеров. Аргументы — уже собранные колонки и их обёртки.
+    /// Window body: [activity][sidebar][chat][file][right] with splitter
+    /// handles. Arguments are the already built columns and their wrappers.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn body_row(
         &mut self,
@@ -44,167 +44,175 @@ impl RootView {
             .flex_1()
             .min_h(px(0.))
             .flex()
-            // .body padding 0 4: гуттеры С ОБЕИХ сторон (ревью ц.1)
+            // .body padding 0 4: gutters on BOTH sides (review round 1)
             .pl(px(m::BODY_GUTTER_X))
             .pr(px(m::BODY_GUTTER_X))
-            // `.body { overflow: hidden }` — горизонтальное
-            // переполнение колонок режет каркас (ревью ц.13)
+            // `.body { overflow: hidden }`: horizontal
+            // column overflow is clipped by the frame (review round 13)
             .overflow_hidden()
             .child(probe_area("body"))
-            // `ActivityBar.tsx:50`: `if (slot === "sidebar" &&
-            // !sidebarVisible.value) return null` — при скрытом
-            // сайдбаре бар слота не рисуется целиком (его gear
-            // переезжает в титлбар, см. TitlebarQuickActions).
-            .when(self.sidebar_visible, |body| {
-                body.child({
-                    let tx = self.tx.clone();
-                    let tx_gear = self.tx.clone();
-                    activity_bar(
-                        &{
-                            // Плитки = pinned Sidebar-слота (модель)
-                            let st = self.activity.state(crate::activity::PanelSlot::Sidebar);
-                            st.pinned
-                                .iter()
-                                .filter_map(|id| {
-                                    // `lookup` — только builtin: запиненный
-                                    // contributed-тул выпадал из бара
-                                    // (ревью ц.13). Оригинал берёт из
-                                    // общего реестра (`ActivityBar.tsx:77`).
-                                    crate::activity::lookup_any(id).map(|(_, icon)| ActivityEntry {
-                                        id: crate::activity::static_id(id),
-                                        icon: crate::activity::intern(&icon),
-                                    })
+            // The sidebar's activity strip stays when the sidebar is hidden
+            // (titlebar toggle); a click on one of its tools shows the
+            // sidebar with that tool, like the right rails.
+            .child({
+                let tx = self.tx.clone();
+                let tx_gear = self.tx.clone();
+                activity_bar(
+                    &{
+                        // Tiles = pinned tools of the Sidebar slot (model)
+                        let st = self.activity.state(crate::activity::PanelSlot::Sidebar);
+                        st.pinned
+                            .iter()
+                            .filter_map(|id| {
+                                // `lookup` is builtin-only: a pinned
+                                // contributed tool fell out of the bar
+                                // (review round 13). The original reads the
+                                // shared registry (`ActivityBar.tsx:77`).
+                                crate::activity::lookup_any(id).map(|(_, icon)| ActivityEntry {
+                                    id: crate::activity::static_id(id),
+                                    icon: crate::activity::intern(&icon),
                                 })
-                                .collect::<Vec<_>>()
-                        },
-                        &self.tx,
-                        // В Customize активен ТОЛЬКО gear — плитки тулов
-                        // не подсвечиваются (оригинал)
-                        if self.cz.customize_open {
-                            None
-                        } else {
-                            Some(self.sidebar_activity)
-                        },
-                        self.cz.customize_open,
-                        self.tool_drag_over_index(crate::activity::PanelSlot::Sidebar),
-                        self.drop_blocked(crate::activity::PanelSlot::Sidebar),
-                        self.tool_dragging_in(crate::activity::PanelSlot::Sidebar),
-                        p,
-                        move |id| {
-                            let _ = tx.try_send(ShellEvent::ActivityClicked(id));
-                        },
-                        move || {
-                            let _ = tx_gear.try_send(ShellEvent::Cz(CzEvent::ToggleCustomize));
-                        },
-                        {
-                            let tx = self.tx.clone();
-                            move |x, y| {
-                                let _ = tx.try_send(ShellEvent::OpenToolPicker(
-                                    crate::activity::PanelSlot::Sidebar,
-                                    x,
-                                    y,
-                                    false,
-                                ));
-                            }
-                        },
-                    )
-                })
+                            })
+                            .collect::<Vec<_>>()
+                    },
+                    &self.tx,
+                    // In Customize ONLY the gear is active; tool tiles
+                    // are not highlighted (as in the original)
+                    if self.cz.customize_open {
+                        None
+                    } else {
+                        Some(self.sidebar_activity)
+                    },
+                    self.cz.customize_open,
+                    self.tool_drag_over_index(crate::activity::PanelSlot::Sidebar),
+                    self.drop_blocked(crate::activity::PanelSlot::Sidebar),
+                    self.tool_dragging_in(crate::activity::PanelSlot::Sidebar),
+                    p,
+                    move |id| {
+                        let _ = tx.try_send(ShellEvent::ActivityClicked(id));
+                    },
+                    move || {
+                        let _ = tx_gear.try_send(ShellEvent::Cz(CzEvent::ToggleCustomize));
+                    },
+                    {
+                        let tx = self.tx.clone();
+                        move |x, y| {
+                            let _ = tx.try_send(ShellEvent::OpenToolPicker(
+                                crate::activity::PanelSlot::Sidebar,
+                                x,
+                                y,
+                                false,
+                            ));
+                        }
+                    },
+                )
             })
             // `AppLayout.tsx:31`: `sidebarShown = sidebarVisible ||
-            // inCustomize` — в Customize сайдбар с навигацией остаётся,
-            // даже когда в рабочей области он скрыт; гаснет только
-            // полоса тулов выше (её условие — чистый `sidebar_visible`).
-            .when(self.sidebar_visible || self.cz.customize_open, |body| {
-                body.child(
-                    div()
-                        .relative()
-                        // `gap_wrap` даёт px(4) с двух сторон, а у
-                        // оригинала зазор берётся с `.body { gap }` —
-                        // иначе тело сайдбара уже на 8px (замер ц.8)
-                        .w(px(sidebar_w + 8.0))
-                        // `.sidebar { flex-shrink: 1; min-width: 100 }`
-                        // (`Sidebar.module.css:10`, `Sidebar.tsx:55`):
-                        // при нехватке ширины сайдбар ужимается, а не
-                        // выталкивает соседей (ревью ц.13)
-                        .flex_shrink_1()
-                        .min_w(px(m::PANEL_MIN_SIZE))
-                        .h_full()
-                        .child(probe_area("sidebar"))
-                        .children(self.card_drop_hint_top(crate::activity::PanelSlot::Sidebar, p))
-                        .child(gap_wrap(if self.cz.customize_open {
-                            // Customize: ПЛОСКИЙ сайдбар без карточки/
-                            // бордера (как оригинал; glint-карта убрана)
-                            crate::ui::customize::customize_nav(
-                                self.cz.customize_panel,
-                                &self.cz.customize_pages,
-                                self.cz.customize_contrib.as_deref(),
-                                &self.cz.customize_contrib_collapsed,
-                                &self.tx,
-                                p,
+            // inCustomize`: in Customize the sidebar with navigation stays
+            // even when it is hidden in the workspace; the flag hides
+            // only the sidebar body; the tool strip above stays (layout_flags).
+            .when(
+                self.layout.sidebar_visible || self.cz.customize_open,
+                |body| {
+                    body.child(
+                        div()
+                            .relative()
+                            // `gap_wrap` gives px(4) on both sides, while the
+                            // original takes the gap from `.body { gap }`;
+                            // otherwise the sidebar body is 8px narrower (measured round 8)
+                            .w(px(sidebar_w + 8.0))
+                            // `.sidebar { flex-shrink: 1; min-width: 100 }`
+                            // (`Sidebar.module.css:10`, `Sidebar.tsx:55`):
+                            // when width is short the sidebar shrinks instead of
+                            // pushing its neighbours out (review round 13)
+                            .flex_shrink_1()
+                            .min_w(px(m::PANEL_MIN_SIZE))
+                            .h_full()
+                            .child(probe_area("sidebar"))
+                            .children(
+                                self.card_drop_hint_top(crate::activity::PanelSlot::Sidebar, p),
                             )
-                        } else if self.sidebar_activity == "projects" {
-                            sessions_sidebar(
-                                self.sessions.as_ref(),
-                                &self.expanded_projects,
-                                self.renaming_session
-                                    .as_deref()
-                                    .zip(self.rename_input.as_ref()),
-                                self.hover_pill.as_deref(),
-                                &self.sessions_scroll,
-                                &self.tx,
-                                p,
-                            )
-                        } else {
-                            // Оригинал `Sidebar.tsx:81-85`: тело
-                            // сайдбара — `ActivityBody` активного тула
-                            // (дерево, расширения, проблемы, терминал,
-                            // contributed), иначе «No tool selected»
-                            self.tool_body(crate::activity::PanelSlot::Sidebar, p, cx)
-                                .unwrap_or_else(|| {
-                                    crate::ui::panel_placeholder::activity_placeholder(
-                                        "circle-large",
-                                        "No tool selected",
-                                        p,
-                                    )
-                                })
-                        })),
-                )
-                .child(v_handle(
-                    "sidebar-handle",
-                    p,
-                    self.handle_show("sidebar-handle", DragKind::Sidebar),
-                    self.drag.is_some(),
-                    cx.listener(move |this, e: &gpui::MouseDownEvent, window, cx| {
-                        let vw = f32::from(window.viewport_size().width);
-                        this.begin_drag(DragKind::Sidebar, f32::from(e.position.x), vw);
-                        cx.notify();
-                    }),
-                    cx.listener(move |this, hovered: &bool, _, cx| {
-                        if this.hover_handle("sidebar-handle", *hovered) {
+                            .child(gap_wrap(if self.cz.customize_open {
+                                // Customize: a FLAT sidebar without card/
+                                // border (as in the original; glint card removed)
+                                crate::ui::customize::customize_nav(
+                                    self.cz.customize_panel,
+                                    &self.cz.customize_pages,
+                                    self.cz.customize_contrib.as_deref(),
+                                    &self.cz.customize_contrib_collapsed,
+                                    &self.tx,
+                                    p,
+                                )
+                            } else if self.sidebar_activity == "projects" {
+                                sessions_sidebar(
+                                    self.sessions.as_ref(),
+                                    &self.expanded_projects,
+                                    self.renaming_session
+                                        .as_deref()
+                                        .zip(self.rename_input.as_ref()),
+                                    self.hover_pill.as_deref(),
+                                    &self.sessions_scroll,
+                                    &self.tx,
+                                    p,
+                                )
+                            } else {
+                                // Original `Sidebar.tsx:81-85`: the sidebar
+                                // body is the active tool's `ActivityBody`
+                                // (tree, extensions, problems, terminal,
+                                // contributed), otherwise "No tool selected"
+                                self.tool_body(crate::activity::PanelSlot::Sidebar, p, cx)
+                                    .unwrap_or_else(|| {
+                                        crate::ui::panel_placeholder::activity_placeholder(
+                                            "circle-large",
+                                            "No tool selected",
+                                            p,
+                                        )
+                                    })
+                            })),
+                    )
+                    .child(v_handle(
+                        "sidebar-handle",
+                        p,
+                        self.handle_show("sidebar-handle", DragKind::Sidebar),
+                        self.drag.is_some(),
+                        cx.listener(move |this, e: &gpui::MouseDownEvent, window, cx| {
+                            let vw = f32::from(window.viewport_size().width);
+                            this.begin_drag(DragKind::Sidebar, f32::from(e.position.x), vw);
                             cx.notify();
-                        }
-                    }),
-                ))
-            })
+                        }),
+                        cx.listener(move |this, hovered: &bool, _, cx| {
+                            if this.hover_handle("sidebar-handle", *hovered) {
+                                cx.notify();
+                            }
+                        }),
+                    ))
+                },
+            )
             .map(|body| self.with_customize_area(body, p, log_filter_focused, design_input_focused))
             .when(!self.cz.customize_open, {
-                // Панели чтят layout-тумблеры (Layout panels поповер);
-                // welcome живёт внутри main-карты (chat без сессии)
+                // Panels follow the layout toggles (Layout panels popover);
+                // welcome lives inside the main card (chat without a session)
                 let (mv, fv, rv) = (
                     self.layout.main_visible,
                     self.layout.file_panel_visible && !no_sessions,
                     self.layout.right_panel_visible && !no_sessions,
                 );
+                // A hidden right panel keeps its rails at the outer edge.
+                let hidden_right_rails =
+                    (crate::state::layout_flags::right_rails(&self.layout, no_sessions)
+                        == crate::state::layout_flags::RightRails::StackAlone)
+                        .then(|| self.right_rail_stack(p));
                 move |body| {
                     body.when(mv, |b| b.child(main_wrap))
                         .when(fv, |b| b.child(main_file_handle).child(file_wrap))
                         // `{!fill && <div className={resizeHandle}…>}`
-                        // (`RightPanel.tsx:113`): в fill-режиме тянуть
-                        // нечего, ручка не рендерится (ревью ц.26)
+                        // (`RightPanel.tsx:113`): in fill mode there is nothing
+                        // to drag, so the handle is not rendered (review round 26)
                         .when(rv, |b| {
                             b.when(!right_fills, |b| b.child(file_right_handle))
                                 .child(right_wrap)
                         })
+                        .children(hidden_right_rails)
                 }
             })
             .into_any_element()

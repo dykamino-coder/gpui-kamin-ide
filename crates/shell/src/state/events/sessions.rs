@@ -90,7 +90,6 @@ impl RootView {
                                 session_layout,
                                 Some(self.layout.clone()),
                             );
-                            self.sidebar_visible = self.layout.sidebar_visible;
                             sync_boot_layout = snap.active_session_id.is_some();
                             cx.notify();
                         }
@@ -141,8 +140,7 @@ impl RootView {
                 // срабатывает — активная сессия живёт глобальным layout.json
                 // («как оставил»), поэтому её снапшот не может его откатить.
                 if let Some(prev_id) = prev.filter(|p| *p != id) {
-                    if let Ok(mut snap_v) = serde_json::to_value(&self.layout) {
-                        snap_v["sidebarVisible"] = serde_json::Value::Bool(self.sidebar_visible);
+                    if let Ok(snap_v) = serde_json::to_value(&self.layout) {
                         std::thread::spawn(move || {
                             if let Some(c) = host_link::client() {
                                 let _ = c.request(
@@ -161,7 +159,6 @@ impl RootView {
                         .and_then(|s| s.sessions.iter().find(|x| x.id == id))
                         .and_then(|s| s.layout.clone())
                     {
-                        self.sidebar_visible = snap.sidebar_visible;
                         self.layout = snap;
                     } else {
                         // НОВАЯ сессия (снапшота нет): default-пресет, иначе
@@ -172,14 +169,12 @@ impl RootView {
                             .and_then(|p| serde_json::from_value(p.snapshot).ok())
                             .unwrap_or_default();
                         self.layout = fresh;
-                        self.sidebar_visible = self.layout.sidebar_visible;
                     }
                     // Зеркалим ПОЛНЫЙ снапшот в layout.json: частичные патчи
                     // (ширины end_drag, одиночные флаги) поверх лейаута другой
                     // сессии собирали на диске химеру, и перезагрузка
                     // восстанавливала «случайный момент» (дыры №1/№2 аудита).
-                    if let Ok(mut v) = serde_json::to_value(&self.layout) {
-                        v["sidebarVisible"] = serde_json::Value::Bool(self.sidebar_visible);
+                    if let Ok(v) = serde_json::to_value(&self.layout) {
                         crate::layout_store::save_patch(v);
                     }
                 }

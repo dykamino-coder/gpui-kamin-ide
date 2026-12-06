@@ -376,6 +376,26 @@ describe('submission transcript identity', () => {
     ).toBe(false)
   })
 
+  it('clears localQueue when a fallback slash command settles as read, uncertain, or committed', () => {
+    for (const outcome of [
+      { state: 'read' as const },
+      { state: 'uncertain' as const, warning: 'unconfirmed' },
+      { state: 'fallback' as const, committed: true },
+    ]) {
+      const id = optimisticSubmission('tab', '/compact')
+      receiveSubmission('tab', {
+        id,
+        text: '/compact',
+        state: 'fallback',
+        cancelable: false,
+        fallbackQueue: { afterOrd: 0, enqueuedAt: Date.now() },
+      })
+      expect(localQueue.value.get('tab')?.map((item) => item.id)).toEqual([id])
+      receiveSubmission('tab', { id, text: '/compact', ...outcome })
+      expect(localQueue.value.has('tab')).toBe(false)
+    }
+  })
+
   it('replays a fallback identity once and never resurrects it after JSONL acceptance', () => {
     const receipt = {
       id: 'fallback',

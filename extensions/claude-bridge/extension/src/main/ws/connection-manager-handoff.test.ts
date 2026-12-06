@@ -125,6 +125,38 @@ it('waits for the server handoff outcome before reconnecting even when hooks tak
   expect(connect).toHaveBeenCalledOnce()
 })
 
+it('reconnect() hands off queued submissions on an open socket and re-delivers them in order', () => {
+  const f = fixture()
+  f.manager.submitText('first queued', 'q1')
+  f.manager.submitText('second queued', 'q2')
+  f.receipt('q1', 'queued')
+  f.receipt('q2', 'queued')
+
+  const connect = vi.spyOn(f.manager, 'connect').mockImplementation(() => {})
+  f.manager.reconnect()
+  expect(f.frames.at(-1)).toEqual({ type: 'session:end', handoff: true })
+  expect(connect).not.toHaveBeenCalled()
+
+  f.internal.dispatchMessage({ type: 'session:handoff', sessionId: 'old', transferable: ['q1', 'q2'] })
+  expect(connect).toHaveBeenCalledOnce()
+
+  f.internal.ws = f.socket
+  f.frames.length = 0
+  f.internal.dispatchMessage({ type: 'session:created', sessionId: 'new' })
+  expect(f.frames).toEqual([
+    { type: 'session:submitText', data: 'first queued', submissionId: 'q1' },
+    { type: 'session:submitText', data: 'second queued', submissionId: 'q2' },
+  ])
+})
+
+it('reconnect() connects directly when the socket is already closed', () => {
+  const f = fixture()
+  f.internal.ws = null
+  const connect = vi.spyOn(f.manager, 'connect').mockImplementation(() => {})
+  f.manager.reconnect()
+  expect(connect).toHaveBeenCalledOnce()
+})
+
 it('keeps configuration refusal visible on the open transport without an establish or reconnect loop', async () => {
   const f = fixture()
   const connect = vi.spyOn(f.manager, 'connect').mockImplementation(() => {})
@@ -135,4 +167,16 @@ it('keeps configuration refusal visible on the open transport without an establi
   expect(f.socket.close).not.toHaveBeenCalled()
   expect(connect).not.toHaveBeenCalled()
   expect(f.manager.getState()).toMatchObject({ status: 'error', error: 'Unsupported HTTP hook' })
+})
+
+it('retries by itself when the refusal is its own failed snapshot upload, and keeps backing off', async () => {
+  const f = fixture()
+  const connect = vi.spyOn(f.manager, 'connect').mockImplementation(() => {})
+  f.internal.hookSyncFailed = true
+  f.internal.dispatchMessage({ type: 'session:error', fatal: false, configurationRejected: true, error: 'Configuration snapshot synchronization failed; retry synchronization' })
+  expect(f.manager.getState()).toMatchObject({ status: 'connecting', retryAttempt: 1 })
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(connect).toHaveBeenCalledOnce()
+  f.internal.dispatchMessage({ type: 'session:error', fatal: false, configurationRejected: true, error: 'Configuration snapshot synchronization failed; retry synchronization' })
+  expect(f.manager.getState()).toMatchObject({ status: 'connecting', retryAttempt: 2 })
 })

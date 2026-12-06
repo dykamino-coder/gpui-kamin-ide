@@ -100,38 +100,19 @@ impl RootView {
                 }
             }
             ShellEvent::ToggleLayoutFlag(key) => {
-                let l = &mut self.layout;
-                let (field, value): (&str, bool) = match key {
-                    "main" => {
-                        l.main_visible = !l.main_visible;
-                        ("mainVisible", l.main_visible)
-                    }
-                    "mainBottom" => {
-                        l.main_bottom_visible = !l.main_bottom_visible;
-                        ("mainBottomVisible", l.main_bottom_visible)
-                    }
-                    "file" => {
-                        l.file_panel_visible = !l.file_panel_visible;
-                        ("filePanelVisible", l.file_panel_visible)
-                    }
-                    "fileBottom" => {
-                        l.file_panel_bottom_visible = !l.file_panel_bottom_visible;
-                        ("filePanelBottomVisible", l.file_panel_bottom_visible)
-                    }
-                    "right" => {
-                        l.right_panel_visible = !l.right_panel_visible;
-                        ("rightPanelVisible", l.right_panel_visible)
-                    }
-                    "rightBottom" => {
-                        l.right_panel_bottom_visible = !l.right_panel_bottom_visible;
-                        ("rightPanelBottomVisible", l.right_panel_bottom_visible)
-                    }
-                    _ => return,
+                let Some((flag, _)) = crate::state::layout_flags::flag_mut(&mut self.layout, key)
+                else {
+                    return;
                 };
-                crate::layout_store::save_patch(serde_json::json!({ field: value }));
-                // Снапшот активной сессии обновляется на КАЖДОЕ изменение
-                // лейаута (см. persist_active_session_layout)
-                self.persist_active_session_layout();
+                let value = !*flag;
+                // Same owner as rail clicks and the Tools picker; the active
+                // session's snapshot follows every layout change.
+                self.apply_layout_flags(&[key], value);
+            }
+            ShellEvent::HideSlotPanel(slot) => {
+                if let Some(key) = crate::state::layout_flags::hide_flag(slot) {
+                    self.apply_layout_flags(&[key], false);
+                }
             }
             ShellEvent::ApplyLayoutPreset(name) => {
                 let presets = crate::layout_store::load_presets();
@@ -144,7 +125,6 @@ impl RootView {
                         serde_json::from_value::<kamin_model::LayoutSnapshot>(pr.snapshot.clone())
                     {
                         self.layout = snap;
-                        self.sidebar_visible = self.layout.sidebar_visible;
                     }
                 }
             }

@@ -7,7 +7,6 @@ use kamin_model::LayoutSnapshot;
 pub(super) fn reveal(
     activity: &mut ActivityModel,
     layout: &mut LayoutSnapshot,
-    sidebar: &mut bool,
     container: &str,
     location: Option<&str>,
 ) -> bool {
@@ -35,29 +34,12 @@ pub(super) fn reveal(
     }
     activity.pin(target, container);
 
-    let mut opened = false;
-    let mut show = |flag: &mut bool| {
-        opened |= !*flag;
-        *flag = true;
-    };
-    match target {
-        Sidebar => show(sidebar),
-        Main => show(&mut layout.main_visible),
-        MainBottom => {
-            show(&mut layout.main_visible);
-            show(&mut layout.main_bottom_visible);
-        }
-        CentralBottom => {
-            show(&mut layout.file_panel_visible);
-            show(&mut layout.file_panel_bottom_visible);
-        }
-        RightTop => show(&mut layout.right_panel_visible),
-        RightBottom => {
-            show(&mut layout.right_panel_visible);
-            show(&mut layout.right_panel_bottom_visible);
-        }
-    }
-    opened
+    crate::state::layout_flags::set_flags(
+        layout,
+        crate::state::layout_flags::slot_flags(target),
+        true,
+    )
+    .is_some()
 }
 
 #[cfg(test)]
@@ -73,13 +55,12 @@ mod tests {
         let mut layout = LayoutSnapshot {
             right_panel_visible: false,
             right_panel_bottom_visible: false,
+            sidebar_visible: false,
             ..Default::default()
         };
-        let mut sidebar = false;
         assert!(reveal(
             &mut activity,
             &mut layout,
-            &mut sidebar,
             CONSOLE,
             Some("auxiliarybar")
         ));
@@ -88,11 +69,10 @@ mod tests {
             Some(CONSOLE)
         );
         assert!(layout.right_panel_visible);
-        assert!(!layout.right_panel_bottom_visible && !sidebar);
+        assert!(!layout.right_panel_bottom_visible && !layout.sidebar_visible);
         assert!(!reveal(
             &mut activity,
             &mut layout,
-            &mut sidebar,
             CONSOLE,
             Some("auxiliarybar")
         ));
@@ -116,20 +96,14 @@ mod tests {
         activity.set_active(RightTop, "tree");
         let mut layout = LayoutSnapshot {
             right_panel_visible: false,
+            sidebar_visible: false,
             ..Default::default()
         };
-        let mut sidebar = false;
-        assert!(reveal(
-            &mut activity,
-            &mut layout,
-            &mut sidebar,
-            CONSOLE,
-            Some("panel")
-        ));
+        assert!(reveal(&mut activity, &mut layout, CONSOLE, Some("panel")));
         assert_eq!(activity.slot_of(CONSOLE), Some(RightTop));
         assert_eq!(activity.state(RightTop).active.as_deref(), Some(CONSOLE));
         assert!(layout.right_panel_visible);
-        assert!(!sidebar);
+        assert!(!layout.sidebar_visible);
     }
 
     #[test]
@@ -146,13 +120,12 @@ mod tests {
                 file_panel_bottom_visible: false,
                 right_panel_visible: false,
                 right_panel_bottom_visible: false,
+                sidebar_visible: false,
                 ..Default::default()
             };
-            let mut sidebar = false;
             assert!(reveal(
                 &mut activity,
                 &mut layout,
-                &mut sidebar,
                 CONSOLE,
                 Some("auxiliarybar")
             ));
@@ -172,7 +145,7 @@ mod tests {
                 ),
                 (target == RightBottom, target == RightBottom)
             );
-            assert!(!sidebar);
+            assert!(!layout.sidebar_visible);
         }
     }
 }

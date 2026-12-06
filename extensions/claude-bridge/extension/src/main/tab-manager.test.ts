@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 vi.mock('./ws/connection-manager', () => ({ ConnectionManager: class {
   status = 'disconnected'
   connect = vi.fn(() => { this.status = 'connecting' })
+  reconnect = vi.fn(() => { this.connect() })
   disconnect = vi.fn()
   disconnectForRebind = vi.fn()
   dispose = vi.fn()

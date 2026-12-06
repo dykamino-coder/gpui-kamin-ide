@@ -149,13 +149,13 @@ describe('two-level model selector built from the engine registry', () => {
 
   it('has one row per registered engine and a main-agent row, in registry order', () => {
     tab('claude', 'claude-opus-5-5')
-    expect(rows(render()).map(r => r.name)).toEqual([...KNOWN_ENGINES.map(info => info.name), 'Main agent for new chats'])
+    expect(rows(render()).map(r => r.name)).toEqual([...KNOWN_ENGINES.map(info => info.name), 'Effort level', 'Main agent for new chats'])
   })
 
   it('follows the registry the server sends, names and order included', () => {
     receiveAgentPreferences({ engines: [{ ...KNOWN_ENGINES[1]!, name: 'GPT' }, KNOWN_ENGINES[0]!] })
     tab('claude', 'claude-opus-5-5')
-    expect(rows(render()).map(r => r.name)).toEqual(['GPT', 'Claude', 'Main agent for new chats'])
+    expect(rows(render()).map(r => r.name)).toEqual(['GPT', 'Claude', 'Effort level', 'Main agent for new chats'])
   })
 
   it('shows the chat model on its engine row and opens one submenu at a time', () => {
@@ -308,7 +308,7 @@ describe('model selector follows which engines the server is signed in to', () =
 
   it('offers only the engines the server reports', () => {
     signedIn(true, true)
-    expect(rows(render()).map(r => r.name)).toEqual(['Claude', 'ChatGPT', 'Main agent for new chats'])
+    expect(rows(render()).map(r => r.name)).toEqual(['Claude', 'ChatGPT', 'Effort level', 'Main agent for new chats'])
   })
 
   it('both signed in: every model and both main agents can be chosen', () => {
