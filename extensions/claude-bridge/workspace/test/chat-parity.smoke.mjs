@@ -116,7 +116,8 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
     assert.equal(metrics.assistant.background, 'rgba(0, 0, 0, 0)')
     assert.equal(metrics.composer.background, 'rgba(0, 0, 0, 0)')
     assert.equal(metrics.panel, 'rgb(49, 50, 64)')
-    assert.equal(metrics.gutter, 14)
+    // --chat-pad-x (space-4) from the shared type and spacing scale.
+    assert.equal(metrics.gutter, 16)
     measurements.push({ name, metrics })
     // Expansion must still expose each original call and result.
     await page.locator('.tool-group-header').click()
