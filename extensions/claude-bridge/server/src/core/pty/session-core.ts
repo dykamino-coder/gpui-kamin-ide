@@ -77,6 +77,8 @@ import {
   resendUndeliveredMcpCalls,
 } from './session-mcp-call'
 import { SessionAdmission } from './session-admission'
+import { isDisposableUnattached } from './session-disposable'
+import { RestartFailedError } from './session-restart-error'
 import { closeToolNotificationStream } from './mcp-tool-notify'
 import { sessionCliControl } from './session-cli-control'
 import type { CarriedSubmission } from './cli-submissions'
@@ -128,12 +130,13 @@ const admission = new SessionAdmission(
   reclaimUnattachedSessions,
 )
 
-/** Ends the token's detached sessions that never received an input (see
- *  SessionAdmission); destroySession leaves `running` synchronously. */
+/** Ends the token's detached sessions that carry no conversation (see
+ *  SessionAdmission, isDisposableUnattached); destroySession leaves
+ *  `running` synchronously. */
 function reclaimUnattachedSessions(tokenId: string): number {
   let reclaimed = 0
   for (const s of [...sessions.values()]) {
-    if (s.tokenId !== tokenId || s.state !== 'running' || !s.detachGraceTimer || s.inputCount) continue
+    if (s.tokenId !== tokenId || s.state !== 'running' || !s.detachGraceTimer || !isDisposableUnattached(s)) continue
     destroySession(s.id, 'unattached_reclaim')
     reclaimed++
   }
@@ -815,19 +818,36 @@ export async function restartWithSettings(
   session.isRestarting = true
   destroySession(sessionId, settings.model !== session.model ? 'model_restart' : 'effort_restart')
   await sessionClosing(session).done
-  return createSession(ws, userName, tokenId, {
-    ...engineSwitchLaunchContext(session.launchConfig),
-    engine: session.engine,
-    cwd: session.cwd,
-    cols: 120,
-    rows: 40,
-    model: settings.model || undefined,
-    effort: settings.effort || undefined,
-    protocolVersion: session.streamProtocol ?? 0,
-    host: session.host,
-    bearerHash: session.bearerHash,
-    carryRegistrations: carried,
-  })
+  const start = (chosen: RestartSettings) =>
+    createSession(ws, userName, tokenId, {
+      ...engineSwitchLaunchContext(session.launchConfig),
+      engine: session.engine,
+      cwd: session.cwd,
+      cols: 120,
+      rows: 40,
+      model: chosen.model || undefined,
+      effort: chosen.effort || undefined,
+      protocolVersion: session.streamProtocol ?? 0,
+      host: session.host,
+      bearerHash: session.bearerHash,
+      carryRegistrations: carried,
+    })
+  return startOrRestore(start, settings, { model: session.model ?? null, effort: session.effort ?? null })
+}
+
+async function startOrRestore(
+  start: (settings: RestartSettings) => Promise<PtySession>,
+  settings: RestartSettings,
+  previous: RestartSettings,
+  undo: () => void = () => {},
+): Promise<PtySession> {
+  try {
+    return await start(settings)
+  } catch (error) {
+    undo()
+    const restored = await start(previous).catch(() => null)
+    throw new RestartFailedError(error instanceof Error ? error.message : String(error), restored)
+  }
 }
 
 /** Restart a session with a new effort level, resuming its conversation. */
@@ -926,23 +946,38 @@ async function restartResumed(
   }
 
   // Create new session with resume + settings, reusing settingsDir so CLI finds JSONL
-  return createSession(ws, userName, tokenId, {
-    ...session.launchConfig,
-    engine: session.engine,
-    cwd,
-    cols: 120,
-    rows: 40,
-    resumeConversationId: conversationId,
-    model: model || undefined,
-    effort: effort || undefined,
-    reuseSettingsDir: oldSettingsDir,
-    // A conversation's segment restarts as itself (resolved from the manifest).
-    ...(session.conversation ? { conversation: session.conversation } : {}),
-    bearerHash: session.bearerHash,
-    host: session.host,
-    // The client registered its MCP tools once, at create; a respawn keeps them.
-    carryRegistrations: session,
-  })
+  const start = (chosen: RestartSettings) =>
+    createSession(ws, userName, tokenId, {
+      ...session.launchConfig,
+      engine: session.engine,
+      cwd,
+      cols: 120,
+      rows: 40,
+      resumeConversationId: conversationId,
+      model: chosen.model || undefined,
+      effort: chosen.effort || undefined,
+      reuseSettingsDir: oldSettingsDir,
+      // A conversation's segment restarts as itself (resolved from the manifest).
+      ...(session.conversation ? { conversation: session.conversation } : {}),
+      bearerHash: session.bearerHash,
+      host: session.host,
+      // The client registered its MCP tools once, at create; a respawn keeps them.
+      carryRegistrations: session,
+    })
+  const previous = {
+    model: session.model ?? session.launchConfig?.model ?? null,
+    effort: session.effort ?? session.launchConfig?.effort ?? null,
+  }
+  // The choice was recorded for later respawns; a failed start takes it back.
+  const undo = () => {
+    if (effort && effort !== previous.effort && previous.effort) rememberEffortSelection(conversationId, previous.effort)
+    if (modelChanged && previous.model) rememberModelSelection(conversationId, previous.model)
+    if (manifest && previous.model) {
+      activeSegment(manifest).model = previous.model
+      saveManifest(manifest)
+    }
+  }
+  return startOrRestore(start, settings, previous, undo)
 }
 
 export interface EngineSwitchResult {

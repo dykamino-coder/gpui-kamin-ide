@@ -104,6 +104,8 @@ export const SWITCH_RETURNED_WARNING =
   'Check the chat; your text is back in the input.'
 import { eventBus } from '../events/bus'
 import { sendSessionError, sendConfigurationError, sendActionError } from './session-error'
+import { isDisposableUnattached } from './session-disposable'
+import { RestartFailedError } from './session-restart-error'
 import { sessionClosing } from '../hooks/session-end'
 import { EngineConfigurationError, type SettingsOutcome } from './engine-driver'
 import { deferSettings } from './deferred-settings'
@@ -231,6 +233,8 @@ const URGENT_WAKE = new Set([
 
 // Preparation can read attachments through the source's workspace executor.
 // Its outcomes must settle before the switch can commit; only new commands wait.
+/** Messages that begin or end a session binding themselves. */
+const STARTS = new Set(['session:create', 'session:resume', 'session:end'])
 const SWITCH_COMPLETIONS = new Set([
   'session:end',
   'mcp:executor-ready',
@@ -306,6 +310,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
     // (a prompt typed right after the pick) wait for the new one instead of
     // failing with 'Not authenticated' and dropping the socket.
     let engineSwitch: Promise<unknown> | null = null
+    // Why the chat has no session after a restart that could start neither the
+    // new nor the previous settings: messages that waited for it are refused
+    // with this text, not with a fatal 'Not authenticated'.
+    let restartLost: string | null = null
     type Startup = { reason?: 'disconnected' | 'ended' | 'replaced'; destroyReason?: DestroyReason }
     let startup: Startup | undefined
     const beginStartup = (reason: DestroyReason): Startup => {
@@ -346,11 +354,11 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       if (operation.reason === 'ended' || operation.reason === 'replaced')
         destroySession(session.id, operation.destroyReason)
       // A session that finished starting after its socket left was never
-      // delivered to any client. Without a single input it holds no work a
-      // reattach could keep, and a client that never sent one starts a new
-      // chat instead of resuming: the grace window only kept a live engine
-      // nobody would attach, counted against the token's session limit.
-      else if (!session.inputCount) destroySession(session.id, 'startup_unclaimed')
+      // delivered to any client. One that carries no conversation (a new
+      // chat nobody wrote into) cannot be resumed by any client: the grace
+      // window only kept a live engine nobody would attach, counted against
+      // the token's session limit. A resumed or continued one keeps it.
+      else if (isDisposableUnattached(session)) destroySession(session.id, 'startup_unclaimed')
       else detachSession(session.id)
     }
     const sendError: typeof sendSessionError = (socket, error, code, reason, retry) => {
@@ -706,6 +714,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       if (engineSwitch && !SWITCH_COMPLETIONS.has(msg.type)) {
         await engineSwitch.catch(() => {})
         if (socketGone || ws.readyState !== WS.OPEN) return
+        if (restartLost && !authenticatedSessionId && !STARTS.has(msg.type)) {
+          sendActionError(ws, restartLost)
+          return
+        }
       }
       if (asleep) {
         const sleeping = asleep
@@ -836,6 +848,11 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               if (!ownsStartup(operation)) return
               if (err instanceof EngineConfigurationError) {
                 sendConfigurationError(ws, err.message)
+                return
+              }
+              // A disabled engine refuses every next create the same way.
+              if (err instanceof EngineDisabledError) {
+                sendError(ws, err.message, undefined, undefined, false)
                 return
               }
               const errMsg = err instanceof Error ? err.message : String(err)
@@ -1409,9 +1426,19 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             // after the model, a prompt) wait for it instead of failing fatally
             // with 'Not authenticated', which closed the socket and left the
             // restarted CLI behind with nobody attached.
+            // A deferred restart can begin while another gate (an engine switch,
+            // a wake) is open: messages wait for both, and each clears only
+            // its own gate.
             let restarted!: () => void
             const restart = new Promise<void>((resolve) => (restarted = resolve))
-            engineSwitch = restart
+            const previousGate = engineSwitch
+            let previousOpen = !!previousGate
+            void previousGate?.then(
+              () => (previousOpen = false),
+              () => (previousOpen = false),
+            )
+            const gate = previousGate ? Promise.all([previousGate.catch(() => {}), restart]) : restart
+            engineSwitch = gate
             try {
               const oldSessionId = sessionId
               // Preserve the negotiated stream protocol across the PTY restart —
@@ -1420,13 +1447,64 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               // Remove old session from WS map
               sessionWsMap.delete(oldSessionId)
               authenticatedSessionId = null
-              const newSession = await restartWithSettings(
-                oldSessionId,
-                { model: outcome.model, effort: outcome.effort },
-                ws,
-                authenticatedUser!,
-                session.tokenId,
-              )
+              const bindRestarted = (newSession: PtySession) => {
+                newSession.streamProtocol = preservedProto
+                authenticatedSessionId = newSession.id
+                sessionWsMap.set(newSession.id, ws)
+                authenticatedTokenId = session.tokenId
+                if (!tokenWsMap.has(session.tokenId)) tokenWsMap.set(session.tokenId, new Set())
+                tokenWsMap.get(session.tokenId)!.add(ws)
+                ws.send(
+                  JSON.stringify({
+                    type: 'session:restarted',
+                    sessionId: newSession.id,
+                    mcpTaskOwner: newSession.mcpEndpoint?.id,
+                    effort: newSession.effort,
+                    model: newSession.model,
+                  }),
+                )
+                publishClaudePermissions(newSession)
+              }
+              let newSession: PtySession
+              try {
+                newSession = await restartWithSettings(
+                  oldSessionId,
+                  { model: outcome.model, effort: outcome.effort },
+                  ws,
+                  authenticatedUser!,
+                  session.tokenId,
+                )
+              } catch (err) {
+                const restored = err instanceof RestartFailedError ? err.restored : null
+                if (!ownsStartup(operation)) {
+                  if (restored) releaseLateSession(restored, operation)
+                  return
+                }
+                const errMsg = err instanceof Error ? err.message : String(err)
+                errorLog(`Failed to change ${reason}`, { error: errMsg })
+                if (restored) {
+                  // Like a failed engine switch: the chat stays on what it had.
+                  bindRestarted(restored)
+                  sendActionError(ws, `Failed to change ${reason}: ${errMsg}. The chat continues with the previous ${reason}.`)
+                } else if (err instanceof RestartFailedError) {
+                  // Neither start ran: no session is left. Messages queued
+                  // behind the restart are refused without closing the socket,
+                  // and the session's end makes the client start it again.
+                  restartLost =
+                    `Failed to change ${reason}: ${errMsg}. The chat stopped and starts again when it reconnects; ` +
+                    'send the message again then.'
+                  sendActionError(ws, restartLost)
+                  ws.send(JSON.stringify({ type: 'session:exit', code: 1, sessionId: oldSessionId }))
+                } else {
+                  // Refused before the old CLI was stopped: it is still the chat's.
+                  if (getSession(oldSessionId)) {
+                    authenticatedSessionId = oldSessionId
+                    sessionWsMap.set(oldSessionId, ws)
+                  }
+                  sendActionError(ws, `Failed to change ${reason}: ${errMsg}`)
+                }
+                return
+              }
               if (!ownsStartup(operation)) {
                 releaseLateSession(newSession, operation)
                 return
@@ -1465,7 +1543,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               sendActionError(ws, `Failed to change ${reason}: ${errMsg}`)
             } finally {
               if (startup === operation) startup = undefined
-              if (engineSwitch === restart) engineSwitch = null
+              if (engineSwitch === gate) engineSwitch = previousOpen ? previousGate : null
               restarted()
             }
           }
@@ -1516,7 +1594,8 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           // waits for the joining engine instead of reaching the leaving one,
           // and a second switch waits, then finds the chat already moved.
           let switched!: () => void
-          engineSwitch = new Promise<void>((resolve) => (switched = resolve))
+          const switchGate = new Promise<void>((resolve) => (switched = resolve))
+          engineSwitch = switchGate
           const oldSessionId = authenticatedSessionId
           let operation: ReturnType<typeof beginStartup> | undefined
           try {
@@ -1596,7 +1675,8 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             refuse(`Failed to switch engine: ${errMsg}`)
           } finally {
             if (operation && startup === operation) startup = undefined
-            engineSwitch = null
+            // Only this switch's own gate: a restart that began meanwhile keeps its.
+            if (engineSwitch === switchGate) engineSwitch = null
             switched()
           }
           break

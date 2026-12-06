@@ -243,17 +243,43 @@ describe('INC-2026-0012 actual core admission', () => {
     core = await import('./session-core')
     const filled = []
     for (let i = 0; i < 10; i++) filled.push(await core.createSession(socket, 'tester', 'token'))
-    // One of them holds a conversation somebody typed into: it keeps its grace.
+    // Somebody typed into the first; the second continues a conversation the
+    // client holds (resumed, no input in this process yet): both keep grace.
     filled[0]!.inputCount = 1
+    filled[1]!.state = 'exiting'
+    const resumed = await core.createSession(socket, 'tester', 'token', { resumeConversationId: 'conversation' })
+    filled[1] = resumed
     for (const session of filled) core.detachSession(session.id)
     const next = await core.createSession(socket, 'tester', 'token')
     expect(next.state).toBe('running')
     expect(filled[0]!.state).toBe('running')
+    expect(resumed.state).toBe('running')
     // Destroyed: exiting, or already exited by the synthetic PTY.
-    expect(filled.slice(1).every((session) => session.state !== 'running')).toBe(true)
+    expect(filled.slice(2).every((session) => session.state !== 'running')).toBe(true)
     // An attached session, even one without input, is somebody's open chat.
-    for (let i = 0; i < 8; i++) await core.createSession(socket, 'tester', 'token')
+    for (let i = 0; i < 7; i++) await core.createSession(socket, 'tester', 'token')
     await expect(core.createSession(socket, 'tester', 'token')).rejects.toThrow('Max sessions')
+  })
+  it.each([
+    ['restores the previous settings', 1],
+    ['reports no session', 2],
+  ] as const)('a restart whose new start fails %s instead of losing the chat', async (_, failures) => {
+    const { RestartFailedError } = await import('./session-restart-error')
+    const first = await core.createSession(socket, 'tester', 'token', { model: 'old-model' })
+    first.cliConversationId = 'conversation'
+    for (let i = 0; i < failures; i++)
+      h.spawn.mockImplementationOnce(() => {
+        throw new Error('synthetic start failure')
+      })
+    const failed = await core.restartWithModel(first.id, 'new-model', socket, 'tester', 'token').catch((e) => e)
+    expect(failed).toBeInstanceOf(RestartFailedError)
+    expect(failed.message).toContain('synthetic start failure')
+    expect(core.sessions.has(first.id)).toBe(false)
+    if (failures === 1) {
+      expect(failed.restored?.state).toBe('running')
+      expect(core.sessions.get(failed.restored.id)).toBe(failed.restored)
+      expect(failed.restored.launchConfig?.model).toBe('old-model')
+    } else expect(failed.restored).toBeNull()
   })
   it('tears down registration after watcher failure and returns capacity', async () => {
     vi.useFakeTimers()
