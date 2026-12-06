@@ -416,6 +416,25 @@ export class AntigravityTranscript {
     this.saveCursor()
   }
 
+  /** Record an explicit user /rename title in the projected transcript. */
+  customTitle(title: string): void {
+    if (!title) return
+    this.drain()
+    const entry = {
+      type: 'custom-title',
+      uuid: createHash('sha256').update(`${this.nativeId}:custom-title:${this.cursor.output}:${title}`).digest('hex'),
+      parentUuid: this.cursor.parent,
+      sessionId: this.nativeId,
+      engine: 'antigravity',
+      customTitle: title,
+      timestamp: new Date().toISOString(),
+    }
+    const encoded = `${JSON.stringify(entry)}\n`
+    fs.appendFileSync(this.output, encoded)
+    this.cursor.output += Buffer.byteLength(encoded)
+    this.saveCursor()
+  }
+
   /** Preserve native observations; all consumers fold the same conversation
    * maximum. A transient lower reading cannot reset a conversation's total. */
   cost(totalUsd: number, estimated: boolean): void {

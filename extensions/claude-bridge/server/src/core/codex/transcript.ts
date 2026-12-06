@@ -89,6 +89,20 @@ export class CodexTranscriptProjector {
       case 'session.started':
         this.model = event.model ?? undefined
         return []
+      case 'session.title': {
+        const isCustom = event.source === 'custom'
+        return [
+          {
+            type: isCustom ? 'custom-title' : 'ai-title',
+            uuid: `title:${event.source}:${event.at}:${event.title}`,
+            parentUuid: this.parent,
+            timestamp: new Date(event.at).toISOString(),
+            sessionId: event.threadId,
+            engine: 'codex',
+            ...(isCustom ? { customTitle: event.title } : { aiTitle: event.title }),
+          } as CodexTranscriptEntry,
+        ]
+      }
       case 'model.rerouted':
         this.model = event.to
         return [this.system(event, `Model rerouted from ${event.from} to ${event.to} (${event.reason})`, 'info')]

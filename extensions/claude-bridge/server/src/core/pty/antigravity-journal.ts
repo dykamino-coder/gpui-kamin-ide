@@ -4,6 +4,7 @@
 // the SQLite schema and payload envelope were checked against a real 1.5.24
 // conversation. This is a native store, not its lossy transcript projection.
 import fs from 'node:fs'
+import { pathToFileURL } from 'node:url'
 import { nativeMedia } from '../conversation/media'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
@@ -281,7 +282,21 @@ function steps(items: readonly LogItem[], earlier?: string): Step[] {
   return out
 }
 
-function initialize(db: Database.Database, id: string): void {
+function trajectoryMetadataBlob(createdAtMs: number, cwd?: string): Buffer {
+  const safeMs = Number.isFinite(createdAtMs) && createdAtMs > 0 ? createdAtMs : Date.now()
+  const createdAt = message(number(1, Math.floor(safeMs / 1000)), number(2, (safeMs % 1000) * 1_000_000))
+  // exa.cortex_pb.CortexTrajectoryMetadata (current non-deprecated fields):
+  //   2: created_at (google.protobuf.Timestamp)
+  //   7: workspace_uris (repeated string)
+  const fields: Buffer[] = [bytes(2, createdAt)]
+  if (cwd && cwd.trim()) {
+    const uri = pathToFileURL(path.resolve(cwd)).href
+    fields.push(bytes(7, uri))
+  }
+  return message(...fields)
+}
+
+function initialize(db: Database.Database, id: string, createdAtMs: number, cwd?: string): void {
   // agy 1.5.20 silently excludes version-0 databases from --conversation.
   // Its native SQLite store uses version 1, including for imported steps.
   db.pragma('user_version = 1')
@@ -294,20 +309,28 @@ function initialize(db: Database.Database, id: string): void {
     CREATE TABLE trajectory_metadata_blob (id text DEFAULT 'main' PRIMARY KEY,data blob);
     CREATE TABLE battle_mode_infos (idx integer PRIMARY KEY,data blob);`)
   db.prepare('INSERT INTO trajectory_meta VALUES (?,?,4,17)').run(id, id)
+  db.prepare("INSERT INTO trajectory_metadata_blob (id, data) VALUES ('main', ?)").run(
+    trajectoryMetadataBlob(createdAtMs, cwd),
+  )
   // A journal created by this writer never held the former query=1 encoding.
   db.exec('CREATE TABLE bridge_import_migrations (name text PRIMARY KEY)')
   db.prepare('INSERT INTO bridge_import_migrations VALUES (?)').run(MIGRATION)
 }
 
-function write(file: string, items: readonly LogItem[], earlier?: string, seedId?: string): void {
+function write(file: string, items: readonly LogItem[], earlier?: string, seedId?: string, cwd?: string): boolean {
   const rows = steps(items, earlier)
+  // Never create an empty 0-step Antigravity conversation database stub.
+  if (seedId && rows.length === 0) return false
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const db = new Database(file, { fileMustExist: !seedId })
   try {
     // Its own transaction: a repair problem never rolls back the new steps.
     if (!seedId) repairJournal(db)
     db.transaction(() => {
-      if (seedId) initialize(db, seedId)
+      if (seedId) {
+        const firstMs = Date.parse(rows[0]!.timestamp)
+        initialize(db, seedId, Number.isFinite(firstMs) && firstMs > 0 ? firstMs : Date.now(), cwd)
+      }
       // Extra table is our receipt in the SAME transaction as the native steps.
       // Compare metadata too: /rewind may replace a step at the same index.
       db.exec(
@@ -345,6 +368,7 @@ function write(file: string, items: readonly LogItem[], earlier?: string, seedId
     db.close()
   }
   fs.chmodSync(file, 0o600)
+  return true
 }
 
 /** Remove a previously imported step (by its bridge_imports key) from the
@@ -409,17 +433,20 @@ export const antigravityContinuation: ConversationContinuation = {
   async seed(_target, items, context) {
     const id = randomUUID()
     const file = antigravityDatabase(id)!
+    let seeded: boolean
     try {
-      write(
+      seeded = write(
         file,
         await nativeMedia(items, context.log, context.conversationDir, context.readAttachment),
         context.earlier,
         id,
+        context.cwd,
       )
     } catch (error) {
       fs.rmSync(file, { force: true })
       throw error
     }
+    if (!seeded) return { kind: 'fallback', reason: 'native_seed_failed', detail: 'no steps to seed' }
     return { kind: 'seeded', nativeId: id }
   },
   async sync(target, items, context) {

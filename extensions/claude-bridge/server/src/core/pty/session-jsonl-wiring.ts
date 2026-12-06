@@ -13,7 +13,8 @@ import { segmentSubagentsDir, startSegmentPump } from '../conversation/conversat
 import { createSingleEngineSwitchMerger } from '../conversation/switch-record'
 import { scheduleConversationSync } from './conversation-sync'
 import { leanEntries } from './jsonl-projection'
-import { sendToClient, socketWritable, trySendToClient } from './session-io'
+import { publishSessionTitle, sendToClient, socketWritable, trySendToClient } from './session-io'
+import { extractTranscriptTitle } from './session-title'
 import { handleJsonlUserEntry } from './session-stats-recorder'
 import { accumulateJsonlStats, resetJsonlStats } from './session-jsonl-stats'
 import type { PtySession, SessionConfig } from './types'
@@ -175,7 +176,11 @@ function startJsonlWatcher(
       switchMerger.reset()
       resetJsonlStats(session)
     },
-    (entry) => accumulateJsonlStats(session, entry),
+    (entry) => {
+      accumulateJsonlStats(session, entry)
+      const detected = extractTranscriptTitle(entry)
+      if (detected) publishSessionTitle(session, detected.title, detected.source)
+    },
     // Bulk replay only goes out while the CURRENT socket (reattach swaps it)
     // is open and under the replay high-water mark.
     () => socketWritable(session.ws),

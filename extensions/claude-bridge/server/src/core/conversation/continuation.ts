@@ -40,6 +40,8 @@ export interface ContinuationContext {
   conversationDir?: string
   /** Explicit boundary of unloaded earlier history, never a summary. */
   earlier?: string
+  /** Workspace directory for engines whose native store records workspace URIs. */
+  cwd?: string
 }
 
 /** Why a native session was not brought up to date natively (a fixed code:

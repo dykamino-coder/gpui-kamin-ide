@@ -94,7 +94,7 @@ import {
 } from './session-manager'
 import { acquireWakeSlot, promoteWake, registerHibernationHandle, type WakeTicket } from './session-hibernation'
 import { hasInflightMcpCall, settleMcpResult } from './session-mcp-call'
-import { sendToClient } from './session-io'
+import { resendSessionTitle, sendToClient } from './session-io'
 import { wsDeflateOptions } from './ws-compression'
 import { isTerminalResponseInput } from './session-input-coordinator'
 import { sessionCliControl } from './session-cli-control'
@@ -857,6 +857,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 }),
               )
               publishClaudePermissions(session)
+              resendSessionTitle(session)
               codexBinding(session)?.pushPlanLimits()
               void sendAgentPreferences(ws, resolved.tokenId)
 
@@ -1298,6 +1299,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               )
 
               publishClaudePermissions(session)
+              resendSessionTitle(session)
               codexBinding(session)?.pushPlanLimits()
               // The requested conversation is not on this server — a fresh one
               // was started. Nothing hits the JSONL until the first message, so
