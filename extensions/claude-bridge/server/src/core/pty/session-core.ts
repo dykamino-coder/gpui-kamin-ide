@@ -1394,6 +1394,9 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     publication.finish(true)
   } catch (err) {
     if (!committed) {
+      // Suppress session:closed / session:exit on the shared live WebSocket:
+      // the leaving engine still owns this socket and stays running untouched.
+      session.isRestarting = true
       destroySession(session.id, 'engine_switch')
       publication?.finish(false)
       return unused(err)

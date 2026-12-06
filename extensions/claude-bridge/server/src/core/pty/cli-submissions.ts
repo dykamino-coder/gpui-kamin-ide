@@ -24,7 +24,7 @@ import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import type { InputSurface } from './terminal-input-screen'
 
 type State = 'queued' | 'sending' | 'native' | 'read' | 'cancelled' | 'uncertain' | 'fallback'
-export type PrepareSubmission = () => { text: string; accepted: () => void }
+export type PrepareSubmission = () => { text: string; accepted: () => void; released?: () => void }
 interface Submission {
   id: string
   /** What the CLI gets and stores in its prompt row (may carry a context block). */
@@ -47,6 +47,7 @@ interface Submission {
   acceptedAt?: number
   prepare?: PrepareSubmission
   accepted?: () => void
+  released?: () => void
   committed?: boolean
   terminalStarted?: boolean
   transportWaitSince?: number
@@ -183,6 +184,9 @@ export class CliSubmissions {
     untrackTerminalCommand(this.session, item.id)
     this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
     if (this.dispatching === item.id) this.dispatching = undefined
+    const released = item.released
+    item.released = undefined
+    released?.()
     item.state = 'cancelled'
     item.rejected = true
     item.warning = reason
@@ -393,6 +397,9 @@ export class CliSubmissions {
       untrackTerminalCommand(this.session, item.id)
       this.emit(item)
     } else if (action === 'cancel' && item.state === 'queued') {
+      const released = item.released
+      item.released = undefined
+      released?.()
       item.state = 'cancelled'
       this.emit(item)
     } else if (action === 'steer' && item.state === 'queued') {
@@ -493,8 +500,12 @@ export class CliSubmissions {
   private accepted(item: Submission, terminal = false, boundary?: InputSurface): void {
     if (final(item) || item.acceptedAt !== undefined || this.retired) return
     item.acceptedAt = Date.now()
-    this.consumeAccepted(item)
     const command = SLASH_COMMAND.test(item.userText)
+    // Prompt-tracked deliveries keep turn context until the CLI's transcript
+    // confirms receipt (`read`), so a retry after disconnect/restart resends
+    // the exact same (text, context) package. Terminal fallback and slash
+    // commands have no prompt-row read receipt, so they consume on acceptance.
+    if (terminal || command) this.consumeAccepted(item)
     if (!command) terminalTextDelivered(this.session)
     if (command) {
       item.state = 'fallback'
@@ -673,6 +684,7 @@ export class CliSubmissions {
       }
       item.text = prepared.text
       item.accepted = prepared.accepted
+      item.released = prepared.released
       item.prepare = undefined
     }
     if (!this.capable || !this.mod.healthy()) {

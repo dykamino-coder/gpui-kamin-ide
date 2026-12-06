@@ -809,10 +809,15 @@ export async function deliverOpened(
       target,
       items,
       handoffSource(plan.ref.id, manifest, plan.from, target.engine),
-      session === 'resume' ? undefined : budget,
+      session === 'resume' || (plan.segment.syncedTo ?? 0) > 0 ? undefined : budget,
       () => {
-        if (!manifest || session !== 'resume') return
-        const index = lastNativeSegment(manifest, target.engine)
+        if (!manifest) return
+        const index =
+          session === 'resume'
+            ? lastNativeSegment(manifest, target.engine)
+            : manifest.segments[manifest.active]?.engine === target.engine
+              ? manifest.active
+              : null
         if (index !== null) manifest.segments[index]!.syncDelivery = plan.segment.syncDelivery
         saveManifest(manifest)
       },
@@ -954,19 +959,41 @@ export function takeTurnContext(ref: ConversationRef): string | null {
   return text
 }
 
-/** Read without consuming: a queued or refused message has not used history. */
-export function peekTurnContext(ref: ConversationRef): string | null {
+/** Read without consuming: a queued or refused message has not used history.
+ *  When `submissionId` is supplied, bind the pending context to that ID on disk
+ *  so a retry after disconnect/restart resends the exact same package. */
+export function peekTurnContext(ref: ConversationRef, submissionId?: string): string | null {
   const manifest = loadManifest(ref.dir)
-  return manifest ? (activeSegment(manifest).pendingContext ?? null) : null
+  if (!manifest) return null
+  const segment = activeSegment(manifest)
+  const text = segment.pendingContext ?? null
+  if (!text) return null
+  if (submissionId && !segment.pendingContextSubmissionId) {
+    segment.pendingContextSubmissionId = submissionId
+    saveManifest(manifest)
+  }
+  return text
+}
+
+/** Unbind a cancelled/dropped submission without discarding the pending context. */
+export function releaseTurnContext(ref: ConversationRef, submissionId: string): void {
+  const manifest = loadManifest(ref.dir)
+  if (!manifest) return
+  const segment = activeSegment(manifest)
+  if (segment.pendingContextSubmissionId !== submissionId) return
+  segment.pendingContextSubmissionId = null
+  saveManifest(manifest)
 }
 
 /** Commit only the context actually delivered, never a newer handoff. */
-export function acknowledgeTurnContext(ref: ConversationRef, text: string): void {
+export function acknowledgeTurnContext(ref: ConversationRef, text: string, submissionId?: string): void {
   const manifest = loadManifest(ref.dir)
   if (!manifest) return
   const segment = activeSegment(manifest)
   if (segment.pendingContext !== text) return
+  if (submissionId && segment.pendingContextSubmissionId && segment.pendingContextSubmissionId !== submissionId) return
   segment.pendingContext = null
+  segment.pendingContextSubmissionId = null
   if (segment.syncDelivery) segment.syncedTo = segment.syncDelivery.to
   segment.syncDelivery = null
   saveManifest(manifest)

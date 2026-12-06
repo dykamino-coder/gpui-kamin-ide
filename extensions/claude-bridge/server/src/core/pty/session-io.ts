@@ -24,7 +24,12 @@ import type { SendOutcome } from './jsonl-replay'
 import { needsTerminalDelivery, sessionCliControl } from './session-cli-control'
 import { observeSwitchTurn } from './switch-turn'
 import { hasPendingTerminalCommand, sessionStartCommand, trackTerminalCommand } from './terminal-command-receipts'
-import { acknowledgeTurnContext, peekTurnContext, pendingNativeDelivery } from '../conversation/conversation'
+import {
+  acknowledgeTurnContext,
+  peekTurnContext,
+  pendingNativeDelivery,
+  releaseTurnContext,
+} from '../conversation/conversation'
 import type { PrepareSubmission } from './cli-submissions'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import { withContextBlock, withLeadingContextBlock } from '../engine/handoff'
@@ -364,7 +369,7 @@ export function submitTextToSession(session: PtySession, text: string, submissio
   const command = !invocation && TERMINAL_COMMAND.test(deliveryText)
   const prepare: PrepareSubmission = () => {
     const ref = session.conversation
-    const handoff = ref && !command ? peekTurnContext(ref) : null
+    const handoff = ref && !command ? peekTurnContext(ref, submissionId) : null
     const note = peekEffortNote(session, deliveryText)
     const effortNote = note?.text ?? null
     const context = handoff && effortNote ? withContextBlock(handoff, effortNote) : (handoff ?? effortNote)
@@ -380,8 +385,11 @@ export function submitTextToSession(session: PtySession, text: string, submissio
     return {
       text: input,
       accepted: () => {
-        if (ref && handoff) acknowledgeTurnContext(ref, handoff)
+        if (ref && handoff) acknowledgeTurnContext(ref, handoff, submissionId)
         note?.accepted()
+      },
+      released: () => {
+        if (ref && submissionId) releaseTurnContext(ref, submissionId)
       },
     }
   }

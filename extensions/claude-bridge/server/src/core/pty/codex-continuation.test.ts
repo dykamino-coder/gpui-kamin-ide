@@ -13,6 +13,7 @@ vi.mock('../codex/codex-runtime', () => ({ codexRuntime: () => ({ host: async ()
 
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
 import { CodexHost, CodexHostRegistry } from '../codex/codex-host'
+import { JsonRpcTimeoutError } from '../codex/jsonrpc'
 import { FakeCodexProcess } from '../codex/fixtures/fake-process'
 import { CodexEventNormalizer } from '../codex/normalize'
 import { opensToWrite } from '../conversation/continuation'
@@ -365,5 +366,41 @@ it.each(['EACCES', 'EIO'])('does not inject without readable receipts on %s', as
   } finally {
     read.mockRestore()
     detach()
+  }
+})
+
+it('confirms delivery without duplicating when thread/inject_items times out after 30s following rollout flush', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-timeout-'))
+  const rollout = path.join(dir, 'rollout.jsonl')
+  let advertisedPath: string | null = null
+  const { proc, host } = setup({
+    'thread/read': () => ({ thread: { path: advertisedPath } }),
+  })
+  const origRequest = host.rpc.request.bind(host.rpc)
+  let injectCalls = 0
+  const spy = vi.spyOn(host.rpc, 'request').mockImplementation(((method: string, params: any, opts?: any) => {
+    if (method === 'thread/inject_items') {
+      injectCalls++
+      advertisedPath = rollout
+      fs.appendFileSync(
+        rollout,
+        params.items.map((payload: unknown) => JSON.stringify({ type: 'response_item', payload })).join('\n') + '\n',
+      )
+      return Promise.reject(new JsonRpcTimeoutError('thread/inject_items', 30_000))
+    }
+    return origRequest(method, params, opts)
+  }) as typeof host.rpc.request)
+  const detach = host.attach(target.nativeId, { onNotification() {}, onGap() {}, onExit() {} })
+  try {
+    expect(await codexContinuation.syncOpen!(target, conversation(), context)).toEqual({ kind: 'delivered' })
+    expect(injectCalls).toBe(1)
+    // A subsequent retry also sees every durable receipt and injects nothing.
+    expect(await codexContinuation.syncOpen!(target, conversation(), context)).toEqual({ kind: 'delivered' })
+    expect(injectCalls).toBe(1)
+    expect(proc.requests('thread/inject_items')).toHaveLength(0)
+  } finally {
+    spy.mockRestore()
+    detach()
+    fs.rmSync(dir, { recursive: true, force: true })
   }
 })
