@@ -8,7 +8,7 @@ impl RootView {
     pub(super) fn sync_web_visibility(&mut self) {
         let sessions = self.sessions.as_ref();
         let layout = Layout {
-            sidebar: self.sidebar_visible,
+            sidebar: self.layout.sidebar_visible,
             main: self.layout.main_visible,
             main_bottom: self.layout.main_bottom_visible,
             file: self.layout.file_panel_visible,

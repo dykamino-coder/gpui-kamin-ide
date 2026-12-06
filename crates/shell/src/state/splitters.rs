@@ -8,7 +8,7 @@ use crate::root::{DragKind, DragState, PanelSide, RootView};
 
 impl RootView {
     pub(crate) fn max_panel_w(&self, viewport_w: f32, side: PanelSide) -> f32 {
-        let sidebar_w = if self.sidebar_visible {
+        let sidebar_w = if self.layout.sidebar_visible {
             (self.layout.sidebar_width_px as f32).round()
         } else {
             0.0
@@ -176,8 +176,7 @@ impl RootView {
         else {
             return;
         };
-        if let Ok(mut snap_v) = serde_json::to_value(&self.layout) {
-            snap_v["sidebarVisible"] = serde_json::Value::Bool(self.sidebar_visible);
+        if let Ok(snap_v) = serde_json::to_value(&self.layout) {
             // Полное зеркало в layout.json при каждом стэше: глобальный файл
             // всегда равен лейауту АКТИВНОЙ сессии — бут восстанавливает
             // «ровно как оставил», химера из частичных патчей исключена.
@@ -207,8 +206,7 @@ impl RootView {
         else {
             return;
         };
-        if let Ok(mut snap_v) = serde_json::to_value(&self.layout) {
-            snap_v["sidebarVisible"] = serde_json::Value::Bool(self.sidebar_visible);
+        if let Ok(snap_v) = serde_json::to_value(&self.layout) {
             if let Some(c) = crate::host_link::client() {
                 let _ = c.request(
                     "kamin:sessions:setState",

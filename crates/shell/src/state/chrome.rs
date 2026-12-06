@@ -29,9 +29,8 @@ impl RootView {
         .child(titlebar(
             p,
             TitlebarState {
-                sidebar_visible: self.sidebar_visible,
+                sidebar_visible: self.layout.sidebar_visible,
                 layout_popover_open: self.layout_popover,
-                customize_open: self.cz.customize_open,
                 // sun f185 / moon f186 / circle-half-stroke f042.
                 // Contributed ПЕРЕБИВАЕТ: sun/moon по её uiTheme; half —
                 // только system БЕЗ contributed (ревью ц.1)

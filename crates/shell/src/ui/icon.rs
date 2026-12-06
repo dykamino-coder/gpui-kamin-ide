@@ -17,7 +17,6 @@ pub const SEARCH: &str = "\u{ea6d}";
 // FontAwesome 7 Free (тот же woff2, что шипит kamin-ide);
 // solid = weight 900 внутри WWS-семейства DirectWrite
 pub const FA_FAMILY: &str = "Font Awesome 7 Free";
-pub const FA_GEAR: &str = "\u{f013}";
 pub const FA_TABLE_COLUMNS: &str = "\u{f0db}";
 pub const FA_BUG: &str = "\u{f188}";
 pub const FA_PLUS: &str = "\u{2b}";

@@ -125,7 +125,6 @@ impl RootView {
                         serde_json::from_value::<kamin_model::LayoutSnapshot>(pr.snapshot.clone())
                     {
                         self.layout = snap;
-                        self.sidebar_visible = self.layout.sidebar_visible;
                     }
                 }
             }

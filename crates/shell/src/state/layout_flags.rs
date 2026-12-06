@@ -16,13 +16,14 @@ pub(crate) fn flag_mut<'a>(
         "file" => (&mut l.file_panel_visible, "filePanelVisible"),
         "fileBottom" => (&mut l.file_panel_bottom_visible, "filePanelBottomVisible"),
         "right" => (&mut l.right_panel_visible, "rightPanelVisible"),
+        "sidebar" => (&mut l.sidebar_visible, "sidebarVisible"),
         "rightBottom" => (&mut l.right_panel_bottom_visible, "rightPanelBottomVisible"),
         _ => return None,
     })
 }
 
 /// Flags that must all be on for a slot's card to show (outer first). The
-/// sidebar is not a Layout menu panel, so it has none.
+/// sidebar flag is the one the titlebar toggle flips.
 pub(crate) fn slot_flags(slot: PanelSlot) -> &'static [&'static str] {
     match slot {
         PanelSlot::Main => &["main"],
@@ -30,7 +31,7 @@ pub(crate) fn slot_flags(slot: PanelSlot) -> &'static [&'static str] {
         PanelSlot::CentralBottom => &["file", "fileBottom"],
         PanelSlot::RightTop => &["right"],
         PanelSlot::RightBottom => &["right", "rightBottom"],
-        PanelSlot::Sidebar => &[],
+        PanelSlot::Sidebar => &["sidebar"],
     }
 }
 
@@ -191,6 +192,26 @@ mod tests {
             set_flags(&mut l, &[key], false).unwrap();
             assert!(!*flag_mut(&mut l, key).unwrap().0, "{key}");
         }
-        assert_eq!(hide_flag(PanelSlot::Sidebar), None);
+        assert_eq!(hide_flag(PanelSlot::Sidebar), Some("sidebar"));
+    }
+
+    #[test]
+    fn a_hidden_sidebar_keeps_its_strip_and_a_strip_click_shows_it() {
+        let mut activity = crate::activity::ActivityModel::new();
+        activity.pin(PanelSlot::Sidebar, "projects");
+        let mut l = LayoutSnapshot::default();
+        // Titlebar toggle: only the layout flag changes; the strip's tiles stay.
+        assert_eq!(
+            set_flags(&mut l, &["sidebar"], false),
+            Some(serde_json::json!({"sidebarVisible": false}))
+        );
+        assert!(activity.is_pinned(PanelSlot::Sidebar, "projects"));
+        let patch = activate_from_rail(&mut activity, &mut l, PanelSlot::Sidebar, "projects");
+        assert!(l.sidebar_visible);
+        assert_eq!(patch, Some(serde_json::json!({"sidebarVisible": true})));
+        assert_eq!(
+            activity.state(PanelSlot::Sidebar).active.as_deref(),
+            Some("projects")
+        );
     }
 }

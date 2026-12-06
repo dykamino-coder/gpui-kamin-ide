@@ -97,10 +97,8 @@ impl RootView {
         )
         .on_action(
             cx.listener(|this, _: &crate::actions::ToggleSidebarAction, _, cx| {
-                this.sidebar_visible = !this.sidebar_visible;
-                crate::layout_store::save_patch(
-                    serde_json::json!({"sidebarVisible": this.sidebar_visible}),
-                );
+                let show = !this.layout.sidebar_visible;
+                this.apply_layout_flags(&["sidebar"], show);
                 cx.notify();
             }),
         )

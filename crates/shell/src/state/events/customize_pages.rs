@@ -163,7 +163,6 @@ impl RootView {
                     let opened = crate::state::reveal_slot::reveal(
                         &mut self.activity,
                         &mut self.layout,
-                        &mut self.sidebar_visible,
                         &container,
                         tool.as_ref().map(|tool| tool.location.as_str()),
                     );
