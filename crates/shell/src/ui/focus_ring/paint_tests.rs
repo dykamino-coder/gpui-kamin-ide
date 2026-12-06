@@ -24,7 +24,9 @@ impl Render for ClippedSessions {
         clip = if self.chips {
             clip.w(px(381.)).h(px(28.))
         } else {
-            clip.flex_col().w(px(240.)).h(px(72.))
+            clip.flex_col()
+                .w(px(240.))
+                .h(px(3. * kamin_metrics::SIDEBAR_ROW_HEIGHT))
         };
         for (index, id) in ITEMS.into_iter().enumerate() {
             let session: Session = serde_json::from_value(serde_json::json!({
@@ -56,7 +58,11 @@ impl Render for ClippedSessions {
                     .flex()
                     .flex_shrink_0()
                     .w(px(if self.chips { 127. } else { 240. }))
-                    .h(px(if self.chips { 28. } else { 24. }))
+                    .h(px(if self.chips {
+                        28.
+                    } else {
+                        kamin_metrics::SIDEBAR_ROW_HEIGHT
+                    }))
                     .overflow_hidden()
                     .child(element),
             );

@@ -60,10 +60,11 @@ pub(crate) fn project_header(
         // контейнера и бейджи резались краем (поймано юзером дважды).
         .w(px((sidebar_w - 24.0).max(60.0)))
         .min_w(px(0.))
-        .h(px(26.0))
+        .h(px(m::SIDEBAR_HEADER_HEIGHT))
         .tooltip(crate::ui::tooltip::tooltip(title_tip))
         .pl(px(6.0))
-        .pr(px(4.0))
+        .pr(px(m::SPACE_1))
+        .rounded(px(m::SIDEBAR_ROW_RADIUS))
         .text_size(px(m::FS_SM))
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgba(p.text_secondary))
