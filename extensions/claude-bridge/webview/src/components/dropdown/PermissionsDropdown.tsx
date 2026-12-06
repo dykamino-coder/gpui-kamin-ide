@@ -4,57 +4,197 @@ import styles from './ModelDropdown.module.css'
 import { Dropdown } from './Dropdown'
 import { DropdownTrigger } from './DropdownTrigger'
 import { DropdownOption } from './DropdownOption'
+import { MenuKeys } from './MenuKeys'
+import { submenuInline } from './SubmenuPanel'
+import { PermissionGroupRow } from './PermissionGroupRow'
 import { useBridge } from '../../hooks/useBridge'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { engineInfo } from '../../signals/agent'
-import { effectiveTabPermission, permissionOptions } from './permission-state'
+import {
+  bridgeToolsTabPermission,
+  consoleTabPermission,
+  effectiveTabPermission,
+  permissionOptionFor,
+  permissionOptions,
+  permissionTriggerLabel,
+} from './permission-state'
 
+type PermissionGroup = 'console' | 'bridge-tools'
+
+/** Unified two-level permissions selector (analogous to ModelDropdown):
+ *  level 1 lists Console (CLI) and Bridge tools with their current values;
+ *  level 2 lists each group's options and engine-specific controls. */
 export function PermissionsDropdown(): JSX.Element {
   const [openedFor, setOpenedFor] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState<PermissionGroup | null>(null)
   const bridge = useBridge()
-  const tab = tabs.value.find(t => t.id === activeTabId.value)
+  const tab = tabs.value.find((t) => t.id === activeTabId.value)
   const info = engineInfo(tab?.engine)
   const target = tab ? JSON.stringify([tab.id, tab.engine, tab.sessionId]) : null
   const open = target !== null && openedFor === target
   const native = info.modes === 'session' ? tab?.claudePermissions : undefined
-  const policy = effectiveTabPermission(tab)
-  const current = permissionOptions.find(option => option.value === policy)!
+  const consolePolicy = consoleTabPermission(tab)
+  const toolsPolicy = bridgeToolsTabPermission(tab)
+  const effectivePolicy = effectiveTabPermission(tab)
+  const consoleOption = permissionOptionFor(consolePolicy)
+  const toolsOption = permissionOptionFor(toolsPolicy)
+  const triggerIcon = permissionOptionFor(effectivePolicy).icon
+  const triggerLabel = permissionTriggerLabel(consolePolicy, toolsPolicy)
   const collaboration = info.modes === 'collaboration' ? tab?.codexCollaboration : undefined
-  const close = () => setOpenedFor(null)
+  const inline = submenuInline()
+
+  const close = (): void => {
+    setOpenedFor(null)
+    setExpanded(null)
+  }
+  const toggle = (): void => {
+    setOpenedFor(open ? null : target)
+    setExpanded(null)
+  }
+  const toggleRow = (group: PermissionGroup): void => {
+    setExpanded((prev) => (prev === group ? null : group))
+  }
+
   return (
-    <Dropdown open={open} onToggle={() => setOpenedFor(open ? null : target)} align="left"
-      trigger={<DropdownTrigger icon={current.icon} label={current.name} open={open} />}>
-      <div class={styles.groupLabel}>Permissions · engine and Bridge tools</div>
-      {permissionOptions.filter(option => option.value !== 'auto' || policy === 'auto').map(option =>
-        <DropdownOption key={option.value} icon={option.icon} name={option.name} description={option.description}
-          selected={policy === option.value} disabled={!tab || option.value === 'auto'}
-          onClick={() => { close(); if (tab) bridge.changePermissionMode(tab.id, option.value, tab.sessionId) }} />
-      )}
-      {native?.requested && native.requested !== native.selected &&
-        <div class={styles.notice}>Engine permission change pending. The current mode stays selected until applied.</div>}
-      {native?.reason && <>
-        <div class={styles.notice}>{native.reason}</div>
-        <DropdownOption icon="fa-rotate-right" name="Retry engine permission change"
-          description="Retry the saved request. The current mode stays selected until the engine confirms it."
-          selected={false} disabled={!tab?.permissionSelection?.engine || tab.status !== 'connected'}
-          onClick={() => { close(); if (tab?.permissionSelection?.engine) bridge.changePermissionMode(tab.id, tab.permissionSelection.engine, tab.sessionId) }} />
-      </>}
-      {info.consoleModeHint && <DropdownOption icon="fa-terminal" name="Change mode in Console"
-        description={info.consoleModeHint} selected={false} disabled={!tab || tab.status !== 'connected'}
-        onClick={() => { close(); if (tab) bridge.openPermissionConsole(tab.id) }} />}
-      {info.modes === 'collaboration' && <>
-        <div class={styles.groupLabel}>Task mode</div>
-        {(['default', 'plan'] as const).filter(mode => mode === 'default' || collaboration?.available.includes(mode) ||
-          (collaboration?.selected ?? 'default') === mode).map(mode =>
-          <DropdownOption key={mode} icon={mode === 'plan' ? 'fa-clipboard-list' : 'fa-comment'}
-            name={mode === 'plan' ? 'Plan next turn' : 'Work on task'}
-            description={mode === 'plan' ? 'Plan the task on the next turn.' : 'Work on the task on the next turn.'}
-            selected={(collaboration?.selected ?? 'default') === mode}
-            disabled={!tab?.sessionId || tab.status !== 'connected' || !collaboration?.available.includes(mode)}
-            onClick={() => { close(); if (tab?.sessionId) bridge.changeCodexCollaboration(tab.id, tab.sessionId, mode) }} />
-        )}
-        {!collaboration?.available.length && <div class={styles.notice}>The engine has not offered other task modes. Permissions remain selectable above.</div>}
-      </>}
+    <Dropdown
+      open={open}
+      onToggle={toggle}
+      align="left"
+      trigger={<DropdownTrigger icon={triggerIcon} label={triggerLabel} open={open} />}
+    >
+      <MenuKeys open={open} expanded={expanded !== null} onExpand={(key) => setExpanded(key as PermissionGroup | null)}>
+        <div class={styles.groupLabel}>Permissions</div>
+        <PermissionGroupRow
+          id="console"
+          icon="fa-terminal"
+          name="Console (CLI)"
+          current={consoleOption.name}
+          expanded={expanded === 'console'}
+          inline={inline}
+          onExpand={() => setExpanded('console')}
+          onToggle={() => toggleRow('console')}
+        >
+          <div class={styles.groupLabel}>Console (CLI) · engine and Bridge tools</div>
+          {permissionOptions
+            .filter((option) => option.value !== 'auto' || consolePolicy === 'auto')
+            .map((option) => (
+              <DropdownOption
+                key={option.value}
+                icon={option.icon}
+                name={option.name}
+                description={option.description}
+                selected={consolePolicy === option.value}
+                disabled={!tab || option.value === 'auto'}
+                onClick={() => {
+                  close()
+                  if (tab) bridge.changePermissionMode(tab.id, option.value, tab.sessionId)
+                }}
+              />
+            ))}
+          {native?.requested && native.requested !== native.selected && (
+            <div class={styles.notice}>
+              Engine permission change pending. The current mode stays selected until applied.
+            </div>
+          )}
+          {native?.reason && (
+            <>
+              <div class={styles.notice}>{native.reason}</div>
+              <DropdownOption
+                icon="fa-rotate-right"
+                name="Retry engine permission change"
+                description="Retry the saved request. The current mode stays selected until the engine confirms it."
+                selected={false}
+                disabled={!tab?.permissionSelection?.engine || tab.status !== 'connected'}
+                onClick={() => {
+                  close()
+                  if (tab?.permissionSelection?.engine) {
+                    bridge.changePermissionMode(tab.id, tab.permissionSelection.engine, tab.sessionId)
+                  }
+                }}
+              />
+            </>
+          )}
+          {info.consoleModeHint && (
+            <DropdownOption
+              icon="fa-terminal"
+              name="Change mode in Console"
+              description={info.consoleModeHint}
+              selected={false}
+              disabled={!tab || tab.status !== 'connected'}
+              onClick={() => {
+                close()
+                if (tab) bridge.openPermissionConsole(tab.id)
+              }}
+            />
+          )}
+          {info.modes === 'collaboration' && (
+            <>
+              <div class={styles.groupLabel}>Task mode</div>
+              {(['default', 'plan'] as const)
+                .filter(
+                  (mode) =>
+                    mode === 'default' ||
+                    collaboration?.available.includes(mode) ||
+                    (collaboration?.selected ?? 'default') === mode,
+                )
+                .map((mode) => (
+                  <DropdownOption
+                    key={mode}
+                    icon={mode === 'plan' ? 'fa-clipboard-list' : 'fa-comment'}
+                    name={mode === 'plan' ? 'Plan next turn' : 'Work on task'}
+                    description={
+                      mode === 'plan' ? 'Plan the task on the next turn.' : 'Work on the task on the next turn.'
+                    }
+                    selected={(collaboration?.selected ?? 'default') === mode}
+                    disabled={!tab?.sessionId || tab.status !== 'connected' || !collaboration?.available.includes(mode)}
+                    onClick={() => {
+                      close()
+                      if (tab?.sessionId) bridge.changeCodexCollaboration(tab.id, tab.sessionId, mode)
+                    }}
+                  />
+                ))}
+              {!collaboration?.available.length && (
+                <div class={styles.notice}>
+                  The engine has not offered other task modes. Permissions remain selectable above.
+                </div>
+              )}
+            </>
+          )}
+        </PermissionGroupRow>
+
+        <PermissionGroupRow
+          id="bridge-tools"
+          icon="fa-shield-halved"
+          name="Bridge tools"
+          current={toolsOption.name}
+          expanded={expanded === 'bridge-tools'}
+          inline={inline}
+          onExpand={() => setExpanded('bridge-tools')}
+          onToggle={() => toggleRow('bridge-tools')}
+        >
+          <div class={styles.groupLabel}>Workspace tool approvals</div>
+          <div class={styles.notice}>
+            Bridge policy: {toolsOption.name}. These choices change Bridge approvals only; engine restrictions still
+            apply.
+          </div>
+          {permissionOptions
+            .filter((option) => option.value !== 'auto')
+            .map((option) => (
+              <DropdownOption
+                key={option.value}
+                icon={option.icon}
+                name={option.name}
+                description={option.description}
+                selected={toolsPolicy === option.value}
+                disabled={!tab}
+                onClick={() => {
+                  close()
+                  if (tab) bridge.changePermissionMode(tab.id, option.value, tab.sessionId, true)
+                }}
+              />
+            ))}
+        </PermissionGroupRow>
+      </MenuKeys>
     </Dropdown>
   )
 }
