@@ -919,6 +919,10 @@ export async function deliverOpened(
     const saved = plan.existing ? loadManifest(plan.ref.dir) : null
     const index = saved && session === 'resume' ? lastNativeSegment(saved, target.engine) : null
     const prior = saved && index !== null ? saved.segments[index] : undefined
+    const active =
+      saved && saved.segments[saved.active]?.settingsDir === plan.segment.settingsDir
+        ? saved.segments[saved.active]
+        : undefined
     if (outcome.kind === 'delivered') {
       plan.segment.syncedTo = through
       plan.segment.pendingContext = null
@@ -927,16 +931,24 @@ export async function deliverOpened(
       plan.segment.nativeDelivery = through < end ? { ...range, from: through } : null
       // The session it started holds the conversation now: the segment's.
       if (session === 'fresh') plan.segment.nativeId = nativeId
-      if (prior)
-        Object.assign(prior, {
-          syncedTo: through,
-          syncFallback: null,
-          syncDelivery: null,
-          nativeDelivery: plan.segment.nativeDelivery,
-          contextFrom: plan.segment.contextFrom,
-          historyBoundary: plan.segment.historyBoundary,
-          inputCapacity: plan.segment.inputCapacity,
-        })
+      // Advance pump.pos past Bridge-written records in file-backed native
+      // journals so SegmentPump never copies imported entries back into the log.
+      const nativeFile = plan.segment.pump.file ?? nativeTranscriptPath({ ...plan.segment, nativeId })
+      if (nativeFile && fs.existsSync(nativeFile)) {
+        plan.segment.pump = { file: nativeFile, pos: fileSize(nativeFile) }
+      }
+      const patch = {
+        syncedTo: through,
+        syncFallback: null,
+        syncDelivery: null,
+        nativeDelivery: plan.segment.nativeDelivery,
+        contextFrom: plan.segment.contextFrom,
+        historyBoundary: plan.segment.historyBoundary,
+        inputCapacity: plan.segment.inputCapacity,
+        pump: plan.segment.pump,
+      }
+      if (prior) Object.assign(prior, patch)
+      if (active && active !== prior) Object.assign(active, patch)
     } else {
       if (outcome.detail)
         warnLog('Conversation: native delivery failed, the history goes as a hidden block', {

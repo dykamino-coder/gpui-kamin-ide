@@ -265,6 +265,45 @@ it.each(['codex', 'antigravity'] as const)(
   },
 )
 
+it('does not block an idle Antigravity → Claude switch on a slow SIGHUP exit (KILL_ESCALATE_MS)', async () => {
+  const { source } = await start('antigravity', false)
+  let resolveExit: (() => void) | null = null
+  const exitCb: Array<() => void> = []
+  source.pty = {
+    pid: 0,
+    kill: (signal?: string) => {
+      if (signal === 'SIGKILL') {
+        for (const cb of exitCb) cb()
+        resolveExit?.()
+      }
+    },
+    onExit: (cb: () => void) => {
+      exitCb.push(cb)
+      return { dispose() {} }
+    },
+    write() {},
+    resize() {},
+  } as unknown as PtySession['pty']
+  const began = Date.now()
+  const result = await core.switchSessionEngine(
+    source.id,
+    { engine: 'claude', model: 'claude-sonnet-4-6' },
+    ws,
+    'tester',
+    'tid',
+  )
+  const elapsed = Date.now() - began
+  expect(elapsed).toBeLessThan(1000)
+  expect(result.timings.retireMs).toBe(0)
+  expect(result.timings.totalMs).toBeLessThan(1000)
+  // Release the background killer timer cleanly in test teardown.
+  source.pty.kill('SIGKILL')
+  await new Promise<void>((r) => {
+    resolveExit = r
+    queueMicrotask(r)
+  })
+})
+
 describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
   it.each([false, true])('returns twice with only the missing suffix (smaller target: %s)', async (smaller) => {
     const { source } = await start(from, true)

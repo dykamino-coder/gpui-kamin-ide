@@ -26,7 +26,7 @@ import fs from 'node:fs'
 import { nativeMedia } from '../conversation/media'
 import path from 'node:path'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
-import { BRIDGE_MESSAGE_ID_PREFIX, lineEngine } from '../../shared/engine-accounting'
+import { BRIDGE_MESSAGE_ID_PREFIX, BRIDGE_PROMPT_ID_PREFIX, lineEngine } from '../../shared/engine-accounting'
 import { isTurnEntry, type ContinuationContext, type ConversationContinuation } from '../conversation/continuation'
 import { CLAUDE_DELIVERY_BUDGET, estimateTokens } from './claude-tokens'
 import { nativeTranscriptPath } from '../conversation/native-paths'
@@ -136,9 +136,10 @@ function records(turns: readonly Turn[], ctx: JournalContext): JsonlEntry[] {
       ...(ctx.version ? { version: ctx.version } : {}),
       ...(ctx.gitBranch !== undefined ? { gitBranch: ctx.gitBranch } : {}),
       type: turn.role,
-      // Claude's native metadata flag keeps imported prompts/results out of
-      // prompt billing and titles, even when a sweeper batch splits the pair.
-      ...(turn.role === 'user' ? { isMeta: true } : {}),
+      // Native Claude promptId marks imported user prompts/results/notices for
+      // the stats sweeper (isBridgeRecord) without setting `isMeta: true`, so
+      // Claude CLI renders transferred user prompts in its console normally.
+      ...(turn.role === 'user' ? { promptId: `${BRIDGE_PROMPT_ID_PREFIX}${digest(turn.uuid).slice(0, 24)}` } : {}),
       uuid: turn.uuid,
       timestamp: turn.timestamp,
       message:

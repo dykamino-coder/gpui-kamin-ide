@@ -380,7 +380,6 @@ describe('Claude transcript of the other engines turns', () => {
     // Fields the CLI writes from the live request or prompt that made the record.
     const REQUEST_BOUND = {
       user: [
-        'promptId',
         'permissionMode',
         'origin',
         'promptSource',
@@ -431,9 +430,6 @@ describe('Claude transcript of the other engines turns', () => {
       ] as Array<[(r: Record<string, any>) => Record<string, unknown>, string[]]>) {
         const mine = union(ours, pick)
         const cli = union(theirs, pick)
-        // Native optional user field (also present in the installed CLI's
-        // serializer); this fixture contains only ordinary live prompts.
-        if (type === 'user') cli.add('isMeta')
         expect([...mine].filter((k) => !cli.has(k))).toEqual([])
         expect([...cli].filter((k) => !mine.has(k)).sort()).toEqual([...bound].sort())
       }

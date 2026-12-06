@@ -994,7 +994,7 @@ export interface EngineSwitchResult {
   /** Milliseconds: preparing the conversation (files only, no model call),
    *  starting the joining engine, and stopping the leaving one (in parallel
    *  with the next turn, after the switch is reported). */
-  timings: { prepareMs: number; startMs: number }
+  timings: { prepareMs: number; startMs: number; retireMs: number; tailMs: number; totalMs: number }
   /** History the joining engine gets with its first turn (UTF-8 bytes). */
   contextBytes: number
   engineNotice?: string
@@ -1305,6 +1305,8 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     }
     return true
   }
+  let retireMs = 0
+  let tailMs = 0
   try {
     publication = holdSessionPublication(old.id)
     // The engine could not resume its earlier session and started a new one
@@ -1355,14 +1357,22 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
       }
       plan.existing = true
     }
+    const wasWorking = Boolean(engineDriver(fromEngine).switchTurn?.working(old))
     await step.settle(true)
     old.segmentPump?.flush()
-    // The native writer can append even while reacting to interruption. Only
-    // process exit and the pump's last copy establish a final delivery cut.
     old.isRestarting = true
-    await retireSwitchedSession(old)
-    sourceStopped = true
+    // Only block on the leaving CLI's exit when an active turn was interrupted
+    // (it can still flush partial native output while exiting). An already-idle
+    // engine has nothing left to write; retiring it asynchronously below avoids
+    // stalling the switch on KILL_ESCALATE_MS (3 s SIGHUP → SIGKILL).
+    if (wasWorking) {
+      const retireStart = performance.now()
+      await retireSwitchedSession(old)
+      retireMs = Math.round(performance.now() - retireStart)
+      sourceStopped = true
+    }
     if (plan) {
+      const tailStart = performance.now()
       await refreshTarget()
       const reopen = continuation?.openWrite === 'restart' && switchTailHasTurns(plan, true)
       if (reopen && !targetClosed) await closeTarget()
@@ -1374,6 +1384,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
         true,
       )
       if (targetClosed) await reopenTarget()
+      tailMs = Math.round(performance.now() - tailStart)
     }
     if (plan && !known) engineDriver(fromEngine).conversationAssigned?.(old, plan.ref.id)
     publication.finish(true)
@@ -1441,7 +1452,13 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
   noteRetiring(old.settingsDir, stopped)
   void stopped.catch((err) => warnLog('Switched-away engine did not stop cleanly', { sessionId, error: String(err) }))
 
-  const timings = { prepareMs: Math.round(t1 - t0), startMs: Math.round(t2 - t1) }
+  const timings = {
+    prepareMs: Math.round(t1 - t0),
+    startMs: Math.round(t2 - t1),
+    retireMs,
+    tailMs,
+    totalMs: Math.round(performance.now() - t0),
+  }
   const contextBytes = plan?.segment.contextBytes ?? 0
   infoLog('Engine switched', {
     from: fromEngine,
