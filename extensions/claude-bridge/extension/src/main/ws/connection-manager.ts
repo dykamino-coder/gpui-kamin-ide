@@ -373,9 +373,11 @@ export class ConnectionManager {
   // Permission mode (controls which tools need user approval)
   private permissionMode: PermissionMode = DEFAULT_WORKSPACE_PERMISSION
   private permissionChoice: PermissionSelection | undefined
+  private permissionResetNotice = false
   private restoredWorkspacePermission = false
   private appliedPermissionChoice: string | undefined
   private permissionRetryReason: string | undefined
+  private hibernating = false
   private permissionManager = new PermissionManager()
 
   private tabId: string
@@ -413,9 +415,17 @@ export class ConnectionManager {
     }
     this.permissionChoice = permissionSelection(restoredSelection)
     // PR 1397 wrote Antigravity's automatic 'ask' without recording its origin.
-    // The owner explicitly chose a one-time reset for this ambiguous cohort.
-    if (!this.permissionChoice && config.engine === 'antigravity' && restoredPermission === 'ask')
-      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: 'default', resetNotice: true }
+    // Migrate legacy Antigravity metadata without a saved origin to the default
+    // policy, and emit the reset notice only when the effective mode changes.
+    if (
+      !this.permissionChoice &&
+      config.engine === 'antigravity' &&
+      (restoredPermission === 'ask' || restoredPermission === DEFAULT_WORKSPACE_PERMISSION)
+    ) {
+      const effectiveBeforeReset = this.permissionMode
+      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: 'default' }
+      this.permissionResetNotice = effectiveBeforeReset !== DEFAULT_WORKSPACE_PERMISSION
+    }
     if (!this.permissionChoice && restoredPermission === undefined)
       this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: 'default' }
     if (this.permissionChoice) this.permissionMode = this.permissionChoice.workspace
@@ -512,7 +522,8 @@ export class ConnectionManager {
       ? previous?.beforePlan ?? { workspace: this.permissionMode, engine: previous?.engine }
       : undefined
     this.permissionChoice = { workspace: mode, engine: workspaceOnly ? previous?.engine : mode, origin: 'manual',
-      ...(beforePlan ? { beforePlan } : {}), ...(previous?.resetNotice ? { resetNotice: true } : {}) }
+      ...(beforePlan ? { beforePlan } : {}) }
+    this.permissionResetNotice = false
     if (!workspaceOnly) {
       this.appliedPermissionChoice = undefined
       this.permissionRetryReason = undefined
@@ -543,7 +554,7 @@ export class ConnectionManager {
     const choice = this.permissionChoice
     if (choice?.beforePlan) return
     this.permissionChoice = { workspace: 'readOnly', engine: 'readOnly', origin: choice?.origin ?? 'manual',
-      beforePlan: { workspace: this.permissionMode, engine: choice?.engine }, ...(choice?.resetNotice ? { resetNotice: true } : {}) }
+      beforePlan: { workspace: this.permissionMode, engine: choice?.engine } }
     this.appliedPermissionChoice = undefined
     if (this.permissionMode === 'readOnly') ConnectionManager.onWorkspacePermission?.(this.tabId, 'readOnly')
     else this.setPermissionMode('readOnly')
@@ -579,7 +590,7 @@ export class ConnectionManager {
   }
 
   private permissionNotice(): any[] {
-    return this.permissionChoice?.resetNotice ? [{ type: 'system', subtype: 'permissions_reset',
+    return this.permissionResetNotice ? [{ type: 'system', subtype: 'permissions_reset',
       uuid: `permissions-reset:${this.conversationId ?? this.tabId}`, content: PERMISSION_RESET_NOTICE }] : []
   }
 
@@ -1091,7 +1102,7 @@ export class ConnectionManager {
   }
 
   private announceExecutor(): void {
-    if (this.executorAnnouncement || this.state.status !== 'authenticated' || !this.mcpSessionId || !this.mcpTaskOwner)
+    if (this.hibernating || this.executorAnnouncement || this.state.status !== 'authenticated' || !this.mcpSessionId || !this.mcpTaskOwner)
       return
     const sessionId = this.mcpSessionId
     const socket = this.ws
@@ -1160,6 +1171,25 @@ export class ConnectionManager {
   }
 
   /**
+   * Manual Reconnect: if a live session is still open, hand off its queued
+   * submissions cleanly before opening the replacement session so queued
+   * messages survive instead of being dropped.
+   */
+  reconnect(): void {
+    if (this.disposed) return
+    if (this.handoffWait) {
+      this.reconnectAfterHandoff = true
+      return
+    }
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.reconnectAfterHandoff = true
+      this.disconnectForRebind()
+      return
+    }
+    this.connect()
+  }
+
+  /**
    * Intentionally disconnect. Cancels any pending reconnect.
    *
    * `endSession: true` (explicit user Disconnect / tab close) also tells the
@@ -1171,6 +1201,7 @@ export class ConnectionManager {
   disconnectForRebind(): void {
     if (this.handoffWait) return
     this.intentionalDisconnect = true
+    this.hibernating = false
     this.cancelReconnect()
     if (this.ws?.readyState !== WebSocket.OPEN) {
       this.submissions.end([], false)
@@ -1199,6 +1230,7 @@ export class ConnectionManager {
     const terminal = opts.endSession || this.disposed
     let waitingForClose = false
     this.intentionalDisconnect = true
+    this.hibernating = false
     this.cancelReconnect()
     this.stopHeartbeat()
     this.clearEstablishTimer()
@@ -2101,7 +2133,13 @@ export class ConnectionManager {
     }
 
     if (msg.type === 'session:created') this.sessionEndProtocol = msg.sessionEndProtocol === 1
-    if (msg.type === 'session:created' || msg.type === 'session:restarted') this.mcpTaskOwner = msg.mcpTaskOwner
+    if (msg.type === 'session:created' || msg.type === 'session:restarted') {
+      this.hibernating = false
+      this.mcpTaskOwner = msg.mcpTaskOwner
+    }
+    if (msg.type === 'session:activity' && typeof (msg as any).hibernation === 'string') {
+      this.hibernating = (msg as any).hibernation !== 'awake'
+    }
     if (msg.type === 'commands:request') {
       this.send({
         type: 'commands:report',

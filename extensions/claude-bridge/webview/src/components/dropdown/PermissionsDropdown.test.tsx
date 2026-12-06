@@ -1,143 +1,250 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { VNode } from 'preact'
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { render } from 'preact'
+import { act } from 'preact/test-utils'
 import type { TabInfo } from '../../../shared/types'
-import { DropdownOption } from './DropdownOption'
 
 const api = vi.hoisted(() => ({
-  changeClaudePermissionMode: vi.fn(), changePermissionMode: vi.fn(), openPermissionConsole: vi.fn(), changeCodexCollaboration: vi.fn(),
+  changeClaudePermissionMode: vi.fn(),
+  changePermissionMode: vi.fn(),
+  openPermissionConsole: vi.fn(),
+  changeCodexCollaboration: vi.fn(),
 }))
-vi.mock('preact/hooks', () => ({ useState: () => [null, vi.fn()] }))
+
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => api }))
 
 import { PermissionsDropdown } from './PermissionsDropdown'
-import { WorkspaceApprovalsDropdown } from './WorkspaceApprovalsDropdown'
+import { permissionTriggerLabel } from './permission-state'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
 
-function show(overrides: Partial<TabInfo> = {}, component = PermissionsDropdown) {
-  tabs.value = [{ id: 'tab', conversationId: 'chat', sessionId: 'session', engine: 'claude',
-    status: 'connected', workspacePermission: undefined, ...overrides } as TabInfo]
-  const root = component() as VNode<any>
-  const options = new Map<string, Parameters<typeof DropdownOption>[0]>()
-  function visit(child: unknown): void {
-    if (Array.isArray(child)) return child.forEach(visit)
-    if (!child || typeof child !== 'object') return
-    const node = child as VNode<any>
-    if (node.type === DropdownOption) options.set(node.props.name, node.props)
-    else visit(node.props?.children)
-  }
-  visit(root.props.children)
-  return { label: root.props.trigger.props.label, options }
+const root = document.createElement('div')
+const settle = async () => {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  })
+}
+
+function mount(overrides: Partial<TabInfo> = {}): void {
+  tabs.value = [
+    {
+      id: 'tab',
+      conversationId: 'chat',
+      sessionId: 'session',
+      engine: 'claude',
+      status: 'connected',
+      workspacePermission: undefined,
+      ...overrides,
+    } as TabInfo,
+  ]
+  act(() => render(<PermissionsDropdown />, root))
+}
+
+async function openMenu(): Promise<void> {
+  await act(() => {
+    root.querySelector<HTMLButtonElement>('.perm-trigger')!.click()
+  })
+  await settle()
+}
+
+function submenu(group: 'console' | 'bridge-tools'): HTMLElement {
+  const row = root.querySelector<HTMLElement>(`[data-menu-row="${group}"]`)!
+  return row.nextElementSibling as HTMLElement
+}
+
+function optionIn(group: 'console' | 'bridge-tools', name: string): HTMLElement | undefined {
+  return [...submenu(group).querySelectorAll<HTMLElement>('[data-menu-item]')].find(
+    (el) => el.querySelector('.perm-option-name')?.textContent === name,
+  )
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  document.body.append(root)
   activeTabId.value = 'tab'
   jsonlEntriesByTab.value = new Map()
 })
 
-const policies = [
-  ['ask', 'Manual', 'default'], ['readOnly', 'Plan', 'plan'],
-  ['acceptEdits', 'Accept edits', 'acceptEdits'], ['dontAsk', 'Deny on prompt', 'dontAsk'],
-  ['bypassPermissions', 'Bypass permissions', 'bypassPermissions'],
-] as const
+afterEach(() => {
+  act(() => render(null, root))
+  root.remove()
+})
 
-for (const engine of ['claude', 'codex', 'antigravity'] as const) {
-  it.each(['connecting', 'connected', 'disconnected'] as const)(`${engine}: default menus show bypass while %s, even without native presets`, status => {
-    const state = { engine, status, codexCollaboration: { available: [], selected: 'default' as const } }
-    for (const component of [PermissionsDropdown, WorkspaceApprovalsDropdown]) {
-      const menu = show(state, component)
-      expect(menu.label).toContain('Bypass permissions')
-      expect(menu.options.get('Bypass permissions')?.selected).toBe(true)
-      expect(menu.options.size).toBeGreaterThanOrEqual(5)
-    }
+describe('permissionTriggerLabel', () => {
+  it('shows one full label when Console and Bridge tools match, and both concise labels when they differ', () => {
+    expect(permissionTriggerLabel('bypassPermissions', 'bypassPermissions')).toBe('Bypass permissions')
+    expect(permissionTriggerLabel('ask', 'ask')).toBe('Manual')
+    expect(permissionTriggerLabel('readOnly', 'readOnly')).toBe('Plan')
+    expect(permissionTriggerLabel('ask', 'bypassPermissions')).toBe('Manual · Tools: Bypass')
+    expect(permissionTriggerLabel('bypassPermissions', 'readOnly')).toBe('Bypass · Tools: Plan')
+    expect(permissionTriggerLabel('auto', 'bypassPermissions')).toBe('Auto · Tools: Bypass')
+    expect(permissionTriggerLabel('dontAsk', 'acceptEdits')).toBe('Deny · Tools: Accept edits')
   })
-  it.each(policies)(`${engine}: selection %s survives restoration and can return to bypass`, (policy, label, native) => {
-    const state = { engine, workspacePermission: policy,
-      claudePermissions: { available: ['default', 'plan', 'acceptEdits', 'dontAsk', 'bypassPermissions'],
-        selected: engine === 'antigravity' && ['dontAsk', 'bypassPermissions'].includes(policy) ? 'default' : native } }
-    for (const component of [PermissionsDropdown, WorkspaceApprovalsDropdown]) {
-      const menu = show(state, component)
-      expect(menu.label).toContain(label)
-      expect(menu.options.get(label)?.selected).toBe(true)
-      menu.options.get('Bypass permissions')!.onClick()
-      // The Bridge tools menu changes Bridge approvals only and never restarts the engine.
-      expect(api.changePermissionMode).toHaveBeenLastCalledWith('tab', 'bypassPermissions', 'session', ...(component === WorkspaceApprovalsDropdown ? [true] : []))
-      // A restored tab receives the same persisted policy as a live tab.
-      expect(show({ ...state }, component).label).toBe(menu.label)
-      const returned = show({ engine, workspacePermission: 'bypassPermissions' }, component)
-      expect(returned.options.get('Bypass permissions')?.selected).toBe(true)
-    }
-  })
-}
-
-it('does not label a restrictive native receipt as full bypass', () => {
-  expect(show({ workspacePermission: 'bypassPermissions', claudePermissions: { available: ['default', 'plan'], selected: 'default' } }).label).toBe('Manual')
-  expect(show({ workspacePermission: 'readOnly', claudePermissions: { available: ['default'], selected: 'bypassPermissions' } }).label).toBe('Plan')
 })
 
-it('offers collaboration separately without an empty permissions menu or sandbox jargon', () => {
-  const menu = show({ engine: 'codex', codexCollaboration: { available: ['default', 'plan'], selected: 'default' } })
-  menu.options.get('Plan next turn')!.onClick()
-  expect(api.changeCodexCollaboration).toHaveBeenCalledWith('tab', 'session', 'plan')
-  expect(menu.label).toBe('Bypass permissions')
-  expect(menu.options.get('Work on task')?.selected).toBe(true)
-  const empty = show({ engine: 'codex', codexCollaboration: { available: [], selected: 'plan' } })
-  expect(empty.options.get('Plan next turn')).toMatchObject({ selected: true, disabled: true })
-  // Until the engine offers task modes no task mode can be picked: a click would do nothing.
-  expect(empty.options.get('Work on task')?.disabled).toBe(true)
-  expect(show({ engine: 'codex' }).options.get('Work on task')?.disabled).toBe(true)
-  expect(empty.options.get('Bypass permissions')?.selected).toBe(true)
-})
-
-it('uses only this engine and conversation history until a native receipt arrives', () => {
-  const history = [
-    { type: 'permission-mode', permissionMode: 'plan', engine: 'claude', sessionId: 'chat' },
-    { type: 'permission-mode', permissionMode: 'default', engine: 'antigravity', sessionId: 'chat' },
-    { type: 'permission-mode', permissionMode: 'default', engine: 'claude', sessionId: 'other' },
-    { type: 'permission-mode', permissionMode: 'default', engine: 'claude', sessionId: 'chat', isSidechain: true },
-  ]
-  jsonlEntriesByTab.value = new Map([['tab', history]])
-  expect(show().label).toBe('Plan')
-  expect(show({ claudePermissions: { available: ['default'], selected: 'bypassPermissions' } }).label).toBe('Bypass permissions')
-  expect(show({ engine: 'codex' }).label).toBe('Bypass permissions')
-})
-
-describe('both selectors show one effective state', () => {
-  const sessionModes = ['default', 'plan', 'acceptEdits', 'dontAsk', 'bypassPermissions', 'auto']
-  const idle = (engine: string) => engine === 'claude' ? 'bypassPermissions' : 'default'
-  const scenarios = (engine: 'claude' | 'codex' | 'antigravity') => {
-    const native = (selected: string, extra = {}) => engine === 'codex' ? {} : { claudePermissions: { available: sessionModes, selected, ...extra } }
-    return [
-      ['new chat', {}, 'Bypass permissions'],
-      ['old chat reset from an automatic ask', { workspacePermission: 'bypassPermissions',
-        permissionSelection: { workspace: 'bypassPermissions', engine: 'bypassPermissions', origin: 'default' }, ...native(idle(engine)) }, 'Bypass permissions'],
-      ['manual choice', { workspacePermission: 'acceptEdits', ...native(engine === 'claude' ? 'acceptEdits' : 'acceptEdits') }, 'Accept edits'],
-      ['in Plan', { workspacePermission: 'readOnly', ...native('plan') }, 'Plan'],
-      ['after leaving Plan', { workspacePermission: 'bypassPermissions', ...native(idle(engine)) }, 'Bypass permissions'],
-      ['refused change awaiting retry', { workspacePermission: 'ask', permissionSelection: { workspace: 'ask', engine: 'ask', origin: 'manual' },
-        ...native(idle(engine), { reason: 'The chat must be idle at an empty prompt to change its permission mode.' }) }, 'Manual'],
-      ...(engine === 'codex' ? [] : [['Console Auto', { workspacePermission: 'bypassPermissions', ...native('auto') }, 'Auto']]),
-    ] as [string, Partial<TabInfo>, string][]
-  }
-  for (const engine of ['claude', 'codex', 'antigravity'] as const) {
-    it.each(scenarios(engine))(`${engine}: %s`, (_name, state, label) => {
-      const main = show({ engine, ...state })
-      const bridgeTools = show({ engine, ...state }, WorkspaceApprovalsDropdown)
-      expect(main.label).toBe(label)
-      expect(bridgeTools.label).toBe(`Bridge tools: ${label}`)
-      const marked = (menu: ReturnType<typeof show>) => [...menu.options].filter(([, o]) => o.selected && o.name !== 'Work on task').map(([name]) => name)
-      expect(marked(main)).toEqual([label])
-      expect(marked(bridgeTools)).toEqual([label])
-      const retry = main.options.get('Retry engine permission change')
-      if (state.claudePermissions?.reason) {
-        expect(retry?.disabled).toBe(false)
-        retry!.onClick()
-        expect(api.changePermissionMode).toHaveBeenLastCalledWith('tab', 'ask', 'session')
-      } else expect(retry).toBeUndefined()
-      // Auto is shown only while the Console has it; it cannot be picked here.
-      expect(main.options.get('Auto')?.disabled ?? true).toBe(true)
-      expect(main.options.has('Auto')).toBe(label === 'Auto')
+describe('PermissionsDropdown two-level menu', () => {
+  it('opens level 1 with Console (CLI) and Bridge tools, opens level 2 via mouse, and updates each group independently', async () => {
+    mount({
+      workspacePermission: 'bypassPermissions',
+      claudePermissions: { available: ['default', 'bypassPermissions'], selected: 'default' },
     })
-  }
+
+    expect(root.querySelector('.perm-trigger')?.textContent?.trim()).toBe('Manual · Tools: Bypass')
+    await openMenu()
+
+    const consoleRow = root.querySelector<HTMLElement>('[data-menu-row="console"]')!
+    const toolsRow = root.querySelector<HTMLElement>('[data-menu-row="bridge-tools"]')!
+    expect(consoleRow.textContent).toContain('Console (CLI)')
+    expect(consoleRow.textContent).toContain('Manual')
+    expect(toolsRow.textContent).toContain('Bridge tools')
+    expect(toolsRow.querySelector('[class*=current]')?.textContent).toBe('Bypass')
+
+    // Mouse hover opens Console submenu.
+    await act(() => {
+      consoleRow.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      consoleRow.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }))
+    })
+    expect(consoleRow.getAttribute('aria-expanded')).toBe('true')
+    expect(submenu('console').hidden).toBe(false)
+    expect(optionIn('console', 'Manual')?.getAttribute('aria-checked')).toBe('true')
+
+    // Selecting in Console (CLI) updates engine + Bridge tools (no workspaceOnly flag).
+    await act(() => {
+      optionIn('console', 'Accept edits')!.click()
+    })
+    expect(api.changePermissionMode).toHaveBeenLastCalledWith('tab', 'acceptEdits', 'session')
+    expect(root.querySelector('.perm-menu.visible')).toBeNull()
+
+    // Reopen and click Bridge tools row to open its submenu.
+    await openMenu()
+    const toolsRow2 = root.querySelector<HTMLElement>('[data-menu-row="bridge-tools"]')!
+    await act(() => toolsRow2.click())
+    expect(toolsRow2.getAttribute('aria-expanded')).toBe('true')
+    expect(submenu('bridge-tools').hidden).toBe(false)
+    expect(optionIn('bridge-tools', 'Bypass permissions')?.getAttribute('aria-checked')).toBe('true')
+
+    // Selecting in Bridge tools passes workspaceOnly = true.
+    await act(() => {
+      optionIn('bridge-tools', 'Plan')!.click()
+    })
+    expect(api.changePermissionMode).toHaveBeenLastCalledWith('tab', 'readOnly', 'session', true)
+  })
+
+  it('supports keyboard navigation across level 1 and level 2 (ArrowDown, ArrowRight, ArrowLeft, Enter)', async () => {
+    mount()
+    await openMenu()
+
+    const consoleRow = root.querySelector<HTMLElement>('[data-menu-row="console"]')!
+    const toolsRow = root.querySelector<HTMLElement>('[data-menu-row="bridge-tools"]')!
+    expect(document.activeElement).toBe(consoleRow)
+
+    // Move to Bridge tools and enter submenu with ArrowRight.
+    await act(() => {
+      consoleRow.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    })
+    expect(document.activeElement).toBe(toolsRow)
+    await act(() => {
+      toolsRow.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    })
+    await settle()
+    expect(toolsRow.getAttribute('aria-expanded')).toBe('true')
+    expect(submenu('bridge-tools').contains(document.activeElement)).toBe(true)
+
+    // ArrowLeft leaves submenu and focuses parent row.
+    await act(() => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+    })
+    expect(toolsRow.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(toolsRow)
+
+    // Enter re-opens submenu and Enter on first option selects it.
+    await act(() => {
+      toolsRow.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    await settle()
+    await act(() => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    expect(api.changePermissionMode).toHaveBeenLastCalledWith('tab', 'ask', 'session', true)
+  })
+
+  it('Escape closes an open submenu first (ignoring repeats), then closes the menu', async () => {
+    const pressEscape = async (type: 'keydown' | 'keyup', repeat = false) => {
+      await act(() => {
+        ;(document.activeElement ?? document).dispatchEvent(
+          new KeyboardEvent(type, { key: 'Escape', repeat, bubbles: true }),
+        )
+      })
+      await settle()
+    }
+    mount()
+    await openMenu()
+
+    const row = root.querySelector<HTMLElement>('[data-menu-row="console"]')!
+    await act(() => row.click())
+    await settle()
+    expect(row.getAttribute('aria-expanded')).toBe('true')
+
+    await pressEscape('keydown')
+    expect(row.getAttribute('aria-expanded')).toBe('false')
+    await pressEscape('keydown', true)
+    expect(root.querySelector('.perm-menu.visible')).not.toBeNull()
+    await pressEscape('keyup')
+    await pressEscape('keydown')
+    await pressEscape('keyup')
+    expect(root.querySelector('.perm-menu.visible')).toBeNull()
+  })
+
+  it('preserves engine-specific options (Codex task mode, Claude retry/auto, Antigravity gateway, history fallback)', async () => {
+    // Codex task mode inside Console submenu.
+    mount({ engine: 'codex', codexCollaboration: { available: ['default', 'plan'], selected: 'default' } })
+    expect(root.querySelector('.perm-trigger')?.textContent?.trim()).toBe('Bypass permissions')
+    await openMenu()
+    await act(() => root.querySelector<HTMLElement>('[data-menu-row="console"]')!.click())
+    await act(() => optionIn('console', 'Plan next turn')!.click())
+    expect(api.changeCodexCollaboration).toHaveBeenCalledWith('tab', 'session', 'plan')
+
+    // Claude refused change retry + Console Auto disabled.
+    mount({
+      engine: 'claude',
+      workspacePermission: 'ask',
+      permissionSelection: { workspace: 'ask', engine: 'ask', origin: 'manual' },
+      claudePermissions: { available: ['default', 'auto'], selected: 'auto', reason: 'Must be idle' },
+    })
+    expect(root.querySelector('.perm-trigger')?.textContent?.trim()).toBe('Auto · Tools: Manual')
+    await openMenu()
+    await act(() => root.querySelector<HTMLElement>('[data-menu-row="console"]')!.click())
+    expect(optionIn('console', 'Auto')?.getAttribute('aria-disabled')).toBe('true')
+    await act(() => optionIn('console', 'Retry engine permission change')!.click())
+    expect(api.changePermissionMode).toHaveBeenLastCalledWith('tab', 'ask', 'session')
+
+    // Antigravity gateway default native receipt follows workspace policy.
+    mount({
+      engine: 'antigravity',
+      workspacePermission: 'dontAsk',
+      claudePermissions: { available: ['default', 'plan'], selected: 'default' },
+    })
+    expect(root.querySelector('.perm-trigger')?.textContent?.trim()).toBe('Deny on prompt')
+
+    // History fallback scoped to current engine + conversation (ignores other engine/chat/sidechain).
+    jsonlEntriesByTab.value = new Map([
+      [
+        'tab',
+        [
+          { type: 'permission-mode', permissionMode: 'plan', engine: 'claude', sessionId: 'chat' },
+          { type: 'permission-mode', permissionMode: 'default', engine: 'antigravity', sessionId: 'chat' },
+          { type: 'permission-mode', permissionMode: 'default', engine: 'claude', sessionId: 'other' },
+          {
+            type: 'permission-mode',
+            permissionMode: 'default',
+            engine: 'claude',
+            sessionId: 'chat',
+            isSidechain: true,
+          },
+        ],
+      ],
+    ])
+    mount({ engine: 'claude' })
+    expect(root.querySelector('.perm-trigger')?.textContent?.trim()).toBe('Plan · Tools: Bypass')
+  })
 })

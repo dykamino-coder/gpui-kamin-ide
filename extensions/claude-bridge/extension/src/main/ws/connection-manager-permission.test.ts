@@ -441,13 +441,16 @@ describe('one effective permission state across engines (review 1440)', () => {
     const notices = () => f.manager.getViewSnapshot(50).entries.filter((row: any) => row.subtype === 'permissions_reset')
     if (engine === 'antigravity') {
       expect(f.manager.getWorkspacePermission()).toBe('bypassPermissions')
-      expect(f.manager.getPermissionSelection()).toMatchObject({ workspace: 'bypassPermissions', origin: 'default', resetNotice: true })
+      expect(f.manager.getPermissionSelection()).toMatchObject({ workspace: 'bypassPermissions', origin: 'default' })
+      expect(f.manager.getPermissionSelection()?.resetNotice).toBeUndefined()
       expect(notices()).toHaveLength(1)
-      // The saved record now carries its origin: reopening never resets again.
+      // The saved record now carries its origin: reopening with bypass shows no reset notice.
       const reopened = fixture('again', { engine, restored: 'bypassPermissions', selection: f.manager.getPermissionSelection() as any, fresh: true })
+      expect(reopened.manager.getViewSnapshot(50).entries.filter((row: any) => row.subtype === 'permissions_reset')).toHaveLength(0)
       reopened.manager.selectPermissionMode('ask')
       const third = fixture('third', { engine, restored: 'ask', selection: reopened.manager.getPermissionSelection() as any, fresh: true })
       expect(third.manager.getWorkspacePermission()).toBe('ask')
+      expect(third.manager.getViewSnapshot(50).entries.filter((row: any) => row.subtype === 'permissions_reset')).toHaveLength(0)
     } else {
       expect(f.manager.getWorkspacePermission()).toBe('ask')
       expect(f.manager.getPermissionSelection()).toBeUndefined()

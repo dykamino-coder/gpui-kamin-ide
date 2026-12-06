@@ -4,6 +4,7 @@ interface DropdownOptionProps {
   icon: string | JSX.Element
   iconColor?: string
   name: string
+  badge?: string
   description: string
   selected: boolean
   /** Shown but not selectable (the description says why). */
@@ -11,7 +12,16 @@ interface DropdownOptionProps {
   onClick: () => void
 }
 
-export function DropdownOption({ icon, iconColor, name, description, selected, disabled, onClick }: DropdownOptionProps): JSX.Element {
+export function DropdownOption({
+  icon,
+  iconColor,
+  name,
+  badge,
+  description,
+  selected,
+  disabled,
+  onClick,
+}: DropdownOptionProps): JSX.Element {
   return (
     <div
       class={disabled ? 'perm-option perm-option-disabled' : 'perm-option'}
@@ -26,12 +36,13 @@ export function DropdownOption({ icon, iconColor, name, description, selected, d
         {typeof icon === 'string' ? <i class={`fas ${icon}`} /> : icon}
       </span>
       <div class="perm-option-info">
-        <div class="perm-option-name">{name}</div>
+        <div class="perm-option-name">
+          {name}
+          {badge && <span class="perm-option-badge">{badge}</span>}
+        </div>
         <div class="perm-option-desc">{description}</div>
       </div>
-      <span class="perm-option-check">
-        {selected && <i class="fas fa-check" />}
-      </span>
+      <span class="perm-option-check">{selected && <i class="fas fa-check" />}</span>
     </div>
   )
 }

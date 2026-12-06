@@ -84,6 +84,22 @@ describe('local Codex command hook verification', () => {
     }
   })
 
+  it('accepts a tighter server timeout budget (e.g. SessionEnd 60s) while rejecting any extension', async () => {
+    const endHandler = { type: 'command', command: 'echo bye' }
+    await fs.writeFile(settings, JSON.stringify({ hooks: { SessionEnd: [{ hooks: [endHandler] }] } }))
+    const declaration = { source: 'user' as const, handler: endHandler }
+    const endReq: HookExecuteRequest = {
+      ...request,
+      event: 'SessionEnd',
+      command: endHandler.command,
+      args: undefined,
+      timeoutMs: 60_000,
+    }
+    await expect(verifyCodexToolHook(endReq, declaration)).resolves.toBeUndefined()
+    await expect(verifyCodexToolHook({ ...endReq, timeoutMs: 600_001 }, declaration)).rejects.toThrow()
+    await expect(verifyCodexToolHook({ ...endReq, timeoutMs: 0 }, declaration)).rejects.toThrow()
+  })
+
   it('checks enabled plugins and the approval in the current host profile before each call', async () => {
     const declaration = { source: 'plugin' as const, matcher: group.matcher, handler }
     const pluginRequest = { ...request, pluginId: 'sample@local' }

@@ -106,6 +106,18 @@ test('an engine switch drops the queued items of the previous agent on every pag
   state.observe({ kind: 'event', channel: 'session-restarted', args: ['tab', { engine: 'codex' }] })
   assert.equal(receipt('q1').fallbackQueue.dismissed, true)
 })
+
+test('first engine switch after tab:created dismisses pending fallback queue items', () => {
+  const state = new WorkspacePresentation((channel, ...args) => state.observe({ kind: 'event', channel, args }))
+  const receipt = (id: string) =>
+    (state.snapshot().find(frame => frame.channel === 'session:submission' && (frame.args as any)[1]?.id === id)!.args as any)[1]
+  state.observe({ kind: 'event', channel: 'tab:created', args: [{ id: 'tab', engine: 'antigravity' }] })
+  state.accept({ kind: 'send', channel: 'pty-submit-text', args: ['tab', '/compact', 'cmd-1'] })
+  state.observe({ kind: 'event', channel: 'session:submission', args: ['tab', { id: 'cmd-1', text: '/compact', state: 'fallback' }] })
+  assert.equal(receipt('cmd-1').fallbackQueue.dismissed, undefined)
+  state.observe({ kind: 'event', channel: 'session-restarted', args: ['tab', { engine: 'claude' }] })
+  assert.equal(receipt('cmd-1').fallbackQueue.dismissed, true)
+})
 test('JSONL arriving before fallback is reconciled from the shared cache', () => {
   let entries: any[] = []
   const state = new WorkspacePresentation((channel, ...args) => state.observe({ kind: 'event', channel, args }), () => entries)

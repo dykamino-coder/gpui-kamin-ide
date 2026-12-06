@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PROMPT_QUIET_MS, PromptFooter, type PromptFooterOptions } from './prompt-footer'
-import { antigravityInputGrammar } from './antigravity-permission-mode'
+import { antigravityInputGrammar, antigravitySurveyDismissKey } from './antigravity-permission-mode'
 import { claudeInputGrammar } from './claude-input-grammar'
+import {
+  clearSessionInputState,
+  getSessionInputSnapshot,
+  reconcileSessionInputSurface,
+  writeCoordinatedInput,
+} from './session-input-coordinator'
+import type { PtySession } from './types'
 vi.mock('./antigravity-catalog', async (original) => ({
   ...(await original<object>()),
   lastAntigravityModels: () => [
@@ -233,4 +240,42 @@ describe('retained input ownership', () => {
       }
     },
   )
+
+  it('recognizes Antigravity CLI feedback survey as a panel, offers Skip (0), and clears rawInputDirty on return', async () => {
+    const f = footer()
+    const session = {
+      id: 'agy-survey',
+      state: 'running',
+      pty: { write: vi.fn(), onData: () => ({ dispose() {} }) },
+    } as unknown as PtySession
+    const unsubscribe = f.screen.subscribe((facts) => reconcileSessionInputSurface(session, facts))
+    try {
+      const surveyFrame = "\x1b[H\x1b[2JHow's the CLI experience so far?\r\n[1] Good  [2] Fine  [3] Bad  [0] Skip"
+      f.output(surveyFrame)
+      await flush(f)
+      expect(f.screen.current.kind).toBe('panel')
+      expect(f.arrowsNavigate()).toBe(true)
+      expect(f.wait(0)).toContain('menu, panel or picker')
+      expect(antigravitySurveyDismissKey(f.screen.lines)).toBe('0')
+
+      // Even when the user manually types '0' into the console to dismiss the
+      // survey, returning to an empty composer clears rawInputDirty instead of
+      // stranding the queue on "The terminal composer has a draft".
+      writeCoordinatedInput(session, '0')
+      expect(getSessionInputSnapshot(session).rawInputDirty).toBe(true)
+
+      const emptyComposer =
+        '\x1b[H\x1b[2Jhistory\r\n────────────\r\n> \r\n────────────\r\n? for shortcuts auto · model · low'
+      f.output(emptyComposer)
+      await flush(f)
+      expect(f.screen.current.kind).toBe('composer')
+      expect(getSessionInputSnapshot(session).rawInputDirty).toBe(false)
+      vi.useFakeTimers({ now: Date.now() + 400 })
+      expect(f.ready(0)).toBe(true)
+    } finally {
+      unsubscribe()
+      clearSessionInputState(session)
+      f.dispose()
+    }
+  })
 })

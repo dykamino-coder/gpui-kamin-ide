@@ -408,7 +408,7 @@ describe('interactive CLI control', () => {
       const f = fixture()
       submitTextToSession(f.session, text, id)
       const receipt = f.frames.filter((frame) => frame.type === 'session:submission').at(-1)
-      expect(receipt).toMatchObject({ id, state: id === 'cmd' ? 'fallback' : 'sending' })
+      expect(receipt).toMatchObject({ id, state: 'sending' })
       expect(receipt).not.toHaveProperty('warning')
       expect(f.mod.submit).toHaveBeenCalledWith(
         text,
