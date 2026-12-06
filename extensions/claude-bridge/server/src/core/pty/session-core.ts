@@ -97,6 +97,7 @@ import {
   startBridgeSessionEnd,
   sessionClosing,
   completeSessionEnd,
+  isProcessContinuityStop,
   rememberSessionHooks,
   keepSessionHooks,
   forgetSessionHooks,
@@ -395,7 +396,10 @@ function resumedEngine(settingsDir: string, conversationId: string): AgentEngine
 // session:end. Killing the CLI the instant the socket closed is what used to
 // corrupt conversation JSONL (mid-write kill + instant-reconnect double
 // writer) — see task #44.
-const DETACH_GRACE_MS = Number(process.env.OCB_DETACH_GRACE_MS || 10 * 60 * 1000)
+export function detachGraceMs(): number {
+  return Number(process.env.OCB_DETACH_GRACE_MS || 10 * 60 * 1000)
+}
+const DETACH_GRACE_MS = detachGraceMs()
 // After a polite kill signal, how long we give the CLI to flush + exit
 // before escalating to SIGKILL.
 const KILL_ESCALATE_MS = 3000
@@ -627,7 +631,8 @@ export function destroySession(sessionId: string, reason: DestroyReason = 'unspe
   session.outputDebounce?.dispose()
   session.teardown = { startedAt: Date.now(), timer: null, finalized: false }
   sessionClosing(session, reason)
-  sendToClient(session.ws, { type: 'session:closing', sessionId })
+  if (!isProcessContinuityStop(session) && !session.isRestarting)
+    sendToClient(session.ws, { type: 'session:closing', sessionId })
   session.jsonlWatcher?.stop()
   // The exiting CLI must not keep a server→client MCP stream (or a pending
   // tools/list_changed) alive past its session.
@@ -761,9 +766,10 @@ function finalizeTeardownFor(
     } catch (error) {
       console.warn('Could not record the SessionEnd outcome', sessionId, error)
     }
-    sendToClient(session.ws, { type: 'session:closed', sessionId, outcome })
-    if (!session.hibernating && !session.isRestarting)
+    if (!isProcessContinuityStop(session) && !session.isRestarting) {
+      sendToClient(session.ws, { type: 'session:closed', sessionId, outcome })
       sendToClient(session.ws, { type: 'session:exit', sessionId, code: exitCode })
+    }
     if (sessions.get(sessionId) !== session) return
     cancelSessionLocalExecs(sessionId)
     clearHookSession(sessionId)
@@ -1251,6 +1257,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
   let targetClosed = false
   const closeTarget = async () => {
     session.isRestarting = true
+    sessionClosing(session, 'restart')
     session.outputDebounce?.dispose()
     session.jsonlWatcher?.stop()
     session.statusLineWatcher?.stop()

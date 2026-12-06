@@ -20,7 +20,7 @@ import { dispatchHook } from './dispatcher'
 import { commandLabel, HTTP_HOOK_RELAY, httpHookAnswer } from './http-hook-answer'
 import { getSession } from '../pty/session-manager'
 import { isSessionTearingDown } from '../pty/session-core'
-import { nativeSessionEnd, observeSessionEndFired } from './session-end'
+import { isProcessContinuityStop, nativeSessionEnd, observeSessionEndFired } from './session-end'
 import { settleTerminalCommand } from '../pty/terminal-command-receipts'
 import type { HookInputPayload } from './types'
 import { warnLog } from '../logging'
@@ -123,6 +123,18 @@ export function createHooksRoutes(): Hono {
     const relayKind = c.req.header('X-Bridge-Hook-Relay')
     const commandRelay = relayKind === 'command'
     const httpRelay = relayKind === HTTP_HOOK_RELAY
+
+    // Hibernation and in-conversation restarts stop the CLI process, not the
+    // user's session: acknowledge Claude's SIGHUP SessionEnd relay immediately
+    // without running user hooks or clobbering prompt state. Engine switches
+    // are NOT continuity stops and still run SessionEnd for the leaving engine.
+    if (requestedEvent === 'SessionEnd' && isProcessContinuityStop(session)) {
+      if (commandRelay) {
+        return c.json({ result: { stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 } }, 200)
+      }
+      if (httpRelay) return c.json({}, 200)
+      return c.json({ continue: true, suppressOutput: true }, 200)
+    }
 
     // Deterministic session status: the FIRING of these CLI lifecycle events is
     // the authoritative signal (vs scraping OSC spinner glyphs). Emit before any

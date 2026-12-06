@@ -328,7 +328,7 @@ describe('hook relay during session teardown', () => {
     },
   )
 
-  it.each(['close', 'hibernate', 'error', 'engine_switch', 'restart', 'pty-exit'])(
+  it.each(['close', 'error', 'engine_switch', 'pty-exit'])(
     '%s: keeps the instance receipt, reports refusal, and reads the replacement socket',
     async (reason) => {
       const { session } = seedSession(`end-${reason}`)
