@@ -3,497 +3,174 @@
   "engine": "claude",
   "clientVersion": "2.1.336",
   "definitions": {
-    "writer::object::IRr#0": {
+    "reader-paths::cBe": {
       "action": "skip",
-      "reason": "format not captured: internal Claude CLI batch-writer wrapper object, not a JSONL line",
+      "reason": "Static AST resume-read candidate from embedded Claude JS; not a persisted journal record",
       "fields": {
-        "sessionFile": null,
-        "entries": null,
-        "stamps": null
+        "g.isSymbolicLink": null,
+        "g.linkTarget": null,
+        "JSON.parse": null,
+        "s.name": null
       }
     },
-    "writer::last-prompt::writer::object::IRr#0.entries#0": {
+    "reader-paths::cca": {
       "action": "skip",
-      "reason": "CLI resume cursor bookkeeping; excluded by CHAT_STORED_ENTRY_TYPES",
+      "reason": "Static AST resume-read candidate from embedded Claude JS; not a persisted journal record",
       "fields": {
-        "type": null,
-        "...1": {
-          "action": "skip",
-          "reason": "format not captured: dynamic object spread in minified Claude CLI writer"
-        },
-        "...2": {
-          "action": "skip",
-          "reason": "format not captured: dynamic object spread in minified Claude CLI writer"
-        },
-        "sessionId": null
+        "e.includes": null,
+        "h.data": null,
+        "h.success": null,
+        "JSON.parse": null
       }
     },
-    "writer::object::writer::last-prompt::writer::object::IRr#0.entries#0.spread1#0": {
+    "reader-paths::dUn": {
       "action": "skip",
-      "reason": "format not captured: static spread fragment extracted from minified Claude CLI writer",
+      "reason": "Static AST resume-read candidate from embedded Claude JS; not a persisted journal record",
       "fields": {
-        "lastPrompt": null
+        "F.map": null,
+        "F.push": null,
+        "JSON.parse": null,
+        "process.pid": null,
+        "R.push": null,
+        "te.name": null
       }
     },
-    "writer::object::writer::last-prompt::writer::object::IRr#0.entries#0.spread2#0": {
+    "reader-paths::iji": {
       "action": "skip",
-      "reason": "format not captured: static spread fragment extracted from minified Claude CLI writer",
+      "reason": "Static AST resume-read candidate from embedded Claude JS; not a persisted journal record",
       "fields": {
-        "leafUuid": null
+        "Buffer.from": null,
+        "Bun.hash": null,
+        "ce.error": null,
+        "ce.error.code": null,
+        "ce.ok": null,
+        "ce.value": null,
+        "ce.value.items": null,
+        "E.add": null,
+        "E.has": null,
+        "E.size": null,
+        "F.filter": null,
+        "ft.userConfigDir": null,
+        "g.error": null,
+        "g.error.code": null,
+        "g.error.failureClass": null,
+        "g.names": null,
+        "g.status": null,
+        "h.map": null,
+        "JSON.parse": null,
+        "jt.error": null,
+        "jt.error.code": null,
+        "jt.name": null,
+        "jt.status": null,
+        "on.error": null,
+        "on.error.code": null,
+        "on.ok": null,
+        "on.value": null,
+        "on.value.items": null,
+        "Promise.all": null,
+        "rn.found": null,
+        "rn.totalBytes": null,
+        "rn.value": null,
+        "s.listEntries": null,
+        "s.read": null,
+        "Se.endsWith": null,
+        "Se.slice": null,
+        "sn.key": null,
+        "sn.key.namespace": null,
+        "sn.key.relPath": null,
+        "sn.key.relPath.at": null,
+        "sn.kind": null,
+        "un.some": null,
+        "we.found": null,
+        "we.totalBytes": null,
+        "we.value": null,
+        "z.length": null,
+        "z.skill": null,
+        "Z.skill": null,
+        "z.skill.name": null,
+        "Z.skill.name": null,
+        "z.skill.name.localeCompare": null
       }
     },
-    "writer::custom-title::writer::object::IRr#0.entries#0": {
-      "action": "process",
-      "reason": "Consumed for session title discovery; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, server/src/shared/jsonl-types.ts:JsonlEntry",
-      "fields": {
-        "type": {
-          "action": "process",
-          "reason": "Record type discriminator used by watcher, store allowlist and dispatcher",
-          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:isChatStoredEntry"
-        },
-        "customTitle": null,
-        "sessionId": {
-          "action": "process",
-          "reason": "Associates record with its native Claude session envelope",
-          "codeRef": "server/src/core/pty/claude-journal.ts:records"
-        }
-      }
-    },
-    "writer::ai-title::writer::object::IRr#0.entries#0": {
-      "action": "process",
-      "reason": "Consumed for session title discovery; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, server/src/shared/jsonl-types.ts:JsonlEntry",
-      "fields": {
-        "type": {
-          "action": "process",
-          "reason": "Record type discriminator used by watcher, store allowlist and dispatcher",
-          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:isChatStoredEntry"
-        },
-        "aiTitle": null,
-        "sessionId": {
-          "action": "process",
-          "reason": "Associates record with its native Claude session envelope",
-          "codeRef": "server/src/core/pty/claude-journal.ts:records"
-        }
-      }
-    },
-    "writer::tag::writer::object::IRr#0.entries#0": {
+    "reader-paths::kIi": {
       "action": "skip",
-      "reason": "CLI session tag bookkeeping; excluded from chat",
+      "reason": "Static AST resume-read candidate from embedded Claude JS; not a persisted journal record",
       "fields": {
-        "type": null,
-        "tag": null,
-        "sessionId": null
+        "JSON.parse": null
       }
     },
-    "writer::relocated::writer::object::IRr#0.entries#0": {
+    "reader-paths::sji": {
       "action": "skip",
-      "reason": "CLI relocated-cwd bookkeeping; not consumed by Bridge",
+      "reason": "Static AST resume-read candidate from embedded Claude JS; not a persisted journal record",
       "fields": {
-        "type": null,
-        "relocatedCwd": null,
-        "sessionId": null
+        "JSON.parse": null,
+        "y.name": null
       }
     },
-    "writer::agent-name::writer::object::IRr#0.entries#0": {
+    "reader-paths::toJSON": {
+      "action": "skip",
+      "reason": "Static AST resume-read candidate from embedded Claude JS; not a persisted journal record",
+      "fields": {
+        "JSON.parse": null
+      }
+    },
+    "reader-paths::uUn": {
+      "action": "skip",
+      "reason": "Static AST resume-read candidate from embedded Claude JS; not a persisted journal record",
+      "fields": {
+        "JSON.parse": null
+      }
+    },
+    "reader::agent-color": {
+      "action": "skip",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
+      "fields": {}
+    },
+    "reader::agent-name": {
       "action": "process",
       "reason": "Agent naming metadata tracked server-side; excluded from chat row store",
       "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, server/src/shared/jsonl-types.ts:JsonlEntry",
-      "fields": {
-        "type": {
-          "action": "process",
-          "reason": "Record type discriminator used by watcher, store allowlist and dispatcher",
-          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:isChatStoredEntry"
-        },
-        "agentName": null,
-        "sessionId": {
-          "action": "process",
-          "reason": "Associates record with its native Claude session envelope",
-          "codeRef": "server/src/core/pty/claude-journal.ts:records"
-        }
-      }
-    },
-    "writer::agent-color::writer::object::IRr#0.entries#0": {
-      "action": "skip",
-      "reason": "CLI agent color bookkeeping; webview derives accent from active session title",
-      "fields": {
-        "type": null,
-        "agentColor": null,
-        "sessionId": null
-      }
-    },
-    "writer::agent-setting::writer::object::IRr#0.entries#0": {
-      "action": "skip",
-      "reason": "CLI agent setting bookkeeping; excluded from chat",
-      "fields": {
-        "type": null,
-        "agentSetting": null,
-        "sessionId": null
-      }
-    },
-    "writer::mode::writer::object::IRr#0.entries#0": {
-      "action": "process",
-      "reason": "Tracks active CLI mode in chat store without drawing a bubble",
-      "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
-      "fields": {
-        "type": {
-          "action": "process",
-          "reason": "Record type discriminator used by watcher, store allowlist and dispatcher",
-          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:isChatStoredEntry"
-        },
-        "mode": null,
-        "sessionId": {
-          "action": "process",
-          "reason": "Associates record with its native Claude session envelope",
-          "codeRef": "server/src/core/pty/claude-journal.ts:records"
-        }
-      }
-    },
-    "writer::permission-mode::writer::object::IRr#0.entries#0": {
-      "action": "process",
-      "reason": "Feeds permissions dropdown sync without drawing a bubble",
-      "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
-      "fields": {
-        "type": {
-          "action": "process",
-          "reason": "Record type discriminator used by watcher, store allowlist and dispatcher",
-          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:isChatStoredEntry"
-        },
-        "permissionMode": null,
-        "sessionId": {
-          "action": "process",
-          "reason": "Associates record with its native Claude session envelope",
-          "codeRef": "server/src/core/pty/claude-journal.ts:records"
-        }
-      }
-    },
-    "writer::repl-mode::writer::object::IRr#0.entries#0": {
-      "action": "skip",
-      "reason": "CLI REPL mode bookkeeping; excluded from chat",
-      "fields": {
-        "type": null,
-        "replMode": null,
-        "...2": {
-          "action": "skip",
-          "reason": "format not captured: dynamic object spread in minified Claude CLI writer"
-        },
-        "sessionId": null,
-        "...4": {
-          "action": "skip",
-          "reason": "format not captured: dynamic object spread in minified Claude CLI writer"
-        }
-      }
-    },
-    "writer::object::writer::repl-mode::writer::object::IRr#0.entries#0.spread2#0": {
-      "action": "skip",
-      "reason": "format not captured: static spread fragment extracted from minified Claude CLI writer",
-      "fields": {
-        "typedEvents": null
-      }
-    },
-    "writer::object::writer::repl-mode::writer::object::IRr#0.entries#0.spread4#0": {
-      "action": "skip",
-      "reason": "format not captured: static spread fragment extracted from minified Claude CLI writer",
-      "fields": {
-        "cloudsOnly": null
-      }
-    },
-    "writer::object::writer::repl-mode::writer::object::IRr#0.entries#0.spread4#1": {
-      "action": "skip",
-      "reason": "format not captured: static spread fragment extracted from minified Claude CLI writer",
       "fields": {}
     },
-    "writer::data-flow-incomplete::writer::object::IRr#0.entries#0": {
+    "reader::agent-setting": {
       "action": "skip",
-      "reason": "CLI 2.1.323+ internal data-flow marker; excluded from chat",
-      "fields": {
-        "type": null,
-        "v": null,
-        "sessionId": null,
-        "codes": null
-      }
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
+      "fields": {}
     },
-    "writer::object::writer::data-flow-incomplete::writer::object::IRr#0.entries#0.sessionId#0": {
+    "reader::ai-title": {
+      "action": "process",
+      "reason": "Consumed for session title discovery; excluded from chat row store",
+      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, server/src/shared/jsonl-types.ts:JsonlEntry",
+      "fields": {}
+    },
+    "reader::api-request": {
       "action": "skip",
-      "reason": "format not captured: static spread fragment extracted from minified Claude CLI writer",
-      "fields": {
-        "taintSid": null,
-        "storageV5": null
-      }
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
+      "fields": {}
     },
-    "writer::session-owner::writer::object::IRr#0.entries#0": {
+    "reader::api-request-blob": {
       "action": "skip",
-      "reason": "CLI account/organization ownership bookkeeping; excluded from chat",
-      "fields": {
-        "type": null,
-        "...1": {
-          "action": "skip",
-          "reason": "format not captured: dynamic object spread in minified Claude CLI writer"
-        },
-        "sessionId": null
-      }
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
+      "fields": {}
     },
-    "writer::hybrid-organization::writer::object::IRr#0.entries#0": {
+    "reader::api-request-resumed": {
       "action": "skip",
-      "reason": "CLI enterprise hybrid-organization marker; not consumed by Bridge",
-      "fields": {
-        "type": null,
-        "organizationUuid": null,
-        "sessionId": null
-      }
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
+      "fields": {}
     },
-    "writer::isolation-latch::writer::object::IRr#0.entries#0": {
+    "reader::api-request-shape": {
       "action": "skip",
-      "reason": "CLI isolation latch metadata; not consumed by Bridge",
-      "fields": {
-        "type": null,
-        "side": null,
-        "sessionId": null
-      }
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
+      "fields": {}
     },
-    "writer::dev-mods::writer::object::IRr#0.entries#0": {
+    "reader::artifact-autoreact-ledger": {
       "action": "skip",
-      "reason": "CLI local dev-mods metadata; not consumed by Bridge",
-      "fields": {
-        "type": null,
-        "folder": null,
-        "sessionId": null
-      }
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
+      "fields": {}
     },
-    "writer::memory-mode::writer::object::IRr#0.entries#0": {
+    "reader::artifact-comment-monitor": {
       "action": "skip",
-      "reason": "CLI memory-mode bookkeeping; not consumed by Bridge",
-      "fields": {
-        "type": null,
-        "mode": null,
-        "afterUuid": null,
-        "timestamp": null,
-        "...4": {
-          "action": "skip",
-          "reason": "format not captured: dynamic object spread in minified Claude CLI writer"
-        },
-        "...5": {
-          "action": "skip",
-          "reason": "format not captured: dynamic object spread in minified Claude CLI writer"
-        },
-        "...6": {
-          "action": "skip",
-          "reason": "format not captured: dynamic object spread in minified Claude CLI writer"
-        },
-        "sessionId": null
-      }
-    },
-    "writer::object::writer::memory-mode::writer::object::IRr#0.entries#0.spread4#0": {
-      "action": "skip",
-      "reason": "format not captured: static spread fragment extracted from minified Claude CLI writer",
-      "fields": {
-        "reason": null
-      }
-    },
-    "writer::object::writer::memory-mode::writer::object::IRr#0.entries#0.spread5#0": {
-      "action": "skip",
-      "reason": "format not captured: static spread fragment extracted from minified Claude CLI writer",
-      "fields": {
-        "account": null
-      }
-    },
-    "writer::object::writer::memory-mode::writer::object::IRr#0.entries#0.spread6#0": {
-      "action": "skip",
-      "reason": "format not captured: static spread fragment extracted from minified Claude CLI writer",
-      "fields": {
-        "accountChoice": null
-      }
-    },
-    "writer::atis-latch::writer::object::IRr#0.entries#0": {
-      "action": "skip",
-      "reason": "CLI ATIS latch telemetry; excluded from chat",
-      "fields": {
-        "type": null,
-        "atis": null,
-        "sessionId": null
-      }
-    },
-    "writer::tools-used::writer::object::IRr#0.entries#0": {
-      "action": "skip",
-      "reason": "CLI turn tools-used summary; chat renders individual tool_use blocks instead",
-      "fields": {
-        "type": null,
-        "tools": null,
-        "sessionId": null
-      }
-    },
-    "writer::data-flow-records::writer::object::IRr#0.entries#0": {
-      "action": "skip",
-      "reason": "CLI 2.1.323+ internal taint/data-flow telemetry; excluded from chat",
-      "fields": {
-        "type": null,
-        "v": null,
-        "sessionId": null,
-        "records": null,
-        "...4": {
-          "action": "skip",
-          "reason": "format not captured: dynamic object spread in minified Claude CLI writer"
-        }
-      }
-    },
-    "writer::object::writer::data-flow-records::writer::object::IRr#0.entries#0.spread4#0": {
-      "action": "skip",
-      "reason": "format not captured: static spread fragment extracted from minified Claude CLI writer",
-      "fields": {
-        "snapshot": null
-      }
-    },
-    "writer::derived-from::writer::object::IRr#0.entries#0": {
-      "action": "skip",
-      "reason": "CLI 2.1.323+ session lineage bookkeeping; excluded from chat",
-      "fields": {
-        "type": null,
-        "v": null,
-        "sessionId": null,
-        "sessions": null
-      }
-    },
-    "writer::worktree-state::writer::object::IRr#0.entries#0": {
-      "action": "skip",
-      "reason": "CLI worktree-state bookkeeping; excluded from chat",
-      "fields": {
-        "type": null,
-        "worktreeSession": null,
-        "sessionId": null
-      }
-    },
-    "writer::pr-link::writer::object::IRr#0.entries#0": {
-      "action": "skip",
-      "reason": "CLI PR link metadata; not currently surfaced in Bridge UI",
-      "fields": {
-        "type": null,
-        "sessionId": null,
-        "prNumber": null,
-        "prUrl": null,
-        "prRepository": null,
-        "timestamp": null
-      }
-    },
-    "writer::frame-link::writer::object::IRr#0.entries#0": {
-      "action": "skip",
-      "reason": "CLI internal artifact frame link; not consumed by Bridge",
-      "fields": {
-        "type": null,
-        "artifactCount": null,
-        "sessionId": null,
-        "timestamp": null
-      }
-    },
-    "writer::bridge-session::writer::object::IRr#0.entries#0": {
-      "action": "skip",
-      "reason": "CLI remote-control bridge session metadata; not consumed by Bridge",
-      "fields": {
-        "type": null,
-        "sessionId": null,
-        "bridgeSessionId": null,
-        "lastSequenceNum": null,
-        "...4": {
-          "action": "skip",
-          "reason": "format not captured: dynamic object spread in minified Claude CLI writer"
-        },
-        "...5": {
-          "action": "skip",
-          "reason": "format not captured: dynamic object spread in minified Claude CLI writer"
-        },
-        "...6": {
-          "action": "skip",
-          "reason": "format not captured: dynamic object spread in minified Claude CLI writer"
-        },
-        "...7": {
-          "action": "skip",
-          "reason": "format not captured: dynamic object spread in minified Claude CLI writer"
-        },
-        "...8": {
-          "action": "skip",
-          "reason": "format not captured: dynamic object spread in minified Claude CLI writer"
-        }
-      }
-    },
-    "writer::object::writer::bridge-session::writer::object::IRr#0.entries#0.spread4#0": {
-      "action": "skip",
-      "reason": "format not captured: static spread fragment extracted from minified Claude CLI writer",
-      "fields": {
-        "declaredDialogKinds": null
-      }
-    },
-    "writer::object::writer::bridge-session::writer::object::IRr#0.entries#0.spread5#0": {
-      "action": "skip",
-      "reason": "format not captured: static spread fragment extracted from minified Claude CLI writer",
-      "fields": {
-        "sessionGroupingId": null
-      }
-    },
-    "writer::object::writer::bridge-session::writer::object::IRr#0.entries#0.spread6#0": {
-      "action": "skip",
-      "reason": "format not captured: static spread fragment extracted from minified Claude CLI writer",
-      "fields": {
-        "noHistoryBackfill": null
-      }
-    },
-    "writer::object::writer::bridge-session::writer::object::IRr#0.entries#0.spread7#0": {
-      "action": "skip",
-      "reason": "format not captured: static spread fragment extracted from minified Claude CLI writer",
-      "fields": {
-        "ownerAccountUuid": null
-      }
-    },
-    "writer::object::writer::bridge-session::writer::object::IRr#0.entries#0.spread8#0": {
-      "action": "skip",
-      "reason": "format not captured: static spread fragment extracted from minified Claude CLI writer",
-      "fields": {
-        "ownerOrganizationUuid": null
-      }
-    },
-    "writer::object::IRr#1": {
-      "action": "skip",
-      "reason": "format not captured: internal Claude CLI batch-writer wrapper object, not a JSONL line",
-      "fields": {
-        "sessionFile": null,
-        "entries": null,
-        "stamps": null
-      }
-    },
-    "writer::object::f7#0": {
-      "action": "skip",
-      "reason": "format not captured: static spread fragment extracted from minified Claude CLI writer",
-      "fields": {
-        "...0": null,
-        "agentId": null
-      }
-    },
-    "writer::data-flow-records::f7#0": {
-      "action": "skip",
-      "reason": "CLI 2.1.323+ internal taint/data-flow telemetry; excluded from chat",
-      "fields": {
-        "type": null,
-        "v": null,
-        "sessionId": null,
-        "agentId": null,
-        "records": null,
-        "...5": {
-          "action": "skip",
-          "reason": "format not captured: dynamic object spread in minified Claude CLI writer"
-        }
-      }
-    },
-    "writer::object::writer::data-flow-records::f7#0.spread5#0": {
-      "action": "skip",
-      "reason": "format not captured: static spread fragment extracted from minified Claude CLI writer",
-      "fields": {
-        "snapshot": null
-      }
-    },
-    "reader::user": {
-      "action": "show",
-      "reason": "User prompt and tool_result turns rendered in chat",
-      "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES",
-      "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry, webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
     "reader::assistant": {
@@ -503,11 +180,9 @@
       "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry",
       "fields": {}
     },
-    "reader::system": {
-      "action": "show",
-      "reason": "System notices, compact_boundary, api_error, model_fallback and init MCP errors rendered in chat",
-      "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES",
-      "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
+    "reader::atis-latch": {
+      "action": "skip",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
     "reader::attachment": {
@@ -517,90 +192,29 @@
       "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry",
       "fields": {}
     },
-    "reader::progress": {
+    "reader::attribution-snapshot": {
       "action": "skip",
-      "reason": "Transient CLI progress ticks; excluded by CHAT_STORED_ENTRY_TYPES and NON_RENDERING",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
-    "reader::file-history-snapshot": {
+    "reader::bridge-session": {
       "action": "skip",
-      "reason": "Internal CLI file backup snapshot; not rendered in chat",
-      "fields": {}
-    },
-    "reader::file-history-delta": {
-      "action": "skip",
-      "reason": "Internal CLI file backup delta; not consumed by Bridge",
-      "fields": {}
-    },
-    "reader::last-prompt": {
-      "action": "skip",
-      "reason": "CLI resume cursor bookkeeping; excluded by CHAT_STORED_ENTRY_TYPES",
-      "fields": {}
-    },
-    "reader::continued-in": {
-      "action": "skip",
-      "reason": "CLI session continuation pointer; not consumed by Bridge",
-      "fields": {}
-    },
-    "reader::resume-head-vouch": {
-      "action": "skip",
-      "reason": "CLI 2.1.313+ resume integrity bookkeeping; excluded from chat",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
     "reader::content-replacement": {
       "action": "skip",
-      "reason": "CLI internal content replacement marker; not consumed by Bridge",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
-    "reader::data-flow-records": {
+    "reader::continued-in": {
       "action": "skip",
-      "reason": "CLI 2.1.323+ internal taint/data-flow telemetry; excluded from chat",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
-    "reader::data-flow-incomplete": {
+    "reader::cost-state": {
       "action": "skip",
-      "reason": "CLI 2.1.323+ internal data-flow marker; excluded from chat",
-      "fields": {}
-    },
-    "reader::derived-from": {
-      "action": "skip",
-      "reason": "CLI 2.1.323+ session lineage bookkeeping; excluded from chat",
-      "fields": {}
-    },
-    "reader::api-request-shape": {
-      "action": "skip",
-      "reason": "CLI internal API request schema telemetry; not consumed by Bridge",
-      "fields": {}
-    },
-    "reader::api-request-blob": {
-      "action": "skip",
-      "reason": "CLI internal API request payload blob; not consumed by Bridge",
-      "fields": {}
-    },
-    "reader::api-request": {
-      "action": "skip",
-      "reason": "CLI internal API request trace; not consumed by Bridge",
-      "fields": {}
-    },
-    "reader::api-request-resumed": {
-      "action": "skip",
-      "reason": "CLI internal resumed-request trace; not consumed by Bridge",
-      "fields": {}
-    },
-    "reader::fork-context-ref": {
-      "action": "skip",
-      "reason": "CLI internal fork reference; not consumed by Bridge",
-      "fields": {}
-    },
-    "reader::frame-link": {
-      "action": "skip",
-      "reason": "CLI internal artifact frame link; not consumed by Bridge",
-      "fields": {}
-    },
-    "reader::summary": {
-      "action": "process",
-      "reason": "Session summary metadata indexed server-side; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, server/src/shared/jsonl-types.ts:JsonlEntry",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
     "reader::custom-title": {
@@ -609,71 +223,74 @@
       "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, server/src/shared/jsonl-types.ts:JsonlEntry",
       "fields": {}
     },
+    "reader::data-flow-incomplete": {
+      "action": "skip",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
+      "fields": {}
+    },
+    "reader::data-flow-records": {
+      "action": "skip",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
+      "fields": {}
+    },
+    "reader::denial-counts": {
+      "action": "skip",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
+      "fields": {}
+    },
+    "reader::derived-from": {
+      "action": "skip",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
+      "fields": {}
+    },
+    "reader::dev-mods": {
+      "action": "skip",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
+      "fields": {}
+    },
     "reader::ended-by-model": {
       "action": "skip",
-      "reason": "CLI internal end-of-turn marker; not consumed by Bridge",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
-    "reader::ai-title": {
-      "action": "process",
-      "reason": "Consumed for session title discovery; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, server/src/shared/jsonl-types.ts:JsonlEntry",
-      "fields": {}
-    },
-    "reader::tag": {
+    "reader::file-history-delta": {
       "action": "skip",
-      "reason": "CLI session tag bookkeeping; excluded from chat",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
-    "reader::relocated": {
+    "reader::file-history-snapshot": {
       "action": "skip",
-      "reason": "CLI relocated-cwd bookkeeping; not consumed by Bridge",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
-    "reader::agent-name": {
-      "action": "process",
-      "reason": "Agent naming metadata tracked server-side; excluded from chat row store",
-      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, server/src/shared/jsonl-types.ts:JsonlEntry",
-      "fields": {}
-    },
-    "reader::agent-color": {
+    "reader::fork-context-ref": {
       "action": "skip",
-      "reason": "CLI agent color bookkeeping; webview derives accent from active session title",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
-    "reader::agent-setting": {
+    "reader::frame-link": {
       "action": "skip",
-      "reason": "CLI agent setting bookkeeping; excluded from chat",
-      "fields": {}
-    },
-    "reader::pr-link": {
-      "action": "skip",
-      "reason": "CLI PR link metadata; not currently surfaced in Bridge UI",
-      "fields": {}
-    },
-    "reader::artifact-comment-monitor": {
-      "action": "skip",
-      "reason": "CLI internal artifact comment monitor state; not consumed by Bridge",
-      "fields": {}
-    },
-    "reader::artifact-autoreact-ledger": {
-      "action": "skip",
-      "reason": "CLI internal artifact autoreact state; not consumed by Bridge",
-      "fields": {}
-    },
-    "reader::bridge-session": {
-      "action": "skip",
-      "reason": "CLI remote-control bridge session metadata; not consumed by Bridge",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
     "reader::history-suppression": {
       "action": "skip",
-      "reason": "CLI internal history suppression directive; not consumed by Bridge",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
-    "reader::attribution-snapshot": {
+    "reader::isolation-latch": {
       "action": "skip",
-      "reason": "CLI attribution telemetry snapshot; excluded from chat",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
+      "fields": {}
+    },
+    "reader::last-prompt": {
+      "action": "skip",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
+      "fields": {}
+    },
+    "reader::memory-mode": {
+      "action": "skip",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
     "reader::mode": {
@@ -682,622 +299,210 @@
       "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
       "fields": {}
     },
+    "reader::observer-ref": {
+      "action": "skip",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
+      "fields": {}
+    },
     "reader::permission-mode": {
       "action": "process",
       "reason": "Feeds permissions dropdown sync without drawing a bubble",
       "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
       "fields": {}
     },
-    "reader::isolation-latch": {
+    "reader::pr-link": {
       "action": "skip",
-      "reason": "CLI isolation latch metadata; not consumed by Bridge",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
-    "reader::session-owner": {
+    "reader::progress": {
       "action": "skip",
-      "reason": "CLI account/organization ownership bookkeeping; excluded from chat",
-      "fields": {}
-    },
-    "reader::dev-mods": {
-      "action": "skip",
-      "reason": "CLI local dev-mods metadata; not consumed by Bridge",
-      "fields": {}
-    },
-    "reader::memory-mode": {
-      "action": "skip",
-      "reason": "CLI memory-mode bookkeeping; not consumed by Bridge",
-      "fields": {}
-    },
-    "reader::atis-latch": {
-      "action": "skip",
-      "reason": "CLI ATIS latch telemetry; excluded from chat",
-      "fields": {}
-    },
-    "reader::denial-counts": {
-      "action": "skip",
-      "reason": "CLI permission denial counters; not consumed by Bridge",
-      "fields": {}
-    },
-    "reader::tools-used": {
-      "action": "skip",
-      "reason": "CLI turn tools-used summary; chat renders individual tool_use blocks instead",
-      "fields": {}
-    },
-    "reader::worktree-state": {
-      "action": "skip",
-      "reason": "CLI worktree-state bookkeeping; excluded from chat",
-      "fields": {}
-    },
-    "reader::cost-state": {
-      "action": "skip",
-      "reason": "CLI cumulative cost snapshot; Bridge computes live cost from assistant usage",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
     "reader::queue-operation": {
       "action": "process",
-      "reason": "Reconstructs pending prompt queue without drawing a bubble",
-      "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "reason": "Internal CLI queue bookkeeping tracked by segment-index NON_RENDERING",
+      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING",
       "fields": {}
     },
-    "reader::observer-ref": {
+    "reader::relocated": {
       "action": "skip",
-      "reason": "CLI internal observer reference; not consumed by Bridge",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
       "fields": {}
     },
-    "reader-paths::cca": {
+    "reader::resume-head-vouch": {
       "action": "skip",
-      "reason": "format not captured: obfuscated static-analysis reader-path candidate in minified Claude bundle",
-      "fields": {
-        "e.includes": null,
-        "JSON.parse": null,
-        "h.success": null,
-        "h.data": null
-      }
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
+      "fields": {}
     },
-    "reader-paths::toJSON": {
+    "reader::session-owner": {
       "action": "skip",
-      "reason": "format not captured: obfuscated static-analysis reader-path candidate in minified Claude bundle",
-      "fields": {
-        "JSON.parse": null
-      }
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
+      "fields": {}
     },
-    "reader-paths::dUn": {
-      "action": "skip",
-      "reason": "format not captured: obfuscated static-analysis reader-path candidate in minified Claude bundle",
-      "fields": {
-        "JSON.parse": null,
-        "te.name": null,
-        "R.push": null,
-        "F.push": null,
-        "F.map": null,
-        "process.pid": null
-      }
-    },
-    "reader-paths::cBe": {
-      "action": "skip",
-      "reason": "format not captured: obfuscated static-analysis reader-path candidate in minified Claude bundle",
-      "fields": {
-        "JSON.parse": null,
-        "s.name": null,
-        "g.isSymbolicLink": null,
-        "g.linkTarget": null
-      }
-    },
-    "reader-paths::uUn": {
-      "action": "skip",
-      "reason": "format not captured: obfuscated static-analysis reader-path candidate in minified Claude bundle",
-      "fields": {
-        "JSON.parse": null
-      }
-    },
-    "reader-paths::kIi": {
-      "action": "skip",
-      "reason": "format not captured: obfuscated static-analysis reader-path candidate in minified Claude bundle",
-      "fields": {
-        "JSON.parse": null
-      }
-    },
-    "reader-paths::sji": {
-      "action": "skip",
-      "reason": "format not captured: obfuscated static-analysis reader-path candidate in minified Claude bundle",
-      "fields": {
-        "JSON.parse": null,
-        "y.name": null
-      }
-    },
-    "reader-paths::iji": {
-      "action": "skip",
-      "reason": "format not captured: obfuscated static-analysis reader-path candidate in minified Claude bundle",
-      "fields": {
-        "g.status": null,
-        "g.error.code": null,
-        "g.error": null,
-        "g.error.failureClass": null,
-        "g.names": null,
-        "Se.endsWith": null,
-        "E.add": null,
-        "Se.slice": null,
-        "z.length": null,
-        "Promise.all": null,
-        "h.map": null,
-        "E.size": null,
-        "ft.userConfigDir": null,
-        "s.read": null,
-        "on.ok": null,
-        "on.error.code": null,
-        "on.error": null,
-        "on.value.items": null,
-        "on.value": null,
-        "rn.found": null,
-        "rn.totalBytes": null,
-        "JSON.parse": null,
-        "Buffer.from": null,
-        "rn.value": null,
-        "jt.name": null,
-        "E.has": null,
-        "s.listEntries": null,
-        "un.some": null,
-        "sn.kind": null,
-        "sn.key.namespace": null,
-        "sn.key": null,
-        "sn.key.relPath.at": null,
-        "sn.key.relPath": null,
-        "jt.status": null,
-        "jt.error.code": null,
-        "jt.error": null,
-        "ce.ok": null,
-        "ce.error.code": null,
-        "ce.error": null,
-        "ce.value.items": null,
-        "ce.value": null,
-        "we.found": null,
-        "we.totalBytes": null,
-        "we.value": null,
-        "Bun.hash": null,
-        "F.filter": null,
-        "z.skill": null,
-        "z.skill.name.localeCompare": null,
-        "z.skill.name": null,
-        "Z.skill.name": null,
-        "Z.skill": null
-      }
-    },
-    "sample::native-history::mode": {
+    "reader::summary": {
       "action": "process",
-      "reason": "Tracks active CLI mode in chat store without drawing a bubble",
-      "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
-      "fields": {
-        "type": {
-          "action": "process",
-          "reason": "Record type discriminator used by watcher, store allowlist and dispatcher",
-          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:isChatStoredEntry"
-        },
-        "mode": {
-          "action": "process",
-          "reason": "Active CLI mode stored for mode controls without rendering a chat row",
-          "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES"
-        },
-        "sessionId": {
-          "action": "process",
-          "reason": "Associates record with its native Claude session envelope",
-          "codeRef": "server/src/core/pty/claude-journal.ts:records"
-        }
-      }
+      "reason": "Session summary metadata indexed server-side; excluded from chat row store",
+      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, server/src/shared/jsonl-types.ts:JsonlEntry",
+      "fields": {}
     },
-    "sample::native-history::permission-mode": {
-      "action": "process",
-      "reason": "Feeds permissions dropdown sync without drawing a bubble",
-      "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
-      "fields": {
-        "type": {
-          "action": "process",
-          "reason": "Record type discriminator used by watcher, store allowlist and dispatcher",
-          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:isChatStoredEntry"
-        },
-        "permissionMode": {
-          "action": "process",
-          "reason": "Permission mode synced to permissions dropdown without rendering a chat row",
-          "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES"
-        },
-        "sessionId": {
-          "action": "process",
-          "reason": "Associates record with its native Claude session envelope",
-          "codeRef": "server/src/core/pty/claude-journal.ts:records"
-        }
-      }
+    "reader::system": {
+      "action": "show",
+      "reason": "System notices, compact_boundary, api_error, model_fallback and init MCP errors rendered in chat",
+      "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES",
+      "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
+      "fields": {}
     },
-    "sample::native-history::session-owner": {
+    "reader::tag": {
       "action": "skip",
-      "reason": "CLI account/organization ownership bookkeeping; excluded from chat",
-      "fields": {
-        "type": null,
-        "accountUuid": null,
-        "organizationUuid": null,
-        "via": null,
-        "sessionId": null
-      }
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
+      "fields": {}
     },
-    "sample::native-history::atis-latch": {
+    "reader::tools-used": {
       "action": "skip",
-      "reason": "CLI ATIS latch telemetry; excluded from chat",
-      "fields": {
-        "type": null,
-        "atis": null,
-        "sessionId": null
-      }
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
+      "fields": {}
     },
-    "sample::native-history::queue-operation": {
-      "action": "process",
-      "reason": "Reconstructs pending prompt queue without drawing a bubble",
-      "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
-      "fields": {
-        "type": {
-          "action": "process",
-          "reason": "Record type discriminator used by watcher, store allowlist and dispatcher",
-          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:isChatStoredEntry"
-        },
-        "operation": {
-          "action": "process",
-          "reason": "Pending prompt queue operation processed without rendering a chat row",
-          "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES"
-        },
-        "timestamp": {
-          "action": "show",
-          "reason": "Displayed as message timestamp in user, assistant and system cards",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
-          "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry, webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
-        },
-        "sessionId": {
-          "action": "process",
-          "reason": "Associates record with its native Claude session envelope",
-          "codeRef": "server/src/core/pty/claude-journal.ts:records"
-        },
-        "content": {
-          "action": "process",
-          "reason": "Queued prompt payload reconstructed in queue state",
-          "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES"
-        }
-      }
-    },
-    "sample::native-history::user": {
+    "reader::user": {
       "action": "show",
       "reason": "User prompt and tool_result turns rendered in chat",
       "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES",
       "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry, webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry",
-      "fields": {
-        "parentUuid": {
-          "action": "process",
-          "reason": "Active-branch chain link across rewind/fork",
-          "codeRef": "server/src/core/pty/claude-journal-cursor.ts:accept, webview/src/components/jsonl-viewer/compute-chain-uuids.ts"
-        },
-        "isSidechain": {
-          "action": "show",
-          "reason": "Marks subagent/sidechain entries with Subagent badge in assistant header",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
-          "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
-        },
-        "promptId": {
-          "action": "skip",
-          "reason": "Internal CLI prompt correlation id; not used by Bridge"
-        },
-        "type": {
-          "action": "process",
-          "reason": "Record type discriminator used by watcher, store allowlist and dispatcher",
-          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:isChatStoredEntry"
-        },
-        "message": {
-          "action": "show",
-          "reason": "User text, images, attachments and tool_result blocks rendered in chat",
-          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher",
-          "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry, webview/src/components/jsonl-viewer/ToolResultBlock.tsx:ToolResultBlock"
-        },
-        "uuid": {
-          "action": "process",
-          "reason": "Unique entry id for deduplication, parent chaining and cursor tracking",
-          "codeRef": "server/src/core/pty/claude-journal-cursor.ts:accept, server/src/core/pty/jsonl-repair.ts:analyseWindow"
-        },
-        "timestamp": {
-          "action": "show",
-          "reason": "Displayed as message timestamp in user, assistant and system cards",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
-          "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry, webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
-        },
-        "permissionMode": {
-          "action": "process",
-          "reason": "Tracks permission mode on user turns and permission-mode entries",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry, extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES"
-        },
-        "origin": {
-          "action": "skip",
-          "reason": "Internal CLI prompt origin metadata; not used by Bridge"
-        },
-        "promptSource": {
-          "action": "skip",
-          "reason": "Internal CLI prompt source tag; not used by Bridge"
-        },
-        "sentAtMs": {
-          "action": "skip",
-          "reason": "Internal CLI send timestamp; Bridge uses ISO timestamp field"
-        },
-        "turnOrigin": {
-          "action": "skip",
-          "reason": "Internal CLI turn origin tag; not used by Bridge"
-        },
-        "turnPromptId": {
-          "action": "skip",
-          "reason": "Internal CLI turn prompt id; not used by Bridge"
-        },
-        "turnPosition": {
-          "action": "skip",
-          "reason": "Internal CLI turn ordinal; Bridge orders by file offset and parentUuid"
-        },
-        "queuePriority": {
-          "action": "skip",
-          "reason": "Internal CLI prompt queue priority; not used by Bridge"
-        },
-        "userType": {
-          "action": "process",
-          "reason": "Claude CLI user-turn classification written by transfer envelope",
-          "codeRef": "server/src/core/pty/claude-journal.ts:records"
-        },
-        "entrypoint": {
-          "action": "process",
-          "reason": "CLI entrypoint preserved in journal envelope and cursor facts",
-          "codeRef": "server/src/core/pty/claude-journal.ts:factsOf, server/src/core/pty/claude-journal-cursor.ts:accept"
-        },
-        "cwd": {
-          "action": "process",
-          "reason": "Working directory preserved in journal envelope and cursor facts",
-          "codeRef": "server/src/core/pty/claude-journal.ts:factsOf, server/src/core/pty/claude-journal-cursor.ts:accept"
-        },
-        "sessionId": {
-          "action": "process",
-          "reason": "Associates record with its native Claude session envelope",
-          "codeRef": "server/src/core/pty/claude-journal.ts:records"
-        },
-        "version": {
-          "action": "process",
-          "reason": "CLI version preserved in journal envelope and cursor facts",
-          "codeRef": "server/src/core/pty/claude-journal.ts:factsOf, server/src/core/pty/claude-journal-cursor.ts:accept"
-        },
-        "gitBranch": {
-          "action": "process",
-          "reason": "Git branch preserved in journal envelope and cursor facts",
-          "codeRef": "server/src/core/pty/claude-journal.ts:factsOf, server/src/core/pty/claude-journal-cursor.ts:accept"
-        },
-        "toolUseResult": {
-          "action": "process",
-          "reason": "Stripped by leanEntries on wire to save bandwidth; subagent lifecycle closes via tool_result text",
-          "codeRef": "server/src/core/pty/jsonl-projection.ts:leanOne"
-        },
-        "sourceToolAssistantUUID": {
-          "action": "skip",
-          "reason": "CLI link from tool_result back to assistant uuid; Bridge pairs via tool_use_id"
-        },
-        "toolResultScreened": {
-          "action": "skip",
-          "reason": "Internal CLI safety screening flag; not used by Bridge"
-        },
-        "permissionDecision": {
-          "action": "skip",
-          "reason": "Per-row CLI permission audit flag; Bridge handles live permissions via hook/PTY"
-        },
-        "session_id": {
-          "action": "skip",
-          "reason": "Snake-case alias of sessionId observed in native samples; Bridge reads camelCase sessionId"
-        },
-        "toolUseResult[].type": {
-          "action": "skip",
-          "reason": "Nested field inside stripped toolUseResult duplicate payload"
-        },
-        "mcpMeta": {
-          "action": "skip",
-          "reason": "Internal CLI MCP transport metadata; not rendered in chat"
-        },
-        "mcpCallNotReadOnly": {
-          "action": "skip",
-          "reason": "Internal CLI MCP read-only classification; not rendered in chat"
-        },
-        "isMeta": {
-          "action": "process",
-          "reason": "Hides CLI meta/context injections and marks imported turns for billing isolation",
-          "codeRef": "server/src/core/pty/claude-journal.ts:records, webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry"
-        }
-      }
+      "fields": {}
     },
-    "sample::native-history::attachment": {
-      "action": "show",
-      "reason": "Visible queued_command and edited_text_file attachments rendered in chat; housekeeping subtypes dropped",
-      "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES",
-      "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry",
-      "fields": {
-        "parentUuid": {
-          "action": "process",
-          "reason": "Active-branch chain link across rewind/fork",
-          "codeRef": "server/src/core/pty/claude-journal-cursor.ts:accept, webview/src/components/jsonl-viewer/compute-chain-uuids.ts"
-        },
-        "isSidechain": {
-          "action": "show",
-          "reason": "Marks subagent/sidechain entries with Subagent badge in assistant header",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
-          "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
-        },
-        "attachment": {
-          "action": "show",
-          "reason": "Attachment payload; queued_command and edited_text_file are rendered in JsonlEntry",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
-          "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry"
-        },
-        "attachment.type": {
-          "action": "show",
-          "reason": "Dispatches visible queued_command and edited_text_file attachments; hides housekeeping subtypes",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
-          "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry"
-        },
-        "type": {
-          "action": "process",
-          "reason": "Record type discriminator used by watcher, store allowlist and dispatcher",
-          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:isChatStoredEntry"
-        },
-        "uuid": {
-          "action": "process",
-          "reason": "Unique entry id for deduplication, parent chaining and cursor tracking",
-          "codeRef": "server/src/core/pty/claude-journal-cursor.ts:accept, server/src/core/pty/jsonl-repair.ts:analyseWindow"
-        },
-        "timestamp": {
-          "action": "show",
-          "reason": "Displayed as message timestamp in user, assistant and system cards",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
-          "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry, webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
-        },
-        "rendered": {
-          "action": "skip",
-          "reason": "CLI pre-rendered attachment flag; webview renders structured queued_command/edited_text_file"
-        },
-        "renderedRole": {
-          "action": "skip",
-          "reason": "CLI pre-rendered attachment role; webview wraps queued_command as UserEntry"
-        },
-        "session_id": {
-          "action": "skip",
-          "reason": "Snake-case alias of sessionId observed in native samples; Bridge reads camelCase sessionId"
-        },
-        "userType": {
-          "action": "process",
-          "reason": "Claude CLI user-turn classification written by transfer envelope",
-          "codeRef": "server/src/core/pty/claude-journal.ts:records"
-        },
-        "entrypoint": {
-          "action": "process",
-          "reason": "CLI entrypoint preserved in journal envelope and cursor facts",
-          "codeRef": "server/src/core/pty/claude-journal.ts:factsOf, server/src/core/pty/claude-journal-cursor.ts:accept"
-        },
-        "cwd": {
-          "action": "process",
-          "reason": "Working directory preserved in journal envelope and cursor facts",
-          "codeRef": "server/src/core/pty/claude-journal.ts:factsOf, server/src/core/pty/claude-journal-cursor.ts:accept"
-        },
-        "sessionId": {
-          "action": "process",
-          "reason": "Associates record with its native Claude session envelope",
-          "codeRef": "server/src/core/pty/claude-journal.ts:records"
-        },
-        "version": {
-          "action": "process",
-          "reason": "CLI version preserved in journal envelope and cursor facts",
-          "codeRef": "server/src/core/pty/claude-journal.ts:factsOf, server/src/core/pty/claude-journal-cursor.ts:accept"
-        },
-        "gitBranch": {
-          "action": "process",
-          "reason": "Git branch preserved in journal envelope and cursor facts",
-          "codeRef": "server/src/core/pty/claude-journal.ts:factsOf, server/src/core/pty/claude-journal-cursor.ts:accept"
-        },
-        "attachment.organizationUuid": {
-          "action": "skip",
-          "reason": "Internal organization UUID inside housekeeping attachment; hidden"
-        },
-        "attachment.tools": {
-          "action": "skip",
-          "reason": "Deferred tool schema list inside housekeeping attachment; hidden from chat"
-        },
-        "attachment.snapshot": {
-          "action": "skip",
-          "reason": "Internal snapshot inside housekeeping attachment; hidden from chat"
-        },
-        "attachment.entries": {
-          "action": "skip",
-          "reason": "Internal entries inside housekeeping attachment; hidden from chat"
-        }
-      }
-    },
-    "sample::native-history::api-request-shape": {
+    "reader::worktree-state": {
       "action": "skip",
-      "reason": "CLI internal API request schema telemetry; not consumed by Bridge",
+      "reason": "Claude CLI resume-policy record excluded from chat by CHAT_STORED_ENTRY_TYPES and NON_RENDERING_ENTRY_TYPES",
+      "fields": {}
+    },
+    "sample::native-history::api-request": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
       "fields": {
-        "type": null,
+        "base": null,
+        "cacheControl": null,
+        "cut": null,
+        "cutRequestDigest": null,
+        "echoWireToolInputs": null,
+        "id": null,
+        "keep": null,
+        "params": null,
+        "querySource": null,
+        "requestDigest": null,
         "sessionId": null,
         "shapeHash": null,
+        "tail": null,
+        "thread": null,
+        "thread.type": null,
         "timestamp": null,
-        "version": null,
-        "shape": null,
-        "shape.tools": null
+        "type": null,
+        "version": null
       }
     },
     "sample::native-history::api-request-blob": {
       "action": "skip",
-      "reason": "CLI internal API request payload blob; not consumed by Bridge",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
       "fields": {
-        "type": null,
-        "sessionId": null,
         "hash": null,
-        "message": null
-      }
-    },
-    "sample::native-history::api-request": {
-      "action": "skip",
-      "reason": "CLI internal API request trace; not consumed by Bridge",
-      "fields": {
-        "type": null,
+        "message": null,
         "sessionId": null,
-        "id": null,
-        "timestamp": null,
-        "version": null,
-        "querySource": null,
-        "shapeHash": null,
-        "params": null,
-        "thread": null,
-        "thread.type": null,
-        "echoWireToolInputs": null,
-        "keep": null,
-        "tail": null,
-        "cacheControl": null,
-        "requestDigest": null,
-        "base": null,
-        "cut": null,
-        "cutRequestDigest": null
+        "type": null
       }
     },
-    "sample::native-history::last-prompt": {
+    "sample::native-history::api-request-shape": {
       "action": "skip",
-      "reason": "CLI resume cursor bookkeeping; excluded by CHAT_STORED_ENTRY_TYPES",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
       "fields": {
+        "sessionId": null,
+        "shape": null,
+        "shape.tools": null,
+        "shapeHash": null,
+        "timestamp": null,
         "type": null,
-        "lastPrompt": null,
-        "leafUuid": null,
-        "sessionId": null
+        "version": null
       }
     },
     "sample::native-history::assistant": {
       "action": "show",
-      "reason": "Assistant text, thinking, tool calls, model, stop_reason and usage rendered in chat",
-      "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES",
+      "reason": "Observed Claude assistant JSONL turn rendered in chat",
+      "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, server/src/core/pty/claude-journal.ts:claudeRecords",
       "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry",
       "fields": {
-        "parentUuid": {
+        "apiBlockIndex": {
+          "action": "skip",
+          "reason": "Internal Claude CLI API/attribution telemetry not rendered in chat"
+        },
+        "attributionMcpServer": {
+          "action": "skip",
+          "reason": "Internal Claude CLI API/attribution telemetry not rendered in chat"
+        },
+        "attributionMcpTool": {
+          "action": "skip",
+          "reason": "Internal Claude CLI API/attribution telemetry not rendered in chat"
+        },
+        "cwd": {
           "action": "process",
-          "reason": "Active-branch chain link across rewind/fork",
-          "codeRef": "server/src/core/pty/claude-journal-cursor.ts:accept, webview/src/components/jsonl-viewer/compute-chain-uuids.ts"
+          "reason": "Working directory preserved in journal envelope",
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+        },
+        "effort": {
+          "action": "skip",
+          "reason": "Internal Claude CLI API/attribution telemetry not rendered in chat"
+        },
+        "entrypoint": {
+          "action": "process",
+          "reason": "CLI entrypoint preserved in journal envelope",
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+        },
+        "gitBranch": {
+          "action": "process",
+          "reason": "Git branch preserved in journal envelope",
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+        },
+        "isAbortedMidStream": {
+          "action": "show",
+          "reason": "Rendered as aborted mid-stream notice in assistant card",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
+          "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
         },
         "isSidechain": {
           "action": "show",
           "reason": "Marks subagent/sidechain entries with Subagent badge in assistant header",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords",
           "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
+        },
+        "madeBy": {
+          "action": "skip",
+          "reason": "Internal Claude CLI API/attribution telemetry not rendered in chat"
         },
         "message": {
           "action": "show",
           "reason": "Assistant content blocks (text, thinking, tool_use, image), model, stop_reason and usage rendered in chat",
           "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher",
-          "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry, webview/src/components/jsonl-viewer/ContentBlocks.tsx:renderContentBlocks"
+          "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
         },
         "message.type": {
           "action": "process",
           "reason": "Anthropic Messages API object discriminator preserved on native write",
-          "codeRef": "server/src/core/pty/claude-journal.ts:records"
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
         },
-        "apiBlockIndex": {
+        "parentUuid": {
+          "action": "process",
+          "reason": "Active-branch chain link across rewind/fork",
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+        },
+        "perTurnEffort": {
           "action": "skip",
-          "reason": "Internal CLI streaming block index; Bridge merges rows by message.id"
+          "reason": "Internal Claude CLI API/attribution telemetry not rendered in chat"
+        },
+        "promptCacheRequested": {
+          "action": "skip",
+          "reason": "Internal Claude CLI API/attribution telemetry not rendered in chat"
+        },
+        "requestedModel": {
+          "action": "skip",
+          "reason": "Internal Claude CLI API/attribution telemetry not rendered in chat"
         },
         "requestId": {
           "action": "process",
@@ -1306,148 +511,336 @@
         },
         "requestRef": {
           "action": "skip",
-          "reason": "Internal CLI API request reference; not used by Bridge"
-        },
-        "requestedModel": {
-          "action": "skip",
-          "reason": "Internal CLI requested-model alias; chat displays resolved message.model"
-        },
-        "promptCacheRequested": {
-          "action": "skip",
-          "reason": "Internal CLI prompt-caching request flag; chat shows actual cache tokens in usage"
-        },
-        "type": {
-          "action": "process",
-          "reason": "Record type discriminator used by watcher, store allowlist and dispatcher",
-          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:isChatStoredEntry"
-        },
-        "uuid": {
-          "action": "process",
-          "reason": "Unique entry id for deduplication, parent chaining and cursor tracking",
-          "codeRef": "server/src/core/pty/claude-journal-cursor.ts:accept, server/src/core/pty/jsonl-repair.ts:analyseWindow"
-        },
-        "timestamp": {
-          "action": "show",
-          "reason": "Displayed as message timestamp in user, assistant and system cards",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
-          "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry, webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
-        },
-        "isAbortedMidStream": {
-          "action": "show",
-          "reason": "Preserved by resume repair and rendered as aborted mid-stream notice in assistant card",
-          "codeRef": "server/src/core/pty/jsonl-repair.ts:analyseWindow",
-          "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
-        },
-        "effort": {
-          "action": "skip",
-          "reason": "Per-row CLI effort telemetry; active effort is tracked in session state"
-        },
-        "perTurnEffort": {
-          "action": "skip",
-          "reason": "Per-turn CLI effort override telemetry; not rendered per bubble"
-        },
-        "madeBy": {
-          "action": "skip",
-          "reason": "Internal CLI producer tag; not rendered in chat"
+          "reason": "Internal Claude CLI API/attribution telemetry not rendered in chat"
         },
         "session_id": {
           "action": "skip",
-          "reason": "Snake-case alias of sessionId observed in native samples; Bridge reads camelCase sessionId"
-        },
-        "userType": {
-          "action": "process",
-          "reason": "Claude CLI user-turn classification written by transfer envelope",
-          "codeRef": "server/src/core/pty/claude-journal.ts:records"
-        },
-        "entrypoint": {
-          "action": "process",
-          "reason": "CLI entrypoint preserved in journal envelope and cursor facts",
-          "codeRef": "server/src/core/pty/claude-journal.ts:factsOf, server/src/core/pty/claude-journal-cursor.ts:accept"
-        },
-        "cwd": {
-          "action": "process",
-          "reason": "Working directory preserved in journal envelope and cursor facts",
-          "codeRef": "server/src/core/pty/claude-journal.ts:factsOf, server/src/core/pty/claude-journal-cursor.ts:accept"
+          "reason": "Internal Claude CLI API/attribution telemetry not rendered in chat"
         },
         "sessionId": {
           "action": "process",
           "reason": "Associates record with its native Claude session envelope",
-          "codeRef": "server/src/core/pty/claude-journal.ts:records"
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
         },
-        "version": {
+        "thinkingDisplay": {
           "action": "process",
-          "reason": "CLI version preserved in journal envelope and cursor facts",
-          "codeRef": "server/src/core/pty/claude-journal.ts:factsOf, server/src/core/pty/claude-journal-cursor.ts:accept"
-        },
-        "gitBranch": {
-          "action": "process",
-          "reason": "Git branch preserved in journal envelope and cursor facts",
-          "codeRef": "server/src/core/pty/claude-journal.ts:factsOf, server/src/core/pty/claude-journal-cursor.ts:accept"
+          "reason": "Controls CLI thinking narration display mode",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
         },
         "thinkingDurationMs": {
           "action": "show",
           "reason": "Displayed as thought N s label on collapsed thinking block",
           "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
-          "chatRef": "webview/src/components/jsonl-viewer/ThinkingBlock.tsx:ThinkingBlock"
+          "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
         },
-        "thinkingDisplay": {
-          "action": "process",
-          "reason": "Controls CLI thinking narration display mode",
-          "codeRef": "webview/src/types/jsonl.ts:JsonlEntryData"
+        "timestamp": {
+          "action": "show",
+          "reason": "Displayed as message timestamp in assistant card",
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords",
+          "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
         },
         "toolInputStreamMs": {
           "action": "skip",
-          "reason": "Internal CLI tool-input streaming timing telemetry; not rendered in chat"
-        },
-        "attributionMcpServer": {
-          "action": "skip",
-          "reason": "Internal CLI MCP attribution server name; tool_use.name already carries server prefix"
-        },
-        "attributionMcpTool": {
-          "action": "skip",
-          "reason": "Internal CLI MCP attribution tool name; tool_use.name already carries tool name"
-        }
-      }
-    },
-    "sample::native-history::cost-state": {
-      "action": "skip",
-      "reason": "CLI cumulative cost snapshot; Bridge computes live cost from assistant usage",
-      "fields": {
-        "type": null,
-        "sessionId": null,
-        "totalCostUSD": null,
-        "totalAPIDuration": null,
-        "totalAPIDurationWithoutRetries": null,
-        "totalToolDuration": null,
-        "totalLinesAdded": null,
-        "totalLinesRemoved": null,
-        "totalDuration": null,
-        "startTime": null,
-        "modelUsage": null,
-        "hasUnknownModelCost": null
-      }
-    },
-    "sample::native-history::system": {
-      "action": "show",
-      "reason": "System notices, compact_boundary, api_error, model_fallback and init MCP errors rendered in chat",
-      "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES",
-      "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
-      "fields": {
-        "parentUuid": {
-          "action": "process",
-          "reason": "Active-branch chain link across rewind/fork",
-          "codeRef": "server/src/core/pty/claude-journal-cursor.ts:accept, webview/src/components/jsonl-viewer/compute-chain-uuids.ts"
-        },
-        "isSidechain": {
-          "action": "show",
-          "reason": "Marks subagent/sidechain entries with Subagent badge in assistant header",
-          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
-          "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
+          "reason": "Internal Claude CLI API/attribution telemetry not rendered in chat"
         },
         "type": {
           "action": "process",
           "reason": "Record type discriminator used by watcher, store allowlist and dispatcher",
           "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:isChatStoredEntry"
+        },
+        "userType": {
+          "action": "process",
+          "reason": "Claude CLI user-turn classification written by transfer envelope",
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+        },
+        "uuid": {
+          "action": "process",
+          "reason": "Unique entry id for deduplication, parent chaining and cursor tracking",
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+        },
+        "version": {
+          "action": "process",
+          "reason": "CLI version preserved in journal envelope",
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+        }
+      }
+    },
+    "sample::native-history::atis-latch": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "atis": null,
+        "sessionId": null,
+        "type": null
+      }
+    },
+    "sample::native-history::attachment": {
+      "action": "show",
+      "reason": "Observed Claude attachment JSONL entry rendered when visible subtype",
+      "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES",
+      "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry",
+      "fields": {
+        "attachment": {
+          "action": "show",
+          "reason": "Attachment payload rendered for queued_command and edited_text_file",
+          "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES",
+          "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry"
+        },
+        "attachment.entries": {
+          "action": "skip",
+          "reason": "Internal Claude CLI attachment rendering/session metadata not used by Bridge"
+        },
+        "attachment.organizationUuid": {
+          "action": "skip",
+          "reason": "Internal Claude CLI attachment rendering/session metadata not used by Bridge"
+        },
+        "attachment.snapshot": {
+          "action": "skip",
+          "reason": "Internal Claude CLI attachment rendering/session metadata not used by Bridge"
+        },
+        "attachment.tools": {
+          "action": "skip",
+          "reason": "Internal Claude CLI attachment rendering/session metadata not used by Bridge"
+        },
+        "attachment.type": {
+          "action": "show",
+          "reason": "Dispatches visible queued_command and edited_text_file attachments; hides housekeeping subtypes",
+          "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES",
+          "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry"
+        },
+        "cwd": {
+          "action": "process",
+          "reason": "Working directory envelope metadata",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+        },
+        "entrypoint": {
+          "action": "process",
+          "reason": "CLI entrypoint envelope metadata",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+        },
+        "gitBranch": {
+          "action": "process",
+          "reason": "Git branch envelope metadata",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+        },
+        "isSidechain": {
+          "action": "show",
+          "reason": "Marks sidechain attachment records",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
+          "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry"
+        },
+        "parentUuid": {
+          "action": "process",
+          "reason": "Active-branch chain link across rewind/fork",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+        },
+        "rendered": {
+          "action": "skip",
+          "reason": "Internal Claude CLI attachment rendering/session metadata not used by Bridge"
+        },
+        "renderedRole": {
+          "action": "skip",
+          "reason": "Internal Claude CLI attachment rendering/session metadata not used by Bridge"
+        },
+        "session_id": {
+          "action": "skip",
+          "reason": "Internal Claude CLI attachment rendering/session metadata not used by Bridge"
+        },
+        "sessionId": {
+          "action": "process",
+          "reason": "Native Claude session envelope id",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+        },
+        "timestamp": {
+          "action": "show",
+          "reason": "Displayed as message timestamp",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
+          "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry"
+        },
+        "type": {
+          "action": "process",
+          "reason": "Record type discriminator used by store allowlist and dispatcher",
+          "codeRef": "extension/src/shared/chat-stored-entries.ts:isChatStoredEntry"
+        },
+        "userType": {
+          "action": "process",
+          "reason": "Claude CLI envelope metadata",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+        },
+        "uuid": {
+          "action": "process",
+          "reason": "Unique entry id for deduplication and chaining",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+        },
+        "version": {
+          "action": "process",
+          "reason": "CLI version envelope metadata",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+        }
+      }
+    },
+    "sample::native-history::cost-state": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "hasUnknownModelCost": null,
+        "modelUsage": null,
+        "sessionId": null,
+        "startTime": null,
+        "totalAPIDuration": null,
+        "totalAPIDurationWithoutRetries": null,
+        "totalCostUSD": null,
+        "totalDuration": null,
+        "totalLinesAdded": null,
+        "totalLinesRemoved": null,
+        "totalToolDuration": null,
+        "type": null
+      }
+    },
+    "sample::native-history::last-prompt": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "lastPrompt": null,
+        "leafUuid": null,
+        "sessionId": null,
+        "type": null
+      }
+    },
+    "sample::native-history::mode": {
+      "action": "process",
+      "reason": "Observed mode record synced to chat store without drawing a bubble",
+      "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "fields": {
+        "mode": null,
+        "sessionId": null,
+        "type": null
+      }
+    },
+    "sample::native-history::permission-mode": {
+      "action": "process",
+      "reason": "Observed permission-mode record synced to permissions dropdown",
+      "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "fields": {
+        "permissionMode": null,
+        "sessionId": null,
+        "type": null
+      }
+    },
+    "sample::native-history::queue-operation": {
+      "action": "process",
+      "reason": "Observed queue-operation record classified as non-rendering bookkeeping",
+      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "fields": {
+        "content": null,
+        "operation": null,
+        "sessionId": null,
+        "timestamp": null,
+        "type": null
+      }
+    },
+    "sample::native-history::session-owner": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "accountUuid": null,
+        "organizationUuid": null,
+        "sessionId": null,
+        "type": null,
+        "via": null
+      }
+    },
+    "sample::native-history::system": {
+      "action": "show",
+      "reason": "Observed Claude system JSONL entry rendered in chat",
+      "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher",
+      "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
+      "fields": {
+        "cwd": {
+          "action": "process",
+          "reason": "Working directory envelope metadata",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+        },
+        "durationMs": {
+          "action": "process",
+          "reason": "Typed on system turn_duration rows; hidden by SystemEntry as timing bookkeeping",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+        },
+        "entrypoint": {
+          "action": "process",
+          "reason": "CLI entrypoint envelope metadata",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+        },
+        "failedHookErrorIndexes": {
+          "action": "skip",
+          "reason": "Internal Claude CLI hook/retry execution metadata not rendered directly"
+        },
+        "gitBranch": {
+          "action": "process",
+          "reason": "Git branch envelope metadata",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+        },
+        "hasOutput": {
+          "action": "skip",
+          "reason": "Internal Claude CLI hook/retry execution metadata not rendered directly"
+        },
+        "hookAdditionalContext": {
+          "action": "skip",
+          "reason": "Internal Claude CLI hook/retry execution metadata not rendered directly"
+        },
+        "hookCount": {
+          "action": "skip",
+          "reason": "Internal Claude CLI hook/retry execution metadata not rendered directly"
+        },
+        "hookErrors": {
+          "action": "skip",
+          "reason": "Internal Claude CLI hook/retry execution metadata not rendered directly"
+        },
+        "hookInfos": {
+          "action": "skip",
+          "reason": "Internal Claude CLI hook/retry execution metadata not rendered directly"
+        },
+        "isMeta": {
+          "action": "process",
+          "reason": "Hides CLI meta/context injections",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+        },
+        "isSidechain": {
+          "action": "show",
+          "reason": "Marks sidechain system records",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
+          "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry"
+        },
+        "level": {
+          "action": "process",
+          "reason": "System message severity level preserved on transcript entries",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+        },
+        "messageCount": {
+          "action": "skip",
+          "reason": "Internal Claude CLI hook/retry execution metadata not rendered directly"
+        },
+        "parentUuid": {
+          "action": "process",
+          "reason": "Active-branch chain link across rewind/fork",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+        },
+        "preventedContinuation": {
+          "action": "skip",
+          "reason": "Internal Claude CLI hook/retry execution metadata not rendered directly"
+        },
+        "session_id": {
+          "action": "skip",
+          "reason": "Internal Claude CLI hook/retry execution metadata not rendered directly"
+        },
+        "sessionId": {
+          "action": "process",
+          "reason": "Native Claude session envelope id",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+        },
+        "stopReason": {
+          "action": "skip",
+          "reason": "Internal Claude CLI hook/retry execution metadata not rendered directly"
         },
         "subtype": {
           "action": "show",
@@ -1455,115 +848,592 @@
           "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
           "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry"
         },
-        "hookCount": {
-          "action": "skip",
-          "reason": "Claude native stop_hook_summary counter; not currently rendered in SystemEntry"
-        },
-        "hookInfos": {
-          "action": "skip",
-          "reason": "Claude native stop_hook_summary details; not currently rendered in SystemEntry"
-        },
-        "hookErrors": {
-          "action": "skip",
-          "reason": "Claude native stop_hook_summary error list; not currently rendered in SystemEntry"
-        },
-        "failedHookErrorIndexes": {
-          "action": "skip",
-          "reason": "Claude native stop_hook_summary failure indexes; not currently rendered"
-        },
-        "hookAdditionalContext": {
-          "action": "skip",
-          "reason": "Claude native stop_hook_summary model context; internal to CLI"
-        },
-        "preventedContinuation": {
-          "action": "skip",
-          "reason": "Claude native stop_hook_summary continuation flag; not currently rendered"
-        },
-        "stopReason": {
-          "action": "skip",
-          "reason": "Claude native stop_hook_summary stop reason; not currently rendered"
-        },
-        "hasOutput": {
-          "action": "skip",
-          "reason": "Claude native stop_hook_summary output flag; not currently rendered"
-        },
-        "level": {
-          "action": "process",
-          "reason": "System message severity level preserved on transcript entries",
-          "codeRef": "server/src/core/codex/transcript.ts:CodexTranscriptEntry"
-        },
         "timestamp": {
           "action": "show",
-          "reason": "Displayed as message timestamp in user, assistant and system cards",
+          "reason": "Displayed as message timestamp in system card",
           "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
-          "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry, webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
-        },
-        "uuid": {
-          "action": "process",
-          "reason": "Unique entry id for deduplication, parent chaining and cursor tracking",
-          "codeRef": "server/src/core/pty/claude-journal-cursor.ts:accept, server/src/core/pty/jsonl-repair.ts:analyseWindow"
+          "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry"
         },
         "toolUseID": {
           "action": "skip",
-          "reason": "Claude native system hook tool_use correlation id; not currently rendered"
+          "reason": "Internal Claude CLI hook/retry execution metadata not rendered directly"
         },
-        "session_id": {
-          "action": "skip",
-          "reason": "Snake-case alias of sessionId observed in native samples; Bridge reads camelCase sessionId"
+        "type": {
+          "action": "process",
+          "reason": "Record type discriminator used by watcher and dispatcher",
+          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher"
         },
         "userType": {
           "action": "process",
-          "reason": "Claude CLI user-turn classification written by transfer envelope",
-          "codeRef": "server/src/core/pty/claude-journal.ts:records"
+          "reason": "Claude CLI envelope metadata",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
         },
-        "entrypoint": {
+        "uuid": {
           "action": "process",
-          "reason": "CLI entrypoint preserved in journal envelope and cursor facts",
-          "codeRef": "server/src/core/pty/claude-journal.ts:factsOf, server/src/core/pty/claude-journal-cursor.ts:accept"
-        },
-        "cwd": {
-          "action": "process",
-          "reason": "Working directory preserved in journal envelope and cursor facts",
-          "codeRef": "server/src/core/pty/claude-journal.ts:factsOf, server/src/core/pty/claude-journal-cursor.ts:accept"
-        },
-        "sessionId": {
-          "action": "process",
-          "reason": "Associates record with its native Claude session envelope",
-          "codeRef": "server/src/core/pty/claude-journal.ts:records"
+          "reason": "Unique entry id for deduplication and chaining",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
         },
         "version": {
           "action": "process",
-          "reason": "CLI version preserved in journal envelope and cursor facts",
-          "codeRef": "server/src/core/pty/claude-journal.ts:factsOf, server/src/core/pty/claude-journal-cursor.ts:accept"
-        },
-        "gitBranch": {
-          "action": "process",
-          "reason": "Git branch preserved in journal envelope and cursor facts",
-          "codeRef": "server/src/core/pty/claude-journal.ts:factsOf, server/src/core/pty/claude-journal-cursor.ts:accept"
-        },
-        "durationMs": {
-          "action": "process",
-          "reason": "Typed on system turn_duration rows; hidden by SystemEntry as timing bookkeeping",
-          "codeRef": "webview/src/types/jsonl.ts:JsonlEntryData, webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry"
-        },
-        "messageCount": {
-          "action": "skip",
-          "reason": "Claude native system entry message count telemetry; not rendered in chat"
-        },
-        "isMeta": {
-          "action": "process",
-          "reason": "Hides CLI meta/context injections and marks imported turns for billing isolation",
-          "codeRef": "server/src/core/pty/claude-journal.ts:records, webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry"
+          "reason": "CLI version envelope metadata",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
         }
       }
     },
     "sample::native-history::tools-used": {
       "action": "skip",
-      "reason": "CLI turn tools-used summary; chat renders individual tool_use blocks instead",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
       "fields": {
-        "type": null,
+        "sessionId": null,
         "tools": null,
-        "sessionId": null
+        "type": null
+      }
+    },
+    "sample::native-history::user": {
+      "action": "show",
+      "reason": "Observed Claude user JSONL turn rendered in chat",
+      "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, server/src/core/pty/claude-journal.ts:claudeRecords",
+      "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry",
+      "fields": {
+        "cwd": {
+          "action": "process",
+          "reason": "Working directory preserved in journal envelope",
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+        },
+        "entrypoint": {
+          "action": "process",
+          "reason": "CLI entrypoint preserved in journal envelope",
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+        },
+        "gitBranch": {
+          "action": "process",
+          "reason": "Git branch preserved in journal envelope",
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+        },
+        "isMeta": {
+          "action": "process",
+          "reason": "Hides CLI meta/context injections and marks imported turns",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+        },
+        "isSidechain": {
+          "action": "show",
+          "reason": "Marks subagent/sidechain entries in chat header",
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords",
+          "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
+        },
+        "mcpCallNotReadOnly": {
+          "action": "skip",
+          "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
+        },
+        "mcpMeta": {
+          "action": "skip",
+          "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
+        },
+        "message": {
+          "action": "show",
+          "reason": "User text, images, attachments and tool_result blocks rendered in chat",
+          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher",
+          "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry"
+        },
+        "origin": {
+          "action": "skip",
+          "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
+        },
+        "parentUuid": {
+          "action": "process",
+          "reason": "Active-branch chain link across rewind/fork",
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+        },
+        "permissionDecision": {
+          "action": "skip",
+          "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
+        },
+        "permissionMode": {
+          "action": "process",
+          "reason": "Tracks permission mode on user turns",
+          "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+        },
+        "promptId": {
+          "action": "skip",
+          "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
+        },
+        "promptSource": {
+          "action": "skip",
+          "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
+        },
+        "queuePriority": {
+          "action": "skip",
+          "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
+        },
+        "sentAtMs": {
+          "action": "skip",
+          "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
+        },
+        "session_id": {
+          "action": "skip",
+          "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
+        },
+        "sessionId": {
+          "action": "process",
+          "reason": "Associates record with its native Claude session envelope",
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+        },
+        "sourceToolAssistantUUID": {
+          "action": "skip",
+          "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
+        },
+        "timestamp": {
+          "action": "show",
+          "reason": "Displayed as message timestamp in user, assistant and system cards",
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords",
+          "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry"
+        },
+        "toolResultScreened": {
+          "action": "skip",
+          "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
+        },
+        "toolUseResult": {
+          "action": "process",
+          "reason": "Stripped by leanEntries on wire; subagent lifecycle closes via tool_result text",
+          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher"
+        },
+        "toolUseResult[].type": {
+          "action": "skip",
+          "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
+        },
+        "turnOrigin": {
+          "action": "skip",
+          "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
+        },
+        "turnPosition": {
+          "action": "skip",
+          "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
+        },
+        "turnPromptId": {
+          "action": "skip",
+          "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
+        },
+        "type": {
+          "action": "process",
+          "reason": "Record type discriminator used by watcher, store allowlist and dispatcher",
+          "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:isChatStoredEntry"
+        },
+        "userType": {
+          "action": "process",
+          "reason": "Claude CLI user-turn classification written by transfer envelope",
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+        },
+        "uuid": {
+          "action": "process",
+          "reason": "Unique entry id for deduplication, parent chaining and cursor tracking",
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+        },
+        "version": {
+          "action": "process",
+          "reason": "CLI version preserved in journal envelope",
+          "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+        }
+      }
+    },
+    "writer::agent-color::writer::object::IRr#0.entries#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "agentColor": null,
+        "sessionId": null,
+        "type": null
+      }
+    },
+    "writer::agent-name::writer::object::IRr#0.entries#0": {
+      "action": "process",
+      "reason": "Agent naming metadata tracked server-side; excluded from chat row store",
+      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, server/src/shared/jsonl-types.ts:JsonlEntry",
+      "fields": {
+        "agentName": null,
+        "sessionId": null,
+        "type": null
+      }
+    },
+    "writer::agent-setting::writer::object::IRr#0.entries#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "agentSetting": null,
+        "sessionId": null,
+        "type": null
+      }
+    },
+    "writer::ai-title::writer::object::IRr#0.entries#0": {
+      "action": "process",
+      "reason": "Consumed for session title discovery; excluded from chat row store",
+      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, server/src/shared/jsonl-types.ts:JsonlEntry",
+      "fields": {
+        "aiTitle": null,
+        "sessionId": null,
+        "type": null
+      }
+    },
+    "writer::atis-latch::writer::object::IRr#0.entries#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "atis": null,
+        "sessionId": null,
+        "type": null
+      }
+    },
+    "writer::bridge-session::writer::object::IRr#0.entries#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "...4": null,
+        "...5": null,
+        "...6": null,
+        "...7": null,
+        "...8": null,
+        "bridgeSessionId": null,
+        "lastSequenceNum": null,
+        "sessionId": null,
+        "type": null
+      }
+    },
+    "writer::custom-title::writer::object::IRr#0.entries#0": {
+      "action": "process",
+      "reason": "Consumed for session title discovery; excluded from chat row store",
+      "codeRef": "server/src/core/pty/segment-index.ts:NON_RENDERING, server/src/shared/jsonl-types.ts:JsonlEntry",
+      "fields": {
+        "customTitle": null,
+        "sessionId": null,
+        "type": null
+      }
+    },
+    "writer::data-flow-incomplete::writer::object::IRr#0.entries#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "codes": null,
+        "sessionId": null,
+        "type": null,
+        "v": null
+      }
+    },
+    "writer::data-flow-records::f7#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "...5": null,
+        "agentId": null,
+        "records": null,
+        "sessionId": null,
+        "type": null,
+        "v": null
+      }
+    },
+    "writer::data-flow-records::writer::object::IRr#0.entries#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "...4": null,
+        "records": null,
+        "sessionId": null,
+        "type": null,
+        "v": null
+      }
+    },
+    "writer::derived-from::writer::object::IRr#0.entries#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "sessionId": null,
+        "sessions": null,
+        "type": null,
+        "v": null
+      }
+    },
+    "writer::dev-mods::writer::object::IRr#0.entries#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "folder": null,
+        "sessionId": null,
+        "type": null
+      }
+    },
+    "writer::frame-link::writer::object::IRr#0.entries#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "artifactCount": null,
+        "sessionId": null,
+        "timestamp": null,
+        "type": null
+      }
+    },
+    "writer::hybrid-organization::writer::object::IRr#0.entries#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "organizationUuid": null,
+        "sessionId": null,
+        "type": null
+      }
+    },
+    "writer::isolation-latch::writer::object::IRr#0.entries#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "sessionId": null,
+        "side": null,
+        "type": null
+      }
+    },
+    "writer::last-prompt::writer::object::IRr#0.entries#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "...1": null,
+        "...2": null,
+        "sessionId": null,
+        "type": null
+      }
+    },
+    "writer::memory-mode::writer::object::IRr#0.entries#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "...4": null,
+        "...5": null,
+        "...6": null,
+        "afterUuid": null,
+        "mode": null,
+        "sessionId": null,
+        "timestamp": null,
+        "type": null
+      }
+    },
+    "writer::mode::writer::object::IRr#0.entries#0": {
+      "action": "process",
+      "reason": "Tracks active CLI mode in chat store without drawing a bubble",
+      "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "fields": {
+        "mode": null,
+        "sessionId": null,
+        "type": null
+      }
+    },
+    "writer::object::f7#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI writer helper object; not rendered in chat",
+      "fields": {
+        "...0": null,
+        "agentId": null
+      }
+    },
+    "writer::object::IRr#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI writer helper object; not rendered in chat",
+      "fields": {
+        "entries": null,
+        "sessionFile": null,
+        "stamps": null
+      }
+    },
+    "writer::object::IRr#1": {
+      "action": "skip",
+      "reason": "Internal Claude CLI writer helper object; not rendered in chat",
+      "fields": {
+        "entries": null,
+        "sessionFile": null,
+        "stamps": null
+      }
+    },
+    "writer::object::writer::bridge-session::writer::object::IRr#0.entries#0.spread4#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI writer helper object; not rendered in chat",
+      "fields": {
+        "declaredDialogKinds": null
+      }
+    },
+    "writer::object::writer::bridge-session::writer::object::IRr#0.entries#0.spread5#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI writer helper object; not rendered in chat",
+      "fields": {
+        "sessionGroupingId": null
+      }
+    },
+    "writer::object::writer::bridge-session::writer::object::IRr#0.entries#0.spread6#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI writer helper object; not rendered in chat",
+      "fields": {
+        "noHistoryBackfill": null
+      }
+    },
+    "writer::object::writer::bridge-session::writer::object::IRr#0.entries#0.spread7#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI writer helper object; not rendered in chat",
+      "fields": {
+        "ownerAccountUuid": null
+      }
+    },
+    "writer::object::writer::bridge-session::writer::object::IRr#0.entries#0.spread8#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI writer helper object; not rendered in chat",
+      "fields": {
+        "ownerOrganizationUuid": null
+      }
+    },
+    "writer::object::writer::data-flow-incomplete::writer::object::IRr#0.entries#0.sessionId#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI writer helper object; not rendered in chat",
+      "fields": {
+        "storageV5": null,
+        "taintSid": null
+      }
+    },
+    "writer::object::writer::data-flow-records::f7#0.spread5#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI writer helper object; not rendered in chat",
+      "fields": {
+        "snapshot": null
+      }
+    },
+    "writer::object::writer::data-flow-records::writer::object::IRr#0.entries#0.spread4#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI writer helper object; not rendered in chat",
+      "fields": {
+        "snapshot": null
+      }
+    },
+    "writer::object::writer::last-prompt::writer::object::IRr#0.entries#0.spread1#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI writer helper object; not rendered in chat",
+      "fields": {
+        "lastPrompt": null
+      }
+    },
+    "writer::object::writer::last-prompt::writer::object::IRr#0.entries#0.spread2#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI writer helper object; not rendered in chat",
+      "fields": {
+        "leafUuid": null
+      }
+    },
+    "writer::object::writer::memory-mode::writer::object::IRr#0.entries#0.spread4#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI writer helper object; not rendered in chat",
+      "fields": {
+        "reason": null
+      }
+    },
+    "writer::object::writer::memory-mode::writer::object::IRr#0.entries#0.spread5#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI writer helper object; not rendered in chat",
+      "fields": {
+        "account": null
+      }
+    },
+    "writer::object::writer::memory-mode::writer::object::IRr#0.entries#0.spread6#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI writer helper object; not rendered in chat",
+      "fields": {
+        "accountChoice": null
+      }
+    },
+    "writer::object::writer::repl-mode::writer::object::IRr#0.entries#0.spread2#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI writer helper object; not rendered in chat",
+      "fields": {
+        "typedEvents": null
+      }
+    },
+    "writer::object::writer::repl-mode::writer::object::IRr#0.entries#0.spread4#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI writer helper object; not rendered in chat",
+      "fields": {
+        "cloudsOnly": null
+      }
+    },
+    "writer::object::writer::repl-mode::writer::object::IRr#0.entries#0.spread4#1": {
+      "action": "skip",
+      "reason": "Internal Claude CLI writer helper object; not rendered in chat",
+      "fields": {}
+    },
+    "writer::permission-mode::writer::object::IRr#0.entries#0": {
+      "action": "process",
+      "reason": "Feeds permissions dropdown sync without drawing a bubble",
+      "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES, server/src/core/pty/segment-index.ts:NON_RENDERING",
+      "fields": {
+        "permissionMode": null,
+        "sessionId": null,
+        "type": null
+      }
+    },
+    "writer::pr-link::writer::object::IRr#0.entries#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "prNumber": null,
+        "prRepository": null,
+        "prUrl": null,
+        "sessionId": null,
+        "timestamp": null,
+        "type": null
+      }
+    },
+    "writer::relocated::writer::object::IRr#0.entries#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "relocatedCwd": null,
+        "sessionId": null,
+        "type": null
+      }
+    },
+    "writer::repl-mode::writer::object::IRr#0.entries#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "...2": null,
+        "...4": null,
+        "replMode": null,
+        "sessionId": null,
+        "type": null
+      }
+    },
+    "writer::session-owner::writer::object::IRr#0.entries#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "...1": null,
+        "sessionId": null,
+        "type": null
+      }
+    },
+    "writer::tag::writer::object::IRr#0.entries#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "sessionId": null,
+        "tag": null,
+        "type": null
+      }
+    },
+    "writer::tools-used::writer::object::IRr#0.entries#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "sessionId": null,
+        "tools": null,
+        "type": null
+      }
+    },
+    "writer::worktree-state::writer::object::IRr#0.entries#0": {
+      "action": "skip",
+      "reason": "Internal Claude CLI bookkeeping or unrendered telemetry; excluded from chat projection",
+      "fields": {
+        "sessionId": null,
+        "type": null,
+        "worktreeSession": null
       }
     }
   }

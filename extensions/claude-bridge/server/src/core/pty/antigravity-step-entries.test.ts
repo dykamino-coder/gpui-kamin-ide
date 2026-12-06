@@ -69,4 +69,40 @@ describe('projectStep chat parity', () => {
     expect(block?.content).toContain('command failed (EXIT_NONZERO)')
     expect(block?.content).toContain('Exit code: 2')
   })
+
+  it('normalizes eager mcp_bridge_* and on-demand call_mcp_tool calls server-side to canonical mcp__<server>__<tool>', () => {
+    const planner = runStep({
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      tool_calls: [
+        { name: 'mcp_bridge_Edit', args: { file_path: '"/a.ts"' } },
+        { name: 'mcp_bridge_interactive_AskUserQuestion', args: { questions: '[]' } },
+        {
+          name: 'call_mcp_tool',
+          args: {
+            ServerName: '"bridge"',
+            ToolName: '"TaskCreate"',
+            Arguments: '{"subject":"Ship fix","description":"Verify panels"}',
+          },
+        },
+        {
+          name: 'call_mcp_tool',
+          args: {
+            ServerName: '"bridge"',
+            ToolName: '"ShowWidget"',
+            Arguments: '{"html":"<p>ok</p>","title":"Chart"}',
+          },
+        },
+        { name: 'run_command', args: { CommandLine: '"echo hi"' } },
+      ],
+    })
+    const blocks = (planner.written[0]?.message?.content as Array<{ type: string; name?: string; input?: unknown }>) ?? []
+    expect(blocks.map((b) => ({ name: b.name, input: b.input }))).toEqual([
+      { name: 'mcp__bridge__Edit', input: { file_path: '/a.ts' } },
+      { name: 'mcp__bridge_interactive__AskUserQuestion', input: { questions: [] } },
+      { name: 'mcp__bridge__TaskCreate', input: { subject: 'Ship fix', description: 'Verify panels' } },
+      { name: 'mcp__bridge__ShowWidget', input: { html: '<p>ok</p>', title: 'Chart' } },
+      { name: 'run_command', input: { CommandLine: 'echo hi' } },
+    ])
+  })
 })

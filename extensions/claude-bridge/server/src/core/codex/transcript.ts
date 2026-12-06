@@ -37,9 +37,16 @@ export type CodexTranscriptEntry = JsonlEntry & {
   turnId?: string
 }
 
-/** Provider web search renders with the viewer's existing WebSearch card. */
+/** Codex built-in ThreadItem tools normalized to canonical viewer names:
+ *  - `webSearch` → `WebSearch`
+ *  - `commandExecution` (`command` in normalize-items.ts) → `Bash` */
+const BUILTIN_TOOL_NAMES: Record<string, string> = {
+  web_search: 'WebSearch',
+  command: 'Bash',
+}
+
 function toolName(tool: AgentToolRef): string {
-  if (tool.source === 'builtin') return tool.name === 'web_search' ? 'WebSearch' : tool.name
+  if (tool.source === 'builtin') return BUILTIN_TOOL_NAMES[tool.name] ?? tool.name
   return `mcp__${tool.server ?? 'dynamic'}__${tool.name}`
 }
 

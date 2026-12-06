@@ -226,6 +226,37 @@ export function withoutStepTimes(content: string): string {
   return content.replace(/^(?:(?:Created|Completed) At: [^\n]*\n)+/, '')
 }
 
+const KNOWN_EAGER_MCP_SERVERS: readonly string[] = ['bridge_interactive', 'bridge']
+
+/** Normalize an agy tool call into canonical Bridge `tool_use` shape
+ *  (`mcp__<server>__<tool>` + unwrapped input) matching Claude and Codex, so
+ *  webview panels (Plan, Todos, Files, ShowWidget) and renderers work without
+ *  engine-specific workarounds. Non-MCP native calls pass through as-is. */
+export function canonicalAntigravityToolCall(
+  call: unknown,
+  knownServers: readonly string[] = KNOWN_EAGER_MCP_SERVERS,
+): { name: string; input: Record<string, unknown> } | null {
+  if (!object(call) || typeof call.name !== 'string') return null
+  const args = toolArgs(call.args)
+  if (call.name === 'call_mcp_tool' && typeof args.ToolName === 'string' && args.ToolName) {
+    const server = typeof args.ServerName === 'string' && args.ServerName ? args.ServerName : 'mcp'
+    const rawInput = args.Arguments
+    const input: Record<string, unknown> = object(rawInput)
+      ? rawInput
+      : rawInput !== undefined && rawInput !== null
+        ? { value: rawInput }
+        : {}
+    return { name: `mcp__${server}__${args.ToolName}`, input }
+  }
+  for (const server of knownServers) {
+    const prefix = `mcp_${server}_`
+    if (call.name.startsWith(prefix) && call.name.length > prefix.length) {
+      return { name: `mcp__${server}__${call.name.slice(prefix.length)}`, input: args }
+    }
+  }
+  return { name: call.name, input: args }
+}
+
 /** The Bridge tool an agy tool call names, unprefixed; undefined: not a Bridge
  *  tool. agy 1.5.20 calls an MCP tool either through `call_mcp_tool`
  *  {ServerName, ToolName, Arguments} or by the eager name `mcp_<server>_<tool>`

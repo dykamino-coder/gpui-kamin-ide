@@ -315,6 +315,7 @@ export function analyzeClaude(text: string, version: string, fingerprint: string
         'JSON.parse containing function: member paths retained as read candidates; aliases and imported resume readers are unresolved',
       )
     }
+  const writerSchema = extractClaudeWriterSchema(ast)
   boundaries.add(
     'Analysis covers the embedded transcript module only; imported callers (including message object builders), serialization aliases, computed properties and runtime fields remain explicit boundaries. Candidate sinks require serialization in an append function; imported alias-to-append dataflow is not proven.',
   )
@@ -332,9 +333,112 @@ export function analyzeClaude(text: string, version: string, fingerprint: string
     metadata: {
       completeness: 'partial',
       sinks,
+      ...(writerSchema ? { writerSchema } : {}),
       analysis:
         'backward slice from parameter serialization in append functions; reader registry separately identified',
       schemaHash: hash(canonical(definitions)),
     },
+  }
+}
+
+/** Extract Claude native transcript envelope, message and usage shapes from the
+ *  embedded JS AST so writer audits read pinned client shapes from the snapshot. */
+function extractClaudeWriterSchema(ast: ts.SourceFile): {
+  requiredTop: string[]
+  userMessageKeys: string[]
+  assistantMessageRequired: string[]
+  usageNumericKeys: string[]
+} | null {
+  const envelopeKeys = new Set<string>()
+  const assistantMessageSets: Set<string>[] = []
+  const userMessageKeys = new Set<string>()
+  const usageNumericKeys = new Set<string>()
+
+  const literalKeys = (obj: ts.ObjectLiteralExpression): Map<string, ts.Expression | undefined> => {
+    const map = new Map<string, ts.Expression | undefined>()
+    for (const p of obj.properties) {
+      if (ts.isPropertyAssignment(p)) {
+        const k = key(p.name)
+        if (k) map.set(k, p.initializer)
+      } else if (ts.isShorthandPropertyAssignment(p)) {
+        map.set(p.name.text, p.name)
+      }
+    }
+    return map
+  }
+
+  walk(ast, (node) => {
+    if (!ts.isObjectLiteralExpression(node)) return
+    const props = literalKeys(node)
+    // Transcript envelope metadata builder: `{ userType, entrypoint, cwd, sessionId, version, ... }`.
+    if (props.has('userType') && props.has('cwd') && props.has('sessionId')) {
+      for (const k of ['userType', 'cwd', 'sessionId']) envelopeKeys.add(k)
+    }
+    // Transcript entry record with `parentUuid`, `isSidechain`, `sessionId`, `timestamp`.
+    if (props.has('parentUuid') && props.has('isSidechain') && props.has('sessionId')) {
+      for (const k of ['parentUuid', 'isSidechain', 'sessionId']) envelopeKeys.add(k)
+    }
+    // Synthetic assistant transcript entry: `{ type: "assistant", uuid, timestamp, message: { ... } }`.
+    const typeInit = props.get('type')
+    if (
+      typeInit &&
+      ts.isStringLiteral(typeInit) &&
+      typeInit.text === 'assistant' &&
+      props.has('uuid') &&
+      props.has('timestamp') &&
+      props.has('message')
+    ) {
+      for (const k of ['type', 'uuid', 'timestamp', 'message']) envelopeKeys.add(k)
+    }
+    // Assistant message literal: `{ id, type: "message", role: "assistant", model, content, stop_reason, stop_sequence, usage }`.
+    const roleInit = props.get('role')
+    if (
+      typeInit &&
+      ts.isStringLiteral(typeInit) &&
+      typeInit.text === 'message' &&
+      roleInit &&
+      ts.isStringLiteral(roleInit) &&
+      roleInit.text === 'assistant' &&
+      props.has('stop_reason') &&
+      props.has('stop_sequence') &&
+      props.has('usage')
+    ) {
+      assistantMessageSets.push(new Set(props.keys()))
+    }
+    // User message literal: `{ role: "user", content }`.
+    if (
+      roleInit &&
+      ts.isStringLiteral(roleInit) &&
+      roleInit.text === 'user' &&
+      props.has('content') &&
+      props.size === 2
+    ) {
+      userMessageKeys.add('role')
+      userMessageKeys.add('content')
+    }
+    // Token usage object literal with all 4 core numeric counters.
+    if (
+      props.has('input_tokens') &&
+      props.has('output_tokens') &&
+      props.has('cache_creation_input_tokens') &&
+      props.has('cache_read_input_tokens')
+    ) {
+      for (const [k, init] of props) {
+        if (init && ts.isNumericLiteral(init)) usageNumericKeys.add(k)
+      }
+    }
+  })
+
+  if (!envelopeKeys.size || !assistantMessageSets.length || !userMessageKeys.size || !usageNumericKeys.size) {
+    return null
+  }
+  const commonAssistant = [...assistantMessageSets[0]!].filter((k) =>
+    assistantMessageSets.every((set) => set.has(k)),
+  )
+  return {
+    requiredTop: [...envelopeKeys].sort(),
+    userMessageKeys: [...userMessageKeys].sort(),
+    assistantMessageRequired: commonAssistant.sort(),
+    usageNumericKeys: [...usageNumericKeys].sort(),
   }
 }

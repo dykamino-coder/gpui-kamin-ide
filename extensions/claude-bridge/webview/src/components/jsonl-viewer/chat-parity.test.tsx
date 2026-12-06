@@ -96,18 +96,16 @@ describe('cross-engine chat display parity', () => {
     expect(root.textContent).not.toContain('SUQz')
   })
 
-  it('normalizes Antigravity mcp_bridge_* names and renders ShowWidget as a widget', () => {
-    expect(stripMcpPrefix('mcp_bridge_Edit')).toBe('Edit')
-    expect(stripMcpPrefix('mcp_bridge_ShowWidget')).toBe('ShowWidget')
+  it('strips canonical mcp__<server>__<tool> names across engines and renders ShowWidget as a widget', () => {
+    expect(stripMcpPrefix('mcp__bridge__Edit')).toBe('Edit')
+    expect(stripMcpPrefix('mcp__bridge__TaskCreate')).toBe('TaskCreate')
     expect(stripMcpPrefix('mcp__bridge__ShowWidget')).toBe('ShowWidget')
+    expect(stripMcpPrefix('mcp__user-tools__ShowWidget')).toBe('ShowWidget')
+    // Non-canonical raw prefixes are no longer handled by webview (server normalizes them).
+    expect(stripMcpPrefix('mcp_bridge_Edit')).toBe('mcp_bridge_Edit')
     const blocks = renderContentBlocks([
-      { type: 'tool_use', id: 'w1', name: 'mcp_bridge_ShowWidget', input: { html: '<p>ok</p>', title: 'Chart' } },
-      {
-        type: 'tool_use',
-        id: 'w2',
-        name: 'call_mcp_tool',
-        input: { ServerName: 'bridge', ToolName: 'ShowWidget', Arguments: { html: '<p>ok2</p>', title: 'Chart 2' } },
-      },
+      { type: 'tool_use', id: 'w1', name: 'mcp__bridge__ShowWidget', input: { html: '<p>ok</p>', title: 'Chart' } },
+      { type: 'tool_use', id: 'w2', name: 'ShowWidget', input: { html: '<p>ok2</p>', title: 'Chart 2' } },
     ])
     expect(blocks).toHaveLength(2)
     expect((blocks[0] as any)?.type?.name).toBe('WidgetBlock')

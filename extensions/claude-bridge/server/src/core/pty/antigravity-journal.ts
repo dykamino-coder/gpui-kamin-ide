@@ -90,6 +90,12 @@ function userText(text: string | Buffer): Buffer[] {
   return text.length ? [bytes(2, text), bytes(3, bytes(1, text))] : [bytes(2, text)]
 }
 
+/** Documented Bridge idempotency and migration receipt tables co-located in SQLite. */
+export const ANTIGRAVITY_BRIDGE_RECEIPT_TABLES: ReadonlySet<string> = new Set([
+  'bridge_imports',
+  'bridge_import_migrations',
+])
+
 /** Marks a journal whose imported USER_INPUT text is in the current fields. */
 const MIGRATION = 'user_input_text_2_3'
 

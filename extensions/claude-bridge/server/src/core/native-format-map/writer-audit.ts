@@ -1,50 +1,39 @@
 // Unified native journal writer audit across Claude, Codex and Antigravity.
 // Feeds one canonical multi-engine conversation through each engine's actual
 // transfer writer and checks every emitted type, field, enum and required key
-// against the pinned managed-cli.json snapshot.
+// against the pinned managed-cli.json snapshot (no hardcoded schema maps).
 import type { Capture } from './model.js'
 import type { LogItem } from '../conversation/unified-log.js'
 import type { JsonlEntry } from '../../shared/jsonl-types.js'
 import type { CodexItem } from '../pty/codex-continuation.js'
-export { auditAntigravityWrittenDb, checkProtoEnum, checkProtoMessage, isProtoDeprecated } from './writer-audit-proto.js'
+export {
+  auditAntigravityWrittenDb,
+  checkProtoEnum,
+  checkProtoMessage,
+  derivedProtoRequiredFields,
+  derivedStepPayloadMap,
+  isProtoDeprecated,
+} from './writer-audit-proto.js'
 
-const CLAUDE_REQUIRED_TOP = [
-  'type',
-  'uuid',
-  'parentUuid',
-  'isSidechain',
-  'userType',
-  'cwd',
-  'sessionId',
-  'timestamp',
-  'message',
-] as const
-const CLAUDE_USER_MSG_KEYS = new Set(['role', 'content'])
-const CLAUDE_ASSISTANT_MSG_REQUIRED = [
-  'id',
-  'type',
-  'role',
-  'model',
-  'content',
-  'stop_reason',
-  'stop_sequence',
-  'usage',
-] as const
-const CLAUDE_USAGE_KEYS = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens']
+interface ClaudeWriterSchema {
+  requiredTop: string[]
+  userMessageKeys: string[]
+  assistantMessageRequired: string[]
+  usageNumericKeys: string[]
+}
 
-const CODEX_ITEM_VARIANT: Record<string, string> = {
-  message: 'codex-rs/protocol/src/models.rs::ResponseItem::Message',
-  function_call: 'codex-rs/protocol/src/models.rs::ResponseItem::FunctionCall',
-  function_call_output: 'codex-rs/protocol/src/models.rs::ResponseItem::FunctionCallOutput',
-}
-const CODEX_CONTENT_VARIANT: Record<string, string> = {
-  input_text: 'codex-rs/protocol/src/models.rs::ContentItem::InputText',
-  output_text: 'codex-rs/protocol/src/models.rs::ContentItem::OutputText',
-  input_image: 'codex-rs/protocol/src/models.rs::ContentItem::InputImage',
-}
-const CODEX_OUTPUT_VARIANT: Record<string, string> = {
-  input_text: 'codex-rs/protocol/src/models.rs::FunctionCallOutputContentItem::InputText',
-  input_image: 'codex-rs/protocol/src/models.rs::FunctionCallOutputContentItem::InputImage',
+const toSnake = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
+
+/** Derive `type` discriminator → Rust variant definition id directly from a Rust enum in managed-cli.json. */
+function derivedRustVariants(capture: Capture, enumId: string): Record<string, string> {
+  const def = capture.definitions[enumId]
+  if (!def || def.kind !== 'enum') return {}
+  const map: Record<string, string> = {}
+  for (const [variantName, field] of Object.entries(def.fields)) {
+    const target = field.refs.find((r) => r.endsWith(`::${variantName}`)) ?? field.refs[0]
+    if (target) map[toSnake(variantName)] = target
+  }
+  return map
 }
 
 /** Canonical multi-engine conversation exercising text, images, tool calls,
@@ -113,6 +102,11 @@ function checkClaudeBlock(block: Record<string, unknown>, label: string, problem
 export function auditClaudeWrittenRecords(capture: Capture, records: readonly JsonlEntry[]): string[] {
   const problems: string[] = []
   if (!records.length) return ['claude writer emitted no records']
+  const writerSchema = (capture.metadata as Record<string, unknown>).writerSchema as ClaudeWriterSchema | undefined
+  if (!writerSchema) return ['claude: snapshot metadata.writerSchema missing']
+  const userMsgAllowed = new Set(writerSchema.userMessageKeys)
+  const assistantMsgAllowed = new Set(writerSchema.assistantMessageRequired)
+
   records.forEach((rec, i) => {
     const label = `claude[${i}]`
     const kind = rec.type
@@ -125,23 +119,26 @@ export function auditClaudeWrittenRecords(capture: Capture, records: readonly Js
     const raw = rec as unknown as Record<string, unknown>
     for (const key of Object.keys(raw))
       if (!allowedTop.has(key)) problems.push(`${label}: unknown field '${key}' not in Claude ${kind} snapshot`)
-    for (const req of CLAUDE_REQUIRED_TOP) if (!(req in raw)) problems.push(`${label}: missing required field '${req}'`)
+    for (const req of writerSchema.requiredTop)
+      if (!(req in raw)) problems.push(`${label}: missing required field '${req}'`)
     const msg = raw.message as Record<string, unknown> | undefined
     if (!msg || typeof msg !== 'object') {
       problems.push(`${label}: invalid message object`)
       return
     }
     if (kind === 'user') {
-      for (const k of Object.keys(msg)) if (!CLAUDE_USER_MSG_KEYS.has(k)) problems.push(`${label}: unknown message.${k}`)
-      if (msg.role !== 'user' || msg.content === undefined) problems.push(`${label}: missing user message.role/content`)
+      for (const k of Object.keys(msg)) if (!userMsgAllowed.has(k)) problems.push(`${label}: unknown message.${k}`)
+      for (const req of writerSchema.userMessageKeys)
+        if (!(req in msg)) problems.push(`${label}: missing user message.${req}`)
+      if (msg.role !== 'user') problems.push(`${label}: invalid user message.role`)
     } else if (kind === 'assistant') {
-      const allowedMsg = new Set<string>(CLAUDE_ASSISTANT_MSG_REQUIRED)
-      for (const k of Object.keys(msg)) if (!allowedMsg.has(k)) problems.push(`${label}: unknown message.${k}`)
-      for (const req of CLAUDE_ASSISTANT_MSG_REQUIRED)
+      for (const k of Object.keys(msg)) if (!assistantMsgAllowed.has(k)) problems.push(`${label}: unknown message.${k}`)
+      for (const req of writerSchema.assistantMessageRequired)
         if (!(req in msg)) problems.push(`${label}: missing required message.${req}`)
       const usage = msg.usage as Record<string, unknown> | undefined
       if (usage && typeof usage === 'object') {
-        for (const k of CLAUDE_USAGE_KEYS) if (typeof usage[k] !== 'number') problems.push(`${label}: missing usage.${k}`)
+        for (const k of writerSchema.usageNumericKeys)
+          if (typeof usage[k] !== 'number') problems.push(`${label}: missing usage.${k}`)
       }
     }
     if (Array.isArray(msg.content))
@@ -158,7 +155,6 @@ function checkRustObject(
   obj: Record<string, unknown>,
   label: string,
   problems: string[],
-  extraRequired: readonly string[] = [],
 ): void {
   const def = capture.definitions[defId]
   if (!def) {
@@ -166,7 +162,7 @@ function checkRustObject(
     return
   }
   const allowed = new Set<string>(['type'])
-  const required = new Set<string>(extraRequired)
+  const required = new Set<string>()
   const flattenedGroups: Array<Set<string>[]> = []
   for (const [name, field] of Object.entries(def.fields)) {
     if (!/serde\s*\([^)]*\bflatten\b/.test(field.signature)) {
@@ -206,23 +202,26 @@ function checkRustObject(
 export function auditCodexWrittenItems(capture: Capture, items: readonly CodexItem[]): string[] {
   const problems: string[] = []
   if (!items.length) return ['codex writer emitted no items']
+  const itemVariants = derivedRustVariants(capture, 'codex-rs/protocol/src/models.rs::ResponseItem')
+  const contentVariants = derivedRustVariants(capture, 'codex-rs/protocol/src/models.rs::ContentItem')
+  const outputVariants = derivedRustVariants(capture, 'codex-rs/protocol/src/models.rs::FunctionCallOutputContentItem')
   items.forEach((item, i) => {
     const label = `codex[${i}]`
-    const defId = CODEX_ITEM_VARIANT[item.type]
+    const defId = itemVariants[item.type]
     if (!defId) {
       problems.push(`${label}: unsupported Codex item type '${item.type}'`)
       return
     }
-    checkRustObject(capture, defId, item as unknown as Record<string, unknown>, label, problems, item.type === 'function_call_output' ? ['call_id'] : [])
+    checkRustObject(capture, defId, item as unknown as Record<string, unknown>, label, problems)
     if (item.type === 'message' && Array.isArray(item.content)) {
       item.content.forEach((part, j) => {
-        const pDef = CODEX_CONTENT_VARIANT[part.type]
+        const pDef = contentVariants[part.type]
         if (!pDef) problems.push(`${label}.content[${j}]: unknown ContentItem type '${part.type}'`)
         else checkRustObject(capture, pDef, part as unknown as Record<string, unknown>, `${label}.content[${j}]`, problems)
       })
     } else if (item.type === 'function_call_output' && Array.isArray(item.output)) {
       item.output.forEach((part, j) => {
-        const pDef = CODEX_OUTPUT_VARIANT[part.type]
+        const pDef = outputVariants[part.type]
         if (!pDef) problems.push(`${label}.output[${j}]: unknown FunctionCallOutputContentItem '${part.type}'`)
         else checkRustObject(capture, pDef, part as unknown as Record<string, unknown>, `${label}.output[${j}]`, problems)
       })

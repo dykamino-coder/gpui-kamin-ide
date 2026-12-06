@@ -129,7 +129,7 @@ describe('CodexTranscriptProjector', () => {
     expect(entries[1]!.compactMetadata).toEqual({ trigger: 'auto', contextExport: 'unavailable' })
   })
 
-  it('renders web search with the WebSearch card and failed tools with their error', () => {
+  it('renders web search as WebSearch, commandExecution as Bash, and failed tools with their error', () => {
     const tool = { source: 'builtin', name: 'web_search' } as const
     const [use] = project({
       ...base,
@@ -142,6 +142,17 @@ describe('CodexTranscriptProjector', () => {
       output: [],
     })
     expect((use!.message!.content as any[])[0]).toMatchObject({ name: 'WebSearch', input: { query: 'q' } })
+    const [bashUse] = project({
+      ...base,
+      kind: 'tool.completed',
+      id: 'c',
+      turnId: 'u',
+      tool: { source: 'builtin', name: 'command' },
+      input: { command: 'ls -la' },
+      status: 'completed',
+      output: [{ type: 'text', text: 'total 0' }],
+    })
+    expect((bashUse!.message!.content as any[])[0]).toMatchObject({ name: 'Bash', input: { command: 'ls -la' } })
     const [, result] = project({
       ...base,
       kind: 'tool.completed',

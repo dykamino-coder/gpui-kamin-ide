@@ -9,16 +9,10 @@ import { ToolUseGroup } from './ToolUseGroup'
 import { WidgetBlock } from './WidgetBlock'
 
 /** ShowWidget renders as its own clean visual, never a tool chip — so it must
- *  never be folded into a tool group. Recognises Claude/Codex `mcp__*`,
- *  Antigravity eager `mcp_bridge_ShowWidget` and `call_mcp_tool`. */
+ *  never be folded into a tool group. All engines arrive normalized as
+ *  `ShowWidget` or `mcp__<server>__ShowWidget`. */
 function isWidgetBlock(block: ContentBlock | undefined): boolean {
-  if (!block || block.type !== 'tool_use') return false
-  if (stripMcpPrefix(block.name || '') === 'ShowWidget') return true
-  return block.name === 'call_mcp_tool' && block.input?.ServerName === 'bridge' && block.input?.ToolName === 'ShowWidget'
-}
-
-function widgetInput(block: ContentBlock): any {
-  return block.name === 'call_mcp_tool' && block.input?.Arguments !== undefined ? block.input.Arguments : block.input
+  return block?.type === 'tool_use' && stripMcpPrefix(block.name || '') === 'ShowWidget'
 }
 
 function renderToolUse(
@@ -55,7 +49,7 @@ export function renderContentBlocks(
       // ShowWidget is a visual, not a tool chip — render it clean + standalone,
       // and never inside a tool group.
       if (isWidgetBlock(block)) {
-        out.push(<WidgetBlock key={i} input={widgetInput(block)} />)
+        out.push(<WidgetBlock key={i} input={block.input} />)
         i++
         continue
       }

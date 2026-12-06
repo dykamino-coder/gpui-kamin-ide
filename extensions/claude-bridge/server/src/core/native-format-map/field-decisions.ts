@@ -15,6 +15,8 @@ export interface FieldDecision {
   codeRef?: string
   /** Chat renderer path(s) displaying this item (`rel/path.tsx:sym`). */
   chatRef?: string
+  /** Proto3/JSON field that Bridge's native transfer writer must always emit. */
+  writerRequired?: boolean
 }
 
 export interface DefinitionDecision extends FieldDecision {
@@ -117,13 +119,31 @@ export function auditDecisionTable(
 
     const snapFields = snapDef.fields
     const decFields = defDecision.fields ?? {}
-    for (const fieldName of Object.keys(snapFields)) {
+    for (const [fieldName, snapField] of Object.entries(snapFields)) {
       if (!Object.prototype.hasOwnProperty.call(decFields, fieldName)) {
         problems.push(`uncovered field: ${prefix}/${id}.${fieldName}`)
         continue
       }
       const eff = effectiveFieldDecision(defDecision, fieldName)!
       validateRefs(`${prefix}/${id}.${fieldName}`, eff, options.repoRoot, existingCache, problems)
+      if (defDecision.action === 'skip' && eff.action !== 'skip') {
+        problems.push(
+          `inconsistent field: ${prefix}/${id}.${fieldName} (${eff.action}) inside skip definition ${prefix}/${id}`,
+        )
+      }
+      if (eff.writerRequired && eff.action === 'skip') {
+        problems.push(`inconsistent writerRequired on skip field: ${prefix}/${id}.${fieldName}`)
+      }
+      if (eff.action !== 'skip') {
+        for (const ref of snapField.refs) {
+          const targetDef = table.definitions[ref]
+          if (targetDef && targetDef.action === 'skip') {
+            problems.push(
+              `inconsistent ref: ${prefix}/${id}.${fieldName} (${eff.action}) references ${ref} (skip)`,
+            )
+          }
+        }
+      }
     }
     for (const fieldName of Object.keys(decFields)) {
       if (!Object.prototype.hasOwnProperty.call(snapFields, fieldName)) {

@@ -1,3 +1,4 @@
+import { extractAgyBinaryExtras } from './agy-binary.js'
 import { canonical, hash, type Capture, type Definition, type Field, type Json } from './model.js'
 
 interface Wire {
@@ -245,15 +246,21 @@ export function extractProtobuf(data: Buffer, version: string, fingerprint: stri
     'FileDescriptorProto boundaries are inferred from ordered embedded wire fields; unknown future top-level descriptor fields require extractor review. Complete selected candidate bytes are retained.',
   )
   errors.forEach((e) => boundaries.add(`rejected descriptor candidate: ${e}`))
+  const extras = extractAgyBinaryExtras(data)
+  for (const [id, def] of Object.entries(extras.definitions)) reached[id] = def
   const relevant = new Set(Object.values(reached).map((d) => d.source))
   for (const id of duplicateDefinitions)
     if (reached[id])
       boundaries.add(`different embedded descriptor copies: ${id}; first copy selected; all copies retained`)
   const selected = Object.fromEntries(Object.entries(descriptors).filter(([id]) => relevant.has(id.split('#')[0]!)))
+  const allSources = [
+    ...sources.filter((s) => relevant.has(s.id.split('#')[0]!)),
+    ...extras.sources,
+  ].sort((a, b) => a.id.localeCompare(b.id))
   return {
     version,
     fingerprint,
-    sources: sources.filter((s) => relevant.has(s.id.split('#')[0]!)).sort((a, b) => a.id.localeCompare(b.id)),
+    sources: allSources,
     definitions: reached,
     roots: Object.keys(reached).sort(),
     boundaries: [...boundaries].sort(),
@@ -262,7 +269,8 @@ export function extractProtobuf(data: Buffer, version: string, fingerprint: stri
       step,
       stepEnum,
       trajectory,
-      completeness: 'embedded descriptors; dynamic Any is separate',
+      ...(Object.keys(extras.sqliteSchema).length ? { sqliteSchema: extras.sqliteSchema } : {}),
+      completeness: 'embedded descriptors + ELF transcript structs + SQLite DDL; dynamic Any is separate',
       unknownWireFieldsRetained: true,
     },
   }

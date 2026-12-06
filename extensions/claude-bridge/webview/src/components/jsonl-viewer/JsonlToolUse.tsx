@@ -16,21 +16,13 @@ function truncate(s: string, max: number): string {
   return s.length > max ? s.slice(0, max) + '...' : s
 }
 
-/** Normalise MCP-prefixed tool names (`mcp__<server>__<tool>`, Antigravity's
- *  eager `mcp_bridge_<tool>` / `call_mcp_tool`) and Codex built-ins so the
- *  specialised renderers hit Bash/Edit/Write/TodoWrite uniformly across all
- *  three engines. */
-function parseToolName(raw: string, input: any): { short: string; server?: string; effectiveInput: any } {
+/** Split canonical MCP-prefixed tool names (`mcp__<server>__<tool>`).
+ *  Engine-specific names (Antigravity `mcp_bridge_*` / `call_mcp_tool`, Codex
+ *  `commandExecution`) are normalized on the server before reaching webview. */
+function parseToolName(raw: string): { short: string; server?: string } {
   const m = raw.match(/^mcp__([^_]+(?:_[^_]+)*)__(.+)$/)
-  if (m) return { short: m[2] ?? raw, server: m[1], effectiveInput: input }
-  const agy = raw.match(/^mcp_(bridge_interactive|bridge)_(.+)$/)
-  if (agy) return { short: agy[2] ?? raw, server: agy[1], effectiveInput: input }
-  if (raw === 'call_mcp_tool' && input && typeof input === 'object' && typeof input.ToolName === 'string') {
-    const server = typeof input.ServerName === 'string' ? input.ServerName : 'mcp'
-    return { short: input.ToolName, server, effectiveInput: input.Arguments ?? {} }
-  }
-  if (raw === 'command') return { short: 'Bash', effectiveInput: input }
-  return { short: raw, effectiveInput: input }
+  if (m) return { short: m[2] ?? raw, server: m[1] }
+  return { short: raw }
 }
 
 function summarizeToolInput(toolName: string, input: any): string {
@@ -130,7 +122,7 @@ const AUTO_EXPAND_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'TodoWrite', 'S
 export function JsonlToolUse({ toolName, toolUseId, input, result }: JsonlToolUseProps): JSX.Element {
   // Dispatch key = MCP-stripped short name. Falls through to the raw
   // name if there's no MCP prefix, so built-in tools work unchanged.
-  const { short: shortName, server, effectiveInput } = parseToolName(toolName, input)
+  const { short: shortName, server } = parseToolName(toolName)
   const [expanded, setExpanded] = useState(AUTO_EXPAND_TOOLS.has(shortName))
   const [resultExpanded, setResultExpanded] = useState(false)
   // ── Streaming-aware placeholders ─────────────────────────────────────
@@ -170,7 +162,7 @@ export function JsonlToolUse({ toolName, toolUseId, input, result }: JsonlToolUs
       </div>
     )
   }
-  const summary = summarizeToolInput(shortName, effectiveInput)
+  const summary = summarizeToolInput(shortName, input)
   const isSpecialized = shortName === 'Edit' || shortName === 'MultiEdit' || shortName === 'Write'
     || shortName === 'TodoWrite' || shortName === 'Bash' || shortName === 'PowerShell'
     || shortName === 'TaskCreate' || shortName === 'TaskUpdate'
@@ -196,7 +188,7 @@ export function JsonlToolUse({ toolName, toolUseId, input, result }: JsonlToolUs
         <span class="tool-arrow"><i class="fas fa-chevron-right" /></span>
       </div>
       <div class={isSpecialized ? 'tool-body tool-body-rich' : 'tool-body'} style={isSpecialized ? 'white-space:normal;padding:0 10px 6px' : undefined}>
-        {renderToolBody(shortName, effectiveInput)}
+        {renderToolBody(shortName, input)}
       </div>
       {result && (
         <div class={`tool-result-inline ${resultExpanded ? 'expanded' : ''}`}>
