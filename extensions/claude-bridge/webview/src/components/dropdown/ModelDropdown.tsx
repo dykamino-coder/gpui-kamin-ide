@@ -7,8 +7,14 @@ import { DropdownOption } from './DropdownOption'
 import { MenuKeys } from './MenuKeys'
 import { SubmenuPanel, submenuInline } from './SubmenuPanel'
 import styles from './ModelDropdown.module.css'
-import { currentModel } from '../../signals/ui'
+import { currentEffort, currentModel } from '../../signals/ui'
 import { useBridge } from '../../hooks/useBridge'
+import {
+  effortMenuOptions,
+  effortShown,
+  pickedEffortByTab,
+  pickedEffortFor,
+} from './effort-state'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
 import { switchTurnSnapshot } from '../../signals/switch-turn-snapshot'
@@ -38,7 +44,8 @@ import {
 } from '../../lib/model-options'
 import { LEGACY_ENGINE, type AgentEngineInfo } from '../../../shared/types'
 
-/** The submenu key of the main-agent row (engine rows use the engine id). */
+/** The submenu keys of the settings rows (engine rows use the engine id). */
+const EFFORT_ROW = 'effort-level'
 const MAIN_AGENT = 'main-agent'
 
 /** The model selector, two levels deep: one row per engine of the server's
@@ -69,8 +76,13 @@ export function ModelDropdown(): JSX.Element {
   const model = activeTab
     ? (activeTab.model || shownModels.find(m => m.isDefault)?.model || (shownEngine === LEGACY_ENGINE ? DEFAULT_MODEL_ID : ''))
     : currentModel.value
-  const current = selectedOption(model, shownModels, engineInfo(shownEngine, engines))
+  const shownEngineInfo = engineInfo(shownEngine, engines)
+  const current = selectedOption(model, shownModels, shownEngineInfo)
   const currentEntry = model ? entryOf(model, shownModels) : undefined
+  const effortEntry = currentEntry ?? shownModels.find(m => m.isDefault)
+  const effortCurrent = effortShown(activeTab, pickedEffortFor(tabId), effortEntry)
+  const effortOptions = effortMenuOptions(effortEntry, shownEngineInfo, effortCurrent)
+  const showEffort = effortOptions.length > 0
 
   // Load the engines' lists before the user can pick from them: ask once the
   // active chat is connected (the request rides its socket), then keep the
@@ -162,6 +174,22 @@ export function ModelDropdown(): JSX.Element {
     bridge.setDefaultEngine(tabId ?? '', engine)
   }
 
+  function handleEffortSelect(value: string): void {
+    close()
+    if (value === 'auto') return
+    if (!shownEngineInfo.reportsEffort) {
+      if (tabId) pickedEffortByTab.value = new Map(pickedEffortByTab.value).set(tabId, value)
+      else currentEffort.value = value
+    }
+    const variant = effortEntry?.efforts?.[value]
+    if (!tabId) {
+      if (variant) currentModel.value = variant
+      return
+    }
+    if (variant) currentModel.value = variant
+    bridge.changeEffort(tabId, value)
+  }
+
   // What a pick in an engine's submenu does when it is not the chat's own
   // engine: said once, at the top of the submenu, not under every model.
   const pickNote = (info: AgentEngineInfo): string | null =>
@@ -177,7 +205,14 @@ export function ModelDropdown(): JSX.Element {
       open={open}
       onToggle={toggle}
       align="right"
-      trigger={<DropdownTrigger icon={<EngineIcon engine={shownEngine} />} label={current.name} open={open} />}
+      trigger={
+        <DropdownTrigger
+          icon={<EngineIcon engine={shownEngine} />}
+          label={current.name}
+          secondaryLabel={showEffort ? effortCurrent.name : null}
+          open={open}
+        />
+      }
     >
       <MenuKeys open={open} expanded={expanded !== null} onExpand={setExpanded}>
         {noEngine && (
@@ -231,6 +266,34 @@ export function ModelDropdown(): JSX.Element {
         })}
         {/* A setting, not an engine: set apart under its own heading. */}
         <div class={`${styles.groupLabel} ${styles.settingsLabel}`}>Settings</div>
+        {showEffort && (
+          <EngineRow
+            id={EFFORT_ROW}
+            icon={<i class={`fas ${effortCurrent.icon}`} />}
+            name="Effort level"
+            detail={null}
+            current={effortCurrent.name}
+            expanded={expanded === EFFORT_ROW}
+            inline={inline}
+            onExpand={() => setExpanded(EFFORT_ROW)}
+            onToggle={() => toggleRow(EFFORT_ROW)}
+          >
+            <div class={styles.submenuNote}>
+              Higher effort gives more thorough answers, but takes longer and uses more of your limit.
+            </div>
+            {effortOptions.map(option => (
+              <DropdownOption
+                key={option.value}
+                icon={option.icon}
+                name={option.name}
+                badge={option.recommended ? 'Recommended' : undefined}
+                description={option.description}
+                selected={effortCurrent.value === option.value}
+                onClick={() => handleEffortSelect(option.value)}
+              />
+            ))}
+          </EngineRow>
+        )}
         <EngineRow
           id={MAIN_AGENT}
           icon={<EngineIcon engine={defaultEngine.value} />}

@@ -1,18 +1,36 @@
-// The effort selector names the level the chat's turns run with. A ChatGPT
-// chat without a known level used to show High (the Claude fallback) while its
-// turns went without effort (REAL-121).
+// The effort selector names the real level the chat's turns run with — never
+// "Default". An engine that picks its own level without a known default or
+// variant shows Auto.
 import { expect, it } from 'vitest'
-import { reportedEffortOptions, effortShown, pickedEffortByTab, pickedEffortFor } from './EffortDropdown'
+import {
+  effortMenuOptions,
+  effortShown,
+  pickedEffortByTab,
+  pickedEffortFor,
+  reportedEffortOptions,
+  variantEffortOf,
+} from './effort-state'
 
-it('shows the level a ChatGPT chat reports, and Default while it reports none', () => {
+it('shows the level a ChatGPT chat reports, catalog default when known, and Auto when the engine picks its own', () => {
   expect(effortShown({ engine: 'codex', effort: 'medium' }, 'high').value).toBe('medium')
-  expect(effortShown({ engine: 'codex', effort: null }, 'high').value).toBe('default')
-  expect(effortShown({ engine: 'codex' }, 'high').name).toBe('Default')
+  expect(effortShown({ engine: 'codex', effort: null }, 'high', { defaultReasoningEffort: 'medium' }).name).toBe(
+    'Medium',
+  )
+  expect(effortShown({ engine: 'codex', effort: null }, 'high').value).toBe('auto')
+  expect(effortShown({ engine: 'codex' }, 'high').name).toBe('Auto')
 })
 
-it('shows the level of an Antigravity chat (its model variant), and Default before agy names one', () => {
+it('shows the level of an Antigravity chat from effort or its model variant, and Auto before agy names one', () => {
+  const agyEntry = {
+    defaultReasoningEffort: null,
+    efforts: { low: 'gemini-4-neon-low', medium: 'gemini-4-neon-medium', high: 'gemini-4-neon-high' },
+  }
   expect(effortShown({ engine: 'antigravity', effort: 'xhigh' }, 'low').name).toBe('Extra high')
-  expect(effortShown({ engine: 'antigravity', effort: null }, 'low').value).toBe('default')
+  expect(variantEffortOf('gemini-4-neon-high', agyEntry)).toBe('high')
+  expect(effortShown({ engine: 'antigravity', model: 'gemini-4-neon-high', effort: null }, 'low', agyEntry).name).toBe(
+    'High',
+  )
+  expect(effortShown({ engine: 'antigravity', effort: null }, 'low').value).toBe('auto')
 })
 
 it('keeps High for a Claude chat without a level: its CLI starts with --effort high', () => {
@@ -21,7 +39,7 @@ it('keeps High for a Claude chat without a level: its CLI starts with --effort h
   expect(effortShown({ effort: 'max' }, 'low').value).toBe('max')
 })
 
-it('lists the levels advertised by each Codex model and shows its native selection', () => {
+it('lists the levels advertised by each Codex model and marks Recommended on catalog default', () => {
   expect(reportedEffortOptions(['low', 'medium']).map((option) => option.value)).toEqual(['low', 'medium'])
   expect(reportedEffortOptions(['xhigh', 'max', 'ultra']).map((option) => option.name)).toEqual([
     'Extra high',
@@ -29,6 +47,14 @@ it('lists the levels advertised by each Codex model and shows its native selecti
     'Ultra',
   ])
   expect(effortShown({ engine: 'codex', effort: 'ultra' }, null).value).toBe('ultra')
+
+  const opts = effortMenuOptions(
+    { reasoningEfforts: ['low', 'medium', 'high'], defaultReasoningEffort: 'medium' },
+    { reportsEffort: true },
+    effortShown({ engine: 'codex', effort: null }, null),
+  )
+  expect(opts.map((o) => o.value)).toEqual(['auto', 'low', 'medium', 'high'])
+  expect(opts.find((o) => o.value === 'medium')?.recommended).toBe(true)
 })
 
 it('a level picked in one tab is never shown on another tab after a switch', () => {
