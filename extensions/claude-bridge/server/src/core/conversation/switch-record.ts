@@ -157,13 +157,6 @@ export function updateTrackedAgent(current: AgentIdentity | null, entry: JsonlEn
   return current
 }
 
-/** Prefix transferred assistant text with its author tag, idempotently. */
-export function attributeAssistantText(text: string, authorLabel: string): string {
-  const prefix = `[${authorLabel}]`
-  if (text.startsWith(`${prefix}\n`) || text === prefix) return text
-  return `${prefix}\n${text}`
-}
-
 // ---------------------------------------------------------------------------
 // Single-engine native transcript sidecar (Claude owns its native JSONL file,
 // so Bridge never injects non-native system/engine_switch rows into it).

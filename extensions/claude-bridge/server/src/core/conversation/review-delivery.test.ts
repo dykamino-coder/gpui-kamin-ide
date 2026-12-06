@@ -11,7 +11,6 @@ import { nativeMedia } from './media'
 import { portableTurns } from './portable-turns'
 import type { LogItem } from './unified-log'
 import { withContextBlock, withoutContextBlocks } from '../engine/handoff'
-import { engineDisplayName } from '../engine/engines'
 
 const engines: AgentEngineId[] = ['claude', 'codex', 'antigravity']
 const pairs = engines.flatMap((from) => engines.map((to) => [from, to] as const))
@@ -76,7 +75,7 @@ it.each(pairs.filter(([from, to]) => from !== to))(
     expect(turns.map(({ key }) => key)).toEqual(['user', 'answer', 'result'])
     expect(turns[0]!.content).toBe(literal)
     expect(turns[1]!.content).toMatchObject([
-      { type: 'text', text: `[${engineDisplayName(from)}]\n  Actual visible answer.\n` },
+      { type: 'text', text: '  Actual visible answer.\n' },
       { type: 'tool_use', id: 'read', input: { file_path: '/image.png' } },
     ])
     expect(turns[2]!.content).toMatchObject([{ type: 'tool_result', tool_use_id: 'read', is_error: true }])
