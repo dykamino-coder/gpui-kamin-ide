@@ -119,6 +119,51 @@ export function handlerTypeLabel(handler: ApprovalHandler): string {
   return typeof type === 'string' && type ? type : 'invalid'
 }
 
+const EVENT_HINTS: Record<string, string> = {
+  SessionStart: 'when a session starts',
+  SessionEnd: 'when a session ends',
+  Stop: 'when the model finishes a reply',
+  SubagentStop: 'when a subagent finishes',
+  UserPromptSubmit: 'when you send a message',
+  PreToolUse: 'before a tool runs',
+  PostToolUse: 'after a tool runs',
+  Notification: 'on a notification',
+  PreCompact: 'before the conversation is compacted',
+}
+
+/** Plain-language moment a hook event fires at; empty for unknown events. */
+export function eventHint(event: string): string {
+  return EVENT_HINTS[event] ?? ''
+}
+
+/** One-line, redacted summary of what the hook runs, for the review row.
+ *  The full declaration stays one click away. */
+export function handlerSummary(handler: ApprovalHandler): string {
+  if (!isReviewableHandler(handler)) return 'Invalid declaration'
+  const record = redactValue(handler) as Record<string, unknown>
+  const text = (value: unknown) => formatReviewText(String(value)).replace(/\s+/g, ' ').trim()
+  switch (record.type) {
+    case 'command': {
+      const args = Array.isArray(record.args) ? ` ${record.args.map(text).join(' ')}` : ''
+      return `${text(record.command)}${args}`
+    }
+    case 'prompt':
+    case 'agent':
+      return `${record.type === 'agent' ? 'Agent' : 'Prompt'}: ${text(record.prompt)}`
+    case 'http':
+      return `HTTP ${text(record.url)}`
+    default:
+      return `MCP ${text(record.server)} → ${text(record.tool)}`
+  }
+}
+
+/** Handler timeout in seconds, if the declaration sets one. */
+export function handlerTimeout(handler: ApprovalHandler): number | null {
+  if (!handler || typeof handler !== 'object') return null
+  const timeout = (handler as Record<string, unknown>).timeout
+  return typeof timeout === 'number' && Number.isFinite(timeout) && timeout > 0 ? timeout : null
+}
+
 export function isReviewableHandler(handler: ApprovalHandler): handler is Record<string, unknown> {
   if (!handler || typeof handler !== 'object' || Array.isArray(handler)) return false
   const record = handler as Record<string, unknown>
