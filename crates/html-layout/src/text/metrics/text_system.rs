@@ -74,14 +74,11 @@ pub(super) fn horizontal(
     let system = fonts.metrics.platform.borrow();
     let text_system = system.system.as_ref()?;
 
-    // Родовое имя системе шрифтов отдавать нельзя: `sans-serif` — это не
-    // шрифт, а разряд, и поиск по нему кончается ничем. Подставляется то
-    // же семейство, что и в каскаде за `sans-serif`.
-    let name: gpui::SharedString = if family.is_empty() {
-        crate::style::computed::GENERIC_SANS.into()
-    } else {
-        family.to_string().into()
-    };
+    // Пустое имя — шрифт документа; щуп документа не знает, и единое правило
+    // (`or_document_family`) даёт лицо `sans-serif` платформы.
+    let name: gpui::SharedString = crate::font_facts::or_document_family(family, "")
+        .to_string()
+        .into();
     let font = gpui::font(name);
     let id = text_system.resolve_font(&font);
     let size = gpui::px(size);
@@ -120,11 +117,9 @@ pub(super) fn vertical(
     let system = fonts.metrics.platform.borrow();
     let text_system = system.system.as_ref()?;
 
-    let name: gpui::SharedString = if family.is_empty() {
-        crate::style::computed::GENERIC_SANS.into()
-    } else {
-        family.to_string().into()
-    };
+    let name: gpui::SharedString = crate::font_facts::or_document_family(family, "")
+        .to_string()
+        .into();
     let id = text_system.resolve_font(&gpui::font(name));
     let size = gpui::px(size);
     Some((
