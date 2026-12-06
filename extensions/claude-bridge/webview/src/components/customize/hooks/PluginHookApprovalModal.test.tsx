@@ -57,7 +57,7 @@ async function pending(items: Approval[]) {
   await settle()
 }
 async function reject() {
-  const button = Array.from(container.querySelectorAll('button')).find(button => button.textContent === 'Reject all')!
+  const button = Array.from(container.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Reject all')!
   button.focus()
   await act(async () => { button.click() })
   await settle()
@@ -82,7 +82,8 @@ it('keeps late composer autofocus and Tab navigation inside the dialog', async (
   tab()
   expect(document.activeElement).toBe(container.querySelector('input'))
   tab(true)
-  expect(document.activeElement?.textContent).toBe('Select all')
+  // Allow stays disabled with nothing selected, so Reject all is the last stop.
+  expect(document.activeElement?.textContent?.trim()).toBe('Reject all')
   tab()
   expect(document.activeElement).toBe(container.querySelector('input'))
 })
