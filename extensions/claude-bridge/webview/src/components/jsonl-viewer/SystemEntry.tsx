@@ -158,6 +158,25 @@ function ModelFallbackBlock({ entry }: { entry: JsonlEntryData }): JSX.Element {
   )
 }
 
+/** Status divider for one-time permission policy reset (never a raw SYSTEM card). */
+function PermissionsResetLine({ entry }: { entry: JsonlEntryData }): JSX.Element {
+  return (
+    <div
+      class="jsonl-entry"
+      data-permissions-reset=""
+      style="background:transparent;border:none;border-radius:0;box-shadow:none;padding:6px 12px;margin:6px 40px 6px 40px;display:flex;align-items:center;gap:10px;color:var(--text-muted);font-size:11px"
+    >
+      <div style="flex:1;height:1px;background:linear-gradient(to right, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent)" />
+      <i class="fas fa-shield-halved" style="font-size:10px;color:var(--text-secondary)" />
+      <span style="color:var(--text-secondary)">{entry.content}</span>
+      {entry.timestamp && (
+        <span style="font-size:10px;color:var(--text-disabled)"><JsonlTimestamp timestamp={entry.timestamp} /></span>
+      )}
+      <div style="flex:1;height:1px;background:linear-gradient(to left, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent)" />
+    </div>
+  )
+}
+
 export function SystemEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | null {
   // Shared with JsonlEntry (entry-draws.ts): the branches below never draw a
   // row this rejects, and JsonlEntry does not mount it at all.
@@ -168,6 +187,7 @@ export function SystemEntry({ entry }: { entry: JsonlEntryData }): JSX.Element |
   if (entry.subtype === 'away_summary') return <AwaySummaryBlock entry={entry} />
   if (entry.subtype === 'model_fallback') return <ModelFallbackBlock entry={entry} />
   if (entry.subtype === 'hook_summary') return <HookSummary entry={entry} />
+  if (entry.subtype === 'permissions_reset') return <PermissionsResetLine entry={entry} />
   // turn_duration / other meta subtypes are CLI timing bookkeeping — hide.
   if (entry.subtype === 'turn_duration') return null
   // CLI ≥2.1.219: init-событие несёт mcp_server_errors — MCP из конфига,

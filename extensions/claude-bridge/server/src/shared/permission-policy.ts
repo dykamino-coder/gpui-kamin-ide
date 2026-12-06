@@ -62,7 +62,6 @@ export function permissionSelection(value: unknown): PermissionSelection | undef
           },
         }
       : {}),
-    ...(record.resetNotice ? { resetNotice: true } : {}),
   }
 }
 

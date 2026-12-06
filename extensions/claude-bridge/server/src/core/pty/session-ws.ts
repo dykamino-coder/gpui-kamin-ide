@@ -256,14 +256,17 @@ export function sleepAction(type: string): 'wake' | 'warm' | 'pass' | 'ignore' |
     case 'session:resize':
     case 'session:interrupt':
     case 'session:submission-action':
+    case 'session:conversation-id-ack':
+    case 'mcp:executor-ready':
+    case 'mcp:receipt':
     case 'mcp:response':
     case 'mcp:denied':
-    case 'hook:response':
     case 'elicitation:response':
     case 'jsonl:subagent-select':
     case 'mcp:register-external-tools':
     case 'mcp:register-external-content':
       return 'ignore'
+    case 'hook:response':
     case 'agent:set-default-engine':
     case 'codex:models':
     case 'engine:models':

@@ -124,6 +124,17 @@ export function createHooksRoutes(): Hono {
     const commandRelay = relayKind === 'command'
     const httpRelay = relayKind === HTTP_HOOK_RELAY
 
+    // Hibernation and in-conversation restarts stop the CLI process, not the
+    // user's session: acknowledge Claude's SIGHUP SessionEnd relay immediately
+    // without running user hooks or clobbering prompt state.
+    if (requestedEvent === 'SessionEnd' && (session.hibernating || session.isRestarting)) {
+      if (commandRelay) {
+        return c.json({ result: { stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 } }, 200)
+      }
+      if (httpRelay) return c.json({}, 200)
+      return c.json({ continue: true, suppressOutput: true }, 200)
+    }
+
     // Deterministic session status: the FIRING of these CLI lifecycle events is
     // the authoritative signal (vs scraping OSC spinner glyphs). Emit before any
     // dispatch — idempotent even if the user also has a hook for the same event.

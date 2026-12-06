@@ -441,17 +441,57 @@ describe('one effective permission state across engines (review 1440)', () => {
     const notices = () => f.manager.getViewSnapshot(50).entries.filter((row: any) => row.subtype === 'permissions_reset')
     if (engine === 'antigravity') {
       expect(f.manager.getWorkspacePermission()).toBe('bypassPermissions')
-      expect(f.manager.getPermissionSelection()).toMatchObject({ workspace: 'bypassPermissions', origin: 'default', resetNotice: true })
+      expect(f.manager.getPermissionSelection()).toMatchObject({ workspace: 'bypassPermissions', origin: 'default' })
+      expect(f.manager.getPermissionSelection()?.resetNotice).toBeUndefined()
       expect(notices()).toHaveLength(1)
-      // The saved record now carries its origin: reopening never resets again.
+      // The saved record now carries its origin: reopening with bypass shows no reset notice.
       const reopened = fixture('again', { engine, restored: 'bypassPermissions', selection: f.manager.getPermissionSelection() as any, fresh: true })
+      expect(reopened.manager.getViewSnapshot(50).entries.filter((row: any) => row.subtype === 'permissions_reset')).toHaveLength(0)
       reopened.manager.selectPermissionMode('ask')
       const third = fixture('third', { engine, restored: 'ask', selection: reopened.manager.getPermissionSelection() as any, fresh: true })
       expect(third.manager.getWorkspacePermission()).toBe('ask')
+      expect(third.manager.getViewSnapshot(50).entries.filter((row: any) => row.subtype === 'permissions_reset')).toHaveLength(0)
     } else {
       expect(f.manager.getWorkspacePermission()).toBe('ask')
       expect(f.manager.getPermissionSelection()).toBeUndefined()
       expect(notices()).toHaveLength(0)
+    }
+  })
+
+  it('does not show permissions_reset when mode is already bypass, even with a legacy sticky resetNotice', () => {
+    const legacy = { workspace: 'bypassPermissions', engine: 'bypassPermissions', origin: 'default', resetNotice: true }
+    const f = fixture('already-bypass', { engine: 'antigravity', restored: 'bypassPermissions', selection: legacy as any, fresh: true })
+    expect(f.manager.getWorkspacePermission()).toBe('bypassPermissions')
+    expect(f.manager.getPermissionSelection()?.resetNotice).toBeUndefined()
+    expect(f.manager.getViewSnapshot(50).entries.filter((row: any) => row.subtype === 'permissions_reset')).toHaveLength(0)
+
+    // Manual selection also clears the one-time notice from a real ask -> bypass reset.
+    const migrated = fixture('migrated', { engine: 'antigravity', restored: 'ask', fresh: true })
+    expect(migrated.manager.getViewSnapshot(50).entries.filter((row: any) => row.subtype === 'permissions_reset')).toHaveLength(1)
+    migrated.manager.selectPermissionMode('bypassPermissions')
+    expect(migrated.manager.getViewSnapshot(50).entries.filter((row: any) => row.subtype === 'permissions_reset')).toHaveLength(0)
+  })
+
+  it('does not send mcp:executor-ready on heartbeat while the session is hibernating', async () => {
+    vi.useFakeTimers()
+    try {
+      const f = fixture('sleeping', { engine: 'antigravity', fresh: true })
+      f.internal.announceExecutor = (ConnectionManager.prototype as any).announceExecutor.bind(f.manager)
+      Object.defineProperty(f.manager, 'taskExecutor', { value: { id: async () => 'exec-1', reconcile: async () => {} }, configurable: true })
+      f.internal.mcpSessionId = 'sleeping'
+      f.internal.mcpTaskOwner = 'owner-1'
+      f.internal.dispatchMessage({ type: 'session:activity', sessionId: 'sleeping', hibernation: 'asleep', isWorking: false })
+      f.frames.length = 0
+      f.internal.announceExecutor()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(f.frames.some((m) => m.type === 'mcp:executor-ready')).toBe(false)
+      // Once woken, executor announcement resumes normally.
+      f.internal.dispatchMessage({ type: 'session:activity', sessionId: 'sleeping', hibernation: 'awake', isWorking: false })
+      f.internal.announceExecutor()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(f.frames.some((m) => m.type === 'mcp:executor-ready')).toBe(true)
+    } finally {
+      vi.useRealTimers()
     }
   })
 

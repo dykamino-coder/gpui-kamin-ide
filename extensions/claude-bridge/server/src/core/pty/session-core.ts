@@ -627,7 +627,7 @@ export function destroySession(sessionId: string, reason: DestroyReason = 'unspe
   session.outputDebounce?.dispose()
   session.teardown = { startedAt: Date.now(), timer: null, finalized: false }
   sessionClosing(session, reason)
-  sendToClient(session.ws, { type: 'session:closing', sessionId })
+  if (!session.hibernating && !session.isRestarting) sendToClient(session.ws, { type: 'session:closing', sessionId })
   session.jsonlWatcher?.stop()
   // The exiting CLI must not keep a server→client MCP stream (or a pending
   // tools/list_changed) alive past its session.
@@ -761,9 +761,10 @@ function finalizeTeardownFor(
     } catch (error) {
       console.warn('Could not record the SessionEnd outcome', sessionId, error)
     }
-    sendToClient(session.ws, { type: 'session:closed', sessionId, outcome })
-    if (!session.hibernating && !session.isRestarting)
+    if (!session.hibernating && !session.isRestarting) {
+      sendToClient(session.ws, { type: 'session:closed', sessionId, outcome })
       sendToClient(session.ws, { type: 'session:exit', sessionId, code: exitCode })
+    }
     if (sessions.get(sessionId) !== session) return
     cancelSessionLocalExecs(sessionId)
     clearHookSession(sessionId)

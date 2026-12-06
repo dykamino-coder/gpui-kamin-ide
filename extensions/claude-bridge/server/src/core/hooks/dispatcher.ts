@@ -79,20 +79,12 @@ export async function dispatchHook(
   conditionContext: PathRuleContext = {},
   budget: { timeoutMs?: number } = {},
 ): Promise<HookExecutionResult> {
-  const registered = getHook(sessionId, hookId)
-  const reg =
-    registered && budget.timeoutMs !== undefined
-      ? {
-          ...registered,
-          handler: {
-            ...registered.handler,
-            timeout: Math.min(registered.handler.timeout ?? DEFAULT_TIMEOUT_MS / 1000, budget.timeoutMs / 1000),
-          },
-        }
-      : registered
+  const reg = getHook(sessionId, hookId)
   if (!reg) {
     return errorResult(`Unknown hook ${hookId} for session ${sessionId}`)
   }
+  const declaredTimeoutMs = (reg.handler.timeout ?? DEFAULT_TIMEOUT_MS / 1000) * 1000
+  const timeoutMs = budget.timeoutMs !== undefined ? Math.min(declaredTimeoutMs, budget.timeoutMs) : declaredTimeoutMs
   const start = Date.now()
   if (!reg.blockedReason && reg.serverCondition) {
     if (!conditionHolds(reg.serverCondition, payload, conditionContext)) {
@@ -111,7 +103,7 @@ export async function dispatchHook(
       if (ws) {
         absentClientReported.delete(sessionId)
         reattachGivenUp.delete(sessionId)
-        result = await dispatchLocal(reg, payload, ws)
+        result = await dispatchLocal(reg, payload, ws, timeoutMs)
       } else if (absentClientReported.has(sessionId)) {
         auditNote = 'Skipped: client host is still disconnected'
         result = { stdout: '', stderr: '', exitCode: 0, outcome: 'cancelled', durationMs: Date.now() - start }
@@ -127,10 +119,10 @@ export async function dispatchHook(
         }
       }
     } else if (reg.effectiveHost === 'server') {
-      result = await dispatchServer(reg, payload, start)
+      result = await dispatchServer(reg, payload, start, timeoutMs)
     } else if (reg.handler.type === 'http') {
       // Original HTTP hooks with native argument conditions are relayed here.
-      result = await dispatchHttp(reg, payload, start)
+      result = await dispatchHttp(reg, payload, start, timeoutMs)
     } else {
       result = errorResult(`Cannot dispatch host ${reg.effectiveHost}`, start)
     }
@@ -169,7 +161,12 @@ export async function dispatchHook(
   return result
 }
 
-async function dispatchLocal(reg: RegisteredHook, payload: HookInputPayload, ws: WS): Promise<HookExecutionResult> {
+async function dispatchLocal(
+  reg: RegisteredHook,
+  payload: HookInputPayload,
+  ws: WS,
+  timeoutMs: number,
+): Promise<HookExecutionResult> {
   if (reg.handler.type !== 'command') {
     return errorResult(`Only command hooks dispatch to local; got type ${reg.handler.type}`)
   }
@@ -181,7 +178,6 @@ async function dispatchLocal(reg: RegisteredHook, payload: HookInputPayload, ws:
   }
   const start = Date.now()
   const requestId = randomUUID()
-  const timeoutMs = (reg.handler.timeout ?? DEFAULT_TIMEOUT_MS / 1000) * 1000
   return new Promise<HookExecutionResult>((resolve) => {
     // Закрытие WS не закрывает HTTP relay: возвращаем результат ровно один
     // раз. Повтор на новом WS опасен: команда могла уже выполнить побочный эффект.
@@ -275,13 +271,13 @@ async function dispatchServer(
   reg: RegisteredHook,
   payload: HookInputPayload,
   start: number,
+  timeoutMs: number,
 ): Promise<HookExecutionResult> {
   if (reg.handler.type !== 'command') {
     return errorResult(`Only command hooks dispatch to server; got type ${reg.handler.type}`, start)
   }
   const command = (reg.handler as { command: string }).command
   const shell = (reg.handler as { shell?: string }).shell ?? 'bash'
-  const timeoutMs = (reg.handler.timeout ?? DEFAULT_TIMEOUT_MS / 1000) * 1000
   const hook = reg.handler
 
   return new Promise<HookExecutionResult>((resolve) => {
@@ -394,10 +390,10 @@ async function dispatchHttp(
   reg: RegisteredHook,
   payload: HookInputPayload,
   start: number,
+  timeoutMs: number,
 ): Promise<HookExecutionResult> {
   if (reg.handler.type !== 'http') return errorResult('not http', start)
   const h = reg.handler
-  const timeoutMs = (h.timeout ?? DEFAULT_TIMEOUT_MS / 1000) * 1000
   try {
     const response = await fetch(h.url, {
       method: 'POST',

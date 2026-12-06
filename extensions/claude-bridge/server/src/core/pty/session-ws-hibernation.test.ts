@@ -533,6 +533,41 @@ describe('idle hibernation on the session socket', () => {
     expect(h.create).toHaveBeenCalledTimes(1)
   })
 
+  it('stays asleep on periodic executor announcements, receipts and conversation acks', async () => {
+    await asleepChat()
+    await socket.message({ type: 'mcp:executor-ready', executorId: 'exec-1' })
+    await socket.message({
+      type: 'mcp:receipt',
+      sessionId: 's-old',
+      requestId: 'r-1',
+      taskOwner: 't',
+      executorId: 'e',
+      state: 'acknowledged',
+    })
+    await socket.message({
+      type: 'session:conversation-id-ack',
+      sessionId: 's-old',
+      conversationId: 'conv-1',
+      revision: 1,
+    })
+    expect(h.create).toHaveBeenCalledTimes(1)
+    expect(h.acquire).not.toHaveBeenCalled()
+  })
+
+  it('delivers hook:response while asleep without waking the chat', async () => {
+    const dispatcher = await import('../hooks/dispatcher')
+    const spy = vi.spyOn(dispatcher, 'handleLocalHookResponse').mockImplementation(() => {})
+    try {
+      await asleepChat()
+      const result = { stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 2 }
+      await socket.message({ type: 'hook:response', requestId: 'req-1', result })
+      expect(spy).toHaveBeenCalledWith(socket, 'req-1', result)
+      expect(h.create).toHaveBeenCalledTimes(1)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('refuses to hibernate a socket that is starting a session', async () => {
     let resolve!: (s: unknown) => void
     h.create.mockReturnValueOnce(new Promise((r) => (resolve = r)))
@@ -572,13 +607,15 @@ describe('sleepAction', () => {
       expect(sleepAction(type)).toBe('wake')
     for (const type of [
       'session:resize',
+      'session:conversation-id-ack',
+      'mcp:executor-ready',
+      'mcp:receipt',
       'mcp:response',
       'elicitation:response',
-      'hook:response',
       'mcp:register-external-tools',
     ])
       expect(sleepAction(type)).toBe('ignore')
-    for (const type of ['commands:list', 'commands:report', 'codex:models', 'engine:models'])
+    for (const type of ['hook:response', 'commands:list', 'commands:report', 'codex:models', 'engine:models'])
       expect(sleepAction(type)).toBe('pass')
     for (const type of ['session:end', 'session:create', 'session:resume']) expect(sleepAction(type)).toBe('release')
   })
