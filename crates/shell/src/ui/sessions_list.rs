@@ -67,7 +67,7 @@ pub fn sessions_sidebar(
             .flex_col()
             .px(px(m::SPACE_2))
             .pb(px(m::SPACE_2))
-            .pt(px(4.0))
+            .pt(px(m::SPACE_1))
             // Порядок, подписи и иконки — как в меню «+» титлбара
             // (`overlay/layers/menus_session.rs`): сессия В ПАПКЕ (нативный
             // пикер) первой, без папки — второй
@@ -89,9 +89,9 @@ pub fn sessions_sidebar(
         div()
             // `.header { flex-shrink: 0 }`
             .flex_shrink_0()
-            .pl(px(12.0))
-            .pr(px(8.0))
-            .py(px(8.0))
+            .pl(px(m::SPACE_3))
+            .pr(px(m::SPACE_2))
+            .py(px(m::SPACE_2))
             .text_size(px(m::FS_XS))
             // `letter-spacing: 0.08em` (`SessionsMode.module.css:49`) —
             // трекинг появился вендорным патчем ц.31

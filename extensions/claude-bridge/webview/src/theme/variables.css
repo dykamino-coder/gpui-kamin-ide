@@ -172,16 +172,16 @@
   --font-sans: 'Bricolage Grotesque', -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace;
 
-  /* ── Font sizes — 5-step scale (xs 11 / sm 12 / md 13 / lg 16 / xl 22).
-        Older fine-grained tokens (fs-10, fs-base, fs-15, fs-18, fs-2xl,
-        fs-xxs) are kept as aliases mapping into the new scale so existing
-        rules don't break, but new code should use only the five canonical
-        names. ───────────────────────────────────────────── */
+  /* ── Font sizes — 5-step scale aligned with Claude & Codex desktop
+        (xs 11 / sm 13 / md 14 / lg 16 / xl 20). Older fine-grained
+        tokens (fs-10, fs-base, fs-15, fs-18, fs-2xl, fs-xxs) remain as
+        aliases into the canonical scale. ──────────────────────────── */
   --fs-xs: 11px;
-  --fs-sm: 12px;
-  --fs-md: 13px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
   --fs-lg: 16px;
-  --fs-xl: 22px;
+  --fs-xl: 20px;
+  --fs-code: var(--fs-sm);
   --fs-xxs: var(--fs-xs);
   --fs-10: var(--fs-xs);
   --fs-base: var(--fs-sm);
@@ -192,9 +192,25 @@
   /* ── Line heights ──────────────────────────────────────── */
   --lh-none: 1;
   --lh-snug: 1.3;
-  --lh-normal: 1.4;
+  --lh-normal: 1.43;
   --lh-base: 1.5;
   --lh-relaxed: 1.6;
+
+  /* ── Surface layout tokens (chat, composer, sidebar) ──── */
+  --chat-max-width: 800px;
+  --chat-msg-gap: var(--space-3);
+  --chat-pad-x: var(--space-4);
+  --chat-pad-y: var(--space-3);
+  --composer-radius: var(--radius-lg);
+  --composer-min-h: 44px;
+  --composer-pad-y: var(--space-3);
+  --composer-pad-x: var(--space-3);
+  --sidebar-row-h: 30px;
+  --sidebar-header-h: 30px;
+  --sidebar-action-h: 30px;
+  --sidebar-row-pad-x: var(--space-2);
+  --sidebar-row-indent: var(--space-4);
+  --sidebar-row-radius: var(--radius-sm);
 
   /* ── Z-index scale ─────────────────────────────────────── */
   --z-base: 1;
