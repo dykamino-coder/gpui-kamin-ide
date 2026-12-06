@@ -109,8 +109,12 @@ export class SessionCliControl {
           },
         ),
         () => this.busy(),
-        // "Send now" on a queued message: Stop the turn; it goes once it ended.
-        () => this.busy() && writeInputToSession(session, '\x03'),
+        // "Interrupt and send" on a queued message: Stop the turn; it goes once it ended.
+        () => {
+          if (!this.busy()) return false
+          session.onUserInterrupt?.()
+          return writeInputToSession(session, '\x03')
+        },
         () => this.dialogEpoch(),
       )
     if (mod) {

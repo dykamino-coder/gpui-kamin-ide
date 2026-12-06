@@ -86,6 +86,7 @@ import {
   handleElicitationResponse,
   getSession,
   restartWithSettings,
+  takeRetiredSubmissions,
   switchSessionEngine,
   getSessionTree,
   deleteSessionByConversationId,
@@ -969,7 +970,16 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           if (!authenticatedSessionId) return
           const session = getSession(authenticatedSessionId)
           if (session && typeof msg.id === 'string') {
-            sessionCliControl(session)?.action(msg.id, msg.action, msg.dialogEpoch, ws)
+            const control = sessionCliControl(session)
+            if (control) control.action(msg.id, msg.action, msg.dialogEpoch, ws)
+            else if (msg.action === 'interrupt')
+              sendToClient(ws, {
+                type: 'session:submission',
+                sessionId: session.id,
+                id: msg.id,
+                actionRejected: true,
+                warning: 'Interrupt and send is unavailable for this engine; use Stop to interrupt the current turn.',
+              })
             if (msg.action === 'dismiss') dismissSubmissionReceipt(session, msg.id)
           }
           break
@@ -1465,6 +1475,53 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               // Preserve the negotiated stream protocol across the PTY restart —
               // the same client is still on this WS, it just won't re-handshake.
               const preservedProto = session.streamProtocol ?? 0
+              // Retire the leaving session's queue only once teardown actually begins:
+              // queued items move to the restarted session; in-flight unconfirmed
+              // items become uncertain instead of staying stuck in "Sending".
+              const settleCarried = (target: PtySession) => {
+                const carried = takeRetiredSubmissions(session)
+                for (const item of carried.returned)
+                  publishSubmission(target, {
+                    type: 'session:submission',
+                    sessionId: target.id,
+                    id: item.id,
+                    text: item.text,
+                    state: 'uncertain',
+                    cancelable: false,
+                    warning:
+                      'The CLI restarted for the new settings before delivery was confirmed. Check the transcript before resending.',
+                    createdAt: item.createdAt,
+                  })
+                for (const item of carried.moved) submitText(target.id, item.text, item.id)
+                sessionCliControl(target)?.replay()
+              }
+              const failCarried = (warning: string) => {
+                const carried = takeRetiredSubmissions(session)
+                for (const item of carried.moved)
+                  sendToClient(ws, {
+                    type: 'session:submission',
+                    sessionId: oldSessionId,
+                    id: item.id,
+                    text: item.text,
+                    state: 'cancelled',
+                    rejected: true,
+                    cancelable: false,
+                    warning,
+                    createdAt: item.createdAt,
+                  })
+                for (const item of carried.returned)
+                  sendToClient(ws, {
+                    type: 'session:submission',
+                    sessionId: oldSessionId,
+                    id: item.id,
+                    text: item.text,
+                    state: 'uncertain',
+                    cancelable: false,
+                    warning:
+                      'The CLI restarted for the new settings before delivery was confirmed. Check the transcript before resending.',
+                    createdAt: item.createdAt,
+                  })
+              }
               // Remove old session from WS map
               sessionWsMap.delete(oldSessionId)
               authenticatedSessionId = null
@@ -1485,6 +1542,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                   }),
                 )
                 publishClaudePermissions(newSession)
+                settleCarried(newSession)
               }
               let newSession: PtySession
               try {
@@ -1517,6 +1575,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                   restartLost =
                     `Failed to change ${reason}: ${errMsg}. The chat stopped and starts again when it reconnects; ` +
                     'send the message again then.'
+                  failCarried(restartLost)
                   sendActionError(ws, restartLost)
                   ws.send(JSON.stringify({ type: 'session:exit', code: 1, sessionId: oldSessionId }))
                 } else {
@@ -1554,6 +1613,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               )
 
               publishClaudePermissions(newSession)
+              settleCarried(newSession)
               debugLog(`Session restarted with new ${reason}`, {
                 oldSessionId,
                 newSessionId: newSession.id,

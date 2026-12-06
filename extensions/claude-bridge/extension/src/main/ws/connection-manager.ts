@@ -1171,6 +1171,25 @@ export class ConnectionManager {
   }
 
   /**
+   * Manual Reconnect: if a live session is still open, hand off its queued
+   * submissions cleanly before opening the replacement session so queued
+   * messages survive instead of being dropped.
+   */
+  reconnect(): void {
+    if (this.disposed) return
+    if (this.handoffWait) {
+      this.reconnectAfterHandoff = true
+      return
+    }
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.reconnectAfterHandoff = true
+      this.disconnectForRebind()
+      return
+    }
+    this.connect()
+  }
+
+  /**
    * Intentionally disconnect. Cancels any pending reconnect.
    *
    * `endSession: true` (explicit user Disconnect / tab close) also tells the

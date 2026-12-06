@@ -128,6 +128,10 @@ export class TerminalInputScreen {
     return this.facts
   }
 
+  get lines(): readonly string[] {
+    return this.previous
+  }
+
   subscribe(listener: (facts: InputSurface) => void): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)

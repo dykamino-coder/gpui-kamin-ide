@@ -226,7 +226,7 @@ export class TabManager {
     // this; auto-reconnect (ConnectionManager.scheduleReconnect → connect) does
     // NOT, so a transient blip that reattaches the live PTY keeps its scrollback.
     this.window.webContents.send('bridge:console-reset', tabId)
-    tab.connection.connect()
+    tab.connection.reconnect()
   }
 
   /**

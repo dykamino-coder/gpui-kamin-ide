@@ -1,0 +1,105 @@
+// @vitest-environment jsdom
+import { render } from 'preact'
+import { act } from 'preact/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const f = vi.hoisted(() => ({ sent: vi.fn(), stop: vi.fn() }))
+
+vi.mock('../../hooks/useBridge', () => ({
+  useBridge: () => ({
+    getConfig: async () => ({}),
+    listSkills: async () => [],
+    interruptSession: f.stop,
+    getEditorSelection: vi.fn().mockResolvedValue(null),
+  }),
+}))
+vi.mock('../../lib/send-message', () => ({
+  sendMessageToTab: (...args: unknown[]) => f.sent(...args),
+  rememberOriginal: vi.fn(),
+}))
+vi.mock('../../hooks/useInputHistory', () => ({ useInputHistory: () => ({ push() {}, reset() {} }) }))
+vi.mock('../../hooks/useClipboardPaste', () => ({ useClipboardPaste: () => ({ onPaste() {} }) }))
+vi.mock('../../hooks/useVoiceInput', () => ({ useVoiceInput: () => [{}, { setVisible() {} }] }))
+vi.mock('./InputControls', () => ({ InputControls: () => null }))
+vi.mock('./AttachButton', () => ({ AttachButton: () => null }))
+vi.mock('./VoiceButton', () => ({ VoiceButton: () => null }))
+vi.mock('./UsageLimitsRow', () => ({ UsageLimitsRow: () => null }))
+vi.mock('./ScrollDownPill', () => ({ ScrollDownPill: () => null }))
+vi.mock('./ActiveFileStatusBar', () => ({ ActiveFileStatusBar: () => null }))
+
+import { InputBar } from './InputBar'
+import { activeTabId, tabs } from '../../signals/tabs'
+import { tabPromptReady } from '../../signals/connection'
+import { boundTabId } from '../../signals/session-binding'
+import { tabActivity } from '../../signals/ui'
+import type { TabInfo } from '../../../shared/types'
+
+let root: HTMLDivElement
+let serial = 0
+
+const tick = async () => {
+  await act(async () => {
+    for (let i = 0; i < 12; i++) await Promise.resolve()
+  })
+}
+
+const field = () => root.querySelector('textarea')!
+const button = () => root.querySelector<HTMLButtonElement>('.send-btn')!
+const enterNow = () =>
+  field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+
+beforeEach(() => {
+  root = document.createElement('div')
+  document.body.append(root)
+  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => {
+    fn(0)
+    return 1
+  })
+  f.sent.mockClear()
+  f.stop.mockClear()
+  const id = 'send-parity-' + ++serial
+  tabs.value = [{ id, status: 'connected', engine: 'claude' } as TabInfo]
+  activeTabId.value = id
+  boundTabId.value = id
+  tabPromptReady.value = new Map([[id, true]])
+  tabActivity.value = new Map()
+})
+
+afterEach(async () => {
+  await act(() => render(null, root))
+  root.remove()
+  vi.unstubAllGlobals()
+})
+
+describe('InputBar busy placeholder and empty Enter parity', () => {
+  it.each(['claude', 'codex', 'antigravity'] as const)(
+    '%s: working activity keeps queue placeholder and empty Enter never stops the turn',
+    async (engine) => {
+      const id = activeTabId.peek()!
+      tabs.value = [{ id, status: 'connected', engine } as TabInfo]
+      // Simulate CLI flipping promptReady=true while activity spinner is still working.
+      tabPromptReady.value = new Map([[id, true]])
+      tabActivity.value = new Map([[id, { rawTitle: 'Thinking', isWorking: true }]])
+
+      await act(() => render(<InputBar />, root))
+      await tick()
+
+      expect(field().placeholder).toBe('Type to queue message... (will send when ready)')
+      expect(field().placeholder).not.toContain('Enter to send')
+      expect(button().getAttribute('aria-label')).toBe('Stop')
+
+      // Empty Enter must be a no-op, never interrupting the active turn.
+      await act(() => {
+        enterNow()
+      })
+      expect(f.stop).not.toHaveBeenCalled()
+      expect(f.sent).not.toHaveBeenCalled()
+
+      // Explicit click on Stop button still interrupts the turn.
+      await act(() => {
+        button().click()
+      })
+      expect(f.stop).toHaveBeenCalledExactlyOnceWith(id)
+    },
+  )
+})
