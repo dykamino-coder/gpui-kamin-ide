@@ -128,14 +128,16 @@ describe('ModelDropdown unified effort level', () => {
     expect(bridge.changeEffort).toHaveBeenCalledWith('t1', 'medium')
     expect(pickedEffortByTab.value.get('t1')).toBe('medium')
 
-    // Antigravity: choosing High in the Effort submenu switches to the high variant.
+    // Antigravity: choosing High in an open chat delegates to bridge.changeEffort
+    // (server switches the variant) without mutating the default new-chat currentModel.
+    currentModel.value = 'claude-opus-5-5'
     mount({ engine: 'antigravity', model: 'gemini-4-neon-low', effort: undefined })
     await openMenu()
     await act(() => root.querySelector<HTMLElement>('[data-menu-row="effort-level"]')!.click())
     expect(effortItem('Low')?.getAttribute('aria-checked')).toBe('true')
     await act(() => effortItem('High')!.click())
     expect(bridge.changeEffort).toHaveBeenLastCalledWith('t1', 'high')
-    expect(currentModel.value).toBe('gemini-4-neon-high')
+    expect(currentModel.value).toBe('claude-opus-5-5')
   })
 
   it('shows Auto as a checked submenu option when the engine picks its own level', async () => {

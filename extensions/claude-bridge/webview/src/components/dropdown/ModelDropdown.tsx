@@ -181,12 +181,11 @@ export function ModelDropdown(): JSX.Element {
       if (tabId) pickedEffortByTab.value = new Map(pickedEffortByTab.value).set(tabId, value)
       else currentEffort.value = value
     }
-    const variant = effortEntry?.efforts?.[value]
     if (!tabId) {
+      const variant = effortEntry?.efforts?.[value]
       if (variant) currentModel.value = variant
       return
     }
-    if (variant) currentModel.value = variant
     bridge.changeEffort(tabId, value)
   }
 

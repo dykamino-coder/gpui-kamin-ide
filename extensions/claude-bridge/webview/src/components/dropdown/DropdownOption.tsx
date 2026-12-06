@@ -38,14 +38,7 @@ export function DropdownOption({
       <div class="perm-option-info">
         <div class="perm-option-name">
           {name}
-          {badge && (
-            <span
-              class="perm-option-badge"
-              style="margin-left:6px;padding:1px 5px;border-radius:var(--radius-xs);font-size:var(--fs-xxs);font-weight:500;color:var(--accent-primary);background:color-mix(in srgb, var(--accent-primary) 12%, transparent)"
-            >
-              {badge}
-            </span>
-          )}
+          {badge && <span class="perm-option-badge">{badge}</span>}
         </div>
         <div class="perm-option-desc">{description}</div>
       </div>
