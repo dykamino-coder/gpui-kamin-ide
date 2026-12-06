@@ -74,8 +74,8 @@ pub(super) fn horizontal(
     let system = fonts.metrics.platform.borrow();
     let text_system = system.system.as_ref()?;
 
-    // Пустое имя — шрифт документа; щуп документа не знает, и единое правило
-    // (`or_document_family`) даёт лицо `sans-serif` платформы.
+    // An empty name is the document font; the probe does not know the document,
+    // so the shared rule (`or_document_family`) gives the platform `sans-serif` face.
     let name: gpui::SharedString = crate::font_facts::or_document_family(family, "")
         .to_string()
         .into();

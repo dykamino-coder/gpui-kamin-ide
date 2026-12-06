@@ -1,6 +1,6 @@
-//! Платформенная таблица обобщённых семейств CSS Fonts 4 (§4.2) — единый источник истины
-//! для разбора, каскада, замера и рисования: какое лицо стоит за родовым словом и
-//! каким лицом набирается пустое имя (шрифт документа).
+//! Per-platform table of CSS Fonts 4 generic families (§4.2), the single source of
+//! truth for parsing, the cascade, measuring and painting: which face stands behind a
+//! generic keyword and which face sets the empty family name (the document font).
 //!
 //! The table is one slice per platform (`platform::TABLE`). A generic without an
 //! entry "does not match any font" (css-fonts-4 §4.2): the family-list walk

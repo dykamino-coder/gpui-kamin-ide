@@ -53,11 +53,11 @@ pub fn font_lengths_to_px(v: &str, em: f32, rem: f32, ex: f32, ch: f32) -> Strin
 
 /// Семейство, которое подставляется за родовое имя.
 ///
-/// Родовое имя — не шрифт, а разряд: в системе шрифтов его нет, и поиск по
-/// нему кончается ничем (а в отладочной сборке — паникой). Подставляются те
-/// же семейства, что берёт Chrome на этой платформе (единая таблица
-/// `kamin_font_facts::font_facts::generic`), иначе разметка набирается
-/// умолчанием движка и шире эталона.
+/// A generic name is a class, not a font: the font system has no such family, and a
+/// lookup by it finds nothing (and panics in a debug build). The same families
+/// Chrome uses on this platform are substituted (the shared table
+/// `kamin_font_facts::font_facts::generic`); otherwise the page is set in the
+/// engine default and comes out wider than the reference.
 ///
 /// `monospace` is not in the table: the `monospace` flag answers for it, and
 /// its family is chosen later from those installed on the machine

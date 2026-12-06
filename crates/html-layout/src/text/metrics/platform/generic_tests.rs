@@ -1,5 +1,5 @@
-//! Проверки обхода списка `font-family` в каскаде: родовые семейства по
-//! платформенной таблице, порядок списка, флаг `monospace` и шрифт документа.
+//! Tests of the `font-family` list walk in the cascade: generic families from the
+//! platform table, list order, the `monospace` flag and the document font.
 
 use super::tests::{document, family};
 use crate::document::state::DocState;

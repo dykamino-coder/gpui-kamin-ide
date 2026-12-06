@@ -77,10 +77,10 @@ pub(super) fn words(v: &str) -> Option<Vec<(usize, usize)>> {
 
 /// Системное семейство (css-fonts-4 §system-family-name) — его кегль и
 /// семейство на этой платформе. Как Blink `LayoutThemeFontProviderWin`:
-/// `caption`, `icon`, `message-box` — шрифт интерфейса по умолчанию (лицо
-/// `sans-serif`) кеглем документа по умолчанию; `menu`, `small-caption`,
-/// `status-bar` — шрифт сообщений системы (лицо `system-ui`, 9pt). Лица берутся
-/// из единой таблицы родовых семейств, а не названы здесь.
+/// `caption`, `icon`, `message-box` use the default UI font (the `sans-serif`
+/// face) at the default document size; `menu`, `small-caption`, `status-bar`
+/// use the system message font (the `system-ui` face, 9pt). The faces come from
+/// the shared generic-family table and are not named here.
 fn system_font(word: &str) -> Option<(&'static str, String)> {
     use kamin_font_facts::font_facts::{GENERIC_SANS, generic_family};
     let (size, generic) = match word {
