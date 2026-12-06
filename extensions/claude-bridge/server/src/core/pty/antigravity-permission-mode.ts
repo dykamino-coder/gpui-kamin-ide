@@ -35,6 +35,8 @@ export function antigravityPromptFooter(
 }
 
 const navigationFooter = /^\s*(?:Keyboard:\s*)?↑\/?↓\s+Navigate\b.*\benter\s+Select\b/i
+const inlineChoiceOption = /\[[0-9A-Za-z]{1,4}\]\s+\S+/g
+const surveySkipOption = /\[\s*0\s*\]\s+Skip\b/i
 
 /** A selected row and a native navigation control form a panel in either
  * terminal buffer. Labels are user data; a clipped panel uses its item range
@@ -51,16 +53,41 @@ function navigationPanel(lines: readonly string[]): { top: number; bottom: numbe
   }
 }
 
+/** Inline single-key choice dialogs (e.g. CLI experience survey:
+ *  `How's the CLI experience so far? [1] Good [2] Fine [3] Bad [0] Skip`)
+ *  own terminal input until answered, even without a bordered composer or
+ *  arrow-key navigation footer. */
+function inlineChoicePanel(lines: readonly string[]): { top: number; bottom: number } | undefined {
+  let end = lines.length - 1
+  while (end >= 0 && !lines[end]!.trim()) end--
+  if (end < 0) return undefined
+  const bottomLine = lines[end]!
+  const matches = bottomLine.match(inlineChoiceOption)
+  if (!matches || matches.length < 2) return undefined
+  let top = end
+  if (end > 0 && lines[end - 1]!.trim() && !/^\s*─{4,}\s*$/.test(lines[end - 1]!)) {
+    top = end - 1
+  }
+  return { top, bottom: end }
+}
+
+/** Default Skip key (`0`) for non-blocking Antigravity CLI feedback surveys. */
+export function antigravitySurveyDismissKey(lines: readonly string[]): string | undefined {
+  const panel = inlineChoicePanel(lines)
+  if (!panel) return undefined
+  return surveySkipOption.test(lines[panel.bottom]!) ? '0' : undefined
+}
+
 export const antigravityInputGrammar: TerminalInputGrammar = {
   prompt: /^\s*>\s?/,
   footer(lines) {
     const nonempty = lines.filter((line) => line.trim())
-    if (navigationPanel(lines)) return 'panel'
+    if (navigationPanel(lines) || inlineChoicePanel(lines)) return 'panel'
     if (nonempty.length !== 1) return undefined
     if (/^\s*esc to cancel\b/.test(nonempty[0]!) && modelFooter(nonempty[0]!)) return 'busy'
     return modelFooter(nonempty[0]!) ? 'composer' : undefined
   },
-  panel: navigationPanel,
+  panel: (lines) => navigationPanel(lines) ?? inlineChoicePanel(lines),
 }
 
 export function antigravityPermissionMode(lines: readonly string[]): string | undefined {

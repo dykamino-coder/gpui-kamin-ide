@@ -702,3 +702,38 @@ export class AntigravityTranscript {
     } else projectStep(step, context)
   }
 }
+
+/** Append a Bridge-owned switch marker to a stopped Antigravity projection and
+ *  advance its cursor atomically so the next start does not truncate it away. */
+export function appendAntigravityTranscriptMarker(
+  output: string,
+  marker: import('../conversation/switch-record').SwitchMarkerEntry,
+): () => void {
+  const cursorFile = `${output}.cursor`
+  if (!fs.existsSync(output) || !fs.existsSync(cursorFile)) return () => {}
+  const prevCursorRaw = fs.readFileSync(cursorFile, 'utf8')
+  let cursor: Cursor
+  try {
+    cursor = JSON.parse(prevCursorRaw) as Cursor
+  } catch {
+    return () => {}
+  }
+  const prevOutput = cursor.output
+  const entry = { ...marker, parentUuid: cursor.parent }
+  const encoded = `${JSON.stringify(entry)}\n`
+  fs.appendFileSync(output, encoded, { mode: 0o600 })
+  cursor.output += Buffer.byteLength(encoded)
+  cursor.parent = entry.uuid
+  const tmp = `${cursorFile}.${process.pid}.tmp`
+  fs.writeFileSync(tmp, JSON.stringify(cursor), { mode: 0o600 })
+  fs.renameSync(tmp, cursorFile)
+  return () => {
+    try {
+      fs.truncateSync(output, prevOutput)
+      fs.writeFileSync(tmp, prevCursorRaw, { mode: 0o600 })
+      fs.renameSync(tmp, cursorFile)
+    } catch {
+      /* best effort */
+    }
+  }
+}

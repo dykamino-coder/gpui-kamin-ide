@@ -371,6 +371,28 @@ function write(file: string, items: readonly LogItem[], earlier?: string, seedId
   return true
 }
 
+/** Remove a previously imported step (by its bridge_imports key) from the
+ *  Antigravity SQLite store on restart rollback. */
+export function rollbackAntigravityImport(id: string, key: string): void {
+  const file = antigravityDatabase(id)
+  if (!file || !fs.existsSync(file)) return
+  const db = new Database(file, { fileMustExist: true })
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bridge_imports'").get()) return
+    db.transaction(() => {
+      const rows = db.prepare('SELECT idx, metadata FROM bridge_imports WHERE key=?').all(key) as Array<{
+        idx: number
+        metadata: Buffer
+      }>
+      const delStep = db.prepare('DELETE FROM steps WHERE idx=? AND metadata=?')
+      for (const row of rows) delStep.run(row.idx, row.metadata)
+      db.prepare('DELETE FROM bridge_imports WHERE key=?').run(key)
+    })()
+  } finally {
+    db.close()
+  }
+}
+
 /** Ignore a CLI projection of a step imported from the unified log. The
  * current native metadata must still match: an index alone fails on rewind. */
 export function importedAntigravityStep(id: string, index: number): boolean {

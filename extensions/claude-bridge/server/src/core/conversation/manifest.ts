@@ -54,6 +54,9 @@ export interface ConversationSegment {
    *  turn (handoff.ts); null once sent. Kept here so a server restart before
    *  that turn does not lose it. */
   pendingContext?: string | null
+  /** Submission ID currently carrying `pendingContext`, kept until the driver
+   *  confirms receipt so retries resend the exact same (text, context) pair. */
+  pendingContextSubmissionId?: string | null
   /** Size of the history the segment started with (UTF-8 bytes). */
   contextBytes?: number
   /** Cached migration receipt for the first native user turn, never a

@@ -190,6 +190,15 @@ describe('Claude transcript of the other engines turns', () => {
         blocks: [{ result: 'call_1', content: [{ type: 'text', text: 'notes body, in full' }] }],
       },
       { uuid: recordUuid('a1'), type: 'assistant', blocks: [{ text: 'The notes say FALCON.' }] },
+      {
+        uuid: recordUuid('s1'),
+        type: 'user',
+        blocks: [
+          {
+            text: '[Bridge system note: Model switched from ChatGPT to Gemini. Earlier assistant messages were written by the previously active engine/model — do not attribute them to yourself.]',
+          },
+        ],
+      },
       // A tool Claude does not have: told as text, call and result.
       { uuid: recordUuid('g1'), type: 'assistant', blocks: [{ text: '[tool view_file] {"AbsolutePath":"/w/a.txt"}' }] },
       { uuid: recordUuid('g2'), type: 'assistant', blocks: [{ text: '[view_file result] alpha' }] },
@@ -301,7 +310,7 @@ describe('Claude transcript of the other engines turns', () => {
       .map((l) => JSON.parse(l) as JsonlEntry)
     const uuids = lines.map((l) => l.uuid)
     expect(new Set(uuids).size).toBe(uuids.length)
-    expect(lines).toHaveLength(fixtureLines().length + 7)
+    expect(lines).toHaveLength(fixtureLines().length + 8)
     // One chain from the newest record back to the first, each parent before it.
     lines.forEach((l, i) => expect(l.parentUuid).toBe(i === 0 ? null : lines[i - 1]!.uuid))
   })
@@ -367,7 +376,6 @@ describe('Claude transcript of the other engines turns', () => {
     // Fields the CLI writes from the live request or prompt that made the record.
     const REQUEST_BOUND = {
       user: [
-        'promptId',
         'permissionMode',
         'origin',
         'promptSource',
@@ -404,24 +412,27 @@ describe('Claude transcript of the other engines turns', () => {
         'fallback_credit',
       ],
     }
+    const CLI_META_KEYS: Record<'user' | 'assistant', readonly string[]> = {
+      // Real Claude CLI writes `isMeta: true` on synthetic meta user rows;
+      // the fixture holds only real user prompts.
+      user: ['isMeta'],
+      assistant: [],
+    }
     for (const type of ['user', 'assistant'] as const) {
       const ours = records.filter((r) => r.type === type)
       const theirs = real.filter((r) => r.type === type)
-      for (const [pick, bound] of [
-        [(r: Record<string, any>) => r, REQUEST_BOUND[type]],
+      for (const [pick, bound, allowedExtra] of [
+        [(r: Record<string, any>) => r, REQUEST_BOUND[type], CLI_META_KEYS[type]],
         ...(type === 'assistant'
           ? ([
-              [(r: Record<string, any>) => r.message, REQUEST_BOUND.message],
-              [(r: Record<string, any>) => r.message.usage, REQUEST_BOUND.usage],
+              [(r: Record<string, any>) => r.message, REQUEST_BOUND.message, []],
+              [(r: Record<string, any>) => r.message.usage, REQUEST_BOUND.usage, []],
             ] as const)
           : []),
-      ] as Array<[(r: Record<string, any>) => Record<string, unknown>, string[]]>) {
+      ] as Array<[(r: Record<string, any>) => Record<string, unknown>, string[], readonly string[]]>) {
         const mine = union(ours, pick)
         const cli = union(theirs, pick)
-        // Native optional user field (also present in the installed CLI's
-        // serializer); this fixture contains only ordinary live prompts.
-        if (type === 'user') cli.add('isMeta')
-        expect([...mine].filter((k) => !cli.has(k))).toEqual([])
+        expect([...mine].filter((k) => !cli.has(k) && !allowedExtra.includes(k))).toEqual([])
         expect([...cli].filter((k) => !mine.has(k)).sort()).toEqual([...bound].sort())
       }
     }
@@ -546,6 +557,7 @@ describe('Claude transcript of the other engines turns', () => {
 
   it('the background never writes a transcript while its CLI runs or is still stopping', async () => {
     const { engineDriver } = await import('./engine-drivers')
+    vi.spyOn(codexContinuation, 'sync').mockResolvedValue({ kind: 'fallback', reason: 'no_native_sync' })
     vi.spyOn(engineDriver('codex'), 'nativeCapacity').mockResolvedValue({
       windowTokens: null,
       requestInputLimitTokens: null,

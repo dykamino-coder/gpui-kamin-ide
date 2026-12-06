@@ -43,3 +43,48 @@ it('restores only visible messages in this thread, in saved order, from a bounde
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+it('renders transferred turns from earlier engines and switch notices from a unified log', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'codex-console-multi-'))
+  const file = path.join(dir, 'unified.jsonl')
+  try {
+    await writeFile(
+      file,
+      [
+        JSON.stringify({
+          type: 'user',
+          engine: 'antigravity',
+          uuid: 'a-u1',
+          sessionId: 'agy-1',
+          timestamp: '2026-12-06T10:00:00Z',
+          message: { role: 'user', content: 'Read README please' },
+        }),
+        JSON.stringify({
+          type: 'assistant',
+          engine: 'antigravity',
+          uuid: 'a-a1',
+          sessionId: 'agy-1',
+          timestamp: '2026-12-06T10:00:01Z',
+          message: { role: 'assistant', model: 'gemini-4-neon-high', content: [{ type: 'text', text: 'Read it.' }] },
+        }),
+        JSON.stringify({
+          type: 'system',
+          subtype: 'engine_switch',
+          uuid: 'sw-1',
+          fromEngine: 'antigravity',
+          fromModel: 'gemini-4-neon-high',
+          engine: 'codex',
+          model: 'gpt-5.4',
+          timestamp: '2026-12-06T10:00:02Z',
+          content: '→ gpt-5.4',
+        }),
+      ].join('\n') + '\n',
+    )
+    const result = await recentConsoleMessages(file, null)
+    expect(result).toContain('Read README please')
+    expect(result).toContain('Read it.')
+    expect(result).toContain('Antigravity (gemini-4-neon-high) → ChatGPT (gpt-5.4)')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

@@ -189,16 +189,25 @@ describe('native returns preserve the shown identity set after every switch', ()
         log = unifiedLogPath(plan.ref)
         const segment = activeSegment(manifest)
         source = { engine: segment.engine, nativeId: segment.nativeId!, settingsDir: segment.settingsDir, model: null }
+        const switchIds = new Set(
+          readLogEntries(log)
+            .filter(({ entry }) => (entry as { subtype?: string }).subtype === 'engine_switch')
+            .map(({ entry }) => entry.uuid),
+        )
+        const stripAuthor = (text: string) => text.replace(/^\[(Claude|ChatGPT|Antigravity)(?: \([^)]+\))?\]\n/, '')
+        const conversationTurns = (file: string) => turns(file).filter(({ entry }) => !switchIds.has(entry.uuid))
         const content = (file: string) =>
-          turns(file)
+          conversationTurns(file)
             .map(({ entry }) => {
               const value = entry.message!.content
-              return typeof value === 'string'
-                ? value
-                : value!
-                    .filter((b) => b.type === 'text')
-                    .map((b) => b.text)
-                    .join('')
+              const raw =
+                typeof value === 'string'
+                  ? value
+                  : value!
+                      .filter((b) => b.type === 'text')
+                      .map((b) => b.text)
+                      .join('')
+              return entry.type === 'assistant' ? stripAuthor(raw) : raw
             })
             .join('')
         // Compare literal displayed bytes; a recovery prefix and a native
@@ -209,14 +218,19 @@ describe('native returns preserve the shown identity set after every switch', ()
           { bytes: Buffer.byteLength(delivered), hash: createHash('sha256').update(delivered).digest('hex') },
           `${seed}/${step} → ${target}`,
         ).toEqual({ bytes: Buffer.byteLength(displayed), hash: createHash('sha256').update(displayed).digest('hex') })
-        const actual = turns(nativeTranscriptPath(source)!)
+        const actual = conversationTurns(nativeTranscriptPath(source)!)
           .map(({ entry }) => entry.uuid)
           .sort()
-        const shown = turns(log)
+        const shown = conversationTurns(log)
           .map(({ entry }) => entry.uuid)
           .sort()
         if (!readLogEntries(log).some(({ entry }) => entry.bridgeRecovery)) expect(actual).toEqual(shown)
         expect(new Set(actual).size).toBe(actual.length)
+        // Claude's real continuation store also holds every switch record from the log.
+        if (target === 'claude') {
+          const nativeUuids = new Set(readLogEntries(nativeTranscriptPath(source)!).map(({ entry }) => entry.uuid))
+          for (const id of switchIds) expect(nativeUuids.has(id)).toBe(true)
+        }
       }
     })
   }

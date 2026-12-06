@@ -68,6 +68,7 @@ import { deriveSessionTitleAsync } from './session-rename'
 import { clearSession as clearHookSession, cancelSessionLocalExecs } from '../hooks'
 import { resendSessionUsage } from './session-statusline'
 import { forgetEffortChange } from './effort-note'
+import { forgetLiveModelSwitch, recordRestartModelSwitch } from './model-switch-record'
 import { SESSIONS_BASE, sanitizeDirName } from './session-settings'
 import { archiveTranscriptForSession, dropArchivedTranscript, readArchiveMeta } from './transcript-archive'
 import { forgetModelSelection, rememberModelSelection } from './model-selection'
@@ -101,6 +102,7 @@ import {
   startBridgeSessionEnd,
   sessionClosing,
   completeSessionEnd,
+  isProcessContinuityStop,
   rememberSessionHooks,
   keepSessionHooks,
   forgetSessionHooks,
@@ -399,7 +401,10 @@ function resumedEngine(settingsDir: string, conversationId: string): AgentEngine
 // session:end. Killing the CLI the instant the socket closed is what used to
 // corrupt conversation JSONL (mid-write kill + instant-reconnect double
 // writer) — see task #44.
-const DETACH_GRACE_MS = Number(process.env.OCB_DETACH_GRACE_MS || 10 * 60 * 1000)
+export function detachGraceMs(): number {
+  return Number(process.env.OCB_DETACH_GRACE_MS || 10 * 60 * 1000)
+}
+const DETACH_GRACE_MS = detachGraceMs()
 // After a polite kill signal, how long we give the CLI to flush + exit
 // before escalating to SIGKILL.
 const KILL_ESCALATE_MS = 3000
@@ -410,17 +415,21 @@ const TEARDOWN_GRACE_MS = 5000
 
 /**
  * Wait for the session's PTY to exit, escalating to SIGKILL after
- * KILL_ESCALATE_MS. Resolves once the process is gone (or after the
- * post-SIGKILL grace) — callers use this to guarantee the old CLI stopped
- * writing its JSONL before a new `--resume` CLI starts on the same file.
+ * KILL_ESCALATE_MS (or sending SIGKILL immediately when `immediate: true`,
+ * used for an already-idle switched-away engine whose transcript has already
+ * been flushed). Resolves once the process is gone (or after the post-SIGKILL
+ * grace) — callers use this to guarantee the old CLI stopped writing before
+ * the new engine takes over.
  */
-function killPtyAndWait(session: PtySession): Promise<void> {
+function killPtyAndWait(session: PtySession, options?: { immediate?: boolean }): Promise<void> {
+  const immediate = Boolean(options?.immediate)
+  const hardStopMs = immediate ? 1000 : KILL_ESCALATE_MS + 1000
   return new Promise<void>((resolve) => {
     let settled = false
     const finish = () => {
       if (!settled) {
         settled = true
-        clearTimeout(escalate)
+        if (escalate) clearTimeout(escalate)
         clearTimeout(hardStop)
         resolve()
       }
@@ -429,18 +438,20 @@ function killPtyAndWait(session: PtySession): Promise<void> {
       sub.dispose()
       finish()
     })
-    const escalate = setTimeout(() => {
-      try {
-        session.pty.kill('SIGKILL')
-      } catch {
-        /* already gone */
-      }
-    }, KILL_ESCALATE_MS)
+    const escalate = immediate
+      ? null
+      : setTimeout(() => {
+          try {
+            session.pty.kill('SIGKILL')
+          } catch {
+            /* already gone */
+          }
+        }, KILL_ESCALATE_MS)
     // SIGKILL cannot be ignored — if onExit still hasn't fired shortly after,
     // the process is gone and node-pty just lost the event; don't hang forever.
-    const hardStop = setTimeout(finish, KILL_ESCALATE_MS + 1000)
+    const hardStop = setTimeout(finish, hardStopMs)
     try {
-      session.pty.kill()
+      session.pty.kill(immediate ? 'SIGKILL' : undefined)
     } catch {
       finish()
     }
@@ -632,7 +643,8 @@ export function destroySession(sessionId: string, reason: DestroyReason = 'unspe
   session.outputDebounce?.dispose()
   session.teardown = { startedAt: Date.now(), timer: null, finalized: false }
   sessionClosing(session, reason)
-  sendToClient(session.ws, { type: 'session:closing', sessionId })
+  if (!isProcessContinuityStop(session) && !session.isRestarting)
+    sendToClient(session.ws, { type: 'session:closing', sessionId })
   session.jsonlWatcher?.stop()
   // The exiting CLI must not keep a server→client MCP stream (or a pending
   // tools/list_changed) alive past its session.
@@ -766,9 +778,10 @@ function finalizeTeardownFor(
     } catch (error) {
       console.warn('Could not record the SessionEnd outcome', sessionId, error)
     }
-    sendToClient(session.ws, { type: 'session:closed', sessionId, outcome })
-    if (!session.hibernating && !session.isRestarting)
+    if (!isProcessContinuityStop(session) && !session.isRestarting) {
+      sendToClient(session.ws, { type: 'session:closed', sessionId, outcome })
       sendToClient(session.ws, { type: 'session:exit', sessionId, code: exitCode })
+    }
     if (sessions.get(sessionId) !== session) return
     cancelSessionLocalExecs(sessionId)
     clearHookSession(sessionId)
@@ -791,6 +804,19 @@ function finalizeTeardownFor(
 export interface RestartSettings {
   model: string | null
   effort: string | null
+  reason?: 'model' | 'effort'
+}
+
+const retiredSubmissions = new WeakMap<PtySession, { moved: CarriedSubmission[]; returned: CarriedSubmission[] }>()
+
+/** Submissions retired from a session right before settings-restart teardown. */
+export function takeRetiredSubmissions(session: PtySession): {
+  moved: CarriedSubmission[]
+  returned: CarriedSubmission[]
+} {
+  const carried = retiredSubmissions.get(session)
+  retiredSubmissions.delete(session)
+  return carried ?? { moved: [], returned: [] }
 }
 
 /**
@@ -820,6 +846,7 @@ export async function restartWithSettings(
     registeredResourceTemplates: [...session.registeredResourceTemplates],
     registeredPrompts: [...session.registeredPrompts],
   }
+  retiredSubmissions.set(session, sessionCliControl(session)?.retire() ?? { moved: [], returned: [] })
   session.isRestarting = true
   destroySession(sessionId, settings.model !== session.model ? 'model_restart' : 'effort_restart')
   await sessionClosing(session).done
@@ -864,7 +891,7 @@ export async function restartWithEffort(
   tokenId: string,
 ): Promise<PtySession> {
   const model = sessions.get(sessionId)?.model ?? null
-  return restartResumed(sessionId, { model, effort }, ws, userName, tokenId)
+  return restartResumed(sessionId, { model, effort, reason: 'effort' }, ws, userName, tokenId)
 }
 
 /** Restart a session with a new model, resuming its conversation. */
@@ -876,7 +903,7 @@ export async function restartWithModel(
   tokenId: string,
 ): Promise<PtySession> {
   const effort = sessions.get(sessionId)?.effort ?? null
-  return restartResumed(sessionId, { model, effort }, ws, userName, tokenId)
+  return restartResumed(sessionId, { model, effort, reason: 'model' }, ws, userName, tokenId)
 }
 
 /**
@@ -909,10 +936,16 @@ async function restartResumed(
   if (modelChanged && model) rememberModelSelection(conversationId, model)
 
   // Mark as restarting so onExit handler doesn't send session:exit
+  retiredSubmissions.set(session, sessionCliControl(session)?.retire() ?? { moved: [], returned: [] })
   session.isRestarting = true
   // The respawned CLI's system prompt names the current effort.
   forgetEffortChange(session)
+  // Keep queued /model notices across effort-only restarts (the model did not
+  // change again, so recordRestartModelSwitch will not recreate them).
+  if (modelChanged && settings.reason !== 'effort') forgetLiveModelSwitch(session)
   session.outputDebounce?.dispose()
+  closeTerminalQueue(session)
+  sessionCliControl(session)?.close()
 
   // Stop JSONL watcher before killing PTY
   session.jsonlWatcher?.stop()
@@ -949,6 +982,14 @@ async function restartResumed(
     activeSegment(manifest).model = model
     saveManifest(manifest)
   }
+  const previous = {
+    model: session.model ?? session.launchConfig?.model ?? null,
+    effort: session.effort ?? session.launchConfig?.effort ?? null,
+  }
+  const undoSwitch =
+    modelChanged && model && settings.reason !== 'effort'
+      ? await recordRestartModelSwitch(session, previous.model, model)
+      : () => {}
 
   // Create new session with resume + settings, reusing settingsDir so CLI finds JSONL
   const start = (chosen: RestartSettings) =>
@@ -969,12 +1010,9 @@ async function restartResumed(
       // The client registered its MCP tools once, at create; a respawn keeps them.
       carryRegistrations: session,
     })
-  const previous = {
-    model: session.model ?? session.launchConfig?.model ?? null,
-    effort: session.effort ?? session.launchConfig?.effort ?? null,
-  }
   // The choice was recorded for later respawns; a failed start takes it back.
   const undo = () => {
+    undoSwitch()
     if (effort && effort !== previous.effort && previous.effort)
       rememberEffortSelection(conversationId, previous.effort)
     if (modelChanged && previous.model) rememberModelSelection(conversationId, previous.model)
@@ -991,7 +1029,7 @@ export interface EngineSwitchResult {
   /** Milliseconds: preparing the conversation (files only, no model call),
    *  starting the joining engine, and stopping the leaving one (in parallel
    *  with the next turn, after the switch is reported). */
-  timings: { prepareMs: number; startMs: number }
+  timings: { prepareMs: number; startMs: number; retireMs: number; tailMs: number; totalMs: number }
   /** History the joining engine gets with its first turn (UTF-8 bytes). */
   contextBytes: number
   engineNotice?: string
@@ -1003,12 +1041,12 @@ export interface EngineSwitchResult {
 /** Stop a session the engine switch replaced. Its transcript is copied up to
  *  the end first; what the dying CLI still writes reaches the unified log
  *  through the pump's last copy (the log skips entries it already has). */
-async function retireSwitchedSession(old: PtySession): Promise<void> {
+async function retireSwitchedSession(old: PtySession, options?: { immediate?: boolean }): Promise<void> {
   const t0 = performance.now()
   retiring.add(old)
   try {
     sessionClosing(old, 'engine_switch')
-    await killPtyAndWait(old)
+    await killPtyAndWait(old, options)
     finishRetiredSessionHooks(old, 'engine_switch')
   } catch (error) {
     settleSwitchNotices(old)
@@ -1257,6 +1295,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
   let targetClosed = false
   const closeTarget = async () => {
     session.isRestarting = true
+    sessionClosing(session, 'restart')
     session.outputDebounce?.dispose()
     session.jsonlWatcher?.stop()
     session.statusLineWatcher?.stop()
@@ -1303,6 +1342,8 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     }
     return true
   }
+  let retireMs = 0
+  let tailMs = 0
   try {
     publication = holdSessionPublication(old.id)
     // The engine could not resume its earlier session and started a new one
@@ -1353,14 +1394,21 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
       }
       plan.existing = true
     }
+    const wasWorking = Boolean(engineDriver(fromEngine).switchTurn?.working(old))
     await step.settle(true)
     old.segmentPump?.flush()
-    // The native writer can append even while reacting to interruption. Only
-    // process exit and the pump's last copy establish a final delivery cut.
     old.isRestarting = true
-    await retireSwitchedSession(old)
+    // Always wait for the leaving CLI to exit and complete its final segment
+    // pump flush BEFORE deliverSwitchTail / attachTranscript so late native
+    // writes can never land in the new engine's segment. When no turn is in
+    // flight (`!wasWorking`), terminate immediately with SIGKILL after flush
+    // instead of waiting KILL_ESCALATE_MS (3 s) for a polite exit.
+    const retireStart = performance.now()
+    await retireSwitchedSession(old, { immediate: !wasWorking })
+    retireMs = Math.round(performance.now() - retireStart)
     sourceStopped = true
     if (plan) {
+      const tailStart = performance.now()
       await refreshTarget()
       const reopen = continuation?.openWrite === 'restart' && switchTailHasTurns(plan, true)
       if (reopen && !targetClosed) await closeTarget()
@@ -1372,11 +1420,15 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
         true,
       )
       if (targetClosed) await reopenTarget()
+      tailMs = Math.round(performance.now() - tailStart)
     }
     if (plan && !known) engineDriver(fromEngine).conversationAssigned?.(old, plan.ref.id)
     publication.finish(true)
   } catch (err) {
     if (!committed) {
+      // Suppress session:closed / session:exit on the shared live WebSocket:
+      // the leaving engine still owns this socket and stays running untouched.
+      session.isRestarting = true
       destroySession(session.id, 'engine_switch')
       publication?.finish(false)
       return unused(err)
@@ -1449,7 +1501,13 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
   noteRetiring(old.settingsDir, stopped)
   void stopped.catch((err) => warnLog('Switched-away engine did not stop cleanly', { sessionId, error: String(err) }))
 
-  const timings = { prepareMs: Math.round(t1 - t0), startMs: Math.round(t2 - t1) }
+  const timings = {
+    prepareMs: Math.round(t1 - t0),
+    startMs: Math.round(t2 - t1),
+    retireMs,
+    tailMs,
+    totalMs: Math.round(performance.now() - t0),
+  }
   const contextBytes = plan?.segment.contextBytes ?? 0
   infoLog('Engine switched', {
     from: fromEngine,
