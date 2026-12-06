@@ -4,9 +4,11 @@ import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
 import {
   approvalSelectionKey,
+  eventHint,
   formatHookDeclaration,
   formatReviewText,
-  handlerTypeLabel,
+  handlerSummary,
+  handlerTimeout,
   initiallySelectedHookHashes,
   isReviewableHandler,
   looksDangerous,
@@ -63,6 +65,7 @@ export function PluginHookApprovalModal(): JSX.Element | null {
   const pending = queue[0] ?? null
   const [selection, setSelection] = useState<SelectionState>({ approvalKey: '', hashes: new Set() })
   const [saving, setSaving] = useState(false)
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const dialogRef = useRef<HTMLDivElement>(null)
   const hasPending = pending !== null
   const pendingApprovalKey = pending
@@ -179,6 +182,26 @@ export function PluginHookApprovalModal(): JSX.Element | null {
     }
   }
 
+  const count = pending.hooks.length
+  const reviewableHashes = pending.hooks.filter(h => isReviewableHandler(h.handler)).map(h => h.hash)
+  const allSelected = reviewableHashes.length > 0 && reviewableHashes.every(hash => selected.has(hash))
+
+  function toggle(hash: string, on: boolean): void {
+    const next = new Set(selected)
+    if (on) next.add(hash); else next.delete(hash)
+    setSelection({ approvalKey: pendingApprovalKey, hashes: next })
+  }
+
+  function toggleDetails(hash: string): void {
+    setExpanded(current => {
+      const next = new Set(current)
+      if (next.has(hash)) next.delete(hash); else next.add(hash)
+      return next
+    })
+  }
+
+  const secondaryButton = 'padding:6px 14px;background:transparent;border:1px solid var(--tint-surface-medium);color:var(--text-primary);border-radius:var(--radius-md);cursor:pointer;font-size:var(--fs-sm);font-weight:500'
+
   return (
     <div style="
       position:fixed;inset:0;background:var(--overlay-deep);
@@ -194,118 +217,132 @@ export function PluginHookApprovalModal(): JSX.Element | null {
         tabIndex={-1}
         onKeyDown={handleDialogKeyDown}
         style="
-          background:var(--bg-mantle);border-radius:var(--radius-lg);
-          padding:var(--space-5);width:min(780px,100%);max-height:calc(100vh - 2 * var(--space-4));
-          overflow-y:auto;overflow-x:hidden;box-shadow:var(--shadow-lg);box-sizing:border-box;
+          background:var(--bg-mantle);border-radius:var(--radius-lg);outline:none;
+          width:min(640px,100%);max-height:calc(100vh - 2 * var(--space-4));
+          display:flex;flex-direction:column;box-shadow:var(--shadow-modal);box-sizing:border-box;
         "
       >
-        <h2 id="plugin-hook-approval-title" style="margin:0 0 var(--space-2);font-size:var(--fs-xl);color:var(--text-primary);overflow-wrap:anywhere">
-          Review hooks from <code style="color:var(--accent-purple)">{pending.pluginId}</code>
-        </h2>
-        <p id="plugin-hook-approval-description" style="margin:0 0 var(--space-4);color:var(--text-secondary);font-size:var(--fs-sm);line-height:var(--lh-base)">
-          This plugin defines {pending.hooks.length} hook{pending.hooks.length === 1 ? '' : 's'} that
-          can run automatically when CLI events fire. Review each one and approve only what you trust.
-          Hooks marked <span style="color:var(--accent-red)">⚠ dangerous</span> contain commands like
-          <code> rm -rf</code>, <code>sudo</code>, <code>curl | sh</code> — handle with extreme care.
-          An unmarked hook is not automatically safe and remains unselected until you approve it.
-        </p>
+        <div style="padding:var(--space-5) var(--space-5) var(--space-3)">
+          <h2 id="plugin-hook-approval-title" style="margin:0 0 6px;font-size:var(--fs-lg);font-weight:600;color:var(--text-primary);overflow-wrap:anywhere">
+            Allow hooks from {pending.pluginId}?
+          </h2>
+          <p id="plugin-hook-approval-description" style="margin:0;color:var(--text-secondary);font-size:var(--fs-sm);line-height:var(--lh-base)">
+            This plugin wants to run {count === 1 ? 'a command' : `${count} commands`} automatically
+            during your chats. Allow only what you trust; nothing runs until you allow it.
+          </p>
+        </div>
 
-        <div style="display:flex;flex-direction:column;gap:var(--space-2);margin-bottom:var(--space-4)">
-          {pending.hooks.map(h => {
+        <div style="flex:1;min-height:0;overflow-y:auto;padding:0 var(--space-5)">
+          {pending.hooks.map((h, index) => {
             const danger = looksDangerous(h.handler)
             const reviewable = isReviewableHandler(h.handler)
-            const declaration = formatHookDeclaration(h.handler)
             const matcher = h.matcher ? formatReviewText(h.matcher) : ''
+            const hint = eventHint(h.event)
+            const timeout = handlerTimeout(h.handler)
+            const summary = handlerSummary(h.handler)
+            const open = expanded.has(h.hash)
             const checkboxId = `plugin-hook-${h.hash}`
             return (
               <div
                 key={h.hash}
-                style={`
-                  display:flex;gap:var(--space-2);align-items:flex-start;
-                  padding:var(--space-3);border-radius:var(--radius-sm);
-                  background:var(--bg-base);border-left:3px solid ${danger || !reviewable ? 'var(--accent-red)' : 'var(--accent-primary)'};
-                  min-width:0;
-                `}
+                style={`padding:var(--space-3) 0;${index > 0 ? 'border-top:1px solid var(--tint-surface-soft);' : ''}min-width:0`}
               >
-                <input
-                  id={checkboxId}
-                  type="checkbox"
-                  checked={selected.has(h.hash)}
-                  disabled={saving || !reviewable}
-                  onChange={(e: any) => {
-                    const next = new Set(selected)
-                    if (e.target.checked) next.add(h.hash); else next.delete(h.hash)
-                    setSelection({ approvalKey: pendingApprovalKey, hashes: next })
-                  }}
-                  style="margin-top:4px;flex-shrink:0"
-                />
-                <div style="flex:1;min-width:0">
-                  <div style="display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap;margin-bottom:4px">
-                    <label for={checkboxId} style="cursor:pointer;display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap;min-width:0">
-                      <span style="font-size:var(--fs-xs);padding:1px 8px;border-radius:999px;background:var(--tint-primary-strong);color:var(--accent-primary);font-weight:700">
-                        {h.event}
-                      </span>
-                    </label>
-                    <span style="font-size:var(--fs-xs);color:var(--text-muted)">{handlerTypeLabel(h.handler)}</span>
-                    {!reviewable && <span style="font-size:var(--fs-xs);color:var(--accent-red);font-weight:700">invalid declaration — cannot approve</span>}
-                    {danger && <span style="font-size:var(--fs-xs);color:var(--accent-red);font-weight:700">⚠ dangerous pattern</span>}
-                  </div>
-                  {matcher && (
-                    <div style="margin:0 0 6px;font-size:var(--fs-xs);color:var(--accent-yellow);font-family:var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:72px;overflow:auto" title={matcher}>
-                      <span style="color:var(--text-muted);font-family:inherit">matcher: </span>{matcher}
+                <div style="display:flex;gap:var(--space-3);align-items:flex-start;min-width:0">
+                  <input
+                    id={checkboxId}
+                    type="checkbox"
+                    checked={selected.has(h.hash)}
+                    disabled={saving || !reviewable}
+                    onChange={(e: any) => { toggle(h.hash, e.target.checked) }}
+                    style="margin:3px 0 0;flex-shrink:0;width:15px;height:15px;cursor:pointer;accent-color:var(--accent-action)"
+                  />
+                  <label for={checkboxId} style="flex:1;min-width:0;cursor:pointer">
+                    <div style="display:flex;gap:var(--space-2);align-items:baseline;flex-wrap:wrap">
+                      <span style="font-size:var(--fs-sm);font-weight:600;color:var(--text-primary)">{h.event}</span>
+                      {(hint || matcher) && (
+                        <span style="font-size:var(--fs-xs);color:var(--text-muted)">
+                          {hint}{matcher ? `${hint ? ', ' : ''}for ${matcher}` : ''}
+                        </span>
+                      )}
+                      {danger && (
+                        <span style="font-size:var(--fs-xxs);padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-red-soft);color:var(--accent-red);font-weight:600">
+                          Dangerous command
+                        </span>
+                      )}
+                      {!reviewable && (
+                        <span style="font-size:var(--fs-xxs);padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-red-soft);color:var(--accent-red);font-weight:600">
+                          Invalid — can’t be allowed
+                        </span>
+                      )}
                     </div>
-                  )}
-                  <pre style="
-                    margin:0;display:block;font-size:var(--fs-sm);color:var(--text-primary);
-                    font-family:var(--font-mono);white-space:pre-wrap;word-break:break-word;
-                    background:var(--overlay-soft);padding:6px 8px;border-radius:var(--radius-sm);
-                    max-height:220px;overflow:auto;user-select:text;
-                  ">
-                    {declaration}
-                  </pre>
-                  <div style="display:flex;justify-content:flex-end;margin-top:6px">
+                    <div
+                      title={summary}
+                      style="margin-top:2px;font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"
+                    >
+                      {summary}{timeout ? <span style="color:var(--text-muted)">{`  · ${timeout}s timeout`}</span> : null}
+                    </div>
+                  </label>
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    onClick={() => { toggleDetails(h.hash) }}
+                    style="flex-shrink:0;padding:2px 6px;background:transparent;border:none;color:var(--text-muted);cursor:pointer;font-size:var(--fs-xs);border-radius:var(--radius-sm)"
+                  >
+                    {open ? 'Hide' : 'Details'}
+                  </button>
+                </div>
+                {open && (
+                  <div style="margin:var(--space-2) 0 0 calc(15px + var(--space-3));position:relative">
+                    <pre style="
+                      margin:0;font-size:var(--fs-xs);color:var(--text-primary);
+                      font-family:var(--font-mono);white-space:pre-wrap;word-break:break-word;
+                      background:var(--bg-base);padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);
+                      max-height:220px;overflow:auto;user-select:text;
+                    ">
+                      {formatHookDeclaration(h.handler)}
+                    </pre>
                     <button
                       type="button"
                       onClick={() => { void copyDeclaration(h.handler) }}
                       disabled={saving}
-                      style="padding:4px 8px;background:transparent;border:1px solid var(--bg-surface);color:var(--text-secondary);border-radius:var(--radius-sm);cursor:pointer;font-size:var(--fs-xs)"
+                      style="position:absolute;top:6px;right:6px;padding:2px 8px;background:var(--bg-surface);border:none;color:var(--text-secondary);border-radius:var(--radius-sm);cursor:pointer;font-size:var(--fs-xxs)"
                     >
-                      Copy declaration
+                      Copy
                     </button>
                   </div>
-                </div>
+                )}
               </div>
             )
           })}
         </div>
 
-        <div style="display:flex;gap:var(--space-2);justify-content:flex-end;flex-wrap:wrap">
-          <button
-            type="button"
-            onClick={rejectAll}
-            disabled={saving}
-            style="padding:8px 16px;background:transparent;border:1px solid var(--accent-red);color:var(--accent-red);border-radius:var(--radius-sm);cursor:pointer;font-weight:600"
-          >
-            Reject all
-          </button>
+        <div style="display:flex;gap:var(--space-2);align-items:center;padding:var(--space-3) var(--space-5) var(--space-4);border-top:1px solid var(--tint-surface-soft);flex-wrap:wrap">
           <button
             type="button"
             onClick={() => setSelection({
               approvalKey: pendingApprovalKey,
-              hashes: new Set(pending.hooks.filter(h => isReviewableHandler(h.handler)).map(h => h.hash)),
+              hashes: allSelected ? new Set() : new Set(reviewableHashes),
             })}
-            disabled={saving}
-            style="padding:8px 16px;background:transparent;border:1px solid var(--bg-surface);color:var(--text-secondary);border-radius:var(--radius-sm);cursor:pointer"
+            disabled={saving || reviewableHashes.length === 0}
+            style="padding:6px 4px;background:transparent;border:none;color:var(--accent-action);cursor:pointer;font-size:var(--fs-sm)"
           >
-            Select all
+            {allSelected ? 'Clear selection' : 'Select all'}
+          </button>
+          <span style="flex:1" />
+          <button type="button" onClick={rejectAll} disabled={saving} style={secondaryButton}>
+            Reject all
           </button>
           <button
             type="button"
             onClick={approveSelected}
             disabled={saving || selected.size === 0}
-            style="padding:8px 16px;background:var(--accent-green);color:var(--bg-mantle);border:none;border-radius:var(--radius-sm);cursor:pointer;font-weight:600"
+            style={`padding:6px 14px;border:none;border-radius:var(--radius-md);font-size:var(--fs-sm);font-weight:600;${
+              selected.size === 0
+                ? 'background:var(--bg-surface);color:var(--text-disabled);cursor:default'
+                : 'background:var(--accent-action);color:var(--accent-action-fg);cursor:pointer'
+            }`}
           >
-            {saving ? 'Saving…' : `Approve ${selected.size} of ${pending.hooks.length}`}
+            {saving ? 'Saving…' : selected.size === count ? `Allow ${count === 1 ? 'hook' : `all ${count}`}` : `Allow ${selected.size} of ${count}`}
           </button>
         </div>
       </div>
