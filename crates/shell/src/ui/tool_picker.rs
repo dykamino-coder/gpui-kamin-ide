@@ -154,12 +154,16 @@ pub fn tool_picker(
         .shadow(crate::overlay::dropdown_shadow())
         .child(
             div()
+                .flex()
+                .items_center()
+                .justify_between()
                 .px(px(m::SPACE_3))
                 .py(px(m::SPACE_1))
                 .text_size(px(m::FS_XS))
                 .letter_spacing(px(m::FS_XS * 0.04))
                 .text_color(rgba(p.text_muted))
-                .child("TOOLS"),
+                .child("TOOLS")
+                .children(crate::ui::picker_hide::hide_panel_button(slot, tx, p)),
         );
 
     for (item_id, item_label, item_icon) in all {

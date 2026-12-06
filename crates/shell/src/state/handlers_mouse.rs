@@ -163,7 +163,15 @@ impl RootView {
                             let id = crate::activity::static_id(&td.id);
                             let _ = this.tx.try_send(ShellEvent::ActivityClicked(id));
                         } else {
-                            this.activity.set_active(td.src, &td.id);
+                            // A rail stays on screen while its panel is hidden;
+                            // clicking a tool there shows the panel with it.
+                            let patch = crate::state::layout_flags::activate_from_rail(
+                                &mut this.activity,
+                                &mut this.layout,
+                                td.src,
+                                &td.id,
+                            );
+                            this.persist_layout_patch(patch);
                         }
                     }
                     this.save_activity();

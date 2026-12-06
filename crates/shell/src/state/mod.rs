@@ -42,6 +42,7 @@ mod handle_hover;
 pub mod handlers;
 pub mod handlers_mouse;
 pub(crate) mod hover_pill;
+pub(crate) mod layout_flags;
 mod loader_cover;
 mod loader_schedule;
 mod loader_tick;
