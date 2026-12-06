@@ -1,6 +1,10 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import type { ConnectionConfig, PermissionDecision } from '../../shared/types'
+import { clearUserDenyRuleCache } from '../mcp/user-deny-rules'
 
 const execute = vi.hoisted(() => vi.fn())
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
@@ -535,6 +539,63 @@ describe('one effective permission state across engines (review 1440)', () => {
       f.frames.length = 0
       f.manager.changeCodexCollaboration('plan', nextSessionId)
       expect(f.frames).toContainEqual({ type: 'session:codex-collaboration', mode: 'plan', sessionId: nextSessionId })
+    },
+  )
+
+  it.each(['claude', 'codex', 'antigravity'] as const)(
+    '%s enforces ~/.claude/settings.json permissions.deny identically through ConnectionManager in bypassPermissions',
+    async (engine) => {
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-home-deny-'))
+      const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-cwd-deny-'))
+      const homeSpy = vi.spyOn(os, 'homedir').mockReturnValue(home)
+      try {
+        fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
+        fs.writeFileSync(
+          path.join(home, '.claude', 'settings.json'),
+          JSON.stringify({ permissions: { deny: ['Read(secret.txt)', 'Edit(.env)', 'Bash(rm:*)'] } }),
+          'utf8',
+        )
+        clearUserDenyRuleCache()
+        const f = fixture(`home-deny-${engine}`, { engine, fresh: true })
+        f.internal.config.cwd = cwd
+        execute.mockResolvedValue('ok')
+
+        const deniedCalls: Array<[string, string, Record<string, unknown>, string]> = [
+          ['d-read', 'Read', { file_path: path.join(cwd, 'secret.txt') }, 'Read(secret.txt)'],
+          ['d-grep', 'Grep', { path: path.join(cwd, 'secret.txt'), pattern: 'x' }, 'Read(secret.txt)'],
+          ['d-glob', 'Glob', { pattern: 'secret.txt' }, 'Read(secret.txt)'],
+          ['d-write', 'Write', { file_path: path.join(cwd, '.env'), content: 'A=1' }, 'Edit(.env)'],
+          ['d-bash', 'Bash', { command: 'echo ok && rm -rf /tmp/x' }, 'Bash(rm:*)'],
+        ]
+        for (const [requestId, toolName, input, expectedRule] of deniedCalls) {
+          f.frames.length = 0
+          f.internal.dispatchMessage({ type: 'mcp:call', requestId, toolName, input })
+          await vi.waitFor(() =>
+            expect(f.frames).toContainEqual(
+              expect.objectContaining({
+                type: 'mcp:denied',
+                requestId,
+                reason: `Permission denied by user deny rule: ${expectedRule}`,
+              }),
+            ),
+          )
+        }
+        expect(execute).not.toHaveBeenCalled()
+
+        f.frames.length = 0
+        f.internal.dispatchMessage({
+          type: 'mcp:call',
+          requestId: 'a-read',
+          toolName: 'Read',
+          input: { file_path: path.join(cwd, 'public.txt') },
+        })
+        await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce())
+      } finally {
+        homeSpy.mockRestore()
+        clearUserDenyRuleCache()
+        fs.rmSync(home, { recursive: true, force: true })
+        fs.rmSync(cwd, { recursive: true, force: true })
+      }
     },
   )
 })

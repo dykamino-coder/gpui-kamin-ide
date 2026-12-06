@@ -6,6 +6,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { shellCommandMatchesRule } from './user-deny-shell'
 
 export interface UserDenyOptions {
   homeDir?: string
@@ -23,9 +24,21 @@ const WINDOWS_DRIVE = /^[A-Za-z]:[\\/]/
 const FILE_TOOLS = new Set(['Read', 'Write', 'Edit', 'NotebookEdit', 'Glob', 'Grep'])
 const SHELL_TOOLS = new Set(['Bash', 'PowerShell'])
 
+/** Claude Code permission rule tool groups: `Read(...)` covers all file-reading
+ *  tools and `Edit(...)` covers all file-writing tools. */
+const TOOL_GROUPS: Readonly<Record<string, ReadonlySet<string>>> = {
+  Read: new Set(['Read', 'Grep', 'Glob']),
+  Edit: new Set(['Edit', 'Write', 'NotebookEdit']),
+}
+
 /** Strip Bridge MCP namespace so `Read` and `mcp__bridge__Read` match identically. */
 function normalizeToolName(name: string): string {
   return name.startsWith('mcp__bridge__') ? name.slice('mcp__bridge__'.length) : name
+}
+
+function ruleAppliesToTool(ruleTool: string, normalizedTool: string): boolean {
+  if (ruleTool === '*' || ruleTool === normalizedTool) return true
+  return TOOL_GROUPS[ruleTool]?.has(normalizedTool) ?? false
 }
 
 function readDenyRulesFromFile(filePath: string): readonly string[] {
@@ -156,17 +169,6 @@ function pathSpecifierMatches(specifier: string, filePath: string, cwd: string |
   return globToRegex(normRule, ignoreCase, true).test(target)
 }
 
-function shellSpecifierMatches(specifier: string, command: string): boolean {
-  const cmd = command.trim()
-  const rule = specifier.trim()
-  if (!rule) return false
-  if (rule.endsWith(':*')) {
-    const prefix = rule.slice(0, -2)
-    return cmd === prefix || cmd.startsWith(prefix + ' ') || cmd.startsWith(prefix + '\t') || cmd.startsWith(prefix + '\n')
-  }
-  return globToRegex(rule, false, false).test(cmd)
-}
-
 function webSpecifierMatches(specifier: string, url: string): boolean {
   const rule = specifier.trim()
   if (rule.startsWith('domain:')) {
@@ -194,9 +196,12 @@ function extractFilePaths(tool: string, input: Record<string, unknown>, cwd: str
     const value = input[key]
     if (typeof value === 'string' && value.trim()) out.push(value.trim())
   }
+  const base = typeof input.path === 'string' && input.path.trim() ? input.path.trim() : cwd
   if (tool === 'Glob' && typeof input.pattern === 'string' && input.pattern.trim()) {
-    const base = typeof input.path === 'string' && input.path.trim() ? input.path.trim() : cwd
     out.push(base ? path.join(base, input.pattern.trim()) : input.pattern.trim())
+  }
+  if (tool === 'Grep' && typeof input.glob === 'string' && input.glob.trim()) {
+    out.push(base ? path.join(base, input.glob.trim()) : input.glob.trim())
   }
   return out
 }
@@ -213,13 +218,18 @@ export function findMatchingUserDenyRule(
   for (const rawRule of collectDenyRules(cwd, options)) {
     const parsed = parseRule(rawRule)
     if (!parsed) continue
-    if (parsed.tool !== '*' && parsed.tool !== normalizedTool) continue
+    if (!ruleAppliesToTool(parsed.tool, normalizedTool)) continue
     if (parsed.specifier === undefined || parsed.specifier === '*') return rawRule
     if (FILE_TOOLS.has(normalizedTool)) {
       const paths = extractFilePaths(normalizedTool, input, cwd)
       if (paths.some((p) => pathSpecifierMatches(parsed.specifier!, p, cwd, homeDir))) return rawRule
     } else if (SHELL_TOOLS.has(normalizedTool)) {
-      if (typeof input.command === 'string' && shellSpecifierMatches(parsed.specifier, input.command)) return rawRule
+      if (
+        typeof input.command === 'string' &&
+        shellCommandMatchesRule(parsed.specifier, input.command, normalizedTool === 'PowerShell')
+      ) {
+        return rawRule
+      }
     } else if (normalizedTool === 'WebFetch') {
       if (typeof input.url === 'string' && webSpecifierMatches(parsed.specifier, input.url)) return rawRule
     }

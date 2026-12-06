@@ -106,4 +106,65 @@ describe('user-deny-rules', () => {
       'Read(beta.txt)',
     )
   })
+
+  it('applies Read(...) deny rules to Read, Grep, and Glob and Edit(...) to Edit, Write, and NotebookEdit', () => {
+    const home = makeTempDir()
+    const cwd = makeTempDir()
+    writeSettings(cwd, 'settings.json', ['Read(./.env)', 'Edit(config/**)'])
+    const opts = { homeDir: home }
+    const envPath = path.join(cwd, '.env')
+    const cfgPath = path.join(cwd, 'config', 'prod.json')
+
+    // Read group: Read, Grep (by path or glob), Glob (by path or pattern)
+    expect(findMatchingUserDenyRule('Read', { file_path: envPath }, cwd, opts)).toBe('Read(./.env)')
+    expect(findMatchingUserDenyRule('Grep', { path: envPath, pattern: 'SECRET' }, cwd, opts)).toBe('Read(./.env)')
+    expect(findMatchingUserDenyRule('Grep', { glob: '.env', pattern: 'SECRET' }, cwd, opts)).toBe('Read(./.env)')
+    expect(findMatchingUserDenyRule('Glob', { pattern: '.env' }, cwd, opts)).toBe('Read(./.env)')
+    expect(findMatchingUserDenyRule('Glob', { path: envPath, pattern: '*' }, cwd, opts)).toBe('Read(./.env)')
+    expect(findMatchingUserDenyRule('Grep', { path: path.join(cwd, 'src'), pattern: 'foo' }, cwd, opts)).toBeNull()
+
+    // Edit group: Edit, Write, NotebookEdit
+    expect(findMatchingUserDenyRule('Edit', { file_path: cfgPath }, cwd, opts)).toBe('Edit(config/**)')
+    expect(findMatchingUserDenyRule('Write', { file_path: cfgPath }, cwd, opts)).toBe('Edit(config/**)')
+    expect(findMatchingUserDenyRule('NotebookEdit', { notebook_path: path.join(cwd, 'config', 'nb.ipynb') }, cwd, opts)).toBe(
+      'Edit(config/**)',
+    )
+    expect(findMatchingUserDenyRule('Write', { file_path: path.join(cwd, 'src', 'app.ts') }, cwd, opts)).toBeNull()
+  })
+
+  it('blocks compound Bash and PowerShell bypasses (&&, ||, ;, |, newline, subshell, substitution)', () => {
+    const home = makeTempDir()
+    const cwd = makeTempDir()
+    writeSettings(home, 'settings.json', ['Bash(rm:*)', 'PowerShell(Remove-Item:*)'])
+    const opts = { homeDir: home }
+
+    const bashBypasses = [
+      'echo x && rm -rf y',
+      'false || rm -rf y',
+      'a; rm -rf y',
+      'echo a | rm -rf y',
+      'echo a\nrm -rf y',
+      'echo $(rm -rf y)',
+      'echo `rm -rf y`',
+      '(rm -rf y)',
+      'FOO=1 rm -rf y',
+    ]
+    for (const command of bashBypasses) {
+      expect(findMatchingUserDenyRule('Bash', { command }, cwd, opts), command).toBe('Bash(rm:*)')
+    }
+    expect(findMatchingUserDenyRule('Bash', { command: 'echo "rm -rf y"' }, cwd, opts)).toBeNull()
+    expect(findMatchingUserDenyRule('Bash', { command: "echo 'a; rm -rf y'" }, cwd, opts)).toBeNull()
+
+    const psBypasses = [
+      'Write-Host ok; remove-item -Recurse -Force ./tmp',
+      'Write-Host ok && Remove-Item ./tmp',
+      'Get-Item a | Remove-Item',
+      'Write-Host ok\nRemove-Item ./tmp',
+      'Write-Host $(Remove-Item ./tmp)',
+    ]
+    for (const command of psBypasses) {
+      expect(findMatchingUserDenyRule('PowerShell', { command }, cwd, opts), command).toBe('PowerShell(Remove-Item:*)')
+    }
+    expect(findMatchingUserDenyRule('PowerShell', { command: "Write-Host 'Remove-Item ./tmp'" }, cwd, opts)).toBeNull()
+  })
 })
