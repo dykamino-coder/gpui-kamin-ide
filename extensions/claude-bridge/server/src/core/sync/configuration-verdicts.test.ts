@@ -37,7 +37,8 @@ describe('configuration verdicts', () => {
     roots.push(root)
     vi.stubEnv('BRIDGE_SYNC_BASE', root)
     const token = 'fedcba9876543210'
-    for (const project of ['/a', '/b', '/rejected']) await publish(token, { 'settings.json': project, '_projectPath.txt': project }, project)
+    for (const project of ['/a', '/b', '/rejected'])
+      await publish(token, { 'settings.json': project, '_projectPath.txt': project }, project)
     validate.mockClear()
 
     const first = await publish(token, { 'CLAUDE.md': 'one' })
