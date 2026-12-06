@@ -15,9 +15,11 @@ import {
   peekInstructionNote,
   recordInitialSyncedInstructions,
 } from './instruction-note'
+import { prepareAntigravityUserConfiguration } from './antigravity-user-config'
 import { sessionContextFor, startedContext } from './session-codex'
 import { engineSwitchLaunchContext } from './session-core'
 import { sessionInstructions } from './session-instructions'
+import { sleepAction } from './session-ws'
 import { buildSystemPrompt } from './system-prompt'
 import type { PtySession, SessionConfig } from './types'
 
@@ -94,12 +96,40 @@ describe('engine context parity: Base Prompt & user instructions across Claude, 
       sessionContextFor(codexDelta!.record, sessionInstructions(codex.launchConfig!, 'codex'), 'Model: gpt-5.4'),
     ).toBeNull()
 
-    // 3. Antigravity: updates GEMINI.md on disk AND queues live hidden <bridge-context> update.
-    const agy = makeSession('antigravity')
+    // 3. Antigravity: never mutates published generation GEMINI.md in place;
+    // queues live hidden <bridge-context> and updates GEMINI.md only via prepare+apply.
+    const bearerHash = '0123456789abcdef'
+    fs.mkdirSync(getUserSyncDir(bearerHash), { recursive: true })
+    const agy = {
+      ...makeSession('antigravity'),
+      bearerHash,
+      state: 'running',
+      launchConfig: { cwd: '/work/proj', basePrompt: 'MARK-V1', bearerHash },
+    } as unknown as PtySession
+    const gen1 = prepareAntigravityUserConfiguration(agy)
+    gen1.apply()
+    const geminiLink = path.join(agyDir, 'GEMINI.md')
+    const revFile = path.join(agyDir, '.agents', '.bridge-config-revision')
+    const gen1Real = fs.realpathSync(geminiLink)
+    const gen1Rev = fs.readFileSync(revFile, 'utf8')
+    expect(fs.readFileSync(gen1Real, 'utf8')).toContain('MARK-V1')
+
     expect(applyBasePromptUpdate(agy, 'MARK-V2')).toBe(true)
-    expect(fs.readFileSync(path.join(agyDir, 'GEMINI.md'), 'utf8')).toContain('MARK-V2')
+    // Published generation file and revision stay untouched until next apply().
+    expect(fs.realpathSync(geminiLink)).toBe(gen1Real)
+    expect(fs.readFileSync(gen1Real, 'utf8')).toContain('MARK-V1')
+    expect(fs.readFileSync(gen1Real, 'utf8')).not.toContain('MARK-V2')
+    expect(fs.readFileSync(revFile, 'utf8')).toBe(gen1Rev)
     const agyNote = peekInstructionNote(agy, 'hello')
     expect(agyNote?.text).toContain('MARK-V2')
+
+    // Next generation apply publishes a new immutable generation with MARK-V2.
+    const gen2 = prepareAntigravityUserConfiguration(agy)
+    expect(gen2.apply()).toBe(true)
+    const gen2Real = fs.realpathSync(geminiLink)
+    expect(gen2Real).not.toBe(gen1Real)
+    expect(fs.readFileSync(revFile, 'utf8')).not.toBe(gen1Rev)
+    expect(fs.readFileSync(gen2Real, 'utf8')).toContain('MARK-V2')
     // Respawn clears pending live note (fresh GEMINI.md already has MARK-V2).
     forgetInstructionsUpdate(agy)
     expect(peekInstructionNote(agy, 'hello')).toBeNull()
@@ -107,6 +137,32 @@ describe('engine context parity: Base Prompt & user instructions across Claude, 
     // Clearing Base Prompt propagates cleanly.
     expect(applyBasePromptUpdate(claude, '')).toBe(true)
     expect(peekInstructionNote(claude, 'hello')?.text).toContain('cleared')
+  })
+
+  it('hibernation and wake apply updated Base Prompt directly without duplicating the hidden note', () => {
+    expect(sleepAction('session:update-base-prompt')).toBe('ignore')
+    const beforeSleep = {
+      id: 's-old',
+      engine: 'claude',
+      cwd: '/work/proj',
+      launchConfig: { cwd: '/work/proj', basePrompt: 'OLD-RULE' },
+    } as unknown as PtySession
+    expect(applyBasePromptUpdate(beforeSleep, 'WOKEN-RULE')).toBe(true)
+    expect(peekInstructionNote(beforeSleep, 'hi')?.text).toContain('WOKEN-RULE')
+
+    // Wake creates a brand-new PtySession from `beforeSleep.launchConfig`:
+    // its system prompt / GEMINI.md / developerInstructions already hold WOKEN-RULE,
+    // and WeakMap holds no stale pending note for the fresh session.
+    const woken = {
+      id: 's-fresh',
+      engine: 'claude',
+      cwd: '/work/proj',
+      launchConfig: { ...beforeSleep.launchConfig },
+    } as unknown as PtySession
+    expect(buildSystemPrompt(woken.cwd, woken.launchConfig?.basePrompt)).toContain('WOKEN-RULE')
+    expect(sessionInstructions(woken.launchConfig!, 'antigravity')).toContain('WOKEN-RULE')
+    expect(sessionInstructions(woken.launchConfig!, 'codex')).toContain('WOKEN-RULE')
+    expect(peekInstructionNote(woken, 'first message after wake')).toBeNull()
   })
 
   it('delivers mid-conversation synced CLAUDE.md updates to Claude, ChatGPT, and Antigravity', () => {

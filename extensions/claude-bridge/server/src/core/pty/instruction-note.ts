@@ -8,11 +8,8 @@
 // `effort-note.ts` and Codex's `sessionContextFor`.
 
 import { createHash } from 'node:crypto'
-import fs from 'node:fs'
-import path from 'node:path'
 import type { PtySession } from './types'
 import { CONTEXT_TAG } from '../engine/handoff'
-import { sessionInstructions } from './session-instructions'
 import { syncedInstructions } from './synced-instructions'
 
 interface PendingUpdate {
@@ -45,7 +42,11 @@ export function noteSyncedInstructionsUpdated(session: PtySession): boolean {
   return true
 }
 
-/** Update a live session's Base Prompt (launchConfig + on-disk files + live note). */
+/** Update a live session's Base Prompt (launchConfig + live hidden note).
+ *  Never mutates Antigravity's published generation GEMINI.md in place:
+ *  Antigravity generations are immutable and updated only via prepare/apply
+ *  or on the next process start/wake, while the live process receives the
+ *  delta through the one-time hidden `<bridge-context>` note. */
 export function applyBasePromptUpdate(session: PtySession, basePrompt: string): boolean {
   const next = typeof basePrompt === 'string' ? basePrompt : ''
   const prev = session.launchConfig?.basePrompt ?? ''
@@ -55,21 +56,6 @@ export function applyBasePromptUpdate(session: PtySession, basePrompt: string): 
     session.launchConfig = { cwd: session.cwd, basePrompt: next, bearerHash: session.bearerHash, host: session.host }
   }
   if (next.trim() === prev.trim()) return false
-  // Antigravity reads GEMINI.md from settingsDir on start/reload; keep it fresh.
-  if (session.engine === 'antigravity' && session.settingsDir && fs.existsSync(session.settingsDir)) {
-    try {
-      const target = path.join(session.settingsDir, 'GEMINI.md')
-      const content = sessionInstructions(session.launchConfig, 'antigravity')
-      // Avoid writing through a read-only symlink if generation dir is separate.
-      if (fs.existsSync(target) && fs.lstatSync(target).isSymbolicLink()) {
-        fs.writeFileSync(fs.realpathSync(target), content, { mode: 0o600 })
-      } else {
-        fs.writeFileSync(target, content, { mode: 0o600 })
-      }
-    } catch {
-      /* best effort; live context note still delivers the update */
-    }
-  }
   // Codex delivers updated instructions dynamically via CodexSessionBinding.turnContext().
   if (!session.agentInput) {
     const cur = pending.get(session)

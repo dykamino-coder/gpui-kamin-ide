@@ -269,6 +269,7 @@ export function sleepAction(type: string): 'wake' | 'warm' | 'pass' | 'ignore' |
     case 'jsonl:subagent-select':
     case 'mcp:register-external-tools':
     case 'mcp:register-external-content':
+    case 'session:update-base-prompt':
       return 'ignore'
     case 'hook:response':
     case 'agent:set-default-engine':
@@ -751,6 +752,11 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 ? msg.resourceTemplates
                 : []
               sleeping.session.registeredPrompts = Array.isArray(msg.prompts) ? msg.prompts : []
+            } else if (msg.type === 'session:update-base-prompt' && typeof msg.basePrompt === 'string') {
+              sleeping.session.launchConfig = {
+                ...(sleeping.session.launchConfig ?? {}),
+                basePrompt: msg.basePrompt,
+              }
             }
             return
           case 'pass':
