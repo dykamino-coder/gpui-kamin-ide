@@ -9,8 +9,10 @@ fn progress(address: &Address, job: &mut Job) -> Option<&'static str> {
     {
         return Some("cancelled");
     }
+    // Expired, not rejected: the outcome is unknown, so the item is never
+    // redispatched, but the document's later items may still be admitted.
     if !job.notice && job.started.elapsed() >= Duration::from_secs(25) {
-        return Some("rejected");
+        return Some("expired");
     }
     // A connection replacement cancels its unanswered request too. A retained notice
     // may then use the new link; an ordinary RPC never redispatches an uncertain action.
@@ -18,7 +20,7 @@ fn progress(address: &Address, job: &mut Job) -> Option<&'static str> {
     if job.request.is_some() && link.as_ref().map(|(generation, _)| *generation) != job.link {
         job.request = None;
         if !job.notice {
-            return Some("rejected");
+            return Some("expired");
         }
     }
     if let Some(request) = &job.request {

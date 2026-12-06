@@ -6,12 +6,52 @@ import { createBrowserSocket, type BridgeSocket, type BridgeSocketLike, type Con
 import { createBridgeTransport, type BridgeTransport, type Dispose } from './transport'
 import { hostAddresses, type HostBase } from './address'
 import type {
-  Agent, BrowseProgress, CreatedDirectory, CreatedSkill, CreateTabOptions, ElicitationRequest, HookDraft, HookEntry, HooksByEvent, HookTemplate,
-  HookTestResult, InstalledPlugin, JsonlEntry, JsonlStatus, Marketplace, MarketplacePlugin, MarketplaceRefresh, MarketplaceUpdate,
-  McpActivity, McpCallResult, McpPromptInfo, McpRegistryResult, McpResourceInfo, McpServer, McpServerInput, McpTestResult,
-  MonitorEvent, MonitorInfo, MonitorLine, PendingPluginHookApproval, PermissionDecision, PermissionRequest, PluginContents,
-  PluginOptions, PreviewState, RestartResult, SavedSession, SessionActivity, SessionUsage, Skill, StreamingDelta, SubagentEntries,
-  Tab, TabId, ToolPermissionMode, UserQuestion,
+  Agent,
+  BrowseProgress,
+  CreatedDirectory,
+  CreatedSkill,
+  CreateTabOptions,
+  ElicitationRequest,
+  HookDraft,
+  HookEntry,
+  HooksByEvent,
+  HookTemplate,
+  HookTestResult,
+  InstalledPlugin,
+  JsonlEntry,
+  JsonlStatus,
+  Marketplace,
+  MarketplacePlugin,
+  MarketplaceRefresh,
+  MarketplaceUpdate,
+  McpActivity,
+  McpCallResult,
+  McpPromptInfo,
+  McpRegistryResult,
+  McpResourceInfo,
+  McpServer,
+  McpServerInput,
+  McpTestResult,
+  MonitorEvent,
+  MonitorInfo,
+  MonitorLine,
+  PendingPluginHookApproval,
+  PermissionDecision,
+  PermissionRequest,
+  PluginContents,
+  PluginOptions,
+  PreviewState,
+  RestartResult,
+  SavedSession,
+  SessionActivity,
+  SessionUsage,
+  Skill,
+  StreamingDelta,
+  SubagentEntries,
+  Tab,
+  TabId,
+  ToolPermissionMode,
+  UserQuestion,
 } from './types'
 
 export interface BridgeClientOptions {
@@ -33,7 +73,10 @@ export interface BridgeClientOptions {
   syncTimeoutMs?: number
 }
 
-export interface WorkspaceSnapshot { tabs: Tab[]; active: TabId | null }
+export interface WorkspaceSnapshot {
+  tabs: Tab[]
+  active: TabId | null
+}
 
 export interface BridgeClient {
   readonly connectionState: ConnectionState
@@ -192,8 +235,20 @@ export interface BridgeClient {
 
 function sessionStorageIdentity(): BridgeClientOptions['fileViewIdentity'] {
   return {
-    get() { try { return sessionStorage.getItem('workspace-file-view') ?? undefined } catch { return undefined } },
-    set(id) { try { sessionStorage.setItem('workspace-file-view', id) } catch { /* host adopts detached views */ } },
+    get() {
+      try {
+        return sessionStorage.getItem('workspace-file-view') ?? undefined
+      } catch {
+        return undefined
+      }
+    },
+    set(id) {
+      try {
+        sessionStorage.setItem('workspace-file-view', id)
+      } catch {
+        /* host adopts detached views */
+      }
+    },
   }
 }
 
@@ -212,7 +267,10 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
   let active: TabId | null = null
   let preview: PreviewState | null = null
   // Subscriptions outlive sockets: they are re-attached to each new transport.
-  const subscriptions = new Map<number, { channel: string; listener: (...args: unknown[]) => void; dispose?: Dispose }>()
+  const subscriptions = new Map<
+    number,
+    { channel: string; listener: (...args: unknown[]) => void; dispose?: Dispose }
+  >()
   let nextSubscription = 0
 
   function on(channel: string, listener: (...args: unknown[]) => void): Dispose {
@@ -220,7 +278,14 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
     const entry: { channel: string; listener: (...args: unknown[]) => void; dispose?: Dispose } = { channel, listener }
     subscriptions.set(id, entry)
     entry.dispose = transport?.sub(channel, listener)
-    return () => { entry.dispose?.(); subscriptions.delete(id) }
+    return () => {
+      entry.dispose?.()
+      subscriptions.delete(id)
+    }
+  }
+  function mintTabId(): TabId {
+    const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto
+    return c?.randomUUID ? c.randomUUID() : `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
   }
   function live(): BridgeTransport {
     if (!transport || !connected) throw new Error('Workspace disconnected; command was not sent')
@@ -230,7 +295,10 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
     const current = socket
     socket = undefined
     transport = undefined
-    for (const entry of subscriptions.values()) { entry.dispose?.(); entry.dispose = undefined }
+    for (const entry of subscriptions.values()) {
+      entry.dispose?.()
+      entry.dispose = undefined
+    }
     current?.dispose()
   }
   function setState(state: ConnectionState): void {
@@ -238,30 +306,62 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
     connected = state === 'connected'
     // Terminal states: the next connect() opens a new socket (after sign-in).
     if (state === 'authentication-required' || (state === 'closed' && socket)) detach()
-    if (state === 'connected') { for (const waiter of waiters.splice(0)) waiter.resolve() }
+    if (state === 'connected') {
+      for (const waiter of waiters.splice(0)) waiter.resolve()
+    }
     if (state === 'authentication-required' || state === 'closed') {
       const error = new Error(state === 'closed' ? 'Workspace connection closed' : 'Workspace sign-in required')
       for (const waiter of waiters.splice(0)) waiter.reject(error)
     }
-    for (const listener of [...stateListeners]) { try { listener(state) } catch { /* observers cannot stop delivery */ } }
+    for (const listener of [...stateListeners]) {
+      try {
+        listener(state)
+      } catch {
+        /* observers cannot stop delivery */
+      }
+    }
   }
 
   // Internal state followers; registered once, re-attached with every transport.
-  on('workspace:snapshot-start', (list, current) => { if (Array.isArray(list)) tabs = list as Tab[]; active = typeof current === 'string' ? current : null })
-  on('tab:list-changed', list => { if (Array.isArray(list)) tabs = list as Tab[] })
-  on('tab:switched', id => { if (typeof id === 'string') active = id })
-  on('workspace:preview-state', state => { if (state && typeof state === 'object') preview = state as PreviewState })
-  on('bridge:reconnected', () => { if (options.syncOnReconnect !== false) transport?.snd('workspace:sync') })
+  on('workspace:snapshot-start', (list, current) => {
+    if (Array.isArray(list)) tabs = list as Tab[]
+    active = typeof current === 'string' ? current : null
+  })
+  on('tab:list-changed', (list) => {
+    if (Array.isArray(list)) tabs = list as Tab[]
+  })
+  on('tab:switched', (id) => {
+    if (typeof id === 'string') active = id
+  })
+  on('workspace:preview-state', (state) => {
+    if (state && typeof state === 'object') preview = state as PreviewState
+  })
+  on('bridge:reconnected', () => {
+    if (options.syncOnReconnect !== false) transport?.snd('workspace:sync')
+  })
 
   const client: BridgeClient = {
-    get connectionState() { return connectionState },
-    onConnectionState(listener) { stateListeners.add(listener); return () => { stateListeners.delete(listener) } },
+    get connectionState() {
+      return connectionState
+    },
+    onConnectionState(listener) {
+      stateListeners.add(listener)
+      return () => {
+        stateListeners.delete(listener)
+      }
+    },
     connect() {
       if (connected) return Promise.resolve()
-      const ready = new Promise<void>((resolve, reject) => { waiters.push({ resolve, reject }) })
+      const ready = new Promise<void>((resolve, reject) => {
+        waiters.push({ resolve, reject })
+      })
       if (!socket) {
-        socket = createBrowserSocket({ url: socketUrl.href, createSocket: options.createSocket,
-          fileViewIdentity: options.fileViewIdentity ?? sessionStorageIdentity(), onState: setState })
+        socket = createBrowserSocket({
+          url: socketUrl.href,
+          createSocket: options.createSocket,
+          fileViewIdentity: options.fileViewIdentity ?? sessionStorageIdentity(),
+          onState: setState,
+        })
         transport = createBridgeTransport(socket)
         for (const entry of subscriptions.values()) entry.dispose = transport.sub(entry.channel, entry.listener)
         socket.connect()
@@ -273,121 +373,218 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
       setState('closed')
     },
     invoke<T>(channel: string, ...args: unknown[]) {
-      try { return live().inv(channel, ...args) as Promise<T> } catch (error) { return Promise.reject(error) }
+      try {
+        return live().inv(channel, ...args) as Promise<T>
+      } catch (error) {
+        return Promise.reject(error)
+      }
     },
-    send(channel, ...args) { live().snd(channel, ...args) },
+    send(channel, ...args) {
+      live().snd(channel, ...args)
+    },
     on,
 
     sync() {
       return new Promise<WorkspaceSnapshot>((resolve, reject) => {
         let snapshot: WorkspaceSnapshot | undefined
-        const stop = () => { clearTimeout(timer); start(); end() }
-        const timer = setTimeout(() => { stop(); reject(new Error('Workspace snapshot timed out')) }, options.syncTimeoutMs ?? 15_000)
+        const stop = () => {
+          clearTimeout(timer)
+          start()
+          end()
+        }
+        const timer = setTimeout(() => {
+          stop()
+          reject(new Error('Workspace snapshot timed out'))
+        }, options.syncTimeoutMs ?? 15_000)
         const start = on('workspace:snapshot-start', (list, current) => {
-          snapshot = { tabs: Array.isArray(list) ? list as Tab[] : [], active: typeof current === 'string' ? current : null }
+          snapshot = {
+            tabs: Array.isArray(list) ? (list as Tab[]) : [],
+            active: typeof current === 'string' ? current : null,
+          }
         })
-        const end = on('workspace:snapshot-end', () => { if (snapshot) { stop(); resolve(snapshot) } })
-        try { live().snd('workspace:sync') } catch (error) { stop(); reject(error) }
+        const end = on('workspace:snapshot-end', () => {
+          if (snapshot) {
+            stop()
+            resolve(snapshot)
+          }
+        })
+        try {
+          live().snd('workspace:sync')
+        } catch (error) {
+          stop()
+          reject(error)
+        }
       })
     },
     tabs: () => structuredClone(tabs),
     activeTabId: () => active,
+    // Same contract as the KaminIDE webview (webview/src/lib/tab-create.ts): the
+    // caller names the tab, so the result is that id or a failure after which
+    // the tab is closed; a create never completes later behind the caller.
     async createTab(tabOptions = {}) {
-      const id = await client.invoke<TabId | null>('tab:create', { ...tabOptions })
-      if (typeof id !== 'string') throw new Error('The workspace did not create a session')
-      return id
+      const tabId = mintTabId()
+      try {
+        const id = await client.invoke<TabId | null>('tab:create', { ...tabOptions, tabId })
+        if (id !== tabId) throw new Error('The workspace did not create a session')
+        return tabId
+      } catch (error) {
+        try {
+          live().snd('tab:close', tabId)
+        } catch {
+          /* disconnected: the host never saw the create, or retires the socket's tabs */
+        }
+        throw error
+      }
     },
     async resumeSession(conversationId, resumeOptions = {}) {
       const { label, ...rest } = resumeOptions
-      const id = await client.invoke<TabId | null>('session:resume', { ...rest, conversationId, ...(label ? { sessionLabel: label } : {}) })
+      const id = await client.invoke<TabId | null>('session:resume', {
+        ...rest,
+        conversationId,
+        ...(label ? { sessionLabel: label } : {}),
+      })
       if (typeof id !== 'string') throw new Error('The workspace did not resume the session')
       return id
     },
-    switchTab(id) { live().snd('tab:switch', id); active = id },
-    closeTab(id) { live().snd('tab:close', id) },
+    switchTab(id) {
+      live().snd('tab:switch', id)
+      active = id
+    },
+    closeTab(id) {
+      live().snd('tab:close', id)
+    },
     submitPrompt(tab, text, submissionId, original) {
       const args: unknown[] = [tab, text]
       if (submissionId !== undefined || original !== undefined) args.push(submissionId)
       if (original !== undefined) args.push(original)
       live().snd('pty-submit-text', ...args)
     },
-    interrupt(tab) { live().snd('session:interrupt', tab) },
-    onJsonlEntries: listener => on('jsonl-entries', (tab, entries) => listener(tab as TabId, Array.isArray(entries) ? entries as JsonlEntry[] : [])),
-    onStreaming: listener => on('streaming-entry', (tab, entry) => listener(tab as TabId, entry as JsonlEntry)),
-    onStatus: listener => on('jsonl-status', (tab, status) => listener(tab as TabId, status as JsonlStatus)),
+    interrupt(tab) {
+      live().snd('session:interrupt', tab)
+    },
+    onJsonlEntries: (listener) =>
+      on('jsonl-entries', (tab, entries) =>
+        listener(tab as TabId, Array.isArray(entries) ? (entries as JsonlEntry[]) : []),
+      ),
+    onStreaming: (listener) => on('streaming-entry', (tab, entry) => listener(tab as TabId, entry as JsonlEntry)),
+    onStatus: (listener) => on('jsonl-status', (tab, status) => listener(tab as TabId, status as JsonlStatus)),
     onTabsChanged(listener) {
       const notify = () => listener(structuredClone(tabs), active)
       const stops = [on('tab:list-changed', notify), on('tab:switched', notify), on('workspace:snapshot-start', notify)]
-      return () => { for (const stop of stops) stop() }
+      return () => {
+        for (const stop of stops) stop()
+      }
     },
-    onStreamingDelta: listener => on('streaming-delta', (tab, delta) => listener(tab as TabId, delta as StreamingDelta)),
-    onActivity: listener => on('session:activity', (tab, activity) => listener(tab as TabId, activity as SessionActivity)),
-    onUsage: listener => on('session:usage', (tab, usage) => listener(tab as TabId, usage as SessionUsage)),
+    onStreamingDelta: (listener) =>
+      on('streaming-delta', (tab, delta) => listener(tab as TabId, delta as StreamingDelta)),
+    onActivity: (listener) =>
+      on('session:activity', (tab, activity) => listener(tab as TabId, activity as SessionActivity)),
+    onUsage: (listener) => on('session:usage', (tab, usage) => listener(tab as TabId, usage as SessionUsage)),
     savedSessions: () => client.invoke<SavedSession[]>('session:get-saved'),
 
-    onPermissionRequest: listener => on('permission-request', (tab, request) => listener(tab as TabId, request as PermissionRequest)),
-    respondPermission(requestId, decision) { live().snd('permission-response', requestId, decision) },
-    onQuestion: listener => on('ask-user-question', (tab, question) => listener(tab as TabId, question as UserQuestion)),
-    answerQuestion(requestId, answer) { live().snd('ask-user-response', requestId, answer) },
-    onElicitation: listener => on('elicitation-request', (tab, request) => listener(tab as TabId, request as ElicitationRequest)),
-    respondElicitation(requestId, action, content) { live().snd('elicitation-response', requestId, action, ...(content ? [content] : [])) },
+    onPermissionRequest: (listener) =>
+      on('permission-request', (tab, request) => listener(tab as TabId, request as PermissionRequest)),
+    respondPermission(requestId, decision) {
+      live().snd('permission-response', requestId, decision)
+    },
+    onQuestion: (listener) =>
+      on('ask-user-question', (tab, question) => listener(tab as TabId, question as UserQuestion)),
+    answerQuestion(requestId, answer) {
+      live().snd('ask-user-response', requestId, answer)
+    },
+    onElicitation: (listener) =>
+      on('elicitation-request', (tab, request) => listener(tab as TabId, request as ElicitationRequest)),
+    respondElicitation(requestId, action, content) {
+      live().snd('elicitation-response', requestId, action, ...(content ? [content] : []))
+    },
 
-    setModel(tab, model) { live().snd('change-model', tab, model) },
-    setEffort(tab, effort) { live().snd('change-effort', tab, effort) },
-    setToolPermissionMode(tab, mode) { live().snd('change-permission-mode', tab, mode) },
+    setModel(tab, model) {
+      live().snd('change-model', tab, model)
+    },
+    setEffort(tab, effort) {
+      live().snd('change-effort', tab, effort)
+    },
+    setToolPermissionMode(tab, mode) {
+      live().snd('change-permission-mode', tab, mode)
+    },
 
     saveAttachment: (base64, name) => client.invoke<string>('save-dropped-file', base64, name),
     saveImage: (base64, mimeType) => client.invoke<string>('save-clipboard-image', base64, mimeType),
 
     files: {
-      createDirectory: path => client.invoke<CreatedDirectory>('file-tree:create-dir', path),
+      createDirectory: (path) => client.invoke<CreatedDirectory>('file-tree:create-dir', path),
     },
 
-    selectSubagent(tab, agentId) { live().snd('jsonl:subagent-select', tab, agentId) },
-    onSubagentEntries: listener => on('jsonl-subagent-entries', (tab, agentName, entries, agentId) => listener({
-      tab: tab as TabId, agentName: String(agentName ?? ''), entries: Array.isArray(entries) ? entries : [],
-      ...(typeof agentId === 'string' ? { agentId } : {}),
-    })),
+    selectSubagent(tab, agentId) {
+      live().snd('jsonl:subagent-select', tab, agentId)
+    },
+    onSubagentEntries: (listener) =>
+      on('jsonl-subagent-entries', (tab, agentName, entries, agentId) =>
+        listener({
+          tab: tab as TabId,
+          agentName: String(agentName ?? ''),
+          entries: Array.isArray(entries) ? entries : [],
+          ...(typeof agentId === 'string' ? { agentId } : {}),
+        }),
+      ),
 
     monitors: {
       list: () => client.invoke<MonitorInfo[]>('monitors:list'),
-      log: id => client.invoke<MonitorLine[]>('monitors:get-log', id),
+      log: (id) => client.invoke<MonitorLine[]>('monitors:get-log', id),
       onEvent(listener) {
         const stops = [
-          on('monitor:started', monitor => listener({ type: 'started', monitor: monitor as Extract<MonitorEvent, { type: 'started' }>['monitor'] })),
-          on('monitor:output', payload => { const { id, entry } = payload as { id: string; entry: MonitorLine }; listener({ type: 'output', id, line: entry }) }),
-          on('monitor:status', payload => listener({ type: 'status', ...(payload as { id: string; status: MonitorInfo['status']; exitCode?: number | null }) })),
-          on('monitor:stopped', payload => listener({ type: 'stopped', id: (payload as { id: string }).id })),
-          on('monitor:error', payload => listener({ type: 'error', ...(payload as { tabId: TabId; pluginId: string; monitorName: string; error: string }) })),
+          on('monitor:started', (monitor) =>
+            listener({ type: 'started', monitor: monitor as Extract<MonitorEvent, { type: 'started' }>['monitor'] }),
+          ),
+          on('monitor:output', (payload) => {
+            const { id, entry } = payload as { id: string; entry: MonitorLine }
+            listener({ type: 'output', id, line: entry })
+          }),
+          on('monitor:status', (payload) =>
+            listener({
+              type: 'status',
+              ...(payload as { id: string; status: MonitorInfo['status']; exitCode?: number | null }),
+            }),
+          ),
+          on('monitor:stopped', (payload) => listener({ type: 'stopped', id: (payload as { id: string }).id })),
+          on('monitor:error', (payload) =>
+            listener({
+              type: 'error',
+              ...(payload as { tabId: TabId; pluginId: string; monitorName: string; error: string }),
+            }),
+          ),
         ]
-        return () => { for (const stop of stops) stop() }
+        return () => {
+          for (const stop of stops) stop()
+        }
       },
     },
 
     mcp: {
       servers: () => client.invoke<McpServer[]>('mcp:get-servers'),
       ready: () => client.invoke<boolean>('mcp:status'),
-      addServer: config => client.invoke<McpServer | null>('mcp:add-server', config),
+      addServer: (config) => client.invoke<McpServer | null>('mcp:add-server', config),
       updateServer: (id, patch) => client.invoke<McpServer | null>('mcp:update-server', id, patch),
-      removeServer: id => client.invoke<void>('mcp:remove-server', id),
+      removeServer: (id) => client.invoke<void>('mcp:remove-server', id),
       setServerEnabled: (id, enabled) => client.invoke<void>('mcp:toggle-server', id, enabled),
-      testServer: id => client.invoke<McpTestResult>('mcp:test-server', id),
-      oauthStatus: id => client.invoke<{ connected: boolean }>('mcp:oauth-status', id),
-      oauthDisconnect: id => client.invoke<{ ok: boolean }>('mcp:oauth-disconnect', id),
-      resources: id => client.invoke<McpResourceInfo[]>('mcp:get-resources', id),
+      testServer: (id) => client.invoke<McpTestResult>('mcp:test-server', id),
+      oauthStatus: (id) => client.invoke<{ connected: boolean }>('mcp:oauth-status', id),
+      oauthDisconnect: (id) => client.invoke<{ ok: boolean }>('mcp:oauth-disconnect', id),
+      resources: (id) => client.invoke<McpResourceInfo[]>('mcp:get-resources', id),
       readResource: (id, uri) => client.invoke<McpCallResult>('mcp:read-resource', id, uri),
-      prompts: id => client.invoke<McpPromptInfo[]>('mcp:get-prompts', id),
+      prompts: (id) => client.invoke<McpPromptInfo[]>('mcp:get-prompts', id),
       getPrompt: (id, name, args) => client.invoke<McpCallResult>('mcp:get-prompt', id, name, ...(args ? [args] : [])),
       registry: () => client.invoke<McpRegistryResult>('mcp:registry-list'),
-      onServersChanged: listener => on('mcp-servers-changed', servers => listener(Array.isArray(servers) ? servers as McpServer[] : [])),
-      onActivity: listener => on('mcp-activity', (tab, activity) => listener(tab as TabId, activity as McpActivity)),
+      onServersChanged: (listener) =>
+        on('mcp-servers-changed', (servers) => listener(Array.isArray(servers) ? (servers as McpServer[]) : [])),
+      onActivity: (listener) => on('mcp-activity', (tab, activity) => listener(tab as TabId, activity as McpActivity)),
     },
 
     skills: {
       list: () => client.invoke<Skill[]>('skills:list'),
       create: (name, content) => client.invoke<CreatedSkill>('skills:create', name, content),
-      read: path => client.invoke<string | null>('skills:read', path),
-      remove: path => client.invoke<void>('skills:delete', path),
+      read: (path) => client.invoke<string | null>('skills:read', path),
+      remove: (path) => client.invoke<void>('skills:delete', path),
     },
 
     agents: {
@@ -396,49 +593,64 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
 
     plugins: {
       installed: () => client.invoke<InstalledPlugin[]>('plugins:list-installed'),
-      contents: pluginDir => client.invoke<PluginContents | null>('plugins:get-contents', pluginDir),
+      contents: (pluginDir) => client.invoke<PluginContents | null>('plugins:get-contents', pluginDir),
       install: (name, marketplace, pluginPath) => client.invoke<void>('plugins:install', name, marketplace, pluginPath),
       uninstall: (name, marketplace) => client.invoke<void>('plugins:uninstall', name, marketplace),
       setEnabled: (pluginId, enabled) => client.invoke<RestartResult>('plugins:set-enabled', pluginId, enabled),
-      options: pluginId => client.invoke<PluginOptions>('plugins:get-options-schema', pluginId),
+      options: (pluginId) => client.invoke<PluginOptions>('plugins:get-options-schema', pluginId),
       saveOptions: (pluginId, values) => client.invoke<RestartResult>('plugins:save-options', pluginId, values),
       marketplaces: () => client.invoke<Marketplace[]>('plugins:list-marketplaces'),
-      addMarketplace: (name, source, auth) => client.invoke<Marketplace>('plugins:add-marketplace', name, source, ...(auth ? [auth] : [])),
-      removeMarketplace: name => client.invoke<void>('plugins:remove-marketplace', name),
-      updateMarketplace: name => client.invoke<MarketplaceUpdate>('plugins:update-marketplace', name),
-      refreshMarketplaces: () => client.invoke<{ ok: boolean; results: MarketplaceRefresh[] }>('plugins:refresh-all-marketplaces'),
-      browse: marketplace => client.invoke<MarketplacePlugin[]>('plugins:browse-marketplace', marketplace),
-      onMarketplaceUpdated: listener => on('marketplaces:updated', update => listener(update as MarketplaceRefresh)),
-      onBrowseProgress: listener => on('plugins:browse-progress', progress => listener(progress as BrowseProgress)),
-      onHooksAwaitingApproval: listener => on('plugin-hooks:awaiting-approval', pending => listener(pending as PendingPluginHookApproval)),
+      addMarketplace: (name, source, auth) =>
+        client.invoke<Marketplace>('plugins:add-marketplace', name, source, ...(auth ? [auth] : [])),
+      removeMarketplace: (name) => client.invoke<void>('plugins:remove-marketplace', name),
+      updateMarketplace: (name) => client.invoke<MarketplaceUpdate>('plugins:update-marketplace', name),
+      refreshMarketplaces: () =>
+        client.invoke<{ ok: boolean; results: MarketplaceRefresh[] }>('plugins:refresh-all-marketplaces'),
+      browse: (marketplace) => client.invoke<MarketplacePlugin[]>('plugins:browse-marketplace', marketplace),
+      onMarketplaceUpdated: (listener) =>
+        on('marketplaces:updated', (update) => listener(update as MarketplaceRefresh)),
+      onBrowseProgress: (listener) => on('plugins:browse-progress', (progress) => listener(progress as BrowseProgress)),
+      onHooksAwaitingApproval: (listener) =>
+        on('plugin-hooks:awaiting-approval', (pending) => listener(pending as PendingPluginHookApproval)),
     },
 
     hooks: {
       list: async () => (await client.invoke<{ hooks?: HooksByEvent }>('hooks:list'))?.hooks ?? {},
-      listAll: async cwd => (await client.invoke<{ hooks?: HookEntry[] }>('hooks:list-all', ...(cwd ? [cwd] : [])))?.hooks ?? [],
+      listAll: async (cwd) =>
+        (await client.invoke<{ hooks?: HookEntry[] }>('hooks:list-all', ...(cwd ? [cwd] : [])))?.hooks ?? [],
       library: async () => (await client.invoke<{ templates?: HookTemplate[] }>('hooks:get-library'))?.templates ?? [],
-      installTemplate: templateId => client.invoke<RestartResult>('hooks:install-template', templateId),
-      save: draft => client.invoke<RestartResult>('hooks:save', draft),
-      remove: (event, matcherIdx, handlerIdx) => client.invoke<RestartResult>('hooks:delete', event, matcherIdx, handlerIdx),
-      test: draft => client.invoke<HookTestResult>('hooks:test', draft),
+      installTemplate: (templateId) => client.invoke<RestartResult>('hooks:install-template', templateId),
+      save: (draft) => client.invoke<RestartResult>('hooks:save', draft),
+      remove: (event, matcherIdx, handlerIdx) =>
+        client.invoke<RestartResult>('hooks:delete', event, matcherIdx, handlerIdx),
+      test: (draft) => client.invoke<HookTestResult>('hooks:test', draft),
       pendingPluginApprovals: () => client.invoke<PendingPluginHookApproval[]>('hooks:list-pending-plugin-approvals'),
-      pluginApproval: pluginId => client.invoke<{ approved: boolean; hashes: string[] }>('hooks:get-plugin-approval', pluginId),
-      setPluginApproval: (pluginId, hashes) => client.invoke<RestartResult>('hooks:set-plugin-approval', pluginId, hashes),
+      pluginApproval: (pluginId) =>
+        client.invoke<{ approved: boolean; hashes: string[] }>('hooks:get-plugin-approval', pluginId),
+      setPluginApproval: (pluginId, hashes) =>
+        client.invoke<RestartResult>('hooks:set-plugin-approval', pluginId, hashes),
     },
 
     preview: {
       state: () => preview && structuredClone(preview),
       onState(listener) {
         if (preview) listener(structuredClone(preview))
-        return on('workspace:preview-state', state => listener(state as PreviewState))
+        return on('workspace:preview-state', (state) => listener(state as PreviewState))
       },
       async fetchState() {
-        const response = await request(addresses.http('/preview/state'), { credentials: 'same-origin', cache: 'no-store' })
-        if (!response.ok) throw new Error(response.status === 404 ? 'Preview is not configured' : 'Workspace session unavailable')
-        return await response.json() as PreviewState
+        const response = await request(addresses.http('/preview/state'), {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        })
+        if (!response.ok)
+          throw new Error(response.status === 404 ? 'Preview is not configured' : 'Workspace session unavailable')
+        return (await response.json()) as PreviewState
       },
       async unmount() {
-        const response = await request(addresses.http('/preview/unmount'), { method: 'POST', credentials: 'same-origin' })
+        const response = await request(addresses.http('/preview/unmount'), {
+          method: 'POST',
+          credentials: 'same-origin',
+        })
         if (!response.ok) throw new Error('Preview unmount failed')
       },
     },

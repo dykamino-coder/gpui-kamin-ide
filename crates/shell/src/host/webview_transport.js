@@ -1,15 +1,31 @@
 <script>// Транспорт документа: ограниченные очереди, порядок POST и ACK после dispatch.
 (function () {
   var s=window.__kaminInitialState,n=0,d=window.__kaminDocument,V=__VIEW__;
-  var target=window.__kaminTarget,serial=0,out=[],outBytes=0,sending=false,failed=false;
+  var target=window.__kaminTarget,serial=0,out=[],outBytes=0,sending=false,failed=false,failedReason='';
   // Includes base64 attachments and their envelope; native uses the same ceiling.
   var LIMIT=33554432,COUNT=512,BYTES=67108864;
   function size(v){return new TextEncoder().encode(v).length}
+  // Visible transport state. A late delivery shows a banner that clears when the
+  // FIFO moves again; a terminal failure keeps it with a Reload: the new document
+  // re-reads its state from the host, which owns it.
+  function banner(text,reload){
+    window.__kaminTransportBanner=text;
+    try{
+      var el=document.getElementById('__kamin-transport-banner');
+      if(!text){if(el)el.remove();return}
+      if(!el){el=document.createElement('div');el.id='__kamin-transport-banner';el.setAttribute('role','alert');
+        el.style.cssText='position:fixed;left:0;right:0;top:0;z-index:2147483647;padding:6px 10px;font:12px sans-serif;background:#5a1d1d;color:#fff;display:flex;gap:8px;align-items:center';
+        document.body.appendChild(el)}
+      el.textContent=text;
+      if(reload){var b=document.createElement('button');b.textContent='Reload';b.onclick=function(){location.reload()};el.appendChild(b)}
+    }catch(e){/* no DOM yet: the flag above still reports it */}
+  }
   function fail(item,reason){
     if(failed)return;
-    failed=true;out=[];outBytes=0;q=[];qBytes=0;
+    failed=true;failedReason=reason;out=[];outBytes=0;q=[];qBytes=0;
     clearTimeout(item.deadline);
     console.error('KaminIDE transport failed',V,item.sequence,reason);
+    banner('Chat view disconnected ('+reason+')',true);
     // Out of band: this notice cannot wait behind the failed FIFO. Native retains it on reconnect.
     var notice=JSON.stringify({__kaminTransportFailed:true,__view:V,document:d,
       transportSequence:item.sequence,targetDocument:target&&target.document,reason:reason});
@@ -35,18 +51,29 @@
     if(failed||sending||!out.length)return;
     sending=true;
     var item=out[0],finished=false,controller=new AbortController();
-    if(!item.deadline)item.deadline=setTimeout(function(){fail(item,'delivery deadline')},30000);
+    // A late delivery is transient: native dedups by sequence, so retrying the same
+    // item is safe. Report it instead of failing the document.
+    if(!item.deadline)item.deadline=setTimeout(function(){
+      console.error('KaminIDE transport delayed',V,item.sequence,'delivery deadline');
+      banner('Chat view is not reaching KaminIDE (delivery deadline); retrying',false);
+    },30000);
     var timer=setTimeout(function(){complete('timeout');controller.abort()},2000),request;
     function complete(status,native){
       if((finished&&!native)||failed||out[0]!==item)return;finished=true;clearTimeout(timer);sending=false;
-      if(status==='ok'){
+      if(status==='ok'||status==='expired'){
+        // expired: the host gave up waiting for this item's outcome. It is not
+        // redelivered (it may have run); later items still go out, in order.
+        if(status==='expired')console.error('KaminIDE transport expired',V,item.sequence,'outcome unknown');
+        if(window.__kaminTransportBanner)banner(null);
         clearTimeout(item.deadline);out.shift();outBytes-=item.bytes;send();return;
       }
       if(status==='cancelled'){fail(item,'document cancelled');return}
       // Capacity belongs to the shared receiver, not to this document's fault budget.
       // Native does not return busy after accepting this serial.
       if(status==='pending')item.poll=true;
-      if(status!=='pending'&&status!=='busy'&&++item.attempts>=8){fail(item,'delivery refused');return}
+      // Only an explicit refusal is terminal; a hung or failed POST (timeout, error)
+      // is transient and retried under the same sequence.
+      if(status==='rejected'&&++item.attempts>=8){fail(item,'delivery refused');return}
       setTimeout(send,250);
     }
     item.complete=complete;
@@ -57,7 +84,7 @@
       .then(complete,function(){complete('error')});
   }
   function P(o){
-    if(failed)throw new Error('KaminIDE transport failed for this document');
+    if(failed)throw new Error('KaminIDE transport failed for this document: '+failedReason);
     o.__view=V;o.document=d;o.transportSequence=serial+1;
     var body=JSON.stringify(o),bytes=size(body);
     if(bytes>LIMIT||out.length>=COUNT||outBytes+bytes>BYTES){

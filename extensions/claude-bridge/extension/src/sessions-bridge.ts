@@ -123,7 +123,7 @@ export class SessionsBridge {
 
     this.subs.push(
       kaminide.sessions.onDidChangeActiveSession((s) => {
-        this.onActive(s)
+        this.onActive(s, false, true)
         this.publishDisplayGap()
       }),
     )
@@ -156,7 +156,7 @@ export class SessionsBridge {
     const prevClosing = tm0.onTabClosing
     tm0.onTabClosing = (tab) => {
       prevClosing?.(tab)
-      this.forgetTab(tab.id)
+      this.noteTabClosed(tab.id)
     }
     let respawned = false
     if (this.storageDir) {
@@ -211,7 +211,7 @@ export class SessionsBridge {
     const tm = this.host.getTabManager()
     const activeId = kaminide.sessions.active?.id
     const candidates = kaminide.sessions.all
-      .filter((s) => s.open && s.id !== activeId)
+      .filter((s) => s.open && s.id !== activeId && !this.closedSessions.has(s.id))
       // Already warm (live tab) → nothing to do.
       .filter((s) => {
         const t = this.kaminToTab.get(s.id)
@@ -375,8 +375,24 @@ export class SessionsBridge {
 
   private lastPublishedGap = ''
 
-  private onActive(s: KaminSession | undefined, restoring = false): void {
+  /** Native sessions whose chat tab was closed. Only the user opening the
+   *  session again brings the tab back; the warm pool and a config change do not. */
+  private readonly closedSessions = new Set<string>()
+
+  /** A tab closed (by anyone): drop its mapping and keep its session closed. */
+  noteTabClosed(tabId: string): void {
+    const kid = this.tabToKamin.get(tabId)
+    if (kid !== undefined) this.closedSessions.add(kid)
+    this.forgetTab(tabId)
+  }
+
+  private onActive(s: KaminSession | undefined, restoring = false, userOpened = false): void {
     if (!s) return
+    if (userOpened) this.closedSessions.delete(s.id)
+    else if (this.closedSessions.has(s.id)) {
+      this.openChat()
+      return
+    }
     const tm = this.host.getTabManager()
     const existing = this.kaminToTab.get(s.id)
     if (existing && tm.getTab(existing)) {

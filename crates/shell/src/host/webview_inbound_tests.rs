@@ -62,12 +62,22 @@ fn host_audit_unanswered_reverse_rpc_expires_without_blocking_neighbor_or_redisp
     assert_eq!(submit(body.clone()), "pending");
     a.expire();
     tick();
-    assert_eq!(submit(body), "rejected");
-    assert_eq!(submit(a.body(2, "must not overtake")), "rejected");
-    let queue = QUEUE.lock().unwrap();
-    let failed = &queue.entries[&(a.owner.clone(), a.document)];
-    assert_eq!(failed.bytes, 0);
-    assert!(failed.job.is_none());
+    // Expired: final and never redispatched (the same sequence answers
+    // "expired"), but the document is not dead: its successor is admitted.
+    assert_eq!(submit(body), "expired");
+    {
+        let queue = QUEUE.lock().unwrap();
+        let expired = &queue.entries[&(a.owner.clone(), a.document)];
+        assert_eq!(expired.bytes, 0);
+        assert!(expired.job.is_none());
+    }
+    assert_eq!(submit(a.body(3, "must stay in order")), "rejected");
+    assert_eq!(submit(a.body(2, "after one missed deadline")), "pending");
+    tick();
+    assert_eq!(
+        receiver.next("kamin:webview:inbound")[1],
+        json!("after one missed deadline")
+    );
 }
 
 #[test]
@@ -89,7 +99,7 @@ fn host_audit_reverse_admission_reserves_capacity_and_waits_fairly_for_release()
     tick();
     assert_eq!(submit(c.body(1, &"x".repeat(4096))), "pending");
     // C owns the next released ticket; A cannot steal it by immediately publishing again.
-    assert_eq!(submit(a.body(1, &large)), "rejected");
+    assert_eq!(submit(a.body(1, &large)), "expired");
 }
 
 #[test]
@@ -124,7 +134,8 @@ fn host_audit_reconnect_retries_notice_but_never_uncertain_action() {
         );
     }
     tick();
-    assert_eq!(submit(a.body(1, "never replies")), "rejected");
+    // The link died with the request: final and never redispatched.
+    assert_eq!(submit(a.body(1, "never replies")), "expired");
     let receiver = crate::host::webview_protocol_tests::Receiver::with_reply(u64::MAX - 1, true);
     tick();
     assert_eq!(receiver.next("kamin:webview:inbound")[0], b.id);

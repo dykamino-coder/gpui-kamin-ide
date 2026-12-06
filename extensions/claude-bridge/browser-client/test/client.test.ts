@@ -4,17 +4,39 @@ import { createBridgeClient, type AgentEngine, type BridgeSocketLike } from '../
 
 // A scripted socket peer: frames the client sends and frames the host pushes.
 function fakeHost() {
-  const sockets: (BridgeSocketLike & { sent: any[]; push(frame: unknown): void; open(): void; drop(code: number): void })[] = []
+  const sockets: (BridgeSocketLike & {
+    sent: any[]
+    push(frame: unknown): void
+    open(): void
+    drop(code: number): void
+  })[] = []
   const createSocket = (url: string) => {
     assert.equal(url, 'wss://studio.test/bridge')
     const socket = {
-      readyState: 0, bufferedAmount: 0, sent: [] as any[],
-      onopen: null as any, onclose: null as any, onmessage: null as any, onerror: null as any,
-      send(text: string) { socket.sent.push(JSON.parse(text)) },
-      close() { socket.readyState = 3 },
-      open() { socket.readyState = 1; socket.onopen?.({}) },
-      push(frame: unknown) { socket.onmessage?.({ data: JSON.stringify(frame) }) },
-      drop(code: number) { socket.readyState = 3; socket.onclose?.({ code }) },
+      readyState: 0,
+      bufferedAmount: 0,
+      sent: [] as any[],
+      onopen: null as any,
+      onclose: null as any,
+      onmessage: null as any,
+      onerror: null as any,
+      send(text: string) {
+        socket.sent.push(JSON.parse(text))
+      },
+      close() {
+        socket.readyState = 3
+      },
+      open() {
+        socket.readyState = 1
+        socket.onopen?.({})
+      },
+      push(frame: unknown) {
+        socket.onmessage?.({ data: JSON.stringify(frame) })
+      },
+      drop(code: number) {
+        socket.readyState = 3
+        socket.onclose?.({ code })
+      },
     }
     sockets.push(socket as never)
     return socket as never
@@ -23,28 +45,37 @@ function fakeHost() {
 }
 const event = (channel: string, ...args: unknown[]) => ({ kind: 'event', channel, args })
 const options = (host: ReturnType<typeof fakeHost>) => ({
-  origin: 'https://studio.test', createSocket: host.createSocket,
+  origin: 'https://studio.test',
+  createSocket: host.createSocket,
   fileViewIdentity: { get: () => undefined, set: () => {} },
 })
 
 for (const engine of [undefined, 'claude', 'codex', 'antigravity'] satisfies (AgentEngine | undefined)[])
-test(`session creation and resume preserve the selected engine (${engine ?? 'default'})`, async () => {
-  const host = fakeHost()
-  const client = createBridgeClient(options(host))
-  const connected = client.connect()
-  host.sockets[0].open()
-  await connected
-  const opts = { cwd: 'site', ...(engine ? { engine } : {}) }
-  for (const resume of [false, true]) {
-    const pending = resume ? client.resumeSession('native-id', opts) : client.createTab(opts)
-    const request = host.sockets[0].sent.filter(frame => frame.kind === 'invoke').at(-1)
-    assert.equal(request.channel, resume ? 'session:resume' : 'tab:create')
-    assert.deepEqual(request.args, [{ ...opts, ...(resume ? { conversationId: 'native-id' } : {}) }])
-    host.sockets[0].push({ kind: 'invoke-reply', id: request.id, generation: request.generation, ok: true, result: 'created' })
-    assert.equal(await pending, 'created')
-  }
-  client.disconnect()
-})
+  test(`session creation and resume preserve the selected engine (${engine ?? 'default'})`, async () => {
+    const host = fakeHost()
+    const client = createBridgeClient(options(host))
+    const connected = client.connect()
+    host.sockets[0].open()
+    await connected
+    const opts = { cwd: 'site', ...(engine ? { engine } : {}) }
+    for (const resume of [false, true]) {
+      const pending = resume ? client.resumeSession('native-id', opts) : client.createTab(opts)
+      const request = host.sockets[0].sent.filter((frame) => frame.kind === 'invoke').at(-1)
+      assert.equal(request.channel, resume ? 'session:resume' : 'tab:create')
+      const minted = resume ? undefined : request.args[0].tabId
+      if (!resume) assert.match(minted, /^[A-Za-z0-9_-]{8,128}$/)
+      assert.deepEqual(request.args, [{ ...opts, ...(resume ? { conversationId: 'native-id' } : { tabId: minted }) }])
+      host.sockets[0].push({
+        kind: 'invoke-reply',
+        id: request.id,
+        generation: request.generation,
+        ok: true,
+        result: minted ?? 'created',
+      })
+      assert.equal(await pending, minted ?? 'created')
+    }
+    client.disconnect()
+  })
 
 test('human phase frames keep the browser socket and its command alive until the result', async () => {
   const host = fakeHost()
@@ -55,14 +86,22 @@ test('human phase frames keep the browser socket and its command alive until the
   await connected
   try {
     const created = client.createTab({ cwd: 'site' })
-    const request = socket.sent.find(frame => frame.kind === 'invoke')
+    const request = socket.sent.find((frame) => frame.kind === 'invoke')
     for (const waiting of [true, false]) {
       socket.push({ kind: 'invoke-human-wait', id: request.id, generation: request.generation, waiting })
       assert.equal(socket.readyState, 1, `Human phase ${waiting} must not close the socket`)
     }
-    socket.push({ kind: 'invoke-reply', id: request.id, generation: request.generation, ok: true, result: 'tab-human' })
-    assert.equal(await created, 'tab-human')
-  } finally { client.disconnect() }
+    socket.push({
+      kind: 'invoke-reply',
+      id: request.id,
+      generation: request.generation,
+      ok: true,
+      result: request.args[0].tabId,
+    })
+    assert.equal(await created, request.args[0].tabId)
+  } finally {
+    client.disconnect()
+  }
 })
 
 test('connect, sync snapshot, typed sends and event facade use the existing frames', async () => {
@@ -74,7 +113,7 @@ test('connect, sync snapshot, typed sends and event facade use the existing fram
   assert.equal(client.connectionState, 'connected')
 
   const changes: unknown[] = []
-  client.onTabsChanged((tabs, active) => changes.push([tabs.map(tab => tab.id), active]))
+  client.onTabsChanged((tabs, active) => changes.push([tabs.map((tab) => tab.id), active]))
   const entries: unknown[] = []
   client.onJsonlEntries((tab, list) => entries.push([tab, list.length]))
   const synced = client.sync()
@@ -97,14 +136,26 @@ test('connect, sync snapshot, typed sends and event facade use the existing fram
   ])
 
   const created = client.createTab({ cwd: 'site' })
-  const request = host.sockets[0].sent.find(frame => frame.kind === 'invoke' && frame.channel === 'tab:create')
-  assert.deepEqual(request.args, [{ cwd: 'site' }])
-  host.sockets[0].push({ kind: 'invoke-reply', id: request.id, generation: request.generation, ok: true, result: 'tab-3' })
-  assert.equal(await created, 'tab-3')
+  const request = host.sockets[0].sent.find((frame) => frame.kind === 'invoke' && frame.channel === 'tab:create')
+  assert.deepEqual(request.args, [{ cwd: 'site', tabId: request.args[0].tabId }])
+  host.sockets[0].push({
+    kind: 'invoke-reply',
+    id: request.id,
+    generation: request.generation,
+    ok: true,
+    result: request.args[0].tabId,
+  })
+  assert.equal(await created, request.args[0].tabId)
   const resumed = client.resumeSession('conversation-1', { label: 'Landing' })
-  const resume = host.sockets[0].sent.find(frame => frame.kind === 'invoke' && frame.channel === 'session:resume')
+  const resume = host.sockets[0].sent.find((frame) => frame.kind === 'invoke' && frame.channel === 'session:resume')
   assert.deepEqual(resume.args, [{ conversationId: 'conversation-1', sessionLabel: 'Landing' }])
-  host.sockets[0].push({ kind: 'invoke-reply', id: resume.id, generation: resume.generation, ok: false, error: 'Unknown conversation' })
+  host.sockets[0].push({
+    kind: 'invoke-reply',
+    id: resume.id,
+    generation: resume.generation,
+    ok: false,
+    error: 'Unknown conversation',
+  })
   await assert.rejects(resumed, /Unknown conversation/)
   client.disconnect()
   assert.equal(client.connectionState, 'closed')
@@ -122,12 +173,23 @@ test('chat controls, prompts, subagents and monitors map onto the host channels'
   client.onStreamingDelta((tab, delta) => seen.push(['delta', tab, delta.appendText]))
   client.onActivity((tab, activity) => seen.push(['activity', tab, activity.isWorking]))
   client.onUsage((tab, usage) => seen.push(['usage', tab, usage.model]))
-  client.onPermissionRequest((tab, request) => { seen.push(['permission', tab, request.toolName]); client.respondPermission(request.requestId, 'allow_once') })
-  client.onQuestion((tab, question) => { seen.push(['question', tab, question.options]); client.answerQuestion(question.requestId, 'beta') })
-  client.onElicitation((tab, request) => { seen.push(['elicitation', tab, request.message]); client.respondElicitation(request.requestId, 'accept', { response: 'ok' }) })
-  client.onSubagentEntries(batch => seen.push(['subagent', batch.tab, batch.agentName, batch.agentId, batch.entries.length]))
+  client.onPermissionRequest((tab, request) => {
+    seen.push(['permission', tab, request.toolName])
+    client.respondPermission(request.requestId, 'allow_once')
+  })
+  client.onQuestion((tab, question) => {
+    seen.push(['question', tab, question.options])
+    client.answerQuestion(question.requestId, 'beta')
+  })
+  client.onElicitation((tab, request) => {
+    seen.push(['elicitation', tab, request.message])
+    client.respondElicitation(request.requestId, 'accept', { response: 'ok' })
+  })
+  client.onSubagentEntries((batch) =>
+    seen.push(['subagent', batch.tab, batch.agentName, batch.agentId, batch.entries.length]),
+  )
   const monitorEvents: unknown[] = []
-  const stopMonitors = client.monitors.onEvent(event => monitorEvents.push(event.type))
+  const stopMonitors = client.monitors.onEvent((event) => monitorEvents.push(event.type))
 
   socket.push(event('streaming-delta', 'tab-1', { msgId: 'm', blockIdx: 0, appendText: 'Hel', kind: 'text' }))
   socket.push(event('session:activity', 'tab-1', { rawTitle: '', isWorking: true }))
@@ -136,7 +198,17 @@ test('chat controls, prompts, subagents and monitors map onto the host channels'
   socket.push(event('ask-user-question', 'tab-1', { requestId: 'q1', question: 'Pick', options: ['alpha', 'beta'] }))
   socket.push(event('elicitation-request', 'tab-1', { requestId: 'e1', toolName: 'mcp', message: 'Confirm?' }))
   socket.push(event('jsonl-subagent-entries', 'tab-1', 'general-purpose', [{ type: 'assistant' }], 'agent-1'))
-  socket.push(event('monitor:started', { id: 'tab-1/p@m/tick', tabId: 'tab-1', pluginId: 'p@m', pluginName: 'p', monitorName: 'tick', description: '', command: 'echo' }))
+  socket.push(
+    event('monitor:started', {
+      id: 'tab-1/p@m/tick',
+      tabId: 'tab-1',
+      pluginId: 'p@m',
+      pluginName: 'p',
+      monitorName: 'tick',
+      description: '',
+      command: 'echo',
+    }),
+  )
   socket.push(event('monitor:output', { id: 'tab-1/p@m/tick', entry: { ts: 1, stream: 'stdout', text: 'tick 1' } }))
   socket.push(event('monitor:status', { id: 'tab-1/p@m/tick', status: 'exited', exitCode: 0 }))
   socket.push(event('monitor:stopped', { id: 'tab-1/p@m/tick' }))
@@ -144,8 +216,12 @@ test('chat controls, prompts, subagents and monitors map onto the host channels'
   stopMonitors()
   socket.push(event('monitor:stopped', { id: 'late' }))
   assert.deepEqual(seen, [
-    ['delta', 'tab-1', 'Hel'], ['activity', 'tab-1', true], ['usage', 'tab-1', 'claude-haiku-5-5'],
-    ['permission', 'tab-1', 'Bash'], ['question', 'tab-1', ['alpha', 'beta']], ['elicitation', 'tab-1', 'Confirm?'],
+    ['delta', 'tab-1', 'Hel'],
+    ['activity', 'tab-1', true],
+    ['usage', 'tab-1', 'claude-haiku-5-5'],
+    ['permission', 'tab-1', 'Bash'],
+    ['question', 'tab-1', ['alpha', 'beta']],
+    ['elicitation', 'tab-1', 'Confirm?'],
     ['subagent', 'tab-1', 'general-purpose', 'agent-1', 1],
   ])
   assert.deepEqual(monitorEvents, ['started', 'output', 'status', 'stopped', 'error'])
@@ -155,20 +231,28 @@ test('chat controls, prompts, subagents and monitors map onto the host channels'
   client.setToolPermissionMode('tab-1', 'ask')
   client.selectSubagent('tab-1', 'agent-1')
   client.selectSubagent('tab-1', null)
-  const sends = socket.sent.filter(frame => frame.kind === 'send').map(frame => [frame.channel, ...frame.args])
+  const sends = socket.sent.filter((frame) => frame.kind === 'send').map((frame) => [frame.channel, ...frame.args])
   assert.deepEqual(sends, [
-    ['permission-response', 'p1', 'allow_once'], ['ask-user-response', 'q1', 'beta'], ['elicitation-response', 'e1', 'accept', { response: 'ok' }],
-    ['change-model', 'tab-1', 'haiku'], ['change-effort', 'tab-1', 'low'], ['change-permission-mode', 'tab-1', 'ask'],
-    ['jsonl:subagent-select', 'tab-1', 'agent-1'], ['jsonl:subagent-select', 'tab-1', null],
+    ['permission-response', 'p1', 'allow_once'],
+    ['ask-user-response', 'q1', 'beta'],
+    ['elicitation-response', 'e1', 'accept', { response: 'ok' }],
+    ['change-model', 'tab-1', 'haiku'],
+    ['change-effort', 'tab-1', 'low'],
+    ['change-permission-mode', 'tab-1', 'ask'],
+    ['jsonl:subagent-select', 'tab-1', 'agent-1'],
+    ['jsonl:subagent-select', 'tab-1', null],
   ])
 
   const reply = (channel: string, result: unknown) => {
-    const frame = socket.sent.filter(sent => sent.kind === 'invoke' && sent.channel === channel).at(-1)
+    const frame = socket.sent.filter((sent) => sent.kind === 'invoke' && sent.channel === channel).at(-1)
     socket.push({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: true, result })
     return frame.args
   }
   const image = client.saveImage('AAAA', 'image/png')
-  assert.deepEqual(reply('save-clipboard-image', '/workspace/.bridge-uploads/a/pasted-image.png'), ['AAAA', 'image/png'])
+  assert.deepEqual(reply('save-clipboard-image', '/workspace/.bridge-uploads/a/pasted-image.png'), [
+    'AAAA',
+    'image/png',
+  ])
   assert.equal(await image, '/workspace/.bridge-uploads/a/pasted-image.png')
   const file = client.saveAttachment('BBBB', 'notes.txt')
   assert.deepEqual(reply('save-dropped-file', '/workspace/.bridge-uploads/b/notes.txt'), ['BBBB', 'notes.txt'])
@@ -182,8 +266,14 @@ test('chat controls, prompts, subagents and monitors map onto the host channels'
   assert.equal((await again).created, false)
   // A host error rejects with the host's message, code first, as for rename.
   const orphan = client.files.createDirectory('missing/child')
-  const refused = socket.sent.filter(sent => sent.channel === 'file-tree:create-dir').at(-1)
-  socket.push({ kind: 'invoke-reply', id: refused.id, generation: refused.generation, ok: false, error: "ENOENT: no such file or directory, mkdir '/workspace/missing/child'" })
+  const refused = socket.sent.filter((sent) => sent.channel === 'file-tree:create-dir').at(-1)
+  socket.push({
+    kind: 'invoke-reply',
+    id: refused.id,
+    generation: refused.generation,
+    ok: false,
+    error: "ENOENT: no such file or directory, mkdir '/workspace/missing/child'",
+  })
   await assert.rejects(orphan, /^Error: ENOENT: /)
   const saved = client.savedSessions()
   reply('session:get-saved', [{ conversationId: 'c1', cwd: '/workspace', label: 'Landing' }])
@@ -206,7 +296,7 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
   const socket = host.sockets[0]
   // Each call is answered in order; the frame's channel and args are the contract.
   const call = async <T>(pending: Promise<T>, channel: string, args: unknown[], result: unknown): Promise<T> => {
-    const frame = socket.sent.filter(sent => sent.kind === 'invoke').at(-1)
+    const frame = socket.sent.filter((sent) => sent.kind === 'invoke').at(-1)
     assert.equal(frame.channel, channel)
     assert.deepEqual(frame.args, args)
     socket.push({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: true, result })
@@ -218,21 +308,42 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
   assert.deepEqual(await call(client.mcp.servers(), 'mcp:get-servers', [], [server]), [server])
   assert.equal(await call(client.mcp.ready(), 'mcp:status', [], true), true)
   assert.deepEqual(await call(client.mcp.addServer(draft), 'mcp:add-server', [draft], server), server)
-  assert.equal(await call(client.mcp.updateServer('s1', { name: 'docs' }), 'mcp:update-server', ['s1', { name: 'docs' }], null), null)
+  assert.equal(
+    await call(client.mcp.updateServer('s1', { name: 'docs' }), 'mcp:update-server', ['s1', { name: 'docs' }], null),
+    null,
+  )
   await call(client.mcp.setServerEnabled('s1', false), 'mcp:toggle-server', ['s1', false], undefined)
-  assert.deepEqual(await call(client.mcp.testServer('s1'), 'mcp:test-server', ['s1'], { ok: true, tools: ['read'] }), { ok: true, tools: ['read'] })
-  assert.deepEqual(await call(client.mcp.oauthStatus('s1'), 'mcp:oauth-status', ['s1'], { connected: false }), { connected: false })
+  assert.deepEqual(await call(client.mcp.testServer('s1'), 'mcp:test-server', ['s1'], { ok: true, tools: ['read'] }), {
+    ok: true,
+    tools: ['read'],
+  })
+  assert.deepEqual(await call(client.mcp.oauthStatus('s1'), 'mcp:oauth-status', ['s1'], { connected: false }), {
+    connected: false,
+  })
   await call(client.mcp.oauthDisconnect('s1'), 'mcp:oauth-disconnect', ['s1'], { ok: true })
   await call(client.mcp.resources('s1'), 'mcp:get-resources', ['s1'], [])
-  await call(client.mcp.readResource('s1', 'file:///a'), 'mcp:read-resource', ['s1', 'file:///a'], { ok: true, result: {} })
+  await call(client.mcp.readResource('s1', 'file:///a'), 'mcp:read-resource', ['s1', 'file:///a'], {
+    ok: true,
+    result: {},
+  })
   await call(client.mcp.prompts('s1'), 'mcp:get-prompts', ['s1'], [])
   await call(client.mcp.getPrompt('s1', 'greet'), 'mcp:get-prompt', ['s1', 'greet'], { ok: false, error: 'no' })
-  await call(client.mcp.getPrompt('s1', 'greet', { who: 'x' }), 'mcp:get-prompt', ['s1', 'greet', { who: 'x' }], { ok: true, result: {} })
+  await call(client.mcp.getPrompt('s1', 'greet', { who: 'x' }), 'mcp:get-prompt', ['s1', 'greet', { who: 'x' }], {
+    ok: true,
+    result: {},
+  })
   await call(client.mcp.registry(), 'mcp:registry-list', [], { ok: true, servers: [] })
   await call(client.mcp.removeServer('s1'), 'mcp:remove-server', ['s1'], undefined)
 
-  assert.equal((await call(client.skills.list(), 'skills:list', [], [{ name: 'deploy', source: 'project' }]))[0].name, 'deploy')
-  await call(client.skills.create('Deploy', '# body'), 'skills:create', ['Deploy', '# body'], { name: 'deploy', fileName: 'SKILL.md', path: '/workspace/.claude/skills/deploy/SKILL.md' })
+  assert.equal(
+    (await call(client.skills.list(), 'skills:list', [], [{ name: 'deploy', source: 'project' }]))[0].name,
+    'deploy',
+  )
+  await call(client.skills.create('Deploy', '# body'), 'skills:create', ['Deploy', '# body'], {
+    name: 'deploy',
+    fileName: 'SKILL.md',
+    path: '/workspace/.claude/skills/deploy/SKILL.md',
+  })
   assert.equal(await call(client.skills.read('/p/SKILL.md'), 'skills:read', ['/p/SKILL.md'], '# body'), '# body')
   await call(client.skills.remove('/p/SKILL.md'), 'skills:delete', ['/p/SKILL.md'], undefined)
   await call(client.agents.list(), 'agents:list', [], [])
@@ -241,12 +352,32 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
   await call(client.plugins.contents('/plugins/p'), 'plugins:get-contents', ['/plugins/p'], null)
   await call(client.plugins.install('p', 'm', '/market/p'), 'plugins:install', ['p', 'm', '/market/p'], undefined)
   await call(client.plugins.uninstall('p', 'm'), 'plugins:uninstall', ['p', 'm'], undefined)
-  assert.deepEqual(await call(client.plugins.setEnabled('p@m', true), 'plugins:set-enabled', ['p@m', true], { ok: true, restartRequired: true }), { ok: true, restartRequired: true })
-  await call(client.plugins.options('p@m'), 'plugins:get-options-schema', ['p@m'], { schema: {}, values: {}, sensitiveKeys: [] })
-  await call(client.plugins.saveOptions('p@m', { key: 'v' }), 'plugins:save-options', ['p@m', { key: 'v' }], { ok: true, restartRequired: true })
+  assert.deepEqual(
+    await call(client.plugins.setEnabled('p@m', true), 'plugins:set-enabled', ['p@m', true], {
+      ok: true,
+      restartRequired: true,
+    }),
+    { ok: true, restartRequired: true },
+  )
+  await call(client.plugins.options('p@m'), 'plugins:get-options-schema', ['p@m'], {
+    schema: {},
+    values: {},
+    sensitiveKeys: [],
+  })
+  await call(client.plugins.saveOptions('p@m', { key: 'v' }), 'plugins:save-options', ['p@m', { key: 'v' }], {
+    ok: true,
+    restartRequired: true,
+  })
   await call(client.plugins.marketplaces(), 'plugins:list-marketplaces', [], [])
-  await call(client.plugins.addMarketplace('m', 'owner/repo'), 'plugins:add-marketplace', ['m', 'owner/repo'], { name: 'm' })
-  await call(client.plugins.addMarketplace('m', 'https://git.test/r.git', { token: 't' }), 'plugins:add-marketplace', ['m', 'https://git.test/r.git', { token: 't' }], { name: 'm' })
+  await call(client.plugins.addMarketplace('m', 'owner/repo'), 'plugins:add-marketplace', ['m', 'owner/repo'], {
+    name: 'm',
+  })
+  await call(
+    client.plugins.addMarketplace('m', 'https://git.test/r.git', { token: 't' }),
+    'plugins:add-marketplace',
+    ['m', 'https://git.test/r.git', { token: 't' }],
+    { name: 'm' },
+  )
   await call(client.plugins.updateMarketplace('m'), 'plugins:update-marketplace', ['m'], { ok: true, changed: false })
   await call(client.plugins.refreshMarketplaces(), 'plugins:refresh-all-marketplaces', [], { ok: true, results: [] })
   await call(client.plugins.browse('m'), 'plugins:browse-marketplace', ['m'], [])
@@ -254,13 +385,22 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
 
   const handler = { type: 'command', command: 'echo hi' }
   // The hook lists arrive wrapped; the facade returns the lists themselves.
-  assert.deepEqual(await call(client.hooks.list(), 'hooks:list', [], { hooks: { Stop: [{ hooks: [handler] }] } }), { Stop: [{ hooks: [handler] }] })
+  assert.deepEqual(await call(client.hooks.list(), 'hooks:list', [], { hooks: { Stop: [{ hooks: [handler] }] } }), {
+    Stop: [{ hooks: [handler] }],
+  })
   assert.deepEqual(await call(client.hooks.listAll(), 'hooks:list-all', [], { hooks: [] }), [])
   await call(client.hooks.listAll('/workspace/site'), 'hooks:list-all', ['/workspace/site'], { hooks: [] })
-  assert.deepEqual(await call(client.hooks.library(), 'hooks:get-library', [], { templates: [{ id: 't1' }] }), [{ id: 't1' }])
+  assert.deepEqual(await call(client.hooks.library(), 'hooks:get-library', [], { templates: [{ id: 't1' }] }), [
+    { id: 't1' },
+  ])
   await call(client.hooks.installTemplate('t1'), 'hooks:install-template', ['t1'], { ok: true, restartRequired: true })
   await call(client.hooks.save({ event: 'Stop', handler }), 'hooks:save', [{ event: 'Stop', handler }], { ok: true })
-  await call(client.hooks.test({ event: 'Stop', handler, mockPayload: {} }), 'hooks:test', [{ event: 'Stop', handler, mockPayload: {} }], { ok: true, effectiveHost: 'local', result: {} })
+  await call(
+    client.hooks.test({ event: 'Stop', handler, mockPayload: {} }),
+    'hooks:test',
+    [{ event: 'Stop', handler, mockPayload: {} }],
+    { ok: true, effectiveHost: 'local', result: {} },
+  )
   await call(client.hooks.remove('Stop', 0, 0), 'hooks:delete', ['Stop', 0, 0], { ok: true })
   await call(client.hooks.pendingPluginApprovals(), 'hooks:list-pending-plugin-approvals', [], [])
   await call(client.hooks.pluginApproval('p@m'), 'hooks:get-plugin-approval', ['p@m'], { approved: false, hashes: [] })
@@ -268,21 +408,35 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
 
   const seen: unknown[] = []
   const stops = [
-    client.mcp.onServersChanged(servers => seen.push(['servers', servers.length])),
+    client.mcp.onServersChanged((servers) => seen.push(['servers', servers.length])),
     client.mcp.onActivity((tab, activity) => seen.push(['activity', tab, activity.toolName, activity.status])),
-    client.plugins.onMarketplaceUpdated(update => seen.push(['marketplace', update.name, update.ok])),
-    client.plugins.onBrowseProgress(progress => seen.push(['browse', progress.done, progress.total])),
-    client.plugins.onHooksAwaitingApproval(pending => seen.push(['approval', pending.pluginId, pending.hooks.length])),
+    client.plugins.onMarketplaceUpdated((update) => seen.push(['marketplace', update.name, update.ok])),
+    client.plugins.onBrowseProgress((progress) => seen.push(['browse', progress.done, progress.total])),
+    client.plugins.onHooksAwaitingApproval((pending) =>
+      seen.push(['approval', pending.pluginId, pending.hooks.length]),
+    ),
   ]
   socket.push(event('mcp-servers-changed', [server]))
-  socket.push(event('mcp-activity', 'tab-1', { requestId: 'r1', toolName: 'Bash', input: {}, timestamp: 1, status: 'pending' }))
+  socket.push(
+    event('mcp-activity', 'tab-1', { requestId: 'r1', toolName: 'Bash', input: {}, timestamp: 1, status: 'pending' }),
+  )
   socket.push(event('marketplaces:updated', { name: 'm', ok: true }))
   socket.push(event('plugins:browse-progress', { marketplace: 'm', done: 1, total: 4, current: 'p' }))
-  socket.push(event('plugin-hooks:awaiting-approval', { pluginId: 'p@m', hooks: [{ event: 'Stop', handler, hash: 'h1' }], approvedHashes: [] }))
+  socket.push(
+    event('plugin-hooks:awaiting-approval', {
+      pluginId: 'p@m',
+      hooks: [{ event: 'Stop', handler, hash: 'h1' }],
+      approvedHashes: [],
+    }),
+  )
   for (const stop of stops) stop()
   socket.push(event('mcp-servers-changed', []))
   assert.deepEqual(seen, [
-    ['servers', 1], ['activity', 'tab-1', 'Bash', 'pending'], ['marketplace', 'm', true], ['browse', 1, 4], ['approval', 'p@m', 1],
+    ['servers', 1],
+    ['activity', 'tab-1', 'Bash', 'pending'],
+    ['marketplace', 'm', true],
+    ['browse', 1, 4],
+    ['approval', 'p@m', 1],
   ])
   client.disconnect()
 })
@@ -293,11 +447,22 @@ test('preview state is pushed, replayed to late subscribers and survives reconne
   const connected = client.connect()
   host.sockets[0].open()
   await connected
-  const state = { descriptor: { name: 'demo', entry: '/preview/remotes/demo/remoteEntry.js', exposedModule: './Panel', props: {}, type: 'global', revision: 1 }, build: 'b1', available: true }
+  const state = {
+    descriptor: {
+      name: 'demo',
+      entry: '/preview/remotes/demo/remoteEntry.js',
+      exposedModule: './Panel',
+      props: {},
+      type: 'global',
+      revision: 1,
+    },
+    build: 'b1',
+    available: true,
+  }
   host.sockets[0].push(event('workspace:preview-state', state))
   assert.deepEqual(client.preview.state(), state)
   const seen: unknown[] = []
-  client.preview.onState(value => seen.push(value.build))
+  client.preview.onState((value) => seen.push(value.build))
   assert.deepEqual(seen, ['b1'])
 
   // A pending invoke rejects on loss; the reconnect re-syncs snapshots, never replays commands.
@@ -305,10 +470,13 @@ test('preview state is pushed, replayed to late subscribers and survives reconne
   host.sockets[0].drop(1006)
   await assert.rejects(pending, /outcome may be unknown/)
   assert.equal(client.connectionState, 'offline')
-  await new Promise(resolve => setTimeout(resolve, 300))
+  await new Promise((resolve) => setTimeout(resolve, 300))
   host.sockets[1].open()
-  assert.equal(host.sockets[1].sent.filter(frame => frame.kind === 'invoke').length, 0)
-  assert.deepEqual(host.sockets[1].sent.filter(frame => frame.kind === 'send'), [{ kind: 'send', channel: 'workspace:sync', args: [] }])
+  assert.equal(host.sockets[1].sent.filter((frame) => frame.kind === 'invoke').length, 0)
+  assert.deepEqual(
+    host.sockets[1].sent.filter((frame) => frame.kind === 'send'),
+    [{ kind: 'send', channel: 'workspace:sync', args: [] }],
+  )
   host.sockets[1].push(event('workspace:preview-state', { ...state, build: 'b2' }))
   assert.deepEqual(seen, ['b1', 'b2'])
   client.disconnect()
@@ -332,13 +500,15 @@ test('a host that accepts the upgrade and closes with 4001 ends the reconnect lo
   const host = fakeHost()
   const client = createBridgeClient(options(host))
   const states: string[] = []
-  client.onConnectionState(state => { states.push(state) })
+  client.onConnectionState((state) => {
+    states.push(state)
+  })
   const first = client.connect()
   host.sockets[0].open()
   await first
   // Host restart: the socket drops, the retry is accepted and closed with 4001.
   host.sockets[0].drop(1006)
-  await new Promise(resolve => setTimeout(resolve, 400))
+  await new Promise((resolve) => setTimeout(resolve, 400))
   assert.equal(host.sockets.length, 2)
   host.sockets[1].open()
   host.sockets[1].drop(4001)
@@ -346,12 +516,32 @@ test('a host that accepts the upgrade and closes with 4001 ends the reconnect lo
   assert.deepEqual(states, ['connecting', 'connected', 'offline', 'connecting', 'connected', 'authentication-required'])
   assert.throws(() => client.send('workspace:sync'), /disconnected/)
   // Longer than the first backoff steps: no further socket is opened.
-  await new Promise(resolve => setTimeout(resolve, 1200))
+  await new Promise((resolve) => setTimeout(resolve, 1200))
   assert.equal(host.sockets.length, 2)
   assert.equal(client.connectionState, 'authentication-required')
   const again = client.connect()
   assert.equal(host.sockets.length, 3)
   host.sockets[2].open()
   await again
+  client.disconnect()
+})
+
+test('createTab names the tab before asking and undoes a create that failed or answered another id', async () => {
+  const host = fakeHost()
+  const client = createBridgeClient(options(host))
+  const connected = client.connect()
+  host.sockets[0].open()
+  await connected
+  for (const reply of [
+    { ok: false, error: 'Invoke deadline exceeded' },
+    { ok: true, result: 'someone-else' },
+  ]) {
+    const created = client.createTab({ cwd: 'site' })
+    const request = host.sockets[0].sent.filter((frame) => frame.kind === 'invoke').at(-1)
+    const minted = request.args[0].tabId
+    host.sockets[0].push({ kind: 'invoke-reply', id: request.id, generation: request.generation, ...reply })
+    await assert.rejects(created)
+    assert.deepEqual(host.sockets[0].sent.at(-1), { kind: 'send', channel: 'tab:close', args: [minted] })
+  }
   client.disconnect()
 })
