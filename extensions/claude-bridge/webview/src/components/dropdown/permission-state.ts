@@ -84,6 +84,11 @@ export function effectiveTabPermission(tab: TabInfo | undefined): PermissionDisp
   return effectivePermission(bridgeToolsTabPermission(tab), native, !!info.workspacePermissionsFollowMode)
 }
 
+/** Short name for compact places (trigger with two values, menu rows). */
+export function permissionShortName(policy: PermissionDisplayPolicy): string {
+  return SHORT_NAMES[policy]
+}
+
 export function permissionOptionFor(policy: PermissionDisplayPolicy) {
   return permissionOptions.find((option) => option.value === policy)!
 }

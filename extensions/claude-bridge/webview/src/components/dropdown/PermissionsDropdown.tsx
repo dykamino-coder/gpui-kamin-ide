@@ -16,6 +16,7 @@ import {
   effectiveTabPermission,
   permissionOptionFor,
   permissionOptions,
+  permissionShortName,
   permissionTriggerLabel,
 } from './permission-state'
 
@@ -36,7 +37,6 @@ export function PermissionsDropdown(): JSX.Element {
   const consolePolicy = consoleTabPermission(tab)
   const toolsPolicy = bridgeToolsTabPermission(tab)
   const effectivePolicy = effectiveTabPermission(tab)
-  const consoleOption = permissionOptionFor(consolePolicy)
   const toolsOption = permissionOptionFor(toolsPolicy)
   const triggerIcon = permissionOptionFor(effectivePolicy).icon
   const triggerLabel = permissionTriggerLabel(consolePolicy, toolsPolicy)
@@ -68,7 +68,7 @@ export function PermissionsDropdown(): JSX.Element {
           id="console"
           icon="fa-terminal"
           name="Console (CLI)"
-          current={consoleOption.name}
+          current={permissionShortName(consolePolicy)}
           expanded={expanded === 'console'}
           inline={inline}
           onExpand={() => setExpanded('console')}
@@ -166,7 +166,7 @@ export function PermissionsDropdown(): JSX.Element {
           id="bridge-tools"
           icon="fa-shield-halved"
           name="Bridge tools"
-          current={toolsOption.name}
+          current={permissionShortName(toolsPolicy)}
           expanded={expanded === 'bridge-tools'}
           inline={inline}
           onExpand={() => setExpanded('bridge-tools')}

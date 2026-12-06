@@ -97,7 +97,7 @@ describe('PermissionsDropdown two-level menu', () => {
     expect(consoleRow.textContent).toContain('Console (CLI)')
     expect(consoleRow.textContent).toContain('Manual')
     expect(toolsRow.textContent).toContain('Bridge tools')
-    expect(toolsRow.textContent).toContain('Bypass permissions')
+    expect(toolsRow.querySelector('[class*=current]')?.textContent).toBe('Bypass')
 
     // Mouse hover opens Console submenu.
     await act(() => {
