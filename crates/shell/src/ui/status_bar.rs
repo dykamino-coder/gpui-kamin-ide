@@ -128,9 +128,15 @@ pub fn status_bar(
         .tooltip(crate::ui::tooltip::tooltip("Check for updates"))
         .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
             cx.stop_propagation();
-            let _ = tx_check.try_send(ShellEvent::Cz(CzEvent::CheckForUpdates));
+            if !crate::update_check::is_checking() {
+                let _ = tx_check.try_send(ShellEvent::Cz(CzEvent::CheckForUpdates));
+            }
         })
-        .child(format!("KaminIDE {version}"));
+        .child(if crate::update_check::is_checking() {
+            "Checking for updates…".to_string()
+        } else {
+            format!("KaminIDE {version}")
+        });
 
     div()
         .id("status-bar")
