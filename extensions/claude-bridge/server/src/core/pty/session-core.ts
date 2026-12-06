@@ -970,7 +970,8 @@ async function restartResumed(
   }
   // The choice was recorded for later respawns; a failed start takes it back.
   const undo = () => {
-    if (effort && effort !== previous.effort && previous.effort) rememberEffortSelection(conversationId, previous.effort)
+    if (effort && effort !== previous.effort && previous.effort)
+      rememberEffortSelection(conversationId, previous.effort)
     if (modelChanged && previous.model) rememberModelSelection(conversationId, previous.model)
     if (manifest && previous.model) {
       activeSegment(manifest).model = previous.model

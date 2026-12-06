@@ -1485,7 +1485,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 if (restored) {
                   // Like a failed engine switch: the chat stays on what it had.
                   bindRestarted(restored)
-                  sendActionError(ws, `Failed to change ${reason}: ${errMsg}. The chat continues with the previous ${reason}.`)
+                  sendActionError(
+                    ws,
+                    `Failed to change ${reason}: ${errMsg}. The chat continues with the previous ${reason}.`,
+                  )
                 } else if (err instanceof RestartFailedError) {
                   // Neither start ran: no session is left. Messages queued
                   // behind the restart are refused without closing the socket,

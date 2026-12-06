@@ -516,7 +516,8 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
         expect(getSessionWs('failing-restored')).toBe(socket)
         expect(h.write).toHaveBeenCalledWith('failing-restored', 'x')
       } else {
-        expect(h.write).not.toHaveBeenCalled()
+        // (The driver's live "/model" attempt went to the old CLI first.)
+        expect(h.write).not.toHaveBeenCalledWith(expect.anything(), 'x')
         expect(sent).toContainEqual(expect.objectContaining({ type: 'session:exit' }))
         expect(notices).toHaveLength(2)
       }
@@ -540,13 +541,15 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
     // Two messages queue behind the restart; neither may run before it ends.
     const first = socket.message({ type: 'session:input', data: 'a' })
     const second = socket.message({ type: 'session:input', data: 'b' })
+    // (The driver's live "/model" attempt went to the old CLI first.)
+    const typed = () => h.write.mock.calls.filter(([, data]) => data === 'a' || data === 'b')
     await vi.advanceTimersByTimeAsync(50)
-    expect(h.write).not.toHaveBeenCalled()
+    expect(typed()).toEqual([])
     const replacement = makeSession('gate-replacement', socket)
     h.sessions.set(replacement.id, replacement)
     release(replacement)
     await Promise.all([restart, first, second])
-    expect(h.write.mock.calls).toEqual([
+    expect(typed()).toEqual([
       ['gate-replacement', 'a'],
       ['gate-replacement', 'b'],
     ])
