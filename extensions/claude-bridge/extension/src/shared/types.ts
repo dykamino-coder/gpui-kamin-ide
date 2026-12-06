@@ -210,6 +210,8 @@ export interface AgentPreferencesPayload {
 export interface ConnectionConfig {
   serverUrl: string
   token: string
+  /** Caller-minted id of the tab to create (tab:create only). */
+  tabId?: string
   cwd?: string
   whisperUrl?: string
   whisperToken?: string
@@ -262,6 +264,8 @@ export type ConnectionRefusal = 'session-limit'
 export type WorkspacePermissionMode = 'ask' | 'acceptEdits' | 'readOnly' | 'dontAsk' | 'bypassPermissions'
 
 export interface TabInfo {
+  /** Restored chat that shows history but has no CLI attached until the user acts in it. */
+  dormant?: boolean
   /** Policy enforced by this tab's workspace host for incoming tool calls. */
   workspacePermission?: WorkspacePermissionMode
   /** Explicit unified engine + Bridge choice (absent on legacy chats). */
@@ -564,7 +568,12 @@ export interface KaminBridgeApi {
   // ─── PTY (per-tab) ────────────────────────────────────
   sendInput(tabId: string, data: string): void
   /** Submit a full user message via server-side paste + quiet-window Enter gate. */
-  submitText(tabId: string, text: string, submissionId?: string, original?: { text: string; attachments: Array<{ path: string; name: string; ext: string; dataUri?: string }> }): void
+  submitText(
+    tabId: string,
+    text: string,
+    submissionId?: string,
+    original?: { text: string; attachments: Array<{ path: string; name: string; ext: string; dataUri?: string }> },
+  ): void
   submissionAction(
     tabId: string,
     id: string,

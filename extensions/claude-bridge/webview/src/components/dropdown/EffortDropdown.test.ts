@@ -2,7 +2,7 @@
 // chat without a known level used to show High (the Claude fallback) while its
 // turns went without effort (REAL-121).
 import { expect, it } from 'vitest'
-import { reportedEffortOptions, effortShown } from './EffortDropdown'
+import { reportedEffortOptions, effortShown, pickedEffortByTab, pickedEffortFor } from './EffortDropdown'
 
 it('shows the level a ChatGPT chat reports, and Default while it reports none', () => {
   expect(effortShown({ engine: 'codex', effort: 'medium' }, 'high').value).toBe('medium')
@@ -22,7 +22,17 @@ it('keeps High for a Claude chat without a level: its CLI starts with --effort h
 })
 
 it('lists the levels advertised by each Codex model and shows its native selection', () => {
-  expect(reportedEffortOptions(['low', 'medium']).map(option => option.value)).toEqual(['low', 'medium'])
-  expect(reportedEffortOptions(['xhigh', 'max', 'ultra']).map(option => option.name)).toEqual(['Extra high', 'Max', 'Ultra'])
+  expect(reportedEffortOptions(['low', 'medium']).map((option) => option.value)).toEqual(['low', 'medium'])
+  expect(reportedEffortOptions(['xhigh', 'max', 'ultra']).map((option) => option.name)).toEqual([
+    'Extra high',
+    'Max',
+    'Ultra',
+  ])
   expect(effortShown({ engine: 'codex', effort: 'ultra' }, null).value).toBe('ultra')
+})
+
+it('a level picked in one tab is never shown on another tab after a switch', () => {
+  pickedEffortByTab.value = new Map([['tab-a', 'low']])
+  expect(effortShown({ engine: 'claude' }, pickedEffortFor('tab-a')).value).toBe('low')
+  expect(effortShown({ engine: 'claude' }, pickedEffortFor('tab-b')).value).toBe('high')
 })

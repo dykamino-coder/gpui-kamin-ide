@@ -120,7 +120,7 @@ export function liveScenarios(state) {
       const baseline = (await transcript(page, before)).ids
       const tab = await page.evaluate(() => window.bridgeCmd.state().activeTabId)
       const n = nonce()
-      await page.evaluate(prompt => window.bridgeCmd.send(prompt),
+      await page.evaluate(prompt => window.bridgeCmd.send(prompt, window.bridgeCmd.state().activeTabId),
         `Use Bash to run this exact foreground command (do not background): printf 'started\\n' > /workspace/bridgeweb-acc-long-start; sleep 15; printf 'finished\\n' > /workspace/bridgeweb-acc-long-finish. ${finish(n)}`)
       await poll(async () => (await owned.read('/workspace/bridgeweb-acc-long-start')).trim() === 'started', { timeout: 120_000, code: 'BASH_START' })
       check(!(await owned.read('/workspace/bridgeweb-acc-long-finish')), 'BASH_ALREADY_FINISHED')
@@ -154,7 +154,7 @@ export function liveScenarios(state) {
         })
       })
       const n = nonce()
-      await page.evaluate(prompt => window.bridgeCmd.send(prompt),
+      await page.evaluate(prompt => window.bridgeCmd.send(prompt, window.bridgeCmd.state().activeTabId),
         `Use Bash to run: printf 'approved\\n' > /workspace/bridgeweb-acc-permission. ${finish(n)}`)
       await page.waitForFunction(() => !!window.__acceptancePermission, null, { timeout: 120_000 })
       const pending = await page.evaluate(() => window.__acceptancePermission)

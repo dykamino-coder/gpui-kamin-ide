@@ -43,6 +43,7 @@ import {
 } from '../../signals/open-timeline'
 import { LoadingCue } from '../common/LoadingCue'
 import { useJsonlReplay } from './useJsonlReplay'
+import { clearTabLoad, failTabLoad, STALLED_REASON, tabLoadFailures, UNKNOWN_TAB_REASON } from '../../signals/tab-load'
 import styles from './JsonlViewer.module.css'
 
 // Cap how many (visible) entries actually mount as DOM. A large session has
@@ -368,6 +369,8 @@ export function JsonlViewer(): JSX.Element {
       markOpen(currentTabId, 'watchdog-giveup')
       setReplayingTab((cur) => (cur === currentTabId ? null : cur))
       if (currentTabId) {
+        // Giving up is a visible failure with a retry, not an empty chat.
+        failTabLoad(currentTabId, STALLED_REASON)
         setReplayProgress(currentTabId, null) // a stalled replay must not leave the bar frozen
         // Giving up on the replay means this tab IS what the viewer is showing,
         // so bind it. Clearing only the cover left `sessionBindingPending` true
@@ -434,6 +437,20 @@ export function JsonlViewer(): JSX.Element {
   // replay to hide a mis-ordered mirror tail; readTail is timestamp-ordered now,
   // so the tail it paints IS the real end of the chat.
   const mcpUp = mcpLoading.value
+  const loadFailure = currentTabId ? tabLoadFailures.value.get(currentTabId) : undefined
+  const unknownTab = loadFailure === UNKNOWN_TAB_REASON
+  const retryLoad = (): void => {
+    if (!currentTabId) return
+    // A tab the host does not hold cannot load on retry: close it, which the
+    // host confirms with tab:closed and every view drops the row.
+    if (unknownTab) {
+      bridge.closeTab(currentTabId)
+      return
+    }
+    clearTabLoad(currentTabId)
+    setReplayingTab(currentTabId)
+    bridge.requestJsonlReplay(currentTabId)
+  }
   const loadingUnderway = replayPct !== undefined || replayingTab === currentTabId
   const showCover = loadingUnderway && currentEntries.length === 0 && pendingRows.length === 0
   // History still streaming in behind visible content — show only a thin
@@ -532,6 +549,17 @@ export function JsonlViewer(): JSX.Element {
                 </div>
               )}
             </LoadingCue>
+          </div>
+        ) : loadFailure && currentEntries.length === 0 && pendingRows.length === 0 ? (
+          <div class={styles.empty} role="alert">
+            <i class="fas fa-triangle-exclamation" style="font-size:28px;color:var(--text-muted)" />
+            <span style="color:var(--text-muted);font-size: var(--fs-md);font-weight:500">History not loaded</span>
+            <span style="color:var(--text-disabled);font-size:12px;text-align:center;max-width:280px;line-height:1.5">
+              {loadFailure}
+            </span>
+            <button type="button" class="btn btn-secondary" onClick={retryLoad}>
+              {unknownTab ? 'Close' : 'Retry'}
+            </button>
           </div>
         ) : currentEntries.length === 0 && pendingRows.length === 0 ? (
           <div class={styles.empty}>
