@@ -47,8 +47,8 @@ export interface BridgeCommandApi {
   timeline(): { line: string; waitingOn: string; stalledMs: number; marks: unknown[] }
   tabs(): Array<{ id: string; label: string; title: string; status: string; active: boolean }>
   switchTab(id: string): Promise<BridgeState>
-  send(text: string): string
-  sendAndWait(text: string, opts?: IdleOptions): Promise<BridgeState>
+  send(text: string, tabId: string): string
+  sendAndWait(text: string, tabId: string, opts?: IdleOptions): Promise<BridgeState>
   stop(): void
   entries(n?: number): Reading<EntryPreview>
   segments(): Reading<SegmentInfo>
@@ -61,6 +61,14 @@ export interface BridgeCommandApi {
 }
 
 export function installCommandApi(bridge: KaminBridgeApi): void {
+  // A send names its tab. "Whatever is active" was the misroute: a createTab
+  // that completed after its caller gave up left the OLD chat active, and the
+  // next send landed in a different conversation.
+  const targetTab = (tabId: unknown): string => {
+    if (typeof tabId !== 'string' || !tabId) throw new Error('send needs an explicit tab id')
+    if (!tabs.value.some((t) => t.id === tabId)) throw new Error(`no tab ${tabId}`)
+    return tabId
+  }
   const requireTab = (): string => {
     const id = activeTabId.value
     if (!id) throw new Error('no active tab')
@@ -73,8 +81,8 @@ export function installCommandApi(bridge: KaminBridgeApi): void {
       'waitForIdle({stableMs=1500}) — the ONE to await after send(): not busy AND state held still',
       'waitFor(pred, ms) — pred is a function over the state snapshot',
       'waitForChange(field, ms) — resolve when a field actually moves',
-      'sendAndWait(text) — send() then waitForIdle(); use for /compact',
-      'send(text) — same path as the Send button; returns the tab it went to',
+      'sendAndWait(text, tabId) — send() then waitForIdle(); use for /compact',
+      'send(text, tabId) — same path as the Send button, to that tab only; returns it',
       'stop() — interrupt the current turn',
       'tabs() / switchTab(id) — switchTab awaits the new tab binding',
       'entries(n=10) / segments() — return {settling, items}; ignore items when settling',
@@ -112,8 +120,8 @@ export function installCommandApi(bridge: KaminBridgeApi): void {
 
     /** Returns the tab it went to, so a script can assert the target rather than
      *  assume the active tab didn't move under it. */
-    send: (text: string) => {
-      const id = requireTab()
+    send: (text: string, tabId: string) => {
+      const id = targetTab(tabId)
       sendMessageToTab(bridge, id, text)
       return id
     },
@@ -121,8 +129,11 @@ export function installCommandApi(bridge: KaminBridgeApi): void {
     /** Send, then wait for the view to settle — not merely for the turn to end.
      *  A compaction ends its turn and THEN rebuilds the store and the segment
      *  strip; stopping at the turn boundary reads the gap. */
-    sendAndWait: async (text: string, opts?: IdleOptions) => {
-      const id = requireTab()
+    sendAndWait: async (text: string, tabId: string, opts?: IdleOptions) => {
+      const id = targetTab(tabId)
+      // Idleness is observed on the shown chat; waiting on another tab than
+      // the one sent to would report the wrong conversation.
+      if (id !== activeTabId.value) throw new Error(`sendAndWait observes the shown chat; switchTab(${id}) first`)
       sendMessageToTab(bridge, id, text)
       // Let the send register before demanding stillness, or the pre-send calm
       // satisfies the quiescence window immediately.
@@ -130,7 +141,9 @@ export function installCommandApi(bridge: KaminBridgeApi): void {
       return waitForIdle(opts)
     },
 
-    stop: () => { bridge.interruptSession(requireTab()) },
+    stop: () => {
+      bridge.interruptSession(requireTab())
+    },
 
     entries: (n = 10) => {
       const s = snapshot()

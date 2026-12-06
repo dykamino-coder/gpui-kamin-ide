@@ -6,7 +6,20 @@ import type { TabManager } from './main/tab-manager'
 import { hostGeneration } from './main/host-generation'
 import type { ConnectionConfig, TabInfo } from './shared/types'
 
-type RestoredTab = Pick<TabInfo, 'id' | 'label' | 'createdAt' | 'cwd' | 'conversationId' | 'sessionTitle' | 'engine' | 'model' | 'workspacePermission' | 'permissionSelection'> & { nativeId?: string }
+type RestoredTab = Pick<
+  TabInfo,
+  | 'id'
+  | 'label'
+  | 'createdAt'
+  | 'cwd'
+  | 'conversationId'
+  | 'sessionTitle'
+  | 'engine'
+  | 'model'
+  | 'workspacePermission'
+  | 'permissionSelection'
+  | 'dormant'
+> & { nativeId?: string }
 interface Snapshot {
   parent: number
   generation: number
@@ -24,32 +37,56 @@ export class NativeRespawnState {
   private readonly generation = hostGeneration()
   private lastSaved = ''
 
-  constructor(storageDir: string, private readonly tm: TabManager,
+  constructor(
+    storageDir: string,
+    private readonly tm: TabManager,
     private readonly config: () => ConnectionConfig,
     private readonly tabToNative: Map<string, string>,
     private readonly nativeToTab: Map<string, string>,
-    private readonly nativeActive: () => KaminSession | undefined) {
+    private readonly nativeActive: () => KaminSession | undefined,
+  ) {
     this.file = path.join(storageDir, 'native-child-tabs.json')
   }
 
   private scope(): string {
     const cfg = this.config()
-    return createHash('sha256').update(JSON.stringify([cfg.serverUrl, cfg.token])).digest('hex')
+    return createHash('sha256')
+      .update(JSON.stringify([cfg.serverUrl, cfg.token]))
+      .digest('hex')
   }
 
   /** True when a previous child's journal was consumed (this is a respawn). */
   restore(sessions: readonly KaminSession[], active: KaminSession | undefined): boolean {
     if (this.generation <= 1 || !this.config().token) return false
     let saved: Snapshot
-    try { saved = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Snapshot } catch { return false }
-    if (!saved || !Array.isArray(saved.tabs) || saved.parent !== process.ppid || saved.generation >= this.generation || saved.scope !== this.scope()) return false
-    const nativeSessions = new Map(sessions.map(s => [s.id, s]))
+    try {
+      saved = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Snapshot
+    } catch {
+      return false
+    }
+    if (
+      !saved ||
+      !Array.isArray(saved.tabs) ||
+      saved.parent !== process.ppid ||
+      saved.generation >= this.generation ||
+      saved.scope !== this.scope()
+    )
+      return false
+    const nativeSessions = new Map(sessions.map((s) => [s.id, s]))
     const cfg = this.config()
     for (const tab of saved.tabs) {
       // A native disconnect/delete during the outage takes precedence.
       if (tab.nativeId && !nativeSessions.get(tab.nativeId)?.open) continue
       const config = { ...cfg, cwd: tab.cwd, engine: tab.engine, model: tab.model }
-      const opts = { background: true, workspacePermission: tab.workspacePermission, permissionSelection: tab.permissionSelection, restored: { id: tab.id, label: tab.label, createdAt: tab.createdAt } }
+      // A dormant tab stays dormant across a child respawn: it attaches only
+      // when the user acts in it, not because the child was replaced.
+      const opts = {
+        background: true,
+        dormant: tab.dormant === true,
+        workspacePermission: tab.workspacePermission,
+        permissionSelection: tab.permissionSelection,
+        restored: { id: tab.id, label: tab.label, createdAt: tab.createdAt },
+      }
       if (tab.conversationId) {
         this.tm.resumeSession({ ...config, conversationId: tab.conversationId, sessionLabel: tab.sessionTitle }, opts)
       } else {
@@ -62,8 +99,7 @@ export class NativeRespawnState {
     }
     // Prefer a native selection changed during the outage, otherwise preserve
     // the Bridge selection even when the native session service has no active.
-    const selected = active && active.id !== saved.activeNativeId
-      ? this.nativeToTab.get(active.id) : saved.activeTabId
+    const selected = active && active.id !== saved.activeNativeId ? this.nativeToTab.get(active.id) : saved.activeTabId
     if (selected && this.tm.getTab(selected)) this.tm.switchTab(selected)
     return true
   }
@@ -71,11 +107,39 @@ export class NativeRespawnState {
   save(): void {
     if (this.generation === 0) return // not the supervised native runtime
     const snapshot: Snapshot = {
-      parent: process.ppid, generation: this.generation, scope: this.scope(),
-      tabs: this.tm.listTabs().map(({ id, label, createdAt, cwd, conversationId, sessionTitle, engine, model, workspacePermission, permissionSelection }) => ({
-        id, label, createdAt, cwd, conversationId, sessionTitle, engine, workspacePermission, permissionSelection,
-        model: model ?? this.tm.getTab(id)?.config.model, nativeId: this.tabToNative.get(id),
-      })),
+      parent: process.ppid,
+      generation: this.generation,
+      scope: this.scope(),
+      tabs: this.tm
+        .listTabs()
+        .map(
+          ({
+            id,
+            label,
+            createdAt,
+            cwd,
+            conversationId,
+            sessionTitle,
+            engine,
+            model,
+            workspacePermission,
+            permissionSelection,
+            dormant,
+          }) => ({
+            id,
+            label,
+            createdAt,
+            cwd,
+            conversationId,
+            sessionTitle,
+            engine,
+            workspacePermission,
+            permissionSelection,
+            dormant,
+            model: model ?? this.tm.getTab(id)?.config.model,
+            nativeId: this.tabToNative.get(id),
+          }),
+        ),
       activeTabId: this.tm.getActiveTabId(),
       activeNativeId: this.nativeActive()?.id,
     }
@@ -86,6 +150,8 @@ export class NativeRespawnState {
       fs.writeFileSync(`${this.file}.tmp`, data, 'utf8')
       fs.renameSync(`${this.file}.tmp`, this.file)
       this.lastSaved = data
-    } catch { /* an unavailable journal must not interrupt session interaction */ }
+    } catch {
+      /* an unavailable journal must not interrupt session interaction */
+    }
   }
 }

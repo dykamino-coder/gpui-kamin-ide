@@ -1,0 +1,27 @@
+// Why a tab's history could not be loaded, keyed by tab id.
+//
+// Switching to a tab ends in one of three visible states: loading, content, or
+// this failure with a retry. Before, a host that did not know the tab answered
+// "replay complete" and a replay that never finished timed out silently; both
+// painted the empty "Session Log" placeholder, indistinguishable from a real
+// empty conversation.
+import { signal } from '@preact/signals'
+
+export const tabLoadFailures = signal<ReadonlyMap<string, string>>(new Map())
+
+export function failTabLoad(tabId: string, reason: string): void {
+  if (tabLoadFailures.value.get(tabId) === reason) return
+  const next = new Map(tabLoadFailures.value)
+  next.set(tabId, reason)
+  tabLoadFailures.value = next
+}
+
+export function clearTabLoad(tabId: string): void {
+  if (!tabLoadFailures.value.has(tabId)) return
+  const next = new Map(tabLoadFailures.value)
+  next.delete(tabId)
+  tabLoadFailures.value = next
+}
+
+export const UNKNOWN_TAB_REASON = 'KaminIDE no longer holds this chat, so its history cannot be loaded.'
+export const STALLED_REASON = 'The history of this chat did not load.'

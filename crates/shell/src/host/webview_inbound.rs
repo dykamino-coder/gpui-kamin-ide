@@ -136,7 +136,10 @@ pub(crate) fn submit(body: String) -> &'static str {
             if sequence < entry.sequence {
                 return "ok";
             }
-            if sequence != entry.sequence + 1 || entry.result != "ok" {
+            // A predecessor that expired is final: its request already went out on
+            // the ordered link (or died with it), so admitting the successor cannot
+            // overtake it. Only "ok"/"expired" let the FIFO continue.
+            if sequence != entry.sequence + 1 || !matches!(entry.result, "ok" | "expired") {
                 return "rejected";
             }
         } else if entry.notice {

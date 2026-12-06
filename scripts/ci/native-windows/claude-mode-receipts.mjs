@@ -17,7 +17,7 @@ export async function checkClaudeModeReceipts(driver, state, tab, returned = fal
       assert.ok(row.sameTab && row.engine === "claude" && row.connected && row.ready);
     }, true);
     await step(marker + "-submit", async () => {
-      const { value } = await web(`return window.bridgeCmd.send(${JSON.stringify("/fake-note " + marker)})`);
+      const { value } = await web(`return window.bridgeCmd.send(${JSON.stringify("/fake-note " + marker)}, window.bridgeCmd.state().activeTabId)`);
       assert.equal(value, tab);
     });
     await step(marker + "-receipt", async () => {

@@ -2,6 +2,7 @@ import { ipcMain, type BrowserWindow, type IpcMainEvent, type IpcMainInvokeEvent
 import fs from 'fs'
 import path from 'path'
 import type { TabManager } from '../tab-manager'
+import { requestedTabId } from '../tab-id'
 import type { ConfigStore } from '../config/store'
 import { ConnectionManager } from '../ws/connection-manager'
 import { updateUiToolsActiveTab } from '../mcp/tools/ui-tools'
@@ -54,7 +55,11 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
       serverUrl: config.serverUrl,
       token: config.token,
     })
-    const tabId = tm()?.createTab(config) ?? null
+    // The caller mints the id, so it can target this tab even when the reply
+    // is lost or arrives after its own timeout (never "whatever is active").
+    const { tabId: requested, ...tabConfig } = config
+    const id = requestedTabId(requested)
+    const tabId = tm()?.createTab(tabConfig, id ? { id } : {}) ?? null
     if (tabId) updateUiToolsActiveTab(tabId)
     return tabId
   })
@@ -165,9 +170,12 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     tm()?.sendInput(tabId, data)
   })
 
-  ipcMain.on('pty-submit-text', (_event: IpcMainEvent, tabId: string, text: string, submissionId?: string, original?: unknown) => {
-    tm()?.submitText(tabId, text, submissionId, original)
-  })
+  ipcMain.on(
+    'pty-submit-text',
+    (_event: IpcMainEvent, tabId: string, text: string, submissionId?: string, original?: unknown) => {
+      tm()?.submitText(tabId, text, submissionId, original)
+    },
+  )
 
   ipcMain.on(
     'submission-action',
@@ -213,10 +221,14 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     return manager && manager.getActiveTabId() === tabId ? manager.getConnection(tabId) : undefined
   }
 
-  ipcMain.on('change-permission-mode', (_event: IpcMainEvent, tabId: string, mode: string, sessionId?: string, workspaceOnly?: boolean) => {
-    const conn = activeMenuConnection(tabId)
-    if (conn && (sessionId === undefined || sessionId === conn.getSessionId())) conn.selectPermissionMode(mode, workspaceOnly)
-  })
+  ipcMain.on(
+    'change-permission-mode',
+    (_event: IpcMainEvent, tabId: string, mode: string, sessionId?: string, workspaceOnly?: boolean) => {
+      const conn = activeMenuConnection(tabId)
+      if (conn && (sessionId === undefined || sessionId === conn.getSessionId()))
+        conn.selectPermissionMode(mode, workspaceOnly)
+    },
+  )
 
   ipcMain.on(
     'claude:change-permission-mode',
@@ -234,10 +246,13 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     if (conn) conn.changeEffort(effort)
   })
 
-  ipcMain.on('change-model', (_event: IpcMainEvent, tabId: string, model: string, engine?: unknown, shownTurn?: unknown) => {
-    const conn = tm()?.getConnection(tabId)
-    if (conn) conn.changeModel(model, isAgentEngine(engine) ? engine : undefined, shownTurn)
-  })
+  ipcMain.on(
+    'change-model',
+    (_event: IpcMainEvent, tabId: string, model: string, engine?: unknown, shownTurn?: unknown) => {
+      const conn = tm()?.getConnection(tabId)
+      if (conn) conn.changeModel(model, isAgentEngine(engine) ? engine : undefined, shownTurn)
+    },
+  )
 
   // The model list of an engine without its own selector request (reply: engine:models).
   ipcMain.on('engine:models', (_event: IpcMainEvent, tabId: string, engine: unknown, preferences?: unknown) => {
@@ -295,11 +310,17 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
       const saved = ctx.configStore
         .getSavedSessions()
         .find((session) => session.conversationId === config.conversationId)
+      // Same contract as tab:create: the caller names the tab it will target.
+      const { tabId: requested, ...resumeConfig } = config
+      const id = requestedTabId(requested)
       return (
-        tm()?.resumeSession({
-          ...config,
-          sessionLabel: config.sessionLabel ?? saved?.label,
-        }) ?? null
+        tm()?.resumeSession(
+          {
+            ...resumeConfig,
+            sessionLabel: config.sessionLabel ?? saved?.label,
+          },
+          id ? { id } : {},
+        ) ?? null
       )
     },
   )

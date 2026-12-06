@@ -44,7 +44,7 @@ async function turnWaitFailure(page, code) {
 export async function turn(page, prompt) {
   const marker = prompt.match(/acceptance-[a-f0-9-]+/)?.[0]
   check(marker, 'TURN_MARKER')
-  const tab = await page.evaluate(prompt => window.bridgeCmd.send(prompt), prompt)
+  const tab = await page.evaluate(prompt => window.bridgeCmd.send(prompt, window.bridgeCmd.state().activeTabId), prompt)
   // An old prompt-ready frame can briefly precede the submitted turn. Require
   // its own user entry before measuring quiescence, rather than pre-send calm.
   await page.waitForFunction(({ tab, marker }) => {
