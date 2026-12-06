@@ -636,7 +636,16 @@ export function commitSwitch(plan: SwitchPlan): ConversationManifest {
   const log = UnifiedLog.of(unifiedLogPath(plan.ref))
   const segment = { ...plan.segment, startedAt: new Date().toISOString(), logStart: log.size() }
   try {
-    log.appendSwitchMarker({ engine: segment.engine, model: segment.model, label: plan.label }, plan.ref.id)
+    log.appendSwitchMarker(
+      {
+        engine: segment.engine,
+        model: segment.model,
+        label: plan.label,
+        fromEngine: plan.from.engine,
+        fromModel: plan.from.model,
+      },
+      plan.ref.id,
+    )
     if (segment.historyBoundary)
       log.append([
         {

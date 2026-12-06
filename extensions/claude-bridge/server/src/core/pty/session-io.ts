@@ -29,6 +29,7 @@ import type { PrepareSubmission } from './cli-submissions'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import { withContextBlock, withLeadingContextBlock } from '../engine/handoff'
 import { peekEffortNote } from './effort-note'
+import { peekInstructionNote } from './instruction-note'
 import { applyTypedEffort } from './typed-effort'
 import { deferSessionPublication } from './session-publication'
 import { localCommandResponse } from './local-command-responses'
@@ -366,8 +367,10 @@ export function submitTextToSession(session: PtySession, text: string, submissio
     const ref = session.conversation
     const handoff = ref && !command ? peekTurnContext(ref) : null
     const note = peekEffortNote(session, deliveryText)
-    const effortNote = note?.text ?? null
-    const context = handoff && effortNote ? withContextBlock(handoff, effortNote) : (handoff ?? effortNote)
+    const instrNote = !command ? peekInstructionNote(session, deliveryText) : null
+    const extraNotes = [note?.text, instrNote?.text].filter((x): x is string => Boolean(x))
+    const mergedNotes = extraNotes.length ? extraNotes.reduce((a, b) => withContextBlock(a, b)) : null
+    const context = handoff && mergedNotes ? withContextBlock(handoff, mergedNotes) : (handoff ?? mergedNotes)
     // An expanded command keeps one hidden region before the user's text, so
     // the chat strips it as one block (webview shared/bridge-context.ts).
     const input = invocation
@@ -382,6 +385,7 @@ export function submitTextToSession(session: PtySession, text: string, submissio
       accepted: () => {
         if (ref && handoff) acknowledgeTurnContext(ref, handoff)
         note?.accepted()
+        instrNote?.accepted()
       },
     }
   }

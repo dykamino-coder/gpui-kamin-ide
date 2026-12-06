@@ -23,7 +23,8 @@ import path from 'node:path'
 import { createHmac, randomBytes } from 'node:crypto'
 import type { AgentEngineId } from '../../shared/agent-events'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
-import { engineDescriptor, engineDisplayName } from './engines'
+import { lineEngine } from '../../shared/engine-accounting'
+import { engineDescriptor, engineDisplayName, isAgentEngineId } from './engines'
 
 /** Tool input/result previews, as long as the Bridge Console shows them. */
 export const HANDOFF_TOOL_PREVIEW_CHARS = 400
@@ -34,8 +35,10 @@ export const HANDOFF_BUDGET_BYTES = 64_000
 const RECENT_SHARE = 0.8
 
 export interface HandoffTurn {
-  role: 'user' | 'assistant'
+  role: 'user' | 'assistant' | 'system'
   text: string
+  /** Metadata attribution for assistant turns (e.g. "Claude (claude-opus-4-6)"). */
+  author?: string
 }
 
 /** Hidden context Bridge adds to a user turn. The chat does not show it, and
@@ -151,42 +154,89 @@ function resultText(content: string | ContentBlock[]): string {
     .join('\n')
 }
 
+type TurnPiece = { role: HandoffTurn['role']; text: string; author?: string }
+
+function formatAuthor(engine: unknown, model: unknown): string {
+  const name =
+    typeof engine === 'string' && isAgentEngineId(engine) ? engineDisplayName(engine) : String(engine || 'Unknown')
+  const clean = typeof model === 'string' && model.trim() && model.trim() !== '<synthetic>' ? model.trim() : null
+  return clean ? `${name} (${clean})` : name
+}
+
+function formatSwitchLine(e: JsonlEntry): string {
+  const raw = e as JsonlEntry & {
+    engine?: unknown
+    model?: unknown
+    fromEngine?: unknown
+    fromModel?: unknown
+    content?: unknown
+  }
+  const from =
+    typeof raw.fromEngine === 'string' && isAgentEngineId(raw.fromEngine)
+      ? formatAuthor(raw.fromEngine, raw.fromModel)
+      : null
+  const to =
+    typeof raw.engine === 'string' && raw.engine
+      ? formatAuthor(raw.engine, raw.model)
+      : typeof raw.content === 'string'
+        ? raw.content.replace(/^→\s*/, '').trim() || 'Unknown'
+        : 'Unknown'
+  const when = typeof e.timestamp === 'string' && e.timestamp ? ` at ${e.timestamp}` : ''
+  const transition = from ? `from ${from} to ${to}` : `to ${to}`
+  return `[Bridge system note: Model switched ${transition}${when}. Earlier assistant messages were written by the previously active engine/model — do not attribute them to yourself.]`
+}
+
 /** The turn pieces one transcript entry contributes, in order. Side chains
  *  (sub-agents), CLI meta lines, thinking and Bridge's own hidden context
- *  blocks are left out; tool calls and results are previews. */
-function entryPieces(e: JsonlEntry, toolNames: Map<string, string>): Array<[HandoffTurn['role'], string]> {
+ *  blocks are left out; engine switches become system notices; tool calls and
+ *  results are previews. */
+function entryPieces(e: JsonlEntry, toolNames: Map<string, string>): TurnPiece[] {
+  if (e.type === 'system' && (e as { subtype?: unknown }).subtype === 'engine_switch') {
+    return [{ role: 'system', text: formatSwitchLine(e) }]
+  }
   if (e.isSidechain || e.isMeta || (e.type !== 'user' && e.type !== 'assistant')) return []
   const content = e.message?.content
   if (content === undefined) return []
   // An answer can repeat its prompt with the hidden block: never carry it on.
   const own = (text: string) => flat(withoutContextBlocks(text))
-  if (typeof content === 'string') return [[e.type, own(content)]]
-  const out: Array<[HandoffTurn['role'], string]> = []
+  const author = e.type === 'assistant' ? formatAuthor(lineEngine(e), e.message?.model) : undefined
+  if (typeof content === 'string') return [{ role: e.type, text: own(content), ...(author ? { author } : {}) }]
+  const out: TurnPiece[] = []
   for (const block of content) {
-    if (block.type === 'text') out.push([e.type, own(block.text)])
+    if (block.type === 'text') out.push({ role: e.type, text: own(block.text), ...(author ? { author } : {}) })
     else if (block.type === 'tool_use') {
       if (block.id) toolNames.set(block.id, block.name)
-      out.push(['assistant', `[tool ${block.name}] ${preview(JSON.stringify(block.input ?? {}))}`])
+      const toolAuthor = author ?? formatAuthor(lineEngine(e), e.message?.model)
+      out.push({
+        role: 'assistant',
+        text: `[tool ${block.name}] ${preview(JSON.stringify(block.input ?? {}))}`,
+        author: toolAuthor,
+      })
     } else if (block.type === 'tool_result') {
       const name = toolNames.get(block.tool_use_id) ?? 'tool'
-      out.push(['assistant', `[${name} result] ${preview(resultText(block.content))}`])
+      const toolAuthor = author ?? formatAuthor(lineEngine(e), e.message?.model)
+      out.push({
+        role: 'assistant',
+        text: `[${name} result] ${preview(resultText(block.content))}`,
+        author: toolAuthor,
+      })
     }
   }
   return out
 }
 
-/** User/assistant turns of a Bridge transcript, tool calls with short results.
- *  Consecutive pieces of one role form one turn. */
+/** User/assistant/switch turns of a Bridge transcript, tool calls with short results.
+ *  Consecutive pieces of one role (and same author) form one turn. */
 export function transcriptTurns(entries: readonly JsonlEntry[]): HandoffTurn[] {
   const turns: HandoffTurn[] = []
   const toolNames = new Map<string, string>()
   for (const e of entries) {
-    for (const [role, text] of entryPieces(e, toolNames)) {
+    for (const { role, text, author } of entryPieces(e, toolNames)) {
       const t = text.trim()
       if (!t) continue
       const last = turns[turns.length - 1]
-      if (last && last.role === role) last.text += `\n${t}`
-      else turns.push({ role, text: t })
+      if (last && role !== 'system' && last.role === role && last.author === author) last.text += `\n${t}`
+      else turns.push({ role, text: t, ...(author ? { author } : {}) })
     }
   }
   return turns
@@ -203,14 +253,20 @@ function tailBytes(text: string, limit: number): string {
   return buf.subarray(start).toString('utf8')
 }
 
-const label = (role: HandoffTurn['role']) => (role === 'user' ? 'User' : 'Assistant')
+const label = (role: HandoffTurn['role'], author?: string) =>
+  role === 'user' ? 'User' : role === 'system' ? '' : author ? `Assistant [${author}]` : 'Assistant'
+
+function renderTurn(t: HandoffTurn): string {
+  const prefix = label(t.role, t.author)
+  return prefix ? `${prefix}: ${t.text}` : t.text
+}
 
 function renderTurns(turns: readonly HandoffTurn[]): string {
-  return turns.map((t) => `${label(t.role)}: ${t.text}`).join('\n\n')
+  return turns.map(renderTurn).join('\n\n')
 }
 
 /** Rendered size of one turn plus its separator, as the budget counts it. */
-const turnBytes = (t: HandoffTurn) => bytes(`${label(t.role)}: ${t.text}`) + 2
+const turnBytes = (t: HandoffTurn) => bytes(renderTurn(t)) + 2
 
 /** Whole-block budget in bytes (frame, history and note). */
 function blockBudget(options: { budgetBytes?: number }): number {
@@ -400,11 +456,11 @@ export class TurnDigest {
   add(e: JsonlEntry, line = 0): void {
     const pieces = entryPieces(e, this.toolNames)
     while (this.toolNames.size > TOOL_NAMES_CAP) this.toolNames.delete(this.toolNames.keys().next().value!)
-    for (const [role, text] of pieces) {
+    for (const { role, text, author } of pieces) {
       const t = text.trim()
       if (!t) continue
       const last = this.kept[this.kept.length - 1]
-      if (last && last.size === null && last.role === role) {
+      if (last && last.size === null && role !== 'system' && last.role === role && last.author === author) {
         last.text += `\n${t}`
         last.running += bytes(t) + 1
         continue
@@ -416,12 +472,13 @@ export class TurnDigest {
       this.kept.push({
         role,
         text: t,
+        ...(author ? { author } : {}),
         index: this.total++,
         line,
         uuid,
         ts,
         size: null,
-        running: turnBytes({ role, text: t }),
+        running: turnBytes({ role, text: t, ...(author ? { author } : {}) }),
       })
       if (role === 'user') this.users++
       this.trim()
@@ -493,9 +550,10 @@ export function fromDigest(d: TurnDigest, source: HandoffSource, total: number):
       ? [
           `<${CONTEXT_TAG}>`,
           `Bridge note, not written by the user: the earlier part of this conversation, held with`,
-          `${names.join(' and ')}, too long to be given in full. Treat it as your own earlier turns: keep its`,
-          'facts, decisions and open tasks. Tool results are abbreviated; re-read files or re-run commands when',
-          'you need their current content. The newest turns follow it in full.',
+          `${names.join(' and ')}, too long to be given in full. Earlier assistant messages were written by the`,
+          'previously active engine/model — keep their facts, decisions and open tasks, but do not attribute them',
+          'to yourself. Tool results are abbreviated; re-read files or re-run commands when you need their current',
+          'content. The newest turns follow it in full.',
           '<conversation-history>',
         ]
       : source.delta
@@ -503,18 +561,18 @@ export function fromDigest(d: TurnDigest, source: HandoffSource, total: number):
             `<${CONTEXT_TAG}>`,
             `Bridge note, not written by the user: while you were away, the user continued this conversation with`,
             `${names.join(' and ')}. Engine previously selected: ${latest}. Below is everything since your last`,
-            'turn; treat it as your own earlier turns: keep its facts, decisions and open tasks. Tool results are',
-            'abbreviated; re-read files or re-run commands when you need their current content. Then answer the',
-            "user's message above.",
+            'turn; earlier assistant messages were written by the previously active engine/model — keep their facts,',
+            'decisions and open tasks, but do not attribute them to yourself. Tool results are abbreviated; re-read',
+            "files or re-run commands when you need their current content. Then answer the user's message above.",
             '<conversation-history>',
           ]
         : [
             `<${CONTEXT_TAG}>`,
             `Bridge note, not written by the user: you are joining a conversation the user is having with`,
-            `${names.join(' and ')}. Engine previously selected: ${latest}. Treat the history below as your own earlier`,
-            'turns: keep its facts, decisions and open tasks, and do not greet the user as if the conversation',
-            'were new. Tool results are abbreviated; re-read files or re-run commands when you need their current',
-            "content. Then answer the user's message above.",
+            `${names.join(' and ')}. Engine previously selected: ${latest}. Earlier assistant messages were written`,
+            'by the previously active engine/model — keep their facts, decisions and open tasks, do not attribute',
+            'them to yourself, and do not greet the user as if the conversation were new. Tool results are',
+            "abbreviated; re-read files or re-run commands when you need their current content. Then answer the user's message above.",
             '<conversation-history>',
           ]
   ).join('\n')

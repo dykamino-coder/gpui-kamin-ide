@@ -64,6 +64,7 @@ import { clearSessionInputState, notifySessionAttachmentChanged } from './sessio
 import { clearSession as clearHookSession, cancelSessionLocalExecs } from '../hooks'
 import { resendSessionUsage } from './session-statusline'
 import { forgetEffortChange } from './effort-note'
+import { forgetInstructionsUpdate } from './instruction-note'
 import { SESSIONS_BASE, sanitizeDirName } from './session-settings'
 import { archiveTranscriptForSession, dropArchivedTranscript, readArchiveMeta } from './transcript-archive'
 import { forgetModelSelection, rememberModelSelection } from './model-selection'
@@ -925,8 +926,9 @@ async function restartResumed(
   // Mark as restarting so onExit handler doesn't send session:exit
   retiredSubmissions.set(session, sessionCliControl(session)?.retire() ?? { moved: [], returned: [] })
   session.isRestarting = true
-  // The respawned CLI's system prompt names the current effort.
+  // The respawned CLI's system prompt names the current effort and instructions.
   forgetEffortChange(session)
+  forgetInstructionsUpdate(session)
   session.outputDebounce?.dispose()
   closeTerminalQueue(session)
   sessionCliControl(session)?.close()

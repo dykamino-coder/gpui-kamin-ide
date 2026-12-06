@@ -35,6 +35,7 @@ import { buildSessionEnv as buildEnv, modelForResume } from './session-env'
 import { watchSessionStatusLine } from './session-statusline'
 import { buildSessionClaudeArgs } from './session-plugin-args'
 import { writeSessionSettings, writeSessionClaudeMd, applySyncData, refreshSessionSkills } from './session-settings'
+import { noteSyncedInstructionsUpdated, recordInitialSyncedInstructions } from './instruction-note'
 import { queueConfigurationNotice, flushHookNotices } from '../hooks/hook-notices'
 import { modelForResumeWithSelection } from './model-selection'
 import { effortForResume } from './effort-selection'
@@ -92,6 +93,10 @@ export const claudeDriver: EngineDriver = {
         refreshSessionSkills(session.settingsDir, session.bearerHash, session.cwd, (source, error) =>
           queueConfigurationNotice(session, source, error),
         )
+        applySyncData(session.settingsDir, session.bearerHash, session.cwd, (source, error) =>
+          queueConfigurationNotice(session, source, error),
+        )
+        noteSyncedInstructionsUpdated(session)
         flushHookNotices(session)
       }
     },
@@ -411,6 +416,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     model: config.model || DEFAULT_SESSION_MODEL,
     streamingProxy,
   }
+  recordInitialSyncedInstructions(session)
 
   const inputScreen = new TerminalInputScreen(claudeInputGrammar)
   const control = new SessionCliControl(session, cliMod, () => publishClaudePermissions(session), { inputScreen })

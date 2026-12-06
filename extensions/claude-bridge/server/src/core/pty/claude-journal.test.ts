@@ -190,6 +190,15 @@ describe('Claude transcript of the other engines turns', () => {
         blocks: [{ result: 'call_1', content: [{ type: 'text', text: 'notes body, in full' }] }],
       },
       { uuid: recordUuid('a1'), type: 'assistant', blocks: [{ text: 'The notes say FALCON.' }] },
+      {
+        uuid: recordUuid('s1'),
+        type: 'user',
+        blocks: [
+          {
+            text: '[Bridge system note: Model switched from ChatGPT to Gemini. Earlier assistant messages were written by the previously active engine/model — do not attribute them to yourself.]',
+          },
+        ],
+      },
       // A tool Claude does not have: told as text, call and result.
       { uuid: recordUuid('g1'), type: 'assistant', blocks: [{ text: '[tool view_file] {"AbsolutePath":"/w/a.txt"}' }] },
       { uuid: recordUuid('g2'), type: 'assistant', blocks: [{ text: '[view_file result] alpha' }] },
@@ -301,7 +310,7 @@ describe('Claude transcript of the other engines turns', () => {
       .map((l) => JSON.parse(l) as JsonlEntry)
     const uuids = lines.map((l) => l.uuid)
     expect(new Set(uuids).size).toBe(uuids.length)
-    expect(lines).toHaveLength(fixtureLines().length + 7)
+    expect(lines).toHaveLength(fixtureLines().length + 8)
     // One chain from the newest record back to the first, each parent before it.
     lines.forEach((l, i) => expect(l.parentUuid).toBe(i === 0 ? null : lines[i - 1]!.uuid))
   })
@@ -546,6 +555,8 @@ describe('Claude transcript of the other engines turns', () => {
 
   it('the background never writes a transcript while its CLI runs or is still stopping', async () => {
     const { engineDriver } = await import('./engine-drivers')
+    const { codexContinuation } = await import('./codex-continuation')
+    vi.spyOn(codexContinuation, 'sync').mockResolvedValue({ kind: 'fallback', reason: 'no_native_sync' })
     vi.spyOn(engineDriver('codex'), 'nativeCapacity').mockResolvedValue({
       windowTokens: null,
       requestInputLimitTokens: null,

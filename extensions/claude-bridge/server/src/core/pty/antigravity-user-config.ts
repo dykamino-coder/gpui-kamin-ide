@@ -9,6 +9,7 @@ import { engineDescriptor } from '../engine/engines'
 import { replaceSkillsOverlay } from './skills-snapshot'
 import { userConfigSnapshot } from './user-config-snapshot'
 import { sessionInstructions } from './session-instructions'
+import { noteSyncedInstructionsUpdated } from './instruction-note'
 import { sessionToolCatalog } from './mcp-session-catalog'
 import {
   prepareAntigravityHooks,
@@ -546,7 +547,10 @@ function applyGeneration(
     }
     published = true
     // Publication creates reload debt before hooks or reclamation can fail.
-    if (session.state === 'running') nativeReloadPending.add(session)
+    if (session.state === 'running') {
+      nativeReloadPending.add(session)
+      noteSyncedInstructionsUpdated(session)
+    }
     // Only reclaim a generation created directly inside this session's directory.
     if (
       previousGeneration &&

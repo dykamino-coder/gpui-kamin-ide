@@ -924,7 +924,11 @@ export class CodexSessionBinding {
 
   /** The session context the thread has not seen yet, recorded once codex took it. */
   private turnContext(): TurnContext | null {
-    const instructions = this.hooks?.instructions
+    // Recompute live from launchConfig + synced files so mid-conversation Base
+    // Prompt or CLAUDE.md/AGENTS.md edits reach the model on the very next turn.
+    const instructions = this.session.launchConfig
+      ? sessionInstructions(this.session.launchConfig, 'codex')
+      : this.hooks?.instructions
     const threadId = this.agent.conversationId()
     if (instructions === undefined || !threadId) return null
     const { settingsDir } = this.session

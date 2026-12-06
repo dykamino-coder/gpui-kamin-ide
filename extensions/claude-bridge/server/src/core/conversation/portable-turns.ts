@@ -16,10 +16,10 @@ import { createHash } from 'node:crypto'
 import type { AgentEngineId } from '../../shared/agent-events'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
 import { lineEngine } from '../../shared/engine-accounting'
-import { gatewayToolFor } from '../engine/engines'
+import { engineDisplayName, gatewayToolFor, isAgentEngineId } from '../engine/engines'
 import { withoutContextBlocks } from '../engine/handoff'
 import { isTurnEntry } from './continuation'
-import type { LogItem } from './unified-log'
+import { ENGINE_SWITCH_SUBTYPE, type LogItem } from './unified-log'
 
 export interface PortableTurn {
   /** The log entry the turn comes from (its timestamp); none for the digest
@@ -31,6 +31,8 @@ export interface PortableTurn {
    *  records' ids from it, so a repeated write finds what it wrote before. */
   key: string
   role: 'user' | 'assistant'
+  /** True for synthetic Bridge transition/boundary notes (not real user prompts). */
+  meta?: boolean
   /** Text, or blocks: text, image, tool_use (target-named), tool_result. */
   content: string | ContentBlock[]
 }
@@ -51,6 +53,38 @@ export function contentText(content: string | ContentBlock[]): string {
     .join('\n')
 }
 
+function formatIdentity(engine: unknown, model: unknown): string {
+  const name =
+    typeof engine === 'string' && isAgentEngineId(engine) ? engineDisplayName(engine) : String(engine || 'Unknown')
+  const clean = typeof model === 'string' && model.trim() && model.trim() !== '<synthetic>' ? model.trim() : null
+  return clean ? `${name} (${clean})` : name
+}
+
+function formatSwitchTransition(entry: JsonlEntry, prev: { engine: string; model: string | null } | null): string {
+  const raw = entry as JsonlEntry & {
+    engine?: unknown
+    model?: unknown
+    fromEngine?: unknown
+    fromModel?: unknown
+    content?: unknown
+  }
+  const from =
+    typeof raw.fromEngine === 'string' && isAgentEngineId(raw.fromEngine)
+      ? formatIdentity(raw.fromEngine, raw.fromModel)
+      : prev
+        ? formatIdentity(prev.engine, prev.model)
+        : null
+  const to =
+    typeof raw.engine === 'string' && raw.engine
+      ? formatIdentity(raw.engine, raw.model)
+      : typeof raw.content === 'string'
+        ? raw.content.replace(/^→\s*/, '').trim() || 'Unknown'
+        : 'Unknown'
+  const when = typeof entry.timestamp === 'string' && entry.timestamp ? ` at ${entry.timestamp}` : ''
+  const transition = from ? `from ${from} to ${to}` : `to ${to}`
+  return `[Bridge system note: Model switched ${transition}${when}. Earlier assistant messages were written by the previously active engine/model — do not attribute them to yourself.]`
+}
+
 /** The items' turns for `target`. */
 export function portableTurns(
   items: readonly LogItem[],
@@ -68,10 +102,25 @@ export function portableTurns(
   if (options.earlier) {
     const first = items.find((i) => isTurnEntry(i.entry))?.entry ?? null
     const digest = createHash('sha256').update(options.earlier).digest('hex')
-    out.push({ entry: first, key: `earlier:${digest}`, role: 'user', content: options.earlier })
+    out.push({ entry: first, key: `earlier:${digest}`, role: 'user', meta: true, content: options.earlier })
   }
+  let tracked: { engine: string; model: string | null } | null = null
   for (const { entry } of items) {
+    if (entry.type === 'system' && (entry as { subtype?: unknown }).subtype === ENGINE_SWITCH_SUBTYPE) {
+      out.push({ entry, key: entry.uuid, role: 'user', meta: true, content: formatSwitchTransition(entry, tracked) })
+      const raw = entry as { engine?: unknown; model?: unknown }
+      if (typeof raw.engine === 'string' && isAgentEngineId(raw.engine)) {
+        tracked = { engine: raw.engine, model: typeof raw.model === 'string' ? raw.model : null }
+      }
+      continue
+    }
     if (!isTurnEntry(entry) || (entry.isMeta && !entry.isCompactSummary)) continue
+    if (entry.type === 'assistant') {
+      const eng = lineEngine(entry)
+      const mod = typeof entry.message?.model === 'string' ? entry.message.model : null
+      if (isAgentEngineId(eng))
+        tracked = { engine: eng, model: mod ?? (tracked?.engine === eng ? tracked.model : null) }
+    }
     const content = entry.message?.content
     if (content === undefined) continue
     let k = 0

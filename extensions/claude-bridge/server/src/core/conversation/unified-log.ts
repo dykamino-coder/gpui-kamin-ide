@@ -415,7 +415,13 @@ export class UnifiedLog {
 
   /** "→ GPT-6.1-Sol": where the conversation moved to another engine. */
   appendSwitchMarker(
-    to: { engine: AgentEngineId; model: string | null; label: string },
+    to: {
+      engine: AgentEngineId
+      model: string | null
+      label: string
+      fromEngine?: AgentEngineId
+      fromModel?: string | null
+    },
     sessionId: string,
   ): JsonlEntry {
     const marker = {
@@ -425,6 +431,7 @@ export class UnifiedLog {
       parentUuid: this.last,
       timestamp: new Date().toISOString(),
       sessionId,
+      ...(to.fromEngine ? { fromEngine: to.fromEngine, fromModel: to.fromModel ?? null } : {}),
       engine: to.engine,
       model: to.model,
       level: 'info',
