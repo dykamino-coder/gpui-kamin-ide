@@ -264,6 +264,7 @@ export function PluginHookApprovalModal(): JSX.Element | null {
                           {hint}{matcher ? `${hint ? ', ' : ''}for ${matcher}` : ''}
                         </span>
                       )}
+                      {timeout && <span style="font-size:var(--fs-xs);color:var(--text-muted)">· up to {timeout}s</span>}
                       {danger && (
                         <span style="font-size:var(--fs-xxs);padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-red-soft);color:var(--accent-red);font-weight:600">
                           Dangerous command
@@ -279,7 +280,7 @@ export function PluginHookApprovalModal(): JSX.Element | null {
                       title={summary}
                       style="margin-top:2px;font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"
                     >
-                      {summary}{timeout ? <span style="color:var(--text-muted)">{`  · ${timeout}s timeout`}</span> : null}
+                      {summary}
                     </div>
                   </label>
                   <button
