@@ -550,10 +550,16 @@ describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
   })
   it('keeps the working source when the target cannot accept native history', async () => {
     const { source } = await start(from, true)
+    ws.send.mockClear()
     h.fail = 'unsupported'
     await expect(core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')).rejects.toThrow(
       'could not accept the conversation',
     )
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const leaked = ws.send.mock.calls
+      .map(([raw]: [string]) => JSON.parse(raw))
+      .filter((frame: { type?: string }) => frame.type === 'session:closed' || frame.type === 'session:exit')
+    expect(leaked).toEqual([])
     expect(h.events).not.toContain('interrupt')
     expect(core.getSession(source.id)).toBe(source)
     expect(h.busy).toBe(true)
