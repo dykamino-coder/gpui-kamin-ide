@@ -11,6 +11,7 @@ import {
   NON_RENDERING_ENTRY_TYPES,
   isVisibleAttachment,
 } from '../components/jsonl-viewer/utils'
+import { systemEntryDraws } from '../components/jsonl-viewer/entry-draws'
 import type { JsonlEntryData, ContentBlock } from '../types/jsonl'
 
 // Compact-segment tab state. Lifted out of JsonlViewer so the
@@ -64,9 +65,10 @@ function isVisibleEntry(e: JsonlEntryData): boolean {
   if (e.type === 'system') {
     const sub = (e as any).subtype
     // Compact_boundary renders as a divider — count it. api_error retries
-    // and bare system entries without messages don't render.
+    // stay out of the bubble count; other system entries store text in `content`
+    // (not `message`), so share SystemEntry's own visibility predicate.
     if (sub === 'api_error') return false
-    if (!(e as any).message && sub !== 'compact_boundary') return false
+    return systemEntryDraws(e)
   }
   return true
 }

@@ -2,18 +2,18 @@
 // Codex app-server protocol — the subset Bridge speaks.
 //
 // Hand-copied from `codex app-server generate-ts --experimental` of
-// codex-cli 0.173.0 (the version the Bridge image pins). Only the shapes Bridge
+// codex-cli 0.174.0 (the version the Bridge image pins). Only the shapes Bridge
 // reads or sends are mirrored; unknown fields are tolerated everywhere because
 // the API is experimental and grows between releases. When the pinned version
 // changes, regenerate the types and re-check these definitions and the
 // recorded fixtures under ./fixtures.
-// 0.170.0 → 0.173.0 preserves the request/response fields Bridge uses.
+// 0.170.0 → 0.174.0 preserves the request/response fields Bridge uses.
 // `currentTime/read` was removed (Bridge already rejected it). New thread search,
 // realtime and provider methods are unused; MCP environment identifiers and
 // account update reasons are ignored by the existing tolerant readers.
 // ============================================================================
 
-export const CODEX_PROTOCOL_VERSION = '0.173.0'
+export const CODEX_PROTOCOL_VERSION = '0.174.0'
 
 export type RequestId = string | number
 
@@ -158,7 +158,12 @@ export type DynamicToolCallStatus = 'inProgress' | 'completed' | 'failed'
 
 /** Items Bridge renders; any other `type` is surfaced as unsupported. */
 export type ThreadItem =
-  | { type: 'userMessage'; id: string; clientId: string | null; content: Array<{ type: string; text?: string }> }
+  | {
+      type: 'userMessage'
+      id: string
+      clientId: string | null
+      content: Array<{ type: string; text?: string; url?: string; path?: string; name?: string }>
+    }
   | { type: 'agentMessage'; id: string; text: string; phase: string | null }
   | { type: 'reasoning'; id: string; summary: string[]; content: string[] }
   | {

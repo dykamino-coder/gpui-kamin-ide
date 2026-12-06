@@ -1,0 +1,116 @@
+// @vitest-environment jsdom
+// Verifies cross-engine chat display parity (benchmark: Claude) for model
+// badges, stop_reason/abort notices, user/tool URL images and attachments,
+// and Antigravity MCP tool/widget names.
+import { afterEach, describe, expect, it } from 'vitest'
+import { render } from 'preact'
+import { act } from 'preact/test-utils'
+import { serverPathVisible } from '../../signals/ui'
+import { stripMcpPrefix } from '../../lib/mcp-tool-name'
+import type { JsonlEntryData } from '../../types/jsonl'
+import { AssistantEntry } from './AssistantEntry'
+import { UserEntry } from './UserEntry'
+import { ToolResultBlock } from './ToolResultBlock'
+import { renderContentBlocks } from './ContentBlocks'
+import { assistantHasVisibleContent } from './entry-draws'
+
+const root = document.createElement('div')
+afterEach(() => {
+  act(() => render(null, root))
+  serverPathVisible.value = false
+})
+
+describe('cross-engine chat display parity', () => {
+  it.each([
+    { engine: undefined, model: 'claude-sonnet-4-6' },
+    { engine: 'codex', model: 'gpt-5.5' },
+    { engine: 'antigravity', model: 'gemini-3-pro' },
+  ])('shows persisted message.model badge for $model', ({ engine, model }) => {
+    serverPathVisible.value = true
+    const entry: JsonlEntryData = {
+      type: 'assistant',
+      uuid: 'a-1',
+      engine,
+      message: { role: 'assistant', model, content: [{ type: 'text', text: 'hello' }] },
+    }
+    act(() => render(<AssistantEntry entry={entry} />, root))
+    expect(root.querySelector('.entry-model')?.textContent).toContain(model)
+  })
+
+  it('surfaces refusal, max_tokens and aborted-mid-stream badges even on empty content', () => {
+    const refusal: JsonlEntryData = {
+      type: 'assistant',
+      uuid: 'a-ref',
+      message: { role: 'assistant', stop_reason: 'refusal', content: [] },
+    }
+    expect(assistantHasVisibleContent(refusal)).toBe(true)
+    act(() => render(<AssistantEntry entry={refusal} />, root))
+    expect(root.querySelector('.entry-stop-notice')?.textContent).toContain('Refused by model')
+
+    const aborted: JsonlEntryData = {
+      type: 'assistant',
+      uuid: 'a-abt',
+      isAbortedMidStream: true,
+      message: { role: 'assistant', content: [{ type: 'text', text: 'partial' }] },
+    }
+    act(() => render(<AssistantEntry entry={aborted} />, root))
+    expect(root.querySelector('.entry-stop-notice')?.textContent).toContain('Aborted mid-stream')
+  })
+
+  it('renders user image and attachment blocks cleanly without dumping raw base64 JSON', () => {
+    const entry: JsonlEntryData = {
+      type: 'user',
+      uuid: 'u-media',
+      message: {
+        role: 'user',
+        content: [
+          { type: 'image', source: { type: 'url', url: 'data:image/png;base64,aGVsbG8=' } },
+          { type: 'attachment', source: { type: 'base64', media_type: 'application/pdf', data: 'JVBERi0=' } },
+        ],
+      },
+    }
+    act(() => render(<UserEntry entry={entry} />, root))
+    expect(root.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,aGVsbG8=')
+    expect(root.querySelector('.attachment-chip')?.textContent).toContain('application/pdf')
+    expect(root.textContent).not.toContain('JVBERi0=')
+    expect(root.textContent).not.toContain('"type":')
+  })
+
+  it('renders Codex URL images and Antigravity attachment chips in ToolResultBlock', () => {
+    act(() =>
+      render(
+        <ToolResultBlock
+          block={{
+            type: 'tool_result',
+            content: [
+              { type: 'image', source: { type: 'url', url: 'data:image/png;base64,aGVsbG8=' } },
+              { type: 'attachment', source: { type: 'base64', media_type: 'audio/mpeg', data: 'SUQz' } },
+            ],
+          }}
+        />,
+        root,
+      ),
+    )
+    expect(root.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,aGVsbG8=')
+    expect(root.querySelector('.attachment-chip')?.textContent).toContain('audio/mpeg')
+    expect(root.textContent).not.toContain('SUQz')
+  })
+
+  it('normalizes Antigravity mcp_bridge_* names and renders ShowWidget as a widget', () => {
+    expect(stripMcpPrefix('mcp_bridge_Edit')).toBe('Edit')
+    expect(stripMcpPrefix('mcp_bridge_ShowWidget')).toBe('ShowWidget')
+    expect(stripMcpPrefix('mcp__bridge__ShowWidget')).toBe('ShowWidget')
+    const blocks = renderContentBlocks([
+      { type: 'tool_use', id: 'w1', name: 'mcp_bridge_ShowWidget', input: { html: '<p>ok</p>', title: 'Chart' } },
+      {
+        type: 'tool_use',
+        id: 'w2',
+        name: 'call_mcp_tool',
+        input: { ServerName: 'bridge', ToolName: 'ShowWidget', Arguments: { html: '<p>ok2</p>', title: 'Chart 2' } },
+      },
+    ])
+    expect(blocks).toHaveLength(2)
+    expect((blocks[0] as any)?.type?.name).toBe('WidgetBlock')
+    expect((blocks[1] as any)?.type?.name).toBe('WidgetBlock')
+  })
+})

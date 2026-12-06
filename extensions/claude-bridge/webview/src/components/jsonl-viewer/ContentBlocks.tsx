@@ -9,9 +9,16 @@ import { ToolUseGroup } from './ToolUseGroup'
 import { WidgetBlock } from './WidgetBlock'
 
 /** ShowWidget renders as its own clean visual, never a tool chip — so it must
- *  never be folded into a tool group. */
+ *  never be folded into a tool group. Recognises Claude/Codex `mcp__*`,
+ *  Antigravity eager `mcp_bridge_ShowWidget` and `call_mcp_tool`. */
 function isWidgetBlock(block: ContentBlock | undefined): boolean {
-  return !!block && block.type === 'tool_use' && stripMcpPrefix(block.name || '') === 'ShowWidget'
+  if (!block || block.type !== 'tool_use') return false
+  if (stripMcpPrefix(block.name || '') === 'ShowWidget') return true
+  return block.name === 'call_mcp_tool' && block.input?.ServerName === 'bridge' && block.input?.ToolName === 'ShowWidget'
+}
+
+function widgetInput(block: ContentBlock): any {
+  return block.name === 'call_mcp_tool' && block.input?.Arguments !== undefined ? block.input.Arguments : block.input
 }
 
 function renderToolUse(
@@ -48,7 +55,7 @@ export function renderContentBlocks(
       // ShowWidget is a visual, not a tool chip — render it clean + standalone,
       // and never inside a tool group.
       if (isWidgetBlock(block)) {
-        out.push(<WidgetBlock key={i} input={block.input} />)
+        out.push(<WidgetBlock key={i} input={widgetInput(block)} />)
         i++
         continue
       }
@@ -77,6 +84,7 @@ export function renderContentBlocks(
         out.push(<ToolResultBlock key={i} block={block} />)
         break
       case 'image':
+      case 'attachment':
         out.push(<ToolResultBlock key={i} block={{ type: 'tool_result', content: [block] }} />)
         break
       default: {

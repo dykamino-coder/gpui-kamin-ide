@@ -100,6 +100,17 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
   // up in ChatHeader. When off, hide the assistant's model name + token
   // breakdown so the bubble header stays clean.
   const systemInfoVisible = serverPathVisible.value
+  const modelName = entry.model ?? entry.message?.model
+  const stopReason = entry.message?.stop_reason
+  const stopNotice = entry.isAbortedMidStream
+    ? { label: 'Aborted mid-stream', color: 'var(--accent-orange)' }
+    : stopReason === 'refusal'
+      ? { label: 'Refused by model', color: 'var(--accent-red)' }
+      : stopReason === 'max_tokens'
+        ? { label: 'Truncated (max tokens)', color: 'var(--accent-orange)' }
+        : stopReason === 'model_context_window_exceeded'
+          ? { label: 'Context window exceeded', color: 'var(--accent-red)' }
+          : null
 
   // Color based on session title hash
   // Узкий computed вместо широкого tabs: запись tabs (флап соединения)
@@ -130,11 +141,20 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
         {entry.isSidechain && (
           <span class="entry-sidechain">Subagent</span>
         )}
-        {systemInfoVisible && entry.model && (
-          <span class="entry-model"><EngineIcon engine={entry.engine} />{' '}{entry.model}</span>
+        {systemInfoVisible && modelName && (
+          <span class="entry-model"><EngineIcon engine={entry.engine} />{' '}{modelName}</span>
         )}
         {systemInfoVisible && tokenParts.length > 0 && (
           <span class="entry-tokens">{tokenParts.join(' | ')}</span>
+        )}
+        {stopNotice && (
+          <span
+            class="entry-stop-notice"
+            style={`margin-left:8px;padding:1px 8px;border-radius:var(--radius-xs);font-size:10px;letter-spacing:0.3px;border:1px solid ${stopNotice.color};color:${stopNotice.color};background:var(--bg-mantle)`}
+          >
+            <i class="fas fa-triangle-exclamation" style="margin-right:4px" />
+            {stopNotice.label}
+          </span>
         )}
         {classified?.origin && (
           <span

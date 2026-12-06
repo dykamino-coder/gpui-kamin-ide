@@ -15,7 +15,10 @@ function hasWidgetTool(entry: JsonlEntryData): boolean {
   const content = entry.message?.content
   if (!Array.isArray(content)) return false
   return (content as ContentBlock[]).some(
-    (b) => b.type === 'tool_use' && stripMcpPrefix(b.name || '') === 'ShowWidget',
+    (b) =>
+      b.type === 'tool_use' &&
+      (stripMcpPrefix(b.name || '') === 'ShowWidget' ||
+        (b.name === 'call_mcp_tool' && b.input?.ServerName === 'bridge' && b.input?.ToolName === 'ShowWidget')),
   )
 }
 

@@ -30,12 +30,24 @@ function usage(u: TokenUsageBreakdown): AgentTokenUsage {
  *  (session-codex.ts): it is for the model, the chat shows the message only. */
 export const SESSION_CONTEXT_OPEN = '<bridge_session_context>'
 
-function userText(item: Item): string {
-  const content = Array.isArray(item.content) ? (item.content as Array<{ type?: string; text?: string }>) : []
-  return content
-    .filter((c) => c.type === 'text' && typeof c.text === 'string' && !c.text.startsWith(SESSION_CONTEXT_OPEN))
-    .map((c) => c.text)
-    .join('\n')
+function userContent(item: Item): { text: string; media: Array<{ type: 'image'; url: string }> } {
+  const content = Array.isArray(item.content)
+    ? (item.content as Array<{ type?: string; text?: string; url?: string; path?: string; name?: string }>)
+    : []
+  const textParts: string[] = []
+  const media: Array<{ type: 'image'; url: string }> = []
+  for (const c of content) {
+    if (c.type === 'text' && typeof c.text === 'string' && !c.text.startsWith(SESSION_CONTEXT_OPEN)) {
+      textParts.push(c.text)
+    } else if (c.type === 'image' && typeof c.url === 'string' && c.url) {
+      media.push({ type: 'image', url: c.url })
+    } else if (c.type === 'localImage' && typeof c.path === 'string' && c.path) {
+      media.push({ type: 'image', url: c.path })
+    } else if ((c.type === 'skill' || c.type === 'mention') && typeof c.name === 'string' && c.name) {
+      textParts.push(`@${c.name}`)
+    }
+  }
+  return { text: textParts.join('\n'), media }
 }
 
 function mcpOutput(result: unknown): AgentToolOutput[] {
@@ -84,6 +96,8 @@ function turnStatus(turn: Turn): 'completed' | 'interrupted' | 'failed' {
 }
 
 export class CodexEventNormalizer {
+  private readonly reasoningStarts = new Map<string, number>()
+
   constructor(private readonly now: () => number = Date.now) {}
 
   /** Maps one server notification to zero or more normalized events. */
@@ -190,23 +204,48 @@ export class CodexEventNormalizer {
     const b = { threadId: base.threadId || n.threadId, at }
     const id = String(item.id ?? '')
     switch (item.type) {
-      case 'userMessage':
-        return completed ? [{ ...b, kind: 'message.user', id, turnId, text: userText(item) }] : []
+      case 'userMessage': {
+        if (!completed) return []
+        const parsed = userContent(item)
+        return [
+          {
+            ...b,
+            kind: 'message.user',
+            id,
+            turnId,
+            text: parsed.text,
+            ...(parsed.media.length ? { media: parsed.media } : {}),
+          },
+        ]
+      }
       case 'agentMessage':
         return completed ? [{ ...b, kind: 'message.assistant', id, turnId, text: String(item.text ?? '') }] : []
-      case 'reasoning':
-        return completed
-          ? [
-              {
-                ...b,
-                kind: 'reasoning',
-                id,
-                turnId,
-                summary: (item.summary as string[] | undefined) ?? [],
-                content: (item.content as string[] | undefined) ?? [],
-              },
-            ]
-          : []
+      case 'reasoning': {
+        if (!completed) {
+          if (id && typeof n.startedAtMs === 'number') {
+            this.reasoningStarts.set(id, n.startedAtMs)
+            if (this.reasoningStarts.size > 64) this.reasoningStarts.delete(this.reasoningStarts.keys().next().value!)
+          }
+          return []
+        }
+        const startedAt = n.startedAtMs ?? (id ? this.reasoningStarts.get(id) : undefined)
+        if (id) this.reasoningStarts.delete(id)
+        const durationMs =
+          typeof startedAt === 'number' && typeof n.completedAtMs === 'number' && n.completedAtMs >= startedAt
+            ? n.completedAtMs - startedAt
+            : undefined
+        return [
+          {
+            ...b,
+            kind: 'reasoning',
+            id,
+            turnId,
+            summary: (item.summary as string[] | undefined) ?? [],
+            content: (item.content as string[] | undefined) ?? [],
+            ...(durationMs !== undefined ? { durationMs } : {}),
+          },
+        ]
+      }
       case 'contextCompaction':
         return completed ? [{ ...b, kind: 'context.compaction', turnId, id }] : []
       case 'mcpToolCall':

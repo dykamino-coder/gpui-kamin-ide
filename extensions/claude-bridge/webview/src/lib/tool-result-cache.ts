@@ -24,7 +24,7 @@ export function foldToolResultsInto(map: ToolResultMap, entries: JsonlEntryData[
         : Array.isArray(block.content)
           // Preserve typed media for ToolResultBlock; joining text and image JSON
           // would make the whole value unparseable and expose base64 in the chat.
-          ? (block.content as ContentBlock[]).some(c => c.type === 'image' || c.type === 'tool_reference')
+          ? (block.content as ContentBlock[]).some(c => c.type === 'image' || c.type === 'attachment' || c.type === 'tool_reference')
             ? JSON.stringify(block.content)
             : (block.content as ContentBlock[]).map(c => c.text || JSON.stringify(c)).join('\n')
           : block.content != null ? JSON.stringify(block.content) : ''

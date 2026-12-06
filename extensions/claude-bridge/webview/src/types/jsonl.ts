@@ -1,6 +1,6 @@
 export interface ContentBlock {
-  type: 'text' | 'tool_use' | 'tool_result' | 'thinking' | 'image' | 'tool_reference'
-  source?: { type: 'base64'; media_type: string; data: string }
+  type: 'text' | 'tool_use' | 'tool_result' | 'thinking' | 'image' | 'attachment' | 'tool_reference'
+  source?: { type: 'base64'; media_type: string; data: string } | { type: 'url'; url: string }
   text?: string
   thinking?: string
   /** Render copy only: how long the model thought for this block (its row's
@@ -63,6 +63,8 @@ export interface JsonlEntryData {
   /** For assistant entries */
   model?: string
   usage?: MessageUsage
+  /** True when the CLI aborted this assistant response mid-stream. */
+  isAbortedMidStream?: boolean
   /** CLI thinking display mode for this assistant row; `"updates"` = the TUI
    *  prints the thinking text as visible narration (INC-2026-0063). */
   thinkingDisplay?: string
