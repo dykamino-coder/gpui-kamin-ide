@@ -53,6 +53,8 @@ import { engineOrLegacy, UnknownEngineError } from '../engine/engines'
 import { engineEnabled, EngineDisabledError } from '../engine/engine-enablement'
 import {
   sendToClient,
+  publishSessionTitle,
+  resendSessionTitle,
   writeInputToSession,
   submitTextToSession,
   resizeSessionTerminal,
@@ -61,6 +63,8 @@ import {
 } from './session-io'
 import { closeTerminalCommands } from './terminal-command-receipts'
 import { clearSessionInputState, notifySessionAttachmentChanged } from './session-input-coordinator'
+import { carrySessionTitle } from './session-title'
+import { deriveSessionTitle } from './session-rename'
 import { clearSession as clearHookSession, cancelSessionLocalExecs } from '../hooks'
 import { resendSessionUsage } from './session-statusline'
 import { forgetEffortChange } from './effort-note'
@@ -492,6 +496,7 @@ export function reattachSession(session: PtySession, ws: WS): void {
   session.lastActivityAt = new Date()
   notifySessionAttachmentChanged(session)
   resendSessionUsage(session)
+  resendSessionTitle(session)
 
   for (const [requestId, pe] of session.pendingElicitations) {
     sendToClient(ws, {
@@ -1185,6 +1190,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
       nativeId: known ? activeSegment(known).nativeId : old.cliConversationId,
       settingsDir: old.settingsDir,
       model: old.model ?? null,
+      cwd: old.cwd,
     },
     target,
     driver,
@@ -1428,6 +1434,11 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     })
   }
   session.attachTranscript?.()
+  carrySessionTitle(old, session, publishSessionTitle)
+  if (!session.sessionTitle && plan) {
+    const initial = deriveSessionTitle(session)
+    if (initial) publishSessionTitle(session, initial, 'ai')
+  }
   const stopped = sourceStopped ? Promise.resolve() : retireSwitchedSession(old)
   // Its native store is not synced until the process is gone.
   noteRetiring(old.settingsDir, stopped)

@@ -51,7 +51,8 @@ import { lifecycleLog } from '../logging/lifecycle'
 import { computeProjectSlug } from './jsonl-watcher'
 import { holdMcpEndpoint, mcpIdentity } from './mcp-tasks'
 import { ResumeNotFoundError } from './session-resume-not-found'
-import { attachOutputDebounce, sendToClient } from './session-io'
+import { attachOutputDebounce, publishSessionTitle, sendToClient } from './session-io'
+import { deriveSessionTitle, parseRenameCommand } from './session-rename'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import type { SessionUsage, SessionUsageWindow } from './session-statusline'
 import { sessionInstructions } from './session-instructions'
@@ -912,8 +913,25 @@ export class CodexSessionBinding {
       // `/compact [instructions]` (typed, or the Compact button) compacts the
       // thread like codex's own command; sent as text it was a paid model turn
       // that compacted nothing. Codex compaction takes no instructions.
+      const rename = parseRenameCommand(text)
       if (isCompactCommand(text)) await this.agent.compact()
-      else await this.agent.send(text, submissionId, () => this.turnContext())
+      else if (rename) {
+        const targetTitle = rename.name || deriveSessionTitle(this.session)
+        if (targetTitle) {
+          await this.agent.rename(targetTitle)
+          publishSessionTitle(this.session, targetTitle, 'custom')
+          const threadId = this.agent.conversationId() ?? this.session.id
+          this.append(
+            this.projector.project({
+              kind: 'session.title',
+              threadId,
+              at: Date.now(),
+              title: targetTitle,
+              source: 'custom',
+            }),
+          )
+        }
+      } else await this.agent.send(text, submissionId, () => this.turnContext())
       accepted?.()
       this.receipt(userText, submissionId, 'read')
     } catch (error) {
@@ -996,6 +1014,9 @@ export class CodexSessionBinding {
         break
       case 'model.rerouted':
         this.session.model = event.to
+        break
+      case 'session.title':
+        publishSessionTitle(this.session, event.title, event.source)
         break
       // `usage` is not counted here: it is projected into the transcript
       // (`api_usage` entry) and the live counters fold it from there, like a

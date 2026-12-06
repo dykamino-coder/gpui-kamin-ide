@@ -33,12 +33,20 @@ import { applyTypedEffort } from './typed-effort'
 import { deferSessionPublication } from './session-publication'
 import { localCommandResponse } from './local-command-responses'
 import { componentInvocation } from './user-components'
+import { acceptSessionTitle, parseOscSessionTitle, type TitleSource } from './session-title'
+import { deriveSessionTitle, parseRenameCommand } from './session-rename'
 
-/** Publish a title supplied by the CLI to every session view. */
-export function publishSessionTitle(session: PtySession, title: string): void {
-  if (!title || title === session.sessionTitle) return
-  session.sessionTitle = title
-  debugLog('Session title detected', { sessionId: session.id, title })
+/** Re-send the session's current title to the attached client (e.g. on reattach or after session:created). */
+export function resendSessionTitle(session: PtySession): void {
+  if (!session.sessionTitle) return
+  sendToClient(session.ws, { type: 'session:title', sessionId: session.id, title: session.sessionTitle })
+}
+
+/** Publish a title supplied by an engine or transcript to every session view. */
+export function publishSessionTitle(session: PtySession, rawTitle: string, source: TitleSource = 'osc'): void {
+  const title = acceptSessionTitle(session, rawTitle, source)
+  if (!title) return
+  debugLog('Session title detected', { sessionId: session.id, title, source })
   // Persist to session_tokens so the dashboard's Active PTY
   // Sessions table can show a human-readable label even before
   // CLI writes ai-title/custom-title to the JSONL. DuckDB is async —
@@ -357,6 +365,21 @@ export function submitTextToSession(session: PtySession, text: string, submissio
   // A typed `/effort <level>` is the selector's live change (typed-effort.ts);
   // a live `/effort` since the last message adds the current level (effort-note.ts).
   applyTypedEffort(session, text, (msg) => sendToClient(session.ws, msg))
+  // Antigravity CLI rejects bare `/rename` with an error ("Please provide a new
+  // name for the conversation."). Derive a title from the conversation and
+  // forward `/rename <title>` so the magic-wand button and bare `/rename` work
+  // like Claude without surfacing a CLI error.
+  if (session.engine === 'antigravity' && !invocation) {
+    const rename = parseRenameCommand(deliveryText)
+    if (rename) {
+      const targetTitle = rename.name || deriveSessionTitle(session)
+      if (targetTitle) {
+        deliveryText = `/rename ${targetTitle}`
+        publishSessionTitle(session, targetTitle, 'custom')
+        ;(session as PtySession & { onCustomTitle?: (t: string) => void }).onCustomTitle?.(targetTitle)
+      }
+    }
+  }
   // A slash command goes to the CLI, not to the model: with the block after it
   // the CLI reads a prompt (agy answered "/compact" + history as a turn, live
   // 02.12) or command arguments, so the history waits for the next message.
@@ -764,16 +787,9 @@ export function attachOutputDebounce(session: PtySession): void {
           isWorking,
         })
 
-      let title = rawOscTitle
-      // Filter out default/status titles: anything that is just "Claude Code" with
-      // non-alphanumeric decorations (spinners, icons, Braille dots, etc.)
-      // Real topic titles have alphanumeric text BESIDES "Claude Code".
-      const strippedOfClaudeCode = title.replace(/Claude Code/g, '').replace(/[^a-zA-Z0-9]/g, '')
-      const isDefaultTitle = title.includes('Claude Code') && strippedOfClaudeCode.length === 0
-      // Strip leading icon/spinner prefix (✳, ⠂, ⠐, etc.) from CLI title
-      title = title.replace(/^[^\w\d]+\s*/, '').trim()
-      if (title && !isDefaultTitle && title !== session.sessionTitle) {
-        publishSessionTitle(session, title)
+      const parsedTitle = parseOscSessionTitle(rawOscTitle)
+      if (parsedTitle) {
+        publishSessionTitle(session, parsedTitle, 'osc')
       }
     }
 

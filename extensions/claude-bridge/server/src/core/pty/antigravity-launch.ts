@@ -433,7 +433,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         const title = antigravityTitle(appDir, owner.nativeId)
         if (title && conversation === owner) {
           owner.transcript.title(title)
-          publishSessionTitle(session, title)
+          publishSessionTitle(session, title, 'ai')
         }
       }
       failed = false
@@ -1361,6 +1361,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // ends the turn at agy's next idle state (Status hook).
     session.onUserInterrupt = () => {
       if (inTurn) interruptSent = true
+    }
+    ;(session as PtySession & { onCustomTitle?: (t: string) => void }).onCustomTitle = (title) => {
+      conversation?.transcript.customTitle(title)
     }
     let authTail = ''
     const prompt = nextOutput(AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS)

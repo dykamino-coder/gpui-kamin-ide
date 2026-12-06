@@ -85,6 +85,7 @@ export interface SwitchFrom {
   nativeId: string | null
   settingsDir: string
   model: string | null
+  cwd?: string
   /** First switch only: a snapshot with Bridge-preserved interrupted text.
    * The native pump still starts at nativeEnd in the original file. */
   transcript?: { file: string; nativeEnd: number }
@@ -372,6 +373,7 @@ async function seedSegment(
       conversationId: plan.ref.id,
       conversationDir: plan.ref.dir,
       log: source,
+      ...(plan.from.cwd ? { cwd: plan.from.cwd } : {}),
       ...(delivery.earlier ? { earlier: delivery.earlier } : {}),
     },
   )
