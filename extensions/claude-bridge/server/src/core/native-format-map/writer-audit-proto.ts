@@ -22,7 +22,13 @@ function protoDescriptorMeta(field: Field): { label: number; expectedWire: numbe
   const raw = JSON.parse(field.signature) as ProtoRaw
   const label = Number(raw.find((p) => p.number === 4)?.value ?? 1)
   const typeNum = Number(raw.find((p) => p.number === 5)?.value ?? 0)
-  const expectedWire = [9, 11, 12].includes(typeNum) ? 2 : [1, 6, 16].includes(typeNum) ? 1 : [2, 7, 15].includes(typeNum) ? 5 : 0
+  const expectedWire = [9, 11, 12].includes(typeNum)
+    ? 2
+    : [1, 6, 16].includes(typeNum)
+      ? 1
+      : [2, 7, 15].includes(typeNum)
+        ? 5
+        : 0
   return { label, expectedWire }
 }
 
@@ -89,7 +95,8 @@ export function derivedProtoRequiredFields(capture: Capture, table?: EngineDecis
 export function derivedStepPayloadMap(capture: Capture): Map<number, string> {
   const meta = capture.metadata as Record<string, unknown>
   const stepDef = capture.definitions[typeof meta.step === 'string' ? meta.step : 'gemini_coder.Step']
-  const enumDef = capture.definitions[typeof meta.stepEnum === 'string' ? meta.stepEnum : 'exa.cortex_pb.CortexStepType']
+  const enumDef =
+    capture.definitions[typeof meta.stepEnum === 'string' ? meta.stepEnum : 'exa.cortex_pb.CortexStepType']
   const result = new Map<number, string>()
   if (!stepDef || !enumDef) return result
   for (const [enumName, enumField] of Object.entries(enumDef.fields)) {
@@ -143,7 +150,8 @@ export function checkProtoMessage(
           const target = capture.definitions[ref]
           if (!target) problems.push(`${fLabel}: missing ref ${ref}`)
           else if (target.kind === 'enum') {
-            for (const rawVal of unpacked) checkProtoEnum(capture, ref, Number(BigInt.asIntN(32, rawVal)), fLabel, problems)
+            for (const rawVal of unpacked)
+              checkProtoEnum(capture, ref, Number(BigInt.asIntN(32, rawVal)), fLabel, problems)
           }
         }
       }
@@ -152,7 +160,8 @@ export function checkProtoMessage(
     for (const ref of field.refs) {
       const target = capture.definitions[ref]
       if (!target) problems.push(`${fLabel}: missing ref ${ref}`)
-      else if (target.kind === 'message') checkProtoMessage(capture, ref, item.value as Buffer, fLabel, problems, requiredMap)
+      else if (target.kind === 'message')
+        checkProtoMessage(capture, ref, item.value as Buffer, fLabel, problems, requiredMap)
       else if (target.kind === 'enum')
         checkProtoEnum(capture, ref, Number(BigInt.asIntN(32, BigInt(item.value as number | string))), fLabel, problems)
     }
@@ -175,9 +184,9 @@ export function auditAntigravityWrittenDb(capture: Capture, dbPath: string, tabl
   const stepEnumId = typeof meta.stepEnum === 'string' ? meta.stepEnum : 'exa.cortex_pb.CortexStepType'
   const db = new Database(dbPath, { readonly: true, fileMustExist: true })
   try {
-    const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>).map(
-      (r) => r.name,
-    )
+    const tables = (
+      db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>
+    ).map((r) => r.name)
     for (const t of tables) {
       if (!nativeTables.has(t) && !ANTIGRAVITY_BRIDGE_RECEIPT_TABLES.has(t)) {
         problems.push(`antigravity: unexpected SQLite table '${t}'`)
@@ -189,13 +198,24 @@ export function auditAntigravityWrittenDb(capture: Capture, dbPath: string, tabl
       }
     }
     const rows = db.prepare('SELECT idx, step_type, status, metadata, step_payload FROM steps').all() as Array<{
-      idx: number; step_type: number; status: number; metadata: Buffer; step_payload: Buffer
+      idx: number
+      step_type: number
+      status: number
+      metadata: Buffer
+      step_payload: Buffer
     }>
     if (!rows.length) problems.push('antigravity writer emitted no steps')
     for (const row of rows) {
       const label = `antigravity.step[${row.idx}]`
       const stepFields = checkProtoMessage(capture, stepDefId, row.step_payload, label, problems, requiredMap)
-      checkProtoMessage(capture, 'exa.cortex_pb.CortexStepMetadata', row.metadata, `${label}.metadata`, problems, requiredMap)
+      checkProtoMessage(
+        capture,
+        'exa.cortex_pb.CortexStepMetadata',
+        row.metadata,
+        `${label}.metadata`,
+        problems,
+        requiredMap,
+      )
       checkProtoEnum(capture, stepEnumId, row.step_type, `${label}.step_type`, problems)
       checkProtoEnum(capture, 'exa.cortex_pb.CortexStepStatus', row.status, `${label}.status`, problems)
       const expectedPayload = payloadMap.get(row.step_type)
@@ -203,11 +223,18 @@ export function auditAntigravityWrittenDb(capture: Capture, dbPath: string, tabl
         problems.push(`${label}: missing required Step.${expectedPayload} for step_type=${row.step_type}`)
     }
     const trajMeta = db.prepare('SELECT trajectory_type, source FROM trajectory_meta').all() as Array<{
-      trajectory_type: number; source: number
+      trajectory_type: number
+      source: number
     }>
     if (!trajMeta.length) problems.push('antigravity: missing trajectory_meta row')
     for (const m of trajMeta) {
-      checkProtoEnum(capture, 'exa.cortex_pb.CortexTrajectoryType', m.trajectory_type, 'trajectory_meta.trajectory_type', problems)
+      checkProtoEnum(
+        capture,
+        'exa.cortex_pb.CortexTrajectoryType',
+        m.trajectory_type,
+        'trajectory_meta.trajectory_type',
+        problems,
+      )
       checkProtoEnum(capture, 'exa.cortex_pb.CortexTrajectorySource', m.source, 'trajectory_meta.source', problems)
     }
   } finally {

@@ -5406,11 +5406,7 @@
         }
       },
       "transfer": {
-        "fields": [
-          "0",
-          "event",
-          "metadata"
-        ],
+        "fields": ["0", "event", "metadata"],
         "evidence": "Native rollout envelope, history/src/lib.rs RolloutItem serialization; changed wrapping must be decoded before Bridge can consume the event. Replay remains unverified."
       }
     },
@@ -6219,9 +6215,7 @@
         }
       },
       "transfer": {
-        "fields": [
-          "payload"
-        ],
+        "fields": ["payload"],
         "evidence": "Native rollout wire envelope, history/src/rollout_payload.rs; changed payload must be decoded before event projection. Replay remains unverified."
       }
     },
@@ -11653,14 +11647,7 @@
         }
       },
       "transfer": {
-        "fields": [
-          "namespace",
-          "tool",
-          "arguments",
-          "status",
-          "success",
-          "content_items"
-        ],
+        "fields": ["namespace", "tool", "arguments", "status", "success", "content_items"],
         "evidence": "core/codex/normalize.ts CodexEventNormalizer.item, toolRef and toolInput read namespace/tool/arguments/status/success/contentItems; core/conversation/portable-turns.ts projects paired tools. Rust snake_case is serialized as camelCase."
       }
     },
@@ -12078,14 +12065,7 @@
         }
       },
       "transfer": {
-        "fields": [
-          "server",
-          "tool",
-          "arguments",
-          "status",
-          "result",
-          "error"
-        ],
+        "fields": ["server", "tool", "arguments", "status", "result", "error"],
         "evidence": "core/codex/normalize.ts CodexEventNormalizer.item, toolRef, toolInput and mcpOutput read server/tool/arguments/status/result/error; core/conversation/portable-turns.ts projects paired tools."
       }
     },
@@ -13239,9 +13219,7 @@
         }
       },
       "transfer": {
-        "fields": [
-          "content"
-        ],
+        "fields": ["content"],
         "evidence": "core/codex/normalize.ts mcpOutput reads result.content text/image blocks. structured_content/meta are not selected by this consumer."
       }
     },

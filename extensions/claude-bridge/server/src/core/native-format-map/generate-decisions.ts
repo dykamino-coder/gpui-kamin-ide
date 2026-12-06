@@ -57,7 +57,8 @@ function antigravityStepTypeDecision(enumFieldName: string): FieldDecision {
     return {
       action: 'show',
       reason: 'User input step projected from transcript_full.jsonl to user chat entry',
-      codeRef: 'server/src/core/pty/antigravity-steps.ts:stepKind, server/src/core/pty/antigravity-step-entries.ts:projectStep',
+      codeRef:
+        'server/src/core/pty/antigravity-steps.ts:stepKind, server/src/core/pty/antigravity-step-entries.ts:projectStep',
       chatRef: 'webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry',
     }
   }
@@ -65,7 +66,8 @@ function antigravityStepTypeDecision(enumFieldName: string): FieldDecision {
     return {
       action: 'show',
       reason: 'Planner response step projected from transcript_full.jsonl to assistant text/thinking/tool_use',
-      codeRef: 'server/src/core/pty/antigravity-steps.ts:stepKind, server/src/core/pty/antigravity-step-entries.ts:projectStep',
+      codeRef:
+        'server/src/core/pty/antigravity-steps.ts:stepKind, server/src/core/pty/antigravity-step-entries.ts:projectStep',
       chatRef: 'webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry',
     }
   }
@@ -73,7 +75,8 @@ function antigravityStepTypeDecision(enumFieldName: string): FieldDecision {
     return {
       action: 'show',
       reason: 'CLI error step projected from transcript_full.jsonl to error turn note',
-      codeRef: 'server/src/core/pty/antigravity-steps.ts:stepKind, server/src/core/pty/antigravity-step-entries.ts:projectStep',
+      codeRef:
+        'server/src/core/pty/antigravity-steps.ts:stepKind, server/src/core/pty/antigravity-step-entries.ts:projectStep',
       chatRef: 'webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry',
     }
   }
@@ -81,7 +84,8 @@ function antigravityStepTypeDecision(enumFieldName: string): FieldDecision {
     return {
       action: 'show',
       reason: 'Compaction checkpoint projected from transcript_full.jsonl to compact_boundary and collapsed summary',
-      codeRef: 'server/src/core/pty/antigravity-steps.ts:stepKind, server/src/core/pty/antigravity-step-entries.ts:projectStep',
+      codeRef:
+        'server/src/core/pty/antigravity-steps.ts:stepKind, server/src/core/pty/antigravity-step-entries.ts:projectStep',
       chatRef: 'webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry',
     }
   }
@@ -89,7 +93,8 @@ function antigravityStepTypeDecision(enumFieldName: string): FieldDecision {
     return {
       action: 'process',
       reason: 'Model context step persisted as hidden isMeta entry for history fidelity',
-      codeRef: 'server/src/core/pty/antigravity-steps.ts:stepKind, server/src/core/pty/antigravity-step-entries.ts:projectStep',
+      codeRef:
+        'server/src/core/pty/antigravity-steps.ts:stepKind, server/src/core/pty/antigravity-step-entries.ts:projectStep',
     }
   }
   if (kind === 'silent') {
@@ -105,7 +110,8 @@ function antigravityStepTypeDecision(enumFieldName: string): FieldDecision {
       kind === 'tool'
         ? 'Tool execution step projected from transcript_full.jsonl to tool_result card'
         : 'Sentinel/unknown step type surfaced via unsupported-step tool card fallback',
-    codeRef: 'server/src/core/pty/antigravity-steps.ts:stepKind, server/src/core/pty/antigravity-step-entries.ts:projectStep',
+    codeRef:
+      'server/src/core/pty/antigravity-steps.ts:stepKind, server/src/core/pty/antigravity-step-entries.ts:projectStep',
     chatRef: 'webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse',
   }
 }
@@ -199,7 +205,10 @@ export function generateAllDecisionTables(
   overrides: DecisionOverridesFile,
 ): Record<Engine, EngineDecisionTable> {
   return Object.fromEntries(
-    engines.map((engine) => [engine, generateDecisionTable(engine, snapshot.engines[engine], overrides.engines[engine])]),
+    engines.map((engine) => [
+      engine,
+      generateDecisionTable(engine, snapshot.engines[engine], overrides.engines[engine]),
+    ]),
   ) as Record<Engine, EngineDecisionTable>
 }
 

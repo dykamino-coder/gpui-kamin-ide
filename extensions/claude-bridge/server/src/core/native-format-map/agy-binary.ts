@@ -8,13 +8,41 @@
 import { canonical, hash, type Definition, type Field, type Source } from './model.js'
 
 const GO_KINDS = [
-  'Invalid', 'Bool', 'Int', 'Int8', 'Int16', 'Int32', 'Int64', 'Uint', 'Uint8',
-  'Uint16', 'Uint32', 'Uint64', 'Uintptr', 'Float32', 'Float64', 'Complex64',
-  'Complex128', 'Array', 'Chan', 'Func', 'Interface', 'Map', 'Pointer', 'Slice',
-  'String', 'Struct', 'UnsafePointer',
+  'Invalid',
+  'Bool',
+  'Int',
+  'Int8',
+  'Int16',
+  'Int32',
+  'Int64',
+  'Uint',
+  'Uint8',
+  'Uint16',
+  'Uint32',
+  'Uint64',
+  'Uintptr',
+  'Float32',
+  'Float64',
+  'Complex64',
+  'Complex128',
+  'Array',
+  'Chan',
+  'Func',
+  'Interface',
+  'Map',
+  'Pointer',
+  'Slice',
+  'String',
+  'Struct',
+  'UnsafePointer',
 ] as const
 
-interface ElfSection { name: string; addr: bigint; offset: number; size: number }
+interface ElfSection {
+  name: string
+  addr: bigint
+  offset: number
+  size: number
+}
 interface ElfContext {
   buf: Buffer
   reloc: Map<bigint, bigint>
@@ -53,7 +81,8 @@ function openElf64(buf: Buffer): ElfContext | null {
     }
   }
   const offToVaddr = (off: number): bigint => {
-    for (const s of sections) if (s.addr > 0n && off >= s.offset && off < s.offset + s.size) return s.addr + BigInt(off - s.offset)
+    for (const s of sections)
+      if (s.addr > 0n && off >= s.offset && off < s.offset + s.size) return s.addr + BigInt(off - s.offset)
     return 0n
   }
   const vaddrToOff = (vaddr: bigint): number => {
@@ -174,7 +203,12 @@ function extractTranscriptStructs(elf: ElfContext): Record<string, Definition> {
         if (!jsonName || jsonName === '-') continue
         const ft = describeType(elf.readPtr(fv + 8n), `${structName}.${gn.name}`)
         fields[jsonName] = {
-          signature: canonical({ goField: gn.name, goType: ft.typeDesc, omitempty: parts.includes('omitempty'), tag: gn.tag }),
+          signature: canonical({
+            goField: gn.name,
+            goType: ft.typeDesc,
+            omitempty: parts.includes('omitempty'),
+            tag: gn.tag,
+          }),
           refs: ft.refs,
           evidence: 'code',
         }

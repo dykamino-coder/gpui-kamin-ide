@@ -113,7 +113,10 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
   const text = typeof row.content === 'string' ? row.content : ''
   const rawFailure = typeof row.error === 'string' && row.error ? row.error : ''
   const errorCode = typeof row.error_code === 'string' && row.error_code.trim() ? row.error_code.trim() : ''
-  const failure = rawFailure && errorCode && !rawFailure.includes(errorCode) ? `${rawFailure} (${errorCode})` : rawFailure || errorCode
+  const failure =
+    rawFailure && errorCode && !rawFailure.includes(errorCode)
+      ? `${rawFailure} (${errorCode})`
+      : rawFailure || errorCode
   const failed = status === 'ERROR' || status === 'CANCELED' || status === 'INTERRUPTED'
   const error = () => ctx.turnNote(id(':note'), failure || text || 'Antigravity reported an error', 'error')
   // An unanswered call before the next response or user message never gets a result.

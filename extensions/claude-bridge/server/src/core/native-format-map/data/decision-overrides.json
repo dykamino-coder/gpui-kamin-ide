@@ -130,21 +130,84 @@
             "reason": "Internal Claude CLI prompt/queue/screening telemetry not rendered in chat"
           },
           "fields": {
-            "parentUuid": { "action": "process", "reason": "Active-branch chain link across rewind/fork", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords" },
-            "isSidechain": { "action": "show", "reason": "Marks subagent/sidechain entries in chat header", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords", "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry" },
-            "type": { "action": "process", "reason": "Record type discriminator used by watcher, store allowlist and dispatcher", "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:isChatStoredEntry" },
-            "message": { "action": "show", "reason": "User text, images, attachments and tool_result blocks rendered in chat", "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher", "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry" },
-            "uuid": { "action": "process", "reason": "Unique entry id for deduplication, parent chaining and cursor tracking", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords" },
-            "timestamp": { "action": "show", "reason": "Displayed as message timestamp in user, assistant and system cards", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords", "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry" },
-            "permissionMode": { "action": "process", "reason": "Tracks permission mode on user turns", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" },
-            "userType": { "action": "process", "reason": "Claude CLI user-turn classification written by transfer envelope", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords" },
-            "entrypoint": { "action": "process", "reason": "CLI entrypoint preserved in journal envelope", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords" },
-            "cwd": { "action": "process", "reason": "Working directory preserved in journal envelope", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords" },
-            "sessionId": { "action": "process", "reason": "Associates record with its native Claude session envelope", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords" },
-            "version": { "action": "process", "reason": "CLI version preserved in journal envelope", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords" },
-            "gitBranch": { "action": "process", "reason": "Git branch preserved in journal envelope", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords" },
-            "toolUseResult": { "action": "process", "reason": "Stripped by leanEntries on wire; subagent lifecycle closes via tool_result text", "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher" },
-            "isMeta": { "action": "process", "reason": "Hides CLI meta/context injections and marks imported turns", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" }
+            "parentUuid": {
+              "action": "process",
+              "reason": "Active-branch chain link across rewind/fork",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+            },
+            "isSidechain": {
+              "action": "show",
+              "reason": "Marks subagent/sidechain entries in chat header",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords",
+              "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
+            },
+            "type": {
+              "action": "process",
+              "reason": "Record type discriminator used by watcher, store allowlist and dispatcher",
+              "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:isChatStoredEntry"
+            },
+            "message": {
+              "action": "show",
+              "reason": "User text, images, attachments and tool_result blocks rendered in chat",
+              "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher",
+              "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry"
+            },
+            "uuid": {
+              "action": "process",
+              "reason": "Unique entry id for deduplication, parent chaining and cursor tracking",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+            },
+            "timestamp": {
+              "action": "show",
+              "reason": "Displayed as message timestamp in user, assistant and system cards",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords",
+              "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry"
+            },
+            "permissionMode": {
+              "action": "process",
+              "reason": "Tracks permission mode on user turns",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            },
+            "userType": {
+              "action": "process",
+              "reason": "Claude CLI user-turn classification written by transfer envelope",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+            },
+            "entrypoint": {
+              "action": "process",
+              "reason": "CLI entrypoint preserved in journal envelope",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+            },
+            "cwd": {
+              "action": "process",
+              "reason": "Working directory preserved in journal envelope",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+            },
+            "sessionId": {
+              "action": "process",
+              "reason": "Associates record with its native Claude session envelope",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+            },
+            "version": {
+              "action": "process",
+              "reason": "CLI version preserved in journal envelope",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+            },
+            "gitBranch": {
+              "action": "process",
+              "reason": "Git branch preserved in journal envelope",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+            },
+            "toolUseResult": {
+              "action": "process",
+              "reason": "Stripped by leanEntries on wire; subagent lifecycle closes via tool_result text",
+              "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher"
+            },
+            "isMeta": {
+              "action": "process",
+              "reason": "Hides CLI meta/context injections and marks imported turns",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            }
           }
         },
         "sample::native-history::assistant": {
@@ -157,23 +220,96 @@
             "reason": "Internal Claude CLI API/attribution telemetry not rendered in chat"
           },
           "fields": {
-            "parentUuid": { "action": "process", "reason": "Active-branch chain link across rewind/fork", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords" },
-            "isSidechain": { "action": "show", "reason": "Marks subagent/sidechain entries with Subagent badge in assistant header", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords", "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry" },
-            "message": { "action": "show", "reason": "Assistant content blocks (text, thinking, tool_use, image), model, stop_reason and usage rendered in chat", "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher", "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry" },
-            "message.type": { "action": "process", "reason": "Anthropic Messages API object discriminator preserved on native write", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords" },
-            "requestId": { "action": "process", "reason": "Anthropic API request id typed on JsonlEntry for diagnostics", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" },
-            "type": { "action": "process", "reason": "Record type discriminator used by watcher, store allowlist and dispatcher", "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:isChatStoredEntry" },
-            "uuid": { "action": "process", "reason": "Unique entry id for deduplication, parent chaining and cursor tracking", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords" },
-            "timestamp": { "action": "show", "reason": "Displayed as message timestamp in assistant card", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords", "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry" },
-            "isAbortedMidStream": { "action": "show", "reason": "Rendered as aborted mid-stream notice in assistant card", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry", "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry" },
-            "userType": { "action": "process", "reason": "Claude CLI user-turn classification written by transfer envelope", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords" },
-            "entrypoint": { "action": "process", "reason": "CLI entrypoint preserved in journal envelope", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords" },
-            "cwd": { "action": "process", "reason": "Working directory preserved in journal envelope", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords" },
-            "sessionId": { "action": "process", "reason": "Associates record with its native Claude session envelope", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords" },
-            "version": { "action": "process", "reason": "CLI version preserved in journal envelope", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords" },
-            "gitBranch": { "action": "process", "reason": "Git branch preserved in journal envelope", "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords" },
-            "thinkingDurationMs": { "action": "show", "reason": "Displayed as thought N s label on collapsed thinking block", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry", "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry" },
-            "thinkingDisplay": { "action": "process", "reason": "Controls CLI thinking narration display mode", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" }
+            "parentUuid": {
+              "action": "process",
+              "reason": "Active-branch chain link across rewind/fork",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+            },
+            "isSidechain": {
+              "action": "show",
+              "reason": "Marks subagent/sidechain entries with Subagent badge in assistant header",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords",
+              "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
+            },
+            "message": {
+              "action": "show",
+              "reason": "Assistant content blocks (text, thinking, tool_use, image), model, stop_reason and usage rendered in chat",
+              "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher",
+              "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
+            },
+            "message.type": {
+              "action": "process",
+              "reason": "Anthropic Messages API object discriminator preserved on native write",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+            },
+            "requestId": {
+              "action": "process",
+              "reason": "Anthropic API request id typed on JsonlEntry for diagnostics",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            },
+            "type": {
+              "action": "process",
+              "reason": "Record type discriminator used by watcher, store allowlist and dispatcher",
+              "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher, extension/src/shared/chat-stored-entries.ts:isChatStoredEntry"
+            },
+            "uuid": {
+              "action": "process",
+              "reason": "Unique entry id for deduplication, parent chaining and cursor tracking",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+            },
+            "timestamp": {
+              "action": "show",
+              "reason": "Displayed as message timestamp in assistant card",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords",
+              "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
+            },
+            "isAbortedMidStream": {
+              "action": "show",
+              "reason": "Rendered as aborted mid-stream notice in assistant card",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
+              "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
+            },
+            "userType": {
+              "action": "process",
+              "reason": "Claude CLI user-turn classification written by transfer envelope",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+            },
+            "entrypoint": {
+              "action": "process",
+              "reason": "CLI entrypoint preserved in journal envelope",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+            },
+            "cwd": {
+              "action": "process",
+              "reason": "Working directory preserved in journal envelope",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+            },
+            "sessionId": {
+              "action": "process",
+              "reason": "Associates record with its native Claude session envelope",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+            },
+            "version": {
+              "action": "process",
+              "reason": "CLI version preserved in journal envelope",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+            },
+            "gitBranch": {
+              "action": "process",
+              "reason": "Git branch preserved in journal envelope",
+              "codeRef": "server/src/core/pty/claude-journal.ts:claudeRecords"
+            },
+            "thinkingDurationMs": {
+              "action": "show",
+              "reason": "Displayed as thought N s label on collapsed thinking block",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
+              "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
+            },
+            "thinkingDisplay": {
+              "action": "process",
+              "reason": "Controls CLI thinking narration display mode",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            }
           }
         },
         "sample::native-history::system": {
@@ -186,21 +322,84 @@
             "reason": "Internal Claude CLI hook/retry execution metadata not rendered directly"
           },
           "fields": {
-            "parentUuid": { "action": "process", "reason": "Active-branch chain link across rewind/fork", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" },
-            "isSidechain": { "action": "show", "reason": "Marks sidechain system records", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry", "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry" },
-            "type": { "action": "process", "reason": "Record type discriminator used by watcher and dispatcher", "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher" },
-            "subtype": { "action": "show", "reason": "Routes compact_boundary, api_error, away_summary, model_fallback, hook_summary and init in SystemEntry", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry", "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry" },
-            "level": { "action": "process", "reason": "System message severity level preserved on transcript entries", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" },
-            "timestamp": { "action": "show", "reason": "Displayed as message timestamp in system card", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry", "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry" },
-            "uuid": { "action": "process", "reason": "Unique entry id for deduplication and chaining", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" },
-            "userType": { "action": "process", "reason": "Claude CLI envelope metadata", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" },
-            "entrypoint": { "action": "process", "reason": "CLI entrypoint envelope metadata", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" },
-            "cwd": { "action": "process", "reason": "Working directory envelope metadata", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" },
-            "sessionId": { "action": "process", "reason": "Native Claude session envelope id", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" },
-            "version": { "action": "process", "reason": "CLI version envelope metadata", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" },
-            "gitBranch": { "action": "process", "reason": "Git branch envelope metadata", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" },
-            "durationMs": { "action": "process", "reason": "Typed on system turn_duration rows; hidden by SystemEntry as timing bookkeeping", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" },
-            "isMeta": { "action": "process", "reason": "Hides CLI meta/context injections", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" }
+            "parentUuid": {
+              "action": "process",
+              "reason": "Active-branch chain link across rewind/fork",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            },
+            "isSidechain": {
+              "action": "show",
+              "reason": "Marks sidechain system records",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
+              "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry"
+            },
+            "type": {
+              "action": "process",
+              "reason": "Record type discriminator used by watcher and dispatcher",
+              "codeRef": "server/src/core/pty/jsonl-watcher.ts:JsonlWatcher"
+            },
+            "subtype": {
+              "action": "show",
+              "reason": "Routes compact_boundary, api_error, away_summary, model_fallback, hook_summary and init in SystemEntry",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
+              "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry"
+            },
+            "level": {
+              "action": "process",
+              "reason": "System message severity level preserved on transcript entries",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            },
+            "timestamp": {
+              "action": "show",
+              "reason": "Displayed as message timestamp in system card",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
+              "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry"
+            },
+            "uuid": {
+              "action": "process",
+              "reason": "Unique entry id for deduplication and chaining",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            },
+            "userType": {
+              "action": "process",
+              "reason": "Claude CLI envelope metadata",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            },
+            "entrypoint": {
+              "action": "process",
+              "reason": "CLI entrypoint envelope metadata",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            },
+            "cwd": {
+              "action": "process",
+              "reason": "Working directory envelope metadata",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            },
+            "sessionId": {
+              "action": "process",
+              "reason": "Native Claude session envelope id",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            },
+            "version": {
+              "action": "process",
+              "reason": "CLI version envelope metadata",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            },
+            "gitBranch": {
+              "action": "process",
+              "reason": "Git branch envelope metadata",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            },
+            "durationMs": {
+              "action": "process",
+              "reason": "Typed on system turn_duration rows; hidden by SystemEntry as timing bookkeeping",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            },
+            "isMeta": {
+              "action": "process",
+              "reason": "Hides CLI meta/context injections",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            }
           }
         },
         "sample::native-history::attachment": {
@@ -213,19 +412,75 @@
             "reason": "Internal Claude CLI attachment rendering/session metadata not used by Bridge"
           },
           "fields": {
-            "parentUuid": { "action": "process", "reason": "Active-branch chain link across rewind/fork", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" },
-            "isSidechain": { "action": "show", "reason": "Marks sidechain attachment records", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry", "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry" },
-            "attachment": { "action": "show", "reason": "Attachment payload rendered for queued_command and edited_text_file", "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES", "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry" },
-            "attachment.type": { "action": "show", "reason": "Dispatches visible queued_command and edited_text_file attachments; hides housekeeping subtypes", "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES", "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry" },
-            "type": { "action": "process", "reason": "Record type discriminator used by store allowlist and dispatcher", "codeRef": "extension/src/shared/chat-stored-entries.ts:isChatStoredEntry" },
-            "uuid": { "action": "process", "reason": "Unique entry id for deduplication and chaining", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" },
-            "timestamp": { "action": "show", "reason": "Displayed as message timestamp", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry", "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry" },
-            "userType": { "action": "process", "reason": "Claude CLI envelope metadata", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" },
-            "entrypoint": { "action": "process", "reason": "CLI entrypoint envelope metadata", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" },
-            "cwd": { "action": "process", "reason": "Working directory envelope metadata", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" },
-            "sessionId": { "action": "process", "reason": "Native Claude session envelope id", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" },
-            "version": { "action": "process", "reason": "CLI version envelope metadata", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" },
-            "gitBranch": { "action": "process", "reason": "Git branch envelope metadata", "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry" }
+            "parentUuid": {
+              "action": "process",
+              "reason": "Active-branch chain link across rewind/fork",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            },
+            "isSidechain": {
+              "action": "show",
+              "reason": "Marks sidechain attachment records",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
+              "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry"
+            },
+            "attachment": {
+              "action": "show",
+              "reason": "Attachment payload rendered for queued_command and edited_text_file",
+              "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES",
+              "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry"
+            },
+            "attachment.type": {
+              "action": "show",
+              "reason": "Dispatches visible queued_command and edited_text_file attachments; hides housekeeping subtypes",
+              "codeRef": "extension/src/shared/chat-stored-entries.ts:CHAT_STORED_ENTRY_TYPES",
+              "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry"
+            },
+            "type": {
+              "action": "process",
+              "reason": "Record type discriminator used by store allowlist and dispatcher",
+              "codeRef": "extension/src/shared/chat-stored-entries.ts:isChatStoredEntry"
+            },
+            "uuid": {
+              "action": "process",
+              "reason": "Unique entry id for deduplication and chaining",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            },
+            "timestamp": {
+              "action": "show",
+              "reason": "Displayed as message timestamp",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry",
+              "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry"
+            },
+            "userType": {
+              "action": "process",
+              "reason": "Claude CLI envelope metadata",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            },
+            "entrypoint": {
+              "action": "process",
+              "reason": "CLI entrypoint envelope metadata",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            },
+            "cwd": {
+              "action": "process",
+              "reason": "Working directory envelope metadata",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            },
+            "sessionId": {
+              "action": "process",
+              "reason": "Native Claude session envelope id",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            },
+            "version": {
+              "action": "process",
+              "reason": "CLI version envelope metadata",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            },
+            "gitBranch": {
+              "action": "process",
+              "reason": "Git branch envelope metadata",
+              "codeRef": "server/src/shared/jsonl-types.ts:JsonlEntry"
+            }
           }
         }
       }
@@ -271,8 +526,16 @@
           "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry",
           "fields": {
             "clientId": { "action": "skip", "reason": "Client deduplication echo not rendered in chat" },
-            "id": { "action": "process", "reason": "Becomes JsonlEntry.uuid for user message", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" },
-            "type": { "action": "process", "reason": "ThreadItem variant discriminator", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" }
+            "id": {
+              "action": "process",
+              "reason": "Becomes JsonlEntry.uuid for user message",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "type": {
+              "action": "process",
+              "reason": "ThreadItem variant discriminator",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            }
           }
         },
         "app-server::ThreadItem::agentMessage": {
@@ -285,8 +548,16 @@
             "reason": "Auxiliary agentMessage metadata not projected into Bridge unified chat entry"
           },
           "fields": {
-            "id": { "action": "process", "reason": "Becomes assistant message uuid and id", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" },
-            "type": { "action": "process", "reason": "ThreadItem variant discriminator", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" },
+            "id": {
+              "action": "process",
+              "reason": "Becomes assistant message uuid and id",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "type": {
+              "action": "process",
+              "reason": "ThreadItem variant discriminator",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
             "text": null
           }
         },
@@ -296,8 +567,16 @@
           "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
           "chatRef": "webview/src/components/jsonl-viewer/ThinkingBlock.tsx:ThinkingBlock",
           "fields": {
-            "id": { "action": "process", "reason": "Correlates item/started and item/completed for reasoning durationMs", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" },
-            "type": { "action": "process", "reason": "ThreadItem variant discriminator", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" }
+            "id": {
+              "action": "process",
+              "reason": "Correlates item/started and item/completed for reasoning durationMs",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "type": {
+              "action": "process",
+              "reason": "ThreadItem variant discriminator",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            }
           }
         },
         "app-server::ThreadItem::mcpToolCall": {
@@ -310,15 +589,27 @@
             "reason": "Auxiliary MCP app/plugin hint metadata not projected into chat"
           },
           "fields": {
-            "id": { "action": "process", "reason": "Pairs tool_use and tool_result entries", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" },
-            "type": { "action": "process", "reason": "ThreadItem variant discriminator", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" },
+            "id": {
+              "action": "process",
+              "reason": "Pairs tool_use and tool_result entries",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "type": {
+              "action": "process",
+              "reason": "ThreadItem variant discriminator",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
             "server": null,
             "tool": null,
             "arguments": null,
             "status": null,
             "result": null,
             "error": null,
-            "durationMs": { "action": "process", "reason": "Carried on tool.completed event", "codeRef": "server/src/core/codex/normalize-items.ts:toolCompleted" }
+            "durationMs": {
+              "action": "process",
+              "reason": "Carried on tool.completed event",
+              "codeRef": "server/src/core/codex/normalize-items.ts:toolCompleted"
+            }
           }
         },
         "app-server::ThreadItem::dynamicToolCall": {
@@ -327,10 +618,26 @@
           "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
           "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse",
           "fields": {
-            "id": { "action": "process", "reason": "Pairs tool_use and tool_result entries", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" },
-            "type": { "action": "process", "reason": "ThreadItem variant discriminator", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" },
-            "success": { "action": "process", "reason": "Determines failed status on dynamic tool result", "codeRef": "server/src/core/codex/normalize-items.ts:toolCompleted" },
-            "durationMs": { "action": "process", "reason": "Carried on tool.completed event", "codeRef": "server/src/core/codex/normalize-items.ts:toolCompleted" }
+            "id": {
+              "action": "process",
+              "reason": "Pairs tool_use and tool_result entries",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "type": {
+              "action": "process",
+              "reason": "ThreadItem variant discriminator",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "success": {
+              "action": "process",
+              "reason": "Determines failed status on dynamic tool result",
+              "codeRef": "server/src/core/codex/normalize-items.ts:toolCompleted"
+            },
+            "durationMs": {
+              "action": "process",
+              "reason": "Carried on tool.completed event",
+              "codeRef": "server/src/core/codex/normalize-items.ts:toolCompleted"
+            }
           }
         },
         "app-server::ThreadItem::commandExecution": {
@@ -343,12 +650,24 @@
             "reason": "Low-level command parser/process metadata not projected into unified chat tool card"
           },
           "fields": {
-            "id": { "action": "process", "reason": "Pairs tool_use and tool_result entries", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" },
-            "type": { "action": "process", "reason": "ThreadItem variant discriminator", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" },
+            "id": {
+              "action": "process",
+              "reason": "Pairs tool_use and tool_result entries",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "type": {
+              "action": "process",
+              "reason": "ThreadItem variant discriminator",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
             "command": null,
             "status": null,
             "aggregatedOutput": null,
-            "durationMs": { "action": "process", "reason": "Carried on tool.completed event", "codeRef": "server/src/core/codex/normalize-items.ts:toolCompleted" }
+            "durationMs": {
+              "action": "process",
+              "reason": "Carried on tool.completed event",
+              "codeRef": "server/src/core/codex/normalize-items.ts:toolCompleted"
+            }
           }
         },
         "app-server::ThreadItem::fileChange": {
@@ -357,8 +676,16 @@
           "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
           "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse",
           "fields": {
-            "id": { "action": "process", "reason": "Pairs tool_use and tool_result entries", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" },
-            "type": { "action": "process", "reason": "ThreadItem variant discriminator", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" }
+            "id": {
+              "action": "process",
+              "reason": "Pairs tool_use and tool_result entries",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "type": {
+              "action": "process",
+              "reason": "ThreadItem variant discriminator",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            }
           }
         },
         "app-server::ThreadItem::webSearch": {
@@ -367,8 +694,16 @@
           "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
           "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse",
           "fields": {
-            "id": { "action": "process", "reason": "Pairs tool_use and tool_result entries", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" },
-            "type": { "action": "process", "reason": "ThreadItem variant discriminator", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" }
+            "id": {
+              "action": "process",
+              "reason": "Pairs tool_use and tool_result entries",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "type": {
+              "action": "process",
+              "reason": "ThreadItem variant discriminator",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            }
           }
         },
         "app-server::ThreadItem::contextCompaction": {
@@ -383,7 +718,14 @@
           "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
           "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
           "defaultField": { "action": "skip", "reason": "Unprojected inner field on item.unsupported fallback" },
-          "fields": { "id": { "action": "process", "reason": "Attached to item.unsupported event", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" }, "type": null }
+          "fields": {
+            "id": {
+              "action": "process",
+              "reason": "Attached to item.unsupported event",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "type": null
+          }
         },
         "app-server::ThreadItem::hookPrompt": {
           "action": "show",
@@ -391,7 +733,14 @@
           "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
           "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
           "defaultField": { "action": "skip", "reason": "Unprojected inner field on item.unsupported fallback" },
-          "fields": { "id": { "action": "process", "reason": "Attached to item.unsupported event", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" }, "type": null }
+          "fields": {
+            "id": {
+              "action": "process",
+              "reason": "Attached to item.unsupported event",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "type": null
+          }
         },
         "app-server::ThreadItem::functionCallOutput": {
           "action": "show",
@@ -399,7 +748,14 @@
           "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
           "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
           "defaultField": { "action": "skip", "reason": "Unprojected inner field on item.unsupported fallback" },
-          "fields": { "id": { "action": "process", "reason": "Attached to item.unsupported event", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" }, "type": null }
+          "fields": {
+            "id": {
+              "action": "process",
+              "reason": "Attached to item.unsupported event",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "type": null
+          }
         },
         "app-server::ThreadItem::collabAgentToolCall": {
           "action": "show",
@@ -407,7 +763,14 @@
           "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
           "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
           "defaultField": { "action": "skip", "reason": "Unprojected inner field on item.unsupported fallback" },
-          "fields": { "id": { "action": "process", "reason": "Attached to item.unsupported event", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" }, "type": null }
+          "fields": {
+            "id": {
+              "action": "process",
+              "reason": "Attached to item.unsupported event",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "type": null
+          }
         },
         "app-server::ThreadItem::subAgentActivity": {
           "action": "show",
@@ -415,7 +778,14 @@
           "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
           "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
           "defaultField": { "action": "skip", "reason": "Unprojected inner field on item.unsupported fallback" },
-          "fields": { "id": { "action": "process", "reason": "Attached to item.unsupported event", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" }, "type": null }
+          "fields": {
+            "id": {
+              "action": "process",
+              "reason": "Attached to item.unsupported event",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "type": null
+          }
         },
         "app-server::ThreadItem::imageView": {
           "action": "show",
@@ -423,7 +793,14 @@
           "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
           "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
           "defaultField": { "action": "skip", "reason": "Unprojected inner field on item.unsupported fallback" },
-          "fields": { "id": { "action": "process", "reason": "Attached to item.unsupported event", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" }, "type": null }
+          "fields": {
+            "id": {
+              "action": "process",
+              "reason": "Attached to item.unsupported event",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "type": null
+          }
         },
         "app-server::ThreadItem::sleep": {
           "action": "show",
@@ -431,7 +808,14 @@
           "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
           "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
           "defaultField": { "action": "skip", "reason": "Unprojected inner field on item.unsupported fallback" },
-          "fields": { "id": { "action": "process", "reason": "Attached to item.unsupported event", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" }, "type": null }
+          "fields": {
+            "id": {
+              "action": "process",
+              "reason": "Attached to item.unsupported event",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "type": null
+          }
         },
         "app-server::ThreadItem::imageGeneration": {
           "action": "show",
@@ -439,7 +823,14 @@
           "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
           "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
           "defaultField": { "action": "skip", "reason": "Unprojected inner field on item.unsupported fallback" },
-          "fields": { "id": { "action": "process", "reason": "Attached to item.unsupported event", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" }, "type": null }
+          "fields": {
+            "id": {
+              "action": "process",
+              "reason": "Attached to item.unsupported event",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "type": null
+          }
         },
         "app-server::ThreadItem::enteredReviewMode": {
           "action": "show",
@@ -447,7 +838,14 @@
           "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
           "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
           "defaultField": { "action": "skip", "reason": "Unprojected inner field on item.unsupported fallback" },
-          "fields": { "id": { "action": "process", "reason": "Attached to item.unsupported event", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" }, "type": null }
+          "fields": {
+            "id": {
+              "action": "process",
+              "reason": "Attached to item.unsupported event",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "type": null
+          }
         },
         "app-server::ThreadItem::exitedReviewMode": {
           "action": "show",
@@ -455,7 +853,14 @@
           "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
           "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
           "defaultField": { "action": "skip", "reason": "Unprojected inner field on item.unsupported fallback" },
-          "fields": { "id": { "action": "process", "reason": "Attached to item.unsupported event", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" }, "type": null }
+          "fields": {
+            "id": {
+              "action": "process",
+              "reason": "Attached to item.unsupported event",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "type": null
+          }
         },
         "app-server::UserInput": {
           "action": "show",
@@ -473,8 +878,15 @@
           "codeRef": "server/src/core/codex/normalize-items.ts:userContent",
           "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry",
           "fields": {
-            "text_elements": { "action": "skip", "reason": "Inline byte-range annotations not used by Bridge renderer" },
-            "type": { "action": "process", "reason": "UserInput discriminator", "codeRef": "server/src/core/codex/normalize-items.ts:userContent" }
+            "text_elements": {
+              "action": "skip",
+              "reason": "Inline byte-range annotations not used by Bridge renderer"
+            },
+            "type": {
+              "action": "process",
+              "reason": "UserInput discriminator",
+              "codeRef": "server/src/core/codex/normalize-items.ts:userContent"
+            }
           }
         },
         "app-server::UserInput::image": {
@@ -485,7 +897,11 @@
           "fields": {
             "detail": { "action": "skip", "reason": "Vision detail hint not displayed in chat" },
             "fileId": { "action": "skip", "reason": "Remote fileId not dereferenced by Bridge" },
-            "type": { "action": "process", "reason": "UserInput discriminator", "codeRef": "server/src/core/codex/normalize-items.ts:userContent" }
+            "type": {
+              "action": "process",
+              "reason": "UserInput discriminator",
+              "codeRef": "server/src/core/codex/normalize-items.ts:userContent"
+            }
           }
         },
         "app-server::UserInput::localImage": {
@@ -495,7 +911,11 @@
           "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry",
           "fields": {
             "detail": { "action": "skip", "reason": "Vision detail hint not displayed in chat" },
-            "type": { "action": "process", "reason": "UserInput discriminator", "codeRef": "server/src/core/codex/normalize-items.ts:userContent" }
+            "type": {
+              "action": "process",
+              "reason": "UserInput discriminator",
+              "codeRef": "server/src/core/codex/normalize-items.ts:userContent"
+            }
           }
         },
         "app-server::UserInput::skill": {
@@ -505,7 +925,11 @@
           "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry",
           "fields": {
             "path": { "action": "skip", "reason": "Skill filesystem path not shown in chat text" },
-            "type": { "action": "process", "reason": "UserInput discriminator", "codeRef": "server/src/core/codex/normalize-items.ts:userContent" }
+            "type": {
+              "action": "process",
+              "reason": "UserInput discriminator",
+              "codeRef": "server/src/core/codex/normalize-items.ts:userContent"
+            }
           }
         },
         "app-server::UserInput::mention": {
@@ -515,7 +939,11 @@
           "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry",
           "fields": {
             "path": { "action": "skip", "reason": "Mention filesystem path not shown in chat text" },
-            "type": { "action": "process", "reason": "UserInput discriminator", "codeRef": "server/src/core/codex/normalize-items.ts:userContent" }
+            "type": {
+              "action": "process",
+              "reason": "UserInput discriminator",
+              "codeRef": "server/src/core/codex/normalize-items.ts:userContent"
+            }
           }
         },
         "app-server::McpToolCallResult": {
@@ -668,9 +1096,16 @@
           "reason": "User/assistant message variant written on cross-engine transfer",
           "codeRef": "server/src/core/pty/codex-continuation.ts:codexItems",
           "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry",
-          "defaultField": { "action": "skip", "reason": "Optional provider metadata not emitted by codex-continuation.ts" },
+          "defaultField": {
+            "action": "skip",
+            "reason": "Optional provider metadata not emitted by codex-continuation.ts"
+          },
           "fields": {
-            "id": { "action": "process", "reason": "Deterministic item id written for idempotent transfer", "codeRef": "server/src/core/pty/codex-continuation.ts:codexItems" },
+            "id": {
+              "action": "process",
+              "reason": "Deterministic item id written for idempotent transfer",
+              "codeRef": "server/src/core/pty/codex-continuation.ts:codexItems"
+            },
             "role": null,
             "content": null
           }
@@ -680,13 +1115,24 @@
           "reason": "Tool call variant written on cross-engine transfer",
           "codeRef": "server/src/core/pty/codex-continuation.ts:codexItems",
           "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse",
-          "defaultField": { "action": "skip", "reason": "Optional provider metadata not emitted by codex-continuation.ts" },
+          "defaultField": {
+            "action": "skip",
+            "reason": "Optional provider metadata not emitted by codex-continuation.ts"
+          },
           "fields": {
-            "id": { "action": "process", "reason": "Deterministic item id written for idempotent transfer", "codeRef": "server/src/core/pty/codex-continuation.ts:codexItems" },
+            "id": {
+              "action": "process",
+              "reason": "Deterministic item id written for idempotent transfer",
+              "codeRef": "server/src/core/pty/codex-continuation.ts:codexItems"
+            },
             "name": null,
             "namespace": null,
             "arguments": null,
-            "call_id": { "action": "process", "reason": "Pairs function_call with function_call_output", "codeRef": "server/src/core/pty/codex-continuation.ts:codexItems" }
+            "call_id": {
+              "action": "process",
+              "reason": "Pairs function_call with function_call_output",
+              "codeRef": "server/src/core/pty/codex-continuation.ts:codexItems"
+            }
           }
         },
         "codex-rs/protocol/src/models.rs::ResponseItem::FunctionCallOutput": {
@@ -694,10 +1140,21 @@
           "reason": "Tool result variant written on cross-engine transfer",
           "codeRef": "server/src/core/pty/codex-continuation.ts:codexItems",
           "chatRef": "webview/src/components/jsonl-viewer/ToolResultBlock.tsx:ToolResultBlock",
-          "defaultField": { "action": "skip", "reason": "Optional provider metadata not emitted by codex-continuation.ts" },
+          "defaultField": {
+            "action": "skip",
+            "reason": "Optional provider metadata not emitted by codex-continuation.ts"
+          },
           "fields": {
-            "id": { "action": "process", "reason": "Deterministic item id written for idempotent transfer", "codeRef": "server/src/core/pty/codex-continuation.ts:codexItems" },
-            "call_id": { "action": "process", "reason": "Pairs function_call_output with function_call", "codeRef": "server/src/core/pty/codex-continuation.ts:codexItems" },
+            "id": {
+              "action": "process",
+              "reason": "Deterministic item id written for idempotent transfer",
+              "codeRef": "server/src/core/pty/codex-continuation.ts:codexItems"
+            },
+            "call_id": {
+              "action": "process",
+              "reason": "Pairs function_call_output with function_call",
+              "codeRef": "server/src/core/pty/codex-continuation.ts:codexItems"
+            },
             "output": null
           }
         },
@@ -803,7 +1260,10 @@
           "reason": "Multimodal tool output item union written on transfer",
           "codeRef": "server/src/core/pty/codex-continuation.ts:resultOutput",
           "chatRef": "webview/src/components/jsonl-viewer/ToolResultBlock.tsx:ToolResultBlock",
-          "defaultField": { "action": "skip", "reason": "Audio/encrypted tool output item not emitted by codex-continuation.ts" },
+          "defaultField": {
+            "action": "skip",
+            "reason": "Audio/encrypted tool output item not emitted by codex-continuation.ts"
+          },
           "fields": {
             "InputText": null,
             "InputImage": null
@@ -829,7 +1289,10 @@
           "reason": "Codex error notification mirrored by app-server error event",
           "codeRef": "server/src/core/codex/normalize.ts:CodexEventNormalizer",
           "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
-          "defaultField": { "action": "skip", "reason": "Internal error classification metadata not rendered directly" },
+          "defaultField": {
+            "action": "skip",
+            "reason": "Internal error classification metadata not rendered directly"
+          },
           "fields": {
             "message": null
           }
@@ -914,7 +1377,10 @@
           "reason": "Wire variant carrying ResponseItem payload",
           "codeRef": "server/src/core/pty/codex-continuation.ts:codexItems",
           "fields": {
-            "metadata": { "action": "skip", "reason": "Internal Codex harness rollout metadata not read or written by Bridge" }
+            "metadata": {
+              "action": "skip",
+              "reason": "Internal Codex harness rollout metadata not read or written by Bridge"
+            }
           }
         },
         "codex-rs/history/src/rollout_payload.rs::ItemPayload": {
@@ -922,7 +1388,10 @@
           "reason": "Wire payload wrapper for serialized ResponseItem",
           "codeRef": "server/src/core/pty/codex-continuation.ts:codexItems",
           "fields": {
-            "id_allocation": { "action": "skip", "reason": "Internal Codex rollout id allocation metadata not read or written by Bridge" }
+            "id_allocation": {
+              "action": "skip",
+              "reason": "Internal Codex rollout id allocation metadata not read or written by Bridge"
+            }
           }
         }
       }
@@ -939,15 +1408,50 @@
           "codeRef": "server/src/core/pty/antigravity-transcript.ts:AntigravityTranscript, server/src/core/pty/antigravity-step-entries.ts:projectStep",
           "chatRef": "webview/src/components/jsonl-viewer/JsonlEntry.tsx:JsonlEntry",
           "fields": {
-            "step_index": { "action": "process", "reason": "Step identity for deduplication, rewind tracking and tool-call pairing", "codeRef": "server/src/core/pty/antigravity-transcript.ts:AntigravityTranscript, server/src/core/pty/antigravity-step-entries.ts:projectStep" },
-            "source": { "action": "process", "reason": "Step source provenance on transcript line", "codeRef": "server/src/core/pty/antigravity-steps.ts:stepKind" },
-            "type": { "action": "process", "reason": "Dispatched via stepKind in antigravity-steps.ts", "codeRef": "server/src/core/pty/antigravity-steps.ts:stepKind, server/src/core/pty/antigravity-step-entries.ts:projectStep" },
-            "status": { "action": "process", "reason": "Checked against FINISHED_STATUSES, HIDDEN_STATUSES and error state", "codeRef": "server/src/core/pty/antigravity-transcript.ts:AntigravityTranscript, server/src/core/pty/antigravity-step-entries.ts:projectStep" },
-            "created_at": { "action": "process", "reason": "Mapped to JsonlEntry.timestamp", "codeRef": "server/src/core/pty/antigravity-step-entries.ts:projectStep" },
-            "input_tokens": { "action": "process", "reason": "Projected to api_usage system entry", "codeRef": "server/src/core/pty/antigravity-step-entries.ts:projectStep" },
-            "cache_read_tokens": { "action": "process", "reason": "Projected to api_usage system entry", "codeRef": "server/src/core/pty/antigravity-step-entries.ts:projectStep" },
-            "output_tokens": { "action": "process", "reason": "Projected to api_usage system entry", "codeRef": "server/src/core/pty/antigravity-step-entries.ts:projectStep" },
-            "truncated_fields": { "action": "skip", "reason": "Compact transcript.jsonl truncation list; Bridge reads transcript_full.jsonl which omits truncation" }
+            "step_index": {
+              "action": "process",
+              "reason": "Step identity for deduplication, rewind tracking and tool-call pairing",
+              "codeRef": "server/src/core/pty/antigravity-transcript.ts:AntigravityTranscript, server/src/core/pty/antigravity-step-entries.ts:projectStep"
+            },
+            "source": {
+              "action": "process",
+              "reason": "Step source provenance on transcript line",
+              "codeRef": "server/src/core/pty/antigravity-steps.ts:stepKind"
+            },
+            "type": {
+              "action": "process",
+              "reason": "Dispatched via stepKind in antigravity-steps.ts",
+              "codeRef": "server/src/core/pty/antigravity-steps.ts:stepKind, server/src/core/pty/antigravity-step-entries.ts:projectStep"
+            },
+            "status": {
+              "action": "process",
+              "reason": "Checked against FINISHED_STATUSES, HIDDEN_STATUSES and error state",
+              "codeRef": "server/src/core/pty/antigravity-transcript.ts:AntigravityTranscript, server/src/core/pty/antigravity-step-entries.ts:projectStep"
+            },
+            "created_at": {
+              "action": "process",
+              "reason": "Mapped to JsonlEntry.timestamp",
+              "codeRef": "server/src/core/pty/antigravity-step-entries.ts:projectStep"
+            },
+            "input_tokens": {
+              "action": "process",
+              "reason": "Projected to api_usage system entry",
+              "codeRef": "server/src/core/pty/antigravity-step-entries.ts:projectStep"
+            },
+            "cache_read_tokens": {
+              "action": "process",
+              "reason": "Projected to api_usage system entry",
+              "codeRef": "server/src/core/pty/antigravity-step-entries.ts:projectStep"
+            },
+            "output_tokens": {
+              "action": "process",
+              "reason": "Projected to api_usage system entry",
+              "codeRef": "server/src/core/pty/antigravity-step-entries.ts:projectStep"
+            },
+            "truncated_fields": {
+              "action": "skip",
+              "reason": "Compact transcript.jsonl truncation list; Bridge reads transcript_full.jsonl which omits truncation"
+            }
           }
         },
         "transcript::chatconverters.toolCallSummary": {
@@ -971,7 +1475,10 @@
           "action": "process",
           "reason": "Top-level native trajectory envelope represented across SQLite trajectory_meta and steps tables",
           "codeRef": "server/src/core/pty/antigravity-journal.ts:initialize",
-          "defaultField": { "action": "skip", "reason": "Internal trajectory metadata not queried or populated by Bridge SQLite writer" },
+          "defaultField": {
+            "action": "skip",
+            "reason": "Internal trajectory metadata not queried or populated by Bridge SQLite writer"
+          },
           "fields": {
             "trajectory_id": null,
             "cascade_id": null,
@@ -984,14 +1491,47 @@
           "action": "process",
           "reason": "Serialized protobuf stored in SQLite steps.step_payload; Bridge writes user_input, planner_response and mcp_tool on transfer while live chat reads transcript_full.jsonl",
           "codeRef": "server/src/core/pty/antigravity-journal.ts:write",
-          "defaultField": { "action": "skip", "reason": "Not read or written as SQLite protobuf by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)" },
+          "defaultField": {
+            "action": "skip",
+            "reason": "Not read or written as SQLite protobuf by Bridge; live chat consumes transcript_full.jsonl (transcript::chatconverters.stepSummary)"
+          },
           "fields": {
-            "type": { "action": "process", "reason": "Required Step.type discriminator written by antigravity-journal.ts", "codeRef": "server/src/core/pty/antigravity-journal.ts:write", "writerRequired": true },
-            "status": { "action": "process", "reason": "Required Step.status enum written by antigravity-journal.ts", "codeRef": "server/src/core/pty/antigravity-journal.ts:write", "writerRequired": true },
-            "metadata": { "action": "process", "reason": "Required Step.metadata written by antigravity-journal.ts", "codeRef": "server/src/core/pty/antigravity-journal.ts:write", "writerRequired": true },
-            "user_input": { "action": "show", "reason": "Written on USER_INPUT transfer steps and repaired by repairImportedUserInputs", "codeRef": "server/src/core/pty/antigravity-journal.ts:steps", "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry" },
-            "planner_response": { "action": "show", "reason": "Written on PLANNER_RESPONSE transfer steps", "codeRef": "server/src/core/pty/antigravity-journal.ts:steps", "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry" },
-            "mcp_tool": { "action": "show", "reason": "Written on MCP_TOOL transfer steps for answered tool results", "codeRef": "server/src/core/pty/antigravity-journal.ts:steps", "chatRef": "webview/src/components/jsonl-viewer/ToolResultBlock.tsx:ToolResultBlock" }
+            "type": {
+              "action": "process",
+              "reason": "Required Step.type discriminator written by antigravity-journal.ts",
+              "codeRef": "server/src/core/pty/antigravity-journal.ts:write",
+              "writerRequired": true
+            },
+            "status": {
+              "action": "process",
+              "reason": "Required Step.status enum written by antigravity-journal.ts",
+              "codeRef": "server/src/core/pty/antigravity-journal.ts:write",
+              "writerRequired": true
+            },
+            "metadata": {
+              "action": "process",
+              "reason": "Required Step.metadata written by antigravity-journal.ts",
+              "codeRef": "server/src/core/pty/antigravity-journal.ts:write",
+              "writerRequired": true
+            },
+            "user_input": {
+              "action": "show",
+              "reason": "Written on USER_INPUT transfer steps and repaired by repairImportedUserInputs",
+              "codeRef": "server/src/core/pty/antigravity-journal.ts:steps",
+              "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry"
+            },
+            "planner_response": {
+              "action": "show",
+              "reason": "Written on PLANNER_RESPONSE transfer steps",
+              "codeRef": "server/src/core/pty/antigravity-journal.ts:steps",
+              "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry"
+            },
+            "mcp_tool": {
+              "action": "show",
+              "reason": "Written on MCP_TOOL transfer steps for answered tool results",
+              "codeRef": "server/src/core/pty/antigravity-journal.ts:steps",
+              "chatRef": "webview/src/components/jsonl-viewer/ToolResultBlock.tsx:ToolResultBlock"
+            }
           }
         },
         "exa.cortex_pb.CortexStepStatus": {
@@ -1019,9 +1559,23 @@
           "codeRef": "server/src/core/pty/antigravity-journal.ts:write",
           "defaultField": { "action": "skip", "reason": "Internal CLI execution metadata not written by Bridge" },
           "fields": {
-            "created_at": { "action": "process", "reason": "Required step timestamp written by antigravity-journal.ts", "codeRef": "server/src/core/pty/antigravity-journal.ts:write", "writerRequired": true },
-            "source": { "action": "process", "reason": "Required step source enum written by antigravity-journal.ts", "codeRef": "server/src/core/pty/antigravity-journal.ts:write", "writerRequired": true },
-            "execution_id": { "action": "process", "reason": "Deterministic bridge-<hash> id written for rewind-safe idempotency", "codeRef": "server/src/core/pty/antigravity-journal.ts:write" }
+            "created_at": {
+              "action": "process",
+              "reason": "Required step timestamp written by antigravity-journal.ts",
+              "codeRef": "server/src/core/pty/antigravity-journal.ts:write",
+              "writerRequired": true
+            },
+            "source": {
+              "action": "process",
+              "reason": "Required step source enum written by antigravity-journal.ts",
+              "codeRef": "server/src/core/pty/antigravity-journal.ts:write",
+              "writerRequired": true
+            },
+            "execution_id": {
+              "action": "process",
+              "reason": "Deterministic bridge-<hash> id written for rewind-safe idempotency",
+              "codeRef": "server/src/core/pty/antigravity-journal.ts:write"
+            }
           }
         },
         "google.protobuf.Timestamp": {
@@ -1062,10 +1616,23 @@
           "reason": "USER_INPUT protobuf payload written on cross-engine transfer",
           "codeRef": "server/src/core/pty/antigravity-journal.ts:steps",
           "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry",
-          "defaultField": { "action": "skip", "reason": "Optional or deprecated USER_INPUT protobuf field not written by Bridge" },
+          "defaultField": {
+            "action": "skip",
+            "reason": "Optional or deprecated USER_INPUT protobuf field not written by Bridge"
+          },
           "fields": {
-            "user_response": { "action": "show", "reason": "Required current USER_INPUT text field (field #2; query #1 is deprecated)", "codeRef": "server/src/core/pty/antigravity-journal.ts:userText", "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry", "writerRequired": true },
-            "items": { "action": "process", "reason": "TextOrScopeItem mirror written alongside user_response for CLI compatibility", "codeRef": "server/src/core/pty/antigravity-journal.ts:userText" },
+            "user_response": {
+              "action": "show",
+              "reason": "Required current USER_INPUT text field (field #2; query #1 is deprecated)",
+              "codeRef": "server/src/core/pty/antigravity-journal.ts:userText",
+              "chatRef": "webview/src/components/jsonl-viewer/UserEntry.tsx:UserEntry",
+              "writerRequired": true
+            },
+            "items": {
+              "action": "process",
+              "reason": "TextOrScopeItem mirror written alongside user_response for CLI compatibility",
+              "codeRef": "server/src/core/pty/antigravity-journal.ts:userText"
+            },
             "media": null
           }
         },
@@ -1083,7 +1650,10 @@
           "reason": "PLANNER_RESPONSE protobuf payload written on cross-engine transfer",
           "codeRef": "server/src/core/pty/antigravity-journal.ts:steps",
           "chatRef": "webview/src/components/jsonl-viewer/AssistantEntry.tsx:AssistantEntry",
-          "defaultField": { "action": "skip", "reason": "Optional planner protobuf metadata not written by Bridge transfer" },
+          "defaultField": {
+            "action": "skip",
+            "reason": "Optional planner protobuf metadata not written by Bridge transfer"
+          },
           "fields": {
             "response": null,
             "tool_calls": null
@@ -1096,9 +1666,27 @@
           "chatRef": "webview/src/components/jsonl-viewer/ToolResultBlock.tsx:ToolResultBlock",
           "defaultField": { "action": "skip", "reason": "Optional MCP step metadata not written by Bridge transfer" },
           "fields": {
-            "server_name": { "action": "show", "reason": "Required MCP server name written by antigravity-journal.ts", "codeRef": "server/src/core/pty/antigravity-journal.ts:steps", "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse", "writerRequired": true },
-            "tool_call": { "action": "show", "reason": "Required ChatToolCall echoed inside MCP_TOOL step", "codeRef": "server/src/core/pty/antigravity-journal.ts:steps", "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse", "writerRequired": true },
-            "result_string": { "action": "show", "reason": "Required text result written on MCP_TOOL step", "codeRef": "server/src/core/pty/antigravity-journal.ts:steps", "chatRef": "webview/src/components/jsonl-viewer/ToolResultBlock.tsx:ToolResultBlock", "writerRequired": true },
+            "server_name": {
+              "action": "show",
+              "reason": "Required MCP server name written by antigravity-journal.ts",
+              "codeRef": "server/src/core/pty/antigravity-journal.ts:steps",
+              "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse",
+              "writerRequired": true
+            },
+            "tool_call": {
+              "action": "show",
+              "reason": "Required ChatToolCall echoed inside MCP_TOOL step",
+              "codeRef": "server/src/core/pty/antigravity-journal.ts:steps",
+              "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse",
+              "writerRequired": true
+            },
+            "result_string": {
+              "action": "show",
+              "reason": "Required text result written on MCP_TOOL step",
+              "codeRef": "server/src/core/pty/antigravity-journal.ts:steps",
+              "chatRef": "webview/src/components/jsonl-viewer/ToolResultBlock.tsx:ToolResultBlock",
+              "writerRequired": true
+            },
             "media": null
           }
         },
@@ -1107,11 +1695,32 @@
           "reason": "Protobuf tool call written inside PLANNER_RESPONSE and MCP_TOOL transfer steps",
           "codeRef": "server/src/core/pty/antigravity-journal.ts:steps",
           "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse",
-          "defaultField": { "action": "skip", "reason": "Optional thought/signature/repair metadata not written by Bridge transfer" },
+          "defaultField": {
+            "action": "skip",
+            "reason": "Optional thought/signature/repair metadata not written by Bridge transfer"
+          },
           "fields": {
-            "id": { "action": "show", "reason": "Required tool call id written by antigravity-journal.ts", "codeRef": "server/src/core/pty/antigravity-journal.ts:steps", "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse", "writerRequired": true },
-            "name": { "action": "show", "reason": "Required tool name written by antigravity-journal.ts", "codeRef": "server/src/core/pty/antigravity-journal.ts:steps", "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse", "writerRequired": true },
-            "arguments_json": { "action": "show", "reason": "Required JSON-encoded tool arguments written by antigravity-journal.ts", "codeRef": "server/src/core/pty/antigravity-journal.ts:steps", "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse", "writerRequired": true }
+            "id": {
+              "action": "show",
+              "reason": "Required tool call id written by antigravity-journal.ts",
+              "codeRef": "server/src/core/pty/antigravity-journal.ts:steps",
+              "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse",
+              "writerRequired": true
+            },
+            "name": {
+              "action": "show",
+              "reason": "Required tool name written by antigravity-journal.ts",
+              "codeRef": "server/src/core/pty/antigravity-journal.ts:steps",
+              "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse",
+              "writerRequired": true
+            },
+            "arguments_json": {
+              "action": "show",
+              "reason": "Required JSON-encoded tool arguments written by antigravity-journal.ts",
+              "codeRef": "server/src/core/pty/antigravity-journal.ts:steps",
+              "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse",
+              "writerRequired": true
+            }
           }
         },
         "exa.codeium_common_pb.Media": {

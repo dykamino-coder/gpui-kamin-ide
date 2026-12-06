@@ -93,7 +93,9 @@ function checkClaudeBlock(block: Record<string, unknown>, label: string, problem
     for (const k of Object.keys(block))
       if (!['type', 'tool_use_id', 'content', 'is_error'].includes(k)) problems.push(`${label}: unknown key ${k}`)
     if (Array.isArray(block.content))
-      block.content.forEach((b, i) => checkClaudeBlock(b as Record<string, unknown>, `${label}.content[${i}]`, problems))
+      block.content.forEach((b, i) =>
+        checkClaudeBlock(b as Record<string, unknown>, `${label}.content[${i}]`, problems),
+      )
   } else {
     problems.push(`${label}: unsupported block type ${String(type)}`)
   }
@@ -217,13 +219,15 @@ export function auditCodexWrittenItems(capture: Capture, items: readonly CodexIt
       item.content.forEach((part, j) => {
         const pDef = contentVariants[part.type]
         if (!pDef) problems.push(`${label}.content[${j}]: unknown ContentItem type '${part.type}'`)
-        else checkRustObject(capture, pDef, part as unknown as Record<string, unknown>, `${label}.content[${j}]`, problems)
+        else
+          checkRustObject(capture, pDef, part as unknown as Record<string, unknown>, `${label}.content[${j}]`, problems)
       })
     } else if (item.type === 'function_call_output' && Array.isArray(item.output)) {
       item.output.forEach((part, j) => {
         const pDef = outputVariants[part.type]
         if (!pDef) problems.push(`${label}.output[${j}]: unknown FunctionCallOutputContentItem '${part.type}'`)
-        else checkRustObject(capture, pDef, part as unknown as Record<string, unknown>, `${label}.output[${j}]`, problems)
+        else
+          checkRustObject(capture, pDef, part as unknown as Record<string, unknown>, `${label}.output[${j}]`, problems)
       })
     }
   })

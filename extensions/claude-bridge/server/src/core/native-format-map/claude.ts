@@ -432,9 +432,7 @@ function extractClaudeWriterSchema(ast: ts.SourceFile): {
   if (!envelopeKeys.size || !assistantMessageSets.length || !userMessageKeys.size || !usageNumericKeys.size) {
     return null
   }
-  const commonAssistant = [...assistantMessageSets[0]!].filter((k) =>
-    assistantMessageSets.every((set) => set.has(k)),
-  )
+  const commonAssistant = [...assistantMessageSets[0]!].filter((k) => assistantMessageSets.every((set) => set.has(k)))
   return {
     requiredTop: [...envelopeKeys].sort(),
     userMessageKeys: [...userMessageKeys].sort(),

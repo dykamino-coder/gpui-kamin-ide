@@ -85,7 +85,8 @@ function branchTag(branch: JsonSchemaNode, index: number): string {
     if (Array.isArray(prop?.enum) && prop.enum.length === 1 && typeof prop.enum[0] === 'string') return prop.enum[0]
     if (typeof prop?.const === 'string') return prop.const
   }
-  if (Array.isArray(branch.enum) && branch.enum.length === 1 && typeof branch.enum[0] === 'string') return branch.enum[0]
+  if (Array.isArray(branch.enum) && branch.enum.length === 1 && typeof branch.enum[0] === 'string')
+    return branch.enum[0]
   if (typeof branch.const === 'string') return branch.const
   if (typeof branch.type === 'string') return branch.type
   if (typeof branch.title === 'string' && branch.title) return branch.title
@@ -226,11 +227,15 @@ export function extractCodexAppServerFromBinary(
 ): CodexAppServerExtract {
   const outDir = mkdtempSync(join(tmpdir(), 'codex-app-server-schema-'))
   try {
-    execFileSync(command ?? binary, [...args, 'app-server', 'generate-json-schema', '--experimental', '--out', outDir], {
-      encoding: 'utf8',
-      timeout: 30000,
-      maxBuffer: 10 * 1024 * 1024,
-    })
+    execFileSync(
+      command ?? binary,
+      [...args, 'app-server', 'generate-json-schema', '--experimental', '--out', outDir],
+      {
+        encoding: 'utf8',
+        timeout: 30000,
+        maxBuffer: 10 * 1024 * 1024,
+      },
+    )
     const entries = NOTIFICATION_SCHEMAS.map(({ name, relPath }) => ({
       name,
       relPath,

@@ -138,9 +138,7 @@ export function auditDecisionTable(
         for (const ref of snapField.refs) {
           const targetDef = table.definitions[ref]
           if (targetDef && targetDef.action === 'skip') {
-            problems.push(
-              `inconsistent ref: ${prefix}/${id}.${fieldName} (${eff.action}) references ${ref} (skip)`,
-            )
+            problems.push(`inconsistent ref: ${prefix}/${id}.${fieldName} (${eff.action}) references ${ref} (skip)`)
           }
         }
       }

@@ -253,10 +253,9 @@ export function extractProtobuf(data: Buffer, version: string, fingerprint: stri
     if (reached[id])
       boundaries.add(`different embedded descriptor copies: ${id}; first copy selected; all copies retained`)
   const selected = Object.fromEntries(Object.entries(descriptors).filter(([id]) => relevant.has(id.split('#')[0]!)))
-  const allSources = [
-    ...sources.filter((s) => relevant.has(s.id.split('#')[0]!)),
-    ...extras.sources,
-  ].sort((a, b) => a.id.localeCompare(b.id))
+  const allSources = [...sources.filter((s) => relevant.has(s.id.split('#')[0]!)), ...extras.sources].sort((a, b) =>
+    a.id.localeCompare(b.id),
+  )
   return {
     version,
     fingerprint,

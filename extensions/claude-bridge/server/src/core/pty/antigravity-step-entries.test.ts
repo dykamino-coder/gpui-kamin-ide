@@ -96,7 +96,8 @@ describe('projectStep chat parity', () => {
         { name: 'run_command', args: { CommandLine: '"echo hi"' } },
       ],
     })
-    const blocks = (planner.written[0]?.message?.content as Array<{ type: string; name?: string; input?: unknown }>) ?? []
+    const blocks =
+      (planner.written[0]?.message?.content as Array<{ type: string; name?: string; input?: unknown }>) ?? []
     expect(blocks.map((b) => ({ name: b.name, input: b.input }))).toEqual([
       { name: 'mcp__bridge__Edit', input: { file_path: '/a.ts' } },
       { name: 'mcp__bridge_interactive__AskUserQuestion', input: { questions: [] } },

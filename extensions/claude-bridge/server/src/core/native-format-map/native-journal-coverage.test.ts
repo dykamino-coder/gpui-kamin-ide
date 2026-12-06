@@ -100,31 +100,38 @@ describe('unified native journal field coverage (Claude, Codex, Antigravity)', (
     }
   })
 
-  it.each(engines)('fails immediately when %s gains an uncovered field or definition or keeps an obsolete one', (engine) => {
-    const capture = structuredClone(SNAPSHOT.engines[engine])
-    const table = structuredClone(TABLES[engine])
-    const firstWithFields = Object.entries(capture.definitions).find(([, def]) => Object.keys(def.fields).length > 0)![0]
+  it.each(engines)(
+    'fails immediately when %s gains an uncovered field or definition or keeps an obsolete one',
+    (engine) => {
+      const capture = structuredClone(SNAPSHOT.engines[engine])
+      const table = structuredClone(TABLES[engine])
+      const firstWithFields = Object.entries(capture.definitions).find(
+        ([, def]) => Object.keys(def.fields).length > 0,
+      )![0]
 
-    capture.definitions[firstWithFields]!.fields['__newly_added_field__'] = { signature: 'string', refs: [] }
-    expect(auditDecisionTable(capture, table)).toContain(`uncovered field: ${engine}/${firstWithFields}.__newly_added_field__`)
+      capture.definitions[firstWithFields]!.fields['__newly_added_field__'] = { signature: 'string', refs: [] }
+      expect(auditDecisionTable(capture, table)).toContain(
+        `uncovered field: ${engine}/${firstWithFields}.__newly_added_field__`,
+      )
 
-    capture.definitions['__newly_added_record__'] = {
-      id: '__newly_added_record__',
-      kind: 'record',
-      fields: {},
-      signature: 'record',
-      source: 'test',
-      evidence: 'code',
-    }
-    expect(auditDecisionTable(capture, table)).toContain(`uncovered definition: ${engine}/__newly_added_record__`)
+      capture.definitions['__newly_added_record__'] = {
+        id: '__newly_added_record__',
+        kind: 'record',
+        fields: {},
+        signature: 'record',
+        source: 'test',
+        evidence: 'code',
+      }
+      expect(auditDecisionTable(capture, table)).toContain(`uncovered definition: ${engine}/__newly_added_record__`)
 
-    const cleanCapture = SNAPSHOT.engines[engine]
-    table.definitions[firstWithFields]!.fields['__obsolete_field__'] = { action: 'skip', reason: 'stale' }
-    table.definitions['__obsolete_record__'] = { action: 'skip', reason: 'stale', fields: {} }
-    const obsoleteProblems = auditDecisionTable(cleanCapture, table)
-    expect(obsoleteProblems).toContain(`obsolete field: ${engine}/${firstWithFields}.__obsolete_field__`)
-    expect(obsoleteProblems).toContain(`obsolete definition: ${engine}/__obsolete_record__`)
-  })
+      const cleanCapture = SNAPSHOT.engines[engine]
+      table.definitions[firstWithFields]!.fields['__obsolete_field__'] = { action: 'skip', reason: 'stale' }
+      table.definitions['__obsolete_record__'] = { action: 'skip', reason: 'stale', fields: {} }
+      const obsoleteProblems = auditDecisionTable(cleanCapture, table)
+      expect(obsoleteProblems).toContain(`obsolete field: ${engine}/${firstWithFields}.__obsolete_field__`)
+      expect(obsoleteProblems).toContain(`obsolete definition: ${engine}/__obsolete_record__`)
+    },
+  )
 
   it('fails immediately when Codex ThreadItem or Antigravity transcript_full.jsonl gains a new field', () => {
     const codexCapture = structuredClone(SNAPSHOT.engines.codex)
@@ -239,7 +246,11 @@ describe('unified native journal writer audit (Claude, Codex, Antigravity)', () 
     )
     if (seeded.kind !== 'seeded') throw new Error('Antigravity seed failed')
     expect(
-      auditAntigravityWrittenDb(SNAPSHOT.engines.antigravity, antigravityDatabase(seeded.nativeId)!, TABLES.antigravity),
+      auditAntigravityWrittenDb(
+        SNAPSHOT.engines.antigravity,
+        antigravityDatabase(seeded.nativeId)!,
+        TABLES.antigravity,
+      ),
     ).toEqual([])
   }, 60_000)
 
@@ -316,7 +327,9 @@ describe('unified native journal writer audit (Claude, Codex, Antigravity)', () 
       agyRequired,
     )
     expect(protoErrs.some((e) => e.includes('deprecated protobuf field'))).toBe(true)
-    expect(protoErrs.some((e) => e.includes('missing required field exa.cortex_pb.CortexStepUserInput.user_response'))).toBe(true)
+    expect(
+      protoErrs.some((e) => e.includes('missing required field exa.cortex_pb.CortexStepUserInput.user_response')),
+    ).toBe(true)
 
     const unknownProtoErrs: string[] = []
     checkProtoMessage(
