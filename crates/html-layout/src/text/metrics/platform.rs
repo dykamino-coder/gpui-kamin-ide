@@ -7,6 +7,8 @@ type FontLoader = Rc<dyn Fn(Vec<u8>) -> Option<String>>;
 type FactsFactory = Rc<dyn Fn() -> Rc<dyn crate::font_facts::FontFactsProvider>>;
 
 #[cfg(test)]
+mod generic_tests;
+#[cfg(test)]
 mod tests;
 
 /// Источник шрифтов для разбора документа и его вложенных документов.

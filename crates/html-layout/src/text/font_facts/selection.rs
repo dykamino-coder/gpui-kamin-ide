@@ -57,12 +57,8 @@ pub(super) fn font(request: FontRequest<'_>, snapshot: &FontRegistrySnapshot) ->
     let family = resolved.as_deref().unwrap_or(family);
     let family = if family.is_empty() && request.monospace {
         snapshot.mono_family(request.language)
-    } else if family.is_empty() && !snapshot.default_family().is_empty() {
-        snapshot.default_family()
-    } else if family.is_empty() {
-        crate::font_facts::GENERIC_SANS
     } else {
-        family
+        crate::font_facts::or_document_family(family, snapshot.default_family())
     };
     let mut font = gpui::font(family.to_string());
     font.weight = gpui::FontWeight(request.weight);

@@ -10,14 +10,20 @@ pub const CSS_WEIGHT_TAG: (&str, u32) = ("cssw", 1);
 
 pub mod coverage;
 mod descriptors;
+mod family_list;
+mod generic;
 mod key;
 pub mod matching;
 mod registry;
 mod request;
 mod used;
 pub use descriptors::{MetricFaces, uniform_slope};
-pub use registry::{FeatureDefinitions, Registry};
-pub use registry::{FontRegistrySnapshot, GENERIC_SANS, generic_family};
+pub use family_list::{FamilyEntry, ResolvedFamily};
+pub use generic::{
+    GENERIC_SANS, generic_family, generic_table, is_generic_family, or_document_family,
+    text_system_resolves,
+};
+pub use registry::{FeatureDefinitions, FontRegistrySnapshot, Registry};
 pub use request::{FontMetricQuery, FontOrientation, FontRequest, FontStyle};
 pub use used::UsedFont;
 

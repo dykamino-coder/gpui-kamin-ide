@@ -39,6 +39,7 @@ pub fn apply_text(
     // Семейство и возможности — общие у коробок с теми же унаследованными группами
     // (`DocumentValues::used_face`): коробка берёт готовое, а не выводит заново.
     let face = vcx.doc.used_face(c);
+    let has_family = face.family.is_some();
     if let Some(family) = face.family {
         // Имя из разметки — придуманное (`@font-face`): в набор обязано уйти
         // имя, под которым файл знает система шрифтов. Без подмены весь
@@ -117,7 +118,7 @@ pub fn apply_text(
         }
         None => {}
     }
-    if c.inh.font.monospace == Some(true) {
+    if !has_family && c.inh.font.monospace == Some(true) {
         d = d.font_family(crate::text::metrics::mono_family_for(
             c.inh.text_flow.lang.as_deref(),
             vcx,

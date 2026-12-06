@@ -35,11 +35,7 @@ pub(super) fn fractions(
     // Семейство документа и подмены читаются из одного снимка реестра: снимок
     // сменяется вместе с семейством документа, а чтение из него не копирует строку.
     let snapshot = vcx.doc.font_snapshot();
-    let family = if family.is_empty() {
-        snapshot.default_family()
-    } else {
-        family
-    };
+    let family = crate::font_facts::or_document_family(family, snapshot.default_family());
     let real = snapshot.alias(family);
     let family = real.as_deref().unwrap_or(family);
     if let Some(hit) = fonts.metrics.cache.borrow().get(family).copied() {

@@ -210,12 +210,12 @@ pub(crate) fn has_text(nodes: &[Node]) -> bool {
 /// около 1.15–1.3. Из-за постоянной 1.31 коробка с `line-height: 1em` и
 /// соседняя без него расходились по высоте строк (`pre-wrap-008`).
 pub fn normal_fraction(style: &Computed, opts: &RenderOpts) -> f32 {
-    // Без своего семейства текст набирается шрифтом ДОКУМЕНТА
-    // (`opts.text.font_family`, у стенда — Times New Roman), а щуп метрик
-    // пустое имя меряет как `GENERIC_SANS` (Segoe UI, `metrics.rs`
-    // `use_text_system`): `normal` выходил 1.33 вместо 1.15 у того шрифта,
-    // которым строка нарисована, и струт строки из одних атомов был выше
-    // атома (`inlines-017-ref`: ячейка 21.3px при картинке 20px).
+    // Without its own family, text is set in the DOCUMENT font
+    // (`opts.text.font_family`, Times New Roman on the test stand), while the
+    // metrics probe measures the empty name as `GENERIC_SANS` (Arial, `metrics.rs`
+    // `use_text_system`): `normal` came out 1.33 instead of 1.15 for the font the
+    // line is painted in, and the strut of a line of atoms only was taller than
+    // the atom (`inlines-017-ref`: a 21.3px cell for a 20px image).
     let own = style.inh.font.font_family.as_deref();
     let family: &str = match own.filter(|f| !f.is_empty()) {
         Some(family) => family,

@@ -92,6 +92,8 @@ pub fn vmetrics_px(
     // получал ПОДСТАНОВОЧНЫЙ шрифт, и полулидинг среза расходился со
     // строкой, которую рисует настоящее лицо (`text-box-trim-start-002`,
     // `-end-003`). `fractions()` разворачивает имя так же.
+    let snapshot = vcx.doc.font_snapshot();
+    let family = crate::font_facts::or_document_family(family, snapshot.default_family());
     let real = crate::text::fonts::alias(family, vcx);
     let family = real.as_deref().unwrap_or(family);
     let key = family.to_ascii_lowercase();

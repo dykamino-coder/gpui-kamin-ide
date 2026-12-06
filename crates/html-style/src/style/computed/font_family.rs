@@ -1,11 +1,12 @@
-//! Вычисленный стиль: разбор `font-family`. Выбирается первое ДОСТУПНОЕ
-//! семейство списка (css-fonts-4 §first-available-font: установленное или
-//! подменённое `@font-face`, с U+0020 в unicode-range) — от него считаются метрики; при
-//! его отсутствии подставляется родовое или шрифт документа (пустое имя). Весь
-//! авторский список сохраняется (`font_families`) для подбора недостающих
-//! глифов (CSS Fonts 4 §5.2). Имена проверяются и нормализуются по CSS2 §15.3.
+//! Computed style: `font-family` parsing. The first AVAILABLE family of the list is
+//! chosen in order, generic and named alike (css-fonts-4 §first-available-font:
+//! installed or supplied by `@font-face`, with U+0020 in its unicode-range); metrics
+//! come from it, and when none is available, from the document font (the empty
+//! name). The whole author list is kept (`font_families`) for missing-glyph
+//! fallback (CSS Fonts 4 §5.2). Names are validated and normalised per CSS2 §15.3.
 
 use super::{Computed, family_name_ok, generic_family, is_generic, is_quote};
+use kamin_font_facts::font_facts::{FamilyEntry, ResolvedFamily};
 
 pub(super) fn apply(style: &mut Computed, v: &str, vcx: crate::values::ValueCx<'_>) {
     if v.eq_ignore_ascii_case("inherit") {
@@ -23,139 +24,84 @@ pub(super) fn apply(style: &mut Computed, v: &str, vcx: crate::values::ValueCx<'
         return;
     }
     style.inh.font.font_families = accept_parsed!(style, Some(families(v, vcx)));
-    let lower = v.to_ascii_lowercase();
-    // Моноширинный запрос несёт смысл (код) и решает выбор
-    // встроенного шрифта, если названного в системе нет.
-    style.inh.font.monospace = Some(lower.contains("mono") || lower.contains("courier"));
-    // Родовое имя — не пустое место: браузер подставляет за него
-    // конкретный системный шрифт, и без подстановки разметка
-    // набиралась умолчанием движка, шире браузерного. Берётся то
-    // же семейство, что подставляет Chrome на этой системе.
-    // Родовое имя — только БЕЗ кавычек (css-fonts-4 §4.1.1: names
-    // that happen to be the same as a keyword value «must be quoted
-    // to prevent confusion with the keywords»): `"fantasy", serif` —
-    // семейство «fantasy», затем родовое `serif`
-    // (`quoted-generic-ignored`).
-    let quoted = |f: &str| f.starts_with('"') || f.starts_with('\'');
-    let first_generic = v
-        .split(',')
-        .map(str::trim)
-        .filter(|f| !quoted(f))
-        .map(str::to_ascii_lowercase)
-        .find(|f| is_generic(f));
-    let generic = v
-        .split(',')
-        .map(str::trim)
-        .filter(|f| !quoted(f))
-        .map(str::to_ascii_lowercase)
-        .find_map(|f| generic_family(&f));
-    // Первое НЕ родовое имя списка уходит в шрифт как есть:
-    // подстановкой недостающего занимается сама система шрифтов.
-    // Имя нормализуется до сравнения: неквотированное имя из
-    // нескольких слов — это один пробел между ними (§15.3).
-    // Имя в кавычках — СТРОКА, она берётся буквально: `"CSSTest   FamilyName"`
-    // с тремя пробелами не совпадает с `CSSTest FamilyName` (css-fonts-4
-    // §4.2 «spaces are not reduced», `font-family-name-007/008`).
-    // Годно ли имя списка как ИМЯ СЕМЕЙСТВА: в кавычках — всегда
-    // (даже `"serif"`), без кавычек — если это не родовое слово.
-    let usable = |raw: &str| {
-        let f = raw.trim_matches(is_quote);
-        let lower = f.to_ascii_lowercase();
-        !f.is_empty()
-            && (quoted(raw)
-                || (!is_generic(&lower) && !matches!(lower.as_str(), "inherit" | "initial")))
-    };
-    // Первое ДОСТУПНОЕ имя списка: браузер идёт по списку, пока
-    // не найдёт шрифт (§15.3). Прежде бралось первое подходящее по
-    // виду, и `font-family: Courier New, Ahem` при отсутствующем
-    // `Courier New` набиралось подменой вместо `Ahem`.
+    let entries: Vec<Entry> = v.split(',').filter_map(entry).collect();
+    // The first AVAILABLE family of the list, in order, generic and named alike
+    // (css-fonts-4 §5, Blink `CSSFontSelector::GetFontData`): `serif, Ahem` is
+    // set in the `serif` face, not in Ahem. The walk is
+    // `FontRegistrySnapshot::resolve_family_list`, shared by every list.
     //
-    // Доступность даёт не только система. Список установленных —
-    // это снимок `all_font_names()`, снятый ОДИН РАЗ на старте
-    // (`FontContext::install`), и шрифт, принесённый самой
-    // страницей через `@font-face`, в него не попадает никогда.
-    // Без учёта подмен список семейств не доходил до второго
-    // имени: `font-family: "WOFF Test", "WOFF Test CFF Fallback"`
-    // при НЕГОДНОМ `woff2` обязан взять второе имя, а вместо
-    // этого отдавал системе первое, которого нет, — и весь набор
-    // WOFF2 держался на случайном совпадении подмен.
-    // Мало ИМЕТЬ шрифт: «первым доступным» (css-fonts-4
-    // §first-available-font) семейство становится, только если в
-    // его unicode-range включает U+0020 — от первого доступного считаются
-    // метрики строки, `line-height: normal`, `ch` и `ex`.
-    // Правило `@font-face` с `unicode-range` без пробела обязано
-    // быть ПРОПУЩЕНО: `font-family: 'A-no-space', 'B'` меряется
-    // по `B`, а не по первому имени списка. Прежде подмена от
-    // такого правила проходила как доступная, и при замере по
-    // настоящему имени доли кегля брались с ЧУЖОГО
-    // файла — `first-available-font-002/007`, `ex-unit-004`.
+    // Availability is not only the system's: a font brought by the page through
+    // `@font-face` is available too, otherwise `"WOFF Test", "WOFF Test CFF
+    // Fallback"` with a broken `woff2` never reached the second name. Having the
+    // font is not enough either: a family is the first available only when its
+    // unicode-range includes U+0020 (`first-available-font-002/007`,
+    // `ex-unit-004`).
+    //
+    // Nothing available means the DOCUMENT font (CSS 2.1 §15.3), not an unknown
+    // name (`font-family-name-017/018/022`): the marker is the EMPTY name.
+    // `monospace` gives no name of its own: its face is chosen later by language
+    // (`FontRegistrySnapshot::mono_family`); the `monospace` flag means exactly
+    // that and is not guessed from how a name looks ("Monotype Corsiva").
     let registry = vcx.doc.font_snapshot();
-    let named: Vec<_> = v
-        .split(',')
-        .map(str::trim)
-        .filter(|raw| usable(raw))
-        .map(family_name)
-        .collect();
-    if let Some(found) = registry.first_available_named(named.iter().map(String::as_str)) {
-        style.inh.font.font_family = Some(found.to_string());
-        return;
-    }
-    // No name is available. The first generic name of the list stands in;
-    // `monospace` gives no name of its own (its family comes later from
-    // `FontRegistrySnapshot::mono_family` by the flag). Without a generic name it is
-    // the DOCUMENT font (CSS 2.1 §15.3, "the user agent's default font"), not
-    // an unknown name: DirectWrite replaced that with the system UI font
-    // (`select_font`, Segoe UI), while the reference without `font-family` is
-    // set in the document base (`font-family-name-017/018/022`, `standard-font-family`).
-    // Метка «шрифт документа» — ПУСТОЕ имя: оно задано (родителя
-    // не наследует, `-017`), а меряется и набирается как `None`.
-    // Пока список установленных не снят (`fonts_known`), о
-    // доступности судить нечем — ниже прежняя ветка.
-    if registry.fonts_known() && lower.trim() != "inherit" {
-        style.inh.font.font_family = match first_generic.as_deref() {
-            Some("monospace") => None,
-            Some(_) => generic.map(str::to_string),
-            None => {
-                style.inh.font.monospace = Some(false);
-                Some(String::new())
-            }
-        };
-        return;
-    }
-    style.inh.font.font_family = v
-        .split(',')
-        .map(|f| f.trim().trim_matches(is_quote))
-        .find(|f| {
-            let lower = f.to_ascii_lowercase();
-            !f.is_empty() && !is_generic(&lower) && !matches!(lower.as_str(), "inherit" | "initial")
-        })
-        // Неквотированное имя из нескольких слов НОРМАЛИЗУЕТСЯ:
-        // последовательность пробельных знаков (включая переводы
-        // строк) — это один пробел (`Courier   New` == `Courier
-        // New`, CSS2 §15.3; font-family-013 и родня). Экранирование
-        // раскрывается как в любом идентификаторе.
-        .map(|f| {
-            let un = crate::style::css::unescape(f);
-            un.split_whitespace().collect::<Vec<_>>().join(" ")
-        })
-        .or_else(|| generic.map(str::to_string));
+    let resolved = registry.resolve_family_list(entries.iter().map(Entry::as_list_entry));
+    let (family, monospace) = match resolved {
+        ResolvedFamily::Named(name) => (Some(name.to_string()), false),
+        ResolvedFamily::Generic(face) => (Some(face.to_string()), false),
+        ResolvedFamily::Monospace => (None, true),
+        ResolvedFamily::Document => (Some(String::new()), false),
+    };
+    style.inh.font.font_family = family;
+    style.inh.font.monospace = Some(monospace);
 }
 
+/// An entry of the parsed list: a (normalised) name or a generic keyword.
+enum Entry {
+    Named(String),
+    Generic(String),
+}
+
+impl Entry {
+    fn as_list_entry(&self) -> FamilyEntry<'_> {
+        match self {
+            Entry::Named(name) => FamilyEntry::Named(name),
+            Entry::Generic(generic) => FamilyEntry::Generic(generic),
+        }
+    }
+}
+
+/// A generic keyword is only ever UNQUOTED (css-fonts-4 §4.1.1: names that happen
+/// to be the same as a keyword value "must be quoted"): `"fantasy", serif` is the
+/// family "fantasy", then the generic `serif` (`quoted-generic-ignored`).
+/// Unquoted `inherit`/`initial` are never a family.
+fn entry(raw: &str) -> Option<Entry> {
+    let raw = raw.trim();
+    if raw.trim_matches(is_quote).is_empty() {
+        return None;
+    }
+    if !raw.starts_with(['\'', '"']) {
+        let lower = raw.to_ascii_lowercase();
+        if is_generic(&lower) {
+            return Some(Entry::Generic(lower));
+        }
+        if matches!(lower.as_str(), "inherit" | "initial") {
+            return None;
+        }
+    }
+    Some(Entry::Named(family_name(raw)))
+}
+
+/// The whole list for missing-glyph fallback (CSS Fonts 4 §5.2): a generic keyword
+/// becomes its platform face; a generic without a face is dropped.
 fn families(value: &str, vcx: crate::values::ValueCx<'_>) -> Vec<String> {
     value
         .split(',')
-        .map(str::trim)
-        .map(|name| {
-            if !name.starts_with(['\'', '"']) {
-                let lower = name.to_ascii_lowercase();
-                if lower == "monospace" {
-                    return vcx.doc.font_snapshot().mono_family(None).to_string();
-                }
-                if let Some(family) = generic_family(&lower) {
-                    return family.to_string();
-                }
+        .filter_map(entry)
+        .filter_map(|entry| match entry {
+            Entry::Generic(generic) if generic == "monospace" => {
+                Some(vcx.doc.font_snapshot().mono_family(None).to_string())
             }
-            family_name(name)
+            Entry::Generic(generic) => generic_family(&generic).map(str::to_string),
+            Entry::Named(name) => Some(name),
         })
         .collect()
 }
