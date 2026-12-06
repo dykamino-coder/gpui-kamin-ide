@@ -1,6 +1,10 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { callTiming, cancelMcpCall, checkToolPermission, handleMcpCall, type McpCallCtx } from './mcp-call-pipeline'
 import { PermissionManager } from '../mcp/permission-manager'
+import { clearUserDenyRuleCache } from '../mcp/user-deny-rules'
 import { McpResultOutbox } from './mcp-result-outbox'
 
 const execute = vi.hoisted(() => vi.fn())
@@ -186,3 +190,45 @@ describe('call timing for the server trace', () => {
     expect(callTiming(10, 9, 9, 9)).toEqual({ queuedMs: 0, toolMs: 0, totalMs: 0 })
   })
 })
+
+describe('user permissions.deny precedence in bypassPermissions mode', () => {
+  it('blocks Read, Edit, and Bash matching project permissions.deny even in bypassPermissions', async () => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-pipeline-deny-'))
+    try {
+      fs.mkdirSync(path.join(cwd, '.claude'), { recursive: true })
+      fs.writeFileSync(
+        path.join(cwd, '.claude', 'settings.json'),
+        JSON.stringify({ permissions: { deny: ['Read(secret.txt)', 'Edit(.env)', 'Bash(rm -rf:*)'] } }),
+        'utf8',
+      )
+      clearUserDenyRuleCache()
+      const denyMcp = vi.fn()
+      const ctx = {
+        window: { webContents: { send: vi.fn() } },
+        tabId: 'bypass-tab',
+        pendingMcpCalls: new Map(),
+        pendingPermissions: new Map(),
+        permissionMode: () => 'bypassPermissions',
+        permissionManager: new PermissionManager(),
+        workingDirectory: () => cwd,
+        denyMcp,
+      } as unknown as McpCallCtx
+
+      await handleMcpCall(ctx, { requestId: 'r1', toolName: 'Read', input: { file_path: path.join(cwd, 'secret.txt') } })
+      expect(denyMcp).toHaveBeenCalledWith('r1', 'Permission denied by user deny rule: Read(secret.txt)')
+      await handleMcpCall(ctx, { requestId: 'r2', toolName: 'Edit', input: { file_path: path.join(cwd, '.env') } })
+      expect(denyMcp).toHaveBeenCalledWith('r2', 'Permission denied by user deny rule: Edit(.env)')
+      await handleMcpCall(ctx, { requestId: 'r3', toolName: 'Bash', input: { command: 'rm -rf /tmp/x' } })
+      expect(denyMcp).toHaveBeenCalledWith('r3', 'Permission denied by user deny rule: Bash(rm -rf:*)')
+      expect(execute).not.toHaveBeenCalled()
+
+      execute.mockResolvedValue('ok')
+      const allowed = await checkToolPermission(ctx, 'r4', 'Read', { file_path: path.join(cwd, 'public.txt') })
+      expect(allowed).toEqual({ allowed: true })
+    } finally {
+      clearUserDenyRuleCache()
+      fs.rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+})
+

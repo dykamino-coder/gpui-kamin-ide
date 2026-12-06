@@ -840,6 +840,10 @@ export async function restartWithSettings(
   const start = (chosen: RestartSettings) =>
     createSession(ws, userName, tokenId, {
       ...engineSwitchLaunchContext(session.launchConfig),
+      ...(session.launchConfig?.permissionMode ? { permissionMode: session.launchConfig.permissionMode } : {}),
+      ...(session.launchConfig?.claudePermissionMode
+        ? { claudePermissionMode: session.launchConfig.claudePermissionMode }
+        : {}),
       engine: session.engine,
       cwd: session.cwd,
       cols: 120,

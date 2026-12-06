@@ -521,7 +521,7 @@ export class ConnectionManager {
     const beforePlan = mode === 'readOnly'
       ? previous?.beforePlan ?? { workspace: this.permissionMode, engine: previous?.engine }
       : undefined
-    this.permissionChoice = { workspace: mode, engine: workspaceOnly ? previous?.engine : mode, origin: 'manual',
+    this.permissionChoice = { workspace: mode, engine: workspaceOnly ? (previous?.engine ?? this.permissionMode) : mode, origin: 'manual',
       ...(beforePlan ? { beforePlan } : {}) }
     this.permissionResetNotice = false
     if (!workspaceOnly) {

@@ -517,4 +517,24 @@ describe('one effective permission state across engines (review 1440)', () => {
     expect(f.manager.getPermissionSelection()).toMatchObject({ workspace: 'ask', engine: 'bypassPermissions', origin: 'manual' })
     expect(changes(f)).toHaveLength(0)
   })
+
+  it.each(['claude', 'antigravity'] as const)(
+    'switching from %s to codex preserves codexCollaboration instead of wiping it',
+    (fromEngine) => {
+      const f = fixture(`switch-${fromEngine}`, { engine: fromEngine, fresh: true })
+      const nextSessionId = 'codex-session-after-switch'
+      f.internal.dispatchMessage({
+        type: 'session:restarted',
+        sessionId: nextSessionId,
+        engine: 'codex',
+        engineSwitch: true,
+        codexCollaboration: { available: ['default', 'plan'], selected: 'default' },
+      })
+      expect(f.manager.getEngine()).toBe('codex')
+      expect(f.manager.codexCollaboration).toEqual({ available: ['default', 'plan'], selected: 'default' })
+      f.frames.length = 0
+      f.manager.changeCodexCollaboration('plan', nextSessionId)
+      expect(f.frames).toContainEqual({ type: 'session:codex-collaboration', mode: 'plan', sessionId: nextSessionId })
+    },
+  )
 })
