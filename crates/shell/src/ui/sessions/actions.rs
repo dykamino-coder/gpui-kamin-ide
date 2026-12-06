@@ -46,7 +46,7 @@ pub fn menu_data(s: &Session) -> crate::ui::context_menu::SessionMenuData {
 /// «46d» на fs-xs 11 semibold) + свой `gap` 8, `.pin` 20 + `gap` 8 у
 /// закреплённых.
 pub(crate) fn label_deduction(s: &Session) -> f32 {
-    const ROW_INSETS: f32 = 16.0 + 8.0 + 2.0;
+    const ROW_INSETS: f32 = m::SIDEBAR_ROW_INDENT + m::SIDEBAR_ROW_PAD_X + 2.0;
     // Инсеты КОНТЕЙНЕРОВ вокруг строки (root SPACE_1×2 + list SPACE_1 слева
     // + SPACE_3 справа): sidebar_w приходит сырой шириной сайдбара, а строка
     // живёт внутри этих отступов — без вычета имя лезло на колонку времени.

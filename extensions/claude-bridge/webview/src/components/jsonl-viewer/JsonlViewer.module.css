@@ -1,11 +1,11 @@
 .container {
-  max-width: 800px;
+  max-width: var(--chat-max-width);
   width: 100%;
   margin: 0 auto;
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
-  padding: 12px;
+  padding: var(--chat-pad-y) var(--chat-pad-x);
   min-height: 0;
 }
 
@@ -23,7 +23,7 @@
   top: 0;
   z-index: 3;
   height: 3px;
-  margin: -12px -12px 8px;
+  margin: calc(var(--chat-pad-y) * -1) calc(var(--chat-pad-x) * -1) var(--space-2);
   background: color-mix(in srgb, var(--text-disabled) 22%, transparent);
   overflow: visible;
 }
@@ -36,12 +36,12 @@
   position: absolute;
   top: 6px;
   right: 4px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   color: var(--text-disabled);
   background: var(--bg-surface, rgba(0, 0, 0, 0.35));
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
