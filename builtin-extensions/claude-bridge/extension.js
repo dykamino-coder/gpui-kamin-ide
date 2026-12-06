@@ -47793,10 +47793,10 @@ var ConnectionManager = class _ConnectionManager {
       this.permissionMode = workspacePermission(restoredPermission) ?? "ask";
     }
     this.permissionChoice = permissionSelection(restoredSelection);
-    if (!this.permissionChoice && config.engine === "antigravity" && restoredPermission === "ask") {
-      const previousMode = workspacePermission(restoredPermission);
+    if (!this.permissionChoice && config.engine === "antigravity" && (restoredPermission === "ask" || restoredPermission === DEFAULT_WORKSPACE_PERMISSION)) {
+      const effectiveBeforeReset = this.permissionMode;
       this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
-      this.permissionResetNotice = previousMode !== DEFAULT_WORKSPACE_PERMISSION;
+      this.permissionResetNotice = effectiveBeforeReset !== DEFAULT_WORKSPACE_PERMISSION;
     }
     if (!this.permissionChoice && restoredPermission === void 0)
       this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
