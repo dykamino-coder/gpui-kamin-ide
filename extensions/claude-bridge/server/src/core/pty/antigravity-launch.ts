@@ -19,7 +19,7 @@ import { observeEngineMode } from './permission-modes'
 import { antigravityPermissionMode, antigravityPromptFrame } from './antigravity-permission-mode'
 import { NativeModeControl } from './native-mode-control'
 import { attachOutputDebounce, publishSessionTitle, sendToClient, writeInputToSession } from './session-io'
-import { agyUsageWindows, lastAntigravityBuckets, loadAntigravityUsage } from './antigravity-usage'
+import { agyUsageWindows, lastAntigravityBuckets, loadAntigravityUsage, onAntigravityUsage } from './antigravity-usage'
 import {
   AGY_EFFORTS,
   agyEffortOf,
@@ -1345,6 +1345,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     registered = true
     // A chat that names its model at launch shows its limits at once.
     if (session.model) publishUsage()
+    // The quota is the shared account's: a read made for another chat or the
+    // engine card is this chat's news too, or an idle chat keeps an old figure.
+    onAntigravityUsage(() => publishUsage(), cliLife.signal)
     if (!committed)
       session.attachTranscript = () => {
         committed = true
