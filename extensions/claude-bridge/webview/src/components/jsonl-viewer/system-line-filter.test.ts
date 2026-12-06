@@ -33,7 +33,6 @@ describe('isHideableSystemLine', () => {
     ],
     ['system/away_summary card', sys('s-away', { subtype: 'away_summary', content: 'Finished tests while away.' })],
     ['system/history_boundary card', sys('s-hist', { subtype: 'history_boundary', content: 'History transferred' })],
-    ['system/local_command card', sys('s-local', { subtype: 'local_command', content: 'Background task completed' })],
     ['system/informational card', sys('s-info-sub', { subtype: 'informational', content: 'Permissions reset' })],
     ['system/stop_hook_summary with content', sys('s-stop', { subtype: 'stop_hook_summary', content: 'Hook output' })],
     ['generic system hook execution notice', sys('s-hex', { content: 'Hook SessionStart (user) timed out.' })],
@@ -85,6 +84,10 @@ describe('isHideableSystemLine', () => {
         uuid: 'tg1',
         _groupEntries: [asst('a-t', [{ type: 'tool_use', id: '1', name: 'Read', input: {} }])],
       }),
+    ],
+    [
+      'system/local_command slash-command output',
+      sys('s-local', { subtype: 'local_command', content: 'Session renamed to "Fix auth bug"' }),
     ],
     [
       'system/engine_switch',

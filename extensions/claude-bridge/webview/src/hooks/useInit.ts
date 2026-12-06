@@ -5,7 +5,16 @@ import type { KaminBridgeApi } from '../../shared/types'
 
 // Signals
 import { activeTabId, tabs, applyTabSwitch } from '../signals/tabs'
-import { sidebarMode, activeCustomizePanel, installedSkills, hasToken, filePanelVisible, filePanelBottomVisible, filePanelSplit, initializing } from '../signals/ui'
+import {
+  sidebarMode,
+  activeCustomizePanel,
+  installedSkills,
+  hasToken,
+  filePanelVisible,
+  filePanelBottomVisible,
+  filePanelSplit,
+  initializing,
+} from '../signals/ui'
 import { hydrateHideSystemLines } from '../signals/system-lines'
 import { applyRestoredState } from '../lib/tabs-persist'
 import type { WebviewRole } from './useBridgeListeners'
@@ -41,13 +50,16 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
 
   useEffect(() => {
     const report = (): void => {
-      snd('diag:renderer-sample', buildRendererIncidentSample(
-        role,
-        jsonlEntriesByTab.value,
-        activeTabId.value,
-        undefined,
-        countAgentRetention(subagentTileState.value, new Set(tabs.value.map((t) => t.id))),
-      ))
+      snd(
+        'diag:renderer-sample',
+        buildRendererIncidentSample(
+          role,
+          jsonlEntriesByTab.value,
+          activeTabId.value,
+          undefined,
+          countAgentRetention(subagentTileState.value, new Set(tabs.value.map((t) => t.id))),
+        ),
+      )
     }
     report()
     const timer = window.setInterval(report, INCIDENT_SAMPLE_INTERVAL_MS)
@@ -74,20 +86,31 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
     // which `findCommand` also accepts — so picking the "right" row routes to
     // the right plugin instead of silently hitting whichever one CLI loaded
     // first.
-    bridge.listSkills().then(list => {
-      installedSkills.value = skillCommands(list)
-    }).catch(() => { /* skills dir may not exist yet */ })
+    bridge
+      .listSkills()
+      .then((list) => {
+        installedSkills.value = skillCommands(list)
+      })
+      .catch(() => {
+        /* skills dir may not exist yet */
+      })
 
     // Hydrate persisted file-panel visibility + split. The width itself
     // is hydrated inside FilePanel.tsx so it can compute the intended
     // ratio against the live viewport at the same moment, instead of
     // racing the panel's own mount.
-    bridge.getLayout().then((l) => {
-      if (typeof l?.filePanelVisible === 'boolean') filePanelVisible.value = l.filePanelVisible
-      if (typeof l?.filePanelBottomVisible === 'boolean') filePanelBottomVisible.value = l.filePanelBottomVisible
-      if (typeof l?.filePanelSplit === 'number' && l.filePanelSplit > 0 && l.filePanelSplit < 1) filePanelSplit.value = l.filePanelSplit
-      if (typeof l?.hideSystemLines === 'boolean') hydrateHideSystemLines(l.hideSystemLines)
-    }).catch(() => { /* first run: defaults stand */ })
+    bridge
+      .getLayout()
+      .then((l) => {
+        if (typeof l?.filePanelVisible === 'boolean') filePanelVisible.value = l.filePanelVisible
+        if (typeof l?.filePanelBottomVisible === 'boolean') filePanelBottomVisible.value = l.filePanelBottomVisible
+        if (typeof l?.filePanelSplit === 'number' && l.filePanelSplit > 0 && l.filePanelSplit < 1)
+          filePanelSplit.value = l.filePanelSplit
+        if (typeof l?.hideSystemLines === 'boolean') hydrateHideSystemLines(l.hideSystemLines)
+      })
+      .catch(() => {
+        /* first run: defaults stand */
+      })
 
     async function init(): Promise<void> {
       // Start-up reads are re-asked when a reply is lost (INC-2026-0065): a lost
@@ -113,7 +136,9 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
         if (Array.isArray(persisted) && persisted.length > 0) {
           applyRestoredState(persisted, initialTabs)
         }
-      } catch { /* restore is best-effort */ }
+      } catch {
+        /* restore is best-effort */
+      }
       if (existingTabs.length > 0) {
         const activeId = await readWithRetry('tab:get-active', () => bridge.getActiveTab())
         // Через seq-guard (seq=0 проигрывает ЛЮБОМУ реальному switch): между
@@ -126,13 +151,21 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
         // server-side transcript re-read per section (×10) thrown away. Only the
         // panels that consume the stream ask for it.
         if (role !== 'customize') {
-          try { bridge.requestJsonlReplay() } catch { /* preload not yet rebuilt */ }
+          try {
+            bridge.requestJsonlReplay()
+          } catch {
+            /* preload not yet rebuilt */
+          }
         }
       }
       // First launch with no token: the NoTokenGateModal covers the whole UI,
       // so we leave navigation on the default sessions view — after the user
       // creates a token the gate drops and they land in the chat immediately.
     }
-    init().catch(console.error).finally(() => { initializing.value = false })
+    init()
+      .catch(console.error)
+      .finally(() => {
+        initializing.value = false
+      })
   }, [])
 }

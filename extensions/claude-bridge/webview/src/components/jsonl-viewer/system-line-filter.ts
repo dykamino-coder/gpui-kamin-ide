@@ -36,6 +36,8 @@ export function isHideableSystemLine(entry: JsonlEntryData): boolean {
   const sub = entry.subtype
   // Engine and model transitions always stay visible.
   if (sub === 'engine_switch' || sub === 'model_fallback') return false
+  // User-invoked slash command output (e.g. /rename, /model) stays visible.
+  if (sub === 'local_command') return false
   // Actionable API/rate-limit errors and MCP server startup errors stay visible.
   if (sub === 'api_error' || sub === 'init') return false
   // Error-level notices (quota/429, auth/sign-in, turn failure, missing tools) stay visible.
@@ -46,7 +48,7 @@ export function isHideableSystemLine(entry: JsonlEntryData): boolean {
   }
 
   // Remaining drawable system rows: hook_summary, compact_boundary, away_summary,
-  // history_boundary, local_command, informational, reconnect/stall/status/hook notices.
+  // history_boundary, informational, reconnect/stall/status/hook notices.
   return true
 }
 

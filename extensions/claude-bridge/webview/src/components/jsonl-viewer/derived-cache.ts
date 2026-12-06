@@ -89,12 +89,13 @@ function computeModel(
   const range = segs[segIdx]
   const segFrom = range?.from
   const segTo = range?.to
-  const scopedEntries = segFrom != null && segTo != null
-    ? currentEntries.slice(segFrom, segTo)
-    : currentEntries
-  const merged = scopedEntries.length > 0
-    ? groupConsecutiveToolCalls(mergeConsecutiveCliEntries(surfaceNarrationThinking(mergeAssistantEntriesByMessageId(scopedEntries))))
-    : []
+  const scopedEntries = segFrom != null && segTo != null ? currentEntries.slice(segFrom, segTo) : currentEntries
+  const merged =
+    scopedEntries.length > 0
+      ? groupConsecutiveToolCalls(
+          mergeConsecutiveCliEntries(surfaceNarrationThinking(mergeAssistantEntriesByMessageId(scopedEntries))),
+        )
+      : []
   // toolResults stays over the FULL history — a tool_use in the active segment
   // can reference a tool_result outside it (looked up by tool_use_id). Shared
   // per tab (see getToolResults): every segment model referencing the SAME map
@@ -117,7 +118,12 @@ function computeModel(
   const recentTip = new Set<JsonlEntryData>()
   if (isLatestSegment) {
     let li = -1
-    for (let i = merged.length - 1; i >= 0; i--) { if (merged[i]?.type === 'assistant') { li = i; break } }
+    for (let i = merged.length - 1; i >= 0; i--) {
+      if (merged[i]?.type === 'assistant') {
+        li = i
+        break
+      }
+    }
     for (let i = Math.max(0, li >= 0 ? li : merged.length - 1); i < merged.length; i++) {
       const e = merged[i]!
       if (!NON_RENDERING_ENTRY_TYPES.has(e.type)) recentTip.add(e)
@@ -129,9 +135,9 @@ function computeModel(
   // slots; ≥150 of them blanked the chat behind the pill (INC-2026-0071).
   const tipCtx = { ...visCtx, chainUuids: null }
   const visibleMerged: JsonlEntryData[] = merged
-    .filter(e => !isInterruptUserEntry(e) && !isSkippedUserEntry(e))
-    .filter(e => entryIsVisible(e, recentTip.has(e) ? tipCtx : visCtx))
-    .map(e => {
+    .filter((e) => !isInterruptUserEntry(e) && !isSkippedUserEntry(e))
+    .filter((e) => entryIsVisible(e, recentTip.has(e) ? tipCtx : visCtx))
+    .map((e) => {
       const wantInt = interruptFlags.has(e)
       const wantSkip = skippedFlags.has(e)
       if (!wantInt && !wantSkip) return e
@@ -180,7 +186,10 @@ function patchStubs(model: RenderModel, stubs: Map<string, JsonlEntryData>): boo
       const id = e?.message?.id
       if (e && e.__streaming !== undefined && id) {
         const cur = stubs.get(id)
-        if (cur) { if (cur !== e) arr[i] = cur; patched.add(id) }
+        if (cur) {
+          if (cur !== e) arr[i] = cur
+          patched.add(id)
+        }
       }
     }
   }
@@ -205,14 +214,14 @@ export function getRenderModel(
   const segTo = range?.to
   const key = keyOf(tabId, segIdx)
   const hit = cache.get(key)
-  if (hit && hit.structureVersion === structureVersion
-    && hit.segFrom === segFrom && hit.segTo === segTo) {
+  if (hit && hit.structureVersion === structureVersion && hit.segFrom === segFrom && hit.segTo === segTo) {
     // Structure unchanged — only live stub text can have grown. Re-point the
     // stub objects and return the cached (heavy) model. patchStubs returns false
     // only if a current stub escaped the tail window (bound/merge invariant broke)
     // — then fall through to a full recompute rather than serve frozen text.
     if (patchStubs(hit.model, collectStubs(currentEntries))) {
-      cache.delete(key); cache.set(key, hit) // refresh LRU
+      cache.delete(key)
+      cache.set(key, hit) // refresh LRU
       return hit.model
     }
   }

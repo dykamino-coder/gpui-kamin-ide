@@ -266,7 +266,11 @@ export interface TabInfo {
   /** Policy enforced by this tab's workspace host for incoming tool calls. */
   workspacePermission?: WorkspacePermissionMode
   /** Saved unified choice: its engine half is what a refused change retries. */
-  permissionSelection?: { workspace: WorkspacePermissionMode; engine?: WorkspacePermissionMode; origin: 'manual' | 'default' }
+  permissionSelection?: {
+    workspace: WorkspacePermissionMode
+    engine?: WorkspacePermissionMode
+    origin: 'manual' | 'default'
+  }
   claudePermissions?: {
     available: string[]
     selected?: string
@@ -601,7 +605,12 @@ export interface KaminBridgeApi {
   /** The user is typing in a chat its server put to sleep: start the CLI now. */
   warmSession(tabId: string): void
   /** Submit a full user message via server-side paste + quiet-window Enter gate. */
-  submitText(tabId: string, text: string, submissionId?: string, original?: { text: string; attachments: Array<{ path: string; name: string; ext: string; dataUri?: string }> }): void
+  submitText(
+    tabId: string,
+    text: string,
+    submissionId?: string,
+    original?: { text: string; attachments: Array<{ path: string; name: string; ext: string; dataUri?: string }> },
+  ): void
   submissionAction(
     tabId: string,
     id: string,
