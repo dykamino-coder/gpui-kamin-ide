@@ -23,6 +23,7 @@
     "jsonl-inspect": "npx tsx packages/jsonl-viewer-cli/src/cli.ts",
     "native-format-map": "tsx bin/native-format-map.ts",
     "native-format-map:check": "tsx bin/native-format-map.ts check --config src/core/native-format-map/data/image.json --check src/core/native-format-map/data/managed-cli.json",
+    "native-format-map:decisions": "tsx bin/native-format-map.ts decisions",
     "pretest": "npm --prefix src/ui run build",
     "test": "vitest run",
     "test:watch": "vitest",

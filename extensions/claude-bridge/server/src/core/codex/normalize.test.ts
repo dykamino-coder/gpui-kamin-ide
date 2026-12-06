@@ -268,4 +268,46 @@ describe('CodexEventNormalizer edge cases', () => {
     ])
     expect(n().normalize(...item(false, { type: 'plan', id: 'p' }))).toEqual([])
   })
+
+  it('preserves userMessage image/localImage/mention inputs and computes reasoning durationMs', () => {
+    const norm = n()
+    const [user] = norm.normalize(
+      ...item(true, {
+        type: 'userMessage',
+        id: 'u-media',
+        clientId: null,
+        content: [
+          { type: 'text', text: 'check this' },
+          { type: 'image', url: 'data:image/png;base64,aGVsbG8=' },
+          { type: 'localImage', path: '/tmp/shot.png' },
+          { type: 'skill', name: 'review' },
+          { type: 'mention', name: 'README.md' },
+        ],
+      }),
+    )
+    expect(user).toMatchObject({
+      kind: 'message.user',
+      text: 'check this\n@review\n@README.md',
+      media: [
+        { type: 'image', url: 'data:image/png;base64,aGVsbG8=' },
+        { type: 'image', url: '/tmp/shot.png' },
+      ],
+    })
+
+    expect(
+      norm.normalize('item/started', {
+        threadId: 't',
+        turnId: 'u',
+        startedAtMs: 1000,
+        item: { type: 'reasoning', id: 'r1', summary: [], content: [] },
+      }),
+    ).toEqual([])
+    const [done] = norm.normalize('item/completed', {
+      threadId: 't',
+      turnId: 'u',
+      completedAtMs: 4500,
+      item: { type: 'reasoning', id: 'r1', summary: ['step 1'], content: [] },
+    })
+    expect(done).toMatchObject({ kind: 'reasoning', id: 'r1', summary: ['step 1'], durationMs: 3500 })
+  })
 })

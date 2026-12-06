@@ -6,6 +6,7 @@ import { CliXmlContent } from './CliXmlContent'
 import { JsonlTimestamp } from './JsonlTimestamp'
 import { MessageActions } from './MessageActions'
 import { GoalResultBlock, parseGoalResult } from './GoalResultBlock'
+import { ToolResultBlock } from './ToolResultBlock'
 
 interface EditorContext {
   openedFile?: string
@@ -44,6 +45,7 @@ function rangeLabel(r: EditorContext['selectedRange']): string {
 export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | null {
   const content = entry.message?.content
   let rawText = ''
+  let mediaBlocks: ContentBlock[] = []
 
   if (typeof content === 'string') {
     rawText = content
@@ -51,7 +53,8 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
     const textParts = content
       .filter((b: ContentBlock) => b.type === 'text')
       .map((b: ContentBlock) => b.text || '')
-    rawText = textParts.join('\n') || JSON.stringify(content)
+    mediaBlocks = content.filter((b: ContentBlock) => b.type === 'image' || b.type === 'attachment')
+    rawText = textParts.join('\n') || (mediaBlocks.length ? '' : JSON.stringify(content))
   } else {
     rawText = JSON.stringify(content)
   }
@@ -127,6 +130,11 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
       {displayText && (hasCliXmlTags(displayText)
         ? <CliXmlContent text={displayText} />
         : <div class="entry-text">{displayText}</div>
+      )}
+      {mediaBlocks.length > 0 && (
+        <div class="user-media-blocks" style="margin-top:4px">
+          <ToolResultBlock block={{ type: 'tool_result', content: mediaBlocks }} />
+        </div>
       )}
       <SubmissionBadge entry={entry} />
     </div>

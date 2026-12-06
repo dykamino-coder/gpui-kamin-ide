@@ -57,7 +57,7 @@ export type AgentEvent = Base &
         error?: AgentErrorInfo
         durationMs?: number
       }
-    | { kind: 'message.user'; id: string; turnId: string; text: string }
+    | { kind: 'message.user'; id: string; turnId: string; text: string; media?: Array<{ type: 'image'; url: string }> }
     | { kind: 'message.assistant.delta'; id: string; turnId: string; delta: string }
     | { kind: 'message.assistant'; id: string; turnId: string; text: string }
     | {
@@ -68,7 +68,7 @@ export type AgentEvent = Base &
         index: number
         delta: string
       }
-    | { kind: 'reasoning'; id: string; turnId: string; summary: string[]; content: string[] }
+    | { kind: 'reasoning'; id: string; turnId: string; summary: string[]; content: string[]; durationMs?: number }
     | { kind: 'tool.started'; id: string; turnId: string; tool: AgentToolRef; input: unknown }
     | {
         kind: 'tool.completed'

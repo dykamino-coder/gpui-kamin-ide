@@ -6,7 +6,13 @@ import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { ContentBlock, JsonlEntry, ToolResultBlock } from '../../shared/jsonl-types'
 import { ENGINE_USAGE_SUBTYPE, type EngineUsageBlock } from '../../shared/engine-accounting'
-import { HIDDEN_STATUSES, stepKind, toolArgs, userRequest, withoutStepTimes } from './antigravity-steps'
+import {
+  HIDDEN_STATUSES,
+  canonicalAntigravityToolCall,
+  stepKind,
+  userRequest,
+  withoutStepTimes,
+} from './antigravity-steps'
 
 export type AntigravityEntry = JsonlEntry & {
   engine: 'antigravity'
@@ -105,7 +111,12 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
   })
   const status = row.status
   const text = typeof row.content === 'string' ? row.content : ''
-  const failure = typeof row.error === 'string' && row.error ? row.error : ''
+  const rawFailure = typeof row.error === 'string' && row.error ? row.error : ''
+  const errorCode = typeof row.error_code === 'string' && row.error_code.trim() ? row.error_code.trim() : ''
+  const failure =
+    rawFailure && errorCode && !rawFailure.includes(errorCode)
+      ? `${rawFailure} (${errorCode})`
+      : rawFailure || errorCode
   const failed = status === 'ERROR' || status === 'CANCELED' || status === 'INTERRUPTED'
   const error = () => ctx.turnNote(id(':note'), failure || text || 'Antigravity reported an error', 'error')
   // An unanswered call before the next response or user message never gets a result.
@@ -183,10 +194,11 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
       blocks.push(...(ctx.resolvedMedia ?? ctx.media?.(row) ?? stepMedia(row)))
       const toolCalls = Array.isArray(row.tool_calls) ? row.tool_calls : []
       toolCalls.forEach((call, k) => {
-        if (!object(call) || typeof call.name !== 'string') return
+        const normalized = canonicalAntigravityToolCall(call)
+        if (!normalized) return
         const callId = `${ctx.nativeId}:${key}:${k}`
         calls.push({ id: callId, after: index ?? -1, k: calls.length })
-        blocks.push({ type: 'tool_use', id: callId, name: call.name, input: toolArgs(call.args) })
+        blocks.push({ type: 'tool_use', id: callId, name: normalized.name, input: normalized.input })
       })
       const model = typeof row.model === 'string' ? row.model : undefined
       if (blocks.length)

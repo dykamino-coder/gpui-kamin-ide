@@ -9,9 +9,10 @@ import { ToolUseGroup } from './ToolUseGroup'
 import { WidgetBlock } from './WidgetBlock'
 
 /** ShowWidget renders as its own clean visual, never a tool chip — so it must
- *  never be folded into a tool group. */
+ *  never be folded into a tool group. All engines arrive normalized as
+ *  `ShowWidget` or `mcp__<server>__ShowWidget`. */
 function isWidgetBlock(block: ContentBlock | undefined): boolean {
-  return !!block && block.type === 'tool_use' && stripMcpPrefix(block.name || '') === 'ShowWidget'
+  return block?.type === 'tool_use' && stripMcpPrefix(block.name || '') === 'ShowWidget'
 }
 
 function renderToolUse(
@@ -77,6 +78,7 @@ export function renderContentBlocks(
         out.push(<ToolResultBlock key={i} block={block} />)
         break
       case 'image':
+      case 'attachment':
         out.push(<ToolResultBlock key={i} block={{ type: 'tool_result', content: [block] }} />)
         break
       default: {

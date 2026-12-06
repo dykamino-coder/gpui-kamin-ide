@@ -37,9 +37,16 @@ export type CodexTranscriptEntry = JsonlEntry & {
   turnId?: string
 }
 
-/** Provider web search renders with the viewer's existing WebSearch card. */
+/** Codex built-in ThreadItem tools normalized to canonical viewer names:
+ *  - `webSearch` → `WebSearch`
+ *  - `commandExecution` (`command` in normalize-items.ts) → `Bash` */
+const BUILTIN_TOOL_NAMES: Record<string, string> = {
+  web_search: 'WebSearch',
+  command: 'Bash',
+}
+
 function toolName(tool: AgentToolRef): string {
-  if (tool.source === 'builtin') return tool.name === 'web_search' ? 'WebSearch' : tool.name
+  if (tool.source === 'builtin') return BUILTIN_TOOL_NAMES[tool.name] ?? tool.name
   return `mcp__${tool.server ?? 'dynamic'}__${tool.name}`
 }
 
@@ -85,13 +92,25 @@ export class CodexTranscriptProjector {
       case 'model.rerouted':
         this.model = event.to
         return [this.system(event, `Model rerouted from ${event.from} to ${event.to} (${event.reason})`, 'info')]
-      case 'message.user':
-        return [this.entry(event, event.id, 'user', { role: 'user', content: event.text })]
+      case 'message.user': {
+        const content: string | ContentBlock[] = event.media?.length
+          ? [
+              ...(event.text ? [{ type: 'text' as const, text: event.text }] : []),
+              ...event.media.map((m) => ({ type: 'image' as const, source: { type: 'url' as const, url: m.url } })),
+            ]
+          : event.text
+        return [this.entry(event, event.id, 'user', { role: 'user', content })]
+      }
       case 'message.assistant':
         return [this.assistant(event, event.id, [{ type: 'text', text: event.text }])]
       case 'reasoning': {
         const text = (event.summary.length ? event.summary : event.content).join('\n\n')
-        return text ? [this.assistant(event, event.id, [{ type: 'thinking', thinking: text }])] : []
+        if (!text) return []
+        const row = this.assistant(event, event.id, [{ type: 'thinking', thinking: text }])
+        if (typeof event.durationMs === 'number' && Number.isFinite(event.durationMs) && event.durationMs >= 0) {
+          row.thinkingDurationMs = event.durationMs
+        }
+        return [row]
       }
       case 'tool.completed': {
         const name = toolName(event.tool)
@@ -99,6 +118,7 @@ export class CodexTranscriptProjector {
           string,
           unknown
         >
+        const failed = event.status !== 'completed'
         return [
           this.assistant(event, `${event.id}:tool_use`, [{ type: 'tool_use', id: event.id, name, input }]),
           this.entry(event, `${event.id}:tool_result`, 'user', {
@@ -107,10 +127,8 @@ export class CodexTranscriptProjector {
               {
                 type: 'tool_result',
                 tool_use_id: event.id,
-                content: resultContent(
-                  event.output,
-                  event.status === 'completed' ? undefined : (event.error ?? event.status),
-                ),
+                content: resultContent(event.output, failed ? (event.error ?? event.status) : undefined),
+                ...(failed ? { is_error: true } : {}),
               },
             ],
           }),
@@ -148,7 +166,12 @@ export class CodexTranscriptProjector {
           e.interruptedByUser = true
           return [e]
         }
-        return event.status === 'failed' ? [this.system(event, event.error?.message ?? 'Turn failed', 'error')] : []
+        if (event.status === 'failed') {
+          const msg = event.error?.message ?? 'Turn failed'
+          const detail = event.error?.details?.trim()
+          return [this.system(event, detail ? `${msg}\n${detail}` : msg, 'error')]
+        }
+        return []
       case 'notice':
         // Retried errors are transient; the final outcome arrives as turn.completed.
         return event.level === 'error' && event.willRetry ? [] : [this.system(event, event.message, event.level)]

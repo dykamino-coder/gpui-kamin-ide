@@ -40,6 +40,8 @@ even an empty diff red. `snapshot` writes its partial result before returning 1.
 ```sh
 npm run native-format-map -- check --config src/core/native-format-map/data/image.json --check src/core/native-format-map/data/managed-cli.json
 npm run native-format-map -- diff before.json after.json --mapping mapping.json --out review.md
+npm run native-format-map:decisions
+npm run native-format-map -- decisions --verify
 ```
 
 The diagnostic check is explicitly invoked with `npm run native-format-map:check`
@@ -48,25 +50,56 @@ image builds do not run it or include the diagnostic JSON. It checks installed
 bytes, not an environment variable or package manifest. Add `--mapping mapping.json`
 to `check` to enforce the separate translation review gate.
 
+## Per-field Bridge decision tables
+
+Every definition and field in `data/managed-cli.json` (across Claude, Codex
+rollout + app-server `ThreadItem`, and Antigravity protobuf + `transcript_full.jsonl`)
+carries an explicit Bridge decision (`show`, `process`, or `skip`) in
+`data/decisions/{claude,codex,antigravity}.json`.
+
+Do not edit `data/decisions/*.json` by hand. Maintain human decisions in the
+compact overrides file `data/decision-overrides.json` and regenerate the tables
+deterministically with:
+
+```sh
+npm run native-format-map:decisions
+```
+
+Pass `--verify` (`npm run native-format-map -- decisions --verify`) to confirm
+that committed decision tables match the generator output byte-for-byte with no
+broken `codeRef`/`chatRef` paths, no uncovered/obsolete fields, and no
+show/process → skip contradictions between a field and its referenced definition.
+The unit suite (`native-journal-coverage.test.ts`) enforces these checks on
+every test run.
+
 ## Evidence and boundaries
 
 - Claude: inspect the embedded JavaScript using the TypeScript AST; trace
   append/JSON serialization backwards through arguments, wrappers, builders,
-  spreads and branches. Resume readers/registries are separate evidence.
+  spreads and branches, and extract envelope/message/usage shapes into
+  `metadata.writerSchema`. Resume readers/registries are separate evidence.
   Imported builders, dynamic calls and unproven aliases remain analysis boundaries.
   Minified binding resolution is conservative; this is a partial static analysis.
 - Codex: read the exact `rust-v<version>` release archive and verify the working
   source bytes against it. Start at native `RolloutItem`, `EventMsg` and their
-  reachable declarations. Retain serde/cfg syntax and writer-selection functions
-  from history/rollout/thread-store. This is a Rust syntax reader, not rustc:
-  custom serialization, cfg evaluation, ambiguous imports and opaque JSON remain
-  explicit boundaries. It never substitutes the app-server JSON schema.
+  reachable declarations, and separately extract `app-server::*` (`ThreadItem`,
+  `ItemStartedNotification`, `ItemCompletedNotification` and reachable types)
+  from `codex app-server generate-json-schema --experimental` on the pinned
+  binary because live chat consumes app-server items while transfer writes
+  `ResponseItem`. Retain serde/cfg syntax and writer-selection functions from
+  history/rollout/thread-store. This is a Rust syntax reader, not rustc: custom
+  serialization, cfg evaluation, ambiguous imports and opaque JSON remain
+  explicit boundaries.
 - Antigravity: recover full embedded FileDescriptorProto bytes, including options,
   reserved metadata, proto3_optional and unknown wire fields. Keep reachable
-  messages/enums, all step enum values and legacy payloads. Compare protobuf
-  fields by number; names/jsonName, types and cardinality also affect JSON. Dynamic Any resolution and
-  observed unknown fields/enums are separate from static closure. The descriptor
-  boundary is inferred from embedded wire framing and validated anchors.
+  messages/enums, all step enum values and legacy payloads. Also extract the
+  compiled Go reflection structs for `transcript_full.jsonl`
+  (`transcript::chatconverters.stepSummary`, `toolCallSummary`, `mediaSummary`)
+  and the conversation SQLite schema (`metadata.sqliteSchema`) directly from the
+  `agy` ELF64 binary. Compare protobuf fields by number; names/jsonName, types
+  and cardinality also affect JSON. Dynamic Any resolution and observed unknown
+  fields/enums are separate from static closure. The descriptor boundary is
+  inferred from embedded wire framing and validated anchors.
 
 All three adapters feed the same snapshot, corpus, dependency and diff machinery.
 Evidence is `code`, `sample` or `both`. Sample absence is not a removed field.

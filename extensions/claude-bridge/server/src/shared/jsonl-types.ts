@@ -51,9 +51,9 @@ export type ContentBlock = ThinkingBlock | TextBlock | ToolUseBlock | ToolResult
 
 export interface JsonlEntry {
   // Core message types render in the viewer.
-  // Metadata types (summary, agent-*, mode, etc.) are preserved in the stream
-  // for consumers (tab title, agent colors, permission mode sync) but rendered
-  // as null by the default JsonlEntry dispatcher.
+  // CHAT_STORED_ENTRY_TYPES (extension/src/shared/chat-stored-entries.ts)
+  // keeps only user/assistant/system/attachment/mode/permission-mode/queue-operation
+  // in the chat store; server-side consumers may still read other native types.
   type:
     | 'user'
     | 'assistant'
@@ -117,6 +117,8 @@ export interface JsonlEntry {
 
   // Only on assistant entries
   requestId?: string
+  /** True when Claude CLI aborted this response mid-stream. */
+  isAbortedMidStream?: boolean
   /** Native thinking observations, absent when the engine supplied none. */
   thinkingDurationMs?: number
   thinkingExpanded?: boolean

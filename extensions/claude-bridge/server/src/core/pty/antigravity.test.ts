@@ -1260,13 +1260,14 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(JSON.stringify(saved)).toContain('Client file content')
     expect(JSON.stringify(saved)).toContain('Denied on client')
     expect(JSON.stringify(saved)).toContain('Native tool denied')
-    // The client's built-in tools are marked eager in mcp_config.json and called
-    // by their own name, its external tool on demand; a native tool is denied.
+    // The client's built-in tools are marked eager in mcp_config.json and
+    // external tools run via call_mcp_tool; projectStep normalizes both to
+    // canonical `mcp__bridge__<tool>`, while a denied native tool keeps its name.
     const calls = saved.flatMap((r) => r.message?.content ?? []).filter((b: any) => b.type === 'tool_use')
     expect(calls.map((b: any) => b.name)).toEqual([
-      'mcp_bridge_Read',
-      'mcp_bridge_Read',
-      'call_mcp_tool',
+      'mcp__bridge__Read',
+      'mcp__bridge__Read',
+      'mcp__bridge__ClientLookup',
       'run_command',
     ])
     const exit = exited(cli.session)

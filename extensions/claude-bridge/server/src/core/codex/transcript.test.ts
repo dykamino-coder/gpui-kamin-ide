@@ -129,7 +129,7 @@ describe('CodexTranscriptProjector', () => {
     expect(entries[1]!.compactMetadata).toEqual({ trigger: 'auto', contextExport: 'unavailable' })
   })
 
-  it('renders web search with the WebSearch card and failed tools with their error', () => {
+  it('renders web search as WebSearch, commandExecution as Bash, and failed tools with their error', () => {
     const tool = { source: 'builtin', name: 'web_search' } as const
     const [use] = project({
       ...base,
@@ -142,6 +142,17 @@ describe('CodexTranscriptProjector', () => {
       output: [],
     })
     expect((use!.message!.content as any[])[0]).toMatchObject({ name: 'WebSearch', input: { query: 'q' } })
+    const [bashUse] = project({
+      ...base,
+      kind: 'tool.completed',
+      id: 'c',
+      turnId: 'u',
+      tool: { source: 'builtin', name: 'command' },
+      input: { command: 'ls -la' },
+      status: 'completed',
+      output: [{ type: 'text', text: 'total 0' }],
+    })
+    expect((bashUse!.message!.content as any[])[0]).toMatchObject({ name: 'Bash', input: { command: 'ls -la' } })
     const [, result] = project({
       ...base,
       kind: 'tool.completed',
@@ -154,8 +165,36 @@ describe('CodexTranscriptProjector', () => {
       error: 'cancelled',
     })
     expect((result!.message!.content as any[])[0]).toMatchObject({
+      is_error: true,
       content: [{ type: 'text', text: 'Error: cancelled' }],
     })
+  })
+
+  it('preserves user images, reasoning duration and turn error details for chat parity', () => {
+    const entries = project(
+      {
+        ...base,
+        kind: 'message.user',
+        id: 'u-img',
+        turnId: 'u',
+        text: 'look',
+        media: [{ type: 'image', url: 'data:image/png;base64,aGVsbG8=' }],
+      },
+      { ...base, kind: 'reasoning', id: 'r1', turnId: 'u', summary: ['pondering'], content: [], durationMs: 4200 },
+      {
+        ...base,
+        kind: 'turn.completed',
+        turnId: 'u',
+        status: 'failed',
+        error: { message: 'rate limited', details: 'retry after 30s' },
+      },
+    )
+    expect(entries[0]!.message?.content).toEqual([
+      { type: 'text', text: 'look' },
+      { type: 'image', source: { type: 'url', url: 'data:image/png;base64,aGVsbG8=' } },
+    ])
+    expect(entries[1]!.thinkingDurationMs).toBe(4200)
+    expect(entries[2]!.content).toBe('rate limited\nretry after 30s')
   })
 
   it('records a response usage split into Claude usage fields without moving the chain', () => {

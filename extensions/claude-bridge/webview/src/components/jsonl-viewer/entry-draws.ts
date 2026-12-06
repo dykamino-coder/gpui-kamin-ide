@@ -10,8 +10,14 @@
 
 import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
 
-/** AssistantEntry draws a body unless every block is empty text/thinking. */
+const NOTICE_STOP_REASONS = new Set(['refusal', 'max_tokens', 'model_context_window_exceeded'])
+
+/** AssistantEntry draws a body unless every block is empty text/thinking and
+ *  the row carries no abnormal stop/abort status. */
 export function assistantHasVisibleContent(entry: JsonlEntryData): boolean {
+  if (entry.isAbortedMidStream === true) return true
+  const stop = entry.message?.stop_reason
+  if (typeof stop === 'string' && NOTICE_STOP_REASONS.has(stop)) return true
   const content = entry.message?.content
   if (!Array.isArray(content)) return true
   return (content as ContentBlock[]).some((b) => {

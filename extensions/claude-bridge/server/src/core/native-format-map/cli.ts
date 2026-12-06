@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { addCorpus } from './corpus.js'
 import { compare, mappingProblems, markdown } from './compare.js'
+import { auditAllDecisionTables, summarizeDecisionTable } from './field-decisions.js'
+import { generateAllDecisionTables, loadDecisionOverrides, writeDecisionTables } from './generate-decisions.js'
 import {
   coverageProblems,
   dependencyHash,
@@ -61,11 +63,13 @@ export async function bridgeSources(): Promise<Source[]> {
   return sources.sort((a, b) => a.id.localeCompare(b.id))
 }
 export async function capture(config: Config): Promise<Snapshot> {
-  const [{ extractClaude }, { extractCodex }, { extractProtobuf }] = await Promise.all([
-    import('./claude.js'),
-    import('./codex.js'),
-    import('./protobuf.js'),
-  ])
+  const [{ extractClaude }, { extractCodex }, { extractCodexAppServerFromBinary }, { extractProtobuf }] =
+    await Promise.all([
+      import('./claude.js'),
+      import('./codex.js'),
+      import('./codex-app-server.js'),
+      import('./protobuf.js'),
+    ])
   const clients = Object.fromEntries(
     await Promise.all(
       engines.map(async (engine) => {
@@ -85,6 +89,20 @@ export async function capture(config: Config): Promise<Snapshot> {
   const claude = clients.claude,
     codex = clients.codex,
     agy = clients.antigravity
+  const codexCapture = await extractCodex(
+    config.codexSource,
+    codex.version,
+    codex.fingerprint,
+    await readFile(config.codexArchive),
+  )
+  const codexAppServer = extractCodexAppServerFromBinary(
+    config.clients.codex.binary,
+    config.clients.codex.command,
+    config.clients.codex.args,
+  )
+  Object.assign(codexCapture.definitions, codexAppServer.definitions)
+  codexCapture.roots = Object.keys(codexCapture.definitions).sort()
+  codexCapture.sources = [...codexCapture.sources, ...codexAppServer.sources].sort((a, b) => a.id.localeCompare(b.id))
   const snapshot: Snapshot = {
     schemaVersion: 1,
     extractorVersion: 1,
@@ -93,12 +111,7 @@ export async function capture(config: Config): Promise<Snapshot> {
     coverage: emptyCoverage(),
     engines: {
       claude: extractClaude(claude.bytes, claude.version, claude.fingerprint),
-      codex: await extractCodex(
-        config.codexSource,
-        codex.version,
-        codex.fingerprint,
-        await readFile(config.codexArchive),
-      ),
+      codex: codexCapture,
       antigravity: extractProtobuf(agy.bytes, agy.version, agy.fingerprint),
     },
   }
@@ -141,7 +154,9 @@ export async function main(argv: string[]): Promise<number> {
     options = new Map<string, string>()
   while (argv.length) {
     const value = argv.shift()!
-    if (value.startsWith('--')) {
+    if (value === '--verify') {
+      options.set(value, 'true')
+    } else if (value.startsWith('--')) {
       const argument = argv.shift()
       if (!argument || argument.startsWith('--')) throw new Error(`Missing value for ${value}`)
       options.set(value, argument)
@@ -151,6 +166,7 @@ export async function main(argv: string[]): Promise<number> {
     check: ['--config', '--check', '--mapping'],
     snapshot: ['--config', '--out', '--check', '--mapping', '--mapping-out'],
     diff: ['--capture-before', '--capture-after', '--before-out', '--after-out', '--mapping', '--out', '--json'],
+    decisions: ['--snapshot', '--overrides', '--out-dir', '--verify'],
   }
   for (const name of options.keys())
     if (!allowed[command ?? '']?.includes(name)) throw new Error(`Unknown option: ${name}`)
@@ -240,7 +256,30 @@ export async function main(argv: string[]): Promise<number> {
     )
     return report.problems.length || report.stale.length ? 1 : 0
   }
+  if (command === 'decisions') {
+    const here = fileURLToPath(new URL('./', import.meta.url))
+    const bridgeRoot = resolve(here, '../../../..')
+    const snapshotPath = options.get('--snapshot') ?? join(here, 'data/managed-cli.json')
+    const overridesPath = options.get('--overrides') ?? join(here, 'data/decision-overrides.json')
+    const outDir = options.get('--out-dir') ?? join(here, 'data/decisions')
+    const snapshot = await json<Snapshot>(snapshotPath)
+    const overrides = loadDecisionOverrides(overridesPath)
+    const tables = options.has('--verify')
+      ? generateAllDecisionTables(snapshot, overrides)
+      : writeDecisionTables(snapshot, overrides, outDir)
+    const problems = auditAllDecisionTables(snapshot, tables, { repoRoot: bridgeRoot })
+    if (options.has('--verify')) {
+      for (const engine of engines) {
+        const expected = `${JSON.stringify(tables[engine], null, 2)}\n`
+        const actual = await readFile(join(outDir, `${engine}.json`), 'utf8')
+        if (actual !== expected) problems.push(`${engine}: decision table out of date with generator/overrides`)
+      }
+    }
+    const summary = Object.fromEntries(engines.map((e) => [e, summarizeDecisionTable(tables[e])]))
+    console.log(JSON.stringify({ seconds: (performance.now() - started) / 1000, summary, problems }))
+    return problems.length ? 1 : 0
+  }
   throw new Error(
-    'Usage: native-format-map snapshot --config capture.json --out snapshot.json [--check baseline.json] [--mapping mapping.json] [--mapping-out candidate.json]; diff A.json B.json --mapping mapping.json --out diff.md [--json diff.json] [--capture-before config.json --capture-after config.json]; check --config image.json --check baseline.json [--mapping mapping.json]',
+    'Usage: native-format-map snapshot --config capture.json --out snapshot.json [--check baseline.json] [--mapping mapping.json] [--mapping-out candidate.json]; diff A.json B.json --mapping mapping.json --out diff.md [--json diff.json] [--capture-before config.json --capture-after config.json]; check --config image.json --check baseline.json [--mapping mapping.json]; decisions [--snapshot data/managed-cli.json] [--overrides data/decision-overrides.json] [--out-dir data/decisions] [--verify]',
   )
 }

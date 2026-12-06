@@ -9,6 +9,7 @@ import { forgetDigest } from '../engine/transcript-digest'
 import { holdConversationSync, scheduleConversationSync } from './conversation-sync'
 import { buildHandoff } from '../engine/handoff'
 import type { JsonlEntry } from '../../shared/jsonl-types'
+import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE, ENGINE_USAGE_SUBTYPE } from '../../shared/engine-accounting'
 
 interface Row {
   uuid?: string
@@ -23,7 +24,14 @@ function rows(file: string): Array<{ line: string; entry: Row }> {
     .filter(Boolean)
     .map((line) => ({ line, entry: JSON.parse(line) }))
 }
-const accounting = (row: Row) => row.type === 'system' && ['api_usage', 'api_cost'].includes(row.subtype ?? '')
+const ACCOUNTING_SUBTYPES = new Set([
+  ENGINE_USAGE_SUBTYPE,
+  ENGINE_COST_SUBTYPE,
+  ENGINE_CONTEXT_SUBTYPE,
+  'codex_turn_request',
+  'api_cost',
+])
+const accounting = (row: Row) => row.type === 'system' && ACCOUNTING_SUBTYPES.has(row.subtype ?? '')
 const encode = (items: Array<{ line: string }>) => items.map((row) => `${row.line}\n`).join('')
 
 /** The mutation's prepared projection survives a crash between the RPC and

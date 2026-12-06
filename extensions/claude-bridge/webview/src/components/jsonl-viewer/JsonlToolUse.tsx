@@ -16,11 +16,9 @@ function truncate(s: string, max: number): string {
   return s.length > max ? s.slice(0, max) + '...' : s
 }
 
-/** Normalise MCP-prefixed tool names (`mcp__<server>__<tool>`) so the
- *  specialised renderers hit the Bash/Edit/Write/TodoWrite branches
- *  regardless of whether the tool came from CLI's built-ins or from our
- *  own `user-tools` MCP server. Returns both the short name and the
- *  MCP server tag so the header can still show provenance. */
+/** Split canonical MCP-prefixed tool names (`mcp__<server>__<tool>`).
+ *  Engine-specific names (Antigravity `mcp_bridge_*` / `call_mcp_tool`, Codex
+ *  `commandExecution`) are normalized on the server before reaching webview. */
 function parseToolName(raw: string): { short: string; server?: string } {
   const m = raw.match(/^mcp__([^_]+(?:_[^_]+)*)__(.+)$/)
   if (m) return { short: m[2] ?? raw, server: m[1] }
