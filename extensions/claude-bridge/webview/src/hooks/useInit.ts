@@ -6,6 +6,7 @@ import type { KaminBridgeApi } from '../../shared/types'
 // Signals
 import { activeTabId, tabs, applyTabSwitch } from '../signals/tabs'
 import { sidebarMode, activeCustomizePanel, installedSkills, hasToken, filePanelVisible, filePanelBottomVisible, filePanelSplit, initializing } from '../signals/ui'
+import { hydrateHideSystemLines } from '../signals/system-lines'
 import { applyRestoredState } from '../lib/tabs-persist'
 import type { WebviewRole } from './useBridgeListeners'
 import { setFrameRetentionProvider } from '../lib/host-ready'
@@ -85,6 +86,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
       if (typeof l?.filePanelVisible === 'boolean') filePanelVisible.value = l.filePanelVisible
       if (typeof l?.filePanelBottomVisible === 'boolean') filePanelBottomVisible.value = l.filePanelBottomVisible
       if (typeof l?.filePanelSplit === 'number' && l.filePanelSplit > 0 && l.filePanelSplit < 1) filePanelSplit.value = l.filePanelSplit
+      if (typeof l?.hideSystemLines === 'boolean') hydrateHideSystemLines(l.hideSystemLines)
     }).catch(() => { /* first run: defaults stand */ })
 
     async function init(): Promise<void> {

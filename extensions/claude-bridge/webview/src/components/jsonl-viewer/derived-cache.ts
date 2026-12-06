@@ -40,6 +40,7 @@ import {
   isSkippedUserEntry,
   type CompactSegmentRange,
 } from './prepare-jsonl-entries'
+import { countHideableSystemLines } from './system-line-filter'
 
 export interface RenderModel {
   /** Full merged/grouped active-segment list (pre-visibility). */
@@ -49,6 +50,8 @@ export interface RenderModel {
   /** Merged list after the visibility + interrupt/skip pass — what the viewer
    *  windows (renderCap) and mounts. */
   visibleMerged: JsonlEntryData[]
+  /** Number of drawable system/status rows in `visibleMerged` hidden by the toggle. */
+  systemLineCount: number
   /** vnode-cache invalidation key: tool-result text sum + interrupt/skip counts. */
   ver: string
 }
@@ -136,8 +139,9 @@ function computeModel(
     })
 
   const ver = `${tools.sig}|${interruptFlags.size}|${skippedFlags.size}`
+  const systemLineCount = countHideableSystemLines(visibleMerged)
 
-  return { merged, toolResults, visibleMerged, ver }
+  return { merged, toolResults, visibleMerged, systemLineCount, ver }
 }
 
 // Collect the CURRENT live-stub objects (message.id → entry) by scanning the tail

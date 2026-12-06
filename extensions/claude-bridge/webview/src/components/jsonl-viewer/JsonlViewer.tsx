@@ -29,6 +29,8 @@ import { shouldShrinkWindow } from './shrink-window'
 import { selectDrawableWindow } from './render-window'
 import { noteChatWindow } from './chat-window-diag'
 import { chatAtBottom } from '../../signals/ui'
+import { hideSystemLines } from '../../signals/system-lines'
+import { isHideableSystemLine } from './system-line-filter'
 import { replayProgressByTab, setReplayProgress } from '../../signals/replay-progress'
 import { mcpLoading } from '../../signals/connection'
 import {
@@ -417,6 +419,9 @@ export function JsonlViewer(): JSX.Element {
   const pending = currentTabId ? (submissions.value.get(currentTabId) ?? []) : []
   const pendingRows = segIdx >= segs.length - 1 ? pendingSubmissionRows(currentEntries, pending) : []
   const visibleMerged = mergeSubmissionRows(committedVisible, pendingRows)
+  const hideSys = hideSystemLines.value
+  // Display-only filter: store, counters, exports, and history stay untouched.
+  const displayedEntries = hideSys ? visibleMerged.filter((e) => !isHideableSystemLine(e)) : visibleMerged
   const ver = `${committedVer}:${pending.map((item) => `${item.id}:${item.state}:${item.uuid ?? ''}`).join(',')}`
 
   const replayPct = currentTabId ? replayProgressByTab.value.get(currentTabId) : undefined
@@ -455,12 +460,17 @@ export function JsonlViewer(): JSX.Element {
     if (!currentTabId || loadingUnderway || currentEntries.length === 0) return
     const raf = requestAnimationFrame(() => {
       const host = containerRef.current?.closest('.chat-panel') as HTMLElement | null | undefined
-      if (host && viewportUnfilled(host.scrollHeight, host.clientHeight, NEAR_TOP_PX)) onNearTop(true)
+      if (!host) return
+      // Toggling system lines off can shrink content to fit the viewport without firing a scroll event.
+      if (host.scrollHeight - host.scrollTop - host.clientHeight <= 1 && !chatAtBottom.peek()) {
+        ;(window as any).__scrollChatToBottom?.()
+      }
+      if (viewportUnfilled(host.scrollHeight, host.clientHeight, NEAR_TOP_PX)) onNearTop(true)
     })
     return () => {
       cancelAnimationFrame(raf)
     }
-  }, [currentTabId, segment, currentEntries, renderCap, loadingUnderway, onNearTop])
+  }, [currentTabId, segment, currentEntries, renderCap, loadingUnderway, hideSys, onNearTop])
 
   useEffect(() => {
     if (!showCover) {
@@ -545,7 +555,7 @@ export function JsonlViewer(): JSX.Element {
             // thousands of DOM nodes in one synchronous pass. A row that renders
             // nothing never takes a slot (render-window.ts, INC-2026-0071): a tail
             // of counted-but-empty rows used to mount nothing under the pill.
-            const total = visibleMerged.length
+            const total = displayedEntries.length
 
             // Per-entry vnode cache (see vnodeCacheRef). A committed row's rendered
             // output changes when its immutable entry changes (including older-page
@@ -563,7 +573,7 @@ export function JsonlViewer(): JSX.Element {
               // Collapse consecutive system/api_error retries — only the last is
               // interesting (latest attempt + most recent timestamp). Earlier
               // ones are pure noise during rate-limit back-off storms.
-              if (isApiErrorEntry(e) && i + 1 < total && isApiErrorEntry(visibleMerged[i + 1]!)) return null
+              if (isApiErrorEntry(e) && i + 1 < total && isApiErrorEntry(displayedEntries[i + 1]!)) return null
               const cacheKey = e.uuid ?? e.message?.id
               const cacheable = cacheKey != null && i < liveCutoff && !e.__streaming
               if (cacheable && cacheKey != null) {
@@ -576,11 +586,11 @@ export function JsonlViewer(): JSX.Element {
               }
               return JsonlEntry({ entry: e, toolResults })
             }
-            const win = selectDrawableWindow(visibleMerged, renderCap, renderRow)
+            const win = selectDrawableWindow(displayedEntries, renderCap, renderRow)
             const hiddenCount = win.start
             hiddenCountRef.current = hiddenCount // for the scroll-up auto-loader
             const prepared: Prepared[] = win.drawn.map(({ index, value }) => {
-              const e = visibleMerged[index]!
+              const e = displayedEntries[index]!
               // tool_group renders as an assistant-styled card, so treat it the
               // same for the merge-chain logic below.
               return {

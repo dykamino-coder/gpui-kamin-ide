@@ -537,6 +537,7 @@ export interface KaminBridgeApi {
     filePanelWidthRatio?: number
     filePanelBottomVisible?: boolean
     filePanelSplit?: number
+    hideSystemLines?: boolean
   }>
   setLayout(patch: {
     sidebarWidth?: number
@@ -546,6 +547,7 @@ export interface KaminBridgeApi {
     filePanelWidthRatio?: number
     filePanelBottomVisible?: boolean
     filePanelSplit?: number
+    hideSystemLines?: boolean
   }): void
 
   getNotifications(): Promise<{ backgroundToasts: boolean }>

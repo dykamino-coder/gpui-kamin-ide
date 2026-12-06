@@ -4,6 +4,7 @@
 import { isInvisibleAssistantEntry, isToolResultEntry, isCaveatOnlyEntry, isVisibleAttachment, NON_RENDERING_ENTRY_TYPES, RENDERABLE_ENTRY_TYPES } from './utils'
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
 import { taskNotificationText } from './task-notification'
+import { systemEntryDraws } from './entry-draws'
 
 export interface CompactSegmentRange { from: number; to: number }
 
@@ -123,6 +124,7 @@ export function entryIsVisible(e: JsonlEntryData, ctx: VisibilityCtx): boolean {
     const sub = (e as { subtype?: string }).subtype
     // These three draw their own block regardless of content.
     if (sub === 'compact_boundary' || sub === 'api_error' || sub === 'away_summary') return true
+    if (sub === 'hook_summary' || sub === 'model_fallback' || sub === 'init') return systemEntryDraws(e)
     if (sub === 'turn_duration') return false // CLI timing bookkeeping
     const content = (e as { content?: unknown }).content
     if (typeof content !== 'string' || !content.trim()) return false
