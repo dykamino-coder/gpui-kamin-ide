@@ -106,8 +106,8 @@
   grid-column: 1 / -1;
   margin: 6px 0 4px 0;
   padding: 8px 10px;
-  background: var(--bg-sidebar);
-  border-left: 2px solid var(--accent-red);
+  background: var(--tint-red-soft);
+  border-radius: var(--radius-xs);
   color: var(--text-secondary);
   font-size: 10px;
   white-space: pre-wrap;

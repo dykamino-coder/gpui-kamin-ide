@@ -35,7 +35,7 @@ export function AgentToolRender({ input }: { input: any }): JSX.Element {
             prompt · {prompt.length} chars
           </span>
           {promptOpen && (
-            <div style="white-space:pre-wrap;font-size:11px;color:var(--text-secondary);margin-top:4px;max-height:300px;overflow-y:auto;border-left:2px solid var(--border-subtle);padding-left:8px">
+            <div style="white-space:pre-wrap;font-size:11px;color:var(--text-secondary);margin-top:4px;max-height:300px;overflow-y:auto;background:var(--overlay-soft);border-radius:var(--radius-sm);padding:6px 8px">
               {prompt}
             </div>
           )}

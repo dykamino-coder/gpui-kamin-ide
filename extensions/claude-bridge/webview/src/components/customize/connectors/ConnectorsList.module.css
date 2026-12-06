@@ -7,7 +7,6 @@
   padding: 8px 16px;
   cursor: pointer;
   transition: background 0.15s;
-  border-left: 2px solid transparent;
 }
 
 .builtinItem:hover {
@@ -16,7 +15,6 @@
 
 .active {
   background: var(--bg-mantle);
-  border-left-color: var(--accent-primary);
 }
 
 .icon {

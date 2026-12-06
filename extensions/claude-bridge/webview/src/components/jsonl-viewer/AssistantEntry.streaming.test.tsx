@@ -34,17 +34,17 @@ it('renders the captured conversation help with an engine title, bounded height 
   installedSkills.value = [{ name: '/different-project', description: 'Must not replace captured help' }]
   const entry = {
     type: 'assistant', localCommand: true, localResponseKind: 'session-help',
-    localResponseTitle: 'Claude · Session help',
-    message: { role: 'assistant', content: '/my-project-command — Session command\n/help\nShift+Enter' },
+    localResponseTitle: 'Claude ï¿½ Session help',
+    message: { role: 'assistant', content: '/my-project-command ï¿½ Session command\n/help\nShift+Enter' },
   } as JsonlEntryData
   const card = AssistantEntry({ entry })!
   const shown = strings(card).join('\n')
-  expect(shown).toContain('Claude · Session help')
+  expect(shown).toContain('Claude ï¿½ Session help')
   expect(shown).toContain('/my-project-command')
   expect(shown).not.toContain('/different-project')
   expect(shown).toContain('max-height:320px;overflow:auto')
   expect(shown).not.toContain('Usage: claude')
-  expect(card.props.style).toContain('border-left:none')
+  expect(card.props.style).not.toContain('border-left')
 })
 
 it('never shows the hidden block at any point of the stream', () => {

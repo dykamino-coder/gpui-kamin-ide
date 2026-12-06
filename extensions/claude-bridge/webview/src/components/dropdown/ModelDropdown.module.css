@@ -80,7 +80,6 @@
 
 /* Second level in place, under its row, on a narrow screen. */
 .submenuInline {
-  border-left: 2px solid var(--accent-primary);
   margin-left: 12px;
   background: var(--bg-primary);
 }

@@ -74,7 +74,7 @@ export function CliXmlContent({ text }: { text: string }): JSX.Element {
         </div>
       )}
       {errorDetails && (
-        <div style="color:var(--accent-red);font-size:12px;padding:4px 0;border-left:2px solid var(--accent-red);padding-left:8px;">
+        <div style="color:var(--accent-red);font-size:12px;padding:6px 8px;background:var(--tint-red-soft);border-radius:var(--radius-xs);">
           {errorDetails}
         </div>
       )}
@@ -109,7 +109,7 @@ export function SysReminderBlock({ content }: { content: string }): JSX.Element 
   const [open, setOpen] = useState(false)
   const preview = content.slice(0, 500) + (content.length > 500 ? '...' : '')
   return (
-    <div style="margin-top:4px;border-left:2px solid var(--bg-overlay);padding-left:8px;">
+    <div style="margin-top:4px;padding-left:10px;">
       <div
         style="font-size:11px;color:var(--text-muted);cursor:pointer;"
         onClick={() => setOpen(!open)}
@@ -200,7 +200,7 @@ export function TeammateMessageCard({ id, color, body, parsed, accentColors }: T
   const nameColor = id === 'system' ? 'var(--text-muted)' : accentColor
 
   return (
-    <div style={`margin:4px 0;border-left:3px solid ${accentColor};padding:4px 8px;border-radius:var(--radius-xs);`}>
+    <div style={`margin:4px 0;padding:6px 8px;background:var(--overlay-soft);border-radius:var(--radius-sm);`}>
       <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
         <span style="font-size:12px"><i class={`fas ${icon}`} /></span>
         <span style={`font-size:12px;font-weight:600;color:${nameColor}`}>{id}</span>

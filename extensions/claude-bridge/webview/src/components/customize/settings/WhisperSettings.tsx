@@ -162,7 +162,7 @@ export function WhisperSettings({ url, model, token, onUrlChange, onModelChange,
           <div style="font-size:11px;color:var(--text-muted);margin-bottom:4px">Recorded audio:</div>
           <audio controls src={audioDataUri} style="width:100%;height:32px" />
           {transcription && (
-            <div style="margin-top:6px;padding:6px 8px;border-left:2px solid var(--accent-green);font-size:12px;color:var(--accent-green)">
+            <div style="margin-top:6px;padding:6px 8px;background:var(--tint-green-soft);border-radius:var(--radius-xs);font-size:12px;color:var(--accent-green)">
               {transcription}
             </div>
           )}

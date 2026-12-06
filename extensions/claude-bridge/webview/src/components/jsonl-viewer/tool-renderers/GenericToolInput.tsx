@@ -20,7 +20,7 @@ export function GenericToolInput({ input }: { input: any }): JSX.Element {
         let val: JSX.Element
         if (typeof v === 'string') {
           val = v.length > LONG_STRING || v.includes('\n')
-            ? <div style="white-space:pre-wrap;font-size:11px;color:var(--text-secondary);max-height:240px;overflow-y:auto;border-left:2px solid var(--border-subtle);padding-left:8px;margin-top:2px">{v}</div>
+            ? <div style="white-space:pre-wrap;font-size:11px;color:var(--text-secondary);max-height:240px;overflow-y:auto;background:var(--overlay-soft);border-radius:var(--radius-sm);padding:6px 8px;margin-top:2px">{v}</div>
             : <span style="color:var(--text-secondary)">{v}</span>
         } else if (typeof v === 'number' || typeof v === 'boolean') {
           val = <span style="color:var(--accent-blue, var(--text-secondary))">{String(v)}</span>
