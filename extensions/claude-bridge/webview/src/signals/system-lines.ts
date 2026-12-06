@@ -1,9 +1,5 @@
 import { storage } from '@bridge/storage'
-import { computed, signal } from '@preact/signals'
-import { activeTabId } from './tabs'
-import { jsonlEntriesByTab, getJsonlStructureVersion } from './jsonl'
-import { compactSegments, activeSegmentIdx } from './compact-segments'
-import { getRenderModel } from '../components/jsonl-viewer/derived-cache'
+import { signal } from '@preact/signals'
 
 export const HIDE_SYSTEM_LINES_KEY = 'hide-system-lines'
 
@@ -58,17 +54,3 @@ export function resetHideSystemLinesState(): void {
   userToggled = false
   hideSystemLines.value = readStoredHideSystemLines()
 }
-
-/** Number of hideable system lines in the active tab's current segment.
- *  Reads the structure-version-cached render model, so streaming text deltas
- *  return the same primitive number and do not re-render subscribers. */
-export const activeSystemLineCount = computed<number>(() => {
-  const tabId = activeTabId.value
-  if (!tabId) return 0
-  const entries = jsonlEntriesByTab.value.get(tabId)
-  if (!entries || entries.length === 0) return 0
-  const segs = compactSegments.value
-  const segIdx = activeSegmentIdx.value
-  const version = getJsonlStructureVersion(tabId)
-  return getRenderModel(tabId, entries, segs, segIdx, version).systemLineCount
-})

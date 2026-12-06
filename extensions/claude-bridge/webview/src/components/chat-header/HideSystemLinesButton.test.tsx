@@ -37,63 +37,62 @@ afterEach(() => {
 })
 
 describe('HideSystemLinesButton', () => {
-  it('renders funnel icon, accent styling, aria-pressed=true, and hidden count when hiding is on', () => {
-    act(() => render(<HideSystemLinesButton hidden={true} hiddenCount={7} />, root))
+  it('renders highlighted filter icon without count and "Show system lines" tooltip when hiding is active', () => {
+    act(() => render(<HideSystemLinesButton hidden={true} />, root))
 
     const btn = root.querySelector('button')!
     const icon = btn.querySelector('i')!
     expect(btn.getAttribute('aria-pressed')).toBe('true')
-    expect(btn.getAttribute('data-tooltip')).toBe('System lines hidden (7) — show all')
-    expect(btn.getAttribute('aria-label')).toBe('System lines hidden (7) — show all')
+    expect(btn.getAttribute('data-tooltip')).toBe('Show system lines')
+    expect(btn.getAttribute('aria-label')).toBe('Show system lines')
     expect(icon.className).toBe('fas fa-filter')
     expect(btn.className).toContain('header-btn')
     expect(btn.className).toContain('active')
-    expect(btn.className).toContain('withCount')
-    expect(btn.querySelector('span')?.textContent).toBe('7')
-  })
-
-  it('omits the count badge when hidden count is 0 while keeping tooltip count', () => {
-    act(() => render(<HideSystemLinesButton hidden={true} hiddenCount={0} />, root))
-
-    const btn = root.querySelector('button')!
-    expect(btn.getAttribute('aria-pressed')).toBe('true')
-    expect(btn.getAttribute('data-tooltip')).toBe('System lines hidden (0) — show all')
-    expect(btn.querySelector('i')?.className).toBe('fas fa-filter')
     expect(btn.querySelector('span')).toBeNull()
-    expect(btn.className).not.toContain('withCount')
+    expect(btn.textContent).toBe('')
   })
 
-  it('renders list icon, default button styling, aria-pressed=false, and no count when showing all', () => {
-    act(() => render(<HideSystemLinesButton hidden={false} hiddenCount={12} />, root))
+  it('keeps the same filter icon with default styling and "Hide system lines" tooltip when hiding is inactive', () => {
+    act(() => render(<HideSystemLinesButton hidden={false} />, root))
 
     const btn = root.querySelector('button')!
     const icon = btn.querySelector('i')!
     expect(btn.getAttribute('aria-pressed')).toBe('false')
-    expect(btn.getAttribute('data-tooltip')).toBe('Showing all lines — hide system lines')
-    expect(btn.getAttribute('aria-label')).toBe('Showing all lines — hide system lines')
-    expect(icon.className).toBe('fas fa-list')
+    expect(btn.getAttribute('data-tooltip')).toBe('Hide system lines')
+    expect(btn.getAttribute('aria-label')).toBe('Hide system lines')
+    expect(icon.className).toBe('fas fa-filter')
     expect(btn.className).toContain('header-btn')
     expect(btn.className).not.toContain('active')
     expect(btn.querySelector('span')).toBeNull()
+    expect(btn.textContent).toBe('')
   })
 
-  it('toggles client-wide signal and persists via bridge.setLayout on click', () => {
+  it('toggles active highlight, tooltip, and client-wide signal on click without changing the icon', () => {
     expect(hideSystemLines.value).toBe(true)
-    act(() => render(<HideSystemLinesButton hiddenCount={3} />, root))
+    act(() => render(<HideSystemLinesButton />, root))
 
     const btn = root.querySelector('button')!
     expect(btn.getAttribute('aria-pressed')).toBe('true')
+    expect(btn.className).toContain('active')
+    expect(btn.querySelector('i')?.className).toBe('fas fa-filter')
 
     act(() => btn.click())
     expect(hideSystemLines.value).toBe(false)
     expect(bridgeMock.setLayout).toHaveBeenCalledWith({ hideSystemLines: false })
-    expect(root.querySelector('button')?.getAttribute('aria-pressed')).toBe('false')
-    expect(root.querySelector('i')?.className).toBe('fas fa-list')
+    const btnOff = root.querySelector('button')!
+    expect(btnOff.getAttribute('aria-pressed')).toBe('false')
+    expect(btnOff.getAttribute('data-tooltip')).toBe('Hide system lines')
+    expect(btnOff.className).not.toContain('active')
+    expect(btnOff.querySelector('i')?.className).toBe('fas fa-filter')
 
-    act(() => root.querySelector('button')!.click())
+    act(() => btnOff.click())
     expect(hideSystemLines.value).toBe(true)
     expect(bridgeMock.setLayout).toHaveBeenCalledWith({ hideSystemLines: true })
-    expect(root.querySelector('i')?.className).toBe('fas fa-filter')
+    const btnOn = root.querySelector('button')!
+    expect(btnOn.getAttribute('aria-pressed')).toBe('true')
+    expect(btnOn.getAttribute('data-tooltip')).toBe('Show system lines')
+    expect(btnOn.className).toContain('active')
+    expect(btnOn.querySelector('i')?.className).toBe('fas fa-filter')
   })
 
   it('orders header-btn-group buttons correctly when connected and disconnected', () => {
@@ -107,7 +106,7 @@ describe('HideSystemLinesButton', () => {
     act(() => render(<ChatHeaderStrip />, root))
 
     expect(tooltips()).toEqual([
-      'System lines hidden (0) — show all',
+      'Show system lines',
       'Background tasks',
       'Save session diagnostic (#78)',
       'Download session log',
@@ -121,7 +120,7 @@ describe('HideSystemLinesButton', () => {
     act(() => render(<ChatHeaderStrip />, root))
 
     expect(tooltips()).toEqual([
-      'System lines hidden (0) — show all',
+      'Show system lines',
       'Background tasks',
       'Save session diagnostic (#78)',
       'Download session log',
