@@ -2219,6 +2219,15 @@ export class ConnectionManager {
       },
       rejectConfiguration: (error) => {
         this.clearEstablishTimer()
+        // Refused because this machine's own snapshot upload failed (the
+        // server was restarting, the network dropped): a transient cause on
+        // our side, not the user's configuration. Reconnecting uploads the
+        // snapshot again and starts with the result, as Retry does, so a
+        // sleeping chat does not stay on "Sending" until someone clicks it.
+        if (this.hookSyncFailed) {
+          this.scheduleReconnect()
+          return
+        }
         this.cancelReconnect()
         this.setState({
           ...this.state,

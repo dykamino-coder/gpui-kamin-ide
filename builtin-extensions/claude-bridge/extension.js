@@ -49201,6 +49201,10 @@ var ConnectionManager = class _ConnectionManager {
       },
       rejectConfiguration: (error) => {
         this.clearEstablishTimer();
+        if (this.hookSyncFailed) {
+          this.scheduleReconnect();
+          return;
+        }
         this.cancelReconnect();
         this.setState({
           ...this.state,
