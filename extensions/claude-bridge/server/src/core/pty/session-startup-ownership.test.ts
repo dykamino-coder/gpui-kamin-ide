@@ -270,7 +270,8 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
       )
       const request = socket.message({ type, token: 'synthetic', conversationId: 'conversation' })
       await Promise.resolve()
-      const session = makeSession(`late-${type}`, socket)
+      // A conversation somebody typed into keeps the grace window.
+      const session = { ...makeSession(`late-${type}`, socket), inputCount: 1 }
       h.sessions.set(session.id, session)
       socket.close()
       release(session)

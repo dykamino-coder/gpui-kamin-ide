@@ -249,7 +249,8 @@ describe('INC-2026-0012 actual core admission', () => {
     const next = await core.createSession(socket, 'tester', 'token')
     expect(next.state).toBe('running')
     expect(filled[0]!.state).toBe('running')
-    expect(filled.slice(1).every((session) => session.state === 'exiting')).toBe(true)
+    // Destroyed: exiting, or already exited by the synthetic PTY.
+    expect(filled.slice(1).every((session) => session.state !== 'running')).toBe(true)
     // An attached session, even one without input, is somebody's open chat.
     for (let i = 0; i < 8; i++) await core.createSession(socket, 'tester', 'token')
     await expect(core.createSession(socket, 'tester', 'token')).rejects.toThrow('Max sessions')
