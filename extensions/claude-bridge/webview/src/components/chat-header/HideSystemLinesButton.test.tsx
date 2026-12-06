@@ -96,17 +96,37 @@ describe('HideSystemLinesButton', () => {
     expect(root.querySelector('i')?.className).toBe('fas fa-filter')
   })
 
-  it('sits first inside header-btn-group in ChatHeaderStrip, left of CommandsButton', () => {
+  it('orders header-btn-group buttons correctly when connected and disconnected', () => {
+    const tooltips = () =>
+      Array.from(root.querySelectorAll('.header-btn-group button.header-btn')).map((b) =>
+        b.getAttribute('data-tooltip'),
+      )
+
     tabs.value = [{ id: 't1', label: 'Session 1', status: 'connected' } as never]
     activeTabId.value = 't1'
-
     act(() => render(<ChatHeaderStrip />, root))
 
-    const group = root.querySelector('.header-btn-group')!
-    const firstChild = group.children[0] as HTMLElement
-    const secondChild = group.children[1] as HTMLElement
-    expect(firstChild.tagName).toBe('BUTTON')
-    expect(firstChild.getAttribute('aria-label')).toBe('System lines hidden (0) — show all')
-    expect(secondChild.querySelector('button')?.getAttribute('aria-label')).toBe('Background tasks')
+    expect(tooltips()).toEqual([
+      'System lines hidden (0) — show all',
+      'Background tasks',
+      'Save session diagnostic (#78)',
+      'Download session log',
+      'Auto-rename from chat',
+      'Memory: renderer heap + retained chat entries',
+      'Reconnect session',
+      'Disconnect session',
+    ])
+
+    tabs.value = [{ id: 't1', label: 'Session 1', status: 'disconnected' } as never]
+    act(() => render(<ChatHeaderStrip />, root))
+
+    expect(tooltips()).toEqual([
+      'System lines hidden (0) — show all',
+      'Background tasks',
+      'Save session diagnostic (#78)',
+      'Download session log',
+      'Memory: renderer heap + retained chat entries',
+      'Reconnect session',
+    ])
   })
 })
