@@ -136,3 +136,15 @@ it('keeps configuration refusal visible on the open transport without an establi
   expect(connect).not.toHaveBeenCalled()
   expect(f.manager.getState()).toMatchObject({ status: 'error', error: 'Unsupported HTTP hook' })
 })
+
+it('retries by itself when the refusal is its own failed snapshot upload, and keeps backing off', async () => {
+  const f = fixture()
+  const connect = vi.spyOn(f.manager, 'connect').mockImplementation(() => {})
+  f.internal.hookSyncFailed = true
+  f.internal.dispatchMessage({ type: 'session:error', fatal: false, configurationRejected: true, error: 'Configuration snapshot synchronization failed; retry synchronization' })
+  expect(f.manager.getState()).toMatchObject({ status: 'connecting', retryAttempt: 1 })
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(connect).toHaveBeenCalledOnce()
+  f.internal.dispatchMessage({ type: 'session:error', fatal: false, configurationRejected: true, error: 'Configuration snapshot synchronization failed; retry synchronization' })
+  expect(f.manager.getState()).toMatchObject({ status: 'connecting', retryAttempt: 2 })
+})
