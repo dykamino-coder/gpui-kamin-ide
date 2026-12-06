@@ -202,6 +202,7 @@
 }
 .perm-trigger > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .perm-trigger > i, .perm-trigger > svg { flex-shrink: 0; }
+.perm-trigger > .perm-trigger-secondary { color: var(--text-disabled); flex-shrink: 0; font-weight: 400; }
 .perm-trigger:hover { background: var(--bg-overlay); color: var(--text-primary); }
 .perm-trigger .perm-chevron { font-size: var(--fs-xxs); margin-left: 2px; }
 .perm-menu {
@@ -228,6 +229,11 @@
 .perm-option-icon { width: 20px; text-align: center; color: var(--text-muted); padding-top: 2px; font-size: var(--fs-md); }
 .perm-option-info { flex: 1; }
 .perm-option-name { font-size: var(--fs-base); color: var(--text-primary); font-weight: 500; }
+.perm-option-badge {
+  margin-left: 6px; padding: 1px 5px; border-radius: var(--radius-xs);
+  font-size: var(--fs-xxs); font-weight: 500; color: var(--accent-primary);
+  background: color-mix(in srgb, var(--accent-primary) 12%, transparent);
+}
 .perm-option-desc { font-size: var(--fs-10); color: var(--text-disabled); margin-top: 1px; }
 .perm-option-check { width: 16px; text-align: center; color: var(--accent-primary); padding-top: 2px; font-size: var(--fs-base); }
 
