@@ -985,13 +985,14 @@ export function releaseTurnContext(ref: ConversationRef, submissionId: string): 
   saveManifest(manifest)
 }
 
-/** Commit only the context actually delivered, never a newer handoff. */
-export function acknowledgeTurnContext(ref: ConversationRef, text: string, submissionId?: string): void {
+/** Commit only the context actually delivered, never a newer handoff.
+ *  Whichever submission actually delivers this exact pending context clears it
+ *  (even if an earlier submission ended as `uncertain` or was lost on restart). */
+export function acknowledgeTurnContext(ref: ConversationRef, text: string, _submissionId?: string): void {
   const manifest = loadManifest(ref.dir)
   if (!manifest) return
   const segment = activeSegment(manifest)
   if (segment.pendingContext !== text) return
-  if (submissionId && segment.pendingContextSubmissionId && segment.pendingContextSubmissionId !== submissionId) return
   segment.pendingContext = null
   segment.pendingContextSubmissionId = null
   if (segment.syncDelivery) segment.syncedTo = segment.syncDelivery.to

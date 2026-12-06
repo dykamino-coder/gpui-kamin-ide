@@ -157,6 +157,85 @@ describe('Item 2: turn context bound to submissionId until driver read receipt',
     acknowledgeTurnContext(ref, 'HANDOFF HISTORY BLOCK', 'sub-2')
     expect(peekTurnContext(ref, 'sub-2')).toBeNull()
   })
+
+  it.each(['claude', 'codex', 'antigravity'] as const)(
+    '%s: next submission after uncertain clears pendingContext so history does not repeat forever',
+    (engine) => {
+      const convDir = path.join(tempDir, `conv-uncertain-${engine}`)
+      const manifest = makeManifest(convDir, `conv-uncertain-${engine}`, {
+        engine,
+        nativeId: `${engine}-1`,
+        settingsDir: path.join(tempDir, engine),
+        model: null,
+        logStart: 0,
+        syncedTo: 0,
+        pendingContext: 'HANDOFF HISTORY BLOCK',
+      })
+      const ref = { id: manifest.id, dir: manifest.dir }
+
+      const session = {
+        id: `sess-uncertain-${engine}`,
+        engine,
+        state: 'running',
+        ws: { send: () => {} },
+      } as unknown as PtySession
+      const mod: SubmissionTransport = {
+        healthy: () => true,
+        submit: (_text, _fallback, _id, accepted) => {
+          accepted?.()
+          return true
+        },
+        arm: () => true,
+        withdrawSubmission: () => false,
+        holdsWhileBusy: true,
+      }
+      const queue = new CliSubmissions(
+        session,
+        mod,
+        () => false,
+        () => false,
+      )
+
+      // Submission A takes pendingContext and ends as `uncertain` (no read receipt).
+      queue.submit('sub-a', 'first message', 'first message', () => {
+        const handoff = peekTurnContext(ref, 'sub-a')
+        return {
+          text: handoff ? `${handoff}\n\nfirst message` : 'first message',
+          accepted: () => {
+            if (handoff) acknowledgeTurnContext(ref, handoff, 'sub-a')
+          },
+          released: () => releaseTurnContext(ref, 'sub-a'),
+        }
+      })
+      queue.uncertain('sub-a')
+      expect(peekTurnContext(ref, 'sub-a')).toBe('HANDOFF HISTORY BLOCK')
+
+      // Even if a restart left pendingContextSubmissionId='sub-a' on disk,
+      // submission B (new ID) delivering and confirming the same pendingContext MUST clear it.
+      queue.submit('sub-b', 'second message', 'second message', () => {
+        const handoff = peekTurnContext(ref, 'sub-b')
+        return {
+          text: handoff ? `${handoff}\n\nsecond message` : 'second message',
+          accepted: () => {
+            if (handoff) acknowledgeTurnContext(ref, handoff, 'sub-b')
+          },
+          released: () => releaseTurnContext(ref, 'sub-b'),
+        }
+      })
+      queue.transcript([
+        {
+          type: 'user',
+          uuid: 'u-b',
+          timestamp: new Date().toISOString(),
+          message: { role: 'user', content: 'HANDOFF HISTORY BLOCK\n\nsecond message' },
+        },
+      ])
+
+      // Third message MUST NOT receive pendingContext again.
+      expect(peekTurnContext(ref, 'sub-c')).toBeNull()
+      queue.close()
+    },
+  )
 })
 
 describe('Item 3: stable cut on fresh tail delivery and retry', () => {

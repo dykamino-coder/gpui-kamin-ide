@@ -168,6 +168,12 @@ export class CliSubmissions {
     })
   }
 
+  private releasePrepared(item: Submission): void {
+    const released = item.released
+    item.released = undefined
+    released?.()
+  }
+
   /** The transport dropped the text before it reached the CLI (a Ctrl+C while
    *  it waited for the prompt): it was not sent, so it goes back to the user. */
   private dropped(
@@ -184,9 +190,7 @@ export class CliSubmissions {
     untrackTerminalCommand(this.session, item.id)
     this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
     if (this.dispatching === item.id) this.dispatching = undefined
-    const released = item.released
-    item.released = undefined
-    released?.()
+    this.releasePrepared(item)
     item.state = 'cancelled'
     item.rejected = true
     item.warning = reason
@@ -245,6 +249,7 @@ export class CliSubmissions {
       if (final(item)) continue
       untrackTerminalCommand(this.session, item.id)
       const notSent = item.state === 'queued' || (item.state === 'sending' && this.mod.withdrawSubmission(item.id))
+      this.releasePrepared(item)
       item.state = notSent ? 'cancelled' : 'uncertain'
       item.rejected = notSent || undefined
       item.warning = 'Session ended before delivery was confirmed.'
@@ -397,9 +402,7 @@ export class CliSubmissions {
       untrackTerminalCommand(this.session, item.id)
       this.emit(item)
     } else if (action === 'cancel' && item.state === 'queued') {
-      const released = item.released
-      item.released = undefined
-      released?.()
+      this.releasePrepared(item)
       item.state = 'cancelled'
       this.emit(item)
     } else if (action === 'steer' && item.state === 'queued') {
@@ -466,6 +469,7 @@ export class CliSubmissions {
       if (submissionId !== undefined && item.id !== submissionId) continue
       if (final(item) || (item.state !== 'native' && item.id !== this.dispatching)) continue
       untrackTerminalCommand(this.session, item.id)
+      this.releasePrepared(item)
       item.state = 'uncertain'
       item.warning = 'Delivery could not be confirmed. Check the transcript before resending.'
       this.emit(item)
@@ -563,6 +567,7 @@ export class CliSubmissions {
       Date.now() - Math.max(this.handOffAt, this.mod.progressAt?.(sent.id) ?? 0) > 30_000 &&
       !this.busy()
     ) {
+      this.releasePrepared(sent)
       sent.state = 'uncertain'
       sent.warning = 'The CLI did not confirm delivery. Check the transcript before resending.'
       untrackTerminalCommand(this.session, sent.id)
@@ -575,6 +580,7 @@ export class CliSubmissions {
       Date.now() - sent.acceptedAt > UNMATCHED_MS &&
       !this.busy()
     ) {
+      this.releasePrepared(sent)
       sent.state = 'uncertain'
       sent.warning = 'Delivery could not be confirmed. Check the transcript before resending.'
       this.dispatching = undefined
