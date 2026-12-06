@@ -7,6 +7,9 @@ vi.mock('./ws/connection-manager', () => ({
     connect = vi.fn(() => {
       this.status = 'connecting'
     })
+    reconnect = vi.fn(() => {
+      this.connect()
+    })
     disconnect = vi.fn()
     disconnectForRebind = vi.fn()
     dispose = vi.fn()

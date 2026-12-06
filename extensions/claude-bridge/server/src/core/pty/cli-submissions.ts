@@ -37,6 +37,8 @@ interface Submission {
   dialogEpoch?: string
   interrupt?: boolean
   steer?: boolean
+  /** Promoted by explicit Send now / Interrupt and send action. */
+  prioritized?: boolean
   /** Not sent: the client puts the text back into its input. */
   rejected?: boolean
   /** Server time of acceptance: lets a client settle a lost receipt from the transcript. */
@@ -401,9 +403,24 @@ export class CliSubmissions {
       }
       item.steer = true
       this.drain()
-    } else if (action === 'push') this.drain()
-    else if (action === 'interrupt' && ['queued', 'native'].includes(item.state)) {
-      if (this.abort() && item.state === 'queued') item.interrupt = true
+    } else if (action === 'push') {
+      if (item.state === 'queued') item.prioritized = true
+      this.drain()
+      if (item.state === 'queued' && this.mod.holdsWhileBusy && this.busy() && !item.warning) {
+        item.warning = 'Waiting for the current turn to finish; use Interrupt and send to run now.'
+        this.emit(item)
+      }
+    } else if (action === 'interrupt' && ['queued', 'native'].includes(item.state)) {
+      if (item.state === 'queued') item.prioritized = true
+      if (this.abort()) {
+        if (item.state === 'queued') {
+          item.interrupt = true
+          item.warning = 'Interrupting the current turn before delivering this message.'
+          this.emit(item)
+        }
+      } else if (item.state === 'queued') {
+        this.drain()
+      }
       // Native CLI owns an already-handed-off message across abort. Resubmitting duplicates it.
     }
   }
@@ -549,7 +566,7 @@ export class CliSubmissions {
       this.emit(sent)
     }
     const queued = [...this.items.values()].filter((i) => i.state === 'queued')
-    const item = queued.find((i) => i.steer) ?? queued[0]
+    const item = queued.find((i) => i.steer) ?? queued.find((i) => i.prioritized) ?? queued[0]
     if (!item) return
     const refusal = terminalCommandAdmission(this.session, item.userText)
     if (refusal) {
@@ -576,6 +593,11 @@ export class CliSubmissions {
         return
       }
       item.transportWaitSince = undefined
+    }
+    const input = getSessionInputSnapshot(this.session)
+    if (input.activeKind === 'preparation') {
+      wait('Waiting for the CLI to finish starting up.')
+      return
     }
     if (sessionInputPanelOpen(this.session)) {
       wait('The native console picker owns input; close it before sending.')
@@ -622,7 +644,6 @@ export class CliSubmissions {
       wait('Waiting for the CLI to confirm an earlier message. Check its delivery status in the chat.')
       return
     }
-    const input = getSessionInputSnapshot(this.session)
     if (input.rawInputDirty) {
       wait('The terminal composer has a draft. Clear or send it before delivering this message.')
       return
@@ -654,11 +675,12 @@ export class CliSubmissions {
       this.fallback(item)
       return
     }
-    // A slash command stores no prompt row to match: typed at the prompt, it
-    // ran; one whose completion the CLI reports is settled then (committed).
+    // A slash command stores no prompt row to match: keep it in 'sending'
+    // until the terminal actually accepts it (accepted() transitions to
+    // 'fallback' and immediately commits non-tracked commands).
     const command = SLASH_COMMAND.test(item.userText)
     this.dispatching = item.id
-    item.state = command ? 'fallback' : 'sending'
+    item.state = 'sending'
     item.warning = undefined
     this.emit(item)
     if (steering || !this.busy()) {

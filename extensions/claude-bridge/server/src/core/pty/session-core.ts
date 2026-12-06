@@ -800,6 +800,18 @@ export interface RestartSettings {
  * conversation yet, or one its engine never wrote — starts afresh on the same
  * engine with the new settings.
  */
+const retiredSubmissions = new WeakMap<PtySession, { moved: CarriedSubmission[]; returned: CarriedSubmission[] }>()
+
+/** Submissions retired from a session right before settings-restart teardown. */
+export function takeRetiredSubmissions(session: PtySession): {
+  moved: CarriedSubmission[]
+  returned: CarriedSubmission[]
+} {
+  const carried = retiredSubmissions.get(session)
+  retiredSubmissions.delete(session)
+  return carried ?? { moved: [], returned: [] }
+}
+
 export async function restartWithSettings(
   sessionId: string,
   settings: RestartSettings,
@@ -821,6 +833,7 @@ export async function restartWithSettings(
     registeredResourceTemplates: [...session.registeredResourceTemplates],
     registeredPrompts: [...session.registeredPrompts],
   }
+  retiredSubmissions.set(session, sessionCliControl(session)?.retire() ?? { moved: [], returned: [] })
   session.isRestarting = true
   destroySession(sessionId, settings.model !== session.model ? 'model_restart' : 'effort_restart')
   await sessionClosing(session).done
@@ -910,10 +923,13 @@ async function restartResumed(
   if (modelChanged && model) rememberModelSelection(conversationId, model)
 
   // Mark as restarting so onExit handler doesn't send session:exit
+  retiredSubmissions.set(session, sessionCliControl(session)?.retire() ?? { moved: [], returned: [] })
   session.isRestarting = true
   // The respawned CLI's system prompt names the current effort.
   forgetEffortChange(session)
   session.outputDebounce?.dispose()
+  closeTerminalQueue(session)
+  sessionCliControl(session)?.close()
 
   // Stop JSONL watcher before killing PTY
   session.jsonlWatcher?.stop()

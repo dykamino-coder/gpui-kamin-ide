@@ -230,6 +230,8 @@ export function InputBar(): JSX.Element {
     }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
+      // Empty Enter never interrupts a running turn; only clicking Stop does.
+      if (sendMode === 'stop') return
       handleButtonClick()
     }
   }

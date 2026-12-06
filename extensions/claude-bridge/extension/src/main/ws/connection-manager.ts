@@ -1179,6 +1179,25 @@ export class ConnectionManager {
    * for its reattach grace window, so a quick reconnect resumes the same
    * process instead of killing + respawning on the same JSONL.
    */
+  /**
+   * Manual Reconnect: if a live session is still open, hand off its queued
+   * submissions cleanly before opening the replacement session so queued
+   * messages survive instead of being dropped.
+   */
+  reconnect(): void {
+    if (this.disposed) return
+    if (this.handoffWait) {
+      this.reconnectAfterHandoff = true
+      return
+    }
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.reconnectAfterHandoff = true
+      this.disconnectForRebind()
+      return
+    }
+    this.connect()
+  }
+
   disconnectForRebind(): void {
     if (this.handoffWait) return
     this.intentionalDisconnect = true
