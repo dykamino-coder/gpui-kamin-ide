@@ -64,7 +64,7 @@ import {
 import { closeTerminalCommands } from './terminal-command-receipts'
 import { clearSessionInputState, notifySessionAttachmentChanged } from './session-input-coordinator'
 import { carrySessionTitle } from './session-title'
-import { deriveSessionTitle } from './session-rename'
+import { deriveSessionTitleAsync } from './session-rename'
 import { clearSession as clearHookSession, cancelSessionLocalExecs } from '../hooks'
 import { resendSessionUsage } from './session-statusline'
 import { forgetEffortChange } from './effort-note'
@@ -1436,8 +1436,13 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
   session.attachTranscript?.()
   carrySessionTitle(old, session, publishSessionTitle)
   if (!session.sessionTitle && plan) {
-    const initial = deriveSessionTitle(session)
-    if (initial) publishSessionTitle(session, initial, 'ai')
+    // Non-blocking fallback (rank 0): never stalls the event loop and yields
+    // immediately whenever the engine's own title (e.g. agy summary DB) arrives.
+    void deriveSessionTitleAsync(session).then((initial) => {
+      if (initial && session.state === 'running' && !session.sessionTitle) {
+        publishSessionTitle(session, initial, 'fallback')
+      }
+    })
   }
   const stopped = sourceStopped ? Promise.resolve() : retireSwitchedSession(old)
   // Its native store is not synced until the process is gone.

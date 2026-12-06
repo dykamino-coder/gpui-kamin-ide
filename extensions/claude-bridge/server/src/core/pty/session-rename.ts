@@ -8,12 +8,16 @@
 // each engine persist and publish it consistently.
 
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
 import { unifiedLogPath } from '../conversation/conversation'
 import { computeProjectSlug } from './jsonl-watcher'
 import { sanitizeSessionTitle } from './session-title'
 import type { PtySession } from './types'
+
+/** Bound transcript reads so title derivation never loads multi-MB logs into memory. */
+const MAX_TRANSCRIPT_SCAN_BYTES = 64 * 1024
 
 export interface ParsedRename {
   /** Trimmed name argument, or empty string for bare `/rename`. */
@@ -64,8 +68,9 @@ function summarizeSnippet(raw: string): string | null {
   return sanitizeSessionTitle(out)
 }
 
-/** Derive a concise title from JSONL entries (preferring recent user prompts,
- *  then earlier user prompts, then assistant text, avoiding `avoid` if possible). */
+/** Derive a concise title from JSONL entries (preferring the most recent user
+ *  prompt, then earlier user prompts, then recent assistant text, avoiding
+ *  `avoid` when another candidate exists). */
 export function deriveTitleFromEntries(entries: readonly JsonlEntry[], avoid?: string | null): string | null {
   const userCandidates: string[] = []
   const assistantCandidates: string[] = []
@@ -77,13 +82,35 @@ export function deriveTitleFromEntries(entries: readonly JsonlEntry[], avoid?: s
     if (entry.type === 'user') userCandidates.push(snippet)
     else assistantCandidates.push(snippet)
   }
-  const all = [...userCandidates, ...assistantCandidates]
+  const all = [...userCandidates.reverse(), ...assistantCandidates.reverse()]
   if (!all.length) return null
   if (avoid) {
     const distinct = all.find((candidate) => candidate.toLowerCase() !== avoid.toLowerCase())
     if (distinct) return distinct
   }
   return all[0]!
+}
+
+function parseEntries(raw: string): JsonlEntry[] {
+  const entries: JsonlEntry[] = []
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue
+    try {
+      entries.push(JSON.parse(line) as JsonlEntry)
+    } catch {
+      /* skip malformed or truncated leading line */
+    }
+  }
+  return entries
+}
+
+function fallbackTitle(session: PtySession, fallbackHint?: string | null): string | null {
+  if (fallbackHint) {
+    const clean = sanitizeSessionTitle(fallbackHint)
+    if (clean) return clean
+  }
+  const dirName = session.cwd ? path.basename(session.cwd) : ''
+  return sanitizeSessionTitle(dirName ? `Chat in ${dirName}` : 'Untitled chat')
 }
 
 function transcriptFileFor(session: PtySession): string | null {
@@ -97,31 +124,57 @@ function transcriptFileFor(session: PtySession): string | null {
   )
 }
 
-/** Read a session's transcript (unified log or native projection) and derive a title. */
+/** Asynchronously read up to the last 64 KB of a session's transcript and derive a title. */
+export async function deriveSessionTitleAsync(
+  session: PtySession,
+  fallbackHint?: string | null,
+): Promise<string | null> {
+  const file = transcriptFileFor(session)
+  if (file) {
+    let fh: fsp.FileHandle | undefined
+    try {
+      fh = await fsp.open(file, 'r')
+      const { size } = await fh.stat()
+      if (size > 0) {
+        const len = Math.min(size, MAX_TRANSCRIPT_SCAN_BYTES)
+        const buf = Buffer.allocUnsafe(len)
+        await fh.read(buf, 0, len, size - len)
+        const derived = deriveTitleFromEntries(parseEntries(buf.toString('utf8')), session.sessionTitle)
+        if (derived) return derived
+      }
+    } catch {
+      /* best-effort */
+    } finally {
+      await fh?.close().catch(() => {})
+    }
+  }
+  return fallbackTitle(session, fallbackHint)
+}
+
+/** Bounded synchronous variant (reads at most the last 64 KB) for sync submit paths. */
 export function deriveSessionTitle(session: PtySession, fallbackHint?: string | null): string | null {
   const file = transcriptFileFor(session)
   if (file && fs.existsSync(file)) {
+    let fd: number | undefined
     try {
-      const raw = fs.readFileSync(file, 'utf8')
-      const entries: JsonlEntry[] = []
-      for (const line of raw.split('\n')) {
-        if (!line.trim()) continue
-        try {
-          entries.push(JSON.parse(line) as JsonlEntry)
-        } catch {
-          /* skip malformed line */
-        }
+      fd = fs.openSync(file, 'r')
+      const { size } = fs.fstatSync(fd)
+      if (size > 0) {
+        const len = Math.min(size, MAX_TRANSCRIPT_SCAN_BYTES)
+        const buf = Buffer.allocUnsafe(len)
+        fs.readSync(fd, buf, 0, len, size - len)
+        const derived = deriveTitleFromEntries(parseEntries(buf.toString('utf8')), session.sessionTitle)
+        if (derived) return derived
       }
-      const derived = deriveTitleFromEntries(entries, session.sessionTitle)
-      if (derived) return derived
     } catch {
       /* best-effort */
+    } finally {
+      if (fd !== undefined) {
+        try {
+          fs.closeSync(fd)
+        } catch {}
+      }
     }
   }
-  if (fallbackHint) {
-    const clean = sanitizeSessionTitle(fallbackHint)
-    if (clean) return clean
-  }
-  const dirName = session.cwd ? path.basename(session.cwd) : ''
-  return sanitizeSessionTitle(dirName ? `Chat in ${dirName}` : 'Untitled chat')
+  return fallbackTitle(session, fallbackHint)
 }

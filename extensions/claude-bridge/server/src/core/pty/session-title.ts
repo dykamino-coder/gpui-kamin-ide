@@ -1,16 +1,18 @@
 // Unified session title authority shared by all three engines.
 //
 // Precedence (highest wins):
-//   custom (3) — explicit user /rename or native custom-title / Codex thread.name
-//   ai     (2) — engine-generated title (Claude ai-title, Antigravity summary DB)
-//   osc    (1) — PTY OSC 0/2 terminal title (fallback)
+//   custom   (3) — explicit user /rename <name> or native custom-title / Codex thread.name
+//   ai       (2) — engine-generated title (Claude ai-title, Antigravity summary DB)
+//   osc      (1) — PTY OSC 0/2 terminal title
+//   fallback (0) — Bridge-derived initial title from transcript (always yields to native titles)
 
 import type { PtySession } from './types'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 
-export type TitleSource = 'osc' | 'ai' | 'custom'
+export type TitleSource = 'fallback' | 'osc' | 'ai' | 'custom'
 
 const SOURCE_RANK: Record<TitleSource, number> = {
+  fallback: 0,
   osc: 1,
   ai: 2,
   custom: 3,

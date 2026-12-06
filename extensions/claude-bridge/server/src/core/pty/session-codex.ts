@@ -52,7 +52,7 @@ import { computeProjectSlug } from './jsonl-watcher'
 import { holdMcpEndpoint, mcpIdentity } from './mcp-tasks'
 import { ResumeNotFoundError } from './session-resume-not-found'
 import { attachOutputDebounce, publishSessionTitle, sendToClient } from './session-io'
-import { deriveSessionTitle, parseRenameCommand } from './session-rename'
+import { deriveSessionTitleAsync, parseRenameCommand } from './session-rename'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import type { SessionUsage, SessionUsageWindow } from './session-statusline'
 import { sessionInstructions } from './session-instructions'
@@ -916,7 +916,7 @@ export class CodexSessionBinding {
       const rename = parseRenameCommand(text)
       if (isCompactCommand(text)) await this.agent.compact()
       else if (rename) {
-        const targetTitle = rename.name || deriveSessionTitle(this.session)
+        const targetTitle = rename.name || (await deriveSessionTitleAsync(this.session))
         if (targetTitle) {
           await this.agent.rename(targetTitle)
           publishSessionTitle(this.session, targetTitle, 'custom')

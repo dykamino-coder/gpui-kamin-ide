@@ -372,11 +372,14 @@ export function submitTextToSession(session: PtySession, text: string, submissio
   if (session.engine === 'antigravity' && !invocation) {
     const rename = parseRenameCommand(deliveryText)
     if (rename) {
+      const explicit = Boolean(rename.name)
       const targetTitle = rename.name || deriveSessionTitle(session)
       if (targetTitle) {
         deliveryText = `/rename ${targetTitle}`
-        publishSessionTitle(session, targetTitle, 'custom')
-        ;(session as PtySession & { onCustomTitle?: (t: string) => void }).onCustomTitle?.(targetTitle)
+        // Explicit `/rename <name>` locks custom precedence; bare `/rename` uses
+        // `ai` rank so agy's own regenerated title can still refine it later.
+        publishSessionTitle(session, targetTitle, explicit ? 'custom' : 'ai')
+        if (explicit) (session as PtySession & { onCustomTitle?: (t: string) => void }).onCustomTitle?.(targetTitle)
       }
     }
   }

@@ -78,18 +78,18 @@ describe('cross-engine /rename and bare /rename (magic-wand button)', () => {
     expect(parseRenameCommand('please /rename this')).toBeNull()
   })
 
-  it('derives a concise title from conversation entries and avoids repeating the current title', () => {
+  it('derives a concise title from conversation entries preferring the most recent user prompt', () => {
     const entries = [
       { type: 'user', uuid: 'u1', message: { role: 'user', content: 'Fix hibernation bug in bridge server' } },
       { type: 'user', uuid: 'u2', message: { role: 'user', content: 'Add SessionEnd receipt verification' } },
     ] as any[]
-    expect(deriveTitleFromEntries(entries)).toBe('Fix hibernation bug in bridge server')
-    expect(deriveTitleFromEntries(entries, 'Fix hibernation bug in bridge server')).toBe(
-      'Add SessionEnd receipt verification',
+    expect(deriveTitleFromEntries(entries)).toBe('Add SessionEnd receipt verification')
+    expect(deriveTitleFromEntries(entries, 'Add SessionEnd receipt verification')).toBe(
+      'Fix hibernation bug in bridge server',
     )
   })
 
-  it('Antigravity: rewrites bare /rename to /rename <derived> so agy never errors, and publishes custom-title', async () => {
+  it('Antigravity: rewrites bare /rename without locking out agy native title, while explicit /rename locks custom', async () => {
     const settingsDir = tempDir('agy-rename-')
     const slugDir = path.join(settingsDir, 'projects', computeProjectSlug(settingsDir))
     fs.mkdirSync(slugDir, { recursive: true })
@@ -107,10 +107,21 @@ describe('cross-engine /rename and bare /rename (magic-wand button)', () => {
     submitTextToSession(session, '/rename')
     await vi.waitFor(() => expect(writes.join('')).toContain('/rename Implement dark mode toggle for sidebar'))
     expect(session.sessionTitle).toBe('Implement dark mode toggle for sidebar')
-    expect(customTitles).toEqual(['Implement dark mode toggle for sidebar'])
+    expect(customTitles).toEqual([])
     expect(
       ws.frames.some((m) => m.type === 'session:title' && m.title === 'Implement dark mode toggle for sidebar'),
     ).toBe(true)
+
+    // Native agy summary DB title (ai rank) can refine a bare /rename result.
+    const { publishSessionTitle } = await import('./session-io')
+    publishSessionTitle(session, 'Sidebar Dark Mode Toggle', 'ai')
+    expect(session.sessionTitle).toBe('Sidebar Dark Mode Toggle')
+
+    // Explicit /rename <name> records custom-title and locks out later ai titles.
+    submitTextToSession(session, '/rename Моя тема')
+    await vi.waitFor(() => expect(customTitles).toEqual(['Моя тема']))
+    publishSessionTitle(session, 'Later Agy Summary', 'ai')
+    expect(session.sessionTitle).toBe('Моя тема')
   })
 
   it('Claude: passes bare /rename straight to CLI without rewriting', async () => {

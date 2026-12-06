@@ -76,15 +76,19 @@ describe('session title authority and precedence', () => {
     expect(parseOscSessionTitle('✳   ')).toBeNull()
   })
 
-  it('enforces precedence: custom > ai > osc', () => {
+  it('enforces precedence: custom > ai > osc > fallback', () => {
     const { session, ws } = makeSession()
+    publishSessionTitle(session, 'Derived Fallback', 'fallback')
+    expect(session.sessionTitle).toBe('Derived Fallback')
+
     publishSessionTitle(session, 'OSC Draft', 'osc')
     expect(session.sessionTitle).toBe('OSC Draft')
 
     publishSessionTitle(session, 'AI Summary', 'ai')
     expect(session.sessionTitle).toBe('AI Summary')
 
-    // OSC cannot overwrite AI title.
+    // Fallback and OSC cannot overwrite AI title.
+    publishSessionTitle(session, 'Late Fallback', 'fallback')
     publishSessionTitle(session, 'OSC Later', 'osc')
     expect(session.sessionTitle).toBe('AI Summary')
 
@@ -100,7 +104,13 @@ describe('session title authority and precedence', () => {
     // A newer explicit /rename updates custom-title.
     publishSessionTitle(session, 'новое-название', 'custom')
     expect(session.sessionTitle).toBe('новое-название')
-    expect(titleFrames(ws)).toEqual(['OSC Draft', 'AI Summary', 'список-инструментов-и-сообщения', 'новое-название'])
+    expect(titleFrames(ws)).toEqual([
+      'Derived Fallback',
+      'OSC Draft',
+      'AI Summary',
+      'список-инструментов-и-сообщения',
+      'новое-название',
+    ])
   })
 
   it('publishes custom-title from live native Claude JSONL and restores it on restart', async () => {
