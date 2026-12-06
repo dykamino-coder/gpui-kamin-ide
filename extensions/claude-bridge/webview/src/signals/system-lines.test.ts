@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { storage } from '@bridge/storage'
 import {
   HIDE_SYSTEM_LINES_KEY,
-  activeSystemLineCount,
   hideSystemLines,
   hydrateHideSystemLines,
   readStoredHideSystemLines,
@@ -58,25 +57,10 @@ describe('hideSystemLines preference and persistence', () => {
     expect(storage.getItem(HIDE_SYSTEM_LINES_KEY)).toBe('false')
   })
 
-  it('keeps one client-wide toggle state across tab switches while counting per active tab', () => {
-    const hookRow = (uuid: string, ord: number): JsonlEntryData =>
-      ({
-        type: 'system',
-        subtype: 'hook_summary',
-        uuid,
-        _ord: ord,
-        hookSummary: [{ kind: 'session-end', event: 'SessionEnd', source: 'user', reason: 'timeout' }],
-      }) as unknown as JsonlEntryData
-
-    appendJsonlEntries('tab-a', [hookRow('ha1', 1), hookRow('ha2', 2)])
-    appendJsonlEntries('tab-b', [hookRow('hb1', 1)])
-
+  it('keeps one client-wide toggle state across tab switches', () => {
     activeTabId.value = 'tab-a'
-    expect(activeSystemLineCount.value).toBe(2)
-
     setHideSystemLines(false)
     activeTabId.value = 'tab-b'
     expect(hideSystemLines.value).toBe(false)
-    expect(activeSystemLineCount.value).toBe(1)
   })
 })

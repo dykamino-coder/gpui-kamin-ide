@@ -191,14 +191,17 @@
 .input-control-select:focus { background: var(--text-disabled); color: var(--text-primary); }
 
 /* ─── Custom Permissions Dropdown ────────── */
-.perm-dropdown { position: relative; display: inline-block; }
+.perm-dropdown { position: relative; display: inline-block; max-width: 100%; min-width: 0; }
 .perm-trigger {
   display: flex; align-items: center; gap: 6px;
+  max-width: 100%; min-width: 0;
   background: transparent; border: none; color: var(--text-muted);
   padding: 4px 10px; border-radius: var(--radius-md); font-size: var(--fs-sm);
   font-family: inherit; cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
+.perm-trigger > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.perm-trigger > i, .perm-trigger > svg { flex-shrink: 0; }
 .perm-trigger:hover { background: var(--bg-overlay); color: var(--text-primary); }
 .perm-trigger .perm-chevron { font-size: var(--fs-xxs); margin-left: 2px; }
 .perm-menu {

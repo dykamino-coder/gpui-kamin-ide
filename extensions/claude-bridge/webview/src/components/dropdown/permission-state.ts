@@ -1,29 +1,104 @@
 import type { TabInfo } from '../../../shared/types'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
 import { engineInfo } from '../../signals/agent'
-import { DEFAULT_WORKSPACE_PERMISSION, PERMISSION_OPTIONS, effectivePermission } from '../../../../server/src/shared/permission-policy'
+import {
+  DEFAULT_WORKSPACE_PERMISSION,
+  PERMISSION_OPTIONS,
+  effectivePermission,
+  workspacePermission,
+  type ChatPermissionPolicy,
+} from '../../../../server/src/shared/permission-policy'
 
-export const permissionOptions = [...PERMISSION_OPTIONS, {
-  value: 'auto', icon: 'fa-wand-magic-sparkles', name: 'Auto', description: 'Automatic permissions selected in the native Console.',
-}] as const
+export type PermissionDisplayPolicy = ChatPermissionPolicy | 'auto'
+
+export const permissionOptions = [
+  ...PERMISSION_OPTIONS,
+  {
+    value: 'auto',
+    icon: 'fa-wand-magic-sparkles',
+    name: 'Auto',
+    description: 'Automatic permissions selected in the native Console.',
+  },
+] as const
+
+const SHORT_NAMES: Record<PermissionDisplayPolicy, string> = {
+  ask: 'Manual',
+  readOnly: 'Plan',
+  acceptEdits: 'Accept edits',
+  dontAsk: 'Deny',
+  bypassPermissions: 'Bypass',
+  auto: 'Auto',
+}
 
 /** History belongs to the current engine and conversation, never a switched chat. */
 function lastReportedMode(tabId: string, engine: string, conversation?: string): string | undefined {
   const entries = jsonlEntriesByTab.value.get(tabId)
   if (!entries || !conversation) return
   for (let i = entries.length - 1; i >= 0; i--) {
-    const row = entries[i] as { type?: string; mode?: string; permissionMode?: string; engine?: string; sessionId?: string; isSidechain?: boolean } | undefined
-    if (!row || (row.engine !== undefined && row.engine !== engine) || row.isSidechain || row.sessionId !== conversation) continue
+    const row = entries[i] as
+      | {
+          type?: string
+          mode?: string
+          permissionMode?: string
+          engine?: string
+          sessionId?: string
+          isSidechain?: boolean
+        }
+      | undefined
+    if (
+      !row ||
+      (row.engine !== undefined && row.engine !== engine) ||
+      row.isSidechain ||
+      row.sessionId !== conversation
+    )
+      continue
     const mode = row.permissionMode ?? (row.type === 'permission-mode' || row.type === 'mode' ? row.mode : undefined)
     if (mode) return mode
   }
 }
 
+/** Applied Bridge tools (workspace) permission policy for the tab. */
+export function bridgeToolsTabPermission(tab: TabInfo | undefined): ChatPermissionPolicy {
+  return tab?.workspacePermission ?? DEFAULT_WORKSPACE_PERMISSION
+}
 
-/** Both selectors describe the same applied engine + Bridge state. */
-export function effectiveTabPermission(tab: TabInfo | undefined) {
+/** Applied Console (CLI) permission policy for the tab. */
+export function consoleTabPermission(tab: TabInfo | undefined): PermissionDisplayPolicy {
   const info = engineInfo(tab?.engine)
-  const native = info.modes === 'session' ? tab?.claudePermissions?.selected ??
-    (tab ? lastReportedMode(tab.id, info.id, tab.conversationId) : undefined) : undefined
-  return effectivePermission(tab?.workspacePermission ?? DEFAULT_WORKSPACE_PERMISSION, native, !!info.workspacePermissionsFollowMode)
+  const workspace = bridgeToolsTabPermission(tab)
+  if (info.modes !== 'session') return workspace
+  const native =
+    tab?.claudePermissions?.selected ?? (tab ? lastReportedMode(tab.id, info.id, tab.conversationId) : undefined)
+  if (!native || (info.workspacePermissionsFollowMode && native === 'default')) return workspace
+  if (native === 'auto') return 'auto'
+  return workspacePermission(native) ?? workspace
+}
+
+/** Effective combined engine + Bridge policy (used for the trigger icon). */
+export function effectiveTabPermission(tab: TabInfo | undefined): PermissionDisplayPolicy {
+  const info = engineInfo(tab?.engine)
+  const native =
+    info.modes === 'session'
+      ? (tab?.claudePermissions?.selected ?? (tab ? lastReportedMode(tab.id, info.id, tab.conversationId) : undefined))
+      : undefined
+  return effectivePermission(bridgeToolsTabPermission(tab), native, !!info.workspacePermissionsFollowMode)
+}
+
+/** Short name for compact places (trigger with two values, menu rows). */
+export function permissionShortName(policy: PermissionDisplayPolicy): string {
+  return SHORT_NAMES[policy]
+}
+
+export function permissionOptionFor(policy: PermissionDisplayPolicy) {
+  return permissionOptions.find((option) => option.value === policy)!
+}
+
+/** Single-trigger label: one full name when Console and Bridge tools match,
+ *  or both concise names when they differ. */
+export function permissionTriggerLabel(
+  consolePolicy: PermissionDisplayPolicy,
+  toolsPolicy: ChatPermissionPolicy,
+): string {
+  if (consolePolicy === toolsPolicy) return permissionOptionFor(consolePolicy).name
+  return `${SHORT_NAMES[consolePolicy]} · Tools: ${SHORT_NAMES[toolsPolicy]}`
 }
