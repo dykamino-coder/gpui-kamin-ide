@@ -17,6 +17,9 @@ const MAX_ENTRIES = 500
 
 type Store = Record<string, string[]>
 
+let cachedStore: Store | null = null
+let cachedPath: string | null = null
+
 function noteKey(session: PtySession): string | null {
   return session.conversation?.id ?? session.cliConversationId ?? null
 }
@@ -25,9 +28,9 @@ function storePath(): string {
   return path.join(getDataDir(), 'model-switch-notes.json')
 }
 
-function readStore(): Store {
+function readStoreFromDisk(file: string): Store {
   try {
-    const raw = JSON.parse(fs.readFileSync(storePath(), 'utf8')) as unknown
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
     return raw as Store
   } catch {
@@ -35,20 +38,39 @@ function readStore(): Store {
   }
 }
 
+/** Load the persisted store once per data dir and serve subsequent reads from memory. */
+function getStore(): Store {
+  const file = storePath()
+  if (cachedStore === null || cachedPath !== file) {
+    cachedStore = readStoreFromDisk(file)
+    cachedPath = file
+  }
+  return cachedStore
+}
+
+/** Test seam: drop the in-memory cache to simulate a fresh server process. */
+export function resetModelSwitchNoteCacheForTests(): void {
+  cachedStore = null
+  cachedPath = null
+}
+
 function writeStore(store: Store): void {
+  const file = storePath()
+  cachedStore = store
+  cachedPath = file
   try {
     const keys = Object.keys(store)
     if (keys.length === 0) {
-      fs.rmSync(storePath(), { force: true })
+      fs.rmSync(file, { force: true })
       return
     }
     if (keys.length > MAX_ENTRIES) {
       for (const k of keys.slice(0, keys.length - MAX_ENTRIES)) delete store[k]
     }
-    fs.mkdirSync(path.dirname(storePath()), { recursive: true })
-    const tmp = `${storePath()}.tmp`
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    const tmp = `${file}.tmp`
     fs.writeFileSync(tmp, JSON.stringify(store), { mode: 0o600 })
-    fs.renameSync(tmp, storePath())
+    fs.renameSync(tmp, file)
   } catch (e) {
     warnLog('Model switch notes store write failed', { error: String(e) })
   }
@@ -58,7 +80,7 @@ function writeStore(store: Store): void {
 export function noteLiveModelSwitch(session: PtySession, notice: string): void {
   const key = noteKey(session)
   if (key) {
-    const store = readStore()
+    const store = getStore()
     const list = Array.isArray(store[key]) ? store[key]! : []
     list.push(notice)
     store[key] = list
@@ -74,7 +96,7 @@ export function forgetLiveModelSwitch(session: PtySession): void {
   pendingNotes.delete(session)
   const key = noteKey(session)
   if (!key) return
-  const store = readStore()
+  const store = getStore()
   if (!(key in store)) return
   delete store[key]
   writeStore(store)
@@ -88,7 +110,7 @@ export function peekModelSwitchNote(
 ): { text: string; accepted: () => void } | null {
   if (userText.trimStart().startsWith('/')) return null
   const key = noteKey(session)
-  const persisted = key ? readStore()[key] : undefined
+  const persisted = key ? getStore()[key] : undefined
   const mem = pendingNotes.get(session)
   const list = persisted?.length ? persisted : mem
   if (!list?.length) return null
@@ -103,7 +125,7 @@ export function peekModelSwitchNote(
         if (current.length === 0) pendingNotes.delete(session)
       }
       if (key) {
-        const store = readStore()
+        const store = getStore()
         const saved = store[key]
         if (Array.isArray(saved)) {
           saved.splice(0, count)

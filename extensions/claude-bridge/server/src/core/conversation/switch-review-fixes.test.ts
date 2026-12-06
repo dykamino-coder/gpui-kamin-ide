@@ -19,7 +19,12 @@ import { slugDirOf } from './native-paths'
 import { antigravityContinuation, antigravityDatabase } from '../pty/antigravity-journal'
 import { codexContinuation } from '../pty/codex-continuation'
 import { appendMultiEngineSwitch, recordRestartModelSwitch } from '../pty/model-switch-record'
-import { forgetLiveModelSwitch, noteLiveModelSwitch, peekModelSwitchNote } from '../pty/model-switch-note'
+import {
+  forgetLiveModelSwitch,
+  noteLiveModelSwitch,
+  peekModelSwitchNote,
+  resetModelSwitchNoteCacheForTests,
+} from '../pty/model-switch-note'
 import { shouldEmitInitialConsoleHistory } from '../pty/session-codex'
 import type { PtySession } from '../pty/types'
 
@@ -271,10 +276,21 @@ describe('review fixes for feat/bridge-switch-record-in-history', () => {
     expect(entries[41]!.uuid).toBe(sw.uuid)
   })
 
-  it('7: pending model-switch notes survive effort restart and server restart/hibernation', () => {
+  it('7: pending model-switch notes cache in memory (no per-message disk read) and survive restart', () => {
+    resetModelSwitchNoteCacheForTests()
+    const readSpy = vi.spyOn(fs, 'readFileSync')
     const s1 = { cliConversationId: 'conv-7' } as unknown as PtySession
     noteLiveModelSwitch(s1, '[Bridge system note: switched to opus]')
-    // New PtySession instance with the same conversationId simulates hibernation / restart.
+    const readsAfterWrite = readSpy.mock.calls.filter((c) => String(c[0]).endsWith('model-switch-notes.json')).length
+    expect(readsAfterWrite).toBe(1)
+    // Repeated peeks on live sessions hit memory only (0 extra disk reads).
+    expect(peekModelSwitchNote(s1, 'msg 1')?.text).toContain('switched to opus')
+    expect(peekModelSwitchNote(s1, 'msg 2')?.text).toContain('switched to opus')
+    expect(peekModelSwitchNote({ cliConversationId: 'other' } as unknown as PtySession, 'msg 3')).toBeNull()
+    const readsAfterPeeks = readSpy.mock.calls.filter((c) => String(c[0]).endsWith('model-switch-notes.json')).length
+    expect(readsAfterPeeks).toBe(1)
+    // Simulate server restart: drop in-memory cache + create new PtySession with same conversationId.
+    resetModelSwitchNoteCacheForTests()
     const s2 = { cliConversationId: 'conv-7' } as unknown as PtySession
     const peeked = peekModelSwitchNote(s2, 'next user prompt')
     expect(peeked?.text).toContain('switched to opus')

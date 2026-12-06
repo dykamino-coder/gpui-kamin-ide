@@ -265,40 +265,44 @@ it.each(['codex', 'antigravity'] as const)(
   },
 )
 
-it('waits for an idle leaving engine to exit and finish its final pump before completing the switch', async () => {
-  const { source } = await start('antigravity', false)
-  let exited = false
-  let exitOrder: string[] = []
-  const exitCb: Array<() => void> = []
-  source.pty = {
-    pid: 0,
-    kill: () => {
-      setTimeout(() => {
-        exited = true
-        exitOrder.push('old_exited')
-        for (const cb of exitCb) cb()
-      }, 40)
-    },
-    onExit: (cb: () => void) => {
-      exitCb.push(cb)
-      return { dispose() {} }
-    },
-    write() {},
-    resize() {},
-  } as unknown as PtySession['pty']
-  const result = await core.switchSessionEngine(
-    source.id,
-    { engine: 'claude', model: 'claude-sonnet-4-6' },
-    ws,
-    'tester',
-    'tid',
-  )
-  exitOrder.push('switch_returned')
-  expect(exited).toBe(true)
-  expect(exitOrder).toEqual(['old_exited', 'switch_returned'])
-  expect(result.timings.retireMs).toBeGreaterThanOrEqual(20)
-  core.destroySession(result.session.id)
-})
+it.each(['claude', 'codex', 'antigravity'] as const)(
+  'terminates an idle %s engine immediately with SIGKILL after flush while keeping exit+pump boundary',
+  async (from) => {
+    const to = from === 'claude' ? 'codex' : 'claude'
+    const { source } = await start(from, false)
+    let exited = false
+    const signals: Array<string | undefined> = []
+    const order: string[] = []
+    const exitCb: Array<() => void> = []
+    source.pty = {
+      pid: 0,
+      kill: (signal?: string) => {
+        signals.push(signal)
+        if (signal === 'SIGKILL') {
+          order.push('sigkill_sent')
+          setTimeout(() => {
+            exited = true
+            order.push('old_exited')
+            for (const cb of exitCb) cb()
+          }, 10)
+        }
+      },
+      onExit: (cb: () => void) => {
+        exitCb.push(cb)
+        return { dispose() {} }
+      },
+      write() {},
+      resize() {},
+    } as unknown as PtySession['pty']
+    const result = await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
+    order.push('switch_returned')
+    expect(signals).toEqual(['SIGKILL'])
+    expect(exited).toBe(true)
+    expect(order).toEqual(['sigkill_sent', 'old_exited', 'switch_returned'])
+    expect(result.timings.retireMs).toBeLessThan(200)
+    core.destroySession(result.session.id)
+  },
+)
 
 describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
   it.each([false, true])('returns twice with only the missing suffix (smaller target: %s)', async (smaller) => {

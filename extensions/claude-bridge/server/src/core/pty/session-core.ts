@@ -407,17 +407,21 @@ const TEARDOWN_GRACE_MS = 5000
 
 /**
  * Wait for the session's PTY to exit, escalating to SIGKILL after
- * KILL_ESCALATE_MS. Resolves once the process is gone (or after the
- * post-SIGKILL grace) — callers use this to guarantee the old CLI stopped
- * writing its JSONL before a new `--resume` CLI starts on the same file.
+ * KILL_ESCALATE_MS (or sending SIGKILL immediately when `immediate: true`,
+ * used for an already-idle switched-away engine whose transcript has already
+ * been flushed). Resolves once the process is gone (or after the post-SIGKILL
+ * grace) — callers use this to guarantee the old CLI stopped writing before
+ * the new engine takes over.
  */
-function killPtyAndWait(session: PtySession): Promise<void> {
+function killPtyAndWait(session: PtySession, options?: { immediate?: boolean }): Promise<void> {
+  const immediate = Boolean(options?.immediate)
+  const hardStopMs = immediate ? 1000 : KILL_ESCALATE_MS + 1000
   return new Promise<void>((resolve) => {
     let settled = false
     const finish = () => {
       if (!settled) {
         settled = true
-        clearTimeout(escalate)
+        if (escalate) clearTimeout(escalate)
         clearTimeout(hardStop)
         resolve()
       }
@@ -426,18 +430,20 @@ function killPtyAndWait(session: PtySession): Promise<void> {
       sub.dispose()
       finish()
     })
-    const escalate = setTimeout(() => {
-      try {
-        session.pty.kill('SIGKILL')
-      } catch {
-        /* already gone */
-      }
-    }, KILL_ESCALATE_MS)
+    const escalate = immediate
+      ? null
+      : setTimeout(() => {
+          try {
+            session.pty.kill('SIGKILL')
+          } catch {
+            /* already gone */
+          }
+        }, KILL_ESCALATE_MS)
     // SIGKILL cannot be ignored — if onExit still hasn't fired shortly after,
     // the process is gone and node-pty just lost the event; don't hang forever.
-    const hardStop = setTimeout(finish, KILL_ESCALATE_MS + 1000)
+    const hardStop = setTimeout(finish, hardStopMs)
     try {
-      session.pty.kill()
+      session.pty.kill(immediate ? 'SIGKILL' : undefined)
     } catch {
       finish()
     }
@@ -1008,12 +1014,12 @@ export interface EngineSwitchResult {
 /** Stop a session the engine switch replaced. Its transcript is copied up to
  *  the end first; what the dying CLI still writes reaches the unified log
  *  through the pump's last copy (the log skips entries it already has). */
-async function retireSwitchedSession(old: PtySession): Promise<void> {
+async function retireSwitchedSession(old: PtySession, options?: { immediate?: boolean }): Promise<void> {
   const t0 = performance.now()
   retiring.add(old)
   try {
     sessionClosing(old, 'engine_switch')
-    await killPtyAndWait(old)
+    await killPtyAndWait(old, options)
     finishRetiredSessionHooks(old, 'engine_switch')
   } catch (error) {
     settleSwitchNotices(old)
@@ -1359,14 +1365,17 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
       }
       plan.existing = true
     }
+    const wasWorking = Boolean(engineDriver(fromEngine).switchTurn?.working(old))
     await step.settle(true)
     old.segmentPump?.flush()
     old.isRestarting = true
     // Always wait for the leaving CLI to exit and complete its final segment
     // pump flush BEFORE deliverSwitchTail / attachTranscript so late native
-    // writes can never land in the new engine's segment.
+    // writes can never land in the new engine's segment. When no turn is in
+    // flight (`!wasWorking`), terminate immediately with SIGKILL after flush
+    // instead of waiting KILL_ESCALATE_MS (3 s) for a polite exit.
     const retireStart = performance.now()
-    await retireSwitchedSession(old)
+    await retireSwitchedSession(old, { immediate: !wasWorking })
     retireMs = Math.round(performance.now() - retireStart)
     sourceStopped = true
     if (plan) {
