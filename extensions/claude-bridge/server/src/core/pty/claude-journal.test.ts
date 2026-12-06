@@ -189,14 +189,27 @@ describe('Claude transcript of the other engines turns', () => {
         type: 'user',
         blocks: [{ result: 'call_1', content: [{ type: 'text', text: 'notes body, in full' }] }],
       },
-      { uuid: recordUuid('a1'), type: 'assistant', blocks: [{ text: 'The notes say FALCON.' }] },
+      { uuid: recordUuid('a1'), type: 'assistant', blocks: [{ text: '[ChatGPT]\nThe notes say FALCON.' }] },
+      {
+        uuid: recordUuid('s1'),
+        type: 'user',
+        blocks: [
+          {
+            text: '[Bridge system note: Model switched from ChatGPT to Gemini. Earlier assistant messages were written by the previously active engine/model — do not attribute them to yourself.]',
+          },
+        ],
+      },
       // A tool Claude does not have: told as text, call and result.
-      { uuid: recordUuid('g1'), type: 'assistant', blocks: [{ text: '[tool view_file] {"AbsolutePath":"/w/a.txt"}' }] },
+      {
+        uuid: recordUuid('g1'),
+        type: 'assistant',
+        blocks: [{ text: '[Antigravity]\n[tool view_file] {"AbsolutePath":"/w/a.txt"}' }],
+      },
       { uuid: recordUuid('g2'), type: 'assistant', blocks: [{ text: '[view_file result] alpha' }] },
       {
         uuid: recordUuid('g3'),
         type: 'assistant',
-        blocks: [{ text: '[tool mcp_bridge_Bash interrupted; result unavailable] {"command":"ls"}' }],
+        blocks: [{ text: '[Antigravity]\n[tool mcp_bridge_Bash interrupted; result unavailable] {"command":"ls"}' }],
       },
     ])
     // The gateway call remains native; the interrupted call remains visible as text.
@@ -301,7 +314,7 @@ describe('Claude transcript of the other engines turns', () => {
       .map((l) => JSON.parse(l) as JsonlEntry)
     const uuids = lines.map((l) => l.uuid)
     expect(new Set(uuids).size).toBe(uuids.length)
-    expect(lines).toHaveLength(fixtureLines().length + 7)
+    expect(lines).toHaveLength(fixtureLines().length + 8)
     // One chain from the newest record back to the first, each parent before it.
     lines.forEach((l, i) => expect(l.parentUuid).toBe(i === 0 ? null : lines[i - 1]!.uuid))
   })
@@ -447,7 +460,7 @@ describe('Claude transcript of the other engines turns', () => {
     const usage = last.message!.usage!
     // 5 + 300 + 16200 + 12 of the real answer, then the 10000-token user turn.
     expect(usage.input_tokens).toBe(16_517 + 10_000)
-    expect(usage.output_tokens).toBe(Math.round(`ok ${big}`.length / 4))
+    expect(usage.output_tokens).toBe(Math.round(`[ChatGPT]\nok ${big}`.length / 4))
   })
 
   it('keeps Claude own tool calls of an earlier session native, not told as text', () => {
@@ -546,6 +559,7 @@ describe('Claude transcript of the other engines turns', () => {
 
   it('the background never writes a transcript while its CLI runs or is still stopping', async () => {
     const { engineDriver } = await import('./engine-drivers')
+    vi.spyOn(codexContinuation, 'sync').mockResolvedValue({ kind: 'fallback', reason: 'no_native_sync' })
     vi.spyOn(engineDriver('codex'), 'nativeCapacity').mockResolvedValue({
       windowTokens: null,
       requestInputLimitTokens: null,

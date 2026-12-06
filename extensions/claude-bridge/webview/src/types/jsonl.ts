@@ -41,6 +41,9 @@ export interface JsonlEntryData {
   navigation?: import('../../shared/navigation').NavigationPanel
   /** Engine supplied by the transcript normalizer or local reply; legacy Claude entries omit it. */
   engine?: string
+  /** Previous engine and model recorded on `system/engine_switch` markers. */
+  fromEngine?: string
+  fromModel?: string | null
   localCommand?: boolean
   localResponseKind?: 'session-help'
   localResponseTitle?: string

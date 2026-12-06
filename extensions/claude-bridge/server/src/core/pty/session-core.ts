@@ -64,6 +64,7 @@ import { clearSessionInputState, notifySessionAttachmentChanged } from './sessio
 import { clearSession as clearHookSession, cancelSessionLocalExecs } from '../hooks'
 import { resendSessionUsage } from './session-statusline'
 import { forgetEffortChange } from './effort-note'
+import { forgetLiveModelSwitch, recordRestartModelSwitch } from './model-switch-record'
 import { SESSIONS_BASE, sanitizeDirName } from './session-settings'
 import { archiveTranscriptForSession, dropArchivedTranscript, readArchiveMeta } from './transcript-archive'
 import { forgetModelSelection, rememberModelSelection } from './model-selection'
@@ -786,6 +787,7 @@ function finalizeTeardownFor(
 export interface RestartSettings {
   model: string | null
   effort: string | null
+  reason?: 'model' | 'effort'
 }
 
 /**
@@ -859,7 +861,7 @@ export async function restartWithEffort(
   tokenId: string,
 ): Promise<PtySession> {
   const model = sessions.get(sessionId)?.model ?? null
-  return restartResumed(sessionId, { model, effort }, ws, userName, tokenId)
+  return restartResumed(sessionId, { model, effort, reason: 'effort' }, ws, userName, tokenId)
 }
 
 /** Restart a session with a new model, resuming its conversation. */
@@ -871,7 +873,7 @@ export async function restartWithModel(
   tokenId: string,
 ): Promise<PtySession> {
   const effort = sessions.get(sessionId)?.effort ?? null
-  return restartResumed(sessionId, { model, effort }, ws, userName, tokenId)
+  return restartResumed(sessionId, { model, effort, reason: 'model' }, ws, userName, tokenId)
 }
 
 /**
@@ -907,6 +909,7 @@ async function restartResumed(
   session.isRestarting = true
   // The respawned CLI's system prompt names the current effort.
   forgetEffortChange(session)
+  forgetLiveModelSwitch(session)
   session.outputDebounce?.dispose()
 
   // Stop JSONL watcher before killing PTY
@@ -944,6 +947,14 @@ async function restartResumed(
     activeSegment(manifest).model = model
     saveManifest(manifest)
   }
+  const previous = {
+    model: session.model ?? session.launchConfig?.model ?? null,
+    effort: session.effort ?? session.launchConfig?.effort ?? null,
+  }
+  const undoSwitch =
+    modelChanged && model && settings.reason !== 'effort'
+      ? await recordRestartModelSwitch(session, previous.model, model)
+      : () => {}
 
   // Create new session with resume + settings, reusing settingsDir so CLI finds JSONL
   const start = (chosen: RestartSettings) =>
@@ -964,12 +975,9 @@ async function restartResumed(
       // The client registered its MCP tools once, at create; a respawn keeps them.
       carryRegistrations: session,
     })
-  const previous = {
-    model: session.model ?? session.launchConfig?.model ?? null,
-    effort: session.effort ?? session.launchConfig?.effort ?? null,
-  }
   // The choice was recorded for later respawns; a failed start takes it back.
   const undo = () => {
+    undoSwitch()
     if (effort && effort !== previous.effort && previous.effort)
       rememberEffortSelection(conversationId, previous.effort)
     if (modelChanged && previous.model) rememberModelSelection(conversationId, previous.model)

@@ -90,7 +90,7 @@ describe('codex thread history of the other engines turns', () => {
   it('gives codex the conversation as its own items: messages, gateway calls under its names, full results', () => {
     expect(codexItems(conversation())).toEqual([
       { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Read the notes.' }] },
-      { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Reading.' }] },
+      { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '[Claude]\nReading.' }] },
       // As codex records its own MCP calls: the server's namespace, the tool's name.
       {
         type: 'function_call',
@@ -100,19 +100,26 @@ describe('codex thread history of the other engines turns', () => {
         call_id: 'toolu_1',
       },
       { type: 'function_call_output', call_id: 'toolu_1', output: 'FALCON' },
-      { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'The notes say FALCON.' }] },
+      {
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'output_text', text: '[Claude]\nThe notes say FALCON.' }],
+      },
       // Unknown and interrupted calls retain everything the user saw.
       {
         type: 'message',
         role: 'assistant',
-        content: [{ type: 'output_text', text: '[tool view_file] {"AbsolutePath":"/w/a"}' }],
+        content: [{ type: 'output_text', text: '[Antigravity]\n[tool view_file] {"AbsolutePath":"/w/a"}' }],
       },
       { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '[view_file result] alpha' }] },
       {
         type: 'message',
         role: 'assistant',
         content: [
-          { type: 'output_text', text: '[tool mcp_bridge_Bash interrupted; result unavailable] {"command":"ls"}' },
+          {
+            type: 'output_text',
+            text: '[Claude]\n[tool mcp_bridge_Bash interrupted; result unavailable] {"command":"ls"}',
+          },
         ],
       },
     ])

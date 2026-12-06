@@ -1062,6 +1062,13 @@ export class CodexSessionBinding {
     this.append(this.projector.project({ kind: 'notice', threadId, at: Date.now(), level, message: text }))
   }
 
+  appendSwitchMarker(marker: import('../conversation/switch-record').SwitchMarkerEntry): void {
+    const parent = lastUuid(this.transcriptPath)
+    const entry = { ...marker, parentUuid: parent } as unknown as CodexTranscriptEntry
+    this.append([entry])
+    this.projector.resetParent(marker.uuid)
+  }
+
   private activity(working: boolean): void {
     sendToClient(this.session.ws, {
       type: 'session:activity',

@@ -10,6 +10,7 @@ import { lifecycleLog } from '../logging/lifecycle'
 import { JsonlWatcher } from './jsonl-watcher'
 import { sessionCliControl } from './session-cli-control'
 import { segmentSubagentsDir, startSegmentPump } from '../conversation/conversation'
+import { mergeSingleEngineSwitches } from '../conversation/switch-record'
 import { scheduleConversationSync } from './conversation-sync'
 import { leanEntries } from './jsonl-projection'
 import { sendToClient, socketWritable, trySendToClient } from './session-io'
@@ -80,16 +81,21 @@ function startJsonlWatcher(
   }
   // All watcher callbacks send via session.ws (not the captured ws) so a
   // reattached client keeps receiving entries.
-  const jsonlWatcher = new JsonlWatcher(
+  const jsonlWatcher: JsonlWatcher = new JsonlWatcher(
     startTime,
     // `replay: true` — батч истории/превью вне файла-порядка: клиент не должен
     // двигать по нему курсор зеркала (прод-дыра «сообщение не отрисовалось»).
     (entries, replay) => {
       if (!replay) noteScheduledWakeups(session, entries)
+      const currentFile = jsonlWatcher.getFilePath()
+      const withSwitches: JsonlEntry[] =
+        replay && !conversation && (hooks.engine ?? 'claude') === 'claude' && currentFile
+          ? mergeSingleEngineSwitches(currentFile, entries)
+          : entries
       return trySendToClient(session.ws, {
         type: 'jsonl:entries',
         ...identityStamp,
-        entries: leanEntries(replay ? [...entries, ...hookNoticeEntries(session.id)] : entries),
+        entries: leanEntries(replay ? [...withSwitches, ...hookNoticeEntries(session.id)] : withSwitches),
         ...(replay ? { replay: true } : {}),
       })
     },

@@ -17,6 +17,7 @@ import type { ConversationManifest, ConversationSegment } from './manifest'
 import { lineEngine } from '../../shared/engine-accounting'
 import type { HandoffSource } from '../engine/handoff'
 import { ENGINE_SWITCH_SUBTYPE, readLogOutside, UnifiedLog, type LogItem } from './unified-log'
+import { formatSwitchCompact, isSwitchEntry, updateTrackedAgent, type AgentIdentity } from './switch-record'
 import { MediaUnavailable, type AttachmentReader } from './media'
 import { stripLegacyContexts } from './legacy-context'
 import { engineDescriptor } from '../engine/engines'
@@ -230,26 +231,32 @@ export function boundedHistory(
   let crossing = 0
   let first: string | undefined
   let last: string | undefined
+  const omittedSwitches: string[] = []
+  let tracked: AgentIdentity | null = null
   const total = items.filter(({ entry }) => isTurnEntry(entry)).length
   const prefix = engineDescriptor(source.target ?? source.engine).mcpToolPrefix
   for (let cut = 1; cut <= items.length; cut++) {
     cost -= costs[cut - 1]!
     const entry = items[cut - 1]!.entry
-    if (isTurnEntry(entry)) {
+    if (isSwitchEntry(entry)) {
+      omittedSwitches.push(formatSwitchCompact(entry, tracked))
+    } else if (isTurnEntry(entry)) {
       omitted++
       if (entry.timestamp) {
         first ??= entry.timestamp
         last = entry.timestamp
       }
     }
+    tracked = updateTrackedAgent(tracked, entry)
     crossing += edges[cut]!
     if (crossing) continue
     const loaded = total - omitted
+    const switchesNote = omittedSwitches.length ? ` Earlier switches: ${omittedSwitches.join('; ')}.` : ''
     const earlier =
       `[Bridge history boundary: ${loaded} messages loaded verbatim; ${omitted} earlier messages ` +
       `(${first ?? 'date unavailable'} — ${last ?? 'date unavailable'}) are not loaded. They remain in conversation ${source.conversationId}. ` +
       `Read them with ${prefix}project_session_read (session_id: "${source.conversationId}", from_index: 0); ` +
-      `use ${prefix}project_session_outline to locate other ranges. This is a history boundary, not a user request.]`
+      `use ${prefix}project_session_outline to locate other ranges.${switchesNote} This is a history boundary, not a user request.]`
     if (cost + budget.estimate(earlier) <= capacity || cut === items.length) {
       return { items: items.slice(cut), earlier }
     }
@@ -420,7 +427,7 @@ export function wholeTurns(items: readonly LogItem[]): LogItem[] {
 
 /** Whether the items hold anything a native session has to learn. */
 export function hasTurns(items: readonly LogItem[]): boolean {
-  return items.some((item) => isTurnEntry(item.entry))
+  return items.some((item) => isTurnEntry(item.entry) || isSwitchEntry(item.entry))
 }
 
 /** All original conversation items a native session (`target`; null: a new

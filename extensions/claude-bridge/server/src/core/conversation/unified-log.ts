@@ -10,16 +10,21 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { randomUUID } from 'node:crypto'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
 import { StringDecoder } from 'node:string_decoder'
 import type { AgentEngineId } from '../../shared/agent-events'
 import { noteAppended } from '../engine/transcript-digest'
 import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE, ENGINE_USAGE_SUBTYPE } from '../../shared/engine-accounting'
+import {
+  buildSwitchEntry,
+  ENGINE_SWITCH_SUBTYPE,
+  readSingleEngineSwitches,
+  type SingleEngineSwitchRecord,
+} from './switch-record'
 
 type Entry = JsonlEntry & { uuid?: string; parentUuid?: string | null; subtype?: string }
 
-export const ENGINE_SWITCH_SUBTYPE = 'engine_switch'
+export { ENGINE_SWITCH_SUBTYPE }
 
 /** Rows that hang on the chain but never parent the next entry: sub-agent side
  *  chains, usage records (`system/api_usage`) and engine-reported cost. */
@@ -413,23 +418,27 @@ export class UnifiedLog {
     noteAppended(this.file)
   }
 
-  /** "→ GPT-6.1-Sol": where the conversation moved to another engine. */
+  /** "→ GPT-6.1-Sol": where the conversation moved to another engine or model. */
   appendSwitchMarker(
-    to: { engine: AgentEngineId; model: string | null; label: string },
+    to: {
+      engine: AgentEngineId
+      model: string | null
+      label: string
+      fromEngine?: AgentEngineId
+      fromModel?: string | null
+      uuid?: string
+      timestamp?: string
+    },
     sessionId: string,
   ): JsonlEntry {
-    const marker = {
-      type: 'system',
-      subtype: ENGINE_SWITCH_SUBTYPE,
-      uuid: randomUUID(),
-      parentUuid: this.last,
-      timestamp: new Date().toISOString(),
+    const marker = buildSwitchEntry({
+      ...(to.fromEngine ? { from: { engine: to.fromEngine, model: to.fromModel ?? null } } : {}),
+      to: { engine: to.engine, model: to.model, label: to.label },
       sessionId,
-      engine: to.engine,
-      model: to.model,
-      level: 'info',
-      content: `→ ${to.label}`,
-    } as unknown as JsonlEntry
+      parentUuid: this.last,
+      ...(to.uuid ? { uuid: to.uuid } : {}),
+      ...(to.timestamp ? { timestamp: to.timestamp } : {}),
+    })
     this.beginSegment()
     this.append([marker])
     return marker
@@ -533,17 +542,64 @@ export function lineCountBefore(file: string, offset: number): number {
   return count
 }
 
+/** Read a transcript with any single-engine sidecar switches interleaved at their
+ *  exact byte boundaries (offsets stay native-file offsets for cursor math). */
+export function readLogEntriesWithSwitches(file: string, from = 0, to = Infinity): LogItem[] {
+  const base = readLogEntries(file, from, to)
+  const switches = readSingleEngineSwitches(file).filter((s) => s.afterByte >= from && s.afterByte <= to)
+  if (switches.length === 0) return base
+  const out: LogItem[] = []
+  let idx = 0
+  for (const item of base) {
+    while (idx < switches.length && switches[idx]!.afterByte <= item.offset) {
+      const sw = switches[idx++]!
+      out.push({ entry: sw.entry, offset: sw.afterByte, end: sw.afterByte })
+    }
+    out.push(item)
+  }
+  while (idx < switches.length) {
+    const sw = switches[idx++]!
+    out.push({ entry: sw.entry, offset: sw.afterByte, end: sw.afterByte })
+  }
+  return out
+}
+
+function writeSeedWithSwitches(file: string, source: string, switches: readonly SingleEngineSwitchRecord[]): number {
+  const raw = fs.readFileSync(source)
+  const lastNl = raw.lastIndexOf(0x0a)
+  const baseEnd = lastNl >= 0 ? lastNl + 1 : 0
+  const chunks: Buffer[] = []
+  let cursor = 0
+  let extra = 0
+  for (const sw of switches) {
+    const cut = Math.max(cursor, Math.min(sw.afterByte, baseEnd))
+    if (cut > cursor) chunks.push(raw.subarray(cursor, cut))
+    const line = Buffer.from(`${JSON.stringify(sw.entry)}\n`, 'utf8')
+    chunks.push(line)
+    extra += line.length
+    cursor = cut
+  }
+  if (cursor < baseEnd) chunks.push(raw.subarray(cursor, baseEnd))
+  fs.writeFileSync(file, Buffer.concat(chunks), { mode: 0o600 })
+  return extra
+}
+
 /** First segment of a conversation that becomes multi-engine: the log starts
- *  as a byte copy of the chat's transcript so far. */
-export function seedUnifiedLog(file: string, source: string): void {
+ *  as a byte copy of the chat's transcript so far (plus any single-engine
+ *  switch markers recorded in its sidecar). Returns extra bytes inserted. */
+export function seedUnifiedLog(file: string, source: string): number {
   fs.mkdirSync(path.dirname(file), { recursive: true })
+  const switches = readSingleEngineSwitches(source)
+  if (switches.length > 0 && fs.existsSync(source)) {
+    return writeSeedWithSwitches(file, source, switches)
+  }
   try {
     // A file copy, not a read into memory: the chat so far can be hundreds of MB.
     fs.copyFileSync(source, file)
   } catch {
     /* an empty chat has no transcript yet */
     fs.writeFileSync(file, '', { mode: 0o600 })
-    return
+    return 0
   }
   fs.chmodSync(file, 0o600)
   // A torn last line (process killed mid-write) is dropped, not copied.
@@ -554,6 +610,7 @@ export function seedUnifiedLog(file: string, source: string): void {
   } finally {
     fs.closeSync(fd)
   }
+  return 0
 }
 
 /** Byte where the whole lines of `file` end (a torn last line excluded); 0

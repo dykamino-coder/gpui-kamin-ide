@@ -19,6 +19,14 @@ import { lineEngine } from '../../shared/engine-accounting'
 import { gatewayToolFor } from '../engine/engines'
 import { withoutContextBlocks } from '../engine/handoff'
 import { isTurnEntry } from './continuation'
+import {
+  attributeAssistantText,
+  formatSwitchNotice,
+  isSwitchEntry,
+  resolveAssistantAuthor,
+  updateTrackedAgent,
+  type AgentIdentity,
+} from './switch-record'
 import type { LogItem } from './unified-log'
 
 export interface PortableTurn {
@@ -70,7 +78,14 @@ export function portableTurns(
     const digest = createHash('sha256').update(options.earlier).digest('hex')
     out.push({ entry: first, key: `earlier:${digest}`, role: 'user', content: options.earlier })
   }
+  let tracked: AgentIdentity | null = null
   for (const { entry } of items) {
+    if (isSwitchEntry(entry)) {
+      const text = formatSwitchNotice(entry, tracked)
+      out.push({ entry, key: entry.uuid, role: 'user', content: text })
+      tracked = updateTrackedAgent(tracked, entry)
+      continue
+    }
     if (!isTurnEntry(entry) || (entry.isMeta && !entry.isCompactSummary)) continue
     const content = entry.message?.content
     if (content === undefined) continue
@@ -80,21 +95,32 @@ export function portableTurns(
       k++
     }
     const role = entry.type as 'user' | 'assistant'
+    const author = role === 'assistant' ? resolveAssistantAuthor(entry, tracked).label : null
+    tracked = updateTrackedAgent(tracked, entry)
     if (typeof content === 'string') {
       const own = withoutContextBlocks(content)
-      if (own) push(role, role === 'assistant' ? [{ type: 'text', text: own }] : own)
+      if (own) {
+        const text = author ? attributeAssistantText(own, author) : own
+        push(role, role === 'assistant' ? [{ type: 'text', text }] : text)
+      }
       continue
     }
     const ownEngine = lineEngine(entry) === target
     const blocks: ContentBlock[] = []
+    let attributed = false
+    const withAuthor = (text: string): string => {
+      if (!author || attributed) return text
+      attributed = true
+      return attributeAssistantText(text, author)
+    }
     for (const b of content) {
       if (b.type === 'text') {
         const own = withoutContextBlocks(b.text)
-        if (own) blocks.push({ type: 'text', text: own })
+        if (own) blocks.push({ type: 'text', text: withAuthor(own) })
       } else if (b.type === 'tool_use' && (!b.id || !results.has(b.id))) {
         blocks.push({
           type: 'text',
-          text: `[tool ${b.name} interrupted; result unavailable] ${JSON.stringify(b.input ?? {})}`,
+          text: withAuthor(`[tool ${b.name} interrupted; result unavailable] ${JSON.stringify(b.input ?? {})}`),
         })
       } else if (b.type === 'tool_use' && b.id) {
         const name = ownEngine ? b.name : gatewayToolFor(b.name, target)
@@ -103,7 +129,7 @@ export function portableTurns(
           blocks.push({ type: 'tool_use', id: callId(b.id), name, input: b.input ?? {} })
         } else {
           asText.set(b.id, b.name)
-          blocks.push({ type: 'text', text: `[tool ${b.name}] ${JSON.stringify(b.input ?? {})}` })
+          blocks.push({ type: 'text', text: withAuthor(`[tool ${b.name}] ${JSON.stringify(b.input ?? {})}`) })
         }
       } else if (b.type === 'tool_result') {
         if (answered.has(b.tool_use_id)) blocks.push({ ...b, tool_use_id: callId(b.tool_use_id) })

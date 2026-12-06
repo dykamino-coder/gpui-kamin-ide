@@ -331,11 +331,16 @@ describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
         ).join('\n') + '\n',
       )
       const result = await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
+      const log = readLogEntries(unifiedLogPath(result.session.conversation!))
+      const switchIds = new Set(
+        log.filter((i) => (i.entry as { subtype?: string }).subtype === 'engine_switch').map((i) => i.entry.uuid),
+      )
+      expect(switchIds.size).toBe(1)
       expect(h.events.indexOf('sync')).toBeLessThan(h.events.indexOf('interrupt'))
-      expect(h.received).toEqual(
+      expect(h.received.filter((id) => !switchIds.has(id))).toEqual(
         Array.from({ length: ratio > 1 ? 3 : ratio * 4 }, (_, i) => `row-${ratio > 1 ? 9 + i : i}`),
       )
-      const log = readLogEntries(unifiedLogPath(result.session.conversation!))
+      expect(h.received.some((id) => switchIds.has(id))).toBe(true)
       const boundaries = log.filter(
         (i) => i.entry.type === 'system' && (i.entry as { subtype?: string }).subtype === 'history_boundary',
       )
@@ -375,9 +380,12 @@ describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
     else h.onInterrupt = grow
     const result = await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
     expect(result.engineNotice).toBeUndefined()
-    expect(h.batches.at(-1)).toEqual(['growth-2'])
-    expect(h.boundaries.at(-1)).toContain('3 earlier messages')
     const log = readLogEntries(unifiedLogPath(result.session.conversation!))
+    const switchIds = new Set(
+      log.filter((i) => (i.entry as { subtype?: string }).subtype === 'engine_switch').map((i) => i.entry.uuid),
+    )
+    expect((h.batches.at(-1) ?? []).filter((id) => !switchIds.has(id))).toEqual(['growth-2'])
+    expect(h.boundaries.at(-1)).toContain('3 earlier messages')
     expect(log.filter((i) => i.entry.type === 'user' || i.entry.type === 'assistant').map((i) => i.entry.uuid)).toEqual(
       ['question', 'growth-0', 'growth-1', 'growth-2'],
     )
