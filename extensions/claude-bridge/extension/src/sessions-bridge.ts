@@ -330,18 +330,41 @@ export class SessionsBridge {
    *  = deleted → close its tab entirely. `changed` also fires for our own
    *  metadata writes (status/working/title), which keep `open` truthy, so those
    *  are ignored — we act only on an explicit `open === false`. */
+  /** Explicit user-confirmed deletion of a KaminIDE session: deletes the
+   *  conversation on the Bridge server FIRST (`session:delete-data`); only
+   *  once the server confirms does it drop the local saved entry and session.
+   *  Snapshot diffs (`onSessionsChanged` `e.removed`) never delete server data. */
+  async deleteSession(kaminSessionId: string): Promise<{ ok: boolean; error?: string }> {
+    const tm = this.host.getTabManager()
+    const s = kaminide.sessions.all.find((x) => x.id === kaminSessionId)
+    const tabId = this.kaminToTab.get(kaminSessionId)
+    const tab = tabId ? tm.getTab(tabId) : undefined
+    const conversationId = readBridgeMeta(s?.metadata)?.conversationId ?? tab?.conversationId
+    if (conversationId) {
+      const conn = (tabId ? tm.getConnection(tabId) : undefined) ?? tm.getFirstConnection()
+      if (!conn) return { ok: false, error: 'Bridge is not connected; the conversation was not deleted.' }
+      let result: { ok: boolean; error?: string }
+      try {
+        result = await conn.deleteConversationData(conversationId)
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : 'The conversation was not deleted.' }
+      }
+      if (!result.ok) return { ok: false, error: result.error ?? 'The conversation was not deleted.' }
+      this.host.getConfigStore().removeSavedSession(conversationId)
+    }
+    if (tabId && tab) {
+      tm.closeTab(tabId)
+      this.forgetTab(tabId)
+    }
+    kaminide.sessions.deleteSession(kaminSessionId)
+    return { ok: true }
+  }
+
   private onSessionsChanged(e: kaminide.SessionsChangeEvent): void {
     const tm = this.host.getTabManager()
     for (const s of e.removed) {
       const tabId = this.kaminToTab.get(s.id)
-      const tab = tabId ? tm.getTab(tabId) : undefined
-      const conversationId = readBridgeMeta(s.metadata)?.conversationId ?? tab?.conversationId
-      const conn = tm.getFirstConnection()
-      if (conversationId) {
-        this.host.getConfigStore().removeSavedSession(conversationId)
-        if (conn) void conn.deleteConversationData(conversationId).catch(() => {})
-      }
-      if (tabId && tab) {
+      if (tabId && tm.getTab(tabId)) {
         tm.closeTab(tabId)
         this.forgetTab(tabId)
       }

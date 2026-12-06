@@ -31,7 +31,10 @@ describe('SessionSidebar saved conversation deletion', () => {
       const saved: SavedSession = {
         conversationId: `conv-${engine}`,
         cwd: '/project',
+        folderName: 'project',
         label: `Saved ${engine} chat`,
+        model: 'default',
+        messageCount: 1,
         lastActivity: '2026-12-06T10:00:00Z',
         engine,
       }
@@ -49,17 +52,20 @@ describe('SessionSidebar saved conversation deletion', () => {
       const deleteBtn = root.querySelector<HTMLButtonElement>('.ws-row-delete')
       expect(deleteBtn).not.toBeNull()
 
-      // Clicking trash opens confirmation dialog; cancelling keeps the session.
+      // Clicking trash opens confirmation dialog, moves focus into dialog, and Escape closes it.
       await act(() => {
         deleteBtn!.click()
       })
       const dialog = root.querySelector('[role="dialog"]')
       expect(dialog?.textContent).toContain(`Saved ${engine} chat`)
       const cancelBtn = Array.from(dialog!.querySelectorAll('button')).find((b) => b.textContent === 'Cancel')!
+      expect(document.activeElement).toBe(cancelBtn)
       await act(() => {
-        cancelBtn.click()
+        dialog!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+        document.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape', bubbles: true }))
       })
       expect(root.querySelector('[role="dialog"]')).toBeNull()
+      expect(document.activeElement).toBe(deleteBtn)
       expect(deleteSessionData).not.toHaveBeenCalled()
 
       // Confirming Delete calls bridge.deleteSessionData (session:delete-data) and removeSavedSession.
