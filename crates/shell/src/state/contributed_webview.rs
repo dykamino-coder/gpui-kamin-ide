@@ -13,8 +13,8 @@ use crate::host_link;
 use crate::root::{RootView, webview_body_dyn};
 
 impl RootView {
-    /// Секция contributed вебвью-вью: хедер + якорь вебвью (или скелет,
-    /// пока провайдер не отдал html).
+    /// Contributed webview view section: the webview anchor (or a skeleton
+    /// until the provider supplies html). No header: the title is on the tab.
     pub(crate) fn contributed_webview_section(
         &mut self,
         d: &crate::activity::DynView,
@@ -118,7 +118,6 @@ impl RootView {
             .flex_col()
             .size_full()
             .min_h(px(0.))
-            .child(self.contrib_view_header(d, p))
             .child(
                 div()
                     .relative()

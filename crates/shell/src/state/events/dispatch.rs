@@ -165,6 +165,7 @@ impl RootView {
             | ShellEvent::Cz(CzEvent::SetPref { .. })
             | ShellEvent::Ed(EdEvent::TabDragOver { .. })
             | ShellEvent::ToggleLayoutFlag { .. }
+            | ShellEvent::HideSlotPanel { .. }
             | ShellEvent::ApplyLayoutPreset { .. }
             | ShellEvent::DeleteLayoutPreset { .. }
             | ShellEvent::SetDefaultLayoutPreset { .. }

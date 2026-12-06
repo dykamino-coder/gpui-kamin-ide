@@ -65,6 +65,7 @@ pub mod logs_panel;
 pub mod modal;
 pub mod panel_placeholder;
 pub mod panels;
+pub(crate) mod picker_hide;
 pub mod problems;
 pub mod problems_header;
 pub mod problems_parts;

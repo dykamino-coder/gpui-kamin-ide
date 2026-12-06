@@ -25,8 +25,6 @@ pub struct TitlebarState {
     pub theme_glyph: &'static str,
     /// Поповер Layout panels открыт (active-подсветка триггера).
     pub layout_popover_open: bool,
-    /// Customize-режим активен (active-подсветка gear).
-    pub customize_open: bool,
     /// Дропдаун «+» (folder/no-folder) открыт.
     pub on_toggle_sidebar: Box<dyn Fn()>,
     pub on_open_palette: Box<dyn Fn()>,

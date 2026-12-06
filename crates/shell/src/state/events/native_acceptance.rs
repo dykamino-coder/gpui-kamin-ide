@@ -30,7 +30,7 @@ impl RootView {
                 let slot = crate::activity::PanelSlot::Sidebar;
                 if !matches!(action, Action::InspectEditor(_)) {
                     crate::host_link::register_dynamic_webview(VIEW);
-                    self.sidebar_visible = true;
+                    self.layout.sidebar_visible = true;
                 }
                 match action {
                     Action::InspectEditor(sender) => {

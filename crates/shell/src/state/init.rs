@@ -110,7 +110,6 @@ impl RootView {
             // (хардкод «projects» расходился с восстановленным состоянием —
             // подсветка плитки и тело сайдбара уезжали друг от друга, ц.8)
             sidebar_activity: restored_sidebar_tool,
-            sidebar_visible: layout.sidebar_visible,
             tabs_overflow_open: None,
             layout,
             right_split: m::RIGHT_SPLIT_DEFAULT,
