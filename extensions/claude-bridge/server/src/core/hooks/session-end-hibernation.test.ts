@@ -9,7 +9,7 @@ import { clearHookNotices } from './hook-notices'
 import { handleLocalHookResponse } from './dispatcher'
 import { clearSession, listSession, registerSessionHooks } from './registry'
 import { createHooksRoutes } from './routes'
-import { SESSION_END_TIMEOUT_MS, sessionClosing } from './session-end'
+import { SESSION_END_TIMEOUT_MS, completeSessionEnd, sessionClosing, startBridgeSessionEnd } from './session-end'
 import type { HookSettings } from './types'
 
 class FakeSocket extends EventEmitter {
@@ -117,9 +117,9 @@ describe('hibernation and restart are not SessionEnd across all three engines', 
         finalizeSessionTeardown(session.id, 'pty-exit', 0)
         await sleeping
       }
-      // In-conversation settings restart (model/effort) also must not trigger SessionEnd.
+      // In-conversation settings restart (model/effort) also must not trigger SessionEnd,
+      // decided by stop reason rather than a manual isRestarting flag.
       const { session: restarting, hook: restartHook } = seed(`restart-${engine}`, engine, ws)
-      restarting.isRestarting = true
       destroySession(restarting.id, 'model_restart')
       if (engine === 'claude') {
         const res = await app.request(relayEnd(restarting.id, restartHook.id))
@@ -131,6 +131,37 @@ describe('hibernation and restart are not SessionEnd across all three engines', 
       expect(hookExecs(ws)).toEqual([])
       expect(hookRows(ws)).toEqual([])
       expect(ws.frames.some((m) => m.type === 'session:closing' || m.type === 'session:closed')).toBe(false)
+    },
+  )
+
+  it.each(['claude', 'codex', 'antigravity'] as const)(
+    '%s: engine switch still runs SessionEnd for the leaving engine even with isRestarting set',
+    async (engine) => {
+      const { session, ws, hook } = seed(`switch-${engine}`, engine)
+      // switchSessionEngine sets old.isRestarting = true before retiring old (session-core.ts:1355/1408).
+      session.isRestarting = true
+      sessionClosing(session, 'engine_switch')
+      let relayPromise: Promise<Response> | undefined
+      if (engine === 'claude') {
+        relayPromise = Promise.resolve(app.request(relayEnd(session.id, hook.id)))
+        await vi.waitFor(() => expect(hookExecs(ws)).toHaveLength(1))
+      }
+      const delivery = startBridgeSessionEnd(session, 'engine_switch')
+      expect(delivery).toBeDefined()
+      const execs = hookExecs(ws)
+      expect(execs).toHaveLength(1)
+      expect(execs[0]).toMatchObject({ type: 'hook:execute', event: 'SessionEnd', hookId: hook.id })
+      handleLocalHookResponse(ws, execs[0].requestId, {
+        stdout: '',
+        stderr: '',
+        exitCode: 0,
+        outcome: 'success',
+        durationMs: 4,
+      })
+      if (relayPromise) expect((await relayPromise).status).toBe(200)
+      await delivery
+      expect(completeSessionEnd(session)).toBe('success')
+      expect(hookRows(ws)).toEqual([])
     },
   )
 

@@ -20,7 +20,7 @@ import { dispatchHook } from './dispatcher'
 import { commandLabel, HTTP_HOOK_RELAY, httpHookAnswer } from './http-hook-answer'
 import { getSession } from '../pty/session-manager'
 import { isSessionTearingDown } from '../pty/session-core'
-import { nativeSessionEnd, observeSessionEndFired } from './session-end'
+import { isProcessContinuityStop, nativeSessionEnd, observeSessionEndFired } from './session-end'
 import { settleTerminalCommand } from '../pty/terminal-command-receipts'
 import type { HookInputPayload } from './types'
 import { warnLog } from '../logging'
@@ -126,8 +126,9 @@ export function createHooksRoutes(): Hono {
 
     // Hibernation and in-conversation restarts stop the CLI process, not the
     // user's session: acknowledge Claude's SIGHUP SessionEnd relay immediately
-    // without running user hooks or clobbering prompt state.
-    if (requestedEvent === 'SessionEnd' && (session.hibernating || session.isRestarting)) {
+    // without running user hooks or clobbering prompt state. Engine switches
+    // are NOT continuity stops and still run SessionEnd for the leaving engine.
+    if (requestedEvent === 'SessionEnd' && isProcessContinuityStop(session)) {
       if (commandRelay) {
         return c.json({ result: { stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 } }, 200)
       }

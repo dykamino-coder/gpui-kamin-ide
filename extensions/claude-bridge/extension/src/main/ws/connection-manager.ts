@@ -415,11 +415,16 @@ export class ConnectionManager {
     }
     this.permissionChoice = permissionSelection(restoredSelection)
     // PR 1397 wrote Antigravity's automatic 'ask' without recording its origin.
-    // Reset once to default and show the notice only when the effective mode changed.
-    if (!this.permissionChoice && config.engine === 'antigravity' && restoredPermission === 'ask') {
-      const previousMode = workspaceMode(restoredPermission)
+    // Migrate legacy Antigravity metadata without a saved origin to the default
+    // policy, and emit the reset notice only when the effective mode changes.
+    if (
+      !this.permissionChoice &&
+      config.engine === 'antigravity' &&
+      (restoredPermission === 'ask' || restoredPermission === DEFAULT_WORKSPACE_PERMISSION)
+    ) {
+      const effectiveBeforeReset = this.permissionMode
       this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: 'default' }
-      this.permissionResetNotice = previousMode !== DEFAULT_WORKSPACE_PERMISSION
+      this.permissionResetNotice = effectiveBeforeReset !== DEFAULT_WORKSPACE_PERMISSION
     }
     if (!this.permissionChoice && restoredPermission === undefined)
       this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: 'default' }

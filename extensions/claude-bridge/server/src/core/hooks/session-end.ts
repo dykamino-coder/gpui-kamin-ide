@@ -49,6 +49,11 @@ function ownHooks(session: PtySession): RegisteredHook[] {
   return owned.get(session) ?? listSession(session.id).filter((hook) => registeredBy(session, hook))
 }
 
+/** Snapshot the hooks owned by this session instance before teardown clears them. */
+export function snapshotSessionHooks(session: PtySession): RegisteredHook[] {
+  return [...ownHooks(session)]
+}
+
 /** Taken when an engine switch begins, before the joining engine registers. */
 export function rememberSessionHooks(session: PtySession): void {
   owned.set(session, ownHooks(session))
@@ -81,10 +86,14 @@ export function sessionClosing(session: PtySession, reason?: string): Closing {
   return closing
 }
 
-/** Hibernation and in-conversation restarts stop the process, not the session. */
+/** Hibernation and in-conversation restarts stop the process, not the session.
+ *  Decided by the stop reason (never by the generic `isRestarting` flag, which
+ *  engine switches also set to suppress pty-exit noise while still running
+ *  SessionEnd for the leaving engine). */
 const CONTINUITY_REASONS = new Set(['hibernate', 'restart', 'model_restart', 'effort_restart'])
 export function isProcessContinuityStop(session: PtySession, reason?: string): boolean {
-  return Boolean(session.hibernating || session.isRestarting || (reason && CONTINUITY_REASONS.has(reason)))
+  const effectiveReason = reason ?? closings.get(session)?.reason
+  return Boolean(session.hibernating || (effectiveReason && CONTINUITY_REASONS.has(effectiveReason)))
 }
 
 /** These commands end a native conversation, but leave this CLI instance alive. */
