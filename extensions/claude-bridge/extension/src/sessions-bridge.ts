@@ -334,7 +334,14 @@ export class SessionsBridge {
     const tm = this.host.getTabManager()
     for (const s of e.removed) {
       const tabId = this.kaminToTab.get(s.id)
-      if (tabId && tm.getTab(tabId)) {
+      const tab = tabId ? tm.getTab(tabId) : undefined
+      const conversationId = readBridgeMeta(s.metadata)?.conversationId ?? tab?.conversationId
+      const conn = tm.getFirstConnection()
+      if (conversationId) {
+        this.host.getConfigStore().removeSavedSession(conversationId)
+        if (conn) void conn.deleteConversationData(conversationId).catch(() => {})
+      }
+      if (tabId && tab) {
         tm.closeTab(tabId)
         this.forgetTab(tabId)
       }
