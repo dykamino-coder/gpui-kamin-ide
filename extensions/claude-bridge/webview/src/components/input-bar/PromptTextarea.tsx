@@ -11,7 +11,12 @@ interface PromptTextareaProps {
   onPaste: (e: ClipboardEvent) => void
 }
 
-export function getPlaceholder(mcp: boolean, connStatus: string, promptReady: boolean, refusal?: ConnectionRefusal): string {
+export function getPlaceholder(
+  mcp: boolean,
+  connStatus: string,
+  promptReady: boolean,
+  refusal?: ConnectionRefusal,
+): string {
   // A refused tab keeps retrying; say why instead of a bare "Connecting" (BR-05B).
   if (refusal === 'session-limit' && connStatus !== 'connected') {
     return 'Session limit reached. You can draft a message while waiting.'
@@ -23,14 +28,19 @@ export function getPlaceholder(mcp: boolean, connStatus: string, promptReady: bo
   return 'Type your message... (Enter to send, Shift+Enter for new line)'
 }
 
-export function PromptTextarea({ textareaRef: externalRef, onInput, onKeyDown, onPaste }: PromptTextareaProps): JSX.Element {
+export function PromptTextarea({
+  textareaRef: externalRef,
+  onInput,
+  onKeyDown,
+  onPaste,
+}: PromptTextareaProps): JSX.Element {
   const internalRef = useRef<HTMLTextAreaElement>(null)
   const ref = externalRef ?? internalRef
 
   const mcp = mcpLoading.value
   const tabId = activeTabId.value
   const isPromptReady = tabId ? (tabPromptReady.value.get(tabId) ?? false) : false
-  const tab = tabs.value.find(t => t.id === tabId)
+  const tab = tabs.value.find((t) => t.id === tabId)
   const connStatus = tab?.status ?? 'disconnected'
   const isDisconnected = connStatus === 'disconnected' || connStatus === 'error' || connStatus === 'connecting'
   // During ordinary reconnects the user can
@@ -42,8 +52,10 @@ export function PromptTextarea({ textareaRef: externalRef, onInput, onKeyDown, o
   const placeholder = resumeNotFound
     ? 'Choose Retry or Start new conversation to continue.'
     : isBusy
-    ? 'Type to queue message... (will send when ready)'
-    : getPlaceholder(mcp, connStatus, isPromptReady, tab?.refusal)
+      ? 'Type to queue message... (will send when ready)'
+      : tab?.dormant
+        ? 'Type to continue this conversation (it connects when you start typing)'
+        : getPlaceholder(mcp, connStatus, isPromptReady, tab?.refusal)
 
   function handleInput(): void {
     const el = ref.current

@@ -3,15 +3,15 @@
 // conversation and reveal the chat panel; bind the conversationId + AI-generated
 // title back onto the session (metadata/name) so the native session row owns the
 // identity. See docs/BRIDGE_VSIX_INTEGRATION.md.
-import * as kaminide from "kaminide"
-import type { KaminSession } from "kaminide"
-import type { BridgeHost } from "./bridge-host"
-import { ipcMain } from "@kaminide/host-compat"
-import { ConnectionManager } from "./main/ws/connection-manager"
-import { setSessionActivateHandler } from "./session-activation"
-import { getDisplayedTab, onDisplayedTabChange } from "./displayed-tab"
-import { agentForNewChat, bridgeMetaFor, readBridgeMeta, type AgentChoice, type BridgeMeta } from "./agent-session"
-import { isAgentEngine } from "./shared/types"
+import * as kaminide from 'kaminide'
+import type { KaminSession } from 'kaminide'
+import type { BridgeHost } from './bridge-host'
+import { ipcMain } from '@kaminide/host-compat'
+import { ConnectionManager } from './main/ws/connection-manager'
+import { setSessionActivateHandler } from './session-activation'
+import { getDisplayedTab, onDisplayedTabChange } from './displayed-tab'
+import { agentForNewChat, bridgeMetaFor, readBridgeMeta, type AgentChoice, type BridgeMeta } from './agent-session'
+import { isAgentEngine } from './shared/types'
 import { NativeRespawnState } from './native-respawn-state'
 
 // Warm pool: how long after install/config the OTHER open sessions are resumed
@@ -40,7 +40,11 @@ export class SessionsBridge {
   private readonly subs: kaminide.Disposable[] = []
 
   private recovery: NativeRespawnState | undefined
-  constructor(private readonly host: BridgeHost, private readonly openChat: () => void, private readonly storageDir?: string) {}
+  constructor(
+    private readonly host: BridgeHost,
+    private readonly openChat: () => void,
+    private readonly storageDir?: string,
+  ) {}
 
   install(): void {
     // Bind Claude conversationId + AI title back onto the owning KaminIDE session.
@@ -52,11 +56,20 @@ export class SessionsBridge {
       const tm = this.host.getTabManager()
       const cwd = tm.getTab(tabId)?.config.cwd ?? null
       const meta = bridgeMetaFor(conversationId, cwd, tm.getConnection(tabId)?.getEngine())
-      void kaminide.sessions.updateSession(kid, { metadata: { bridge: meta }, ...(conversationId === null ? { name: 'New conversation' } : {}) })
+      void kaminide.sessions.updateSession(kid, {
+        metadata: { bridge: meta },
+        ...(conversationId === null ? { name: 'New conversation' } : {}),
+      })
     }
     ConnectionManager.onWorkspacePermission = (tabId, mode) => {
       const kid = this.tabToKamin.get(tabId)
-      if (kid) void kaminide.sessions.updateSession(kid, { metadata: { bridgeWorkspacePermission: mode, bridgePermissionSelection: this.host.getTabManager().getConnection(tabId)?.getPermissionSelection() ?? null } })
+      if (kid)
+        void kaminide.sessions.updateSession(kid, {
+          metadata: {
+            bridgeWorkspacePermission: mode,
+            bridgePermissionSelection: this.host.getTabManager().getConnection(tabId)?.getPermissionSelection() ?? null,
+          },
+        })
       this.recovery?.save()
     }
     const prevTitle = ConnectionManager.onSessionTitle
@@ -108,7 +121,12 @@ export class SessionsBridge {
     // ends of the gap: the switch that opens it, and the report that closes it.
     this.subs.push({ dispose: onDisplayedTabChange(() => this.publishDisplayGap()) })
 
-    this.subs.push(kaminide.sessions.onDidChangeActiveSession((s) => { this.onActive(s); this.publishDisplayGap() }))
+    this.subs.push(
+      kaminide.sessions.onDidChangeActiveSession((s) => {
+        this.onActive(s)
+        this.publishDisplayGap()
+      }),
+    )
     // Free the Bridge tab when its owning KaminIDE session is deactivated
     // ("Disconnect — free from memory") or deleted. Without this the tab's
     // WebSocket to the server + the server-side Claude PTY stay fully alive
@@ -120,26 +138,46 @@ export class SessionsBridge {
     // boot — bind it explicitly. Re-bind once a token is configured (the gate
     // lives in the chat panel, so the first activation before config is a no-op).
     // A model from the other agent's group opens a new chat on that agent.
-    ipcMain.on("agent:new-session", (_event: unknown, engine: unknown, model: unknown) => {
-      void this.openAgentChat(engine, model).catch(() => { this.pendingChoice = null })
+    ipcMain.on('agent:new-session', (_event: unknown, engine: unknown, model: unknown) => {
+      void this.openAgentChat(engine, model).catch(() => {
+        this.pendingChoice = null
+      })
     })
-    ipcMain.on("set-config", () => {
+    ipcMain.on('set-config', () => {
       if (this.host.getConfigStore().get().token) {
         this.onActive(kaminide.sessions.active)
         this.scheduleWarmRestore()
       }
     })
+    // One owner of membership: whoever closes a tab (strip, API, native
+    // session), its native mapping goes with it, so nothing can resolve to a
+    // dead tab id or resurrect it under the old mapping.
+    const tm0 = this.host.getTabManager()
+    const prevClosing = tm0.onTabClosing
+    tm0.onTabClosing = (tab) => {
+      prevClosing?.(tab)
+      this.forgetTab(tab.id)
+    }
     let respawned = false
     if (this.storageDir) {
       const tm = this.host.getTabManager()
-      this.recovery = new NativeRespawnState(this.storageDir, tm,
-        () => this.host.getConfigStore().get(), this.tabToKamin, this.kaminToTab, () => kaminide.sessions.active)
+      this.recovery = new NativeRespawnState(
+        this.storageDir,
+        tm,
+        () => this.host.getConfigStore().get(),
+        this.tabToKamin,
+        this.kaminToTab,
+        () => kaminide.sessions.active,
+      )
       respawned = this.recovery.restore(kaminide.sessions.all, kaminide.sessions.active)
       this.subs.push({ dispose: tm.onDidChangeTabs(() => this.recovery?.save()) })
     }
     // A restored Bridge selection can differ from the native session sidebar.
     // Only seed from native selection when recovery did not select a live tab.
-    if (!this.host.getTabManager().getActiveTabId()) this.onActive(kaminide.sessions.active)
+    // Cold start restores the chat dormant: its history shows, but no CLI is
+    // started or attached until the user acts in it. A copied profile otherwise
+    // silently joined whatever live conversation the stored id named.
+    if (!this.host.getTabManager().getActiveTabId()) this.onActive(kaminide.sessions.active, !respawned)
     this.recovery?.save()
     // BR-05A: a respawn already restored the user's tab set, warm tabs included.
     // The warm pool is for a cold start; running it again here added up to
@@ -159,7 +197,11 @@ export class SessionsBridge {
     if (this.warmTimer) return
     this.warmTimer = setTimeout(() => {
       this.warmTimer = null
-      try { this.warmRestore() } catch { /* warm pool is an optimisation — never break boot */ }
+      try {
+        this.warmRestore()
+      } catch {
+        /* warm pool is an optimisation — never break boot */
+      }
     }, WARM_RESTORE_DELAY_MS)
   }
 
@@ -171,22 +213,33 @@ export class SessionsBridge {
     const candidates = kaminide.sessions.all
       .filter((s) => s.open && s.id !== activeId)
       // Already warm (live tab) → nothing to do.
-      .filter((s) => { const t = this.kaminToTab.get(s.id); return !(t && tm.getTab(t)) })
+      .filter((s) => {
+        const t = this.kaminToTab.get(s.id)
+        return !(t && tm.getTab(t))
+      })
       // Only sessions with a bound conversation can be resumed.
-      .filter((s) => !!((s.metadata?.bridge as BridgeMeta | undefined)?.conversationId))
+      .filter((s) => !!(s.metadata?.bridge as BridgeMeta | undefined)?.conversationId)
       .sort((a, b) => b.lastOpened - a.lastOpened)
       .slice(0, WARM_POOL_MAX)
     // Создание фоновых табов дёшево (без connect) — все сразу.
     for (const s of candidates) {
       const meta = readBridgeMeta(s.metadata)!
-      const tabId = tm.resumeSession({
-        serverUrl: cfg.serverUrl,
-        token: cfg.token,
-        cwd: this.projectFolder(s),
-        conversationId: meta.conversationId!,
-        sessionLabel: s.name,
-        ...(meta.engine ? { engine: meta.engine } : {}),
-      }, { background: true, workspacePermission: s.metadata?.bridgeWorkspacePermission, permissionSelection: s.metadata?.bridgePermissionSelection })
+      const tabId = tm.resumeSession(
+        {
+          serverUrl: cfg.serverUrl,
+          token: cfg.token,
+          cwd: this.projectFolder(s),
+          conversationId: meta.conversationId!,
+          sessionLabel: s.name,
+          ...(meta.engine ? { engine: meta.engine } : {}),
+        },
+        {
+          background: true,
+          dormant: true,
+          workspacePermission: s.metadata?.bridgeWorkspacePermission,
+          permissionSelection: s.metadata?.bridgePermissionSelection,
+        },
+      )
       if (tabId) {
         this.kaminToTab.set(s.id, tabId)
         this.tabToKamin.set(tabId, s.id)
@@ -196,14 +249,23 @@ export class SessionsBridge {
     // Staggered webview pre-fill from the disk mirror (see PREFILL_*). If the
     // user switched to a tab meanwhile, the replay dedups in the store.
     candidates.forEach((s, i) => {
-      const t = setTimeout(() => {
-        this.prefillTimers.delete(t)
-        const tabId = this.kaminToTab.get(s.id)
-        const conn = tabId ? this.host.getTabManager().getConnection(tabId) : undefined
-        if (!conn) return
-        void conn.replayFromMirror().then(() => { conn.replayJsonlToRenderer() })
-          .catch(() => { conn.replayJsonlToRenderer() })
-      }, PREFILL_START_MS + i * PREFILL_STAGGER_MS)
+      const t = setTimeout(
+        () => {
+          this.prefillTimers.delete(t)
+          const tabId = this.kaminToTab.get(s.id)
+          const conn = tabId ? this.host.getTabManager().getConnection(tabId) : undefined
+          if (!conn) return
+          void conn
+            .replayFromMirror()
+            .then(() => {
+              conn.replayJsonlToRenderer()
+            })
+            .catch(() => {
+              conn.replayJsonlToRenderer()
+            })
+        },
+        PREFILL_START_MS + i * PREFILL_STAGGER_MS,
+      )
       this.prefillTimers.add(t)
     })
   }
@@ -272,7 +334,10 @@ export class SessionsBridge {
     const tm = this.host.getTabManager()
     for (const s of e.removed) {
       const tabId = this.kaminToTab.get(s.id)
-      if (tabId && tm.getTab(tabId)) { tm.closeTab(tabId); this.forgetTab(tabId) }
+      if (tabId && tm.getTab(tabId)) {
+        tm.closeTab(tabId)
+        this.forgetTab(tabId)
+      }
     }
     for (const s of e.changed) {
       if (s.open !== false) continue // only the deactivate transition frees the tab
@@ -282,7 +347,10 @@ export class SessionsBridge {
       // that nothing could ever reach again — and reactivation spawned a
       // SECOND tab for the same session (audit #70 C6). closeTab persists
       // the session to "inactive" first (onTabClosing), so nothing is lost.
-      if (tabId && tm.getTab(tabId)) { tm.closeTab(tabId); this.forgetTab(tabId) }
+      if (tabId && tm.getTab(tabId)) {
+        tm.closeTab(tabId)
+        this.forgetTab(tabId)
+      }
     }
   }
 
@@ -307,7 +375,7 @@ export class SessionsBridge {
 
   private lastPublishedGap = ''
 
-  private onActive(s: KaminSession | undefined): void {
+  private onActive(s: KaminSession | undefined, restoring = false): void {
     if (!s) return
     const tm = this.host.getTabManager()
     const existing = this.kaminToTab.get(s.id)
@@ -317,20 +385,41 @@ export class SessionsBridge {
       return
     }
     const cfg = this.host.getConfigStore().get()
-    if (!cfg.token) { this.openChat(); return }
+    if (!cfg.token) {
+      this.openChat()
+      return
+    }
 
     const cwd = this.projectFolder(s)
     const meta = readBridgeMeta(s.metadata)
     let tabId: string | null
     if (meta?.conversationId) {
-      tabId = tm.resumeSession({
-        serverUrl: cfg.serverUrl, token: cfg.token, cwd, conversationId: meta.conversationId, sessionLabel: s.name,
-        ...(meta.engine ? { engine: meta.engine } : {}),
-      }, { workspacePermission: s.metadata?.bridgeWorkspacePermission, permissionSelection: s.metadata?.bridgePermissionSelection })
+      tabId = tm.resumeSession(
+        {
+          serverUrl: cfg.serverUrl,
+          token: cfg.token,
+          cwd,
+          conversationId: meta.conversationId,
+          sessionLabel: s.name,
+          ...(meta.engine ? { engine: meta.engine } : {}),
+        },
+        {
+          ...(restoring ? { dormant: true } : {}),
+          workspacePermission: s.metadata?.bridgeWorkspacePermission,
+          permissionSelection: s.metadata?.bridgePermissionSelection,
+        },
+      )
     } else {
       const choice = agentForNewChat(meta, this.pendingChoice, this.host.getConfigStore().getDefaultEngine())
       if (!meta?.engine) this.pendingChoice = null
-      tabId = tm.createTab({ serverUrl: cfg.serverUrl, token: cfg.token, cwd, ...choice }, { workspacePermission: s.metadata?.bridgeWorkspacePermission, permissionSelection: s.metadata?.bridgePermissionSelection })
+      tabId = tm.createTab(
+        { serverUrl: cfg.serverUrl, token: cfg.token, cwd, ...choice },
+        {
+          ...(restoring ? { dormant: true } : {}),
+          workspacePermission: s.metadata?.bridgeWorkspacePermission,
+          permissionSelection: s.metadata?.bridgePermissionSelection,
+        },
+      )
     }
     if (tabId) {
       this.kaminToTab.set(s.id, tabId)
@@ -348,7 +437,7 @@ export class SessionsBridge {
 
   async openAgentChat(engine: unknown, model: unknown): Promise<void> {
     if (!isAgentEngine(engine)) return
-    const choice: AgentChoice = { engine, ...(typeof model === "string" && model ? { model } : {}) }
+    const choice: AgentChoice = { engine, ...(typeof model === 'string' && model ? { model } : {}) }
     this.pendingChoice = choice
     const projectId = kaminide.sessions.active?.projectId
     const session = await kaminide.sessions.createSession(projectId ? { projectId } : {})
@@ -360,8 +449,14 @@ export class SessionsBridge {
 
   dispose(): void {
     ConnectionManager.onWorkspacePermission = null
-    if (this.resyncTimer) { clearTimeout(this.resyncTimer); this.resyncTimer = null }
-    if (this.warmTimer) { clearTimeout(this.warmTimer); this.warmTimer = null }
+    if (this.resyncTimer) {
+      clearTimeout(this.resyncTimer)
+      this.resyncTimer = null
+    }
+    if (this.warmTimer) {
+      clearTimeout(this.warmTimer)
+      this.warmTimer = null
+    }
     for (const t of this.prefillTimers) clearTimeout(t)
     this.prefillTimers.clear()
     for (const d of this.subs) d.dispose()

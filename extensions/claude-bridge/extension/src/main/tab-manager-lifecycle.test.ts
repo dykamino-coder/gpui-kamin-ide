@@ -1,0 +1,122 @@
+// The tab lifecycle contract: explicit ids, close for any tab, dormant restore.
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('./ws/connection-manager', () => ({
+  ConnectionManager: class {
+    status = 'disconnected'
+    connect = vi.fn(() => {
+      this.status = 'connecting'
+    })
+    disconnect = vi.fn()
+    disconnectForRebind = vi.fn()
+    dispose = vi.fn()
+    submitText = vi.fn()
+    sendInput = vi.fn()
+    warmSession = vi.fn()
+    getState = () => ({ status: this.status, authority: 'session', revision: 1 })
+    getWorkspacePermission = () => 'bypassPermissions' as const
+    getPermissionSelection = () => undefined
+    getEngine = () => 'claude' as const
+    setRendererMuted = vi.fn()
+    getExtendedState = () => ({ status: this.status })
+  },
+}))
+vi.mock('./sync/sync-client', () => ({
+  syncUserData: vi.fn(async () => ({ ok: true })),
+  syncProjectData: vi.fn(async () => ({ ok: true })),
+  resetSyncTimers: vi.fn(),
+}))
+vi.mock('fs', () => ({ default: { appendFileSync: vi.fn() } }))
+import { TabManager } from './tab-manager'
+import { requestedTabId } from './tab-id'
+import type { ConnectionConfig } from '../shared/types'
+
+const config = { serverUrl: 'ws://synthetic', token: 'synthetic-token', cwd: '/synthetic-project' } as ConnectionConfig
+function manager() {
+  const send = vi.fn()
+  return { tabs: new TabManager({ isDestroyed: () => false, webContents: { send } } as any), send }
+}
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+describe('createTab: the caller names the tab', () => {
+  it('creates under the caller-minted id and is idempotent for a retried create', () => {
+    const { tabs } = manager()
+    expect(tabs.createTab(config, { id: 'caller-minted-1' })).toBe('caller-minted-1')
+    expect(tabs.createTab(config, { id: 'caller-minted-1' })).toBe('caller-minted-1')
+    expect(tabs.size).toBe(1)
+  })
+
+  it('a late create never redirects a send aimed at the new id into the old active tab', () => {
+    const { tabs } = manager()
+    const old = tabs.createTab(config)
+    // The caller gave up before the host answered; it still holds the id and
+    // targets it explicitly. Before the create lands, the send reaches nobody.
+    tabs.submitText('caller-minted-2', 'hello', 'sub-1')
+    expect(tabs.getConnection(old)!.submitText).not.toHaveBeenCalled()
+    tabs.createTab(config, { id: 'caller-minted-2' })
+    tabs.submitText('caller-minted-2', 'hello', 'sub-2')
+    expect(tabs.getConnection('caller-minted-2')!.submitText).toHaveBeenCalledExactlyOnceWith(
+      'hello',
+      'sub-2',
+      undefined,
+    )
+    expect(tabs.getConnection(old)!.submitText).not.toHaveBeenCalled()
+  })
+
+  it('rejects a malformed caller id instead of inventing another one', () => {
+    expect(requestedTabId(undefined)).toBeNull()
+    expect(requestedTabId('0f6d1c2e-9a4b-4a8e-b7f1-3c2d1e0f9a8b')).toBe('0f6d1c2e-9a4b-4a8e-b7f1-3c2d1e0f9a8b')
+    expect(() => requestedTabId('../x')).toThrow(/malformed/)
+  })
+})
+
+describe('closeTab works for any tab', () => {
+  it('removes an inactive tab and reports the close', () => {
+    const { tabs, send } = manager()
+    const inactive = tabs.createTab(config)
+    const active = tabs.createTab(config)
+    tabs.closeTab(inactive)
+    expect(tabs.listTabs().map((t) => t.id)).toEqual([active])
+    expect(tabs.getActiveTabId()).toBe(active)
+    expect(send).toHaveBeenCalledWith('tab:closed', inactive)
+  })
+
+  it('reports tab:closed for an id the host no longer holds, so a view cannot keep it', () => {
+    const { tabs, send } = manager()
+    tabs.closeTab('stale-tab-from-previous-child')
+    expect(send).toHaveBeenCalledExactlyOnceWith('tab:closed', 'stale-tab-from-previous-child')
+  })
+})
+
+describe('restored tabs are dormant until the user acts', () => {
+  it('a foreground restore shows the tab but attaches nothing, even when switched to', async () => {
+    const { tabs } = manager()
+    const id = tabs.resumeSession({ ...config, conversationId: 'stored-conversation' }, { dormant: true })
+    await flush()
+    tabs.switchTab(id)
+    await flush()
+    expect(tabs.getConnection(id)!.connect).not.toHaveBeenCalled()
+    expect(tabs.listTabs()[0].dormant).toBe(true)
+  })
+
+  it('a background restore stays detached on its first switch', async () => {
+    const { tabs } = manager()
+    const id = tabs.resumeSession({ ...config, conversationId: 'stored' }, { background: true, dormant: true })
+    tabs.switchTab(id)
+    await flush()
+    expect(tabs.getConnection(id)!.connect).not.toHaveBeenCalled()
+  })
+
+  it('typing attaches once; the message is handed to the attaching connection', async () => {
+    const { tabs } = manager()
+    const id = tabs.resumeSession({ ...config, conversationId: 'stored' }, { dormant: true })
+    tabs.warmSession(id)
+    tabs.warmSession(id)
+    tabs.submitText(id, 'continue', 'sub-3')
+    await flush()
+    const connection = tabs.getConnection(id)!
+    expect(connection.connect).toHaveBeenCalledTimes(1)
+    expect(connection.submitText).toHaveBeenCalledExactlyOnceWith('continue', 'sub-3', undefined)
+    expect(tabs.listTabs()[0].dormant).toBeUndefined()
+  })
+})

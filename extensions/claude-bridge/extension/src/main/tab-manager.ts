@@ -36,12 +36,20 @@ interface TabCreationOptions {
   workspacePermission?: unknown
   permissionSelection?: unknown
   restored?: Pick<Tab, 'id' | 'label' | 'createdAt' | 'effort'>
+  /** Caller-minted tab id: the caller knows the id before the host replies, so
+   *  a reply that is lost or late can never leave it targeting another tab. */
+  id?: string
+  /** Restored tab: shows its local history but attaches no CLI until the user
+   *  acts in it (types, sends, reconnects). Switching to it is not an act. */
+  dormant?: boolean
 }
 
 export class TabManager {
   private tabs = new Map<string, Tab>()
   // Foreground startup owns the initial connect until user/project sync settles.
   private pendingConnect = new Set<string>()
+  // Restored tabs that must not attach to a server session until the user acts.
+  private dormant = new Set<string>()
   private activeTabId: string | null = null
   // Monotonic switch sequence. Every `tab:switched` carries the seq at which it
   // was emitted; the webview keeps the highest it has seen and rejects any lower
@@ -105,7 +113,9 @@ export class TabManager {
    * Automatically connects and becomes the active tab.
    */
   createTab(config: ConnectionConfig, opts: TabCreationOptions = {}): string {
-    const tabId = opts.restored?.id ?? randomUUID()
+    const tabId = opts.restored?.id ?? opts.id ?? randomUUID()
+    // Idempotent by id: a retried create must not open a second tab.
+    if (this.tabs.has(tabId)) return tabId
     const folderName = config.cwd ? path.basename(config.cwd) : 'default'
     tabLog(
       `createTab: tabId=${tabId.slice(0, 8)} folder=${folderName} cwd=${config.cwd || 'none'} total=${this.tabs.size + 1} stack=${new Error().stack
@@ -122,7 +132,14 @@ export class TabManager {
     this.folderCounters.set(folderName, counter)
     const label = opts.restored?.label ?? `#${counter}`
 
-    const connection = new ConnectionManager(config, this.window, tabId, undefined, opts.workspacePermission, opts.permissionSelection)
+    const connection = new ConnectionManager(
+      config,
+      this.window,
+      tabId,
+      undefined,
+      opts.workspacePermission,
+      opts.permissionSelection,
+    )
 
     connection.prepareHookSnapshot = () => this.triggerSync(config, false)
     const tab: Tab = {
@@ -137,7 +154,8 @@ export class TabManager {
     }
 
     this.tabs.set(tabId, tab)
-    if (!opts.background) this.pendingConnect.add(tabId)
+    if (opts.dormant) this.dormant.add(tabId)
+    if (!opts.background && !opts.dormant) this.pendingConnect.add(tabId)
     if (!opts.background) this.activeTabId = tabId
 
     // Notify renderer
@@ -164,10 +182,8 @@ export class TabManager {
     // closed it, or a token swap ran closeAllTabs), connect() would spawn an
     // orphan CLI session for a ghost tab that nothing ever closes until the
     // server's 30-min idle reaper.
-    if (opts.background) {
-      connection.setRendererMuted(true)
-      return tabId
-    }
+    if (opts.background) connection.setRendererMuted(true)
+    if (opts.background || opts.dormant) return tabId
     this.connectAfterSync(tab)
 
     return tabId
@@ -195,6 +211,7 @@ export class TabManager {
     const tab = this.tabs.get(tabId)
     if (!tab) return
     this.pendingConnect.delete(tabId)
+    this.dormant.delete(tabId)
     // The prior disconnectTab ended the server session (endSession), so this
     // connect() resumes a BRAND-NEW PTY. Tell every webview to wipe the dead
     // session's console screen — the terminal lives in the Console tool's iframe
@@ -218,10 +235,17 @@ export class TabManager {
     for (const id of ids) this.closeTab(id)
   }
 
+  /** Close any tab, active or not. Idempotent: an id this host does not hold
+   *  still gets `tab:closed`, so a view that kept a row the host had already
+   *  dropped (a child respawn, a lost event) converges instead of keeping it. */
   closeTab(tabId: string): void {
     const tab = this.tabs.get(tabId)
-    if (!tab) return
+    if (!tab) {
+      if (typeof tabId === 'string' && tabId) this.window.webContents.send('tab:closed', tabId)
+      return
+    }
     this.pendingConnect.delete(tabId)
+    this.dormant.delete(tabId)
 
     // Tab-owned monitors and language servers can start before the CLI
     // announces a conversation ID. Their cleanup must not depend on identity.
@@ -263,7 +287,11 @@ export class TabManager {
     tab.connection.setRendererMuted(false)
     // Lazy attach: warm-pool tabs are created WITHOUT a server connection (see
     // resumeSession background) — the first switch binds to the live CLI.
-    if (!this.pendingConnect.has(tabId) && tab.connection.getExtendedState().status === 'disconnected') {
+    if (
+      !this.pendingConnect.has(tabId) &&
+      !this.dormant.has(tabId) &&
+      tab.connection.getExtendedState().status === 'disconnected'
+    ) {
       tab.connection.connect()
     }
     this.activeTabId = tabId
@@ -334,17 +362,37 @@ export class TabManager {
     this.tabs.get(tabId)?.connection.interruptSession()
   }
 
+  /** The user typed in the chat: a dormant tab attaches now, a live one asks
+   *  the server to wake a hibernated CLI. */
   warmSession(tabId: string): void {
+    if (this.wake(tabId)) return
     this.tabs.get(tabId)?.connection.warmSession()
   }
 
   sendInput(tabId: string, data: string): void {
+    this.wake(tabId)
     this.tabs.get(tabId)?.connection.sendInput(data)
   }
 
   /** Submit a user message via the server-side quiet-window Enter gate. */
   submitText(tabId: string, text: string, submissionId?: string, original?: unknown): void {
+    this.wake(tabId)
     this.tabs.get(tabId)?.connection.submitText(text, submissionId, original)
+  }
+
+  isDormant(tabId: string): boolean {
+    return this.dormant.has(tabId)
+  }
+
+  /** First user act in a dormant tab: attach it to its conversation. */
+  private wake(tabId: string): boolean {
+    const tab = this.tabs.get(tabId)
+    if (!tab || !this.dormant.delete(tabId)) return false
+    tab.connection.setRendererMuted(false)
+    this.pendingConnect.add(tabId)
+    this.connectAfterSync(tab)
+    this.notifyTabListChanged()
+    return true
   }
 
   submissionAction(
@@ -431,7 +479,8 @@ export class TabManager {
     },
     opts: TabCreationOptions = {},
   ): string {
-    const tabId = opts.restored?.id ?? randomUUID()
+    const tabId = opts.restored?.id ?? opts.id ?? randomUUID()
+    if (this.tabs.has(tabId)) return tabId
     const folderName = config.cwd ? path.basename(config.cwd) : 'default'
     tabLog(
       `resumeSession: tabId=${tabId.slice(0, 8)} convId=${config.conversationId.slice(0, 8)} folder=${folderName} label=${config.sessionLabel || 'none'} bg=${opts.background ? 1 : 0} total=${this.tabs.size + 1}`,
@@ -467,13 +516,15 @@ export class TabManager {
     }
 
     this.tabs.set(tabId, tab)
-    if (!opts.background) this.pendingConnect.add(tabId)
+    if (opts.dormant) this.dormant.add(tabId)
+    if (!opts.background && !opts.dormant) this.pendingConnect.add(tabId)
     if (!opts.background) this.activeTabId = tabId
 
     this.window.webContents.send('tab:created', this.getTabInfo(tab))
     if (!opts.background) this.emitSwitched(tabId)
     this.notifyTabListChanged()
 
+    if (opts.dormant && !opts.background) return tabId
     if (opts.background) {
       // Warm DATA only: no server connection at boot. Connecting the whole
       // pool replayed several histories into the one exthost thread at once
@@ -505,6 +556,7 @@ export class TabManager {
   /** Terminal client disposal, without ending the server's CLI sessions. */
   dispose(): void {
     this.pendingConnect.clear()
+    this.dormant.clear()
     for (const tab of this.tabs.values()) tab.connection.dispose()
     this.tabs.clear()
     this.activeTabId = null
@@ -631,6 +683,7 @@ export class TabManager {
       refusal: connection.refusal,
       effort: tab.effort,
       model: tab.model,
+      dormant: this.dormant.has(tab.id) || undefined,
       engine: tab.connection.getEngine(),
       workspacePermission: tab.connection.getWorkspacePermission(),
       permissionSelection: tab.connection.getPermissionSelection(),
