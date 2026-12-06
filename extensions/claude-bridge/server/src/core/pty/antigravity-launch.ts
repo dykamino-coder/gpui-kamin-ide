@@ -65,7 +65,7 @@ import {
 } from './terminal-command-receipts'
 import { CommandRefusalScreen } from './command-refusal-screen'
 import { TerminalInputScreen } from './terminal-input-screen'
-import { antigravityInputGrammar } from './antigravity-permission-mode'
+import { antigravityInputGrammar, antigravitySurveyDismissKey } from './antigravity-permission-mode'
 import { PromptFooter } from './prompt-footer'
 import { AntigravityConversationIdentity } from './antigravity-conversation-identity'
 import { toolArgs } from './antigravity-steps'
@@ -1168,9 +1168,12 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     return 'done'
   }
   let timer: NodeJS.Timeout | undefined
+  let disposeSurvey: (() => void) | undefined
   const stop = () => {
     cliExited = true
     if (timer) clearInterval(timer)
+    disposeSurvey?.()
+    disposeSurvey = undefined
     clearTimeout(authTimer)
     endWaits()
     refusalScreen.dispose()
@@ -1325,6 +1328,15 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         const why = promptFooter.wait(since)
         return why && `Waiting for Antigravity: ${why}.`
       },
+    })
+    let dismissedSurveyPanel = 0
+    disposeSurvey = inputScreen.subscribe((facts) => {
+      if (cliExited || session?.state !== 'running' || !facts.complete || facts.kind !== 'panel') return
+      if (facts.panel === dismissedSurveyPanel) return
+      const key = antigravitySurveyDismissKey(inputScreen.lines)
+      if (!key) return
+      dismissedSurveyPanel = facts.panel
+      write(key)
     })
     driverNavigation(session, (source) =>
       ['rewind', 'resume', 'clear'].includes(source) && (rewind.occupied || resume.occupied)

@@ -173,4 +173,27 @@ describe('send, queue, and receipt parity across engines', () => {
     )
     f.queue.close()
   })
+
+  it('Review item 2: both Send now and Interrupt and send report console dialog ownership when a CLI dialog is open', () => {
+    coordinator.panelOpen = true
+    const abort = vi.fn(() => true)
+    const f = createFixture({ busy: () => true, abort })
+
+    f.queue.submit('blocked', 'hello while survey is open')
+    f.queue.action('blocked', 'push')
+    expect(f.frames.filter((frame) => frame.id === 'blocked').at(-1)).toMatchObject({
+      id: 'blocked',
+      state: 'queued',
+      warning: 'The native console picker owns input; close it before sending.',
+    })
+
+    f.queue.action('blocked', 'interrupt')
+    expect(abort).not.toHaveBeenCalled()
+    expect(f.frames.filter((frame) => frame.id === 'blocked').at(-1)).toMatchObject({
+      id: 'blocked',
+      state: 'queued',
+      warning: 'The native console picker owns input; close it before sending.',
+    })
+    f.queue.close()
+  })
 })

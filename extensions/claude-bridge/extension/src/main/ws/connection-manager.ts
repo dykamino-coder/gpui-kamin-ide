@@ -1171,15 +1171,6 @@ export class ConnectionManager {
   }
 
   /**
-   * Intentionally disconnect. Cancels any pending reconnect.
-   *
-   * `endSession: true` (explicit user Disconnect / tab close) also tells the
-   * server to destroy the session NOW. Without it — including the internal
-   * call from connect() — the server only detaches and keeps the CLI alive
-   * for its reattach grace window, so a quick reconnect resumes the same
-   * process instead of killing + respawning on the same JSONL.
-   */
-  /**
    * Manual Reconnect: if a live session is still open, hand off its queued
    * submissions cleanly before opening the replacement session so queued
    * messages survive instead of being dropped.
@@ -1198,6 +1189,15 @@ export class ConnectionManager {
     this.connect()
   }
 
+  /**
+   * Intentionally disconnect. Cancels any pending reconnect.
+   *
+   * `endSession: true` (explicit user Disconnect / tab close) also tells the
+   * server to destroy the session NOW. Without it — including the internal
+   * call from connect() — the server only detaches and keeps the CLI alive
+   * for its reattach grace window, so a quick reconnect resumes the same
+   * process instead of killing + respawning on the same JSONL.
+   */
   disconnectForRebind(): void {
     if (this.handoffWait) return
     this.intentionalDisconnect = true

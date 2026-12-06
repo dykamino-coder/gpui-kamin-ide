@@ -972,7 +972,14 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           if (session && typeof msg.id === 'string') {
             const control = sessionCliControl(session)
             if (control) control.action(msg.id, msg.action, msg.dialogEpoch, ws)
-            else if (msg.action === 'interrupt' && session.agentInput) writeInput(authenticatedSessionId, '\x03')
+            else if (msg.action === 'interrupt')
+              sendToClient(ws, {
+                type: 'session:submission',
+                sessionId: session.id,
+                id: msg.id,
+                actionRejected: true,
+                warning: 'Interrupt and send is unavailable for this engine; use Stop to interrupt the current turn.',
+              })
             if (msg.action === 'dismiss') dismissSubmissionReceipt(session, msg.id)
           }
           break

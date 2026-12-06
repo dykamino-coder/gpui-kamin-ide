@@ -794,12 +794,6 @@ export interface RestartSettings {
   effort: string | null
 }
 
-/**
- * Restart a session with new launch settings. A chat whose native
- * conversation exists resumes it (restartResumed); an empty chat — no
- * conversation yet, or one its engine never wrote — starts afresh on the same
- * engine with the new settings.
- */
 const retiredSubmissions = new WeakMap<PtySession, { moved: CarriedSubmission[]; returned: CarriedSubmission[] }>()
 
 /** Submissions retired from a session right before settings-restart teardown. */
@@ -812,6 +806,12 @@ export function takeRetiredSubmissions(session: PtySession): {
   return carried ?? { moved: [], returned: [] }
 }
 
+/**
+ * Restart a session with new launch settings. A chat whose native
+ * conversation exists resumes it (restartResumed); an empty chat — no
+ * conversation yet, or one its engine never wrote — starts afresh on the same
+ * engine with the new settings.
+ */
 export async function restartWithSettings(
   sessionId: string,
   settings: RestartSettings,

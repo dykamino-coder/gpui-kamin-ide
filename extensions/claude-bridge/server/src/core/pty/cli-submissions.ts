@@ -412,6 +412,10 @@ export class CliSubmissions {
       }
     } else if (action === 'interrupt' && ['queued', 'native'].includes(item.state)) {
       if (item.state === 'queued') item.prioritized = true
+      if (sessionInputPanelOpen(this.session)) {
+        this.drain()
+        return
+      }
       if (this.abort()) {
         if (item.state === 'queued') {
           item.interrupt = true
