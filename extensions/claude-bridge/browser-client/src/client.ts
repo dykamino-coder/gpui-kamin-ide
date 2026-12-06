@@ -437,14 +437,27 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
       }
     },
     async resumeSession(conversationId, resumeOptions = {}) {
+      // createTab's contract; the host may answer with the tab already holding
+      // this conversation, which is success and is not undone.
       const { label, ...rest } = resumeOptions
-      const id = await client.invoke<TabId | null>('session:resume', {
-        ...rest,
-        conversationId,
-        ...(label ? { sessionLabel: label } : {}),
-      })
-      if (typeof id !== 'string') throw new Error('The workspace did not resume the session')
-      return id
+      const tabId = mintTabId()
+      try {
+        const id = await client.invoke<TabId | null>('session:resume', {
+          ...rest,
+          conversationId,
+          tabId,
+          ...(label ? { sessionLabel: label } : {}),
+        })
+        if (typeof id !== 'string' || !id) throw new Error('The workspace did not resume the session')
+        return id
+      } catch (error) {
+        try {
+          live().snd('tab:close', tabId)
+        } catch {
+          /* disconnected */
+        }
+        throw error
+      }
     },
     switchTab(id) {
       live().snd('tab:switch', id)

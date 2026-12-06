@@ -52,18 +52,24 @@
     sending=true;
     var item=out[0],finished=false,controller=new AbortController();
     // A late delivery is transient: native dedups by sequence, so retrying the same
-    // item is safe. Report it instead of failing the document.
+    // item is safe. Report it instead of failing the document. 20 s: the banner is
+    // up before native can expire a dispatched item (25 s after dispatch).
     if(!item.deadline)item.deadline=setTimeout(function(){
       console.error('KaminIDE transport delayed',V,item.sequence,'delivery deadline');
       banner('Chat view is not reaching KaminIDE (delivery deadline); retrying',false);
-    },30000);
+    },20000);
     var timer=setTimeout(function(){complete('timeout');controller.abort()},2000),request;
     function complete(status,native){
       if((finished&&!native)||failed||out[0]!==item)return;finished=true;clearTimeout(timer);sending=false;
       if(status==='ok'||status==='expired'){
         // expired: the host gave up waiting for this item's outcome. It is not
         // redelivered (it may have run); later items still go out, in order.
-        if(status==='expired')console.error('KaminIDE transport expired',V,item.sequence,'outcome unknown');
+        // The page owns the caller (invoke, submission): it must fail visibly.
+        if(status==='expired'){
+          console.error('KaminIDE transport expired',V,item.sequence,'outcome unknown');
+          try{var sent=JSON.parse(item.body);if(window.__kaminDeliveryExpired)window.__kaminDeliveryExpired(sent.msg)}
+          catch(e){console.error('KaminIDE expiry report failed',e)}
+        }
         if(window.__kaminTransportBanner)banner(null);
         clearTimeout(item.deadline);out.shift();outBytes-=item.bytes;send();return;
       }

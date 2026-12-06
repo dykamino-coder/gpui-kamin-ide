@@ -2,7 +2,8 @@
 import { inv, snd, sub } from './lib/bridge-transport.js'
 import { INVOKE, SEND, EVENT } from './lib/bridge-channels.js'
 import { reconnectNonce } from './signals/connection.js'
-import { createTabExplicit } from './lib/tab-create.js'
+import { createTabExplicit, resumeTabExplicit } from './lib/tab-create.js'
+import { onUndelivered } from './lib/undelivered.js'
 import type { ConnectionConfig } from '../shared/types'
 
 type AnyFn = (...args: unknown[]) => unknown
@@ -26,6 +27,7 @@ bridge.ptyResize = (ptyId, cols, rows) => snd('pty:resize', { ptyId, cols, rows 
 bridge.ptyKill = (ptyId) => snd('pty:kill', { ptyId })
 // createTab(config) — caller-minted id; a failed create is undone (lib/tab-create.ts).
 bridge.createTab = (config) => createTabExplicit(inv, snd, config as ConnectionConfig)
+bridge.resumeSession = (config) => resumeTabExplicit(inv, snd, config as ConnectionConfig & { conversationId: string })
 // External-MCP elicitation reply uses a per-request dynamic channel.
 bridge.respondMcpElicitation = (requestId, payload) => snd(`mcp-elicitation-response:${requestId as string}`, payload)
 // Retained legacy generic invoke; the host enforces its registered channel set.
@@ -53,6 +55,9 @@ bridge.getVersion = () => cachedVersion
 // and cleanly re-subscribes (its effect cleanup removes every old handler first,
 // so no double-registration) and re-pulls missed entries via a replay — all
 // without reloading the iframe. Registered at MODULE load so it survives the wedge.
+sub('transport:undelivered', (channel, args) => {
+  onUndelivered(String(channel), Array.isArray(args) ? args : [])
+})
 sub('bridge:reconnected', () => {
   reconnectNonce.value++
 })

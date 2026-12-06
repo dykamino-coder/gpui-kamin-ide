@@ -62,9 +62,9 @@ for (const engine of [undefined, 'claude', 'codex', 'antigravity'] satisfies (Ag
       const pending = resume ? client.resumeSession('native-id', opts) : client.createTab(opts)
       const request = host.sockets[0].sent.filter((frame) => frame.kind === 'invoke').at(-1)
       assert.equal(request.channel, resume ? 'session:resume' : 'tab:create')
-      const minted = resume ? undefined : request.args[0].tabId
-      if (!resume) assert.match(minted, /^[A-Za-z0-9_-]{8,128}$/)
-      assert.deepEqual(request.args, [{ ...opts, ...(resume ? { conversationId: 'native-id' } : { tabId: minted }) }])
+      const minted = request.args[0].tabId
+      assert.match(minted, /^[A-Za-z0-9_-]{8,128}$/)
+      assert.deepEqual(request.args, [{ ...opts, ...(resume ? { conversationId: 'native-id' } : {}), tabId: minted }])
       host.sockets[0].push({
         kind: 'invoke-reply',
         id: request.id,
@@ -148,7 +148,9 @@ test('connect, sync snapshot, typed sends and event facade use the existing fram
   assert.equal(await created, request.args[0].tabId)
   const resumed = client.resumeSession('conversation-1', { label: 'Landing' })
   const resume = host.sockets[0].sent.find((frame) => frame.kind === 'invoke' && frame.channel === 'session:resume')
-  assert.deepEqual(resume.args, [{ conversationId: 'conversation-1', sessionLabel: 'Landing' }])
+  assert.deepEqual(resume.args, [
+    { conversationId: 'conversation-1', tabId: resume.args[0].tabId, sessionLabel: 'Landing' },
+  ])
   host.sockets[0].push({
     kind: 'invoke-reply',
     id: resume.id,

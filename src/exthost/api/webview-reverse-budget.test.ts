@@ -31,6 +31,18 @@ it('terminates the document only after an explicit refusal, reports the reason a
   }
 })
 
+it('shows the delay banner before native can expire a dispatched item (20 s < 25 s)', async () => {
+  vi.useFakeTimers()
+  try {
+    const page = fixture()
+    page.api.postMessage('slow host')
+    await vi.advanceTimersByTimeAsync(20_500)
+    expect(page.window.__kaminTransportBanner).toMatch(/delivery deadline/)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('a cancelled document is terminal with its reason', async () => {
   vi.useFakeTimers()
   try {
@@ -71,16 +83,19 @@ it('one missed delivery deadline is transient: the same item is retried, then no
   }
 })
 
-it('an expired item is not redelivered and the FIFO continues in order', async () => {
+it('an expired item is not redelivered, its sender is told, and the FIFO continues in order', async () => {
   vi.useFakeTimers()
   try {
     const page = fixture()
+    const told: unknown[] = []
+    page.window.__kaminDeliveryExpired = (msg: unknown) => told.push(msg)
     page.api.postMessage('outcome unknown')
     page.api.postMessage('next')
     page.requests[0]?.respond('expired')
     await vi.advanceTimersByTimeAsync(0)
     expect(page.requests.map(bodyOf).map((m) => m.msg)).toEqual(['outcome unknown', 'next'])
     expect(bodyOf(page.requests[1])).toMatchObject({ transportSequence: 2 })
+    expect(told).toEqual(['outcome unknown'])
   } finally {
     vi.useRealTimers()
   }

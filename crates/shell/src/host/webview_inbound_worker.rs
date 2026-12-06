@@ -9,19 +9,20 @@ fn progress(address: &Address, job: &mut Job) -> Option<&'static str> {
     {
         return Some("cancelled");
     }
-    // Expired, not rejected: the outcome is unknown, so the item is never
-    // redispatched, but the document's later items may still be admitted.
-    if !job.notice && job.started.elapsed() >= Duration::from_secs(25) {
-        return Some("expired");
-    }
-    // A connection replacement cancels its unanswered request too. A retained notice
-    // may then use the new link; an ordinary RPC never redispatches an uncertain action.
+    // Only an item DISPATCHED to a live host can expire: its outcome is then
+    // unknown, so it is never redispatched and its sender is told. An item that
+    // never reached a host stays queued until one is there. `started` is the
+    // dispatch time.
+    // A connection replacement drops the request held by the dead host: that
+    // host is gone, so the item is dispatched again on the new link
+    // (at-least-once; the webview's sequence and the server's submission id
+    // deduplicate a retry).
     let link = crate::host_link::current_link();
     if job.request.is_some() && link.as_ref().map(|(generation, _)| *generation) != job.link {
         job.request = None;
-        if !job.notice {
-            return Some("expired");
-        }
+    }
+    if !job.notice && job.request.is_some() && job.started.elapsed() >= Duration::from_secs(25) {
+        return Some("expired");
     }
     if let Some(request) = &job.request {
         if let Some(result) = request.poll() {
@@ -41,6 +42,7 @@ fn progress(address: &Address, job: &mut Job) -> Option<&'static str> {
             return None;
         }
         job.link = Some(generation);
+        job.started = std::time::Instant::now();
         let msg = job.value.get("msg").cloned().unwrap_or(Value::Null);
         crate::ui::chat_webview::inbound_activity(&address.0, &job.id, &msg);
         job.request = Some(client.request_pending(

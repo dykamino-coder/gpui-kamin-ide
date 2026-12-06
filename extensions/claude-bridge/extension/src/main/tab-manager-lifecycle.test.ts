@@ -120,3 +120,22 @@ describe('restored tabs are dormant until the user acts', () => {
     expect(tabs.listTabs()[0].dormant).toBeUndefined()
   })
 })
+
+describe('resume follows the createTab contract', () => {
+  it('names the tab by the caller id and never opens a second tab for one conversation', () => {
+    const { tabs } = manager()
+    const first = tabs.resumeSession({ ...config, conversationId: 'conv-x' }, { id: 'caller-resume-1' })
+    expect(first).toBe('caller-resume-1')
+    // A retry (new caller id) or a late duplicate returns the tab that holds it.
+    expect(tabs.resumeSession({ ...config, conversationId: 'conv-x' }, { id: 'caller-resume-2' })).toBe(
+      'caller-resume-1',
+    )
+    expect(tabs.size).toBe(1)
+  })
+
+  it('rejects a caller id that already names a different chat', () => {
+    const { tabs } = manager()
+    tabs.createTab(config, { id: 'caller-minted-9' })
+    expect(() => tabs.createTab({ ...config, cwd: '/elsewhere' }, { id: 'caller-minted-9' })).toThrow(/another chat/)
+  })
+})

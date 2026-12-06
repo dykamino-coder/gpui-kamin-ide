@@ -25,11 +25,33 @@ export async function createTabExplicit(
   config: ConnectionConfig,
   mint: () => string = mintTabId,
 ): Promise<string> {
+  return openWithCallerId(inv, snd, 'tab:create', config, mint, false)
+}
+
+/** session:resume under the same contract. The host may answer with the tab
+ *  that already holds the conversation: that is success, and nothing is undone. */
+export async function resumeTabExplicit(
+  inv: Invoke,
+  snd: Send,
+  config: ConnectionConfig & { conversationId: string },
+  mint: () => string = mintTabId,
+): Promise<string> {
+  return openWithCallerId(inv, snd, 'session:resume', config, mint, true)
+}
+
+async function openWithCallerId(
+  inv: Invoke,
+  snd: Send,
+  channel: string,
+  config: ConnectionConfig,
+  mint: () => string,
+  acceptHolder: boolean,
+): Promise<string> {
   const tabId = config.tabId || mint()
   try {
-    const created = await inv('tab:create', { ...config, tabId })
-    if (created !== tabId) throw new Error(`tab:create answered ${String(created)} for ${tabId}`)
-    return tabId
+    const opened = await inv(channel, { ...config, tabId })
+    if (opened === tabId || (acceptHolder && typeof opened === 'string' && opened)) return opened as string
+    throw new Error(`${channel} answered ${String(opened)} for ${tabId}`)
   } catch (error) {
     snd('tab:close', tabId)
     throw error

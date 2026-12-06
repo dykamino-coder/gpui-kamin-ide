@@ -35,6 +35,9 @@ import { engineInfo } from '../../signals/agent'
 import { captureDraftOwner, draftOperations, ownsDraft } from '../../lib/draft-owner'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
+/** Dormant tabs this view already asked to attach. */
+const wokenDormant = new Set<string>()
+
 export function InputBar(): JSX.Element {
   const bridge = useBridge()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -239,7 +242,12 @@ export function InputBar(): JSX.Element {
     // for a chat that is awake.
     // A restored (dormant) chat attaches to its conversation on the same act.
     if (tabId && value.trim() && tab?.dormant) {
-      bridge.warmSession(tabId)
+      // One wake per tab: the dormant flag clears only when the host's list
+      // update arrives, and every keystroke before that must not re-ask.
+      if (!wokenDormant.has(tabId)) {
+        wokenDormant.add(tabId)
+        bridge.warmSession(tabId)
+      }
     } else if (tabId && value.trim() && tabHibernation.peek().get(tabId) === 'asleep') {
       setTabHibernation(tabId, 'waking')
       bridge.warmSession(tabId)

@@ -114,8 +114,14 @@ export class TabManager {
    */
   createTab(config: ConnectionConfig, opts: TabCreationOptions = {}): string {
     const tabId = opts.restored?.id ?? opts.id ?? randomUUID()
-    // Idempotent by id: a retried create must not open a second tab.
-    if (this.tabs.has(tabId)) return tabId
+    // Idempotent by id: a retried create must not open a second tab. An id that
+    // names a different live tab is the caller's error, never a silent no-op.
+    const existing = this.tabs.get(tabId)
+    if (existing) {
+      if ((existing.config.cwd ?? '') !== (config.cwd ?? ''))
+        throw new Error(`tab ${tabId} already belongs to another chat`)
+      return tabId
+    }
     const folderName = config.cwd ? path.basename(config.cwd) : 'default'
     tabLog(
       `createTab: tabId=${tabId.slice(0, 8)} folder=${folderName} cwd=${config.cwd || 'none'} total=${this.tabs.size + 1} stack=${new Error().stack
@@ -481,6 +487,9 @@ export class TabManager {
   ): string {
     const tabId = opts.restored?.id ?? opts.id ?? randomUUID()
     if (this.tabs.has(tabId)) return tabId
+    // One tab per conversation: a retried or late resume returns the tab that
+    // already holds it instead of attaching a second client to the same chat.
+    for (const open of this.tabs.values()) if (open.conversationId === config.conversationId) return open.id
     const folderName = config.cwd ? path.basename(config.cwd) : 'default'
     tabLog(
       `resumeSession: tabId=${tabId.slice(0, 8)} convId=${config.conversationId.slice(0, 8)} folder=${folderName} label=${config.sessionLabel || 'none'} bg=${opts.background ? 1 : 0} total=${this.tabs.size + 1}`,

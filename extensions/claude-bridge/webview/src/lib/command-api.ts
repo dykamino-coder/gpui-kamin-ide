@@ -131,6 +131,9 @@ export function installCommandApi(bridge: KaminBridgeApi): void {
      *  strip; stopping at the turn boundary reads the gap. */
     sendAndWait: async (text: string, tabId: string, opts?: IdleOptions) => {
       const id = targetTab(tabId)
+      // Idleness is observed on the shown chat; waiting on another tab than
+      // the one sent to would report the wrong conversation.
+      if (id !== activeTabId.value) throw new Error(`sendAndWait observes the shown chat; switchTab(${id}) first`)
       sendMessageToTab(bridge, id, text)
       // Let the send register before demanding stillness, or the pre-send calm
       // satisfies the quiescence window immediately.

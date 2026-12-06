@@ -40,7 +40,7 @@ import {
 } from '../../signals/open-timeline'
 import { LoadingCue } from '../common/LoadingCue'
 import { useJsonlReplay } from './useJsonlReplay'
-import { clearTabLoad, failTabLoad, STALLED_REASON, tabLoadFailures } from '../../signals/tab-load'
+import { clearTabLoad, failTabLoad, STALLED_REASON, tabLoadFailures, UNKNOWN_TAB_REASON } from '../../signals/tab-load'
 import styles from './JsonlViewer.module.css'
 
 // Cap how many (visible) entries actually mount as DOM. A large session has
@@ -432,8 +432,15 @@ export function JsonlViewer(): JSX.Element {
   // so the tail it paints IS the real end of the chat.
   const mcpUp = mcpLoading.value
   const loadFailure = currentTabId ? tabLoadFailures.value.get(currentTabId) : undefined
+  const unknownTab = loadFailure === UNKNOWN_TAB_REASON
   const retryLoad = (): void => {
     if (!currentTabId) return
+    // A tab the host does not hold cannot load on retry: close it, which the
+    // host confirms with tab:closed and every view drops the row.
+    if (unknownTab) {
+      bridge.closeTab(currentTabId)
+      return
+    }
     clearTabLoad(currentTabId)
     setReplayingTab(currentTabId)
     bridge.requestJsonlReplay(currentTabId)
@@ -540,7 +547,7 @@ export function JsonlViewer(): JSX.Element {
               {loadFailure}
             </span>
             <button type="button" class="btn btn-secondary" onClick={retryLoad}>
-              Retry
+              {unknownTab ? 'Close' : 'Retry'}
             </button>
           </div>
         ) : currentEntries.length === 0 && pendingRows.length === 0 ? (

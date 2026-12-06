@@ -310,11 +310,17 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
       const saved = ctx.configStore
         .getSavedSessions()
         .find((session) => session.conversationId === config.conversationId)
+      // Same contract as tab:create: the caller names the tab it will target.
+      const { tabId: requested, ...resumeConfig } = config
+      const id = requestedTabId(requested)
       return (
-        tm()?.resumeSession({
-          ...config,
-          sessionLabel: config.sessionLabel ?? saved?.label,
-        }) ?? null
+        tm()?.resumeSession(
+          {
+            ...resumeConfig,
+            sessionLabel: config.sessionLabel ?? saved?.label,
+          },
+          id ? { id } : {},
+        ) ?? null
       )
     },
   )

@@ -39,3 +39,32 @@ describe('createTab returns the new id or fails, never completes behind the call
     expect(snd).toHaveBeenCalledExactlyOnceWith('tab:close', 'minted-3')
   })
 })
+
+describe('resumeSession follows the same contract', () => {
+  it('accepts the tab already holding the conversation without undoing anything', async () => {
+    const snd = vi.fn()
+    const inv = vi.fn(async () => 'holder-tab')
+    const { resumeTabExplicit } = await import('./tab-create')
+    await expect(resumeTabExplicit(inv, snd, { ...config, conversationId: 'c' }, () => 'minted-r')).resolves.toBe(
+      'holder-tab',
+    )
+    expect(inv).toHaveBeenCalledWith('session:resume', { ...config, conversationId: 'c', tabId: 'minted-r' })
+    expect(snd).not.toHaveBeenCalled()
+  })
+
+  it('undoes a resume whose outcome is unknown', async () => {
+    const snd = vi.fn()
+    const { resumeTabExplicit } = await import('./tab-create')
+    await expect(
+      resumeTabExplicit(
+        async () => {
+          throw new Error('deadline')
+        },
+        snd,
+        { ...config, conversationId: 'c' },
+        () => 'minted-s',
+      ),
+    ).rejects.toThrow()
+    expect(snd).toHaveBeenCalledExactlyOnceWith('tab:close', 'minted-s')
+  })
+})
