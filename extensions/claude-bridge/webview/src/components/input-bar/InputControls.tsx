@@ -1,6 +1,5 @@
 import type { JSX } from 'preact'
 import { PermissionsDropdown } from '../dropdown/PermissionsDropdown'
-import { WorkspaceApprovalsDropdown } from '../dropdown/WorkspaceApprovalsDropdown'
 import { ModelDropdown } from '../dropdown/ModelDropdown'
 import styles from './InputControls.module.css'
 
@@ -17,7 +16,6 @@ export function InputControls({ steer }: { steer?: SteerAction }): JSX.Element {
   return (
     <div class={`input-controls ${styles.controls}`} id="input-controls">
       <PermissionsDropdown />
-      <WorkspaceApprovalsDropdown />
       <span class={`input-controls-spacer ${styles.middle}`}>
         {steer && (
           <button

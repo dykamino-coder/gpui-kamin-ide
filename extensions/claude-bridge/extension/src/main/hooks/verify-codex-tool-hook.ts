@@ -36,12 +36,16 @@ export async function verifyCodexToolHook(req: HookExecuteRequest, declaration: 
   }
   const groups = hooks?.[req.event] as Array<{ matcher?: string; hooks?: unknown[] }> | undefined
   const h = declaration.handler
+  const maxTimeoutMs = (h?.timeout ?? 600) * 1000
   if (
     !h ||
     h.type !== 'command' ||
     req.command !== h.command ||
     req.shell !== h.shell ||
-    req.timeoutMs !== (h.timeout ?? 600) * 1000 ||
+    typeof req.timeoutMs !== 'number' ||
+    !Number.isFinite(req.timeoutMs) ||
+    req.timeoutMs <= 0 ||
+    req.timeoutMs > maxTimeoutMs ||
     !isDeepStrictEqual(req.args, h.args) ||
     !groups?.some(
       (group) => group.matcher === declaration.matcher && group.hooks?.some((handler) => isDeepStrictEqual(handler, h)),

@@ -2,9 +2,8 @@
 import type { PtySession } from '../pty/types'
 import { nativeConversationIdentity } from '../pty/session-conversation-identity'
 import { listSession, removeSessionHooks } from './registry'
-import { dispatchHook } from './dispatcher'
+import { cancelSessionLocalExecs, dispatchHook } from './dispatcher'
 import { flushHookNotices, queueSessionEndItem } from './hook-notices'
-import { cancelSessionLocalExecs } from './dispatcher'
 import type { HookExecutionResult, RegisteredHook } from './types'
 import { matcherAccepts } from './tool-names'
 
@@ -50,6 +49,11 @@ function ownHooks(session: PtySession): RegisteredHook[] {
   return owned.get(session) ?? listSession(session.id).filter((hook) => registeredBy(session, hook))
 }
 
+/** Snapshot the hooks owned by this session instance before teardown clears them. */
+export function snapshotSessionHooks(session: PtySession): RegisteredHook[] {
+  return [...ownHooks(session)]
+}
+
 /** Taken when an engine switch begins, before the joining engine registers. */
 export function rememberSessionHooks(session: PtySession): void {
   owned.set(session, ownHooks(session))
@@ -82,6 +86,16 @@ export function sessionClosing(session: PtySession, reason?: string): Closing {
   return closing
 }
 
+/** Hibernation and in-conversation restarts stop the process, not the session.
+ *  Decided by the stop reason (never by the generic `isRestarting` flag, which
+ *  engine switches also set to suppress pty-exit noise while still running
+ *  SessionEnd for the leaving engine). */
+const CONTINUITY_REASONS = new Set(['hibernate', 'restart', 'model_restart', 'effort_restart'])
+export function isProcessContinuityStop(session: PtySession, reason?: string): boolean {
+  const effectiveReason = reason ?? closings.get(session)?.reason
+  return Boolean(session.hibernating || (effectiveReason && CONTINUITY_REASONS.has(effectiveReason)))
+}
+
 /** These commands end a native conversation, but leave this CLI instance alive. */
 function conversationOnly(session: PtySession, reason: unknown): boolean {
   return !session.teardown && !session.isRestarting && (reason === 'clear' || reason === 'resume')
@@ -89,7 +103,7 @@ function conversationOnly(session: PtySession, reason: unknown): boolean {
 
 /** Bridge's status observer for SessionEnd was called by the CLI. */
 export function observeSessionEndFired(session: PtySession, reason?: unknown): void {
-  if (conversationOnly(session, reason)) return
+  if (isProcessContinuityStop(session) || conversationOnly(session, reason)) return
   sessionClosing(session).fired = true
 }
 
@@ -125,6 +139,20 @@ function recordResult(session: PtySession, hookId: string, result: HookExecution
   )
 }
 
+const noopResult = (): HookExecutionResult => ({
+  stdout: '',
+  stderr: '',
+  exitCode: 0,
+  outcome: 'success',
+  durationMs: 0,
+})
+const failResult = (
+  stderr: string,
+  outcome: HookExecutionResult['outcome'] = 'error',
+  durationMs = 0,
+  receipt?: HookExecutionResult['receipt'],
+): HookExecutionResult => ({ stdout: '', stderr, exitCode: -1, outcome, durationMs, ...(receipt ? { receipt } : {}) })
+
 /** A native callback during closing shares the same receipt and is never rerun. */
 export function nativeSessionEnd(
   session: PtySession,
@@ -132,6 +160,7 @@ export function nativeSessionEnd(
   run: () => Promise<HookExecutionResult>,
   reason?: unknown,
 ): Promise<HookExecutionResult> {
+  if (isProcessContinuityStop(session)) return Promise.resolve(noopResult())
   // Their receipts cannot acknowledge the later destruction of the instance.
   if (conversationOnly(session, reason)) return run()
   const closing = sessionClosing(session)
@@ -140,13 +169,7 @@ export function nativeSessionEnd(
   if (previous && (session.teardown || session.isRestarting)) return previous
   const delivery = Promise.resolve()
     .then(run)
-    .catch((error): HookExecutionResult => ({
-      stdout: '',
-      stderr: String(error),
-      exitCode: -1,
-      outcome: 'error',
-      durationMs: 0,
-    }))
+    .catch((e) => failResult(String(e)))
     .then((result) => {
       recordResult(session, hookId, result)
       return result
@@ -159,6 +182,7 @@ export function nativeSessionEnd(
 export function startBridgeSessionEnd(session: PtySession, reason: string): Promise<void> | undefined {
   const closing = sessionClosing(session, reason)
   reason = closing.reason ?? reason
+  if (isProcessContinuityStop(session, reason)) return undefined
   if (closing.bridge) return closing.bridge
   const user = closing.hooks.filter(
     (h) => !internal(h) && h.event === 'SessionEnd' && matcherAccepts(h.matcher, reason),
@@ -167,18 +191,7 @@ export function startBridgeSessionEnd(session: PtySession, reason: string): Prom
   closing.matched ||= user.length > 0
   for (const hook of user) {
     if (!hook.bridgeHook && !closing.native.has(hook.id))
-      recordResult(
-        session,
-        hook.id,
-        {
-          stdout: '',
-          stderr: 'Native CLI exited without a SessionEnd receipt',
-          exitCode: -1,
-          outcome: 'cancelled',
-          durationMs: 0,
-        },
-        false,
-      )
+      recordResult(session, hook.id, failResult('Native CLI exited without a SessionEnd receipt', 'cancelled'), false)
   }
   if (!hooks.length && !closing.native.size) return undefined
   const delivery = Promise.all([
@@ -201,27 +214,19 @@ export function startBridgeSessionEnd(session: PtySession, reason: string): Prom
         )
         recordResult(session, hook.id, result)
       } catch (error) {
-        recordResult(session, hook.id, {
-          stdout: '',
-          stderr: String(error),
-          exitCode: -1,
-          outcome: 'error',
-          durationMs: 0,
-        })
+        recordResult(session, hook.id, failResult(String(error)))
       }
     }),
   ]).then(() => {})
   closing.bridge = new Promise<void>((resolve) => {
     const timer = setTimeout(() => {
-      for (const hook of user)
-        recordResult(session, hook.id, {
-          stdout: '',
-          stderr: 'SessionEnd delivery budget expired without a receipt',
-          exitCode: -1,
-          outcome: 'timeout',
-          durationMs: SESSION_END_TIMEOUT_MS,
-          receipt: 'unacknowledged',
-        })
+      const expired = failResult(
+        'SessionEnd delivery budget expired without a receipt',
+        'timeout',
+        SESSION_END_TIMEOUT_MS,
+        'unacknowledged',
+      )
+      for (const hook of user) recordResult(session, hook.id, expired)
       cancelSessionLocalExecs(session.id)
       resolve()
     }, SESSION_END_TIMEOUT_MS)

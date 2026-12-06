@@ -75,6 +75,7 @@ import type { ClientToServerMsg, PtySession } from './types'
 import {
   createSession,
   destroySession,
+  detachGraceMs,
   detachSession,
   reattachSession,
   findSessionByConversation,
@@ -107,6 +108,7 @@ import { sendSessionError, sendConfigurationError, sendActionError } from './ses
 import { isDisposableUnattached } from './session-disposable'
 import { RestartFailedError } from './session-restart-error'
 import { sessionClosing } from '../hooks/session-end'
+import { captureSleepingSessionEnd, type SleepingSessionEnd } from '../hooks/sleeping-session-end'
 import { EngineConfigurationError, type SettingsOutcome } from './engine-driver'
 import { deferSettings } from './deferred-settings'
 import { EngineDisabledError } from '../engine/engine-enablement'
@@ -256,14 +258,17 @@ export function sleepAction(type: string): 'wake' | 'warm' | 'pass' | 'ignore' |
     case 'session:resize':
     case 'session:interrupt':
     case 'session:submission-action':
+    case 'session:conversation-id-ack':
+    case 'mcp:executor-ready':
+    case 'mcp:receipt':
     case 'mcp:response':
     case 'mcp:denied':
-    case 'hook:response':
     case 'elicitation:response':
     case 'jsonl:subagent-select':
     case 'mcp:register-external-tools':
     case 'mcp:register-external-content':
       return 'ignore'
+    case 'hook:response':
     case 'agent:set-default-engine':
     case 'codex:models':
     case 'engine:models':
@@ -426,7 +431,13 @@ export function attachSessionWebSocket(_server: HttpServer): void {
     // While asleep the chat has no CLI: `asleep` keeps the stopped session's
     // object (launch config, model, effort, registrations) and `done` settles
     // once its teardown finished. The next message that needs the CLI wakes it.
-    let asleep: { session: SleepingChat; done: Promise<void>; cols: number; rows: number } | null = null
+    let asleep: {
+      session: SleepingChat
+      done: Promise<void>
+      cols: number
+      rows: number
+      pendingEnd: SleepingSessionEnd
+    } | null = null
     const hibernate = () => {
       const id = authenticatedSessionId
       const session = id ? getSession(id) : undefined
@@ -439,7 +450,8 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       })
       sessionWsMap.delete(id)
       const { cols, rows } = session.pty
-      asleep = { session: sleepingChat(session), done: hibernateSession(id), cols, rows }
+      const pendingEnd = captureSleepingSessionEnd(session, () => ws)
+      asleep = { session: sleepingChat(session), done: hibernateSession(id), cols, rows, pendingEnd }
       sendHibernationState(id, 'asleep')
       return true
     }
@@ -545,6 +557,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             releaseLateSession(fresh, operation)
             return false
           }
+          sleeping.pendingEnd.cancel()
           asleep = null
           authenticatedSessionId = fresh.id
           sessionWsMap.set(fresh.id, ws)
@@ -740,16 +753,24 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             return
           case 'pass':
             break
-          case 'release':
-            // A new chat or an explicit end on this socket: the sleeping one is
-            // simply left stopped (its transcript stays resumable).
+          case 'release': {
+            // A new chat or an explicit end on this socket: the sleeping chat
+            // now actually ends, so its deferred SessionEnd hooks run once.
             await sleeping.done
             if (asleep === sleeping) {
               asleep = null
               authenticatedSessionId = null
             }
+            const releaseReason =
+              msg.type === 'session:end'
+                ? 'explicit_end'
+                : msg.type === 'session:create'
+                  ? 'replace_start'
+                  : 'replace_resume'
+            await sleeping.pendingEnd.run(releaseReason)
             if (socketGone || ws.readyState !== WS.OPEN) return
             break
+          }
           case 'wake':
             if (!(await (engineSwitch ?? wake(URGENT_WAKE.has(msg.type))))) return
             if (socketGone || ws.readyState !== WS.OPEN) return
@@ -1997,6 +2018,16 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       socketGone = true
       cancelStartup('disconnected')
       dropTokenIndex()
+      if (asleep) {
+        const sleeping = asleep
+        asleep = null
+        authenticatedSessionId = null
+        const identity = sleeping.session.cliConversationId ?? sleeping.session.launchConfig?.pristineClaudeId
+        sleeping.pendingEnd.scheduleOnDisconnect(detachGraceMs(), sleeping.done, () =>
+          Boolean(identity && findSessionByConversation(sleeping.session.tokenId, identity)),
+        )
+        return
+      }
       if (!authenticatedSessionId) return
 
       // Stale-ws guard: if another WS already took over this session

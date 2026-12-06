@@ -2,22 +2,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-}
-
-:global(.header-btn-group .header-btn).withCount {
-  width: auto;
-  min-width: 26px;
-  padding: 0 6px;
 }
 
 :global(.header-btn-group .header-btn).active {
+  background: color-mix(in srgb, var(--accent-primary) 12%, transparent);
   color: var(--accent-primary);
 }
 
-.count {
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
+:global(.header-btn-group .header-btn).active:hover {
+  background: color-mix(in srgb, var(--accent-primary) 20%, transparent);
 }
