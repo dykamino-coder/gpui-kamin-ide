@@ -188,15 +188,57 @@ fn generic_families_follow_the_platform_table_and_ui_generics_match_nothing() {
     assert_eq!(used("Absent, serif").as_deref(), Some("Times New Roman"));
     assert_eq!(used("cursive").as_deref(), Some("Comic Sans MS"));
     assert_eq!(used("fantasy").as_deref(), Some("Impact"));
-    // A `ui-*` generic without a platform face passes the walk to the next family.
+    assert_eq!(used("math").as_deref(), Some("Cambria Math"));
+    assert_eq!(used("emoji").as_deref(), Some("Segoe UI Emoji"));
+    // Unmapped generics (`ui-*`, `fangsong`) pass the walk to the next family.
     assert_eq!(
         used("ui-sans-serif, system-ui, sans-serif").as_deref(),
         Some("Segoe UI")
     );
     assert_eq!(used("ui-serif, serif").as_deref(), Some("Times New Roman"));
+    assert_eq!(used("ui-rounded, sans-serif").as_deref(), Some("Arial"));
+    assert_eq!(used("fangsong, serif").as_deref(), Some("Times New Roman"));
     assert_eq!(used("ui-monospace, Ahem").as_deref(), Some("Ahem"));
+    // `ui-monospace` before `sans-serif` must not keep `monospace == Some(true)`.
+    let ui_mono_sans = family(&doc, "ui-monospace, sans-serif");
+    assert_eq!(ui_mono_sans.inh.font.font_family.as_deref(), Some("Arial"));
+    assert_eq!(ui_mono_sans.inh.font.monospace, Some(false));
+    assert_eq!(
+        ui_mono_sans.inh.font.font_families.as_deref(),
+        Some(["Arial".into()].as_slice())
+    );
+    // Unmapped generic before `monospace` still resolves to monospace.
+    let ui_to_mono = family(&doc, "ui-sans-serif, monospace");
+    assert_eq!(ui_to_mono.inh.font.font_family, None);
+    assert_eq!(ui_to_mono.inh.font.monospace, Some(true));
     // With nothing after it, the document font remains.
     let ui_mono = family(&doc, "ui-monospace");
     assert_eq!(ui_mono.inh.font.font_family.as_deref(), Some(""));
     assert_eq!(ui_mono.inh.font.monospace, Some(false));
+    // Even before `FontContext::install` (`!fonts_known`), `ui-*` must not leak literally.
+    let detached = DocState::new(Default::default());
+    let before_install = family(&detached, "ui-sans-serif, sans-serif");
+    assert_eq!(
+        before_install.inh.font.font_family.as_deref(),
+        Some("Arial")
+    );
+    assert_eq!(before_install.inh.font.monospace, Some(false));
+}
+
+#[test]
+fn vmetrics_empty_family_uses_document_default_family() {
+    let doc = document();
+    crate::text::metrics::set_doc_family("Times New Roman", doc.values());
+    let seen = Rc::new(std::cell::RefCell::new(String::new()));
+    let seen_probe = seen.clone();
+    crate::text::metrics::install_vprobe(
+        move |name, _| {
+            *seen_probe.borrow_mut() = name.to_string();
+            (80.0, 20.0, 70.0)
+        },
+        &doc.text,
+        doc.values(),
+    );
+    let _ = crate::text::metrics::vmetrics_px("", 16.0, &doc.text, doc.values());
+    assert_eq!(seen.borrow().as_str(), "Times New Roman");
 }

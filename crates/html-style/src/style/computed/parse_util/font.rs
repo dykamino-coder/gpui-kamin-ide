@@ -63,12 +63,8 @@ pub fn font_lengths_to_px(v: &str, em: f32, rem: f32, ex: f32, ch: f32) -> Strin
 /// (`FontRegistrySnapshot::mono_family`). Here it only does not count as a font name.
 pub use {
     kamin_font_facts::font_facts::GENERIC_SANS, kamin_font_facts::font_facts::generic_family,
+    kamin_font_facts::font_facts::is_generic_family as is_generic,
 };
-
-/// Родовое имя семейства — разряд шрифта, а не шрифт.
-pub fn is_generic(lower: &str) -> bool {
-    generic_family(lower).is_some() || lower == "monospace"
-}
 
 /// Список `font-feature-settings` (css-fonts-4 §7.1): `normal` — пустой,
 /// иначе `<opentype-tag> [ <integer [0,∞]> | on | off ]?` через запятую.

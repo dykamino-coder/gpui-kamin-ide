@@ -212,7 +212,7 @@ pub(crate) fn has_text(nodes: &[Node]) -> bool {
 pub fn normal_fraction(style: &Computed, opts: &RenderOpts) -> f32 {
     // Без своего семейства текст набирается шрифтом ДОКУМЕНТА
     // (`opts.text.font_family`, у стенда — Times New Roman), а щуп метрик
-    // пустое имя меряет как `GENERIC_SANS` (Segoe UI, `metrics.rs`
+    // пустое имя меряет как `GENERIC_SANS` (Arial, `metrics.rs`
     // `use_text_system`): `normal` выходил 1.33 вместо 1.15 у того шрифта,
     // которым строка нарисована, и струт строки из одних атомов был выше
     // атома (`inlines-017-ref`: ячейка 21.3px при картинке 20px).

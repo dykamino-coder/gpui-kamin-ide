@@ -37,18 +37,22 @@ pub(super) fn apply(style: &mut Computed, v: &str, vcx: crate::values::ValueCx<'
     // семейство «fantasy», затем родовое `serif`
     // (`quoted-generic-ignored`).
     let quoted = |f: &str| f.starts_with('"') || f.starts_with('\'');
-    let first_generic = v
+    enum ResolvedGeneric {
+        Monospace,
+        Family(&'static str),
+    }
+    let resolved_generic = v
         .split(',')
         .map(str::trim)
         .filter(|f| !quoted(f))
         .map(str::to_ascii_lowercase)
-        .find(|f| is_generic(f));
-    let generic = v
-        .split(',')
-        .map(str::trim)
-        .filter(|f| !quoted(f))
-        .map(str::to_ascii_lowercase)
-        .find_map(|f| generic_family(&f));
+        .find_map(|f| {
+            if f == "monospace" {
+                Some(ResolvedGeneric::Monospace)
+            } else {
+                generic_family(&f).map(ResolvedGeneric::Family)
+            }
+        });
     // Первое НЕ родовое имя списка уходит в шрифт как есть:
     // подстановкой недостающего занимается сама система шрифтов.
     // Имя нормализуется до сравнения: неквотированное имя из
@@ -97,6 +101,9 @@ pub(super) fn apply(style: &mut Computed, v: &str, vcx: crate::values::ValueCx<'
         .map(family_name)
         .collect();
     if let Some(found) = registry.first_available_named(named.iter().map(String::as_str)) {
+        let found_lower = found.to_ascii_lowercase();
+        style.inh.font.monospace =
+            Some(found_lower.contains("mono") || found_lower.contains("courier"));
         style.inh.font.font_family = Some(found.to_string());
         return;
     }
@@ -112,17 +119,23 @@ pub(super) fn apply(style: &mut Computed, v: &str, vcx: crate::values::ValueCx<'
     // Пока список установленных не снят (`fonts_known`), о
     // доступности судить нечем — ниже прежняя ветка.
     if registry.fonts_known() && lower.trim() != "inherit" {
-        style.inh.font.font_family = match first_generic.as_deref() {
-            Some("monospace") => None,
-            Some(_) => generic.map(str::to_string),
+        match resolved_generic {
+            Some(ResolvedGeneric::Monospace) => {
+                style.inh.font.monospace = Some(true);
+                style.inh.font.font_family = None;
+            }
+            Some(ResolvedGeneric::Family(family)) => {
+                style.inh.font.monospace = Some(false);
+                style.inh.font.font_family = Some(family.to_string());
+            }
             None => {
                 style.inh.font.monospace = Some(false);
-                Some(String::new())
+                style.inh.font.font_family = Some(String::new());
             }
-        };
+        }
         return;
     }
-    style.inh.font.font_family = v
+    let first_named = v
         .split(',')
         .map(|f| f.trim().trim_matches(is_quote))
         .find(|f| {
@@ -137,25 +150,45 @@ pub(super) fn apply(style: &mut Computed, v: &str, vcx: crate::values::ValueCx<'
         .map(|f| {
             let un = crate::style::css::unescape(f);
             un.split_whitespace().collect::<Vec<_>>().join(" ")
-        })
-        .or_else(|| generic.map(str::to_string));
+        });
+    if let Some(named) = first_named {
+        style.inh.font.font_family = Some(named);
+        return;
+    }
+    match resolved_generic {
+        Some(ResolvedGeneric::Monospace) => {
+            style.inh.font.monospace = Some(true);
+            style.inh.font.font_family = None;
+        }
+        Some(ResolvedGeneric::Family(family)) => {
+            style.inh.font.monospace = Some(false);
+            style.inh.font.font_family = Some(family.to_string());
+        }
+        None => {
+            style.inh.font.monospace = Some(false);
+            style.inh.font.font_family = Some(String::new());
+        }
+    }
 }
 
 fn families(value: &str, vcx: crate::values::ValueCx<'_>) -> Vec<String> {
     value
         .split(',')
         .map(str::trim)
-        .map(|name| {
+        .filter_map(|name| {
             if !name.starts_with(['\'', '"']) {
                 let lower = name.to_ascii_lowercase();
                 if lower == "monospace" {
-                    return vcx.doc.font_snapshot().mono_family(None).to_string();
+                    return Some(vcx.doc.font_snapshot().mono_family(None).to_string());
                 }
                 if let Some(family) = generic_family(&lower) {
-                    return family.to_string();
+                    return Some(family.to_string());
+                }
+                if is_generic(&lower) {
+                    return None;
                 }
             }
-            family_name(name)
+            Some(family_name(name))
         })
         .collect()
 }
