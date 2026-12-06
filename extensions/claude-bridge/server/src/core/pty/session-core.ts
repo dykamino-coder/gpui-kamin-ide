@@ -909,7 +909,9 @@ async function restartResumed(
   session.isRestarting = true
   // The respawned CLI's system prompt names the current effort.
   forgetEffortChange(session)
-  forgetLiveModelSwitch(session)
+  // Keep queued /model notices across effort-only restarts (the model did not
+  // change again, so recordRestartModelSwitch will not recreate them).
+  if (modelChanged && settings.reason !== 'effort') forgetLiveModelSwitch(session)
   session.outputDebounce?.dispose()
 
   // Stop JSONL watcher before killing PTY
@@ -1357,20 +1359,16 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
       }
       plan.existing = true
     }
-    const wasWorking = Boolean(engineDriver(fromEngine).switchTurn?.working(old))
     await step.settle(true)
     old.segmentPump?.flush()
     old.isRestarting = true
-    // Only block on the leaving CLI's exit when an active turn was interrupted
-    // (it can still flush partial native output while exiting). An already-idle
-    // engine has nothing left to write; retiring it asynchronously below avoids
-    // stalling the switch on KILL_ESCALATE_MS (3 s SIGHUP → SIGKILL).
-    if (wasWorking) {
-      const retireStart = performance.now()
-      await retireSwitchedSession(old)
-      retireMs = Math.round(performance.now() - retireStart)
-      sourceStopped = true
-    }
+    // Always wait for the leaving CLI to exit and complete its final segment
+    // pump flush BEFORE deliverSwitchTail / attachTranscript so late native
+    // writes can never land in the new engine's segment.
+    const retireStart = performance.now()
+    await retireSwitchedSession(old)
+    retireMs = Math.round(performance.now() - retireStart)
+    sourceStopped = true
     if (plan) {
       const tailStart = performance.now()
       await refreshTarget()

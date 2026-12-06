@@ -142,17 +142,17 @@ describe('synthetic switch records and authorship across all engines', () => {
     }).map(claudeTextOf)
     expect(claudeTexts).toEqual([
       'Question 1',
-      '[Claude (claude-opus-4-6)]\nClaude answer 1',
+      'Claude answer 1',
       expect.stringContaining(
         'Model switched from Claude (claude-opus-4-6) to Antigravity (gemini-4-neon-high) at 2026-12-05T10:03:00.000Z',
       ),
       'Question 2',
-      '[Antigravity (gemini-4-neon-high)]\nGemini answer 2',
+      'Gemini answer 2',
       expect.stringContaining(
         'Model switched from Antigravity (gemini-4-neon-high) to ChatGPT (gpt-5.4) at 2026-12-05T10:06:00.000Z',
       ),
       'Question 3',
-      '[ChatGPT (gpt-5.4)]\nCodex answer 3',
+      'Codex answer 3',
       expect.stringContaining(
         'Model switched from ChatGPT (gpt-5.4) to Claude (claude-sonnet-4-6) at 2026-12-05T10:09:00.000Z',
       ),

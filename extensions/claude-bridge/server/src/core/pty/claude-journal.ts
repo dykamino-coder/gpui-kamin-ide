@@ -80,6 +80,7 @@ interface Turn {
   uuid: string
   timestamp: string
   role: 'user' | 'assistant'
+  meta?: boolean
   content: string | ContentBlock[]
 }
 
@@ -114,6 +115,7 @@ function claudeTurns(items: readonly LogItem[], earlier: string | undefined): Tu
     uuid: recordUuid(t.key),
     timestamp: t.entry?.timestamp ?? new Date().toISOString(),
     role: t.role,
+    ...(t.meta ? { meta: true } : {}),
     content: claudeContent(t.content),
   }))
 }
@@ -136,10 +138,15 @@ function records(turns: readonly Turn[], ctx: JournalContext): JsonlEntry[] {
       ...(ctx.version ? { version: ctx.version } : {}),
       ...(ctx.gitBranch !== undefined ? { gitBranch: ctx.gitBranch } : {}),
       type: turn.role,
-      // Native Claude promptId marks imported user prompts/results/notices for
-      // the stats sweeper (isBridgeRecord) without setting `isMeta: true`, so
-      // Claude CLI renders transferred user prompts in its console normally.
-      ...(turn.role === 'user' ? { promptId: `${BRIDGE_PROMPT_ID_PREFIX}${digest(turn.uuid).slice(0, 24)}` } : {}),
+      // Real transferred user prompts omit `isMeta` so Claude CLI shows them in
+      // its console; synthetic switch/attribution/boundary notes set `isMeta: true`
+      // so the model sees them without rendering user bubbles in CLI or chat.
+      ...(turn.role === 'user'
+        ? {
+            ...(turn.meta ? { isMeta: true } : {}),
+            promptId: `${BRIDGE_PROMPT_ID_PREFIX}${digest(turn.uuid).slice(0, 24)}`,
+          }
+        : {}),
       uuid: turn.uuid,
       timestamp: turn.timestamp,
       message:

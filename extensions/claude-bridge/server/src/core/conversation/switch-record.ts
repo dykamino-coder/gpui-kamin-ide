@@ -201,7 +201,88 @@ export function readSingleEngineSwitches(nativeFile: string): SingleEngineSwitch
   return out.sort((a, b) => a.afterByte - b.afterByte)
 }
 
-/** Merge sidecar switches into a replayed entry array by parentUuid/timestamp. */
+/** Stateful merger for multi-batch replay: anchors each sidecar switch once
+ *  right after its `parentUuid` (or by timestamp within the batch window when
+ *  unanchored), never dumping switches from other batches onto every chunk. */
+export function createSingleEngineSwitchMerger(): {
+  reset: () => void
+  merge: (nativeFile: string, entries: readonly JsonlEntry[]) => JsonlEntry[]
+} {
+  let fileForState: string | null = null
+  const emitted = new Set<string>()
+  return {
+    reset() {
+      fileForState = null
+      emitted.clear()
+    },
+    merge(nativeFile: string, entries: readonly JsonlEntry[]): JsonlEntry[] {
+      if (fileForState !== nativeFile) {
+        fileForState = nativeFile
+        emitted.clear()
+      }
+      const switches = readSingleEngineSwitches(nativeFile)
+      if (switches.length === 0) return [...entries]
+      const seenInBatch = new Set(entries.map((e) => e.uuid).filter(Boolean))
+      for (const id of seenInBatch) {
+        if (switches.some((s) => s.entry.uuid === id)) emitted.add(id)
+      }
+      const pending = switches.map((s) => s.entry).filter((e) => !emitted.has(e.uuid))
+      if (pending.length === 0) return [...entries]
+      const byParent = new Map<string, SwitchMarkerEntry[]>()
+      const unanchored: SwitchMarkerEntry[] = []
+      for (const sw of pending) {
+        if (sw.parentUuid) {
+          const list = byParent.get(sw.parentUuid) ?? []
+          list.push(sw)
+          byParent.set(sw.parentUuid, list)
+        } else {
+          unanchored.push(sw)
+        }
+      }
+      const batchTimestamps = entries.map((e) => e.timestamp).filter((t): t is string => typeof t === 'string' && !!t)
+      const minTs = batchTimestamps.length ? batchTimestamps.reduce((a, b) => (a < b ? a : b)) : null
+      const maxTs = batchTimestamps.length ? batchTimestamps.reduce((a, b) => (a > b ? a : b)) : null
+      const out: JsonlEntry[] = []
+      const placedUnanchored = new Set<string>()
+      for (const sw of unanchored) {
+        if (sw.timestamp && minTs && sw.timestamp <= minTs) {
+          out.push(sw)
+          emitted.add(sw.uuid)
+          placedUnanchored.add(sw.uuid)
+        }
+      }
+      for (const e of entries) {
+        if (e.timestamp) {
+          for (const sw of unanchored) {
+            if (placedUnanchored.has(sw.uuid) || !sw.timestamp) continue
+            if (sw.timestamp <= e.timestamp) {
+              out.push(sw)
+              emitted.add(sw.uuid)
+              placedUnanchored.add(sw.uuid)
+            }
+          }
+        }
+        out.push(e)
+        const after = e.uuid ? byParent.get(e.uuid) : undefined
+        if (after) {
+          for (const sw of after) emitted.add(sw.uuid)
+          out.push(...after)
+          byParent.delete(e.uuid)
+        }
+      }
+      for (const sw of unanchored) {
+        if (placedUnanchored.has(sw.uuid)) continue
+        if (!sw.timestamp || !maxTs || sw.timestamp <= maxTs) {
+          out.push(sw)
+          emitted.add(sw.uuid)
+        }
+      }
+      return out
+    },
+  }
+}
+
+/** Merge sidecar switches into a complete replayed entry array by parentUuid. */
 export function mergeSingleEngineSwitches(nativeFile: string, entries: readonly JsonlEntry[]): JsonlEntry[] {
   const switches = readSingleEngineSwitches(nativeFile)
   if (switches.length === 0) return [...entries]

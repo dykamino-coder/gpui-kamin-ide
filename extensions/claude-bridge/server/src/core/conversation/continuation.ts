@@ -153,6 +153,9 @@ export function heldBy(
 ): (entry: JsonlEntry) => boolean {
   const ids = new Set([target.nativeId, ...(target.previousNativeIds ?? [])])
   return (entry) => {
+    // Switch markers are Bridge-synthesized (never written by a native engine);
+    // already-delivered markers are excluded by segment `ownRanges` / `syncedTo`.
+    if (isSwitchEntry(entry)) return false
     const origin = entry.bridgeNativeOrigin
     return origin
       ? ids.has(origin.nativeId) && origin.engine === target.engine
@@ -393,13 +396,14 @@ export function isTurnEntry(e: JsonlEntry): boolean {
   return (e.type === 'user' || e.type === 'assistant') && !e.isSidechain
 }
 
-/** Follow which tool calls wait for their result after entry `e`. A switch
- *  marker closes them all: the engine that made them has left and never
- *  answers them in this conversation. */
+/** Follow which tool calls wait for their result after entry `e`. An engine
+ *  switch closes them all: the engine that made them has left and never
+ *  answers them in this conversation. An in-engine model switch (same engine)
+ *  keeps pending tool calls open so wholeTurns never cuts a call mid-turn. */
 function track(pending: Set<string>, e: JsonlEntry): void {
-  const marker = e as JsonlEntry & { subtype?: unknown }
+  const marker = e as JsonlEntry & { subtype?: unknown; engine?: unknown; fromEngine?: unknown }
   if (marker.type === 'system' && marker.subtype === ENGINE_SWITCH_SUBTYPE) {
-    pending.clear()
+    if (!marker.fromEngine || marker.fromEngine !== marker.engine) pending.clear()
     return
   }
   if (!isTurnEntry(e) || !Array.isArray(e.message?.content)) return

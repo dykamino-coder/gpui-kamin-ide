@@ -129,14 +129,16 @@ describe('transferred user prompt visibility across A -> Claude -> A and A -> Cl
     const sessionsDir = path.join(tmp, 'sessions')
     const { p1, m1 } = await switchAgyToClaude(sessionsDir)
 
-    // Claude native journal: user prompt, tool_result, and switch notice have NO isMeta (visible in CLI)
-    // and carry native promptId (`prompt_bridge_*`) so stats sweeper excludes them.
+    // Claude native journal: real user prompts and tool_results have NO isMeta
+    // (visible in CLI), while synthetic switch notices carry isMeta: true (seen
+    // by the model, hidden from CLI/chat user bubbles). All carry bridge promptId.
     const claudeFile = nativeTranscriptPath(p1.segment)!
     const claudeRows = readLogEntries(claudeFile).map((i) => i.entry)
     const claudeUsers = claudeRows.filter((e) => e.type === 'user')
     expect(claudeUsers.length).toBeGreaterThanOrEqual(3)
     for (const u of claudeUsers) {
-      expect(u.isMeta).toBeUndefined()
+      const isSwitchNotice = typeof u.message?.content === 'string' && u.message.content.includes('Model switched')
+      expect(u.isMeta).toBe(isSwitchNotice ? true : undefined)
       expect((u as { promptId?: string }).promptId).toMatch(new RegExp(`^${BRIDGE_PROMPT_ID_PREFIX}`))
       expect(isBridgeRecord(u)).toBe(true)
     }
@@ -169,7 +171,7 @@ describe('transferred user prompt visibility across A -> Claude -> A and A -> Cl
         message: {
           role: 'assistant',
           model: 'claude-sonnet-4-6',
-          content: [{ type: 'text', text: 'Please read package.json' }],
+          content: [{ type: 'text', text: 'Your first prompt was: Please read package.json' }],
         },
       },
     ]

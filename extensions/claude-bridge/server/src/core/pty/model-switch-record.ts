@@ -26,6 +26,7 @@ import {
 } from '../conversation/switch-record'
 import { UnifiedLog, lastUuidIn, wholeLinesEnd, type LogItem } from '../conversation/unified-log'
 import { appendAntigravityTranscriptMarker } from './antigravity-transcript'
+import { rollbackAntigravityImport } from './antigravity-journal'
 import { scheduleConversationSync } from './conversation-sync'
 import { noteLiveModelSwitch } from './model-switch-note'
 import { codexBinding } from './session-codex'
@@ -76,7 +77,50 @@ function makeSwitch(
   })
 }
 
-async function appendMultiEngineSwitch(
+function snapshotClaudeFile(
+  nativeFile: string | null,
+): { size: number; cursorFile: string; cursorRaw: Buffer | null } | null {
+  if (!nativeFile || !fs.existsSync(nativeFile)) return null
+  const cursorFile = `${nativeFile}.bridge-sync.json`
+  let cursorRaw: Buffer | null = null
+  try {
+    if (fs.existsSync(cursorFile)) cursorRaw = fs.readFileSync(cursorFile)
+  } catch {
+    cursorRaw = null
+  }
+  return { size: fileSize(nativeFile), cursorFile, cursorRaw }
+}
+
+function restoreClaudeFile(
+  nativeFile: string | null,
+  snap: { size: number; cursorFile: string; cursorRaw: Buffer | null } | null,
+): void {
+  if (!nativeFile || !snap) return
+  try {
+    if (fs.existsSync(nativeFile)) fs.truncateSync(nativeFile, snap.size)
+    if (snap.cursorRaw !== null) fs.writeFileSync(snap.cursorFile, snap.cursorRaw, { mode: 0o600 })
+    else fs.rmSync(snap.cursorFile, { force: true })
+  } catch {
+    /* best effort */
+  }
+}
+
+function addOwnRange(
+  ranges: Array<{ from: number; to: number }> | undefined,
+  from: number,
+  to: number,
+): Array<{ from: number; to: number }> {
+  const next = ranges ? ranges.map((r) => ({ ...r })) : []
+  const last = next[next.length - 1]
+  if (last && last.to >= from) {
+    last.to = Math.max(last.to, to)
+  } else {
+    next.push({ from, to })
+  }
+  return next
+}
+
+export async function appendMultiEngineSwitch(
   session: PtySession,
   engine: AgentEngineId,
   fromModel: string | null,
@@ -90,8 +134,14 @@ async function appendMultiEngineSwitch(
     { engine, model: toModel, label: engineLabel(engine, toModel), fromEngine: engine, fromModel },
     conv.id,
   ) as SwitchMarkerEntry
+  const after = log.size()
   const manifest = loadManifest(conv.dir)
   const seg = manifest ? activeSegment(manifest) : null
+  const prevSyncedTo = seg?.syncedTo
+  const prevOwnRanges = seg?.ownRanges ? seg.ownRanges.map((r) => ({ ...r })) : undefined
+  const prevPump = seg?.pump ? { ...seg.pump } : undefined
+  const nativeFile = seg && engine === 'claude' ? (seg.pump.file ?? nativeTranscriptPath(seg)) : null
+  const claudeSnap = op === 'sync' && engine === 'claude' ? snapshotClaudeFile(nativeFile) : null
   const continuation = await driverContinuation(engine)
   const delivered = seg?.nativeId
     ? await deliverSwitchNative(
@@ -103,17 +153,21 @@ async function appendMultiEngineSwitch(
           settingsDir: seg.settingsDir,
           model: toModel,
         },
-        { entry: marker, offset: before, end: log.size() },
+        { entry: marker, offset: before, end: after },
         { conversationId: conv.id, conversationDir: conv.dir, log: log.file },
         op,
       )
     : false
-  if (delivered && op === 'sync' && engine === 'claude' && seg && manifest) {
-    const nativeFile = seg.pump.file ?? nativeTranscriptPath(seg)
-    if (nativeFile) {
+  if (delivered && seg && manifest) {
+    // The active native session now holds this switch marker: record it in
+    // ownRanges and advance syncedTo so returning to this engine later never
+    // re-injects the same notice.
+    seg.ownRanges = addOwnRange(seg.ownRanges, before, after)
+    if (seg.syncedTo === undefined || seg.syncedTo >= before) seg.syncedTo = after
+    if (op === 'sync' && engine === 'claude' && nativeFile) {
       seg.pump = { file: nativeFile, pos: fileSize(nativeFile) }
-      saveManifest(manifest)
     }
+    saveManifest(manifest)
   }
   scheduleConversationSync(conv)
   return {
@@ -125,6 +179,24 @@ async function appendMultiEngineSwitch(
         forgetDigest(log.file)
       } catch {
         /* best effort */
+      }
+      if (delivered && seg && manifest) {
+        try {
+          seg.ownRanges = prevOwnRanges
+          seg.syncedTo = prevSyncedTo
+          if (prevPump) seg.pump = prevPump
+          saveManifest(manifest)
+        } catch {
+          /* best effort */
+        }
+        if (op === 'sync' && engine === 'claude') restoreClaudeFile(nativeFile, claudeSnap)
+        if (op === 'sync' && engine === 'antigravity' && seg.nativeId) {
+          try {
+            rollbackAntigravityImport(seg.nativeId, marker.uuid)
+          } catch {
+            /* best effort */
+          }
+        }
       }
     },
   }
@@ -186,23 +258,33 @@ export async function recordRestartModelSwitch(
   const continuation = await driverContinuation(engine)
   if (engine === 'antigravity') {
     const marker = makeSwitch(engine, fromModel, toModel, nativeId)
-    const undo = nativeFile ? appendAntigravityTranscriptMarker(nativeFile, marker) : () => {}
-    await deliverSwitchNative(
+    const undoTranscript = nativeFile ? appendAntigravityTranscriptMarker(nativeFile, marker) : () => {}
+    const delivered = await deliverSwitchNative(
       continuation,
       { engine, nativeId, settingsDir: session.settingsDir, model: toModel },
       { entry: marker, offset: 0, end: 0 },
       { conversationId: nativeId, log: nativeFile ?? '' },
       'sync',
     )
-    return undo
+    return () => {
+      undoTranscript()
+      if (delivered) {
+        try {
+          rollbackAntigravityImport(nativeId, marker.uuid)
+        } catch {
+          /* best effort */
+        }
+      }
+    }
   }
   if (engine === 'claude' && nativeFile && fs.existsSync(nativeFile)) {
     const afterByte = wholeLinesEnd(nativeFile)
     const marker = makeSwitch(engine, fromModel, toModel, nativeId, lastUuidIn(nativeFile))
     const sidecarPath = singleEngineSwitchesPath(nativeFile)
     const sidecarBefore = fileSize(sidecarPath)
+    const claudeSnap = snapshotClaudeFile(nativeFile)
     appendSingleEngineSwitch(nativeFile, afterByte, marker)
-    await deliverSwitchNative(
+    const delivered = await deliverSwitchNative(
       continuation,
       { engine, nativeId, settingsDir: session.settingsDir, model: toModel },
       { entry: marker, offset: afterByte, end: afterByte },
@@ -215,6 +297,7 @@ export async function recordRestartModelSwitch(
       } catch {
         /* best effort */
       }
+      if (delivered) restoreClaudeFile(nativeFile, claudeSnap)
     }
   }
   return () => {}

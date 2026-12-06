@@ -23,7 +23,6 @@ const warnLog = vi.mocked(warnLogImport)
 import { AntigravityTranscript } from './antigravity-transcript'
 import { claudeRecords } from './claude-journal'
 import { codexItems } from './codex-continuation'
-import { engineDisplayName } from '../engine/engines'
 
 let home = ''
 beforeEach(() => {
@@ -115,10 +114,7 @@ it.each(directions)('delivers both roles in native readable fields: $source -> $
       }
     }
     expect(delivered.filter((turn) => turn.text === user)).toEqual([{ role: 'user', text: user }])
-    const expectedAssistant = `[${engineDisplayName(source)}]\n${assistant}`
-    expect(delivered.filter((turn) => turn.text === expectedAssistant)).toEqual([
-      { role: 'assistant', text: expectedAssistant },
-    ])
+    expect(delivered.filter((turn) => turn.text === assistant)).toEqual([{ role: 'assistant', text: assistant }])
   }
 })
 

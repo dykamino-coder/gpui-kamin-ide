@@ -10,7 +10,7 @@ import { lifecycleLog } from '../logging/lifecycle'
 import { JsonlWatcher } from './jsonl-watcher'
 import { sessionCliControl } from './session-cli-control'
 import { segmentSubagentsDir, startSegmentPump } from '../conversation/conversation'
-import { mergeSingleEngineSwitches } from '../conversation/switch-record'
+import { createSingleEngineSwitchMerger } from '../conversation/switch-record'
 import { scheduleConversationSync } from './conversation-sync'
 import { leanEntries } from './jsonl-projection'
 import { sendToClient, socketWritable, trySendToClient } from './session-io'
@@ -79,6 +79,7 @@ function startJsonlWatcher(
     startTime = 0
     session.segmentPump = startSegmentPump(conversation, () => scheduleConversationSync(conversation)) ?? undefined
   }
+  const switchMerger = createSingleEngineSwitchMerger()
   // All watcher callbacks send via session.ws (not the captured ws) so a
   // reattached client keeps receiving entries.
   const jsonlWatcher: JsonlWatcher = new JsonlWatcher(
@@ -90,7 +91,7 @@ function startJsonlWatcher(
       const currentFile = jsonlWatcher.getFilePath()
       const withSwitches: JsonlEntry[] =
         replay && !conversation && (hooks.engine ?? 'claude') === 'claude' && currentFile
-          ? mergeSingleEngineSwitches(currentFile, entries)
+          ? switchMerger.merge(currentFile, entries)
           : entries
       return trySendToClient(session.ws, {
         type: 'jsonl:entries',
@@ -170,7 +171,10 @@ function startJsonlWatcher(
       })()
     },
     captureSubagentSender(),
-    () => resetJsonlStats(session),
+    () => {
+      switchMerger.reset()
+      resetJsonlStats(session)
+    },
     (entry) => accumulateJsonlStats(session, entry),
     // Bulk replay only goes out while the CURRENT socket (reattach swaps it)
     // is open and under the replay high-water mark.

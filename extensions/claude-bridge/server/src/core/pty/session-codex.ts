@@ -588,7 +588,11 @@ export async function createCodexSession(
   vpty.emit(consoleBanner({ threadId, model: session.model, resumed, cwd: config.cwd || undefined }))
   if (
     previousMessages &&
-    ((config.conversation && !config.deferTranscript) || (resumed && threadId === placement.resumeThreadId))
+    shouldEmitInitialConsoleHistory({
+      hasConversation: Boolean(config.conversation),
+      deferTranscript: Boolean(config.deferTranscript),
+      resumedSameThread: Boolean(resumed && threadId === placement.resumeThreadId),
+    })
   )
     vpty.emit(previousMessages)
 
@@ -644,6 +648,18 @@ export async function createCodexSession(
   })
   debugLog('codex session created', { sessionId, threadId, resumed })
   return session
+}
+
+/** Whether initial Codex console history should be emitted immediately on
+ *  session creation (false on `deferTranscript`, where `attachTranscript`
+ *  emits the committed unified log once the switch finishes). */
+export function shouldEmitInitialConsoleHistory(params: {
+  hasConversation: boolean
+  deferTranscript: boolean
+  resumedSameThread: boolean
+}): boolean {
+  if (params.deferTranscript) return false
+  return params.hasConversation || params.resumedSameThread
 }
 
 const codexBindings = new WeakMap<PtySession, CodexSessionBinding>()

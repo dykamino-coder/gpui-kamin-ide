@@ -164,9 +164,8 @@ async function freshSegment(
 ): Promise<ConversationSegment> {
   // The first switch reads the chat's transcript, which the log starts as a
   // byte copy of (commitSwitch): its positions are the log's.
-  const file = manifest
-    ? unifiedLogPath(plan.ref)
-    : (plan.from.transcript?.file ?? path.join(slugDirOf(plan.from.settingsDir), `${plan.from.nativeId}.jsonl`))
+  const nativeSource = path.join(slugDirOf(plan.from.settingsDir), `${plan.from.nativeId}.jsonl`)
+  const file = manifest ? unifiedLogPath(plan.ref) : (plan.from.transcript?.file ?? nativeSource)
   // Taken before the read: what the leaving engine writes from here on is
   // after it, and reaches the new session later (`syncedTo`).
   const syncedTo = wholeLinesEnd(file)
@@ -177,9 +176,9 @@ async function freshSegment(
   const handoff =
     options.block === false
       ? null
-      : !manifest && readSingleEngineSwitches(file).length > 0
+      : !manifest && readSingleEngineSwitches(nativeSource).length > 0
         ? buildHandoff(
-            readLogEntriesWithSwitches(file, 0, syncedTo).map((i) => i.entry),
+            readLogEntriesWithSwitches(file, 0, syncedTo, nativeSource).map((i) => i.entry),
             source,
           )
         : await handoffFromLog(file, source)
@@ -374,10 +373,11 @@ async function seedSegment(
   driver: SwitchDriver | undefined,
   switchMarker?: SwitchMarkerEntry,
 ): Promise<{ segment: ConversationSegment; continuation: SwitchContinuation } | { reason?: ContinuationFallback }> {
-  const source = manifest
-    ? unifiedLogPath(plan.ref)
-    : (plan.from.transcript?.file ?? path.join(slugDirOf(plan.from.settingsDir), `${plan.from.nativeId}.jsonl`))
-  const all = wholeTurns(manifest ? readLogEntries(source) : readLogEntriesWithSwitches(source))
+  const nativeSource = path.join(slugDirOf(plan.from.settingsDir), `${plan.from.nativeId}.jsonl`)
+  const source = manifest ? unifiedLogPath(plan.ref) : (plan.from.transcript?.file ?? nativeSource)
+  const all = wholeTurns(
+    manifest ? readLogEntries(source) : readLogEntriesWithSwitches(source, 0, Infinity, nativeSource),
+  )
   if (!hasTurns(all)) return {}
   if (opensToWrite(driver?.continuation)) {
     // The joining session starts its native session as for any new chat (its
@@ -647,7 +647,7 @@ export function commitSwitch(plan: SwitchPlan): ConversationManifest {
     fs.mkdirSync(plan.ref.dir, { recursive: true })
     const source = path.join(slugDirOf(plan.from.settingsDir), `${plan.from.nativeId}.jsonl`)
     const log = unifiedLogPath(plan.ref)
-    const extraBytes = seedUnifiedLog(log, plan.from.transcript?.file ?? source)
+    const extraBytes = seedUnifiedLog(log, plan.from.transcript?.file ?? source, source)
     if (extraBytes === 0) copyDigest(source, log)
     const nativeEnd = plan.from.transcript?.nativeEnd ?? wholeLinesEnd(source)
     if (extraBytes > 0 && plan.segment.syncedTo !== undefined) plan.segment.syncedTo += extraBytes
@@ -667,7 +667,7 @@ export function commitSwitch(plan: SwitchPlan): ConversationManifest {
           logStart: 0,
           ownRanges: [{ from: 0, to: nativeEnd + extraBytes }],
           // Bridge's staged interrupted text is not in this native session yet.
-          ...(plan.from.transcript ? { syncedTo: nativeEnd } : {}),
+          ...(plan.from.transcript ? { syncedTo: nativeEnd + extraBytes } : {}),
         },
       ],
       active: 0,
@@ -1020,13 +1020,14 @@ export async function deliverSwitchTail(
 /** A service marker or the target's own entries need no native writer. */
 export function switchTailHasTurns(plan: SwitchPlan, final = false): boolean {
   const manifest = plan.existing ? loadManifest(plan.ref.dir) : null
-  const file = manifest ? unifiedLogPath(plan.ref) : (plan.from.transcript?.file ?? nativeTranscriptPath(plan.from))
+  const nativeSource = nativeTranscriptPath(plan.from)
+  const file = manifest ? unifiedLogPath(plan.ref) : (plan.from.transcript?.file ?? nativeSource)
   if (!file) return false
   const from = plan.segment.syncedTo ?? 0
   const to = wholeLinesEnd(file, true)
   const items = manifest
     ? readNativeDelta(file, from, to, manifest, plan.segment)
-    : readLogEntriesWithSwitches(file, from, to)
+    : readLogEntriesWithSwitches(file, from, to, nativeSource ?? file)
   return hasTurns(final ? items : wholeTurns(items))
 }
 

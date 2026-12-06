@@ -542,11 +542,18 @@ export function lineCountBefore(file: string, offset: number): number {
   return count
 }
 
+const COPY_CHUNK = 64 * 1024
+
 /** Read a transcript with any single-engine sidecar switches interleaved at their
  *  exact byte boundaries (offsets stay native-file offsets for cursor math). */
-export function readLogEntriesWithSwitches(file: string, from = 0, to = Infinity): LogItem[] {
+export function readLogEntriesWithSwitches(
+  file: string,
+  from = 0,
+  to = Infinity,
+  switchesSource: string = file,
+): LogItem[] {
   const base = readLogEntries(file, from, to)
-  const switches = readSingleEngineSwitches(file).filter((s) => s.afterByte >= from && s.afterByte <= to)
+  const switches = readSingleEngineSwitches(switchesSource).filter((s) => s.afterByte >= from && s.afterByte <= to)
   if (switches.length === 0) return base
   const out: LogItem[] = []
   let idx = 0
@@ -564,32 +571,50 @@ export function readLogEntriesWithSwitches(file: string, from = 0, to = Infinity
   return out
 }
 
-function writeSeedWithSwitches(file: string, source: string, switches: readonly SingleEngineSwitchRecord[]): number {
-  const raw = fs.readFileSync(source)
-  const lastNl = raw.lastIndexOf(0x0a)
-  const baseEnd = lastNl >= 0 ? lastNl + 1 : 0
-  const chunks: Buffer[] = []
-  let cursor = 0
-  let extra = 0
-  for (const sw of switches) {
-    const cut = Math.max(cursor, Math.min(sw.afterByte, baseEnd))
-    if (cut > cursor) chunks.push(raw.subarray(cursor, cut))
-    const line = Buffer.from(`${JSON.stringify(sw.entry)}\n`, 'utf8')
-    chunks.push(line)
-    extra += line.length
-    cursor = cut
+function copyRange(srcFd: number, dstFd: number, from: number, to: number, buf: Buffer): void {
+  let pos = from
+  while (pos < to) {
+    const len = Math.min(buf.length, to - pos)
+    const n = fs.readSync(srcFd, buf, 0, len, pos)
+    if (n <= 0) break
+    let written = 0
+    while (written < n) written += fs.writeSync(dstFd, buf, written, n - written)
+    pos += n
   }
-  if (cursor < baseEnd) chunks.push(raw.subarray(cursor, baseEnd))
-  fs.writeFileSync(file, Buffer.concat(chunks), { mode: 0o600 })
-  return extra
+}
+
+function writeSeedWithSwitches(file: string, source: string, switches: readonly SingleEngineSwitchRecord[]): number {
+  const srcFd = fs.openSync(source, 'r')
+  const dstFd = fs.openSync(file, 'w', 0o600)
+  const buf = Buffer.allocUnsafe(COPY_CHUNK)
+  try {
+    const baseEnd = wholeLinesEndOf(srcFd)
+    let cursor = 0
+    let extra = 0
+    for (const sw of switches) {
+      const cut = Math.max(cursor, Math.min(sw.afterByte, baseEnd))
+      if (cut > cursor) copyRange(srcFd, dstFd, cursor, cut, buf)
+      const line = Buffer.from(`${JSON.stringify(sw.entry)}\n`, 'utf8')
+      let written = 0
+      while (written < line.length) written += fs.writeSync(dstFd, line, written, line.length - written)
+      extra += line.length
+      cursor = cut
+    }
+    if (cursor < baseEnd) copyRange(srcFd, dstFd, cursor, baseEnd, buf)
+    fs.chmodSync(file, 0o600)
+    return extra
+  } finally {
+    fs.closeSync(dstFd)
+    fs.closeSync(srcFd)
+  }
 }
 
 /** First segment of a conversation that becomes multi-engine: the log starts
  *  as a byte copy of the chat's transcript so far (plus any single-engine
  *  switch markers recorded in its sidecar). Returns extra bytes inserted. */
-export function seedUnifiedLog(file: string, source: string): number {
+export function seedUnifiedLog(file: string, source: string, switchesSource: string = source): number {
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  const switches = readSingleEngineSwitches(source)
+  const switches = readSingleEngineSwitches(switchesSource)
   if (switches.length > 0 && fs.existsSync(source)) {
     return writeSeedWithSwitches(file, source, switches)
   }

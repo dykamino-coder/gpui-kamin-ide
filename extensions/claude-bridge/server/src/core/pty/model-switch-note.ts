@@ -1,22 +1,83 @@
 // Live session model-switch notes for in-place switches (Claude `/model`, or
 // Codex fallback when native thread injection is unavailable). Kept as a leaf
 // module alongside effort-note.ts so session-io does not pull engine drivers.
+//
+// Persisted on disk by conversation id so an undelivered notice survives
+// effort-only restarts, hibernation, and server restarts.
 
+import fs from 'node:fs'
+import path from 'node:path'
 import type { PtySession } from './types'
 import { CONTEXT_TAG } from '../engine/handoff'
+import { getDataDir } from '../stats/database/lifecycle'
+import { warnLog } from '../logging'
 
 const pendingNotes = new WeakMap<PtySession, string[]>()
+const MAX_ENTRIES = 500
+
+type Store = Record<string, string[]>
+
+function noteKey(session: PtySession): string | null {
+  return session.conversation?.id ?? session.cliConversationId ?? null
+}
+
+function storePath(): string {
+  return path.join(getDataDir(), 'model-switch-notes.json')
+}
+
+function readStore(): Store {
+  try {
+    const raw = JSON.parse(fs.readFileSync(storePath(), 'utf8')) as unknown
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+    return raw as Store
+  } catch {
+    return {}
+  }
+}
+
+function writeStore(store: Store): void {
+  try {
+    const keys = Object.keys(store)
+    if (keys.length === 0) {
+      fs.rmSync(storePath(), { force: true })
+      return
+    }
+    if (keys.length > MAX_ENTRIES) {
+      for (const k of keys.slice(0, keys.length - MAX_ENTRIES)) delete store[k]
+    }
+    fs.mkdirSync(path.dirname(storePath()), { recursive: true })
+    const tmp = `${storePath()}.tmp`
+    fs.writeFileSync(tmp, JSON.stringify(store), { mode: 0o600 })
+    fs.renameSync(tmp, storePath())
+  } catch (e) {
+    warnLog('Model switch notes store write failed', { error: String(e) })
+  }
+}
 
 /** Queue a synthetic switch notice for the live CLI's next user message. */
 export function noteLiveModelSwitch(session: PtySession, notice: string): void {
+  const key = noteKey(session)
+  if (key) {
+    const store = readStore()
+    const list = Array.isArray(store[key]) ? store[key]! : []
+    list.push(notice)
+    store[key] = list
+    writeStore(store)
+  }
   const list = pendingNotes.get(session) ?? []
   list.push(notice)
   pendingNotes.set(session, list)
 }
 
-/** Forget pending live notices (e.g., on process respawn). */
+/** Forget pending live notices (e.g., on model-changing process respawn). */
 export function forgetLiveModelSwitch(session: PtySession): void {
   pendingNotes.delete(session)
+  const key = noteKey(session)
+  if (!key) return
+  const store = readStore()
+  if (!(key in store)) return
+  delete store[key]
+  writeStore(store)
 }
 
 /** Hidden `<bridge-context>` carrying pending in-place switches for this turn;
@@ -25,17 +86,31 @@ export function peekModelSwitchNote(
   session: PtySession,
   userText: string,
 ): { text: string; accepted: () => void } | null {
-  const list = pendingNotes.get(session)
-  if (!list?.length || userText.trimStart().startsWith('/')) return null
+  if (userText.trimStart().startsWith('/')) return null
+  const key = noteKey(session)
+  const persisted = key ? readStore()[key] : undefined
+  const mem = pendingNotes.get(session)
+  const list = persisted?.length ? persisted : mem
+  if (!list?.length) return null
   const count = list.length
   const text = [`<${CONTEXT_TAG}>`, ...list, `</${CONTEXT_TAG}>`].join('\n')
   return {
     text,
     accepted: () => {
       const current = pendingNotes.get(session)
-      if (!current) return
-      current.splice(0, count)
-      if (current.length === 0) pendingNotes.delete(session)
+      if (current) {
+        current.splice(0, count)
+        if (current.length === 0) pendingNotes.delete(session)
+      }
+      if (key) {
+        const store = readStore()
+        const saved = store[key]
+        if (Array.isArray(saved)) {
+          saved.splice(0, count)
+          if (saved.length === 0) delete store[key]
+          writeStore(store)
+        }
+      }
     },
   }
 }

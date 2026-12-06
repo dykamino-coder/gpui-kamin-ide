@@ -265,17 +265,19 @@ it.each(['codex', 'antigravity'] as const)(
   },
 )
 
-it('does not block an idle Antigravity → Claude switch on a slow SIGHUP exit (KILL_ESCALATE_MS)', async () => {
+it('waits for an idle leaving engine to exit and finish its final pump before completing the switch', async () => {
   const { source } = await start('antigravity', false)
-  let resolveExit: (() => void) | null = null
+  let exited = false
+  let exitOrder: string[] = []
   const exitCb: Array<() => void> = []
   source.pty = {
     pid: 0,
-    kill: (signal?: string) => {
-      if (signal === 'SIGKILL') {
+    kill: () => {
+      setTimeout(() => {
+        exited = true
+        exitOrder.push('old_exited')
         for (const cb of exitCb) cb()
-        resolveExit?.()
-      }
+      }, 40)
     },
     onExit: (cb: () => void) => {
       exitCb.push(cb)
@@ -284,7 +286,6 @@ it('does not block an idle Antigravity → Claude switch on a slow SIGHUP exit (
     write() {},
     resize() {},
   } as unknown as PtySession['pty']
-  const began = Date.now()
   const result = await core.switchSessionEngine(
     source.id,
     { engine: 'claude', model: 'claude-sonnet-4-6' },
@@ -292,16 +293,11 @@ it('does not block an idle Antigravity → Claude switch on a slow SIGHUP exit (
     'tester',
     'tid',
   )
-  const elapsed = Date.now() - began
-  expect(elapsed).toBeLessThan(1000)
-  expect(result.timings.retireMs).toBe(0)
-  expect(result.timings.totalMs).toBeLessThan(1000)
-  // Release the background killer timer cleanly in test teardown.
-  source.pty.kill('SIGKILL')
-  await new Promise<void>((r) => {
-    resolveExit = r
-    queueMicrotask(r)
-  })
+  exitOrder.push('switch_returned')
+  expect(exited).toBe(true)
+  expect(exitOrder).toEqual(['old_exited', 'switch_returned'])
+  expect(result.timings.retireMs).toBeGreaterThanOrEqual(20)
+  core.destroySession(result.session.id)
 })
 
 describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
