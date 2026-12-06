@@ -236,6 +236,9 @@ export type ServerMessage =
       /** The server stops the session and relays its SessionEnd on this
        *  socket first; session:closed ends it (sessionEndProtocol 1). */
       awaitClosed?: true
+      /** `false`: the same start would be refused again (signed-out or
+       *  disabled engine); no automatic retry until the user retries. */
+      retry?: false
     }
   | {
       type: 'mcp:call'

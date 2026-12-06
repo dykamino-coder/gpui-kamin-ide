@@ -47237,7 +47237,10 @@ function handleServerMessage(msg, ctx) {
       }
       if (msg.fatal === false)
         ctx.window.webContents.send("session-restarted", ctx.tabId, { inPlace: true, engineNotice: msg.error });
-      else ctx.terminateSessionWithError(msg.error, msg.awaitClosed === true);
+      else {
+        if (msg.retry === false) ctx.holdRefusal(msg.error);
+        ctx.terminateSessionWithError(msg.error, msg.awaitClosed === true);
+      }
       break;
     case "mcp:call":
       ctx.handleMcpCall(msg);
@@ -47682,6 +47685,11 @@ var ConnectionManager = class _ConnectionManager {
   identityHold = null;
   conversationIdentityRevision = null;
   resumeParked = false;
+  /** A refusal the server says would repeat (`session:error` retry:false):
+   *  every automatic retry started one more session that was refused the
+   *  same way and replaced the reason with "Reconnecting...". Held until an
+   *  explicit connect or retry. */
+  heldRefusal = null;
   identityNoticeShown = false;
   reconnectAttempt = 0;
   // Stability gate for the backoff reset. The server confirming the session
@@ -47973,6 +47981,7 @@ var ConnectionManager = class _ConnectionManager {
     if (this.disposed) return;
     if (this.ws) this.disconnect();
     this.intentionalDisconnect = false;
+    this.heldRefusal = null;
     this.setState({ status: "connecting" });
     const base = this.config.serverUrl.replace(/^http/, "ws").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
     const wsUrl = `${base}/ws/session`;
@@ -48283,6 +48292,7 @@ var ConnectionManager = class _ConnectionManager {
     this.logIdentity("user-new");
     this.pendingNewConversation = true;
     this.resumeParked = false;
+    this.heldRefusal = null;
     this.identityNoticeShown = false;
     this.establishFailures = 0;
     this.rapidResumeExits = 0;
@@ -48304,6 +48314,7 @@ var ConnectionManager = class _ConnectionManager {
   }
   reconnectNow() {
     if (this.intentionalDisconnect) return;
+    this.heldRefusal = null;
     this.cancelReconnect();
     if (this.ws) {
       try {
@@ -49185,6 +49196,9 @@ var ConnectionManager = class _ConnectionManager {
       batcher: this.batcher,
       setState: (s) => this.setState(s),
       terminateSessionWithError: (error, awaitClosed) => this.terminateSessionWithError(error, awaitClosed),
+      holdRefusal: (error) => {
+        this.heldRefusal = error;
+      },
       rejectConfiguration: (error) => {
         this.clearEstablishTimer();
         this.cancelReconnect();
@@ -49558,6 +49572,10 @@ var ConnectionManager = class _ConnectionManager {
   scheduleReconnect() {
     if (this.intentionalDisconnect) return;
     if (this.reconnectTimer) return;
+    if (this.heldRefusal !== null) {
+      this.setState({ status: "error", error: this.heldRefusal });
+      return;
+    }
     if (this.resumeParked) {
       this.setState({
         status: "error",

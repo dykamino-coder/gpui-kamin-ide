@@ -59,6 +59,30 @@ it('drops the refusal on an intentional disconnect', () => {
   expect(stickyRefusal(undefined, { status: 'disconnected', closeCode: 4002 }, false)).toBe('session-limit')
 })
 
+const SIGNED_OUT = 'Antigravity is not signed in on this Bridge server. Ask an administrator to sign in from the dashboard.'
+
+it('holds a refusal the server says would repeat: no new session per retry, the reason stays shown', () => {
+  // Live 05.12: every retry of a refused new tab created one more session.
+  const { manager, internal } = fixture()
+  internal.dispatchMessage({ type: 'session:error', error: SIGNED_OUT, fatal: true, retry: false })
+  internal.setState({ status: 'disconnected', closeCode: 1011 })
+  internal.scheduleReconnect()
+  expect(manager.getState()).toMatchObject({ status: 'error', error: SIGNED_OUT })
+  vi.advanceTimersByTime(120_000)
+  expect(manager.connect).not.toHaveBeenCalled()
+  expect(manager.getState()).toMatchObject({ status: 'error', error: SIGNED_OUT })
+  // The user's Retry starts again.
+  manager.retryStoredConversation()
+  expect(manager.connect).toHaveBeenCalledOnce()
+})
+
+it('keeps retrying after a refusal that may pass', () => {
+  const { manager, internal } = fixture()
+  internal.dispatchMessage({ type: 'session:error', error: 'Antigravity did not finish starting', fatal: true })
+  vi.advanceTimersByTime(1000)
+  expect(manager.connect).toHaveBeenCalledOnce()
+})
+
 it('uses the latest Bridge refusal and preserves a slot refusal through a transport retry', () => {
   const { manager, internal } = fixture()
   refusedClose(internal)

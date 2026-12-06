@@ -129,6 +129,7 @@ vi.mock('../proxy/streaming-settings', () => ({ getStreamingSettings: async () =
 vi.mock('./transcript-archive', () => ({ archiveTranscriptForSession: vi.fn(), dropArchivedTranscript: vi.fn() }))
 import { WebSocket } from 'ws'
 import { SessionAdmissionError } from './session-admission'
+import { RestartFailedError } from './session-restart-error'
 import { attachSessionWebSocket, getSessionWs } from './session-ws'
 import { SessionCliControl } from './session-cli-control'
 import { sendToClient } from './session-io'
@@ -270,7 +271,13 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
       )
       const request = socket.message({ type, token: 'synthetic', conversationId: 'conversation' })
       await Promise.resolve()
-      const session = makeSession(`late-${type}`, socket)
+      // Started for a conversation the client holds: a blip keeps it for the
+      // grace window although this process has not received input yet.
+      const session = {
+        ...makeSession(`late-${type}`, socket),
+        inputCount: 0,
+        launchConfig: { resumeConversationId: 'conversation' },
+      }
       h.sessions.set(session.id, session)
       socket.close()
       release(session)
@@ -430,11 +437,155 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
     // The engine's driver decides first; the restart it asks for is in flight.
     await vi.waitFor(() => expect(restart).toHaveBeenCalled())
     socket.close()
-    const late = makeSession(`restart-${type}`, socket)
+    // A restart resumes the chat's conversation; its new process starts at
+    // zero input, and a blip still keeps it for the grace window.
+    const late = {
+      ...makeSession(`restart-${type}`, socket),
+      inputCount: 0,
+      launchConfig: { resumeConversationId: 'conversation' },
+    }
     release(late)
     await request
     expect(h.detach).toHaveBeenCalledWith(late.id)
     expect(getSessionWs(late.id)).toBeUndefined()
+  })
+  it.each(['session:create', 'session:change-model'])(
+    'ends a late %s startup that never received input instead of detaching it',
+    async (type) => {
+      // Live 05.12: each such startup stayed running and detached for the whole
+      // grace window, until the token's session limit refused every new chat.
+      let release!: (value: any) => void
+      const pending = () =>
+        new Promise((resolve) => {
+          release = resolve
+        })
+      let request: Promise<unknown>
+      if (type === 'session:create') {
+        h.create.mockImplementation(pending)
+        request = socket.message({ type, token: 'synthetic' })
+        await vi.waitFor(() => expect(h.create).toHaveBeenCalled())
+      } else {
+        const initial = makeSession('initial-unclaimed', socket) as any
+        initial.cliConversationId = 'conversation'
+        h.sessions.set(initial.id, initial)
+        h.create.mockResolvedValue(initial)
+        await socket.message({ type: 'session:create', token: 'synthetic' })
+        h.restartModel.mockImplementation(pending)
+        request = socket.message({ type, model: 'next-model' })
+        await vi.waitFor(() => expect(h.restartModel).toHaveBeenCalled())
+      }
+      socket.close()
+      const late = { ...makeSession(`late-${type}`, socket), inputCount: 0 }
+      release(late)
+      await request
+      expect(h.detach).not.toHaveBeenCalledWith(late.id)
+      expect(h.destroy).toHaveBeenCalledWith(late.id, 'startup_unclaimed')
+    },
+  )
+  it.each([true, false])(
+    'a failed restart never closes the socket; a queued message reaches the restored session (restored=%s)',
+    async (restores) => {
+      const initial = makeSession('failing-initial', socket) as any
+      initial.cliConversationId = 'conversation'
+      h.sessions.set(initial.id, initial)
+      h.create.mockResolvedValue(initial)
+      await socket.message({ type: 'session:create', token: 'synthetic' })
+      let fail!: (error: unknown) => void
+      h.restartModel.mockImplementation(
+        () =>
+          new Promise((_, reject) => {
+            fail = reject
+          }),
+      )
+      const restart = socket.message({ type: 'session:change-model', model: 'next-model' })
+      await vi.waitFor(() => expect(h.restartModel).toHaveBeenCalled())
+      socket.send.mockClear()
+      const typed = socket.message({ type: 'session:input', data: 'x' })
+      await vi.advanceTimersByTimeAsync(50)
+      const restored = makeSession('failing-restored', socket)
+      h.sessions.set(restored.id, restored)
+      fail(new RestartFailedError('synthetic start failure', restores ? (restored as any) : null))
+      await restart
+      await typed
+      const sent = socket.send.mock.calls.map(([raw]) => JSON.parse(raw as string))
+      expect(socket.readyState).toBe(WebSocket.OPEN)
+      expect(sent.filter((m) => m.type === 'session:error' && m.fatal !== false)).toEqual([])
+      const notices = sent.filter((m) => m.type === 'session:error').map((m) => m.error)
+      expect(notices[0]).toContain('Failed to change model: synthetic start failure')
+      if (restores) {
+        expect(getSessionWs('failing-restored')).toBe(socket)
+        expect(h.write).toHaveBeenCalledWith('failing-restored', 'x')
+      } else {
+        // (The driver's live "/model" attempt went to the old CLI first.)
+        expect(h.write).not.toHaveBeenCalledWith(expect.anything(), 'x')
+        expect(sent).toContainEqual(expect.objectContaining({ type: 'session:exit' }))
+        expect(notices).toHaveLength(2)
+      }
+    },
+  )
+  it('messages queued behind a restart all wait for it and keep their order', async () => {
+    const initial = makeSession('gate-initial', socket) as any
+    initial.cliConversationId = 'conversation'
+    h.sessions.set(initial.id, initial)
+    h.create.mockResolvedValue(initial)
+    await socket.message({ type: 'session:create', token: 'synthetic' })
+    let release!: (value: any) => void
+    h.restartModel.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = resolve
+        }),
+    )
+    const restart = socket.message({ type: 'session:change-model', model: 'next-model' })
+    await vi.waitFor(() => expect(h.restartModel).toHaveBeenCalled())
+    // Two messages queue behind the restart; neither may run before it ends.
+    const first = socket.message({ type: 'session:input', data: 'a' })
+    const second = socket.message({ type: 'session:input', data: 'b' })
+    // (The driver's live "/model" attempt went to the old CLI first.)
+    const typed = () => h.write.mock.calls.filter(([, data]) => data === 'a' || data === 'b')
+    await vi.advanceTimersByTimeAsync(50)
+    expect(typed()).toEqual([])
+    const replacement = makeSession('gate-replacement', socket)
+    h.sessions.set(replacement.id, replacement)
+    release(replacement)
+    await Promise.all([restart, first, second])
+    expect(typed()).toEqual([
+      ['gate-replacement', 'a'],
+      ['gate-replacement', 'b'],
+    ])
+  })
+  it('keeps the chat bound while a model restart runs: a message sent meanwhile waits for the new session', async () => {
+    // Live 05.12: the effort picked right after the model reached the server
+    // while the restart had unbound the chat; 'Not authenticated' closed the
+    // socket, the tab re-created its session and the restarted CLI was left
+    // behind with nobody attached.
+    const initial = makeSession('bound-initial', socket) as any
+    initial.cliConversationId = 'conversation'
+    h.sessions.set(initial.id, initial)
+    h.create.mockResolvedValue(initial)
+    await socket.message({ type: 'session:create', token: 'synthetic' })
+    let release!: (value: any) => void
+    h.restartModel.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = resolve
+        }),
+    )
+    const restart = socket.message({ type: 'session:change-model', model: 'next-model' })
+    await vi.waitFor(() => expect(h.restartModel).toHaveBeenCalled())
+    socket.send.mockClear()
+    const typed = socket.message({ type: 'session:input', data: 'x' })
+    await vi.advanceTimersByTimeAsync(50)
+    const replacement = makeSession('bound-replacement', socket)
+    h.sessions.set(replacement.id, replacement)
+    release(replacement)
+    await restart
+    await typed
+    const sent = socket.send.mock.calls.map(([raw]) => JSON.parse(raw as string))
+    expect(sent.filter((m) => m.type === 'session:error')).toEqual([])
+    expect(socket.readyState).toBe(WebSocket.OPEN)
+    expect(h.write).toHaveBeenCalledWith('bound-replacement', 'x')
+    expect(getSessionWs('bound-replacement')).toBe(socket)
   })
 
   it.skipIf(process.platform !== 'linux' || process.env.BRIDGE_PTY_ACCEPTANCE !== '1')(

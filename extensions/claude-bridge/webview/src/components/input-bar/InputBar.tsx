@@ -14,6 +14,7 @@ import { activeLocalQueue } from '../../signals/queue'
 import { AttachmentsArea } from './AttachmentsArea'
 import { PromptTextarea } from './PromptTextarea'
 import { ResumeNotFoundNotice } from './ResumeNotFoundNotice'
+import { ConnectionErrorNotice } from './ConnectionErrorNotice'
 import { sendHint, SendButton } from './SendButton'
 import type { SendMode } from './SendButton'
 import { AttachButton } from './AttachButton'
@@ -227,7 +228,12 @@ export function InputBar(): JSX.Element {
         onRetry={() => bridge.retryStoredConversation(tabId)}
       />}
       {atSessionLimit && <div role="status" class="session-limit-notice"><strong>Session limit reached.</strong> {SESSION_LIMIT_NOTICE}</div>}
-      {connStatus === 'error' && tab?.error && <div role="alert" class="session-limit-notice">{tab.error}</div>}
+      {connStatus === 'error' && tab?.error && (
+        <ConnectionErrorNotice
+          error={tab.error}
+          onRetry={tabId && !tab.resumeNotFound ? () => bridge.retryStoredConversation(tabId) : undefined}
+        />
+      )}
       <ScrollDownPill />
       <ActiveFileStatusBar />
       <div class="input-wrapper">

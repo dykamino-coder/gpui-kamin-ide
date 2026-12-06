@@ -70,6 +70,8 @@ const REASONS = new Set([
   'model_restart',
   'engine_switch',
   'startup_failed',
+  'startup_unclaimed',
+  'unattached_reclaim',
   'detach_not_running',
   'detach_grace',
   'startup_timeout',
@@ -91,6 +93,8 @@ export type DestroyReason =
   | 'model_restart'
   | 'engine_switch'
   | 'startup_failed'
+  | 'startup_unclaimed'
+  | 'unattached_reclaim'
   | 'detach_not_running'
   | 'detach_grace'
   | 'startup_timeout'
