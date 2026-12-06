@@ -49,7 +49,7 @@
   {"id":"send:set-config","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/config.ts":1,"extension/src/sessions-bridge.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"send:show-notification","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/core-ipc.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"send:submission-action","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sessions.ts":1,"webview/src/lib/bridge-channels.ts":1}},
-  {"id":"send:tab:close","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sessions.ts":1,"webview/src/lib/bridge-channels.ts":1}},
+  {"id":"send:tab:close","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sessions.ts":1,"webview/src/lib/bridge-channels.ts":1,"webview/src/lib/tab-create.ts":1}},
   {"id":"send:tab:disconnect","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sessions.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"send:tab:reconnect","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sessions.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"send:tab:switch","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sessions.ts":1,"webview/src/lib/bridge-channels.ts":1}},
