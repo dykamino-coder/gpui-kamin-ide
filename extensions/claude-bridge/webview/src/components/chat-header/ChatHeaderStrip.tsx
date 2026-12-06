@@ -5,6 +5,7 @@ import { ConnectionStatusBadge } from './ConnectionStatusBadge'
 import { activePlan } from '../../signals/plan'
 import { PlanProgress } from './PlanProgress'
 import { DisconnectButton } from './DisconnectButton'
+import { HideSystemLinesButton } from './HideSystemLinesButton'
 import { CommandsButton } from './CommandsButton'
 import { DiagnosticButton } from './DiagnosticButton'
 import { MemoryInfoButton } from './MemoryInfoButton'
@@ -57,13 +58,11 @@ export function ChatHeaderStrip(): JSX.Element | null {
           {sessionName}
         </span>
         <div class="header-btn-group" style="margin-left:auto;flex:none">
+          <HideSystemLinesButton />
           {/* #78 diagnostic — always available (diagnose AFTER a drop, even once
               disconnected): copies chat-store + drop-log to the clipboard. */}
           <CommandsButton tabId={tabId} />
           <DiagnosticButton tabId={tabId} />
-          {/* Live memory readout (renderer heap + retained entries/tabs) — the
-              same figures an OOM report leads with, next to the diagnostic dump. */}
-          <MemoryInfoButton />
           {/* Download the session JSONL transcript — always available (the file
               exists on the server even after the CLI disconnects). Lost in the
               ChatHeader→ChatHeaderStrip decomposition; restored here. */}
@@ -71,6 +70,9 @@ export function ChatHeaderStrip(): JSX.Element | null {
           {/* Regenerate the AI title from chat — only while connected (needs a
               live CLI to receive `/rename`). */}
           {connected && <RegenerateTitleButton onClick={() => bridge.regenerateTitle(tabId)} />}
+          {/* Live memory readout (renderer heap + retained entries/tabs) — always
+              available directly before Reconnect. */}
+          <MemoryInfoButton />
           {/* Reconnect is always available (re-opens the WS → server --resume's the
               same conversation). Disconnect only makes sense while connected — it
               drops the WS, which makes the server kill the Claude CLI process. */}

@@ -1,11 +1,22 @@
 // Visibility/segment/interrupt/skip/api-error collapse helpers extracted
 // from JsonlViewer.tsx (Sprint 5 / Stage E1). Pure functions — no rendering.
 
-import { isInvisibleAssistantEntry, isToolResultEntry, isCaveatOnlyEntry, isVisibleAttachment, NON_RENDERING_ENTRY_TYPES, RENDERABLE_ENTRY_TYPES } from './utils'
+import {
+  isInvisibleAssistantEntry,
+  isToolResultEntry,
+  isCaveatOnlyEntry,
+  isVisibleAttachment,
+  NON_RENDERING_ENTRY_TYPES,
+  RENDERABLE_ENTRY_TYPES,
+} from './utils'
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
 import { taskNotificationText } from './task-notification'
+import { systemEntryDraws } from './entry-draws'
 
-export interface CompactSegmentRange { from: number; to: number }
+export interface CompactSegmentRange {
+  from: number
+  to: number
+}
 
 /** Report each unknown CLI entry type once while keeping it out of render slots. */
 const warnedUnknownTypes = new Set<string>()
@@ -123,6 +134,7 @@ export function entryIsVisible(e: JsonlEntryData, ctx: VisibilityCtx): boolean {
     const sub = (e as { subtype?: string }).subtype
     // These three draw their own block regardless of content.
     if (sub === 'compact_boundary' || sub === 'api_error' || sub === 'away_summary') return true
+    if (sub === 'hook_summary' || sub === 'model_fallback' || sub === 'init') return systemEntryDraws(e)
     if (sub === 'turn_duration') return false // CLI timing bookkeeping
     const content = (e as { content?: unknown }).content
     if (typeof content !== 'string' || !content.trim()) return false
@@ -141,8 +153,8 @@ export function entryIsVisible(e: JsonlEntryData, ctx: VisibilityCtx): boolean {
     if (isToolResultEntry(e) && ctx.toolResults && ctx.toolResults.size > 0) {
       const content = e.message?.content
       if (Array.isArray(content)) {
-        const allMerged = content.every((b: any) =>
-          b.type !== 'tool_result' || (b.tool_use_id && ctx.toolResults!.has(b.tool_use_id))
+        const allMerged = content.every(
+          (b: any) => b.type !== 'tool_result' || (b.tool_use_id && ctx.toolResults!.has(b.tool_use_id)),
         )
         if (allMerged) return false
       }
