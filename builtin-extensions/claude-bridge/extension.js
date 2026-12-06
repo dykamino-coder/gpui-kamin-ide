@@ -14207,7 +14207,8 @@ async function verifyCodexToolHook(req, declaration, cwd) {
   }
   const groups = hooks?.[req.event];
   const h = declaration.handler;
-  if (!h || h.type !== "command" || req.command !== h.command || req.shell !== h.shell || req.timeoutMs !== (h.timeout ?? 600) * 1e3 || !(0, import_node_util.isDeepStrictEqual)(req.args, h.args) || !groups?.some(
+  const maxTimeoutMs = (h?.timeout ?? 600) * 1e3;
+  if (!h || h.type !== "command" || req.command !== h.command || req.shell !== h.shell || typeof req.timeoutMs !== "number" || !Number.isFinite(req.timeoutMs) || req.timeoutMs <= 0 || req.timeoutMs > maxTimeoutMs || !(0, import_node_util.isDeepStrictEqual)(req.args, h.args) || !groups?.some(
     (group) => group.matcher === declaration.matcher && group.hooks?.some((handler2) => (0, import_node_util.isDeepStrictEqual)(handler2, h))
   )) {
     throw new Error(
@@ -44690,8 +44691,7 @@ function permissionSelection(value) {
         workspace: workspacePermission(record.beforePlan.workspace),
         engine: workspacePermission(record.beforePlan.engine)
       }
-    } : {},
-    ...record.resetNotice ? { resetNotice: true } : {}
+    } : {}
   };
 }
 function workspacePermission(value) {
@@ -47763,9 +47763,11 @@ var ConnectionManager = class _ConnectionManager {
   // Permission mode (controls which tools need user approval)
   permissionMode = DEFAULT_WORKSPACE_PERMISSION;
   permissionChoice;
+  permissionResetNotice = false;
   restoredWorkspacePermission = false;
   appliedPermissionChoice;
   permissionRetryReason;
+  hibernating = false;
   permissionManager = new PermissionManager();
   tabId;
   /** Читается claude-bridge.getSessionInfo (тест-команды) — потому public. */
@@ -47791,8 +47793,11 @@ var ConnectionManager = class _ConnectionManager {
       this.permissionMode = workspacePermission(restoredPermission) ?? "ask";
     }
     this.permissionChoice = permissionSelection(restoredSelection);
-    if (!this.permissionChoice && config.engine === "antigravity" && restoredPermission === "ask")
-      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default", resetNotice: true };
+    if (!this.permissionChoice && config.engine === "antigravity" && restoredPermission === "ask") {
+      const previousMode = workspacePermission(restoredPermission);
+      this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
+      this.permissionResetNotice = previousMode !== DEFAULT_WORKSPACE_PERMISSION;
+    }
     if (!this.permissionChoice && restoredPermission === void 0)
       this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
     if (this.permissionChoice) this.permissionMode = this.permissionChoice.workspace;
@@ -47875,9 +47880,9 @@ var ConnectionManager = class _ConnectionManager {
       workspace: mode,
       engine: workspaceOnly ? previous?.engine : mode,
       origin: "manual",
-      ...beforePlan ? { beforePlan } : {},
-      ...previous?.resetNotice ? { resetNotice: true } : {}
+      ...beforePlan ? { beforePlan } : {}
     };
+    this.permissionResetNotice = false;
     if (!workspaceOnly) {
       this.appliedPermissionChoice = void 0;
       this.permissionRetryReason = void 0;
@@ -47908,8 +47913,7 @@ var ConnectionManager = class _ConnectionManager {
       workspace: "readOnly",
       engine: "readOnly",
       origin: choice?.origin ?? "manual",
-      beforePlan: { workspace: this.permissionMode, engine: choice?.engine },
-      ...choice?.resetNotice ? { resetNotice: true } : {}
+      beforePlan: { workspace: this.permissionMode, engine: choice?.engine }
     };
     this.appliedPermissionChoice = void 0;
     if (this.permissionMode === "readOnly") _ConnectionManager.onWorkspacePermission?.(this.tabId, "readOnly");
@@ -47940,7 +47944,7 @@ var ConnectionManager = class _ConnectionManager {
     _ConnectionManager.onSessionInfo?.(this.tabId);
   }
   permissionNotice() {
-    return this.permissionChoice?.resetNotice ? [{
+    return this.permissionResetNotice ? [{
       type: "system",
       subtype: "permissions_reset",
       uuid: `permissions-reset:${this.conversationId ?? this.tabId}`,
@@ -48342,7 +48346,7 @@ var ConnectionManager = class _ConnectionManager {
     }
   }
   announceExecutor() {
-    if (this.executorAnnouncement || this.state.status !== "authenticated" || !this.mcpSessionId || !this.mcpTaskOwner)
+    if (this.hibernating || this.executorAnnouncement || this.state.status !== "authenticated" || !this.mcpSessionId || !this.mcpTaskOwner)
       return;
     const sessionId = this.mcpSessionId;
     const socket = this.ws;
@@ -48403,6 +48407,7 @@ var ConnectionManager = class _ConnectionManager {
   disconnectForRebind() {
     if (this.handoffWait) return;
     this.intentionalDisconnect = true;
+    this.hibernating = false;
     this.cancelReconnect();
     if (this.ws?.readyState !== wrapper_default.OPEN) {
       this.submissions.end([], false);
@@ -48429,6 +48434,7 @@ var ConnectionManager = class _ConnectionManager {
     const terminal = opts.endSession || this.disposed;
     let waitingForClose = false;
     this.intentionalDisconnect = true;
+    this.hibernating = false;
     this.cancelReconnect();
     this.stopHeartbeat();
     this.clearEstablishTimer();
@@ -49102,7 +49108,13 @@ var ConnectionManager = class _ConnectionManager {
       if (msg.revision !== current2.revision || msg.conversationId !== this.conversationId) return;
     }
     if (msg.type === "session:created") this.sessionEndProtocol = msg.sessionEndProtocol === 1;
-    if (msg.type === "session:created" || msg.type === "session:restarted") this.mcpTaskOwner = msg.mcpTaskOwner;
+    if (msg.type === "session:created" || msg.type === "session:restarted") {
+      this.hibernating = false;
+      this.mcpTaskOwner = msg.mcpTaskOwner;
+    }
+    if (msg.type === "session:activity" && typeof msg.hibernation === "string") {
+      this.hibernating = msg.hibernation !== "awake";
+    }
     if (msg.type === "commands:request") {
       this.send({
         type: "commands:report",
