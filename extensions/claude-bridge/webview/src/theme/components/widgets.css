@@ -940,10 +940,9 @@
   padding: 8px 16px;
   cursor: pointer;
   transition: background 0.15s;
-  border-left: 2px solid transparent;
 }
 .three-col-item:hover { background: var(--bg-mantle); }
-.three-col-item.active { background: var(--bg-mantle); border-left-color: var(--accent-primary); }
+.three-col-item.active { background: var(--bg-mantle); }
 .three-col-item-icon {
   width: 32px;
   height: 32px;

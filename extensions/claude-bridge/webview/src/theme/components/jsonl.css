@@ -298,10 +298,9 @@
 }
 
 /* Thinking is folded by default: a quiet row (brain mark, "thought N s",
- * chevron) that unfolds the text; the left rule sets it apart from the answer. */
+ * chevron) that unfolds the text; the indent sets it apart from the answer. */
 .block-thinking {
   margin: 4px 0; padding-left: 10px;
-  border-left: 4px solid var(--bg-overlay);
 }
 .block-thinking .thinking-mark {
   flex: none; font-size: var(--fs-sm); color: var(--accent-mauve, var(--accent-yellow));

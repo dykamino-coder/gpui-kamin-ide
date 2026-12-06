@@ -60,7 +60,7 @@ function DiffBlock({ sign, text, bg, color }: { sign: string; text: string; bg: 
   const lines = text.split('\n')
   const gutterWidth = String(lines.length).length
   return (
-    <pre style={`margin:0;padding:6px 0;background:${bg};color:${color};font-family:var(--font-mono);font-size:11px;line-height:1.5;white-space:pre-wrap;word-break:break-word;border-left:3px solid ${color}`}>
+    <pre style={`margin:0;padding:6px 0;background:${bg};color:${color};font-family:var(--font-mono);font-size:11px;line-height:1.5;white-space:pre-wrap;word-break:break-word;border-radius:var(--radius-xs)`}>
       {lines.map((line, i) => (
         <div key={i} style="display:flex;gap:0;padding:0 10px 0 0">
           <span style={`display:inline-block;min-width:${gutterWidth + 1}ch;text-align:right;margin-right:10px;padding-left:10px;opacity:0.45;user-select:none;font-variant-numeric:tabular-nums;border-right:1px solid var(--divider-soft)`}>{i + 1}</span>

@@ -268,7 +268,7 @@ export function SettingsPanel(): JSX.Element {
               }
             />
             {streamingEnabled && (
-              <div style="margin-left:24px;border-left:2px solid var(--bg-surface);padding-left:14px;margin-top:6px">
+              <div style="margin-left:38px;margin-top:6px">
                 <Switch
                   checked={streamingShowThinking}
                   disabled={streamingLoading || streamingSaveBusy}

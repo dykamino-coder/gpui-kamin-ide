@@ -68,7 +68,7 @@ export function HookListRow({ fh, selected, onSelect }: RowProps): JSX.Element {
         width:100%;text-align:left;display:flex;flex-direction:column;gap:4px;
         padding:8px 12px;border:none;cursor:pointer;
         background:${selected ? 'var(--bg-surface)' : 'transparent'};
-        border-left:3px solid ${selected ? 'var(--accent-primary)' : 'transparent'};
+        border-radius:var(--radius-sm);
         transition:background var(--transition-fast);
       `}
       onMouseEnter={(e: any) => { if (!selected) e.currentTarget.style.background = 'var(--tint-muted-soft)' }}
