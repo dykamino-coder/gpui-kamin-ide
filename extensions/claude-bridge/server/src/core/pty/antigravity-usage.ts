@@ -135,6 +135,17 @@ export function agyUsageWindows(
   )
 }
 
+const listeners = new Set<() => void>()
+
+/** Calls `listener` after every successful read, whoever asked for it, until
+ *  `signal` aborts. The quota belongs to the shared account, so each open
+ *  chat's limits row follows any read, not only its own turns. */
+export function onAntigravityUsage(listener: () => void, signal: AbortSignal): void {
+  if (signal.aborted) return
+  listeners.add(listener)
+  signal.addEventListener('abort', () => listeners.delete(listener), { once: true })
+}
+
 /** The last read, however old; undefined before the first one. */
 export function lastAntigravityUsage(): { at: string; buckets: Quotas } | undefined {
   return usage && { at: new Date(usage.at).toISOString(), buckets: usage.buckets.map(quota) }
@@ -162,6 +173,13 @@ export function loadAntigravityUsage(fresh = false): Promise<{ at: string; bucke
       }
       failedAt = 0
       usage = { at: Date.now(), buckets }
+      for (const listener of listeners) {
+        try {
+          listener()
+        } catch {
+          // One chat's failed row must not keep the others on the old figure.
+        }
+      }
       return usage
     })
     .catch((error) => {
@@ -179,6 +197,7 @@ export function forgetAntigravityUsage(): void {
 }
 
 export function resetAntigravityUsageForTests(): void {
+  listeners.clear()
   usage = undefined
   failedAt = 0
   loading = undefined
