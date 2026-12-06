@@ -1,6 +1,6 @@
-//! Тело кадра: строка из колонок и ручек сплиттеров.
+//! Frame body: a row of columns and splitter handles.
 //!
-//! Вынесено из `render` как есть (`plan/100-refactor-250.md`).
+//! Moved out of `render` as is (`plan/100-refactor-250.md`).
 
 use crate::host::events::CzEvent;
 use crate::host_link::ShellEvent;
@@ -17,8 +17,8 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 
 impl RootView {
-    /// Тело окна: [activity][sidebar][chat][file][right] с ручками
-    /// сплиттеров. Аргументы — уже собранные колонки и их обёртки.
+    /// Window body: [activity][sidebar][chat][file][right] with splitter
+    /// handles. Arguments are the already built columns and their wrappers.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn body_row(
         &mut self,
@@ -44,11 +44,11 @@ impl RootView {
             .flex_1()
             .min_h(px(0.))
             .flex()
-            // .body padding 0 4: гуттеры С ОБЕИХ сторон (ревью ц.1)
+            // .body padding 0 4: gutters on BOTH sides (review round 1)
             .pl(px(m::BODY_GUTTER_X))
             .pr(px(m::BODY_GUTTER_X))
-            // `.body { overflow: hidden }` — горизонтальное
-            // переполнение колонок режет каркас (ревью ц.13)
+            // `.body { overflow: hidden }`: horizontal
+            // column overflow is clipped by the frame (review round 13)
             .overflow_hidden()
             .child(probe_area("body"))
             // The sidebar's activity strip stays when the sidebar is hidden
@@ -59,15 +59,15 @@ impl RootView {
                 let tx_gear = self.tx.clone();
                 activity_bar(
                     &{
-                        // Плитки = pinned Sidebar-слота (модель)
+                        // Tiles = pinned tools of the Sidebar slot (model)
                         let st = self.activity.state(crate::activity::PanelSlot::Sidebar);
                         st.pinned
                             .iter()
                             .filter_map(|id| {
-                                // `lookup` — только builtin: запиненный
-                                // contributed-тул выпадал из бара
-                                // (ревью ц.13). Оригинал берёт из
-                                // общего реестра (`ActivityBar.tsx:77`).
+                                // `lookup` is builtin-only: a pinned
+                                // contributed tool fell out of the bar
+                                // (review round 13). The original reads the
+                                // shared registry (`ActivityBar.tsx:77`).
                                 crate::activity::lookup_any(id).map(|(_, icon)| ActivityEntry {
                                     id: crate::activity::static_id(id),
                                     icon: crate::activity::intern(&icon),
@@ -76,8 +76,8 @@ impl RootView {
                             .collect::<Vec<_>>()
                     },
                     &self.tx,
-                    // В Customize активен ТОЛЬКО gear — плитки тулов
-                    // не подсвечиваются (оригинал)
+                    // In Customize ONLY the gear is active; tool tiles
+                    // are not highlighted (as in the original)
                     if self.cz.customize_open {
                         None
                     } else {
@@ -108,8 +108,8 @@ impl RootView {
                 )
             })
             // `AppLayout.tsx:31`: `sidebarShown = sidebarVisible ||
-            // inCustomize` — в Customize сайдбар с навигацией остаётся,
-            // даже когда в рабочей области он скрыт; гаснет только
+            // inCustomize`: in Customize the sidebar with navigation stays
+            // even when it is hidden in the workspace; the flag hides
             // only the sidebar body; the tool strip above stays (layout_flags).
             .when(
                 self.layout.sidebar_visible || self.cz.customize_open,
@@ -117,14 +117,14 @@ impl RootView {
                     body.child(
                         div()
                             .relative()
-                            // `gap_wrap` даёт px(4) с двух сторон, а у
-                            // оригинала зазор берётся с `.body { gap }` —
-                            // иначе тело сайдбара уже на 8px (замер ц.8)
+                            // `gap_wrap` gives px(4) on both sides, while the
+                            // original takes the gap from `.body { gap }`;
+                            // otherwise the sidebar body is 8px narrower (measured round 8)
                             .w(px(sidebar_w + 8.0))
                             // `.sidebar { flex-shrink: 1; min-width: 100 }`
                             // (`Sidebar.module.css:10`, `Sidebar.tsx:55`):
-                            // при нехватке ширины сайдбар ужимается, а не
-                            // выталкивает соседей (ревью ц.13)
+                            // when width is short the sidebar shrinks instead of
+                            // pushing its neighbours out (review round 13)
                             .flex_shrink_1()
                             .min_w(px(m::PANEL_MIN_SIZE))
                             .h_full()
@@ -133,8 +133,8 @@ impl RootView {
                                 self.card_drop_hint_top(crate::activity::PanelSlot::Sidebar, p),
                             )
                             .child(gap_wrap(if self.cz.customize_open {
-                                // Customize: ПЛОСКИЙ сайдбар без карточки/
-                                // бордера (как оригинал; glint-карта убрана)
+                                // Customize: a FLAT sidebar without card/
+                                // border (as in the original; glint card removed)
                                 crate::ui::customize::customize_nav(
                                     self.cz.customize_panel,
                                     &self.cz.customize_pages,
@@ -156,10 +156,10 @@ impl RootView {
                                     p,
                                 )
                             } else {
-                                // Оригинал `Sidebar.tsx:81-85`: тело
-                                // сайдбара — `ActivityBody` активного тула
-                                // (дерево, расширения, проблемы, терминал,
-                                // contributed), иначе «No tool selected»
+                                // Original `Sidebar.tsx:81-85`: the sidebar
+                                // body is the active tool's `ActivityBody`
+                                // (tree, extensions, problems, terminal,
+                                // contributed), otherwise "No tool selected"
                                 self.tool_body(crate::activity::PanelSlot::Sidebar, p, cx)
                                     .unwrap_or_else(|| {
                                         crate::ui::panel_placeholder::activity_placeholder(
@@ -190,8 +190,8 @@ impl RootView {
             )
             .map(|body| self.with_customize_area(body, p, log_filter_focused, design_input_focused))
             .when(!self.cz.customize_open, {
-                // Панели чтят layout-тумблеры (Layout panels поповер);
-                // welcome живёт внутри main-карты (chat без сессии)
+                // Panels follow the layout toggles (Layout panels popover);
+                // welcome lives inside the main card (chat without a session)
                 let (mv, fv, rv) = (
                     self.layout.main_visible,
                     self.layout.file_panel_visible && !no_sessions,
@@ -206,8 +206,8 @@ impl RootView {
                     body.when(mv, |b| b.child(main_wrap))
                         .when(fv, |b| b.child(main_file_handle).child(file_wrap))
                         // `{!fill && <div className={resizeHandle}…>}`
-                        // (`RightPanel.tsx:113`): в fill-режиме тянуть
-                        // нечего, ручка не рендерится (ревью ц.26)
+                        // (`RightPanel.tsx:113`): in fill mode there is nothing
+                        // to drag, so the handle is not rendered (review round 26)
                         .when(rv, |b| {
                             b.when(!right_fills, |b| b.child(file_right_handle))
                                 .child(right_wrap)
