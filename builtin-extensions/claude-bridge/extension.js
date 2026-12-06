@@ -48396,6 +48396,24 @@ var ConnectionManager = class _ConnectionManager {
     }
   }
   /**
+   * Manual Reconnect: if a live session is still open, hand off its queued
+   * submissions cleanly before opening the replacement session so queued
+   * messages survive instead of being dropped.
+   */
+  reconnect() {
+    if (this.disposed) return;
+    if (this.handoffWait) {
+      this.reconnectAfterHandoff = true;
+      return;
+    }
+    if (this.ws?.readyState === wrapper_default.OPEN) {
+      this.reconnectAfterHandoff = true;
+      this.disconnectForRebind();
+      return;
+    }
+    this.connect();
+  }
+  /**
    * Intentionally disconnect. Cancels any pending reconnect.
    *
    * `endSession: true` (explicit user Disconnect / tab close) also tells the
@@ -49780,7 +49798,7 @@ var TabManager = class {
     this.pendingConnect.delete(tabId);
     this.dormant.delete(tabId);
     this.window.webContents.send("bridge:console-reset", tabId);
-    tab.connection.connect();
+    tab.connection.reconnect();
   }
   /**
    * Close a tab and disconnect its session.
