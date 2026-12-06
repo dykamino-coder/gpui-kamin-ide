@@ -33,7 +33,8 @@ export function assistantHasVisibleContent(entry: JsonlEntryData): boolean {
 /** SystemEntry's own null conditions. */
 export function systemEntryDraws(entry: JsonlEntryData): boolean {
   const sub = entry.subtype
-  if (sub === 'compact_boundary' || sub === 'api_error' || sub === 'model_fallback') return true
+  if (sub === 'compact_boundary' || sub === 'engine_switch' || sub === 'api_error' || sub === 'model_fallback')
+    return true
   if (sub === 'turn_duration') return false
   if (sub === 'hook_summary') {
     const items = (entry as { hookSummary?: unknown[] }).hookSummary

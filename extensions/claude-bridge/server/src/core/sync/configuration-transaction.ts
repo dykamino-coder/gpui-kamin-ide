@@ -30,6 +30,12 @@ async function fingerprint(root: string): Promise<string> {
   return hash.digest('hex')
 }
 
+// An engine's verdict depends only on the token, the project path and the
+// content of the user and project roots. A user upload re-checks every
+// published project, so repeating unchanged checks would block the event loop
+// for seconds per upload (32 projects x ~0.4 s on the acceptance stand).
+const verdicts = new Map<string, { content: string; error?: string }>()
+
 /** The caller owns the per-user snapshot lock throughout this transaction. */
 export async function configurationTransaction(tokenHash: string, cwd?: string) {
   const destination = cwd ? getProjectSyncDir(tokenHash, cwd) : getUserSyncDir(tokenHash)
@@ -47,23 +53,35 @@ export async function configurationTransaction(tokenHash: string, cwd?: string) 
     directory: candidate,
     configurationErrors,
     async commit() {
-      const changed = (await fingerprint(destination)) !== (await fingerprint(candidate))
+      const candidateContent = await fingerprint(candidate)
+      const changed = (await fingerprint(destination)) !== candidateContent
       const projects = new Set<string>(cwd ? [cwd] : [''])
       if (!cwd) {
         for (const project of publishedProjects(tokenHash)) projects.add(project.projectPath)
       }
+      const fixedRoot = cwd ? getUserSyncDir(tokenHash) : undefined
+      const fixedContent = fixedRoot ? await fingerprint(fixedRoot) : ''
       for (const project of projects) {
-        const roots = {
-          user: cwd ? getUserSyncDir(tokenHash) : candidate,
-          project: cwd ? candidate : project ? getProjectSyncDir(tokenHash, project) : undefined,
-        }
+        const projectRoot = cwd ? candidate : project ? getProjectSyncDir(tokenHash, project) : undefined
+        const roots = { user: fixedRoot ?? candidate, project: projectRoot }
+        const content = cwd
+          ? `${fixedContent}:${candidateContent}`
+          : `${candidateContent}:${projectRoot ? await fingerprint(projectRoot) : ''}`
         for (const driver of engineDrivers()) {
-          if (!engineEnabled(driver.id)) continue
-          try {
-            driver.userConfiguration?.validate?.(tokenHash, project, roots)
-          } catch (error) {
-            configurationErrors.push({ engine: driver.id, projectPath: project, error: String(error) })
+          if (!engineEnabled(driver.id) || !driver.userConfiguration?.validate) continue
+          const key = JSON.stringify([tokenHash, driver.id, project])
+          let verdict = verdicts.get(key)
+          if (verdict?.content !== content) {
+            verdict = { content }
+            try {
+              driver.userConfiguration.validate(tokenHash, project, roots)
+            } catch (error) {
+              verdict.error = String(error)
+            }
+            verdicts.set(key, verdict)
           }
+          if (verdict.error !== undefined)
+            configurationErrors.push({ engine: driver.id, projectPath: project, error: verdict.error })
         }
       }
       // Source files are shared. Conversion rejection belongs to the engine's

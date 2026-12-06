@@ -265,6 +265,45 @@ it.each(['codex', 'antigravity'] as const)(
   },
 )
 
+it.each(['claude', 'codex', 'antigravity'] as const)(
+  'terminates an idle %s engine immediately with SIGKILL after flush while keeping exit+pump boundary',
+  async (from) => {
+    const to = from === 'claude' ? 'codex' : 'claude'
+    const { source } = await start(from, false)
+    let exited = false
+    const signals: Array<string | undefined> = []
+    const order: string[] = []
+    const exitCb: Array<() => void> = []
+    source.pty = {
+      pid: 0,
+      kill: (signal?: string) => {
+        signals.push(signal)
+        if (signal === 'SIGKILL') {
+          order.push('sigkill_sent')
+          setTimeout(() => {
+            exited = true
+            order.push('old_exited')
+            for (const cb of exitCb) cb()
+          }, 10)
+        }
+      },
+      onExit: (cb: () => void) => {
+        exitCb.push(cb)
+        return { dispose() {} }
+      },
+      write() {},
+      resize() {},
+    } as unknown as PtySession['pty']
+    const result = await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
+    order.push('switch_returned')
+    expect(signals).toEqual(['SIGKILL'])
+    expect(exited).toBe(true)
+    expect(order).toEqual(['sigkill_sent', 'old_exited', 'switch_returned'])
+    expect(result.timings.retireMs).toBeLessThan(200)
+    core.destroySession(result.session.id)
+  },
+)
+
 describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
   it.each([false, true])('returns twice with only the missing suffix (smaller target: %s)', async (smaller) => {
     const { source } = await start(from, true)
@@ -331,11 +370,16 @@ describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
         ).join('\n') + '\n',
       )
       const result = await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
+      const log = readLogEntries(unifiedLogPath(result.session.conversation!))
+      const switchIds = new Set(
+        log.filter((i) => (i.entry as { subtype?: string }).subtype === 'engine_switch').map((i) => i.entry.uuid),
+      )
+      expect(switchIds.size).toBe(1)
       expect(h.events.indexOf('sync')).toBeLessThan(h.events.indexOf('interrupt'))
-      expect(h.received).toEqual(
+      expect(h.received.filter((id) => !switchIds.has(id))).toEqual(
         Array.from({ length: ratio > 1 ? 3 : ratio * 4 }, (_, i) => `row-${ratio > 1 ? 9 + i : i}`),
       )
-      const log = readLogEntries(unifiedLogPath(result.session.conversation!))
+      expect(h.received.some((id) => switchIds.has(id))).toBe(true)
       const boundaries = log.filter(
         (i) => i.entry.type === 'system' && (i.entry as { subtype?: string }).subtype === 'history_boundary',
       )
@@ -375,9 +419,12 @@ describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
     else h.onInterrupt = grow
     const result = await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
     expect(result.engineNotice).toBeUndefined()
-    expect(h.batches.at(-1)).toEqual(['growth-2'])
-    expect(h.boundaries.at(-1)).toContain('3 earlier messages')
     const log = readLogEntries(unifiedLogPath(result.session.conversation!))
+    const switchIds = new Set(
+      log.filter((i) => (i.entry as { subtype?: string }).subtype === 'engine_switch').map((i) => i.entry.uuid),
+    )
+    expect((h.batches.at(-1) ?? []).filter((id) => !switchIds.has(id))).toEqual(['growth-2'])
+    expect(h.boundaries.at(-1)).toContain('3 earlier messages')
     expect(log.filter((i) => i.entry.type === 'user' || i.entry.type === 'assistant').map((i) => i.entry.uuid)).toEqual(
       ['question', 'growth-0', 'growth-1', 'growth-2'],
     )

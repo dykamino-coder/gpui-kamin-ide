@@ -37,12 +37,12 @@ pub const RADIUS_SM: f32 = 8.0;
 pub const RADIUS_MD: f32 = 12.0;
 pub const RADIUS_LG: f32 = 16.0;
 
-// ── Шрифтовая шкала (plan/20 §4) ────────────────────────────────
+// ── Шрифтовая шкала (едина с Bridge webview, Claude & Codex) ────
 pub const FS_XS: f32 = 11.0;
-pub const FS_SM: f32 = 12.0;
-pub const FS_MD: f32 = 13.0;
+pub const FS_SM: f32 = 13.0;
+pub const FS_MD: f32 = 14.0;
 pub const FS_LG: f32 = 16.0;
-pub const FS_XL: f32 = 22.0;
+pub const FS_XL: f32 = 20.0;
 pub const EDITOR_FONT_SIZE: f32 = 13.0;
 
 // ── Spacing-шкала ───────────────────────────────────────────────
@@ -53,6 +53,14 @@ pub const SPACE_4: f32 = 16.0;
 pub const SPACE_5: f32 = 20.0;
 pub const SPACE_6: f32 = 24.0;
 pub const SPACE_7: f32 = 28.0;
+
+// ── Сайдбар (единая плотность с браузерным Bridge) ──────────────
+pub const SIDEBAR_ROW_HEIGHT: f32 = 30.0;
+pub const SIDEBAR_HEADER_HEIGHT: f32 = 30.0;
+pub const SIDEBAR_ACTION_HEIGHT: f32 = 30.0;
+pub const SIDEBAR_ROW_PAD_X: f32 = SPACE_2;
+pub const SIDEBAR_ROW_INDENT: f32 = SPACE_4;
+pub const SIDEBAR_ROW_RADIUS: f32 = RADIUS_SM;
 
 // ── Сплиты/клампы (constants.ts, plan/30) ───────────────────────
 pub const PANEL_MIN_SIZE: f32 = 100.0;
@@ -86,5 +94,18 @@ mod tests {
         assert_eq!(BODY_GUTTER_X, 4.0);
         assert_eq!(MAIN_SPLIT_DEFAULT, 0.7);
         assert_eq!(RIGHT_SPLIT_DEFAULT, 0.55);
+    }
+
+    #[test]
+    fn typography_and_sidebar_tokens() {
+        assert_eq!(FS_XS, 11.0);
+        assert_eq!(FS_SM, 13.0);
+        assert_eq!(FS_MD, 14.0);
+        assert_eq!(FS_LG, 16.0);
+        assert_eq!(FS_XL, 20.0);
+        assert_eq!(SIDEBAR_ROW_HEIGHT, 30.0);
+        assert_eq!(SIDEBAR_HEADER_HEIGHT, 30.0);
+        assert_eq!(SIDEBAR_ACTION_HEIGHT, 30.0);
+        assert_eq!(SIDEBAR_ROW_RADIUS, RADIUS_SM);
     }
 }

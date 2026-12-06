@@ -2,11 +2,11 @@
 .input-bar {
   display: flex;
   flex-direction: column;
-  padding: 0 16px 16px;
+  padding: 0 var(--chat-pad-x) var(--chat-pad-x);
   background: transparent;
   gap: 0;
-  border-radius: 0 0 var(--radius-md) var(--radius-md);
-  max-width: 832px;
+  border-radius: 0 0 var(--composer-radius) var(--composer-radius);
+  max-width: calc(var(--chat-max-width) + var(--chat-pad-x) * 2);
   width: 100%;
   margin: 0 auto;
   box-sizing: border-box;
@@ -16,10 +16,10 @@
   flex-direction: column;
   background: var(--bg-surface);
   border: 1px solid var(--bg-overlay);
-  border-radius: var(--radius-md);
+  border-radius: var(--composer-radius);
   overflow: visible;
   transition: border-color 0.15s;
-  max-width: 800px;
+  max-width: var(--chat-max-width);
   margin: 0 auto;
   width: 100%;
 }
@@ -142,14 +142,14 @@
   background: transparent;
   border: none;
   color: var(--text-primary);
-  padding: 10px 10px;
+  padding: var(--composer-pad-y) var(--composer-pad-x);
   font-family: inherit;
   font-size: var(--fs-md);
   resize: none;
-  max-height: 120px;
-  min-height: 38px;
+  max-height: 160px;
+  min-height: var(--composer-min-h);
   outline: none;
-  line-height: var(--lh-normal);
+  line-height: var(--lh-base);
   overflow-y: auto;
 }
 #prompt-input::placeholder { color: var(--text-disabled); }
@@ -163,14 +163,14 @@
   background: none;
   width: 36px;
   height: 36px;
-  margin: 0 0 2px 4px;
+  margin: 0 0 var(--space-1) var(--space-1);
 }
 .input-textarea-row .send-btn {
-  margin: 0 8px 2px 0;
+  margin: 0 var(--space-2) var(--space-1) 0;
 }
 .input-controls {
   display: flex;
-  padding: 4px 10px 6px;
+  padding: var(--space-1) var(--space-3) var(--space-2);
   border-top: 1px solid color-mix(in srgb, var(--bg-overlay) 20%, transparent);
   align-items: center;
 }
@@ -179,8 +179,8 @@
   background: transparent;
   border: none;
   color: var(--text-muted);
-  padding: 4px 10px;
-  border-radius: var(--radius-md);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
   font-family: inherit;
   outline: none;
@@ -196,7 +196,7 @@
   display: flex; align-items: center; gap: 6px;
   max-width: 100%; min-width: 0;
   background: transparent; border: none; color: var(--text-muted);
-  padding: 4px 10px; border-radius: var(--radius-md); font-size: var(--fs-sm);
+  padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); font-size: var(--fs-sm);
   font-family: inherit; cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
