@@ -18,11 +18,18 @@ export class SessionAdmission {
     private liveToken: (tokenId: string) => number,
     private globalLimit: number,
     private tokenLimit = 10,
+    // Ends the token's sessions no client is attached to and none ever wrote
+    // into; returns how many. Such sessions hold no work and no client would
+    // come back for them, so they never cost a chat its admission.
+    private reclaimUnattached: (tokenId: string) => number = () => 0,
   ) {}
   reserve(tokenId: string): () => void {
     const total = [...this.pending.values()].reduce((sum, count) => sum + count, 0)
-    if (this.liveGlobal() + total >= this.globalLimit) throw new SessionAdmissionError('global', this.globalLimit)
     const tokenPending = this.pending.get(tokenId) ?? 0
+    const full = () =>
+      this.liveGlobal() + total >= this.globalLimit || this.liveToken(tokenId) + tokenPending >= this.tokenLimit
+    if (full()) this.reclaimUnattached(tokenId)
+    if (this.liveGlobal() + total >= this.globalLimit) throw new SessionAdmissionError('global', this.globalLimit)
     if (this.liveToken(tokenId) + tokenPending >= this.tokenLimit)
       throw new SessionAdmissionError('token', this.tokenLimit)
     this.pending.set(tokenId, tokenPending + 1)

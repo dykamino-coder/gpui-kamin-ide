@@ -234,6 +234,26 @@ describe('INC-2026-0012 actual core admission', () => {
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(10)
     expect(h.spawn).toHaveBeenCalledTimes(10)
   })
+  it('does not let detached sessions that never received input fill the per-token limit', async () => {
+    // Live 05.12: a new Antigravity tab that never sent a message left one
+    // detached engine per retry until "Max sessions reached (10)".
+    vi.useFakeTimers()
+    vi.stubEnv('BRIDGE_MAX_SESSIONS', '200')
+    vi.resetModules()
+    core = await import('./session-core')
+    const filled = []
+    for (let i = 0; i < 10; i++) filled.push(await core.createSession(socket, 'tester', 'token'))
+    // One of them holds a conversation somebody typed into: it keeps its grace.
+    filled[0]!.inputCount = 1
+    for (const session of filled) core.detachSession(session.id)
+    const next = await core.createSession(socket, 'tester', 'token')
+    expect(next.state).toBe('running')
+    expect(filled[0]!.state).toBe('running')
+    expect(filled.slice(1).every((session) => session.state === 'exiting')).toBe(true)
+    // An attached session, even one without input, is somebody's open chat.
+    for (let i = 0; i < 8; i++) await core.createSession(socket, 'tester', 'token')
+    await expect(core.createSession(socket, 'tester', 'token')).rejects.toThrow('Max sessions')
+  })
   it('tears down registration after watcher failure and returns capacity', async () => {
     vi.useFakeTimers()
     h.watcher.mockImplementationOnce(() => {

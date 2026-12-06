@@ -21,8 +21,9 @@ export function sendSessionError(
   error: string,
   closeCode = 1011,
   closeReason = 'Session error',
+  retry = true,
 ): void {
   if (ws.readyState !== WS.OPEN) return
-  ws.send(JSON.stringify({ type: 'session:error', error, fatal: true }))
+  ws.send(JSON.stringify({ type: 'session:error', error, fatal: true, ...(retry ? {} : { retry: false }) }))
   ws.close(closeCode, closeReason)
 }

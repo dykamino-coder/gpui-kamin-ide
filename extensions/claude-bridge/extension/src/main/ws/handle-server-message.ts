@@ -57,6 +57,8 @@ export interface HandlerCtx {
   /** Fatal protocol/lifecycle failure: close the socket and reattach rather
    *  than inventing an authenticated state locally. */
   terminateSessionWithError: (error: string, awaitClosed?: boolean) => void
+  /** Stop automatic retries until the user retries; `error` stays shown. */
+  holdRefusal: (error: string) => void
   rejectConfiguration: (error: string) => void
   /** Background (warm-pool) tab — live streaming has no render target. */
   isRendererMuted?: () => boolean
@@ -207,7 +209,12 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       }
       if (msg.fatal === false)
         ctx.window.webContents.send('session-restarted', ctx.tabId, { inPlace: true, engineNotice: msg.error })
-      else ctx.terminateSessionWithError(msg.error, msg.awaitClosed === true)
+      else {
+        // The server says the same start would be refused again: keep the
+        // reason on the tab instead of starting a session per retry.
+        if (msg.retry === false) ctx.holdRefusal(msg.error)
+        ctx.terminateSessionWithError(msg.error, msg.awaitClosed === true)
+      }
       break
 
     case 'mcp:call':

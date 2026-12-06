@@ -345,17 +345,23 @@ export function attachSessionWebSocket(_server: HttpServer): void {
       if (session.ws !== ws || (sessionWsMap.has(session.id) && sessionWsMap.get(session.id) !== ws)) return
       if (operation.reason === 'ended' || operation.reason === 'replaced')
         destroySession(session.id, operation.destroyReason)
+      // A session that finished starting after its socket left was never
+      // delivered to any client. Without a single input it holds no work a
+      // reattach could keep, and a client that never sent one starts a new
+      // chat instead of resuming: the grace window only kept a live engine
+      // nobody would attach, counted against the token's session limit.
+      else if (!session.inputCount) destroySession(session.id, 'startup_unclaimed')
       else detachSession(session.id)
     }
-    const sendError: typeof sendSessionError = (socket, error, code, reason) => {
+    const sendError: typeof sendSessionError = (socket, error, code, reason, retry) => {
       const session =
         authenticatedSessionId && sessionWsMap.get(authenticatedSessionId) === socket
           ? getSession(authenticatedSessionId)
           : undefined
-      if (!session) return sendSessionError(socket, error, code, reason)
+      if (!session) return sendSessionError(socket, error, code, reason, retry)
       const done = sessionClosing(session).done
       retireBinding('explicit_end')
-      void done.then(() => sendSessionError(socket, error, code, reason))
+      void done.then(() => sendSessionError(socket, error, code, reason, retry))
     }
 
     // Heartbeat: detect half-open sockets that the OS hasn't reported as
@@ -1291,7 +1297,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 return
               }
               if (err instanceof EngineDisabledError) {
-                sendError(ws, err.message)
+                sendError(ws, err.message, undefined, undefined, false)
                 return
               }
               errorLog('Failed to resume session', { error: errMsg })
@@ -1398,6 +1404,14 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             }
             const reason = isModel ? 'model' : 'effort'
             const operation = beginStartup(isModel ? 'model_restart' : 'effort_restart')
+            // The restart unbinds the chat until its new session exists: like an
+            // engine switch, messages sent meanwhile (the effort picked right
+            // after the model, a prompt) wait for it instead of failing fatally
+            // with 'Not authenticated', which closed the socket and left the
+            // restarted CLI behind with nobody attached.
+            let restarted!: () => void
+            const restart = new Promise<void>((resolve) => (restarted = resolve))
+            engineSwitch = restart
             try {
               const oldSessionId = sessionId
               // Preserve the negotiated stream protocol across the PTY restart —
@@ -1451,6 +1465,8 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               sendActionError(ws, `Failed to change ${reason}: ${errMsg}`)
             } finally {
               if (startup === operation) startup = undefined
+              if (engineSwitch === restart) engineSwitch = null
+              restarted()
             }
           }
           const driver = engineDriver(engineOrLegacy(session.engine))

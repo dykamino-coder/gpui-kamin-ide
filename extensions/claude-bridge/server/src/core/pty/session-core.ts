@@ -120,7 +120,25 @@ export const sessions = new Map<string, PtySession>()
 // box ran out of PIDs / file descriptors. Generous so it only trips under
 // genuine overload, never in normal single-user desktop use. Overridable.
 const GLOBAL_MAX_SESSIONS = Number(process.env.BRIDGE_MAX_SESSIONS) || 200
-const admission = new SessionAdmission(() => sessions.size, countUserSessions, GLOBAL_MAX_SESSIONS)
+const admission = new SessionAdmission(
+  () => sessions.size,
+  countUserSessions,
+  GLOBAL_MAX_SESSIONS,
+  undefined,
+  reclaimUnattachedSessions,
+)
+
+/** Ends the token's detached sessions that never received an input (see
+ *  SessionAdmission); destroySession leaves `running` synchronously. */
+function reclaimUnattachedSessions(tokenId: string): number {
+  let reclaimed = 0
+  for (const s of [...sessions.values()]) {
+    if (s.tokenId !== tokenId || s.state !== 'running' || !s.detachGraceTimer || s.inputCount) continue
+    destroySession(s.id, 'unattached_reclaim')
+    reclaimed++
+  }
+  return reclaimed
+}
 
 // ---------------------------------------------------------------------------
 // Public API

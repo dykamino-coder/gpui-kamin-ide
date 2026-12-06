@@ -792,6 +792,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       type: 'session:error',
       sessionId: session.id,
       error: trigger === 'start' ? ANTIGRAVITY_START_UNFINISHED : ANTIGRAVITY_SIGN_IN_REQUIRED,
+      // A signed-out account refuses every next start the same way: the
+      // client keeps the reason instead of starting a session per retry.
+      ...(trigger === 'start' ? {} : { retry: false }),
       // Stopping the CLI below still runs SessionEnd through this socket; the
       // teardown finalizer ends it with session:closed.
       ...(registered ? { awaitClosed: true } : {}),
@@ -838,6 +841,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       error:
         `Antigravity stopped at a question Bridge cannot answer in the chat${question ? ` ("${question}")` : ''}. ` +
         'Your message was not sent to it. Ask an administrator to check the Antigravity setup of this Bridge server.',
+      // Every next start stops at the same question.
+      retry: false,
     })
     stopCli()
   }

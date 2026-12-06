@@ -353,6 +353,10 @@ export interface WsMsgSessionError {
   type: 'session:error'
   error: string
   fatal: true
+  /** `false`: the same request would be refused again (a signed-out engine,
+   *  a disabled engine, a question nobody can answer); the client shows the
+   *  reason and does not start another session until the user retries. */
+  retry?: false
 }
 
 export interface WsMsgMcpCall {

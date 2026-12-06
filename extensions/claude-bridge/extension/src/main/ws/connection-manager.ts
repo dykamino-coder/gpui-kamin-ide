@@ -285,6 +285,11 @@ export class ConnectionManager {
     revision: number
   } | null = null
   private resumeParked = false
+  /** A refusal the server says would repeat (`session:error` retry:false):
+   *  every automatic retry started one more session that was refused the
+   *  same way and replaced the reason with "Reconnecting...". Held until an
+   *  explicit connect or retry. */
+  private heldRefusal: string | null = null
   private identityNoticeShown = false
   private reconnectAttempt = 0
   // Stability gate for the backoff reset. The server confirming the session
@@ -625,6 +630,8 @@ export class ConnectionManager {
     if (this.ws) this.disconnect()
 
     this.intentionalDisconnect = false
+    // An explicit connect is the user's retry of a held refusal.
+    this.heldRefusal = null
     this.setState({ status: 'connecting' })
 
     // Ensure WS protocol + idempotent `/ws/session` suffix. Stored config can
@@ -1027,6 +1034,7 @@ export class ConnectionManager {
     this.logIdentity('user-new')
     this.pendingNewConversation = true
     this.resumeParked = false
+    this.heldRefusal = null
     this.identityNoticeShown = false
     this.establishFailures = 0
     this.rapidResumeExits = 0
@@ -1050,6 +1058,7 @@ export class ConnectionManager {
 
   private reconnectNow(): void {
     if (this.intentionalDisconnect) return
+    this.heldRefusal = null
     this.cancelReconnect()
     if (this.ws) {
       // close → scheduleReconnect → startSession with the current identity.
@@ -2205,6 +2214,9 @@ export class ConnectionManager {
       batcher: this.batcher,
       setState: (s) => this.setState(s),
       terminateSessionWithError: (error, awaitClosed) => this.terminateSessionWithError(error, awaitClosed),
+      holdRefusal: (error) => {
+        this.heldRefusal = error
+      },
       rejectConfiguration: (error) => {
         this.clearEstablishTimer()
         this.cancelReconnect()
@@ -2635,6 +2647,10 @@ export class ConnectionManager {
   private scheduleReconnect(): void {
     if (this.intentionalDisconnect) return
     if (this.reconnectTimer) return
+    if (this.heldRefusal !== null) {
+      this.setState({ status: 'error', error: this.heldRefusal })
+      return
+    }
     if (this.resumeParked) {
       // INC-2026-0070: repeated fast exits of the resumed CLI. Re-resuming would
       // loop; a fresh session would silently rebind the tab. Wait for the user.
