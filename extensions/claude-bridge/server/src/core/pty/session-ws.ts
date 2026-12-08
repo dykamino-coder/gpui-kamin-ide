@@ -98,7 +98,9 @@ import { hasInflightMcpCall, settleMcpResult } from './session-mcp-call'
 import { deletionFailure } from './deletion-error'
 import { resendSessionTitle, sendToClient } from './session-io'
 import { wsDeflateOptions } from './ws-compression'
+import { randomUUID } from 'node:crypto'
 import { isTerminalResponseInput } from './session-input-coordinator'
+import { inputBudget } from './session-input-budget'
 import { returnSessionQueue, sessionCliControl } from './session-cli-control'
 
 /** A queued message the leaving CLI had taken but not confirmed when the chat
@@ -626,6 +628,52 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         sendError(ws, 'Invalid JSON')
         return
       }
+      const waited = holdWhileWaiting(msg)
+      if (waited === false) return
+      try {
+        await handleMessage(msg)
+      } finally {
+        waited?.()
+      }
+    })
+
+    // While a wake or an engine switch runs, input waits in this handler
+    // before any session takes it. It reserves its place in the chat's input
+    // budget first, or goes back to the client with the reason (false).
+    const holdWhileWaiting = (msg: ClientToServerMsg): (() => void) | false | undefined => {
+      if (msg.type !== 'session:submitText' && msg.type !== 'session:input') return undefined
+      if (!asleep && !engineSwitch) return undefined
+      if (msg.type === 'session:input' && isTerminalResponseInput(msg.data)) return undefined
+      const owner = asleep?.session ?? (authenticatedSessionId ? getSession(authenticatedSessionId) : undefined)
+      if (!owner) return undefined
+      const budget = inputBudget(owner)
+      const text = typeof msg.data === 'string' ? msg.data : ''
+      if (msg.type === 'session:input') {
+        const reserved = budget.reserve(Buffer.byteLength(text))
+        if (typeof reserved !== 'string') return reserved.release
+        sendActionError(ws, reserved)
+        return false
+      }
+      const key = `waiting:${msg.submissionId ?? randomUUID()}`
+      const refused = budget.hold(key, text)
+      if (!refused) return () => budget.settle(key)
+      if (msg.submissionId)
+        sendToClient(ws, {
+          type: 'session:submission',
+          sessionId: owner.id,
+          id: msg.submissionId,
+          text,
+          state: 'cancelled',
+          rejected: true,
+          cancelable: false,
+          warning: refused,
+          createdAt: Date.now(),
+        })
+      else sendActionError(ws, refused)
+      return false
+    }
+
+    const handleMessage = async (msg: ClientToServerMsg): Promise<void> => {
       if (msg.type === 'session:change-claude-permission-mode') {
         const id = authenticatedSessionId
         if (!id || msg.sessionId !== id) return
@@ -2063,7 +2111,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           warnLog('Unknown WS message type', { type: (msg as any).type })
         }
       }
-    })
+    }
 
     // Shared teardown for close/error. A bare WS drop DETACHES the session
     // (grace window awaiting reattach) instead of killing the CLI — the old
