@@ -28,7 +28,13 @@ describe('JsonlWatcher — empty transcript', () => {
     // 20s give-up watchdog: `replayComplete` is the ONLY signal that binds the
     // tab and enables the composer, and the empty-file path never sent it.
     const statuses: JsonlStatus[] = []
-    const w = new JsonlWatcher(Date.now(), () => true, (s) => { statuses.push(s) })
+    const w = new JsonlWatcher(
+      Date.now(),
+      () => true,
+      (s) => {
+        statuses.push(s)
+      },
+    )
     watchers.push(w)
     ;(w as unknown as { filePath: string }).filePath = emptyFile()
 
@@ -46,8 +52,13 @@ describe('JsonlWatcher — empty transcript', () => {
     // for the client's full 20s give-up watchdog.
     const statuses: JsonlStatus[] = []
     const w = new JsonlWatcher(
-      Date.now(), () => true, (s) => { statuses.push(s) },
-      undefined, join(tmpdir(), `kamin-no-such-project-${String(Date.now())}`),
+      Date.now(),
+      () => true,
+      (s) => {
+        statuses.push(s)
+      },
+      undefined,
+      join(tmpdir(), `kamin-no-such-project-${String(Date.now())}`),
     )
     watchers.push(w)
 
@@ -64,8 +75,13 @@ describe('JsonlWatcher — empty transcript', () => {
     // is simply an empty chat.
     const statuses: JsonlStatus[] = []
     const w = new JsonlWatcher(
-      Date.now(), () => true, (s) => { statuses.push(s) },
-      undefined, join(tmpdir(), `kamin-no-such-project-${String(Date.now())}`),
+      Date.now(),
+      () => true,
+      (s) => {
+        statuses.push(s)
+      },
+      undefined,
+      join(tmpdir(), `kamin-no-such-project-${String(Date.now())}`),
     )
     watchers.push(w)
     w.start()
@@ -84,8 +100,13 @@ describe('JsonlWatcher — empty transcript', () => {
     try {
       const statuses: JsonlStatus[] = []
       const w = new JsonlWatcher(
-        Date.now(), () => true, (s) => { statuses.push(s) },
-        undefined, join(tmpdir(), `kamin-no-such-project-${String(Date.now())}`),
+        Date.now(),
+        () => true,
+        (s) => {
+          statuses.push(s)
+        },
+        undefined,
+        join(tmpdir(), `kamin-no-such-project-${String(Date.now())}`),
       )
       watchers.push(w)
       w.start()
@@ -101,7 +122,14 @@ describe('JsonlWatcher — empty transcript', () => {
 
   it('sends no transcript entries for an empty file', async () => {
     let entryBatches = 0
-    const w = new JsonlWatcher(Date.now(), () => { entryBatches++; return true }, () => {})
+    const w = new JsonlWatcher(
+      Date.now(),
+      () => {
+        entryBatches++
+        return true
+      },
+      () => {},
+    )
     watchers.push(w)
     ;(w as unknown as { filePath: string }).filePath = emptyFile()
 
