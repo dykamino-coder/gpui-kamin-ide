@@ -1650,7 +1650,9 @@ export class ConnectionManager {
     }
   }
 
-  replayJsonlToRenderer(): void {
+  /** `mirrorPainted`: the caller has just painted this tab from its local
+   *  mirror, so the renderer already shows the chat's history. */
+  replayJsonlToRenderer(opts: { mirrorPainted?: boolean } = {}): void {
     this.submissions.replay()
     this.requestedSegment = null
     // Flush any in-flight IPC batches FIRST. Otherwise the renderer sees the
@@ -1667,6 +1669,14 @@ export class ConnectionManager {
       // "History not loaded" over what is simply an empty chat.
       if (!this.conversationId && this.state.status !== 'authenticated') {
         this.window.webContents.send('jsonl-status', this.tabId, { status: 'watching', replayComplete: true })
+      } else if (this.conversationId && this.state.status === 'disconnected' && !opts.mirrorPainted) {
+        // The history exists, but only on the server, and this tab is offline
+        // on purpose (a restored chat connects when the user acts). Nothing will
+        // arrive by itself, so say so: the viewer shows that state with the act
+        // that loads it, instead of timing out into a Retry that cannot work.
+        // Not a completion: the real replay still comes when the tab connects,
+        // and a completion here would let its history read as live.
+        this.window.webContents.send('jsonl-status', this.tabId, { status: 'offline', historyOffline: true })
       }
       // A replacement child has not received authoritative history yet. Closing
       // an empty synthetic replay here would erase the retained Agents snapshot.

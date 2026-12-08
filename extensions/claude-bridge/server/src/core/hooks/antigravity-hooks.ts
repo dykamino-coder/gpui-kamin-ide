@@ -9,6 +9,7 @@ import type { PtySession } from '../pty/types'
 import type { HookEvent, HookInputPayload, HookExecutionResult } from './types'
 import { hookBlockedReason, hookCapability, selectEngineHooks } from './hook-capabilities'
 import { queueHookNotices, flushHookNotices } from './hook-notices'
+import { peekInstructionUpdate } from '../pty/instruction-note'
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
@@ -211,6 +212,13 @@ export async function antigravityUserHooks(
   }
   const answer: Record<string, unknown> = {}
   const contexts: string[] = [...queued]
+  // What this turn owes the model from Bridge (changed instructions) goes with
+  // the hooks' own context, as one system message step.
+  const update =
+    event === 'UserPromptSubmit'
+      ? peekInstructionUpdate(session, typeof native.lastUserInput === 'string' ? native.lastUserInput : '')
+      : null
+  if (update) contexts.push(update.text)
   if (nativeEvent === 'PostToolUse' && rawName.startsWith('mcp_bridge_'))
     contexts.push(...antigravityToolRules(session.settingsDir, session.cwd, bareName, call.args))
   for (const hook of listSession(session.id)) {
@@ -330,6 +338,7 @@ export async function antigravityUserHooks(
       answer.injectSteps = [{ systemMessage: { systemMessage: text } }]
     else pending.set(conversation, [...(pending.get(conversation) ?? []), text])
   }
+  update?.accepted()
   return answer
 }
 

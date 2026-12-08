@@ -1196,16 +1196,8 @@ export interface SubmissionContext {
     ownership: 'managed' | 'user'
   }>
 }
-export interface SubmissionRestore extends SubmissionContext {
-  operationId: string
-  submissionId: string
-  text: string
-}
-
 export interface SubmissionUpdate {
   navigation?: import('../../../server/src/shared/navigation').NavigationPanel
-  /** Stable rejected-send restoration operation; the host commits it atomically. */
-  restore?: SubmissionRestore
   /** Addressed action refusal; never changes the delivery outcome. */
   actionRejected?: boolean
   localResponseTitle?: string

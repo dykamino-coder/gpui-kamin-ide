@@ -401,8 +401,8 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
       // nothing and the path below is unchanged.
       void conn
         .replayFromMirror()
-        .then(() => {
-          conn.replayJsonlToRenderer()
+        .then((painted) => {
+          conn.replayJsonlToRenderer({ mirrorPainted: painted > 0 })
         })
         .catch(() => {
           conn.replayJsonlToRenderer()

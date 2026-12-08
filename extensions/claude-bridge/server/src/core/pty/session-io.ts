@@ -34,7 +34,6 @@ import type { PrepareSubmission } from './cli-submissions'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import { withContextBlock, withLeadingContextBlock } from '../engine/handoff'
 import { peekEffortNote } from './effort-note'
-import { peekInstructionNote } from './instruction-note'
 import { peekModelSwitchNote } from './model-switch-note'
 import { applyTypedEffort } from './typed-effort'
 import { deferSessionPublication } from './session-publication'
@@ -400,10 +399,7 @@ export function submitTextToSession(session: PtySession, text: string, submissio
     const handoff = ref && !command ? peekTurnContext(ref, submissionId) : null
     const note = peekEffortNote(session, deliveryText)
     const switchNote = peekModelSwitchNote(session, deliveryText)
-    const instrNote = !command ? peekInstructionNote(session, deliveryText) : null
-    const blocks = [handoff, note?.text ?? null, switchNote?.text ?? null, instrNote?.text ?? null].filter(
-      (b): b is string => !!b,
-    )
+    const blocks = [handoff, note?.text ?? null, switchNote?.text ?? null].filter((b): b is string => !!b)
     const context = blocks.length ? blocks.reduce((acc, next) => withContextBlock(acc, next)) : null
     // An expanded command keeps one hidden region before the user's text, so
     // the chat strips it as one block (webview shared/bridge-context.ts).
@@ -420,7 +416,6 @@ export function submitTextToSession(session: PtySession, text: string, submissio
         if (ref && handoff) acknowledgeTurnContext(ref, handoff, submissionId)
         note?.accepted()
         switchNote?.accepted()
-        instrNote?.accepted()
       },
       released: () => {
         if (ref && submissionId) releaseTurnContext(ref, submissionId)

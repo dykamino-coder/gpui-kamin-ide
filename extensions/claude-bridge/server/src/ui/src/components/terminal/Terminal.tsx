@@ -137,12 +137,15 @@ export function Terminal() {
       }
     }
 
-    // Auto-refresh: SIGWINCH every 1s (same-size resize, no jitter)
-    const refreshInterval = setInterval(() => {
-      if (current() && ws.readyState === WebSocket.OPEN) {
+    // A page shown again asks the CLI for one redraw: a hidden page's xterm
+    // may have skipped frames. An idle visible console asks for nothing.
+    const page = typeof document === 'undefined' ? null : document
+    const redrawWhenShown = () => {
+      if (page?.visibilityState === 'visible' && current() && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'refresh' }))
       }
-    }, 1000)
+    }
+    page?.addEventListener('visibilitychange', redrawWhenShown)
 
     // Client-side write batching — trailing debounce so xterm gets
     // complete TUI redraws in one write() call instead of partial frames
@@ -164,7 +167,7 @@ export function Terminal() {
       flushWrites()
       launch.active = false
       active = false
-      clearInterval(refreshInterval)
+      page?.removeEventListener('visibilitychange', redrawWhenShown)
       if (writeTimer) clearTimeout(writeTimer)
       writeTimer = 0
       writeBuf = ''
@@ -375,7 +378,7 @@ export function Terminal() {
     if (launch) requestLaunch({ ...launch, executed: false }, true)
   }
 
-  /** Force TUI redraw by sending SIGWINCH (resize toggle) to PTY */
+  /** Ask the server for one TUI redraw (terminal.ts `redraw`). */
   function handleRefresh() {
     const ws = wsRef.current
     if (ws && ws.readyState === WebSocket.OPEN) {

@@ -346,7 +346,15 @@ export class JsonlWatcher {
         let stat: fs.Stats
         try {
           stat = await fsp.stat(p)
-        } catch {
+        } catch (error) {
+          if (!live()) return
+          // The transcript is gone: nothing to tail and no offset worth
+          // keeping. Dropping the watcher frees its timers and lets a file
+          // that appears at this path again be discovered as a new one.
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+            w.stop()
+            this.subagentWatchers.delete(p)
+          }
           continue
         }
         if (!live()) return
@@ -1626,7 +1634,8 @@ export class JsonlWatcher {
    *  every INDEX_ANNOUNCE_MS instead of one status frame per tailed record. A
    *  new boundary still goes out at once (rebuildSegmentIndex). */
   private announceIndexSoon(): void {
-    if (this.indexAnnounce) return
+    // A read that finishes after stop() must not arm a timer nobody clears.
+    if (this.stopped || this.indexAnnounce) return
     this.indexAnnounce = setTimeout(() => {
       this.indexAnnounce = null
       if (this.stopped || !this.filePath || !this.historyIndex) return

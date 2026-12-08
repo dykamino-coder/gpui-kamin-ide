@@ -149,6 +149,57 @@ describe('terminal output at process exit', () => {
   })
 })
 
+describe('terminal redraw', () => {
+  const say = (ws: EventEmitter, message: unknown) => ws.emit('message', JSON.stringify(message))
+
+  it('changes the size and puts it back, because the same size signals nothing', async () => {
+    const { ws, pty } = await connect('?engine=codex&command=interactive')
+    vi.useFakeTimers()
+    say(ws, { type: 'resize', cols: 120, rows: 40 })
+    pty.resize.mockClear()
+
+    say(ws, { type: 'refresh' })
+    say(ws, { type: 'refresh' })
+    expect(pty.resize.mock.calls).toEqual([[119, 40]])
+    vi.advanceTimersByTime(150)
+    expect(pty.resize.mock.calls).toEqual([
+      [119, 40],
+      [120, 40],
+    ])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('keeps the size the browser set while a redraw was in flight', async () => {
+    const { ws, pty } = await connect('?engine=codex&command=interactive')
+    vi.useFakeTimers()
+    say(ws, { type: 'refresh' })
+    say(ws, { type: 'resize', cols: 100, rows: 30 })
+    vi.advanceTimersByTime(1000)
+    expect(pty.resize.mock.calls).toEqual([
+      [79, 24],
+      [100, 30],
+    ])
+  })
+
+  it('leaves no timer when the process exits or the browser leaves during a redraw', async () => {
+    const exiting = await connect('?engine=codex&command=interactive')
+    vi.useFakeTimers()
+    say(exiting.ws, { type: 'refresh' })
+    exiting.process.emit('exit', { exitCode: 0 })
+    expect(vi.getTimerCount()).toBe(0)
+    say(exiting.ws, { type: 'refresh' })
+    expect(exiting.pty.resize).toHaveBeenCalledTimes(1)
+    vi.useRealTimers()
+
+    mocks.spawn.mockClear()
+    const leaving = await connect('?engine=codex&command=interactive')
+    vi.useFakeTimers()
+    say(leaving.ws, { type: 'refresh' })
+    leaving.ws.emit('close')
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
 async function connect(query = '') {
   const process = new EventEmitter()
   const pty = {
