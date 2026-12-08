@@ -93,6 +93,28 @@ describe('versioned conversation declaration', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
+  it('a session replaced on its socket stops announcing its retired identity there', () => {
+    vi.useFakeTimers()
+    try {
+      const send = vi.fn()
+      const ws = { send, readyState: 1 }
+      // An engine switch retires the session with its exit handler suppressed:
+      // its state stays 'running' while the replacement uses the same socket.
+      const retired = { id: 'retired', state: 'running', ws } as unknown as PtySession
+      declareConversationIdentity(retired, 'retired-chat')
+      vi.advanceTimersByTime(1500)
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'retired-chat' }))
+      const live = { id: 'live', state: 'running', ws } as unknown as PtySession
+      declareConversationIdentity(live, 'live-chat')
+      send.mockClear()
+      vi.advanceTimersByTime(5000)
+      expect(send).toHaveBeenCalled()
+      expect(send.mock.calls.every(([value]) => value.conversationId === 'live-chat')).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('publishes the current identity, preserves aliases and only accepts its exact acknowledgement', () => {
     const send = vi.fn()
     const link = vi.fn()

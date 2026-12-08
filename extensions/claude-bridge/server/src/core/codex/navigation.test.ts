@@ -89,7 +89,10 @@ describe('native turn navigation', () => {
           expect(f.hooks.apply).toHaveBeenCalledTimes(1)
           expect(f.release).toHaveBeenCalledTimes(1)
         }
-  })
+    // 84 cases persist the store with a write+rename per remembered prompt:
+    // 0.7 s on Linux CI, 5 s alone on Windows (slower file renames) and about
+    // 15 s inside a full parallel run. The bound covers the work, not a retry.
+  }, 30_000)
 
   it.each(['busy', 'changed head', 'changed first item'])('refuses %s before any mutation', async (reason) => {
     const f = fixture()

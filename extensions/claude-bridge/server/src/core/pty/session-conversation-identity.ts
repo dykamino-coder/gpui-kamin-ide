@@ -11,6 +11,19 @@ interface ConversationIdentity {
 
 const identities = new WeakMap<PtySession, ConversationIdentity>()
 const nativeIdentities = new WeakMap<PtySession, string>()
+/** The session that last declared an identity on each client socket. An
+ *  engine switch or restart hands the socket to a new session while the
+ *  retired one keeps `state: 'running'` (its exit handler is suppressed, and
+ *  on Windows node-pty may never report the exit at all). Its pending retry
+ *  then announced the retired chat id on the socket after the replacement's. */
+const socketOwners = new WeakMap<object, PtySession>()
+
+/** Retries belong to the running session that owns its socket. */
+function canAnnounce(session: PtySession): boolean {
+  if (session.state !== 'running') return false
+  const owner = session.ws ? socketOwners.get(session.ws) : undefined
+  return owner === undefined || owner === session
+}
 
 /** The engine's journal id remains distinct from the public shared chat id. */
 export function nativeConversationIdentity(session: PtySession): string | null {
@@ -30,9 +43,9 @@ function announce(session: PtySession, identity: ConversationIdentity): void {
     revision: identity.revision,
   })
   if (identity.retry) clearTimeout(identity.retry)
-  if (!identity.acknowledged && session.state === 'running') {
+  if (!identity.acknowledged && canAnnounce(session)) {
     identity.retry = setTimeout(() => {
-      if (identities.get(session) === identity && session.state === 'running') announce(session, identity)
+      if (identities.get(session) === identity && canAnnounce(session)) announce(session, identity)
     }, 1000)
     identity.retry.unref?.()
   }
@@ -46,6 +59,7 @@ export function declareConversationIdentity(
   successor = true,
 ): void {
   nativeIdentities.set(session, conversationId)
+  if (session.ws) socketOwners.set(session.ws, session)
   rememberSubmissionIdentity(session, conversationId)
   conversationId = session.conversation?.id ?? conversationId
   const previous = session.cliConversationId
