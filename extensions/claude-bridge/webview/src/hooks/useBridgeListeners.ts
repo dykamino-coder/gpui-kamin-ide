@@ -85,6 +85,13 @@ function cancelStuckIdle(tabId: string): void {
   const t = stuckIdleTimers.get(tabId)
   if (t) { clearTimeout(t); stuckIdleTimers.delete(tabId) }
 }
+/** The activity source belongs to the process: a new one (restart, engine
+ *  switch, exit) or a closed tab starts on the terminal title until its own
+ *  hooks, if it has any, announce themselves. */
+function forgetActivitySource(tabId: string): void {
+  hookDrivenTabs.delete(tabId)
+  cancelStuckIdle(tabId)
+}
 
 export function useBridgeListeners(
   bridge: KaminBridgeApi,
@@ -150,6 +157,7 @@ export function useBridgeListeners(
     })
 
     const unsubTabClosed = bridge.onTabClosed((tabId: string) => {
+      forgetActivitySource(tabId)
       terminalSnapshots.close(tabId)
       forgetTabConnection(tabId)
       forgetSubmissions(tabId)
@@ -287,6 +295,7 @@ export function useBridgeListeners(
 
     // PTY exit
     const unsubExit = bridge.onExit((tabId: string, code: number) => {
+      forgetActivitySource(tabId)
       const entry = terminalRegistry.get(tabId)
       if (entry) {
         entry.terminal.writeln('')
@@ -307,6 +316,7 @@ export function useBridgeListeners(
       // прокрутку консоли ни за что (INC-2026-0053). Отсутствие признака —
       // отправитель старого образца, то есть настоящий перезапуск.
       if (entry && data?.inPlace !== true) entry.needsClear = true
+      if (data?.inPlace !== true) forgetActivitySource(tabId)
       // The main agent is signed out: this chat opened on the other engine.
       // Every panel hears this; only the chat panel tells the user once.
       if (data?.engineNotice && role === 'chat') showToast({ type: 'info', title: 'Agent', message: data.engineNotice, engine: data.engine })

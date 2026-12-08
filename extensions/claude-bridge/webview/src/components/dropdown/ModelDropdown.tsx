@@ -98,6 +98,8 @@ export function ModelDropdown(): JSX.Element {
     if (!tabId) return false
     const request = catalogRequest(id)
     if (!request) return false
+    // A host without the request has no reply to wait for: never "loading".
+    if (!(request === 'codex:models' ? bridge.requestCodexModels : bridge.requestEngineModels)) return false
     requestingCatalog(id)
     if (request === 'codex:models') bridge.requestCodexModels?.(tabId)
     else bridge.requestEngineModels?.(tabId, id, preferences)

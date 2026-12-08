@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { KNOWN_ENGINES, type AgentEngineInfo } from '../../shared/types'
 import {
   catalogsLoading,
@@ -41,6 +41,40 @@ describe('agent engine signals', () => {
     expect(engineCatalogs.value.codex?.models).toEqual([gpt])
     expect(catalogsLoading.value.has('codex')).toBe(false)
     expect(engineBlock('codex', null, engineCatalogs.value.codex)).toBeNull()
+  })
+
+  it('an engine list that never comes back ends its loading with a visible outcome', () => {
+    vi.useFakeTimers()
+    try {
+      requestingCatalog('antigravity', 100)
+      vi.advanceTimersByTime(100)
+      expect(catalogsLoading.value.has('antigravity')).toBe(false)
+      expect(engineCatalogs.value.antigravity?.error).toMatch(/did not send/)
+      // A late reply still lands and clears the outcome.
+      receiveEngineModels({ engine: 'antigravity', models: [gpt] })
+      expect(engineCatalogs.value.antigravity?.error).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a refresh that never comes back keeps the list it had', () => {
+    vi.useFakeTimers()
+    try {
+      receiveEngineModels({ engine: 'codex', models: [gpt] })
+      requestingCatalog('codex', 100)
+      vi.advanceTimersByTime(100)
+      expect(catalogsLoading.value.has('codex')).toBe(false)
+      expect(engineCatalogs.value.codex).toEqual({ engine: 'codex', models: [gpt] })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a server that registers no engine offers none', () => {
+    receiveAgentPreferences({ defaultEngine: 'claude', engines: [] })
+    expect(engines.value).toEqual([])
+    expect(offeredEngines.value).toEqual([])
   })
 
   it('keeps the list when a chat reports the sign-in gate', () => {
