@@ -10,9 +10,11 @@ import { lifecycleLog } from '../logging/lifecycle'
 import { JsonlWatcher } from './jsonl-watcher'
 import { sessionCliControl } from './session-cli-control'
 import { segmentSubagentsDir, startSegmentPump } from '../conversation/conversation'
+import { createSingleEngineSwitchMerger } from '../conversation/switch-record'
 import { scheduleConversationSync } from './conversation-sync'
 import { leanEntries } from './jsonl-projection'
-import { sendToClient, socketWritable, trySendToClient } from './session-io'
+import { publishSessionTitle, sendToClient, socketWritable, trySendToClient } from './session-io'
+import { extractTranscriptTitle } from './session-title'
 import { handleJsonlUserEntry } from './session-stats-recorder'
 import { accumulateJsonlStats, resetJsonlStats } from './session-jsonl-stats'
 import type { PtySession, SessionConfig } from './types'
@@ -78,18 +80,24 @@ function startJsonlWatcher(
     startTime = 0
     session.segmentPump = startSegmentPump(conversation, () => scheduleConversationSync(conversation)) ?? undefined
   }
+  const switchMerger = createSingleEngineSwitchMerger()
   // All watcher callbacks send via session.ws (not the captured ws) so a
   // reattached client keeps receiving entries.
-  const jsonlWatcher = new JsonlWatcher(
+  const jsonlWatcher: JsonlWatcher = new JsonlWatcher(
     startTime,
     // `replay: true` — батч истории/превью вне файла-порядка: клиент не должен
     // двигать по нему курсор зеркала (прод-дыра «сообщение не отрисовалось»).
     (entries, replay) => {
       if (!replay) noteScheduledWakeups(session, entries)
+      const currentFile = jsonlWatcher.getFilePath()
+      const withSwitches: JsonlEntry[] =
+        replay && !conversation && (hooks.engine ?? 'claude') === 'claude' && currentFile
+          ? switchMerger.merge(currentFile, entries)
+          : entries
       return trySendToClient(session.ws, {
         type: 'jsonl:entries',
         ...identityStamp,
-        entries: leanEntries(replay ? [...entries, ...hookNoticeEntries(session.id)] : entries),
+        entries: leanEntries(replay ? [...withSwitches, ...hookNoticeEntries(session.id)] : withSwitches),
         ...(replay ? { replay: true } : {}),
       })
     },
@@ -164,8 +172,15 @@ function startJsonlWatcher(
       })()
     },
     captureSubagentSender(),
-    () => resetJsonlStats(session),
-    (entry) => accumulateJsonlStats(session, entry),
+    () => {
+      switchMerger.reset()
+      resetJsonlStats(session)
+    },
+    (entry) => {
+      accumulateJsonlStats(session, entry)
+      const detected = extractTranscriptTitle(entry)
+      if (detected) publishSessionTitle(session, detected.title, detected.source)
+    },
     // Bulk replay only goes out while the CURRENT socket (reattach swaps it)
     // is open and under the replay high-water mark.
     () => socketWritable(session.ws),

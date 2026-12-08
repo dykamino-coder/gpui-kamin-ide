@@ -23,8 +23,16 @@ import path from 'node:path'
 import { createHmac, randomBytes } from 'node:crypto'
 import type { AgentEngineId } from '../../shared/agent-events'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
-import { lineEngine } from '../../shared/engine-accounting'
-import { engineDescriptor, engineDisplayName, isAgentEngineId } from './engines'
+import {
+  formatSwitchCompact,
+  formatSwitchNotice,
+  isSwitchEntry,
+  resolveAssistantAuthor,
+  updateTrackedAgent,
+  type AgentIdentity,
+  type SwitchMarkerEntry,
+} from '../conversation/switch-record'
+import { engineDescriptor, engineDisplayName } from './engines'
 
 /** Tool input/result previews, as long as the Bridge Console shows them. */
 export const HANDOFF_TOOL_PREVIEW_CHARS = 400
@@ -37,7 +45,7 @@ const RECENT_SHARE = 0.8
 export interface HandoffTurn {
   role: 'user' | 'assistant' | 'system'
   text: string
-  /** Metadata attribution for assistant turns (e.g. "Claude (claude-opus-4-6)"). */
+  /** Authoring engine/model for assistant turns (e.g. "Claude (claude-opus-4-6)"). */
   author?: string
 }
 
@@ -128,6 +136,8 @@ export interface HandoffSource {
   /** The block is not sent with a user turn: it stands in the native session
    *  for the older part of what is written into it natively after it. */
   earlier?: boolean
+  /** Current switch record to append at the end of the handoff when not yet committed. */
+  switchMarker?: SwitchMarkerEntry
 }
 
 export interface Handoff {
@@ -156,57 +166,27 @@ function resultText(content: string | ContentBlock[]): string {
 
 type TurnPiece = { role: HandoffTurn['role']; text: string; author?: string }
 
-function formatAuthor(engine: unknown, model: unknown): string {
-  const name =
-    typeof engine === 'string' && isAgentEngineId(engine) ? engineDisplayName(engine) : String(engine || 'Unknown')
-  const clean = typeof model === 'string' && model.trim() && model.trim() !== '<synthetic>' ? model.trim() : null
-  return clean ? `${name} (${clean})` : name
-}
-
-function formatSwitchLine(e: JsonlEntry): string {
-  const raw = e as JsonlEntry & {
-    engine?: unknown
-    model?: unknown
-    fromEngine?: unknown
-    fromModel?: unknown
-    content?: unknown
-  }
-  const from =
-    typeof raw.fromEngine === 'string' && isAgentEngineId(raw.fromEngine)
-      ? formatAuthor(raw.fromEngine, raw.fromModel)
-      : null
-  const to =
-    typeof raw.engine === 'string' && raw.engine
-      ? formatAuthor(raw.engine, raw.model)
-      : typeof raw.content === 'string'
-        ? raw.content.replace(/^→\s*/, '').trim() || 'Unknown'
-        : 'Unknown'
-  const when = typeof e.timestamp === 'string' && e.timestamp ? ` at ${e.timestamp}` : ''
-  const transition = from ? `from ${from} to ${to}` : `to ${to}`
-  return `[Bridge system note: Model switched ${transition}${when}. Earlier assistant messages were written by the previously active engine/model — do not attribute them to yourself.]`
-}
-
 /** The turn pieces one transcript entry contributes, in order. Side chains
  *  (sub-agents), CLI meta lines, thinking and Bridge's own hidden context
- *  blocks are left out; engine switches become system notices; tool calls and
- *  results are previews. */
-function entryPieces(e: JsonlEntry, toolNames: Map<string, string>): TurnPiece[] {
-  if (e.type === 'system' && (e as { subtype?: unknown }).subtype === 'engine_switch') {
-    return [{ role: 'system', text: formatSwitchLine(e) }]
+ *  blocks are left out; switch markers become system turns; assistant turns
+ *  carry authoring engine/model; tool calls and results are previews. */
+function entryPieces(e: JsonlEntry, toolNames: Map<string, string>, tracked: AgentIdentity | null): TurnPiece[] {
+  if (isSwitchEntry(e)) {
+    return [{ role: 'system', text: formatSwitchNotice(e, tracked) }]
   }
   if (e.isSidechain || e.isMeta || (e.type !== 'user' && e.type !== 'assistant')) return []
   const content = e.message?.content
   if (content === undefined) return []
   // An answer can repeat its prompt with the hidden block: never carry it on.
   const own = (text: string) => flat(withoutContextBlocks(text))
-  const author = e.type === 'assistant' ? formatAuthor(lineEngine(e), e.message?.model) : undefined
+  const author = e.type === 'assistant' ? resolveAssistantAuthor(e, tracked).label : undefined
   if (typeof content === 'string') return [{ role: e.type, text: own(content), ...(author ? { author } : {}) }]
   const out: TurnPiece[] = []
   for (const block of content) {
     if (block.type === 'text') out.push({ role: e.type, text: own(block.text), ...(author ? { author } : {}) })
     else if (block.type === 'tool_use') {
       if (block.id) toolNames.set(block.id, block.name)
-      const toolAuthor = author ?? formatAuthor(lineEngine(e), e.message?.model)
+      const toolAuthor = author ?? resolveAssistantAuthor(e, tracked).label
       out.push({
         role: 'assistant',
         text: `[tool ${block.name}] ${preview(JSON.stringify(block.input ?? {}))}`,
@@ -214,7 +194,7 @@ function entryPieces(e: JsonlEntry, toolNames: Map<string, string>): TurnPiece[]
       })
     } else if (block.type === 'tool_result') {
       const name = toolNames.get(block.tool_use_id) ?? 'tool'
-      const toolAuthor = author ?? formatAuthor(lineEngine(e), e.message?.model)
+      const toolAuthor = author ?? resolveAssistantAuthor(e, tracked).label
       out.push({
         role: 'assistant',
         text: `[${name} result] ${preview(resultText(block.content))}`,
@@ -226,18 +206,23 @@ function entryPieces(e: JsonlEntry, toolNames: Map<string, string>): TurnPiece[]
 }
 
 /** User/assistant/switch turns of a Bridge transcript, tool calls with short results.
- *  Consecutive pieces of one role (and same author) form one turn. */
+ *  Consecutive pieces of one role (and same author for assistant) form one turn. */
 export function transcriptTurns(entries: readonly JsonlEntry[]): HandoffTurn[] {
   const turns: HandoffTurn[] = []
   const toolNames = new Map<string, string>()
+  let tracked: AgentIdentity | null = null
   for (const e of entries) {
-    for (const { role, text, author } of entryPieces(e, toolNames)) {
-      const t = text.trim()
+    for (const piece of entryPieces(e, toolNames, tracked)) {
+      const t = piece.text.trim()
       if (!t) continue
       const last = turns[turns.length - 1]
-      if (last && role !== 'system' && last.role === role && last.author === author) last.text += `\n${t}`
-      else turns.push({ role, text: t, ...(author ? { author } : {}) })
+      if (last && piece.role !== 'system' && last.role === piece.role && last.author === piece.author) {
+        last.text += `\n${t}`
+      } else {
+        turns.push({ role: piece.role, text: t, ...(piece.author ? { author: piece.author } : {}) })
+      }
     }
+    tracked = updateTrackedAgent(tracked, e)
   }
   return turns
 }
@@ -381,6 +366,8 @@ export interface DigestState {
   kept: KeptTurn[]
   requests: Array<{ index: number; line: string }>
   requestBytes: number
+  switches?: Array<{ index: number; line: string; uuid?: string | null }>
+  tracked?: AgentIdentity | null
   toolNames: Array<[string, string]>
   firstTs: string | null
   droppedTs: string | null
@@ -401,6 +388,9 @@ export class TurnDigest {
   /** "- <request>" lines of the first user turns, while their list can use them. */
   requests: Array<{ index: number; line: string }> = []
   private requestBytes = 0
+  /** Compact summary lines of every engine/model switch, kept across budget trims. */
+  switches: Array<{ index: number; line: string; uuid?: string | null }> = []
+  private tracked: AgentIdentity | null = null
   private toolNames = new Map<string, string>()
   /** Timestamps of the first turn and of the last turn dropped from `kept`. */
   firstTs: string | null = null
@@ -418,6 +408,8 @@ export class TurnDigest {
       kept: this.kept.map((t) => ({ ...t })),
       requests: this.requests.slice(),
       requestBytes: this.requestBytes,
+      switches: this.switches.slice(),
+      tracked: this.tracked ? { ...this.tracked } : null,
       toolNames: [...this.toolNames],
       firstTs: this.firstTs,
       droppedTs: this.droppedTs,
@@ -433,6 +425,8 @@ export class TurnDigest {
     d.kept = s.kept.map((t) => ({ ...t }))
     d.requests = s.requests.slice()
     d.requestBytes = s.requestBytes
+    d.switches = (s.switches ?? []).slice()
+    d.tracked = s.tracked ? { ...s.tracked } : null
     d.toolNames = new Map(s.toolNames)
     d.firstTs = s.firstTs
     d.droppedTs = s.droppedTs
@@ -454,13 +448,20 @@ export class TurnDigest {
 
   /** Feed one entry; `line` is its line in the log. */
   add(e: JsonlEntry, line = 0): void {
-    const pieces = entryPieces(e, this.toolNames)
+    const pieces = entryPieces(e, this.toolNames, this.tracked)
     while (this.toolNames.size > TOOL_NAMES_CAP) this.toolNames.delete(this.toolNames.keys().next().value!)
-    for (const { role, text, author } of pieces) {
-      const t = text.trim()
+    const isSwitch = isSwitchEntry(e)
+    for (const piece of pieces) {
+      const t = piece.text.trim()
       if (!t) continue
       const last = this.kept[this.kept.length - 1]
-      if (last && last.size === null && role !== 'system' && last.role === role && last.author === author) {
+      if (
+        last &&
+        last.size === null &&
+        piece.role !== 'system' &&
+        last.role === piece.role &&
+        last.author === piece.author
+      ) {
         last.text += `\n${t}`
         last.running += bytes(t) + 1
         continue
@@ -469,20 +470,25 @@ export class TurnDigest {
       const ts = typeof e.timestamp === 'string' ? e.timestamp : null
       if (this.total === 0) this.firstTs = ts
       const uuid = typeof (e as { uuid?: unknown }).uuid === 'string' ? (e as { uuid: string }).uuid : null
+      const index = this.total++
+      if (isSwitch) {
+        this.switches.push({ index, line: `- ${formatSwitchCompact(e, this.tracked)}`, uuid })
+      }
       this.kept.push({
-        role,
+        role: piece.role,
         text: t,
-        ...(author ? { author } : {}),
-        index: this.total++,
+        ...(piece.author ? { author: piece.author } : {}),
+        index,
         line,
         uuid,
         ts,
         size: null,
-        running: turnBytes({ role, text: t, ...(author ? { author } : {}) }),
+        running: turnBytes({ role: piece.role, text: t, ...(piece.author ? { author: piece.author } : {}) }),
       })
-      if (role === 'user') this.users++
+      if (piece.role === 'user') this.users++
       this.trim()
     }
+    this.tracked = updateTrackedAgent(this.tracked, e)
   }
 
   private complete(t: KeptTurn): void {
@@ -539,7 +545,27 @@ function requestList(d: TurnDigest, start: number, maxBytes: number): string {
   return `Earlier in the conversation (${start} turns, not included in full) the user asked:\n${out.join('\n')}`
 }
 
-export function fromDigest(d: TurnDigest, source: HandoffSource, total: number): Handoff | null {
+function earlierSummary(d: TurnDigest, start: number, maxBytes: number): string {
+  const swLines = d.switches.filter((s) => s.index < start).map((s) => s.line)
+  const swBlock = swLines.length ? `Earlier engine/model switches:\n${swLines.join('\n')}` : ''
+  const swBytes = swBlock ? bytes(swBlock) + 2 : 0
+  const reqRoom = Math.max(0, maxBytes - swBytes)
+  const reqBlock = reqRoom > 40 ? requestList(d, start, reqRoom) : ''
+  return [swBlock, reqBlock].filter(Boolean).join('\n\n')
+}
+
+export function fromDigest(digest: TurnDigest, source: HandoffSource, total: number): Handoff | null {
+  let d = digest
+  // The record is added only when the digest has not read it: wherever it
+  // stands in the read entries, and also once budget trims dropped its turn.
+  const markerId = source.switchMarker?.uuid
+  const markerRead =
+    !!markerId && (d.switches.some((s) => s.uuid === markerId) || d.kept.some((t) => t.uuid === markerId))
+  if (source.switchMarker && !markerRead) {
+    d = digest.clone()
+    d.add(source.switchMarker)
+    d.finish()
+  }
   if (d.total === 0) return null
   const kept = d.kept
   const target = source.target
@@ -550,10 +576,10 @@ export function fromDigest(d: TurnDigest, source: HandoffSource, total: number):
       ? [
           `<${CONTEXT_TAG}>`,
           `Bridge note, not written by the user: the earlier part of this conversation, held with`,
-          `${names.join(' and ')}, too long to be given in full. Earlier assistant messages were written by the`,
-          'previously active engine/model — keep their facts, decisions and open tasks, but do not attribute them',
-          'to yourself. Tool results are abbreviated; re-read files or re-run commands when you need their current',
-          'content. The newest turns follow it in full.',
+          `${names.join(' and ')}, too long to be given in full. Keep its facts, decisions and open tasks.`,
+          'Earlier assistant replies carry the engine and model that wrote them; do not attribute them to yourself.',
+          'Tool results are abbreviated; re-read files or re-run commands when you need their current content.',
+          'The newest turns follow it in full.',
           '<conversation-history>',
         ]
       : source.delta
@@ -561,18 +587,18 @@ export function fromDigest(d: TurnDigest, source: HandoffSource, total: number):
             `<${CONTEXT_TAG}>`,
             `Bridge note, not written by the user: while you were away, the user continued this conversation with`,
             `${names.join(' and ')}. Engine previously selected: ${latest}. Below is everything since your last`,
-            'turn; earlier assistant messages were written by the previously active engine/model — keep their facts,',
-            'decisions and open tasks, but do not attribute them to yourself. Tool results are abbreviated; re-read',
-            "files or re-run commands when you need their current content. Then answer the user's message above.",
+            'turn; keep its facts, decisions and open tasks. Earlier assistant replies carry the engine and model',
+            'that wrote them; do not attribute them to yourself. Tool results are abbreviated; re-read files or',
+            "re-run commands when you need their current content. Then answer the user's message above.",
             '<conversation-history>',
           ]
         : [
             `<${CONTEXT_TAG}>`,
             `Bridge note, not written by the user: you are joining a conversation the user is having with`,
-            `${names.join(' and ')}. Engine previously selected: ${latest}. Earlier assistant messages were written`,
-            'by the previously active engine/model — keep their facts, decisions and open tasks, do not attribute',
-            'them to yourself, and do not greet the user as if the conversation were new. Tool results are',
-            "abbreviated; re-read files or re-run commands when you need their current content. Then answer the user's message above.",
+            `${names.join(' and ')}. Engine previously selected: ${latest}. Keep its facts, decisions and open`,
+            'tasks, and do not greet the user as if the conversation were new. Earlier assistant replies carry the',
+            'engine and model that wrote them; do not attribute them to yourself. Tool results are abbreviated;',
+            "re-read files or re-run commands when you need their current content. Then answer the user's message above.",
             '<conversation-history>',
           ]
   ).join('\n')
@@ -610,7 +636,9 @@ export function fromDigest(d: TurnDigest, source: HandoffSource, total: number):
       const prev = kept[i - 1]!
       const keep = left - 80
       const cut = bytes(prev.text) - keep
-      recent = `${label(prev.role)}: [… first ${cut} bytes cut …]${tailBytes(prev.text, keep)}${recent ? `\n\n${recent}` : ''}`
+      const prefix = label(prev.role, prev.author)
+      const headLabel = prefix ? `${prefix}: ` : ''
+      recent = `${headLabel}[… first ${cut} bytes cut …]${tailBytes(prev.text, keep)}${recent ? `\n\n${recent}` : ''}`
       start--
     }
     // One newest turn can exceed the share alone (a pasted log): keep its end.
@@ -623,7 +651,7 @@ export function fromDigest(d: TurnDigest, source: HandoffSource, total: number):
     // text goes, never the newest turn.
     const room = Math.max(0, budget - bytes(recent) - 150)
     const earlier =
-      start > 0 && room > 0 ? `${requestList(d, start, room)}\n\n--- The most recent turns, verbatim ---\n\n` : ''
+      start > 0 && room > 0 ? `${earlierSummary(d, start, room)}\n\n--- The most recent turns, verbatim ---\n\n` : ''
     body = tailBytes(`${earlier}${recent}`, budget)
     const first = kept.find((t) => t.index === start) ?? null
     omitted = {

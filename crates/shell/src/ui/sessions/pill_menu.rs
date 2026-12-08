@@ -121,7 +121,7 @@ pub(crate) fn action_row(
         .px(px(m::SIDEBAR_ROW_PAD_X))
         .rounded(px(m::SIDEBAR_ROW_RADIUS))
         .tooltip(crate::ui::tooltip::tooltip(tip))
-        .text_size(px(m::FS_SM))
+        .text_size(px(m::SIDEBAR_FONT_SIZE))
         .text_color(rgba(p.text_secondary))
         .cursor_pointer()
         .whitespace_nowrap()

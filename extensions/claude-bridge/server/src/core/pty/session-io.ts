@@ -24,22 +24,36 @@ import type { SendOutcome } from './jsonl-replay'
 import { needsTerminalDelivery, sessionCliControl } from './session-cli-control'
 import { observeSwitchTurn } from './switch-turn'
 import { hasPendingTerminalCommand, sessionStartCommand, trackTerminalCommand } from './terminal-command-receipts'
-import { acknowledgeTurnContext, peekTurnContext, pendingNativeDelivery } from '../conversation/conversation'
+import {
+  acknowledgeTurnContext,
+  peekTurnContext,
+  pendingNativeDelivery,
+  releaseTurnContext,
+} from '../conversation/conversation'
 import type { PrepareSubmission } from './cli-submissions'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import { withContextBlock, withLeadingContextBlock } from '../engine/handoff'
 import { peekEffortNote } from './effort-note'
 import { peekInstructionNote } from './instruction-note'
+import { peekModelSwitchNote } from './model-switch-note'
 import { applyTypedEffort } from './typed-effort'
 import { deferSessionPublication } from './session-publication'
 import { localCommandResponse } from './local-command-responses'
 import { componentInvocation } from './user-components'
+import { acceptSessionTitle, parseOscSessionTitle, type TitleSource } from './session-title'
+import { deriveSessionTitle, parseRenameCommand } from './session-rename'
 
-/** Publish a title supplied by the CLI to every session view. */
-export function publishSessionTitle(session: PtySession, title: string): void {
-  if (!title || title === session.sessionTitle) return
-  session.sessionTitle = title
-  debugLog('Session title detected', { sessionId: session.id, title })
+/** Re-send the session's current title to the attached client (e.g. on reattach or after session:created). */
+export function resendSessionTitle(session: PtySession): void {
+  if (!session.sessionTitle) return
+  sendToClient(session.ws, { type: 'session:title', sessionId: session.id, title: session.sessionTitle })
+}
+
+/** Publish a title supplied by an engine or transcript to every session view. */
+export function publishSessionTitle(session: PtySession, rawTitle: string, source: TitleSource = 'osc'): void {
+  const title = acceptSessionTitle(session, rawTitle, source)
+  if (!title) return
+  debugLog('Session title detected', { sessionId: session.id, title, source })
   // Persist to session_tokens so the dashboard's Active PTY
   // Sessions table can show a human-readable label even before
   // CLI writes ai-title/custom-title to the JSONL. DuckDB is async —
@@ -358,6 +372,24 @@ export function submitTextToSession(session: PtySession, text: string, submissio
   // A typed `/effort <level>` is the selector's live change (typed-effort.ts);
   // a live `/effort` since the last message adds the current level (effort-note.ts).
   applyTypedEffort(session, text, (msg) => sendToClient(session.ws, msg))
+  // Antigravity CLI rejects bare `/rename` with an error ("Please provide a new
+  // name for the conversation."). Derive a title from the conversation and
+  // forward `/rename <title>` so the magic-wand button and bare `/rename` work
+  // like Claude without surfacing a CLI error.
+  if (session.engine === 'antigravity' && !invocation) {
+    const rename = parseRenameCommand(deliveryText)
+    if (rename) {
+      const explicit = Boolean(rename.name)
+      const targetTitle = rename.name || deriveSessionTitle(session)
+      if (targetTitle) {
+        deliveryText = `/rename ${targetTitle}`
+        // Explicit `/rename <name>` locks custom precedence; bare `/rename` uses
+        // `ai` rank so agy's own regenerated title can still refine it later.
+        publishSessionTitle(session, targetTitle, explicit ? 'custom' : 'ai')
+        if (explicit) (session as PtySession & { onCustomTitle?: (t: string) => void }).onCustomTitle?.(targetTitle)
+      }
+    }
+  }
   // A slash command goes to the CLI, not to the model: with the block after it
   // the CLI reads a prompt (agy answered "/compact" + history as a turn, live
   // 02.12) or command arguments, so the history waits for the next message.
@@ -365,12 +397,14 @@ export function submitTextToSession(session: PtySession, text: string, submissio
   const command = !invocation && TERMINAL_COMMAND.test(deliveryText)
   const prepare: PrepareSubmission = () => {
     const ref = session.conversation
-    const handoff = ref && !command ? peekTurnContext(ref) : null
+    const handoff = ref && !command ? peekTurnContext(ref, submissionId) : null
     const note = peekEffortNote(session, deliveryText)
+    const switchNote = peekModelSwitchNote(session, deliveryText)
     const instrNote = !command ? peekInstructionNote(session, deliveryText) : null
-    const extraNotes = [note?.text, instrNote?.text].filter((x): x is string => Boolean(x))
-    const mergedNotes = extraNotes.length ? extraNotes.reduce((a, b) => withContextBlock(a, b)) : null
-    const context = handoff && mergedNotes ? withContextBlock(handoff, mergedNotes) : (handoff ?? mergedNotes)
+    const blocks = [handoff, note?.text ?? null, switchNote?.text ?? null, instrNote?.text ?? null].filter(
+      (b): b is string => !!b,
+    )
+    const context = blocks.length ? blocks.reduce((acc, next) => withContextBlock(acc, next)) : null
     // An expanded command keeps one hidden region before the user's text, so
     // the chat strips it as one block (webview shared/bridge-context.ts).
     const input = invocation
@@ -383,9 +417,13 @@ export function submitTextToSession(session: PtySession, text: string, submissio
     return {
       text: input,
       accepted: () => {
-        if (ref && handoff) acknowledgeTurnContext(ref, handoff)
+        if (ref && handoff) acknowledgeTurnContext(ref, handoff, submissionId)
         note?.accepted()
+        switchNote?.accepted()
         instrNote?.accepted()
+      },
+      released: () => {
+        if (ref && submissionId) releaseTurnContext(ref, submissionId)
       },
     }
   }
@@ -768,16 +806,9 @@ export function attachOutputDebounce(session: PtySession): void {
           isWorking,
         })
 
-      let title = rawOscTitle
-      // Filter out default/status titles: anything that is just "Claude Code" with
-      // non-alphanumeric decorations (spinners, icons, Braille dots, etc.)
-      // Real topic titles have alphanumeric text BESIDES "Claude Code".
-      const strippedOfClaudeCode = title.replace(/Claude Code/g, '').replace(/[^a-zA-Z0-9]/g, '')
-      const isDefaultTitle = title.includes('Claude Code') && strippedOfClaudeCode.length === 0
-      // Strip leading icon/spinner prefix (✳, ⠂, ⠐, etc.) from CLI title
-      title = title.replace(/^[^\w\d]+\s*/, '').trim()
-      if (title && !isDefaultTitle && title !== session.sessionTitle) {
-        publishSessionTitle(session, title)
+      const parsedTitle = parseOscSessionTitle(rawOscTitle)
+      if (parsedTitle) {
+        publishSessionTitle(session, parsedTitle, 'osc')
       }
     }
 

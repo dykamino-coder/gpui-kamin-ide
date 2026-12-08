@@ -89,7 +89,6 @@ import type { PreparationControl, PreparationOutcome } from './session-input-coo
 import { whenMcpToolsListed } from './mcp-tools-listed'
 import { MCP_TOOL_TIMEOUT_MS } from './mcp-call-timeout'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
-import { sessionInstructions } from './session-instructions'
 import {
   configuredAntigravityAgentTool,
   assertAntigravitySnapshot,
@@ -97,6 +96,7 @@ import {
   refreshAntigravityUserConfiguration,
   prepareAntigravityUserConfiguration,
   validateAntigravityUserConfiguration,
+  writeLaunchInstructions,
 } from './antigravity-user-config'
 import { withAntigravityUserHooks, invalidateAntigravityHookPolicy } from '../hooks/antigravity-hooks'
 import { withSyncSnapshotLock } from '../sync/lock'
@@ -239,7 +239,9 @@ export const antigravityDriver: EngineDriver = {
     },
   },
   liveSource: 'transcript',
-  continuation: antigravityContinuation,
+  get continuation() {
+    return antigravityContinuation
+  },
   openedNativeId: nativeConversationIdentity,
   // agy's effort is the variant named by its model id (antigravity-models.ts):
   // the model picked for agy carries it, another engine's level does not.
@@ -433,7 +435,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         const title = antigravityTitle(appDir, owner.nativeId)
         if (title && conversation === owner) {
           owner.transcript.title(title)
-          publishSessionTitle(session, title)
+          publishSessionTitle(session, title, 'ai')
         }
       }
       failed = false
@@ -1195,7 +1197,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // рабочего каталога (встроенная документация правил CLI).
     assertAntigravitySnapshot(config)
     fs.mkdirSync(settingsDir, { recursive: true, mode: 0o700 })
-    fs.writeFileSync(path.join(settingsDir, 'GEMINI.md'), sessionInstructions(config, 'antigravity'), { mode: 0o600 })
+    writeLaunchInstructions(settingsDir, config)
     if (config.bearerHash)
       await withSyncSnapshotLock(config.bearerHash, () =>
         refreshAntigravityUserConfiguration({
@@ -1373,6 +1375,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // ends the turn at agy's next idle state (Status hook).
     session.onUserInterrupt = () => {
       if (inTurn) interruptSent = true
+    }
+    ;(session as PtySession & { onCustomTitle?: (t: string) => void }).onCustomTitle = (title) => {
+      conversation?.transcript.customTitle(title)
     }
     let authTail = ''
     const prompt = nextOutput(AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS)

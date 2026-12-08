@@ -38,13 +38,15 @@ vi.mock('./session-resume-helpers', () => ({
   lastModelEntryForResume: () => null,
   lastEffortEntryForResume: () => null,
 }))
-vi.mock('./jsonl-watcher', () => ({
+vi.mock('./jsonl-watcher', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./jsonl-watcher')>()),
   JsonlWatcher: class {
     start = h.watcher
     stop = vi.fn()
   },
 }))
 vi.mock('./session-io', () => ({
+  resendSessionTitle: vi.fn(),
   sendToClient: vi.fn(),
   writeInputToSession: vi.fn(),
   submitTextToSession: vi.fn(),

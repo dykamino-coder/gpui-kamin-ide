@@ -26,7 +26,7 @@ import fs from 'node:fs'
 import { nativeMedia } from '../conversation/media'
 import path from 'node:path'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
-import { BRIDGE_MESSAGE_ID_PREFIX, lineEngine } from '../../shared/engine-accounting'
+import { BRIDGE_MESSAGE_ID_PREFIX, BRIDGE_PROMPT_ID_PREFIX, lineEngine } from '../../shared/engine-accounting'
 import { isTurnEntry, type ContinuationContext, type ConversationContinuation } from '../conversation/continuation'
 import { CLAUDE_DELIVERY_BUDGET, estimateTokens } from './claude-tokens'
 import { nativeTranscriptPath } from '../conversation/native-paths'
@@ -80,6 +80,7 @@ interface Turn {
   uuid: string
   timestamp: string
   role: 'user' | 'assistant'
+  meta?: boolean
   content: string | ContentBlock[]
 }
 
@@ -114,6 +115,7 @@ function claudeTurns(items: readonly LogItem[], earlier: string | undefined): Tu
     uuid: recordUuid(t.key),
     timestamp: t.entry?.timestamp ?? new Date().toISOString(),
     role: t.role,
+    ...(t.meta ? { meta: true } : {}),
     content: claudeContent(t.content),
   }))
 }
@@ -136,9 +138,15 @@ function records(turns: readonly Turn[], ctx: JournalContext): JsonlEntry[] {
       ...(ctx.version ? { version: ctx.version } : {}),
       ...(ctx.gitBranch !== undefined ? { gitBranch: ctx.gitBranch } : {}),
       type: turn.role,
-      // Claude's native metadata flag keeps imported prompts/results out of
-      // prompt billing and titles, even when a sweeper batch splits the pair.
-      ...(turn.role === 'user' ? { isMeta: true } : {}),
+      // Real transferred user prompts omit `isMeta` so Claude CLI shows them in
+      // its console; synthetic switch/attribution/boundary notes set `isMeta: true`
+      // so the model sees them without rendering user bubbles in CLI or chat.
+      ...(turn.role === 'user'
+        ? {
+            ...(turn.meta ? { isMeta: true } : {}),
+            promptId: `${BRIDGE_PROMPT_ID_PREFIX}${digest(turn.uuid).slice(0, 24)}`,
+          }
+        : {}),
       uuid: turn.uuid,
       timestamp: turn.timestamp,
       message:

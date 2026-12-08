@@ -205,9 +205,10 @@
   --composer-min-h: 44px;
   --composer-pad-y: var(--space-3);
   --composer-pad-x: var(--space-3);
-  --sidebar-row-h: 30px;
-  --sidebar-header-h: 30px;
-  --sidebar-action-h: 30px;
+  --sidebar-row-h: 34px;
+  --sidebar-header-h: 34px;
+  --sidebar-action-h: 34px;
+  --sidebar-fs: var(--fs-md);
   --sidebar-row-pad-x: var(--space-2);
   --sidebar-row-indent: var(--space-4);
   --sidebar-row-radius: var(--radius-sm);

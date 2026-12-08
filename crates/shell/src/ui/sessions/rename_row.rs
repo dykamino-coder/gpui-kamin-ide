@@ -71,7 +71,7 @@ pub(crate) fn rename_row(
                         .appearance(false)
                         // `font-size: var(--fs-sm)`; Input берёт кегль из
                         // своего Size (×0.875)
-                        .with_size(gpui_component::Size::Size(px(m::FS_SM / 0.875)))
+                        .with_size(gpui_component::Size::Size(px(m::SIDEBAR_FONT_SIZE / 0.875)))
                         // Свои паддинги (px 8) и высоту (h 24) Input
                         // ставит ДО `refine_style`, поэтому гасим их:
                         // отступ и рамку даёт обёртка `.renameInput`

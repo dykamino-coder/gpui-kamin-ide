@@ -55,9 +55,11 @@ pub const SPACE_6: f32 = 24.0;
 pub const SPACE_7: f32 = 28.0;
 
 // ── Сайдбар (единая плотность с браузерным Bridge) ──────────────
-pub const SIDEBAR_ROW_HEIGHT: f32 = 30.0;
-pub const SIDEBAR_HEADER_HEIGHT: f32 = 30.0;
-pub const SIDEBAR_ACTION_HEIGHT: f32 = 30.0;
+pub const SIDEBAR_ROW_HEIGHT: f32 = 34.0;
+pub const SIDEBAR_HEADER_HEIGHT: f32 = 34.0;
+pub const SIDEBAR_ACTION_HEIGHT: f32 = 34.0;
+/// Text of sidebar rows, headers and actions: 14 px, as in the Claude desktop sidebar.
+pub const SIDEBAR_FONT_SIZE: f32 = FS_MD;
 pub const SIDEBAR_ROW_PAD_X: f32 = SPACE_2;
 pub const SIDEBAR_ROW_INDENT: f32 = SPACE_4;
 pub const SIDEBAR_ROW_RADIUS: f32 = RADIUS_SM;
@@ -103,9 +105,10 @@ mod tests {
         assert_eq!(FS_MD, 14.0);
         assert_eq!(FS_LG, 16.0);
         assert_eq!(FS_XL, 20.0);
-        assert_eq!(SIDEBAR_ROW_HEIGHT, 30.0);
-        assert_eq!(SIDEBAR_HEADER_HEIGHT, 30.0);
-        assert_eq!(SIDEBAR_ACTION_HEIGHT, 30.0);
+        assert_eq!(SIDEBAR_ROW_HEIGHT, 34.0);
+        assert_eq!(SIDEBAR_HEADER_HEIGHT, 34.0);
+        assert_eq!(SIDEBAR_ACTION_HEIGHT, 34.0);
+        assert_eq!(SIDEBAR_FONT_SIZE, 14.0);
         assert_eq!(SIDEBAR_ROW_RADIUS, RADIUS_SM);
     }
 }

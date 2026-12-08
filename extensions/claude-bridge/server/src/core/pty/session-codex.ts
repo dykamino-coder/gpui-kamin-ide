@@ -40,6 +40,7 @@ import { bridgeMcpThreadConfig } from '../codex/config-toml'
 import { JsonRpcError } from '../codex/jsonrpc'
 import { CodexConsoleRenderer, consoleBanner } from '../codex/console-render'
 import { recentConsoleMessages } from '../codex/console-history'
+import { unifiedLogPath } from '../conversation/conversation'
 import { CodexTranscriptProjector, type CodexTranscriptEntry } from '../codex/transcript'
 import { VirtualPty } from '../codex/virtual-pty'
 import { eventBus } from '../events/bus'
@@ -51,7 +52,8 @@ import { lifecycleLog } from '../logging/lifecycle'
 import { computeProjectSlug } from './jsonl-watcher'
 import { holdMcpEndpoint, mcpIdentity } from './mcp-tasks'
 import { ResumeNotFoundError } from './session-resume-not-found'
-import { attachOutputDebounce, sendToClient } from './session-io'
+import { attachOutputDebounce, publishSessionTitle, sendToClient } from './session-io'
+import { deriveSessionTitleAsync, parseRenameCommand } from './session-rename'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import type { SessionUsage, SessionUsageWindow } from './session-statusline'
 import { sessionInstructions } from './session-instructions'
@@ -380,12 +382,15 @@ export async function createCodexSession(
   const saved = stored || Object.keys(switched).length ? { ...stored, ...switched } : null
   if (placement.resumeThreadId && Object.keys(switched).length)
     writeCodexChoice(settingsDir, placement.resumeThreadId, saved!)
-  const previousMessages = placement.resumeThreadId
-    ? await recentConsoleMessages(
-        codexTranscriptPath(settingsDir, placement.resumeThreadId, projectsDir(deps)),
-        placement.resumeThreadId,
-      )
-    : ''
+  const previousMessages =
+    config.conversation && !config.deferTranscript
+      ? await recentConsoleMessages(unifiedLogPath(config.conversation), null)
+      : placement.resumeThreadId
+        ? await recentConsoleMessages(
+            codexTranscriptPath(settingsDir, placement.resumeThreadId, projectsDir(deps)),
+            placement.resumeThreadId,
+          )
+        : ''
   const instructions = developerInstructions(config)
   // A chat on the default model still learns which model and effort that is
   // (the catalog names the default; no model call).
@@ -582,7 +587,15 @@ export async function createCodexSession(
   // for reattach like CLI output. The banner is the console's first frame.
   attachOutputDebounce(session)
   vpty.emit(consoleBanner({ threadId, model: session.model, resumed, cwd: config.cwd || undefined }))
-  if (resumed && threadId === placement.resumeThreadId && previousMessages) vpty.emit(previousMessages)
+  if (
+    previousMessages &&
+    shouldEmitInitialConsoleHistory({
+      hasConversation: Boolean(config.conversation),
+      deferTranscript: Boolean(config.deferTranscript),
+      resumedSameThread: Boolean(resumed && threadId === placement.resumeThreadId),
+    })
+  )
+    vpty.emit(previousMessages)
 
   // A resumed transcript exists already (epoch 0 finds it); a fresh one
   // appears with the first projected entry.
@@ -591,6 +604,18 @@ export async function createCodexSession(
     engine: 'codex',
     fixedTranscript: transcript,
   })
+  // On an engine switch (`deferTranscript`), the unified log is committed just
+  // before `attachTranscript` runs; replay transferred turns into the console.
+  if (config.conversation && config.deferTranscript && session.attachTranscript) {
+    const attach = session.attachTranscript
+    const convRef = config.conversation
+    session.attachTranscript = () => {
+      attach()
+      void recentConsoleMessages(unifiedLogPath(convRef), null).then((history) => {
+        if (history) vpty.emit(history)
+      })
+    }
+  }
 
   vpty.onExit(({ exitCode }) => {
     lifecycleLog('pty_exit', { sessionId, exitCode, suppressed: false })
@@ -624,6 +649,18 @@ export async function createCodexSession(
   })
   debugLog('codex session created', { sessionId, threadId, resumed })
   return session
+}
+
+/** Whether initial Codex console history should be emitted immediately on
+ *  session creation (false on `deferTranscript`, where `attachTranscript`
+ *  emits the committed unified log once the switch finishes). */
+export function shouldEmitInitialConsoleHistory(params: {
+  hasConversation: boolean
+  deferTranscript: boolean
+  resumedSameThread: boolean
+}): boolean {
+  if (params.deferTranscript) return false
+  return params.hasConversation || params.resumedSameThread
 }
 
 const codexBindings = new WeakMap<PtySession, CodexSessionBinding>()
@@ -912,8 +949,25 @@ export class CodexSessionBinding {
       // `/compact [instructions]` (typed, or the Compact button) compacts the
       // thread like codex's own command; sent as text it was a paid model turn
       // that compacted nothing. Codex compaction takes no instructions.
+      const rename = parseRenameCommand(text)
       if (isCompactCommand(text)) await this.agent.compact()
-      else await this.agent.send(text, submissionId, () => this.turnContext())
+      else if (rename) {
+        const targetTitle = rename.name || (await deriveSessionTitleAsync(this.session))
+        if (targetTitle) {
+          await this.agent.rename(targetTitle)
+          publishSessionTitle(this.session, targetTitle, 'custom')
+          const threadId = this.agent.conversationId() ?? this.session.id
+          this.append(
+            this.projector.project({
+              kind: 'session.title',
+              threadId,
+              at: Date.now(),
+              title: targetTitle,
+              source: 'custom',
+            }),
+          )
+        }
+      } else await this.agent.send(text, submissionId, () => this.turnContext())
       accepted?.()
       this.receipt(userText, submissionId, 'read')
     } catch (error) {
@@ -1001,6 +1055,9 @@ export class CodexSessionBinding {
       case 'model.rerouted':
         this.session.model = event.to
         break
+      case 'session.title':
+        publishSessionTitle(this.session, event.title, event.source)
+        break
       // `usage` is not counted here: it is projected into the transcript
       // (`api_usage` entry) and the live counters fold it from there, like a
       // Claude usage line (session-jsonl-stats.ts).
@@ -1064,6 +1121,13 @@ export class CodexSessionBinding {
     const threadId = this.agent.conversationId()
     if (!threadId) return
     this.append(this.projector.project({ kind: 'notice', threadId, at: Date.now(), level, message: text }))
+  }
+
+  appendSwitchMarker(marker: import('../conversation/switch-record').SwitchMarkerEntry): void {
+    const parent = lastUuid(this.transcriptPath)
+    const entry = { ...marker, parentUuid: parent } as unknown as CodexTranscriptEntry
+    this.append([entry])
+    this.projector.resetParent(marker.uuid)
   }
 
   private activity(working: boolean): void {

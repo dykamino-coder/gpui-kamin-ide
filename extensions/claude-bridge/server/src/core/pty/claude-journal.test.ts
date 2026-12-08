@@ -376,7 +376,6 @@ describe('Claude transcript of the other engines turns', () => {
     // Fields the CLI writes from the live request or prompt that made the record.
     const REQUEST_BOUND = {
       user: [
-        'promptId',
         'permissionMode',
         'origin',
         'promptSource',
@@ -413,24 +412,27 @@ describe('Claude transcript of the other engines turns', () => {
         'fallback_credit',
       ],
     }
+    const CLI_META_KEYS: Record<'user' | 'assistant', readonly string[]> = {
+      // Real Claude CLI writes `isMeta: true` on synthetic meta user rows;
+      // the fixture holds only real user prompts.
+      user: ['isMeta'],
+      assistant: [],
+    }
     for (const type of ['user', 'assistant'] as const) {
       const ours = records.filter((r) => r.type === type)
       const theirs = real.filter((r) => r.type === type)
-      for (const [pick, bound] of [
-        [(r: Record<string, any>) => r, REQUEST_BOUND[type]],
+      for (const [pick, bound, allowedExtra] of [
+        [(r: Record<string, any>) => r, REQUEST_BOUND[type], CLI_META_KEYS[type]],
         ...(type === 'assistant'
           ? ([
-              [(r: Record<string, any>) => r.message, REQUEST_BOUND.message],
-              [(r: Record<string, any>) => r.message.usage, REQUEST_BOUND.usage],
+              [(r: Record<string, any>) => r.message, REQUEST_BOUND.message, []],
+              [(r: Record<string, any>) => r.message.usage, REQUEST_BOUND.usage, []],
             ] as const)
           : []),
-      ] as Array<[(r: Record<string, any>) => Record<string, unknown>, string[]]>) {
+      ] as Array<[(r: Record<string, any>) => Record<string, unknown>, string[], readonly string[]]>) {
         const mine = union(ours, pick)
         const cli = union(theirs, pick)
-        // Native optional user field (also present in the installed CLI's
-        // serializer); this fixture contains only ordinary live prompts.
-        if (type === 'user') cli.add('isMeta')
-        expect([...mine].filter((k) => !cli.has(k))).toEqual([])
+        expect([...mine].filter((k) => !cli.has(k) && !allowedExtra.includes(k))).toEqual([])
         expect([...cli].filter((k) => !mine.has(k)).sort()).toEqual([...bound].sort())
       }
     }
@@ -555,7 +557,6 @@ describe('Claude transcript of the other engines turns', () => {
 
   it('the background never writes a transcript while its CLI runs or is still stopping', async () => {
     const { engineDriver } = await import('./engine-drivers')
-    const { codexContinuation } = await import('./codex-continuation')
     vi.spyOn(codexContinuation, 'sync').mockResolvedValue({ kind: 'fallback', reason: 'no_native_sync' })
     vi.spyOn(engineDriver('codex'), 'nativeCapacity').mockResolvedValue({
       windowTokens: null,

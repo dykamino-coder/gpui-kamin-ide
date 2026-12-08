@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { AgentEngineId } from '../../shared/agent-events'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import { buildHandoff } from '../engine/handoff'
-import { portableTurns } from '../conversation/portable-turns'
+import { contentText, portableTurns } from '../conversation/portable-turns'
+import { isSwitchEntry } from '../conversation/switch-record'
 import { UnifiedLog, readLogEntries } from '../conversation/unified-log'
 import { getUserSyncDir } from '../sync/storage'
 import {
@@ -15,7 +16,11 @@ import {
   peekInstructionNote,
   recordInitialSyncedInstructions,
 } from './instruction-note'
-import { prepareAntigravityUserConfiguration } from './antigravity-user-config'
+import {
+  prepareAntigravityUserConfiguration,
+  refreshAntigravityUserConfiguration,
+  writeLaunchInstructions,
+} from './antigravity-user-config'
 import { sessionContextFor, startedContext } from './session-codex'
 import { engineSwitchLaunchContext } from './session-core'
 import { sessionInstructions } from './session-instructions'
@@ -122,6 +127,14 @@ describe('engine context parity: Base Prompt & user instructions across Claude, 
     expect(fs.readFileSync(revFile, 'utf8')).toBe(gen1Rev)
     const agyNote = peekInstructionNote(agy, 'hello')
     expect(agyNote?.text).toContain('MARK-V2')
+    // Neither a launch-time write nor a prepared-but-unapplied generation touches it.
+    writeLaunchInstructions(agyDir, agy.launchConfig!)
+    const unapplied = prepareAntigravityUserConfiguration(agy)
+    expect(fs.realpathSync(geminiLink)).toBe(gen1Real)
+    expect(fs.readFileSync(gen1Real, 'utf8')).not.toContain('MARK-V2')
+    expect(fs.readFileSync(revFile, 'utf8')).toBe(gen1Rev)
+    unapplied.dispose()
+    expect(fs.readFileSync(gen1Real, 'utf8')).not.toContain('MARK-V2')
 
     // Next generation apply publishes a new immutable generation with MARK-V2.
     const gen2 = prepareAntigravityUserConfiguration(agy)
@@ -163,6 +176,85 @@ describe('engine context parity: Base Prompt & user instructions across Claude, 
     expect(sessionInstructions(woken.launchConfig!, 'antigravity')).toContain('WOKEN-RULE')
     expect(sessionInstructions(woken.launchConfig!, 'codex')).toContain('WOKEN-RULE')
     expect(peekInstructionNote(woken, 'first message after wake')).toBeNull()
+  })
+
+  it('Antigravity: edit -> hibernation -> wake publishes the new instruction through apply, once', () => {
+    const bearerHash = '00aa11bb22cc33dd'
+    fs.mkdirSync(getUserSyncDir(bearerHash), { recursive: true })
+    const settingsDir = path.join(tmp, 'agy-wake')
+    const geminiLink = path.join(settingsDir, 'GEMINI.md')
+    const revFile = path.join(settingsDir, '.agents', '.bridge-config-revision')
+    // First launch: no generation yet, then the launch publishes one (antigravity-launch.ts order).
+    const firstConfig = { cwd: '/work/proj', basePrompt: 'RULE-BEFORE-SLEEP', bearerHash }
+    fs.mkdirSync(settingsDir, { recursive: true })
+    writeLaunchInstructions(settingsDir, firstConfig)
+    const awake = {
+      id: 's-awake',
+      engine: 'antigravity',
+      cwd: '/work/proj',
+      settingsDir,
+      bearerHash,
+      state: 'running',
+      launchConfig: firstConfig,
+    } as unknown as PtySession
+    expect(refreshAntigravityUserConfiguration(awake)).toBe(true)
+    const gen1Real = fs.realpathSync(geminiLink)
+    const gen1Rev = fs.readFileSync(revFile, 'utf8')
+    expect(fs.readFileSync(gen1Real, 'utf8')).toContain('RULE-BEFORE-SLEEP')
+
+    // Edit while awake: launchConfig and the one-time hidden note, nothing on disk.
+    expect(applyBasePromptUpdate(awake, 'RULE-AFTER-WAKE')).toBe(true)
+    expect(peekInstructionNote(awake, 'hi')?.text).toContain('RULE-AFTER-WAKE')
+    expect(fs.readFileSync(gen1Real, 'utf8')).not.toContain('RULE-AFTER-WAKE')
+
+    // Hibernation keeps launchConfig only (session-ws.ts sleepingChat); the wake
+    // launches a new session object in the same directory with that config.
+    const wakeConfig = { ...awake.launchConfig! }
+    writeLaunchInstructions(settingsDir, wakeConfig)
+    // The launch step never writes through the published alias.
+    expect(fs.realpathSync(geminiLink)).toBe(gen1Real)
+    expect(fs.readFileSync(gen1Real, 'utf8')).toContain('RULE-BEFORE-SLEEP')
+    expect(fs.readFileSync(gen1Real, 'utf8')).not.toContain('RULE-AFTER-WAKE')
+    expect(fs.readFileSync(revFile, 'utf8')).toBe(gen1Rev)
+    const woken = { ...awake, id: 's-woken', state: 'starting', launchConfig: wakeConfig } as unknown as PtySession
+    expect(refreshAntigravityUserConfiguration(woken)).toBe(true)
+    const gen2Real = fs.realpathSync(geminiLink)
+    expect(gen2Real).not.toBe(gen1Real)
+    expect(fs.readFileSync(revFile, 'utf8')).not.toBe(gen1Rev)
+    // In effect: the woken process reads the new instruction from its generation...
+    const woke = fs.readFileSync(gen2Real, 'utf8')
+    expect(woke).toContain('RULE-AFTER-WAKE')
+    expect(woke).not.toContain('RULE-BEFORE-SLEEP')
+    expect(woke.split('RULE-AFTER-WAKE').length - 1).toBe(1)
+    // ...and the hidden note does not repeat it: it belonged to the stopped process.
+    expect(peekInstructionNote(woken, 'first message after wake')).toBeNull()
+    // A second wake with the same config publishes nothing new.
+    writeLaunchInstructions(settingsDir, wakeConfig)
+    expect(refreshAntigravityUserConfiguration({ ...woken, id: 's-again' } as PtySession)).toBe(false)
+    expect(fs.realpathSync(geminiLink)).toBe(gen2Real)
+  })
+
+  it('Claude and ChatGPT: edit -> hibernation -> wake starts with the new instruction and no note', () => {
+    for (const engine of ['claude', 'codex'] as const) {
+      const awake = {
+        id: `s-${engine}`,
+        engine,
+        cwd: '/work/proj',
+        agentInput: engine === 'codex' ? ({} as PtySession['agentInput']) : undefined,
+        launchConfig: { cwd: '/work/proj', basePrompt: 'RULE-OLD' },
+      } as unknown as PtySession
+      expect(applyBasePromptUpdate(awake, 'RULE-NEW')).toBe(true)
+      // Claude carries the edit as a hidden note while awake; Codex recomputes turnContext.
+      expect(Boolean(peekInstructionNote(awake, 'hi'))).toBe(engine === 'claude')
+      const woken = { ...awake, id: `${engine}-woken`, launchConfig: { ...awake.launchConfig! } } as PtySession
+      const prompt =
+        engine === 'claude'
+          ? buildSystemPrompt(woken.cwd, woken.launchConfig?.basePrompt)
+          : sessionInstructions(woken.launchConfig!, 'codex')
+      expect(prompt).toContain('RULE-NEW')
+      expect(prompt).not.toContain('RULE-OLD')
+      expect(peekInstructionNote(woken, 'first message after wake')).toBeNull()
+    }
   })
 
   it('delivers mid-conversation synced CLAUDE.md updates to Claude, ChatGPT, and Antigravity', () => {
@@ -279,5 +371,73 @@ describe('engine switch awareness and metadata attribution without assistant tex
     expect(handoff.text).toContain('Assistant [Claude (claude-opus-4-6)]: Answer from Claude.')
     expect(handoff.text).toContain('Assistant [Antigravity (gemini-4-neon-high)]: Answer from Gemini.')
     expect(handoff.text).toContain('Model switched from Claude (claude-opus-4-6) to Antigravity (gemini-4-neon-high)')
+
+    // The switch note is never given twice: not by the native projection, not by
+    // the text handoff, and not when the caller also passes the committed record.
+    const occurrences = (text: string) => text.split('Model switched').length - 1
+    const marker = items.map((i) => i.entry).find(isSwitchEntry)!
+    for (const target of ['claude', 'codex', 'antigravity'] as const) {
+      const all = portableTurns(items, target)
+        .map((t) => (typeof t.content === 'string' ? t.content : contentText(t.content)))
+        .join('\n')
+      expect(occurrences(all)).toBe(1)
+    }
+    expect(occurrences(handoff.text)).toBe(1)
+    const withMarker = buildHandoff(
+      items.map((i) => i.entry),
+      {
+        conversationId: 'c1',
+        engine: 'antigravity',
+        model: 'gemini-4-neon-high',
+        target: 'codex',
+        switchMarker: marker,
+      },
+    )!
+    expect(occurrences(withMarker.text)).toBe(1)
+    // A second switch adds exactly one more note, for that switch only.
+    log.appendSwitchMarker(
+      {
+        engine: 'codex',
+        model: 'gpt-5.4',
+        label: 'gpt-5.4',
+        fromEngine: 'antigravity',
+        fromModel: 'gemini-4-neon-high',
+      },
+      'c1',
+    )
+    const twoSwitches = readLogEntries(logFile)
+    const second = twoSwitches.map((i) => i.entry).filter(isSwitchEntry)[1]!
+    const again = buildHandoff(
+      twoSwitches.map((i) => i.entry),
+      { conversationId: 'c1', engine: 'codex', model: 'gpt-5.4', target: 'claude', switchMarker: second },
+    )!
+    expect(occurrences(again.text)).toBe(2)
+    expect(again.text.split('from Antigravity (gemini-4-neon-high) to ChatGPT (gpt-5.4)').length - 1).toBe(1)
+
+    // Over budget the switch's turn is trimmed to the compact list: passing the
+    // read record again still adds no second notice of it.
+    const long = (n: number, role: 'user' | 'assistant'): JsonlEntry =>
+      ({
+        type: role,
+        uuid: `long-${role}-${n}`,
+        parentUuid: null,
+        sessionId: 'c1',
+        timestamp: '2026-12-06T11:00:00Z',
+        engine: 'codex',
+        message: { role, model: 'gpt-5.4', content: [{ type: 'text', text: `turn ${n} ${'x'.repeat(1500)}` }] },
+      }) as JsonlEntry
+    const trimmed = [
+      ...twoSwitches.map((i) => i.entry),
+      ...Array.from({ length: 12 }, (_, n) => long(n, n % 2 ? 'assistant' : 'user')),
+    ]
+    const small = buildHandoff(
+      trimmed,
+      { conversationId: 'c1', engine: 'codex', model: 'gpt-5.4', target: 'claude', switchMarker: second },
+      { budgetBytes: 8000 },
+    )!
+    expect(small.text).toContain('Earlier engine/model switches:')
+    const secondMentions = (text: string) =>
+      text.split('Antigravity (gemini-4-neon-high) → ChatGPT (gpt-5.4)').length - 1
+    expect(secondMentions(small.text) + (small.text.includes('to ChatGPT (gpt-5.4)') ? 1 : 0)).toBe(1)
   })
 })

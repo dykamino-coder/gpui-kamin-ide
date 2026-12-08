@@ -681,18 +681,23 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
     if (isEngineUsageLine(e)) legacy.contextBefore = metaPeakInSegment
     // Capture per-session metadata from auxiliary entry types — they
     // don't go into jsonl_events but drive the sessions list UI.
-    if (e?.type === 'ai-title' && typeof e.aiTitle === 'string') {
-      if (e.aiTitle !== metaTitle) {
-        metaTitle = e.aiTitle
-        metaTitleChanged = true
+    // Precedence: custom-title > ai-title > first user message fallback.
+    if (e?.type === 'ai-title' && typeof e.aiTitle === 'string' && e.aiTitle) {
+      if (projection.state.titleSource !== 'custom') {
+        if (e.aiTitle !== metaTitle) {
+          metaTitle = e.aiTitle
+          metaTitleChanged = true
+        }
+        projection.state.titleSource = 'ai'
       }
       continue
     }
-    if (e?.type === 'custom-title' && typeof e.customTitle === 'string') {
-      if (!metaTitle && e.customTitle) {
+    if (e?.type === 'custom-title' && typeof e.customTitle === 'string' && e.customTitle) {
+      if (e.customTitle !== metaTitle) {
         metaTitle = e.customTitle
         metaTitleChanged = true
       }
+      projection.state.titleSource = 'custom'
       continue
     }
     if (e?.type === 'system' && e.subtype === 'compact_boundary') {

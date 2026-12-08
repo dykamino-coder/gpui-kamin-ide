@@ -102,6 +102,8 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
 
   // ─── Connection (legacy) ──────
   ipcMain.on('connect', (_event: IpcMainEvent, config: ConnectionConfig) => {
+    // A send has no reply to carry an error: a partial config changes nothing.
+    if (tabConfigProblem(config)) return
     const userCwd = ctx.getUserCwd()
     if (!('cwd' in config) && userCwd) {
       config.cwd = userCwd
@@ -296,6 +298,11 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
         sessionLabel?: string
       },
     ) => {
+      // Same rule as tab:create: a partial config is refused before the stored
+      // server URL and token are replaced. A resume without them used to erase
+      // both and leave the tab connecting forever (2026-12-08).
+      const problem = tabConfigProblem(config)
+      if (problem) throw new Error(`session:resume: ${problem}`)
       const userCwd = ctx.getUserCwd()
       if (!config.cwd && userCwd) {
         config.cwd = userCwd

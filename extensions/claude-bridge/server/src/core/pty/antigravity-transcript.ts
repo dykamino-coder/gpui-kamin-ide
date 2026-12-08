@@ -416,6 +416,25 @@ export class AntigravityTranscript {
     this.saveCursor()
   }
 
+  /** Record an explicit user /rename title in the projected transcript. */
+  customTitle(title: string): void {
+    if (!title) return
+    this.drain()
+    const entry = {
+      type: 'custom-title',
+      uuid: createHash('sha256').update(`${this.nativeId}:custom-title:${this.cursor.output}:${title}`).digest('hex'),
+      parentUuid: this.cursor.parent,
+      sessionId: this.nativeId,
+      engine: 'antigravity',
+      customTitle: title,
+      timestamp: new Date().toISOString(),
+    }
+    const encoded = `${JSON.stringify(entry)}\n`
+    fs.appendFileSync(this.output, encoded)
+    this.cursor.output += Buffer.byteLength(encoded)
+    this.saveCursor()
+  }
+
   /** Preserve native observations; all consumers fold the same conversation
    * maximum. A transient lower reading cannot reset a conversation's total. */
   cost(totalUsd: number, estimated: boolean): void {
@@ -681,5 +700,40 @@ export class AntigravityTranscript {
     if (unfinished) {
       if (index !== null && !this.steps.has(index) && this.streaming) this.stream.project(step, context, this.streaming)
     } else projectStep(step, context)
+  }
+}
+
+/** Append a Bridge-owned switch marker to a stopped Antigravity projection and
+ *  advance its cursor atomically so the next start does not truncate it away. */
+export function appendAntigravityTranscriptMarker(
+  output: string,
+  marker: import('../conversation/switch-record').SwitchMarkerEntry,
+): () => void {
+  const cursorFile = `${output}.cursor`
+  if (!fs.existsSync(output) || !fs.existsSync(cursorFile)) return () => {}
+  const prevCursorRaw = fs.readFileSync(cursorFile, 'utf8')
+  let cursor: Cursor
+  try {
+    cursor = JSON.parse(prevCursorRaw) as Cursor
+  } catch {
+    return () => {}
+  }
+  const prevOutput = cursor.output
+  const entry = { ...marker, parentUuid: cursor.parent }
+  const encoded = `${JSON.stringify(entry)}\n`
+  fs.appendFileSync(output, encoded, { mode: 0o600 })
+  cursor.output += Buffer.byteLength(encoded)
+  cursor.parent = entry.uuid
+  const tmp = `${cursorFile}.${process.pid}.tmp`
+  fs.writeFileSync(tmp, JSON.stringify(cursor), { mode: 0o600 })
+  fs.renameSync(tmp, cursorFile)
+  return () => {
+    try {
+      fs.truncateSync(output, prevOutput)
+      fs.writeFileSync(tmp, prevCursorRaw, { mode: 0o600 })
+      fs.renameSync(tmp, cursorFile)
+    } catch {
+      /* best effort */
+    }
   }
 }

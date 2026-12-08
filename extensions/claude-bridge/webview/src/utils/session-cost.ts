@@ -318,6 +318,8 @@ export function computeContextStats(
       continue
     }
     if (isLiveSegment && e.type === 'system' && e.subtype === 'engine_switch') {
+      const fromEngine = (e as { fromEngine?: unknown }).fromEngine
+      if (typeof fromEngine === 'string' && fromEngine === e.engine) continue
       // The joining engine has its own window and has not answered yet: the
       // leaving engine's occupancy is not its context. Pending until it does.
       switchedSinceUsage = true
