@@ -395,8 +395,10 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
       else {
         try {
           content = await fs.promises.readFile(filePath, 'utf-8')
-        } catch {
-          return null
+        } catch (error) {
+          // A file that vanished is not an agent; one that cannot be read is an error.
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+          throw error
         }
       }
       const fm = extractFrontmatter(content) ?? ''
@@ -454,8 +456,9 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
       let files: import('fs').Dirent[]
       try {
         files = await fs.promises.readdir(dir, { withFileTypes: true })
-      } catch {
-        return []
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+        throw error
       }
       const mdFiles = files.filter((f) => f.isFile() && f.name.endsWith('.md'))
       const parsed = await Promise.all(mdFiles.map((f) => parseAgent(path.join(dir, f.name), source)))
@@ -484,14 +487,15 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
       let raw: string
       try {
         raw = await fs.promises.readFile(pluginsFile, 'utf-8')
-      } catch {
-        return []
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+        throw error
       }
       let data: any
       try {
         data = JSON.parse(raw)
-      } catch {
-        return []
+      } catch (error) {
+        throw new Error(`installed_plugins.json could not be read: ${error instanceof Error ? error.message : String(error)}`)
       }
       if (data.version !== 2 || !data.plugins) return []
 
@@ -524,8 +528,9 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
               let stat: fs.Stats
               try {
                 stat = await fs.promises.stat(resolved)
-              } catch {
-                continue
+              } catch (error) {
+                if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
+                throw error
               }
               if (stat.isDirectory()) {
                 for (const parsed of await scanAgentsDir(resolved, `plugin:${pluginName}`)) {

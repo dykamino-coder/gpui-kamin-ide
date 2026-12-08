@@ -527,7 +527,7 @@ export interface KaminBridgeApi {
   onTabClosed(callback: (tabId: string) => void): () => void
   onTabSwitched(callback: (tabId: string, sequence?: number, generation?: number) => void): () => void
   onTabListChanged(callback: (tabs: TabInfo[]) => void): () => void
-  saveTabsState(tabs: PersistedTabState[]): Promise<{ ok: boolean }>
+  saveTabsState(tabs: PersistedTabState[]): Promise<{ ok: boolean; error?: string }>
   restoreTabsState(): Promise<PersistedTabState[]>
 
   // ─── Connection (legacy, for settings panel) ──────────

@@ -3,7 +3,7 @@ import path from 'path'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { assertValidName, assertAbsolutePath } from '../validators'
 import { redactUrlsInText } from './url-auth'
-import { knownMarketplacesPath, readKnownMarketplaces, writeKnownMarketplaces } from './known-store'
+import { knownMarketplacesPath, readKnownMarketplaces, updateKnownMarketplaces } from './known-store'
 import { pullAllSubClones, syncPluginCacheFromSubClone } from '../plugins/sub-clone'
 import { runGit } from '../lib/git-async'
 
@@ -43,11 +43,21 @@ export async function refreshMarketplaceOnce(name: string): Promise<RefreshResul
   const entry = known[name] as any
   if (!entry?.installLocation) return { ok: false, error: `Marketplace "${name}" not found` }
 
+  // The file is re-read when the result is recorded: the pull takes seconds and
+  // the CLI or another window may add or remove marketplaces meanwhile.
+  const stamp = (): string => {
+    const lastUpdated = new Date().toISOString()
+    updateKnownMarketplaces(current => {
+      const live = current[name] as any
+      if (!live || live.installLocation !== entry.installLocation) return false
+      live.lastUpdated = lastUpdated
+    })
+    return lastUpdated
+  }
+
   // Directory-backed marketplaces are live; skip.
   if (entry.source?.source === 'directory') {
-    entry.lastUpdated = new Date().toISOString()
-    writeKnownMarketplaces(known)
-    return { ok: true, lastUpdated: entry.lastUpdated, changed: false }
+    return { ok: true, lastUpdated: stamp(), changed: false }
   }
 
   const loc: string = entry.installLocation
@@ -56,8 +66,7 @@ export async function refreshMarketplaceOnce(name: string): Promise<RefreshResul
   try {
     const { stdout: out } = await runGit(['pull', '--ff-only'], { cwd: loc, timeoutMs: 60_000 })
     let changed = !/Already up to date\.?/i.test(out)
-    entry.lastUpdated = new Date().toISOString()
-    writeKnownMarketplaces(known)
+    entry.lastUpdated = stamp()
     // Reconcile supported Git sources with their installed cache even when
     // this pull is unchanged: the previous launch may have advanced source
     // but failed before publishing the cache. A recorded revision avoids

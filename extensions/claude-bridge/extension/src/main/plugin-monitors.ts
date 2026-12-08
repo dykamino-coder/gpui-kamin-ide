@@ -363,34 +363,77 @@ export async function startMonitorsForTab(
   return started
 }
 
-/** Kill every monitor owned by a tab. Safe to call on tab close. */
-export function stopMonitorsForTab(tabId: string): void {
+const STOP_GRACE_MS = 3000
+const STOP_FORCE_MS = 2000
+const TREE_KILL_MS = 15_000
+
+function exited(child: ChildProcess): boolean {
+  return child.exitCode !== null || child.signalCode !== null
+}
+
+/** Resolves true once the process has exited, false after `ms`. */
+function waitForExit(child: ChildProcess, ms: number): Promise<boolean> {
+  if (exited(child)) return Promise.resolve(true)
+  return new Promise(resolve => {
+    const timer = setTimeout(() => { child.off('exit', done); resolve(exited(child)) }, ms)
+    function done() { clearTimeout(timer); resolve(true) }
+    child.once('exit', done)
+  })
+}
+
+/** Ends the monitor's whole process tree; true only when it is gone. */
+async function terminate(child: ChildProcess): Promise<boolean> {
+  const pid = child.pid
+  if (!pid || exited(child)) return exited(child) || !pid
+  if (process.platform === 'win32') {
+    // taskkill /T ends the shell and everything it started; wait for its
+    // verdict. Killing only the shell would orphan the program and then claim
+    // it stopped, so a failed or hung tree kill is reported as not stopped.
+    const killed = await new Promise<boolean>(resolve => {
+      const timer = setTimeout(() => resolve(false), TREE_KILL_MS)
+      const killer = spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+      killer.once('error', () => { clearTimeout(timer); resolve(false) })
+      killer.once('exit', code => { clearTimeout(timer); resolve(code === 0) })
+    })
+    return killed && waitForExit(child, STOP_FORCE_MS)
+  }
+  const signal = (name: NodeJS.Signals) => {
+    try { process.kill(-pid, name) } catch { try { child.kill(name) } catch { /* already gone */ } }
+  }
+  signal('SIGTERM')
+  if (await waitForExit(child, STOP_GRACE_MS)) return true
+  signal('SIGKILL')
+  return waitForExit(child, STOP_FORCE_MS)
+}
+
+/** Stops every monitor owned by a tab. Safe to call on tab close. A monitor
+ * is reported stopped only once its process tree has exited; one that would
+ * not stop stays listed with an error. */
+export async function stopMonitorsForTab(tabId: string): Promise<void> {
   const owned = tabOwners.get(tabId)
   tabLoadTokens.delete(tabId)
   tabContexts.delete(tabId)
   if (!owned) return
-  for (const id of owned) {
+  tabOwners.delete(tabId)
+  await Promise.all([...owned].map(async id => {
     const inst = monitors.get(id)
-    if (!inst) continue
+    if (!inst) return
     if (inst.notifyTimer) clearTimeout(inst.notifyTimer)
+    inst.notifyClaude = undefined
     inst.pendingNotifications = []
     inst.pendingNotificationChars = 0
     inst.droppedNotifications = 0
-    if (inst.process && !inst.process.killed) {
-      try {
-        if (process.platform === 'win32' && inst.process.pid) {
-          spawn('taskkill', ['/pid', String(inst.process.pid), '/T', '/F'], { windowsHide: true })
-        } else if (inst.process.pid) {
-          try { process.kill(-inst.process.pid, 'SIGTERM') } catch { inst.process.kill('SIGTERM') }
-        } else {
-          inst.process.kill('SIGTERM')
-        }
-      } catch {}
+    const gone = inst.process ? await terminate(inst.process) : true
+    if (!gone) {
+      inst.status = 'error'
+      broadcast('monitor:status', { id, status: inst.status })
+      broadcast('monitor:error', { tabId, pluginId: inst.pluginId, monitorName: inst.monitorName,
+        error: `Monitor process ${inst.process?.pid ?? ''} did not stop` })
+      return
     }
     monitors.delete(id)
     broadcast('monitor:stopped', { id })
-  }
-  tabOwners.delete(tabId)
+  }))
 }
 
 const TRIGGER_COMMAND = '__bridge_monitor_start__:'
