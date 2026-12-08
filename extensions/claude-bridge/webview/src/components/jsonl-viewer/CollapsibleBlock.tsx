@@ -13,13 +13,13 @@ export function CollapsibleBlock({ label, content, color }: CollapsibleBlockProp
   return (
     <div style={`margin-top:4px;padding-left:10px;`}>
       <div
-        style={`font-size:11px;color:${color};cursor:pointer;opacity:0.7;`}
+        style={`font-size:var(--fs-xs);color:${color};cursor:pointer;opacity:0.7;`}
         onClick={() => setOpen(!open)}
       >
         {open ? '\u25BC' : '\u25B6'} {label}
       </div>
       {open && (
-        <div style="font-size:11px;color:var(--text-disabled);white-space:pre-wrap;max-height:150px;overflow-y:auto;margin-top:4px;">
+        <div style="font-size:var(--fs-xs);color:var(--text-disabled);white-space:pre-wrap;max-height:150px;overflow-y:auto;margin-top:4px;">
           {truncated}
         </div>
       )}

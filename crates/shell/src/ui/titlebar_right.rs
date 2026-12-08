@@ -48,7 +48,7 @@ pub(crate) fn search_and_actions(
             .bg(search_bg)
             .border_1()
             .border_color(search_border)
-            .text_size(px(m::FS_XS))
+            .text_size(px(m::FS_LABEL))
             .text_color(rgba(p.text_muted))
             .cursor_pointer()
             .hover(move |s| s.bg(rgba(p.bg_surface)).text_color(rgba(p.text_secondary)))

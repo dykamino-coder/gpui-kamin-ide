@@ -27,7 +27,7 @@ export function JsonlToolResult({ content, isError, fullLen, initiallyExpanded =
           <i class={isError ? 'fas fa-circle-xmark' : 'fas fa-chevron-right'} style={isError ? 'color:var(--accent-red)' : undefined} />
         </span>
         {' '}Result{' '}
-        <span style={`color:${isError ? 'var(--accent-red)' : 'var(--text-disabled)'};font-size:10px`}>
+        <span style={`color:${isError ? 'var(--accent-red)' : 'var(--text-disabled)'};font-size:var(--fs-xs)`}>
           {formatTokens(fullLen ?? content.length)} chars
         </span>
       </div>

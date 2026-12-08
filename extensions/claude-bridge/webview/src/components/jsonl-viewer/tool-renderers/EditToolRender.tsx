@@ -22,7 +22,7 @@ export function EditToolRender({ input }: { input: EditInput | { edits?: EditInp
   return (
     <div style="padding:6px 0">
       {filePath && (
-        <div style="font-family:var(--font-mono);font-size:11px;color:var(--accent-primary);padding:4px 10px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-xs) var(--radius-xs) 0 0;border-bottom:none">
+        <div style="font-family:var(--font-mono);font-size:var(--fs-code);color:var(--accent-primary);padding:4px 10px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-xs) var(--radius-xs) 0 0;border-bottom:none">
           <i class="fas fa-pen" style="margin-right:6px;color:var(--accent-yellow);font-size:10px" />
           {filePath}
           {isMulti && <span style="margin-left:8px;color:var(--text-muted)">· {edits.length} edits</span>}
@@ -38,7 +38,7 @@ export function EditToolRender({ input }: { input: EditInput | { edits?: EditInp
               <DiffBlock sign="+" text={e.new_string} bg="var(--tint-green-soft)" color="var(--accent-green)" />
             )}
             {e.replace_all && (
-              <div style="padding:2px 10px;font-size:10px;color:var(--accent-yellow);background:var(--bg-primary)">
+              <div style="padding:2px 10px;font-size:var(--fs-xs);color:var(--accent-yellow);background:var(--bg-primary)">
                 <i class="fas fa-repeat" style="margin-right:4px" />
                 replace all occurrences
               </div>
@@ -60,7 +60,7 @@ function DiffBlock({ sign, text, bg, color }: { sign: string; text: string; bg: 
   const lines = text.split('\n')
   const gutterWidth = String(lines.length).length
   return (
-    <pre style={`margin:0;padding:6px 0;background:${bg};color:${color};font-family:var(--font-mono);font-size:11px;line-height:1.5;white-space:pre-wrap;word-break:break-word;border-radius:var(--radius-xs)`}>
+    <pre style={`margin:0;padding:6px 0;background:${bg};color:${color};font-family:var(--font-mono);font-size:var(--fs-code);line-height:1.5;white-space:pre-wrap;word-break:break-word;border-radius:var(--radius-xs)`}>
       {lines.map((line, i) => (
         <div key={i} style="display:flex;gap:0;padding:0 10px 0 0">
           <span style={`display:inline-block;min-width:${gutterWidth + 1}ch;text-align:right;margin-right:10px;padding-left:10px;opacity:0.45;user-select:none;font-variant-numeric:tabular-nums;border-right:1px solid var(--divider-soft)`}>{i + 1}</span>

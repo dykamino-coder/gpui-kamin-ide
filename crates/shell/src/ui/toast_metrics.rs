@@ -20,10 +20,10 @@ pub(crate) const CARD_ALPHA: f32 = 1.0;
 pub(crate) const CARD_ALPHA_HOVER: f32 = 1.0;
 pub(crate) const BAR_H: f32 = 2.0;
 pub(crate) const DOT: f32 = 6.0;
-/// Заголовок переносится до трёх строк по 17 px (13 px × 1.3), сообщение —
+/// Заголовок переносится до трёх строк по FS_LABEL × 1.3, сообщение —
 /// до трёх строк; длиннее — многоточие в конце последней.
 pub(crate) const TITLE_LINES: usize = 3;
-pub(crate) const TITLE_LINE_H: f32 = 17.0;
+pub(crate) const TITLE_LINE_H: f32 = kamin_metrics::FS_LABEL * 1.3;
 pub(crate) const MESSAGE_LINES: usize = 3;
 
 /// Высота окна под карточку: её замер плюс поля `body`, не ниже прежней.
@@ -61,7 +61,7 @@ pub(crate) fn action_btn(
         .id(gpui::SharedString::from(format!("toast-act-{label}")))
         .rounded(px(6.0))
         .py(px(6.0))
-        .text_size(px(11.0))
+        .text_size(px(kamin_metrics::FS_LABEL))
         .cursor_pointer()
         .border_1();
     if primary {

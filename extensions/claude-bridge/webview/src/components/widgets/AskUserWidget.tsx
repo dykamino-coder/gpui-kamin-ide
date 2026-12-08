@@ -131,7 +131,7 @@ export function AskUserWidget({ data }: AskUserWidgetProps) {
                 <button
                   key={i}
                   onClick={() => { activeTab.value = i }}
-                  style={`padding:6px 10px;background:${active ? 'var(--bg-surface)' : 'transparent'};border:none;border-bottom:2px solid ${active ? 'var(--accent-purple)' : 'transparent'};color:${active ? 'var(--text-primary)' : done ? 'var(--accent-green)' : 'var(--text-muted-2)'};font-size:12px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:4px`}
+                  style={`padding:6px 10px;background:${active ? 'var(--bg-surface)' : 'transparent'};border:none;border-bottom:2px solid ${active ? 'var(--accent-purple)' : 'transparent'};color:${active ? 'var(--text-primary)' : done ? 'var(--accent-green)' : 'var(--text-muted-2)'};font-size:var(--fs-sm);cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:4px`}
                 >
                   {done && <i class="fas fa-check" style="font-size:10px;color:var(--accent-green)" />}
                   {label}

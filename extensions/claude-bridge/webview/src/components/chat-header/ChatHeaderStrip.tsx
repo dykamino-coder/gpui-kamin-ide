@@ -53,7 +53,7 @@ export function ChatHeaderStrip(): JSX.Element | null {
             long topic can never push the control buttons out of the row. */}
         <span
           data-tooltip={sessionName}
-          style={`font-size:12px;font-weight:500;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(${activeTab?.sessionTitle ? '--text-secondary' : '--text-muted'})`}
+          style={`font-size:var(--fs-sm);font-weight:500;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(${activeTab?.sessionTitle ? '--text-secondary' : '--text-muted'})`}
         >
           {sessionName}
         </span>

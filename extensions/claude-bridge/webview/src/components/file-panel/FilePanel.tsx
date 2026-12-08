@@ -239,7 +239,7 @@ export function FilePanel(): JSX.Element | null {
 
 function FilePanelHeader({ title, icon }: { title: string; icon: string }): JSX.Element {
   return (
-    <div style="padding:8px 12px;border-bottom:1px solid var(--bg-surface);display:flex;align-items:center;gap:8px;font-size:11px;font-weight:600;color:var(--text-secondary);text-transform:lowercase;letter-spacing:0.04em;flex-shrink:0">
+    <div style="padding:8px 12px;border-bottom:1px solid var(--bg-surface);display:flex;align-items:center;gap:8px;font-size:var(--fs-xs);font-weight:600;color:var(--text-secondary);text-transform:lowercase;letter-spacing:0.04em;flex-shrink:0">
       <i class={`fas ${icon}`} style="font-size:11px;color:var(--accent-primary)" />
       {title}
     </div>
@@ -248,7 +248,7 @@ function FilePanelHeader({ title, icon }: { title: string; icon: string }): JSX.
 
 function FileViewerStub(): JSX.Element {
   return (
-    <div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:24px;color:var(--text-disabled);font-size:11px;text-align:center;line-height:1.5">
+    <div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:24px;color:var(--text-disabled);font-size:var(--fs-xs);text-align:center;line-height:1.5">
       File viewer placeholder.<br />
       Selected files and details will render here.
     </div>

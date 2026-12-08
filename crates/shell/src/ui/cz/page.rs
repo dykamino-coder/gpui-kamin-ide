@@ -102,8 +102,8 @@ pub fn section(title: &'static str, rows: Vec<AnyElement>, p: &Palette) -> AnyEl
                 // `letter-spacing: 0.06em` (`SettingsPanel.module.css:32`).
                 // Трекинг появился вендорным патчем ц.31 (план 99):
                 // 0.06em × 11 = 0.66 px
-                .text_size(px(11.0))
-                .letter_spacing(px(11.0 * 0.06))
+                .text_size(px(m::FS_SECONDARY))
+                .letter_spacing(px(m::FS_SECONDARY * 0.06))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgba(p.text_muted))
                 .child(title.to_uppercase()),

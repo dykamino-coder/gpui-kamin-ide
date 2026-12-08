@@ -127,7 +127,7 @@ export function ToolResultBlock({ block }: { block: ContentBlock }): JSX.Element
           {toolRefs.map((name, i) => (
             <span
               key={i}
-              style="padding:2px 8px;border-radius:var(--radius-xs);background:var(--tint-purple-medium);color:var(--accent-purple);font-size:10px;font-weight:600"
+              style="padding:2px 8px;border-radius:var(--radius-xs);background:var(--tint-purple-medium);color:var(--accent-purple);font-size:var(--fs-xs);font-weight:600"
             >
               <i class="fas fa-plug" style="font-size:9px;margin-right:4px" />
               {name}
@@ -141,7 +141,7 @@ export function ToolResultBlock({ block }: { block: ContentBlock }): JSX.Element
             <span
               key={i}
               class="attachment-chip"
-              style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--radius-xs);background:var(--bg-mantle);border:1px solid var(--bg-surface);color:var(--text-secondary);font-size:11px;font-family:ui-monospace,Consolas,monospace"
+              style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--radius-xs);background:var(--bg-mantle);border:1px solid var(--bg-surface);color:var(--text-secondary);font-size:var(--fs-code);font-family:ui-monospace,Consolas,monospace"
             >
               <i class="fas fa-paperclip" style="font-size:10px;color:var(--accent-primary)" />
               <span>{att.label}</span>

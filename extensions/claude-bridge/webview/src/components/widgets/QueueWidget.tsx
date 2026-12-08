@@ -55,7 +55,7 @@ export function QueueWidget(): JSX.Element | null {
         <span class="widget-type-badge">{queue.length} pending</span>
         {working && (
           <button
-            style="margin-left:auto;background:none;border:1px solid var(--bg-overlay);color:var(--text-secondary);cursor:pointer;font-size:11px;padding:2px 8px;border-radius:var(--radius-xs);display:inline-flex;align-items:center;gap:5px"
+            style="margin-left:auto;background:none;border:1px solid var(--bg-overlay);color:var(--text-secondary);cursor:pointer;font-size:var(--fs-xs);padding:2px 8px;border-radius:var(--radius-xs);display:inline-flex;align-items:center;gap:5px"
             data-tooltip="Stop the current turn and send the queued messages right away"
             onClick={pushThrough}
           >
@@ -70,13 +70,13 @@ export function QueueWidget(): JSX.Element | null {
             key={item.id}
             style="display:flex;align-items:flex-start;gap:8px;padding:6px 10px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm)"
           >
-            <span style="color:var(--text-disabled);font-size:11px;flex-shrink:0;margin-top:2px">#{i + 1}</span>
-            <span style="flex:1;font-size:12px;color:var(--text-primary);white-space:pre-wrap;word-break:break-word;max-height:60px;overflow:hidden">
+            <span style="color:var(--text-disabled);font-size:var(--fs-xs);flex-shrink:0;margin-top:2px">#{i + 1}</span>
+            <span style="flex:1;font-size:var(--fs-sm);color:var(--text-primary);white-space:pre-wrap;word-break:break-word;max-height:60px;overflow:hidden">
               {hasAttachment(item.content) && <i class="fas fa-paperclip" style="color:var(--text-disabled);margin-right:4px;font-size:10px" />}
               {truncateMsg(item.content)}
             </span>
             <button
-              style="background:none;border:none;color:var(--text-disabled);cursor:pointer;font-size:11px;flex-shrink:0;padding:2px 4px"
+              style="background:none;border:none;color:var(--text-disabled);cursor:pointer;font-size:var(--fs-xs);flex-shrink:0;padding:2px 4px"
               data-tooltip="Remove from queue"
               aria-label="Remove from queue"
               onClick={() => removeItem(item.id)}
@@ -85,7 +85,7 @@ export function QueueWidget(): JSX.Element | null {
             </button>
           </div>
         ))}
-        <span style="align-self:flex-end;font-size:10px;color:var(--text-disabled)">Cleared once the CLI picks up the message</span>
+        <span style="align-self:flex-end;font-size:var(--fs-xs);color:var(--text-disabled)">Cleared once the CLI picks up the message</span>
       </div>
     </div>
   )

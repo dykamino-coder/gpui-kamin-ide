@@ -7,7 +7,7 @@
 .ws-shell .ws-icon.selected { background:color-mix(in srgb,var(--accent-blue) 16%,transparent); color:var(--accent-blue); }
 .ws-topbar { height:42px; display:flex; align-items:center; gap:8px; padding-right:8px; flex-shrink:0; }
 .ws-logo { width:42px; flex-shrink:0; display:flex; align-items:center; justify-content:center; }
-.ws-command-search { display:flex; align-items:center; justify-content:center; gap:8px; height:26px; min-width:150px; width:240px; flex-shrink:1; border-radius:8px; background:color-mix(in srgb,var(--bg-surface) 60%,transparent) !important; border:1px solid color-mix(in srgb,var(--bg-overlay) 30%,transparent) !important; color:var(--text-muted) !important; font-size:11px !important; }
+.ws-command-search { display:flex; align-items:center; justify-content:center; gap:8px; height:26px; min-width:150px; width:240px; flex-shrink:1; border-radius:8px; background:color-mix(in srgb,var(--bg-surface) 60%,transparent) !important; border:1px solid color-mix(in srgb,var(--bg-overlay) 30%,transparent) !important; color:var(--text-muted) !important; font-size:var(--fs-sm) !important; }
 .ws-command-search kbd { font:inherit; opacity:.6; margin-left:auto; margin-right:8px; }
 .ws-body { display:flex; flex:1; min-height:0; overflow:hidden; }
 .ws-rail { width:48px; flex-shrink:0; display:flex; align-items:center; flex-direction:column; gap:8px; padding:12px 0; position:relative; }
@@ -58,7 +58,7 @@
 .ws-slot-right { grid-area:1 / 3; }
 .ws-dock:not(.has-bottom) .ws-slot-bottom,.ws-dock:not(.has-right) .ws-slot-right { display:none; }
 .ws-panel-tabs { display:flex; align-items:center; gap:4px; min-width:0; flex:1; overflow:auto; scrollbar-width:none; }
-.ws-panel-tab { height:26px; border-radius:8px; padding:0 8px; display:flex; align-items:center; gap:6px; white-space:nowrap; color:var(--text-muted) !important; font-size:11px !important; }
+.ws-panel-tab { height:26px; border-radius:8px; padding:0 8px; display:flex; align-items:center; gap:6px; white-space:nowrap; color:var(--text-muted) !important; font-size:var(--fs-sm) !important; }
 .ws-panel-tab.selected { background:var(--bg-surface); color:var(--text-primary) !important; }
 .ws-panel-tab i { font-size:10px; }
 .ws-panel-content { min-width:0; min-height:0; overflow:hidden; display:flex; flex-direction:column; border-radius:0 0 8px 8px; background:var(--ws-sidebar); font-size:var(--vscode-font-size,var(--fs-md)); }
@@ -72,7 +72,7 @@
 .ws-right-rail { width:40px; display:flex; flex-direction:column; align-items:center; gap:8px; padding-top:8px; flex-shrink:0; }
 .ws-dock-menu,.ws-more-menu { position:absolute; top:32px; right:8px; min-width:160px; padding:8px; background:var(--bg-surface); border:1px solid var(--bg-overlay); border-radius:8px; z-index:100; box-shadow:var(--shadow-lg); }
 .ws-more-menu { left:40px; right:auto; top:100px; }
-.ws-dock-menu strong { display:block; padding:4px; font-size:11px; color:var(--text-muted); }
+.ws-dock-menu strong { display:block; padding:4px; font-size:var(--fs-xs); color:var(--text-muted); }
 .ws-dock-menu button,.ws-more-menu button { display:block; padding:6px; width:100%; text-align:left; border-radius:4px; }
 .ws-drop-target { position:absolute; border:1px dashed var(--accent-blue); background:color-mix(in srgb,var(--bg-sidebar) 90%,transparent); display:flex; align-items:center; justify-content:center; z-index:90; border-radius:8px; }
 .ws-drop-main { inset:8px 36% 52% 8px; }
@@ -83,7 +83,7 @@
 .ws-settings-nav button { display:flex; align-items:center; gap:8px; padding:8px; text-align:left; border-radius:4px; }
 .ws-settings-nav .selected { background:var(--bg-surface); }
 .ws-settings-content { flex:1; min-height:0; overflow:auto; background:var(--ws-sidebar); border-radius:8px; }
-.ws-layout-error { padding:4px 8px; font-size:11px; color:var(--accent-red); }
+.ws-layout-error { padding:4px 8px; font-size:var(--fs-xs); color:var(--accent-red); }
 @media(max-width:1000px) { .ws-command-search { width:180px; } .ws-command-search kbd { display:none; } .ws-dock.has-right { grid-template-columns:minmax(0,1fr) 8px 180px; } }
 
 /* Disconnected host sends use the shared toast signal until transport returns. */
@@ -91,5 +91,5 @@
 .ws-notices > div { position:relative; background:var(--bg-surface); border:1px solid var(--bg-overlay); border-radius:8px; padding:12px 32px 12px 12px; box-shadow:0 4px 16px #0004; }
 .ws-notices p { margin-top:4px; line-height:1.5; }
 .ws-notices button { position:absolute; right:8px; top:8px; border:0; background:transparent; color:inherit; cursor:pointer; }
-.ws-draft-status { flex-shrink: 0; padding: 3px 10px; font-size: 11px; color: var(--text-secondary); }
+.ws-draft-status { flex-shrink: 0; padding: 3px 10px; font-size: var(--fs-xs); color: var(--text-secondary); }
 .ws-draft-status button { margin-left: 8px; font: inherit; cursor: pointer; }

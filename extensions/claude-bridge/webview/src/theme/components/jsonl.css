@@ -89,7 +89,7 @@
 .hook-summary-title { color: var(--text-secondary); }
 .hook-summary-chevron { font-size: 8px; color: var(--text-disabled); transition: transform 0.12s; }
 .hook-summary[open] .hook-summary-chevron { transform: rotate(90deg); }
-.hook-summary-time { font-size: 10px; color: var(--text-disabled); }
+.hook-summary-time { font-size: var(--fs-xs); color: var(--text-disabled); }
 .hook-summary-list {
   /* Centred under the centred title, as wide as its longest line. */
   width: fit-content;

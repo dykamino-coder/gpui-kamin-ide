@@ -42,11 +42,11 @@ export function BashToolRender({ input }: { input: BashInput }): JSX.Element {
   return (
     <div style="padding:6px 0">
       {input.description && (
-        <div style="font-size:11px;color:var(--text-muted);padding:2px 2px 6px;font-style:italic">
+        <div style="font-size:var(--fs-xs);color:var(--text-muted);padding:2px 2px 6px;font-style:italic">
           # {input.description}
         </div>
       )}
-      <pre style="margin:0;padding:8px 12px;background:var(--bg-sidebar);color:var(--accent-green);font-family:var(--font-mono);font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word;border:1px solid var(--bg-surface);border-radius:var(--radius-xs);overflow-x:auto">
+      <pre style="margin:0;padding:8px 12px;background:var(--bg-sidebar);color:var(--accent-green);font-family:var(--font-mono);font-size:var(--fs-code);line-height:1.5;white-space:pre-wrap;word-break:break-word;border:1px solid var(--bg-surface);border-radius:var(--radius-xs);overflow-x:auto">
         <span style="color:var(--text-muted);user-select:none;margin-right:8px">$</span>
         {command}
       </pre>
@@ -56,13 +56,13 @@ export function BashToolRender({ input }: { input: BashInput }): JSX.Element {
         <BlockAction icon="fa-arrow-down-to-line" label="Use as input" onClick={useAsInput} disabled={!command} title="Paste this command into the input bar as a code block" />
         <span style="flex:1" />
         {input.timeout !== undefined && (
-          <span style="font-size:10px;color:var(--text-muted)">
+          <span style="font-size:var(--fs-xs);color:var(--text-muted)">
             <i class="fas fa-clock" style="margin-right:4px" />
             {Math.round(input.timeout / 1000)}s
           </span>
         )}
         {input.run_in_background && (
-          <span style="font-size:10px;color:var(--accent-primary)">
+          <span style="font-size:var(--fs-xs);color:var(--accent-primary)">
             <i class="fas fa-forward" style="margin-right:4px" />
             background
           </span>
@@ -117,12 +117,12 @@ export function BashResultRender({ text, isError }: { text: string; isError: boo
   return (
     <div>
       {hiddenChars > 0 && (
-        <div style="font-size:10px;color:var(--text-muted);padding:2px 2px 4px;font-style:italic">
+        <div style="font-size:var(--fs-xs);color:var(--text-muted);padding:2px 2px 4px;font-style:italic">
           Output truncated — showing last {Math.round(renderText.length / 1000)}KB of {Math.round(text.length / 1000)}KB. Use Copy / Save for the full output.
         </div>
       )}
       <pre
-        style={`margin:0;padding:8px 12px;background:var(--bg-sidebar);color:${isError ? 'var(--accent-red)' : 'var(--text-primary)'};font-family:var(--font-mono);font-size:11px;line-height:1.5;white-space:pre-wrap;word-break:break-word;max-height:${shouldFold ? '480px' : 'none'};overflow:auto;border-radius:var(--radius-xs);border:1px solid ${isError ? 'var(--tint-red-border)' : 'var(--bg-surface)'}`}
+        style={`margin:0;padding:8px 12px;background:var(--bg-sidebar);color:${isError ? 'var(--accent-red)' : 'var(--text-primary)'};font-family:var(--font-mono);font-size:var(--fs-code);line-height:1.5;white-space:pre-wrap;word-break:break-word;max-height:${shouldFold ? '480px' : 'none'};overflow:auto;border-radius:var(--radius-xs);border:1px solid ${isError ? 'var(--tint-red-border)' : 'var(--bg-surface)'}`}
       >
         {segments.map((seg, i) => (
           <span key={i} style={seg.kind === 'stderr' ? 'color:var(--accent-red)' : undefined}>
@@ -139,7 +139,7 @@ export function BashResultRender({ text, isError }: { text: string; isError: boo
           <button
             onClick={() => setExpanded(!expanded)}
             type="button"
-            style="background:transparent;border:1px solid var(--bg-overlay);color:var(--text-secondary);padding:4px 10px;border-radius:var(--radius-xs);cursor:pointer;font-size:10px"
+            style="background:transparent;border:1px solid var(--bg-overlay);color:var(--text-secondary);padding:4px 10px;border-radius:var(--radius-xs);cursor:pointer;font-size:var(--fs-xs)"
           >
             {expanded ? 'Collapse' : `Show all ${totalLines} lines`}
           </button>
@@ -167,7 +167,7 @@ function BlockAction({
         padding:4px 8px;border-radius:var(--radius-xs);
         background:transparent;border:1px solid var(--bg-surface);
         color:${disabled ? 'var(--bg-overlay)' : 'var(--text-secondary)'};
-        font-size:10px;cursor:${disabled ? 'default' : 'pointer'};
+        font-size:var(--fs-xs);cursor:${disabled ? 'default' : 'pointer'};
         transition:background 0.12s,color 0.12s,border-color 0.12s;
       `}
       onMouseEnter={(e: any) => {

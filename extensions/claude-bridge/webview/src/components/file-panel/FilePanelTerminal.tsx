@@ -303,7 +303,7 @@ export function FilePanelTerminal({ tabId, cwd, visible }: FilePanelTerminalProp
         <button
           type="button"
           onClick={() => setMenuOpen((v) => !v)}
-          style="display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border:none;border-radius:var(--radius-sm);background:transparent;color:var(--text-secondary);font-size:11px;font-weight:600;cursor:pointer"
+          style="display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border:none;border-radius:var(--radius-sm);background:transparent;color:var(--text-secondary);font-size:var(--fs-sm);font-weight:600;cursor:pointer"
         >
           <i class={activeProfile?.icon || 'fas fa-terminal'} style="font-size:10px;color:var(--accent-primary)" />
           <span>{activeProfile?.label || 'Shell'}</span>
@@ -315,7 +315,7 @@ export function FilePanelTerminal({ tabId, cwd, visible }: FilePanelTerminalProp
             onMouseLeave={() => setMenuOpen(false)}
           >
             {shells.length === 0 ? (
-              <div style="padding:6px 10px;font-size:11px;color:var(--text-muted)">No shells discovered</div>
+              <div style="padding:6px 10px;font-size:var(--fs-xs);color:var(--text-muted)">No shells discovered</div>
             ) : (
               shells.map((s) => (
                 <button
@@ -326,7 +326,7 @@ export function FilePanelTerminal({ tabId, cwd, visible }: FilePanelTerminalProp
                     else setActiveShellId(s.id)
                     setMenuOpen(false)
                   }}
-                  style={`display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border:none;border-radius:var(--radius-sm);background:${s.id === activeShellId ? 'color-mix(in srgb, var(--accent-primary) 12%, transparent)' : 'transparent'};color:${s.id === activeShellId ? 'var(--accent-primary)' : 'var(--text-primary)'};font-size:11px;cursor:pointer;text-align:left`}
+                  style={`display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border:none;border-radius:var(--radius-sm);background:${s.id === activeShellId ? 'color-mix(in srgb, var(--accent-primary) 12%, transparent)' : 'transparent'};color:${s.id === activeShellId ? 'var(--accent-primary)' : 'var(--text-primary)'};font-size:var(--fs-sm);cursor:pointer;text-align:left`}
                 >
                   <i class={s.icon || 'fas fa-terminal'} style="font-size:11px;width:14px;text-align:center" />
                   {s.label}

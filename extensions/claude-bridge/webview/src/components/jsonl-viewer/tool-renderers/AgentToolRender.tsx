@@ -17,25 +17,25 @@ export function AgentToolRender({ input }: { input: any }): JSX.Element {
     <div style="white-space:normal;display:flex;flex-direction:column;gap:6px">
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
         <i class="fas fa-robot" style="color:var(--accent-purple);font-size:11px" />
-        {name && <span style="font-weight:600;font-size:12px">{name}</span>}
+        {name && <span style="font-weight:600;font-size:var(--fs-sm)">{name}</span>}
         {subagentType && (
-          <span style="padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-purple-medium);color:var(--accent-purple);font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:0.03em">
+          <span style="padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-purple-medium);color:var(--accent-purple);font-size:var(--fs-xs);font-weight:600;text-transform:uppercase;letter-spacing:0.03em">
             {subagentType}
           </span>
         )}
       </div>
-      {description && <div style="color:var(--text-secondary);font-size:12px">{description}</div>}
+      {description && <div style="color:var(--text-secondary);font-size:var(--fs-xs)">{description}</div>}
       {prompt && (
         <div>
           <span
             onClick={(e) => { e.stopPropagation(); setPromptOpen(!promptOpen) }}
-            style="cursor:pointer;color:var(--text-muted);font-size:11px;user-select:none"
+            style="cursor:pointer;color:var(--text-muted);font-size:var(--fs-xs);user-select:none"
           >
             <i class={`fas fa-chevron-${promptOpen ? 'down' : 'right'}`} style="font-size:9px;margin-right:4px" />
             prompt · {prompt.length} chars
           </span>
           {promptOpen && (
-            <div style="white-space:pre-wrap;font-size:11px;color:var(--text-secondary);margin-top:4px;max-height:300px;overflow-y:auto;background:var(--overlay-soft);border-radius:var(--radius-sm);padding:6px 8px">
+            <div style="white-space:pre-wrap;font-size:var(--fs-xs);color:var(--text-secondary);margin-top:4px;max-height:300px;overflow-y:auto;background:var(--overlay-soft);border-radius:var(--radius-sm);padding:6px 8px">
               {prompt}
             </div>
           )}

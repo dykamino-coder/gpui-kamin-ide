@@ -163,7 +163,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
             onClick={sendCompact}
             type="button"
             title="Compact now with a hand-off summary (steers /compact so a fresh agent can continue) — before auto-compact kicks in"
-            style={`${CHIP_STYLE}cursor:pointer;font:inherit;font-size:9px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:${barColor};border-color:color-mix(in srgb, ${barColor} 60%, transparent);background:color-mix(in srgb, ${barColor} 12%, transparent)`}
+            style={`${CHIP_STYLE}cursor:pointer;font:inherit;font-size:var(--fs-xs);font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:${barColor};border-color:color-mix(in srgb, ${barColor} 60%, transparent);background:color-mix(in srgb, ${barColor} 12%, transparent)`}
           >
             <i class="fas fa-compress" style="font-size:9px" />
             Compact
@@ -177,7 +177,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
     <div
       class="session-stats"
       data-tooltip={`${contextTooltip} · ${costSettling ? 'Session cost: calculating…' : `${cost.tooltip}: ${cost.text}`}`}
-      style="display:inline-flex;align-items:center;gap:8px;font-size:11px;color:var(--text-muted);line-height:1;font-variant-numeric:tabular-nums"
+      style="display:inline-flex;align-items:center;gap:8px;font-size:var(--fs-xs);color:var(--text-muted);line-height:1;font-variant-numeric:tabular-nums"
     >
       {(s.pct !== null || switching) && <div style="width:60px;height:4px;background:var(--bg-surface);border-radius:var(--radius-xs);overflow:hidden;flex-shrink:0">
         <div
@@ -196,7 +196,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
           onClick={sendCompact}
           type="button"
           title="Compact now with a hand-off summary (steers /compact so a fresh agent can continue) — before auto-compact kicks in"
-          style={`background:transparent;border:1px solid ${barColor};color:${barColor};padding:2px 8px;border-radius:var(--radius-xs);font-size:10px;cursor:pointer;font-weight:600;letter-spacing:0.02em;text-transform:uppercase`}
+          style={`background:transparent;border:1px solid ${barColor};color:${barColor};padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);cursor:pointer;font-weight:600;letter-spacing:0.02em;text-transform:uppercase`}
         >
           <i class="fas fa-compress" style="margin-right:4px;font-size:10px" />
           Compact

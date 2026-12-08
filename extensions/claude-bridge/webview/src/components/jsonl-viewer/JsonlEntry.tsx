@@ -53,10 +53,10 @@ export function JsonlEntry({ entry, toolResults }: JsonlEntryProps): JSX.Element
             {' '}
             <span style="color:var(--accent-purple)">External edit</span>
             {' '}
-            <span style="color:var(--text-muted);font-size:11px;margin-left:6px;font-family:monospace">{att.filename}</span>
+            <span style="color:var(--text-muted);font-size:var(--fs-code);margin-left:6px;font-family:monospace">{att.filename}</span>
           </div>
           {typeof att.snippet === 'string' && att.snippet.trim() && (
-            <pre style="margin:6px 0 0;padding:8px 12px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);font-size:11px;color:var(--text-secondary);font-family:ui-monospace,Consolas,monospace;overflow-x:auto;max-height:180px;overflow-y:auto;line-height:1.5">{att.snippet}</pre>
+            <pre style="margin:6px 0 0;padding:8px 12px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);font-size:var(--fs-code);color:var(--text-secondary);font-family:ui-monospace,Consolas,monospace;overflow-x:auto;max-height:180px;overflow-y:auto;line-height:1.5">{att.snippet}</pre>
           )}
         </div>
       )
@@ -118,9 +118,9 @@ export function JsonlEntry({ entry, toolResults }: JsonlEntryProps): JSX.Element
             {' '}
             <span style="color:var(--accent-yellow);font-weight:600">Unknown command</span>
             {' '}
-            {entry.timestamp && <span style="color:var(--text-muted);font-size:10px">{entry.timestamp}</span>}
+            {entry.timestamp && <span style="color:var(--text-muted);font-size:var(--fs-xs)">{entry.timestamp}</span>}
           </div>
-          <div style="padding:6px 12px;background:var(--tint-yellow-soft);border:1px solid var(--tint-yellow-border);border-radius:var(--radius-sm);margin-top:4px;color:var(--text-subtext);font-size:12px;font-family:ui-monospace,Consolas,monospace">
+          <div style="padding:6px 12px;background:var(--tint-yellow-soft);border:1px solid var(--tint-yellow-border);border-radius:var(--radius-sm);margin-top:4px;color:var(--text-subtext);font-size:var(--fs-code);font-family:ui-monospace,Consolas,monospace">
             {rawText.trim()}
           </div>
         </div>

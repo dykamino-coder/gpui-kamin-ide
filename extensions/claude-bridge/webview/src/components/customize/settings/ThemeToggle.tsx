@@ -29,7 +29,7 @@ export function ThemeToggle(): JSX.Element {
               padding:6px 12px;border-radius:var(--radius-xs);border:none;cursor:pointer;
               background:${active ? 'var(--bg-surface)' : 'transparent'};
               color:${active ? 'var(--text-primary)' : 'var(--text-muted)'};
-              font-size:12px;font-weight:${active ? 600 : 500};
+              font-size:var(--fs-sm);font-weight:${active ? 600 : 500};
               transition:background var(--transition-fast),color var(--transition-fast);
             `}
           >

@@ -165,7 +165,7 @@ export function SettingsPanel(): JSX.Element {
   return (
     <div class={styles.panel}>
       <SettingsSection title="Connection">
-        {browserHost && <p style="font-size:12px;color:var(--text-muted)">The workspace host manages this connection. Agent processes and project files live in the Linux container. Start sessions from the session sidebar.</p>}
+        {browserHost && <p style="font-size:var(--fs-xs);color:var(--text-muted)">The workspace host manages this connection. Agent processes and project files live in the Linux container. Start sessions from the session sidebar.</p>}
         <SettingsInput
           label="Server URL"
           type="text"
@@ -208,7 +208,7 @@ export function SettingsPanel(): JSX.Element {
           conversation settings. */}
 
       <SettingsSection title="Base Prompt">
-        <div style="font-size:12px;color:var(--text-muted);padding:0 0 8px">
+        <div style="font-size:var(--fs-xs);color:var(--text-muted);padding:0 0 8px">
           {browserHost
             ? "Standing instructions for new sessions in this workspace container. They are added to Bridge's prompt; your project's CLAUDE.md still applies. Takes effect on the next session."
             : "Standing instructions sent with every session on this token. They are added to Bridge's own prompt about files on your machine; your project's CLAUDE.md still applies. Takes effect on the next session."}
@@ -218,7 +218,7 @@ export function SettingsPanel(): JSX.Element {
           placeholder="e.g. Always answer in Russian. Prefer podman over docker."
           rows={6}
           onInput={(e) => { setBasePrompt((e.target as HTMLTextAreaElement).value); setBasePromptSaved(false) }}
-          style="width:100%;box-sizing:border-box;background:var(--bg-mantle);color:var(--text-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);padding:8px 10px;font-family:var(--font-mono);font-size:12px;resize:vertical"
+          style="width:100%;box-sizing:border-box;background:var(--bg-mantle);color:var(--text-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);padding:8px 10px;font-family:var(--font-mono);font-size:var(--fs-code);resize:vertical"
         />
         <div style="display:flex;align-items:center;gap:10px;padding-top:8px">
           <Button
@@ -231,23 +231,23 @@ export function SettingsPanel(): JSX.Element {
           >
             Save
           </Button>
-          {basePromptSaved && <span style="font-size:12px;color:var(--accent-green)">Saved</span>}
+          {basePromptSaved && <span style="font-size:var(--fs-sm);color:var(--accent-green)">Saved</span>}
         </div>
       </SettingsSection>
 
       <SettingsSection title="Session Logs">
-        <div style="font-size:12px;color:var(--text-muted);padding:0 0 8px">
+        <div style="font-size:var(--fs-xs);color:var(--text-muted);padding:0 0 8px">
           {browserHost ? 'Download conversation transcripts for this token through your browser. Your browser may ask permission to download multiple files — one ' : 'Download every conversation transcript tied to this token into a folder you choose — one '}
           <code style="color:var(--text-secondary)">&lt;id&gt;.jsonl</code> per session.
         </div>
         {token.trim()
           ? <ExportTranscriptsButton />
-          : <div style="font-size:12px;color:var(--text-muted)">Enter a token above to export its logs.</div>}
+          : <div style="font-size:var(--fs-xs);color:var(--text-muted)">Enter a token above to export its logs.</div>}
       </SettingsSection>
 
       <SettingsSection title="Live Response Streaming">
         {!tokenIdResolved && (
-          <div style="font-size:12px;color:var(--text-muted);padding:6px 0">
+          <div style="font-size:var(--fs-xs);color:var(--text-muted);padding:6px 0">
             Streaming preferences are per-user. Connect with a valid token to configure.
           </div>
         )}
@@ -291,7 +291,7 @@ export function SettingsPanel(): JSX.Element {
                 />
               </div>
             )}
-            <div style="margin-top:10px;padding:8px 10px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);font-size:11px;color:var(--text-muted);line-height:1.5">
+            <div style="margin-top:10px;padding:8px 10px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);font-size:var(--fs-xs);color:var(--text-muted);line-height:1.5">
               <i class="fas fa-shield" style="margin-right:6px;color:var(--accent-primary)" />
               {browserHost ? 'Streaming runs in the workspace container and continues when this browser page closes. Changes apply to new sessions.' : <>The proxy listens on <code style="color:var(--text-secondary)">127.0.0.1</code>. CA cert is stored at <code style="color:var(--text-secondary)">~/.claude/open-claude-bridge/proxy-ca.pem</code> and trusted only by Bridge-spawned CLI processes (via <code>NODE_EXTRA_CA_CERTS</code>) — your system trust store is not modified. Settings apply to new sessions on next start.</>}
             </div>

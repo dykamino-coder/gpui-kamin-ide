@@ -544,7 +544,7 @@ select.mcp-input { cursor: pointer; }
 .tiles-resize-handle.visible { display: block; }
 
 /* Pending input remains visible until each operation succeeds or is discarded. */
-.draft-operations { display: grid; gap: 6px; padding: 8px 12px; color: var(--text-secondary); font-size: 12px; }
+.draft-operations { display: grid; gap: 6px; padding: 8px 12px; color: var(--text-secondary); font-size: var(--fs-xs); }
 .draft-operations > div { display: flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--divider-soft); border-radius: 8px; }
 .draft-operations span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .draft-operations button { background: var(--bg-surface); color: inherit; border: 1px solid var(--divider-soft); border-radius: 5px; padding: 4px 8px; cursor: pointer; }

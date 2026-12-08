@@ -4,7 +4,7 @@ html, body, #root { width: 100%; height: 100%; }
 /* Reserve space for chat AND the shell's session/agents columns. */
 .workspace-preview { width: 40vw; max-width: calc(100% - 1106px); min-width: 240px; flex-shrink: 0; display: flex; flex-direction: column; background: #fff; color: #17191e; overflow: auto; }
 .workspace-preview[hidden], .preview-resize[hidden] { display: none; }
-.workspace-preview > header { display: flex; align-items: center; gap: 8px; padding: 8px; font: 13px system-ui; background: #252932; color: #eee; }
+.workspace-preview > header { display: flex; align-items: center; gap: 8px; padding: 8px; font: 14px system-ui; background: #252932; color: #eee; }
 .workspace-preview > header strong { flex: 1; }
 .workspace-preview > [role=status] { font: 14px system-ui; padding: 8px; }
 .workspace-preview > [role=status]:empty { display: none; }

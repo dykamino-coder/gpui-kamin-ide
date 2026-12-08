@@ -20,11 +20,11 @@ export function CompactSummaryEntry({ entry }: { entry: JsonlEntryData }): JSX.E
         {' '}
         <span style="color:var(--text-secondary);font-weight:600">Pre-compact summary</span>
         {' '}
-        <span style="color:var(--text-disabled);font-size:11px;margin-left:6px">{wordCount.toLocaleString()} words</span>
+        <span style="color:var(--text-disabled);font-size:var(--fs-xs);margin-left:6px">{wordCount.toLocaleString()} words</span>
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
-      <div style="padding:8px 12px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);margin-top:4px;color:var(--text-primary);font-size:12px">
+      <div style="padding:8px 12px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);margin-top:4px;color:var(--text-primary);font-size:var(--fs-sm)">
         {expanded ? (
           <div dangerouslySetInnerHTML={{ __html: renderMarkdown(text, { workspaceLinks: true }) }} />
         ) : (
@@ -35,7 +35,7 @@ export function CompactSummaryEntry({ entry }: { entry: JsonlEntryData }): JSX.E
         <button
           type="button"
           onClick={() => setExpanded(v => !v)}
-          style="margin-top:8px;background:var(--bg-surface);color:var(--text-secondary);border:1px solid var(--bg-overlay);padding:4px 12px;border-radius:var(--radius-xs);font-size:11px;cursor:pointer"
+          style="margin-top:8px;background:var(--bg-surface);color:var(--text-secondary);border:1px solid var(--bg-overlay);padding:4px 12px;border-radius:var(--radius-xs);font-size:var(--fs-sm);cursor:pointer"
         >
           {expanded ? 'Collapse' : 'Show full summary'}
         </button>

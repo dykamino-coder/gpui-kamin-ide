@@ -10,7 +10,7 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .ctxItem {
@@ -24,7 +24,7 @@
   color: var(--text-primary);
   cursor: pointer;
   text-align: left;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   transition: background .12s, color .12s;
 }
 

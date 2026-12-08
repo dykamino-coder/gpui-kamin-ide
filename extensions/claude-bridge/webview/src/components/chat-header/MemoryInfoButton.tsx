@@ -55,7 +55,7 @@ export function MemoryInfoButton(): JSX.Element {
       {snap && (
         <div
           role="dialog"
-          style="position:absolute;top:100%;right:0;margin-top:6px;z-index:var(--z-titlebar-popover,10001);min-width:230px;padding:10px 12px;background:var(--bg-surface);border:1px solid var(--divider-soft);border-radius:var(--radius-sm);box-shadow:var(--shadow-md);font-size:11px;color:var(--text-secondary);line-height:1.5"
+          style="position:absolute;top:100%;right:0;margin-top:6px;z-index:var(--z-titlebar-popover,10001);min-width:230px;padding:10px 12px;background:var(--bg-surface);border:1px solid var(--divider-soft);border-radius:var(--radius-sm);box-shadow:var(--shadow-md);font-size:var(--fs-xs);color:var(--text-secondary);line-height:1.5"
         >
           <div style={`${row};margin-bottom:5px`}>
             <span>Renderer heap (shared)</span>
@@ -71,7 +71,7 @@ export function MemoryInfoButton(): JSX.Element {
               <span style="font-variant-numeric:tabular-nums">{t.entries}</span>
             </div>
           ))}
-          <div style="margin-top:8px;font-size:10px;color:var(--text-disabled)">
+          <div style="margin-top:8px;font-size:var(--fs-xs);color:var(--text-disabled)">
             The renderer dies near a ~4GB heap — this is the figure an OOM report names.
           </div>
         </div>

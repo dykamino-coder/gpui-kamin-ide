@@ -540,10 +540,10 @@ export function JsonlViewer(): JSX.Element {
                 hang is a diagnosis and nobody needs devtools to report it. */}
               {coverSecs >= 3 && (
                 <div style="margin-top:12px;max-width:420px;text-align:center">
-                  <div style="color:var(--text-disabled);font-size:11px;font-family:var(--font-mono,monospace);line-height:1.6;word-break:break-word">
+                  <div style="color:var(--text-disabled);font-size:var(--fs-code);font-family:var(--font-mono,monospace);line-height:1.6;word-break:break-word">
                     {openLine}
                   </div>
-                  <div style="color:var(--text-muted);font-size:11px;margin-top:4px">
+                  <div style="color:var(--text-muted);font-size:var(--fs-xs);margin-top:4px">
                     waiting on <b>{waitingOn}</b> for {stalledSecs}s
                   </div>
                 </div>
@@ -554,7 +554,7 @@ export function JsonlViewer(): JSX.Element {
           <div class={styles.empty} role="alert">
             <i class="fas fa-triangle-exclamation" style="font-size:28px;color:var(--text-muted)" />
             <span style="color:var(--text-muted);font-size: var(--fs-md);font-weight:500">History not loaded</span>
-            <span style="color:var(--text-disabled);font-size:12px;text-align:center;max-width:280px;line-height:1.5">
+            <span style="color:var(--text-disabled);font-size:var(--fs-xs);text-align:center;max-width:280px;line-height:1.5">
               {loadFailure}
             </span>
             <button type="button" class="btn btn-secondary" onClick={retryLoad}>
@@ -565,7 +565,7 @@ export function JsonlViewer(): JSX.Element {
           <div class={styles.empty}>
             <i class="fas fa-comments" style="font-size:32px;color:var(--text-disabled)" />
             <span style="color:var(--text-muted);font-size: var(--fs-md);font-weight:500">Session Log</span>
-            <span style="color:var(--text-disabled);font-size:12px;text-align:center;max-width:240px;line-height:1.5">
+            <span style="color:var(--text-disabled);font-size:var(--fs-xs);text-align:center;max-width:240px;line-height:1.5">
               Messages and tool calls will appear here as the conversation flows
             </span>
           </div>
@@ -745,7 +745,7 @@ export function JsonlViewer(): JSX.Element {
               out.unshift(
                 <div
                   key="__more-above"
-                  style="display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 0 6px;color:var(--text-disabled);font-size:11px"
+                  style="display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 0 6px;color:var(--text-disabled);font-size:var(--fs-xs)"
                 >
                   <i class="fas fa-spinner fa-spin" style="font-size:12px" />
                   <span>
@@ -762,7 +762,7 @@ export function JsonlViewer(): JSX.Element {
           // itself arrives as the compact boundary and summary row afterwards.
           <div
             role="status"
-            style="display:flex;align-items:center;gap:8px;padding:10px 4px 2px;color:var(--text-muted);font-size:12px"
+            style="display:flex;align-items:center;gap:8px;padding:10px 4px 2px;color:var(--text-muted);font-size:var(--fs-xs)"
           >
             <i class="fas fa-spinner fa-spin" style="font-size:12px" aria-hidden="true" />
             <span>Compacting conversation…</span>

@@ -20,7 +20,7 @@ export function TeammateEntry({ entry }: { entry: JsonlEntryData }): JSX.Element
 
   return (
     <div class="jsonl-entry jsonl-entry-teammate">
-      <div class="entry-role" style="font-size:11px;color:var(--accent-purple);margin-bottom:4px;display:flex;align-items:center;gap:6px">
+      <div class="entry-role" style="font-size:var(--fs-sm);color:var(--accent-purple);margin-bottom:4px;display:flex;align-items:center;gap:6px">
         <i class="fas fa-users" style="font-size:10px" />
         {' '}Teammate
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}

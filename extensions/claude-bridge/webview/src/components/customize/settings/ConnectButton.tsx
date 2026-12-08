@@ -134,13 +134,13 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
       </div>
 
       {testResult && (
-        <div style={`margin-top:8px;padding:8px 12px;border-radius:var(--radius-sm);font-size:12px;border:1px solid ${testResult.ok ? 'var(--accent-green)' : 'var(--accent-red)'};background:${testResult.ok ? 'var(--bg-tint-green)' : 'var(--bg-tint-orange)'}`}>
+        <div style={`margin-top:8px;padding:8px 12px;border-radius:var(--radius-sm);font-size:var(--fs-sm);border:1px solid ${testResult.ok ? 'var(--accent-green)' : 'var(--accent-red)'};background:${testResult.ok ? 'var(--bg-tint-green)' : 'var(--bg-tint-orange)'}`}>
           {testResult.ok ? (
             <div style="display:flex;align-items:center;gap:8px">
               <i class="fas fa-circle-check" style="color:var(--accent-green)" />
               <div>
                 <div style="color:var(--accent-green);font-weight:600">Connected</div>
-                <div style="color:var(--text-muted);font-size:11px;margin-top:2px">
+                <div style="color:var(--text-muted);font-size:var(--fs-xs);margin-top:2px">
                   Token: <span style="color:var(--text-primary)">{testResult.tokenName}</span>
                   {testResult.createdAt && <> · Created: <span style="color:var(--text-primary)">{new Date(testResult.createdAt).toLocaleDateString()}</span></>}
                 </div>
@@ -161,7 +161,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
             <div style="font-size:16px;font-weight:600;color:var(--text-primary);margin-bottom:16px;display:flex;align-items:center;gap:10px">
               <i class="fas fa-key" style="color:var(--accent-green)" /> Create API Token
             </div>
-            <label style="font-size:12px;color:var(--text-muted);display:block;margin-bottom:4px">Token Name</label>
+            <label style="font-size:var(--fs-xs);color:var(--text-muted);display:block;margin-bottom:4px">Token Name</label>
             <input
               type="text"
               value={newTokenName}
@@ -172,8 +172,8 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
               style="width:100%;padding:10px 12px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);color:var(--text-primary);font-size: var(--fs-md);outline:none;box-sizing:border-box"
             />
             <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end">
-              <button onClick={() => setShowCreateModal(false)} style="padding:8px 16px;background:transparent;border:1px solid var(--bg-overlay);color:var(--text-muted);border-radius:var(--radius-sm);cursor:pointer;font-size:12px">Cancel</button>
-              <button onClick={handleCreateToken} disabled={creating || !newTokenName.trim()} style="padding:8px 16px;background:var(--accent-green);color:var(--bg-primary);border:none;border-radius:var(--radius-sm);cursor:pointer;font-size:12px;font-weight:600">
+              <button onClick={() => setShowCreateModal(false)} style="padding:8px 16px;background:transparent;border:1px solid var(--bg-overlay);color:var(--text-muted);border-radius:var(--radius-sm);cursor:pointer;font-size:var(--fs-sm)">Cancel</button>
+              <button onClick={handleCreateToken} disabled={creating || !newTokenName.trim()} style="padding:8px 16px;background:var(--accent-green);color:var(--bg-primary);border:none;border-radius:var(--radius-sm);cursor:pointer;font-size:var(--fs-sm);font-weight:600">
                 {creating ? 'Creating...' : 'Create'}
               </button>
             </div>

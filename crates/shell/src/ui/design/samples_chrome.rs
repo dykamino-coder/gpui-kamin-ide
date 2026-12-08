@@ -37,7 +37,7 @@ pub(crate) fn sample_status_items(p: &Palette) -> AnyElement {
             .gap(px(m::SPACE_1))
             .px(px(m::SPACE_2))
             .rounded(px(m::RADIUS_XS))
-            .text_size(px(11.0))
+            .text_size(px(m::FS_SECONDARY))
             .text_color(color)
             // `button { cursor: pointer }` — глобальное правило скелета
             // (`theme/skeleton.css:25-31`), пилюли оригинала это `<button>`
@@ -108,7 +108,7 @@ pub(crate) fn sample_panel_icons(p: &Palette) -> AnyElement {
                     // radius-xs (у нас был обычный muted-текст, ревью ц.13)
                     div()
                         .font_family(MONO)
-                        .text_size(px(10.0))
+                        .text_size(px(m::FS_SECONDARY))
                         .px(px(6.0))
                         .py(px(1.0))
                         .rounded(px(m::RADIUS_XS))
