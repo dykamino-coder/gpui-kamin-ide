@@ -339,8 +339,13 @@ export function lastModelFromJsonlTail(jsonlPath: string): string | null {
 
 /** Как `lastModelFromJsonlTail`, но с меткой времени записи: выбор модели,
  *  сделанный ПОЗЖЕ последнего ответа, обязан пережить респаун (INC-2026-0053). */
-export function lastModelEntryFromJsonlTail(jsonlPath: string): { model: string; timestamp: string } | null {
+export function lastModelEntryFromJsonlTail(
+  jsonlPath: string,
+  /** Only answers of this engine: a projection can also hold turns imported from another one. */
+  engine?: string,
+): { model: string; timestamp: string } | null {
   const hit = lastAssistantFieldFromJsonlTail(jsonlPath, (entry) => {
+    if (engine && entry.engine !== engine) return null
     const model = entry.message?.model ?? entry.model
     return typeof model === 'string' && model && model !== '<synthetic>' ? model : null
   })
@@ -369,6 +374,7 @@ interface TailEntry {
   model?: unknown
   effort?: unknown
   timestamp?: unknown
+  engine?: unknown
   message?: { model?: unknown }
 }
 
