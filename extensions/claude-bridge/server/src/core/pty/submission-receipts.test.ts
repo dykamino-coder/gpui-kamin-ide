@@ -122,7 +122,7 @@ describe('common submission receipts', () => {
   })
 
   it.each(['claude', 'codex', 'antigravity'])(
-    'replays the original %s restore context only as a snapshot',
+    'keeps the first %s acceptance; a refusal carries its text, never a draft to restore',
     (engine) => {
       const f = fixture(engine)
       const accepted = context()
@@ -131,22 +131,12 @@ describe('common submission receipts', () => {
       accepted.attachments.reverse()
       registerSubmission(f.session, 'id', 'replacement', { ...context(), attachments: [] })
       f.publish('cancelled', { text: 'replacement', rejected: true })
-      const restore = f.frames.at(-1).restore
-      expect(restore).toEqual({
-        ...context(),
-        text: 'original',
-        submissionId: 'id',
-        operationId: 'submission:id:restore',
-      })
+      // The view that sent it holds its own draft; the receipt is only the outcome.
+      expect(f.frames.at(-1)).toMatchObject({ id: 'id', rejected: true, text: 'original' })
+      expect(f.frames.at(-1)).not.toHaveProperty('restore')
       replaySubmissionReceipts(f.session)
-      expect(f.frames.at(-1).restore).toEqual(restore)
-      expect(f.frames.at(-1).snapshot).toBe(true)
-      replaySubmissionReceipt(f.session, 'id')
-      expect(f.frames.at(-1).restore).toEqual(restore)
-      expect(f.frames.at(-1).snapshot).toBe(true)
-      f.publish('cancelled', { rejected: true })
-      expect(f.frames.at(-1).restore).toEqual(restore)
-      expect(f.frames.at(-1).snapshot).not.toBe(true)
+      expect(f.frames.at(-1)).toMatchObject({ id: 'id', rejected: true, snapshot: true })
+      expect(f.frames.at(-1)).not.toHaveProperty('restore')
       const copied = submissionContext(f.session, 'id')!
       copied.attachments!.pop()
       expect(submissionContext(f.session, 'id')).toEqual(context())
@@ -174,8 +164,7 @@ describe('common submission receipts', () => {
       next = fixture('antigravity')
     registerSubmission(old.session, 'id', 'original', context())
     registerSubmission(next.session, 'id', 'original', submissionContext(old.session, 'id'))
-    next.publish('cancelled', { rejected: true })
-    expect(next.frames.at(-1).restore.owner).toEqual(context().owner)
+    expect(submissionContext(next.session, 'id')?.owner).toEqual(context().owner)
   })
 
   it.each([
@@ -186,7 +175,6 @@ describe('common submission receipts', () => {
   ])('rejects malformed ownership %j', (value) => {
     const f = fixture()
     registerSubmission(f.session, 'id', 'original', value)
-    f.publish('cancelled', { rejected: true })
-    expect(f.frames.at(-1)).not.toHaveProperty('restore')
+    expect(submissionContext(f.session, 'id')?.owner).toBeUndefined()
   })
 })
