@@ -1,5 +1,6 @@
 import { useSignal } from '@preact/signals'
 import { markAnswered } from '../../signals/widgets'
+import { PLAN_APPROVED, PLAN_REJECTED } from '../../../shared/plan-approval'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
@@ -91,11 +92,11 @@ export function AskUserWidget({ tabId, data, answered }: AskUserWidgetProps) {
   }
 
   function handleApprove() {
-    respond('Approved')
+    respond(PLAN_APPROVED)
   }
 
   function handleReject() {
-    respond('Rejected')
+    respond(PLAN_REJECTED)
   }
 
   function handleSubmit() {

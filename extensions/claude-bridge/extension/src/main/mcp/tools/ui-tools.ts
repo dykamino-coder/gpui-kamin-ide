@@ -5,6 +5,7 @@ import type { BrowserWindow, IpcMainEvent } from '@kaminide/host-compat'
 import { ipcMain } from '@kaminide/host-compat'
 import type { McpResult } from '../tool-registry'
 import { randomUUID } from 'crypto'
+import { PLAN_APPROVED, PLAN_REJECTED } from '../../../../../webview/shared/plan-approval'
 
 // ─── Pending question bookkeeping ───────────────────────
 // We run everything in "deferred" mode: the MCP call returns immediately with
@@ -48,7 +49,7 @@ export function setupUiTools(
     // got our placeholder response and moved on; it'll ask again or continue.
     if (pending.tabId && sendToPty) {
       const clean = (answer ?? '').trim()
-      if (pending.isPlanApproval && clean === 'Approve') approvePlan?.(pending.tabId)
+      if (pending.isPlanApproval && clean === PLAN_APPROVED) approvePlan?.(pending.tabId)
       const text = clean.length > 0 ? clean : '[User dismissed the question]'
       // Short answers: plain type + CR. Long/multiline: bracketed paste.
       if (text.length < 400 && !text.includes('\n')) {
@@ -185,7 +186,7 @@ export async function exitPlanMode(input: Record<string, unknown>, context?: { t
   mainWindow.webContents.send('ask-user-question', targetTabId, {
     requestId,
     question: 'Approve this plan?',
-    options: ['Approve', 'Reject', 'Edit'],
+    options: [PLAN_APPROVED, PLAN_REJECTED, 'Edit'],
     plan,
     isPlanApproval: true,
   })

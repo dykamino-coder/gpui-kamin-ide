@@ -5,7 +5,8 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 const ipc = vi.hoisted(() => ({ handlers: new Map<string, (...args: any[]) => void>() }))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: { on: (channel: string, fn: (...args: any[]) => void) => ipc.handlers.set(channel, fn) } }))
-import { askUserQuestion, cancelTabQuestions, setupUiTools } from './ui-tools'
+import { askUserQuestion, cancelTabQuestions, exitPlanMode, setupUiTools } from './ui-tools'
+import { PLAN_APPROVED, PLAN_REJECTED } from '../../../../../webview/shared/plan-approval'
 
 const sent: Array<[string, ...unknown[]]> = []
 const typed: Array<[string, string]> = []
@@ -44,6 +45,18 @@ it('a closed tab cancels its pending questions with receipts; a late answer type
   expect(typed).toEqual([])
   answer(kept, 'yes', 'b')
   expect(typed).toEqual([['b', 'yes'], ['b', '\r']])
+})
+
+it.each([[PLAN_APPROVED, 1], [PLAN_REJECTED, 0]] as const)('a plan answered "%s" from the plan card restores the pre-plan policy %i times', async (answerText, approvals) => {
+  const approve = vi.fn()
+  const win = { isDestroyed: () => false, webContents: { send: (...args: [string, ...unknown[]]) => sent.push(args) } }
+  setupUiTools(win as any, () => null, (tabId, text) => typed.push([tabId, text]), approve)
+  await exitPlanMode({ plan: 'do it' }, { tabId: 'a' })
+  const id = (sent.filter(([channel]) => channel === 'ask-user-question').at(-1)![2] as { requestId: string }).requestId
+  // The plan card (AskUserWidget) sends exactly these answers.
+  answer(id, answerText, 'a')
+  expect(approve).toHaveBeenCalledTimes(approvals)
+  expect(typed[0]).toEqual(['a', answerText])
 })
 
 it('an answer to an unknown question still settles that card', () => {
