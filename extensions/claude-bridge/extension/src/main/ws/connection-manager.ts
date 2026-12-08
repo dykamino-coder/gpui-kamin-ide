@@ -29,6 +29,8 @@ import { ClientCommands } from './client-commands'
 import { SubmissionHandoff } from './submission-handoff'
 import { SessionHelpSnapshots } from './session-help-snapshots'
 import { CHANGED_WARNING, EXPIRED_WARNING, ReconnectOutbox } from './reconnect-outbox'
+
+const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
 import { TranscriptMirror } from './transcript-mirror'
 import { toRendererConnectionState } from './connection-state'
 import { recordConversationIdentity, type IdentityAction } from '../../incident-diagnostics'
@@ -343,6 +345,8 @@ export class ConnectionManager {
 
   // Permission responses waiting to be resolved
   private pendingPermissions = new Map<string, (decision: PendingPermissionDecision) => void>()
+  /** Elicitations this session asked and the person has not answered yet. */
+  private pendingElicitations = new Set<string>()
 
   private idleTracker: SessionIdleTracker
 
@@ -1348,6 +1352,14 @@ export class ConnectionManager {
   interruptSession(): void {
     this.send({ type: 'session:interrupt' })
   }
+
+  /** Escape: stop the turn and take back every message no engine has taken
+   *  yet. What waits here for the chat to reconnect never reached the server:
+   *  it comes back from here; the server returns what it holds itself. */
+  escapeSession(): void {
+    for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, RETURNED_BY_ESCAPE)
+    this.send({ type: 'session:interrupt', returnQueue: true })
+  }
   /** The user is typing in a chat the server put to sleep: start its CLI. */
   warmSession(): void {
     this.send({ type: 'session:warm' })
@@ -1489,6 +1501,11 @@ export class ConnectionManager {
       this.pendingPermissions.delete(requestId)
     }
     // handleMcpCall() sends mcp:denied if !allowed, mcp:response if allowed
+  }
+
+  /** Whether this tab still waits for the person's decision on the request. */
+  hasPendingPermission(requestId: string): boolean {
+    return this.pendingPermissions.has(requestId)
   }
 
   /** Владеет ли ЭТО соединение ожидающим MCP-вызовом (адресация ответа
@@ -1801,14 +1818,22 @@ export class ConnectionManager {
     return out.slice(-max * 2)
   }
 
-  /** Send an elicitation response back to the server. */
+  /** Send an elicitation response back to the server — only for a request
+   *  this session asked; false when it holds no such request. */
   respondElicitation(
     requestId: string,
     action: 'accept' | 'deny' | 'dismiss',
     content?: Record<string, unknown>,
-  ): void {
+  ): boolean {
+    if (!this.pendingElicitations.delete(requestId)) return false
     this.send({ type: 'elicitation:response', requestId, action, content })
     ConnectionManager.onElicitationResolved?.(this.tabId, requestId)
+    try {
+      this.window.webContents.send('elicitation-resolved', this.tabId, { requestId })
+    } catch {
+      // A detached view reconciles its cards on the next workspace snapshot.
+    }
+    return true
   }
 
   /** Request effort level change (triggers PTY restart on server). */
@@ -2504,7 +2529,10 @@ export class ConnectionManager {
         this.flushOutbox()
         ConnectionManager.onAuthenticated?.(this)
       },
-      notifyElicitationRequest: (p) => ConnectionManager.onElicitationRequest?.(this.tabId, p),
+      notifyElicitationRequest: (p) => {
+        this.pendingElicitations.add(p.requestId)
+        ConnectionManager.onElicitationRequest?.(this.tabId, p)
+      },
       notifySessionTitle: (t) => ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id) => ConnectionManager.onConversationId?.(this.tabId, id),
       noteClaudePermissions: (value, id) => {

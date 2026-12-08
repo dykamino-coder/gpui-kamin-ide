@@ -67,7 +67,8 @@ describe('useInputDraft', () => {
     const { pendingAttachments } = await import('../../signals/ui')
     const file = { path: 'C:/work/shot.png', name: 'shot.png', ext: 'png' }
     restoreRejectedInputDraft('tab-1', 'one\ntwo\nthree\nfour', [file])
-    expect(textarea.value).toBe('new typing\none\ntwo\nthree\nfour')
+    // The refused message was written before the newer typing: it goes first.
+    expect(textarea.value).toBe('one\ntwo\nthree\nfour\nnew typing')
     expect(pendingAttachments.value).toEqual([file])
     window.dispatchEvent(new Event('pagehide'))
     expect(mocked.values.get('input-draft:tab-1')).toBe(textarea.value)
@@ -78,7 +79,7 @@ describe('useInputDraft', () => {
     expect(textarea.value).toBe('')
     mocked.cleanup?.()
     useInputDraft({ tabId: 'tab-1', textareaRef: { current: textarea }, setHasText })
-    expect(textarea.value).toBe('new typing\none\ntwo\nthree\nfour\nsecond refused message')
+    expect(textarea.value).toBe('one\ntwo\nthree\nfour\nsecond refused message\nnew typing')
   })
   it('restores a per-tab draft without any PTY or bridge dependency', () => {
     mocked.values.set('input-draft:restore-tab', 'unsent chat draft')

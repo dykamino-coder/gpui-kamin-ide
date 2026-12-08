@@ -13451,6 +13451,9 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
     let cancelled = false;
     let settled = false;
     let forceTimer;
+    let treeKilling = false;
+    let treeCeiling;
+    let rootExited = false;
     const finish = (code, failure) => {
       if (settled) return;
       settled = true;
@@ -13507,7 +13510,7 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
     const terminate = () => {
       if (forceTimer) return;
       forceTimer = setTimeout(() => {
-        signalTree("SIGKILL");
+        if (!treeKilling) signalTree("SIGKILL");
         finish(child.exitCode);
       }, TERMINATION_GRACE_MS);
       if (runner) {
@@ -13523,11 +13526,24 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
             windowsHide: true,
             stdio: "ignore"
           });
+          treeKilling = true;
+          if (!rootExited) {
+            treeCeiling = setTimeout(() => {
+              treeKilling = false;
+              signalTree("SIGKILL");
+            }, TREE_KILL_CEILING_MS);
+            treeCeiling.unref?.();
+          }
+          const ceiling = treeCeiling;
           killer.on("error", () => {
-            signalTree("SIGTERM");
+            treeKilling = false;
+            clearTimeout(ceiling);
+            signalTree("SIGKILL");
           });
           killer.on("exit", (code) => {
-            if (code !== 0) signalTree("SIGTERM");
+            treeKilling = false;
+            clearTimeout(ceiling);
+            if (code !== 0) signalTree("SIGKILL");
           });
           return;
         } catch {
@@ -13561,11 +13577,15 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
       }
       stderrCapture.push(chunk);
     });
+    child.on("exit", () => {
+      rootExited = true;
+      clearTimeout(treeCeiling);
+    });
     child.on("error", (err) => finish(null, `Failed to execute command: ${err.message}`));
     child.on("close", (code) => finish(code));
   });
 }
-var import_node_child_process3, import_node_string_decoder2, TERMINATION_GRACE_MS, textResult, errorResult;
+var import_node_child_process3, import_node_string_decoder2, TERMINATION_GRACE_MS, TREE_KILL_CEILING_MS, textResult, errorResult;
 var init_shell_foreground = __esm({
   "src/main/mcp/tools/shell-foreground.ts"() {
     "use strict";
@@ -13574,6 +13594,7 @@ var init_shell_foreground = __esm({
     init_windows_job_runner();
     init_shell_output();
     TERMINATION_GRACE_MS = 1e3;
+    TREE_KILL_CEILING_MS = 15e3;
     textResult = (text) => ({
       content: [{ type: "text", text }]
     });
@@ -41440,19 +41461,31 @@ var init_git = __esm({
   }
 });
 
+// ../webview/shared/plan-approval.ts
+var PLAN_APPROVED, PLAN_REJECTED;
+var init_plan_approval = __esm({
+  "../webview/shared/plan-approval.ts"() {
+    "use strict";
+    PLAN_APPROVED = "Approved";
+    PLAN_REJECTED = "Rejected";
+  }
+});
+
 // src/main/mcp/tools/ui-tools.ts
 function setupUiTools(win, _getActiveTabId, ptySender, planApprover) {
   mainWindow2 = win;
   activeTabId = null;
   approvePlan = planApprover;
   if (ptySender) sendToPty = ptySender;
-  ipcMain.on("ask-user-response", (_event, requestId, answer) => {
+  ipcMain.on("ask-user-response", (_event, requestId, answer, tabId) => {
     const pending2 = pendingQuestions.get(requestId);
-    if (!pending2) return;
+    if (pending2 && typeof tabId === "string" && pending2.tabId !== null && pending2.tabId !== tabId) return;
+    if (!pending2) return publishResolved(typeof tabId === "string" ? tabId : null, requestId);
     pendingQuestions.delete(requestId);
+    publishResolved(pending2.tabId, requestId);
     if (pending2.tabId && sendToPty) {
       const clean = (answer ?? "").trim();
-      if (pending2.isPlanApproval && clean === "Approve") approvePlan?.(pending2.tabId);
+      if (pending2.isPlanApproval && clean === PLAN_APPROVED) approvePlan?.(pending2.tabId);
       const text = clean.length > 0 ? clean : "[User dismissed the question]";
       if (text.length < 400 && !text.includes("\n")) {
         sendToPty(pending2.tabId, text);
@@ -41463,6 +41496,19 @@ function setupUiTools(win, _getActiveTabId, ptySender, planApprover) {
       }
     }
   });
+}
+function publishResolved(tabId, requestId) {
+  try {
+    if (mainWindow2 && !mainWindow2.isDestroyed()) mainWindow2.webContents.send("ask-user-resolved", tabId, { requestId });
+  } catch {
+  }
+}
+function cancelTabQuestions(tabId) {
+  for (const [requestId, pending2] of pendingQuestions) {
+    if (pending2.tabId !== tabId) continue;
+    pendingQuestions.delete(requestId);
+    publishResolved(tabId, requestId);
+  }
 }
 function updateUiToolsWindow(win) {
   mainWindow2 = win;
@@ -41543,7 +41589,7 @@ ${plan.slice(0, 500)}
   mainWindow2.webContents.send("ask-user-question", targetTabId, {
     requestId,
     question: "Approve this plan?",
-    options: ["Approve", "Reject", "Edit"],
+    options: [PLAN_APPROVED, PLAN_REJECTED, "Edit"],
     plan,
     isPlanApproval: true
   });
@@ -41555,6 +41601,7 @@ var init_ui_tools = __esm({
     "use strict";
     init_host_compat();
     import_crypto3 = require("crypto");
+    init_plan_approval();
     pendingQuestions = /* @__PURE__ */ new Map();
     mainWindow2 = null;
     activeTabId = null;
@@ -48725,6 +48772,7 @@ function waitForSessionClosed(sock, runHook, onMessage = () => {
 }
 
 // src/main/ws/connection-manager.ts
+var RETURNED_BY_ESCAPE = "Returned to your input: Escape stopped the turn before this message was sent.";
 var MIRROR_PAINT_RECORDS = 200;
 var REPLAY_TAIL_MAX = 4500;
 var CLIENT_STREAM_PROTOCOL = 1;
@@ -48902,6 +48950,8 @@ var ConnectionManager = class _ConnectionManager {
   pendingMcpCalls = /* @__PURE__ */ new Map();
   // Permission responses waiting to be resolved
   pendingPermissions = /* @__PURE__ */ new Map();
+  /** Elicitations this session asked and the person has not answered yet. */
+  pendingElicitations = /* @__PURE__ */ new Set();
   idleTracker;
   // Cached JSONL data for replay after renderer reload
   cachedJsonlEntries = [];
@@ -49706,6 +49756,13 @@ var ConnectionManager = class _ConnectionManager {
   interruptSession() {
     this.send({ type: "session:interrupt" });
   }
+  /** Escape: stop the turn and take back every message no engine has taken
+   *  yet. What waits here for the chat to reconnect never reached the server:
+   *  it comes back from here; the server returns what it holds itself. */
+  escapeSession() {
+    for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, RETURNED_BY_ESCAPE);
+    this.send({ type: "session:interrupt", returnQueue: true });
+  }
   /** The user is typing in a chat the server put to sleep: start its CLI. */
   warmSession() {
     this.send({ type: "session:warm" });
@@ -49818,6 +49875,10 @@ var ConnectionManager = class _ConnectionManager {
       resolve(decision);
       this.pendingPermissions.delete(requestId);
     }
+  }
+  /** Whether this tab still waits for the person's decision on the request. */
+  hasPendingPermission(requestId) {
+    return this.pendingPermissions.has(requestId);
   }
   /** Владеет ли ЭТО соединение ожидающим MCP-вызовом (адресация ответа
    *  вместо броадкаста во все табы — аудит #70 C15). */
@@ -50028,10 +50089,17 @@ var ConnectionManager = class _ConnectionManager {
     }
     return out.slice(-max * 2);
   }
-  /** Send an elicitation response back to the server. */
+  /** Send an elicitation response back to the server — only for a request
+   *  this session asked; false when it holds no such request. */
   respondElicitation(requestId, action, content) {
+    if (!this.pendingElicitations.delete(requestId)) return false;
     this.send({ type: "elicitation:response", requestId, action, content });
     _ConnectionManager.onElicitationResolved?.(this.tabId, requestId);
+    try {
+      this.window.webContents.send("elicitation-resolved", this.tabId, { requestId });
+    } catch {
+    }
+    return true;
   }
   /** Request effort level change (triggers PTY restart on server). */
   changeEffort(effort) {
@@ -50588,7 +50656,10 @@ var ConnectionManager = class _ConnectionManager {
         this.flushOutbox();
         _ConnectionManager.onAuthenticated?.(this);
       },
-      notifyElicitationRequest: (p) => _ConnectionManager.onElicitationRequest?.(this.tabId, p),
+      notifyElicitationRequest: (p) => {
+        this.pendingElicitations.add(p.requestId);
+        _ConnectionManager.onElicitationRequest?.(this.tabId, p);
+      },
       notifySessionTitle: (t) => _ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id) => _ConnectionManager.onConversationId?.(this.tabId, id),
       noteClaudePermissions: (value, id) => {
@@ -51119,6 +51190,9 @@ var TabManager = class {
   interruptSession(tabId) {
     this.tabs.get(tabId)?.connection.interruptSession();
   }
+  escapeSession(tabId) {
+    this.tabs.get(tabId)?.connection.escapeSession();
+  }
   /** The user typed in the chat: a dormant tab attaches now, a live one asks
    *  the server to wake a hibernated CLI. */
   warmSession(tabId) {
@@ -51159,9 +51233,22 @@ var TabManager = class {
   /**
    * Respond to permission request (routed to correct tab's connection).
    */
-  respondPermission(requestId, decision) {
+  respondPermission(requestId, decision, tabId) {
+    if (typeof tabId === "string") {
+      const connection = this.tabs.get(tabId)?.connection;
+      if (connection?.hasPendingPermission(requestId)) connection.respondPermission(requestId, decision);
+      else this.settleQuestion("permission", tabId, requestId);
+      return;
+    }
     for (const tab of this.tabs.values()) {
       tab.connection.respondPermission(requestId, decision);
+    }
+  }
+  settleQuestion(kind, tabId, requestId) {
+    try {
+      if (kind === "permission") this.window.webContents.send("permission-resolved", tabId, { requestId });
+      else this.window.webContents.send("elicitation-resolved", tabId, { requestId });
+    } catch {
     }
   }
   /**
@@ -51193,9 +51280,15 @@ var TabManager = class {
   /**
    * Respond to elicitation request (routed to correct tab's connection).
    */
-  respondElicitation(requestId, action, content) {
+  respondElicitation(requestId, action, content, tabId) {
+    if (typeof tabId === "string") {
+      const connection = this.tabs.get(tabId)?.connection;
+      if (!connection?.respondElicitation(requestId, action, content))
+        this.settleQuestion("elicitation", tabId, requestId);
+      return;
+    }
     for (const tab of this.tabs.values()) {
-      tab.connection.respondElicitation(requestId, action, content);
+      if (tab.connection.respondElicitation(requestId, action, content)) return;
     }
   }
   /**
@@ -51767,6 +51860,9 @@ function registerSessionsIPC(ctx) {
   ipcMain.on("session:interrupt", (_event, tabId) => {
     tm()?.interruptSession(tabId);
   });
+  ipcMain.on("session:escape", (_event, tabId) => {
+    tm()?.escapeSession(tabId);
+  });
   ipcMain.on("session:warm", (_event, tabId) => {
     tm()?.warmSession(tabId);
   });
@@ -51788,8 +51884,8 @@ function registerSessionsIPC(ctx) {
   ipcMain.on("pty-resize", (_event, tabId, cols, rows) => {
     tm()?.resize(tabId, cols, rows);
   });
-  ipcMain.on("permission-response", (_event, requestId, decision) => {
-    tm()?.respondPermission(requestId, decision);
+  ipcMain.on("permission-response", (_event, requestId, decision, tabId) => {
+    tm()?.respondPermission(requestId, decision, typeof tabId === "string" ? tabId : void 0);
   });
   ipcMain.on("mcp-respond", (_event, requestId, result) => {
     tm()?.respondMcp(requestId, result);
@@ -51799,8 +51895,13 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.on(
     "elicitation-response",
-    (_event, requestId, action, content) => {
-      tm()?.respondElicitation(requestId, action, content);
+    (_event, requestId, action, content, tabId) => {
+      tm()?.respondElicitation(
+        requestId,
+        action,
+        content,
+        typeof tabId === "string" ? tabId : void 0
+      );
     }
   );
   function activeMenuConnection(tabId) {
@@ -59529,6 +59630,7 @@ var BridgeHost = class {
     this.tabManager.onTabClosing = (tab) => {
       prevOnClosing?.(tab);
       stopMonitorsForTab(tab.id);
+      cancelTabQuestions(tab.id);
       void pluginLspManager.stopTab(tab.id);
     };
     const reloadPluginRuntime = async () => {

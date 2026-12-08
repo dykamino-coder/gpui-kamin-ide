@@ -9,6 +9,7 @@ import {
   sessionInputAllowed,
   isTerminalResponseInput,
   reconcileSessionInputSurface,
+  sessionInputPanelOpen,
   setSessionPromptReady,
   submitCoordinatedText,
 } from './session-input-coordinator'
@@ -361,6 +362,13 @@ export class SessionCliControl {
     this.submissions?.rawInput(data)
   }
 
+  /** Escape addressed to this session, from the chat or from its console. A
+   *  dialog or picker open in the console owns a console Escape. */
+  returnQueue(fromConsole: boolean): string[] {
+    if (fromConsole && (this.osc === 'blocked' || sessionInputPanelOpen(this.session))) return []
+    return this.submissions?.returnQueued() ?? []
+  }
+
   /** A redraw is not a new dialog. State transitions and user input above
    * invalidate buttons; the CLI does not expose an invisible dialog identity. */
   output(): void {}
@@ -464,4 +472,10 @@ export class SessionCliControl {
 
 export function sessionCliControl(session: PtySession): SessionCliControl | undefined {
   return controls.get(session)
+}
+
+/** Escape for a session: see SessionCliControl.returnQueue. Codex steers every
+ *  message into its turn at once, so it holds no queue to return. */
+export function returnSessionQueue(session: PtySession | undefined, fromConsole: boolean): string[] {
+  return (session && sessionCliControl(session)?.returnQueue(fromConsole)) || []
 }

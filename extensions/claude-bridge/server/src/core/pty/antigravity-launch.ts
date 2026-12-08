@@ -20,6 +20,7 @@ import { restoredEngineMode, retainModeSelection } from './permission-selections
 import { observeEngineMode } from './permission-modes'
 import { antigravityPermissionMode, antigravityPromptFrame } from './antigravity-permission-mode'
 import { NativeModeControl } from './native-mode-control'
+import { appendAntigravityDiagnostic } from './antigravity-diagnostic'
 import { attachOutputDebounce, publishSessionTitle, sendToClient, writeInputToSession } from './session-io'
 import { agyUsageWindows, lastAntigravityBuckets, loadAntigravityUsage, onAntigravityUsage } from './antigravity-usage'
 import {
@@ -49,6 +50,9 @@ import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { SessionCliControl } from './session-cli-control'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { AntigravityTranscript } from './antigravity-transcript'
+import { agyContextReading } from './antigravity-context'
+import { engineContextUsage, type SessionUsageWindow } from './session-statusline-snapshot'
+import type { EngineContextFact } from '../../shared/engine-accounting'
 import { antigravityPlannerPreview, antigravityThinking, antigravityThinkingExpanded } from './antigravity-thinking'
 import { antigravityTitle } from './antigravity-title'
 import {
@@ -74,6 +78,7 @@ import { AntigravityConversationIdentity } from './antigravity-conversation-iden
 import { toolArgs } from './antigravity-steps'
 import { isNativeMediaRead } from './native-media-read'
 import { bridgeToolGate } from './antigravity-tool-gate'
+import { holdSchemaFolder, ownGatewaySchema, releaseSchemaFolder } from './antigravity-schema-files'
 import { AntigravityRewindLog } from './antigravity-rewind-log'
 import { AntigravityNavigation } from './antigravity-navigation'
 import { ANTIGRAVITY_TERMINAL_COMMANDS } from '../../shared/antigravity-chat-commands'
@@ -325,6 +330,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const { config, settingsDir, host, signal } = launch
   await waitForDevCliStartup(devCli(), signal)
   const { appDir } = prepareAntigravityHome()
+  // agy's on-demand tool schemas of every chat of this server (antigravity-schema-files.ts).
+  const schemaRoot = path.join(appDir, 'mcp', AGY_MCP_SERVER)
   const mcpEndpoint = await mcpIdentity(launch.tokenId, settingsDir)
   // Обычный сессионный токен Bridge (как у Claude): общий маршрут хуков и MCP.
   const mcpToken = randomUUID()
@@ -419,11 +426,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const diagnostic = (reason: string, detail: Record<string, string> = {}) => {
     // Только категория (и текст вопроса самого CLI), без текста пользователя,
     // аргументов инструментов и URL входа.
-    fs.appendFileSync(
-      path.join(settingsDir, 'antigravity-diagnostic.jsonl'),
-      `${JSON.stringify({ at: new Date().toISOString(), reason, ...detail })}\n`,
-      { mode: 0o600 },
-    )
+    appendAntigravityDiagnostic(settingsDir, reason, detail)
   }
   // Readiness uses the native model/effort catalog even when the session was
   // started with an explicit model. Prime it before observing the first frame.
@@ -449,15 +452,20 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       }
       failed = false
     } catch (error) {
+      // The next drain reads again. One report per run of failures: the chat is
+      // told when the projection stops, not on every poll while it is down.
+      const first = !failed
       failed = true
-      diagnostic('transcript projection stopped; native file retained')
-      warnLog('Antigravity transcript projection stopped', { sessionId: launch.sessionId })
-      if (session)
-        sendToClient(session.ws, {
-          type: 'session:error',
-          sessionId: session.id,
-          error: 'Antigravity transcript projection stopped; inspect the native console.',
-        })
+      if (first) {
+        diagnostic('transcript projection stopped; native file retained')
+        warnLog('Antigravity transcript projection stopped', { sessionId: launch.sessionId })
+        if (session)
+          sendToClient(session.ws, {
+            type: 'session:error',
+            sessionId: session.id,
+            error: 'Antigravity transcript projection stopped; inspect the native console.',
+          })
+      }
       if (required) throw error
     }
   }
@@ -586,6 +594,32 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // The chat's limits row: the quota windows of the shared account for the
   // chat's model, as agy's own /usage reports them (antigravity-usage.ts).
   const quotaResets = new Map<string, string>()
+  // What the chat's row shows, each part for the conversation it was read for:
+  // the account's quota windows and agy's count of the context window.
+  type Owner = typeof conversation
+  let quota: { owner: Owner; windows: SessionUsageWindow[]; at: string } | null = null
+  let context: { owner: Owner; fact: EngineContextFact } | null = null
+  const sendUsage = () => {
+    if (!session || session.state !== 'running') return
+    const windows = quota?.owner === conversation ? quota : null
+    const counted = context && context.owner === conversation ? context.fact : null
+    if (!windows?.windows.length && !counted) return
+    sendToClient(session.ws, {
+      type: 'session:usage',
+      sessionId: session.id,
+      usage: {
+        windows: windows?.windows ?? [],
+        ...engineContextUsage(counted, (session.model && agyModelWindows.get(session.model)) || null),
+        // The meter's 100% is where this agy compacts, as in Claude chats.
+        autoCompactAt: compactAt,
+        model: session.model ?? null,
+        effort: session.effort ?? null,
+        observedAt: new Date().toISOString(),
+        limitsObservedAt: windows?.at ?? null,
+        engine: 'antigravity',
+      },
+    })
+  }
   const publishUsage = (afterTurn = false) => {
     const owner = conversation
     const fresh = afterTurn && Date.now() - lastUsageReadAt >= USAGE_REFRESH_MS
@@ -597,24 +631,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         if (conversation !== owner || !session || session.state !== 'running' || !read) return
         // agy's name of the chat's model family (`Gemini 4 Neon (High)` → `Gemini 4 Neon`).
         const name = models.find((m) => m.id === session!.model)?.name.replace(/\s*\([^()]*\)\s*$/, '')
-        const windows = agyUsageWindows(read.buckets, name, quotaResets)
-        if (!windows.length) return
-        sendToClient(session.ws, {
-          type: 'session:usage',
-          sessionId: session.id,
-          usage: {
-            windows,
-            contextPercent: null,
-            contextWindowSize: (session.model && agyModelWindows.get(session.model)) || null,
-            // The meter's 100% is where this agy compacts, as in Claude chats.
-            autoCompactAt: compactAt,
-            model: session.model ?? null,
-            effort: session.effort ?? null,
-            observedAt: new Date().toISOString(),
-            limitsObservedAt: read.at,
-            engine: 'antigravity',
-          },
-        })
+        quota = { owner, windows: agyUsageWindows(read.buckets, name, quotaResets), at: read.at }
+        sendUsage()
       },
       () => {},
     )
@@ -695,15 +713,17 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
           return { decision: 'auto_approve', reason: 'Read native conversation image artifact' }
         // Только шлюз Bridge (antigravity-tool-gate.ts). Окончательное
         // разрешение/отказ принимает клиент существующим mcp:call.
-        const gate = bridgeToolGate(
-          session,
-          call,
-          AGY_MCP_SERVER,
-          path.join(appDir, 'mcp', AGY_MCP_SERVER),
-          AGY_PLAN_REFUSAL,
-        )
+        const gate = bridgeToolGate(session, call, AGY_MCP_SERVER, schemaRoot, AGY_PLAN_REFUSAL)
         if (gate.planRefused) diagnostic('plan mode refused a tool')
         return { decision: gate.decision, reason: gate.reason }
+      }
+      case 'PostToolUse': {
+        // A schema read answers with this chat's own current schema, whatever
+        // another chat's agy last wrote into the shared folder.
+        const call = payload.toolCall
+        if (!record(call) || call.name !== 'read_file') return undefined
+        const own = ownGatewaySchema(session, toolArgs(call.args).Path, schemaRoot)
+        return own === undefined ? undefined : { overwriteResult: own }
       }
       case 'PreInvocation':
         // The first model call of a turn: its error and interruption are not shown yet.
@@ -928,20 +948,20 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     statusShapes.add(shape)
     diagnostic('status line shape', { shape })
   }
-  // agy's own count of its context (StatusLineData.context_window). Live agy
-  // 1.5.20 after one turn: used_percentage 2.9259…% of context_window_size
-  // 1048576 = 30681 = its /context total, while current_usage.input_tokens
-  // 22477 is the model's usage the chat's meter read before. agy compacts by
-  // its own count, so the meter shows it. The occupancy is taken from the
-  // percentage, not total_input_tokens: in Claude's status line that field
-  // is a running sum over the session.
+  // agy's own count of its context (antigravity-context.ts): agy compacts by
+  // it, so the chat's meter shows it, live and in the journal, including a
+  // zero; while agy has measured nothing the occupancy stays unknown.
   const learnContext = (window: unknown) => {
-    if (!record(window) || !record(window.current_usage)) return
-    const { used_percentage: percent, context_window_size: size } = window
-    if (typeof percent !== 'number' || typeof size !== 'number' || !(percent > 0) || !(size > 0)) return
-    if (session?.model) agyModelWindows.set(session.model, size)
-    if (session) observeNativeWindow('antigravity', session.model, size)
-    conversation?.transcript.context(Math.round((percent / 100) * size))
+    const reading = agyContextReading(window)
+    if (!reading) return
+    if (session?.model) agyModelWindows.set(session.model, reading.window)
+    if (session) observeNativeWindow('antigravity', session.model, reading.window)
+    if (!reading.fact || !conversation) return
+    conversation.transcript.context(reading.fact.tokens, reading.fact.window)
+    const known = context && context.owner === conversation ? context.fact : null
+    if (known?.tokens === reading.fact.tokens && known.window === reading.fact.window) return
+    context = { owner: conversation, fact: reading.fact }
+    sendUsage()
   }
   // agy's own cost of the conversation (StatusLineData.cost {total_usd,
   // subagent_usd, estimated}): the chat's cost line prefers it to Bridge's
@@ -1187,6 +1207,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   let disposeSurvey: (() => void) | undefined
   const stop = () => {
     cliExited = true
+    releaseSchemaFolder(schemaRoot, launch.sessionId)
     if (timer) clearInterval(timer)
     disposeSurvey?.()
     disposeSurvey = undefined
@@ -1324,6 +1345,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     fs.writeFileSync(cliDebugLogPath(settingsDir), '', { mode: 0o600 })
     args.push('--log-file', cliDebugLogPath(settingsDir))
     args.push(...extra)
+    // Before agy connects and writes its schemas; released when it exits (stop).
+    holdSchemaFolder(schemaRoot, launch.sessionId)
     const pty = await spawnInteractivePty(launch, cli.command, [...cli.prefix, ...args], env)
     const write = pty.write.bind(pty)
     pty.write = (data) => {
