@@ -49117,6 +49117,10 @@ var SubagentCache = class {
       this.records -= slot.entries.length;
     }
   }
+  /** Agents held now. */
+  get size() {
+    return this.slots.size;
+  }
   clear() {
     this.slots.clear();
     this.records = 0;
