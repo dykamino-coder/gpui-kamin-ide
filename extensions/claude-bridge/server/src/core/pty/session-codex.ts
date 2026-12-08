@@ -119,7 +119,11 @@ function lastUuid(file: string): string | null {
       try {
         const entry = JSON.parse(lines[i]!) as { uuid?: unknown; type?: unknown; subtype?: unknown; engine?: unknown }
         // Bookkeeping lines hang off the chain; they are never its parent.
-        if (isEngineUsageLine(entry) || entry.subtype === ENGINE_CONTEXT_SUBTYPE || entry.subtype === 'codex_turn_request')
+        if (
+          isEngineUsageLine(entry) ||
+          entry.subtype === ENGINE_CONTEXT_SUBTYPE ||
+          entry.subtype === 'codex_turn_request'
+        )
           continue
         const uuid = entry.uuid
         if (typeof uuid === 'string') return uuid

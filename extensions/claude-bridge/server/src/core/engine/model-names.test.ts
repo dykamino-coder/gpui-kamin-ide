@@ -54,7 +54,11 @@ describe("a model's name is its engine's", () => {
     expect(engineLabel('codex', 'gpt-6.2-sol')).toBe('GPT-6.2-Sol')
     expect(engineLabel('claude', 'claude-haiku-5-5')).toBe('Haiku 5.5')
     const marker = buildSwitchEntry({
-      to: { engine: 'antigravity', model: 'gemini-4-hydrogen-medium', label: engineLabel('antigravity', 'gemini-4-hydrogen-medium') },
+      to: {
+        engine: 'antigravity',
+        model: 'gemini-4-hydrogen-medium',
+        label: engineLabel('antigravity', 'gemini-4-hydrogen-medium'),
+      },
       sessionId: 's',
     })
     expect(marker.content).toBe('→ Gemini 4 Hydrogen')

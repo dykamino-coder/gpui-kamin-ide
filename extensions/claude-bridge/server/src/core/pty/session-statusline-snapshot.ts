@@ -42,7 +42,8 @@ export function engineContextUsage(
   fact: EngineContextFact | null,
   window: number | null = null,
 ): Pick<SessionUsage, 'contextPercent' | 'contextWindowSize' | 'contextTokens'> {
-  const size = fact?.window ?? (typeof window === 'number' && Number.isSafeInteger(window) && window > 0 ? window : null)
+  const size =
+    fact?.window ?? (typeof window === 'number' && Number.isSafeInteger(window) && window > 0 ? window : null)
   if (!fact) return { contextPercent: null, contextWindowSize: size }
   return { contextPercent: contextOccupancy(fact.tokens, size), contextTokens: fact.tokens, contextWindowSize: size }
 }

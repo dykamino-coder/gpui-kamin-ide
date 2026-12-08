@@ -66,7 +66,14 @@ describe('codex: its own count of its context window', () => {
   it('is recorded in the journal beside the response usage, off the chat chain', () => {
     const p = new CodexTranscriptProjector()
     p.setModel('gpt-6.2-sol')
-    const [user] = p.project({ kind: 'message.user', threadId: 't', at: 0, id: 'q', turnId: 'u', text: 'q' } as AgentEvent)
+    const [user] = p.project({
+      kind: 'message.user',
+      threadId: 't',
+      at: 0,
+      id: 'q',
+      turnId: 'u',
+      text: 'q',
+    } as AgentEvent)
     const rows = p.project(usage(codexAfterTurn, 475000))
     expect(rows.map((row) => row.subtype)).toEqual(['api_usage', 'engine_context'])
     expect(rows[1]).toMatchObject({
@@ -76,7 +83,14 @@ describe('codex: its own count of its context window', () => {
       contextWindow: 475000,
       parentUuid: user!.uuid,
     })
-    const [reply] = p.project({ kind: 'message.assistant', threadId: 't', at: 1, id: 'a', turnId: 'u', text: 'a' } as AgentEvent)
+    const [reply] = p.project({
+      kind: 'message.assistant',
+      threadId: 't',
+      at: 1,
+      id: 'a',
+      turnId: 'u',
+      text: 'a',
+    } as AgentEvent)
     expect(reply!.parentUuid).toBe(user!.uuid)
     expect(p.project(usage(codexEmpty, 475000))).toEqual([])
   })
@@ -147,7 +161,11 @@ describe('one snapshot for every engine', () => {
     })!
     const codex = codexPlanUsage(null, null, null, { fact, at: '2026-12-08T00:00:00Z' })
     const antigravity = engineContextUsage(fact)
-    const fields = (u: { contextTokens?: number | null; contextPercent: number | null; contextWindowSize: number | null }) => ({
+    const fields = (u: {
+      contextTokens?: number | null
+      contextPercent: number | null
+      contextWindowSize: number | null
+    }) => ({
       contextTokens: u.contextTokens,
       contextPercent: u.contextPercent,
       contextWindowSize: u.contextWindowSize,
