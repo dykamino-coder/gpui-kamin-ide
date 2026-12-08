@@ -74,6 +74,7 @@ import { AntigravityConversationIdentity } from './antigravity-conversation-iden
 import { toolArgs } from './antigravity-steps'
 import { isNativeMediaRead } from './native-media-read'
 import { bridgeToolGate } from './antigravity-tool-gate'
+import { holdSchemaFolder, ownGatewaySchema, releaseSchemaFolder } from './antigravity-schema-files'
 import { AntigravityRewindLog } from './antigravity-rewind-log'
 import { AntigravityNavigation } from './antigravity-navigation'
 import { ANTIGRAVITY_TERMINAL_COMMANDS } from '../../shared/antigravity-chat-commands'
@@ -325,6 +326,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const { config, settingsDir, host, signal } = launch
   await waitForDevCliStartup(devCli(), signal)
   const { appDir } = prepareAntigravityHome()
+  // agy's on-demand tool schemas of every chat of this server (antigravity-schema-files.ts).
+  const schemaRoot = path.join(appDir, 'mcp', AGY_MCP_SERVER)
   const mcpEndpoint = await mcpIdentity(launch.tokenId, settingsDir)
   // Обычный сессионный токен Bridge (как у Claude): общий маршрут хуков и MCP.
   const mcpToken = randomUUID()
@@ -695,15 +698,17 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
           return { decision: 'auto_approve', reason: 'Read native conversation image artifact' }
         // Только шлюз Bridge (antigravity-tool-gate.ts). Окончательное
         // разрешение/отказ принимает клиент существующим mcp:call.
-        const gate = bridgeToolGate(
-          session,
-          call,
-          AGY_MCP_SERVER,
-          path.join(appDir, 'mcp', AGY_MCP_SERVER),
-          AGY_PLAN_REFUSAL,
-        )
+        const gate = bridgeToolGate(session, call, AGY_MCP_SERVER, schemaRoot, AGY_PLAN_REFUSAL)
         if (gate.planRefused) diagnostic('plan mode refused a tool')
         return { decision: gate.decision, reason: gate.reason }
+      }
+      case 'PostToolUse': {
+        // A schema read answers with this chat's own current schema, whatever
+        // another chat's agy last wrote into the shared folder.
+        const call = payload.toolCall
+        if (!record(call) || call.name !== 'read_file') return undefined
+        const own = ownGatewaySchema(session, toolArgs(call.args).Path, schemaRoot)
+        return own === undefined ? undefined : { overwriteResult: own }
       }
       case 'PreInvocation':
         // The first model call of a turn: its error and interruption are not shown yet.
@@ -1187,6 +1192,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   let disposeSurvey: (() => void) | undefined
   const stop = () => {
     cliExited = true
+    releaseSchemaFolder(schemaRoot, launch.sessionId)
     if (timer) clearInterval(timer)
     disposeSurvey?.()
     disposeSurvey = undefined
@@ -1324,6 +1330,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     fs.writeFileSync(cliDebugLogPath(settingsDir), '', { mode: 0o600 })
     args.push('--log-file', cliDebugLogPath(settingsDir))
     args.push(...extra)
+    // Before agy connects and writes its schemas; released when it exits (stop).
+    holdSchemaFolder(schemaRoot, launch.sessionId)
     const pty = await spawnInteractivePty(launch, cli.command, [...cli.prefix, ...args], env)
     const write = pty.write.bind(pty)
     pty.write = (data) => {

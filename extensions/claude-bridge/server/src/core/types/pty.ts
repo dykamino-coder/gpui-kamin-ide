@@ -102,6 +102,8 @@ export interface PtySession {
   mcpLog: McpLogEntry[]
   /** Whether MCP initialize succeeded */
   mcpInitialized: boolean
+  /** The instructions the gateway last served this session's CLI (initialize or server/discover). */
+  gatewayInstructions?: string
   /** Last MCP error */
   mcpLastError: string | null
   /** Secret token for MCP HTTP auth (per-session) */
