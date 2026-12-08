@@ -23,7 +23,10 @@ describe('foreground shell task cancellation', () => {
     expect(result.content[0]!.text).toContain('Command cancelled')
     const pid = Number(/child=(\d+)/.exec(result.content[0]!.text)?.[1])
     expect(pid).toBeGreaterThan(0)
-    await new Promise((resolve) => setTimeout(resolve, 1200))
-    expect(() => process.kill(pid, 0)).toThrow()
+    // On Windows the tree kill (taskkill /T) reports back in seconds; the
+    // root stays until it has walked the tree, so wait for its result.
+    const alive = () => { try { process.kill(pid, 0); return true } catch { return false } }
+    for (let i = 0; i < 240 && alive(); i++) await new Promise((resolve) => setTimeout(resolve, 25))
+    expect(alive()).toBe(false)
   }, 10_000)
 })

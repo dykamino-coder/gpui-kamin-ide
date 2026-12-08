@@ -27,6 +27,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { SharedWhileHeld } from './shared-while-held'
 import type { AgentEngineId } from '../../shared/agent-events'
 import { engineOrLegacy } from '../engine/engines'
 
@@ -158,8 +159,9 @@ export function activeSegment(manifest: ConversationManifest): ConversationSegme
 }
 
 // One in-memory manifest per conversation: the switch and the segment pump
-// update the same object, so neither can write back a stale copy.
-const loaded = new Map<string, ConversationManifest>()
+// update the same object, so neither can write back a stale copy. It is shared
+// only while something holds it; an idle conversation is read from disk again.
+const loaded = new SharedWhileHeld<ConversationManifest>()
 
 export function loadManifest(dir: string): ConversationManifest | null {
   const cached = loaded.get(path.resolve(dir))
@@ -190,4 +192,9 @@ export function forgetManifest(dir: string): void {
 /** Tests: forget cached manifests. */
 export function resetManifestCacheForTests(): void {
   loaded.clear()
+}
+
+/** Manifests something still holds. */
+export function liveManifests(): number {
+  return loaded.live()
 }

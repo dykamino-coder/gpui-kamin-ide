@@ -10,7 +10,18 @@ const h = vi.hoisted(() => ({
   watcher: vi.fn(),
   env: vi.fn(() => ({})),
   stream: vi.fn(async () => ({ enabled: false })),
+  room: vi.fn(),
 }))
+vi.mock('./session-hibernation', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./session-hibernation')>()
+  return {
+    ...actual,
+    makeRoomForOneMore: (...args: Parameters<typeof actual.makeRoomForOneMore>) => {
+      h.room()
+      return actual.makeRoomForOneMore(...args)
+    },
+  }
+})
 vi.mock('node-pty', () => ({ spawn: h.spawn }))
 vi.mock('./mcp-tasks', () => ({
   mcpIdentity: async () => ({ id: 'synthetic-endpoint', token: 'synthetic-endpoint-token' }),
@@ -104,6 +115,29 @@ afterEach(() => {
   vi.unstubAllEnvs()
   vi.clearAllTimers()
   vi.useRealTimers()
+})
+describe('a replacement start', () => {
+  it('needs no place of its own and is bounded only by how many overlap at once', async () => {
+    const { SessionAdmission } = await import('./session-admission')
+    const admission = new SessionAdmission(
+      () => 2,
+      () => 2,
+      2,
+      2,
+      () => 0,
+      2,
+    )
+    expect(() => admission.reserve('token')).toThrow('Server session limit reached')
+    const first = admission.reserve('token', true)
+    const second = admission.reserve('token', true)
+    expect(() => admission.reserve('token', true)).toThrow('changing their engine at once (2)')
+    first()
+    first()
+    admission.reserve('token', true)
+    expect(() => admission.reserve('token', true)).toThrow('changing their engine at once (2)')
+    second()
+    expect(() => admission.reserve('token')).toThrow('Server session limit reached')
+  })
 })
 describe('INC-2026-0012 actual core admission', () => {
   it('fake CLI delayed startup respects actual core cancellation and releases admission', async () => {
@@ -213,6 +247,34 @@ describe('INC-2026-0012 actual core admission', () => {
     expect(core.sessions.size).toBe(2)
     expect(core.sessions.has(first.id)).toBe(false)
     expect(core.sessions.get(replacement.id)).toBe(replacement)
+  })
+  it('lets a chat change its engine at full quota: the replacement takes its place', async () => {
+    const first = await core.createSession(socket, 'tester', 'token')
+    await core.createSession(socket, 'tester', 'other')
+    await expect(core.createSession(socket, 'tester', 'token')).rejects.toThrow('Server session limit reached')
+
+    const next = await core.createSession(socket, 'tester', 'token', { replaces: first })
+    expect(core.sessions.get(next.id)).toBe(next)
+    // A session that is not the live one of this token takes no one's place.
+    core.sessions.delete(first.id)
+    core.sessions.delete(next.id)
+    await core.createSession(socket, 'tester', 'token')
+    await expect(core.createSession(socket, 'tester', 'token', { replaces: first })).rejects.toThrow(
+      'Server session limit reached',
+    )
+  })
+  it('a refused start leaves its conversation free to delete and puts no chat to sleep', async () => {
+    await core.createSession(socket, 'tester', 'a')
+    await core.createSession(socket, 'tester', 'b')
+    h.room.mockClear()
+    await expect(
+      core.createSession(socket, 'tester', 'token', {
+        resumeConversationId: 'conv-refused',
+        bearerHash: 'synthetic-hash',
+      }),
+    ).rejects.toThrow('Server session limit reached')
+    expect(core.isConversationOpening('token', 'conv-refused')).toBe(false)
+    expect(h.room).not.toHaveBeenCalled()
   })
   it('reattaches a live session at full quota without admission', async () => {
     const first = await core.createSession(socket, 'tester', 'token')

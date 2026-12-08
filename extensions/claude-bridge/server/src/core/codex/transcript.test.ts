@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { AgentEvent } from '../../shared/agent-events'
 import { portableTurns } from '../conversation/portable-turns'
@@ -21,17 +24,19 @@ function transcriptFor(threadId: string): CodexTranscriptEntry[] {
 describe('CodexTranscriptProjector', () => {
   it('writes the recorded turn as a linked Bridge transcript marked engine=codex', () => {
     const all = transcriptFor(threads['probe-a']!)
-    const entries = all.filter((e) => e.subtype !== 'api_usage')
-    // Usage lines hang off the chain: each points at a chat entry, none is a parent.
+    const bookkeeping = (e: { subtype?: string }) => e.subtype === 'api_usage' || e.subtype === 'engine_context'
+    const entries = all.filter((e) => !bookkeeping(e))
+    // Usage and context lines hang off the chain: each points at a chat entry, none is a parent.
     const usage = all.filter((e) => e.subtype === 'api_usage')
     expect(usage.length).toBeGreaterThan(0)
+    expect(all.filter((e) => e.subtype === 'engine_context')).toHaveLength(usage.length)
     const uuids = new Set(entries.map((e) => e.uuid))
-    for (const u of usage) {
+    for (const u of all.filter(bookkeeping)) {
       expect(uuids.has(u.parentUuid!)).toBe(true)
       expect(all.some((e) => e.parentUuid === u.uuid)).toBe(false)
       expect(u.engine).toBe('codex')
-      expect(u.model).toBe('gpt-5.5')
     }
+    for (const u of usage) expect(u.model).toBe('gpt-5.5')
     expect(entries.map((e) => [e.type, (e.message?.content as any)?.[0]?.type ?? 'text'])).toEqual([
       ['user', 'text'],
       ['assistant', 'tool_use'],
@@ -195,6 +200,48 @@ describe('CodexTranscriptProjector', () => {
     ])
     expect(entries[1]!.thinkingDurationMs).toBe(4200)
     expect(entries[2]!.content).toBe('rate limited\nretry after 30s')
+  })
+
+  it("keeps an image Codex names by its file as the picture itself, never the file's path", () => {
+    // app-server UserInput::localImage {type, path} (codex/protocol.ts): the
+    // normalizer passes the path on as the image's url.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-img-'))
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
+    const shot = path.join(dir, 'shot.png')
+    fs.writeFileSync(shot, png)
+    const [user, tool] = project(
+      {
+        ...base,
+        kind: 'message.user',
+        id: 'u-local',
+        turnId: 'u',
+        text: 'look',
+        media: [
+          { type: 'image', url: shot },
+          { type: 'image', url: path.join(dir, 'gone.png') },
+          { type: 'image', url: 'https://example.invalid/pixel.png' },
+        ],
+      },
+      {
+        ...base,
+        kind: 'tool.completed',
+        id: 'view',
+        turnId: 'u',
+        tool: { source: 'dynamic', name: 'view' },
+        input: {},
+        status: 'completed',
+        output: [{ type: 'image', url: shot }],
+      },
+    ).filter((e) => e.type === 'user')
+    const picture = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: png.toString('base64') } }
+    expect(user!.message?.content).toEqual([
+      { type: 'text', text: 'look' },
+      picture,
+      { type: 'text', text: '[Image unavailable: gone.png]' },
+      { type: 'text', text: '[Image not loaded: https://example.invalid/pixel.png]' },
+    ])
+    expect((tool!.message?.content as { content: unknown }[])[0]!.content).toEqual([picture])
+    fs.rmSync(dir, { recursive: true, force: true })
   })
 
   it('records a response usage split into Claude usage fields without moving the chain', () => {

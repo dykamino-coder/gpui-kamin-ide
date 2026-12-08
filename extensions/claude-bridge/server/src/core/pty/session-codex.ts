@@ -40,11 +40,12 @@ import { JsonRpcError } from '../codex/jsonrpc'
 import { CodexConsoleRenderer, consoleBanner } from '../codex/console-render'
 import { recentConsoleMessages } from '../codex/console-history'
 import { unifiedLogPath } from '../conversation/conversation'
-import { CodexTranscriptProjector, type CodexTranscriptEntry } from '../codex/transcript'
+import { CodexTranscriptProjector, codexContextFact, type CodexTranscriptEntry } from '../codex/transcript'
+import { hasRemoteImages, InOrder, inlineRemoteImages } from '../codex/codex-media'
 import { VirtualPty } from '../codex/virtual-pty'
 import { eventBus } from '../events/bus'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
-import { isEngineUsageLine } from '../../shared/engine-accounting'
+import { ENGINE_CONTEXT_SUBTYPE, isEngineUsageLine, type EngineContextFact } from '../../shared/engine-accounting'
 import { debugLog, warnLog } from '../logging'
 import { noteAppended } from '../engine/transcript-digest'
 import { lifecycleLog } from '../logging/lifecycle'
@@ -55,6 +56,7 @@ import { attachOutputDebounce, publishSessionTitle, sendToClient } from './sessi
 import { deriveSessionTitleAsync, parseRenameCommand } from './session-rename'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import type { SessionUsage, SessionUsageWindow } from './session-statusline'
+import { engineContextUsage } from './session-statusline-snapshot'
 import { sessionInstructions } from './session-instructions'
 import { HOOK_SYNC_ERROR, refreshCodexToolHooks } from '../hooks/codex-tool-hooks'
 import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
@@ -117,7 +119,13 @@ function lastUuid(file: string): string | null {
     for (let i = lines.length - 1; i >= 0; i--) {
       try {
         const entry = JSON.parse(lines[i]!) as { uuid?: unknown; type?: unknown; subtype?: unknown; engine?: unknown }
-        if (isEngineUsageLine(entry) || entry.subtype === 'codex_turn_request') continue
+        // Bookkeeping lines hang off the chain; they are never its parent.
+        if (
+          isEngineUsageLine(entry) ||
+          entry.subtype === ENGINE_CONTEXT_SUBTYPE ||
+          entry.subtype === 'codex_turn_request'
+        )
+          continue
         const uuid = entry.uuid
         if (typeof uuid === 'string') return uuid
       } catch {
@@ -289,30 +297,38 @@ export function codexModel(model: string | null | undefined): string | undefined
 /** ChatGPT plan windows (`account/rateLimits/read`, account-wide bucket) as a
  *  `session:usage` snapshot tagged `engine: 'codex'`. 5-hour and weekly
  *  windows take the ids the Claude status line uses, so the row labels them
- *  alike; context fields stay null (codex reports its window per response). */
-export function codexPlanUsage(limits: EngineRateLimits, model: string | null, effort: string | null): SessionUsage {
-  const account =
-    limits.buckets.find((b) => b.id === 'codex') ??
-    (limits.buckets.length === 1 && limits.buckets[0]?.id === null ? limits.buckets[0] : undefined)
-  const windows: SessionUsageWindow[] = codexLimitWindows({ ...limits, buckets: account ? [account] : [] }).map(
-    (window) => ({
-      id: window.chatId,
-      label: window.label,
-      scope: window.scope,
-      percent: window.usedPercent,
-      resetsAt: window.resetsAt,
-    }),
-  )
-  const at = new Date(limits.readAt).toISOString()
+ *  alike. The context fields are codex's own count from its last token report
+ *  (codexContextFact), as every engine's snapshot carries it; none yet: unknown. */
+export function codexPlanUsage(
+  limits: EngineRateLimits | null,
+  model: string | null,
+  effort: string | null,
+  context: { fact: EngineContextFact; at: string } | null = null,
+): SessionUsage {
+  const account = limits
+    ? (limits.buckets.find((b) => b.id === 'codex') ??
+      (limits.buckets.length === 1 && limits.buckets[0]?.id === null ? limits.buckets[0] : undefined))
+    : undefined
+  const windows: SessionUsageWindow[] = limits
+    ? codexLimitWindows({ ...limits, buckets: account ? [account] : [] }).map((window) => ({
+        id: window.chatId,
+        label: window.label,
+        scope: window.scope,
+        percent: window.usedPercent,
+        resetsAt: window.resetsAt,
+      }))
+    : []
+  const limitsAt = limits ? new Date(limits.readAt).toISOString() : null
+  const observed = [limitsAt, context?.at].filter((at): at is string => !!at).sort()
   return {
     windows,
-    contextPercent: null,
-    contextWindowSize: null,
+    ...engineContextUsage(context?.fact ?? null),
     autoCompactAt: null,
     model,
     effort,
-    observedAt: at,
-    limitsObservedAt: at,
+    // The newest of what it reports: a context count after the limits read.
+    observedAt: observed.at(-1) ?? new Date().toISOString(),
+    limitsObservedAt: limitsAt,
     engine: 'codex',
   }
 }
@@ -689,6 +705,8 @@ export class CodexSessionBinding {
   private stalled = false
   private readonly stallMs: number
   private readonly console = new CodexConsoleRenderer()
+  /** codex's last count of the thread's context window (its token report). */
+  private context: { fact: EngineContextFact; at: string } | null = null
 
   constructor(
     private readonly session: PtySession,
@@ -903,12 +921,13 @@ export class CodexSessionBinding {
   pushPlanLimits(): void {
     void this.runtime
       .rateLimits()
+      .catch(() => null)
       .then((limits) => {
-        if (this.disposed) return
-        const usage = codexPlanUsage(limits, this.session.model ?? null, this.session.effort ?? null)
+        // Without plan data a known context count still goes to the row.
+        if (this.disposed || (!limits && !this.context)) return
+        const usage = codexPlanUsage(limits, this.session.model ?? null, this.session.effort ?? null, this.context)
         sendToClient(this.session.ws, { type: 'session:usage', sessionId: this.session.id, usage })
       })
-      .catch(() => undefined)
   }
 
   /** Ctrl+C, or Escape typed in the console (as a CLI console stops its turn). */
@@ -958,15 +977,8 @@ export class CodexSessionBinding {
           await this.agent.rename(targetTitle)
           publishSessionTitle(this.session, targetTitle, 'custom')
           const threadId = this.agent.conversationId() ?? this.session.id
-          this.append(
-            this.projector.project({
-              kind: 'session.title',
-              threadId,
-              at: Date.now(),
-              title: targetTitle,
-              source: 'custom',
-            }),
-          )
+          const at = Date.now()
+          this.inOrder(() => this.write({ kind: 'session.title', threadId, at, title: targetTitle, source: 'custom' }))
         }
       } else await this.agent.send(text, submissionId, () => this.turnContext())
       accepted?.()
@@ -1061,13 +1073,38 @@ export class CodexSessionBinding {
         break
       // `usage` is not counted here: it is projected into the transcript
       // (`api_usage` entry) and the live counters fold it from there, like a
-      // Claude usage line (session-jsonl-stats.ts).
+      // Claude usage line (session-jsonl-stats.ts). Its count of the context
+      // window goes to the chat's row as every engine's does.
+      case 'usage': {
+        const fact = codexContextFact(event)
+        if (fact) {
+          this.context = { fact, at: new Date(event.at).toISOString() }
+          this.pushPlanLimits()
+        }
+        break
+      }
       case 'tool.started':
         this.session.mcpCallCount++
         break
     }
+    this.inOrder(() =>
+      hasRemoteImages(event) ? inlineRemoteImages(event).then((ready) => this.write(ready)) : this.write(event),
+    )
+  }
+
+  private write(event: AgentEvent): void {
     const entries = this.projector.project(event)
     if (entries.length) this.append(entries)
+  }
+
+  // Journal writes wait behind a remote picture the server is fetching
+  // (codex/codex-media.ts): the journal keeps the order of the events.
+  private readonly journalOrder = new InOrder((error) =>
+    warnLog('codex transcript write failed', { sessionId: this.session.id, error: String(error) }),
+  )
+
+  private inOrder(step: () => void | Promise<void>): void {
+    this.journalOrder.run(step)
   }
 
   /** The dashboard Errors card counts codex failures beside Claude's. */
@@ -1121,10 +1158,15 @@ export class CodexSessionBinding {
     this.hooks?.console?.(this.console.notice(level, text))
     const threadId = this.agent.conversationId()
     if (!threadId) return
-    this.append(this.projector.project({ kind: 'notice', threadId, at: Date.now(), level, message: text }))
+    const at = Date.now()
+    this.inOrder(() => this.write({ kind: 'notice', threadId, at, level, message: text }))
   }
 
   appendSwitchMarker(marker: import('../conversation/switch-record').SwitchMarkerEntry): void {
+    this.inOrder(() => this.writeSwitchMarker(marker))
+  }
+
+  private writeSwitchMarker(marker: import('../conversation/switch-record').SwitchMarkerEntry): void {
     const parent = lastUuid(this.transcriptPath)
     const entry = { ...marker, parentUuid: parent } as unknown as CodexTranscriptEntry
     this.append([entry])

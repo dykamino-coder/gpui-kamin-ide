@@ -480,6 +480,8 @@ export interface WsMsgJsonlDownloadResponse {
   content: string | null
   fileName: string | null
   error?: string
+  /** The transfer this answers; download-begin/-chunk/-end carry it too. */
+  transferId?: string
 }
 
 export type ServerToClientMsg =

@@ -4,6 +4,7 @@ import { sendToClient } from './session-io'
 import { parseNavigationDraft, type NavigationDraft } from '../../shared/navigation'
 import { parseSubmissionContext, type SubmissionContext } from '../types/submission'
 import { rememberAttachments } from '../conversation/submission-attachments'
+import { inputBudget, releasesInput } from './session-input-budget'
 
 interface Entry {
   text: string
@@ -105,6 +106,8 @@ export function publishSubmission(session: PtySession, receipt: Record<string, u
     return
   }
   registerSubmission(session, id, String(receipt.text ?? ''))
+  // A receipt past `sending` means the message has left Bridge's hands.
+  if (releasesInput(receipt)) inputBudget(session).settle(id)
   const entry = entries(session).get(id)!
   if (receipt.committed && !receipt.rejected) rememberSubmissionAttachments(session, entry)
   // A refused message goes back to a composer. The view that sent it may be
@@ -156,6 +159,7 @@ function closeReceipt(session: PtySession, id: string, receiptMissing = false): 
   if (!ids) dismissed.set(session, (ids = new Set()))
   ids.add(id)
   receipts.get(session)?.delete(id)
+  inputBudget(session).settle(id)
   sendDismissed(session, id, receiptMissing)
 }
 

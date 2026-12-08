@@ -13451,6 +13451,9 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
     let cancelled = false;
     let settled = false;
     let forceTimer;
+    let treeKilling = false;
+    let treeCeiling;
+    let rootExited = false;
     const finish = (code, failure) => {
       if (settled) return;
       settled = true;
@@ -13507,7 +13510,7 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
     const terminate = () => {
       if (forceTimer) return;
       forceTimer = setTimeout(() => {
-        signalTree("SIGKILL");
+        if (!treeKilling) signalTree("SIGKILL");
         finish(child.exitCode);
       }, TERMINATION_GRACE_MS);
       if (runner) {
@@ -13523,11 +13526,24 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
             windowsHide: true,
             stdio: "ignore"
           });
+          treeKilling = true;
+          if (!rootExited) {
+            treeCeiling = setTimeout(() => {
+              treeKilling = false;
+              signalTree("SIGKILL");
+            }, TREE_KILL_CEILING_MS);
+            treeCeiling.unref?.();
+          }
+          const ceiling = treeCeiling;
           killer.on("error", () => {
-            signalTree("SIGTERM");
+            treeKilling = false;
+            clearTimeout(ceiling);
+            signalTree("SIGKILL");
           });
           killer.on("exit", (code) => {
-            if (code !== 0) signalTree("SIGTERM");
+            treeKilling = false;
+            clearTimeout(ceiling);
+            if (code !== 0) signalTree("SIGKILL");
           });
           return;
         } catch {
@@ -13561,11 +13577,15 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
       }
       stderrCapture.push(chunk);
     });
+    child.on("exit", () => {
+      rootExited = true;
+      clearTimeout(treeCeiling);
+    });
     child.on("error", (err) => finish(null, `Failed to execute command: ${err.message}`));
     child.on("close", (code) => finish(code));
   });
 }
-var import_node_child_process3, import_node_string_decoder2, TERMINATION_GRACE_MS, textResult, errorResult;
+var import_node_child_process3, import_node_string_decoder2, TERMINATION_GRACE_MS, TREE_KILL_CEILING_MS, textResult, errorResult;
 var init_shell_foreground = __esm({
   "src/main/mcp/tools/shell-foreground.ts"() {
     "use strict";
@@ -13574,6 +13594,7 @@ var init_shell_foreground = __esm({
     init_windows_job_runner();
     init_shell_output();
     TERMINATION_GRACE_MS = 1e3;
+    TREE_KILL_CEILING_MS = 15e3;
     textResult = (text) => ({
       content: [{ type: "text", text }]
     });
