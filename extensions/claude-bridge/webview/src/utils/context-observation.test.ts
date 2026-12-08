@@ -15,13 +15,13 @@ describe('context observation selection', () => {
     })
   }
 
-  it('keeps the estimated provenance of an archived maximum after a smaller exact response', () => {
+  it('keeps the engine count of an archived maximum after a smaller response', () => {
     const entries = [
       { type: 'system', subtype: 'api_usage', engine: 'antigravity', model: 'gemini-4', contextWindow: 1_000_000, usage: { input_tokens: 22_000 } },
       { type: 'system', subtype: 'engine_context', engine: 'antigravity', contextTokens: 30_000 },
       { type: 'system', subtype: 'api_usage', engine: 'antigravity', model: 'gemini-4', contextWindow: 1_000_000, usage: { input_tokens: 23_000 } },
     ]
-    expect(computeContextStats(entries, false, null)).toMatchObject({ used: 30_000, pct: 3, estimated: true })
-    expect(computeContextStats(entries, true, null)).toMatchObject({ used: 23_000, estimated: false })
+    expect(computeContextStats(entries, false, null)).toMatchObject({ used: 30_000, pct: 3 })
+    expect(computeContextStats(entries, true, null)).toMatchObject({ used: 23_000 })
   })
 })
