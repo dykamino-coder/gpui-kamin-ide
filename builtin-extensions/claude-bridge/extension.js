@@ -7135,14 +7135,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs60 = this.flowScalar(this.type);
+              const fs59 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs60, sep: [] });
+                map.items.push({ start, key: fs59, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs60);
+                this.stack.push(fs59);
               } else {
-                Object.assign(it, { key: fs60, sep: [] });
+                Object.assign(it, { key: fs59, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -7270,13 +7270,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs60 = this.flowScalar(this.type);
+              const fs59 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs60, sep: [] });
+                fc.items.push({ start: [], key: fs59, sep: [] });
               else if (it.sep)
-                this.stack.push(fs60);
+                this.stack.push(fs59);
               else
-                Object.assign(it, { key: fs60, sep: [] });
+                Object.assign(it, { key: fs59, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -8635,38 +8635,85 @@ async function startMonitorsForTab(tabId, projectCwd, notifyClaude) {
   }
   return started2;
 }
-function stopMonitorsForTab(tabId) {
+function exited(child) {
+  return child.exitCode !== null || child.signalCode !== null;
+}
+function waitForExit(child, ms) {
+  if (exited(child)) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      child.off("exit", done);
+      resolve(exited(child));
+    }, ms);
+    function done() {
+      clearTimeout(timer);
+      resolve(true);
+    }
+    child.once("exit", done);
+  });
+}
+async function terminate(child) {
+  const pid = child.pid;
+  if (!pid || exited(child)) return exited(child) || !pid;
+  if (process.platform === "win32") {
+    const killed = await new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), TREE_KILL_MS);
+      const killer = (0, import_child_process.spawn)("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+      killer.once("error", () => {
+        clearTimeout(timer);
+        resolve(false);
+      });
+      killer.once("exit", (code) => {
+        clearTimeout(timer);
+        resolve(code === 0);
+      });
+    });
+    return killed && waitForExit(child, STOP_FORCE_MS);
+  }
+  const signal = (name) => {
+    try {
+      process.kill(-pid, name);
+    } catch {
+      try {
+        child.kill(name);
+      } catch {
+      }
+    }
+  };
+  signal("SIGTERM");
+  if (await waitForExit(child, STOP_GRACE_MS)) return true;
+  signal("SIGKILL");
+  return waitForExit(child, STOP_FORCE_MS);
+}
+async function stopMonitorsForTab(tabId) {
   const owned = tabOwners.get(tabId);
   tabLoadTokens.delete(tabId);
   tabContexts.delete(tabId);
   if (!owned) return;
-  for (const id of owned) {
+  tabOwners.delete(tabId);
+  await Promise.all([...owned].map(async (id) => {
     const inst = monitors.get(id);
-    if (!inst) continue;
+    if (!inst) return;
     if (inst.notifyTimer) clearTimeout(inst.notifyTimer);
+    inst.notifyClaude = void 0;
     inst.pendingNotifications = [];
     inst.pendingNotificationChars = 0;
     inst.droppedNotifications = 0;
-    if (inst.process && !inst.process.killed) {
-      try {
-        if (process.platform === "win32" && inst.process.pid) {
-          (0, import_child_process.spawn)("taskkill", ["/pid", String(inst.process.pid), "/T", "/F"], { windowsHide: true });
-        } else if (inst.process.pid) {
-          try {
-            process.kill(-inst.process.pid, "SIGTERM");
-          } catch {
-            inst.process.kill("SIGTERM");
-          }
-        } else {
-          inst.process.kill("SIGTERM");
-        }
-      } catch {
-      }
+    const gone = inst.process ? await terminate(inst.process) : true;
+    if (!gone) {
+      inst.status = "error";
+      broadcast("monitor:status", { id, status: inst.status });
+      broadcast("monitor:error", {
+        tabId,
+        pluginId: inst.pluginId,
+        monitorName: inst.monitorName,
+        error: `Monitor process ${inst.process?.pid ?? ""} did not stop`
+      });
+      return;
     }
     monitors.delete(id);
     broadcast("monitor:stopped", { id });
-  }
-  tabOwners.delete(tabId);
+  }));
 }
 async function buildMonitorTriggerHooks(pluginRoot, manifest, pluginId) {
   const handlers = [];
@@ -8772,7 +8819,7 @@ function getMonitorLog(id) {
   const inst = monitors.get(id);
   return inst ? inst.ring.toArray() : [];
 }
-var import_fs2, import_os2, import_path2, import_child_process, RING_CAP, MAX_PENDING_LINE_CHARS, MAX_NOTIFICATION_LINES, MAX_NOTIFICATION_CHARS, NOTIFICATION_DEBOUNCE_MS, NOTIFICATION_MIN_INTERVAL_MS, monitors, tabOwners, tabContexts, tabLoadTokens, mainWindow, TRIGGER_COMMAND;
+var import_fs2, import_os2, import_path2, import_child_process, RING_CAP, MAX_PENDING_LINE_CHARS, MAX_NOTIFICATION_LINES, MAX_NOTIFICATION_CHARS, NOTIFICATION_DEBOUNCE_MS, NOTIFICATION_MIN_INTERVAL_MS, monitors, tabOwners, tabContexts, tabLoadTokens, mainWindow, STOP_GRACE_MS, STOP_FORCE_MS, TREE_KILL_MS, TRIGGER_COMMAND;
 var init_plugin_monitors = __esm({
   "src/main/plugin-monitors.ts"() {
     "use strict";
@@ -8795,6 +8842,9 @@ var init_plugin_monitors = __esm({
     tabContexts = /* @__PURE__ */ new Map();
     tabLoadTokens = /* @__PURE__ */ new Map();
     mainWindow = null;
+    STOP_GRACE_MS = 3e3;
+    STOP_FORCE_MS = 2e3;
+    TREE_KILL_MS = 15e3;
     TRIGGER_COMMAND = "__bridge_monitor_start__:";
   }
 });
@@ -13522,7 +13572,7 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
       } catch {
       }
     };
-    const terminate = () => {
+    const terminate2 = () => {
       if (forceTimer) return;
       forceTimer = setTimeout(() => {
         if (!treeKilling) signalTree("SIGKILL");
@@ -13568,11 +13618,11 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
     };
     const abort = () => {
       cancelled = true;
-      terminate();
+      terminate2();
     };
     const timer = setTimeout(() => {
       timedOut = true;
-      terminate();
+      terminate2();
     }, timeout);
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) abort();
@@ -19820,8 +19870,8 @@ var require_utils3 = __commonJS({
     exports2.array = array;
     var errno = require_errno();
     exports2.errno = errno;
-    var fs60 = require_fs();
-    exports2.fs = fs60;
+    var fs59 = require_fs();
+    exports2.fs = fs59;
     var path64 = require_path();
     exports2.path = path64;
     var pattern = require_pattern();
@@ -20005,12 +20055,12 @@ var require_fs2 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.createFileSystemAdapter = exports2.FILE_SYSTEM_ADAPTER = void 0;
-    var fs60 = require("fs");
+    var fs59 = require("fs");
     exports2.FILE_SYSTEM_ADAPTER = {
-      lstat: fs60.lstat,
-      stat: fs60.stat,
-      lstatSync: fs60.lstatSync,
-      statSync: fs60.statSync
+      lstat: fs59.lstat,
+      stat: fs59.stat,
+      lstatSync: fs59.lstatSync,
+      statSync: fs59.statSync
     };
     function createFileSystemAdapter(fsMethods) {
       if (fsMethods === void 0) {
@@ -20027,12 +20077,12 @@ var require_settings = __commonJS({
   "node_modules/@nodelib/fs.stat/out/settings.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var fs60 = require_fs2();
+    var fs59 = require_fs2();
     var Settings = class {
       constructor(_options = {}) {
         this._options = _options;
         this.followSymbolicLink = this._getValue(this._options.followSymbolicLink, true);
-        this.fs = fs60.createFileSystemAdapter(this._options.fs);
+        this.fs = fs59.createFileSystemAdapter(this._options.fs);
         this.markSymbolicLink = this._getValue(this._options.markSymbolicLink, false);
         this.throwErrorOnBrokenSymbolicLink = this._getValue(this._options.throwErrorOnBrokenSymbolicLink, true);
       }
@@ -20187,8 +20237,8 @@ var require_utils4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.fs = void 0;
-    var fs60 = require_fs3();
-    exports2.fs = fs60;
+    var fs59 = require_fs3();
+    exports2.fs = fs59;
   }
 });
 
@@ -20383,14 +20433,14 @@ var require_fs4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.createFileSystemAdapter = exports2.FILE_SYSTEM_ADAPTER = void 0;
-    var fs60 = require("fs");
+    var fs59 = require("fs");
     exports2.FILE_SYSTEM_ADAPTER = {
-      lstat: fs60.lstat,
-      stat: fs60.stat,
-      lstatSync: fs60.lstatSync,
-      statSync: fs60.statSync,
-      readdir: fs60.readdir,
-      readdirSync: fs60.readdirSync
+      lstat: fs59.lstat,
+      stat: fs59.stat,
+      lstatSync: fs59.lstatSync,
+      statSync: fs59.statSync,
+      readdir: fs59.readdir,
+      readdirSync: fs59.readdirSync
     };
     function createFileSystemAdapter(fsMethods) {
       if (fsMethods === void 0) {
@@ -20409,12 +20459,12 @@ var require_settings2 = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     var path64 = require("path");
     var fsStat = require_out();
-    var fs60 = require_fs4();
+    var fs59 = require_fs4();
     var Settings = class {
       constructor(_options = {}) {
         this._options = _options;
         this.followSymbolicLinks = this._getValue(this._options.followSymbolicLinks, false);
-        this.fs = fs60.createFileSystemAdapter(this._options.fs);
+        this.fs = fs59.createFileSystemAdapter(this._options.fs);
         this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path64.sep);
         this.stats = this._getValue(this._options.stats, false);
         this.throwErrorOnBrokenSymbolicLink = this._getValue(this._options.throwErrorOnBrokenSymbolicLink, true);
@@ -21795,16 +21845,16 @@ var require_settings4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.DEFAULT_FILE_SYSTEM_ADAPTER = void 0;
-    var fs60 = require("fs");
+    var fs59 = require("fs");
     var os41 = require("os");
     var CPU_COUNT = Math.max(os41.cpus().length, 1);
     exports2.DEFAULT_FILE_SYSTEM_ADAPTER = {
-      lstat: fs60.lstat,
-      lstatSync: fs60.lstatSync,
-      stat: fs60.stat,
-      statSync: fs60.statSync,
-      readdir: fs60.readdir,
-      readdirSync: fs60.readdirSync
+      lstat: fs59.lstat,
+      lstatSync: fs59.lstatSync,
+      stat: fs59.stat,
+      statSync: fs59.statSync,
+      readdir: fs59.readdir,
+      readdirSync: fs59.readdirSync
     };
     var Settings = class {
       constructor(_options = {}) {
@@ -41507,10 +41557,11 @@ var init_plan_approval = __esm({
 });
 
 // src/main/mcp/tools/ui-tools.ts
-function setupUiTools(win, _getActiveTabId, ptySender, planApprover) {
+function setupUiTools(win, _getActiveTabId, ptySender, planApprover, planEnterer) {
   mainWindow2 = win;
   activeTabId = null;
   approvePlan = planApprover;
+  enterPlan = planEnterer;
   if (ptySender) sendToPty = ptySender;
   ipcMain.on("ask-user-response", (_event, requestId, answer, tabId) => {
     const pending2 = pendingQuestions.get(requestId);
@@ -41593,13 +41644,11 @@ ${questionsList[0].question}` : firstQuestion,
   });
   return { content: [{ type: "text", text: DEFERRED_RESULT_TEXT }] };
 }
-async function enterPlanMode(_input) {
-  return {
-    content: [{
-      type: "text",
-      text: "Entered plan mode. Changes will be planned but not executed until approved."
-    }]
-  };
+async function enterPlanMode(_input, context) {
+  const tabId = context?.tabId ?? activeTabId;
+  if (!tabId) return errorResult2("Plan mode is not available: this call is not tied to a chat.");
+  if (!enterPlan?.(tabId)) return errorResult2("Plan mode could not be entered for this chat.");
+  return textResult2("Entered plan mode. Changes will be planned but not executed until approved.");
 }
 async function exitPlanMode(input, context) {
   const plan = input.plan || "";
@@ -41626,11 +41675,12 @@ ${plan.slice(0, 500)}
   });
   return { content: [{ type: "text", text: DEFERRED_RESULT_TEXT }] };
 }
-var import_crypto3, pendingQuestions, mainWindow2, activeTabId, sendToPty, approvePlan, DEFERRED_RESULT_TEXT;
+var import_crypto3, pendingQuestions, mainWindow2, activeTabId, sendToPty, approvePlan, enterPlan, DEFERRED_RESULT_TEXT;
 var init_ui_tools = __esm({
   "src/main/mcp/tools/ui-tools.ts"() {
     "use strict";
     init_host_compat();
+    init_tool_result();
     import_crypto3 = require("crypto");
     init_plan_approval();
     init_question_undelivered();
@@ -44987,8 +45037,8 @@ __export(oauth_flow_exports, {
   registerOAuthClient: () => registerOAuthClient
 });
 function generatePkce() {
-  const verifier = base64UrlEncode((0, import_crypto9.randomBytes)(32));
-  const challenge = base64UrlEncode((0, import_crypto9.createHash)("sha256").update(verifier).digest());
+  const verifier = base64UrlEncode((0, import_crypto10.randomBytes)(32));
+  const challenge = base64UrlEncode((0, import_crypto10.createHash)("sha256").update(verifier).digest());
   return { codeVerifier: verifier, codeChallenge: challenge, method: "S256" };
 }
 function base64UrlEncode(buf) {
@@ -45008,7 +45058,7 @@ async function authorize(params, fetchImpl = fetch) {
   const { metadata, clientId, clientSecret, scope, openAuthorizationUrl, signal } = params;
   const pkce = generatePkce();
   const stateSuffix = params.serverId ? "." + base64UrlEncode(Buffer.from(params.serverId, "utf-8")) : "";
-  const state = base64UrlEncode((0, import_crypto9.randomBytes)(16)) + stateSuffix;
+  const state = base64UrlEncode((0, import_crypto10.randomBytes)(16)) + stateSuffix;
   const { server, port, codePromise } = await startCallbackServer(params.callbackPort ?? 0, state, signal);
   try {
     const redirectUri = `http://localhost:${port}/callback`;
@@ -45228,12 +45278,12 @@ function renderCallbackHtml(message) {
 h1{margin:0 0 8px;font-size:18px}p{margin:0;color:#a6adc8;font-size:14px}</style>
 </head><body><div class="card"><h1>Open Claude Bridge</h1><p>${safe}</p></div></body></html>`;
 }
-var import_http, import_crypto9;
+var import_http, import_crypto10;
 var init_oauth_flow = __esm({
   "src/main/mcp/oauth-flow.ts"() {
     "use strict";
     import_http = require("http");
-    import_crypto9 = require("crypto");
+    import_crypto10 = require("crypto");
   }
 });
 
@@ -45346,7 +45396,7 @@ var PermissionConsoleFocus = class {
 
 // src/index.ts
 var kaminide2 = __toESM(require("kaminide"), 1);
-var import_fs37 = __toESM(require("fs"), 1);
+var import_fs36 = __toESM(require("fs"), 1);
 var import_path37 = __toESM(require("path"), 1);
 
 // src/main/mcp/startup.ts
@@ -52582,41 +52632,97 @@ function registerConfigIPC(ctx) {
 init_host_compat();
 
 // src/main/tabs-state-store.ts
+var import_crypto8 = __toESM(require("crypto"), 1);
+init_bridge_state();
+
+// src/main/durable-file.ts
 var import_fs12 = __toESM(require("fs"), 1);
 var import_path13 = __toESM(require("path"), 1);
-var import_crypto7 = __toESM(require("crypto"), 1);
-init_bridge_state();
+var import_crypto7 = require("crypto");
+function writeFileDurably(file, data) {
+  import_fs12.default.mkdirSync(import_path13.default.dirname(file), { recursive: true });
+  const temporary = `${file}.${(0, import_crypto7.randomUUID)()}.tmp`;
+  try {
+    const descriptor = import_fs12.default.openSync(temporary, "wx", 384);
+    try {
+      import_fs12.default.writeFileSync(descriptor, data, "utf-8");
+      import_fs12.default.fsyncSync(descriptor);
+    } finally {
+      import_fs12.default.closeSync(descriptor);
+    }
+    import_fs12.default.renameSync(temporary, file);
+    if (process.platform !== "win32") {
+      const directory = import_fs12.default.openSync(import_path13.default.dirname(file), "r");
+      try {
+        import_fs12.default.fsyncSync(directory);
+      } finally {
+        import_fs12.default.closeSync(directory);
+      }
+    }
+  } finally {
+    try {
+      import_fs12.default.rmSync(temporary, { force: true });
+    } catch {
+    }
+  }
+}
+var UnreadableStateError = class extends Error {
+  constructor(file, cause) {
+    super(`${import_path13.default.basename(file)} could not be read: ${cause instanceof Error ? cause.message : String(cause)}`);
+    this.file = file;
+    this.name = "UnreadableStateError";
+  }
+  file;
+};
+function readJsonFile(file) {
+  let raw;
+  try {
+    raw = import_fs12.default.readFileSync(file, "utf-8");
+  } catch (error) {
+    if (error.code === "ENOENT") return void 0;
+    throw new UnreadableStateError(file, error);
+  }
+  try {
+    return JSON.parse(raw);
+  } catch (error) {
+    throw new UnreadableStateError(file, error);
+  }
+}
+function keepUnreadable(file) {
+  const target = `${file}.unreadable-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}`;
+  try {
+    import_fs12.default.renameSync(file, target);
+    return target;
+  } catch {
+    return void 0;
+  }
+}
+
+// src/main/tabs-state-store.ts
 function hashToken(token) {
-  return import_crypto7.default.createHash("sha256").update(token).digest("hex").slice(0, 8);
+  return import_crypto8.default.createHash("sha256").update(token).digest("hex").slice(0, 8);
 }
 function saveTabsState(tabs, token) {
   if (!token) return;
-  try {
-    const file = bridgeStatePath("tabs-state.json");
-    import_fs12.default.mkdirSync(import_path13.default.dirname(file), { recursive: true });
-    const payload = {
-      version: 1,
-      tokenHash: hashToken(token),
-      tabs
-    };
-    import_fs12.default.writeFileSync(file, JSON.stringify(payload, null, 2), "utf-8");
-  } catch {
-  }
+  const payload = { version: 1, tokenHash: hashToken(token), tabs };
+  writeFileDurably(bridgeStatePath("tabs-state.json"), JSON.stringify(payload, null, 2));
 }
 function loadTabsState(token) {
   if (!token) return null;
+  const file = bridgeStatePath("tabs-state.json");
+  let parsed;
   try {
-    const file = bridgeStatePath("tabs-state.json");
-    if (!import_fs12.default.existsSync(file)) return null;
-    const raw = import_fs12.default.readFileSync(file, "utf-8");
-    const parsed = JSON.parse(raw);
-    if (!parsed || parsed.version !== 1) return null;
-    if (parsed.tokenHash !== hashToken(token)) return null;
-    if (!Array.isArray(parsed.tabs)) return null;
-    return parsed.tabs;
-  } catch {
-    return null;
+    parsed = readJsonFile(file);
+    if (parsed !== void 0 && (!parsed || typeof parsed !== "object" || parsed.version === 1 && parsed.tokenHash === hashToken(token) && !Array.isArray(parsed.tabs))) {
+      throw new UnreadableStateError(file, new Error("unexpected content"));
+    }
+  } catch (error) {
+    const kept = keepUnreadable(file);
+    console.warn(`[bridge] Saved tabs could not be read${kept ? `; kept as ${kept}` : ""}:`, error instanceof Error ? error.message : error);
+    throw error;
   }
+  if (!parsed || parsed.version !== 1 || parsed.tokenHash !== hashToken(token)) return null;
+  return parsed.tabs;
 }
 
 // src/main/ipc/tabs.ts
@@ -52624,7 +52730,11 @@ function registerTabsIPC(ctx) {
   ipcMain.handle("tabs:save-state", (_event, tabs) => {
     const token = ctx.configStore.get().token;
     if (!token) return { ok: false };
-    saveTabsState(Array.isArray(tabs) ? tabs : [], token);
+    try {
+      saveTabsState(Array.isArray(tabs) ? tabs : [], token);
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
     return { ok: true };
   });
   ipcMain.handle("tabs:restore-state", () => {
@@ -52995,8 +53105,9 @@ function registerSkillsAgentsIPC(ctx) {
       else {
         try {
           content = await import_fs14.default.promises.readFile(filePath, "utf-8");
-        } catch {
-          return null;
+        } catch (error) {
+          if (error.code === "ENOENT") return null;
+          throw error;
         }
       }
       const fm = extractFrontmatter(content) ?? "";
@@ -53049,8 +53160,9 @@ function registerSkillsAgentsIPC(ctx) {
       let files;
       try {
         files = await import_fs14.default.promises.readdir(dir, { withFileTypes: true });
-      } catch {
-        return [];
+      } catch (error) {
+        if (error.code === "ENOENT") return [];
+        throw error;
       }
       const mdFiles = files.filter((f) => f.isFile() && f.name.endsWith(".md"));
       const parsed = await Promise.all(mdFiles.map((f) => parseAgent(import_path15.default.join(dir, f.name), source)));
@@ -53074,14 +53186,15 @@ function registerSkillsAgentsIPC(ctx) {
       let raw;
       try {
         raw = await import_fs14.default.promises.readFile(pluginsFile, "utf-8");
-      } catch {
-        return [];
+      } catch (error) {
+        if (error.code === "ENOENT") return [];
+        throw error;
       }
       let data;
       try {
         data = JSON.parse(raw);
-      } catch {
-        return [];
+      } catch (error) {
+        throw new Error(`installed_plugins.json could not be read: ${error instanceof Error ? error.message : String(error)}`);
       }
       if (data.version !== 2 || !data.plugins) return [];
       const perPlugin = await Promise.all(
@@ -53105,8 +53218,9 @@ function registerSkillsAgentsIPC(ctx) {
               let stat2;
               try {
                 stat2 = await import_fs14.default.promises.stat(resolved);
-              } catch {
-                continue;
+              } catch (error) {
+                if (error.code === "ENOENT") continue;
+                throw error;
               }
               if (stat2.isDirectory()) {
                 for (const parsed of await scanAgentsDir(resolved, `plugin:${pluginName}`)) {
@@ -53278,7 +53392,7 @@ init_bridge_state();
 init_plugin_snapshot();
 init_plugin_helpers();
 var import_semver = __toESM(require_semver2(), 1);
-var import_crypto8 = __toESM(require("crypto"), 1);
+var import_crypto9 = __toESM(require("crypto"), 1);
 
 // src/main/ipc/plugins/shared.ts
 var import_path16 = __toESM(require("path"), 1);
@@ -53703,7 +53817,7 @@ async function assertCanEnablePlugins(pluginIds) {
   assertUniqueEnabledPluginNames([...activeIds, ...pluginIds]);
 }
 function hookReviewMarker(hashes) {
-  const digest = import_crypto8.default.createHash("sha256").update([...hashes].sort().join(","), "utf-8").digest("hex").slice(0, 16);
+  const digest = import_crypto9.default.createHash("sha256").update([...hashes].sort().join(","), "utf-8").digest("hex").slice(0, 16);
   return `reviewed:${digest}`;
 }
 async function collectHookApprovalEntries(pluginId, pluginRoot) {
@@ -55549,7 +55663,7 @@ var import_os18 = __toESM(require("os"), 1);
 var import_fs23 = __toESM(require("fs"), 1);
 var import_path24 = __toESM(require("path"), 1);
 var import_os17 = __toESM(require("os"), 1);
-var import_crypto10 = require("crypto");
+var import_crypto11 = require("crypto");
 async function pullSubClone(baseDir, pluginName) {
   const pluginDir = import_path24.default.join(baseDir, "plugins", pluginName);
   if (!import_fs23.default.existsSync(pluginDir)) {
@@ -55624,7 +55738,7 @@ function syncPluginCacheFromSubClone(pluginName, marketplace, baseDir, sourceRev
   if (sourceRevision && existingEntry?.sourceRevision === sourceRevision && existingEntry?.version === version && typeof installedPath === "string" && import_path24.default.dirname(installedPath) === pluginCacheParent && import_fs23.default.existsSync(installedPath)) {
     return { ok: true, version, changed: false };
   }
-  const generation = (0, import_crypto10.randomUUID)();
+  const generation = (0, import_crypto11.randomUUID)();
   const cacheDir = import_path24.default.join(pluginCacheParent, `cache-${generation}`);
   const metadataTemp = `${installedFile}.${generation}.tmp`;
   let staging = "";
@@ -55870,7 +55984,6 @@ function registerPluginsIPC(ctx = {}) {
 init_host_compat();
 
 // src/main/marketplace/known-store.ts
-var import_fs25 = __toESM(require("fs"), 1);
 var import_os19 = __toESM(require("os"), 1);
 var import_path26 = __toESM(require("path"), 1);
 function knownMarketplacesPath() {
@@ -55878,17 +55991,18 @@ function knownMarketplacesPath() {
 }
 function readKnownMarketplaces() {
   const file = knownMarketplacesPath();
-  if (!import_fs25.default.existsSync(file)) return {};
-  try {
-    return JSON.parse(import_fs25.default.readFileSync(file, "utf-8"));
-  } catch {
-    return {};
-  }
+  const data = readJsonFile(file);
+  if (data === void 0) return {};
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw new UnreadableStateError(file, new Error("not an object"));
+  return data;
 }
 function writeKnownMarketplaces(data) {
-  const file = knownMarketplacesPath();
-  import_fs25.default.mkdirSync(import_path26.default.dirname(file), { recursive: true });
-  import_fs25.default.writeFileSync(file, JSON.stringify(data, null, 2), "utf-8");
+  writeFileDurably(knownMarketplacesPath(), JSON.stringify(data, null, 2));
+}
+function updateKnownMarketplaces(change) {
+  const known = readKnownMarketplaces();
+  if (change(known) !== false) writeKnownMarketplaces(known);
+  return known;
 }
 
 // src/main/marketplace/list.ts
@@ -55906,7 +56020,7 @@ function listMarketplaces() {
 }
 
 // src/main/marketplace/clone.ts
-var import_fs27 = __toESM(require("fs"), 1);
+var import_fs26 = __toESM(require("fs"), 1);
 var import_os20 = __toESM(require("os"), 1);
 var import_path28 = __toESM(require("path"), 1);
 
@@ -55925,10 +56039,10 @@ function assertAbsolutePath(p, field) {
 }
 
 // src/main/fs-helpers.ts
-var import_fs26 = __toESM(require("fs"), 1);
+var import_fs25 = __toESM(require("fs"), 1);
 function silentRm(target) {
   try {
-    import_fs26.default.rmSync(target, { recursive: true, force: true });
+    import_fs25.default.rmSync(target, { recursive: true, force: true });
   } catch {
   }
 }
@@ -55946,7 +56060,7 @@ async function cloneMarketplace({ name, rawInput, auth }) {
   if (SHORTFORM.test(input)) {
     sourceBlock = { source: "github", repo: input };
     cloneUrl = `https://github.com/${input}.git`;
-  } else if (import_path28.default.isAbsolute(input) && import_fs27.default.existsSync(input) && import_fs27.default.statSync(input).isDirectory()) {
+  } else if (import_path28.default.isAbsolute(input) && import_fs26.default.existsSync(input) && import_fs26.default.statSync(input).isDirectory()) {
     sourceBlock = { source: "directory", path: input };
     localPath = input;
   } else {
@@ -55966,9 +56080,9 @@ async function cloneMarketplace({ name, rawInput, auth }) {
     sourceBlock = { source: "git", url: authedUrl };
   }
   if (cloneUrl) {
-    if (import_fs27.default.existsSync(installLocation)) {
+    if (import_fs26.default.existsSync(installLocation)) {
       const gitDir = import_path28.default.join(installLocation, ".git");
-      if (!import_fs27.default.existsSync(gitDir)) {
+      if (!import_fs26.default.existsSync(gitDir)) {
         silentRm(installLocation);
       } else {
         throw new Error(`Marketplace "${name}" already cloned at ${installLocation}`);
@@ -56016,25 +56130,31 @@ ${stdout}`
 }
 
 // src/main/marketplace/refresh.ts
-var import_fs28 = __toESM(require("fs"), 1);
+var import_fs27 = __toESM(require("fs"), 1);
 async function refreshMarketplaceOnce(name) {
-  if (!import_fs28.default.existsSync(knownMarketplacesPath())) return { ok: false, error: "known_marketplaces.json not found" };
+  if (!import_fs27.default.existsSync(knownMarketplacesPath())) return { ok: false, error: "known_marketplaces.json not found" };
   assertValidName(name, "marketplace name");
   const known = readKnownMarketplaces();
   const entry = known[name];
   if (!entry?.installLocation) return { ok: false, error: `Marketplace "${name}" not found` };
+  const stamp = () => {
+    const lastUpdated = (/* @__PURE__ */ new Date()).toISOString();
+    updateKnownMarketplaces((current2) => {
+      const live = current2[name];
+      if (!live || live.installLocation !== entry.installLocation) return false;
+      live.lastUpdated = lastUpdated;
+    });
+    return lastUpdated;
+  };
   if (entry.source?.source === "directory") {
-    entry.lastUpdated = (/* @__PURE__ */ new Date()).toISOString();
-    writeKnownMarketplaces(known);
-    return { ok: true, lastUpdated: entry.lastUpdated, changed: false };
+    return { ok: true, lastUpdated: stamp(), changed: false };
   }
   const loc = entry.installLocation;
   assertAbsolutePath(loc, "installLocation");
   try {
     const { stdout: out } = await runGit(["pull", "--ff-only"], { cwd: loc, timeoutMs: 6e4 });
     let changed = !/Already up to date\.?/i.test(out);
-    entry.lastUpdated = (/* @__PURE__ */ new Date()).toISOString();
-    writeKnownMarketplaces(known);
+    entry.lastUpdated = stamp();
     const sourceErrors = [];
     try {
       const subResults = await pullAllSubClones(loc);
@@ -56077,7 +56197,7 @@ ${stderr}`
   }
 }
 async function refreshAllMarketplaces(window8) {
-  if (!import_fs28.default.existsSync(knownMarketplacesPath())) return { ok: true, results: [] };
+  if (!import_fs27.default.existsSync(knownMarketplacesPath())) return { ok: true, results: [] };
   const known = readKnownMarketplaces();
   const names = Object.keys(known).filter((n) => known[n]?.autoUpdate !== false);
   const results = [];
@@ -56109,11 +56229,11 @@ async function refreshAllMarketplaces(window8) {
 }
 
 // src/main/marketplace/auth.ts
-var import_fs29 = __toESM(require("fs"), 1);
+var import_fs28 = __toESM(require("fs"), 1);
 var import_path29 = __toESM(require("path"), 1);
 async function setMarketplaceAuth(name, auth) {
   assertValidName(name, "marketplace name");
-  if (!import_fs29.default.existsSync(knownMarketplacesPath())) return { ok: false, error: "known_marketplaces.json not found" };
+  if (!import_fs28.default.existsSync(knownMarketplacesPath())) return { ok: false, error: "known_marketplaces.json not found" };
   let known;
   try {
     known = readKnownMarketplaces();
@@ -56150,7 +56270,7 @@ async function setMarketplaceAuth(name, auth) {
     lastUpdated: (/* @__PURE__ */ new Date()).toISOString()
   };
   writeKnownMarketplaces(known);
-  if (entry.installLocation && import_fs29.default.existsSync(import_path29.default.join(entry.installLocation, ".git"))) {
+  if (entry.installLocation && import_fs28.default.existsSync(import_path29.default.join(entry.installLocation, ".git"))) {
     try {
       await runGit(["remote", "set-url", "origin", newUrl], { cwd: entry.installLocation, timeoutMs: 15e3 });
     } catch (err) {
@@ -56162,7 +56282,7 @@ async function setMarketplaceAuth(name, auth) {
 }
 
 // src/main/marketplace/remove.ts
-var import_fs30 = __toESM(require("fs"), 1);
+var import_fs29 = __toESM(require("fs"), 1);
 var import_os21 = __toESM(require("os"), 1);
 var import_path30 = __toESM(require("path"), 1);
 function removeMarketplace(name) {
@@ -56170,27 +56290,27 @@ function removeMarketplace(name) {
   const entry = known[name];
   if (entry) {
     const ownsFiles = entry.source?.source !== "directory";
-    if (ownsFiles && entry.installLocation && import_fs30.default.existsSync(entry.installLocation)) {
-      import_fs30.default.rmSync(entry.installLocation, { recursive: true, force: true });
+    if (ownsFiles && entry.installLocation && import_fs29.default.existsSync(entry.installLocation)) {
+      import_fs29.default.rmSync(entry.installLocation, { recursive: true, force: true });
     }
     delete known[name];
     writeKnownMarketplaces(known);
   }
   const installedFile = import_path30.default.join(import_os21.default.homedir(), ".claude", "plugins", "installed_plugins.json");
-  if (import_fs30.default.existsSync(installedFile)) {
+  if (import_fs29.default.existsSync(installedFile)) {
     try {
-      const data = JSON.parse(import_fs30.default.readFileSync(installedFile, "utf-8"));
+      const data = JSON.parse(import_fs29.default.readFileSync(installedFile, "utf-8"));
       if (data.plugins) {
         for (const key2 of Object.keys(data.plugins)) {
           if (key2.endsWith(`@${name}`)) {
             const pluginEntry = data.plugins[key2][0];
-            if (pluginEntry?.installPath && import_fs30.default.existsSync(pluginEntry.installPath)) {
-              import_fs30.default.rmSync(pluginEntry.installPath, { recursive: true, force: true });
+            if (pluginEntry?.installPath && import_fs29.default.existsSync(pluginEntry.installPath)) {
+              import_fs29.default.rmSync(pluginEntry.installPath, { recursive: true, force: true });
             }
             delete data.plugins[key2];
           }
         }
-        import_fs30.default.writeFileSync(installedFile, JSON.stringify(data, null, 2), "utf-8");
+        import_fs29.default.writeFileSync(installedFile, JSON.stringify(data, null, 2), "utf-8");
       }
     } catch {
     }
@@ -56198,9 +56318,9 @@ function removeMarketplace(name) {
 }
 
 // src/main/marketplace/autoupdate.ts
-var import_fs31 = __toESM(require("fs"), 1);
+var import_fs30 = __toESM(require("fs"), 1);
 function setMarketplaceAutoUpdate(name, autoUpdate) {
-  if (!import_fs31.default.existsSync(knownMarketplacesPath())) return { ok: false, error: "no known_marketplaces.json" };
+  if (!import_fs30.default.existsSync(knownMarketplacesPath())) return { ok: false, error: "no known_marketplaces.json" };
   assertValidName(name, "marketplace name");
   try {
     const known = readKnownMarketplaces();
@@ -56273,20 +56393,20 @@ init_ui_tools();
 init_toast_window();
 
 // src/main/mcp/manager.ts
-var import_crypto14 = require("crypto");
+var import_crypto15 = require("crypto");
 var import_path34 = __toESM(require("path"), 1);
 var import_os25 = __toESM(require("os"), 1);
 
 // src/main/mcp/state-persistence.ts
 var import_path31 = __toESM(require("path"), 1);
-var import_fs32 = __toESM(require("fs"), 1);
+var import_fs31 = __toESM(require("fs"), 1);
 var import_os22 = __toESM(require("os"), 1);
 init_bridge_state();
 var McpLegacyStore = class {
   constructor(file) {
     this.file = file;
     try {
-      this.data = JSON.parse(import_fs32.default.readFileSync(this.file, "utf8"));
+      this.data = JSON.parse(import_fs31.default.readFileSync(this.file, "utf8"));
       if (!Array.isArray(this.data.mcpServers)) this.data.mcpServers = [];
     } catch {
       this.data = { mcpServers: [] };
@@ -56300,10 +56420,10 @@ var McpLegacyStore = class {
   set(key2, value) {
     this.data[key2] = value;
     try {
-      import_fs32.default.mkdirSync(import_path31.default.dirname(this.file), { recursive: true });
+      import_fs31.default.mkdirSync(import_path31.default.dirname(this.file), { recursive: true });
       const tmp = `${this.file}.tmp`;
-      import_fs32.default.writeFileSync(tmp, JSON.stringify(this.data, null, 2), "utf8");
-      import_fs32.default.renameSync(tmp, this.file);
+      import_fs31.default.writeFileSync(tmp, JSON.stringify(this.data, null, 2), "utf8");
+      import_fs31.default.renameSync(tmp, this.file);
     } catch {
     }
   }
@@ -56331,19 +56451,19 @@ async function mutateClaudeJson(mutate) {
   const claudeJsonPath = import_path31.default.join(import_os22.default.homedir(), ".claude.json");
   let parsed = {};
   try {
-    const raw = await import_fs32.default.promises.readFile(claudeJsonPath, "utf-8");
+    const raw = await import_fs31.default.promises.readFile(claudeJsonPath, "utf-8");
     parsed = JSON.parse(raw);
   } catch {
   }
   if (!parsed || typeof parsed !== "object") parsed = {};
   if (!parsed.mcpServers || typeof parsed.mcpServers !== "object") parsed.mcpServers = {};
   mutate(parsed.mcpServers, parsed);
-  await import_fs32.default.promises.writeFile(claudeJsonPath, JSON.stringify(parsed, null, 2), "utf-8");
+  await import_fs31.default.promises.writeFile(claudeJsonPath, JSON.stringify(parsed, null, 2), "utf-8");
 }
 function loadToolSchemaCache() {
   try {
     const toolSchemaCacheFile = bridgeStatePath("mcp-tool-schemas.json");
-    const parsed = JSON.parse(import_fs32.default.readFileSync(toolSchemaCacheFile, "utf8"));
+    const parsed = JSON.parse(import_fs31.default.readFileSync(toolSchemaCacheFile, "utf8"));
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       return parsed;
     }
@@ -56354,24 +56474,24 @@ function loadToolSchemaCache() {
 function saveToolSchemaCache(cache2) {
   try {
     const toolSchemaCacheFile = bridgeStatePath("mcp-tool-schemas.json");
-    import_fs32.default.mkdirSync(import_path31.default.dirname(toolSchemaCacheFile), { recursive: true });
+    import_fs31.default.mkdirSync(import_path31.default.dirname(toolSchemaCacheFile), { recursive: true });
     const tmp = `${toolSchemaCacheFile}.tmp`;
-    import_fs32.default.writeFileSync(tmp, JSON.stringify(cache2, null, 2), "utf8");
-    import_fs32.default.renameSync(tmp, toolSchemaCacheFile);
+    import_fs31.default.writeFileSync(tmp, JSON.stringify(cache2, null, 2), "utf8");
+    import_fs31.default.renameSync(tmp, toolSchemaCacheFile);
   } catch {
   }
 }
 
 // src/main/mcp/oauth-store.ts
-var import_fs33 = __toESM(require("fs"), 1);
+var import_fs32 = __toESM(require("fs"), 1);
 var import_path32 = __toESM(require("path"), 1);
 var import_os23 = __toESM(require("os"), 1);
-var import_crypto11 = __toESM(require("crypto"), 1);
+var import_crypto12 = __toESM(require("crypto"), 1);
 init_host_compat();
 var CREDS_PATH = import_path32.default.join(import_os23.default.homedir(), ".claude", ".credentials.json");
 function readCreds() {
   try {
-    const raw = import_fs33.default.readFileSync(CREDS_PATH, "utf-8");
+    const raw = import_fs32.default.readFileSync(CREDS_PATH, "utf-8");
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === "object") return parsed;
   } catch {
@@ -56379,15 +56499,15 @@ function readCreds() {
   return {};
 }
 function writeCreds(data) {
-  import_fs33.default.mkdirSync(import_path32.default.dirname(CREDS_PATH), { recursive: true });
-  import_fs33.default.writeFileSync(CREDS_PATH, JSON.stringify(data, null, 2), "utf-8");
+  import_fs32.default.mkdirSync(import_path32.default.dirname(CREDS_PATH), { recursive: true });
+  import_fs32.default.writeFileSync(CREDS_PATH, JSON.stringify(data, null, 2), "utf-8");
   try {
-    import_fs33.default.chmodSync(CREDS_PATH, 384);
+    import_fs32.default.chmodSync(CREDS_PATH, 384);
   } catch {
   }
 }
 function hashUrl(url) {
-  return import_crypto11.default.createHash("sha256").update(url).digest("hex").slice(0, 16);
+  return import_crypto12.default.createHash("sha256").update(url).digest("hex").slice(0, 16);
 }
 function normalizeUrl(url) {
   return url.replace(/\/$/, "");
@@ -56452,7 +56572,7 @@ function migrateLegacyStore(resolver) {
   const legacyPath = import_path32.default.join(app.getPath("userData"), "mcp-oauth-tokens.json");
   let raw;
   try {
-    raw = import_fs33.default.readFileSync(legacyPath, "utf-8");
+    raw = import_fs32.default.readFileSync(legacyPath, "utf-8");
   } catch {
     return 0;
   }
@@ -56491,7 +56611,7 @@ function migrateLegacyStore(resolver) {
     moved++;
   }
   try {
-    import_fs33.default.renameSync(legacyPath, legacyPath + ".migrated");
+    import_fs32.default.renameSync(legacyPath, legacyPath + ".migrated");
   } catch {
   }
   return moved;
@@ -56593,9 +56713,9 @@ async function doRefreshTokens(state) {
 }
 
 // src/main/mcp/discovery.ts
-var import_crypto12 = require("crypto");
+var import_crypto13 = require("crypto");
 var import_path33 = __toESM(require("path"), 1);
-var import_fs34 = __toESM(require("fs"), 1);
+var import_fs33 = __toESM(require("fs"), 1);
 var import_os24 = __toESM(require("os"), 1);
 init_plugin_helpers();
 function resolveEnvVars(value) {
@@ -56626,7 +56746,7 @@ function parseMcpJson(parsed, sourcePath, pluginId) {
     if (!pluginDataDir) return null;
     if (!dataDirEnsured) {
       try {
-        import_fs34.default.mkdirSync(pluginDataDir, { recursive: true });
+        import_fs33.default.mkdirSync(pluginDataDir, { recursive: true });
       } catch {
       }
       dataDirEnsured = true;
@@ -56650,7 +56770,7 @@ function parseMcpJson(parsed, sourcePath, pluginId) {
     const serverType = entry.type === "sse" ? "sse" : entry.type === "http" ? "http" : entry.type === "ws" ? "ws" : "stdio";
     if (entry.disabled === true) continue;
     const config = {
-      id: (0, import_crypto12.randomUUID)(),
+      id: (0, import_crypto13.randomUUID)(),
       name,
       type: serverType,
       enabled: true,
@@ -56686,7 +56806,7 @@ async function loadMarketplaceDescriptionsAsync(pluginsDir) {
   const descriptions = /* @__PURE__ */ new Map();
   let marketplaces;
   try {
-    marketplaces = await import_fs34.default.promises.readdir(pluginsDir);
+    marketplaces = await import_fs33.default.promises.readdir(pluginsDir);
   } catch {
     return descriptions;
   }
@@ -56694,7 +56814,7 @@ async function loadMarketplaceDescriptionsAsync(pluginsDir) {
     const manifestPath = import_path33.default.join(pluginsDir, marketplace, ".claude-plugin", "marketplace.json");
     let raw;
     try {
-      raw = await import_fs34.default.promises.readFile(manifestPath, "utf-8");
+      raw = await import_fs33.default.promises.readFile(manifestPath, "utf-8");
     } catch {
       return;
     }
@@ -56721,7 +56841,7 @@ async function discoverPluginConfigs(pluginsDir) {
   const nested = await Promise.all(plugins.map(async ({ name, marketplace, installPath }) => {
     const sources = [];
     const mcpJson = import_path33.default.join(installPath, ".mcp.json");
-    const mcpRaw = await import_fs34.default.promises.readFile(mcpJson, "utf-8").catch(() => null);
+    const mcpRaw = await import_fs33.default.promises.readFile(mcpJson, "utf-8").catch(() => null);
     if (mcpRaw !== null) sources.push({ path: mcpJson, raw: mcpRaw });
     const manifestJson = import_path33.default.join(installPath, ".claude-plugin", "plugin.json");
     const effectiveManifest = await readEffectivePluginManifest(installPath, name, marketplace);
@@ -56744,7 +56864,7 @@ async function discoverPluginConfigs(pluginsDir) {
             console.warn(`[MCP] ${name}: refusing config path outside plugin root (${item})`);
             continue;
           }
-          const raw = await import_fs34.default.promises.readFile(resolved, "utf-8").catch(() => null);
+          const raw = await import_fs33.default.promises.readFile(resolved, "utf-8").catch(() => null);
           if (raw !== null) sources.push({ path: resolved, raw });
         } else if (item && typeof item === "object" && !Array.isArray(item)) {
           sources.push({ path: manifestJson, raw: JSON.stringify({ mcpServers: item }) });
@@ -56785,7 +56905,7 @@ async function discoverProjectConfigs(projectRoots) {
     const mcpJson = import_path33.default.join(root, ".mcp.json");
     let raw;
     try {
-      raw = await import_fs34.default.promises.readFile(mcpJson, "utf-8");
+      raw = await import_fs33.default.promises.readFile(mcpJson, "utf-8");
     } catch {
       return [];
     }
@@ -56811,7 +56931,7 @@ async function discoverFromClaudeJsonAsync(claudeDir) {
   const collected = [];
   const reads = await Promise.all([claudeJsonPath, homeClaudeJson].map(async (jsonPath) => {
     try {
-      return { path: jsonPath, raw: await import_fs34.default.promises.readFile(jsonPath, "utf-8") };
+      return { path: jsonPath, raw: await import_fs33.default.promises.readFile(jsonPath, "utf-8") };
     } catch {
       return null;
     }
@@ -56832,7 +56952,7 @@ async function discoverFromClaudeJsonAsync(claudeDir) {
       if (e.disabled === true) continue;
       const serverType = e.type === "sse" ? "sse" : e.type === "http" ? "http" : e.type === "ws" ? "ws" : "stdio";
       const config = {
-        id: (0, import_crypto12.randomUUID)(),
+        id: (0, import_crypto13.randomUUID)(),
         name,
         type: serverType,
         enabled: true,
@@ -57888,7 +58008,7 @@ async function dispatchRpcRequest(ctx, id, method, params) {
 }
 
 // src/main/mcp/server-message-handlers.ts
-var import_crypto13 = require("crypto");
+var import_crypto14 = require("crypto");
 function handleServerMessage2(ctx, serverId, msg, sendResponse) {
   const state = ctx.servers.get(serverId);
   if (!state) return;
@@ -57917,7 +58037,7 @@ async function handleServerRequest(ctx, serverId, msg) {
   const method = msg.method;
   const state = ctx.servers.get(serverId);
   if (method === "elicitation/create") {
-    const requestId = (0, import_crypto13.randomUUID)();
+    const requestId = (0, import_crypto14.randomUUID)();
     const params = msg.params ?? {};
     const { ipcMain: ipcMain2 } = await Promise.resolve().then(() => (init_host_compat(), host_compat_exports));
     return await new Promise((resolve) => {
@@ -57968,6 +58088,33 @@ async function handleServerRequest(ctx, serverId, msg) {
   }
   throw new Error(`Unsupported server request: ${method}`);
 }
+var catalogGenerations = /* @__PURE__ */ new WeakMap();
+var catalogFailures = /* @__PURE__ */ new WeakMap();
+function startCatalogRefresh(state, kind) {
+  const generations = catalogGenerations.get(state) ?? { tools: 0, resources: 0, prompts: 0 };
+  catalogGenerations.set(state, generations);
+  const generation = ++generations[kind];
+  return () => generations[kind] === generation;
+}
+function describeCatalogFailures(failures) {
+  return failures.size ? `Catalog refresh failed: ${[...failures].map(([kind, error]) => `${kind}: ${error}`).join("; ")}` : void 0;
+}
+function reportCatalog(ctx, state, kind, error) {
+  const failures = catalogFailures.get(state) ?? /* @__PURE__ */ new Map();
+  catalogFailures.set(state, failures);
+  const before = describeCatalogFailures(failures);
+  if (error === void 0) failures.delete(kind);
+  else {
+    const message = error instanceof Error ? error.message : String(error);
+    failures.set(kind, message);
+    console.warn(`[MCP ${state.config.name}] ${kind} list refresh failed: ${message}`);
+  }
+  const after = describeCatalogFailures(failures);
+  if (after !== before && (state.error === void 0 || state.error === before)) {
+    state.error = after;
+    ctx.notifyChanged();
+  }
+}
 function handleServerNotification(ctx, serverId, msg) {
   const method = msg.method;
   const state = ctx.servers.get(serverId);
@@ -57987,26 +58134,34 @@ function handleServerNotification(ctx, serverId, msg) {
     return;
   }
   if (method === "notifications/tools/list_changed") {
+    const current2 = startCatalogRefresh(state, "tools");
     void collectMcpList(
       (listMethod, params) => ctx.rpcRequest(serverId, listMethod, params),
       "tools/list",
       "tools"
     ).then((tools) => {
+      if (!current2()) return;
       state.tools = tools.map((tool) => tool.name);
       state.toolSchemas.clear();
       for (const tool of tools) state.toolSchemas.set(tool.name, tool);
+      reportCatalog(ctx, state, "tools");
       ctx.notifyChanged();
       ctx.onToolsChanged?.();
-    }).catch(() => {
+    }, (error) => {
+      if (current2()) reportCatalog(ctx, state, "tools", error);
     });
     return;
   }
   if (method === "notifications/resources/list_changed") {
     const request = (listMethod, params) => ctx.rpcRequest(serverId, listMethod, params);
+    const current2 = startCatalogRefresh(state, "resources");
     void Promise.allSettled([
       collectMcpList(request, "resources/list", "resources"),
       collectMcpList(request, "resources/templates/list", "resourceTemplates")
     ]).then(([resourcesResult, templatesResult]) => {
+      if (!current2()) return;
+      const failed = [resourcesResult, templatesResult].find((result) => result.status === "rejected");
+      reportCatalog(ctx, state, "resources", failed ? failed.reason ?? "unknown error" : void 0);
       let changed = false;
       if (resourcesResult.status === "fulfilled") {
         state.resources = resourcesResult.value.map((resource) => ({
@@ -58034,19 +58189,23 @@ function handleServerNotification(ctx, serverId, msg) {
     return;
   }
   if (method === "notifications/prompts/list_changed") {
+    const current2 = startCatalogRefresh(state, "prompts");
     void collectMcpList(
       (listMethod, params) => ctx.rpcRequest(serverId, listMethod, params),
       "prompts/list",
       "prompts"
     ).then((prompts) => {
+      if (!current2()) return;
       state.prompts = prompts.map((prompt) => ({
         name: String(prompt.name ?? ""),
         description: prompt.description,
         arguments: Array.isArray(prompt.arguments) ? prompt.arguments : void 0
       })).filter((prompt) => prompt.name);
+      reportCatalog(ctx, state, "prompts");
       ctx.notifyChanged();
       ctx.onToolsChanged?.();
-    }).catch(() => {
+    }, (error) => {
+      if (current2()) reportCatalog(ctx, state, "prompts", error);
     });
     return;
   }
@@ -58557,7 +58716,7 @@ var McpServerManager = class _McpServerManager {
   }
   /** Add a new external MCP server */
   addServer(config) {
-    const id = (0, import_crypto14.randomUUID)();
+    const id = (0, import_crypto15.randomUUID)();
     const claudeJsonPath = import_path34.default.join(import_os25.default.homedir(), ".claude.json");
     const fullConfig = {
       ...config,
@@ -59169,7 +59328,7 @@ init_emit_bridge_event();
 // src/core-ipc.ts
 var vscode4 = __toESM(require("vscode"), 1);
 init_human_window();
-var import_fs35 = __toESM(require("fs"), 1);
+var import_fs34 = __toESM(require("fs"), 1);
 var import_path35 = __toESM(require("path"), 1);
 var import_node_crypto9 = require("node:crypto");
 
@@ -59512,7 +59671,7 @@ function registerCoreIpc(context, configStore, tabs) {
       const p = uri.fsPath;
       const ext = import_path35.default.extname(p).replace(/^\./, "").toLowerCase();
       const isImage = IMG_EXT.includes(ext);
-      const encoded = (await import_fs35.default.promises.readFile(p)).toString("base64");
+      const encoded = (await import_fs34.default.promises.readFile(p)).toString("base64");
       const saved = await saveAttachment(encoded, import_path35.default.basename(p), void 0, (0, import_node_crypto9.randomUUID)());
       const base64 = isImage ? encoded : "";
       const mimeType = isImage ? MIME[`.${ext}`] ?? "application/octet-stream" : "";
@@ -59537,14 +59696,14 @@ function registerCoreIpc(context, configStore, tabs) {
   ipcMain.on("reveal-in-explorer", revealInOs);
   ipcMain.handle("fs:path-exists", (_e, p) => {
     try {
-      return import_fs35.default.existsSync(p);
+      return import_fs34.default.existsSync(p);
     } catch {
       return false;
     }
   });
   ipcMain.handle("fs:read-base64", async (_e, filePath) => {
     try {
-      const buf = await import_fs35.default.promises.readFile(filePath);
+      const buf = await import_fs34.default.promises.readFile(filePath);
       const ext = import_path35.default.extname(filePath).toLowerCase();
       return { ok: true, base64: buf.toString("base64"), mimeType: MIME[ext] ?? "application/octet-stream" };
     } catch (err) {
@@ -59566,7 +59725,7 @@ function registerCoreIpc(context, configStore, tabs) {
         defaultUri: opts.defaultName ? vscode4.Uri.file(opts.defaultName) : void 0
       });
       if (!uri) return { ok: false, error: "Cancelled" };
-      await import_fs35.default.promises.writeFile(uri.fsPath, opts.text ?? "", "utf8");
+      await import_fs34.default.promises.writeFile(uri.fsPath, opts.text ?? "", "utf8");
       return { ok: true, filePath: uri.fsPath };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -59960,7 +60119,7 @@ var BridgeHost = class {
     const prevOnClosing = this.tabManager.onTabClosing;
     this.tabManager.onTabClosing = (tab) => {
       prevOnClosing?.(tab);
-      stopMonitorsForTab(tab.id);
+      void stopMonitorsForTab(tab.id);
       cancelTabQuestions(tab.id);
       void pluginLspManager.stopTab(tab.id);
     };
@@ -59975,7 +60134,7 @@ var BridgeHost = class {
       await pluginLspManager.restart();
       if (this.disposed) return;
       for (const tab of this.tabManager.listTabs()) {
-        stopMonitorsForTab(tab.id);
+        void stopMonitorsForTab(tab.id);
         const live = this.tabManager.getConnection(tab.id);
         if (live?.getExtendedState().status === "authenticated") {
           const fullTab = this.tabManager.getTab(tab.id);
@@ -60020,7 +60179,7 @@ var BridgeHost = class {
         const tab = this.tabManager.getTab(info.id);
         if (tab) {
           pluginLspManager.activateTab(tab.id);
-          stopMonitorsForTab(tab.id);
+          void stopMonitorsForTab(tab.id);
           startTabMonitors(tab);
         }
         break;
@@ -60050,7 +60209,8 @@ var BridgeHost = class {
       this.sink,
       () => this.tabManager.getActiveTabId(),
       (tabId, text) => this.tabManager.sendInput(tabId, text),
-      (tabId) => this.tabManager.getConnection(tabId)?.finishPlanMode()
+      (tabId) => this.tabManager.getConnection(tabId)?.finishPlanMode(),
+      (tabId) => this.tabManager.getConnection(tabId)?.selectPermissionMode("readOnly") ?? false
     );
     if (opts?.onOpenPermissionConsole) ipcMain.on("bridge:open-console", (_event, id) => {
       if (id === this.tabManager.getActiveTabId() && this.tabManager.getConnection(id)?.hasConsole()) {
@@ -60154,7 +60314,7 @@ var BridgeHost = class {
     this.disposed = true;
     this.cancelMarketplaceStartup?.();
     this.mcpStartup.dispose();
-    for (const tab of this.tabManager.listTabs()) stopMonitorsForTab(tab.id);
+    for (const tab of this.tabManager.listTabs()) void stopMonitorsForTab(tab.id);
     this.tabManager.dispose();
     this.mcpManager.dispose();
     void pluginLspManager.restart();
@@ -60425,9 +60585,9 @@ function bridgeMetaFor(conversationId, cwd, engine) {
 }
 
 // src/native-respawn-state.ts
-var import_fs36 = __toESM(require("fs"), 1);
+var import_fs35 = __toESM(require("fs"), 1);
 var import_path36 = __toESM(require("path"), 1);
-var import_crypto15 = require("crypto");
+var import_crypto16 = require("crypto");
 var NativeRespawnState = class {
   constructor(storageDir, tm, config, tabToNative, nativeToTab, nativeActive) {
     this.tm = tm;
@@ -60447,14 +60607,14 @@ var NativeRespawnState = class {
   lastSaved = "";
   scope() {
     const cfg = this.config();
-    return (0, import_crypto15.createHash)("sha256").update(JSON.stringify([cfg.serverUrl, cfg.token])).digest("hex");
+    return (0, import_crypto16.createHash)("sha256").update(JSON.stringify([cfg.serverUrl, cfg.token])).digest("hex");
   }
   /** True when a previous child's journal was consumed (this is a respawn). */
   restore(sessions3, active) {
     if (this.generation <= 1 || !this.config().token) return false;
     let saved;
     try {
-      saved = JSON.parse(import_fs36.default.readFileSync(this.file, "utf8"));
+      saved = JSON.parse(import_fs35.default.readFileSync(this.file, "utf8"));
     } catch {
       return false;
     }
@@ -60526,9 +60686,9 @@ var NativeRespawnState = class {
     const data = JSON.stringify(snapshot2);
     if (data === this.lastSaved) return;
     try {
-      import_fs36.default.mkdirSync(import_path36.default.dirname(this.file), { recursive: true });
-      import_fs36.default.writeFileSync(`${this.file}.tmp`, data, "utf8");
-      import_fs36.default.renameSync(`${this.file}.tmp`, this.file);
+      import_fs35.default.mkdirSync(import_path36.default.dirname(this.file), { recursive: true });
+      import_fs35.default.writeFileSync(`${this.file}.tmp`, data, "utf8");
+      import_fs35.default.renameSync(`${this.file}.tmp`, this.file);
       this.lastSaved = data;
     } catch {
     }
@@ -61120,7 +61280,7 @@ function deactivate() {
 function loadWebviewHtml(context, file) {
   const p = import_path37.default.join(context.extensionPath, file);
   try {
-    return import_fs37.default.readFileSync(p, "utf8");
+    return import_fs36.default.readFileSync(p, "utf8");
   } catch {
     return `<html><body style='font-family:system-ui;padding:16px;color:#e1e4e8'><h2>Claude Bridge</h2><p>${file} missing \u2014 run <code>npm run build</code> in extensions/claude-bridge/webview.</p></body></html>`;
   }
