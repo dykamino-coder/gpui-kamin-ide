@@ -1124,6 +1124,7 @@ async function start(options: StartOptions = {}) {
     sessionId: `fake-${sessions.length}-${Math.random().toString(36).slice(2)}`,
     settingsDir: resume?.settingsDir ?? options.dir ?? path.join(root, 'session'),
     settingsDirSource: resume ? 'reuse' : 'fresh',
+    ownsSettingsDir: !resume,
     config: {
       engine: 'antigravity',
       ...(options.model === null ? {} : { model: options.model ?? 'fake-google-model' }),

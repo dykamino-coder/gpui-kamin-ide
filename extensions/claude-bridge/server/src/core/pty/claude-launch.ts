@@ -412,7 +412,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
         /* swallow */
       })
     }
-    if (!config.reuseSettingsDir) host.cleanupSessionDir(settingsDir)
+    if (launch.ownsSettingsDir) host.cleanupSessionDir(settingsDir)
     throw err
   }
 

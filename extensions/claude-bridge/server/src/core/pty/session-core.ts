@@ -367,6 +367,9 @@ async function createAdmittedSession(
     sessionId,
     settingsDir,
     settingsDirSource,
+    // Every branch above that adopts an existing folder (found, reused, a
+    // segment's) has it on disk by now; a new session's folder does not exist yet.
+    ownsSettingsDir: !fs.existsSync(settingsDir),
     requestedResumeId,
     resumeNotFound,
     manifest,
@@ -888,10 +891,25 @@ async function startOrRestore(
     return await start(settings)
   } catch (error) {
     undo()
-    const restored = await start(previous).catch(() => null)
+    // The old CLI is already gone (one writer per transcript): the chat must
+    // not stay without one. The last working settings are retried, spaced out,
+    // before the failure is reported with no live session.
+    let restored: PtySession | null = null
+    for (let attempt = 0; attempt < RESTORE_ATTEMPTS && !restored; attempt++) {
+      if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, RESTORE_RETRY_MS * attempt))
+      restored = await start(previous).catch((restoreError: unknown) => {
+        warnLog('Restart: restoring the previous settings failed', {
+          attempt: attempt + 1,
+          error: restoreError instanceof Error ? restoreError.message : String(restoreError),
+        })
+        return null
+      })
+    }
     throw new RestartFailedError(error instanceof Error ? error.message : String(error), restored)
   }
 }
+const RESTORE_ATTEMPTS = 3
+const RESTORE_RETRY_MS = 250
 
 /** Restart a session with a new effort level, resuming its conversation. */
 export async function restartWithEffort(
@@ -1566,26 +1584,35 @@ export function countUserSessions(tokenId: string): number {
 }
 
 /**
- * Graceful shutdown: kill all PTY sessions.
+ * Graceful shutdown: stop every CLI, wait for its exit (bounded by the kill
+ * escalation) so its exit path archives the transcript, copy the last native
+ * lines into the conversation log, and only then remove its settings folder.
  */
-export function shutdownAll(): void {
+export async function shutdownAll(): Promise<void> {
   debugLog('Shutting down all PTY sessions', { count: sessions.size })
-  for (const [id, session] of sessions) {
-    lifecycleLog('session_destroy', { sessionId: id, reason: 'shutdown' })
-    session.outputDebounce?.dispose()
-    closeTerminalQueue(session)
-    sessionCliControl(session)?.close()
-    clearSessionInputState(session)
-    closeTerminalCommands(session)
-    try {
-      session.pty.kill()
-    } catch {}
-    try {
-      session.ws.close()
-    } catch {}
-    closeToolNotificationStream(id)
-    cleanupSessionDir(session.settingsDir)
-  }
+  await Promise.all(
+    [...sessions].map(async ([id, session]) => {
+      lifecycleLog('session_destroy', { sessionId: id, reason: 'shutdown' })
+      session.outputDebounce?.dispose()
+      closeTerminalQueue(session)
+      sessionCliControl(session)?.close()
+      clearSessionInputState(session)
+      closeTerminalCommands(session)
+      await killPtyAndWait(session)
+      try {
+        // A CLI whose exit was reported went through its exit path, which
+        // stopped the pump; one that was not still has its last lines to copy.
+        if (sessions.get(id) === session) session.segmentPump?.stop()
+      } catch (error) {
+        warnLog('Shutdown: last conversation copy failed', { sessionId: id, error: String(error) })
+      }
+      try {
+        session.ws.close()
+      } catch {}
+      closeToolNotificationStream(id)
+      cleanupSessionDir(session.settingsDir)
+    }),
+  )
   sessions.clear()
 
   rejectAllPending('Server shutting down')
