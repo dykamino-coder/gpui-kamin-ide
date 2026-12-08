@@ -48677,6 +48677,8 @@ var REPLAY_TAIL_MAX = 4500;
 var CLIENT_STREAM_PROTOCOL = 1;
 var SESSION_LIMIT_CLOSE_CODE = 4002;
 var INVALID_TOKEN_CLOSE_CODE = 4001;
+var SESSION_TAKEN_CLOSE_CODE = 4003;
+var SESSION_TAKEN_NOTICE = "This chat was opened in another window, which now holds it. Choose Retry to continue it here.";
 function stickyRefusal(previous, next, intentional) {
   if (next.status === "authenticated" || intentional || next.closeCode === INVALID_TOKEN_CLOSE_CODE) return void 0;
   if (next.closeCode === SESSION_LIMIT_CLOSE_CODE) return "session-limit";
@@ -49157,13 +49159,7 @@ var ConnectionManager = class _ConnectionManager {
         return;
       }
       if (!this.intentionalDisconnect) {
-        const reasonStr = reason?.toString() || "";
-        this.setState({
-          status: "disconnected",
-          error: reasonStr ? `Connection closed: ${code} ${reasonStr}` : void 0,
-          closeCode: code
-        });
-        this.scheduleReconnect();
+        this.closedByPeer(code, reason?.toString() || "");
       } else {
         this.setState({ status: "disconnected" });
       }
@@ -50726,6 +50722,19 @@ var ConnectionManager = class _ConnectionManager {
       this.ws.close(1011, "Session error");
       return;
     }
+    this.scheduleReconnect();
+  }
+  /** The socket closed without this side asking. A chat taken by another
+   *  window is not reconnected by itself: the reconnect would take the session
+   *  back, the other window would do the same, and the two would evict each
+   *  other without end. It waits for the user's Retry, as any held refusal. */
+  closedByPeer(code, reason) {
+    if (code === SESSION_TAKEN_CLOSE_CODE) this.heldRefusal = SESSION_TAKEN_NOTICE;
+    this.setState({
+      status: "disconnected",
+      error: reason ? `Connection closed: ${code} ${reason}` : void 0,
+      closeCode: code
+    });
     this.scheduleReconnect();
   }
   /** Schedule reconnect with exponential backoff. 1s, 2s, 4s, 8s, 16s, 30s. */
