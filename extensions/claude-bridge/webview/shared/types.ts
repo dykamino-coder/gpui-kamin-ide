@@ -546,6 +546,8 @@ export interface KaminBridgeApi {
     filePanelBottomVisible?: boolean
     filePanelSplit?: number
     hideSystemLines?: boolean
+    /** The last model list of each engine, as far as it names models (signals/agent.ts). */
+    engineModelNames?: unknown
   }>
   setLayout(patch: {
     sidebarWidth?: number
@@ -556,6 +558,7 @@ export interface KaminBridgeApi {
     filePanelBottomVisible?: boolean
     filePanelSplit?: number
     hideSystemLines?: boolean
+    engineModelNames?: Partial<Record<AgentEngine, readonly Pick<CodexModelInfo, 'id' | 'model' | 'displayName' | 'efforts'>[]>>
   }): void
 
   getNotifications(): Promise<{ backgroundToasts: boolean }>
