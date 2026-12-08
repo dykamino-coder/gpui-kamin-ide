@@ -12,7 +12,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
 import { unifiedLogPath } from '../conversation/conversation'
-import { computeProjectSlug } from './jsonl-watcher'
+import { computeProjectSlug } from '../conversation/native-paths'
 import { sanitizeSessionTitle } from './session-title'
 import type { PtySession } from './types'
 

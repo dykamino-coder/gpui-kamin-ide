@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -28,7 +28,13 @@ describe('JsonlWatcher — empty transcript', () => {
     // 20s give-up watchdog: `replayComplete` is the ONLY signal that binds the
     // tab and enables the composer, and the empty-file path never sent it.
     const statuses: JsonlStatus[] = []
-    const w = new JsonlWatcher(Date.now(), () => true, (s) => { statuses.push(s) })
+    const w = new JsonlWatcher(
+      Date.now(),
+      () => true,
+      (s) => {
+        statuses.push(s)
+      },
+    )
     watchers.push(w)
     ;(w as unknown as { filePath: string }).filePath = emptyFile()
 
@@ -46,8 +52,13 @@ describe('JsonlWatcher — empty transcript', () => {
     // for the client's full 20s give-up watchdog.
     const statuses: JsonlStatus[] = []
     const w = new JsonlWatcher(
-      Date.now(), () => true, (s) => { statuses.push(s) },
-      undefined, join(tmpdir(), `kamin-no-such-project-${String(Date.now())}`),
+      Date.now(),
+      () => true,
+      (s) => {
+        statuses.push(s)
+      },
+      undefined,
+      join(tmpdir(), `kamin-no-such-project-${String(Date.now())}`),
     )
     watchers.push(w)
 
@@ -57,9 +68,68 @@ describe('JsonlWatcher — empty transcript', () => {
     expect(statuses.filter((s) => s.replayComplete === true)).toHaveLength(1)
   })
 
+  it('answers a reattach replay of a chat that has no transcript yet', async () => {
+    // A restarted client reattaches to the live session and waits for the
+    // replay to complete. With no transcript the replay returned in silence,
+    // and the client's give-up watchdog showed "History not loaded" over what
+    // is simply an empty chat.
+    const statuses: JsonlStatus[] = []
+    const w = new JsonlWatcher(
+      Date.now(),
+      () => true,
+      (s) => {
+        statuses.push(s)
+      },
+      undefined,
+      join(tmpdir(), `kamin-no-such-project-${String(Date.now())}`),
+    )
+    watchers.push(w)
+    w.start()
+    await new Promise((r) => setTimeout(r, 200))
+    statuses.length = 0
+
+    w.replayAll()
+
+    expect(statuses.filter((s) => s.replayComplete === true)).toHaveLength(1)
+  })
+
+  it('keeps the completion when discovery falls back to slow polling', async () => {
+    // The client caches the last lifecycle status and re-sends it on reveal; a
+    // bare `searching` here replaced the completion for every later reveal.
+    vi.useFakeTimers()
+    try {
+      const statuses: JsonlStatus[] = []
+      const w = new JsonlWatcher(
+        Date.now(),
+        () => true,
+        (s) => {
+          statuses.push(s)
+        },
+        undefined,
+        join(tmpdir(), `kamin-no-such-project-${String(Date.now())}`),
+      )
+      watchers.push(w)
+      w.start()
+      await vi.advanceTimersByTimeAsync(300_000)
+
+      const last = statuses.at(-1)
+      expect(last?.status).toBe('searching')
+      expect(last?.replayComplete).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('sends no transcript entries for an empty file', async () => {
     let entryBatches = 0
-    const w = new JsonlWatcher(Date.now(), () => { entryBatches++; return true }, () => {})
+    const w = new JsonlWatcher(
+      Date.now(),
+      () => {
+        entryBatches++
+        return true
+      },
+      () => {},
+    )
     watchers.push(w)
     ;(w as unknown as { filePath: string }).filePath = emptyFile()
 

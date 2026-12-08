@@ -18,7 +18,6 @@ import { isTranscriptRecord } from '../../shared/jsonl-record'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
-import os from 'os'
 import type { JsonlEntry, JsonlStatus } from '../../shared/jsonl-types'
 import { SubagentJsonlWatcher } from './subagent-jsonl-watcher'
 import { compactionScanner, type CompactionSub } from './compaction-scanner'
@@ -41,6 +40,7 @@ import {
   type Tagged,
 } from './jsonl-replay'
 import { debugLog } from '../logging'
+import { projectsDir, slugDirOf } from '../conversation/native-paths'
 import { noteAppended } from '../engine/transcript-digest'
 
 /** Parse transcript records without confusing nested payloads with bookkeeping. */
@@ -72,7 +72,7 @@ async function pathExists(p: string): Promise<boolean> {
 // Constants
 // ---------------------------------------------------------------------------
 
-const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects')
+const PROJECTS_DIR = projectsDir()
 const DISCOVERY_POLL_MS = 1000
 const DISCOVERY_TIMEOUT_MS = 300_000 // 5 min — then slow-poll instead of error
 const TAIL_POLL_MS = 200
@@ -122,27 +122,6 @@ interface RetiredSubagent {
 }
 
 type SubagentSender = (agentName: string, entries: JsonlEntry[], agentId?: string) => boolean | void | SendOutcome
-
-// ---------------------------------------------------------------------------
-// Slug computation — must match Claude CLI's xfA()
-// ---------------------------------------------------------------------------
-
-/**
- * Compute project slug from a directory path.
- * Must match CLI's computation: replace ALL non-alphanumeric chars with '-',
- * max 200 chars + hash if longer.
- */
-export function computeProjectSlug(dir: string): string {
-  const resolved = path.resolve(dir)
-  const slug = resolved.replace(/[^a-zA-Z0-9]/g, '-')
-  if (slug.length <= 200) return slug
-  // Hash for long paths (same algorithm as CLI)
-  let hash = 0
-  for (let i = 0; i < resolved.length; i++) {
-    hash = ((hash << 5) - hash + resolved.charCodeAt(i)) | 0
-  }
-  return `${slug.slice(0, 200)}-${Math.abs(hash).toString(36)}`
-}
 
 // ---------------------------------------------------------------------------
 // JsonlWatcher
@@ -299,8 +278,7 @@ export class JsonlWatcher {
 
     // Compute the slug directory for this session
     if (settingsDir) {
-      const slug = computeProjectSlug(settingsDir)
-      this.slugDir = path.join(PROJECTS_DIR, slug)
+      this.slugDir = slugDirOf(settingsDir, PROJECTS_DIR)
     } else {
       // Fallback: scan all projects (legacy behavior)
       this.slugDir = null
@@ -368,7 +346,15 @@ export class JsonlWatcher {
         let stat: fs.Stats
         try {
           stat = await fsp.stat(p)
-        } catch {
+        } catch (error) {
+          if (!live()) return
+          // The transcript is gone: nothing to tail and no offset worth
+          // keeping. Dropping the watcher frees its timers and lets a file
+          // that appears at this path again be discovered as a new one.
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+            w.stop()
+            this.subagentWatchers.delete(p)
+          }
           continue
         }
         if (!live()) return
@@ -687,7 +673,11 @@ export class JsonlWatcher {
     this.discoveryTimeout = setTimeout(() => {
       if (this.stopped || this.filePath) return
       if (this.discoveryTimer) clearInterval(this.discoveryTimer)
-      this.sendStatus({ status: 'searching' })
+      // Still nothing to replay. The client caches the last lifecycle status and
+      // re-sends it on every reveal; a bare `searching` here replaced the earlier
+      // completion and turned the next reveal of this empty chat into a replay
+      // that never completes.
+      this.sendStatus({ status: 'searching', replayComplete: true })
       this.discoveryTimer = setInterval(() => {
         void tick()
       }, 5000)
@@ -1347,7 +1337,17 @@ export class JsonlWatcher {
     cursor?: { head: string; pos: number; lastPos?: number; lastUuid?: string }
   }): void {
     if (history) this.history = history
-    if (this.stopped || !this.filePath) return
+    if (this.stopped) return
+    if (!this.filePath) {
+      // A reattached client starts with an empty chat and waits for this replay
+      // to finish. A chat that never had a message has no transcript yet, so
+      // there is nothing to re-emit — but silence is not "nothing": the client
+      // reads it as a history that never arrived (its give-up watchdog shows
+      // "History not loaded" over an empty chat). Give it the same "nothing to
+      // replay" answer discovery gave the first client; discovery keeps polling.
+      if (this.started) this.sendStatus({ status: 'searching', replayComplete: true })
+      return
+    }
     this.cancelDebounce()
     // Stop the live tail BEFORE re-reading from byte 0 (like switchToFile does):
     // otherwise the running poller/watcher and this full replay both parse any
@@ -1634,7 +1634,8 @@ export class JsonlWatcher {
    *  every INDEX_ANNOUNCE_MS instead of one status frame per tailed record. A
    *  new boundary still goes out at once (rebuildSegmentIndex). */
   private announceIndexSoon(): void {
-    if (this.indexAnnounce) return
+    // A read that finishes after stop() must not arm a timer nobody clears.
+    if (this.stopped || this.indexAnnounce) return
     this.indexAnnounce = setTimeout(() => {
       this.indexAnnounce = null
       if (this.stopped || !this.filePath || !this.historyIndex) return
