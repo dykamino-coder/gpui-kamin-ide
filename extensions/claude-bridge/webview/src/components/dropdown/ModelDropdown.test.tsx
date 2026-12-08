@@ -42,7 +42,7 @@ import {
   receiveLegacyModels,
   serverListsEngines,
 } from '../../signals/agent'
-import { KNOWN_ENGINES, type TabInfo } from '../../../shared/types'
+import { KNOWN_ENGINES, type AgentEngine, type TabInfo } from '../../../shared/types'
 
 function render(): VNode<any> {
   f.cursor = 0
@@ -99,7 +99,7 @@ function text(node: VNode<any>): string {
 
 const gpt = { id: 'gpt-5.5', model: 'gpt-5.5', displayName: 'GPT-5.5', description: 'Frontier', isDefault: true, defaultReasoningEffort: null, reasoningEfforts: [] }
 
-function tab(engine: 'claude' | 'codex' | 'antigravity', model: string, extra: Record<string, unknown> = {}): void {
+function tab(engine: AgentEngine, model: string, extra: Record<string, unknown> = {}): void {
   tabs.value = [{ id: 't1', engine, model, ...extra } as unknown as TabInfo]
   activeTabId.value = 't1'
 }

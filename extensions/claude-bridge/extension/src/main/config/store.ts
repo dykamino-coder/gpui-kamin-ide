@@ -8,7 +8,7 @@
 import fs from "fs"
 import path from "path"
 import crypto from "crypto"
-import { isAgentEngine, type AgentEngine, type ConnectionConfig, type SavedSession } from "../../shared/types"
+import { isAgentEngine, LEGACY_ENGINE, type AgentEngine, type ConnectionConfig, type SavedSession } from "../../shared/types"
 
 const defaults: ConnectionConfig = { serverUrl: "ws://localhost:3456", token: "" }
 
@@ -159,7 +159,7 @@ export class ConfigStore {
   /** The user's main agent for new chats under the current token. */
   getDefaultEngine(): AgentEngine {
     const value = (this.data.defaultEngineByToken ?? {})[this.currentKey()]
-    return isAgentEngine(value) ? value : 'claude'
+    return isAgentEngine(value) ? value : LEGACY_ENGINE
   }
 
   setDefaultEngine(engine: AgentEngine): void {

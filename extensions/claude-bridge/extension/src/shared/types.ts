@@ -34,11 +34,19 @@ export interface SessionUsage {
 
 /** The agent behind a chat: Claude Code, ChatGPT through Codex CLI, or
  *  Antigravity CLI — the server's registered engines (engine/engines.ts). */
+/** The engines this client knew before servers described them (KNOWN_ENGINES,
+ *  the stand-in registry for an older server). */
 export const AGENT_ENGINES = ['claude', 'codex', 'antigravity'] as const
-export type AgentEngine = (typeof AGENT_ENGINES)[number]
+export type KnownAgentEngine = (typeof AGENT_ENGINES)[number]
+/** An engine id as the server's registry names it. Opaque to the client: an
+ *  engine the server describes is a full engine here without a client release;
+ *  what it can do comes from its description, never from its name. */
+export type AgentEngine = KnownAgentEngine | (string & {})
 
+/** Engine ids are short lowercase tokens (the server registry's keys). */
+const ENGINE_ID = /^[a-z][a-z0-9_-]{0,63}$/
 export function isAgentEngine(value: unknown): value is AgentEngine {
-  return (AGENT_ENGINES as readonly unknown[]).includes(value)
+  return typeof value === 'string' && ENGINE_ID.test(value)
 }
 
 /** A GPT model from the server's codex `model/list`. */
@@ -89,6 +97,29 @@ export interface AgentEngineInfo {
   slashCommands?: readonly { name: string; description: string }[]
   /** Price table of the engine's usage lines (server shared/engine-pricing.ts); absent from older servers. */
   pricing?: 'anthropic' | 'openai' | 'google' | 'unpriced'
+}
+
+/** What the client says of an engine it has no description of (the registry
+ *  has not arrived, or the engine is newer than this build): its id and no
+ *  special traits — never another engine's. */
+export function undescribedEngine(id: AgentEngine): DescribedEngineInfo {
+  return {
+    id,
+    name: id,
+    icon: 'fa-robot',
+    newChats: `New chats run ${id}`,
+    cliName: id,
+    modes: 'session',
+    reportsEffort: false,
+    hasConsole: false,
+    chatCommands: [],
+    supportsUserCommands: false,
+    consoleModeHint: null,
+    consoleWaitsForOutput: false,
+    saysNoPlanLimits: false,
+    pricing: 'unpriced',
+    slashCommands: [],
+  }
 }
 
 /** The engine of data that names none (servers that do not tag it run it). */

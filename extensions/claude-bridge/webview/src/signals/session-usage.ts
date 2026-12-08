@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals'
-import { isAgentEngine, type AgentEngine, type SessionUsage } from '../../shared/types'
+import { isAgentEngine, LEGACY_ENGINE, type AgentEngine, type SessionUsage } from '../../shared/types'
 
 // Live subscription limits (5-hour / 7-day) and context fill per tab, pushed by
 // the server from the CLI status line (`session:usage`). Own module, like
@@ -19,7 +19,7 @@ export function setTabUsage(tabId: string, usage: SessionUsage | null): void {
 /** The agent a usage snapshot describes. Servers that do not tag it only
  *  send the Claude CLI status line, so an untagged snapshot is Claude's. */
 export function usageEngine(usage: SessionUsage): AgentEngine {
-  return isAgentEngine(usage.engine) ? usage.engine : 'claude'
+  return isAgentEngine(usage.engine) ? usage.engine : LEGACY_ENGINE
 }
 
 /** The tab's usage when it belongs to the agent the chat runs now. A chat that
@@ -27,7 +27,7 @@ export function usageEngine(usage: SessionUsage): AgentEngine {
  *  auto-compact point, including a late snapshot of the old one. */
 export function usageForEngine(usage: SessionUsage | undefined, engine: AgentEngine | undefined): SessionUsage | undefined {
   if (!usage) return undefined
-  return usageEngine(usage) === (engine ?? 'claude') ? usage : undefined
+  return usageEngine(usage) === (engine ?? LEGACY_ENGINE) ? usage : undefined
 }
 
 /** The chat moved to `engine`: drop a snapshot of the other agent. One of the
