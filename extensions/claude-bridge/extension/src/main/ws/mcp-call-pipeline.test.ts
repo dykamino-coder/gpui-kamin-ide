@@ -231,4 +231,3 @@ describe('user permissions.deny precedence in bypassPermissions mode', () => {
     }
   })
 })
-
