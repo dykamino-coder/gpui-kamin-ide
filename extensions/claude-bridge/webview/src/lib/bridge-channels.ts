@@ -9,6 +9,7 @@ export const INVOKE: Record<string, string> = {
   createTab: 'tab:create',
   listTabs: 'tab:list',
   getActiveTab: 'tab:get-active',
+  claimRefusalRestores: 'submission:claim-restores',
   saveTabsState: 'tabs:save-state',
   restoreTabsState: 'tabs:restore-state',
   refreshPluginSource: 'plugins:refresh-plugin-source',

@@ -246,7 +246,9 @@ export class WorkspacePresentation {
       const bytes = Buffer.byteLength(args[1])
       const refuse = (warning: string) => {
         this.publish('session:submission', args[0], { id: args[2], text: args[1],
-          state: 'cancelled', rejected: true, cancelable: false, warning })
+          state: 'cancelled', rejected: true, cancelable: false, warning,
+          // The composer draft it was sent from goes back with the refusal.
+          ...(args[3] && typeof args[3] === 'object' ? { restore: args[3] } : {}) })
         const echoed = this.submissions.get(args[0] as string, args[2] as string)
         if (echoed) this.submissions.remove(echoed) // nothing of a refused send stays in memory
       }

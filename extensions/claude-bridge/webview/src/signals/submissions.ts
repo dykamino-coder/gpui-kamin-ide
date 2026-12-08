@@ -29,7 +29,10 @@ import type { WorkspaceDraft } from '../../shared/workspace-draft'
 //                          extension's local refusals use the same receipt);
 //   -> read/committed/cancelled/rejected   final: never reverts, even after the
 //                          row leaves the display window (settledIds);
-//   rejected (live, sent from here) -> back in the draft, once (returnToDraft).
+//   rejected (live, received by any view) -> back in the draft, once: the
+//                          host keeps the refused draft until a composer claims
+//                          it (lib/refusal-restores); without that restorer only
+//                          the view that sent it returns its own draft.
 export interface Submission extends SubmissionUpdate {
   engine?: AgentEngine
   text: string
@@ -67,6 +70,13 @@ function settle(tabId: string, evicted: Submission[]): void {
 // Retain the free prompt that this view temporarily hid for optimistic sends.
 // A local answer can restore it only if no CLI activity or pending send intervened.
 const optimisticPrompts = new Map<string, { tabId: string; ready: boolean; activity: unknown }>()
+
+/** Puts a live refusal's draft back; `own` is the draft when this view sent it. */
+export type RefusalRestorer = (tabId: string, id: string, own: WorkspaceDraft | undefined) => void
+let restorer: RefusalRestorer | undefined
+export function setRefusalRestorer(next: RefusalRestorer | undefined): void {
+  restorer = next
+}
 
 export function receiveSubmission(tabId: string, data: SubmissionUpdate): void {
   updateSubmission(tabId, data)
@@ -109,7 +119,12 @@ function updateSubmission(
     // Duplicate IPC must neither duplicate the draft nor revive a cancelled send.
     // The draft the composer sent comes back, not the wire text (which carries
     // editor context and attachment paths).
-    if (isLiveDeliveryOutcome(data, existing))
+    const own = existing?.originatedHere
+      ? (existing.draft ?? { text: data.text ?? existing.text ?? '', attachments: [] })
+      : undefined
+    if (restorer) {
+      if (!data.snapshot) restorer(tabId, data.id, own)
+    } else if (isLiveDeliveryOutcome(data, existing))
       returnToDraft(
         tabId,
         `submission:${data.id}:restore`,

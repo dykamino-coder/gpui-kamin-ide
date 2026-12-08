@@ -26,13 +26,16 @@ function fixture(engine = 'codex') {
     })
   return { session, frames, publish }
 }
+// What production sends with a submission: the composer draft that produced it.
 function context() {
   return {
-    owner: { scope: 'workspace', tabId: 'tab', generation: 4 },
-    attachments: [
-      { id: 'managed', path: '/draft/image.png', ownership: 'managed' as const },
-      { id: 'file', path: '/project/readme.txt', ownership: 'user' as const },
-    ],
+    original: {
+      text: 'look at these',
+      attachments: [
+        { path: '/draft/image.png', name: 'image.png', ext: 'png' },
+        { path: '/project/readme.txt', name: 'readme.txt', ext: 'txt' },
+      ],
+    },
   }
 }
 
@@ -122,23 +125,23 @@ describe('common submission receipts', () => {
   })
 
   it.each(['claude', 'codex', 'antigravity'])(
-    'keeps the first %s acceptance; a refusal carries its text, never a draft to restore',
+    'keeps the first %s acceptance; a refusal returns its draft with the attachments',
     (engine) => {
       const f = fixture(engine)
       const accepted = context()
       registerSubmission(f.session, 'id', 'original', accepted)
-      accepted.owner.generation++
-      accepted.attachments.reverse()
-      registerSubmission(f.session, 'id', 'replacement', { ...context(), attachments: [] })
-      f.publish('cancelled', { text: 'replacement', rejected: true })
-      // The view that sent it holds its own draft; the receipt is only the outcome.
-      expect(f.frames.at(-1)).toMatchObject({ id: 'id', rejected: true, text: 'original' })
+      accepted.original.text = 'changed by the caller'
+      accepted.original.attachments.reverse()
+      registerSubmission(f.session, 'id', 'replacement', { original: { text: 'other', attachments: [] } })
+      f.publish('read')
       expect(f.frames.at(-1)).not.toHaveProperty('restore')
+      f.publish('cancelled', { text: 'replacement', rejected: true })
+      // Whichever view gets the refusal can put the draft back: the receipt carries it.
+      expect(f.frames.at(-1)).toMatchObject({ id: 'id', rejected: true, text: 'original', restore: context().original })
       replaySubmissionReceipts(f.session)
       expect(f.frames.at(-1)).toMatchObject({ id: 'id', rejected: true, snapshot: true })
-      expect(f.frames.at(-1)).not.toHaveProperty('restore')
       const copied = submissionContext(f.session, 'id')!
-      copied.attachments!.pop()
+      copied.original!.attachments.pop()
       expect(submissionContext(f.session, 'id')).toEqual(context())
     },
   )
@@ -159,22 +162,24 @@ describe('common submission receipts', () => {
     })
   })
 
-  it('copies the original owner to a replacement engine receipt', () => {
+  it('copies the original draft to a replacement engine receipt', () => {
     const old = fixture('claude'),
       next = fixture('antigravity')
     registerSubmission(old.session, 'id', 'original', context())
     registerSubmission(next.session, 'id', 'original', submissionContext(old.session, 'id'))
-    expect(submissionContext(next.session, 'id')?.owner).toEqual(context().owner)
+    expect(submissionContext(next.session, 'id')).toEqual(context())
   })
 
   it.each([
     null,
     {},
-    { ...context(), attachments: [context().attachments[0], context().attachments[0]] },
-    { ...context(), owner: { scope: 'w', tabId: 'tab', generation: -1 } },
-  ])('rejects malformed ownership %j', (value) => {
+    { original: { text: 'x', attachments: [{ path: '/a' }] } },
+    { original: { text: 1, attachments: [] } },
+  ])('keeps no draft from a malformed context %j', (value) => {
     const f = fixture()
     registerSubmission(f.session, 'id', 'original', value)
-    expect(submissionContext(f.session, 'id')?.owner).toBeUndefined()
+    expect(submissionContext(f.session, 'id')).toBeUndefined()
+    f.publish('cancelled', { rejected: true })
+    expect(f.frames.at(-1)).not.toHaveProperty('restore')
   })
 })

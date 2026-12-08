@@ -28,9 +28,9 @@ describe('versioned conversation declaration', () => {
           ws: { send: vi.fn() },
           conversation: { id: 'shared' },
         } as unknown as PtySession
+        // The composer draft production sends with each submission.
         const context = {
-          owner: { scope: 'chat', tabId: 'tab', generation: 0 },
-          attachments: [{ id: 'upload', path: '/workspace/image.png', ownership: 'managed' }],
+          original: { text: 'look', attachments: [{ path: '/workspace/image.png', name: 'image.png', ext: 'png' }] },
         }
         registerSubmission(session, 'first', 'first /workspace/image.png', context)
         declareConversationIdentity(session, 'native')

@@ -8,7 +8,7 @@ import { inputBudget, releasesInput } from './session-input-budget'
 
 interface Entry {
   text: string
-  context?: SubmissionContext
+  /** The composer draft that produced this submission (text and attachments). */
   original?: NavigationDraft
   receipt?: Record<string, unknown>
   delivering?: boolean
@@ -60,11 +60,7 @@ export function registerSubmission(session: PtySession, id: string, text: string
     )
     if (settled) items.delete(settled[0])
   }
-  items.set(id, {
-    text,
-    context: parseSubmissionContext(context),
-    original: parseNavigationDraft((context as { original?: unknown } | undefined)?.original),
-  })
+  items.set(id, { text, original: parseSubmissionContext(context)?.original })
   rememberSubmissionAttachments(session, items.get(id)!)
 }
 
@@ -73,8 +69,8 @@ function rememberSubmissionAttachments(session: PtySession, entry: Entry): void 
     nativeSubmissionIds.get(session) ??
     session.launchConfig?.resumeConversationId ??
     (!session.conversation ? session.cliConversationId : undefined)
-  if (entry.context?.attachments.length && nativeId)
-    rememberAttachments(session.engine ?? 'claude', nativeId, entry.text, entry.context)
+  const paths = entry.original?.attachments.map((a) => a.path) ?? []
+  if (paths.length && nativeId) rememberAttachments(session.engine ?? 'claude', nativeId, entry.text, paths)
 }
 
 /** Flush submissions accepted before the CLI declared its native identity. */
@@ -87,16 +83,9 @@ export function submissionOriginal(session: PtySession, id: string): NavigationD
   return parseNavigationDraft(receipts.get(session)?.get(id)?.original)
 }
 
-export function submissionContext(
-  session: PtySession,
-  id: string,
-): (Partial<SubmissionContext> & { original?: NavigationDraft }) | undefined {
-  const entry = receipts.get(session)?.get(id)
-  if (!entry) return
-  return {
-    ...parseSubmissionContext(entry.context),
-    ...(entry.original ? { original: parseNavigationDraft(entry.original) } : {}),
-  }
+export function submissionContext(session: PtySession, id: string): SubmissionContext | undefined {
+  const original = submissionOriginal(session, id)
+  return original ? { original } : undefined
 }
 
 /** Native asynchronous delivery has no queue receipt until acceptance/failure. */
@@ -121,9 +110,13 @@ export function publishSubmission(session: PtySession, receipt: Record<string, u
   if (releasesInput(receipt)) inputBudget(session).settle(id)
   const entry = entries(session).get(id)!
   if (receipt.committed && !receipt.rejected) rememberSubmissionAttachments(session, entry)
+  // A refused message goes back to a composer. The view that sent it may be
+  // gone (reloaded, another window), so the refusal itself carries the draft.
+  const restore = receipt.rejected ? parseNavigationDraft(entry.original) : undefined
   entry.receipt = {
     ...receipt,
     text: entry.text,
+    ...(restore ? { restore } : {}),
     ...(entry.notice ? { notice: entry.notice } : {}),
   }
   sendToClient(session.ws, entry.receipt)
