@@ -53,14 +53,17 @@ export function registerConfigIPC(ctx: ConfigIpcContext): void {
   })
   // Test button: spawn a demo finished-toast immediately, bypassing both the
   // "main window is focused" and the "enabled" gates.
-  ipcMain.handle('notifications:test', (_event, variant?: 'single' | 'burst' | 'sticky') => {
+  // `tabId` makes the demo belong to a real chat, so it follows that tab's
+  // lifetime like every chat notice; without it the demo owns a dummy tab.
+  ipcMain.handle('notifications:test', (_event, variant?: 'single' | 'burst' | 'sticky', tabId?: string) => {
     const mode = variant ?? 'single'
+    const owner = typeof tabId === 'string' && tabId ? tabId : 'test'
     const force = { bypassFocusGate: true, bypassEnabledGate: true }
     if (mode === 'single') {
       spawnToast(
         {
           kind: 'finished',
-          tabId: 'test',
+          tabId: owner,
           title: 'Test notification',
           message: 'If you can see this, background toasts work.',
         },
@@ -70,7 +73,7 @@ export function registerConfigIPC(ctx: ConfigIpcContext): void {
       spawnToast(
         {
           kind: 'question',
-          tabId: 'test',
+          tabId: owner,
           requestId: `test-${Date.now()}`,
           title: 'Sticky test',
           message: 'This toast only goes away when you close it manually.',

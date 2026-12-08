@@ -101,6 +101,7 @@ export function makeLoader(registry: Registry, webviews = new Webviews(() => { /
     registry,
     emitNotification: () => { /* no-op */ },
     showMessage: () => Promise.resolve(undefined),
+    closeMessages: () => { /* no-op */ },
     showInputBox: () => Promise.resolve(undefined),
     showQuickPick: () => Promise.resolve(null),
     showOpenDialog: () => Promise.resolve(null),

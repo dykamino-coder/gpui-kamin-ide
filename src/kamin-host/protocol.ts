@@ -50,6 +50,8 @@ export const EVT_FATAL = "kamin-host:fatal"
 
 /** Methods the shell exposes to the kamin-host (renderer-facing UX). */
 export const SHELL_SHOW_MESSAGE = "shell.showMessage"
+/** `(owner)` — close every toast whose owner is `owner` or nested under it. */
+export const SHELL_CLOSE_MESSAGES = "shell.closeMessages"
 export const SHELL_SHOW_INPUT_BOX = "shell.showInputBox"
 export const SHELL_SHOW_QUICK_PICK = "shell.showQuickPick"
 export const SHELL_SHOW_OPEN_DIALOG = "shell.showOpenDialog"
