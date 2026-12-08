@@ -243,3 +243,46 @@ describe('subagent start cancellation', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 })
+
+describe('subagent file wait', () => {
+  const missing = () => Object.assign(new Error('no such file'), { code: 'ENOENT' })
+
+  it('waits for the file again when the first read of a tail-only file fails', async () => {
+    vi.mocked(fsp.stat).mockRejectedValueOnce(missing())
+    watcher = new SubagentJsonlWatcher('agent-a', '/fixture/agent.jsonl', vi.fn(), { tailOnly: true })
+    await watcher.start()
+    await flush()
+    expect(fs.watch).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1000)
+    await flush()
+    expect(fs.watch).toHaveBeenCalledOnce()
+  })
+
+  it('finds a file that appears while the last check before the deadline is still reading', async () => {
+    const started = Date.now()
+    const slow = deferred<void>()
+    let there = false
+    vi.mocked(fsp.access).mockImplementation(async () => {
+      if (Date.now() - started === 119_000) await slow.promise
+      else if (there) return
+      throw missing()
+    })
+    watcher = new SubagentJsonlWatcher('agent-a', '/fixture/agent.jsonl', vi.fn())
+    await watcher.start()
+    await vi.advanceTimersByTimeAsync(120_000)
+    there = true
+    slow.resolve()
+    await flush()
+    expect(fs.watch).toHaveBeenCalledOnce()
+  })
+
+  it('gives up after the deadline and leaves no timer', async () => {
+    vi.mocked(fsp.access).mockRejectedValue(missing())
+    watcher = new SubagentJsonlWatcher('agent-a', '/fixture/agent.jsonl', vi.fn())
+    await watcher.start()
+    await vi.advanceTimersByTimeAsync(121_000)
+    await flush()
+    expect(vi.getTimerCount()).toBe(0)
+    expect(fs.watch).not.toHaveBeenCalled()
+  })
+})

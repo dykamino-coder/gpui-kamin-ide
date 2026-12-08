@@ -50,6 +50,8 @@ export class SubagentJsonlWatcher {
   private stopped = false
   private started = false
   private discovering = false
+  /** The wait for the file is over; the check that starts next is the last. */
+  private deadlinePassed = false
   private tailing = false
   private lastOffset = 0
   private reading = false
@@ -81,44 +83,53 @@ export class SubagentJsonlWatcher {
   async start(): Promise<void> {
     if (this.stopped || this.started) return
     this.started = true
-    const exists = await pathExists(this.filePath)
+    await this.probe()
+    this.waitForFile()
+  }
+
+  /** Poll for the file until the deadline. One owner for "the file is not
+   *  readable yet": the first start and a failed first read both wait here. */
+  private waitForFile(): void {
+    if (this.stopped || this.tailing || this.discoveryTimer || this.discoveryTimeout) return
+    this.deadlinePassed = false
+    this.discoveryTimer = setInterval(() => void this.probe(), DISCOVERY_POLL_MS)
+    this.discoveryTimeout = setTimeout(() => {
+      this.discoveryTimeout = null
+      if (this.discoveryTimer) clearInterval(this.discoveryTimer)
+      this.discoveryTimer = null
+      // The file may have appeared since the last poll: look once more, after
+      // the deadline, before giving up.
+      this.deadlinePassed = true
+      void this.probe()
+    }, SUBAGENT_DISCOVERY_TIMEOUT_MS)
+  }
+
+  private endWaiting(): void {
+    if (this.discoveryTimer) clearInterval(this.discoveryTimer)
+    this.discoveryTimer = null
+    if (this.discoveryTimeout) clearTimeout(this.discoveryTimeout)
+    this.discoveryTimeout = null
+  }
+
+  /** One existence check at a time; a found file ends the wait and is tailed. */
+  private async probe(): Promise<void> {
+    if (this.stopped || this.discovering || this.tailing) return
+    this.discovering = true
+    const final = this.deadlinePassed
+    let exists: boolean
+    try {
+      exists = await pathExists(this.filePath)
+    } finally {
+      this.discovering = false
+    }
     if (this.stopped) return
     if (exists) {
+      this.endWaiting()
       void this.startTailing()
-      return
+    } else if (!final && this.deadlinePassed) {
+      // The deadline passed while this check was reading: it is not the last.
+      void this.probe()
     }
-    this.discoveryTimer = setInterval(() => {
-      if (this.stopped || this.discovering) return
-      this.discovering = true
-      void (async () => {
-        try {
-          const exists = await pathExists(this.filePath)
-          if (this.stopped) return
-          if (exists) {
-            if (this.discoveryTimer) {
-              clearInterval(this.discoveryTimer)
-              this.discoveryTimer = null
-            }
-            if (this.discoveryTimeout) {
-              clearTimeout(this.discoveryTimeout)
-              this.discoveryTimeout = null
-            }
-            void this.startTailing()
-          }
-        } finally {
-          this.discovering = false
-        }
-      })()
-    }, DISCOVERY_POLL_MS)
-
-    this.discoveryTimeout = setTimeout(() => {
-      if (this.stopped || this.tailTimer) return
-      // Give up waiting for file
-      if (this.discoveryTimer) {
-        clearInterval(this.discoveryTimer)
-        this.discoveryTimer = null
-      }
-    }, SUBAGENT_DISCOVERY_TIMEOUT_MS)
   }
 
   /** Epoch ms of the last file growth — used by the parent to retire idle
@@ -172,11 +183,19 @@ export class SubagentJsonlWatcher {
     // Claim ownership before tail-only setup yields to stat/history reads.
     this.tailing = true
     if (this.options.tailOnly && this.options.startOffset === undefined) {
-      const { size } = await fsp.stat(this.filePath)
-      if (this.stopped) return
-      const page = await readHistoryPage(this.filePath, size)
-      if (this.stopped) return
-      this.lastOffset = (page.records[0] as Tagged | undefined)?._pos ?? page.endPos
+      try {
+        const { size } = await fsp.stat(this.filePath)
+        if (this.stopped) return
+        const page = await readHistoryPage(this.filePath, size)
+        if (this.stopped) return
+        this.lastOffset = (page.records[0] as Tagged | undefined)?._pos ?? page.endPos
+      } catch {
+        // The file went away or could not be read before anything was armed:
+        // nothing tails it yet, so wait for it again.
+        this.tailing = false
+        if (!this.stopped) this.waitForFile()
+        return
+      }
     }
     // Arm every way of continuing FIRST; only then deliver anything.
     try {
