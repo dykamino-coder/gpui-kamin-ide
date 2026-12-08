@@ -22,6 +22,7 @@ import path from 'node:path'
 import type { AgentEngineId } from '../../shared/agent-events'
 import { MANIFEST_FILE, readManifest, type ConversationManifest } from '../conversation/manifest'
 import { warnLog } from '../logging'
+import { computeProjectSlug } from '../conversation/native-paths'
 
 export const CONVERSATION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
 const AGENT_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
@@ -65,7 +66,8 @@ export class ScopeError extends Error {
 /** One message for unknown, foreign and malformed ids: no existence oracle. */
 export const NOT_FOUND = 'Conversation not found in this project'
 
-export const slugOf = (dir: string): string => path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-')
+/** The CLI's project folder name of a settings directory (native-paths owns the rule). */
+export const slugOf = computeProjectSlug
 
 export function isPlainDir(p: string): boolean {
   try {
