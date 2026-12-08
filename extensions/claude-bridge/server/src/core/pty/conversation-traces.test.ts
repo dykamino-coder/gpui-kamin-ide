@@ -119,6 +119,26 @@ describe('conversation deletion is complete in the Claude home', () => {
     expect(fs.existsSync(settingsDir)).toBe(false)
   })
 
+  it('finds a conversation whose session path is long enough for the CLI to hash its project slug', async () => {
+    // The CLI cuts a slug over 200 characters and appends a hash; a deletion
+    // looking for the uncut slug answered "not found" while the transcript
+    // stayed (live UI check, a workspace under a long home path).
+    const settingsDir = claude('bridge-sessions', `${TOKEN}-${'w'.repeat(80)}`, 'b'.repeat(64))
+    fs.mkdirSync(settingsDir, { recursive: true })
+    const { computeProjectSlug } = await import('./jsonl-watcher')
+    const slug = computeProjectSlug(settingsDir)
+    expect(slug).not.toBe(path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-'))
+    const slugDir = claude('projects', slug)
+    write(path.join(slugDir, `${CONV}.jsonl`), '{"type":"user","uuid":"u1"}\n')
+    write(path.join(slugDir, `${OTHER}.jsonl`), '{"type":"user","uuid":"o1"}\n')
+
+    const { deleteSessionByConversationId } = await import('./session-core')
+    await deleteSessionByConversationId(CONV, 'owner', TOKEN)
+
+    expect(fs.readdirSync(slugDir)).toEqual([`${OTHER}.jsonl`])
+    expect(fs.existsSync(settingsDir)).toBe(false)
+  })
+
   it('removes the slug directory a deleted conversation leaves empty', async () => {
     const settingsDir = claude('bridge-sessions', TOKEN, 'sess-2')
     fs.mkdirSync(settingsDir, { recursive: true })

@@ -19,6 +19,7 @@ import { forgetDigest } from '../engine/transcript-digest'
 import { purgePromptHistory, removeNativeTraces } from './conversation-traces'
 import { forgetModelSwitchNotes } from './model-switch-note'
 import { ConversationDeletionError } from './deletion-error'
+import { computeProjectSlug } from './jsonl-watcher'
 import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
 import { transcriptEngine } from './transcript-engine'
 import { engineDriver, engineDrivers } from './engine-drivers'
@@ -1815,7 +1816,8 @@ export async function deleteSessionByConversationId(
       if (!entry.isDirectory()) continue
       const settingsDir = path.join(tokenPath, entry.name)
       if (!isPlainDirectory(settingsDir)) continue
-      const slug = path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-')
+      // The CLI's own slug: a long path is cut and hashed.
+      const slug = computeProjectSlug(settingsDir)
       const projectDir = path.join(projectsDir, slug)
       const jsonlPath = path.join(projectDir, `${conversationId}.jsonl`)
       // The server-written archive slug preserves legitimate deletion after CLI
