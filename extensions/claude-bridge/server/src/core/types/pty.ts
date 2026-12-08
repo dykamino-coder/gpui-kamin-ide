@@ -102,6 +102,8 @@ export interface PtySession {
   mcpLog: McpLogEntry[]
   /** Whether MCP initialize succeeded */
   mcpInitialized: boolean
+  /** The instructions the gateway last served this session's CLI (initialize or server/discover). */
+  gatewayInstructions?: string
   /** Last MCP error */
   mcpLastError: string | null
   /** Secret token for MCP HTTP auth (per-session) */
@@ -347,6 +349,9 @@ export interface SessionConfig {
   segmentStart?: { settingsDir: string; resume?: string }
   /** Engine switch (server-set): attach the transcript later (attachTranscript). */
   deferTranscript?: boolean
+  /** Engine switch (server-set): the chat's live session this one takes over.
+   *  The chat keeps its place in the session limits (SessionAdmission). */
+  replaces?: PtySession
   /** This chat's client catalog, available when the engine first connects. */
   carryRegistrations?: Partial<
     Pick<PtySession, 'registeredTools' | 'registeredResources' | 'registeredResourceTemplates' | 'registeredPrompts'>

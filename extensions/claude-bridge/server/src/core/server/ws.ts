@@ -7,8 +7,24 @@ import { commandSnapshot, commandOutput, stopCommand } from '../pty/commands'
 import { eventBus } from '../events/bus'
 import { getTerminalSessionCount } from './terminal'
 import { getAllSessions } from '../pty/session-manager'
-import { persistedContextTokens, ptySessionCounters } from '../dashboard/pty-session-counters'
 import { warnLog } from '../logging'
+import {
+  CommandFeed,
+  buildDashboardInit,
+  handleCommandMessage,
+  stampDashboardEvent,
+  type CommandMessage,
+} from './dashboard-feed'
+
+const allowedCommands = async (token?: string): Promise<boolean> =>
+  !isDashboardAuthEnabled() || (!!token && !!(await validateDashboardSession(token)))
+
+// One command-snapshot pass per second for all subscribed dashboard tabs.
+const commandFeed = new CommandFeed({
+  sessions: getAllSessions,
+  snapshot: commandSnapshot,
+  allowed: allowedCommands,
+})
 
 // Server boot timestamp — populated once on module load. Surfaced to the
 // dashboard as `stats.startedAt` so the Server status card can show
@@ -92,102 +108,60 @@ export function attachWebSocket(_server: HttpServer): void {
   registerWsRoute('/ws/dashboard', wss)
 
   wss.on('connection', (ws: WS) => {
-    // The Active PTY Sessions counters are the sessions' live counters, the
-    // same the polled REST list returns (dashboard/pty-session-counters.ts).
-    // The persisted-context lookup is async, so the init send waits for it.
-    const allSessions = getAllSessions()
-    void (async () => {
+    // The snapshot's session list is read at the revision it is sent with
+    // (dashboard-feed.ts): events broadcast while it was built are in it, and
+    // the client applies only the ones after it.
+    let sendingInit = false
+    const sendInit = async (): Promise<void> => {
+      if (sendingInit) return
+      sendingInit = true
       try {
-        const persisted = await persistedContextTokens(allSessions)
-
-        const initData = {
-          stats: {
-            startedAt: SERVER_STARTED_AT,
-          },
-          health: lastHealth,
-          healthCheckedAt: lastHealthAt,
-          account: lastAccount,
-          accountCheckedAt: lastAccountAt,
-          usage: lastUsage,
-          terminalSessions: getTerminalSessionCount(),
-          ptySessions: allSessions.map((s) => {
-            return {
-              id: s.id,
-              userName: s.userName,
-              tokenId: s.tokenId,
-              engine: s.engine ?? 'claude',
-              cwd: s.cwd,
-              state: s.state,
-              createdAt: s.createdAt.toISOString(),
-              lastActivityAt: s.lastActivityAt.toISOString(),
-              mcpCallCount: s.mcpCallCount,
-              inputCount: s.inputCount,
-              mcpInitialized: s.mcpInitialized,
-              mcpLastError: s.mcpLastError,
-              sessionTitle: s.sessionTitle ?? null,
-              cliConversationId: s.cliConversationId ?? null,
-              ...ptySessionCounters(s, persisted),
-              model: s.model ?? null,
-            }
-          }),
-        }
-        if (ws.readyState === WS.OPEN) {
-          ws.send(JSON.stringify({ type: 'init', data: initData, timestamp: Date.now() }))
-        }
+        await buildDashboardInit({ sessions: getAllSessions }, ({ seq, data }) => {
+          const initData = {
+            stats: {
+              startedAt: SERVER_STARTED_AT,
+            },
+            health: lastHealth,
+            healthCheckedAt: lastHealthAt,
+            account: lastAccount,
+            accountCheckedAt: lastAccountAt,
+            usage: lastUsage,
+            terminalSessions: getTerminalSessionCount(),
+            ptySessions: data.ptySessions,
+          }
+          if (ws.readyState === WS.OPEN) {
+            ws.send(JSON.stringify({ type: 'init', seq, data: initData, timestamp: Date.now() }))
+          }
+        })
       } catch (err) {
         // Best effort: the client survives without the init payload.
         warnLog('dashboard ws: init payload failed', { error: String(err) })
-      }
-    })()
-
-    let commandToken: string | undefined
-    let subscribed = false
-    let sendingCommands = false
-    const allowed = async (token?: string): Promise<boolean> =>
-      !isDashboardAuthEnabled() || (!!token && !!(await validateDashboardSession(token)))
-    const sendCommands = async (): Promise<void> => {
-      if (!subscribed || sendingCommands || ws.readyState !== WS.OPEN || ws.bufferedAmount > 1024 * 1024) return
-      sendingCommands = true
-      try {
-        if (!(await allowed(commandToken))) {
-          subscribed = false
-          return
-        }
-        const snapshots = []
-        for (const session of getAllSessions()) snapshots.push(await commandSnapshot(session))
-        if (ws.readyState === WS.OPEN)
-          ws.send(JSON.stringify({ type: 'commands:snapshots', data: snapshots, timestamp: Date.now() }))
       } finally {
-        sendingCommands = false
+        sendingInit = false
       }
     }
-    const commandTimer = setInterval(() => {
-      void sendCommands().catch(() => {})
-    }, 1000)
-    commandTimer.unref?.()
-    ws.once('close', () => clearInterval(commandTimer))
+    void sendInit()
+
+    ws.once('close', () => commandFeed.unsubscribe(ws))
     ws.on('message', (raw) => {
       void (async () => {
         if (Buffer.byteLength(raw.toString()) > 8192) return
         const msg = JSON.parse(raw.toString()) as { type: string; token?: string; sessionId?: string; id?: string }
-        if (!msg.type.startsWith('commands:') || !(await allowed(msg.token))) return
+        // The client saw a gap in the event numbers: it gets a new snapshot.
+        if (msg.type === 'dashboard:resync') return sendInit()
         if (msg.type === 'commands:subscribe') {
-          commandToken = msg.token
-          subscribed = true
-          await sendCommands()
+          if (!(await allowedCommands(msg.token))) return
+          commandFeed.subscribe(ws, msg.token)
+          await commandFeed.tick()
           return
         }
-        const session = getAllSessions().find((s) => s.id === msg.sessionId)
-        if (!session || typeof msg.id !== 'string' || msg.id.length > 100) return
-        if (msg.type === 'commands:stop') await stopCommand(session, msg.id)
-        if (msg.type === 'commands:output' && ws.readyState === WS.OPEN)
-          ws.send(
-            JSON.stringify({
-              type: 'commands:output',
-              data: { sessionId: session.id, id: msg.id, output: await commandOutput(session, msg.id) },
-              timestamp: Date.now(),
-            }),
-          )
+        if (msg.type === 'commands:stop' || msg.type === 'commands:output')
+          await handleCommandMessage(ws, msg as CommandMessage, {
+            sessions: getAllSessions,
+            allowed: allowedCommands,
+            stop: stopCommand,
+            output: commandOutput,
+          })
       })().catch(() => {})
     })
 
@@ -214,9 +188,12 @@ export function attachWebSocket(_server: HttpServer): void {
 
   // Set broadcast function on eventBus
   eventBus.setBroadcast((event) => {
+    // Numbered even with no dashboard connected: the REST session list names
+    // the same revision.
+    const stamped = stampDashboardEvent(event)
     // No dashboard connected (the common case) → skip the JSON.stringify
     // entirely; otherwise every session/turn event serializes for nobody.
     if (wss.clients.size === 0) return
-    broadcastToAll(JSON.stringify(event))
+    broadcastToAll(JSON.stringify(stamped))
   })
 }

@@ -70,7 +70,8 @@ describe('bridgeToolGate', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-gate-'))
   const root = path.join(dir, 'mcp', 'bridge')
   fs.mkdirSync(path.join(root, 'nested'), { recursive: true })
-  for (const file of ['Read.json', 'instructions.md', 'notes.txt', 'nested/x.json'])
+  // ext_9.json: another chat's tool — agy writes every chat's schemas into this one folder.
+  for (const file of ['Read.json', 'ext_1.json', 'ext_9.json', 'instructions.md', 'notes.txt', 'nested/x.json'])
     fs.writeFileSync(path.join(root, file), '{}')
   fs.writeFileSync(path.join(dir, 'secret.json'), '{}')
   fs.mkdirSync(path.join(root, 'dir.json'))
@@ -105,6 +106,11 @@ describe('bridgeToolGate', () => {
     expect(read(path.join(root, 'missing.json'))).toBe('deny')
     expect(read('Read.json')).toBe('deny')
     if (linked) expect(read(path.join(root, 'link.json'))).toBe('deny')
+  })
+
+  it("reads only the schemas of this chat's own tools, not another chat's", () => {
+    expect(read(path.join(root, 'ext_1.json'))).toBe('auto_approve')
+    expect(read(path.join(root, 'ext_9.json'))).toBe('deny')
   })
 
   it('allows an offered gateway tool called on demand and refuses the rest', () => {
