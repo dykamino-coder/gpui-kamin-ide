@@ -39,6 +39,7 @@ vi.mock('../../incident-diagnostics', async (importOriginal) => {
 import { ConnectionManager } from './connection-manager'
 import { conversationRef } from './conversation-ref'
 import { TranscriptMirror } from './transcript-mirror'
+import { configureOwnedNotices } from '../notifications/toast-window'
 import { formatIncidentLine, normalizeConversationIdentity } from '../../incident-diagnostics'
 import type { ConnectionConfig } from '../../shared/types'
 import type { BrowserWindow } from '@kaminide/host-compat'
@@ -199,6 +200,45 @@ describe('INC-2026-0070 conversation identity across reconnects', () => {
     expect(m.getConversationId()).toBe(A)
     expect(scheduled).toBeNull()
     expect(socket.terminate).toHaveBeenCalled()
+  })
+
+  it('the resume notice belongs to the tab episode and closes when the resume succeeds', () => {
+    const host = { show: vi.fn(() => new Promise<string | undefined>(() => {})), close: vi.fn() }
+    configureOwnedNotices(host)
+    try {
+      const { internal, socket } = manager(A)
+      for (let i = 0; i < 3; i++) {
+        internal.ws = socket
+        internal.dispatchMessage({ type: 'session:created', sessionId: `s${i}` })
+        internal.dispatchMessage({ type: 'session:exit', code: 1, sessionId: `s${i}` })
+      }
+      expect(host.show).toHaveBeenCalledOnce()
+      expect(host.show.mock.calls[0]).toEqual([
+        expect.stringContaining('Resuming this conversation keeps failing'),
+        { severity: 'warning', owner: 'tab/tab/resume' },
+        'Start new conversation', 'Retry',
+      ])
+      expect(h.warnings).toHaveLength(0)
+      host.close.mockClear()
+      internal.ws = socket
+      internal.dispatchMessage({ type: 'session:created', sessionId: 'resumed' })
+      expect(host.close).toHaveBeenCalledWith('tab/tab/resume')
+    } finally {
+      configureOwnedNotices(null)
+    }
+  })
+
+  it('a choice made in the tab closes the resume notice', () => {
+    const host = { show: vi.fn(() => new Promise<string | undefined>(() => {})), close: vi.fn() }
+    configureOwnedNotices(host)
+    try {
+      const { m } = manager(A)
+      m.retryStoredConversation()
+      m.chooseNewConversation()
+      expect(host.close.mock.calls).toEqual([['tab/tab/resume'], ['tab/tab/resume']])
+    } finally {
+      configureOwnedNotices(null)
+    }
   })
 
   it('not-found without a session preserves identity and blocks input and output until a choice', async () => {

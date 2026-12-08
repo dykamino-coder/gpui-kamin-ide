@@ -8,6 +8,7 @@ import { AGY_CLI_ENV, agyCommand, engineDescriptor } from '../engine/engines'
 import { devCli } from './dev-cli'
 import { buildInteractiveEnv } from './session-env'
 import { prepareAntigravityHome } from './antigravity-home'
+import { agyProcessStarted } from './antigravity-forget'
 import { observationTime } from '../engine/observation'
 
 export type AgyModel = { id: string; name: string }
@@ -114,11 +115,12 @@ export function runBoundedCommand(
 export function runAntigravityCommand(args: string[]): Promise<string> {
   const run = commands.then(() => {
     const cli = antigravityProcess()
+    const release = agyProcessStarted()
     return runBoundedCommand(cli.command, [...cli.prefix, ...args], cli.env, {
       limitMs: AGY_COMMAND_LIMIT_MS,
       killGraceMs: AGY_KILL_GRACE_MS,
       closeGraceMs: AGY_CLOSE_GRACE_MS,
-    })
+    }).finally(release)
   })
   commands = run.catch(() => {})
   return run

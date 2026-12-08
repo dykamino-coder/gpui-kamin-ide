@@ -56,11 +56,12 @@ impl RootView {
                 });
             }
             ModalAction::DeleteSession(id) => {
+                let bridge = crate::state::session_delete::has_bridge_conversation(
+                    self.sessions.as_ref(),
+                    &id,
+                );
                 std::thread::spawn(move || {
-                    if let Some(client) = host_link::client() {
-                        let _ =
-                            client.request("kamin:sessions:delete", vec![serde_json::json!(id)]);
-                    }
+                    crate::state::session_delete::delete_session(&id, bridge, &tx);
                 });
             }
             ModalAction::DeleteProject(id) => {

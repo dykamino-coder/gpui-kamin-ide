@@ -196,6 +196,8 @@ pub struct RootView {
     /// Тосты `shellreq-N`, чей ожидающий запрос уже получил ответ кликом по
     /// кнопке: второй ответ подменил бы выбор пользователя пустотой (BR-23).
     pub answered_toasts: std::collections::HashSet<String>,
+    /// Владельцы тостов хоста: закрытие владельца снимает его тосты.
+    pub toast_owners: crate::state::toast_owners::ToastOwners,
     pub toast_timers:
         std::collections::HashMap<String, std::sync::Arc<crate::ui::toasts::ToastTimer>>,
     /// Открытое контекст-меню веб-страницы (в теме, слой оверлеев).

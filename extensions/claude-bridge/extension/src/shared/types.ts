@@ -560,7 +560,7 @@ export interface KaminBridgeApi {
   getTerminalPrefs(): Promise<{ useConptyDll: boolean }>
   setTerminalPrefs(patch: { useConptyDll?: boolean }): Promise<void>
   setTheme(theme: 'dark' | 'light'): void
-  testNotification(variant?: 'single' | 'burst' | 'sticky'): Promise<{ ok: boolean }>
+  testNotification(variant?: 'single' | 'burst' | 'sticky', tabId?: string): Promise<{ ok: boolean }>
   onToastRoute(callback: (payload: { tabId: string; requestId?: string }) => void): () => void
 
   pathExists(p: string): Promise<boolean>

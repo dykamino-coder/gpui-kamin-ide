@@ -3,7 +3,7 @@ import { CLAUDE_RUNTIME_TEXT, runtimeSettingsContext, type EngineRuntimeText } f
 
 export const AGENT_TEAMS_REPORTING_CONTRACT = `Agent Teams are optional; use them only when independent parallel work materially helps. Choose a finite, named teammate set. Give each teammate a bounded task with an explicit deliverable and stop condition, and coordinate access to shared local files. Each teammate reports a self-contained result (status, findings, artifact paths, and blockers) through the native \`SendMessage\` tool (\`to: "team-lead"\`); a completion notification containing this result counts, a bare status does not. If a teammate goes idle without a result, send at most one recovery message to that same teammate. If that fails, report what is missing and synthesize the delivered results; do not create a replacement, retry in a loop, or wait indefinitely.`
 
-export const SUBAGENT_PROGRESS_GUIDANCE = `If a subagent or teammate seems stalled, check native progress first. If the project session tools are available, find this conversation in \`project_sessions_list\` by its \`self: true\` result, list its subagents with \`project_session_subagents(session_id)\`, and read a short tail with \`project_session_read(session_id, agent_id, tail)\`. Timestamps show recorded activity, not execution status. Decide from evidence, not elapsed time; do not start a duplicate.`
+export const SUBAGENT_PROGRESS_GUIDANCE = `If a subagent or teammate seems stalled, check native progress first. If the project session tools are available, find this conversation in \`mcp__user-tools__project_sessions_list\` by its \`self: true\` result, list its subagents with \`mcp__user-tools__project_session_subagents(session_id)\`, and read a short tail with \`mcp__user-tools__project_session_read(session_id, agent_id, tail)\`. Timestamps show recorded activity, not execution status. Decide from evidence, not elapsed time; do not start a duplicate.`
 
 export const TOOL_PARAMETERS_GUIDANCE = `If you do not know a tool's exact parameters, load its full definition before the first call instead of guessing argument names (deferred tools: \`ToolSearch\` with \`select:<tool name>\`). On a validation error use the names the error lists; before retrying a mutating call whose outcome is unclear, check what happened. Ask the user through AskUserQuestion; if it is unavailable or fails, ask briefly in text. A failed question is not an answer or approval.`
 
@@ -57,7 +57,7 @@ Use EnterWorktree only when the user explicitly asks for a worktree. It creates 
 ${intro}
 
 ## Where things run
-- \`mcp__user-tools__\` ${kinds} tools (${listed}, ...) run on ${place}. \`project_sessions_list\` / \`project_session_*\` read Bridge's server-side conversation history. Native Agent, SendMessage and other MCP servers keep their own routing.
+- \`mcp__user-tools__\` ${kinds} tools (${listed}, ...) run on ${place}. \`mcp__user-tools__project_sessions_list\` / \`mcp__user-tools__project_session_*\` read Bridge's server-side conversation history. Native Agent, SendMessage and other MCP servers keep their own routing; never prefix native or undeclared agent tools with \`mcp__user-tools__\` (only tools returned by \`tools/list\` exist on this server).
 ${container}
 ${shellRule}
 - Pass absolute paths to file tools; resolve paths the user writes against the working directory. Paths outside it are fine when the task names them.
