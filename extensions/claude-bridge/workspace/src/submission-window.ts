@@ -10,11 +10,13 @@ export interface WindowLimits {
   /** Finished receipts kept with their text, oldest dropped first. */
   retained: number
   retainedBytes: number
-  /** Identities of dropped finished receipts kept per tab as a duplicate barrier. */
+  /** Identities of dropped finished receipts kept as a duplicate barrier
+   *  (saved with the state, so it survives a restart): per tab and overall. */
   identities: number
+  identitiesTotal: number
 }
 export const DEFAULT_WINDOW_LIMITS: WindowLimits = {
-  open: 1000, openBytes: 16 * 1024 * 1024, retained: 8000, retainedBytes: 16 * 1024 * 1024, identities: 4096,
+  open: 1000, openBytes: 16 * 1024 * 1024, retained: 8000, retainedBytes: 16 * 1024 * 1024, identities: 4096, identitiesTotal: 20000,
 }
 
 export type Receipt = SubmissionUpdate & { text?: string }
@@ -42,6 +44,8 @@ export function finished(receipt: Receipt): boolean {
 export class SubmissionWindow {
   private tabs = new Map<string, Map<string, Held>>()
   private dropped = new Map<string, Map<string, string>>()
+  /** Every dropped identity, oldest first, for the overall bound and saving. */
+  private droppedOrder = new Map<string, [tabId: string, id: string]>()
   private finishedOrder = new Set<Held>()
   private openCount = 0
   private openBytes = 0
@@ -106,12 +110,24 @@ export class SubmissionWindow {
   forgetTab(tabId: string): void {
     for (const held of this.of(tabId)) this.detach(held)
     this.tabs.delete(tabId)
+    for (const id of this.dropped.get(tabId)?.keys() ?? []) this.droppedOrder.delete(droppedKey(tabId, id))
     this.dropped.delete(tabId)
+  }
+
+  /** The duplicate barrier of dropped finished receipts, oldest first. */
+  droppedIdentities(): Array<[tabId: string, id: string, digest: string]> {
+    return [...this.droppedOrder.values()].map(([tabId, id]) => [tabId, id, this.dropped.get(tabId)!.get(id)!])
+  }
+
+  /** Restores a saved barrier (identities that are held again stay held). */
+  restoreDropped(identities: Iterable<[tabId: string, id: string, digest: string]>): void {
+    for (const [tabId, id, digest] of identities) if (!this.get(tabId, id)) this.drop(tabId, id, digest)
   }
 
   clear(): void {
     this.tabs.clear()
     this.dropped.clear()
+    this.droppedOrder.clear()
     this.finishedOrder.clear()
     this.openCount = this.openBytes = this.retainedBytes = 0
   }
@@ -130,11 +146,30 @@ export class SubmissionWindow {
     while (this.finishedOrder.size > this.limits.retained || this.retainedBytes > this.limits.retainedBytes) {
       const oldest = this.finishedOrder.values().next().value as Held
       this.detach(oldest)
-      if (!oldest.digest) continue
-      let ids = this.dropped.get(oldest.tabId)
-      if (!ids) this.dropped.set(oldest.tabId, ids = new Map())
-      ids.set(oldest.id, oldest.digest)
-      if (ids.size > this.limits.identities) ids.delete(ids.keys().next().value as string)
+      if (oldest.digest) this.drop(oldest.tabId, oldest.id, oldest.digest)
     }
   }
+
+  private drop(tabId: string, id: string, digest: string): void {
+    let ids = this.dropped.get(tabId)
+    if (!ids) this.dropped.set(tabId, ids = new Map())
+    ids.delete(id)
+    ids.set(id, digest)
+    this.droppedOrder.delete(droppedKey(tabId, id))
+    this.droppedOrder.set(droppedKey(tabId, id), [tabId, id])
+    if (ids.size > this.limits.identities) this.undrop(tabId, ids.keys().next().value as string)
+    while (this.droppedOrder.size > this.limits.identitiesTotal) {
+      const [oldTab, oldId] = this.droppedOrder.values().next().value as [string, string]
+      this.undrop(oldTab, oldId)
+    }
+  }
+
+  private undrop(tabId: string, id: string): void {
+    const ids = this.dropped.get(tabId)
+    ids?.delete(id)
+    if (ids && !ids.size) this.dropped.delete(tabId)
+    this.droppedOrder.delete(droppedKey(tabId, id))
+  }
 }
+
+const droppedKey = (tabId: string, id: string): string => JSON.stringify([tabId, id])

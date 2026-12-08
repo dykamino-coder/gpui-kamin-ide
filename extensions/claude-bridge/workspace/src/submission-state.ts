@@ -12,6 +12,9 @@ export interface DurableSubmission {
 export interface SubmissionState {
   submissions: DurableSubmission[]
   consumedRows: Array<[string, string[]]>
+  /** Finished submissions whose receipts left memory: tab, id and text digest,
+   *  still a duplicate barrier after a restart. Absent in older files. */
+  settled?: Array<[tabId: string, id: string, digest: string]>
 }
 export interface SubmissionStorage {
   load(): SubmissionState
@@ -19,6 +22,7 @@ export interface SubmissionStorage {
 }
 
 const MAX_TEXT = 32 * 1024 * 1024
+const MAX_SETTLED = 20000
 const MAX_FILE = 256 * 1024 * 1024 // JSON escaping can expand retained text sixfold.
 const STATES = new Set(['queued', 'sending', 'native', 'read', 'cancelled', 'uncertain', 'fallback'])
 const text = (value: unknown, max: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= max
@@ -99,6 +103,14 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
       tabs.add(item[0])
       return [item[0], [...item[1]]]
     })
-    return { submissions, consumedRows }
+    if (state.settled !== undefined && (!Array.isArray(state.settled) || state.settled.length > MAX_SETTLED)) throw new Error('Invalid settled identities')
+    const settled = (state.settled ?? []).map(item => {
+      if (!Array.isArray(item) || item.length !== 3 || !text(item[0], 128) || !text(item[1], 1024) ||
+          typeof item[2] !== 'string' || !/^[a-f0-9]{64}$/.test(item[2]) ||
+          ids.has(`${item[0]}:${item[1]}`)) throw new Error('Invalid settled identity')
+      ids.add(`${item[0]}:${item[1]}`)
+      return [item[0], item[1], item[2]] as [string, string, string]
+    })
+    return { submissions, consumedRows, ...settled.length ? { settled } : {} }
   }
 }

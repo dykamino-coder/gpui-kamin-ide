@@ -42,6 +42,8 @@ export class WorkspacePresentation {
       this.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes)
     }
     for (const [tabId, rows] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.consumedQueueRows.set(tabId, new Set(rows))
+    // Finished messages whose receipts were dropped still block a replay.
+    this.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId)))
   }
 
   /** Writes the whole state; false when storage refused it. A refused status
@@ -53,7 +55,8 @@ export class WorkspacePresentation {
     try {
       const submissions = [...this.submissions.all()].filter(held => held.digest !== undefined).map(held =>
         ({ tabId: held.tabId, digest: held.digest!, bytes: held.bytes, receipt: held.receipt as SubmissionUpdate & { text: string } }))
-      this.storage.save({ submissions, consumedRows: [...this.consumedQueueRows].map(([tab, rows]) => [tab, [...rows]]) })
+      this.storage.save({ submissions, consumedRows: [...this.consumedQueueRows].map(([tab, rows]) => [tab, [...rows]]),
+        settled: this.submissions.droppedIdentities() })
     } catch {
       if (!this.storageFailed) console.warn('Could not persist workspace submission state; new submissions are refused until it can be saved')
       this.storageFailed = true

@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
+import { WorkspaceSubmissionState } from '../src/submission-state.js'
 import { WINDOW_FULL_WARNING, WorkspacePresentation } from '../src/presentation.js'
 
 // The host's accept budget holds only messages still on their way. Finished
@@ -7,12 +11,12 @@ import { WINDOW_FULL_WARNING, WorkspacePresentation } from '../src/presentation.
 // refuses a send before it goes out and gives the text back, and each tab's
 // receipts are reconciled against that tab alone.
 
-function host(limits: Partial<ConstructorParameters<typeof WorkspacePresentation>[3]> = {}) {
+function host(limits: Partial<ConstructorParameters<typeof WorkspacePresentation>[3]> = {}, storage?: WorkspaceSubmissionState) {
   const events: any[] = []
   const state: WorkspacePresentation = new WorkspacePresentation((channel, ...args) => {
     events.push({ channel, args })
     state.observe({ kind: 'event', channel, args })
-  }, () => [], undefined, { open: 2, openBytes: 1024, retained: 2, retainedBytes: 1024, identities: 8, ...limits })
+  }, () => [], storage, { open: 2, openBytes: 1024, retained: 2, retainedBytes: 1024, identities: 8, identitiesTotal: 100, ...limits })
   const send = (tab: string, text: string, id: string) => state.accept({ kind: 'send', channel: 'pty-submit-text', args: [tab, text, id] })
   const receipt = (tab: string, update: object) => state.observe({ kind: 'event', channel: 'session:submission', args: [tab, update] })
   const refusals = () => events.filter(e => e.channel === 'session:submission' && e.args[1].rejected).map(e => [e.args[0], e.args[1].id, e.args[1].text, e.args[1].warning])
@@ -62,4 +66,36 @@ test('closing a tab releases its window places', () => {
   assert.equal(h.send('b', 'three', '3'), false)
   h.state.observe({ kind: 'event', channel: 'tab:closed', args: ['a'] })
   assert.equal(h.send('b', 'three', '4'), true)
+})
+
+test('a restarted host still blocks a replay of a finished message whose receipt was dropped', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-window-'))
+  t.after(() => fs.rmSync(root, { recursive: true }))
+  const storage = new WorkspaceSubmissionState(root, root, 'ws://fixture', 'synthetic-window-token')
+  const before = host({ open: 10, retained: 1 }, storage)
+  for (const id of ['1', '2', '3']) {
+    assert.equal(before.send('a', `text ${id}`, id), true)
+    before.receipt('a', { id, state: 'read', committed: true })
+  }
+  assert.deepEqual(before.held(), ['a:3'])
+  const after = host({ open: 10, retained: 1 }, storage)
+  after.state.restore(new Set(['a']))
+  for (const id of ['1', '2', '3']) assert.equal(after.send('a', `text ${id}`, id), false, `replay of ${id}`)
+  assert.throws(() => after.send('a', 'different', '1'), /identity/)
+  // A closed tab's identities are not carried into the next start.
+  after.state.observe({ kind: 'event', channel: 'tab:closed', args: ['a'] })
+  const third = host({ open: 10, retained: 1 }, storage)
+  third.state.restore(new Set(['a']))
+  assert.equal(third.send('a', 'text 1', '1'), true)
+})
+
+test('the saved duplicate guard stays bounded', () => {
+  const h = host({ open: 100, retained: 0, identities: 3, identitiesTotal: 4 })
+  for (const tab of ['a', 'b']) for (const id of ['1', '2', '3']) {
+    h.send(tab, 'x', id); h.receipt(tab, { id, state: 'cancelled' })
+  }
+  // Per tab at most 3, overall at most 4: the oldest identities go first.
+  assert.equal(h.send('a', 'x', '1'), true)
+  assert.equal(h.send('a', 'x', '2'), true)
+  assert.equal(h.send('b', 'x', '3'), false)
 })
