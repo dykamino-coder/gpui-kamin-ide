@@ -177,6 +177,11 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("claude-bridge.activateSession", async (kaminId: unknown) =>
       typeof kaminId === "string" ? await kaminide.sessions.setActiveSession(kaminId) : false),
     vscode.commands.registerCommand("claude-bridge.closeSession", () => host.cmdCloseSession()),
+    vscode.commands.registerCommand("claude-bridge.deleteSession", (kaminId: unknown) =>
+      typeof kaminId === "string" && kaminId
+        ? sessionsBridge.deleteSession(kaminId)
+        : Promise.resolve({ ok: false, error: "Invalid session id." }),
+    ),
     vscode.commands.registerCommand("claude-bridge.setPermissionMode", (mode: unknown) =>
       typeof mode === "string" && host.cmdSetPermissionMode(mode)),
   )

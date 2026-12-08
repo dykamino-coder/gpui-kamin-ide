@@ -706,8 +706,12 @@ describe('AB-01 delete-data authentication', () => {
       ok: true,
     })
     // A failed deletion (an engine kept its copy) reaches the client with the reason.
+    const { ConversationDeletionError } = await import('./deletion-error')
     h.deleteData.mockRejectedValueOnce(
-      new Error('Antigravity could not delete this conversation from its home; try again.'),
+      new ConversationDeletionError(
+        'engine',
+        'Antigravity could not delete this conversation from its home; try again.',
+      ),
     )
     await socket.message({ type: 'session:delete-data', conversationId: '11111111-2222-3333-4444-666666666666' })
     expect(sent()).toContainEqual({
@@ -715,6 +719,17 @@ describe('AB-01 delete-data authentication', () => {
       conversationId: '11111111-2222-3333-4444-666666666666',
       ok: false,
       error: 'Antigravity could not delete this conversation from its home; try again.',
+      code: 'engine',
+    })
+    // A server fault reaches the client without its paths.
+    h.deleteData.mockRejectedValueOnce(new Error("EPERM: operation not permitted, rmdir '/home/bridge/x'"))
+    await socket.message({ type: 'session:delete-data', conversationId: '11111111-2222-3333-4444-777777777777' })
+    expect(sent()).toContainEqual({
+      type: 'session:delete-result',
+      conversationId: '11111111-2222-3333-4444-777777777777',
+      ok: false,
+      error: 'The server could not finish deleting this conversation; try again.',
+      code: 'server',
     })
   })
 })

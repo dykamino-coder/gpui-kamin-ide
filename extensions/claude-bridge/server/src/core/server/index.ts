@@ -14,6 +14,7 @@ import { createOtelRoutes } from '../telemetry/otlp-receiver'
 import { createTestRoutes } from '../test-api/routes'
 import { createSyncRoutes } from '../sync/routes'
 import { createHooksRoutes } from '../hooks/routes'
+import { createConversationRoutes } from '../pty/conversation-routes'
 import { requestContextMiddleware, errorHandlerMiddleware } from '../middleware'
 import { VERSION } from '../config'
 import { contractMiddleware } from '../api/registry'
@@ -102,6 +103,9 @@ export function createApp() {
   // Hook proxy — CLI POSTs here when a rewritten hook fires; bridge
   // dispatches to the client host / server / external HTTP per resolved host.
   app.route('/', createHooksRoutes())
+
+  // Conversation deletion by the owner's API token, with or without an open chat
+  app.route('/', createConversationRoutes())
 
   // Dashboard REST API
   app.route('/', createDashboardRoutes())

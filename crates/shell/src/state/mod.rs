@@ -26,6 +26,7 @@ pub mod overlay_query;
 pub mod overlay_stack;
 pub mod overlays_main;
 pub mod popovers;
+pub(crate) mod session_delete;
 pub mod tree_keys;
 pub mod tree_select;
 pub mod tree_store;
