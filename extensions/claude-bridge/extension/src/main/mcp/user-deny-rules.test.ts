@@ -20,6 +20,17 @@ function writeSettings(dir: string, fileName: string, deny: string[]): string {
   return file
 }
 
+/** A home and project with `deny` in the project's settings; returns a matcher bound to them. */
+function project(deny: string[], userDeny: string[] = []) {
+  const home = makeTempDir()
+  const cwd = makeTempDir()
+  writeSettings(cwd, 'settings.json', deny)
+  if (userDeny.length > 0) writeSettings(home, 'settings.json', userDeny)
+  const check = (tool: string, input: Record<string, unknown>) =>
+    findMatchingUserDenyRule(tool, input, cwd, { homeDir: home })
+  return { home, cwd, check }
+}
+
 afterEach(() => {
   clearUserDenyRuleCache()
   for (const dir of tempDirs.splice(0)) {
@@ -27,7 +38,7 @@ afterEach(() => {
   }
 })
 
-describe('user-deny-rules', () => {
+describe('user-deny-rules: settings sources and path forms', () => {
   it('matches relative, nested, home, and absolute Read/Edit deny rules', () => {
     const home = makeTempDir()
     const cwd = makeTempDir()
@@ -39,9 +50,14 @@ describe('user-deny-rules', () => {
     expect(findMatchingUserDenyRule('Read', { file_path: path.join(cwd, 'secret.txt') }, cwd, opts)).toBe(
       'Read(secret.txt)',
     )
-    expect(findMatchingUserDenyRule('mcp__bridge__Read', { file_path: path.join(cwd, 'a', 'b', 'restricted.txt') }, cwd, opts)).toBe(
-      'Read(**/restricted.txt)',
-    )
+    expect(
+      findMatchingUserDenyRule(
+        'mcp__bridge__Read',
+        { file_path: path.join(cwd, 'a', 'b', 'restricted.txt') },
+        cwd,
+        opts,
+      ),
+    ).toBe('Read(**/restricted.txt)')
     expect(findMatchingUserDenyRule('Read', { file_path: path.join(home, 'private', 'key.pem') }, cwd, opts)).toBe(
       'Read(~/private/*)',
     )
@@ -58,35 +74,35 @@ describe('user-deny-rules', () => {
     const settingsFile = writeSettings(home, 'settings.json', ['Read(//c/Secrets/**)', 'Read(secret.txt)'])
     const opts = { homeDir: home, settingsFiles: [settingsFile] }
 
-    expect(findMatchingUserDenyRule('Read', { file_path: 'C:\\secrets\\api.key' }, cwd, opts)).toBe('Read(//c/Secrets/**)')
+    expect(findMatchingUserDenyRule('Read', { file_path: 'C:\\secrets\\api.key' }, cwd, opts)).toBe(
+      'Read(//c/Secrets/**)',
+    )
     expect(findMatchingUserDenyRule('Read', { file_path: 'c:\\users\\dev\\project\\sub\\SECRET.TXT' }, cwd, opts)).toBe(
       'Read(secret.txt)',
     )
-    expect(findMatchingUserDenyRule('Read', { file_path: 'C:\\Users\\Dev\\Project\\src\\index.ts' }, cwd, opts)).toBeNull()
+    expect(
+      findMatchingUserDenyRule('Read', { file_path: 'C:\\Users\\Dev\\Project\\src\\index.ts' }, cwd, opts),
+    ).toBeNull()
   })
 
-  it('matches Bash prefix (:*) and glob rules, WebFetch domain rules, and bare tool names', () => {
-    const home = makeTempDir()
-    const cwd = makeTempDir()
-    writeSettings(home, 'settings.json', [
-      'Bash(rm -rf:*)',
-      'Bash(git push --force*)',
-      'WebFetch(domain:evil.example)',
-      'NotebookEdit',
-    ])
-    const opts = { homeDir: home }
+  it('anchors /path at the settings source: ~/.claude for user settings, the working directory for project settings', () => {
+    const { home, cwd, check } = project(['Edit(/build/**)'], ['Read(/secrets/**)'])
+    expect(check('Read', { file_path: path.join(home, '.claude', 'secrets', 'k') })).toBe('Read(/secrets/**)')
+    expect(check('Read', { file_path: path.join(cwd, 'secrets', 'k') })).toBeNull()
+    expect(check('Write', { file_path: path.join(cwd, 'build', 'out.js') })).toBe('Edit(/build/**)')
+    expect(check('Write', { file_path: path.join(cwd, 'pkg', 'build', 'out.js') })).toBeNull()
+  })
 
-    expect(findMatchingUserDenyRule('Bash', { command: 'rm -rf /tmp/test' }, cwd, opts)).toBe('Bash(rm -rf:*)')
-    expect(findMatchingUserDenyRule('Bash', { command: 'rm -rf' }, cwd, opts)).toBe('Bash(rm -rf:*)')
-    expect(findMatchingUserDenyRule('Bash', { command: 'rm -rfi /tmp/test' }, cwd, opts)).toBeNull()
-    expect(findMatchingUserDenyRule('Bash', { command: 'git push --force origin main' }, cwd, opts)).toBe(
-      'Bash(git push --force*)',
-    )
-    expect(findMatchingUserDenyRule('WebFetch', { url: 'https://sub.evil.example/data' }, cwd, opts)).toBe(
-      'WebFetch(domain:evil.example)',
-    )
-    expect(findMatchingUserDenyRule('WebFetch', { url: 'https://good.example/data' }, cwd, opts)).toBeNull()
-    expect(findMatchingUserDenyRule('NotebookEdit', { notebook_path: 'a.ipynb' }, cwd, opts)).toBe('NotebookEdit')
+  it('reads dir/** and bare names at any depth, deeper relative patterns only where anchored', () => {
+    const { cwd, check } = project(['Read(secrets/**)', 'Read(src/components/**)', 'Read(./.env)', 'Read(keys)'])
+    expect(check('Read', { file_path: path.join(cwd, 'vendor', 'secrets', 'a') })).toBe('Read(secrets/**)')
+    expect(check('Read', { file_path: path.join(cwd, 'src', 'components', 'a.ts') })).toBe('Read(src/components/**)')
+    expect(check('Read', { file_path: path.join(cwd, 'pkg', 'src', 'components', 'a.ts') })).toBeNull()
+    // Stricter reading: `./name` behaves like the bare name (same row of Claude Code's table).
+    expect(check('Read', { file_path: path.join(cwd, 'app', '.env') })).toBe('Read(./.env)')
+    // A matching directory covers everything below it (gitignore).
+    expect(check('Read', { file_path: path.join(cwd, 'keys', 'id_rsa') })).toBe('Read(keys)')
+    expect(check('Read', { file_path: path.join(cwd, 'src', 'app.ts') })).toBeNull()
   })
 
   it('refreshes cached rules when settings.json changes on disk', () => {
@@ -106,65 +122,259 @@ describe('user-deny-rules', () => {
       'Read(beta.txt)',
     )
   })
+})
 
-  it('applies Read(...) deny rules to Read, Grep, and Glob and Edit(...) to Edit, Write, and NotebookEdit', () => {
-    const home = makeTempDir()
-    const cwd = makeTempDir()
-    writeSettings(cwd, 'settings.json', ['Read(./.env)', 'Edit(config/**)'])
-    const opts = { homeDir: home }
+describe('user-deny-rules: tool groups', () => {
+  it('Read(path) covers every file-reading tool: Read, Grep, Glob and the LSP tools', () => {
+    const { cwd, check } = project(['Read(./.env)'])
     const envPath = path.join(cwd, '.env')
-    const cfgPath = path.join(cwd, 'config', 'prod.json')
-
-    // Read group: Read, Grep (by path or glob), Glob (by path or pattern)
-    expect(findMatchingUserDenyRule('Read', { file_path: envPath }, cwd, opts)).toBe('Read(./.env)')
-    expect(findMatchingUserDenyRule('Grep', { path: envPath, pattern: 'SECRET' }, cwd, opts)).toBe('Read(./.env)')
-    expect(findMatchingUserDenyRule('Grep', { glob: '.env', pattern: 'SECRET' }, cwd, opts)).toBe('Read(./.env)')
-    expect(findMatchingUserDenyRule('Glob', { pattern: '.env' }, cwd, opts)).toBe('Read(./.env)')
-    expect(findMatchingUserDenyRule('Glob', { path: envPath, pattern: '*' }, cwd, opts)).toBe('Read(./.env)')
-    expect(findMatchingUserDenyRule('Grep', { path: path.join(cwd, 'src'), pattern: 'foo' }, cwd, opts)).toBeNull()
-
-    // Edit group: Edit, Write, NotebookEdit
-    expect(findMatchingUserDenyRule('Edit', { file_path: cfgPath }, cwd, opts)).toBe('Edit(config/**)')
-    expect(findMatchingUserDenyRule('Write', { file_path: cfgPath }, cwd, opts)).toBe('Edit(config/**)')
-    expect(findMatchingUserDenyRule('NotebookEdit', { notebook_path: path.join(cwd, 'config', 'nb.ipynb') }, cwd, opts)).toBe(
-      'Edit(config/**)',
-    )
-    expect(findMatchingUserDenyRule('Write', { file_path: path.join(cwd, 'src', 'app.ts') }, cwd, opts)).toBeNull()
+    expect(check('Read', { file_path: envPath })).toBe('Read(./.env)')
+    expect(check('Grep', { path: envPath, pattern: 'SECRET' })).toBe('Read(./.env)')
+    expect(check('Grep', { glob: '.env', pattern: 'SECRET' })).toBe('Read(./.env)')
+    expect(check('Glob', { pattern: '.env' })).toBe('Read(./.env)')
+    expect(check('Glob', { path: envPath, pattern: '*' })).toBe('Read(./.env)')
+    for (const lsp of ['LspDiagnostics', 'LspHover', 'LspDefinition', 'LspReferences']) {
+      expect(check(lsp, { file_path: envPath, line: 1, character: 1 }), lsp).toBe('Read(./.env)')
+    }
+    expect(check('Grep', { path: path.join(cwd, 'src'), pattern: 'foo' })).toBeNull()
+    expect(check('Read', { file_path: path.join(cwd, 'env.ts') })).toBeNull()
   })
 
-  it('blocks compound Bash and PowerShell bypasses (&&, ||, ;, |, newline, subshell, substitution)', () => {
-    const home = makeTempDir()
-    const cwd = makeTempDir()
-    writeSettings(home, 'settings.json', ['Bash(rm:*)', 'PowerShell(Remove-Item:*)'])
-    const opts = { homeDir: home }
+  it('Read(path) also blocks changing the path with any edit tool', () => {
+    const { cwd, check } = project(['Read(./.env)'])
+    const envPath = path.join(cwd, '.env')
+    expect(check('Edit', { file_path: envPath, old_string: 'a', new_string: 'b' })).toBe('Read(./.env)')
+    expect(check('Write', { file_path: envPath, content: 'x' })).toBe('Read(./.env)')
+    // Stricter than Claude Code, which leaves NotebookEdit out of Read rules.
+    expect(check('NotebookEdit', { notebook_path: path.join(cwd, 'nb', '.env') })).toBe('Read(./.env)')
+  })
 
-    const bashBypasses = [
+  it('Edit(path) covers every file-changing tool but not reads', () => {
+    const { cwd, check } = project(['Edit(config/**)'])
+    const cfgPath = path.join(cwd, 'config', 'prod.json')
+    expect(check('Edit', { file_path: cfgPath })).toBe('Edit(config/**)')
+    expect(check('Write', { file_path: cfgPath })).toBe('Edit(config/**)')
+    expect(check('MultiEdit', { file_path: cfgPath })).toBe('Edit(config/**)')
+    expect(check('NotebookEdit', { notebook_path: path.join(cwd, 'config', 'nb.ipynb') })).toBe('Edit(config/**)')
+    expect(check('Read', { file_path: cfgPath })).toBeNull()
+    expect(check('Grep', { path: cfgPath, pattern: 'x' })).toBeNull()
+    expect(check('Write', { file_path: path.join(cwd, 'src', 'app.ts') })).toBeNull()
+  })
+
+  it('Write/Grep/Glob path rules are read as their Edit/Read family (stricter than Claude Code)', () => {
+    const { cwd, check } = project(['Write(out/**)', 'Grep(docs/**)'])
+    expect(check('Edit', { file_path: path.join(cwd, 'out', 'a') })).toBe('Write(out/**)')
+    expect(check('Read', { file_path: path.join(cwd, 'docs', 'a.md') })).toBe('Grep(docs/**)')
+  })
+
+  it('bare Read/Edit rules deny their whole tool family; other bare names only their tool', () => {
+    expect(project(['Read']).check('Grep', { pattern: 'x' })).toBe('Read')
+    expect(project(['Read']).check('LspHover', { file_path: 'a.ts' })).toBe('Read')
+    expect(project(['Read']).check('Bash', { command: 'ls' })).toBeNull()
+    expect(project(['Edit']).check('NotebookEdit', { notebook_path: 'a.ipynb' })).toBe('Edit')
+    expect(project(['Edit(*)']).check('Write', { file_path: 'a.txt' })).toBe('Edit(*)')
+    expect(project(['Edit']).check('Read', { file_path: 'a.txt' })).toBeNull()
+    expect(project(['Grep']).check('Grep', { pattern: 'x' })).toBe('Grep')
+    expect(project(['Grep']).check('Read', { file_path: 'a.txt' })).toBeNull()
+    expect(project(['NotebookEdit']).check('NotebookEdit', { notebook_path: 'a.ipynb' })).toBe('NotebookEdit')
+  })
+
+  it('matches tool-name globs and Bridge-prefixed names', () => {
+    expect(project(['Lsp*']).check('LspHover', { file_path: 'a.ts' })).toBe('Lsp*')
+    expect(project(['mcp__bridge__*']).check('Read', { file_path: 'a.ts' })).toBe('mcp__bridge__*')
+    expect(project(['mcp__bridge__Read(secret.txt)']).check('Grep', { glob: 'secret.txt', pattern: 'x' })).toBe(
+      'mcp__bridge__Read(secret.txt)',
+    )
+    expect(project(['Lsp*']).check('Read', { file_path: 'a.ts' })).toBeNull()
+  })
+
+  it('matches Tool(param:value) rules on non-primary parameters only', () => {
+    const { check } = project(['Bash(run_in_background:true)', 'Read(file_path:*)'])
+    expect(check('Bash', { command: 'sleep 1', run_in_background: true })).toBe('Bash(run_in_background:true)')
+    expect(check('Bash', { command: 'sleep 1' })).toBeNull()
+    // `file_path` is a primary field: Claude Code ignores such rules.
+    expect(check('Read', { file_path: 'a.ts' })).toBeNull()
+  })
+
+  it('applies WebFetch domain rules', () => {
+    const { check } = project(['WebFetch(domain:evil.example)'])
+    expect(check('WebFetch', { url: 'https://sub.evil.example/data' })).toBe('WebFetch(domain:evil.example)')
+    expect(check('WebFetch', { url: 'https://good.example/data' })).toBeNull()
+  })
+})
+
+describe('user-deny-rules: files named by shell commands', () => {
+  it('Read(path) stops Bash and PowerShell commands that read the file', () => {
+    const { cwd, check } = project(['Read(./.env)'])
+    const bash = [
+      'cat .env',
+      'head -n 5 .env',
+      'tail .env',
+      'grep SECRET .env',
+      'grep -e SECRET -- .env',
+      'sed -n 1p .env',
+      'cat < .env',
+      'echo ok && cat ./.env | wc -l',
+      'cd sub && cat .env',
+      `cat "${path.join(cwd, '.env')}"`,
+      'cp .env /tmp/leak',
+      'sudo cat .env',
+      'bash -c "cat .env"',
+    ]
+    for (const command of bash) expect(check('Bash', { command }), command).toBe('Read(./.env)')
+    const ps = [
+      'Get-Content .env',
+      'gc .env',
+      'type .\\.env',
+      'Get-Content -Path .env | Select-Object -First 1',
+      'Copy-Item .env C:\\leak',
+    ]
+    for (const command of ps) expect(check('PowerShell', { command }), command).toBe('Read(./.env)')
+    expect(check('Bash', { command: 'grep .env README.md' })).toBeNull()
+    expect(check('Bash', { command: 'echo .env' })).toBeNull()
+    expect(check('Bash', { command: 'cat README.md' })).toBeNull()
+  })
+
+  it('expands shell globs against the directory to find denied files', () => {
+    const { cwd, check } = project(['Read(./.env)'])
+    fs.writeFileSync(path.join(cwd, '.env'), 'SECRET=1')
+    fs.writeFileSync(path.join(cwd, 'a.txt'), 'a')
+    expect(check('Bash', { command: 'cat .e*' })).toBe('Read(./.env)')
+    expect(check('Bash', { command: 'cat *.txt' })).toBeNull()
+  })
+
+  it('Edit(path) stops redirections and file-changing commands', () => {
+    const { check } = project(['Edit(config/**)'])
+    const bash = [
+      'echo x > config/a.json',
+      'echo x >> config/a.json',
+      'make 2> config/err.log',
+      'make &> config/all.log',
+      'echo x | tee config/a.json',
+      "sed -i 's/a/b/' config/a.json",
+      'cp a.json config/a.json',
+      'mv config/a.json b.json',
+      'rm -rf config',
+      'touch config/new',
+      'chmod 600 config/a.json',
+    ]
+    for (const command of bash) expect(check('Bash', { command }), command).toBe('Edit(config/**)')
+    const ps = [
+      'Set-Content config/a.json x',
+      "'x' | Out-File -FilePath config/a.json",
+      'Write-Output x > config/a.json',
+      'del config\\a.json',
+    ]
+    for (const command of ps) expect(check('PowerShell', { command }), command).toBe('Edit(config/**)')
+    expect(check('Bash', { command: 'cat config/a.json' })).toBeNull()
+    expect(check('Bash', { command: 'make 2>&1 > /dev/null' })).toBeNull()
+  })
+})
+
+describe('user-deny-rules: compound shell commands', () => {
+  it('blocks every Bash separator, nesting and wrapper bypass', () => {
+    const { check } = project(['Bash(rm:*)'])
+    const bypasses = [
       'echo x && rm -rf y',
       'false || rm -rf y',
       'a; rm -rf y',
       'echo a | rm -rf y',
+      'echo a |& rm -rf y',
+      'sleep 1 & rm -rf y',
       'echo a\nrm -rf y',
+      'echo a\r\nrm -rf y',
       'echo $(rm -rf y)',
+      'echo "$(rm -rf y)"',
       'echo `rm -rf y`',
+      'diff <(rm -rf y) b',
       '(rm -rf y)',
-      'FOO=1 rm -rf y',
+      '{ rm -rf y; }',
+      'for f in a b; do rm $f; done',
+      'if true; then rm -rf y; fi',
+      'while true; do rm -rf y; done',
+      'FOO=1 BAR="a b" rm -rf y',
+      'timeout 30 rm -rf y',
+      'timeout -s KILL 30 rm -rf y',
+      'time rm -rf y',
+      'nice -n 10 rm -rf y',
+      'nohup rm -rf y',
+      'stdbuf -oL rm -rf y',
+      'command rm -rf y',
+      'builtin rm -rf y',
+      'noglob rm -rf y',
+      'echo y | xargs rm',
+      'echo y | xargs -n1 rm',
+      'env FOO=1 rm -rf y',
+      'sudo -u root rm -rf y',
+      'exec rm -rf y',
+      '/bin/rm -rf y',
+      "bash -c 'rm -rf y'",
+      'sh -lc "echo a; rm -rf y"',
+      'rm -rf y 2>&1',
+      'npm test &&\nrm -rf y',
     ]
-    for (const command of bashBypasses) {
-      expect(findMatchingUserDenyRule('Bash', { command }, cwd, opts), command).toBe('Bash(rm:*)')
-    }
-    expect(findMatchingUserDenyRule('Bash', { command: 'echo "rm -rf y"' }, cwd, opts)).toBeNull()
-    expect(findMatchingUserDenyRule('Bash', { command: "echo 'a; rm -rf y'" }, cwd, opts)).toBeNull()
+    for (const command of bypasses) expect(check('Bash', { command }), command).toBe('Bash(rm:*)')
+  })
 
-    const psBypasses = [
+  it('leaves quoted text, look-ups and similar program names alone', () => {
+    const { check } = project(['Bash(rm:*)', 'Bash(ls *)'])
+    for (const command of [
+      'echo "rm -rf y"',
+      "echo 'a; rm -rf y'",
+      'echo rm',
+      'command -v rm',
+      'rmdir y',
+      'lsof -i',
+      'echo \\; rm',
+    ]) {
+      expect(check('Bash', { command }), command).toBeNull()
+    }
+    expect(check('Bash', { command: 'ls' })).toBe('Bash(ls *)')
+  })
+
+  it('applies documented wildcard shapes to every part', () => {
+    const { check } = project(['Bash(git push *)', 'Bash(* --force)', 'Bash(npm run build)'])
+    expect(check('Bash', { command: 'git status && git push origin main' })).toBe('Bash(git push *)')
+    expect(check('Bash', { command: 'git status; git push' })).toBe('Bash(git push *)')
+    expect(check('Bash', { command: 'cd a && helm upgrade --force' })).toBe('Bash(* --force)')
+    expect(check('Bash', { command: 'echo a | npm run build' })).toBe('Bash(npm run build)')
+    expect(check('Bash', { command: 'npm run build --watch' })).toBeNull()
+  })
+
+  it('splits PowerShell on the same separators with PowerShell quoting, blocks and aliases', () => {
+    const { check } = project(['PowerShell(Remove-Item *)'])
+    const bypasses = [
       'Write-Host ok; remove-item -Recurse -Force ./tmp',
       'Write-Host ok && Remove-Item ./tmp',
+      'Test-Path a || Remove-Item ./tmp',
       'Get-Item a | Remove-Item',
       'Write-Host ok\nRemove-Item ./tmp',
       'Write-Host $(Remove-Item ./tmp)',
+      'Write-Host "$(Remove-Item ./tmp)"',
+      '$a = @(Remove-Item ./tmp)',
+      'Get-ChildItem | ForEach-Object { Remove-Item $_ }',
+      'if ($true) { Remove-Item ./tmp }',
+      'rm ./tmp',
+      'del ./tmp',
+      'ri ./tmp',
+      '& Remove-Item ./tmp',
+      // `\` is not an escape in PowerShell: the string ends at the second quote.
+      'Get-Content "C:\\tmp\\"; Remove-Item ./tmp',
+      'pwsh -NoProfile -Command Remove-Item ./tmp',
     ]
-    for (const command of psBypasses) {
-      expect(findMatchingUserDenyRule('PowerShell', { command }, cwd, opts), command).toBe('PowerShell(Remove-Item:*)')
+    for (const command of bypasses) expect(check('PowerShell', { command }), command).toBe('PowerShell(Remove-Item *)')
+    for (const command of ["Write-Host 'Remove-Item ./tmp'", 'Write-Host "a`"; Remove-Item ./tmp"', 'Get-Item ./tmp']) {
+      expect(check('PowerShell', { command }), command).toBeNull()
     }
-    expect(findMatchingUserDenyRule('PowerShell', { command: "Write-Host 'Remove-Item ./tmp'" }, cwd, opts)).toBeNull()
+  })
+
+  it('applies a shell rule to both shell tools (stricter than Claude Code)', () => {
+    const { check } = project(['Bash(rm:*)'])
+    expect(check('PowerShell', { command: 'Write-Host a; rm ./tmp' })).toBe('Bash(rm:*)')
+    expect(check('PowerShell', { command: 'Remove-Item ./tmp' })).toBe('Bash(rm:*)')
+    expect(project(['PowerShell(Remove-Item *)']).check('Bash', { command: 'pwsh -c "Remove-Item x"' })).toBe(
+      'PowerShell(Remove-Item *)',
+    )
+    expect(project(['Bash']).check('PowerShell', { command: 'Get-Item a' })).toBeNull()
   })
 })

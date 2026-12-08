@@ -566,6 +566,11 @@ describe('one effective permission state across engines (review 1440)', () => {
           ['d-glob', 'Glob', { pattern: 'secret.txt' }, 'Read(secret.txt)'],
           ['d-write', 'Write', { file_path: path.join(cwd, '.env'), content: 'A=1' }, 'Edit(.env)'],
           ['d-bash', 'Bash', { command: 'echo ok && rm -rf /tmp/x' }, 'Bash(rm:*)'],
+          ['d-lsp', 'LspHover', { file_path: path.join(cwd, 'secret.txt'), line: 1, character: 1 }, 'Read(secret.txt)'],
+          ['d-edit-read', 'Edit', { file_path: path.join(cwd, 'secret.txt') }, 'Read(secret.txt)'],
+          ['d-cat', 'Bash', { command: 'echo ok; cat secret.txt' }, 'Read(secret.txt)'],
+          ['d-ps', 'PowerShell', { command: 'Write-Host ok; Get-Content secret.txt' }, 'Read(secret.txt)'],
+          ['d-ps-rm', 'PowerShell', { command: 'Write-Host ok | rm ./tmp' }, 'Bash(rm:*)'],
         ]
         for (const [requestId, toolName, input, expectedRule] of deniedCalls) {
           f.frames.length = 0

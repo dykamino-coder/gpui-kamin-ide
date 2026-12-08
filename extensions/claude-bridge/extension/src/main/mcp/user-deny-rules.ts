@@ -1,12 +1,27 @@
 // Enforces Claude Code `permissions.deny` rules from user/project settings
 // (`~/.claude/settings.json`, `<cwd>/.claude/settings.json`,
-// `<cwd>/.claude/settings.local.json`) on Bridge MCP tool calls across all
-// engines, including in `bypassPermissions` mode.
+// `<cwd>/.claude/settings.local.json`) on Bridge tool calls for every engine,
+// including in `bypassPermissions` mode.
+//
+// One mechanism: a call is described by its tool name, its primary content
+// (shell command, URL) and the files it reads or changes; a rule is matched
+// against that description. Path rules work on files, not on tool names, so
+// `Read(path)` covers every file access (Read, Grep, Glob, LSP, Edit, Write,
+// NotebookEdit and files named by shell commands) and `Edit(path)` every
+// change. Bash/PowerShell rules see every part of a compound command.
 
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { shellCommandMatchesRule } from './user-deny-shell'
+import {
+  expandShellGlob,
+  isWindowsPath,
+  pathSpecifierMatches,
+  resolveTarget,
+  type PathRuleContext,
+} from './user-deny-paths'
+import { shellCommandMatchesRule, type ShellDialect } from './user-deny-shell'
+import { shellFileUse, type FileAccessKind } from './user-deny-shell-files'
 
 export interface UserDenyOptions {
   homeDir?: string
@@ -19,26 +34,33 @@ interface CacheEntry {
   rules: readonly string[]
 }
 
+interface DenyRule {
+  raw: string
+  tool: string
+  specifier?: string
+  /** Where a `/path` specifier anchors for this rule's settings source. */
+  anchorDir?: string
+}
+
+interface FileAccess {
+  target: string
+  kind: FileAccessKind
+}
+
 const fileCache = new Map<string, CacheEntry>()
-const WINDOWS_DRIVE = /^[A-Za-z]:[\\/]/
-const FILE_TOOLS = new Set(['Read', 'Write', 'Edit', 'NotebookEdit', 'Glob', 'Grep'])
-const SHELL_TOOLS = new Set(['Bash', 'PowerShell'])
+const BRIDGE_PREFIX = 'mcp__bridge__'
+const READ_TOOLS = new Set(['Read', 'Grep', 'Glob', 'LspDiagnostics', 'LspHover', 'LspDefinition', 'LspReferences'])
+const EDIT_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit', 'MultiEdit'])
+const SHELL_TOOLS: Readonly<Record<string, ShellDialect>> = { Bash: 'bash', PowerShell: 'powershell' }
+/** Bare `Read`/`Edit` rules stand for their whole tool family. */
+const TOOL_FAMILIES: Readonly<Record<string, ReadonlySet<string>>> = { Read: READ_TOOLS, Edit: EDIT_TOOLS }
+/** Primary content fields cannot be matched with `Tool(param:value)` (Claude Code ignores such rules). */
+const PRIMARY_FIELDS = new Set(['command', 'file_path', 'path', 'notebook_path', 'url'])
+const PARAMETER_RULE = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([\s\S]*)$/
 
-/** Claude Code permission rule tool groups: `Read(...)` covers all file-reading
- *  tools and `Edit(...)` covers all file-writing tools. */
-const TOOL_GROUPS: Readonly<Record<string, ReadonlySet<string>>> = {
-  Read: new Set(['Read', 'Grep', 'Glob']),
-  Edit: new Set(['Edit', 'Write', 'NotebookEdit']),
-}
-
-/** Strip Bridge MCP namespace so `Read` and `mcp__bridge__Read` match identically. */
+/** Strip the Bridge MCP namespace so `Read` and `mcp__bridge__Read` match identically. */
 function normalizeToolName(name: string): string {
-  return name.startsWith('mcp__bridge__') ? name.slice('mcp__bridge__'.length) : name
-}
-
-function ruleAppliesToTool(ruleTool: string, normalizedTool: string): boolean {
-  if (ruleTool === '*' || ruleTool === normalizedTool) return true
-  return TOOL_GROUPS[ruleTool]?.has(normalizedTool) ?? false
+  return name.startsWith(BRIDGE_PREFIX) ? name.slice(BRIDGE_PREFIX.length) : name
 }
 
 function readDenyRulesFromFile(filePath: string): readonly string[] {
@@ -64,109 +86,86 @@ function readDenyRulesFromFile(filePath: string): readonly string[] {
   return rules
 }
 
-function collectDenyRules(cwd: string | undefined, options?: UserDenyOptions): string[] {
+/** `/path` anchor per Claude Code: user settings -> `~/.claude`, project settings -> cwd, other files -> their folder. */
+function anchorFor(file: string, cwd: string | undefined, homeDir: string): string {
+  const dir = path.dirname(file)
+  if (path.resolve(file) === path.resolve(homeDir, '.claude', 'settings.json')) return dir
+  return path.basename(dir) === '.claude' ? (cwd ?? path.dirname(dir)) : dir
+}
+
+function parseRule(raw: string, anchorDir: string): DenyRule | null {
+  const open = raw.indexOf('(')
+  if (open === -1) return { raw, tool: normalizeToolName(raw), anchorDir }
+  if (!raw.endsWith(')')) return null
+  return { raw, tool: normalizeToolName(raw.slice(0, open).trim()), specifier: raw.slice(open + 1, -1), anchorDir }
+}
+
+function collectDenyRules(cwd: string | undefined, homeDir: string, options?: UserDenyOptions): DenyRule[] {
   const files = options?.settingsFiles ?? [
-    path.join(options?.homeDir ?? os.homedir(), '.claude', 'settings.json'),
-    ...(cwd
-      ? [path.join(cwd, '.claude', 'settings.json'), path.join(cwd, '.claude', 'settings.local.json')]
-      : []),
+    path.join(homeDir, '.claude', 'settings.json'),
+    ...(cwd ? [path.join(cwd, '.claude', 'settings.json'), path.join(cwd, '.claude', 'settings.local.json')] : []),
   ]
-  const rules: string[] = []
+  const rules: DenyRule[] = []
   for (const file of files) {
-    for (const rule of readDenyRulesFromFile(file)) rules.push(rule.trim())
+    const anchorDir = anchorFor(file, cwd, homeDir)
+    for (const raw of readDenyRulesFromFile(file)) {
+      const rule = parseRule(raw.trim(), anchorDir)
+      if (rule) rules.push(rule)
+    }
   }
   return rules
 }
 
-/** Normalize slashes and Windows drive letters (`C:\a` -> `/c/a`). */
-function normalizePath(p: string): string {
-  const slashed = p.replaceAll('\\', '/')
-  return WINDOWS_DRIVE.test(p) ? `/${slashed[0]!.toLowerCase()}${slashed.slice(2)}` : slashed
+function globRegex(pattern: string): RegExp {
+  return new RegExp(
+    `^${pattern
+      .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+      .replaceAll('*', '.*')
+      .replaceAll('?', '.')}$`,
+  )
 }
 
-function escapeRegex(text: string): string {
-  return text.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+function toolNameMatches(ruleTool: string, tool: string): boolean {
+  if (ruleTool === tool) return true
+  if (!/[*?]/.test(ruleTool)) return false
+  const re = globRegex(ruleTool)
+  return re.test(tool) || re.test(BRIDGE_PREFIX + tool)
 }
 
-function globToRegex(pattern: string, ignoreCase: boolean, pathMode: boolean): RegExp {
-  let out = '^'
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i]!
-    if (ch === '\\' && i + 1 < pattern.length) {
-      out += escapeRegex(pattern[++i]!)
-    } else if (pathMode && pattern.startsWith('**/', i)) {
-      out += '(?:.*/)?'
-      i += 2
-    } else if (pathMode && pattern.slice(i) === '/**') {
-      out += '(?:/.*)?'
-      i += 2
-    } else if (pattern.startsWith('**', i)) {
-      out += '.*'
-      i += 1
-    } else if (ch === '*') {
-      out += pathMode ? '[^/]*' : '.*'
-    } else if (ch === '?') {
-      out += pathMode ? '[^/]' : '.'
-    } else {
-      out += escapeRegex(ch)
-    }
+function stringInput(input: Record<string, unknown>, key: string): string | undefined {
+  const value = input[key]
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+
+/** Files a call reads or changes, as absolute POSIX-form paths. */
+function fileAccesses(
+  tool: string,
+  input: Record<string, unknown>,
+  cwd: string | undefined,
+  homeDir: string,
+): FileAccess[] {
+  const dialect = SHELL_TOOLS[tool]
+  if (dialect) {
+    const command = stringInput(input, 'command')
+    if (!command) return []
+    const use = shellFileUse(command, dialect)
+    // A relative path after `cd` may resolve against either directory; check both.
+    const bases = [cwd, ...use.directories.map((d) => resolveTarget(d, cwd, homeDir))]
+    const ignoreCase = process.platform === 'win32' || isWindowsPath(cwd)
+    return use.accesses.flatMap(({ path: p, kind }) =>
+      bases.flatMap((base) =>
+        expandShellGlob(resolveTarget(p, base, homeDir), ignoreCase).map((target) => ({ target, kind })),
+      ),
+    )
   }
-  return new RegExp(out + '$', ignoreCase ? 'i' : '')
-}
-
-function relativeTo(root: string, target: string, ignoreCase: boolean): string | null {
-  const base = (ignoreCase ? root.toLowerCase() : root).replace(/\/+$/, '')
-  const candidate = ignoreCase ? target.toLowerCase() : target
-  if (base === '') return target.startsWith('/') ? target.slice(1) : null
-  if (candidate === base) return ''
-  return candidate.startsWith(base + '/') ? target.slice(base.length + 1) : null
-}
-
-function pathSpecifierMatches(specifier: string, filePath: string, cwd: string | undefined, homeDir: string): boolean {
-  const ignoreCase = process.platform === 'win32' || WINDOWS_DRIVE.test(filePath) || WINDOWS_DRIVE.test(cwd ?? '')
-  const normCwd = cwd ? normalizePath(cwd) : undefined
-  const target = path.posix.resolve(normCwd ?? '/', normalizePath(filePath))
-  const rule = specifier.trim().replaceAll('\\', '/')
-  if (!rule) return false
-
-  let root: string | null = normCwd ?? null
-  let pat = rule
-  let anchored = false
-  if (rule.startsWith('//')) {
-    root = '/'
-    pat = rule.slice(2)
-    anchored = true
-  } else if (rule.startsWith('~/')) {
-    root = normalizePath(homeDir)
-    pat = rule.slice(2)
-    anchored = true
-  } else if (rule.startsWith('./')) {
-    pat = rule.slice(2)
-    anchored = true
-  } else if (rule.startsWith('/')) {
-    pat = rule.slice(1)
-    anchored = true
-  }
-
-  const rel = root !== null ? relativeTo(root, target, ignoreCase) : null
-  if (rel !== null) {
-    const cleanPat = pat.replace(/\/+$/, '')
-    if (globToRegex(cleanPat, ignoreCase, true).test(rel)) return true
-    if (!anchored && !cleanPat.includes('/')) {
-      const base = path.posix.basename(rel)
-      if (globToRegex(cleanPat, ignoreCase, true).test(base)) return true
-      if (globToRegex(`**/${cleanPat}`, ignoreCase, true).test(rel)) return true
-    }
-    if (!/[*?]/.test(cleanPat)) {
-      const targetCmp = ignoreCase ? rel.toLowerCase() : rel
-      const patCmp = ignoreCase ? cleanPat.toLowerCase() : cleanPat
-      if (targetCmp === patCmp || targetCmp.startsWith(patCmp + '/')) return true
-    }
-  }
-
-  // Fallback for direct Windows/POSIX full-path rules without `//` prefix.
-  const normRule = normalizePath(specifier.trim())
-  return globToRegex(normRule, ignoreCase, true).test(target)
+  const kind: FileAccessKind | null = READ_TOOLS.has(tool) ? 'read' : EDIT_TOOLS.has(tool) ? 'edit' : null
+  if (!kind) return []
+  const paths = ['file_path', 'notebook_path', 'path'].flatMap((key) => stringInput(input, key) ?? [])
+  const base = stringInput(input, 'path') ?? cwd
+  const pattern =
+    tool === 'Glob' ? stringInput(input, 'pattern') : tool === 'Grep' ? stringInput(input, 'glob') : undefined
+  if (pattern) paths.push(base ? path.join(base, pattern) : pattern)
+  return paths.map((p) => ({ target: resolveTarget(p, cwd, homeDir), kind }))
 }
 
 function webSpecifierMatches(specifier: string, url: string): boolean {
@@ -175,35 +174,55 @@ function webSpecifierMatches(specifier: string, url: string): boolean {
     const wanted = rule.slice('domain:'.length).toLowerCase()
     try {
       const host = new URL(url).hostname.toLowerCase()
-      return host === wanted || host.endsWith('.' + wanted)
+      return host === wanted || host.endsWith(`.${wanted}`)
     } catch {
       return false
     }
   }
-  return globToRegex(rule, true, false).test(url)
+  return new RegExp(globRegex(rule).source, 'i').test(url)
 }
 
-function parseRule(rule: string): { tool: string; specifier?: string } | null {
-  const open = rule.indexOf('(')
-  if (open === -1) return { tool: normalizeToolName(rule) }
-  if (!rule.endsWith(')')) return null
-  return { tool: normalizeToolName(rule.slice(0, open).trim()), specifier: rule.slice(open + 1, -1) }
+function parameterRuleMatches(specifier: string, input: Record<string, unknown>): boolean {
+  const match = PARAMETER_RULE.exec(specifier)
+  if (!match || PRIMARY_FIELDS.has(match[1]!)) return false
+  const value = input[match[1]!]
+  if (value === undefined || value === null || typeof value === 'object') return false
+  return globRegex(match[2]!.trim()).test(String(value))
 }
 
-function extractFilePaths(tool: string, input: Record<string, unknown>, cwd: string | undefined): string[] {
-  const out: string[] = []
-  for (const key of ['file_path', 'notebook_path', 'path'] as const) {
-    const value = input[key]
-    if (typeof value === 'string' && value.trim()) out.push(value.trim())
+interface CallFacts {
+  tool: string
+  input: Record<string, unknown>
+  accesses: FileAccess[]
+  pathCtx: Omit<PathRuleContext, 'anchorDir'>
+}
+
+function ruleMatches(rule: DenyRule, call: CallFacts): boolean {
+  const { tool, input } = call
+  const spec = rule.specifier
+  if (spec === undefined || spec.trim() === '*') {
+    return toolNameMatches(rule.tool, tool) || (TOOL_FAMILIES[rule.tool]?.has(tool) ?? false)
   }
-  const base = typeof input.path === 'string' && input.path.trim() ? input.path.trim() : cwd
-  if (tool === 'Glob' && typeof input.pattern === 'string' && input.pattern.trim()) {
-    out.push(base ? path.join(base, input.pattern.trim()) : input.pattern.trim())
+  if (toolNameMatches(rule.tool, tool) && parameterRuleMatches(spec, input)) return true
+  // Path rules: a read rule covers every access to the path, an edit rule every change.
+  const ruleKind: FileAccessKind | null = READ_TOOLS.has(rule.tool) ? 'read' : EDIT_TOOLS.has(rule.tool) ? 'edit' : null
+  if (ruleKind) {
+    const ctx: PathRuleContext = { ...call.pathCtx, anchorDir: rule.anchorDir }
+    return call.accesses.some(
+      (access) => (ruleKind === 'read' || access.kind === 'edit') && pathSpecifierMatches(spec, access.target, ctx),
+    )
   }
-  if (tool === 'Grep' && typeof input.glob === 'string' && input.glob.trim()) {
-    out.push(base ? path.join(base, input.glob.trim()) : input.glob.trim())
+  // Shell rules apply to both shell tools, each parsed in its own dialect.
+  const dialect = SHELL_TOOLS[tool]
+  if (dialect && SHELL_TOOLS[rule.tool]) {
+    const command = stringInput(input, 'command')
+    return command !== undefined && shellCommandMatchesRule(spec, command, dialect)
   }
-  return out
+  if (tool === 'WebFetch' && rule.tool === 'WebFetch') {
+    const url = stringInput(input, 'url')
+    return url !== undefined && webSpecifierMatches(spec, url)
+  }
+  return false
 }
 
 /** Return the first matching Claude `permissions.deny` rule for a Bridge MCP call, or `null`. */
@@ -213,28 +232,21 @@ export function findMatchingUserDenyRule(
   cwd?: string,
   options?: UserDenyOptions,
 ): string | null {
-  const normalizedTool = normalizeToolName(toolName)
   const homeDir = options?.homeDir ?? os.homedir()
-  for (const rawRule of collectDenyRules(cwd, options)) {
-    const parsed = parseRule(rawRule)
-    if (!parsed) continue
-    if (!ruleAppliesToTool(parsed.tool, normalizedTool)) continue
-    if (parsed.specifier === undefined || parsed.specifier === '*') return rawRule
-    if (FILE_TOOLS.has(normalizedTool)) {
-      const paths = extractFilePaths(normalizedTool, input, cwd)
-      if (paths.some((p) => pathSpecifierMatches(parsed.specifier!, p, cwd, homeDir))) return rawRule
-    } else if (SHELL_TOOLS.has(normalizedTool)) {
-      if (
-        typeof input.command === 'string' &&
-        shellCommandMatchesRule(parsed.specifier, input.command, normalizedTool === 'PowerShell')
-      ) {
-        return rawRule
-      }
-    } else if (normalizedTool === 'WebFetch') {
-      if (typeof input.url === 'string' && webSpecifierMatches(parsed.specifier, input.url)) return rawRule
-    }
+  const rules = collectDenyRules(cwd, homeDir, options)
+  if (rules.length === 0) return null
+  const tool = normalizeToolName(toolName)
+  const ignoreCase =
+    process.platform === 'win32' ||
+    isWindowsPath(cwd) ||
+    ['file_path', 'notebook_path', 'path'].some((key) => isWindowsPath(stringInput(input, key)))
+  const call: CallFacts = {
+    tool,
+    input,
+    accesses: fileAccesses(tool, input, cwd, homeDir),
+    pathCtx: { cwd, homeDir, ignoreCase },
   }
-  return null
+  return rules.find((rule) => ruleMatches(rule, call))?.raw ?? null
 }
 
 /** Clear the settings file stat cache (intended for tests). */
