@@ -1652,9 +1652,19 @@ export class ConnectionManager {
     this.batcher.flushMain()
     this.batcher.flushSubagent()
 
-    // A replacement child has not received authoritative history yet. Closing
-    // an empty synthetic replay here would erase the retained Agents snapshot.
-    if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) return
+    if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) {
+      // A tab with no conversation has no history anywhere: the first message
+      // creates it. A restored chat that never had a message is that tab — it
+      // stays offline until the user types, so no server will ever complete its
+      // replay, and staying silent let the viewer's give-up watchdog declare
+      // "History not loaded" over what is simply an empty chat.
+      if (!this.conversationId && this.state.status !== 'authenticated') {
+        this.window.webContents.send('jsonl-status', this.tabId, { status: 'watching', replayComplete: true })
+      }
+      // A replacement child has not received authoritative history yet. Closing
+      // an empty synthetic replay here would erase the retained Agents snapshot.
+      return
+    }
 
     // Reset the renderer's live flag so it re-enters replay mode. Without
     // this, a tab that previously saw `replayComplete` would treat the

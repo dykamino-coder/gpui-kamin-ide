@@ -43,6 +43,7 @@ import {
 } from '../../signals/open-timeline'
 import { LoadingCue } from '../common/LoadingCue'
 import { useJsonlReplay } from './useJsonlReplay'
+import { HistoryLoadFailure } from './HistoryLoadFailure'
 import { clearTabLoad, failTabLoad, STALLED_REASON, tabLoadFailures, UNKNOWN_TAB_REASON } from '../../signals/tab-load'
 import styles from './JsonlViewer.module.css'
 
@@ -551,16 +552,7 @@ export function JsonlViewer(): JSX.Element {
             </LoadingCue>
           </div>
         ) : loadFailure && currentEntries.length === 0 && pendingRows.length === 0 ? (
-          <div class={styles.empty} role="alert">
-            <i class="fas fa-triangle-exclamation" style="font-size:28px;color:var(--text-muted)" />
-            <span style="color:var(--text-muted);font-size: var(--fs-md);font-weight:500">History not loaded</span>
-            <span style="color:var(--text-disabled);font-size:var(--fs-xs);text-align:center;max-width:280px;line-height:1.5">
-              {loadFailure}
-            </span>
-            <button type="button" class="btn btn-secondary" onClick={retryLoad}>
-              {unknownTab ? 'Close' : 'Retry'}
-            </button>
-          </div>
+          <HistoryLoadFailure reason={loadFailure} unknownTab={unknownTab} onAction={retryLoad} />
         ) : currentEntries.length === 0 && pendingRows.length === 0 ? (
           <div class={styles.empty}>
             <i class="fas fa-comments" style="font-size:32px;color:var(--text-disabled)" />
