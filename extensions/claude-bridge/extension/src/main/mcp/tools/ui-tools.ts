@@ -5,6 +5,7 @@ import type { BrowserWindow, IpcMainEvent } from '@kaminide/host-compat'
 import { ipcMain } from '@kaminide/host-compat'
 import type { McpResult } from '../tool-registry'
 import { randomUUID } from 'crypto'
+import { PLAN_APPROVED, PLAN_REJECTED } from '../../../../../webview/shared/plan-approval'
 
 // ─── Pending question bookkeeping ───────────────────────
 // We run everything in "deferred" mode: the MCP call returns immediately with
@@ -34,17 +35,21 @@ export function setupUiTools(
   approvePlan = planApprover
   if (ptySender) sendToPty = ptySender
 
-  ipcMain.on('ask-user-response', (_event: IpcMainEvent, requestId: string, answer: string) => {
+  ipcMain.on('ask-user-response', (_event: IpcMainEvent, requestId: string, answer: string, tabId?: string) => {
     const pending = pendingQuestions.get(requestId)
-    if (!pending) return
+    // A card names its tab; an answer from another tab's card is not this one.
+    if (pending && typeof tabId === 'string' && pending.tabId !== null && pending.tabId !== tabId) return
+    // Unknown (answered elsewhere, cancelled with its tab): still settle the card.
+    if (!pending) return publishResolved(typeof tabId === 'string' ? tabId : null, requestId)
     pendingQuestions.delete(requestId)
+    publishResolved(pending.tabId, requestId)
 
     // Deliver the user's answer as if they just typed it in the terminal.
     // If we don't have a tabId or PTY sender, we simply drop — the CLI already
     // got our placeholder response and moved on; it'll ask again or continue.
     if (pending.tabId && sendToPty) {
       const clean = (answer ?? '').trim()
-      if (pending.isPlanApproval && clean === 'Approve') approvePlan?.(pending.tabId)
+      if (pending.isPlanApproval && clean === PLAN_APPROVED) approvePlan?.(pending.tabId)
       const text = clean.length > 0 ? clean : '[User dismissed the question]'
       // Short answers: plain type + CR. Long/multiline: bracketed paste.
       if (text.length < 400 && !text.includes('\n')) {
@@ -56,6 +61,25 @@ export function setupUiTools(
       }
     }
   })
+}
+
+/** The receipt a question card waits for: the question left this host
+ *  (answered, cancelled, or no longer known). */
+function publishResolved(tabId: string | null, requestId: string): void {
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ask-user-resolved', tabId, { requestId })
+  } catch {
+    // A detached view drops the card with the closed tab or on its next sync.
+  }
+}
+
+/** A closed tab has no one to answer its questions: drop them, with receipts. */
+export function cancelTabQuestions(tabId: string): void {
+  for (const [requestId, pending] of pendingQuestions) {
+    if (pending.tabId !== tabId) continue
+    pendingQuestions.delete(requestId)
+    publishResolved(tabId, requestId)
+  }
 }
 
 export function updateUiToolsWindow(win: BrowserWindow): void {
@@ -162,7 +186,7 @@ export async function exitPlanMode(input: Record<string, unknown>, context?: { t
   mainWindow.webContents.send('ask-user-question', targetTabId, {
     requestId,
     question: 'Approve this plan?',
-    options: ['Approve', 'Reject', 'Edit'],
+    options: [PLAN_APPROVED, PLAN_REJECTED, 'Edit'],
     plan,
     isPlanApproval: true,
   })

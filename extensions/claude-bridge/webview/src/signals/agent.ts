@@ -4,6 +4,7 @@
 // (agent:preferences `engines`) is the one list, KNOWN_ENGINES only stands in
 // for a server that does not send it yet.
 import { computed, signal } from '@preact/signals'
+import { modelsOf } from '../lib/model-options'
 import {
   isAgentEngine,
   KNOWN_ENGINES,
@@ -14,6 +15,7 @@ import {
   type DescribedEngineInfo,
   type AgentPreferencesPayload,
   type CodexAccountInfo,
+  type CodexModelInfo,
   type CodexModelsPayload,
   type EngineAuthState,
   type EngineModelsPayload,
@@ -45,6 +47,62 @@ export function engineInfo(engine: unknown, list: readonly AgentEngineInfo[] = e
 /** Last engine:models reply per engine; absent until the selector first asks. */
 export const engineCatalogs = signal<Partial<Record<AgentEngine, EngineModelsPayload>>>({})
 
+// The names of models are their engine's: its list (engine:models). The last
+// list each engine reported is kept — through a read that fails, and across a
+// restart in the host's settings (layout `engineModelNames`) — so a chat that
+// is not connected yet, a reopened one, and the switch dividers of its history
+// name models as the engine does, never by an internal id. Only what names a
+// model is kept, not what the selector offers.
+export type NamedModel = Pick<CodexModelInfo, 'id' | 'model' | 'displayName' | 'efforts'>
+export type ModelNames = Partial<Record<AgentEngine, readonly NamedModel[]>>
+
+function namedModels(list: unknown): NamedModel[] {
+  if (!Array.isArray(list)) return []
+  return list.flatMap((m) => {
+    if (!m || typeof m !== 'object') return []
+    const { id, model, displayName, efforts } = m as Record<string, unknown>
+    if (typeof id !== 'string' || typeof model !== 'string' || !model || typeof displayName !== 'string' || !displayName)
+      return []
+    const variants = efforts && typeof efforts === 'object' && !Array.isArray(efforts)
+      ? Object.fromEntries(Object.entries(efforts).filter((e): e is [string, string] => typeof e[1] === 'string'))
+      : undefined
+    return [{ id, model, displayName, ...(variants ? { efforts: variants } : {}) }]
+  })
+}
+
+/** The last list each engine reported, as far as it names models. */
+export const lastModelNames = signal<ModelNames>({})
+
+let saveModelNames: ((names: ModelNames) => void) | null = null
+
+/** At start-up: the names the host kept, and where to keep new ones. A list
+ *  that arrived before them is newer and stays. */
+export function keepModelNames(saved: unknown, save: (names: ModelNames) => void): void {
+  saveModelNames = save
+  const restored: ModelNames = {}
+  if (saved && typeof saved === 'object') {
+    for (const [engine, list] of Object.entries(saved)) {
+      const named = isAgentEngine(engine) ? namedModels(list) : []
+      if (named.length) restored[engine as AgentEngine] = named
+    }
+  }
+  lastModelNames.value = { ...restored, ...lastModelNames.value }
+}
+
+function rememberModelNames(engine: AgentEngine, models: readonly CodexModelInfo[]): void {
+  const named = namedModels(models)
+  if (!named.length) return
+  lastModelNames.value = { ...lastModelNames.value, [engine]: named }
+  try { saveModelNames?.(lastModelNames.value) } catch { /* the in-memory names still serve */ }
+}
+/** The entries that name `engine`'s models: its current list first, then the
+ *  last one it reported. For naming only; the selector offers the current list. */
+export function namingModels(engine: AgentEngine): readonly CodexModelInfo[] {
+  const current = modelsOf(engine, engineCatalogs.value[engine]?.models)
+  const last = (lastModelNames.value[engine] ?? []) as readonly CodexModelInfo[]
+  return last.length ? [...current, ...last] : current
+}
+
 /** Engines whose list was asked for and has not come back yet. */
 export const catalogsLoading = signal<ReadonlySet<AgentEngine>>(new Set())
 
@@ -56,6 +114,7 @@ export function receiveEngineModels(payload: EngineModelsPayload): void {
   const engine = payload.engine
   if (!isAgentEngine(engine)) return
   const models = Array.isArray(payload.models) ? payload.models : []
+  rememberModelNames(engine, models)
   engineCatalogs.value = {
     ...engineCatalogs.value,
     [engine]: { ...payload, models },
