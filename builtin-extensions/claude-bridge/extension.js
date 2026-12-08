@@ -49888,7 +49888,12 @@ var ConnectionManager = class _ConnectionManager {
     this.requestedSegment = null;
     this.batcher.flushMain();
     this.batcher.flushSubagent();
-    if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) return;
+    if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) {
+      if (!this.conversationId && this.state.status !== "authenticated") {
+        this.window.webContents.send("jsonl-status", this.tabId, { status: "watching", replayComplete: true });
+      }
+      return;
+    }
     this.window.webContents.send("jsonl-status", this.tabId, {
       status: "watching",
       replayComplete: false
