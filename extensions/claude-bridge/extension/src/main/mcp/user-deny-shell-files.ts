@@ -121,12 +121,52 @@ function commandName(word: string, dialect: ShellDialect): string {
 /** Every string one word could name a file by: its value, `--opt=VALUE`, quoted literals inside it. */
 function mentions(word: ShellWord, dialect: ShellDialect): string[] {
   const out = new Set<string>([word.value])
-  const eq = word.value.indexOf('=')
-  if (eq !== -1) out.add(word.value.slice(eq + 1))
   for (const m of word.raw.matchAll(QUOTED)) out.add(m[1] ?? m[2] ?? '')
   // PowerShell arguments and method calls: `-Path a,b`, `[IO.File]::ReadAllText(.env)`.
   if (dialect === 'powershell') for (const part of word.value.split(/[(),]/)) out.add(part)
-  return [...out].map((m) => m.trim()).filter((m) => m !== '' && !m.startsWith('-') && !URL.test(m))
+  const candidates = new Set<string>()
+  for (const text of out) {
+    if (URL.test(text)) continue
+    for (const tail of gluedTails(text)) candidates.add(knownVariables(tail.trim(), dialect))
+  }
+  return [...candidates].filter((m) => m !== '' && !m.startsWith('-') && !URL.test(m))
+}
+
+/**
+ * A path can be glued to a prefix inside one word: `f=@.env`, `@.env`,
+ * `key=.env`, `file:.env`, PowerShell `-Path:.env`, a short option `-o.env`.
+ * Every tail after `=`, `@` or `:` is a candidate (not the colon of a drive
+ * letter), and so is the value of a one-letter option.
+ */
+function gluedTails(text: string): string[] {
+  const tails = [text]
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (ch !== '=' && ch !== '@' && ch !== ':') continue
+    if (ch === ':' && i === 1 && /^[A-Za-z]$/.test(text[0]!)) continue
+    tails.push(text.slice(i + 1))
+  }
+  const shortOption = /^-[A-Za-z](.+)$/.exec(text)
+  if (shortOption && !text.startsWith('--')) tails.push(shortOption[1]!)
+  return tails
+}
+
+const PWD_PREFIX = /^(?:\$\{PWD\}|\$PWD)(?=[\\/]|$)/
+const HOME_PREFIX = /^(?:\$\{HOME\}|\$HOME)(?=[\\/]|$)/
+const POWERSHELL_HOME_PREFIX = /^(?:\$HOME|\$env:USERPROFILE|\$env:HOME)(?=[\\/]|$)/i
+const POWERSHELL_PWD_PREFIX = /^\$PWD(?=[\\/]|$)/i
+
+/**
+ * Variables whose value is known without running anything: the working
+ * directory (relative paths resolve against it and every `cd` target) and the
+ * home directory (`~`). Any other variable stays unresolved.
+ */
+function knownVariables(text: string, dialect: ShellDialect): string {
+  const pwd = dialect === 'powershell' ? POWERSHELL_PWD_PREFIX : PWD_PREFIX
+  const home = dialect === 'powershell' ? POWERSHELL_HOME_PREFIX : HOME_PREFIX
+  if (pwd.test(text)) return `.${text.replace(pwd, '')}`
+  if (home.test(text)) return `~${text.replace(home, '')}`
+  return text
 }
 
 /** How the command treats the files its words name: read only, or possibly changed. */
