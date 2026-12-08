@@ -42005,7 +42005,7 @@ function matchLspLanguage(extensionToLanguage, file) {
   }
   return null;
 }
-var import_node_child_process11, import_node_fs21, import_node_os13, import_node_path25, import_node_url, LSP_MAX_HEADER_BYTES, LSP_MAX_CONTENT_BYTES, LSP_MAX_STDOUT_BUFFER_BYTES, LspFrameDecoder, resolveProject, LSP_MAX_OPEN_DOCUMENTS, LspDocuments, LspProcess, PluginLspManager, pluginLspManager;
+var import_node_child_process11, import_node_fs21, import_node_os13, import_node_path25, import_node_url, LSP_MAX_HEADER_BYTES, LSP_MAX_CONTENT_BYTES, LSP_MAX_STDOUT_BUFFER_BYTES, LspFrameDecoder, resolveProject, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments, LspProcess, PluginLspManager, pluginLspManager;
 var init_plugin_lsp = __esm({
   "src/main/plugin-lsp.ts"() {
     "use strict";
@@ -42065,6 +42065,7 @@ var init_plugin_lsp = __esm({
     };
     resolveProject = (_tabId, file) => import_node_path25.default.dirname(file);
     LSP_MAX_OPEN_DOCUMENTS = 64;
+    LSP_DIAGNOSTICS_WAIT_MS = 5e3;
     LspDocuments = class {
       constructor(cap = LSP_MAX_OPEN_DOCUMENTS) {
         this.cap = cap;
@@ -42072,6 +42073,9 @@ var init_plugin_lsp = __esm({
       cap;
       docs = /* @__PURE__ */ new Map();
       published = /* @__PURE__ */ new Map();
+      /** Documents whose current version the server has not published diagnostics for yet. */
+      awaiting = /* @__PURE__ */ new Map();
+      waiters = /* @__PURE__ */ new Map();
       get open() {
         return [...this.docs.keys()];
       }
@@ -42086,20 +42090,54 @@ var init_plugin_lsp = __esm({
             if (this.docs.size <= this.cap) break;
             this.docs.delete(oldest);
             this.published.delete(oldest);
+            this.settle(oldest, false);
             out.push({ method: "textDocument/didClose", params: { textDocument: { uri: oldest } } });
           }
           out.push({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId, version: 1, text: content } } });
+          this.awaiting.set(uri, 1);
         } else if (previous.content !== content) {
           const version = previous.version + 1;
           this.docs.set(uri, { content, version, languageId });
+          this.awaiting.set(uri, version);
           out.push({ method: "textDocument/didChange", params: { textDocument: { uri, version }, contentChanges: [{ text: content }] } });
         } else {
           this.docs.set(uri, previous);
         }
         return out;
       }
-      setDiagnostics(uri, diagnostics) {
-        if (this.docs.has(uri)) this.published.set(uri, diagnostics);
+      /** A publish names the version it describes when the server sends one; an
+       *  older one is kept but does not make the current content ready. */
+      setDiagnostics(uri, diagnostics, version) {
+        if (!this.docs.has(uri)) return;
+        this.published.set(uri, diagnostics);
+        const awaited = this.awaiting.get(uri);
+        if (awaited !== void 0 && (typeof version !== "number" || version >= awaited)) this.settle(uri, true);
+      }
+      /** The server has published diagnostics for the document's current content. */
+      ready(uri) {
+        return this.docs.has(uri) && !this.awaiting.has(uri);
+      }
+      /** True once ready; false when `ms` pass first, or the document or server goes. */
+      whenReady(uri, ms) {
+        if (this.ready(uri)) return Promise.resolve(true);
+        if (!this.docs.has(uri)) return Promise.resolve(false);
+        return new Promise((resolve) => {
+          const done = (ready) => {
+            clearTimeout(timer);
+            this.waiters.get(uri)?.delete(done);
+            resolve(ready);
+          };
+          const timer = setTimeout(() => done(false), ms);
+          let set = this.waiters.get(uri);
+          if (!set) this.waiters.set(uri, set = /* @__PURE__ */ new Set());
+          set.add(done);
+        });
+      }
+      settle(uri, ready) {
+        this.awaiting.delete(uri);
+        const set = this.waiters.get(uri);
+        this.waiters.delete(uri);
+        for (const done of set ?? []) done(ready);
       }
       diagnostics(uri) {
         return this.published.get(uri) ?? [];
@@ -42108,6 +42146,8 @@ var init_plugin_lsp = __esm({
       clear() {
         this.docs.clear();
         this.published.clear();
+        for (const uri of [...this.waiters.keys()]) this.settle(uri, false);
+        this.awaiting.clear();
       }
     };
     LspProcess = class {
@@ -42296,7 +42336,11 @@ var init_plugin_lsp = __esm({
         }
         if (message.method === "textDocument/publishDiagnostics") {
           const uri = String(message.params?.uri ?? "");
-          if (uri) this.documents.setDiagnostics(uri, Array.isArray(message.params?.diagnostics) ? message.params.diagnostics : []);
+          if (uri) this.documents.setDiagnostics(
+            uri,
+            Array.isArray(message.params?.diagnostics) ? message.params.diagnostics : [],
+            typeof message.params?.version === "number" ? message.params.version : void 0
+          );
           return;
         }
         if (message.id !== void 0 && message.method) {
@@ -42434,8 +42478,14 @@ var init_plugin_lsp = __esm({
       async getDiagnostics(file, tabId) {
         const matches = await this.matching(file, tabId);
         const uri = fileUri(file);
-        await new Promise((resolve) => setTimeout(resolve, 150));
-        return matches.flatMap(({ process: process2 }) => process2.config.diagnostics ? process2.documents.diagnostics(uri) : []);
+        const lists = await Promise.all(matches.map(async ({ process: process2 }) => {
+          if (!process2.config.diagnostics) return [];
+          if (!await process2.documents.whenReady(uri, LSP_DIAGNOSTICS_WAIT_MS)) {
+            throw new Error(`LSP ${process2.config.id} published no diagnostics for the current content of ${file} within ${LSP_DIAGNOSTICS_WAIT_MS} ms`);
+          }
+          return process2.documents.diagnostics(uri);
+        }));
+        return lists.flat();
       }
       async list() {
         await this.refresh();
