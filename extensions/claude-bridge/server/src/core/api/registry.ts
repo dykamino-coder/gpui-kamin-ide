@@ -117,7 +117,7 @@ export function createSpecification(app: Hono) {
     'x-websockets': {
       '/ws/dashboard': {
         description:
-          'Live dashboard events: receive {type:"init",data,timestamp} then {type,data,timestamp} events. The transport has no authentication handshake. Command control uses {type:"commands:subscribe",token}, {type:"commands:output",sessionId,id,token}, {type:"commands:stop",sessionId,id,token}; token must be an administrator session when dashboard authentication is enabled. Responses include commands:snapshots and commands:output.',
+          'Live dashboard events: receive {type:"init",seq,data,timestamp} then {type,seq,data,timestamp} events; seq numbers every event and init carries the seq its snapshot reflects. After a gap in seq, send {type:"dashboard:resync"} to get a new init. The transport has no authentication handshake. Command control uses {type:"commands:subscribe",token}, {type:"commands:output",sessionId,id,token}, {type:"commands:stop",sessionId,id,token}; token must be an administrator session when dashboard authentication is enabled. Responses include commands:snapshots, commands:output (with error when it could not be read) and commands:stop-result {sessionId,id,ok,outcome?,error?}.',
       },
       '/ws/terminal': {
         description:

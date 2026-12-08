@@ -16,8 +16,15 @@ import { OutputFlow } from './terminal-output-flow'
 
 const sessions = new Set<{ pty: ReturnType<typeof import('node-pty').spawn>; ws: WS }>()
 
+/** Console processes told to stop that have not exited yet. They are still
+ *  processes of this server: counted, and ended at shutdown. */
+const stopping = new Set<ReturnType<typeof import('node-pty').spawn>>()
+/** How long a console process gets to exit after its browser left, before it
+ *  is killed outright; and how long after that until it is reported as stuck. */
+export const TERMINAL_STOP_GRACE_MS = 5000
+
 function broadcastSessionCount(): void {
-  eventBus.emit('terminal:sessions', { count: sessions.size })
+  eventBus.emit('terminal:sessions', { count: getTerminalSessionCount() })
 }
 
 /**
@@ -81,7 +88,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
     let trailTimer: ReturnType<typeof setTimeout> | null = null
     let maxTimer: ReturnType<typeof setTimeout> | null = null
     let exited = false
-    let stopping = false
+    let stopRequested = false
     // The CLI waits while the page has not taken what was already sent.
     const flow = new OutputFlow({
       buffered: () => ws.bufferedAmount,
@@ -137,11 +144,43 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       }
     })
 
+    // The browser left: the process is asked to stop, stays accounted until it
+    // really exits, is killed outright after the grace and reported if even
+    // that does not end it.
+    let stopTimer: ReturnType<typeof setTimeout> | null = null
+    function stopProcess() {
+      stopping.add(pty)
+      try {
+        pty.kill()
+      } catch {
+        /* already gone: onExit follows */
+      }
+      stopTimer = setTimeout(() => {
+        warnLog('Terminal process ignored the stop request; killing it', { pid: pty.pid })
+        try {
+          // Windows has no signals: a second kill is the forced one there.
+          if (process.platform === 'win32') pty.kill()
+          else pty.kill('SIGKILL')
+        } catch {
+          /* already gone */
+        }
+        stopTimer = setTimeout(() => {
+          stopTimer = null
+          warnLog('Terminal process is still alive after a forced kill', { pid: pty.pid })
+        }, TERMINAL_STOP_GRACE_MS)
+        stopTimer.unref?.()
+      }, TERMINAL_STOP_GRACE_MS)
+      stopTimer.unref?.()
+    }
+
     // PTY exit
     pty.onExit(({ exitCode }: { exitCode: number }) => {
       if (exited) return
       exited = true
       flow.dispose()
+      if (stopTimer) clearTimeout(stopTimer)
+      stopTimer = null
+      stopping.delete(pty)
       cancelRedraw()
       autoType?.dispose()
       // kill() is asynchronous: keep the lease until the CLI actually exits.
@@ -210,11 +249,9 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       autoType?.dispose()
       clearOutputTimers()
       outputBuffer = ''
-      if (!exited && !stopping) {
-        stopping = true
-        try {
-          pty.kill()
-        } catch {}
+      if (!exited && !stopRequested) {
+        stopRequested = true
+        stopProcess()
       }
       sessions.delete(session)
       broadcastSessionCount()
@@ -226,9 +263,9 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
   })
 }
 
-/** Get the number of active terminal sessions. */
+/** Console processes of this server: open consoles and those still exiting. */
 export function getTerminalSessionCount(): number {
-  return sessions.size
+  return sessions.size + stopping.size
 }
 
 /** Clean up all active PTY sessions (called on server shutdown). */
@@ -242,4 +279,12 @@ export function cleanupTerminal(): void {
     } catch {}
   }
   sessions.clear()
+  // The server is going: what was still exiting gets no more grace.
+  for (const pty of stopping) {
+    try {
+      if (process.platform === 'win32') pty.kill()
+      else pty.kill('SIGKILL')
+    } catch {}
+  }
+  stopping.clear()
 }
