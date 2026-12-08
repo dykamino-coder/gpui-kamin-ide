@@ -41,7 +41,8 @@ import {
 } from './antigravity-catalog'
 import { cliDebugLogPath } from './session-plugin-args'
 import { AntigravityModelReadiness } from './antigravity-model-readiness'
-import { readModelSelection } from './model-selection'
+import { modelForResumeWithSelection, readModelSelection, rememberModelSelection } from './model-selection'
+import { lastModelEntryFromJsonlTail } from './session-resume-helpers'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { SessionCliControl } from './session-cli-control'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
@@ -533,6 +534,11 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     if (left) {
       settleTerminalCommand(session, 'clear', id)
     }
+    // The model this agy was started with is the conversation's choice from
+    // its first hook on: a turn that fails before any answer (a quota error)
+    // leaves no row to read the model back from.
+    const picked = session.launchConfig?.model
+    if (picked && readModelSelection(id)?.model !== picked) rememberModelSelection(id, picked)
     // A mode picked before agy named the conversation (a new chat, an engine
     // switch, an empty chat started afresh) is kept for its cold resume too.
     const mode = session.launchConfig?.permissionMode
@@ -1256,10 +1262,19 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // token count as Claude chats. agy 1.5.20 takes a token count here and
     // shows it in /context and /model ("Auto-compact at N tokens (overridden
     // by AGY_CLI_AUTO_COMPACT_OVERRIDE=N)"); unset, its server default applies.
-    // A resumed chat runs the model last picked in it (a wake, a server
-    // restart); its id names the effort variant, so the level comes back too.
+    // A resumed chat runs its own model (a wake, a server restart, a
+    // reconnect: the client's resume names none), by the rule Claude chats
+    // follow: the model last picked in it, or the one that answered after
+    // that pick. Its id names the effort variant, so the level comes back too.
     if (!config.model && config.resumeConversationId)
-      config.model = readModelSelection(config.resumeConversationId)?.model ?? undefined
+      config.model =
+        modelForResumeWithSelection(
+          config.resumeConversationId,
+          lastModelEntryFromJsonlTail(
+            nativeTranscriptPath({ settingsDir, nativeId: config.resumeConversationId })!,
+            'antigravity',
+          ),
+        ) ?? undefined
     compactAt = autoCompactThreshold(agyModelWindows.get(config.model ?? '') ?? null)
     env[AGY_AUTO_COMPACT_ENV] = String(compactAt)
     // A named model carries its level in the id, and `--effort` would conflict

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { PROMPT_QUIET_MS, PromptFooter, type PromptFooterOptions } from './prompt-footer'
+import { PROMPT_QUIET_MS, PromptFooter, REPAINT_MAX_GAP_MS, type PromptFooterOptions } from './prompt-footer'
 import { antigravityInputGrammar, antigravitySurveyDismissKey } from './antigravity-permission-mode'
 import { claudeInputGrammar } from './claude-input-grammar'
 import {
@@ -196,9 +196,13 @@ describe('retained input ownership', () => {
   it('requires a fresh complete editor after handoff and a panel', async () => {
     const f = footer()
     try {
+      // The clock moves only where the test says: a hand-off and a frame never share a millisecond.
+      vi.useFakeTimers({ toFake: ['Date'], now: 1_000_000 })
       f.output(frame())
       await flush(f)
+      vi.setSystemTime(Date.now() + 10)
       const handoff = Date.now()
+      vi.setSystemTime(handoff + 10)
       f.output(panel)
       await flush(f)
       expect(f.ready(handoff)).toBe(false)
@@ -207,7 +211,7 @@ describe('retained input ownership', () => {
       expect(f.ready(handoff)).toBe(false)
       f.output('rtcuts auto · model · low')
       await flush(f)
-      vi.useFakeTimers({ now: Date.now() + 400 })
+      vi.setSystemTime(Date.now() + 400)
       expect(f.ready(handoff)).toBe(true)
       expect(f.arrowsNavigate()).toBe(false)
     } finally {
@@ -215,31 +219,111 @@ describe('retained input ownership', () => {
     }
   })
 
-  it.each([false, true])(
-    'requests one repaint per handoff; silence never establishes readiness (panel=%s)',
-    async (open) => {
-      const redraw = vi.fn()
-      const f = footer({ redraw })
-      try {
-        if (open) f.output(panel)
-        else f.output('Context: 31k of 1M\r\nThe help says ? for shortcuts')
-        await flush(f)
-        const handoff = Date.now()
-        vi.useFakeTimers({ now: handoff + PROMPT_QUIET_MS })
+  it('repaints a quiet console with growing pauses; silence never establishes readiness', async () => {
+    const redraw = vi.fn()
+    const f = footer({ redraw })
+    try {
+      vi.useFakeTimers({ toFake: ['Date'], now: 1_000_000 })
+      f.output('Context: 31k of 1M\r\nThe help says ? for shortcuts')
+      await flush(f)
+      vi.setSystemTime(Date.now() + 10)
+      const handoff = Date.now()
+      vi.setSystemTime(handoff + PROMPT_QUIET_MS)
+      expect(f.wait(handoff)).toBeDefined()
+      expect(f.wait(handoff)).toBeDefined()
+      expect(redraw).toHaveBeenCalledTimes(1)
+      // The next request waits twice as long as the one before it.
+      vi.setSystemTime(Date.now() + 2 * PROMPT_QUIET_MS)
+      expect(f.wait(handoff)).toBeDefined()
+      expect(redraw).toHaveBeenCalledTimes(2)
+      vi.setSystemTime(Date.now() + 2 * PROMPT_QUIET_MS)
+      expect(f.wait(handoff)).toBeDefined()
+      expect(redraw).toHaveBeenCalledTimes(2)
+      vi.setSystemTime(Date.now() + 2 * PROMPT_QUIET_MS)
+      expect(f.wait(handoff)).toBeDefined()
+      expect(redraw).toHaveBeenCalledTimes(3)
+      // An hour of a queue asking every second: one request per longest pause.
+      for (let second = 0; second < 3600; second++) {
+        vi.setSystemTime(Date.now() + 1000)
         expect(f.wait(handoff)).toBeDefined()
-        vi.advanceTimersByTime(10 * PROMPT_QUIET_MS)
-        expect(f.wait(handoff)).toBeDefined()
-        expect(redraw).toHaveBeenCalledTimes(1)
-        vi.useRealTimers()
-        f.output((open ? '\x1b[?1049l' : '') + frame())
-        await flush(f)
-        vi.useFakeTimers({ now: Date.now() + 400 })
-        expect(f.wait(handoff)).toBeUndefined()
-      } finally {
-        f.dispose()
       }
-    },
-  )
+      expect(redraw.mock.calls.length).toBeGreaterThan(3600_000 / REPAINT_MAX_GAP_MS - 5)
+      expect(redraw.mock.calls.length).toBeLessThan(3600_000 / REPAINT_MAX_GAP_MS + 5)
+      f.output(frame())
+      await flush(f)
+      vi.setSystemTime(Date.now() + 400)
+      expect(f.wait(handoff)).toBeUndefined()
+    } finally {
+      f.dispose()
+    }
+  })
+
+  it('does not resize the console under an open panel, and asks once it has closed without the editor', async () => {
+    const redraw = vi.fn()
+    const f = footer({ redraw })
+    try {
+      vi.useFakeTimers({ toFake: ['Date'], now: 1_000_000 })
+      f.output(frame())
+      await flush(f)
+      vi.setSystemTime(Date.now() + 10)
+      const handoff = Date.now()
+      vi.setSystemTime(handoff + 10)
+      f.output(panel)
+      await flush(f)
+      expect(f.screen.current).toMatchObject({ kind: 'panel', complete: true })
+      for (let second = 0; second < 600; second++) {
+        vi.setSystemTime(Date.now() + 1000)
+        expect(f.wait(handoff)).toContain('menu, panel or picker')
+      }
+      expect(redraw).not.toHaveBeenCalled()
+      // The panel leaves and only a part of the editor is painted.
+      f.output('\x1b[?1049l' + frame('? for sho'))
+      await flush(f)
+      vi.setSystemTime(Date.now() + PROMPT_QUIET_MS)
+      expect(f.wait(handoff)).toBeDefined()
+      expect(redraw).toHaveBeenCalledTimes(1)
+      f.output(frame())
+      await flush(f)
+      vi.setSystemTime(Date.now() + 400)
+      expect(f.wait(handoff)).toBeUndefined()
+    } finally {
+      f.dispose()
+    }
+  })
+
+  it('keeps its repaint request for the end of a turn that ran in silence', async () => {
+    const redraw = vi.fn()
+    const f = footer({ redraw })
+    try {
+      vi.useFakeTimers({ toFake: ['Date'], now: 1_000_000 })
+      f.output(frame())
+      await flush(f)
+      vi.setSystemTime(Date.now() + 1000)
+      const handoff = Date.now()
+      vi.setSystemTime(handoff + 10)
+      f.output(frame('esc to cancel auto · model · low'))
+      await flush(f)
+      expect(f.screen.current).toMatchObject({ kind: 'busy', complete: true })
+      // The model thinks without output: a running turn is a known state.
+      vi.setSystemTime(Date.now() + 20 * PROMPT_QUIET_MS)
+      expect(f.wait(handoff)).toBe('the console is busy')
+      expect(redraw).not.toHaveBeenCalled()
+      // The turn ends and the CLI repaints only its footer row: not a proven editor.
+      f.output('\x1b[5;1H\x1b[2K? for shortcuts auto · model · low')
+      await flush(f)
+      expect(f.ready(handoff)).toBe(false)
+      vi.setSystemTime(Date.now() + PROMPT_QUIET_MS)
+      expect(f.wait(handoff)).toBe('its prompt has not come back yet')
+      expect(redraw).toHaveBeenCalledTimes(1)
+      // The repaint it asked for is the whole screen, the editor included.
+      f.output(frame())
+      await flush(f)
+      vi.setSystemTime(Date.now() + 400)
+      expect(f.wait(handoff)).toBeUndefined()
+    } finally {
+      f.dispose()
+    }
+  })
 
   it('recognizes Antigravity CLI feedback survey as a panel, offers Skip (0), and clears rawInputDirty on return', async () => {
     const f = footer()
