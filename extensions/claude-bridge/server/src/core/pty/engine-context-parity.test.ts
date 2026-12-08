@@ -15,7 +15,9 @@ import {
   noteSyncedInstructionsUpdated,
   peekInstructionNote,
   recordInitialSyncedInstructions,
+  syncedInstructionsBaseline,
 } from './instruction-note'
+import { claudeDriver } from './claude-launch'
 import {
   prepareAntigravityUserConfiguration,
   refreshAntigravityUserConfiguration,
@@ -270,7 +272,7 @@ describe('engine context parity: Base Prompt & user instructions across Claude, 
       bearerHash,
       launchConfig: { cwd: '/work', bearerHash },
     } as unknown as PtySession
-    recordInitialSyncedInstructions(claude)
+    recordInitialSyncedInstructions(claude, syncedInstructionsBaseline(bearerHash, '/work'))
     expect(noteSyncedInstructionsUpdated(claude)).toBe(false)
 
     const codexInitial = startedContext(sessionInstructions({ cwd: '/work', bearerHash }, 'codex'), 'Model: gpt-5.4')
@@ -285,6 +287,111 @@ describe('engine context parity: Base Prompt & user instructions across Claude, 
       'Model: gpt-5.4',
     )
     expect(codexDelta?.text).toContain('SYNC-V2')
+  })
+})
+
+describe('synced instructions note: only a real change after the launch baseline', () => {
+  const countNotes = (session: PtySession) => {
+    const note = peekInstructionNote(session, 'hi')
+    return note ? note.text.split('Synced user/project instructions were updated').length - 1 : 0
+  }
+
+  it('Antigravity: a generation applied to a running session notes only changed instructions, once', () => {
+    const bearerHash = '5a5a5a5a5a5a5a5a'
+    const userDir = getUserSyncDir(bearerHash)
+    fs.mkdirSync(userDir, { recursive: true })
+    fs.writeFileSync(path.join(userDir, 'CLAUDE.md'), 'AGY-SYNC-V1', 'utf8')
+    const settingsDir = path.join(tmp, 'agy-synced')
+    const config = { cwd: '/work', bearerHash }
+    // Launch order (antigravity-launch.ts): baseline, GEMINI.md, generation, session.
+    const baseline = syncedInstructionsBaseline(bearerHash, '/work')
+    fs.mkdirSync(settingsDir, { recursive: true })
+    writeLaunchInstructions(settingsDir, config)
+    const launchView = { id: 'launch', settingsDir, bearerHash, cwd: '/work', launchConfig: config }
+    refreshAntigravityUserConfiguration(launchView as unknown as PtySession)
+    const session = {
+      id: 's-agy-synced',
+      engine: 'antigravity',
+      cwd: '/work',
+      settingsDir,
+      bearerHash,
+      state: 'running',
+      launchConfig: config,
+    } as unknown as PtySession
+    recordInitialSyncedInstructions(session, baseline)
+
+    // The generation changes for a reason other than instructions (a new skill).
+    fs.mkdirSync(path.join(userDir, 'skills', 'extra'), { recursive: true })
+    fs.writeFileSync(path.join(userDir, 'skills', 'extra', 'SKILL.md'), 'EXTRA-SKILL', 'utf8')
+    expect(refreshAntigravityUserConfiguration(session)).toBe(true)
+    expect(countNotes(session)).toBe(0)
+
+    // The instructions change: the next applied generation queues exactly one note.
+    fs.writeFileSync(path.join(userDir, 'CLAUDE.md'), 'AGY-SYNC-V2', 'utf8')
+    expect(refreshAntigravityUserConfiguration(session)).toBe(true)
+    expect(countNotes(session)).toBe(1)
+    const note = peekInstructionNote(session, 'hi')!
+    expect(note.text.split('AGY-SYNC-V2').length - 1).toBe(1)
+    note.accepted()
+    // Delivered once; a further generation with the same instructions adds none.
+    fs.writeFileSync(path.join(userDir, 'skills', 'extra', 'SKILL.md'), 'EXTRA-SKILL-2', 'utf8')
+    expect(refreshAntigravityUserConfiguration(session)).toBe(true)
+    expect(countNotes(session)).toBe(0)
+  })
+
+  it('a session without a launch baseline never reports a change', () => {
+    const bearerHash = '6b6b6b6b6b6b6b6b'
+    const userDir = getUserSyncDir(bearerHash)
+    fs.mkdirSync(userDir, { recursive: true })
+    fs.writeFileSync(path.join(userDir, 'CLAUDE.md'), 'UNKNOWN-BASE', 'utf8')
+    const settingsDir = path.join(tmp, 'agy-unseeded')
+    const session = {
+      id: 's-unseeded',
+      engine: 'antigravity',
+      cwd: '/work',
+      settingsDir,
+      bearerHash,
+      state: 'running',
+      launchConfig: { cwd: '/work', bearerHash },
+    } as unknown as PtySession
+    // First applied generation of a running chat: previously this repeated the
+    // whole synced instructions the process already had from GEMINI.md.
+    expect(refreshAntigravityUserConfiguration(session)).toBe(true)
+    expect(countNotes(session)).toBe(0)
+    // From then on the first check is the baseline: a later edit is noted.
+    fs.writeFileSync(path.join(userDir, 'CLAUDE.md'), 'UNKNOWN-BASE-EDIT', 'utf8')
+    expect(noteSyncedInstructionsUpdated(session)).toBe(true)
+    expect(countNotes(session)).toBe(1)
+  })
+
+  it('Claude after a wake: the idle refresh notes only changed instructions, once', () => {
+    const bearerHash = '7c7c7c7c7c7c7c7c'
+    const userDir = getUserSyncDir(bearerHash)
+    fs.mkdirSync(userDir, { recursive: true })
+    fs.writeFileSync(path.join(userDir, 'CLAUDE.md'), 'CLAUDE-SYNC-V1', 'utf8')
+    const settingsDir = path.join(tmp, 'claude-woken')
+    fs.mkdirSync(settingsDir, { recursive: true })
+    // The wake is a new launch (createSession -> launchClaude): a new session
+    // object seeded with the baseline taken before its files were written.
+    const woken = {
+      id: 's-claude-woken',
+      engine: 'claude',
+      cwd: '/work',
+      settingsDir,
+      bearerHash,
+      state: 'running',
+      launchConfig: { cwd: '/work', bearerHash },
+    } as unknown as PtySession
+    recordInitialSyncedInstructions(woken, syncedInstructionsBaseline(bearerHash, '/work'))
+    const refresh = claudeDriver.userConfiguration!.refresh!
+    refresh(woken)
+    expect(countNotes(woken)).toBe(0)
+    fs.writeFileSync(path.join(userDir, 'CLAUDE.md'), 'CLAUDE-SYNC-V2', 'utf8')
+    refresh(woken)
+    expect(countNotes(woken)).toBe(1)
+    peekInstructionNote(woken, 'hi')!.accepted()
+    refresh(woken)
+    expect(countNotes(woken)).toBe(0)
   })
 })
 

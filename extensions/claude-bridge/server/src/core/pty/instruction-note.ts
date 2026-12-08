@@ -23,20 +23,30 @@ const lastSyncedHash = new WeakMap<PtySession, string>()
 
 const sha = (text: string): string => createHash('sha256').update(text).digest('hex')
 
-/** Record the initial synced instructions hash when a session starts. */
-export function recordInitialSyncedInstructions(session: PtySession): void {
-  const text = syncedInstructions(session.bearerHash, session.cwd)
-  lastSyncedHash.set(session, sha(text))
+/** The synced instructions a launch is about to give its process. A launch
+ *  takes it BEFORE it writes CLAUDE.md / GEMINI.md: an edit that lands while
+ *  the files are written or the CLI starts then differs from the baseline and
+ *  is noted once (at worst repeating what the process already read), never
+ *  lost. Taken after the files, such an edit would be counted as known. */
+export function syncedInstructionsBaseline(tokenHash: string | undefined, cwd: string | undefined): string {
+  return sha(syncedInstructions(tokenHash, cwd))
 }
 
-/** Queue a one-time hidden update if synced CLAUDE.md/AGENTS.md changed mid-session. */
+/** Bind a launch's baseline (syncedInstructionsBaseline) to its new session. */
+export function recordInitialSyncedInstructions(session: PtySession, baseline: string): void {
+  lastSyncedHash.set(session, baseline)
+}
+
+/** Queue a one-time hidden update if synced CLAUDE.md/AGENTS.md changed mid-session.
+ *  A session without a baseline never reports a change: what its process was
+ *  given is unknown, and the full instructions would repeat its own files. */
 export function noteSyncedInstructionsUpdated(session: PtySession): boolean {
   if (session.agentInput) return false
   const text = syncedInstructions(session.bearerHash, session.cwd)
   const hash = sha(text)
   const prev = lastSyncedHash.get(session)
   lastSyncedHash.set(session, hash)
-  if (prev === hash) return false
+  if (prev === undefined || prev === hash) return false
   const cur = pending.get(session)
   pending.set(session, { ...cur, synced: text, rev: {} })
   return true

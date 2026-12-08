@@ -98,6 +98,7 @@ import {
   validateAntigravityUserConfiguration,
   writeLaunchInstructions,
 } from './antigravity-user-config'
+import { recordInitialSyncedInstructions, syncedInstructionsBaseline } from './instruction-note'
 import { withAntigravityUserHooks, invalidateAntigravityHookPolicy } from '../hooks/antigravity-hooks'
 import { withSyncSnapshotLock } from '../sync/lock'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
@@ -320,6 +321,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // Обычный сессионный токен Bridge (как у Claude): общий маршрут хуков и MCP.
   const mcpToken = randomUUID()
   let session: PtySession | undefined
+  let syncedBaseline = ''
   let control: SessionCliControl | undefined
   // The title source and projection destination change as one generation.
   let conversation:
@@ -1197,6 +1199,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // рабочего каталога (встроенная документация правил CLI).
     assertAntigravitySnapshot(config)
     fs.mkdirSync(settingsDir, { recursive: true, mode: 0o700 })
+    // Before GEMINI.md and its generation: see syncedInstructionsBaseline.
+    syncedBaseline = syncedInstructionsBaseline(config.bearerHash, config.cwd || '')
     writeLaunchInstructions(settingsDir, config)
     if (config.bearerHash)
       await withSyncSnapshotLock(config.bearerHash, () =>
@@ -1313,6 +1317,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         withAntigravityUserHooks(session!, event, payload, (effective) => nativeHooks(event, effective)),
       permissionModes: AGY_PERMISSION_MODES,
     }
+    recordInitialSyncedInstructions(session, syncedBaseline)
     nativeModes.set(session, new NativeModeControl((key) => pty.write(key), cliLife.signal))
     // agy's hooks and status line say when a turn runs and its footer when its
     // prompt takes a line: Bridge queues every message with receipts and types
