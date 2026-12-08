@@ -18,9 +18,11 @@ import {
   isWindowsPath,
   pathSpecifierMatches,
   resolveTarget,
+  targetSpellings,
   type PathRuleContext,
 } from './user-deny-paths'
-import { shellCommandMatchesRule, type ShellDialect } from './user-deny-shell'
+import type { ShellDialect } from './user-deny-shell'
+import { shellCommandMatchesRule } from './user-deny-shell-commands'
 import { shellFileUse, type FileAccessKind } from './user-deny-shell-files'
 
 export interface UserDenyOptions {
@@ -143,6 +145,7 @@ function fileAccesses(
   input: Record<string, unknown>,
   cwd: string | undefined,
   homeDir: string,
+  windowsNames: boolean,
 ): FileAccess[] {
   const dialect = SHELL_TOOLS[tool]
   if (dialect) {
@@ -150,11 +153,12 @@ function fileAccesses(
     if (!command) return []
     const use = shellFileUse(command, dialect)
     // A relative path after `cd` may resolve against either directory; check both.
-    const bases = [cwd, ...use.directories.map((d) => resolveTarget(d, cwd, homeDir))]
-    const ignoreCase = process.platform === 'win32' || isWindowsPath(cwd)
+    const bases = [cwd, ...use.directories.map((d) => resolveTarget(d, cwd, homeDir, windowsNames))]
     return use.accesses.flatMap(({ path: p, kind }) =>
       bases.flatMap((base) =>
-        expandShellGlob(resolveTarget(p, base, homeDir), ignoreCase).map((target) => ({ target, kind })),
+        expandShellGlob(resolveTarget(p, base, homeDir, windowsNames), windowsNames).flatMap((expanded) =>
+          targetSpellings(expanded, undefined, homeDir, windowsNames).map((target) => ({ target, kind })),
+        ),
       ),
     )
   }
@@ -165,7 +169,7 @@ function fileAccesses(
   const pattern =
     tool === 'Glob' ? stringInput(input, 'pattern') : tool === 'Grep' ? stringInput(input, 'glob') : undefined
   if (pattern) paths.push(base ? path.join(base, pattern) : pattern)
-  return paths.map((p) => ({ target: resolveTarget(p, cwd, homeDir), kind }))
+  return paths.flatMap((p) => targetSpellings(p, cwd, homeDir, windowsNames).map((target) => ({ target, kind })))
 }
 
 function webSpecifierMatches(specifier: string, url: string): boolean {
@@ -236,17 +240,54 @@ export function findMatchingUserDenyRule(
   const rules = collectDenyRules(cwd, homeDir, options)
   if (rules.length === 0) return null
   const tool = normalizeToolName(toolName)
+  // Windows file names compare case-insensitively and lose trailing dots,
+  // spaces and stream suffixes; the same rules hold for a Windows-style path.
   const ignoreCase =
-    process.platform === 'win32' ||
-    isWindowsPath(cwd) ||
-    ['file_path', 'notebook_path', 'path'].some((key) => isWindowsPath(stringInput(input, key)))
+    windowsHost(cwd) || ['file_path', 'notebook_path', 'path'].some((key) => isWindowsPath(stringInput(input, key)))
   const call: CallFacts = {
     tool,
     input,
-    accesses: fileAccesses(tool, input, cwd, homeDir),
+    accesses: fileAccesses(tool, input, cwd, homeDir, ignoreCase),
     pathCtx: { cwd, homeDir, ignoreCase },
   }
   return rules.find((rule) => ruleMatches(rule, call))?.raw ?? null
+}
+
+function windowsHost(cwd: string | undefined): boolean {
+  return process.platform === 'win32' || isWindowsPath(cwd)
+}
+
+/** Path rules of the Read family: what a search must not return. */
+function readPathRules(rules: readonly DenyRule[]): DenyRule[] {
+  return rules.filter(
+    (rule) => READ_TOOLS.has(rule.tool) && rule.specifier !== undefined && rule.specifier.trim() !== '*',
+  )
+}
+
+/**
+ * Predicate for search tools (Grep, Glob): true for a file the user's Read
+ * deny rules cover, so its name and content never leave the tool. `null` when
+ * no such rule exists, so searches without rules pay nothing.
+ */
+export function userReadDenyFilter(cwd?: string, options?: UserDenyOptions): ((file: string) => boolean) | null {
+  const homeDir = options?.homeDir ?? os.homedir()
+  const rules = readPathRules(collectDenyRules(cwd, homeDir, options))
+  if (rules.length === 0) return null
+  const cache = new Map<string, boolean>()
+  return (file) => {
+    const cached = cache.get(file)
+    if (cached !== undefined) return cached
+    const ignoreCase = windowsHost(cwd) || isWindowsPath(file)
+    const targets = targetSpellings(file, cwd, homeDir, ignoreCase)
+    const denied = rules.some((rule) =>
+      targets.some((target) =>
+        pathSpecifierMatches(rule.specifier!, target, { cwd, homeDir, ignoreCase, anchorDir: rule.anchorDir }),
+      ),
+    )
+    if (cache.size > 4096) cache.clear()
+    cache.set(file, denied)
+    return denied
+  }
 }
 
 /** Clear the settings file stat cache (intended for tests). */

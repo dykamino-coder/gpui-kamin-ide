@@ -5,6 +5,7 @@
 // ripgrep's meaning for an argument or refuses it explicitly; it never ignores
 // an argument silently.
 
+import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
@@ -15,6 +16,7 @@ import { type McpResult, textResult, errorResult, MAX_GREP_BYTES, MAX_READ_BYTES
 import { ripgrepPath } from './ripgrep-path'
 import { localGrep, type LocalGrepOutput } from './local-search/local-grep'
 import { warmSearch } from './warm-search'
+import { userReadDenyFilter } from '../user-deny-rules'
 
 /** Directories of version control systems never searched (native Grep parity). */
 const VCS_DIRECTORIES = ['.git', '.svn', '.hg', '.bzr', '.jj', '.sl']
@@ -227,6 +229,8 @@ export interface GrepOptions {
   afterContext?: number
   beforeContext?: number
   contextLines?: number
+  /** True for an output line of a file the user's Read deny rules cover. */
+  deniedLine?: (line: string) => boolean
 }
 
 function num(value: unknown): number | undefined {
@@ -319,6 +323,8 @@ const RIPGREP_TIMEOUT_MS = 540_000
 export async function grepSearch(input: Record<string, unknown>, context?: ToolCallContext): Promise<McpResult> {
   const options = grepOptions(input, context?.cwd)
   if (typeof options === 'string') return errorResult(options)
+  const denied = userReadDenyFilter(context?.cwd)
+  if (denied) options.deniedLine = deniedLineFilter(options, denied)
   // A small tree is searched in-process with ripgrep's exact output: no
   // process start, which costs more than the whole search there.
   const local = localGrep({ ...options, vcsDirectories: VCS_DIRECTORIES, maxColumns: MAX_COLUMNS })
@@ -330,7 +336,8 @@ export async function grepSearch(input: Record<string, unknown>, context?: ToolC
     // Fast path: content + head_limit without offset → stream and stop after N
     // lines instead of walking the rest of a big repo. files_with_matches keeps
     // the full list because its order (newest first) needs every match.
-    if (options.outputMode === 'content' && options.headLimit > 0 && options.offset === 0) {
+    // (Not with deny rules: dropped lines would make the record cap cut the result short.)
+    if (options.outputMode === 'content' && options.headLimit > 0 && options.offset === 0 && !options.deniedLine) {
       const collected: string[] = []
       const controller = new AbortController()
       let timedOut = false
@@ -398,6 +405,7 @@ async function ripgrepResult(res: RipgrepRun, options: GrepOptions): Promise<Mcp
   // Drop the final line when output was cut off — rg may have been killed
   // mid-line, so the trailing fragment is unreliable.
   if ((res.truncated || res.timedOut) && lines.length > 1) lines.pop()
+  if (options.deniedLine) lines = lines.filter((line) => !options.deniedLine!(line))
   if (options.outputMode === 'files_with_matches') lines = await sortByMtime(lines)
   const result = presentMatches(paginate(lines, options.offset, options.headLimit), options)
 
@@ -476,7 +484,8 @@ async function grepFallback(o: GrepOptions): Promise<McpResult> {
     const results = matches === null ? [] : o.outputMode === 'content' ? matches : [matches[0]!]
     return fallbackResult(results, o.offset, o.headLimit, false, FALLBACK_TIMEOUT_MS, FALLBACK_NOTICE, o)
   }
-  const walk = await walkFallback(regex, o.searchPath, o.outputMode, o.headLimit > 0 ? o.headLimit + o.offset + 1 : 0, FALLBACK_TIMEOUT_MS, o.globs, o.showLineNumbers)
+  const walked = await walkFallback(regex, o.searchPath, o.outputMode, o.headLimit > 0 ? o.headLimit + o.offset + 1 : 0, FALLBACK_TIMEOUT_MS, o.globs, o.showLineNumbers)
+  const walk = o.deniedLine ? { ...walked, results: walked.results.filter((l) => !o.deniedLine!(l)) } : walked
   const results = o.outputMode === 'files_with_matches' ? await sortByMtime(walk.results) : walk.results
   return fallbackResult(results, o.offset, o.headLimit, walk.timedOut, FALLBACK_TIMEOUT_MS, FALLBACK_NOTICE, o)
 }
@@ -562,6 +571,54 @@ export async function walkFallback(
     ;(stream as unknown as { destroy?: () => void }).destroy?.()
   }
   return { results, timedOut }
+}
+
+/**
+ * Recognizes output lines of denied files. A line starts with the file's path
+ * (ripgrep and both in-process searches print the search path joined with
+ * the file's relative path), followed by `:` (or `-` on a context line). The
+ * path is the shortest such prefix naming an existing file, so the check stops
+ * there; a path that is not under the search path is not a file name.
+ */
+export function deniedLineFilter(o: GrepOptions, denied: (file: string) => boolean): (line: string) => boolean {
+  if (o.outputMode === 'files_with_matches') return denied
+  const fold = process.platform === 'win32'
+  const norm = (p: string) => (fold ? p.replaceAll('\\', '/').toLowerCase() : p)
+  const root = `${norm(o.searchPath).replace(/\/+$/, '')}/`
+  const context = o.outputMode === 'content' && Boolean(o.contextLines || o.afterContext || o.beforeContext)
+  const separator = context ? /[:-]/g : /:/g
+  const files = new Map<string, boolean>()
+  const isFile = (p: string): boolean => {
+    let known = files.get(p)
+    if (known === undefined) {
+      try {
+        known = fs.statSync(p).isFile()
+      } catch {
+        known = false
+      }
+      if (files.size > 4096) files.clear()
+      files.set(p, known)
+    }
+    return known
+  }
+  // What follows the path: `:N:` on a match line and `-N-` on a context line
+  // (with line numbers), `:N` at the end in count mode.
+  const followsPath = (rest: string): boolean => {
+    if (o.outputMode === 'count') return /^:\d+$/.test(rest)
+    if (!o.showLineNumbers) return true
+    return context ? /^([:-])\d+\1/.test(rest) : /^:\d+:/.test(rest)
+  }
+  return (line) => {
+    if (!norm(line).startsWith(root)) return false
+    separator.lastIndex = root.length
+    for (let m = separator.exec(line); m; m = separator.exec(line)) {
+      if (!followsPath(line.slice(m.index))) continue
+      const file = line.slice(0, m.index)
+      if (denied(file)) return true
+      if (isFile(file)) return false
+    }
+    return false
+  }
 }
 
 /** Final fallback text; a deadline-cut walk is reported, never passed off as complete. */

@@ -8,6 +8,7 @@ import { lineWindow, readUtf8LineWindow, type LineWindow } from './read-range'
 import { globQuery, listGlob, MAX_GLOB_LISTED, newestFirst } from './glob-tool'
 import { resolveToolPath, resolveWorkingDirectory } from '../../utils/working-directory'
 import type { ToolCallContext } from '../executor'
+import { userReadDenyFilter } from '../user-deny-rules'
 import {
   type McpResult,
   textResult,
@@ -433,7 +434,10 @@ export async function globSearch(input: Record<string, unknown>, context?: ToolC
   }
 
   try {
-    const { files, capped } = await listGlob(query, MAX_GLOB_LISTED, context?.signal)
+    const { files: listed, capped } = await listGlob(query, MAX_GLOB_LISTED, context?.signal)
+    // Files the user's Read deny rules cover are not shown, not even by name.
+    const denied = userReadDenyFilter(context?.cwd)
+    const files = denied ? listed.filter((file) => !denied(file)) : listed
     const sorted = await newestFirst(files)
 
     // Like native Glob, return at most GLOB_SHOWN paths, but newest first and

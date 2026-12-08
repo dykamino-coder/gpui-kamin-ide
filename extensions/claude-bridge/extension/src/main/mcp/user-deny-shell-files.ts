@@ -6,14 +6,13 @@
 // what command text can show, exactly as in Claude Code.
 
 import {
-  canonicalPowerShellCommand,
-  effectiveWords,
   extractShellSubcommands,
-  inlineScript,
-  programName,
+  shellWords,
+  splitRedirections,
   type ShellDialect,
   type ShellWord,
 } from './user-deny-shell'
+import { canonicalPowerShellCommand, programName, simpleCommand } from './user-deny-shell-commands'
 
 export type FileAccessKind = 'read' | 'edit'
 
@@ -102,8 +101,6 @@ const COPIERS = new Set(['cp', 'install', 'rsync', 'scp', 'copy-item'])
 const MOVERS = new Set(['mv', 'move-item'])
 const DIRECTORY_CHANGERS = new Set(['cd', 'pushd', 'set-location', 'push-location'])
 const MAX_INLINE_DEPTH = 8
-const NULL_TARGETS = new Set(['/dev/null', 'nul', '$null'])
-const REDIRECTION = /^(?:\d+|&|\*)?(>>|>\||>|<)(.*)$/
 
 function commandName(word: string, dialect: ShellDialect): string {
   return dialect === 'powershell' ? canonicalPowerShellCommand(word).toLowerCase() : programName(word)
@@ -111,27 +108,6 @@ function commandName(word: string, dialect: ShellDialect): string {
 
 function isFlag(word: ShellWord): boolean {
   return word.raw.startsWith('-') && word.value.length > 1
-}
-
-/** Redirection targets of one simple command and its remaining argument words. */
-function splitRedirections(words: readonly ShellWord[]): { args: ShellWord[]; accesses: ShellFileAccess[] } {
-  const args: ShellWord[] = []
-  const accesses: ShellFileAccess[] = []
-  for (let i = 0; i < words.length; i++) {
-    const word = words[i]!
-    const match = REDIRECTION.exec(word.raw)
-    // `<<`/`<<<` are here-docs and `<(`/`>(` are process substitutions, not files.
-    if (!match || word.raw.startsWith('<<') || match[2]!.startsWith('(') || match[2]!.startsWith('<')) {
-      args.push(word)
-      continue
-    }
-    // The operator itself is unquoted, so the unquoted value carries the same prefix.
-    let target = match[2] ? (REDIRECTION.exec(word.value)?.[2] ?? '') : (words[++i]?.value ?? '')
-    target = target.trim()
-    if (!target || target.startsWith('&') || NULL_TARGETS.has(target.toLowerCase())) continue
-    accesses.push({ path: target, kind: match[1] === '<' ? 'read' : 'edit' })
-  }
-  return { args, accesses }
 }
 
 function positionalWords(args: readonly ShellWord[], skipPattern: boolean): string[] {
@@ -183,19 +159,21 @@ export function shellFileUse(command: string, dialect: ShellDialect, depth = 0):
   const accesses: ShellFileAccess[] = []
   const directories: string[] = []
   for (const segment of extractShellSubcommands(command, dialect)) {
-    const words = effectiveWords(segment, dialect)
-    if (words.length === 0) continue
-    const script = depth < MAX_INLINE_DEPTH ? inlineScript(words) : null
-    if (script) {
-      const inner = shellFileUse(script.body, script.dialect, depth + 1)
-      accesses.push(...inner.accesses)
-      directories.push(...inner.directories)
+    // Redirections count wherever they stand, even before the command word.
+    for (const { op, target } of splitRedirections(shellWords(segment, dialect)).redirections) {
+      accesses.push({ path: target, kind: op === '<' ? 'read' : 'edit' })
     }
-    const { args, accesses: redirected } = splitRedirections(words)
-    accesses.push(...redirected)
-    if (args.length === 0) continue
-    const name = commandName(args[0]!.value, dialect)
-    const rest = args.slice(1)
+    const { words, scripts } = simpleCommand(segment, dialect)
+    if (depth < MAX_INLINE_DEPTH) {
+      for (const script of scripts) {
+        const inner = shellFileUse(script.body, script.dialect, depth + 1)
+        accesses.push(...inner.accesses)
+        directories.push(...inner.directories)
+      }
+    }
+    if (words.length === 0) continue
+    const name = commandName(words[0]!.value, dialect)
+    const rest = words.slice(1)
     if (DIRECTORY_CHANGERS.has(name)) directories.push(...positionalWords(rest, false).slice(0, 1))
     else accesses.push(...commandAccesses(name, rest))
   }

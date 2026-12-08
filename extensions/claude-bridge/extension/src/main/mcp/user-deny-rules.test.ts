@@ -378,3 +378,163 @@ describe('user-deny-rules: compound shell commands', () => {
     expect(project(['Bash']).check('PowerShell', { command: 'Get-Item a' })).toBeNull()
   })
 })
+
+describe('user-deny-rules: the file the OS opens (lead review A)', () => {
+  const winCwd = 'C:\\Users\\Dev\\Project'
+  function windowsProject(deny: string[]) {
+    const home = makeTempDir()
+    const settingsFile = writeSettings(home, 'project.json', deny)
+    return (input: Record<string, unknown>, tool = 'Read') =>
+      findMatchingUserDenyRule(tool, input, winCwd, { homeDir: home, settingsFiles: [settingsFile] })
+  }
+
+  it('drops trailing dots and spaces of every segment on Windows', () => {
+    const check = windowsProject(['Read(./.env)', 'Read(secrets/**)'])
+    for (const name of ['.env.', '.env ', '.env. .', '.ENV', '.Env..']) {
+      expect(check({ file_path: `${winCwd}\\${name}` }), JSON.stringify(name)).toBe('Read(./.env)')
+    }
+    expect(check({ file_path: `${winCwd}\\secrets. \\key` })).toBe('Read(secrets/**)')
+    expect(check({ file_path: `${winCwd}\\.envx` })).toBeNull()
+    expect(check({ file_path: `${winCwd}\\x.env` })).toBeNull()
+  })
+
+  it('reads an alternate data stream as the file itself on Windows', () => {
+    const check = windowsProject(['Read(./.env)', 'Edit(config/**)'])
+    expect(check({ file_path: `${winCwd}\\.env::$DATA` })).toBe('Read(./.env)')
+    expect(check({ file_path: `${winCwd}\\.env:hidden:$DATA` })).toBe('Read(./.env)')
+    expect(check({ file_path: `${winCwd}\\.env:hidden` })).toBe('Read(./.env)')
+    expect(check({ file_path: `${winCwd}\\config:x\\a.json`, content: 'x' }, 'Write')).toBe('Edit(config/**)')
+    expect(check({ command: 'Get-Content .env::$DATA' }, 'PowerShell')).toBe('Read(./.env)')
+  })
+
+  it.runIf(process.platform === 'win32')('holds for a real working directory on a Windows host', () => {
+    const { cwd, check } = project(['Read(./.env)'])
+    fs.writeFileSync(path.join(cwd, '.env'), 'SECRET=1')
+    for (const name of ['.env.', '.env ', '.env::$DATA', '.ENV']) {
+      expect(check('Read', { file_path: `${cwd}\\${name}` }), JSON.stringify(name)).toBe('Read(./.env)')
+      expect(check('Read', { file_path: name }), JSON.stringify(name)).toBe('Read(./.env)')
+    }
+  })
+
+  it('resolves links and junctions to the file they open', () => {
+    const { cwd, check } = project(['Read(vault/**)'])
+    fs.mkdirSync(path.join(cwd, 'vault'))
+    fs.writeFileSync(path.join(cwd, 'vault', 'key'), 'k')
+    // A junction on Windows (no privilege needed), a directory symlink elsewhere.
+    fs.symlinkSync(path.join(cwd, 'vault'), path.join(cwd, 'open'), 'junction')
+    expect(check('Read', { file_path: path.join(cwd, 'open', 'key') })).toBe('Read(vault/**)')
+    expect(check('Bash', { command: 'cat open/key' })).toBe('Read(vault/**)')
+    expect(check('Read', { file_path: path.join(cwd, 'open-not-a-link', 'key') })).toBeNull()
+  })
+})
+
+describe('user-deny-rules: commands hidden in shell syntax (lead review C)', () => {
+  const denied = (commands: string[], tool = 'Bash', rule = 'Bash(rm:*)') => {
+    const { check } = project([rule])
+    for (const command of commands) expect(check(tool, { command }), command).toBe(rule)
+  }
+  const allowed = (commands: string[], tool = 'Bash', rule = 'Bash(rm:*)') => {
+    const { check } = project([rule])
+    for (const command of commands) expect(check(tool, { command }), command).toBeNull()
+  }
+
+  it('case clauses and every other keyword around a command', () => {
+    denied([
+      'case a in a) rm x;; esac',
+      'case $1 in (a|b) rm x ;; *) echo ;; esac',
+      'case $1 in\n  a) echo a ;;\n  *) rm x ;;\nesac',
+      'select f in a b; do rm $f; done',
+      'until false; do rm x; done',
+      '! rm x',
+      'coproc rm x',
+      'function f { rm x; }',
+      'f() { rm x; }',
+      'if true; then :; else rm x; fi',
+    ])
+  })
+
+  it('redirections before the command word', () => {
+    denied(['>/dev/null rm x', '2>err.log rm x', '< in.txt rm x', '> out.txt 2>&1 rm x', 'echo a; >/dev/null rm x'])
+    const { check } = project(['Edit(config/**)'])
+    expect(check('Bash', { command: '>config/a.json echo x' })).toBe('Edit(config/**)')
+    expect(check('Bash', { command: 'echo x>config/a.json' })).toBe('Edit(config/**)')
+  })
+
+  it('string bodies run by eval and trap', () => {
+    denied(['eval "rm x"', 'eval rm x', "eval 'echo a; rm x'", "trap 'rm x' EXIT"])
+    allowed(['eval echo rm', "trap 'echo rm' EXIT"])
+  })
+
+  it('commands run by find actions', () => {
+    denied([
+      'find . -exec rm {} \\;',
+      'find . -execdir rm {} +',
+      'find . -ok rm {} \\;',
+      'find . -okdir rm -f {} \\;',
+      'find . -name a -exec echo {} \\; -exec rm {} \\;',
+      'find . -exec sh -c \'rm "$1"\' _ {} \\;',
+    ])
+    allowed(['find . -name rm', 'find . -exec echo rm \\;', 'find rm -type f'])
+  })
+
+  it('multi-call binaries and other programs that run their arguments', () => {
+    denied([
+      'busybox rm x',
+      'toybox rm x',
+      '/bin/busybox rm x',
+      'watch -n 1 rm x',
+      'setsid rm x',
+      'ionice -c 3 rm x',
+      'flock /tmp/lock rm x',
+      "flock /tmp/lock -c 'rm x'",
+      'chroot /newroot rm x',
+      'taskset -c 0 rm x',
+      'chrt 10 rm x',
+      'strace -f rm x',
+      "su root -c 'rm x'",
+      "script -q -c 'rm x' /dev/null",
+      'wsl rm x',
+      'wsl -d Ubuntu -- rm x',
+      'parallel rm ::: a b',
+      'pkexec rm x',
+      'nohup nice -n 5 timeout 9 rm x',
+    ])
+    allowed(['watch ls', 'busybox ls', 'su root', 'flock /tmp/lock echo rm'])
+  })
+
+  it('PowerShell Invoke-Expression and encoded commands', () => {
+    const encoded = Buffer.from('rm x', 'utf16le').toString('base64')
+    denied(
+      [
+        'iex "rm x"',
+        'Invoke-Expression "rm x"',
+        "Invoke-Expression -Command 'Remove-Item x'",
+        "Write-Host a; iex 'Write-Host b; del x'",
+        `pwsh -EncodedCommand ${encoded}`,
+        `powershell -ec ${encoded}`,
+      ],
+      'PowerShell',
+      'PowerShell(Remove-Item *)',
+    )
+    allowed(['iex "Write-Host rm"'], 'PowerShell', 'PowerShell(Remove-Item *)')
+  })
+
+  it('cmd /c and /k bodies', () => {
+    denied(['cmd /c del x', 'cmd /c rm x', 'cmd.exe /C "echo a & del x"', 'cmd /k rd /s /q x'], 'PowerShell')
+    denied(['cmd.exe /c del x', 'CMD /C del x'], 'Bash')
+    allowed(['cmd /c echo rm', 'cmd /c dir'], 'PowerShell')
+  })
+
+  it('brace expansion in command words and file arguments', () => {
+    denied(['{rm,-rf,y}', 'echo a && {rm,x}'])
+    const { check } = project(['Read(./.env)'])
+    expect(check('Bash', { command: 'cat .{env,x}' })).toBe('Read(./.env)')
+    expect(check('Bash', { command: 'cat {.env,a.txt}' })).toBe('Read(./.env)')
+    expect(check('Bash', { command: 'cat ".{env,x}"' })).toBeNull()
+    expect(check('Bash', { command: 'cat .{envx,y}' })).toBeNull()
+  })
+
+  it('leaves ordinary commands alone', () => {
+    allowed(['grep rm file', 'echo "rm x"', "echo 'rm x'", 'ls rm', 'git log --grep rm', 'npm run rm-old'])
+  })
+})

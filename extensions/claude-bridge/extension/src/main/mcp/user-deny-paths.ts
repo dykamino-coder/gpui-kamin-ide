@@ -26,10 +26,54 @@ export function normalizePath(p: string): string {
   return WINDOWS_DRIVE.test(p) ? `/${slashed[0]!.toLowerCase()}${slashed.slice(2)}` : slashed
 }
 
-/** Absolute POSIX-form path of `p`, resolving `~/` against home and relative paths against `base`. */
-export function resolveTarget(p: string, base: string | undefined, homeDir: string): string {
+/** The name Windows opens for one path segment: trailing dots and spaces are
+ *  dropped and `name:stream:$DATA` is the file `name` itself. */
+function windowsSegment(segment: string): string {
+  if (segment === '' || segment === '.' || segment === '..') return segment
+  const colon = segment.indexOf(':')
+  const name = (colon === -1 ? segment : segment.slice(0, colon)).replace(/[. ]+$/, '')
+  return name === '' ? '.' : name
+}
+
+/** Absolute POSIX-form path of `p` as the file system names it: `~/` against
+ *  home, relative paths against `base`, and with Windows file-name rules. */
+export function resolveTarget(p: string, base: string | undefined, homeDir: string, windowsNames = false): string {
   const expanded = p === '~' || p.startsWith('~/') || p.startsWith('~\\') ? homeDir + p.slice(1) : p
-  return path.posix.resolve(base ? normalizePath(base) : '/', normalizePath(expanded))
+  const clean = (q: string) => (windowsNames ? q.split('/').map(windowsSegment).join('/') : q)
+  return path.posix.resolve(base ? clean(normalizePath(base)) : '/', clean(normalizePath(expanded)))
+}
+
+/** Native spelling of a POSIX-form path (`/c/a` -> `c:/a` on Windows). */
+function nativePath(posixPath: string): string {
+  return process.platform === 'win32' && /^\/[a-z](\/|$)/i.test(posixPath)
+    ? `${posixPath[1]}:${posixPath.slice(2) || '/'}`
+    : posixPath
+}
+
+/** What the OS resolves a path to: symlinks, junctions and 8.3 short names of
+ *  its longest existing prefix, followed by the part that does not exist yet. */
+export function realTarget(posixPath: string): string | null {
+  const tail: string[] = []
+  let current = nativePath(posixPath)
+  for (let guard = 0; guard < 256; guard++) {
+    try {
+      const real = normalizePath(fs.realpathSync.native(current))
+      return tail.length > 0 ? path.posix.join(real, ...tail) : real
+    } catch {
+      const parent = path.dirname(current)
+      if (parent === current) return null
+      tail.unshift(path.basename(current))
+      current = parent
+    }
+  }
+  return null
+}
+
+/** Every spelling a rule must be tested against: the lexical path and the one the OS opens. */
+export function targetSpellings(p: string, base: string | undefined, homeDir: string, windowsNames: boolean): string[] {
+  const lexical = resolveTarget(p, base, homeDir, windowsNames)
+  const real = realTarget(lexical)
+  return real && real !== lexical ? [lexical, real] : [lexical]
 }
 
 function escapeRegex(text: string): string {
@@ -111,13 +155,27 @@ export function pathSpecifierMatches(specifier: string, target: string, ctx: Pat
     pattern = rule.slice(2)
   }
   if (root === undefined) return false
-  const rel = relativeTo(root, target, ctx.ignoreCase)
-  if (rel === null) return false
   pattern = pattern.replace(/\/+$/, '')
-  if (pattern === '') return true
   // Bare names match at any depth; deny rules also read `dir/**` at any depth.
   const anyDepth = !anchored && (!pattern.includes('/') || /^[^/]+\/\*\*$/.test(pattern))
-  return matchesPathOrAncestor(pathGlobRegex(anyDepth ? `**/${pattern}` : pattern, ctx.ignoreCase), rel)
+  const re = pattern === '' ? null : pathGlobRegex(anyDepth ? `**/${pattern}` : pattern, ctx.ignoreCase)
+  // The root may itself be reached through a link or a short name.
+  const rootReal = realRoot(root)
+  for (const base of rootReal && rootReal !== root ? [root, rootReal] : [root]) {
+    const rel = relativeTo(base, target, ctx.ignoreCase)
+    if (rel !== null && (re === null || matchesPathOrAncestor(re, rel))) return true
+  }
+  return false
+}
+
+const realRoots = new Map<string, string | null>()
+
+function realRoot(root: string): string | null {
+  if (!realRoots.has(root)) {
+    if (realRoots.size > 256) realRoots.clear()
+    realRoots.set(root, realTarget(root))
+  }
+  return realRoots.get(root) ?? null
 }
 
 /** A shell argument with a glob in its last segment names the files it expands to. */

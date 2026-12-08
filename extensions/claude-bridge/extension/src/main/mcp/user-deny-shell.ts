@@ -1,14 +1,10 @@
-// Shell analysis for Claude Code `permissions.deny` rules on Bridge's Bash and
-// PowerShell tools. One parser serves both dialects:
-// - a compound command is split on `&&`, `||`, `;`, `|`, `|&`, `&` and
-//   newlines; every subshell, `$(...)`, backtick, `<(...)`/`>(...)`, PowerShell
-//   `@(...)` and `{ script block }` body is analysed as its own command list;
-// - each simple command is reduced to the words Claude Code matches after
-//   stripping control keywords, leading variable assignments and process
-//   wrappers (`timeout`, `time`, `nice`, `nohup`, `stdbuf`, `command`,
-//   `builtin`, `noglob`, `xargs`, plus the stricter `env`, `exec`, `sudo`,
-//   `doas`), and `bash -c '...'` / `pwsh -Command ...` bodies are re-parsed.
-// A deny rule matches when any candidate of any part matches it.
+// Shell syntax for Claude Code `permissions.deny` rules on Bridge's Bash and
+// PowerShell tools; one parser serves both dialects. A compound command is
+// split on `&&`, `||`, `;`, `|`, `|&`, `&` and newlines, and every subshell,
+// `$(...)`, backtick, `<(...)`/`>(...)`, PowerShell `@(...)` and `{ block }`
+// body is a command list of its own. Words, redirections and bash brace
+// expansion of one simple command are also read here; what a command word
+// means (wrappers, inline scripts, aliases) is user-deny-shell-commands.ts.
 
 export type ShellDialect = 'bash' | 'powershell'
 
@@ -149,13 +145,16 @@ export function extractShellSubcommands(command: string, dialect: ShellDialect =
   return [...out, ...nested]
 }
 
-/** Split one simple command into words, honouring the dialect's quotes and escape character. */
+/** Split one simple command into words, honouring the dialect's quotes and escape character.
+ *  Bracketed text (`$(...)`, `(...)`, `{...}`) stays one word; an unquoted `<`/`>` starts a
+ *  new word, so `x>out` is the word `x` and the redirection `>out`. */
 export function shellWords(segment: string, dialect: ShellDialect): ShellWord[] {
   const esc = escapeChar(dialect)
   const words: ShellWord[] = []
   let raw = ''
   let value = ''
   let quote: string | null = null
+  let depth = 0
   let started = false
   const push = () => {
     if (started) words.push({ raw, value })
@@ -187,9 +186,15 @@ export function shellWords(segment: string, dialect: ShellDialect): ShellWord[] 
       started = true
       continue
     }
-    if (/\s/.test(ch)) {
+    if (ch === '(' || ch === '{') depth++
+    else if ((ch === ')' || ch === '}') && depth > 0) depth--
+    if (depth === 0 && /\s/.test(ch)) {
       push()
       continue
+    }
+    // A redirection operator ends the word before it, except an fd prefix (`2>`, `&>`).
+    if (depth === 0 && (ch === '<' || ch === '>') && started && !/^(?:\d+|&|\*)$/.test(raw) && !/[<>]$/.test(raw)) {
+      push()
     }
     raw += ch
     value += ch
@@ -199,233 +204,55 @@ export function shellWords(segment: string, dialect: ShellDialect): ShellWord[] 
   return words
 }
 
-const BASH_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', '('])
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
-
-/** Wrapper programs and the number of option words each consumes before its command. */
-function wrapperArgCount(name: string, words: readonly ShellWord[]): number | null {
-  let i = 1
-  const opt = (w: ShellWord | undefined) => w !== undefined && w.value.startsWith('-') && w.value !== '-'
-  const skipOptions = (takesValue: ReadonlySet<string>) => {
-    while (i < words.length && opt(words[i])) {
-      const flag = words[i]!.value
-      i++
-      if (flag === '--') break
-      if (takesValue.has(flag)) i++
-    }
-  }
-  switch (name) {
-    case 'nohup':
-    case 'builtin':
-    case 'noglob':
-      return 1
-    case 'command':
-      return opt(words[1]) && /^-[vV]/.test(words[1]!.value) ? null : 1
-    case 'time':
-      skipOptions(new Set())
-      return i
-    case 'timeout':
-      skipOptions(new Set(['-s', '-k', '--signal', '--kill-after']))
-      return i + 1 // duration
-    case 'nice':
-      skipOptions(new Set(['-n', '--adjustment']))
-      return i
-    case 'stdbuf':
-      skipOptions(new Set(['-i', '-o', '-e']))
-      return i
-    case 'xargs':
-      skipOptions(new Set(['-n', '-I', '-L', '-P', '-d', '-E', '-s', '-a']))
-      return i
-    case 'exec':
-      skipOptions(new Set(['-a']))
-      return i
-    case 'sudo':
-    case 'doas':
-      skipOptions(new Set(['-u', '-g', '-C', '-h', '-p', '-U', '-r', '-t']))
-      return i
-    case 'env':
-      skipOptions(new Set(['-u', '-C', '-S']))
-      while (i < words.length && ASSIGNMENT.test(words[i]!.value)) i++
-      return i
-    default:
-      return null
-  }
+export interface Redirection {
+  /** `<` reads; `>`, `>>`, `>|` write. */
+  op: '<' | '>' | '>>' | '>|'
+  target: string
 }
 
-/** Program name without directory or `.exe`, lower-cased for lookups. */
-export function programName(word: string): string {
-  const base = word.replaceAll('\\', '/').split('/').pop() ?? word
-  return base.replace(/\.exe$/i, '').toLowerCase()
-}
+const REDIRECTION = /^(?:\d+|&|\*)?(>>|>\||>|<)(.*)$/
+const NULL_TARGETS = new Set(['/dev/null', 'nul', '$null'])
 
-/** Words of a simple command after keywords, assignments and wrappers are stripped. */
-export function effectiveWords(segment: string, dialect: ShellDialect): ShellWord[] {
-  let words = shellWords(segment, dialect)
-  for (let guard = 0; guard < 32 && words.length > 0; guard++) {
-    const first = words[0]!.value
-    if (dialect === 'bash' && (BASH_KEYWORDS.has(first) || ASSIGNMENT.test(first))) {
-      words = words.slice(1)
+/** Separate redirections (and their targets) from a command's argument words. */
+export function splitRedirections(words: readonly ShellWord[]): { words: ShellWord[]; redirections: Redirection[] } {
+  const kept: ShellWord[] = []
+  const redirections: Redirection[] = []
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]!
+    const match = REDIRECTION.exec(word.raw)
+    // `<(`/`>(` are process substitutions: arguments, not redirections.
+    if (!match || match[2]!.startsWith('(')) {
+      kept.push(word)
       continue
     }
-    if (dialect === 'powershell' && (first === '&' || first === '.')) {
-      words = words.slice(1)
-      continue
+    const hereDoc = match[1] === '<' && match[2]!.startsWith('<')
+    // The operator is unquoted, so the unquoted value carries the same prefix.
+    let target = match[2] ? (REDIRECTION.exec(word.value)?.[2] ?? '') : (words[++i]?.value ?? '')
+    if (hereDoc) continue
+    target = target.trim()
+    if (!target || target.startsWith('&') || NULL_TARGETS.has(target.toLowerCase())) continue
+    redirections.push({ op: match[1] as Redirection['op'], target })
+  }
+  return { words: kept, redirections }
+}
+
+const MAX_BRACE_WORDS = 64
+
+/** Bash brace expansion of one unquoted word: `.{env,x}` -> `.env`, `.x`. */
+export function expandBraces(word: ShellWord): ShellWord[] {
+  if (/['"]/.test(word.raw) || word.value.includes('${')) return [word]
+  const out: string[] = []
+  const expand = (text: string) => {
+    if (out.length >= MAX_BRACE_WORDS) return
+    const match = /\{([^{}]*,[^{}]*)\}/.exec(text)
+    if (!match) {
+      out.push(text)
+      return
     }
-    const consumed = wrapperArgCount(programName(first), words)
-    if (consumed === null || consumed <= 0) break
-    words = words.slice(consumed)
+    const head = text.slice(0, match.index)
+    const tail = text.slice(match.index + match[0].length)
+    for (const option of match[1]!.split(',')) expand(head + option + tail)
   }
-  // Trailing group/subshell closers are syntax, not arguments.
-  while (words.length > 0 && /^[)}]+$/.test(words[words.length - 1]!.value)) words = words.slice(0, -1)
-  return words
-}
-
-const POWERSHELL_ALIASES: Readonly<Record<string, string>> = {
-  gci: 'Get-ChildItem',
-  ls: 'Get-ChildItem',
-  dir: 'Get-ChildItem',
-  rm: 'Remove-Item',
-  del: 'Remove-Item',
-  erase: 'Remove-Item',
-  ri: 'Remove-Item',
-  rd: 'Remove-Item',
-  rmdir: 'Remove-Item',
-  cat: 'Get-Content',
-  gc: 'Get-Content',
-  type: 'Get-Content',
-  cp: 'Copy-Item',
-  copy: 'Copy-Item',
-  cpi: 'Copy-Item',
-  mv: 'Move-Item',
-  move: 'Move-Item',
-  mi: 'Move-Item',
-  ren: 'Rename-Item',
-  rni: 'Rename-Item',
-  ni: 'New-Item',
-  mkdir: 'New-Item',
-  md: 'New-Item',
-  sc: 'Set-Content',
-  ac: 'Add-Content',
-  clc: 'Clear-Content',
-  tee: 'Tee-Object',
-  gi: 'Get-Item',
-  si: 'Set-Item',
-  ii: 'Invoke-Item',
-  gp: 'Get-ItemProperty',
-  sp: 'Set-ItemProperty',
-  iwr: 'Invoke-WebRequest',
-  curl: 'Invoke-WebRequest',
-  wget: 'Invoke-WebRequest',
-  irm: 'Invoke-RestMethod',
-  iex: 'Invoke-Expression',
-  icm: 'Invoke-Command',
-  saps: 'Start-Process',
-  start: 'Start-Process',
-  kill: 'Stop-Process',
-  spps: 'Stop-Process',
-  ps: 'Get-Process',
-  gps: 'Get-Process',
-  cd: 'Set-Location',
-  chdir: 'Set-Location',
-  sl: 'Set-Location',
-  pwd: 'Get-Location',
-  gl: 'Get-Location',
-  echo: 'Write-Output',
-  write: 'Write-Output',
-  sls: 'Select-String',
-  '%': 'ForEach-Object',
-  foreach: 'ForEach-Object',
-  '?': 'Where-Object',
-  where: 'Where-Object',
-}
-
-/** PowerShell alias -> cmdlet (Claude Code canonicalizes common aliases before matching). */
-export function canonicalPowerShellCommand(word: string): string {
-  return POWERSHELL_ALIASES[word.toLowerCase()] ?? word
-}
-
-const POSIX_SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh'])
-const POWERSHELLS = new Set(['pwsh', 'powershell'])
-
-/** Body of `bash -c '...'` or `pwsh -Command ...`, re-parsed in its own dialect. */
-export function inlineScript(words: readonly ShellWord[]): { body: string; dialect: ShellDialect } | null {
-  const name = programName(words[0]?.value ?? '')
-  if (POSIX_SHELLS.has(name)) {
-    const flag = words.findIndex((w, i) => i > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(w.value))
-    if (flag !== -1 && words[flag + 1]) return { body: words[flag + 1]!.value, dialect: 'bash' }
-  }
-  if (POWERSHELLS.has(name)) {
-    const flag = words.findIndex((w, i) => i > 0 && /^-(c|command|encodedcommand|ec)$/i.test(w.value))
-    if (flag !== -1 && words[flag + 1]) {
-      return {
-        body: words
-          .slice(flag + 1)
-          .map((w) => w.value)
-          .join(' '),
-        dialect: 'powershell',
-      }
-    }
-  }
-  return null
-}
-
-/** All texts a shell rule is tested against: each part as written and as Claude Code normalizes it. */
-export function shellCommandCandidates(command: string, dialect: ShellDialect, depth = 0): string[] {
-  const out = new Set<string>()
-  const add = (text: string) => {
-    const trimmed = text.trim()
-    if (trimmed) out.add(trimmed)
-  }
-  add(command)
-  for (const segment of extractShellSubcommands(command, dialect)) {
-    add(segment)
-    const words = effectiveWords(segment, dialect)
-    if (words.length === 0) continue
-    const rest = words.slice(1).map((w) => w.raw)
-    const first = words[0]!.value
-    add([first, ...rest].join(' '))
-    // Stricter than Claude Code: `/bin/rm` and `rm.exe` are the program `rm`.
-    add([programName(first), ...rest].join(' '))
-    if (dialect === 'powershell') add([canonicalPowerShellCommand(first), ...rest].join(' '))
-    const script = depth < MAX_DEPTH ? inlineScript(words) : null
-    if (script) for (const inner of shellCommandCandidates(script.body, script.dialect, depth + 1)) add(inner)
-  }
-  return [...out]
-}
-
-function escapeRegex(text: string): string {
-  return text.replace(/[.+^${}()|[\]\\]/g, '\\$&')
-}
-
-/** Claude Code Bash rule pattern: `*` is any text; a lone trailing ` *` (or `:*`) also matches the bare command. */
-function shellRuleRegex(rule: string, ignoreCase: boolean): RegExp {
-  const pattern = rule.endsWith(':*') ? `${rule.slice(0, -2)} *` : rule
-  let out = '^'
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i]!
-    if (ch === '\\' && i + 1 < pattern.length) out += escapeRegex(pattern[++i]!)
-    else if (ch === '*') out += '[\\s\\S]*'
-    else out += escapeRegex(ch)
-  }
-  const stars = (pattern.match(/(?<!\\)\*/g) ?? []).length
-  if (stars === 1 && out.endsWith(' [\\s\\S]*')) out = `${out.slice(0, -' [\\s\\S]*'.length)}(?:\\s[\\s\\S]*)?`
-  return new RegExp(`${out}$`, ignoreCase ? 'i' : '')
-}
-
-/** Match a Bash/PowerShell deny specifier against every part of a possibly compound command. */
-export function shellCommandMatchesRule(specifier: string, command: string, dialect: ShellDialect = 'bash'): boolean {
-  const rule = specifier.trim()
-  if (!rule || !command.trim()) return false
-  const ignoreCase = dialect === 'powershell'
-  const patterns = [shellRuleRegex(rule, ignoreCase)]
-  if (dialect === 'powershell') {
-    // A rule written with an alias or the cmdlet name covers both spellings.
-    const [head = '', ...tail] = rule.split(' ')
-    const canonical = canonicalPowerShellCommand(head.replace(/:\*$/, ''))
-    if (canonical.toLowerCase() !== head.replace(/:\*$/, '').toLowerCase()) {
-      const rebuilt = head.endsWith(':*') ? `${canonical}:*` : [canonical, ...tail].join(' ')
-      patterns.push(shellRuleRegex(rebuilt, true))
-    }
-  }
-  return shellCommandCandidates(command, dialect).some((candidate) => patterns.some((p) => p.test(candidate)))
+  expand(word.value)
+  return out.length <= 1 ? [word] : out.filter(Boolean).map((value) => ({ raw: value, value }))
 }
