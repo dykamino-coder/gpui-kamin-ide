@@ -19,7 +19,7 @@ import { mcpServers } from '../signals/customize'
 import { tabActivity, tabWaiting, sidebarMode, activeCustomizePanel, setTabHibernation } from '../signals/ui'
 import { hostEditorSelection } from '../signals/file-viewer'
 import { showToast } from '../signals/toasts'
-import { activeWidgets, forgetTabQuestions, settleQuestion, showQuestion, type WidgetType } from '../signals/widgets'
+import { activeWidgets, forgetTabQuestions, reopenQuestion, settleQuestion, showQuestion, type WidgetType } from '../signals/widgets'
 
 const QUESTION_KINDS: Record<string, WidgetType> = {
   'permission-request': 'permission', 'elicitation-request': 'elicitation',
@@ -543,6 +543,12 @@ export function useBridgeListeners(
       showQuestion(tabId, 'askUser', data.requestId, { tabId, data }))
     const unsubAskUserResolved = bridge.onAskUserResolved?.((tabId, data) =>
       settleQuestion(tabId ?? undefined, data.requestId, 'askUser')) ?? (() => {})
+    // The answer never reached its chat: that card can be answered again.
+    const unsubQuestionUndelivered = bridge.onQuestionUndelivered?.((tabId, data) => {
+      if (data.kind !== 'askUser' && data.kind !== 'elicitation') return
+      if (reopenQuestion(tabId, data.kind, data.requestId))
+        showToast({ type: 'error', title: 'Answer not delivered', message: data.reason })
+    }) ?? (() => {})
 
     // Session tree
     const unsubTreeUpdate = bridge.onTreeUpdate((tree: TreeNode[]) => {
@@ -844,6 +850,7 @@ export function useBridgeListeners(
       unsubPermissionResolved()
       unsubElicitationResolved()
       unsubAskUserResolved()
+      unsubQuestionUndelivered()
       unsubAskUser()
       unsubTreeUpdate()
       unsubSessionTitle()

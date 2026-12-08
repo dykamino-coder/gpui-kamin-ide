@@ -830,6 +830,10 @@ export interface KaminBridgeApi {
   respondAskUser(requestId: string, answer: string, tabId?: string): void
   /** Receipt: the question was answered, cancelled with its tab, or is unknown. */
   onAskUserResolved(callback: (tabId: string | null, data: { requestId: string }) => void): () => void
+  /** The answer did not reach the tab's chat: the question is open again. */
+  onQuestionUndelivered(
+    callback: (tabId: string, data: { requestId: string; kind: 'askUser' | 'elicitation'; reason: string }) => void,
+  ): () => void
 
   // ─── Session Title ─────────────────────────────────
   onSessionTitle(callback: (tabId: string, title: string) => void): () => void

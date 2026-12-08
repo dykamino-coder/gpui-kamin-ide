@@ -1,4 +1,5 @@
 import { refreshComponents } from '../sync/sync-client'
+import { publishQuestionUndelivered } from '../question-undelivered'
 import WebSocket from 'ws'
 import { DEFAULT_WORKSPACE_PERMISSION, PERMISSION_RESET_NOTICE, nativePermission, permissionSelection, type PermissionSelection, workspacePermission as workspaceMode } from '../../../../server/src/shared/permission-policy'
 import * as vscode from 'vscode'
@@ -1345,8 +1346,9 @@ export class ConnectionManager {
     return { ...this.state }
   }
 
-  sendInput(data: string): void {
-    this.send({ type: 'session:input', data })
+  /** False when the input could not be handed to an open session socket. */
+  sendInput(data: string): boolean {
+    return this.trySend({ type: 'session:input', data })
   }
   /** Stop: abort the in-flight upstream stream on the server AND SIGINT the CLI. */
   interruptSession(): void {
@@ -1819,21 +1821,26 @@ export class ConnectionManager {
   }
 
   /** Send an elicitation response back to the server — only for a request
-   *  this session asked; false when it holds no such request. */
+   *  this session asked ('unknown' otherwise). An answer the socket cannot
+   *  carry now keeps the request open and offers its card again. */
   respondElicitation(
     requestId: string,
     action: 'accept' | 'deny' | 'dismiss',
     content?: Record<string, unknown>,
-  ): boolean {
-    if (!this.pendingElicitations.delete(requestId)) return false
-    this.send({ type: 'elicitation:response', requestId, action, content })
+  ): 'answered' | 'unknown' | 'undelivered' {
+    if (!this.pendingElicitations.has(requestId)) return 'unknown'
+    if (!this.trySend({ type: 'elicitation:response', requestId, action, content })) {
+      publishQuestionUndelivered(this.window, this.tabId, requestId, 'elicitation')
+      return 'undelivered'
+    }
+    this.pendingElicitations.delete(requestId)
     ConnectionManager.onElicitationResolved?.(this.tabId, requestId)
     try {
       this.window.webContents.send('elicitation-resolved', this.tabId, { requestId })
     } catch {
       // A detached view reconciles its cards on the next workspace snapshot.
     }
-    return true
+    return 'answered'
   }
 
   /** Request effort level change (triggers PTY restart on server). */
@@ -2669,9 +2676,18 @@ export class ConnectionManager {
   /** Send a message to the server via WebSocket. Only sends if the
    *  connection is open. */
   private send(msg: ClientMessage): void {
-    if (this.identityHold && msg.type !== 'session:resume') return
-    if (this.ws?.readyState === WebSocket.OPEN) {
+    this.trySend(msg)
+  }
+
+  /** Whether the message was handed to an open socket of this session. */
+  private trySend(msg: ClientMessage): boolean {
+    if (this.identityHold && msg.type !== 'session:resume') return false
+    if (this.ws?.readyState !== WebSocket.OPEN) return false
+    try {
       this.ws.send(JSON.stringify(msg))
+      return true
+    } catch {
+      return false
     }
   }
 
