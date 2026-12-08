@@ -220,7 +220,7 @@ export class LspDocuments {
     return out
   }
 
-  publish(uri: string, diagnostics: any[]): void {
+  setDiagnostics(uri: string, diagnostics: any[]): void {
     if (this.docs.has(uri)) this.published.set(uri, diagnostics)
   }
 
@@ -403,7 +403,7 @@ class LspProcess {
     }
     if (message.method === 'textDocument/publishDiagnostics') {
       const uri = String(message.params?.uri ?? '')
-      if (uri) this.documents.publish(uri, Array.isArray(message.params?.diagnostics) ? message.params.diagnostics : [])
+      if (uri) this.documents.setDiagnostics(uri, Array.isArray(message.params?.diagnostics) ? message.params.diagnostics : [])
       return
     }
     if (message.id !== undefined && message.method) {

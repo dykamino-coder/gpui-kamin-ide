@@ -17,8 +17,8 @@ it('closes the least recently used document past the bound and drops its diagnos
   const docs = new LspDocuments(2)
   docs.sync('file:///a', 'a', 'ts')
   docs.sync('file:///b', 'b', 'ts')
-  docs.publish('file:///a', [{ message: 'a' }])
-  docs.publish('file:///b', [{ message: 'b' }])
+  docs.setDiagnostics('file:///a', [{ message: 'a' }])
+  docs.setDiagnostics('file:///b', [{ message: 'b' }])
   docs.sync('file:///a', 'a', 'ts') // a is used again: b is now the oldest
   const sent = docs.sync('file:///c', 'c', 'ts')
   expect(sent).toEqual([
@@ -32,10 +32,10 @@ it('closes the least recently used document past the bound and drops its diagnos
 
 it('keeps diagnostics only for open documents, and forgets everything on a restart', () => {
   const docs = new LspDocuments(2)
-  docs.publish('file:///never-opened', [{ message: 'workspace-wide' }])
+  docs.setDiagnostics('file:///never-opened', [{ message: 'workspace-wide' }])
   expect(docs.diagnostics('file:///never-opened')).toEqual([])
   docs.sync('file:///a', 'a', 'ts')
-  docs.publish('file:///a', [{ message: 'a' }])
+  docs.setDiagnostics('file:///a', [{ message: 'a' }])
   docs.clear()
   expect(docs.open).toEqual([])
   expect(docs.diagnostics('file:///a')).toEqual([])
