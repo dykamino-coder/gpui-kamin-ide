@@ -85,8 +85,10 @@ test('real host restores open conversations, titles and active selection from di
     f.args[0] === emptyTab && f.args[1].id === 'offline-identity' && f.args[1].rejected)
   view.send('pty-submit-text', emptyTab, refused, 'offline-identity')
   const restoredDraft = await view.invoke('workspace:draft:get', emptyTab)
-  assert.equal(restoredDraft.revision, 0)
-  assert.deepEqual(restoredDraft.value, { text: '', attachments: [] })
+  // The host puts the refused text back into the tab's stored draft, once:
+  // the repeated frame of the same refusal changes nothing.
+  assert.equal(restoredDraft.revision, 1)
+  assert.deepEqual(restoredDraft.value, { text: refused, attachments: [] })
   assert.match(restoredDraft.manifest, /^[a-f0-9]{64}$/)
   assert.equal(upstreamFrames.filter(f => f.type === 'session:submitText' && f.submissionId === 'offline-identity').length, 0)
   const secondTab = await view.invoke('session:resume', { cwd: root, conversationId: second })
