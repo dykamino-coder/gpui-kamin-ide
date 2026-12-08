@@ -513,6 +513,34 @@ describe('dashboard terminal shared console integration', () => {
     expect(ws.send).not.toHaveBeenCalled()
   })
 
+  it('asks for a redraw when the page is shown again and for nothing while idle', async () => {
+    const listeners = new Map<string, () => void>()
+    const page = {
+      visibilityState: 'visible',
+      addEventListener: (name: string, fn: () => void) => listeners.set(name, fn),
+      removeEventListener: (name: string) => listeners.delete(name),
+    }
+    vi.stubGlobal('document', page)
+    await mount()
+    h.window.listeners.get('terminal:command')!({ detail: { command: 'first' } })
+    const ws = h.ws
+    ws.send.mockClear()
+
+    vi.advanceTimersByTime(60_000)
+    expect(ws.send).not.toHaveBeenCalled()
+
+    page.visibilityState = 'hidden'
+    listeners.get('visibilitychange')!()
+    expect(ws.send).not.toHaveBeenCalled()
+    page.visibilityState = 'visible'
+    listeners.get('visibilitychange')!()
+    expect(ws.send.mock.calls).toEqual([[JSON.stringify({ type: 'refresh' })]])
+
+    ws.onmessage({ data: JSON.stringify({ type: 'exit', code: 0 }) })
+    vi.advanceTimersByTime(100)
+    expect(listeners.has('visibilitychange')).toBe(false)
+  })
+
   it('waits for the xterm parser queue before resetting and opening the next socket', async () => {
     await mount()
     const command = h.window.listeners.get('terminal:command')!

@@ -10,6 +10,8 @@ import { QueueWidget } from './QueueWidget'
 import type { ElicitationRequest, PermissionRequest } from '../../../shared/types'
 import styles from './WidgetsPanel.module.css'
 
+const RECEIPT_WAIT_MS = 30_000
+
 export function WidgetsPanel() {
   const currentTabId = activeTabId.value
   // Show only widgets belonging to the active tab. Every widget now carries its
@@ -20,15 +22,15 @@ export function WidgetsPanel() {
     return !widgetTabId || widgetTabId === currentTabId
   })
 
-  // Resolved widgets are removed immediately on response — no lingering disabled cards.
-  // Kept as a safety net only for orphaned resolved state older than 2 min.
+  // An answered card waits for its recipient's receipt. If none comes (the
+  // answer was lost on the way), the card becomes answerable again instead of
+  // disappearing: the question is still open as far as this view knows.
   useSignalEffect(() => {
-    const stale = activeWidgets.value.filter(w => w.resolved).length
-    if (stale > 0) {
-      setTimeout(() => {
-        activeWidgets.value = activeWidgets.value.filter(w => !w.resolved)
-      }, 2 * 60 * 1000)
-    }
+    if (!activeWidgets.value.some(w => w.resolved)) return
+    const timer = setTimeout(() => {
+      activeWidgets.value = activeWidgets.value.map(w => w.resolved ? { ...w, resolved: false } : w)
+    }, RECEIPT_WAIT_MS)
+    return () => clearTimeout(timer)
   })
 
   const hasQueue = activeLocalQueue.value.length > 0
@@ -41,31 +43,35 @@ export function WidgetsPanel() {
         if (w.type === 'elicitation') {
           return (
             <ElicitationWidget
-              key={w.requestId}
+              key={`${w.type}:${w.requestId}`}
               tabId={w.data.tabId}
               request={w.data.request as ElicitationRequest}
+              answered={w.resolved}
             />
           )
         }
         if (w.type === 'permission') {
           return (
             <PermissionWidget
-              key={w.requestId}
+              key={`${w.type}:${w.requestId}`}
+              tabId={w.data.tabId}
               request={w.data.request as PermissionRequest}
+              answered={w.resolved}
             />
           )
         }
         if (w.type === 'askUser') {
           return (
             <AskUserWidget
-              key={w.requestId}
+              key={`${w.type}:${w.requestId}`}
               tabId={w.data.tabId}
               data={w.data.data}
+              answered={w.resolved}
             />
           )
         }
         if (w.type === 'mcpElicitation') {
-          return <McpElicitationWidget key={w.requestId} data={w.data as McpElicitationData} />
+          return <McpElicitationWidget key={`${w.type}:${w.requestId}`} data={w.data as McpElicitationData} />
         }
         return null
       })}

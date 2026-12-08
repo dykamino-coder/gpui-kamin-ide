@@ -32,7 +32,7 @@ import { setMonitorsWindow, startMonitorsForTab, stopMonitorsForTab } from "./ma
 import { pluginLspManager, setPluginLspProjectResolver } from "./main/plugin-lsp"
 import { resetSyncTimers, syncUserData } from "./main/sync/sync-client"
 import { installConsoleCapture } from "./main/error-log"
-import { setupUiTools, updateUiToolsWindow } from "./main/mcp/tools/ui-tools"
+import { cancelTabQuestions, setupUiTools, updateUiToolsWindow } from "./main/mcp/tools/ui-tools"
 import { setToastRouteHandler } from "./main/notifications/toast-window"
 import { setPermissionStorageDir } from "./main/mcp/permission-manager"
 import { McpServerManager } from "./main/mcp/manager"
@@ -296,6 +296,8 @@ export class BridgeHost {
     this.tabManager.onTabClosing = (tab) => {
       prevOnClosing?.(tab)
       stopMonitorsForTab(tab.id)
+      // Its pending questions have no one left to answer them.
+      cancelTabQuestions(tab.id)
       void pluginLspManager.stopTab(tab.id)
     }
     const reloadPluginRuntime = async (): Promise<void> => {

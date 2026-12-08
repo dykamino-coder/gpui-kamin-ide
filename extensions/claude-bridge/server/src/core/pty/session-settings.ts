@@ -21,6 +21,7 @@ import { userConfigSnapshot } from './user-config-snapshot'
 import { replaceSkillsOverlay, type ConfigurationRejection } from './skills-snapshot'
 import { preModelSwitchAllowMatcher } from './live-switch'
 import { writeStatusLineScript } from './session-statusline'
+import { declareUserStatusLine, readUserStatusLine, USER_STATUSLINE_EVENT } from './user-statusline'
 import { autoCompactEnv } from './auto-compact'
 import { MCP_TOOL_TIMEOUT_MS } from './mcp-call-timeout'
 import {
@@ -213,7 +214,14 @@ export function writeSessionSettings(
   // подменять URL при неизменном Bearer в окружении живого процесса.
   // Перезапись settings.json также удаляет hooks от предыдущих версий Bridge.
   // Live subscription limits / context fill for the chat (session-statusline.ts).
-  settings.statusLine = writeStatusLineScript(claudeDir)
+  // The user's own status line is shown through the same script (user-statusline.ts).
+  const userLine = readUserStatusLine(syncedSettingsFiles)
+  declareUserStatusLine(sessionId, userLine)
+  settings.statusLine = writeStatusLineScript(
+    claudeDir,
+    userLine ? `http://127.0.0.1:${port}/api/hooks/${sessionId}/${USER_STATUSLINE_EVENT}/user` : undefined,
+    userLine?.padding,
+  )
   fs.writeFileSync(path.join(claudeDir, 'settings.json'), JSON.stringify(settings, null, 2))
 
   // ─── 3. Local settings → .claude/settings.local.json ───

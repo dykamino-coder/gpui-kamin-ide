@@ -63,18 +63,42 @@ export function engineCostOf(line: (Line & { costUsd?: unknown }) | null | undef
   return typeof usd === 'number' && Number.isFinite(usd) && usd >= 0 ? usd : null
 }
 
-/** System subtype of a line with the tokens an engine itself counts in its
- *  context window (agy: the status line's context_window.used_percentage of
- *  its context_window_size, the figure its /context shows and its
- *  auto-compaction compares). Not
- *  billing: the API usage of the same turn stays on its `api_usage` line. */
+/** System subtype of a line with an engine's own count of its context window
+ *  (`contextTokens` of `contextWindow`): agy's status line context_window
+ *  (used_percentage of context_window_size, what its /context shows and its
+ *  auto-compaction compares), codex's token_count (last total_tokens of
+ *  model_context_window, what its TUI shows). Not billing: the API usage of
+ *  the same turn stays on its `api_usage` line. */
 export const ENGINE_CONTEXT_SUBTYPE = 'engine_context'
+
+/** What an engine says about its context window, the same fact for every
+ *  engine adapter: the tokens it holds now (0 is a real reading) and the
+ *  window they fill (null: the engine did not name it). No fact at all means
+ *  the occupancy is unknown, never zero. */
+export interface EngineContextFact {
+  tokens: number
+  window: number | null
+}
+
+export function engineContextFact(tokens: unknown, window: unknown): EngineContextFact | null {
+  if (typeof tokens !== 'number' || !Number.isSafeInteger(tokens) || tokens < 0) return null
+  return {
+    tokens,
+    window: typeof window === 'number' && Number.isSafeInteger(window) && window > 0 ? window : null,
+  }
+}
+
+/** The fact a non-Claude `system/engine_context` line records. */
+export function engineContextFactOf(
+  line: (Line & { contextTokens?: unknown; contextWindow?: unknown }) | null | undefined,
+): EngineContextFact | null {
+  if (line?.type !== 'system' || line.subtype !== ENGINE_CONTEXT_SUBTYPE || lineEngine(line) === 'claude') return null
+  return engineContextFact(line.contextTokens, line.contextWindow)
+}
 
 /** A non-Claude `system/engine_context` line's nonnegative token count. */
 export function engineContextOf(line: (Line & { contextTokens?: unknown }) | null | undefined): number | null {
-  if (line?.type !== 'system' || line.subtype !== ENGINE_CONTEXT_SUBTYPE || lineEngine(line) === 'claude') return null
-  const tokens = line.contextTokens
-  return typeof tokens === 'number' && Number.isSafeInteger(tokens) && tokens >= 0 ? tokens : null
+  return engineContextFactOf(line)?.tokens ?? null
 }
 
 /** A non-Claude item line (`assistant`, no usage): content only, never a response. */
