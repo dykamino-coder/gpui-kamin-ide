@@ -103,7 +103,7 @@ export function syncConversation(ref: ConversationRef): Promise<void> {
     const { engineDriver } = await import('./engine-drivers')
     const log = unifiedLogPath(ref)
     const running = activeSegment(manifest)
-    const snapshotEnd = UnifiedLog.of(log).size()
+    const snapshotEnd = UnifiedLog.sizeOf(log)
     let retry = false
     for (const { segment, from: initialFrom } of idleNativeSessions(manifest, snapshotEnd)) {
       const driver = withWorkspaceAttachments(engineDriver(segment.engine), async (file) => {
