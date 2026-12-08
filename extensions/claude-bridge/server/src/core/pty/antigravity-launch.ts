@@ -321,7 +321,6 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // Обычный сессионный токен Bridge (как у Claude): общий маршрут хуков и MCP.
   const mcpToken = randomUUID()
   let session: PtySession | undefined
-  let syncedBaseline = ''
   let control: SessionCliControl | undefined
   // The title source and projection destination change as one generation.
   let conversation:
@@ -1200,7 +1199,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     assertAntigravitySnapshot(config)
     fs.mkdirSync(settingsDir, { recursive: true, mode: 0o700 })
     // Before GEMINI.md and its generation: see syncedInstructionsBaseline.
-    syncedBaseline = syncedInstructionsBaseline(config.bearerHash, config.cwd || '')
+    const syncedBaseline = syncedInstructionsBaseline(config.bearerHash, config.cwd || '')
     writeLaunchInstructions(settingsDir, config)
     if (config.bearerHash)
       await withSyncSnapshotLock(config.bearerHash, () =>
