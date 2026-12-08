@@ -21,17 +21,19 @@ function transcriptFor(threadId: string): CodexTranscriptEntry[] {
 describe('CodexTranscriptProjector', () => {
   it('writes the recorded turn as a linked Bridge transcript marked engine=codex', () => {
     const all = transcriptFor(threads['probe-a']!)
-    const entries = all.filter((e) => e.subtype !== 'api_usage')
-    // Usage lines hang off the chain: each points at a chat entry, none is a parent.
+    const bookkeeping = (e: { subtype?: string }) => e.subtype === 'api_usage' || e.subtype === 'engine_context'
+    const entries = all.filter((e) => !bookkeeping(e))
+    // Usage and context lines hang off the chain: each points at a chat entry, none is a parent.
     const usage = all.filter((e) => e.subtype === 'api_usage')
     expect(usage.length).toBeGreaterThan(0)
+    expect(all.filter((e) => e.subtype === 'engine_context')).toHaveLength(usage.length)
     const uuids = new Set(entries.map((e) => e.uuid))
-    for (const u of usage) {
+    for (const u of all.filter(bookkeeping)) {
       expect(uuids.has(u.parentUuid!)).toBe(true)
       expect(all.some((e) => e.parentUuid === u.uuid)).toBe(false)
       expect(u.engine).toBe('codex')
-      expect(u.model).toBe('gpt-5.5')
     }
+    for (const u of usage) expect(u.model).toBe('gpt-5.5')
     expect(entries.map((e) => [e.type, (e.message?.content as any)?.[0]?.type ?? 'text'])).toEqual([
       ['user', 'text'],
       ['assistant', 'tool_use'],

@@ -66,6 +66,9 @@ export interface HistoryPage {
   nextCursor?: string | null
 }
 
+/** Completed turns a session still recognises (CodexAgentSession.completed). */
+export const COMPLETED_TURNS_KEPT = 64
+
 export class CodexAgentSession implements AgentSession, ThreadSink {
   readonly engine = 'codex' as const
   readonly capabilities: AgentCapabilities = { nativeSteer: true, liveModelSwitch: true, normalizedTranscript: true }
@@ -74,7 +77,10 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
   private threadId: string | null = null
   private historyMode: unknown
   private activeTurnId: string | null = null
-  /** Turns already completed, so a late turn/start response cannot revive one. */
+  /** The last turns that completed, so a late turn/start response, turn/started
+   *  or compaction receipt cannot revive one. A thread runs one turn at a time:
+   *  what still arrives late names one of the last few turns, never an old one,
+   *  so the record is a window (COMPLETED_TURNS_KEPT), not the thread's history. */
   private readonly completed = new Set<string>()
   private nextModel: string | undefined
   private currentModel: string | null = null
@@ -207,7 +213,9 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     }
     for (const event of this.normalizer.normalize(method, params, emittedAtMs)) this.events.emit(event)
     if (method === 'turn/completed' && turnId) {
+      this.completed.delete(turnId)
       this.completed.add(turnId)
+      if (this.completed.size > COMPLETED_TURNS_KEPT) this.completed.delete(this.completed.values().next().value!)
       if (turnId === this.activeTurnId) {
         this.activeTurnId = null
         this.releaseIdle()
