@@ -27,6 +27,9 @@ export interface SessionUsage {
   /** When a CLI reported the shown 5h/7d windows (may predate this
    *  session's CLI, which has none before its first model response). */
   limitsObservedAt?: string | null
+  /** The account plan the windows belong to, as the engine reports it
+   *  (the dashboard card shows the same value); absent when unknown. */
+  plan?: string | null
   /** The agent this snapshot describes; servers that omit it only report
    *  the Claude CLI status line. */
   engine?: AgentEngine

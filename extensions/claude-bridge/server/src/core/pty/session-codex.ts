@@ -34,7 +34,7 @@ import {
   loginRequired,
 } from '../codex/codex-errors'
 import { codexUnavailableReason, type CodexRuntime } from '../codex/codex-runtime'
-import { codexLimitWindows, type EngineRateLimits } from '../../shared/engine-rate-limits'
+import { codexLimitView, type EngineRateLimits } from '../../shared/engine-rate-limits'
 import { bridgeMcpThreadConfig } from '../codex/config-toml'
 import { JsonRpcError } from '../codex/jsonrpc'
 import { CodexConsoleRenderer, consoleBanner } from '../codex/console-render'
@@ -309,8 +309,9 @@ export function codexPlanUsage(
     ? (limits.buckets.find((b) => b.id === 'codex') ??
       (limits.buckets.length === 1 && limits.buckets[0]?.id === null ? limits.buckets[0] : undefined))
     : undefined
-  const windows: SessionUsageWindow[] = limits
-    ? codexLimitWindows({ ...limits, buckets: account ? [account] : [] }).map((window) => ({
+  const view = limits ? codexLimitView({ ...limits, buckets: account ? [account] : [] }) : null
+  const windows: SessionUsageWindow[] = view
+    ? view.windows.map((window) => ({
         id: window.chatId,
         label: window.label,
         scope: window.scope,
@@ -329,6 +330,7 @@ export function codexPlanUsage(
     // The newest of what it reports: a context count after the limits read.
     observedAt: observed.at(-1) ?? new Date().toISOString(),
     limitsObservedAt: limitsAt,
+    ...(view ? { plan: view.plan } : {}),
     engine: 'codex',
   }
 }
