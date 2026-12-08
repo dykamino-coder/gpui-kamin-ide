@@ -325,11 +325,6 @@ export class SessionsBridge {
     this.hookDrivenTabs.delete(tabId)
   }
 
-  /** React to session list changes: a session turning `open:false` = the user
-   *  disconnected it → free its Bridge tab (server PTY + WS); a removed session
-   *  = deleted → close its tab entirely. `changed` also fires for our own
-   *  metadata writes (status/working/title), which keep `open` truthy, so those
-   *  are ignored — we act only on an explicit `open === false`. */
   /** Explicit user-confirmed deletion of a KaminIDE session: deletes the
    *  conversation on the Bridge server FIRST (`session:delete-data`); only
    *  once the server confirms does it drop the local saved entry and session.
@@ -360,6 +355,11 @@ export class SessionsBridge {
     return { ok: true }
   }
 
+  /** React to session list changes: a session turning `open:false` = the user
+   *  disconnected it → free its Bridge tab (server PTY + WS); a removed session
+   *  = deleted → close its tab entirely. `changed` also fires for our own
+   *  metadata writes (status/working/title), which keep `open` truthy, so those
+   *  are ignored — we act only on an explicit `open === false`. */
   private onSessionsChanged(e: kaminide.SessionsChangeEvent): void {
     const tm = this.host.getTabManager()
     for (const s of e.removed) {

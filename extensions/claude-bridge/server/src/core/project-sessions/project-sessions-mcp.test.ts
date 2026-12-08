@@ -189,6 +189,13 @@ describe('project session tools over MCP', () => {
     }
   })
 
+  it('tells a caller of an undeclared tool to use only tools/list, without naming one engine', async () => {
+    const call = JSON.stringify(await rpc('s-mine', 'tools/call', { name: 'ListAgents', arguments: {} }))
+    expect(call).toContain('Unknown tool: ListAgents')
+    expect(call).toContain('Call only tools declared by tools/list')
+    expect(call).not.toContain('user-tools')
+  })
+
   it.each(['claude', 'codex', 'antigravity'] as const)(
     '%s reads omitted early text and tool results through the actual MCP route without a source turn',
     async (engine) => {

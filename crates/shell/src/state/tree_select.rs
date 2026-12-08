@@ -56,43 +56,8 @@ impl RootView {
                 });
             }
             ModalAction::DeleteSession(id) => {
-                let tx = tx.clone();
                 std::thread::spawn(move || {
-                    if let Some(client) = host_link::client() {
-                        match client.request(
-                            "kamin:command:execute",
-                            vec![
-                                serde_json::json!("claude-bridge.deleteSession"),
-                                serde_json::json!(id),
-                            ],
-                        ) {
-                            Ok(val) => {
-                                if val.get("ok").and_then(|v| v.as_bool()) == Some(false) {
-                                    let msg = val
-                                        .get("error")
-                                        .and_then(|v| v.as_str())
-                                        .unwrap_or("The conversation was not deleted.");
-                                    let _ = tx.try_send(ShellEvent::Toast(
-                                        crate::ui::toasts::Toast {
-                                            id: "session-delete-failed".into(),
-                                            severity: "error".into(),
-                                            title: Some("Conversation not deleted".into()),
-                                            message: msg.into(),
-                                            actions: Vec::new(),
-                                            duration_ms: None,
-                                            sticky: false,
-                                        },
-                                    ));
-                                }
-                            }
-                            Err(_) => {
-                                let _ = client.request(
-                                    "kamin:sessions:delete",
-                                    vec![serde_json::json!(id)],
-                                );
-                            }
-                        }
-                    }
+                    crate::state::session_delete::delete_session(&id, &tx);
                 });
             }
             ModalAction::DeleteProject(id) => {

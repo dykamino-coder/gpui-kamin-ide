@@ -721,7 +721,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
           jsonRpcError(
             body.id,
             -32602,
-            `Unknown tool: ${toolName}. Call only tools declared by tools/list; native agent tools are not served under user-tools (use project_session_subagents for Bridge subagents).`,
+            `Unknown tool: ${toolName}. Call only tools declared by tools/list; the engine's native agent tools are not served by this Bridge MCP server (use project_session_subagents for Bridge subagents).`,
           ),
           400,
         )
