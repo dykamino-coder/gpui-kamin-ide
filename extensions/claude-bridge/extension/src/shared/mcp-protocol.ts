@@ -104,13 +104,15 @@ export type ClientMessage =
       mode: 'default' | 'plan'
     }
   | { type: 'session:change-effort'; effort: string }
-  | { type: 'session:change-model'; model: string }
+  | { type: 'session:change-model'; model: string; basePrompt?: string }
   | {
       type: 'session:switch-engine'
       engine: import('./types').AgentEngine
       model: string
+      basePrompt?: string
       shownTurn?: unknown
     }
+  | { type: 'session:update-base-prompt'; basePrompt: string }
   | { type: 'session:delete-data'; conversationId: string }
   | {
       type: 'hook:response'

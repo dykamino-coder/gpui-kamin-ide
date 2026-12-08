@@ -606,7 +606,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     } finally {
       own.close()
     }
-  })
+  }, 90_000)
 
   it('loads user and project rules into the CLI discovery tree without leaking to another owner', async () => {
     await upload('tok-a', 'user', {

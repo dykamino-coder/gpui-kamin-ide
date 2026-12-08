@@ -39,13 +39,21 @@ afterEach(() => {
   for (const directory of directories.splice(0)) fs.rmSync(directory, { recursive: true, force: true })
 })
 
-async function fixture(scriptText: string) {
+interface Peer {
+  fileName: string
+  command: string
+  args: (script: string) => string[]
+}
+
+const NODE_PEER: Peer = { fileName: 'server.cjs', command: process.execPath, args: (script) => [script] }
+
+async function fixture(scriptText: string, peer: Peer = NODE_PEER) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'stdio-utf8-'))
   directories.push(directory)
-  const script = path.join(directory, 'server.cjs')
+  const script = path.join(directory, peer.fileName)
   fs.writeFileSync(script, scriptText)
   const state = {
-    config: { id: 's', name: 's', type: 'stdio', command: process.execPath, args: [script], enabled: true },
+    config: { id: 's', name: 's', type: 'stdio', command: peer.command, args: peer.args(script), enabled: true },
     status: 'connecting',
     tools: [],
     toolSchemas: new Map(),
@@ -90,16 +98,49 @@ it('keeps a healthy stdio server that reports progress to stderr', async () => {
   expect(logs).toContain('INFO: loading tools')
 }, 30_000)
 
+// Answers initialize, then closes its end of the stdin pipe and stays alive.
+const CLOSING_NODE_PEER = `
+  const fs = require('node:fs')
+  const bytes = Buffer.alloc(4096)
+  const count = fs.readSync(0, bytes, 0, bytes.length)
+  const { id } = JSON.parse(bytes.subarray(0, count))
+  fs.closeSync(0)
+  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result: { capabilities: {} } }) + '\\n')
+  setTimeout(() => process.exit(0), 2500)
+`
+
+// The same peer for Windows. Node.js on Windows keeps a handle of its own to
+// the stdin pipe, so closing fd 0 there leaves the pipe open and the parent's
+// writes keep succeeding; Windows PowerShell (part of every Windows install)
+// closes the process's real stdin handle.
+const CLOSING_POWERSHELL_PEER = String.raw`
+$api = Add-Type -PassThru -Name StdHandle -Namespace Fixture -MemberDefinition '
+  [DllImport("kernel32.dll")] public static extern System.IntPtr GetStdHandle(int n);
+  [DllImport("kernel32.dll")] public static extern bool CloseHandle(System.IntPtr h);'
+$id = [regex]::Match([Console]::In.ReadLine(), '"id"\s*:\s*(\d+)').Groups[1].Value
+[void]$api::CloseHandle($api::GetStdHandle(-10))
+[Console]::Out.WriteLine('{"jsonrpc":"2.0","id":' + $id + ',"result":{"capabilities":{}}}')
+[Console]::Out.Flush()
+Start-Sleep -Milliseconds 2500
+`
+
+const WINDOWS_POWERSHELL: Peer = {
+  fileName: 'server.ps1',
+  command: path.join(
+    process.env.SystemRoot ?? 'C:\\Windows',
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  ),
+  args: (script) => ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script],
+}
+
 it('rejects the handshake when the peer closes its input before tools/list', async () => {
-  const { ctx, state, logs } = await fixture(`
-    const fs = require('node:fs')
-    const bytes = Buffer.alloc(4096)
-    const count = fs.readSync(0, bytes, 0, bytes.length)
-    const { id } = JSON.parse(bytes.subarray(0, count))
-    fs.closeSync(0)
-    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result: { capabilities: {} } }) + '\\n')
-    setTimeout(() => process.exit(0), 2500)
-  `)
+  const { ctx, state, logs } =
+    process.platform === 'win32'
+      ? await fixture(CLOSING_POWERSHELL_PEER, WINDOWS_POWERSHELL)
+      : await fixture(CLOSING_NODE_PEER)
   await expect(connectStdio(ctx, 's')).rejects.toThrow(/stdin/i)
   expect(logs.some(line => /stdin/i.test(line))).toBe(true)
   expect(state.pendingRequests.size).toBe(0)

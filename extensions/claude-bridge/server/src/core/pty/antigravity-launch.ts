@@ -41,7 +41,8 @@ import {
 } from './antigravity-catalog'
 import { cliDebugLogPath } from './session-plugin-args'
 import { AntigravityModelReadiness } from './antigravity-model-readiness'
-import { readModelSelection } from './model-selection'
+import { modelForResumeWithSelection, readModelSelection, rememberModelSelection } from './model-selection'
+import { lastModelEntryFromJsonlTail } from './session-resume-helpers'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { SessionCliControl } from './session-cli-control'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
@@ -89,7 +90,6 @@ import type { PreparationControl, PreparationOutcome } from './session-input-coo
 import { whenMcpToolsListed } from './mcp-tools-listed'
 import { MCP_TOOL_TIMEOUT_MS } from './mcp-call-timeout'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
-import { sessionInstructions } from './session-instructions'
 import {
   configuredAntigravityAgentTool,
   assertAntigravitySnapshot,
@@ -97,7 +97,9 @@ import {
   refreshAntigravityUserConfiguration,
   prepareAntigravityUserConfiguration,
   validateAntigravityUserConfiguration,
+  writeLaunchInstructions,
 } from './antigravity-user-config'
+import { recordInitialSyncedInstructions, syncedInstructionsBaseline } from './instruction-note'
 import { withAntigravityUserHooks, invalidateAntigravityHookPolicy } from '../hooks/antigravity-hooks'
 import { withSyncSnapshotLock } from '../sync/lock'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
@@ -239,7 +241,9 @@ export const antigravityDriver: EngineDriver = {
     },
   },
   liveSource: 'transcript',
-  continuation: antigravityContinuation,
+  get continuation() {
+    return antigravityContinuation
+  },
   openedNativeId: nativeConversationIdentity,
   // agy's effort is the variant named by its model id (antigravity-models.ts):
   // the model picked for agy carries it, another engine's level does not.
@@ -433,7 +437,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         const title = antigravityTitle(appDir, owner.nativeId)
         if (title && conversation === owner) {
           owner.transcript.title(title)
-          publishSessionTitle(session, title)
+          publishSessionTitle(session, title, 'ai')
         }
       }
       failed = false
@@ -530,6 +534,11 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     if (left) {
       settleTerminalCommand(session, 'clear', id)
     }
+    // The model this agy was started with is the conversation's choice from
+    // its first hook on: a turn that fails before any answer (a quota error)
+    // leaves no row to read the model back from.
+    const picked = session.launchConfig?.model
+    if (picked && readModelSelection(id)?.model !== picked) rememberModelSelection(id, picked)
     // A mode picked before agy named the conversation (a new chat, an engine
     // switch, an empty chat started afresh) is kept for its cold resume too.
     const mode = session.launchConfig?.permissionMode
@@ -1195,7 +1204,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // рабочего каталога (встроенная документация правил CLI).
     assertAntigravitySnapshot(config)
     fs.mkdirSync(settingsDir, { recursive: true, mode: 0o700 })
-    fs.writeFileSync(path.join(settingsDir, 'GEMINI.md'), sessionInstructions(config, 'antigravity'), { mode: 0o600 })
+    // Before GEMINI.md and its generation: see syncedInstructionsBaseline.
+    const syncedBaseline = syncedInstructionsBaseline(config.bearerHash, config.cwd || '')
+    writeLaunchInstructions(settingsDir, config)
     if (config.bearerHash)
       await withSyncSnapshotLock(config.bearerHash, () =>
         refreshAntigravityUserConfiguration({
@@ -1251,10 +1262,19 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // token count as Claude chats. agy 1.5.20 takes a token count here and
     // shows it in /context and /model ("Auto-compact at N tokens (overridden
     // by AGY_CLI_AUTO_COMPACT_OVERRIDE=N)"); unset, its server default applies.
-    // A resumed chat runs the model last picked in it (a wake, a server
-    // restart); its id names the effort variant, so the level comes back too.
+    // A resumed chat runs its own model (a wake, a server restart, a
+    // reconnect: the client's resume names none), by the rule Claude chats
+    // follow: the model last picked in it, or the one that answered after
+    // that pick. Its id names the effort variant, so the level comes back too.
     if (!config.model && config.resumeConversationId)
-      config.model = readModelSelection(config.resumeConversationId)?.model ?? undefined
+      config.model =
+        modelForResumeWithSelection(
+          config.resumeConversationId,
+          lastModelEntryFromJsonlTail(
+            nativeTranscriptPath({ settingsDir, nativeId: config.resumeConversationId })!,
+            'antigravity',
+          ),
+        ) ?? undefined
     compactAt = autoCompactThreshold(agyModelWindows.get(config.model ?? '') ?? null)
     env[AGY_AUTO_COMPACT_ENV] = String(compactAt)
     // A named model carries its level in the id, and `--effort` would conflict
@@ -1311,6 +1331,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         withAntigravityUserHooks(session!, event, payload, (effective) => nativeHooks(event, effective)),
       permissionModes: AGY_PERMISSION_MODES,
     }
+    recordInitialSyncedInstructions(session, syncedBaseline)
     nativeModes.set(session, new NativeModeControl((key) => pty.write(key), cliLife.signal))
     // agy's hooks and status line say when a turn runs and its footer when its
     // prompt takes a line: Bridge queues every message with receipts and types
@@ -1373,6 +1394,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // ends the turn at agy's next idle state (Status hook).
     session.onUserInterrupt = () => {
       if (inTurn) interruptSent = true
+    }
+    ;(session as PtySession & { onCustomTitle?: (t: string) => void }).onCustomTitle = (title) => {
+      conversation?.transcript.customTitle(title)
     }
     let authTail = ''
     const prompt = nextOutput(AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS)

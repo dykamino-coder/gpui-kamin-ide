@@ -154,6 +154,7 @@ export interface WsMsgSessionChangeEffort {
 export interface WsMsgSessionChangeModel {
   type: 'session:change-model'
   model: string
+  basePrompt?: string
 }
 
 /** A model of the other engine picked in the chat: the conversation goes on
@@ -163,6 +164,13 @@ export interface WsMsgSessionSwitchEngine {
   type: 'session:switch-engine'
   engine: 'claude' | 'codex'
   model?: string
+  basePrompt?: string
+}
+
+/** Client saved new standing instructions (Base Prompt) mid-conversation. */
+export interface WsMsgSessionUpdateBasePrompt {
+  type: 'session:update-base-prompt'
+  basePrompt: string
 }
 
 /** Client requests deletion of session data (settingsDir + JSONL) */
@@ -280,6 +288,7 @@ export type ClientToServerMsg =
   | WsMsgSessionChangeEffort
   | WsMsgSessionChangeModel
   | WsMsgSessionSwitchEngine
+  | WsMsgSessionUpdateBasePrompt
   | WsMsgSessionDeleteData
   | WsMsgRegisterExternalTools
   | WsMsgRegisterExternalContent

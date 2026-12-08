@@ -60,7 +60,7 @@ describe('transcriptTurns', () => {
     expect(withoutContextBlocks(sent)).toBe('what was the fact?')
     expect(transcriptTurns([user(sent), assistant('old fact')])).toEqual([
       { role: 'user', text: 'what was the fact?' },
-      { role: 'assistant', text: 'old fact' },
+      { role: 'assistant', text: 'old fact', author: 'Claude' },
     ])
     // Codex input items and Claude content blocks alike.
     expect(transcriptTurns([user([{ type: 'text', text: sent }])])).toEqual([
@@ -94,7 +94,7 @@ describe('buildHandoff', () => {
     expect(handoff!.text.endsWith('</bridge-context>')).toBe(true)
     expect(handoff!.text).toContain('not written by the user')
     expect(handoff!.text).toContain('with\nClaude and ChatGPT. Engine previously selected: Claude (sonnet).')
-    expect(handoff!.text).toContain('User: Remember 4217.\n\nAssistant: Remembered.')
+    expect(handoff!.text).toContain('User: Remember 4217.\n\nAssistant [Claude]: Remembered.')
   })
 
   it('keeps the newest turns verbatim and lists the earlier requests when over budget', () => {
@@ -151,7 +151,9 @@ describe('buildHandoff', () => {
       source,
     )!
     expect(Buffer.byteLength(handoff.text)).toBeLessThanOrEqual(HANDOFF_BUDGET_BYTES)
-    expect(handoff.text).toContain('FINAL LINE codename MARBLE-FOX-17\n\nAssistant: ok\n\nUser: what is the codename?')
+    expect(handoff.text).toContain(
+      'FINAL LINE codename MARBLE-FOX-17\n\nAssistant [Claude]: ok\n\nUser: what is the codename?',
+    )
     expect(handoff.text).toMatch(/User: \[… first \d+ bytes cut …\]/)
     expect(handoff.text).toContain('the user asked:\n- my fish is Nemo')
   })

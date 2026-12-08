@@ -32,30 +32,38 @@ describe('checkout-only fake CLI selection', () => {
     await expect(waiting).rejects.toThrow()
     expect(() => devCli({ ...enabled, BRIDGE_FAKE_CLI_STARTUP_DELAY_MS: 'NaN' })).toThrow('delay')
   })
-  it('npm release excludes harness even if NODE_ENV is changed after installation', async () => {
-    // npm pack exercises the actual publish allowlist, rather than mocking it.
-    const server = path.resolve(path.dirname(fakeCliPath), '..')
-    const npmCli = process.env.npm_execpath
-    expect(npmCli).toBeTruthy()
-    const { stdout: result } = await promisify(execFile)(
-      process.execPath,
-      [npmCli!, 'pack', '--dry-run', '--json', '--ignore-scripts'],
-      {
-        cwd: server,
-        encoding: 'utf8',
-        // Packing the real checkout can take a minute under shared disk load.
-        // Bound the subprocess before the test deadline and keep the worker free.
-        timeout: 90_000,
-        maxBuffer: 10 * 1024 * 1024,
-      },
-    )
-    const files = JSON.parse(result)[0].files.map((f: { path: string }) => f.path)
-    expect(files).toContain('src/core/pty/dev-cli.ts')
-    expect(files).toContain('dist/dashboard/api-docs.html')
-    expect(files.some((f: string) => f.startsWith('src/ui/node_modules/'))).toBe(false)
-    expect(files.some((f: string) => f.startsWith('test-support/'))).toBe(false)
-    expect(() => devCli(enabled, files.includes('test-support/fake-claude.mjs'))).toThrow('release artifacts')
-  }, 120_000)
+  // The pack list includes the dashboard build output: `npm test` builds it
+  // first (package.json pretest), a bare `vitest run` may not have it. CI
+  // always requires it, so a missing build fails there instead of skipping.
+  const builtDocs = fs.existsSync(path.join(path.dirname(fakeCliPath), '..', 'dist', 'dashboard', 'api-docs.html'))
+  it.skipIf(!builtDocs && !process.env.CI)(
+    'npm release excludes harness even if NODE_ENV is changed after installation',
+    async () => {
+      // npm pack exercises the actual publish allowlist, rather than mocking it.
+      const server = path.resolve(path.dirname(fakeCliPath), '..')
+      const npmCli = process.env.npm_execpath
+      expect(npmCli).toBeTruthy()
+      const { stdout: result } = await promisify(execFile)(
+        process.execPath,
+        [npmCli!, 'pack', '--dry-run', '--json', '--ignore-scripts'],
+        {
+          cwd: server,
+          encoding: 'utf8',
+          // Packing the real checkout can take a minute under shared disk load.
+          // Bound the subprocess before the test deadline and keep the worker free.
+          timeout: 90_000,
+          maxBuffer: 10 * 1024 * 1024,
+        },
+      )
+      const files = JSON.parse(result)[0].files.map((f: { path: string }) => f.path)
+      expect(files).toContain('src/core/pty/dev-cli.ts')
+      expect(files).toContain('dist/dashboard/api-docs.html')
+      expect(files.some((f: string) => f.startsWith('src/ui/node_modules/'))).toBe(false)
+      expect(files.some((f: string) => f.startsWith('test-support/'))).toBe(false)
+      expect(() => devCli(enabled, files.includes('test-support/fake-claude.mjs'))).toThrow('release artifacts')
+    },
+    120_000,
+  )
 
   it('a release-layout subprocess stays unreachable even with a forced development mode', () => {
     const release = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-release-'))

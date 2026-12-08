@@ -65,7 +65,7 @@ pub(crate) fn project_header(
         .pl(px(6.0))
         .pr(px(m::SPACE_1))
         .rounded(px(m::SIDEBAR_ROW_RADIUS))
-        .text_size(px(m::FS_SM))
+        .text_size(px(m::SIDEBAR_FONT_SIZE))
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgba(p.text_secondary))
         .cursor_pointer()
@@ -168,7 +168,7 @@ pub(crate) fn project_header(
                     // сайдбаре 212.8 = 120.0 → вычет 92.8; +8 к вычету при
                     // расширении правого инсета списка до SPACE_3.
                     sidebar_w - 100.8,
-                    m::FS_SM,
+                    m::SIDEBAR_FONT_SIZE,
                 )),
         )
         .child(

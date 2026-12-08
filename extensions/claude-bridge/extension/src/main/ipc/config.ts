@@ -17,7 +17,16 @@ export function registerConfigIPC(ctx: ConfigIpcContext): void {
   // technical system prompt. Kept out of `config` so a token switch can't carry
   // one workspace's prompt into another.
   ipcMain.handle('base-prompt:get', () => ctx.configStore.getBasePrompt())
-  ipcMain.handle('base-prompt:set', (_e: unknown, text: string) => { ctx.configStore.setBasePrompt(text); return true })
+  ipcMain.handle('base-prompt:set', (_e: unknown, text: string) => {
+    ctx.configStore.setBasePrompt(text)
+    const tm = ctx.getTabManager()
+    if (tm) {
+      for (const info of tm.listTabs()) {
+        tm.getConnection(info.id)?.updateBasePrompt()
+      }
+    }
+    return true
+  })
   ipcMain.on('set-config', (_event: IpcMainEvent, config: ConnectionConfig) => {
     const prev = ctx.configStore.get()
     ctx.configStore.set(config)

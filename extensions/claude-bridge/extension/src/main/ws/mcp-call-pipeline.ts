@@ -9,6 +9,7 @@ import { mcpDiagnostic } from './mcp-diagnostics'
 import type { McpOutcome } from './mcp-result-outbox'
 import type { ClientMessage } from '../../shared/mcp-protocol'
 import type { PermissionManager } from '../mcp/permission-manager'
+import { findMatchingUserDenyRule } from '../mcp/user-deny-rules'
 import type { PermissionMode } from './connection-manager'
 import { resolveWorkingDirectory } from '../utils/working-directory'
 
@@ -65,6 +66,12 @@ export function checkToolPermission(
   // request, not model-invokable shell tools. They are never advertised in
   // tools/list and must not surface a misleading permission dialog.
   if (toolName === '__bridge_mcp_resource_read' || toolName === '__bridge_mcp_prompt_get') return { allowed: true }
+  // User permissions.deny rules always win, even in bypassPermissions mode,
+  // matching Claude CLI's deny precedence across all engines.
+  const matchedDeny = findMatchingUserDenyRule(toolName, input, ctx.workingDirectory?.())
+  if (matchedDeny) {
+    return { allowed: false, reason: `Permission denied by user deny rule: ${matchedDeny}` }
+  }
   const mode = ctx.permissionMode()
   if (mode === 'bypassPermissions') return { allowed: true }
 

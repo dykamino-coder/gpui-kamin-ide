@@ -92,6 +92,11 @@ export interface ExtendedConnectionState {
  *  sessions" (`session-ws.ts`, SessionAdmissionError kind `token`). */
 export const SESSION_LIMIT_CLOSE_CODE = 4002
 const INVALID_TOKEN_CLOSE_CODE = 4001
+/** The server gave this chat's session to a connection that resumed it later
+ *  (session-ws.ts closes the earlier socket with this code). */
+export const SESSION_TAKEN_CLOSE_CODE = 4003
+export const SESSION_TAKEN_NOTICE =
+  'This chat was opened in another window, which now holds it. Choose Retry to continue it here.'
 
 /** The refusal that stays on the tab: set by a session-limit close, kept
  *  through the reconnect states that follow, cleared once the tab connects or
@@ -521,7 +526,7 @@ export class ConnectionManager {
     const beforePlan = mode === 'readOnly'
       ? previous?.beforePlan ?? { workspace: this.permissionMode, engine: previous?.engine }
       : undefined
-    this.permissionChoice = { workspace: mode, engine: workspaceOnly ? previous?.engine : mode, origin: 'manual',
+    this.permissionChoice = { workspace: mode, engine: workspaceOnly ? (previous?.engine ?? this.permissionMode) : mode, origin: 'manual',
       ...(beforePlan ? { beforePlan } : {}) }
     this.permissionResetNotice = false
     if (!workspaceOnly) {
@@ -746,13 +751,7 @@ export class ConnectionManager {
       this.ws = null
       if (this.handoffWait) { this.handoffWait.finish(); return }
       if (!this.intentionalDisconnect) {
-        const reasonStr = reason?.toString() || ''
-        this.setState({
-          status: 'disconnected',
-          error: reasonStr ? `Connection closed: ${code} ${reasonStr}` : undefined,
-          closeCode: code,
-        })
-        this.scheduleReconnect()
+        this.closedByPeer(code, reason?.toString() || '')
       } else {
         this.setState({ status: 'disconnected' })
       }
@@ -1797,7 +1796,15 @@ export class ConnectionManager {
       return
     }
     this.chosenModel = model
-    this.send({ type: 'session:change-model', model })
+    const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd)
+    this.send({ type: 'session:change-model', model, ...(basePrompt !== undefined ? { basePrompt } : {}) })
+  }
+
+  /** Push updated standing instructions (Base Prompt) to a live session. */
+  updateBasePrompt(): void {
+    const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd)
+    if (basePrompt === undefined || this.ws?.readyState !== WebSocket.OPEN) return
+    this.send({ type: 'session:update-base-prompt', basePrompt })
   }
 
   /** Continue the chat on `engine`; session:restarted reports the result. */
@@ -1810,7 +1817,14 @@ export class ConnectionManager {
     // A reconnect before the conversation is known creates the chat again:
     // on the engine it runs now.
     this.config = { ...this.config, engine }
-    this.send({ type: 'session:switch-engine', engine, model, ...(shownTurn === undefined ? {} : { shownTurn }) })
+    const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd)
+    this.send({
+      type: 'session:switch-engine',
+      engine,
+      model,
+      ...(basePrompt !== undefined ? { basePrompt } : {}),
+      ...(shownTurn === undefined ? {} : { shownTurn }),
+    })
   }
 
   /** What a pending engine switch changed in the tab; a refusal restores it. */
@@ -2687,6 +2701,20 @@ export class ConnectionManager {
       this.ws.close(1011, 'Session error')
       return
     }
+    this.scheduleReconnect()
+  }
+
+  /** The socket closed without this side asking. A chat taken by another
+   *  window is not reconnected by itself: the reconnect would take the session
+   *  back, the other window would do the same, and the two would evict each
+   *  other without end. It waits for the user's Retry, as any held refusal. */
+  private closedByPeer(code: number, reason: string): void {
+    if (code === SESSION_TAKEN_CLOSE_CODE) this.heldRefusal = SESSION_TAKEN_NOTICE
+    this.setState({
+      status: 'disconnected',
+      error: reason ? `Connection closed: ${code} ${reason}` : undefined,
+      closeCode: code,
+    })
     this.scheduleReconnect()
   }
 

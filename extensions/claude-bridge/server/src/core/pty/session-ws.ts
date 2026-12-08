@@ -47,6 +47,7 @@ import { ResumeNotFoundError } from './session-resume-not-found'
 import { SessionAdmissionError } from './session-admission'
 import { isSafeModelId } from './live-switch'
 import { interruptClaudeTurn } from './claude-turn'
+import { applyBasePromptUpdate } from './instruction-note'
 import { rememberEffortSelection } from './effort-selection'
 import { rememberModelSelection } from './model-selection'
 import { engineDriver } from './engine-drivers'
@@ -94,7 +95,7 @@ import {
 } from './session-manager'
 import { acquireWakeSlot, promoteWake, registerHibernationHandle, type WakeTicket } from './session-hibernation'
 import { hasInflightMcpCall, settleMcpResult } from './session-mcp-call'
-import { sendToClient } from './session-io'
+import { resendSessionTitle, sendToClient } from './session-io'
 import { wsDeflateOptions } from './ws-compression'
 import { isTerminalResponseInput } from './session-input-coordinator'
 import { sessionCliControl } from './session-cli-control'
@@ -116,6 +117,7 @@ import { EngineDisabledError } from '../engine/engine-enablement'
 import { notifyToolListChanged, replaceRegisteredTools } from './mcp-tool-notify'
 import { normalizeHostDeclaration, sameHostDeclaration } from './host-declaration'
 import { noteSegmentModel } from '../conversation/conversation'
+import { recordInPlaceModelSwitch } from './model-switch-record'
 
 /**
  * Map: sessionId → WS client.
@@ -268,6 +270,7 @@ export function sleepAction(type: string): 'wake' | 'warm' | 'pass' | 'ignore' |
     case 'jsonl:subagent-select':
     case 'mcp:register-external-tools':
     case 'mcp:register-external-content':
+    case 'session:update-base-prompt':
       return 'ignore'
     case 'hook:response':
     case 'agent:set-default-engine':
@@ -750,6 +753,11 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 ? msg.resourceTemplates
                 : []
               sleeping.session.registeredPrompts = Array.isArray(msg.prompts) ? msg.prompts : []
+            } else if (msg.type === 'session:update-base-prompt' && typeof msg.basePrompt === 'string') {
+              sleeping.session.launchConfig = {
+                ...(sleeping.session.launchConfig ?? {}),
+                basePrompt: msg.basePrompt,
+              }
             }
             return
           case 'pass':
@@ -856,6 +864,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 }),
               )
               publishClaudePermissions(session)
+              resendSessionTitle(session)
               codexBinding(session)?.pushPlanLimits()
               void sendAgentPreferences(ws, resolved.tokenId)
 
@@ -1157,6 +1166,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 live.launchConfig.hookSyncFailed = msg.hookSyncFailed === true
                 live.launchConfig.codexHookProtocol = msg.codexHookProtocol === 1 ? 1 : undefined
               }
+              if (msg.basePrompt !== undefined) applyBasePromptUpdate(live, msg.basePrompt)
               lifecycleLog('resume_reuse', { sessionId: live.id, resumeConversationId: msg.conversationId })
               const oldWs = sessionWsMap.get(live.id)
               sessionWsMap.set(live.id, ws)
@@ -1297,6 +1307,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               )
 
               publishClaudePermissions(session)
+              resendSessionTitle(session)
               codexBinding(session)?.pushPlanLimits()
               // The requested conversation is not on this server — a fresh one
               // was started. Nothing hits the JSONL until the first message, so
@@ -1410,6 +1421,9 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             sendActionError(ws, `Unsupported effort level: ${String(value).slice(0, 32)}`)
             return
           }
+          if (msg.type === 'session:change-model' && typeof msg.basePrompt === 'string') {
+            applyBasePromptUpdate(session, msg.basePrompt)
+          }
           const sessionId = authenticatedSessionId
           const before = { model: session.model, effort: session.effort }
           // Success is reported only when a live command really reached the
@@ -1427,7 +1441,11 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 rememberEffortSelection(conversationId, session.effort)
               if (session.model && session.model !== before.model) {
                 if (conversationId) rememberModelSelection(conversationId, session.model)
-                if (session.conversation) noteSegmentModel(session.conversation, session.model)
+                if (isModel) {
+                  await recordInPlaceModelSwitch(session, before.model ?? null, session.model)
+                } else if (session.conversation) {
+                  noteSegmentModel(session.conversation, session.model)
+                }
               }
               ws.send(
                 JSON.stringify({
@@ -1548,7 +1566,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               try {
                 newSession = await restartWithSettings(
                   oldSessionId,
-                  { model: outcome.model, effort: outcome.effort },
+                  { model: outcome.model, effort: outcome.effort, reason },
                   ws,
                   authenticatedUser!,
                   session.tokenId,
@@ -1652,6 +1670,13 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           break
         }
 
+        case 'session:update-base-prompt': {
+          if (!authenticatedSessionId) return
+          const session = getSession(authenticatedSessionId)
+          if (session && typeof msg.basePrompt === 'string') applyBasePromptUpdate(session, msg.basePrompt)
+          break
+        }
+
         // A model of the other engine picked in this chat: the conversation
         // continues on that engine, in this chat (conversation/manifest.ts).
         case 'session:switch-engine': {
@@ -1673,6 +1698,9 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           if ((session.engine ?? 'claude') === msg.engine) {
             refuse('This chat already runs on that engine')
             return
+          }
+          if (typeof msg.basePrompt === 'string') {
+            applyBasePromptUpdate(session, msg.basePrompt)
           }
           // The gate goes up before the first await: a prompt sent meanwhile
           // waits for the joining engine instead of reaching the leaving one,
