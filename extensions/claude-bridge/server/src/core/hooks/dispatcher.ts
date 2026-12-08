@@ -237,6 +237,28 @@ async function dispatchLocal(
   })
 }
 
+/** Run one command on the session's client with `payload` on stdin: the
+ *  execution a local command hook gets, for a declaration that is not a hook
+ *  (the user's status line). The socket is the one given; no reattach wait. */
+export function runClientCommand(
+  sessionId: string,
+  ws: WS,
+  command: string,
+  payload: Record<string, unknown>,
+  timeoutMs: number,
+  event: string,
+): Promise<HookExecutionResult> {
+  const declaration = {
+    id: event,
+    sessionId,
+    event,
+    handler: { type: 'command', command },
+    source: { kind: 'user' },
+    effectiveHost: 'local',
+  } as unknown as RegisteredHook
+  return dispatchLocal(declaration, payload as HookInputPayload, ws, timeoutMs)
+}
+
 /** Resolve a pending local hook from the VSIX bridge host's WS response. */
 export function handleLocalHookResponse(
   ws: { readonly readyState: number },

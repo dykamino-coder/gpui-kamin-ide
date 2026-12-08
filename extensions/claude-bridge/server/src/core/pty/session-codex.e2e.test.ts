@@ -1863,6 +1863,10 @@ describe('engine switch inside one chat', () => {
     await say(client, '/fake-note 4217', 'n1')
     await client.entry((e) => e.type === 'assistant' && text(e) === 'noted: 4217', 15_000)
     const first = (await client.next((f) => f.type === 'session:conversation-id')).conversationId
+    // The engine's catalog names the model in the switch line once it has been read.
+    const catalogAt = client.frames.length
+    client.send({ type: 'codex:models', token: 'tok-a' })
+    await client.next((f) => f.type === 'codex:models', 15_000, catalogAt)
 
     // Claude → ChatGPT: same socket, same chat; the conversation gets its own id.
     const toGpt = await switchTo(client, 'codex', 'gpt-fake')
@@ -1874,7 +1878,7 @@ describe('engine switch inside one chat', () => {
     ).conversationId
     const since = after(client, toGpt.from)
     await since((e) => e.type === 'assistant' && text(e) === 'noted: 4217') // history replayed into the chat
-    await since((e) => e.subtype === 'engine_switch' && e.content === '→ gpt-fake')
+    await since((e) => e.subtype === 'engine_switch' && e.model === 'gpt-fake' && e.content === '→ GPT Fake')
     let mark = client.frames.length
     await say(client, '/fake-recall 4217', 'g1')
     const gptRecall = await after(client, mark)((e) => e.type === 'assistant' && text(e).startsWith('recall:'))
@@ -1887,7 +1891,8 @@ describe('engine switch inside one chat', () => {
     const toClaude = await switchTo(client, 'claude', 'claude-sonnet-5-5')
     expect(toClaude.restarted).toMatchObject({ engine: 'claude', model: 'claude-sonnet-5-5' })
     const back = after(client, toClaude.from)
-    await back((e) => e.subtype === 'engine_switch' && e.content === '→ claude-sonnet-5-5')
+    // The divider names the model as its engine's list does.
+    await back((e) => e.subtype === 'engine_switch' && e.model === 'claude-sonnet-5-5' && e.content === '→ Sonnet 5.5')
     expect((await client.next((f) => f.type === 'session:conversation-id', 15_000, toClaude.from)).conversationId).toBe(
       id,
     )

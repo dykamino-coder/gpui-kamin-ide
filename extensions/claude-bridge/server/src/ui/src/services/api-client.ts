@@ -5,6 +5,7 @@ import type { McpUsageReport } from '../../../shared/mcp-report'
 import type { DashboardEngine, DashboardEngineId } from '../../../shared/dashboard-engines'
 import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '../../../shared/engine-account'
 import type { NetworkSnapshot } from '../../../shared/network-check'
+import type { SessionRow } from './ws-client'
 import {
   toCodexError,
   type CodexAccountStatus,
@@ -103,17 +104,9 @@ export const api = {
   getMcpReport: () => fetchJson<McpUsageReport>('/api/dashboard/mcp-report'),
   getSessions: () =>
     fetchJson<{
-      sessions: Array<{
-        id: string
-        userName: string
-        cwd: string
-        state: string
-        createdAt: string
-        lastActivityAt: string
-        mcpCallCount: number
-        durationSec: number
-        idleSec: number
-      }>
+      sessions: Array<SessionRow & { durationSec: number; idleSec: number }>
+      /** Dashboard event seq the list reflects; absent from older servers. */
+      revision?: number
     }>('/api/dashboard/sessions'),
   killSession: (id: string) =>
     postJson<{ ok: boolean; id: string }>(`/api/dashboard/sessions/${encodeURIComponent(id)}/kill`),

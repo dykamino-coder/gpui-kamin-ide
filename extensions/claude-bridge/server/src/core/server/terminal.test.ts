@@ -20,7 +20,7 @@ vi.mock('../codex/codex-runtime', () => ({
 }))
 // The host's real launcher (for example node + codex.js on Windows) would prefix the argv under test.
 vi.mock('../codex/binary', () => ({ resolveCodexCommand: () => ({ command: 'codex', args: [] }) }))
-import { attachTerminalWebSocket, cleanupTerminal } from './terminal'
+import { attachTerminalWebSocket, cleanupTerminal, getTerminalSessionCount, TERMINAL_STOP_GRACE_MS } from './terminal'
 
 afterEach(() => {
   cleanupTerminal()
@@ -117,7 +117,8 @@ describe('terminal output at process exit', () => {
     process.emit('data', 'late output')
     expect(pty.kill).toHaveBeenCalledOnce()
     expect(mocks.release).not.toHaveBeenCalled()
-    expect(vi.getTimerCount()).toBe(0)
+    // Only the deadline for the process to stop is left.
+    expect(vi.getTimerCount()).toBe(1)
     process.emit('exit', { exitCode: 1 })
     process.emit('exit', { exitCode: 1 })
     vi.runAllTimers()
@@ -196,7 +197,51 @@ describe('terminal redraw', () => {
     vi.useFakeTimers()
     say(leaving.ws, { type: 'refresh' })
     leaving.ws.emit('close')
+    // The redraw timer is gone; the deadline for the process to stop remains.
+    expect(vi.getTimerCount()).toBe(1)
+    leaving.process.emit('exit', { exitCode: 0 })
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('a console whose browser left', () => {
+  it('stays counted until its process really exits', async () => {
+    const { ws, pty, process } = await connect('?engine=codex&command=interactive')
+    vi.useFakeTimers()
+    expect(getTerminalSessionCount()).toBe(1)
+    ws.emit('close')
+    expect(pty.kill).toHaveBeenCalledOnce()
+    expect(getTerminalSessionCount()).toBe(1)
+    process.emit('exit', { exitCode: 0 })
+    expect(getTerminalSessionCount()).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('kills a process that ignores the stop request and reports one that survives even that', async () => {
+    const { ws, pty, process } = await connect('?engine=codex&command=interactive')
+    vi.useFakeTimers()
+    ws.emit('close')
+    ws.emit('close')
+    vi.advanceTimersByTime(TERMINAL_STOP_GRACE_MS - 1)
+    expect(pty.kill).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(1)
+    expect(pty.kill).toHaveBeenCalledTimes(2)
+    if (globalThis.process.platform !== 'win32') expect(pty.kill).toHaveBeenLastCalledWith('SIGKILL')
+    vi.advanceTimersByTime(TERMINAL_STOP_GRACE_MS)
+    expect(pty.kill).toHaveBeenCalledTimes(2)
+    expect(getTerminalSessionCount()).toBe(1)
+    process.emit('exit', { exitCode: 137 })
+    expect(getTerminalSessionCount()).toBe(0)
+    expect(mocks.release).toHaveBeenCalledOnce()
+  })
+
+  it('is ended without grace when the server shuts down', async () => {
+    const { ws, pty } = await connect('?engine=codex&command=interactive')
+    vi.useFakeTimers()
+    ws.emit('close')
+    cleanupTerminal()
+    expect(pty.kill).toHaveBeenCalledTimes(2)
+    expect(getTerminalSessionCount()).toBe(0)
   })
 })
 
@@ -206,12 +251,14 @@ async function connect(query = '') {
     kill: vi.fn(),
     write: vi.fn(),
     resize: vi.fn(),
+    pause: vi.fn(),
+    resume: vi.fn(),
     onData: (fn: (...args: any[]) => void) => process.on('data', fn),
     onExit: (fn: (...args: any[]) => void) => process.on('exit', fn),
   }
   mocks.spawn.mockReturnValue(pty)
   mocks.acquire.mockResolvedValue(mocks.release)
-  const ws = Object.assign(new EventEmitter(), { readyState: 1, send: vi.fn(), close: vi.fn() })
+  const ws = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, send: vi.fn(), close: vi.fn() })
   attachTerminalWebSocket(null as unknown as Server)
   mocks.route.emit('connection', ws, { url: `/ws/terminal${query}` })
   await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledOnce())
@@ -379,6 +426,39 @@ describe('a console action that types a TUI command', () => {
       expect(write).toHaveBeenCalledOnce()
     } finally {
       await cli.close()
+    }
+  })
+})
+
+describe('terminal output flow', () => {
+  const say = (ws: EventEmitter, message: unknown) => ws.emit('message', JSON.stringify(message))
+  it('pauses the CLI while the page has not drawn its output and lets it run when the page reports', async () => {
+    mocks.spawn.mockClear()
+    const { ws, pty, process } = await connect('?engine=codex&command=interactive')
+    vi.useFakeTimers()
+    try {
+      const chunk = 'x'.repeat(300 * 1024)
+      process.emit('data', chunk)
+      vi.advanceTimersByTime(40)
+      say(ws, { type: 'drawn', total: 1024 })
+      expect(pty.pause).not.toHaveBeenCalled()
+      process.emit('data', chunk)
+      vi.advanceTimersByTime(40)
+      expect(pty.pause).toHaveBeenCalledOnce()
+      say(ws, { type: 'drawn', total: 600 * 1024 })
+      expect(pty.resume).toHaveBeenCalledOnce()
+      // A slow connection holds the output in the socket: the same pause.
+      ws.bufferedAmount = 600 * 1024
+      process.emit('data', 'y')
+      vi.advanceTimersByTime(40)
+      expect(pty.pause).toHaveBeenCalledTimes(2)
+      // Only the stop deadline is left after the page goes, and nothing after the exit.
+      ws.emit('close')
+      expect(vi.getTimerCount()).toBe(1)
+      process.emit('exit', { exitCode: 0 })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
     }
   })
 })
