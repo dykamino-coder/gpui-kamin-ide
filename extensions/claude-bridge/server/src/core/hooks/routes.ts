@@ -29,6 +29,7 @@ import { getHook, listSession } from './registry'
 import { HOOK_LIBRARY } from './library'
 import { emitBridgeEvent } from './bridge-emitter'
 import { applyDeterministicStatus, isBridgeStatusEvent } from './bridge-status-hooks'
+import { runUserStatusLine, USER_STATUSLINE_EVENT } from '../pty/user-statusline'
 import { BRIDGE_HOOK_EVENTS, type BridgeHookEvent } from './types'
 import { resolveToken } from '../auth/tokens'
 import type { ResolvedToken } from '../auth/tokens'
@@ -100,6 +101,12 @@ export function createHooksRoutes(): Hono {
       payload = (await c.req.json()) as HookInputPayload
     } catch {
       return c.json({ error: 'Invalid JSON' }, 400)
+    }
+    // The user's status line: the same route and credential, nothing of a hook.
+    if (c.req.param('event') === USER_STATUSLINE_EVENT) {
+      const snapshot = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {}
+      const stdout = await runUserStatusLine(session, snapshot as Record<string, unknown>)
+      return c.json({ result: { stdout, stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 } }, 200)
     }
     // The CLI writes its transcript around every lifecycle hook: look now
     // rather than on the next discovery poll (new chats) or a missed fs event.
