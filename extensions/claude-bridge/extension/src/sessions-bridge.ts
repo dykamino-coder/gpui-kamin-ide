@@ -6,6 +6,7 @@
 import * as kaminide from 'kaminide'
 import type { KaminSession } from 'kaminide'
 import type { BridgeHost } from './bridge-host'
+import type * as vscode from 'vscode'
 import { ipcMain } from '@kaminide/host-compat'
 import { ConnectionManager } from './main/ws/connection-manager'
 import { closeConversationTabs, deleteConversationOnServer } from './main/conversation-delete'
@@ -293,28 +294,34 @@ export class SessionsBridge {
     this.regen(tabId, this.tabToKamin.get(tabId))
   }
 
-  /** Re-assert the active session's tab + re-push its cached JSONL. Per VS Code a
-   *  hidden webview view drops postMessage (its iframe stays mounted but the host
-   *  suspends delivery), so a session switch or live entries behind a collapsed
-   *  panel are missed. Runs only when the revealed view actually has a recorded
-   *  gap — BridgeHost tracks that per view at the dropped send itself. Broadcasts
-   *  (so every currently-visible panel is caught up at once); the webview dedups
-   *  on `_ord`, so a resync never duplicates or reorders entries. */
-  resyncActive(): void {
+  /** Catch up the revealed views that missed session frames while hidden: the
+   *  tab list, the active switch and its cached JSONL. Per VS Code a hidden
+   *  webview view drops postMessage, so a session switch or live entries behind
+   *  a collapsed panel are missed; BridgeHost records that gap per view at the
+   *  dropped send. Only those views get the catch-up, and nothing switches:
+   *  the last switch is repeated with its own sequence number, so views that
+   *  saw it ignore nothing new and no connection is touched. The webview dedups
+   *  on `_ord`, so a catch-up never duplicates or reorders entries. */
+  resyncActive(views: readonly vscode.Webview[]): void {
+    for (const view of views) this.resyncViews.add(view)
     // Коалесценция: attach-волна на старте (все aux-вью привязываются подряд,
     // каждый помечен stale) дёргала бы полный реплей на каждый reveal.
     if (this.resyncTimer) return
     this.resyncTimer = setTimeout(() => {
       this.resyncTimer = null
+      const targets = [...this.resyncViews]
+      this.resyncViews.clear()
+      if (!targets.length) return
       const tm = this.host.getTabManager()
-      tm.notifyTabListChangedPublic() // initial connection events may precede view attachment
-      const active = tm.getActiveTabId()
-      if (!active) return
-      tm.switchTab(active) // re-send tab:switched so panels bind the right session
-      tm.getActiveConnection()?.replayJsonlToRenderer() // re-push cached JSONL missed while hidden
+      const send = this.host.catchUpSink(targets)
+      send('tab:list-changed', tm.listTabs()) // initial connection events may precede view attachment
+      const { tabId, seq, generation } = tm.activeSwitch()
+      send('tab:switched', tabId, seq, generation)
+      if (tabId) tm.getConnection(tabId)?.replayJsonlToRenderer({ to: send })
     }, 300)
   }
   private resyncTimer: ReturnType<typeof setTimeout> | null = null
+  private readonly resyncViews = new Set<vscode.Webview>()
 
   /** Drop the kamin↔tab mapping (+ hook-driven flag) for a tab we just tore
    *  down. Reactivation goes back through `onActive`, which — finding no live

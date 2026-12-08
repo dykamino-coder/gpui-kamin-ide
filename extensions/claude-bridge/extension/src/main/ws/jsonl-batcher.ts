@@ -36,6 +36,7 @@ export class JsonlBatcher {
   // cache on demand when the tab is first shown (JsonlViewer's empty-store
   // replay request), so nothing is lost — only the unwatched firehose.
   private muted = false
+  private withheld = false
   private mainBatch: any[] = []
   // Two distinct timers, and `drainTimer !== null` IS "a drain is in flight" —
   // an explicit `draining` flag drifted out of sync with the timer it described.
@@ -54,9 +55,17 @@ export class JsonlBatcher {
    *  dropped — the webview's activation-time replay request serves the cache. */
   setMuted(muted: boolean): void { this.muted = muted }
 
+  /** Entries were withheld while muted (since the last call): a view that had
+   *  this tab's transcript is now behind. */
+  takeWithheld(): boolean {
+    const withheld = this.withheld
+    this.withheld = false
+    return withheld
+  }
+
   queueMain(entries: any[]): void {
-    if (this.muted) return // background tab: cache-only, no live forwarding
     if (entries.length === 0) return
+    if (this.muted) { this.withheld = true; return } // background tab: cache-only, no live forwarding
     // Appending while a drain is in flight is safe AND keeps order: the drain
     // splices off the FRONT, so late arrivals simply ride a later chunk. No new
     // timer while draining — the in-flight drain already picks them up.
@@ -137,8 +146,8 @@ export class JsonlBatcher {
   }
 
   queueSubagent(cacheKey: string, agentName: string, agentId: string | undefined, entries: any[]): void {
-    if (this.muted) return // background tab: cache-only, no live forwarding
     if (entries.length === 0) return
+    if (this.muted) { this.withheld = true; return } // background tab: cache-only, no live forwarding
     const slot = this.subagentBatch.get(cacheKey) ?? { agentName, agentId, entries: [] }
     slot.entries.push(...entries)
     this.subagentBatch.set(cacheKey, slot)

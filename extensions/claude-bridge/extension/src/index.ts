@@ -133,7 +133,7 @@ export function activate(context: vscode.ExtensionContext): void {
       vscode.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } }),
     )
   }
-  host.setResyncHandler(() => sessionsBridge.resyncActive())
+  host.setResyncHandler(views => sessionsBridge.resyncActive(views))
   registerView(CHAT_VIEW_ID, "chat.html", "chat", true)
   // Tools panels consume the session stream too and also drop posts while hidden,
   // so each gets the same resync-on-reveal as chat.

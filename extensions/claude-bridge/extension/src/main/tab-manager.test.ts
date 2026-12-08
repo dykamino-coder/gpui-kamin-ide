@@ -131,3 +131,31 @@ describe('initial connection ownership', () => {
     })
   }
 })
+
+describe('only the shown tab forwards its live transcript', () => {
+  it('switching away mutes the tab left behind and unmutes the one shown', () => {
+    const tabs = manager(), a = tabs.createTab(config), b = tabs.createTab(config)
+    tabs.switchTab(a)
+    const muteA = tabs.getConnection(a)!.setRendererMuted as ReturnType<typeof vi.fn>
+    const muteB = tabs.getConnection(b)!.setRendererMuted as ReturnType<typeof vi.fn>
+    muteA.mockClear(); muteB.mockClear()
+    tabs.switchTab(b)
+    expect(muteA).toHaveBeenLastCalledWith(true)
+    expect(muteB).toHaveBeenLastCalledWith(false)
+    muteA.mockClear()
+    tabs.switchTab(b)
+    expect(muteA).not.toHaveBeenCalled()
+    expect(muteB).toHaveBeenLastCalledWith(false)
+  })
+
+  it('repeats the last switch with its own sequence number without switching', () => {
+    const send = vi.fn()
+    const tabs = new TabManager({ isDestroyed: () => false, webContents: { send } } as any)
+    const a = tabs.createTab(config)
+    tabs.switchTab(a)
+    const switched = send.mock.calls.filter(([channel]) => channel === 'tab:switched').at(-1)!
+    const before = send.mock.calls.length
+    expect(tabs.activeSwitch()).toEqual({ tabId: a, seq: switched[2], generation: switched[3] })
+    expect(send.mock.calls.length).toBe(before)
+  })
+})
