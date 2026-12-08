@@ -138,4 +138,17 @@ it('reads a truncated JSONL tail past invalid/non-assistant rows without changin
     model: 'claude-test',
     timestamp: '2026-11-11T10:00:00.000Z',
   })
+  // A projection also holds turns imported from another engine: only this engine's answers name its model.
+  fs.writeFileSync(
+    jsonl,
+    [
+      { type: 'assistant', engine: 'antigravity', timestamp: '2026-11-11T10:00:00.000Z', message: { model: 'own' } },
+      { type: 'assistant', engine: 'codex', timestamp: '2026-11-11T11:00:00.000Z', message: { model: 'imported' } },
+      { type: 'assistant', timestamp: '2026-11-11T12:00:00.000Z', message: { model: 'untagged' } },
+    ]
+      .map((row) => JSON.stringify(row))
+      .join('\n'),
+  )
+  expect(helpers.lastModelEntryFromJsonlTail(jsonl, 'antigravity')?.model).toBe('own')
+  expect(helpers.lastModelEntryFromJsonlTail(jsonl)?.model).toBe('untagged')
 })
