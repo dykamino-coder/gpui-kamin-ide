@@ -389,9 +389,10 @@ export class TabManager {
     this.tabs.get(tabId)?.connection.warmSession()
   }
 
-  sendInput(tabId: string, data: string): void {
+  /** False when the tab is gone or its session could not take the input now. */
+  sendInput(tabId: string, data: string): boolean {
     this.wake(tabId)
-    this.tabs.get(tabId)?.connection.sendInput(data)
+    return this.tabs.get(tabId)?.connection.sendInput(data) ?? false
   }
 
   /** Submit a user message via the server-side quiet-window Enter gate. */
@@ -497,13 +498,14 @@ export class TabManager {
   ): void {
     if (typeof tabId === 'string') {
       const connection = this.tabs.get(tabId)?.connection
-      if (!connection?.respondElicitation(requestId, action, content))
+      // An undelivered answer keeps the question; its connection says so to the card.
+      if ((connection?.respondElicitation(requestId, action, content) ?? 'unknown') === 'unknown')
         this.settleQuestion('elicitation', tabId, requestId)
       return
     }
     // An older client names no tab: only the tab that holds the request answers.
     for (const tab of this.tabs.values()) {
-      if (tab.connection.respondElicitation(requestId, action, content)) return
+      if (tab.connection.respondElicitation(requestId, action, content) !== 'unknown') return
     }
   }
 
