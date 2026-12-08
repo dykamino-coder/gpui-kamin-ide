@@ -1797,7 +1797,15 @@ export class ConnectionManager {
       return
     }
     this.chosenModel = model
-    this.send({ type: 'session:change-model', model })
+    const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd)
+    this.send({ type: 'session:change-model', model, ...(basePrompt !== undefined ? { basePrompt } : {}) })
+  }
+
+  /** Push updated standing instructions (Base Prompt) to a live session. */
+  updateBasePrompt(): void {
+    const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd)
+    if (basePrompt === undefined || this.ws?.readyState !== WebSocket.OPEN) return
+    this.send({ type: 'session:update-base-prompt', basePrompt })
   }
 
   /** Continue the chat on `engine`; session:restarted reports the result. */
@@ -1810,7 +1818,14 @@ export class ConnectionManager {
     // A reconnect before the conversation is known creates the chat again:
     // on the engine it runs now.
     this.config = { ...this.config, engine }
-    this.send({ type: 'session:switch-engine', engine, model, ...(shownTurn === undefined ? {} : { shownTurn }) })
+    const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd)
+    this.send({
+      type: 'session:switch-engine',
+      engine,
+      model,
+      ...(basePrompt !== undefined ? { basePrompt } : {}),
+      ...(shownTurn === undefined ? {} : { shownTurn }),
+    })
   }
 
   /** What a pending engine switch changed in the tab; a refusal restores it. */

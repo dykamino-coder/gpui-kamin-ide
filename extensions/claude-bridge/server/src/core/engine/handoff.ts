@@ -366,7 +366,7 @@ export interface DigestState {
   kept: KeptTurn[]
   requests: Array<{ index: number; line: string }>
   requestBytes: number
-  switches?: Array<{ index: number; line: string }>
+  switches?: Array<{ index: number; line: string; uuid?: string | null }>
   tracked?: AgentIdentity | null
   toolNames: Array<[string, string]>
   firstTs: string | null
@@ -389,7 +389,7 @@ export class TurnDigest {
   requests: Array<{ index: number; line: string }> = []
   private requestBytes = 0
   /** Compact summary lines of every engine/model switch, kept across budget trims. */
-  switches: Array<{ index: number; line: string }> = []
+  switches: Array<{ index: number; line: string; uuid?: string | null }> = []
   private tracked: AgentIdentity | null = null
   private toolNames = new Map<string, string>()
   /** Timestamps of the first turn and of the last turn dropped from `kept`. */
@@ -472,7 +472,7 @@ export class TurnDigest {
       const uuid = typeof (e as { uuid?: unknown }).uuid === 'string' ? (e as { uuid: string }).uuid : null
       const index = this.total++
       if (isSwitch) {
-        this.switches.push({ index, line: `- ${formatSwitchCompact(e, this.tracked)}` })
+        this.switches.push({ index, line: `- ${formatSwitchCompact(e, this.tracked)}`, uuid })
       }
       this.kept.push({
         role: piece.role,
@@ -556,7 +556,12 @@ function earlierSummary(d: TurnDigest, start: number, maxBytes: number): string 
 
 export function fromDigest(digest: TurnDigest, source: HandoffSource, total: number): Handoff | null {
   let d = digest
-  if (source.switchMarker && d.kept.at(-1)?.uuid !== source.switchMarker.uuid) {
+  // The record is added only when the digest has not read it: wherever it
+  // stands in the read entries, and also once budget trims dropped its turn.
+  const markerId = source.switchMarker?.uuid
+  const markerRead =
+    !!markerId && (d.switches.some((s) => s.uuid === markerId) || d.kept.some((t) => t.uuid === markerId))
+  if (source.switchMarker && !markerRead) {
     d = digest.clone()
     d.add(source.switchMarker)
     d.finish()
