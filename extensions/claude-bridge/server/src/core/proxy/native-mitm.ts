@@ -39,7 +39,7 @@ import { getOrCreateBridgeCA } from './ca-store'
 import { CompactionRequestScanner, compactionMarker, isCompactionRequestBody } from './compaction-request'
 import { EntrySynthesizer, type SynthAssistantEntry } from './entry-synthesizer'
 import { mintLeafCert } from './leaf-cert'
-import { SseStreamParser } from './sse-parser'
+import { MAX_SSE_EVENT_LENGTH, SseStreamParser } from './sse-parser'
 import { warnLog } from '../logging'
 
 const ANTHROPIC_HOST = 'api.anthropic.com'
@@ -381,6 +381,28 @@ async function handleRequest(
   opts: NativeMitmOptions,
   active: Set<AbortController>,
 ): Promise<void> {
+  // Abort the upstream request when the CLI hangs up. Destroying the Node
+  // Readable wrapper alone does NOT reliably cancel undici's underlying socket
+  // (it can stay pinned in the pool on a silent mid-stream stall); an explicit
+  // abort() releases it. Wired to res 'close' below.
+  const ac = new AbortController()
+  // Track for interrupt() (user Stop) and release on close — res always emits
+  // 'close' on completion or teardown, so this covers every return path.
+  // Registered before the first await of this request: a client that leaves,
+  // or a Stop that arrives, while the body is read or a connection is chosen
+  // must find the request here. A 'close' emitted before the listener exists
+  // would never be seen, and `ac` would stay in `active` for good. Aborting on
+  // any close is idempotent: on normal completion the fetch is already done.
+  active.add(ac)
+  res.on('close', () => {
+    active.delete(ac)
+    try {
+      ac.abort()
+    } catch {
+      /* already settled */
+    }
+  })
+
   const host = (req.headers.host || ANTHROPIC_HOST).split(':')[0]!
   const targetUrl = `https://${host}${req.url ?? '/'}`
 
@@ -468,28 +490,8 @@ async function handleRequest(
   const usedDispatcher = await getDispatcher(opts.upstreamProxyUrl)
   const { dispatcher, generation } = usedDispatcher
 
-  // Abort the upstream request when the CLI hangs up. Destroying the Node
-  // Readable wrapper alone does NOT reliably cancel undici's underlying socket
-  // (it can stay pinned in the pool on a silent mid-stream stall); an explicit
-  // abort() releases it. Wired to res 'close' below.
-  const ac = new AbortController()
-  // Track for interrupt() (user Stop) and release on close — res always emits
-  // 'close' on completion or teardown, so this covers every return path. Abort
-  // HERE too, not only in the branch-specific close handlers below: those are
-  // registered AFTER `await undiciFetch`, so a client that disconnects while the
-  // fetch is still in flight would otherwise slip through — this listener would
-  // remove `ac` from `active` (unreachable by interrupt()) while the real abort
-  // handler never gets registered, leaking the upstream request. Aborting on any
-  // close is idempotent: on normal completion the fetch is already done.
-  active.add(ac)
-  res.on('close', () => {
-    active.delete(ac)
-    try {
-      ac.abort()
-    } catch {
-      /* already settled */
-    }
-  })
+  // The CLI hung up while a connection was being chosen: nothing to send.
+  if (res.destroyed) return
 
   let upstream: Awaited<ReturnType<typeof undiciFetch>>
   try {
@@ -729,10 +731,17 @@ async function handleRequest(
   tee.on('data', (chunk: Buffer) => {
     teeBytes += chunk.length
     try {
+      if (parser.overflowed) return
       const events = parser.push(decoder.write(chunk))
       if (events.length > 0) {
         teeEvents += events.length
         synth.feed(events)
+      }
+      if (parser.overflowed) {
+        // The CLI still receives every byte; only the live view of this
+        // response ends here, and its transcript entry replaces it.
+        warnLog('[mitm] sse event exceeds the projection limit', { limit: MAX_SSE_EVENT_LENGTH, bytes: teeBytes })
+        synth.abort('sse-event-too-large', true)
       }
     } catch (e) {
       warnLog('[mitm] sse feed error', { error: e instanceof Error ? e.message : String(e) })
