@@ -9,6 +9,7 @@ import { engineDescriptor } from '../engine/engines'
 import { replaceSkillsOverlay } from './skills-snapshot'
 import { userConfigSnapshot } from './user-config-snapshot'
 import { sessionInstructions } from './session-instructions'
+import { noteSyncedInstructionsUpdated } from './instruction-note'
 import { sessionToolCatalog } from './mcp-session-catalog'
 import {
   prepareAntigravityHooks,
@@ -404,6 +405,22 @@ export function validateAntigravityUserConfiguration(tokenHash: string, cwd: str
   }
 }
 
+/** GEMINI.md for a launch that has no published generation yet. Once a
+ *  generation is published, GEMINI.md is its alias (a symlink into the
+ *  immutable workspace): writing through it would change a published
+ *  generation behind its fingerprint, so only prepare/apply replaces it. A wake
+ *  or restart that reuses the directory gets its instructions (an edited Base
+ *  Prompt included) from the next generation its launch publishes. */
+export function writeLaunchInstructions(settingsDir: string, config: SessionConfig): void {
+  const file = path.join(settingsDir, 'GEMINI.md')
+  try {
+    if (fs.lstatSync(file).isSymbolicLink()) return
+  } catch {
+    // Absent: the first launch in this directory.
+  }
+  fs.writeFileSync(file, sessionInstructions(config, 'antigravity'), { mode: 0o600 })
+}
+
 /** Called at launch or at the idle maintenance boundary, never during a turn. */
 export function refreshAntigravityUserConfiguration(session: PtySession): boolean {
   if (!session.bearerHash) return false
@@ -546,7 +563,10 @@ function applyGeneration(
     }
     published = true
     // Publication creates reload debt before hooks or reclamation can fail.
-    if (session.state === 'running') nativeReloadPending.add(session)
+    if (session.state === 'running') {
+      nativeReloadPending.add(session)
+      noteSyncedInstructionsUpdated(session)
+    }
     // Only reclaim a generation created directly inside this session's directory.
     if (
       previousGeneration &&

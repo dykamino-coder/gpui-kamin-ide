@@ -56,7 +56,8 @@ describe('Antigravity user configuration capability', () => {
       hookNoticeEntries(session.id)
         .map((entry) => entry.content)
         .join('\n'),
-    ).toContain(component)
+      // The notice names the file by its path on this machine.
+    ).toContain(path.normalize(component))
     prepared.dispose()
     clearHookNotices(session.id)
   })

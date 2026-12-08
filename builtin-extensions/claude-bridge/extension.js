@@ -48868,7 +48868,14 @@ var ConnectionManager = class _ConnectionManager {
       return;
     }
     this.chosenModel = model;
-    this.send({ type: "session:change-model", model });
+    const basePrompt = _ConnectionManager.getBasePrompt?.(this.config.cwd);
+    this.send({ type: "session:change-model", model, ...basePrompt !== void 0 ? { basePrompt } : {} });
+  }
+  /** Push updated standing instructions (Base Prompt) to a live session. */
+  updateBasePrompt() {
+    const basePrompt = _ConnectionManager.getBasePrompt?.(this.config.cwd);
+    if (basePrompt === void 0 || this.ws?.readyState !== wrapper_default.OPEN) return;
+    this.send({ type: "session:update-base-prompt", basePrompt });
   }
   /** Continue the chat on `engine`; session:restarted reports the result. */
   switchEngine(engine, model, shownTurn) {
@@ -48878,7 +48885,14 @@ var ConnectionManager = class _ConnectionManager {
     };
     this.chosenModel = model;
     this.config = { ...this.config, engine };
-    this.send({ type: "session:switch-engine", engine, model, ...shownTurn === void 0 ? {} : { shownTurn } });
+    const basePrompt = _ConnectionManager.getBasePrompt?.(this.config.cwd);
+    this.send({
+      type: "session:switch-engine",
+      engine,
+      model,
+      ...basePrompt !== void 0 ? { basePrompt } : {},
+      ...shownTurn === void 0 ? {} : { shownTurn }
+    });
   }
   /** What a pending engine switch changed in the tab; a refusal restores it. */
   switchUndo = null;
@@ -50820,6 +50834,12 @@ function registerConfigIPC(ctx) {
   ipcMain.handle("base-prompt:get", () => ctx.configStore.getBasePrompt());
   ipcMain.handle("base-prompt:set", (_e, text) => {
     ctx.configStore.setBasePrompt(text);
+    const tm = ctx.getTabManager();
+    if (tm) {
+      for (const info of tm.listTabs()) {
+        tm.getConnection(info.id)?.updateBasePrompt();
+      }
+    }
     return true;
   });
   ipcMain.on("set-config", (_event, config) => {
