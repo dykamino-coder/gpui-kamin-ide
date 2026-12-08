@@ -30,7 +30,7 @@
   border-radius: var(--radius-sm);
   padding: 6px 12px 6px 32px;
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   width: 200px;
   outline: none;
   transition: border-color 0.15s;

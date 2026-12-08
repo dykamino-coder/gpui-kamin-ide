@@ -6,7 +6,7 @@
   color: var(--accent-action-fg);
   border-radius: var(--radius-sm);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   transition: opacity 0.15s;
   margin-top: 4px;

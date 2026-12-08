@@ -183,7 +183,7 @@ export function FileEditor(): JSX.Element {
         accept = confirm
           ? await confirm({
               title: 'File changed on disk',
-              bodyHtml: `<code>${escapeHtml(path)}</code> was modified outside the editor while you have unsaved changes. Reload from disk?<br><br><span style="color:var(--text-muted);font-size:11px">Your local edits will be lost. Cancel to keep yours — the next keystroke will overwrite the on-disk version.</span>`,
+              bodyHtml: `<code>${escapeHtml(path)}</code> was modified outside the editor while you have unsaved changes. Reload from disk?<br><br><span style="color:var(--text-muted);font-size:var(--fs-xs)">Your local edits will be lost. Cancel to keep yours — the next keystroke will overwrite the on-disk version.</span>`,
               confirmLabel: 'Reload',
               isDanger: true,
             })
@@ -378,7 +378,7 @@ function CodePreviewToggle({ mode, onPick }: { mode: 'code' | 'preview'; onPick:
     padding:3px 10px;border:none;
     background:${active ? 'color-mix(in srgb, var(--accent-primary) 14%, transparent)' : 'transparent'};
     color:${active ? 'var(--accent-primary)' : 'var(--text-muted)'};
-    font-family:inherit;font-size:11px;font-weight:500;cursor:pointer;
+    font-family:inherit;font-size:var(--fs-sm);font-weight:500;cursor:pointer;
     border-radius:0;
   `
   return (
@@ -408,14 +408,14 @@ function FileEditorPlaceholder(): JSX.Element {
       >
         <i class="fas fa-file-code" style="font-size:22px" />
       </div>
-      <div style="font-size:13px;font-weight:600;color:var(--text-secondary)">No file open</div>
-      <div style="font-size:11px;line-height:1.55;max-width:300px;color:var(--text-muted)">
+      <div style="font-size:var(--fs-sm);font-weight:600;color:var(--text-secondary)">No file open</div>
+      <div style="font-size:var(--fs-xs);line-height:1.55;max-width:300px;color:var(--text-muted)">
         Click any entry under <span style="color:var(--accent-primary);font-weight:600">Read</span> or
         {' '}<span style="color:var(--accent-primary);font-weight:600">Write</span>
         {' '}in the right panel to open it here.<br />
         Each chat keeps its own set of open files — switching chats restores them, and undo/redo per file survives.
       </div>
-      <div style="display:grid;grid-template-columns:auto auto;gap:6px 18px;font-size:10px;color:var(--text-disabled);text-align:left">
+      <div style="display:grid;grid-template-columns:auto auto;gap:6px 18px;font-size:var(--fs-xs);color:var(--text-disabled);text-align:left">
         <Hint k="Ctrl+S">save now</Hint>
         <Hint k="Ctrl+Z / Ctrl+Shift+Z">undo / redo</Hint>
         <Hint k="Ctrl+F">find</Hint>
@@ -580,7 +580,7 @@ function addCursorVertical(dir: -1 | 1): (view: EditorView) => boolean {
 function Hint({ k, children }: { k: string; children: any }): JSX.Element {
   return (
     <span style="display:flex;align-items:center;gap:6px">
-      <kbd style="font-family:inherit;padding:1px 6px;border:1px solid var(--bg-surface);border-radius:var(--radius-xs);background:var(--bg-base);color:var(--text-muted);font-size:10px;white-space:nowrap">{k}</kbd>
+      <kbd style="font-family:inherit;padding:1px 6px;border:1px solid var(--bg-surface);border-radius:var(--radius-xs);background:var(--bg-base);color:var(--text-muted);font-size:var(--fs-xs);white-space:nowrap">{k}</kbd>
       <span style="color:var(--text-muted)">{children}</span>
     </span>
   )

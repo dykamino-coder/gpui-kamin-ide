@@ -102,7 +102,7 @@ pub(crate) fn row_body(
                 div()
                     .ml(px(6.0))
                     .opacity(0.55)
-                    .text_size(px(m::FS_SM * 0.85))
+                    .text_size(px(m::FS_SECONDARY))
                     .child(SharedString::from(desc)),
             )
         });

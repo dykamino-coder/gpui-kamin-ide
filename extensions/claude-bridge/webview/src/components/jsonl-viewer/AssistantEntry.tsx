@@ -150,7 +150,7 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
         {stopNotice && (
           <span
             class="entry-stop-notice"
-            style={`margin-left:8px;padding:1px 8px;border-radius:var(--radius-xs);font-size:10px;letter-spacing:0.3px;border:1px solid ${stopNotice.color};color:${stopNotice.color};background:var(--bg-mantle)`}
+            style={`margin-left:8px;padding:1px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);letter-spacing:0.3px;border:1px solid ${stopNotice.color};color:${stopNotice.color};background:var(--bg-mantle)`}
           >
             <i class="fas fa-triangle-exclamation" style="margin-right:4px" />
             {stopNotice.label}
@@ -159,7 +159,7 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
         {classified?.origin && (
           <span
             data-tooltip={classified.label}
-            style={`margin-left:8px;padding:1px 8px;border-radius:var(--radius-xs);font-size:10px;letter-spacing:0.3px;border:1px solid ${classified.origin === 'anthropic' ? 'var(--accent-red)' : classified.origin === 'cli' ? 'var(--accent-orange)' : 'var(--accent-primary)'};color:${classified.origin === 'anthropic' ? 'var(--accent-red)' : classified.origin === 'cli' ? 'var(--accent-orange)' : 'var(--accent-primary)'};background:var(--bg-mantle)`}
+            style={`margin-left:8px;padding:1px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);letter-spacing:0.3px;border:1px solid ${classified.origin === 'anthropic' ? 'var(--accent-red)' : classified.origin === 'cli' ? 'var(--accent-orange)' : 'var(--accent-primary)'};color:${classified.origin === 'anthropic' ? 'var(--accent-red)' : classified.origin === 'cli' ? 'var(--accent-orange)' : 'var(--accent-primary)'};background:var(--bg-mantle)`}
           >
             <i class={classified.origin === 'anthropic' ? 'fas fa-cloud-bolt' : classified.origin === 'cli' ? 'fas fa-terminal' : 'fas fa-plug'} style="margin-right:4px" />
             {classified.origin === 'anthropic' ? 'Anthropic API' : classified.origin === 'cli' ? 'Claude CLI' : 'Open Claude Bridge'}
@@ -204,7 +204,7 @@ export function ToolResultUserEntry({ entry }: { entry: JsonlEntryData }): JSX.E
           }
           if (block.text.trim()) {
             return (
-              <div key={i} style="font-size:12px;color:var(--text-subtext);padding:2px 0;">
+              <div key={i} style="font-size:var(--fs-sm);color:var(--text-subtext);padding:2px 0;">
                 {block.text}
               </div>
             )

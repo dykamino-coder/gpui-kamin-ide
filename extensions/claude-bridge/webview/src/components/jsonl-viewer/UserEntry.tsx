@@ -98,7 +98,7 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
           <span
             class="user-editor-context-badge"
             data-tooltip={`Sent with editor context: ${ctxFile}${ctxRange ? ` ${ctxRange}` : ''}${editorCtx?.textInSelectedRange ? ` · ${editorCtx.textInSelectedRange.length} chars selected` : ''}`}
-            style="margin-left:8px;display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-primary-soft);color:var(--accent-primary);font-size:10px;font-weight:500;font-family:ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle"
+            style="margin-left:8px;display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-primary-soft);color:var(--accent-primary);font-size:var(--fs-xs);font-weight:500;font-family:ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle"
           >
             <i class="fas fa-paperclip" style="font-size:9px;flex-shrink:0" />
             <span style="overflow:hidden;text-overflow:ellipsis">{basename(ctxFile)}</span>
@@ -109,7 +109,7 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
           <span
             class="user-interrupted-badge"
             title="Request was cancelled by Esc before the model finished"
-            style="margin-left:8px;padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-orange-soft);color:var(--accent-orange-dark);font-size:10px;font-weight:600;letter-spacing:0.02em;text-transform:uppercase"
+            style="margin-left:8px;padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-orange-soft);color:var(--accent-orange-dark);font-size:var(--fs-xs);font-weight:600;letter-spacing:0.02em;text-transform:uppercase"
           >
             <i class="fas fa-ban" style="font-size:9px;margin-right:4px" />
             interrupted
@@ -119,7 +119,7 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
           <span
             class="user-skipped-badge"
             title="You skipped the AskUserQuestion prompt — model continued without your answer"
-            style="margin-left:8px;padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-primary-medium);color:var(--accent-primary);font-size:10px;font-weight:600;letter-spacing:0.02em;text-transform:uppercase"
+            style="margin-left:8px;padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-primary-medium);color:var(--accent-primary);font-size:var(--fs-xs);font-weight:600;letter-spacing:0.02em;text-transform:uppercase"
           >
             <i class="fas fa-forward" style="font-size:9px;margin-right:4px" />
             skipped

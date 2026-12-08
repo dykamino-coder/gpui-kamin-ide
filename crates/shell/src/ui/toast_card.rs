@@ -129,7 +129,7 @@ impl Render for ToastView {
                     .border_1()
                     .border_color(accent)
                     .bg(bg)
-                    .text_size(px(13.0))
+                    .text_size(px(m::FS_LABEL))
                     .text_color(rgba(p.text_primary))
                     // `.row`
                     .child(
@@ -169,7 +169,7 @@ impl Render for ToastView {
                                         .py(px(2.0))
                                         .rounded(px(10.0))
                                         .bg(accent)
-                                        .text_size(px(10.0))
+                                        .text_size(px(m::FS_SECONDARY))
                                         .font_weight(gpui::FontWeight::SEMIBOLD)
                                         .text_color(rgba(p.accent_action_fg))
                                         .child(format!("+{}", self.overflow)),
@@ -204,8 +204,8 @@ impl Render for ToastView {
                             .flex_grow_1()
                             .flex_shrink_0()
                             .overflow_hidden()
-                            .text_size(px(12.0))
-                            .line_height(px(12.0 * 1.3))
+                            .text_size(px(m::FS_SECONDARY))
+                            .line_height(px(m::FS_SECONDARY * 1.3))
                             .line_clamp(MESSAGE_LINES)
                             .text_ellipsis()
                             .text_color(rgba(p.text_secondary))

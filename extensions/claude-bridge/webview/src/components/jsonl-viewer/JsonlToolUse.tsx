@@ -181,7 +181,7 @@ export function JsonlToolUse({ toolName, toolUseId, input, result }: JsonlToolUs
         {server && (
           <span
             title={`Provided by MCP server "${server}"`}
-            style="margin-left:6px;padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-purple-medium);color:var(--accent-purple);font-size:9px;font-weight:600;letter-spacing:0.03em;text-transform:uppercase;flex-shrink:0"
+            style="margin-left:6px;padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-purple-medium);color:var(--accent-purple);font-size:var(--fs-xs);font-weight:600;letter-spacing:0.03em;text-transform:uppercase;flex-shrink:0"
           >{server}</span>
         )}
         {summary && <span class="tool-summary">{summary}</span>}
@@ -200,7 +200,7 @@ export function JsonlToolUse({ toolName, toolUseId, input, result }: JsonlToolUs
               <i class={result.isError ? 'fas fa-circle-xmark' : 'fas fa-chevron-right'} style={result.isError ? 'color:var(--accent-red)' : undefined} />
             </span>
             {' '}Result{' '}
-            <span style={`color:${result.isError ? 'var(--accent-red)' : 'var(--text-disabled)'};font-size:10px`}>
+            <span style={`color:${result.isError ? 'var(--accent-red)' : 'var(--text-disabled)'};font-size:var(--fs-xs)`}>
               {formatTokens(result.content.length)} chars
             </span>
           </div>

@@ -188,7 +188,7 @@ export function StatsPanel(): JSX.Element {
         </div>
 
         {loading && (
-          <div style="padding:40px;text-align:center;color:var(--text-muted);font-size:12px">Loading…</div>
+          <div style="padding:40px;text-align:center;color:var(--text-muted);font-size:var(--fs-xs)">Loading…</div>
         )}
         {error && !loading && (
           // A failed load gets the shared "Couldn't load" surface with Retry —
@@ -254,7 +254,7 @@ export function StatsPanel(): JSX.Element {
             )}
 
             {comparisonMul > 0 && (
-              <div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--bg-surface);font-size:11px;color:var(--text-muted)">
+              <div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--bg-surface);font-size:var(--fs-xs);color:var(--text-muted)">
                 You've used {comparisonMul >= 1
                   ? `~${comparisonMul.toFixed(comparisonMul >= 10 ? 0 : 1)}× more tokens than ${comparison.name}`
                   : `about ${(comparisonMul * 100).toFixed(0)}% of ${comparison.name}`}.
@@ -269,7 +269,7 @@ export function StatsPanel(): JSX.Element {
       </div>
       {hover && (
         <div
-          style={`position:fixed;left:${hover.x}px;top:${hover.y}px;transform:translate(-50%,-100%);background:var(--bg-sidebar);border:1px solid var(--bg-surface);border-radius:var(--radius-xs);padding:4px 10px;font-size:11px;line-height:1.45;color:var(--text-primary);white-space:pre;pointer-events:none;box-shadow:var(--shadow-mini);z-index:9999`}
+          style={`position:fixed;left:${hover.x}px;top:${hover.y}px;transform:translate(-50%,-100%);background:var(--bg-sidebar);border:1px solid var(--bg-surface);border-radius:var(--radius-xs);padding:4px 10px;font-size:var(--fs-sm);line-height:1.45;color:var(--text-primary);white-space:pre;pointer-events:none;box-shadow:var(--shadow-mini);z-index:9999`}
         >
           {hover.label}
         </div>
@@ -281,7 +281,7 @@ export function StatsPanel(): JSX.Element {
 function Metric({ label, value }: { label: string; value: string }): JSX.Element {
   return (
     <div style="background:var(--bg-base);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);padding:10px 12px">
-      <div style="font-size:11px;color:var(--text-muted);margin-bottom:2px">{label}</div>
+      <div style="font-size:var(--fs-xs);color:var(--text-muted);margin-bottom:2px">{label}</div>
       <div style="font-size:16px;font-weight:700;color:var(--text-primary)">{value}</div>
     </div>
   )
@@ -293,7 +293,7 @@ function RangeBtn({ active, onClick, children }: { active: boolean; onClick: () 
       type="button"
       onClick={onClick}
       style={`
-        padding:5px 12px;border-radius:var(--radius-xs);border:none;cursor:pointer;font-size:12px;font-weight:600;
+        padding:5px 12px;border-radius:var(--radius-xs);border:none;cursor:pointer;font-size:var(--fs-sm);font-weight:600;
         background:${active ? 'var(--bg-surface)' : 'transparent'};
         color:${active ? 'var(--text-primary)' : 'var(--text-muted)'};
       `}
@@ -320,7 +320,7 @@ interface ModelsViewProps {
 function ModelsView({ models, timeseries, onHover }: ModelsViewProps): JSX.Element {
   if (models.length === 0 || timeseries.length === 0) {
     return (
-      <div style="padding:30px;text-align:center;color:var(--text-muted);font-size:12px">
+      <div style="padding:30px;text-align:center;color:var(--text-muted);font-size:var(--fs-xs)">
         No model usage recorded yet.
       </div>
     )
@@ -431,7 +431,7 @@ function ModelsView({ models, timeseries, onHover }: ModelsViewProps): JSX.Eleme
       {/* Legend / per-model totals */}
       <div style="margin-top:16px;display:flex;flex-direction:column;gap:6px">
         {models.map((m, i) => (
-          <div key={m.name} style="display:grid;grid-template-columns:auto 1fr auto auto;gap:14px;align-items:center;font-size:12px">
+          <div key={m.name} style="display:grid;grid-template-columns:auto 1fr auto auto;gap:14px;align-items:center;font-size:var(--fs-sm)">
             <span style="display:inline-flex;align-items:center;gap:8px;color:var(--text-primary)">
               <span style={`width:10px;height:10px;border-radius:2px;background:${colorFor(i)};display:inline-block;flex-shrink:0`} />
               <span style="font-weight:600">{shortModel(m.name)}</span>

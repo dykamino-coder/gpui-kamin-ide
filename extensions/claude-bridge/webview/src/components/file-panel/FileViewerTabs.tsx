@@ -238,7 +238,7 @@ function FileTab({ path, dirty, active, onActivate, onClose, onContextMenu }: {
         padding:4px 6px 4px 10px;border-radius:var(--radius-md);cursor:pointer;
         background:${active ? 'color-mix(in srgb, var(--accent-primary) 12%, transparent)' : 'transparent'};
         color:${active ? 'var(--accent-primary)' : 'var(--text-secondary)'};
-        font-size:11px;font-weight:500;letter-spacing:0.02em;
+        font-size:var(--fs-sm);font-weight:500;letter-spacing:0.02em;
         height:24px;flex-shrink:1;min-width:60px;max-width:220px;
         white-space:nowrap;overflow:hidden;
       `}
@@ -249,7 +249,7 @@ function FileTab({ path, dirty, active, onActivate, onClose, onContextMenu }: {
         onClick={(e: MouseEvent) => { e.stopPropagation(); onClose() }}
         aria-label="Close file"
         title={dirty ? 'Unsaved changes' : 'Close'}
-        style={`flex-shrink:0;width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;border:none;background:transparent;color:${active ? 'var(--accent-primary)' : 'var(--text-muted)'};cursor:pointer;border-radius:var(--radius-xs);font-size:9px`}
+        style={`flex-shrink:0;width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;border:none;background:transparent;color:${active ? 'var(--accent-primary)' : 'var(--text-muted)'};cursor:pointer;border-radius:var(--radius-xs);font-size:var(--fs-xs)`}
       >
         <i class={dirty ? 'fas fa-circle' : 'fas fa-xmark'} style={`font-size:${dirty ? '6px' : '9px'}`} />
       </button>

@@ -54,14 +54,14 @@ export function FilePreview({ filePath }: { filePath: string }): JSX.Element {
 
   if (error) {
     return (
-      <div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:24px;color:var(--accent-red);font-size:11px">
+      <div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:24px;color:var(--accent-red);font-size:var(--fs-sm)">
         Failed to read file: {error}
       </div>
     )
   }
   if (!dataUrl) {
     return (
-      <div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:24px;color:var(--text-muted);font-size:11px">
+      <div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:24px;color:var(--text-muted);font-size:var(--fs-xs)">
         Loading preview…
       </div>
     )
@@ -70,7 +70,7 @@ export function FilePreview({ filePath }: { filePath: string }): JSX.Element {
   if (isImage) {
     return (
       <div style="flex:1;min-height:0;display:flex;flex-direction:column;background:var(--bg-mantle)">
-        <div style="flex-shrink:0;padding:6px 12px;border-bottom:1px solid var(--bg-surface);font-size:10px;color:var(--text-muted);font-family:ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;display:flex;align-items:center;gap:8px">
+        <div style="flex-shrink:0;padding:6px 12px;border-bottom:1px solid var(--bg-surface);font-size:var(--fs-xs);color:var(--text-muted);font-family:ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;display:flex;align-items:center;gap:8px">
           <i class="fas fa-image" style="color:var(--accent-pink)" />
           <span>{ext.toUpperCase()}</span>
           <span style="color:var(--text-disabled)">·</span>
@@ -98,7 +98,7 @@ export function FilePreview({ filePath }: { filePath: string }): JSX.Element {
   }
 
   return (
-    <div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:24px;color:var(--text-muted);font-size:11px">
+    <div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:24px;color:var(--text-muted);font-size:var(--fs-xs)">
       Unsupported file type for native preview.
     </div>
   )
@@ -125,12 +125,12 @@ function PdfPreview({ dataUrl, filePath, sizeBytes }: { dataUrl: string; filePat
 
   return (
     <div style="flex:1;min-height:0;display:flex;flex-direction:column;background:var(--bg-mantle)">
-      <div style="flex-shrink:0;padding:6px 12px;border-bottom:1px solid var(--bg-surface);font-size:10px;color:var(--text-muted);font-family:ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;display:flex;align-items:center;gap:8px">
+      <div style="flex-shrink:0;padding:6px 12px;border-bottom:1px solid var(--bg-surface);font-size:var(--fs-xs);color:var(--text-muted);font-family:ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;display:flex;align-items:center;gap:8px">
         <i class="fas fa-file-pdf" style="color:var(--accent-red)" />
         <span>PDF</span>
         <span style="color:var(--text-disabled)">·</span>
         <span>{formatBytes(sizeBytes)}</span>
-        <span style="margin-left:auto;color:var(--text-disabled);font-size:10px">scroll · Ctrl+± zoom</span>
+        <span style="margin-left:auto;color:var(--text-disabled);font-size:var(--fs-xs)">scroll · Ctrl+± zoom</span>
       </div>
       {blobUrl && (
         <iframe

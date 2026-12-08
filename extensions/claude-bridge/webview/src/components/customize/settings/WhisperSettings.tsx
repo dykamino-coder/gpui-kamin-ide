@@ -134,7 +134,7 @@ export function WhisperSettings({ url, model, token, onUrlChange, onModelChange,
         <button class={styles.saveBtn} onClick={handleSave} disabled={saveLabel === 'Saving…'} style="flex:1">{saveLabel}</button>
         <button
           onClick={handleTestMic}
-          style={`flex:1;padding:8px;border-radius:var(--radius-sm);cursor:pointer;font-size:12px;border:none;color:var(--bg-primary);font-weight:500;background:${micStatus === 'waiting' ? 'var(--accent-red)' : 'var(--accent-purple)'}`}
+          style={`flex:1;padding:8px;border-radius:var(--radius-sm);cursor:pointer;font-size:var(--fs-sm);border:none;color:var(--bg-primary);font-weight:500;background:${micStatus === 'waiting' ? 'var(--accent-red)' : 'var(--accent-purple)'}`}
         >
           <i class={`fas ${micStatus === 'waiting' ? 'fa-stop' : 'fa-microphone'}`} style="margin-right:6px" />
           {micStatus === 'waiting' ? 'Stop' : 'Test Mic'}
@@ -148,21 +148,21 @@ export function WhisperSettings({ url, model, token, onUrlChange, onModelChange,
               <div key={i} style={`width:3px;border-radius:999px;background:var(--accent-red);min-height:3px;height:${h}px`} />
             ))}
           </div>
-          <span style="font-size:11px;color:var(--accent-red);flex-shrink:0">REC</span>
+          <span style="font-size:var(--fs-sm);color:var(--accent-red);flex-shrink:0">REC</span>
         </div>
       )}
       {micStatus === 'transcribing' && (
         <div style="margin-top:6px;padding:8px 10px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);display:flex;align-items:center;gap:8px">
           <i class="fas fa-spinner fa-spin" style="color:var(--accent-yellow);font-size:12px" />
-          <span style="font-size:12px;color:var(--accent-yellow)">Transcribing...</span>
+          <span style="font-size:var(--fs-sm);color:var(--accent-yellow)">Transcribing...</span>
         </div>
       )}
       {audioDataUri && micStatus === 'idle' && (
         <div style="margin-top:6px;padding:6px 10px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm)">
-          <div style="font-size:11px;color:var(--text-muted);margin-bottom:4px">Recorded audio:</div>
+          <div style="font-size:var(--fs-xs);color:var(--text-muted);margin-bottom:4px">Recorded audio:</div>
           <audio controls src={audioDataUri} style="width:100%;height:32px" />
           {transcription && (
-            <div style="margin-top:6px;padding:6px 8px;background:var(--tint-green-soft);border-radius:var(--radius-xs);font-size:12px;color:var(--accent-green)">
+            <div style="margin-top:6px;padding:6px 8px;background:var(--tint-green-soft);border-radius:var(--radius-xs);font-size:var(--fs-sm);color:var(--accent-green)">
               {transcription}
             </div>
           )}

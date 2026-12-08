@@ -24,7 +24,7 @@ export function TodoWriteRender({ input }: { input: TodoWriteInput }): JSX.Eleme
 
   return (
     <div style="padding:6px 0">
-      <div style="font-size:11px;color:var(--text-muted);padding:2px 2px 6px">
+      <div style="font-size:var(--fs-xs);color:var(--text-muted);padding:2px 2px 6px">
         <i class="fas fa-list-check" style="margin-right:6px;color:var(--accent-purple)" />
         Plan · {stats.done}/{stats.total} done{stats.active > 0 ? ` · ${stats.active} in progress` : ''}
       </div>
@@ -47,7 +47,7 @@ function TodoRow({ todo }: { todo: Todo }): JSX.Element {
   return (
     <div style="display:flex;align-items:flex-start;gap:8px;padding:4px 6px;border-radius:var(--radius-xs);background:var(--tint-surface-soft)">
       <i class={icon} style={`color:${iconColor};font-size:13px;margin-top:2px;flex-shrink:0`} />
-      <span style={`font-size:12px;color:${textColor};line-height:1.45;${strike ? 'text-decoration:line-through;text-decoration-color:var(--tint-green-border)' : ''}`}>
+      <span style={`font-size:var(--fs-sm);color:${textColor};line-height:1.45;${strike ? 'text-decoration:line-through;text-decoration-color:var(--tint-green-border)' : ''}`}>
         {label || <span style="color:var(--text-disabled);font-style:italic">(no description)</span>}
       </span>
     </div>

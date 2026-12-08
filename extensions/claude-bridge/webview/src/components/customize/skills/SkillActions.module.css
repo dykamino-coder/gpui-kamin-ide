@@ -8,7 +8,7 @@
 .primary {
   padding: 6px 14px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   cursor: pointer;
   border: 1px solid var(--accent-action);
   background: var(--accent-action);
@@ -24,7 +24,7 @@
 .secondary {
   padding: 6px 14px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   cursor: pointer;
   border: 1px solid var(--bg-overlay);
   background: var(--bg-surface);
@@ -39,7 +39,7 @@
 .danger {
   padding: 6px 14px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   cursor: pointer;
   border: 1px solid var(--accent-red);
   background: transparent;

@@ -22,7 +22,7 @@ pub(crate) fn term_tab<E: gpui::ParentElement>(
 ) -> E {
     let mut tabs = tabs;
     let is_active = i == active;
-    // .tab: h30, px10, скругление только сверху 8, fs 11 / 500 / .02em
+    // .tab: h30, px10, скругление только сверху 8, fs FS_LABEL / 500 / .02em
     let hover_bg = tint(rgba(p.bg_surface), 0.5);
     let group = SharedString::from(format!("term-tab-g-{i}"));
     let mut tab = div()
@@ -40,8 +40,8 @@ pub(crate) fn term_tab<E: gpui::ParentElement>(
         .max_w(px(220.0))
         .rounded_tl(px(8.0))
         .rounded_tr(px(8.0))
-        .text_size(px(11.0))
-        .letter_spacing(px(11.0 * 0.02))
+        .text_size(px(m::FS_LABEL))
+        .letter_spacing(px(m::FS_LABEL * 0.02))
         .font_weight(gpui::FontWeight::MEDIUM)
         .font_family(crate::root::UI_FONT)
         .text_color(rgba(p.text_secondary))

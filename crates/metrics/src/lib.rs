@@ -38,9 +38,15 @@ pub const RADIUS_MD: f32 = 12.0;
 pub const RADIUS_LG: f32 = 16.0;
 
 // ── Шрифтовая шкала (едина с Bridge webview, Claude & Codex) ────
-pub const FS_XS: f32 = 11.0;
-pub const FS_SM: f32 = 13.0;
-pub const FS_MD: f32 = 14.0;
+// Шкала Claude desktop, общая для оболочки и Bridge webview (`--fs-*` в
+// `webview/src/theme/variables.css`): 14 px — подписи, строки, вкладки,
+// меню, кнопки; 12 px — вторичный текст (бейджи, время, счётчики,
+// подсказки, статус-бар). Мельче 12 px текста интерфейса нет.
+pub const FS_LABEL: f32 = 14.0;
+pub const FS_SECONDARY: f32 = 12.0;
+pub const FS_XS: f32 = FS_SECONDARY;
+pub const FS_SM: f32 = FS_LABEL;
+pub const FS_MD: f32 = FS_LABEL;
 pub const FS_LG: f32 = 16.0;
 pub const FS_XL: f32 = 20.0;
 pub const EDITOR_FONT_SIZE: f32 = 13.0;
@@ -100,8 +106,10 @@ mod tests {
 
     #[test]
     fn typography_and_sidebar_tokens() {
-        assert_eq!(FS_XS, 11.0);
-        assert_eq!(FS_SM, 13.0);
+        assert_eq!(FS_LABEL, 14.0);
+        assert_eq!(FS_SECONDARY, 12.0);
+        assert_eq!(FS_XS, FS_SECONDARY);
+        assert_eq!(FS_SM, FS_LABEL);
         assert_eq!(FS_MD, 14.0);
         assert_eq!(FS_LG, 16.0);
         assert_eq!(FS_XL, 20.0);

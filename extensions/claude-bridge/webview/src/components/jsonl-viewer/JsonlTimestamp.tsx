@@ -49,7 +49,7 @@ export function JsonlTimestamp({ timestamp }: JsonlTimestampProps): JSX.Element 
   void stampClock.value
   const { short, full } = formatRelativeStamp(timestamp, Date.now())
   return (
-    <span style="color:var(--text-muted);font-size:10px" data-tooltip={full} title={full}>
+    <span style="color:var(--text-muted);font-size:var(--fs-xs)" data-tooltip={full} title={full}>
       {short}
     </span>
   )

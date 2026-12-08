@@ -21,7 +21,7 @@
   margin-left: auto;
   padding: 4px 14px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   cursor: pointer;
   border: 1px solid var(--bg-overlay);

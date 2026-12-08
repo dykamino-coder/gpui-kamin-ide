@@ -9,14 +9,14 @@ export function SyncPathRow({ label, value }: { label: string; value: string }):
     await copyWithToast(value, 'Path copied')
   }
   return (
-    <div style="display:flex;align-items:center;gap:8px;padding:4px 10px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);margin-bottom:6px;font-family:ui-monospace,Consolas,monospace;font-size:11px">
+    <div style="display:flex;align-items:center;gap:8px;padding:4px 10px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);margin-bottom:6px;font-family:ui-monospace,Consolas,monospace;font-size:var(--fs-code)">
       <span style="color:var(--text-muted)">{label}:</span>
       <span style="color:var(--text-primary);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title={value}>{value}</span>
       <button
         type="button"
         onClick={copy}
         data-tooltip="Copy"
-        style="background:var(--bg-surface);border:1px solid var(--bg-overlay);color:var(--text-primary);padding:2px 8px;border-radius:var(--radius-xs);font-size:10px;cursor:pointer"
+        style="background:var(--bg-surface);border:1px solid var(--bg-overlay);color:var(--text-primary);padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);cursor:pointer"
       >
         <i class="fas fa-copy" />
       </button>

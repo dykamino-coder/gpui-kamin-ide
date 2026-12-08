@@ -68,7 +68,7 @@ export function ToolCounterToast(): JSX.Element | null {
 
   return (
     <div
-      style="position:absolute;top:12px;right:20px;z-index:900;display:flex;align-items:center;gap:8px;padding:6px 12px;background:var(--bg-primary);border:1px solid var(--bg-overlay);border-radius:var(--radius-sm);font-size:12px;color:var(--text-primary);box-shadow:var(--shadow-mini);pointer-events:none"
+      style="position:absolute;top:12px;right:20px;z-index:900;display:flex;align-items:center;gap:8px;padding:6px 12px;background:var(--bg-primary);border:1px solid var(--bg-overlay);border-radius:var(--radius-sm);font-size:var(--fs-sm);color:var(--text-primary);box-shadow:var(--shadow-mini);pointer-events:none"
       aria-live="polite"
     >
       <i class="fas fa-bolt" style="color:var(--accent-primary);font-size:11px" />

@@ -41,8 +41,8 @@ function EmptyState({ icon, title, hint }: { icon: string; title: string; hint: 
   return (
     <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;gap:8px;color:var(--text-disabled);text-align:center;padding:24px">
       <i class={`fas ${icon}`} style="font-size:26px;color:var(--text-disabled)" />
-      <span style="font-size:13px;font-weight:500;color:var(--text-muted)">{title}</span>
-      <span style="font-size:12px">{hint}</span>
+      <span style="font-size:var(--fs-sm);font-weight:500;color:var(--text-muted)">{title}</span>
+      <span style="font-size:var(--fs-xs)">{hint}</span>
     </div>
   )
 }

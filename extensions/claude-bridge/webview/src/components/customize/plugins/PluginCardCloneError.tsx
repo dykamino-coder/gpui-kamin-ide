@@ -24,7 +24,7 @@ export function PluginCardCloneError({
         <i class="fas fa-ghost" style="margin-right:6px;opacity:0.7" />
         Not shipped with this marketplace clone
         {declaredSourcePath && (
-          <span style="margin-left:6px;font-family:var(--font-mono);font-size:10px;color:var(--text-muted)">
+          <span style="margin-left:6px;font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--text-muted)">
             ({declaredSourcePath})
           </span>
         )}
@@ -36,7 +36,7 @@ export function PluginCardCloneError({
       <div class={styles.brokenWarning}>
         <i class="fas fa-exclamation-triangle" style="margin-right:6px" />
         Failed to download plugin source{cloneUrl ? `: ${cloneUrl}` : ''}{cloneRef ? ` @ ${cloneRef}` : ''}
-        {cloneError && <div style="margin-top:6px;font-size:11px;opacity:0.8;font-family:var(--font-mono);white-space:pre-wrap;word-break:break-word">{cloneError}</div>}
+        {cloneError && <div style="margin-top:6px;font-size:var(--fs-code);opacity:0.8;font-family:var(--font-mono);white-space:pre-wrap;word-break:break-word">{cloneError}</div>}
       </div>
       <div class={styles.brokenActions}>
         <button

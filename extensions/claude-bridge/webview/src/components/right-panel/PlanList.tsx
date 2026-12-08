@@ -42,7 +42,7 @@ export function PlanList(): JSX.Element {
       />
       <div style="flex:1;overflow-y:auto;padding:var(--space-2) var(--space-2) var(--space-7);display:flex;flex-direction:column;gap:var(--space-1)">
         {shown.length === 0
-          ? <div style="color:var(--text-disabled);font-size:12px;text-align:center;padding:24px">{tab === 'completed' ? 'Nothing completed yet.' : 'No active tasks.'}</div>
+          ? <div style="color:var(--text-disabled);font-size:var(--fs-xs);text-align:center;padding:24px">{tab === 'completed' ? 'Nothing completed yet.' : 'No active tasks.'}</div>
           : shown.map((t) => <PlanRow key={t.id} task={t} />)}
       </div>
     </div>
