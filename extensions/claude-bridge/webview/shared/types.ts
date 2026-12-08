@@ -651,7 +651,8 @@ export interface KaminBridgeApi {
   // ─── MCP permissions ──────────────────────────────────
   onPermissionRequest(callback: (tabId: string, req: PermissionRequest) => void): () => void
   onPermissionResolved(callback: (tabId: string, data: { requestId: string }) => void): () => void
-  respondPermission(requestId: string, decision: PermissionDecision): void
+  /** `tabId` names the card's tab: only that tab's pending request is answered. */
+  respondPermission(requestId: string, decision: PermissionDecision, tabId?: string): void
 
   // ─── MCP activity (per-tab) ───────────────────────────
   onMcpActivity(
@@ -898,7 +899,9 @@ export interface KaminBridgeApi {
 
   // ─── Elicitation (interactive prompts from Claude) ──
   onElicitationRequest(callback: (tabId: string, req: ElicitationRequest) => void): () => void
-  respondElicitation(requestId: string, action: 'accept' | 'deny' | 'dismiss', content?: Record<string, unknown>): void
+  respondElicitation(requestId: string, action: 'accept' | 'deny' | 'dismiss', content?: Record<string, unknown>, tabId?: string): void
+  /** Receipt: the tab's elicitation was answered and left the host. */
+  onElicitationResolved(callback: (tabId: string, data: { requestId: string }) => void): () => void
 
   // ─── AskUserQuestion widget ───────────────────────
   onAskUserQuestion(
@@ -913,7 +916,9 @@ export interface KaminBridgeApi {
       },
     ) => void,
   ): () => void
-  respondAskUser(requestId: string, answer: string): void
+  respondAskUser(requestId: string, answer: string, tabId?: string): void
+  /** Receipt: the question was answered, cancelled with its tab, or is unknown. */
+  onAskUserResolved(callback: (tabId: string | null, data: { requestId: string }) => void): () => void
 
   // ─── Session Title ─────────────────────────────────
   onSessionTitle(callback: (tabId: string, title: string) => void): () => void

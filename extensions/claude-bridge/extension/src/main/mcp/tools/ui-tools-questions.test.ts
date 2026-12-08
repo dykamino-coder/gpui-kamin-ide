@@ -1,0 +1,53 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+
+// AskUserQuestion answers: delivered only to the tab that asked, each answer
+// leaves a receipt for the card, and a closed tab takes its questions along.
+
+const ipc = vi.hoisted(() => ({ handlers: new Map<string, (...args: any[]) => void>() }))
+vi.mock('@kaminide/host-compat', () => ({ ipcMain: { on: (channel: string, fn: (...args: any[]) => void) => ipc.handlers.set(channel, fn) } }))
+import { askUserQuestion, cancelTabQuestions, setupUiTools } from './ui-tools'
+
+const sent: Array<[string, ...unknown[]]> = []
+const typed: Array<[string, string]> = []
+beforeEach(() => {
+  sent.length = 0; typed.length = 0
+  const win = { isDestroyed: () => false, webContents: { send: (...args: [string, ...unknown[]]) => sent.push(args) } }
+  setupUiTools(win as any, () => null, (tabId, text) => typed.push([tabId, text]))
+})
+async function ask(tabId: string, question: string): Promise<string> {
+  await askUserQuestion({ question }, { tabId })
+  return (sent.filter(([channel]) => channel === 'ask-user-question').at(-1)![2] as { requestId: string }).requestId
+}
+const answer = (...args: unknown[]) => ipc.handlers.get('ask-user-response')!({}, ...args)
+const receipts = () => sent.filter(([channel]) => channel === 'ask-user-resolved').map(([, tab, data]) => [tab, (data as any).requestId])
+
+it('answers reach only the asking tab, each with one receipt, and a second question keeps the first', async () => {
+  const first = await ask('a', 'first?')
+  const second = await ask('a', 'second?')
+  answer(second, 'two', 'b')
+  expect(typed).toEqual([])
+  expect(receipts()).toEqual([])
+  answer(second, 'two', 'a')
+  expect(typed).toEqual([['a', 'two'], ['a', '\r']])
+  expect(receipts()).toEqual([['a', second]])
+  answer(first, 'one')
+  expect(typed.slice(2)).toEqual([['a', 'one'], ['a', '\r']])
+  expect(receipts()).toEqual([['a', second], ['a', first]])
+})
+
+it('a closed tab cancels its pending questions with receipts; a late answer types nothing', async () => {
+  const closed = await ask('a', 'closed?')
+  const kept = await ask('b', 'kept?')
+  cancelTabQuestions('a')
+  expect(receipts()).toEqual([['a', closed]])
+  answer(closed, 'late', 'a')
+  expect(typed).toEqual([])
+  answer(kept, 'yes', 'b')
+  expect(typed).toEqual([['b', 'yes'], ['b', '\r']])
+})
+
+it('an answer to an unknown question still settles that card', () => {
+  answer('gone', 'whatever', 'a')
+  expect(typed).toEqual([])
+  expect(receipts()).toEqual([['a', 'gone']])
+})

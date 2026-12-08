@@ -34,10 +34,14 @@ export function setupUiTools(
   approvePlan = planApprover
   if (ptySender) sendToPty = ptySender
 
-  ipcMain.on('ask-user-response', (_event: IpcMainEvent, requestId: string, answer: string) => {
+  ipcMain.on('ask-user-response', (_event: IpcMainEvent, requestId: string, answer: string, tabId?: string) => {
     const pending = pendingQuestions.get(requestId)
-    if (!pending) return
+    // A card names its tab; an answer from another tab's card is not this one.
+    if (pending && typeof tabId === 'string' && pending.tabId !== null && pending.tabId !== tabId) return
+    // Unknown (answered elsewhere, cancelled with its tab): still settle the card.
+    if (!pending) return publishResolved(typeof tabId === 'string' ? tabId : null, requestId)
     pendingQuestions.delete(requestId)
+    publishResolved(pending.tabId, requestId)
 
     // Deliver the user's answer as if they just typed it in the terminal.
     // If we don't have a tabId or PTY sender, we simply drop — the CLI already
@@ -56,6 +60,25 @@ export function setupUiTools(
       }
     }
   })
+}
+
+/** The receipt a question card waits for: the question left this host
+ *  (answered, cancelled, or no longer known). */
+function publishResolved(tabId: string | null, requestId: string): void {
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ask-user-resolved', tabId, { requestId })
+  } catch {
+    // A detached view drops the card with the closed tab or on its next sync.
+  }
+}
+
+/** A closed tab has no one to answer its questions: drop them, with receipts. */
+export function cancelTabQuestions(tabId: string): void {
+  for (const [requestId, pending] of pendingQuestions) {
+    if (pending.tabId !== tabId) continue
+    pendingQuestions.delete(requestId)
+    publishResolved(tabId, requestId)
+  }
 }
 
 export function updateUiToolsWindow(win: BrowserWindow): void {
