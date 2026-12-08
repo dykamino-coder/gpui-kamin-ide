@@ -51511,6 +51511,42 @@ function requestedTabId(id) {
   return id;
 }
 
+// src/main/conversation-delete.ts
+var DELETION_TIMEOUT_MS2 = 6e4;
+function bridgeHttpBase(serverUrl) {
+  return serverUrl.trim().replace(/^ws/i, "http").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
+}
+async function deleteConversationOnServer(server, conversationId, connection = () => null, fetchImpl = fetch) {
+  if (!server.serverUrl || !server.token) return { ok: false, error: "Bridge is not set up; the conversation was not deleted." };
+  let response;
+  try {
+    response = await fetchImpl(`${bridgeHttpBase(server.serverUrl)}/api/conversations/${encodeURIComponent(conversationId)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${server.token}` },
+      signal: AbortSignal.timeout(DELETION_TIMEOUT_MS2)
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === "TimeoutError")
+      return { ok: false, error: "The server did not confirm the deletion; check the conversation and try again." };
+    return { ok: false, error: "The Bridge server could not be reached; the conversation was not deleted." };
+  }
+  let body = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  const answer = body && typeof body === "object" ? body : {};
+  if (response.ok && answer.ok === true) return { ok: true };
+  if (typeof answer.error === "string") return { ok: false, error: answer.error };
+  if (response.status === 404) {
+    const conn = connection();
+    if (conn) return conn.deleteConversationData(conversationId);
+    return { ok: false, error: "This Bridge server deletes only from an open chat; open one or update the server." };
+  }
+  return { ok: false, error: `The server refused the deletion (HTTP ${String(response.status)}); the conversation was not deleted.` };
+}
+
 // src/main/ipc/sessions.ts
 init_ui_tools();
 init_session_activation();
@@ -51771,13 +51807,7 @@ function registerSessionsIPC(ctx) {
     ctx.configStore.removeSavedSession(conversationId);
   });
   ipcMain.handle("session:delete-data", (_event, conversationId) => {
-    const conn = tm()?.getFirstConnection();
-    if (!conn)
-      return {
-        ok: false,
-        error: "Bridge is not connected; the conversation was not deleted."
-      };
-    return conn.deleteConversationData(conversationId);
+    return deleteConversationOnServer(ctx.configStore.get(), conversationId, () => tm()?.getFirstConnection() ?? null);
   });
   ipcMain.on("tree:request", (event) => {
     if (ConnectionManager.lastTree) {
@@ -60223,21 +60253,22 @@ var SessionsBridge = class {
     this.hookDrivenTabs.delete(tabId);
   }
   /** Explicit user-confirmed deletion of a KaminIDE session: deletes the
-   *  conversation on the Bridge server FIRST (`session:delete-data`); only
-   *  once the server confirms does it drop the local saved entry and session.
+   *  conversation on the Bridge server FIRST, by the client's token and with
+   *  no need for a connected chat; only once the server confirms does it drop
+   *  the local saved entry and session. An id naming no session is refused.
    *  Snapshot diffs (`onSessionsChanged` `e.removed`) never delete server data. */
   async deleteSession(kaminSessionId) {
     const tm = this.host.getTabManager();
     const s = kaminide.sessions.all.find((x) => x.id === kaminSessionId);
     const tabId = this.kaminToTab.get(kaminSessionId);
     const tab = tabId ? tm.getTab(tabId) : void 0;
+    if (!s && !tab) return { ok: false, error: "This conversation no longer exists." };
     const conversationId = readBridgeMeta(s?.metadata)?.conversationId ?? tab?.conversationId;
     if (conversationId) {
-      const conn = (tabId ? tm.getConnection(tabId) : void 0) ?? tm.getFirstConnection();
-      if (!conn) return { ok: false, error: "Bridge is not connected; the conversation was not deleted." };
+      const connection = () => (tabId ? tm.getConnection(tabId) : void 0) ?? tm.getFirstConnection() ?? null;
       let result;
       try {
-        result = await conn.deleteConversationData(conversationId);
+        result = await deleteConversationOnServer(this.host.getConfigStore().get(), conversationId, connection);
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : "The conversation was not deleted." };
       }
