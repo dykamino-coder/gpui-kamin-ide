@@ -118,3 +118,27 @@ describe('session:resume and the legacy connect', () => {
     expect(stored()).toEqual(kept)
   })
 })
+
+describe('session:delete-data (the browser sidebar delete)', () => {
+  it('deletes by the stored token with no chat connected and returns the server outcome', async () => {
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ ok: true }))
+    vi.stubGlobal('fetch', fetch)
+    try {
+      const { call } = setup()
+      expect(await call('session:delete-data', 'conv-1')).toEqual({ ok: true })
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(
+        'http://127.0.0.1:3462/api/conversations/conv-1',
+        expect.objectContaining({ method: 'DELETE', headers: { Authorization: 'Bearer stored-token' } }),
+      )
+      fetch.mockResolvedValueOnce(
+        Response.json({ error: 'Cannot delete an active session — close it first' }, { status: 409 }),
+      )
+      expect(await call('session:delete-data', 'conv-1')).toEqual({
+        ok: false,
+        error: 'Cannot delete an active session — close it first',
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})

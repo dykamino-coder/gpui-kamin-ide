@@ -103,6 +103,13 @@ export const serviceContracts: Contract[] = [
     z.object({ path: s.str, size: s.num, truncated: s.bool, content: s.str }),
     { ...sync, query: z.object({ path: s.str }) },
   ),
+  op('DELETE', '/api/conversations/:conversationId', 'Delete a conversation and all its data', s.ok, {
+    tag: 'Conversations',
+    security: ['apiBearer'],
+    statuses: [200],
+    description:
+      "Deletes a conversation of the caller's API token with every engine's native copy, transcripts, backups and selections. 404: not a conversation of this token. 409: the conversation is open, being opened or being deleted, or an engine could not delete its copy; the conversation is kept and the deletion can be repeated.",
+  }),
   op('POST', '/api/hooks/:sessionId/:event/:hookId', 'Dispatch a registered CLI hook', s.object, {
     ...hooks,
     security: ['mcpBearer'],

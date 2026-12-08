@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { stripVTControlCharacters } from 'node:util'
 import { config as serverConfig } from '../config'
 import { nativeTranscriptPath } from '../conversation/conversation'
+import { forgetAntigravityTraces } from './antigravity-forget'
 import { warnLog } from '../logging'
 import { HOOK_RELAY_TOKEN_ENV } from '../hooks/proxy-rewriter'
 import { devCli, waitForDevCliStartup } from './dev-cli'
@@ -308,6 +309,7 @@ export const antigravityDriver: EngineDriver = {
     // conversation's transcripts (seen live 02.12); Bridge's projection keeps
     // its cursor and step digests beside the projected transcript.
     fs.rmSync(path.join(appDir, 'brain', id), { recursive: true, force: true })
+    forgetAntigravityTraces(appDir, dir, id)
     const projected = nativeTranscriptPath({ settingsDir: dir, nativeId: id })
     if (projected) for (const side of ['.cursor', '.steps']) fs.rmSync(projected + side, { force: true })
   },

@@ -5,6 +5,7 @@ import type { TabManager } from '../tab-manager'
 import { requestedTabId } from '../tab-id'
 import type { ConfigStore } from '../config/store'
 import { ConnectionManager } from '../ws/connection-manager'
+import { deleteConversationOnServer } from '../conversation-delete'
 import { updateUiToolsActiveTab } from '../mcp/tools/ui-tools'
 import { activateSessionForTab } from '../../session-activation'
 import { reportDisplayedTab, forgetDisplayedTab } from '../../displayed-tab'
@@ -341,15 +342,10 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   })
 
   // Resolves with the server's outcome: the renderer drops the chat only once
-  // the server deleted it (a failed engine cleanup keeps the data).
+  // the server deleted it (a failed engine cleanup keeps the data). Needs no
+  // connected chat: the client's token authorises the deletion.
   ipcMain.handle('session:delete-data', (_event: IpcMainInvokeEvent, conversationId: string) => {
-    const conn = tm()?.getFirstConnection()
-    if (!conn)
-      return {
-        ok: false,
-        error: 'Bridge is not connected; the conversation was not deleted.',
-      }
-    return conn.deleteConversationData(conversationId)
+    return deleteConversationOnServer(ctx.configStore.get(), conversationId, () => tm()?.getFirstConnection() ?? null)
   })
 
   // ─── Session Tree (re-send cached tree on renderer request) ───────────────

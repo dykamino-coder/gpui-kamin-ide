@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 let onSessionsChangedHandler: ((e: { added: any[]; removed: any[]; changed: any[] }) => void) | undefined
 const kaminState = vi.hoisted(() => ({
@@ -36,10 +36,19 @@ vi.mock('./main/ws/connection-manager', () => ({
 
 import { SessionsBridge } from './sessions-bridge'
 
-function setup(opts: { deleteResult?: { ok: boolean; error?: string }; connected?: boolean } = {}) {
+type Answer = { status: number; body?: unknown }
+
+function setup(opts: { answer?: Answer; connected?: boolean } = {}) {
   onSessionsChangedHandler = undefined
   kaminState.deleteSession.mockReset()
-  const deleteConversationData = vi.fn(async () => opts.deleteResult ?? { ok: true })
+  const answer = opts.answer ?? { status: 200, body: { ok: true } }
+  const fetch = vi.fn(async (_url: string, _init?: RequestInit) =>
+    answer.body === undefined
+      ? new Response('404 Not Found', { status: answer.status })
+      : Response.json(answer.body, { status: answer.status }),
+  )
+  vi.stubGlobal('fetch', fetch)
+  const deleteConversationData = vi.fn(async () => ({ ok: true }))
   const removeSavedSession = vi.fn()
   const closeTab = vi.fn()
   const tm = {
@@ -48,24 +57,27 @@ function setup(opts: { deleteResult?: { ok: boolean; error?: string }; connected
     getActiveTabId: () => null,
     getTab: () => undefined,
     getConnection: () => undefined,
-    getFirstConnection: () => (opts.connected === false ? undefined : { deleteConversationData }),
+    // No chat is connected unless a test says so: the normal state after start.
+    getFirstConnection: () => (opts.connected ? { deleteConversationData } : undefined),
     closeTab,
   }
   const host = {
     getTabManager: () => tm,
     getConfigStore: () => ({
-      get: () => ({ token: '', serverUrl: 'ws://synthetic' }),
+      get: () => ({ token: 'synthetic-token', serverUrl: 'ws://localhost:3456/ws/session' }),
       removeSavedSession,
     }),
   }
   const bridge = new SessionsBridge(host as any, () => {})
   bridge.install()
-  return { bridge, deleteConversationData, removeSavedSession, closeTab }
+  return { bridge, fetch, deleteConversationData, removeSavedSession, closeTab }
 }
+
+afterEach(() => vi.unstubAllGlobals())
 
 describe('SessionsBridge explicit conversation deletion', () => {
   it('snapshot diff (e.removed) without explicit delete command never touches server data', () => {
-    const { bridge, deleteConversationData, removeSavedSession } = setup()
+    const { bridge, fetch, removeSavedSession } = setup()
     onSessionsChangedHandler!({
       added: [],
       changed: [],
@@ -77,20 +89,20 @@ describe('SessionsBridge explicit conversation deletion', () => {
         },
       ],
     })
-    expect(deleteConversationData).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
     expect(removeSavedSession).not.toHaveBeenCalled()
     expect(kaminState.deleteSession).not.toHaveBeenCalled()
     bridge.dispose()
   })
 
   it.each(['claude', 'codex', 'antigravity'] as const)(
-    '%s: explicit deleteSession deletes on server first, then removes saved entry and KaminIDE session',
+    '%s: deletes on the server by token with no chat connected, then removes saved entry and KaminIDE session',
     async (engine) => {
       const order: string[] = []
-      const { bridge, deleteConversationData, removeSavedSession } = setup()
-      deleteConversationData.mockImplementation(async () => {
+      const { bridge, fetch, removeSavedSession } = setup()
+      fetch.mockImplementation(async () => {
         order.push('server')
-        return { ok: true }
+        return Response.json({ ok: true })
       })
       removeSavedSession.mockImplementation(() => order.push('saved'))
       kaminState.deleteSession.mockImplementation(() => order.push('kamin'))
@@ -104,7 +116,10 @@ describe('SessionsBridge explicit conversation deletion', () => {
 
       const res = await bridge.deleteSession(`kamin-${engine}`)
       expect(res).toEqual({ ok: true })
-      expect(deleteConversationData).toHaveBeenCalledExactlyOnceWith(`conv-${engine}`)
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(
+        `http://127.0.0.1:3456/api/conversations/conv-${engine}`,
+        expect.objectContaining({ method: 'DELETE', headers: { Authorization: 'Bearer synthetic-token' } }),
+      )
       expect(removeSavedSession).toHaveBeenCalledExactlyOnceWith(`conv-${engine}`)
       expect(kaminState.deleteSession).toHaveBeenCalledExactlyOnceWith(`kamin-${engine}`)
       expect(order).toEqual(['server', 'saved', 'kamin'])
@@ -112,23 +127,55 @@ describe('SessionsBridge explicit conversation deletion', () => {
     },
   )
 
-  it('keeps local saved entry and KaminIDE session when server deletion fails or Bridge is disconnected', async () => {
+  it('keeps local saved entry and KaminIDE session when the server refuses or cannot be reached', async () => {
     kaminState.all = [
       { id: 'kamin-fail', name: 'Keep me', metadata: { bridge: { conversationId: 'conv-fail', engine: 'codex' } } },
     ]
-    const refused = setup({ deleteResult: { ok: false, error: 'Engine cleanup failed' } })
+    const refused = setup({ answer: { status: 409, body: { error: 'Engine cleanup failed' } } })
     expect(await refused.bridge.deleteSession('kamin-fail')).toEqual({ ok: false, error: 'Engine cleanup failed' })
     expect(refused.removeSavedSession).not.toHaveBeenCalled()
     expect(kaminState.deleteSession).not.toHaveBeenCalled()
     refused.bridge.dispose()
 
-    const offline = setup({ connected: false })
+    const offline = setup()
+    offline.fetch.mockRejectedValue(new TypeError('fetch failed'))
     expect(await offline.bridge.deleteSession('kamin-fail')).toEqual({
       ok: false,
-      error: 'Bridge is not connected; the conversation was not deleted.',
+      error: 'The Bridge server could not be reached; the conversation was not deleted.',
     })
     expect(offline.removeSavedSession).not.toHaveBeenCalled()
     expect(kaminState.deleteSession).not.toHaveBeenCalled()
     offline.bridge.dispose()
+  })
+
+  it('refuses an id that names no KaminIDE session and no tab, deleting nothing', async () => {
+    kaminState.all = []
+    const { bridge, fetch, removeSavedSession } = setup()
+    expect(await bridge.deleteSession('kamin-unknown')).toEqual({
+      ok: false,
+      error: 'This conversation no longer exists.',
+    })
+    expect(fetch).not.toHaveBeenCalled()
+    expect(removeSavedSession).not.toHaveBeenCalled()
+    expect(kaminState.deleteSession).not.toHaveBeenCalled()
+    bridge.dispose()
+  })
+
+  it('on a server without the deletion route, deletes through a connected chat or says why it cannot', async () => {
+    kaminState.all = [
+      { id: 'kamin-old', name: 'Old server', metadata: { bridge: { conversationId: 'conv-old', engine: 'claude' } } },
+    ]
+    const connected = setup({ answer: { status: 404 }, connected: true })
+    expect(await connected.bridge.deleteSession('kamin-old')).toEqual({ ok: true })
+    expect(connected.deleteConversationData).toHaveBeenCalledExactlyOnceWith('conv-old')
+    connected.bridge.dispose()
+
+    const alone = setup({ answer: { status: 404 } })
+    expect(await alone.bridge.deleteSession('kamin-old')).toEqual({
+      ok: false,
+      error: 'This Bridge server deletes only from an open chat; open one or update the server.',
+    })
+    expect(kaminState.deleteSession).not.toHaveBeenCalled()
+    alone.bridge.dispose()
   })
 })

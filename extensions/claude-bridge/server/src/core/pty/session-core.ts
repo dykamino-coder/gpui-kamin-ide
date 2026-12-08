@@ -16,6 +16,8 @@ import { eventBus } from '../events/bus'
 import { makeRoomForOneMore } from './session-hibernation'
 import { debugLog, warnLog, infoLog } from '../logging'
 import { forgetDigest } from '../engine/transcript-digest'
+import { purgePromptHistory, removeNativeTraces } from './conversation-traces'
+import { forgetModelSwitchNotes } from './model-switch-note'
 import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
 import { transcriptEngine } from './transcript-engine'
 import { engineDriver, engineDrivers } from './engine-drivers'
@@ -1860,14 +1862,18 @@ export async function deleteSessionByConversationId(
   try {
     // A failed native cleanup fails the deletion before Bridge's own files go:
     // the conversation stays whole and the deletion can be repeated.
+    purgePromptHistory([conversationId, ...natives.map(({ id }) => id)])
     for (const driver of engineDrivers()) for (const { dir, id } of natives) await driver.forgetNative?.(dir, id)
     deleteConversationFiles(target.settingsDir, (dir) => {
       const resolved = path.resolve(dir)
       return tokenRoots.some((root) => resolved.startsWith(root)) && isPlainDirectory(resolved)
     })
     dropArchivedTranscript(conversationId)
-    forgetModelSelection(conversationId)
-    forgetEffortSelection(conversationId)
+    // Selections and notices are kept by the logical id or by a native one.
+    const ids = new Set([conversationId, ...natives.map(({ id }) => id)])
+    for (const id of ids) forgetModelSelection(id)
+    for (const id of ids) forgetEffortSelection(id)
+    forgetModelSwitchNotes(ids)
     for (const driver of engineDrivers()) driver.forgetConversation?.(tokenId, conversationId)
     fs.rmSync(target.settingsDir, { recursive: true, force: true })
     // Do not follow a project-directory link even when an archive identified ownership.
@@ -1875,6 +1881,8 @@ export async function deleteSessionByConversationId(
       fs.rmSync(target.jsonlPath, { force: true })
       forgetDigest(target.jsonlPath)
     }
+    // Repair backups, subagent transcripts, the CLI's session-env and team.
+    for (const { dir, id } of natives) removeNativeTraces(dir, id)
   } finally {
     for (const key of keys) deletingConversations.delete(key)
   }
