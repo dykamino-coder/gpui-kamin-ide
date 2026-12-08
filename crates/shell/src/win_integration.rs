@@ -1,10 +1,11 @@
 //! Интеграция с Windows-шеллом: «Open with KaminIDE» в контекстном меню папок
 //! + single-instance форвард открытия папки.
 //!
-//! Порт `kamin-ide/src-tauri/src/context_menu.rs` (та же семантика self-heal:
-//! регистрация на КАЖДОМ запуске указывает на текущий exe — последний
-//! запущенный вариант приложения выигрывает меню; так Tauri-версия и
-//! GPUI-порт честно перехватывают меню друг у друга).
+//! Пункт меню принадлежит УСТАНОВКЕ: его пишет инсталлер вместе с
+//! `HKCU\Software\KaminIDE-GPUI\InstallDir`. Приложение лишь чинит его
+//! (self-heal: обновлённый exe, сброшенный `_Fingerprint`) и только когда
+//! само запущено из этой папки. Дев/портативный/тестовый запуск меню не
+//! трогает (раньше каждый тестовый экземпляр уводил меню владельца на себя).
 //!
 //! Single-instance: вместо мьютекса — probe-порт 9333. Живой инстанс отвечает
 //! на TCP; второй запуск шлёт `{"cmd":"openFolder","path":…}` и выходит.
@@ -16,6 +17,26 @@ const MENU_KEYS: [&str; 2] = [
     r"Software\Classes\Directory\shell\OpenWithKaminIDE",
     r"Software\Classes\Directory\Background\shell\OpenWithKaminIDE",
 ];
+
+/// Ключ установки: `InstallDir` пишет инсталлер (`crates/installer`).
+#[cfg(windows)]
+const INSTALL_KEY: &str = r"HKCU\Software\KaminIDE-GPUI";
+
+/// Папка Windows для сравнения: без `\\?\` и хвостового `\`, `/` → `\`, регистр.
+fn normalized_dir(p: &Path) -> String {
+    let s = p.display().to_string().replace('/', "\\");
+    let s = s.strip_prefix(r"\\?\").unwrap_or(&s);
+    s.trim_end_matches('\\').to_lowercase()
+}
+
+/// Владеет ли exe пунктом меню: только копия из папки установки; без
+/// `InstallDir` (не установлено) владельца среди запусков нет.
+pub fn owns_context_menu(exe: &Path, install_dir: Option<&Path>) -> bool {
+    let (Some(dir), Some(exe_dir)) = (install_dir, exe.parent()) else {
+        return false;
+    };
+    !normalized_dir(dir).is_empty() && normalized_dir(dir) == normalized_dir(exe_dir)
+}
 
 /// Одно строковое значение реестра через `reg query`; None — ключа нет.
 #[cfg(windows)]
@@ -65,6 +86,10 @@ pub fn register_context_menu() {
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
+    let install_dir = read_reg_value(INSTALL_KEY, "InstallDir");
+    if !owns_context_menu(&exe, install_dir.as_deref().map(Path::new)) {
+        return; // не установленная копия: меню принадлежит установке
+    }
     let exe_str = exe.display().to_string();
     // `%V` — папка из клика; шелл сам квотит.
     let command = format!("\"{exe_str}\" \"%V\"");
@@ -218,3 +243,7 @@ pub fn forward_to_running_instance(folder: Option<&Path>) -> bool {
     eprintln!("[win] живой инстанс принял {}", req["cmd"]);
     true
 }
+
+#[cfg(test)]
+#[path = "win_integration_tests.rs"]
+mod tests;
