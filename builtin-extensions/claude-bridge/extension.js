@@ -50464,6 +50464,7 @@ function registerSessionsIPC(ctx) {
     return tm()?.getActiveTabId() ?? null;
   });
   ipcMain.on("connect", (_event, config) => {
+    if (tabConfigProblem(config)) return;
     const userCwd = ctx.getUserCwd();
     if (!("cwd" in config) && userCwd) {
       config.cwd = userCwd;
@@ -50605,6 +50606,8 @@ function registerSessionsIPC(ctx) {
   ipcMain.handle(
     "session:resume",
     async (_event, config) => {
+      const problem = tabConfigProblem(config);
+      if (problem) throw new Error(`session:resume: ${problem}`);
       const userCwd = ctx.getUserCwd();
       if (!config.cwd && userCwd) {
         config.cwd = userCwd;
