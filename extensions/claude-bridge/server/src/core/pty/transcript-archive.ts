@@ -21,10 +21,10 @@
 
 import fs from 'fs'
 import fsp from 'fs/promises'
-import os from 'os'
 import path from 'path'
 
 import { getDataDir } from '../stats/database/lifecycle'
+import { transcriptPathOf } from '../conversation/native-paths'
 import { debugLog, warnLog } from '../logging'
 import { readRange } from './jsonl-lines'
 import { fingerprintTranscript } from './jsonl-fingerprint'
@@ -326,7 +326,5 @@ export function dropArchivedTranscript(conversationId: string): boolean {
  *  never have taken a copy of it. */
 export async function archiveTranscriptForSession(settingsDir: string, conversationId: string): Promise<boolean> {
   if (!settingsDir || !conversationId) return false
-  const slug = path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-')
-  const jsonl = path.join(os.homedir(), '.claude', 'projects', slug, `${conversationId}.jsonl`)
-  return archiveTranscript(jsonl, conversationId)
+  return archiveTranscript(transcriptPathOf(settingsDir, conversationId), conversationId)
 }

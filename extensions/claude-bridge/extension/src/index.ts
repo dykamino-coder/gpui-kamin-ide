@@ -17,7 +17,7 @@ import { installMcpStatusBar } from "./mcp-status-bar"
 import { SessionsBridge } from "./sessions-bridge"
 import { ipcMain } from "@kaminide/host-compat"
 import { relayToolUsage } from './tool-usage-relay'
-import { configureTransientNotice } from "./main/notifications/toast-window"
+import { configureOwnedNotices, configureTransientNotice } from "./main/notifications/toast-window"
 import { sweepOutputDirectory } from "./main/mcp/tools/shell-output"
 import { isAgentEngine } from "./shared/types"
 
@@ -48,6 +48,15 @@ export function activate(context: vscode.ExtensionContext): void {
     configureTransientNotice((message, options, ...items) => kWindow.showTransientMessage(message, options, ...items))
   } else {
     configureTransientNotice(null)
+  }
+  // Chat notices owned by their tab (API 2.2.0): closed with the tab or when
+  // their condition ends. An older host keeps the plain shared notices.
+  if (typeof kWindow?.showOwnedMessage === "function" && typeof kWindow.closeMessages === "function") {
+    const show = kWindow.showOwnedMessage.bind(kWindow)
+    const close = kWindow.closeMessages.bind(kWindow)
+    configureOwnedNotices({ show: (message, options, ...items) => show(message, options, ...items), close })
+  } else {
+    configureOwnedNotices(null)
   }
   // Reveal the Claude Bridge tool (its activity), creating/resolving the view.
   const openChat = (): void => {

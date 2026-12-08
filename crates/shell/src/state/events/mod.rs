@@ -17,6 +17,7 @@ pub mod output;
 pub mod overlays;
 pub mod sessions;
 pub mod terminal;
+mod toast_stack;
 pub mod tree_decorations;
 pub mod tree_interaction;
 pub mod tree_listing;

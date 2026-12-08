@@ -16,10 +16,10 @@ import { eventBus } from '../events/bus'
 import { makeRoomForOneMore } from './session-hibernation'
 import { debugLog, warnLog, infoLog } from '../logging'
 import { forgetDigest } from '../engine/transcript-digest'
+import { slugDirOf } from '../conversation/native-paths'
 import { purgePromptHistory, removeNativeTraces } from './conversation-traces'
 import { forgetModelSwitchNotes } from './model-switch-note'
 import { ConversationDeletionError } from './deletion-error'
-import { computeProjectSlug } from './jsonl-watcher'
 import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
 import { transcriptEngine } from './transcript-engine'
 import { engineDriver, engineDrivers } from './engine-drivers'
@@ -1808,7 +1808,6 @@ export async function deleteSessionByConversationId(
     return isPlainDirectory(tokenPath) ? [tokenPath] : []
   })
   const meta = readArchiveMeta(conversationId)
-  const projectsDir = path.join(os.homedir(), '.claude', 'projects')
   let target: { settingsDir: string; jsonlPath: string } | undefined
   // Root names may be inspected, but only caller-owned directories are entered.
   for (const tokenPath of tokenPaths) {
@@ -1816,9 +1815,9 @@ export async function deleteSessionByConversationId(
       if (!entry.isDirectory()) continue
       const settingsDir = path.join(tokenPath, entry.name)
       if (!isPlainDirectory(settingsDir)) continue
-      // The CLI's own slug: a long path is cut and hashed.
-      const slug = computeProjectSlug(settingsDir)
-      const projectDir = path.join(projectsDir, slug)
+      // The CLI's own folder: a long path is cut and hashed (native-paths).
+      const projectDir = slugDirOf(settingsDir)
+      const slug = path.basename(projectDir)
       const jsonlPath = path.join(projectDir, `${conversationId}.jsonl`)
       // The server-written archive slug preserves legitimate deletion after CLI
       // expiry. An absent namespace or conflicting archive ownership fails closed.

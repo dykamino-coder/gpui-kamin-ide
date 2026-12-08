@@ -128,6 +128,8 @@ impl RootView {
             | ShellEvent::ClosePalette
             | ShellEvent::PaletteGate { .. }
             | ShellEvent::Toast { .. }
+            | ShellEvent::OwnedToast { .. }
+            | ShellEvent::CloseOwnedToasts { .. }
             | ShellEvent::ToastAction { .. }
             | ShellEvent::DismissToast { .. }
             | ShellEvent::ToastGone { .. }
