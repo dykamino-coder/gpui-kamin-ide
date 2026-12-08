@@ -124,12 +124,41 @@ export async function agentPreferencesPayload(
   tokenId: string,
   deps: AgentWsDeps = {},
   probe = false,
-): Promise<{ defaultEngine: AgentEngineId; auth: EngineAuthState; engines: AgentEngineInfo[] }> {
-  const [defaultEngine, auth] = await Promise.all([
-    (deps.getDefaultEngine ?? getDefaultEngine)(tokenId),
-    engineAuthState(authDeps(deps), probe),
+): Promise<{ defaultEngine?: AgentEngineId; auth?: EngineAuthState; engines: AgentEngineInfo[]; error?: string }> {
+  const [choice, auth] = await Promise.all([
+    readMainAgent(tokenId, deps),
+    engineAuthState(authDeps(deps), probe).catch(() => undefined),
   ])
-  return { defaultEngine, auth, engines: agentEngineInfos() }
+  return {
+    ...choice,
+    ...(auth ? { auth } : {}),
+    engines: agentEngineInfos(),
+    ...(choice.error || auth ? {} : { error: SIGN_IN_STATE_UNREADABLE }),
+  }
+}
+
+/** The main agent last read for each token. */
+const confirmedMainAgent = new Map<string, AgentEngineId>()
+export const MAIN_AGENT_UNREADABLE = 'The main agent setting could not be read; the last known choice is shown.'
+export const SIGN_IN_STATE_UNREADABLE = 'The sign-in state of the engines could not be read.'
+
+/** The user's main agent as stored. A read that fails says so (`error`) and
+ *  gives the last value a read confirmed, or none: the default (Claude) is the
+ *  answer only of a read that succeeded and found nothing stored — a client
+ *  told "Claude" would show and start the wrong engine for a ChatGPT or
+ *  Antigravity user. */
+async function readMainAgent(
+  tokenId: string,
+  deps: AgentWsDeps,
+): Promise<{ defaultEngine?: AgentEngineId; error?: string }> {
+  try {
+    const defaultEngine = await (deps.getDefaultEngine ?? getDefaultEngine)(tokenId)
+    confirmedMainAgent.set(tokenId, defaultEngine)
+    return { defaultEngine }
+  } catch {
+    const last = confirmedMainAgent.get(tokenId)
+    return { ...(last ? { defaultEngine: last } : {}), error: MAIN_AGENT_UNREADABLE }
+  }
 }
 
 /** The registered engines as the chat client builds its menus from them, in
@@ -164,12 +193,9 @@ export async function sendAgentPreferences(
   extra: { error?: string } = {},
   probe = false,
 ): Promise<void> {
-  try {
-    const payload = await agentPreferencesPayload(tokenId, deps, probe)
-    sendToClient(ws, { type: 'agent:preferences', ...payload, ...extra })
-  } catch {
-    /* the next push or selector request repeats it */
-  }
+  // Always an answer: an open selector waits for this message.
+  const payload = await agentPreferencesPayload(tokenId, deps, probe)
+  sendToClient(ws, { type: 'agent:preferences', ...payload, ...(extra.error ? { error: extra.error } : {}) })
 }
 
 /** A sign-in changed: every open socket gets the new state. */
@@ -182,9 +208,9 @@ export async function broadcastAgentPreferences(
   const auth = await engineAuthState(authDeps(deps), false)
   await Promise.all(
     [...sockets].map(async ([tokenId, set]) => {
-      const defaultEngine = await (deps.getDefaultEngine ?? getDefaultEngine)(tokenId).catch(() => 'claude' as const)
+      const choice = await readMainAgent(tokenId, deps)
       for (const ws of set)
-        sendToClient(ws, { type: 'agent:preferences', defaultEngine, auth, engines: agentEngineInfos() })
+        sendToClient(ws, { type: 'agent:preferences', ...choice, auth, engines: agentEngineInfos() })
     }),
   )
 }
