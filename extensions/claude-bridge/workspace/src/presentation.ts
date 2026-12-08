@@ -22,6 +22,8 @@ const RECEIPTS: Record<string, string> = {
 /** An answer its chat did not take reopens the question of this kind. */
 const UNDELIVERED: Record<string, string> = { askUser: 'ask-user-question', elicitation: 'elicitation-request' }
 type Question = { frame: HostFrame; kind: string; tabId: string | null; requestId: string; answered: boolean }
+/** Receipt status changes are written together: one write per burst. */
+export const PERSIST_DELAY_MS = 200
 export const STORAGE_REFUSED_WARNING = 'Not sent: the workspace could not save this message first (check its disk space and permissions). ' +
   'Your text is back in the input; send it again once storage works.'
 export const WINDOW_FULL_WARNING = 'Not sent: too many messages are still on their way in this workspace. ' +
@@ -36,6 +38,7 @@ export class WorkspacePresentation {
   private questions = new Map<string, Question>()
   /** Submissions by tab and id; its accept budget counts unfinished ones only. */
   private submissions: SubmissionWindow
+  private persistTimer: ReturnType<typeof setTimeout> | undefined
   private consumedQueueRows = new Map<string, Set<string>>()
   private engines = new Map<string, string>()
   private storageFailed = false
@@ -63,11 +66,26 @@ export class WorkspacePresentation {
     this.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId)))
   }
 
-  /** Writes the whole state; false when storage refused it. A refused status
-   *  update only loses detail a restart marks uncertain anyway (the identity
-   *  barrier of every accepted submission reached disk before its dispatch),
-   *  so the next save simply retries; nothing stays blocked by it. */
-  private persist(): boolean {
+  /** A status change: written with the others of its burst. A crash before
+   *  that write loses only detail a restart marks uncertain anyway (the
+   *  identity barrier of every accepted submission reached disk before its
+   *  dispatch). */
+  private persist(): void {
+    if (!this.storage || this.persistTimer) return
+    this.persistTimer = setTimeout(() => { this.persistTimer = undefined; this.save() }, PERSIST_DELAY_MS)
+    this.persistTimer.unref?.()
+  }
+
+  /** Writes what is pending now (shutdown, tests). */
+  flush(): void {
+    if (this.persistTimer) this.save()
+  }
+
+  /** Writes the whole state now; false when storage refused it. A refused
+   *  write is retried by the next one; nothing stays blocked by it. */
+  private save(): boolean {
+    clearTimeout(this.persistTimer)
+    this.persistTimer = undefined
     if (!this.storage) return true
     try {
       const submissions = [...this.submissions.all()].filter(held => held.digest !== undefined).map(held =>
@@ -268,7 +286,7 @@ export class WorkspacePresentation {
       // The duplicate barrier must reach disk BEFORE handler dispatch. Without
       // it the message is not sent: the user sees why, gets the text back in
       // the input, and the next send retries the save (no restart needed).
-      if (!this.persist()) {
+      if (!this.save()) {
         this.submissions.remove(held) // the refusal is this identity's first receipt
         refuse(STORAGE_REFUSED_WARNING)
         return false
