@@ -8680,10 +8680,23 @@ async function terminate(child) {
       }
     }
   };
+  const gone = async (ms) => await waitForExit(child, ms) && await waitForGroupEmpty(pid, ms);
   signal("SIGTERM");
-  if (await waitForExit(child, STOP_GRACE_MS)) return true;
+  if (await gone(STOP_GRACE_MS)) return true;
   signal("SIGKILL");
-  return waitForExit(child, STOP_FORCE_MS);
+  return gone(STOP_FORCE_MS);
+}
+async function waitForGroupEmpty(pgid, ms) {
+  const deadline = Date.now() + ms;
+  for (; ; ) {
+    try {
+      process.kill(-pgid, 0);
+    } catch (error) {
+      if (error.code !== "EPERM") return true;
+    }
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
 }
 async function stopMonitorsForTab(tabId) {
   const owned = tabOwners.get(tabId);
