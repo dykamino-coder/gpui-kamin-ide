@@ -10,6 +10,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { SharedWhileHeld } from './shared-while-held'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
 import { StringDecoder } from 'node:string_decoder'
 import type { AgentEngineId } from '../../shared/agent-events'
@@ -192,7 +193,9 @@ function uuidsIn(
 // One writer per log file: the leaving segment's last copy can still run while
 // the joining segment's copy starts (session-core stops the leaving engine in
 // parallel with the start), so both must append through the same chain state.
-const writers = new Map<string, UnifiedLog>()
+// The writer is shared only while something holds it: its index is rebuilt
+// from the file, so an idle conversation keeps none of it in memory.
+const writers = new SharedWhileHeld<UnifiedLog>()
 
 export class UnifiedLog {
   private last: string | null
@@ -226,13 +229,23 @@ export class UnifiedLog {
     writers.clear()
   }
 
-  /** Byte length of the log: where the next entry starts. */
-  size(): number {
+  /** Writers something still holds. */
+  static liveWriters(): number {
+    return writers.live()
+  }
+
+  /** Byte length of a log, without building its writer. */
+  static sizeOf(file: string): number {
     try {
-      return fs.statSync(this.file).size
+      return fs.statSync(file).size
     } catch {
       return 0
     }
+  }
+
+  /** Byte length of the log: where the next entry starts. */
+  size(): number {
+    return UnifiedLog.sizeOf(this.file)
   }
 
   /** Whether the log already stores a row with this UUID. */
