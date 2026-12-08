@@ -7,7 +7,7 @@ import type { CodeActionDto, CodeLensDto, ColorDto, ColorInformationDto, ColorPr
 import type { RangeDto } from "./api/range-dto.js"
 import type { StatusBarItemState } from "./api/status-bar.js"
 import type { WebviewStore } from "./api/webview.js"
-import type { ShowMessageHook } from "./api-kaminide.js"
+import type { CloseMessagesHook, ShowMessageHook } from "./api-kaminide.js"
 import type { EnvHost, SessionsHost, StorageHost, WorkspaceHost } from "./host-services.js"
 
 export interface StartOptions {
@@ -25,6 +25,8 @@ export interface StartOptions {
    *  rather than synthesising fallbacks so a missing wiring fails
    *  loud instead of silently swallowing extension prompts. */
   showMessage: ShowMessageHook
+  /** Close the toasts of an owner path (`shell.closeMessages`). */
+  closeMessages: CloseMessagesHook
   showInputBox: (opts: { prompt?: string; placeHolder?: string; value?: string }) => Promise<string | undefined>
   /** `vscode.window.showQuickPick` — returns the chosen item INDICES (so the
    *  caller maps back to the original string/QuickPickItem), or null on cancel. */

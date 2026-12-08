@@ -148,34 +148,9 @@ impl RootView {
                 self.palette_menu = entries;
                 self.context_keys = ctx.into_iter().collect();
             }
-            ShellEvent::Toast(t) => {
-                // Каунтдаун (8s или заказанный) с паузой на ховере: wall-clock в ToastTimer
-                // (полосу 60fps ведёт repeat-анимация в toast_card), фоновый
-                // поток лишь проверяет истечение и шлёт Dismiss (slide-out).
-                let timer = std::sync::Arc::new(crate::ui::toasts::ToastTimer::default());
-                if !t.sticky {
-                    let tx = self.tx.clone();
-                    let id = t.id.clone();
-                    let tm = timer.clone();
-                    let life = t.life_ms();
-                    std::thread::spawn(move || {
-                        use std::sync::atomic::Ordering;
-                        loop {
-                            std::thread::sleep(std::time::Duration::from_millis(100));
-                            if tm.closing.load(Ordering::Relaxed) {
-                                break;
-                            }
-                            if tm.active_ms() >= life {
-                                let _ = tx.try_send(ShellEvent::DismissToast(id));
-                                break;
-                            }
-                        }
-                    });
-                }
-                self.toast_timers.insert(t.id.clone(), timer);
-                self.toasts.retain(|x| x.id != t.id);
-                self.toasts.push(t);
-            }
+            ShellEvent::Toast(t) => self.push_toast(t),
+            ShellEvent::OwnedToast(t, owner) => self.push_owned_toast(t, &owner),
+            ShellEvent::CloseOwnedToasts(owner) => self.close_owned_toasts(&owner),
             ShellEvent::ToastAction(id, label) => {
                 if let Some(req_id) = pending_shell_reply(&id, false) {
                     self.answered_toasts.insert(id.clone());
@@ -183,26 +158,7 @@ impl RootView {
                 }
                 let _ = self.tx.try_send(ShellEvent::DismissToast(id));
             }
-            ShellEvent::DismissToast(id) => {
-                // Двухфазно: closing → slide-out (toast_card) → ToastGone
-                // удаляет. Повторный Dismiss во время slide-out глушится swap'ом.
-                if let Some(tm) = self.toast_timers.get(&id) {
-                    if !tm.closing.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                        let tx = self.tx.clone();
-                        std::thread::spawn(move || {
-                            // Слак поверх slide-out: кадр с финальной фазой
-                            // анимации должен успеть отрисоваться до удаления.
-                            const TOAST_GONE_SLACK_MS: u64 = 30;
-                            std::thread::sleep(std::time::Duration::from_millis(
-                                crate::ui::toasts::TOAST_OUT_MS + TOAST_GONE_SLACK_MS,
-                            ));
-                            let _ = tx.try_send(ShellEvent::ToastGone(id));
-                        });
-                    }
-                } else {
-                    self.finish_toast(&id);
-                }
-            }
+            ShellEvent::DismissToast(id) => self.dismiss_toast(id),
             ShellEvent::ToastGone(id) => {
                 self.toast_timers.remove(&id);
                 self.finish_toast(&id);
@@ -283,7 +239,8 @@ impl RootView {
 
     /// Окончательно снять тост: убрать карточку и — если это `shell.showMessage`
     /// с кнопками, чей ответ ещё не ушёл, — завершить ожидающий запрос хоста.
-    fn finish_toast(&mut self, id: &str) {
+    pub(crate) fn finish_toast(&mut self, id: &str) {
+        self.toast_owners.forget(id);
         let answered = self.answered_toasts.remove(id);
         if let Some(req_id) = pending_shell_reply(id, answered) {
             respond_to_host(req_id, serde_json::Value::Null);

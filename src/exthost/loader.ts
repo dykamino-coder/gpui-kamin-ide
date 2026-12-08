@@ -53,9 +53,10 @@ export class ExtensionLoader {
   private readonly requireFromHere = createRequire(import.meta.url)
   private readonly loaded = new Map<string, LoadedExtension>()
   private readonly vscodeCache = new Map<string, VscodeApi>()
-  // The `kaminide` module is shared (session events are global) — built once,
-  // never per-extension, so a reload doesn't re-subscribe the host bus.
-  private kaminideApi: KaminideApi | null = null
+  // `kaminide` per extension: its `sessions` stays the ONE shared instance (a
+  // reload must not re-subscribe the host bus); only the toast owner namespace
+  // differs, so one extension cannot close another's notices.
+  private readonly kaminideCache = new Map<string, KaminideApi>()
   private readonly ownerCache = new Map<string, string>()
   private readonly activation = new ActivationManager()
   private hookInstalled = false
@@ -80,16 +81,21 @@ export class ExtensionLoader {
   installRequireHook(): void {
     if (this.hookInstalled) return
     this.hookInstalled = true
-    installVscodeRequireHook((id) => this.requireFromHere(id), (p) => this.resolveApi(p), () => this.resolveKaminideApi())
+    installVscodeRequireHook((id) => this.requireFromHere(id), (p) => this.resolveApi(p), (p) => this.resolveKaminideApi(p))
     // ESM extensions `import` vscode instead of require'ing it — a separate
     // resolver that re-exports the global namespace api.
     installEsmVscodeHook(parent => this.resolveApi(parent))
   }
 
-  /** The shared `kaminide` module — built once on first `require('kaminide')`. */
-  private resolveKaminideApi(): KaminideApi {
-    this.kaminideApi ??= createKaminideApi(this.opts.sessionsApi, this.opts.showMessage)
-    return this.kaminideApi
+  /** The `kaminide` module of the extension that owns `parentPath`. */
+  private resolveKaminideApi(parentPath: string): KaminideApi {
+    const extId = findOwningExtension(parentPath, this.ownerCache) ?? "unknown"
+    let api = this.kaminideCache.get(extId)
+    if (!api) {
+      api = createKaminideApi(this.opts.sessionsApi, this.opts.showMessage, this.opts.closeMessages, extId)
+      this.kaminideCache.set(extId, api)
+    }
+    return api
   }
 
   /** Cached per-extension `vscode` api for the module at `parentPath`. */
