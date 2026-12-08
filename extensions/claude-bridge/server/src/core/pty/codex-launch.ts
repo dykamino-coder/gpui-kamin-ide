@@ -3,11 +3,13 @@
 // (session-codex.ts), behind a virtual PTY.
 // ============================================================================
 
+import fs from 'node:fs'
 import { codexRuntime } from '../codex/codex-runtime'
 import { unknownCapacity } from '../engine/native-capacity'
 import { registerCodexToolHooks } from '../hooks/codex-tool-hooks'
 import { restartSegmentFresh } from '../conversation/conversation'
 import { codexContinuation } from './codex-continuation'
+import { forgetCodexThread } from './codex-forget'
 import { classifyCodexError } from '../codex/codex-errors'
 import type { EngineDriver, EngineModelCatalog } from './engine-driver'
 
@@ -28,7 +30,9 @@ async function codexModelCatalog(): Promise<EngineModelCatalog> {
   }
 }
 import {
+  choiceFile,
   codexBinding,
+  codexTranscriptPath,
   codexEffort,
   codexModel,
   createCodexSession,
@@ -70,6 +74,15 @@ export const codexDriver: EngineDriver = {
   },
   continuation: codexContinuation,
   openedNativeId: (session) => codexBinding(session)?.agent.conversationId() ?? null,
+  // Only a thread this session directory names: its saved choices, or the
+  // transcript Bridge projected for it.
+  async forgetNative(dir, id) {
+    if (!fs.existsSync(choiceFile(dir, id)) && !fs.existsSync(codexTranscriptPath(dir, id))) return
+    const runtime = codexRuntime()
+    await forgetCodexThread(runtime.home, id, async (method, params) =>
+      (await runtime.host()).rpc.request(method, params),
+    )
+  },
   async launch({ ws, userName, tokenId, config, settingsDir, resumeNotFound, manifest, host, signal }) {
     // A conversation's codex segment never ends in "not found": its history
     // is in the unified log, so a lost thread continues in a new one.

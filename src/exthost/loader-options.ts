@@ -9,7 +9,7 @@ import type { SessionsApi } from "./api/sessions.js"
 import type { StatusBar } from "./api/status-bar.js"
 import type { TreeViews } from "./api/tree-views.js"
 import type { Webviews } from "./api/webview.js"
-import type { ShowMessageHook } from "./api-kaminide.js"
+import type { CloseMessagesHook, ShowMessageHook } from "./api-kaminide.js"
 import type { EnvHost, StorageHost, WorkspaceHost } from "./host-services.js"
 import type { Registry } from "./registry.js"
 
@@ -22,6 +22,8 @@ export interface LoaderOptions {
   emitNotification: (n: { severity: "info" | "warning" | "error"; message: string }) => void
   /** Promise-returning equivalent for `vscode.window.show*Message`. */
   showMessage: ShowMessageHook
+  /** `kaminide.window.closeMessages` — close the toasts of an owner path. */
+  closeMessages: CloseMessagesHook
   /** `vscode.window.showInputBox` implementation. */
   showInputBox: (opts: { prompt?: string; placeHolder?: string; value?: string }) => Promise<string | undefined>
   /** `vscode.window.showQuickPick` — returns chosen item indices, null on cancel. */

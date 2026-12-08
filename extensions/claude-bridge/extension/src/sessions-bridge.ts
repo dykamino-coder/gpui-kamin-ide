@@ -8,6 +8,7 @@ import type { KaminSession } from 'kaminide'
 import type { BridgeHost } from './bridge-host'
 import { ipcMain } from '@kaminide/host-compat'
 import { ConnectionManager } from './main/ws/connection-manager'
+import { closeConversationTabs, deleteConversationOnServer } from './main/conversation-delete'
 import { setSessionActivateHandler } from './session-activation'
 import { getDisplayedTab, onDisplayedTabChange } from './displayed-tab'
 import { agentForNewChat, bridgeMetaFor, readBridgeMeta, type AgentChoice, type BridgeMeta } from './agent-session'
@@ -323,6 +324,40 @@ export class SessionsBridge {
     this.tabToKamin.delete(tabId)
     if (kid !== undefined) this.kaminToTab.delete(kid)
     this.hookDrivenTabs.delete(tabId)
+  }
+
+  /** Explicit user-confirmed deletion of a KaminIDE session: deletes the
+   *  conversation on the Bridge server FIRST, by the client's token and with
+   *  no need for a connected chat; only once the server confirms does it drop
+   *  the local saved entry and session. An id naming no session is refused.
+   *  The chat being deleted is closed first: the server deletes only a
+   *  conversation no CLI runs, and waits for the one this close ends.
+   *  Snapshot diffs (`onSessionsChanged` `e.removed`) never delete server data. */
+  async deleteSession(kaminSessionId: string): Promise<{ ok: boolean; error?: string }> {
+    const tm = this.host.getTabManager()
+    const s = kaminide.sessions.all.find((x) => x.id === kaminSessionId)
+    const tabId = this.kaminToTab.get(kaminSessionId)
+    const tab = tabId ? tm.getTab(tabId) : undefined
+    if (!s && !tab) return { ok: false, error: 'This conversation no longer exists.' }
+    const conversationId = readBridgeMeta(s?.metadata)?.conversationId ?? tab?.conversationId
+    if (tabId && tab) {
+      tm.closeTab(tabId)
+      this.forgetTab(tabId)
+    }
+    if (conversationId) {
+      closeConversationTabs(tm, conversationId)
+      const connection = () => tm.getFirstConnection() ?? null
+      let result: { ok: boolean; error?: string }
+      try {
+        result = await deleteConversationOnServer(this.host.getConfigStore().get(), conversationId, connection)
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : 'The conversation was not deleted.' }
+      }
+      if (!result.ok) return { ok: false, error: result.error ?? 'The conversation was not deleted.' }
+      this.host.getConfigStore().removeSavedSession(conversationId)
+    }
+    kaminide.sessions.deleteSession(kaminSessionId)
+    return { ok: true }
   }
 
   /** React to session list changes: a session turning `open:false` = the user

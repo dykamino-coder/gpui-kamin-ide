@@ -102,6 +102,18 @@ export function forgetLiveModelSwitch(session: PtySession): void {
   writeStore(store)
 }
 
+/** A deleted conversation's undelivered notices (its ids: logical and native). */
+export function forgetModelSwitchNotes(conversationIds: Iterable<string>): void {
+  const store = getStore()
+  let changed = false
+  for (const id of conversationIds) {
+    if (!Object.hasOwn(store, id)) continue
+    delete store[id]
+    changed = true
+  }
+  if (changed) writeStore(store)
+}
+
 /** Hidden `<bridge-context>` carrying pending in-place switches for this turn;
  *  null for slash commands or when none are queued. */
 export function peekModelSwitchNote(

@@ -8919,7 +8919,7 @@ var init_plugin_modules = __esm({
 // ../server/src/shared/component-limits.ts
 function isPublishableResource(relative) {
   const segments = relative.split("/").filter(Boolean);
-  return segments.length > 0 && !segments.some((segment) => segment.startsWith(".") || KEY_MATERIAL.test(segment));
+  return segments.length > 0 && !segments.some((segment2) => segment2.startsWith(".") || KEY_MATERIAL.test(segment2));
 }
 function createResourceBudget(bytes = PUBLICATION_RESOURCE_BYTES, files = PUBLICATION_RESOURCE_FILES) {
   let remainingBytes = bytes;
@@ -13112,6 +13112,124 @@ var require_websocket_server = __commonJS({
   }
 });
 
+// src/session-activation.ts
+function setSessionActivateHandler(fn) {
+  handler = fn;
+}
+function activateSessionForTab(tabId) {
+  if (!handler) return false;
+  handler(tabId);
+  return true;
+}
+var handler;
+var init_session_activation = __esm({
+  "src/session-activation.ts"() {
+    "use strict";
+    handler = null;
+  }
+});
+
+// src/main/notifications/owned-notices.ts
+function configureOwnedNotices(host) {
+  ownedHost = host;
+}
+function getOwnedNoticeHost() {
+  return ownedHost;
+}
+function tabNoticeOwner(tabId) {
+  return `tab/${segment(tabId)}`;
+}
+function tabConditionOwner(tabId, ...kind) {
+  return [tabNoticeOwner(tabId), ...kind.map(segment)].join("/");
+}
+function closeOwnedNotices(owner) {
+  ownedHost?.close(owner);
+}
+var ownedHost, segment;
+var init_owned_notices = __esm({
+  "src/main/notifications/owned-notices.ts"() {
+    "use strict";
+    ownedHost = null;
+    segment = (value) => encodeURIComponent(value) || "_";
+  }
+});
+
+// src/main/notifications/toast-window.ts
+function setToastRouteHandler(handler2) {
+  routeHandler = handler2;
+}
+function configureTransientNotice(fn) {
+  transientNotice = fn;
+}
+function showPlain(severity, text, ...items) {
+  if (severity === "error") return humanWindow.showErrorMessage(text, ...items);
+  if (severity === "warning") return humanWindow.showWarningMessage(text, ...items);
+  return humanWindow.showInformationMessage(text, ...items);
+}
+function showTimedNotice(severity, text, durationMs) {
+  if (transientNotice && typeof durationMs === "number" && durationMs > 0) {
+    void transientNotice(text, { severity, durationMs });
+    return;
+  }
+  void showPlain(severity, text);
+}
+function showOwnedNotice(owner, severity, text, items = [], durationMs) {
+  const host = getOwnedNoticeHost();
+  if (!host) return Promise.resolve(showPlain(severity, text, ...items));
+  const waits = items.length > 0 && !durationMs;
+  const notify = waits ? invokeHumanWait() : null;
+  notify?.(true);
+  const options = durationMs ? { severity, owner, durationMs } : { severity, owner };
+  return host.show(text, options, ...items).finally(() => notify?.(false));
+}
+function toastOwner(opts) {
+  return opts.kind === "question" ? tabConditionOwner(opts.tabId, "question", opts.requestId ?? "") : tabConditionOwner(opts.tabId, "finished");
+}
+function spawnToast(opts, forceOpts) {
+  if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return;
+  const text = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
+  const owner = toastOwner(opts);
+  let shown;
+  if (opts.kind === "question") {
+    shown = getOwnedNoticeHost() ? showOwnedNotice(owner, "info", text, ["Open"]) : humanWindow.showInformationMessage(text, "Open");
+  } else {
+    shown = getOwnedNoticeHost() ? showOwnedNotice(owner, "info", text, ["Open"], FINISHED_TOAST_MS) : transientNotice ? transientNotice(text, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text, "Open");
+  }
+  liveToasts.set(owner, opts);
+  const settled = () => {
+    if (liveToasts.get(owner) === opts) liveToasts.delete(owner);
+  };
+  void Promise.resolve(shown).then((picked) => {
+    settled();
+    if (picked !== "Open") return;
+    if (opts.kind === "question") routeHandler?.({ tabId: opts.tabId, requestId: opts.requestId });
+    else if (!activateSessionForTab(opts.tabId)) routeHandler?.({ tabId: opts.tabId });
+  }, settled);
+}
+function closeToastsMatching(predicate) {
+  for (const [owner, opts] of [...liveToasts]) {
+    if (!predicate(opts)) continue;
+    liveToasts.delete(owner);
+    closeOwnedNotices(owner);
+  }
+}
+var routeHandler, notificationsEnabled, transientNotice, FINISHED_TOAST_MS, liveToasts;
+var init_toast_window = __esm({
+  "src/main/notifications/toast-window.ts"() {
+    "use strict";
+    init_human_interaction();
+    init_human_window();
+    init_session_activation();
+    init_owned_notices();
+    init_owned_notices();
+    routeHandler = null;
+    notificationsEnabled = () => true;
+    transientNotice = null;
+    FINISHED_TOAST_MS = 8e3;
+    liveToasts = /* @__PURE__ */ new Map();
+  }
+});
+
 // src/main/mcp/tools/windows-job-runner.ts
 function findWindowsJobRunner(probe) {
   if (probe.platform !== "win32") return null;
@@ -14198,10 +14316,10 @@ function normalizePath(p) {
   const slashed = p.replaceAll("\\", "/");
   return WINDOWS_DRIVE.test(p) ? `/${slashed[0].toLowerCase()}${slashed.slice(2)}` : slashed;
 }
-function windowsSegment(segment) {
-  if (segment === "" || segment === "." || segment === "..") return segment;
-  const colon = segment.indexOf(":");
-  const name = (colon === -1 ? segment : segment.slice(0, colon)).replace(/[. ]+$/, "");
+function windowsSegment(segment2) {
+  if (segment2 === "" || segment2 === "." || segment2 === "..") return segment2;
+  const colon = segment2.indexOf(":");
+  const name = (colon === -1 ? segment2 : segment2.slice(0, colon)).replace(/[. ]+$/, "");
   return name === "" ? "." : name;
 }
 function resolveTarget(p, base, homeDir, windowsNames = false) {
@@ -14468,7 +14586,7 @@ function extractShellSubcommands(command, dialect = "bash", depth = 0) {
   flush();
   return [...out, ...nested];
 }
-function shellWords(segment, dialect) {
+function shellWords(segment2, dialect) {
   const esc = escapeChar(dialect);
   const words = [];
   let raw = "";
@@ -14482,10 +14600,10 @@ function shellWords(segment, dialect) {
     value = "";
     started2 = false;
   };
-  for (let i = 0; i < segment.length; i++) {
-    const ch = segment[i];
-    if (quote !== "'" && ch === esc && i + 1 < segment.length) {
-      const next = segment[i + 1];
+  for (let i = 0; i < segment2.length; i++) {
+    const ch = segment2[i];
+    if (quote !== "'" && ch === esc && i + 1 < segment2.length) {
+      const next = segment2[i + 1];
       const literal = dialect === "bash" && quote === '"' && !'$`"\\\n'.includes(next);
       raw += ch + next;
       value += literal ? ch + next : next;
@@ -14650,8 +14768,8 @@ function commandArgument(words, dialect) {
   const spec = WRAPPERS[name];
   return spec ? wrapperArgument(spec, words, name) : null;
 }
-function simpleCommand(segment, dialect) {
-  let words = splitRedirections(shellWords(segment, dialect)).words;
+function simpleCommand(segment2, dialect) {
+  let words = splitRedirections(shellWords(segment2, dialect)).words;
   if (dialect === "bash") words = words.flatMap(expandBraces);
   const scripts = [];
   for (let guard = 0; guard < 32 && words.length > 0; guard++) {
@@ -14694,9 +14812,9 @@ function shellCommandCandidates(command, dialect, depth = 0) {
     if (trimmed) out.add(trimmed);
   };
   add(command);
-  for (const segment of extractShellSubcommands(command, dialect)) {
-    add(segment);
-    const { words, scripts } = simpleCommand(segment, dialect);
+  for (const segment2 of extractShellSubcommands(command, dialect)) {
+    add(segment2);
+    const { words, scripts } = simpleCommand(segment2, dialect);
     if (words.length > 0) {
       const rest = words.slice(1).map((w) => w.raw);
       const first = words[0].value;
@@ -14898,10 +15016,10 @@ function argumentKinds(name, words) {
 function shellFileUse(command, dialect, depth = 0) {
   const accesses = [];
   const directories = [];
-  for (const segment of extractShellSubcommands(command, dialect)) {
-    const { words: argumentWords, redirections } = splitRedirections(shellWords(segment, dialect));
+  for (const segment2 of extractShellSubcommands(command, dialect)) {
+    const { words: argumentWords, redirections } = splitRedirections(shellWords(segment2, dialect));
     for (const { op, target } of redirections) accesses.push({ path: target, kind: op === "<" ? "read" : "edit" });
-    const { words, scripts } = simpleCommand(segment, dialect);
+    const { words, scripts } = simpleCommand(segment2, dialect);
     if (depth < MAX_INLINE_DEPTH) {
       for (const script of scripts) {
         const inner = shellFileUse(script.body, script.dialect, depth + 1);
@@ -21171,7 +21289,7 @@ var require_matcher = __commonJS({
         });
       }
       _splitSegmentsIntoSections(segments) {
-        return utils.array.splitWhen(segments, (segment) => segment.dynamic && utils.pattern.hasGlobStar(segment.pattern));
+        return utils.array.splitWhen(segments, (segment2) => segment2.dynamic && utils.pattern.hasGlobStar(segment2.pattern));
       }
     };
     exports2.default = Matcher;
@@ -21195,11 +21313,11 @@ var require_partial = __commonJS({
             return true;
           }
           const match = parts.every((part, index) => {
-            const segment = pattern.segments[index];
-            if (segment.dynamic && segment.patternRe.test(part)) {
+            const segment2 = pattern.segments[index];
+            if (segment2.dynamic && segment2.patternRe.test(part)) {
               return true;
             }
-            if (!segment.dynamic && segment.pattern === part) {
+            if (!segment2.dynamic && segment2.pattern === part) {
               return true;
             }
             return false;
@@ -28708,9 +28826,9 @@ var require_URL = __commonJS({
               path64 = "/" + path64.substring(4);
               output = output.replace(/\/?[^\/]*$/, "");
             } else {
-              var segment = path64.match(/(\/?([^\/]*))/)[0];
-              output += segment;
-              path64 = path64.substring(segment.length);
+              var segment2 = path64.match(/(\/?([^\/]*))/)[0];
+              output += segment2;
+              path64 = path64.substring(segment2.length);
             }
           }
           return output;
@@ -41445,71 +41563,6 @@ var init_ui_tools = __esm({
   }
 });
 
-// src/session-activation.ts
-function setSessionActivateHandler(fn) {
-  handler = fn;
-}
-function activateSessionForTab(tabId) {
-  if (!handler) return false;
-  handler(tabId);
-  return true;
-}
-var handler;
-var init_session_activation = __esm({
-  "src/session-activation.ts"() {
-    "use strict";
-    handler = null;
-  }
-});
-
-// src/main/notifications/toast-window.ts
-function setToastRouteHandler(handler2) {
-  routeHandler = handler2;
-}
-function configureTransientNotice(fn) {
-  transientNotice = fn;
-}
-function showPlain(severity, text, ...items) {
-  if (severity === "error") return humanWindow.showErrorMessage(text, ...items);
-  if (severity === "warning") return humanWindow.showWarningMessage(text, ...items);
-  return humanWindow.showInformationMessage(text, ...items);
-}
-function showTimedNotice(severity, text, durationMs) {
-  if (transientNotice && typeof durationMs === "number" && durationMs > 0) {
-    void transientNotice(text, { severity, durationMs });
-    return;
-  }
-  void showPlain(severity, text);
-}
-function spawnToast(opts, forceOpts) {
-  if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return;
-  const text = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
-  if (opts.kind === "question") {
-    void humanWindow.showInformationMessage(text, "Open").then((picked) => {
-      if (picked === "Open") routeHandler?.({ tabId: opts.tabId, requestId: opts.requestId });
-    });
-  } else {
-    const shown = transientNotice ? transientNotice(text, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text, "Open");
-    void Promise.resolve(shown).then((picked) => {
-      if (picked === "Open" && !activateSessionForTab(opts.tabId)) routeHandler?.({ tabId: opts.tabId });
-    });
-  }
-}
-function closeToastsMatching(_predicate) {
-}
-var routeHandler, notificationsEnabled, transientNotice, FINISHED_TOAST_MS;
-var init_toast_window = __esm({
-  "src/main/notifications/toast-window.ts"() {
-    "use strict";
-    init_human_window();
-    init_session_activation();
-    routeHandler = null;
-    notificationsEnabled = () => true;
-    transientNotice = null;
-    FINISHED_TOAST_MS = 8e3;
-  }
-});
-
 // src/main/mcp/tools/notifications.ts
 async function pushNotification(input, context) {
   const message = typeof input.message === "string" ? input.message : "";
@@ -45814,7 +45867,7 @@ function nativePermission(policy, gateway) {
 }
 
 // src/main/ws/connection-manager.ts
-init_human_window();
+init_toast_window();
 var import_node_crypto7 = require("node:crypto");
 
 // src/shared/streaming-delta.ts
@@ -49335,7 +49388,7 @@ var ConnectionManager = class _ConnectionManager {
     }
     this.identityHold = null;
     this.resumeParked = false;
-    this.identityNoticeShown = false;
+    this.endIdentityEpisode();
   }
   /** The server reported conversation `id` for this tab's live session. Returns
    *  whether the tab adopted it (and so whether listeners should persist it). */
@@ -49373,6 +49426,14 @@ var ConnectionManager = class _ConnectionManager {
     this.ensureMirror();
     return true;
   }
+  resumeNoticeOwner() {
+    return tabConditionOwner(this.tabId, "resume");
+  }
+  /** The resume episode is over (resumed, or the user chose): its notice goes. */
+  endIdentityEpisode() {
+    this.identityNoticeShown = false;
+    closeOwnedNotices(this.resumeNoticeOwner());
+  }
   /** Offer the user an explicit way out instead of silently rebinding the tab.
    *  Non-blocking: auto-reconnect (unless parked) keeps resuming meanwhile. */
   offerIdentityChoice(reason) {
@@ -49385,7 +49446,7 @@ var ConnectionManager = class _ConnectionManager {
     const items = reason === "establish" ? [NEW] : [NEW, RETRY];
     let shown;
     try {
-      shown = humanWindow.showWarningMessage(message, ...items);
+      shown = showOwnedNotice(this.resumeNoticeOwner(), "warning", message, items);
     } catch {
       shown = void 0;
     }
@@ -49405,7 +49466,7 @@ var ConnectionManager = class _ConnectionManager {
     this.pendingNewConversation = true;
     this.resumeParked = false;
     this.heldRefusal = null;
-    this.identityNoticeShown = false;
+    this.endIdentityEpisode();
     this.establishFailures = 0;
     this.rapidResumeExits = 0;
     this.reconnectAttempt = 0;
@@ -49418,7 +49479,7 @@ var ConnectionManager = class _ConnectionManager {
     this.logIdentity("user-retry");
     this.pendingNewConversation = false;
     this.resumeParked = false;
-    this.identityNoticeShown = false;
+    this.endIdentityEpisode();
     this.establishFailures = 0;
     this.rapidResumeExits = 0;
     this.reconnectAttempt = 0;
@@ -49789,7 +49850,9 @@ var ConnectionManager = class _ConnectionManager {
     });
   }
   reportMcpDeliveryFailure() {
-    void humanWindow.showWarningMessage(
+    void showOwnedNotice(
+      tabConditionOwner(this.tabId, "mcp-delivery"),
+      "warning",
       "Bridge did not acknowledge a tool result. Delivery stopped; the session may still be waiting. Check the session and tool outcome before continuing."
     );
   }
@@ -50784,6 +50847,9 @@ var ConnectionManager = class _ConnectionManager {
   }
 };
 
+// src/main/tab-manager.ts
+init_owned_notices();
+
 // src/main/host-generation.ts
 function hostGeneration() {
   const value = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? "0", 10);
@@ -50963,6 +51029,7 @@ var TabManager = class {
     this.dormant.delete(tabId);
     this.onTabClosing?.(tab);
     tab.connection.disconnect({ endSession: true });
+    closeOwnedNotices(tabNoticeOwner(tabId));
     const closedCwd = tab.config.cwd;
     this.tabs.delete(tabId);
     if (this.activeTabId === tabId) {
@@ -51516,6 +51583,48 @@ function requestedTabId(id) {
   return id;
 }
 
+// src/main/conversation-delete.ts
+var DELETION_TIMEOUT_MS2 = 45e3;
+var LEGACY_NOT_FOUND = "Conversation not found in caller token namespace";
+function closeConversationTabs(tabs, conversationId) {
+  for (const { id } of tabs.listTabs()) if (tabs.getTab(id)?.conversationId === conversationId) tabs.closeTab(id);
+}
+function bridgeHttpBase(serverUrl) {
+  return serverUrl.trim().replace(/^ws/i, "http").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
+}
+async function deleteConversationOnServer(server, conversationId, connection = () => null, fetchImpl = fetch) {
+  if (!server.serverUrl || !server.token) return { ok: false, error: "Bridge is not set up; the conversation was not deleted." };
+  let response;
+  try {
+    response = await fetchImpl(`${bridgeHttpBase(server.serverUrl)}/api/conversations/${encodeURIComponent(conversationId)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${server.token}` },
+      signal: AbortSignal.timeout(DELETION_TIMEOUT_MS2)
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === "TimeoutError")
+      return { ok: false, error: "The server did not confirm the deletion in time; try again." };
+    return { ok: false, error: "The Bridge server could not be reached; the conversation was not deleted." };
+  }
+  let body = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  const answer = body && typeof body === "object" ? body : {};
+  if (response.ok && answer.ok === true) return { ok: true };
+  if (response.status === 404 && answer.code === "not-found") return { ok: true };
+  if (typeof answer.error === "string") return { ok: false, error: answer.error };
+  if (response.status === 404) {
+    const conn = connection();
+    if (!conn) return { ok: false, error: "This Bridge server deletes only from an open chat; open one or update the server." };
+    const result = await conn.deleteConversationData(conversationId);
+    return result.error === LEGACY_NOT_FOUND ? { ok: true } : result;
+  }
+  return { ok: false, error: `The server refused the deletion (HTTP ${String(response.status)}); the conversation was not deleted.` };
+}
+
 // src/main/ipc/sessions.ts
 init_ui_tools();
 init_session_activation();
@@ -51776,13 +51885,9 @@ function registerSessionsIPC(ctx) {
     ctx.configStore.removeSavedSession(conversationId);
   });
   ipcMain.handle("session:delete-data", (_event, conversationId) => {
-    const conn = tm()?.getFirstConnection();
-    if (!conn)
-      return {
-        ok: false,
-        error: "Bridge is not connected; the conversation was not deleted."
-      };
-    return conn.deleteConversationData(conversationId);
+    const tabs = tm();
+    if (tabs) closeConversationTabs(tabs, conversationId);
+    return deleteConversationOnServer(ctx.configStore.get(), conversationId, () => tabs?.getFirstConnection() ?? null);
   });
   ipcMain.on("tree:request", (event) => {
     if (ConnectionManager.lastTree) {
@@ -51984,14 +52089,15 @@ function registerConfigIPC(ctx) {
   ipcMain.on("notifications:set", (_event, patch) => {
     ctx.configStore.setNotifications(patch);
   });
-  ipcMain.handle("notifications:test", (_event, variant) => {
+  ipcMain.handle("notifications:test", (_event, variant, tabId) => {
     const mode = variant ?? "single";
+    const owner = typeof tabId === "string" && tabId ? tabId : "test";
     const force = { bypassFocusGate: true, bypassEnabledGate: true };
     if (mode === "single") {
       spawnToast(
         {
           kind: "finished",
-          tabId: "test",
+          tabId: owner,
           title: "Test notification",
           message: "If you can see this, background toasts work."
         },
@@ -52001,7 +52107,7 @@ function registerConfigIPC(ctx) {
       spawnToast(
         {
           kind: "question",
-          tabId: "test",
+          tabId: owner,
           requestId: `test-${Date.now()}`,
           title: "Sticky test",
           message: "This toast only goes away when you close it manually.",
@@ -60227,6 +60333,39 @@ var SessionsBridge = class {
     if (kid !== void 0) this.kaminToTab.delete(kid);
     this.hookDrivenTabs.delete(tabId);
   }
+  /** Explicit user-confirmed deletion of a KaminIDE session: deletes the
+   *  conversation on the Bridge server FIRST, by the client's token and with
+   *  no need for a connected chat; only once the server confirms does it drop
+   *  the local saved entry and session. An id naming no session is refused.
+   *  The chat being deleted is closed first: the server deletes only a
+   *  conversation no CLI runs, and waits for the one this close ends.
+   *  Snapshot diffs (`onSessionsChanged` `e.removed`) never delete server data. */
+  async deleteSession(kaminSessionId) {
+    const tm = this.host.getTabManager();
+    const s = kaminide.sessions.all.find((x) => x.id === kaminSessionId);
+    const tabId = this.kaminToTab.get(kaminSessionId);
+    const tab = tabId ? tm.getTab(tabId) : void 0;
+    if (!s && !tab) return { ok: false, error: "This conversation no longer exists." };
+    const conversationId = readBridgeMeta(s?.metadata)?.conversationId ?? tab?.conversationId;
+    if (tabId && tab) {
+      tm.closeTab(tabId);
+      this.forgetTab(tabId);
+    }
+    if (conversationId) {
+      closeConversationTabs(tm, conversationId);
+      const connection = () => tm.getFirstConnection() ?? null;
+      let result;
+      try {
+        result = await deleteConversationOnServer(this.host.getConfigStore().get(), conversationId, connection);
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : "The conversation was not deleted." };
+      }
+      if (!result.ok) return { ok: false, error: result.error ?? "The conversation was not deleted." };
+      this.host.getConfigStore().removeSavedSession(conversationId);
+    }
+    kaminide.sessions.deleteSession(kaminSessionId);
+    return { ok: true };
+  }
   /** React to session list changes: a session turning `open:false` = the user
    *  disconnected it → free its Bridge tab (server PTY + WS); a removed session
    *  = deleted → close its tab entirely. `changed` also fires for our own
@@ -60399,6 +60538,13 @@ function activate(context) {
   } else {
     configureTransientNotice(null);
   }
+  if (typeof kWindow?.showOwnedMessage === "function" && typeof kWindow.closeMessages === "function") {
+    const show = kWindow.showOwnedMessage.bind(kWindow);
+    const close = kWindow.closeMessages.bind(kWindow);
+    configureOwnedNotices({ show: (message, options, ...items) => show(message, options, ...items), close });
+  } else {
+    configureOwnedNotices(null);
+  }
   const openChat = () => {
     void vscode8.commands.executeCommand(`${CHAT_VIEW_ID}.focus`).then(void 0, () => vscode8.commands.executeCommand("workbench.view.extension.claudeBridge"));
   };
@@ -60490,6 +60636,10 @@ function activate(context) {
     })),
     vscode8.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide2.sessions.setActiveSession(kaminId) : false),
     vscode8.commands.registerCommand("claude-bridge.closeSession", () => host.cmdCloseSession()),
+    vscode8.commands.registerCommand(
+      "claude-bridge.deleteSession",
+      (kaminId) => typeof kaminId === "string" && kaminId ? sessionsBridge.deleteSession(kaminId) : Promise.resolve({ ok: false, error: "Invalid session id." })
+    ),
     vscode8.commands.registerCommand("claude-bridge.setPermissionMode", (mode) => typeof mode === "string" && host.cmdSetPermissionMode(mode))
   );
   ipcMain.on("toolusage:open", (_e, name) => {

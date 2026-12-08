@@ -27,7 +27,13 @@ function setup() {
     getSavedSessions: () => [],
   }
   const connection = { changeClaudePermissionMode: vi.fn(), selectPermissionMode: vi.fn(), changeCodexCollaboration: vi.fn(), getSessionId: () => 'live' }
-  const tabs = { createTab: vi.fn(() => 'tab-1'), resumeSession: vi.fn(() => 'tab-2'), getActiveTabId: () => 'active', getConnection: vi.fn(() => connection) }
+  const tabs = {
+    createTab: vi.fn(() => 'tab-1'), resumeSession: vi.fn(() => 'tab-2'), getActiveTabId: () => 'active', getConnection: vi.fn(() => connection),
+    listTabs: () => [{ id: 'tab-open' }, { id: 'tab-other' }],
+    getTab: (id: string) => ({ conversationId: id === 'tab-open' ? 'conv-1' : 'conv-2' }),
+    closeTab: vi.fn(),
+    getFirstConnection: () => null,
+  }
   registerSessionsIPC({
     configStore: configStore as never,
     getTabManager: () => tabs as never,
@@ -116,5 +122,31 @@ describe('session:resume and the legacy connect', () => {
     expect(configStore.set).not.toHaveBeenCalled()
     expect(tabs.createTab).not.toHaveBeenCalled()
     expect(stored()).toEqual(kept)
+  })
+})
+
+describe('session:delete-data (the browser sidebar delete)', () => {
+  it('deletes by the stored token with no chat connected and returns the server outcome', async () => {
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ ok: true }))
+    vi.stubGlobal('fetch', fetch)
+    try {
+      const { call, tabs } = setup()
+      expect(await call('session:delete-data', 'conv-1')).toEqual({ ok: true })
+      // Its own open chat is ended first; another conversation's is left alone.
+      expect(tabs.closeTab).toHaveBeenCalledExactlyOnceWith('tab-open')
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(
+        'http://127.0.0.1:3462/api/conversations/conv-1',
+        expect.objectContaining({ method: 'DELETE', headers: { Authorization: 'Bearer stored-token' } }),
+      )
+      fetch.mockResolvedValueOnce(
+        Response.json({ error: 'Cannot delete an active session — close it first' }, { status: 409 }),
+      )
+      expect(await call('session:delete-data', 'conv-1')).toEqual({
+        ok: false,
+        error: 'Cannot delete an active session — close it first',
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

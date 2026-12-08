@@ -32,6 +32,7 @@ vi.mock('./sync/sync-client', () => ({
 vi.mock('fs', () => ({ default: { appendFileSync: vi.fn() } }))
 import { TabManager } from './tab-manager'
 import { requestedTabId } from './tab-id'
+import { configureOwnedNotices } from './notifications/owned-notices'
 import type { ConnectionConfig } from '../shared/types'
 
 const config = { serverUrl: 'ws://synthetic', token: 'synthetic-token', cwd: '/synthetic-project' } as ConnectionConfig
@@ -88,6 +89,20 @@ describe('closeTab works for any tab', () => {
     const { tabs, send } = manager()
     tabs.closeTab('stale-tab-from-previous-child')
     expect(send).toHaveBeenCalledExactlyOnceWith('tab:closed', 'stale-tab-from-previous-child')
+  })
+
+  it('closes every notice the tab owns and no other tab\'s', () => {
+    const host = { show: vi.fn(() => new Promise<string | undefined>(() => {})), close: vi.fn() }
+    configureOwnedNotices(host)
+    try {
+      const { tabs } = manager()
+      const closing = tabs.createTab(config, { id: 'closing-tab' })
+      tabs.createTab(config, { id: 'staying-tab' })
+      tabs.closeTab(closing)
+      expect(host.close).toHaveBeenCalledExactlyOnceWith('tab/closing-tab')
+    } finally {
+      configureOwnedNotices(null)
+    }
   })
 })
 
