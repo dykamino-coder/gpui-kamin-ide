@@ -146,10 +146,11 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
           ...(engineNotice ? { engineNotice } : {}),
         })
       }
-      // Engine first: the tab list pushed by notifySessionInfo carries it.
+      // Engine first: switching engines resets engine-owned permission/collaboration
+      // state, so the new engine's values must be recorded after the engine update.
+      ctx.noteSessionEngine?.(engine, msg.model)
       ctx.noteClaudePermissions?.(undefined)
       ctx.noteCollaboration?.(msg.codexCollaboration)
-      ctx.noteSessionEngine?.(engine, msg.model)
       ctx.notifySessionInfo(msg.effort, msg.model)
       ctx.notifyAuthenticated()
       break
@@ -554,9 +555,11 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
         ...(engine ? { engine } : {}),
         ...(msg.engineNotice ? { engineNotice: msg.engineNotice } : {}),
       })
+      // Engine first: switching engines resets engine-owned permission/collaboration
+      // state, so the new engine's values must be recorded after the engine update.
+      if (engine) ctx.noteSessionEngine?.(engine, msg.model)
       ctx.noteClaudePermissions?.(undefined)
       ctx.noteCollaboration?.(msg.codexCollaboration)
-      if (engine) ctx.noteSessionEngine?.(engine, msg.model)
       if (msg.engineSwitch) ctx.settleEngineSwitch?.(true)
       ctx.notifySessionInfo(msg.effort, msg.model)
       break

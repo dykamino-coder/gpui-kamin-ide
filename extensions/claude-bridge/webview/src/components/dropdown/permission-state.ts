@@ -66,12 +66,13 @@ export function bridgeToolsTabPermission(tab: TabInfo | undefined): ChatPermissi
 export function consoleTabPermission(tab: TabInfo | undefined): PermissionDisplayPolicy {
   const info = engineInfo(tab?.engine)
   const workspace = bridgeToolsTabPermission(tab)
-  if (info.modes !== 'session') return workspace
+  const enginePolicy = tab?.permissionSelection?.engine ?? workspace
+  if (info.modes !== 'session') return enginePolicy
   const native =
     tab?.claudePermissions?.selected ?? (tab ? lastReportedMode(tab.id, info.id, tab.conversationId) : undefined)
-  if (!native || (info.workspacePermissionsFollowMode && native === 'default')) return workspace
+  if (!native || (info.workspacePermissionsFollowMode && native === 'default')) return enginePolicy
   if (native === 'auto') return 'auto'
-  return workspacePermission(native) ?? workspace
+  return workspacePermission(native) ?? enginePolicy
 }
 
 /** Effective combined engine + Bridge policy (used for the trigger icon). */
