@@ -10,16 +10,8 @@ export interface SubmissionContext {
     ownership: 'managed' | 'user'
   }>
 }
-export interface SubmissionRestore extends SubmissionContext {
-  operationId: string
-  submissionId: string
-  text: string
-}
-
 export interface SubmissionUpdate {
   navigation?: import('./navigation.js').NavigationPanel
-  /** Stable rejected-send restoration operation; the host commits it atomically. */
-  restore?: SubmissionRestore
   /** Local CLI output, without a model turn or terminal panel. */
   actionRejected?: boolean
   localResponse?: string
@@ -30,8 +22,8 @@ export interface SubmissionUpdate {
   localResponseTitle?: string
   /** Explicit close is valid only for this observed dialog epoch. */
   dialogEpoch?: string
-  /** Local transport refused this prompt before sending it; restore its draft. */
-
+  /** Refused before reaching the engine. The view that sent it returns its own
+   *  draft (text and attachments) to the composer; the receipt carries no draft. */
   rejected?: boolean
   /** Historical state on reconnect/repeated submit; never restores a draft. */
   snapshot?: boolean
