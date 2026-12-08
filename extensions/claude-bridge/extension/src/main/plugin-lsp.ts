@@ -181,6 +181,8 @@ export function matchLspLanguage(extensionToLanguage: Record<string, string>, fi
 
 /** How many documents one plugin language server keeps open for the agent. */
 export const LSP_MAX_OPEN_DOCUMENTS = 64
+/** How long a diagnostics request waits for the server to publish for the current content. */
+export const LSP_DIAGNOSTICS_WAIT_MS = 5000
 
 /** The documents a language server has open, least recently used first, and
  *  their diagnostics. Past the bound the oldest is closed on the server
@@ -189,6 +191,9 @@ export const LSP_MAX_OPEN_DOCUMENTS = 64
 export class LspDocuments {
   private docs = new Map<string, { content: string; version: number; languageId: string }>()
   private published = new Map<string, any[]>()
+  /** Documents whose current version the server has not published diagnostics for yet. */
+  private awaiting = new Map<string, number>()
+  private waiters = new Map<string, Set<(ready: boolean) => void>>()
 
   constructor(private readonly cap = LSP_MAX_OPEN_DOCUMENTS) {}
 
@@ -207,12 +212,15 @@ export class LspDocuments {
         if (this.docs.size <= this.cap) break
         this.docs.delete(oldest)
         this.published.delete(oldest)
+        this.settle(oldest, false)
         out.push({ method: 'textDocument/didClose', params: { textDocument: { uri: oldest } } })
       }
       out.push({ method: 'textDocument/didOpen', params: { textDocument: { uri, languageId, version: 1, text: content } } })
+      this.awaiting.set(uri, 1)
     } else if (previous.content !== content) {
       const version = previous.version + 1
       this.docs.set(uri, { content, version, languageId })
+      this.awaiting.set(uri, version)
       out.push({ method: 'textDocument/didChange', params: { textDocument: { uri, version }, contentChanges: [{ text: content }] } })
     } else {
       this.docs.set(uri, previous)
@@ -220,8 +228,38 @@ export class LspDocuments {
     return out
   }
 
-  setDiagnostics(uri: string, diagnostics: any[]): void {
-    if (this.docs.has(uri)) this.published.set(uri, diagnostics)
+  /** A publish names the version it describes when the server sends one; an
+   *  older one is kept but does not make the current content ready. */
+  setDiagnostics(uri: string, diagnostics: any[], version?: number): void {
+    if (!this.docs.has(uri)) return
+    this.published.set(uri, diagnostics)
+    const awaited = this.awaiting.get(uri)
+    if (awaited !== undefined && (typeof version !== 'number' || version >= awaited)) this.settle(uri, true)
+  }
+
+  /** The server has published diagnostics for the document's current content. */
+  ready(uri: string): boolean {
+    return this.docs.has(uri) && !this.awaiting.has(uri)
+  }
+
+  /** True once ready; false when `ms` pass first, or the document or server goes. */
+  whenReady(uri: string, ms: number): Promise<boolean> {
+    if (this.ready(uri)) return Promise.resolve(true)
+    if (!this.docs.has(uri)) return Promise.resolve(false)
+    return new Promise(resolve => {
+      const done = (ready: boolean) => { clearTimeout(timer); this.waiters.get(uri)?.delete(done); resolve(ready) }
+      const timer = setTimeout(() => done(false), ms)
+      let set = this.waiters.get(uri)
+      if (!set) this.waiters.set(uri, set = new Set())
+      set.add(done)
+    })
+  }
+
+  private settle(uri: string, ready: boolean): void {
+    this.awaiting.delete(uri)
+    const set = this.waiters.get(uri)
+    this.waiters.delete(uri)
+    for (const done of set ?? []) done(ready)
   }
 
   diagnostics(uri: string): any[] {
@@ -232,6 +270,8 @@ export class LspDocuments {
   clear(): void {
     this.docs.clear()
     this.published.clear()
+    for (const uri of [...this.waiters.keys()]) this.settle(uri, false)
+    this.awaiting.clear()
   }
 }
 
@@ -403,7 +443,8 @@ class LspProcess {
     }
     if (message.method === 'textDocument/publishDiagnostics') {
       const uri = String(message.params?.uri ?? '')
-      if (uri) this.documents.setDiagnostics(uri, Array.isArray(message.params?.diagnostics) ? message.params.diagnostics : [])
+      if (uri) this.documents.setDiagnostics(uri, Array.isArray(message.params?.diagnostics) ? message.params.diagnostics : [],
+        typeof message.params?.version === 'number' ? message.params.version : undefined)
       return
     }
     if (message.id !== undefined && message.method) {
@@ -531,8 +572,16 @@ class PluginLspManager {
   async getDiagnostics(file: string, tabId?: string | null): Promise<any[]> {
     const matches = await this.matching(file, tabId)
     const uri = fileUri(file)
-    await new Promise(resolve => setTimeout(resolve, 150))
-    return matches.flatMap(({ process }) => process.config.diagnostics ? process.documents.diagnostics(uri) : [])
+    const lists = await Promise.all(matches.map(async ({ process }) => {
+      if (!process.config.diagnostics) return []
+      // Wait for the publish that follows the last didOpen/didChange instead of
+      // a fixed pause: never answer with diagnostics of an earlier content.
+      if (!await process.documents.whenReady(uri, LSP_DIAGNOSTICS_WAIT_MS)) {
+        throw new Error(`LSP ${process.config.id} published no diagnostics for the current content of ${file} within ${LSP_DIAGNOSTICS_WAIT_MS} ms`)
+      }
+      return process.documents.diagnostics(uri)
+    }))
+    return lists.flat()
   }
 
   async list(): Promise<PluginLspSummary[]> {
