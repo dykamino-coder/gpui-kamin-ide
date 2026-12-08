@@ -87,15 +87,15 @@ function splitSpeakers(chunk: string): ExamplePart[] {
 }
 
 function Prose({ children }: { children: ComponentChildren }): JSX.Element {
-  return <div style="color:var(--text-primary);font-size:13px;line-height:1.55;white-space:pre-wrap;word-break:break-word">{children}</div>
+  return <div style="color:var(--text-primary);font-size:var(--fs-sm);line-height:1.55;white-space:pre-wrap;word-break:break-word">{children}</div>
 }
 
 function SpeakerBlock({ who, text }: { who: 'user' | 'assistant'; text: string }): JSX.Element {
   const color = who === 'user' ? 'var(--accent-primary)' : 'var(--accent-green)'
   return (
     <div style="margin:6px 0;padding:8px 10px;background:var(--bg-sidebar);border-radius:var(--radius-xs)">
-      <div style={`font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;color:${color};margin-bottom:4px`}>{who}</div>
-      <div style="color:var(--text-primary);font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word">{text}</div>
+      <div style={`font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:0.6px;color:${color};margin-bottom:4px`}>{who}</div>
+      <div style="color:var(--text-primary);font-size:var(--fs-sm);line-height:1.5;white-space:pre-wrap;word-break:break-word">{text}</div>
     </div>
   )
 }
@@ -103,8 +103,8 @@ function SpeakerBlock({ who, text }: { who: 'user' | 'assistant'; text: string }
 function Commentary({ text }: { text: string }): JSX.Element {
   return (
     <div style="margin:6px 0;padding:8px 10px;border:1px solid var(--bg-overlay);border-radius:var(--radius-xs);background:var(--bg-tint-primary)">
-      <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;color:var(--accent-yellow);margin-bottom:4px">Commentary</div>
-      <div style="color:var(--text-subtext);font-size:12px;line-height:1.5;font-style:italic;white-space:pre-wrap;word-break:break-word">{text}</div>
+      <div style="font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:0.6px;color:var(--accent-yellow);margin-bottom:4px">Commentary</div>
+      <div style="color:var(--text-subtext);font-size:var(--fs-sm);line-height:1.5;font-style:italic;white-space:pre-wrap;word-break:break-word">{text}</div>
     </div>
   )
 }
@@ -113,12 +113,12 @@ function ExampleBlock({ text }: { text: string }): JSX.Element {
   const parts = splitExample(text)
   return (
     <div style="margin:8px 0;padding:10px 12px;border:1px solid var(--bg-surface);border-radius:var(--radius-sm);background:var(--bg-mantle)">
-      <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;color:var(--accent-purple);margin-bottom:6px">Example</div>
+      <div style="font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:0.6px;color:var(--accent-purple);margin-bottom:6px">Example</div>
       {parts.map((p, i) => {
         if (p.kind === 'commentary') return <Commentary key={i} text={p.text} />
         if (p.kind === 'user' || p.kind === 'assistant') return <SpeakerBlock key={i} who={p.kind} text={p.text} />
         return (
-          <div key={i} style="color:var(--text-primary);font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word;margin:4px 0">
+          <div key={i} style="color:var(--text-primary);font-size:var(--fs-sm);line-height:1.5;white-space:pre-wrap;word-break:break-word;margin:4px 0">
             {p.text}
           </div>
         )
@@ -132,7 +132,7 @@ interface Props {
 }
 
 export function AgentDescription({ text }: Props): JSX.Element {
-  if (!text) return <div style="color:var(--text-muted);font-size:12px">No description.</div>
+  if (!text) return <div style="color:var(--text-muted);font-size:var(--fs-xs)">No description.</div>
   const blocks = splitBlocks(text)
   return (
     <div>

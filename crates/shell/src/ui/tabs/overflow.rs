@@ -166,7 +166,7 @@ pub fn overflow_button(
         .px(px(6.0))
         .ml(px(2.0))
         .rounded(px(m::RADIUS_MD))
-        .text_size(px(12.0))
+        .text_size(px(m::FS_SECONDARY))
         .text_color(rgba(p.text_secondary))
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))

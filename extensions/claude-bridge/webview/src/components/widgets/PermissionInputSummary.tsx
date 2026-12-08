@@ -9,7 +9,7 @@ export function PermissionInputSummary({ input }: PermissionInputSummaryProps) {
   const shortInput = inputStr.length > 200 ? inputStr.substring(0, 200) + '...' : inputStr
 
   return (
-    <div style="font-size:11px;color:var(--text-secondary);background:var(--bg-mantle);padding:6px 8px;border-radius:var(--radius-sm);margin-top:6px;max-height:120px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-family:monospace;">
+    <div style="font-size:var(--fs-code);color:var(--text-secondary);background:var(--bg-mantle);padding:6px 8px;border-radius:var(--radius-sm);margin-top:6px;max-height:120px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-family:monospace;">
       {shortInput}
     </div>
   )

@@ -187,7 +187,7 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
           />
         )}
         {error && (
-          <div style="margin-top:10px;padding:8px 10px;background:color-mix(in srgb, var(--accent-red) 13%, transparent);border:1px solid var(--accent-red);border-radius:var(--radius-sm);color:var(--accent-red);font-size:12px">
+          <div style="margin-top:10px;padding:8px 10px;background:color-mix(in srgb, var(--accent-red) 13%, transparent);border:1px solid var(--accent-red);border-radius:var(--radius-sm);color:var(--accent-red);font-size:var(--fs-sm)">
             {error}
           </div>
         )}

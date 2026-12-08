@@ -28,7 +28,7 @@ export function AttachmentItem({ attachment, onRemove }: AttachmentItemProps): J
       ) : (
         <div style="display:flex;align-items:center;gap:6px;padding:4px 8px;background:var(--bg-primary);border-radius:var(--radius-xs);max-width:180px">
           <i class={`fas ${EXT_ICONS[attachment.ext] || 'fa-file'}`} style="color:var(--text-muted);font-size: var(--fs-md);flex-shrink:0" />
-          <span style="font-size:11px;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+          <span style="font-size:var(--fs-xs);color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
             {attachment.name}
           </span>
         </div>

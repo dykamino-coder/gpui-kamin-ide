@@ -70,7 +70,7 @@ export function ProjectTree(): JSX.Element {
 
   if (!root) {
     return (
-      <div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:24px;color:var(--text-disabled);font-size:11px;text-align:center;line-height:1.5">
+      <div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:24px;color:var(--text-disabled);font-size:var(--fs-xs);text-align:center;line-height:1.5">
         Open a project chat to browse its files here.
       </div>
     )

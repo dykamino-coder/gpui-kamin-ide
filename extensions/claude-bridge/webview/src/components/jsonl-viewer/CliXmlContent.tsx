@@ -59,28 +59,28 @@ export function CliXmlContent({ text }: { text: string }): JSX.Element {
           же текст>») — печатаем только НЕ-дублирующую часть, иначе один и тот
           же абзац стоял в пузыре дважды. */}
       {stdout && !(cmdArgs && stdout.includes(cmdArgs.trim()) && cmdArgs.trim().length > 24) && (
-        <div style="color:var(--text-secondary);font-size:12px;padding:4px 0;white-space:pre-wrap;overflow-wrap:anywhere">
+        <div style="color:var(--text-secondary);font-size:var(--fs-sm);padding:4px 0;white-space:pre-wrap;overflow-wrap:anywhere">
           {stdout.replace(/\x1b\[[0-9;]*m/g, '')}
         </div>
       )}
       {stdout && cmdArgs && stdout.includes(cmdArgs.trim()) && cmdArgs.trim().length > 24 && (
-        <div style="color:var(--text-muted-2);font-size:11px;padding:2px 0">
+        <div style="color:var(--text-muted-2);font-size:var(--fs-xs);padding:2px 0">
           {stdout.slice(0, stdout.indexOf(cmdArgs.trim())).replace(/\x1b\[[0-9;]*m/g, '').trim() || 'Готово'}
         </div>
       )}
       {stderr && (
-        <div style="color:var(--accent-red);font-size:12px;padding:4px 0;">
+        <div style="color:var(--accent-red);font-size:var(--fs-sm);padding:4px 0;">
           {stderr.replace(/\x1b\[[0-9;]*m/g, '')}
         </div>
       )}
       {errorDetails && (
-        <div style="color:var(--accent-red);font-size:12px;padding:6px 8px;background:var(--tint-red-soft);border-radius:var(--radius-xs);">
+        <div style="color:var(--accent-red);font-size:var(--fs-sm);padding:6px 8px;background:var(--tint-red-soft);border-radius:var(--radius-xs);">
           {errorDetails}
         </div>
       )}
       {sysReminder && <SysReminderBlock content={sysReminder} />}
       {caveat && !cmdName && (
-        <div style="font-size:11px;color:var(--text-disabled);font-style:italic;">{caveat}</div>
+        <div style="font-size:var(--fs-xs);color:var(--text-disabled);font-style:italic;">{caveat}</div>
       )}
       {memContext && <CollapsibleBlock label="memory-context" content={memContext} color="var(--accent-yellow)" />}
       {bgInfo && <CollapsibleBlock label="background-info" content={bgInfo} color="var(--accent-teal)" />}
@@ -89,7 +89,7 @@ export function CliXmlContent({ text }: { text: string }): JSX.Element {
       {envDetails && <CollapsibleBlock label="environment-details" content={envDetails} color="var(--accent-primary)" />}
       {taskNotif && <TaskNotificationEntry text={`<task-notification>${taskNotif}</task-notification>`} />}
       {userMsg && (
-        <div style="font-size:13px;color:var(--text-primary);padding:4px 0;">{userMsg}</div>
+        <div style="font-size:var(--fs-sm);color:var(--text-primary);padding:4px 0;">{userMsg}</div>
       )}
       {teammateMessages.map((tm, i) => (
         <TeammateMessageCard
@@ -111,13 +111,13 @@ export function SysReminderBlock({ content }: { content: string }): JSX.Element 
   return (
     <div style="margin-top:4px;padding-left:10px;">
       <div
-        style="font-size:11px;color:var(--text-muted);cursor:pointer;"
+        style="font-size:var(--fs-xs);color:var(--text-muted);cursor:pointer;"
         onClick={() => setOpen(!open)}
       >
         {open ? '\u25BC' : '\u25B6'} system-reminder
       </div>
       {open && (
-        <div style="font-size:11px;color:var(--text-disabled);white-space:pre-wrap;max-height:100px;overflow-y:auto;">
+        <div style="font-size:var(--fs-xs);color:var(--text-disabled);white-space:pre-wrap;max-height:100px;overflow-y:auto;">
           {preview}
         </div>
       )}
@@ -139,13 +139,13 @@ export function TeammateMessageCard({ id, color, body, parsed, accentColors }: T
   const renderBody = (): JSX.Element => {
     if (!parsed) {
       const text = body.length > 500 ? body.substring(0, 500) + '...' : body
-      return <div style="font-size:12px;color:var(--text-primary);white-space:pre-wrap;">{text}</div>
+      return <div style="font-size:var(--fs-sm);color:var(--text-primary);white-space:pre-wrap;">{text}</div>
     }
 
     switch (parsed.type) {
       case 'teammate_terminated':
         return (
-          <div style="font-size:12px;color:var(--text-muted);">
+          <div style="font-size:var(--fs-xs);color:var(--text-muted);">
             <i class="fas fa-stop" style="color:var(--accent-yellow);font-size:10px" />{' '}
             {parsed.message || `${id} terminated`}
           </div>
@@ -154,7 +154,7 @@ export function TeammateMessageCard({ id, color, body, parsed, accentColors }: T
       case 'shutdown_response': {
         const from = parsed.from || id
         return (
-          <div style="font-size:12px;color:var(--accent-green);">
+          <div style="font-size:var(--fs-sm);color:var(--accent-green);">
             <i class="fas fa-circle-check" style="color:var(--accent-green);font-size:10px" />{' '}
             <strong>{from}</strong> approved shutdown
           </div>
@@ -162,7 +162,7 @@ export function TeammateMessageCard({ id, color, body, parsed, accentColors }: T
       }
       case 'shutdown_request':
         return (
-          <div style="font-size:12px;color:var(--accent-yellow);">
+          <div style="font-size:var(--fs-sm);color:var(--accent-yellow);">
             <i class="fas fa-triangle-exclamation" style="color:var(--accent-yellow);font-size:10px" />{' '}
             Shutdown requested{parsed.reason ? ': ' + parsed.reason : ''}
           </div>
@@ -171,22 +171,22 @@ export function TeammateMessageCard({ id, color, body, parsed, accentColors }: T
         const from = parsed.from || id
         const reason = parsed.idleReason || 'idle'
         return (
-          <div style="font-size:12px;color:var(--accent-teal);">
+          <div style="font-size:var(--fs-sm);color:var(--accent-teal);">
             <i class="fas fa-circle" style="color:var(--accent-teal);font-size:8px" />{' '}
             <strong>{from}</strong> — {reason}
             {parsed.summary && (
-              <div style="margin-top:2px;color:var(--text-subtext);font-size:11px">{String(parsed.summary)}</div>
+              <div style="margin-top:2px;color:var(--text-subtext);font-size:var(--fs-xs)">{String(parsed.summary)}</div>
             )}
           </div>
         )
       }
       case 'message':
-        return <div style="font-size:12px;color:var(--text-subtext);">{parsed.message || body}</div>
+        return <div style="font-size:var(--fs-sm);color:var(--text-subtext);">{parsed.message || body}</div>
       default: {
         const text = parsed.message || body.substring(0, 200)
         return (
-          <div style="font-size:12px;color:var(--text-subtext);">
-            <span style="background:var(--bg-surface);padding:1px 6px;border-radius:var(--radius-sm);font-size:10px;color:var(--text-secondary)">
+          <div style="font-size:var(--fs-sm);color:var(--text-subtext);">
+            <span style="background:var(--bg-surface);padding:1px 6px;border-radius:var(--radius-sm);font-size:var(--fs-xs);color:var(--text-secondary)">
               {parsed.type}
             </span>{' '}
             {text}
@@ -203,7 +203,7 @@ export function TeammateMessageCard({ id, color, body, parsed, accentColors }: T
     <div style={`margin:4px 0;padding:6px 8px;background:var(--overlay-soft);border-radius:var(--radius-sm);`}>
       <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
         <span style="font-size:12px"><i class={`fas ${icon}`} /></span>
-        <span style={`font-size:12px;font-weight:600;color:${nameColor}`}>{id}</span>
+        <span style={`font-size:var(--fs-sm);font-weight:600;color:${nameColor}`}>{id}</span>
       </div>
       {renderBody()}
     </div>

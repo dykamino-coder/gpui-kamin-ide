@@ -67,7 +67,7 @@ export function ConversationSegmentTabs(): JSX.Element | null {
   const replaying = tabId ? replayProgressByTab.value.get(tabId) != null : false
   if (replaying) {
     return (
-      <div style="z-index:5;padding:6px 12px;display:flex;align-items:center;gap:8px;flex-shrink:0;background:var(--bg-base);font-size:11px;color:var(--text-disabled)">
+      <div style="z-index:5;padding:6px 12px;display:flex;align-items:center;gap:8px;flex-shrink:0;background:var(--bg-base);font-size:var(--fs-xs);color:var(--text-disabled)">
         <i class="fas fa-spinner fa-spin" style="font-size:11px" />
         <span>Loading conversations…</span>
       </div>
@@ -133,14 +133,14 @@ export function ConversationSegmentTabs(): JSX.Element | null {
                     type="button"
                     role="menuitem"
                     onClick={() => { pick(seg) }}
-                    style={`display:flex;align-items:center;gap:8px;width:100%;padding:5px 8px;border:none;border-radius:var(--radius-xs);cursor:pointer;text-align:left;font-size:11px;font-weight:600;background:${act ? 'color-mix(in srgb, var(--accent-primary) 12%, transparent)' : 'transparent'};color:${act ? 'var(--accent-primary)' : 'var(--text-secondary)'}`}
+                    style={`display:flex;align-items:center;gap:8px;width:100%;padding:5px 8px;border:none;border-radius:var(--radius-xs);cursor:pointer;text-align:left;font-size:var(--fs-sm);font-weight:600;background:${act ? 'color-mix(in srgb, var(--accent-primary) 12%, transparent)' : 'transparent'};color:${act ? 'var(--accent-primary)' : 'var(--text-secondary)'}`}
                     onMouseEnter={(e) => { if (!act) (e.currentTarget).style.background = 'color-mix(in srgb, var(--text-primary) 10%, transparent)' }}
                     onMouseLeave={(e) => { if (!act) (e.currentTarget).style.background = 'transparent' }}
                   >
                     <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
                       {segLabel(seg, segs.length - 1 - ri, segs.length)}
                     </span>
-                    <span style="flex-shrink:0;font-size:9px;color:var(--text-muted);font-weight:700">{seg.count ?? '·'}</span>
+                    <span style="flex-shrink:0;font-size:var(--fs-xs);color:var(--text-muted);font-weight:700">{seg.count ?? '·'}</span>
                   </button>
                 )
               })}
@@ -190,12 +190,12 @@ function SegButton({
         background:${active ? 'color-mix(in srgb, var(--accent-primary) 12%, transparent)' : 'transparent'};
         border:none;
         color:${active ? 'var(--accent-primary)' : 'var(--text-secondary)'};
-        font-size:11px;font-weight:600;letter-spacing:0.02em;
+        font-size:var(--fs-sm);font-weight:600;letter-spacing:0.02em;
         height:26px;flex-shrink:0;white-space:nowrap;
       `}
     >
       <span>{label}</span>
-      <span style={`flex-shrink:0;font-size:9px;padding:1px 6px;border-radius:var(--radius-md);background:${active ? 'color-mix(in srgb, var(--accent-primary) 24%, transparent)' : 'var(--tint-muted-medium)'};color:${active ? 'var(--accent-primary)' : 'var(--text-muted)'};font-weight:700`}>
+      <span style={`flex-shrink:0;font-size:var(--fs-xs);padding:1px 6px;border-radius:var(--radius-md);background:${active ? 'color-mix(in srgb, var(--accent-primary) 24%, transparent)' : 'var(--tint-muted-medium)'};color:${active ? 'var(--accent-primary)' : 'var(--text-muted)'};font-weight:700`}>
         {count ?? '·'}
       </span>
     </button>

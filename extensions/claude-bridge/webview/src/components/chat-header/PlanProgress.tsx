@@ -58,13 +58,13 @@ export function PlanProgress(): JSX.Element | null {
   return (
     <div
       data-tooltip={`Plan: ${p.completed}/${p.total} completed${p.inProgress > 0 ? ` · ${p.inProgress} in progress` : ''}`}
-      style={`display:inline-flex;align-items:center;gap:6px;margin-left:10px;padding:4px 10px;border-radius:var(--radius-xs);background:${bg};color:${color};font-size:11px;font-weight:600;letter-spacing:0.02em`}
+      style={`display:inline-flex;align-items:center;gap:6px;margin-left:10px;padding:4px 10px;border-radius:var(--radius-xs);background:${bg};color:${color};font-size:var(--fs-xs);font-weight:600;letter-spacing:0.02em`}
     >
       <i aria-hidden="true" class={done ? 'fas fa-check-double' : p.inProgress > 0 ? 'fas fa-circle-half-stroke' : 'fas fa-list-check'} style="font-size:11px" />
       <span style="font-variant-numeric:tabular-nums">
         {p.completed}/{p.total}
       </span>
-      {done && <span style="text-transform:uppercase;font-size:9px;letter-spacing:0.05em">done</span>}
+      {done && <span style="text-transform:uppercase;font-size:var(--fs-xs);letter-spacing:0.05em">done</span>}
     </div>
   )
 }

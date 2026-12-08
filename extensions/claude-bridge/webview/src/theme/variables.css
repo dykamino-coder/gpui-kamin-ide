@@ -172,16 +172,18 @@
   --font-sans: 'Bricolage Grotesque', -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace;
 
-  /* ── Font sizes — 5-step scale aligned with Claude & Codex desktop
-        (xs 11 / sm 13 / md 14 / lg 16 / xl 20). Older fine-grained
-        tokens (fs-10, fs-base, fs-15, fs-18, fs-2xl, fs-xxs) remain as
-        aliases into the canonical scale. ──────────────────────────── */
-  --fs-xs: 11px;
-  --fs-sm: 13px;
+  /* ── Font sizes — the Claude desktop scale, shared with the native shell
+        (crates/metrics FS_*): 14 for labels, rows, tabs, menus, buttons and
+        message text; 12 for secondary text (badges, timestamps, counters,
+        hints, status). sm is the label size, the same as md. Code keeps its
+        own 13. Older fine-grained tokens (fs-10, fs-base, fs-15, fs-18,
+        fs-2xl, fs-xxs) remain as aliases into the canonical scale. ───── */
+  --fs-xs: 12px;
+  --fs-sm: 14px;
   --fs-md: 14px;
   --fs-lg: 16px;
   --fs-xl: 20px;
-  --fs-code: var(--fs-sm);
+  --fs-code: 13px;
   --fs-xxs: var(--fs-xs);
   --fs-10: var(--fs-xs);
   --fs-base: var(--fs-sm);

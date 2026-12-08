@@ -39,18 +39,18 @@ function CompactBoundary({ entry }: { entry: JsonlEntryData }): JSX.Element {
   return (
     <div
       class="jsonl-entry"
-      style="background:transparent;border:none;border-radius:0;box-shadow:none;padding:6px 12px;margin:6px 40px 6px 40px;display:flex;align-items:center;gap:10px;color:var(--text-muted);font-size:11px"
+      style="background:transparent;border:none;border-radius:0;box-shadow:none;padding:6px 12px;margin:6px 40px 6px 40px;display:flex;align-items:center;gap:10px;color:var(--text-muted);font-size:var(--fs-xs)"
     >
       <div style="flex:1;height:1px;background:linear-gradient(to right, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent)" />
       <i class="fas fa-compress" style="font-size:10px;color:var(--text-secondary)" />
       <span style="color:var(--text-secondary);font-weight:600">Conversation compacted</span>
       {parts.length > 0 && (
-        <span style="display:inline-flex;gap:10px;align-items:center;font-size:10px">
+        <span style="display:inline-flex;gap:10px;align-items:center;font-size:var(--fs-xs)">
           {parts.map((p, i) => <span key={i} style="color:var(--text-muted)">{p}</span>)}
         </span>
       )}
       {entry.timestamp && (
-        <span style="font-size:10px;color:var(--text-disabled)"><JsonlTimestamp timestamp={entry.timestamp} /></span>
+        <span style="font-size:var(--fs-xs);color:var(--text-disabled)"><JsonlTimestamp timestamp={entry.timestamp} /></span>
       )}
       <div style="flex:1;height:1px;background:linear-gradient(to left, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent)" />
     </div>
@@ -72,13 +72,13 @@ function EngineSwitch({ entry }: { entry: JsonlEntryData }): JSX.Element {
     <div
       class="jsonl-entry"
       data-engine-switch={typeof engine === 'string' ? engine : undefined}
-      style="background:transparent;border:none;border-radius:0;box-shadow:none;padding:6px 12px;margin:6px 40px 6px 40px;display:flex;align-items:center;gap:10px;color:var(--text-muted);font-size:11px"
+      style="background:transparent;border:none;border-radius:0;box-shadow:none;padding:6px 12px;margin:6px 40px 6px 40px;display:flex;align-items:center;gap:10px;color:var(--text-muted);font-size:var(--fs-xs)"
     >
       <div style="flex:1;height:1px;background:linear-gradient(to right, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent)" />
       <EngineIcon engine={engine} size={10} />
       <span style="color:var(--text-secondary);font-weight:600">→ {label}</span>
       {entry.timestamp && (
-        <span style="font-size:10px;color:var(--text-disabled)"><JsonlTimestamp timestamp={entry.timestamp} /></span>
+        <span style="font-size:var(--fs-xs);color:var(--text-disabled)"><JsonlTimestamp timestamp={entry.timestamp} /></span>
       )}
       <div style="flex:1;height:1px;background:linear-gradient(to left, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent)" />
     </div>
@@ -101,7 +101,7 @@ function ApiErrorBlock({ entry }: { entry: JsonlEntryData }): JSX.Element {
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
-      <div style="padding:6px 12px;background:var(--tint-red-soft-2);border:1px solid var(--tint-red-border);border-radius:var(--radius-sm);margin-top:4px;color:var(--text-subtext);font-size:11px;font-family:ui-monospace,Consolas,monospace;line-height:1.55">
+      <div style="padding:6px 12px;background:var(--tint-red-soft-2);border:1px solid var(--tint-red-border);border-radius:var(--radius-sm);margin-top:4px;color:var(--text-subtext);font-size:var(--fs-code);font-family:ui-monospace,Consolas,monospace;line-height:1.55">
         <span style="color:var(--accent-red)">{code}</span>
         {path && <span style="color:var(--text-muted)"> · {path}</span>}
         {retryIn !== null && (
@@ -124,7 +124,7 @@ function AwaySummaryBlock({ entry }: { entry: JsonlEntryData }): JSX.Element | n
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
-      <div style="padding:8px 12px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);margin-top:4px;color:var(--text-primary);font-size:12px;line-height:1.55;white-space:pre-wrap">{content}</div>
+      <div style="padding:8px 12px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);margin-top:4px;color:var(--text-primary);font-size:var(--fs-sm);line-height:1.55;white-space:pre-wrap">{content}</div>
     </div>
   )
 }
@@ -146,7 +146,7 @@ function ModelFallbackBlock({ entry }: { entry: JsonlEntryData }): JSX.Element {
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
-      <div style="padding:6px 12px;background:var(--tint-yellow-soft-2, var(--bg-primary));border:1px solid var(--tint-yellow-border, var(--bg-surface));border-radius:var(--radius-sm);margin-top:4px;color:var(--text-subtext);font-size:11px;line-height:1.55">
+      <div style="padding:6px 12px;background:var(--tint-yellow-soft-2, var(--bg-primary));border:1px solid var(--tint-yellow-border, var(--bg-surface));border-radius:var(--radius-sm);margin-top:4px;color:var(--text-subtext);font-size:var(--fs-xs);line-height:1.55">
         {content && <div style="color:var(--text-primary)">{content}</div>}
         {(from || to) && (
           <div style="margin-top:2px;font-family:ui-monospace,Consolas,monospace;color:var(--text-muted)">
@@ -164,13 +164,13 @@ function PermissionsResetLine({ entry }: { entry: JsonlEntryData }): JSX.Element
     <div
       class="jsonl-entry"
       data-permissions-reset=""
-      style="background:transparent;border:none;border-radius:0;box-shadow:none;padding:6px 12px;margin:6px 40px 6px 40px;display:flex;align-items:center;gap:10px;color:var(--text-muted);font-size:11px"
+      style="background:transparent;border:none;border-radius:0;box-shadow:none;padding:6px 12px;margin:6px 40px 6px 40px;display:flex;align-items:center;gap:10px;color:var(--text-muted);font-size:var(--fs-xs)"
     >
       <div style="flex:1;height:1px;background:linear-gradient(to right, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent)" />
       <i class="fas fa-shield-halved" style="font-size:10px;color:var(--text-secondary)" />
       <span style="color:var(--text-secondary)">{entry.content}</span>
       {entry.timestamp && (
-        <span style="font-size:10px;color:var(--text-disabled)"><JsonlTimestamp timestamp={entry.timestamp} /></span>
+        <span style="font-size:var(--fs-xs);color:var(--text-disabled)"><JsonlTimestamp timestamp={entry.timestamp} /></span>
       )}
       <div style="flex:1;height:1px;background:linear-gradient(to left, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent)" />
     </div>
@@ -197,7 +197,7 @@ export function SystemEntry({ entry }: { entry: JsonlEntryData }): JSX.Element |
     const errs = (entry as { mcp_server_errors?: { name?: string; error?: string }[] }).mcp_server_errors
     if (!errs || errs.length === 0) return null
     return (
-      <div class="jsonl-entry" style="margin:6px 0;padding:8px 12px;border:1px solid var(--tint-red-border);background:color-mix(in srgb, var(--accent-red) 8%, transparent);border-radius:6px;font-size:12px">
+      <div class="jsonl-entry" style="margin:6px 0;padding:8px 12px;border:1px solid var(--tint-red-border);background:color-mix(in srgb, var(--accent-red) 8%, transparent);border-radius:6px;font-size:var(--fs-sm)">
         <div style="color:var(--accent-red);font-weight:600;margin-bottom:4px">MCP серверы не поднялись</div>
         {errs.map((e, i) => (
           <div key={i} style="color:var(--text-secondary)">

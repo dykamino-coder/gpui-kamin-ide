@@ -45,7 +45,7 @@ pub(crate) fn chip_style(
         .rounded(px(m::RADIUS_MD))
         .overflow_hidden()
         .cursor_pointer()
-        .text_size(px(12.0))
+        .text_size(px(m::FS_LABEL))
         .text_color(rgba(p.text_secondary))
         // border-резерв 1px transparent ВСЕГДА (иначе сдвиг контента у active)
         .border_1()

@@ -139,14 +139,14 @@ export function TreeChildren({
   const children = tree.childrenOf(parent)
   if (children === undefined) {
     return (
-      <div style={`padding:2px 6px 2px ${depth * 12 + 30}px;font-size:11px;color:var(--text-muted);font-style:italic`}>
+      <div style={`padding:2px 6px 2px ${depth * 12 + 30}px;font-size:var(--fs-xs);color:var(--text-muted);font-style:italic`}>
         loading…
       </div>
     )
   }
   if (children.length === 0) {
     return (
-      <div style={`padding:2px 6px 2px ${depth * 12 + 30}px;font-size:11px;color:var(--text-disabled);font-style:italic`}>
+      <div style={`padding:2px 6px 2px ${depth * 12 + 30}px;font-size:var(--fs-xs);color:var(--text-disabled);font-style:italic`}>
         empty
       </div>
     )

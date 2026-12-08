@@ -27,7 +27,7 @@
 
 .body {
   margin: 0 0 20px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-secondary);
   line-height: 1.5;
 }
@@ -44,7 +44,7 @@
   border: 1px solid var(--bg-overlay);
   background: transparent;
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   cursor: pointer;
   transition: background 0.15s;
 }
@@ -59,7 +59,7 @@
   border: none;
   background: var(--accent-action);
   color: var(--accent-action-fg);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   cursor: pointer;
   transition: background 0.15s;

@@ -43,14 +43,14 @@ export function GoalResultBlock({ result }: { result: GoalResult }): JSX.Element
       <div style="display:flex;align-items:center;gap:8px">
         <i
           class={`fas ${ok ? 'fa-circle-check' : 'fa-circle-half-stroke'}`}
-          style={`color:${accent};font-size:13px`}
+          style={`color:${accent};font-size:var(--fs-sm)`}
           aria-hidden="true"
         />
-        <span style={`font-weight:600;font-size:12px;color:${accent};letter-spacing:.02em`}>
+        <span style={`font-weight:600;font-size:var(--fs-xs);color:${accent};letter-spacing:.02em`}>
           {ok ? 'ЦЕЛЬ ДОСТИГНУТА' : 'ЦЕЛЬ В РАБОТЕ'}
         </span>
       </div>
-      <div style="margin-top:6px;font-size:13px;color:var(--text-secondary);line-height:1.5">
+      <div style="margin-top:6px;font-size:var(--fs-sm);color:var(--text-secondary);line-height:1.5">
         {head}
       </div>
       {rest && (
@@ -58,14 +58,14 @@ export function GoalResultBlock({ result }: { result: GoalResult }): JSX.Element
           <button
             type="button"
             onClick={() => { setOpen(o => !o) }}
-            style="margin-top:8px;display:inline-flex;align-items:center;gap:6px;padding:2px 8px;background:transparent;border:none;border-radius:8px;cursor:pointer;color:var(--text-muted-2);font-size:11px"
+            style="margin-top:8px;display:inline-flex;align-items:center;gap:6px;padding:2px 8px;background:transparent;border:none;border-radius:8px;cursor:pointer;color:var(--text-muted-2);font-size:var(--fs-xs)"
           >
             <i class={`fas fa-chevron-${open ? 'down' : 'right'}`} aria-hidden="true" />
             {open ? 'Скрыть подробности' : 'Подробности'}
           </button>
           {open && (
             <div
-              style="margin-top:6px;font-size:12.5px;color:var(--text-secondary);line-height:1.55"
+              style="margin-top:6px;font-size:var(--fs-sm);color:var(--text-secondary);line-height:1.55"
               dangerouslySetInnerHTML={{ __html: renderMarkdown(rest, { workspaceLinks: true }) }}
             />
           )}

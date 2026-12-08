@@ -32,12 +32,12 @@ export function ToastContainer(): JSX.Element {
         >
           {t.engine ? <EngineIcon engine={t.engine} size={14} /> : <i class={ICONS[t.type]} style={`color:${COLORS[t.type]};font-size: var(--fs-md);margin-top:2px;flex-shrink:0`} />}
           <div style="flex:1;min-width:0">
-            <div style="font-size:12px;font-weight:600;color:var(--text-primary)">{t.title}</div>
-            {t.message && <div style="font-size:11px;color:var(--text-muted);margin-top:2px;word-break:break-word">{t.message}</div>}
+            <div style="font-size:var(--fs-sm);font-weight:600;color:var(--text-primary)">{t.title}</div>
+            {t.message && <div style="font-size:var(--fs-xs);color:var(--text-muted);margin-top:2px;word-break:break-word">{t.message}</div>}
           </div>
           <button
             onClick={() => dismissToast(t.id)}
-            style="background:none;border:none;color:var(--text-disabled);cursor:pointer;font-size:11px;padding:0;flex-shrink:0"
+            style="background:none;border:none;color:var(--text-disabled);cursor:pointer;font-size:var(--fs-xs);padding:0;flex-shrink:0"
           >
             <i class="fas fa-xmark" />
           </button>

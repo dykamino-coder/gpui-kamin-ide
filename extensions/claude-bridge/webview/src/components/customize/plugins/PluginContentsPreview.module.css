@@ -16,7 +16,7 @@
   padding: 4px 10px;
   border-radius: var(--radius-xs);
   cursor: pointer;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   transition: background 0.12s, color 0.12s, border-color 0.12s;
 }
 
@@ -43,13 +43,13 @@
 
 .muted {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-style: italic;
 }
 
 .error {
   color: var(--accent-yellow);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .section {
@@ -62,7 +62,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -83,7 +83,7 @@
   padding: 4px 8px;
   border-radius: var(--radius-xs);
   background: var(--tint-surface-soft);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
 }
 
@@ -95,13 +95,13 @@
 .itemName {
   color: var(--text-primary);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 
 .itemDesc {
   color: var(--text-secondary);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   margin-top: 1px;
 }
 
@@ -112,7 +112,7 @@
 }
 
 .mcpBadge {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   padding: 2px 8px;
   border-radius: var(--radius-sm);
   background: var(--tint-yellow-medium);

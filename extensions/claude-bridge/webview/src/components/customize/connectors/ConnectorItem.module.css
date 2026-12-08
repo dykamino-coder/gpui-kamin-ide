@@ -34,7 +34,7 @@
 }
 
 .name {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -42,7 +42,7 @@
 }
 
 .desc {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-disabled);
   overflow: hidden;
   text-overflow: ellipsis;

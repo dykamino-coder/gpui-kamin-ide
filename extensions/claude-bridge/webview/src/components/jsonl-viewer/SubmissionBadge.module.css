@@ -6,7 +6,7 @@
   min-width: 0;
   max-width: 100%;
   margin-top: 6px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   color: var(--text-secondary);
   text-transform: none;
@@ -19,7 +19,7 @@
 
 .status .action {
   padding: 4px 7px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   text-transform: none;
   letter-spacing: normal;

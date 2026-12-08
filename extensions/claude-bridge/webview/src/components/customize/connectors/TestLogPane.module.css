@@ -17,7 +17,7 @@
   padding: 6px 10px;
   background: var(--bg-mantle);
   border-bottom: 1px solid var(--bg-surface);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-secondary);
 }
 
@@ -30,7 +30,7 @@
 
 .count {
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: var(--fs-xs);
 }
 
 .spacer { flex: 1; }
@@ -42,7 +42,7 @@
   color: var(--text-primary);
   border: 1px solid var(--bg-overlay);
   cursor: pointer;
-  font-size: 10px;
+  font-size: var(--fs-sm);
 }
 
 .btn:hover:not(:disabled) {
@@ -58,7 +58,7 @@
   flex: 1;
   overflow-y: auto;
   font-family: 'Cascadia Code', 'Fira Code', Consolas, monospace;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.45;
   padding: 6px 0;
 }
@@ -90,7 +90,7 @@
 
 .level {
   text-transform: uppercase;
-  font-size: 9px;
+  font-size: var(--fs-xs);
   letter-spacing: 0.3px;
   padding-top: 1px;
   color: var(--text-muted);
