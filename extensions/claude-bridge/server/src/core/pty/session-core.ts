@@ -73,6 +73,7 @@ import { clearSession as clearHookSession, cancelSessionLocalExecs } from '../ho
 import { resendSessionUsage } from './session-statusline'
 import { forgetEffortChange } from './effort-note'
 import { forgetInstructionsUpdate } from './instruction-note'
+import { forgetUserStatusLine } from './user-statusline'
 import { forgetLiveModelSwitch, recordRestartModelSwitch } from './model-switch-record'
 import { SESSIONS_BASE, sanitizeDirName } from './session-settings'
 import { archiveTranscriptForSession, dropArchivedTranscript, readArchiveMeta } from './transcript-archive'
@@ -791,6 +792,7 @@ function finalizeTeardownFor(
     cancelSessionLocalExecs(sessionId)
     clearHookSession(sessionId)
     clearHookNotices(sessionId)
+    forgetUserStatusLine(sessionId)
     cleanupSession(sessionId)
     eventBus.emit('session:destroyed', {
       sessionId,
