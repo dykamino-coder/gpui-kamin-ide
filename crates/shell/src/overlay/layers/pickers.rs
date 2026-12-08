@@ -43,6 +43,7 @@ pub(crate) fn add_pickers(
     if let Some((slot, x, y, up)) = r.tool_picker {
         layer = layer.child(crate::ui::tool_picker::tool_picker(
             slot,
+            crate::state::slot_toggle::slot_shown(&r.layout, slot),
             x,
             y,
             up,

@@ -23,6 +23,7 @@ pub(crate) const MARGIN: f32 = 8.0;
 #[allow(clippy::too_many_arguments)]
 pub fn tool_picker(
     slot: PanelSlot,
+    shown: bool,
     x: f32,
     y: f32,
     up: bool,
@@ -163,7 +164,9 @@ pub fn tool_picker(
                 .letter_spacing(px(m::FS_XS * 0.04))
                 .text_color(rgba(p.text_muted))
                 .child("TOOLS")
-                .children(crate::ui::picker_hide::hide_panel_button(slot, tx, p)),
+                .children(crate::ui::picker_hide::hide_panel_button(
+                    slot, shown, tx, p,
+                )),
         );
 
     for (item_id, item_label, item_icon) in all {

@@ -109,10 +109,9 @@ impl RootView {
                 // session's snapshot follows every layout change.
                 self.apply_layout_flags(&[key], value);
             }
-            ShellEvent::HideSlotPanel(slot) => {
-                if let Some(key) = crate::state::layout_flags::hide_flag(slot) {
-                    self.apply_layout_flags(&[key], false);
-                }
+            ShellEvent::ToggleSlotPanel(slot) => {
+                let patch = crate::state::slot_toggle::toggle_slot(&mut self.layout, slot);
+                self.persist_layout_patch(patch);
             }
             ShellEvent::ApplyLayoutPreset(name) => {
                 let presets = crate::layout_store::load_presets();

@@ -73,9 +73,11 @@ impl RootView {
                         .flex_shrink_0()
                         .pt(px(6.0))
                         .px(px(m::SPACE_2))
+                        .gap(px(m::SPACE_2))
                         .child(crate::ui::file_panel_tabs::file_panel_mode_tabs(
                             &file_mode, &self.tx, p,
-                        )),
+                        ))
+                        .child(crate::ui::picker_hide::hide_file_panel_button(&self.tx, p)),
                 )
                 .child(top_content);
             // Гейт filePanelBottomVisible: низ скрыт → верхняя карта на всю
