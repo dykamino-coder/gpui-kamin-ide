@@ -29,7 +29,12 @@ function fixture(engine: string, busy: { value: boolean }) {
     withdrawSubmission: vi.fn(() => false),
     holdsWhileBusy: true,
   }
-  const queue = new CliSubmissions(session, mod, () => busy.value, () => true)
+  const queue = new CliSubmissions(
+    session,
+    mod,
+    () => busy.value,
+    () => true,
+  )
   const last = (id: string) => frames.filter((frame) => frame.id === id).at(-1)
   return { queue, mod, frames, last }
 }

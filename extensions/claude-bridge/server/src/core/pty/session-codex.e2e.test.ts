@@ -331,7 +331,9 @@ describe('codex chat over the Bridge session WebSocket', () => {
     // Arrow keys and other sequences start with ESC; only Escape itself stops.
     client.send({ type: 'session:input', data: '\x1b[A' })
     await new Promise((resolve) => setTimeout(resolve, 400))
-    expect(client.frames.slice(from).some((f: any) => f.type === 'jsonl:entries' && f.entries?.some(interrupted))).toBe(false)
+    expect(client.frames.slice(from).some((f: any) => f.type === 'jsonl:entries' && f.entries?.some(interrupted))).toBe(
+      false,
+    )
     client.send({ type: 'session:input', data: '\x1b' })
     await client.entry(interrupted)
     client.send({ type: 'session:end' })
