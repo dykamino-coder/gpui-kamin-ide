@@ -518,6 +518,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
   switch (body.method) {
     case 'server/discover': {
       session.mcpInitialized = true
+      session.gatewayInstructions = mcpInstructions(supportsTasks(body.params), session.host)
       logMcpRequest(session, body.method, 'ok', undefined, Date.now() - reqStart)
       return jsonResponse(
         jsonRpcResponse(body.id, {
@@ -528,7 +529,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
             prompts: {},
             extensions: { [TASK_EXTENSION]: {} },
           },
-          instructions: mcpInstructions(supportsTasks(body.params), session.host),
+          instructions: session.gatewayInstructions,
         }),
       )
     }
@@ -588,6 +589,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
       const clientVersion = params?.protocolVersion || '2024-11-05'
 
       session.mcpInitialized = true
+      session.gatewayInstructions = mcpInstructions(supportsTasks(body.params), session.host)
       logMcpRequest(session, 'initialize', 'ok', undefined, Date.now() - reqStart)
 
       // Notify dashboard that MCP is now initialized
@@ -615,7 +617,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
             name: 'open-claude-bridge-user-tools',
             version: '4.0.0',
           },
-          instructions: mcpInstructions(supportsTasks(body.params), session.host),
+          instructions: session.gatewayInstructions,
         }),
       )
     }
