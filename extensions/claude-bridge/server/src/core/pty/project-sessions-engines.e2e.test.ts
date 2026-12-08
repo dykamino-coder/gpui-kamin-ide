@@ -387,7 +387,7 @@ describe('project session tools for Claude and ChatGPT chats', () => {
       live.segmentPump?.stop()
       live.statusLineWatcher?.stop()
     }
-    shutdownAll()
+    await shutdownAll()
     await runtimeMod.shutdownCodexRuntime()
     await new Promise<void>((resolve) => server.close(() => resolve()))
     runtimeMod.setCodexRuntimeForTests(newRuntime())

@@ -15,6 +15,7 @@ import type { PtySession, SessionConfig } from './types'
 import { eventBus } from '../events/bus'
 import { makeRoomForOneMore } from './session-hibernation'
 import { debugLog, warnLog, infoLog } from '../logging'
+import { VirtualPty } from '../codex/virtual-pty'
 import { forgetDigest } from '../engine/transcript-digest'
 import { slugDirOf } from '../conversation/native-paths'
 import { purgePromptHistory, removeNativeTraces } from './conversation-traces'
@@ -432,6 +433,10 @@ const TEARDOWN_GRACE_MS = 5000
  */
 function killPtyAndWait(session: PtySession, options?: { immediate?: boolean }): Promise<void> {
   const immediate = Boolean(options?.immediate)
+  // node-pty on Windows has no signals: kill() always terminates, and a named
+  // signal throws later, outside this try, as an uncaught exception. A
+  // virtual PTY (an engine without a CLI process) takes the signal itself.
+  const hard = process.platform === 'win32' && !(session.pty instanceof VirtualPty) ? undefined : 'SIGKILL'
   const hardStopMs = immediate ? 1000 : KILL_ESCALATE_MS + 1000
   return new Promise<void>((resolve) => {
     let settled = false
@@ -451,7 +456,7 @@ function killPtyAndWait(session: PtySession, options?: { immediate?: boolean }):
       ? null
       : setTimeout(() => {
           try {
-            session.pty.kill('SIGKILL')
+            session.pty.kill(hard)
           } catch {
             /* already gone */
           }
@@ -460,7 +465,7 @@ function killPtyAndWait(session: PtySession, options?: { immediate?: boolean }):
     // the process is gone and node-pty just lost the event; don't hang forever.
     const hardStop = setTimeout(finish, hardStopMs)
     try {
-      session.pty.kill(immediate ? 'SIGKILL' : undefined)
+      session.pty.kill(immediate ? hard : undefined)
     } catch {
       finish()
     }

@@ -245,7 +245,7 @@ afterEach(() => Client.closeAll())
 afterAll(async () => {
   await Client.closeAll()
   const { shutdownAll } = await import('./session-core')
-  shutdownAll()
+  await shutdownAll()
   await runtimeMod.shutdownCodexRuntime()
   await new Promise((r) => server.close(r))
   // Windows: a just-stopped CLI (fake Claude under ConPTY, the app-server) can
