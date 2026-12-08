@@ -56,7 +56,7 @@ pub(crate) fn session_row(
         .border_1()
         .border_color(gpui::transparent_black())
         .rounded(px(m::SIDEBAR_ROW_RADIUS))
-        .text_size(px(m::FS_SM))
+        .text_size(px(m::SIDEBAR_FONT_SIZE))
         .text_color(rgba(p.text_secondary))
         .cursor_pointer()
         .overflow_hidden();
@@ -190,7 +190,7 @@ pub(crate) fn session_row(
                     .child(crate::ui::text_fit::fit_approx(
                         &s.name,
                         sidebar_w - label_deduction(s),
-                        m::FS_SM,
+                        m::SIDEBAR_FONT_SIZE,
                     )),
             ),
         )
