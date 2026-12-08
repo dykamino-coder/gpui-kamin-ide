@@ -1,0 +1,24 @@
+// @vitest-environment jsdom
+import { render } from 'preact'
+import { act } from 'preact/test-utils'
+import { afterEach, expect, it, vi } from 'vitest'
+const f = vi.hoisted(() => ({ respond: vi.fn() }))
+vi.mock('../../hooks/useBridge', () => ({ useBridge: () => ({ respondAskUser: f.respond }) }))
+import { AskUserWidget } from './AskUserWidget'
+import { activeWidgets } from '../../signals/widgets'
+import { PLAN_APPROVED, PLAN_REJECTED } from '../../../shared/plan-approval'
+
+// The plan card answers with the values the extension acts on: an approval
+// must restore the pre-plan policy, not just type a word to the engine.
+
+afterEach(() => { render(null, document.body); activeWidgets.value = []; f.respond.mockReset() })
+
+it.each([['Approve', PLAN_APPROVED], ['Reject', PLAN_REJECTED]])('the %s button answers with the shared plan answer', (label, expected) => {
+  const data = { requestId: 'plan', question: 'Approve this plan?', plan: 'steps', isPlanApproval: true }
+  activeWidgets.value = [{ requestId: 'plan', resolved: false, type: 'askUser', data: { tabId: 'tab', data } }]
+  act(() => render(<AskUserWidget tabId="tab" data={data} />, document.body))
+  const button = [...document.body.querySelectorAll('button')].find(b => b.textContent === label)!
+  act(() => button.click())
+  expect(f.respond).toHaveBeenCalledExactlyOnceWith('plan', expected, 'tab')
+  expect(activeWidgets.value[0]!.resolved).toBe(true)
+})

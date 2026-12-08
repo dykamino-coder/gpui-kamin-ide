@@ -546,6 +546,8 @@ export interface KaminBridgeApi {
     filePanelBottomVisible?: boolean
     filePanelSplit?: number
     hideSystemLines?: boolean
+    /** The last model list of each engine, as far as it names models (signals/agent.ts). */
+    engineModelNames?: unknown
   }>
   setLayout(patch: {
     sidebarWidth?: number
@@ -556,6 +558,7 @@ export interface KaminBridgeApi {
     filePanelBottomVisible?: boolean
     filePanelSplit?: number
     hideSystemLines?: boolean
+    engineModelNames?: Partial<Record<AgentEngine, readonly Pick<CodexModelInfo, 'id' | 'model' | 'displayName' | 'efforts'>[]>>
   }): void
 
   getNotifications(): Promise<{ backgroundToasts: boolean }>
@@ -606,6 +609,9 @@ export interface KaminBridgeApi {
   sendInput(tabId: string, data: string): void
   /** Abort upstream + SIGINT CLI; optional host queue IDs only dismiss restored display rows. */
   interruptSession(tabId: string, dismissedQueueIds?: string[]): void
+  /** Escape: stop the turn and return every message no engine has taken yet
+   *  (each as a refusal its sending view returns to its draft, once). */
+  escapeSession(tabId: string, dismissedQueueIds?: string[]): void
   /** The user is typing in a chat its server put to sleep: start the CLI now. */
   warmSession(tabId: string): void
   /** Submit a full user message via server-side paste + quiet-window Enter gate. */
@@ -651,7 +657,8 @@ export interface KaminBridgeApi {
   // ─── MCP permissions ──────────────────────────────────
   onPermissionRequest(callback: (tabId: string, req: PermissionRequest) => void): () => void
   onPermissionResolved(callback: (tabId: string, data: { requestId: string }) => void): () => void
-  respondPermission(requestId: string, decision: PermissionDecision): void
+  /** `tabId` names the card's tab: only that tab's pending request is answered. */
+  respondPermission(requestId: string, decision: PermissionDecision, tabId?: string): void
 
   // ─── MCP activity (per-tab) ───────────────────────────
   onMcpActivity(
@@ -898,7 +905,9 @@ export interface KaminBridgeApi {
 
   // ─── Elicitation (interactive prompts from Claude) ──
   onElicitationRequest(callback: (tabId: string, req: ElicitationRequest) => void): () => void
-  respondElicitation(requestId: string, action: 'accept' | 'deny' | 'dismiss', content?: Record<string, unknown>): void
+  respondElicitation(requestId: string, action: 'accept' | 'deny' | 'dismiss', content?: Record<string, unknown>, tabId?: string): void
+  /** Receipt: the tab's elicitation was answered and left the host. */
+  onElicitationResolved(callback: (tabId: string, data: { requestId: string }) => void): () => void
 
   // ─── AskUserQuestion widget ───────────────────────
   onAskUserQuestion(
@@ -913,7 +922,9 @@ export interface KaminBridgeApi {
       },
     ) => void,
   ): () => void
-  respondAskUser(requestId: string, answer: string): void
+  respondAskUser(requestId: string, answer: string, tabId?: string): void
+  /** Receipt: the question was answered, cancelled with its tab, or is unknown. */
+  onAskUserResolved(callback: (tabId: string | null, data: { requestId: string }) => void): () => void
 
   // ─── Session Title ─────────────────────────────────
   onSessionTitle(callback: (tabId: string, title: string) => void): () => void
