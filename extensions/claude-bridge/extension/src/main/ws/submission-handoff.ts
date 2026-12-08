@@ -12,6 +12,12 @@ export class SubmissionHandoff {
     if (!this.pending.has(id)) this.pending.set(id, { id, text, original, state: 'queued' })
   }
 
+  /** The draft a remembered submission was sent from, while it is pending. */
+  original(id: string): unknown {
+    const item = this.pending.get(id)
+    return item?.original ?? (item ? { text: item.text, attachments: [] } : undefined)
+  }
+
   receive(update: SubmissionUpdate): void {
     if (!update.id) return
     this.inFlight.delete(update.id)

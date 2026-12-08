@@ -27,6 +27,7 @@ import { McpTaskExecutor } from './mcp-task-executor'
 import { mcpExecutorJournal } from './mcp-executor-journal'
 import { ClientCommands } from './client-commands'
 import { SubmissionHandoff } from './submission-handoff'
+import { draftOf, RefusalRestores, type RefusalRestore } from './refusal-restores'
 import { SessionHelpSnapshots } from './session-help-snapshots'
 import { CHANGED_WARNING, EXPIRED_WARNING, ReconnectOutbox } from './reconnect-outbox'
 
@@ -184,8 +185,9 @@ export class ConnectionManager {
   )
   private outbox = new ReconnectOutbox(
     (update) => this.window.webContents.send('session:submission', this.tabId, update),
-    (held) => this.returnToComposer(held.id, held.text, EXPIRED_WARNING),
+    (held) => this.returnToComposer(held.id, held.text, EXPIRED_WARNING, held.original),
   )
+  private restores = new RefusalRestores()
   private handoffWait?: {
     sessionId?: string
     finish: (transferable?: string[]) => void
@@ -1348,6 +1350,12 @@ export class ConnectionManager {
   sendInput(data: string): void {
     this.send({ type: 'session:input', data })
   }
+  /** Take refused drafts (all, or these ids) to put back into a composer.
+   *  Each is handed out once. */
+  claimRestores(ids?: readonly string[]): RefusalRestore[] {
+    return this.restores.claim(ids)
+  }
+
   /** Stop: abort the in-flight upstream stream on the server AND SIGINT the CLI. */
   interruptSession(): void {
     this.send({ type: 'session:interrupt' })
@@ -1357,7 +1365,7 @@ export class ConnectionManager {
    *  yet. What waits here for the chat to reconnect never reached the server:
    *  it comes back from here; the server returns what it holds itself. */
   escapeSession(): void {
-    for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, RETURNED_BY_ESCAPE)
+    for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, RETURNED_BY_ESCAPE, held.original)
     this.send({ type: 'session:interrupt', returnQueue: true })
   }
   /** The user is typing in a chat the server put to sleep: start its CLI. */
@@ -1392,6 +1400,7 @@ export class ConnectionManager {
         submissionId ?? randomUUID(),
         text,
         'Message not sent: the chat is reconnecting. Your text was returned to the composer.',
+        original,
       )
     if (this.identityHold || this.handoffWait) {
       reject()
@@ -1430,8 +1439,10 @@ export class ConnectionManager {
     if (submissionId) this.submissions.remember(submissionId, text, original)
   }
 
-  /** Refuse a prompt: the webview puts the text back into the composer and says why. */
-  private returnToComposer(id: string, text: string, warning: string): void {
+  /** Refuse a prompt: its draft waits for a composer to claim it, and the
+   *  webview says why. */
+  private returnToComposer(id: string, text: string, warning: string, original?: unknown): void {
+    this.restores.note(id, draftOf(original) ?? { text, attachments: [] })
     const update: SubmissionUpdate = {
       id,
       text,
@@ -1451,7 +1462,7 @@ export class ConnectionManager {
       if (!this.identityHold && this.conversationId === held.conversationId) {
         this.submitText(held.text, held.id, held.original)
         if (held.action) this.submissionAction(held.id, held.action)
-      } else this.returnToComposer(held.id, held.text, CHANGED_WARNING)
+      } else this.returnToComposer(held.id, held.text, CHANGED_WARNING, held.original)
     }
   }
 
@@ -2172,6 +2183,14 @@ export class ConnectionManager {
     }
     if (msg.type === 'session:closing') return
     if (msg.type === 'session:submission') {
+      // A live refusal keeps its draft here before anything else forgets it:
+      // the view that sent it may no longer exist.
+      if (msg.rejected && !msg.snapshot && !msg.actionRejected && msg.id)
+        this.restores.note(
+          msg.id,
+          draftOf(msg.restore) ??
+            draftOf(this.submissions.original(msg.id)) ?? { text: String(msg.text ?? ''), attachments: [] },
+        )
       if (!msg.actionRejected) this.submissions.receive(msg)
       msg = { ...msg, retryable: false }
       if (msg.known)

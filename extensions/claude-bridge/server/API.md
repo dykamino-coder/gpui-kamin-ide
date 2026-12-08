@@ -91,11 +91,16 @@ responses rather than buffered JSON arrays.
 
 ## WebSocket contracts
 
-- `/ws/dashboard` immediately sends `{type:"init",data,timestamp}`, then live
-  `{type,data,timestamp}` events. Its existing event transport has no authentication
-  handshake. Command control messages `commands:subscribe`, `commands:output` and
+- `/ws/dashboard` immediately sends `{type:"init",seq,data,timestamp}`, then live
+  `{type,seq,data,timestamp}` events. `seq` numbers every event; `init` carries the
+  `seq` its snapshot reflects, and `GET /api/dashboard/sessions` returns the same
+  `revision`. A client that sees a gap sends `{type:"dashboard:resync"}` and gets a
+  new `init`. Its existing event transport has no authentication handshake.
+  Command control messages `commands:subscribe`, `commands:output` and
   `commands:stop` carry an administrator session `token` when authentication is
-  enabled; output/stop also carry `sessionId` and command `id`.
+  enabled; output/stop also carry `sessionId` and command `id`. Every stop gets
+  `commands:stop-result` `{sessionId,id,ok,outcome?,error?}`; an output that could
+  not be read comes back with `error`.
 - `/ws/terminal?engine=claude|codex`: client messages are `{type:"input",data}`,
   `{type:"resize",cols,rows}` and `{type:"refresh"}`; server messages are
   `{type:"output",data}`, `{type:"exit",code}` and `{type:"error",data}`. Codex

@@ -167,6 +167,60 @@ describe('dashboard socket lifecycle (INC-2026-0014)', () => {
     expect(Socket.instances).toHaveLength(1)
   })
 
+  it('asks for a full snapshot after a gap in the event sequence', () => {
+    ptySessions.value = []
+    wsClient.connect('ws://synthetic/first')
+    latest().onopen?.()
+    const push = (msg: unknown) => latest().onmessage?.({ data: JSON.stringify(msg) })
+    push({ type: 'init', seq: 10, data: { stats: {}, ptySessions: [] } })
+    push({ type: 'terminal:sessions', seq: 11, data: { count: 1 } })
+    expect(latest().send).not.toHaveBeenCalledWith(JSON.stringify({ type: 'dashboard:resync' }))
+    // 12 and 13 were dropped for a slow socket: the list may miss a session.
+    push({ type: 'terminal:sessions', seq: 14, data: { count: 2 } })
+    expect(latest().send).toHaveBeenCalledWith(JSON.stringify({ type: 'dashboard:resync' }))
+    // One request until the snapshot arrives.
+    push({ type: 'terminal:sessions', seq: 16, data: { count: 2 } })
+    expect(latest().send.mock.calls.filter(([m]) => m === JSON.stringify({ type: 'dashboard:resync' }))).toHaveLength(1)
+    push({
+      type: 'init',
+      seq: 20,
+      data: { stats: {}, ptySessions: [{ id: 'live', userName: 'u', cwd: '', state: 'running' }] },
+    })
+    expect(ptySessions.value.map((p) => p.id)).toEqual(['live'])
+    push({ type: 'terminal:sessions', seq: 21, data: { count: 1 } })
+    expect(latest().send.mock.calls.filter(([m]) => m === JSON.stringify({ type: 'dashboard:resync' }))).toHaveLength(1)
+  })
+
+  it('never lets an event older than the shown list change its membership', () => {
+    ptySessions.value = []
+    wsClient.connect('ws://synthetic/first')
+    latest().onopen?.()
+    const push = (msg: unknown) => latest().onmessage?.({ data: JSON.stringify(msg) })
+    push({ type: 'init', seq: 5, data: { stats: {}, ptySessions: [] } })
+    push({ type: 'session:created', seq: 6, data: { sessionId: 'a', userName: 'u' } })
+    // A repeated creation replaces the row instead of adding a second one.
+    push({ type: 'session:created', seq: 7, data: { sessionId: 'a', userName: 'u2' } })
+    expect(ptySessions.value.map((p) => [p.id, p.userName])).toEqual([['a', 'u2']])
+    // The HTTP list at revision 9 already knows a closed and b open.
+    wsClient.reconcileSessions(
+      [{ id: 'b', userName: 'u', cwd: '', state: 'running', createdAt: '', lastActivityAt: '', mcpCallCount: 0 }],
+      9,
+    )
+    expect(ptySessions.value.map((p) => p.id)).toEqual(['b'])
+    // Events up to 9 are already in that list and must not bring a back.
+    push({ type: 'session:created', seq: 8, data: { sessionId: 'a', userName: 'u' } })
+    push({ type: 'session:destroyed', seq: 9, data: { sessionId: 'b' } })
+    expect(ptySessions.value.map((p) => p.id)).toEqual(['b'])
+    push({ type: 'session:destroyed', seq: 10, data: { sessionId: 'b' } })
+    expect(ptySessions.value.map((p) => p.id)).toEqual([])
+    // An HTTP answer older than what is shown changes counters only.
+    wsClient.reconcileSessions(
+      [{ id: 'b', userName: 'u', cwd: '', state: 'running', createdAt: '', lastActivityAt: '', mcpCallCount: 3 }],
+      9,
+    )
+    expect(ptySessions.value).toEqual([])
+  })
+
   it('routes codex account:updated to the ChatGPT card without replacing the Claude account', () => {
     const claude = { email: 'synthetic@example.test', subscriptionType: 'max' }
     cachedAccount.value = claude as never

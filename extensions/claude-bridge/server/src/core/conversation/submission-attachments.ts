@@ -3,7 +3,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
-import type { SubmissionContext } from '../types/submission'
 import { withoutContextBlocks } from '../engine/handoff'
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -16,13 +15,13 @@ const location = (engine: string, nativeId: string, text: string) =>
     `${digest(withoutContextBlocks(text))}.json`,
   )
 
-export function rememberAttachments(engine: string, nativeId: string, text: string, context?: SubmissionContext): void {
-  if (!context?.attachments.length) return
+export function rememberAttachments(engine: string, nativeId: string, text: string, paths: string[]): void {
+  if (!paths.length) return
   const file = location(engine, nativeId, text)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const temporary = `${file}.${randomUUID()}.tmp`
   try {
-    fs.writeFileSync(temporary, JSON.stringify(context.attachments.map((a) => a.path)), { mode: 0o600 })
+    fs.writeFileSync(temporary, JSON.stringify(paths), { mode: 0o600 })
     fs.renameSync(temporary, file)
   } finally {
     fs.rmSync(temporary, { force: true })

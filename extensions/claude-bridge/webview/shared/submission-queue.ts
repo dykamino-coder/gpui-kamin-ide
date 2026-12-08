@@ -1,14 +1,8 @@
 import { withoutBridgeContext } from './bridge-context.js'
 
-/** Immutable owner and ordered attachment manifest accepted with a submission. */
+/** Sent with a submission: the composer draft that produced it. */
 export interface SubmissionContext {
-  owner: { scope: string; tabId: string; generation: number }
-  attachments: Array<{
-    id: string
-    path: string
-    name?: string
-    ownership: 'managed' | 'user'
-  }>
+  original?: import('./workspace-draft.js').WorkspaceDraft
 }
 export interface SubmissionUpdate {
   navigation?: import('./navigation.js').NavigationPanel
@@ -22,9 +16,11 @@ export interface SubmissionUpdate {
   localResponseTitle?: string
   /** Explicit close is valid only for this observed dialog epoch. */
   dialogEpoch?: string
-  /** Refused before reaching the engine. The view that sent it returns its own
-   *  draft (text and attachments) to the composer; the receipt carries no draft. */
+  /** Refused before reaching the engine; its draft goes back to a composer
+   *  once, whichever view receives the refusal (see refusal restores). */
   rejected?: boolean
+  /** The refused draft (text and attachments) when the server knew it. */
+  restore?: import('./workspace-draft.js').WorkspaceDraft
   /** Historical state on reconnect/repeated submit; never restores a draft. */
   snapshot?: boolean
   /** Delivery confirmed: the host observed the stored UUID, or the server saw
