@@ -1,0 +1,73 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import type { KaminBridgeApi } from '../../shared/types'
+
+// Question and permission cards: one card per tab + request id, every pending
+// question stays until its recipient settles it, and a closed tab takes its
+// own questions with it.
+
+const state = vi.hoisted(() => ({ effects: [] as Array<() => void>, receivers: new Set<(frame: unknown) => void>() }))
+vi.mock('preact/hooks', () => ({ useRef: (value: unknown) => ({ current: value }), useEffect: (fn: () => (() => void)) => state.effects.push(fn()) }))
+vi.mock('../signals/toasts', () => ({ showToast: vi.fn() }))
+vi.mock('@bridge/storage', () => ({ storage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() } }))
+vi.mock('../lib/webview-api', () => ({ vscodeApi: {
+  postMessage: vi.fn(),
+  onHostMessage: (receiver: (frame: unknown) => void) => { state.receivers.add(receiver); return () => state.receivers.delete(receiver) },
+} }))
+import { useBridgeListeners } from './useBridgeListeners'
+import { activeWidgets, markAnswered } from '../signals/widgets'
+import { tabs } from '../signals/tabs'
+
+afterEach(() => {
+  for (const cleanup of state.effects.splice(0)) cleanup()
+  activeWidgets.value = []
+  tabs.value = []
+  state.receivers.clear()
+})
+
+function listen() {
+  const handlers: Record<string, (...args: any[]) => void> = {}
+  const bridge = new Proxy({}, { get: (_, name: string) => {
+    if (name.startsWith('on')) return (callback: (...args: any[]) => void) => { handlers[name] = callback; return () => {} }
+    return () => Promise.resolve(name === 'listTabs' ? [] : null)
+  } }) as KaminBridgeApi
+  useBridgeListeners(bridge, { current: new Map() }, { value: false })
+  return handlers
+}
+const cards = () => activeWidgets.value.map(w => [w.data.tabId, w.type, w.requestId, w.resolved])
+
+it('a second question keeps the first, and the same id in another tab is another card', () => {
+  const on = listen()
+  on.onAskUserQuestion('a', { requestId: 'q1', question: 'first?' })
+  on.onElicitationRequest('a', { requestId: 'e1', message: 'elicit' })
+  on.onAskUserQuestion('a', { requestId: 'q2', question: 'second?' })
+  on.onAskUserQuestion('b', { requestId: 'q1', question: 'other tab' })
+  on.onAskUserQuestion('a', { requestId: 'q1', question: 'first, resent' })
+  expect(cards()).toEqual([
+    ['a', 'askUser', 'q1', false], ['a', 'elicitation', 'e1', false], ['a', 'askUser', 'q2', false], ['b', 'askUser', 'q1', false],
+  ])
+  expect(activeWidgets.value[0]!.data.data.question).toBe('first, resent')
+})
+
+it('an answered card stays until its own receipt, of its own tab and kind', () => {
+  const on = listen()
+  on.onAskUserQuestion('a', { requestId: 'q', question: '?' })
+  on.onAskUserQuestion('b', { requestId: 'q', question: '?' })
+  on.onPermissionRequest('a', { requestId: 'p', toolName: 'Bash', input: {}, category: 'shell' })
+  on.onElicitationRequest('a', { requestId: 'p', message: 'same id, other kind' })
+  markAnswered('a', 'askUser', 'q')
+  markAnswered('a', 'permission', 'p')
+  expect(cards()).toEqual([['a', 'askUser', 'q', true], ['b', 'askUser', 'q', false], ['a', 'permission', 'p', true], ['a', 'elicitation', 'p', false]])
+  on.onAskUserResolved('a', { requestId: 'q' })
+  on.onPermissionResolved('a', { requestId: 'p' })
+  expect(cards()).toEqual([['b', 'askUser', 'q', false], ['a', 'elicitation', 'p', false]])
+  on.onElicitationResolved('a', { requestId: 'p' })
+  expect(cards()).toEqual([['b', 'askUser', 'q', false]])
+})
+
+it('the workspace host settles only the named tab and kind', () => {
+  const on = listen()
+  on.onAskUserQuestion('a', { requestId: 'q', question: '?' })
+  on.onAskUserQuestion('b', { requestId: 'q', question: '?' })
+  for (const receiver of state.receivers) receiver({ kind: 'event', channel: 'workspace:question-resolved', args: ['q', 'b', 'ask-user-question'] })
+  expect(cards()).toEqual([['a', 'askUser', 'q', false]])
+})

@@ -227,6 +227,8 @@ export const EVENT: Record<string, string> = {
   onConfigReady: 'config-ready',
   onElicitationRequest: 'elicitation-request',
   onAskUserQuestion: 'ask-user-question',
+  onAskUserResolved: 'ask-user-resolved',
+  onElicitationResolved: 'elicitation-resolved',
   onTreeUpdate: 'tree-update',
   onAgentSpawned: 'agent-spawned',
   onMcpLoading: 'mcp:loading',

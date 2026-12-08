@@ -6,6 +6,19 @@ import { LOST_RECEIPT_WARNING, lostAfterSnapshot, matchReceiptsToTranscript, mat
 const TAB_EVENTS = new Set(['session:activity', 'session:usage', 'session:title', 'connection-state-changed'])
 const GLOBAL_EVENTS = new Set(['tree-update', 'mcp-servers-changed', 'mcp-loading', 'mcp-ready', 'config-ready'])
 const QUESTIONS = new Set(['permission-request', 'elicitation-request', 'ask-user-question', 'mcp-elicitation-request'])
+/** Each answer channel names the question kind it answers and where its tab is. */
+const ANSWERS: Record<string, { question: string; tabArg: number }> = {
+  'permission-response': { question: 'permission-request', tabArg: 2 },
+  'elicitation-response': { question: 'elicitation-request', tabArg: 3 },
+  'ask-user-response': { question: 'ask-user-question', tabArg: 2 },
+}
+/** Receipts of the recipient: the question left it (answered, cancelled, unknown). */
+const RECEIPTS: Record<string, string> = {
+  'permission-resolved': 'permission-request',
+  'elicitation-resolved': 'elicitation-request',
+  'ask-user-resolved': 'ask-user-question',
+}
+type Question = { frame: HostFrame; kind: string; tabId: string | null; requestId: string; answered: boolean }
 export const STORAGE_REFUSED_WARNING = 'Not sent: the workspace could not save this message first (check its disk space and permissions). ' +
   'Your text is back in the input; send it again once storage works.'
 
@@ -13,7 +26,9 @@ export const STORAGE_REFUSED_WARNING = 'Not sent: the workspace could not save t
  * shared ConnectionManager; this index never implements an agent handler. */
 export class WorkspacePresentation {
   private latest = new Map<string, HostFrame>()
-  private questions = new Map<string, HostFrame>()
+  /** Pending question cards, keyed by kind, tab and request id: ids of
+   *  different sessions can repeat. Kept until the recipient's receipt. */
+  private questions = new Map<string, Question>()
   private submissions = new Map<string, HostFrame>()
   private accepted = new Map<string, { digest: string; bytes: number }>()
   private acceptedBytes = 0
@@ -69,13 +84,15 @@ export class WorkspacePresentation {
     if (GLOBAL_EVENTS.has(channel)) this.latest.set(channel, frame)
     if (TAB_EVENTS.has(channel)) this.latest.set(`${channel}:${args[0]}`, frame)
     if (QUESTIONS.has(channel)) {
-      const request = channel === 'mcp-elicitation-request' ? args[0] : args[1]
-      if (request && typeof request.requestId === 'string') this.questions.set(request.requestId, frame)
+      const global = channel === 'mcp-elicitation-request'
+      const request = global ? args[0] : args[1]
+      const tabId = global ? null : typeof args[0] === 'string' ? args[0] : null
+      if (request && typeof request.requestId === 'string')
+        this.questions.set(questionKey(channel, tabId, request.requestId),
+          { frame, kind: channel, tabId, requestId: request.requestId, answered: false })
     }
-    if (channel === 'permission-resolved') {
-      const prompt = this.questions.get(args[1]?.requestId)
-      if (prompt?.channel === 'permission-request' && Array.isArray(prompt.args) && prompt.args[0] === args[0]) this.resolve(args[1].requestId)
-    }
+    if (RECEIPTS[channel] && typeof args[1]?.requestId === 'string')
+      this.resolve(questionKey(RECEIPTS[channel], typeof args[0] === 'string' ? args[0] : null, args[1].requestId))
     if (channel === 'session:submission' && args[1]?.id) {
       const key = `${args[0]}:${args[1].id}`
       const previous = this.submissions.get(key)?.args as unknown[] | undefined
@@ -128,11 +145,12 @@ export class WorkspacePresentation {
       if (args[1].status === 'pending') this.latest.set(key, frame)
       else {
         this.latest.delete(key)
-        if (['completed', 'denied'].includes(args[1].status)) this.resolve(args[1].requestId)
+        if (['completed', 'denied'].includes(args[1].status))
+          this.resolve(questionKey('permission-request', args[0], args[1].requestId))
       }
     }
     if (channel === 'tab:closed') this.forgetTab(args[0])
-    if (channel === 'mcp-elicitation-resolved') this.resolve(args[0])
+    if (channel === 'mcp-elicitation-resolved') this.resolve(questionKey('mcp-elicitation-request', null, args[0]))
   }
 
   private reconcileCommitted(tabId: string, entries: readonly QueueEntry[]): void {
@@ -232,9 +250,12 @@ export class WorkspacePresentation {
       }
       this.publish('session:submission', args[0], receipt)
     }
-    if (['permission-response', 'elicitation-response', 'ask-user-response'].includes(channel)) return this.resolve(args[0])
-    if (['mcp-respond', 'mcp-deny'].includes(channel)) this.resolve(args[0])
-    if (channel.startsWith('mcp-elicitation-response:')) return this.resolve(channel.slice('mcp-elicitation-response:'.length))
+    if (ANSWERS[channel]) {
+      const { question, tabArg } = ANSWERS[channel]
+      return this.answer(question, typeof args[tabArg] === 'string' ? args[tabArg] : undefined, args[0])
+    }
+    if (channel.startsWith('mcp-elicitation-response:'))
+      return this.answer('mcp-elicitation-request', null, channel.slice('mcp-elicitation-response:'.length))
     return true
   }
 
@@ -283,9 +304,24 @@ export class WorkspacePresentation {
     }
   }
 
-  private resolve(id: unknown): boolean {
-    if (typeof id !== 'string' || !this.questions.delete(id)) return false
-    this.publish('workspace:question-resolved', id)
+  /** The first answer to a pending question goes to its recipient; the card
+   *  stays (out of new snapshots) until the recipient's receipt. A repeated
+   *  answer, from this page or another, is not forwarded. Without a tab (an
+   *  older client) the answer belongs to the one question of that id. */
+  private answer(kind: string, tabId: string | null | undefined, requestId: unknown): boolean {
+    if (typeof requestId !== 'string') return false
+    const question = tabId !== undefined ? this.questions.get(questionKey(kind, tabId, requestId))
+      : [...this.questions.values()].find(q => q.kind === kind && q.requestId === requestId)
+    if (!question || question.answered) return false
+    question.answered = true
+    return true
+  }
+
+  private resolve(key: string): boolean {
+    const question = this.questions.get(key)
+    if (!question) return false
+    this.questions.delete(key)
+    this.publish('workspace:question-resolved', question.requestId, question.tabId, question.kind)
     return true
   }
 
@@ -293,7 +329,7 @@ export class WorkspacePresentation {
     this.consumedQueueRows.delete(String(tabId))
     this.engines.delete(String(tabId))
     for (const [key, frame] of this.latest) if ((frame.args as unknown[])?.[0] === tabId && !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
-    for (const [id, frame] of this.questions) if ((frame.args as unknown[])?.[0] === tabId) this.resolve(id)
+    for (const [key, question] of this.questions) if (question.tabId === tabId) this.resolve(key)
     for (const [key, frame] of this.submissions) if ((frame.args as unknown[])?.[0] === tabId) this.submissions.delete(key)
     for (const [key, value] of this.accepted) if (key.startsWith(`${tabId}:`)) {
       this.acceptedBytes -= value.bytes
@@ -313,9 +349,14 @@ export class WorkspacePresentation {
   }
 
   snapshot(): HostFrame[] {
-    return [...this.latest.values(), ...this.submissions.values(), ...this.questions.values()].map(frame =>
+    const open = [...this.questions.values()].filter(question => !question.answered).map(question => question.frame)
+    return [...this.latest.values(), ...this.submissions.values(), ...open].map(frame =>
       frame.channel === 'session:submission' && Array.isArray(frame.args)
         ? { ...frame, args: [frame.args[0], { ...frame.args[1], snapshot: true }] }
         : frame)
   }
+}
+
+function questionKey(channel: string, tabId: unknown, requestId: string): string {
+  return JSON.stringify([channel, typeof tabId === 'string' ? tabId : null, requestId])
 }

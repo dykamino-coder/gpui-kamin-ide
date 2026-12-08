@@ -198,8 +198,8 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   })
 
   // ─── MCP permissions / responses ────────────────────
-  ipcMain.on('permission-response', (_event: IpcMainEvent, requestId: string, decision: PermissionDecision) => {
-    tm()?.respondPermission(requestId, decision)
+  ipcMain.on('permission-response', (_event: IpcMainEvent, requestId: string, decision: PermissionDecision, tabId?: unknown) => {
+    tm()?.respondPermission(requestId, decision, typeof tabId === 'string' ? tabId : undefined)
   })
 
   ipcMain.on('mcp-respond', (_event: IpcMainEvent, requestId: string, result: unknown) => {
@@ -213,8 +213,9 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   // ─── Elicitation ──────────────────────────────────
   ipcMain.on(
     'elicitation-response',
-    (_event: IpcMainEvent, requestId: string, action: string, content?: Record<string, unknown>) => {
-      tm()?.respondElicitation(requestId, action as 'accept' | 'deny' | 'dismiss', content)
+    (_event: IpcMainEvent, requestId: string, action: string, content?: Record<string, unknown>, tabId?: unknown) => {
+      tm()?.respondElicitation(requestId, action as 'accept' | 'deny' | 'dismiss', content,
+        typeof tabId === 'string' ? tabId : undefined)
     },
   )
 
