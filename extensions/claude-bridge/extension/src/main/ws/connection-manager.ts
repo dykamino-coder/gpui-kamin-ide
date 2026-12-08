@@ -2,7 +2,7 @@ import { refreshComponents } from '../sync/sync-client'
 import WebSocket from 'ws'
 import { DEFAULT_WORKSPACE_PERMISSION, PERMISSION_RESET_NOTICE, nativePermission, permissionSelection, type PermissionSelection, workspacePermission as workspaceMode } from '../../../../server/src/shared/permission-policy'
 import * as vscode from 'vscode'
-import { humanWindow } from '../../human-window'
+import { closeOwnedNotices, showOwnedNotice, tabConditionOwner } from '../notifications/toast-window'
 import { randomUUID } from 'node:crypto'
 import { appendStreamingText } from '../../shared/streaming-delta'
 import { ipcMain, type BrowserWindow } from '@kaminide/host-compat'
@@ -962,7 +962,7 @@ export class ConnectionManager {
     }
     this.identityHold = null
     this.resumeParked = false
-    this.identityNoticeShown = false
+    this.endIdentityEpisode()
   }
 
   /** The server reported conversation `id` for this tab's live session. Returns
@@ -1008,6 +1008,16 @@ export class ConnectionManager {
     return true
   }
 
+  private resumeNoticeOwner(): string {
+    return tabConditionOwner(this.tabId, 'resume')
+  }
+
+  /** The resume episode is over (resumed, or the user chose): its notice goes. */
+  private endIdentityEpisode(): void {
+    this.identityNoticeShown = false
+    closeOwnedNotices(this.resumeNoticeOwner())
+  }
+
   /** Offer the user an explicit way out instead of silently rebinding the tab.
    *  Non-blocking: auto-reconnect (unless parked) keeps resuming meanwhile. */
   private offerIdentityChoice(reason: 'establish' | 'rapid-exit'): void {
@@ -1023,7 +1033,9 @@ export class ConnectionManager {
     const items = reason === 'establish' ? [NEW] : [NEW, RETRY]
     let shown: Thenable<string | undefined> | undefined
     try {
-      shown = humanWindow.showWarningMessage(message, ...items)
+      // Owned by this tab's resume episode: it closes when the resume succeeds,
+      // when the user decides in the tab itself, or with the tab.
+      shown = showOwnedNotice(this.resumeNoticeOwner(), 'warning', message, items)
     } catch {
       shown = undefined
     }
@@ -1045,7 +1057,7 @@ export class ConnectionManager {
     this.pendingNewConversation = true
     this.resumeParked = false
     this.heldRefusal = null
-    this.identityNoticeShown = false
+    this.endIdentityEpisode()
     this.establishFailures = 0
     this.rapidResumeExits = 0
     this.reconnectAttempt = 0
@@ -1059,7 +1071,7 @@ export class ConnectionManager {
     this.logIdentity('user-retry')
     this.pendingNewConversation = false
     this.resumeParked = false
-    this.identityNoticeShown = false
+    this.endIdentityEpisode()
     this.establishFailures = 0
     this.rapidResumeExits = 0
     this.reconnectAttempt = 0
@@ -1515,7 +1527,9 @@ export class ConnectionManager {
   }
 
   private reportMcpDeliveryFailure(): void {
-    void humanWindow.showWarningMessage(
+    void showOwnedNotice(
+      tabConditionOwner(this.tabId, 'mcp-delivery'),
+      'warning',
       'Bridge did not acknowledge a tool result. Delivery stopped; the session may still be waiting. Check the session and tool outcome before continuing.',
     )
   }

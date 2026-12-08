@@ -7,7 +7,7 @@ import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { WatchEvent } from "../../exthost/host-services.js"
 import { startExtHost } from "../../exthost/index.js"
 import { reviveCommandArg } from "../mcp-uri.js"
-import { SHELL_OPEN_EXTERNAL, SHELL_READ_CLIPBOARD, SHELL_SHOW_INPUT_BOX, SHELL_SHOW_MESSAGE, SHELL_SHOW_OPEN_DIALOG, SHELL_SHOW_SAVE_DIALOG, SHELL_SHOW_QUICK_PICK } from "../protocol.js"
+import { SHELL_CLOSE_MESSAGES, SHELL_OPEN_EXTERNAL, SHELL_READ_CLIPBOARD, SHELL_SHOW_INPUT_BOX, SHELL_SHOW_MESSAGE, SHELL_SHOW_OPEN_DIALOG, SHELL_SHOW_SAVE_DIALOG, SHELL_SHOW_QUICK_PICK } from "../protocol.js"
 import type { RpcEndpoint } from "../rpc.js"
 import * as config from "../services/config.js"
 import * as storage from "../services/storage.js"
@@ -102,6 +102,9 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
     showMessage: (severity, message, items, options) => options
       ? requestDismissible(undefined, SHELL_SHOW_MESSAGE, severity, message, items, options)
       : requestDismissible(undefined, SHELL_SHOW_MESSAGE, severity, message, items),
+    // An older shell does not know the method; its toasts just keep their old
+    // lifetime, so the refusal is not an error for the extension.
+    closeMessages: (owner) => { void requestRenderer(SHELL_CLOSE_MESSAGES, owner).catch(() => undefined) },
     showInputBox: (opts) => requestDismissible(undefined, SHELL_SHOW_INPUT_BOX, opts),
     showQuickPick: (items, options) => requestDismissible(null, SHELL_SHOW_QUICK_PICK, items, options),
     showOpenDialog: (options) => requestDismissible(null, SHELL_SHOW_OPEN_DIALOG, options),

@@ -207,6 +207,7 @@ impl RootView {
             status_counts: crate::ui::status_bar::StatusCounts::default(),
             toasts: Vec::new(),
             answered_toasts: std::collections::HashSet::new(),
+            toast_owners: Default::default(),
             toast_timers: std::collections::HashMap::new(),
             web_menu: None,
             hover_pill: None,
