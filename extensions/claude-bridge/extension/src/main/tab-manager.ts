@@ -368,6 +368,10 @@ export class TabManager {
     this.tabs.get(tabId)?.connection.interruptSession()
   }
 
+  escapeSession(tabId: string): void {
+    this.tabs.get(tabId)?.connection.escapeSession()
+  }
+
   /** The user typed in the chat: a dormant tab attaches now, a live one asks
    *  the server to wake a hibernated CLI. */
   warmSession(tabId: string): void {

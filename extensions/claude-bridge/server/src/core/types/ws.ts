@@ -55,6 +55,8 @@ export interface WsMsgSessionInput {
 /** User pressed Stop: abort the in-flight upstream stream AND SIGINT the CLI. */
 export interface WsMsgSessionInterrupt {
   type: 'session:interrupt'
+  /** Escape: also return every message Bridge still holds to its sender. */
+  returnQueue?: boolean
 }
 
 /**

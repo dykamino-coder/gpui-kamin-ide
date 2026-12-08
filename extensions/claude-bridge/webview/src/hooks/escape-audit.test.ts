@@ -7,11 +7,15 @@ vi.mock('../signals/connection', () => ({ tabPromptReady: f.ready }))
 vi.mock('../signals/queue', () => ({ localQueue: f.queue, clearLocalQueue: f.clear }))
 vi.mock('../signals/jsonl', () => ({ abortStreamingForTab: f.abort }))
 vi.mock('../signals/toasts', () => ({ showToast: vi.fn() }))
+vi.mock('../signals/submissions', () => ({ submissions: { peek: () => new Map() } }))
+vi.mock('../lib/draft-owner', () => ({ returnToDraft: vi.fn() }))
 import { useGlobalEscapeCancel } from './useGlobalEscapeCancel'
 import type { KaminBridgeApi } from '../../shared/types'
 
 let doc: EventTarget
+// Escape stops the turn through escapeSession (which also returns the queue).
 const bridge = { interruptSession: vi.fn(), sendInput: vi.fn() }
+Object.assign(bridge, { escapeSession: bridge.interruptSession })
 function key(repeat = false): Event {
   return Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape', code: 'Escape', repeat })
 }

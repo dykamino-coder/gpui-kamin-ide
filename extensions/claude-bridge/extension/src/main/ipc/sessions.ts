@@ -163,6 +163,10 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   ipcMain.on('session:interrupt', (_event: IpcMainEvent, tabId: string) => {
     tm()?.interruptSession(tabId)
   })
+  // Escape in the chat: stop the turn and return the queue (see escapeSession).
+  ipcMain.on('session:escape', (_event: IpcMainEvent, tabId: string) => {
+    tm()?.escapeSession(tabId)
+  })
 
   ipcMain.on('session:warm', (_event: IpcMainEvent, tabId: string) => {
     tm()?.warmSession(tabId)
