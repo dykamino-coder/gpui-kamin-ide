@@ -101,7 +101,7 @@ it('an answer to an unknown question still settles that card', () => {
 it('EnterPlanMode puts the asking tab into plan mode, and reports an error when it could not', async () => {
   const entered: string[] = []
   const win = { isDestroyed: () => false, webContents: { send: (...args: [string, ...unknown[]]) => sent.push(args) } }
-  setupUiTools(win as any, () => null, (tabId, text) => typed.push([tabId, text]), undefined,
+  setupUiTools(win as any, () => null, (tabId, text) => { typed.push([tabId, text]); return true }, undefined,
     tabId => { entered.push(tabId); return tabId === 'a' })
   const done = await enterPlanMode({}, { tabId: 'a' })
   expect(entered).toEqual(['a'])
