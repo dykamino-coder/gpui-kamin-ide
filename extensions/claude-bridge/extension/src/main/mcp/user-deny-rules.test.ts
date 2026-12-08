@@ -98,8 +98,9 @@ describe('user-deny-rules: settings sources and path forms', () => {
     expect(check('Read', { file_path: path.join(cwd, 'vendor', 'secrets', 'a') })).toBe('Read(secrets/**)')
     expect(check('Read', { file_path: path.join(cwd, 'src', 'components', 'a.ts') })).toBe('Read(src/components/**)')
     expect(check('Read', { file_path: path.join(cwd, 'pkg', 'src', 'components', 'a.ts') })).toBeNull()
-    // Stricter reading: `./name` behaves like the bare name (same row of Claude Code's table).
-    expect(check('Read', { file_path: path.join(cwd, 'app', '.env') })).toBe('Read(./.env)')
+    // `./name` is anchored at the working directory, unlike the bare name.
+    expect(check('Read', { file_path: path.join(cwd, '.env') })).toBe('Read(./.env)')
+    expect(check('Read', { file_path: path.join(cwd, 'app', '.env') })).toBeNull()
     // A matching directory covers everything below it (gitignore).
     expect(check('Read', { file_path: path.join(cwd, 'keys', 'id_rsa') })).toBe('Read(keys)')
     expect(check('Read', { file_path: path.join(cwd, 'src', 'app.ts') })).toBeNull()
@@ -145,8 +146,9 @@ describe('user-deny-rules: tool groups', () => {
     const envPath = path.join(cwd, '.env')
     expect(check('Edit', { file_path: envPath, old_string: 'a', new_string: 'b' })).toBe('Read(./.env)')
     expect(check('Write', { file_path: envPath, content: 'x' })).toBe('Read(./.env)')
-    // Stricter than Claude Code, which leaves NotebookEdit out of Read rules.
-    expect(check('NotebookEdit', { notebook_path: path.join(cwd, 'nb', '.env') })).toBe('Read(./.env)')
+    // Kept deviation: the same file through NotebookEdit, which Claude Code leaves out of Read rules.
+    expect(check('NotebookEdit', { notebook_path: envPath })).toBe('Read(./.env)')
+    expect(check('NotebookEdit', { notebook_path: path.join(cwd, 'nb', '.env') })).toBeNull()
   })
 
   it('Edit(path) covers every file-changing tool but not reads', () => {
@@ -230,8 +232,9 @@ describe('user-deny-rules: files named by shell commands', () => {
       'Copy-Item .env C:\\leak',
     ]
     for (const command of ps) expect(check('PowerShell', { command }), command).toBe('Read(./.env)')
-    expect(check('Bash', { command: 'grep .env README.md' })).toBeNull()
-    expect(check('Bash', { command: 'echo .env' })).toBeNull()
+    // Any word naming the file denies the command, whatever the program.
+    expect(check('Bash', { command: 'grep .env README.md' })).toBe('Read(./.env)')
+    expect(check('Bash', { command: 'echo .env' })).toBe('Read(./.env)')
     expect(check('Bash', { command: 'cat README.md' })).toBeNull()
   })
 
@@ -536,5 +539,120 @@ describe('user-deny-rules: commands hidden in shell syntax (lead review C)', () 
 
   it('leaves ordinary commands alone', () => {
     allowed(['grep rm file', 'echo "rm x"', "echo 'rm x'", 'ls rm', 'git log --grep rm', 'npm run rm-old'])
+  })
+})
+
+describe('user-deny-rules: lead review round 3', () => {
+  const winCwd = 'C:\\Users\\Dev\\Project'
+  function windowsCheck(deny: string[]) {
+    const home = makeTempDir()
+    const settingsFile = writeSettings(home, 'project.json', deny)
+    return (file: string) =>
+      findMatchingUserDenyRule('Read', { file_path: file }, winCwd, { homeDir: home, settingsFiles: [settingsFile] })
+  }
+
+  it('1. device and local UNC spellings of a drive path name the same file', () => {
+    const check = windowsCheck(['Read(./.env)'])
+    const spellings = [
+      '\\\\?\\C:\\Users\\Dev\\Project\\.env',
+      '\\\\.\\C:\\Users\\Dev\\Project\\.env',
+      '\\\\?\\UNC\\localhost\\c$\\Users\\Dev\\Project\\.env',
+      '\\\\localhost\\c$\\Users\\Dev\\Project\\.env',
+      '\\\\127.0.0.1\\C$\\Users\\Dev\\Project\\.env',
+      `\\\\${os.hostname()}\\c$\\Users\\Dev\\Project\\.env`,
+      '//?/C:/Users/Dev/Project/.env',
+    ]
+    for (const file of spellings) expect(check(file), file).toBe('Read(./.env)')
+    // Another machine's share is another file.
+    expect(check('\\\\fileserver\\c$\\Users\\Dev\\Project\\.env')).toBeNull()
+    expect(check('\\\\?\\C:\\Users\\Dev\\Project\\.envrc')).toBeNull()
+  })
+
+  it('2-6. any word or literal naming the denied file denies the shell command, whatever the program', () => {
+    const { check } = project(['Read(./.env)'])
+    const bash = [
+      'tar cf a.tar .env',
+      'zip a.zip .env',
+      'vim .env',
+      'code .env',
+      'less .env',
+      'python .env',
+      'node .env',
+      'frobnicate --quiet .env',
+      'frobnicate --input=.env',
+      'cat ./.env',
+      'some-tool "./.env"',
+      'git log -- .env',
+    ]
+    for (const command of bash) expect(check('Bash', { command }), command).toBe('Read(./.env)')
+    const ps = [
+      '[IO.File]::ReadAllText(".env")',
+      "[System.IO.File]::ReadAllBytes('.env')",
+      'Get-Item .env | Get-Content',
+      'Copy-Item -Path .env,b.txt -Destination c',
+      '& custom.exe .env',
+    ]
+    for (const command of ps) expect(check('PowerShell', { command }), command).toBe('Read(./.env)')
+  })
+
+  it('words that are not a path to the denied file stay allowed', () => {
+    const { cwd, check } = project(['Read(./.env)'])
+    fs.writeFileSync(path.join(cwd, '.env'), 'SECRET=1')
+    fs.writeFileSync(path.join(cwd, 'a.txt'), 'a')
+    for (const command of [
+      'cat .envrc',
+      'grep env file',
+      'echo "see .env.example"',
+      'curl https://example.com/.env',
+      'ls *',
+      'cat *.txt',
+      'cat sub/.env',
+      'echo env',
+    ]) {
+      expect(check('Bash', { command }), command).toBeNull()
+    }
+    expect(check('PowerShell', { command: 'Get-Content .envrc' })).toBeNull()
+  })
+
+  it('7. ./.env, .env and **/.env deny exactly the files Claude Code documents', () => {
+    const cases: Array<[string, boolean, boolean]> = [
+      ['Read(./.env)', true, false],
+      ['Read(.env)', true, true],
+      ['Read(**/.env)', true, true],
+    ]
+    for (const [rule, top, nested] of cases) {
+      const { cwd, check } = project([rule])
+      expect(check('Read', { file_path: path.join(cwd, '.env') }), `${rule} .env`).toBe(top ? rule : null)
+      expect(check('Read', { file_path: path.join(cwd, 'sub', '.env') }), `${rule} sub/.env`).toBe(nested ? rule : null)
+      expect(check('Bash', { command: 'cat sub/.env' }), `${rule} cat sub/.env`).toBe(nested ? rule : null)
+    }
+  })
+
+  it('Edit rules: unknown programs naming the path may change it, known readers only read it', () => {
+    const { check } = project(['Edit(config/**)'])
+    for (const command of [
+      'vim config/a.json',
+      'frobnicate config/a.json',
+      'cp /tmp/x config/a.json',
+      'tar xf a.tar -C config',
+    ]) {
+      expect(check('Bash', { command }), command).toBe('Edit(config/**)')
+    }
+    for (const command of ['cat config/a.json', 'grep x config/a.json', 'cp config/a.json /tmp/x', 'ls config']) {
+      expect(check('Bash', { command }), command).toBeNull()
+    }
+  })
+
+  it('8. a ! pattern carves files out of earlier relative rules of the same file, never out of a whole directory', () => {
+    const { cwd, check } = project(['Read(*.env)', 'Read(!sample.env)', 'Read(secrets/**)', 'Read(!secrets/public/**)'])
+    expect(check('Read', { file_path: path.join(cwd, 'prod.env') })).toBe('Read(*.env)')
+    expect(check('Read', { file_path: path.join(cwd, 'sample.env') })).toBeNull()
+    expect(check('Read', { file_path: path.join(cwd, 'sub', 'sample.env') })).toBeNull()
+    expect(check('Read', { file_path: path.join(cwd, 'secrets', 'public', 'a') })).toBe('Read(secrets/**)')
+    // Listed first, or in another settings file, a carve-out removes nothing.
+    const first = project(['Read(!sample.env)', 'Read(*.env)'])
+    expect(first.check('Read', { file_path: path.join(first.cwd, 'sample.env') })).toBe('Read(*.env)')
+    const other = project(['Read(!sample.env)'], ['Read(*.env)'])
+    expect(other.check('Read', { file_path: path.join(other.cwd, 'sample.env') })).toBe('Read(*.env)')
   })
 })

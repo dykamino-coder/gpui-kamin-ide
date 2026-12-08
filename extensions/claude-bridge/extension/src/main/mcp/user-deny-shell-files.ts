@@ -1,11 +1,17 @@
-// Files a Bash/PowerShell command reads or changes, so `Read(...)` and
-// `Edit(...)` deny rules also cover shell access. Claude Code applies them to
-// redirection targets and to file commands it recognizes (`cat`, `head`,
-// `tail`, `sed`, `tee`, ...); this table is the same idea with a wider set of
-// common commands. Arbitrary programs opening files themselves stay outside
-// what command text can show, exactly as in Claude Code.
+// Files a Bash/PowerShell command may touch, for `Read(...)` and `Edit(...)`
+// deny rules. No list of reading programs decides this: every word of every
+// part of the command, every string literal inside a word and every
+// `--option=value` value is a possible path, whatever the program. A Read
+// rule denies the command when any of them names the protected file, so
+// `tar`, `vim`, `node .env` or an unknown tool cannot read it unnoticed (and
+// `echo .env` is denied too). For Edit rules the same mentions count as
+// possible changes, except under programs known never to change the files
+// they name (`cat`, `grep`, `ls`, ...), whose mentions are reads; a program
+// missing from that list therefore errs towards denying, never towards a
+// silent change. Redirections are read (`<`) or change (`>`) by their operator.
 
 import {
+  expandBraces,
   extractShellSubcommands,
   shellWords,
   splitRedirections,
@@ -27,7 +33,8 @@ export interface ShellFileUse {
   directories: string[]
 }
 
-const READERS = new Set([
+/** Programs that never change a file they name; their path words are reads. */
+const READ_ONLY = new Set([
   'cat',
   'tac',
   'head',
@@ -41,117 +48,99 @@ const READERS = new Set([
   'od',
   'hexdump',
   'base64',
-  'sort',
-  'uniq',
   'cut',
   'paste',
   'diff',
   'cmp',
   'comm',
   'file',
-  'source',
-  '.',
-  'bat',
-  'jq',
-  'yq',
+  'grep',
+  'egrep',
+  'fgrep',
+  'rg',
+  'ag',
+  'awk',
+  'gawk',
+  'ls',
+  'dir',
+  'stat',
+  'du',
+  'tree',
+  'echo',
+  'printf',
+  'test',
+  '[',
+  'realpath',
+  'readlink',
+  'basename',
+  'dirname',
   'md5sum',
   'sha1sum',
   'sha256sum',
   'sha512sum',
-  'iconv',
+  'jq',
+  'yq',
   'column',
   'fold',
   'rev',
-  'tr',
+  'bat',
+  'source',
+  '.',
+  'type',
+  'which',
+  'where',
+  'whereis',
   'get-content',
-  'import-csv',
+  'select-string',
+  'get-item',
+  'get-childitem',
+  'test-path',
   'get-filehash',
   'format-hex',
-  'import-clixml',
+  'measure-object',
+  'write-output',
+  'write-host',
+  'resolve-path',
+  'split-path',
+  'import-csv',
+  'get-acl',
+  'compare-object',
+  'get-itemproperty',
 ])
-/** The first positional word is a pattern or script unless a flag supplied it. */
-const PATTERN_FIRST = new Set(['grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'gawk', 'select-string'])
-const PATTERN_FLAGS = new Set(['-e', '-f', '--regexp', '--file', '--expression', '-pattern'])
-const WRITERS = new Set([
-  'tee',
-  'touch',
-  'rm',
-  'rmdir',
-  'unlink',
-  'truncate',
-  'shred',
-  'mkdir',
-  'ln',
-  'set-content',
-  'add-content',
-  'out-file',
-  'clear-content',
-  'remove-item',
-  'new-item',
-  'tee-object',
-  'rename-item',
-  'export-csv',
-  'export-clixml',
-])
-/** The first positional word is a mode/owner, the rest are changed files. */
-const MODE_FIRST = new Set(['chmod', 'chown', 'chgrp'])
-/** Sources are read, the last positional word is written. */
+/** Sources are read, the last path word is changed. */
 const COPIERS = new Set(['cp', 'install', 'rsync', 'scp', 'copy-item'])
-/** Every positional word is both read and changed. */
-const MOVERS = new Set(['mv', 'move-item'])
 const DIRECTORY_CHANGERS = new Set(['cd', 'pushd', 'set-location', 'push-location'])
+const URL = /^[a-z][a-z0-9+.-]*:\/\//i
+const QUOTED = /'([^']*)'|"([^"]*)"/g
 const MAX_INLINE_DEPTH = 8
 
 function commandName(word: string, dialect: ShellDialect): string {
   return dialect === 'powershell' ? canonicalPowerShellCommand(word).toLowerCase() : programName(word)
 }
 
-function isFlag(word: ShellWord): boolean {
-  return word.raw.startsWith('-') && word.value.length > 1
+/** Every string one word could name a file by: its value, `--opt=VALUE`, quoted literals inside it. */
+function mentions(word: ShellWord, dialect: ShellDialect): string[] {
+  const out = new Set<string>([word.value])
+  const eq = word.value.indexOf('=')
+  if (eq !== -1) out.add(word.value.slice(eq + 1))
+  for (const m of word.raw.matchAll(QUOTED)) out.add(m[1] ?? m[2] ?? '')
+  // PowerShell arguments and method calls: `-Path a,b`, `[IO.File]::ReadAllText(.env)`.
+  if (dialect === 'powershell') for (const part of word.value.split(/[(),]/)) out.add(part)
+  return [...out].map((m) => m.trim()).filter((m) => m !== '' && !m.startsWith('-') && !URL.test(m))
 }
 
-function positionalWords(args: readonly ShellWord[], skipPattern: boolean): string[] {
-  const out: string[] = []
-  let patternGiven = false
-  let flagsDone = false
-  for (let i = 0; i < args.length; i++) {
-    const word = args[i]!
-    if (!flagsDone && word.value === '--') {
-      flagsDone = true
-      continue
-    }
-    if (!flagsDone && isFlag(word)) {
-      if (skipPattern && PATTERN_FLAGS.has(word.value.toLowerCase())) {
-        patternGiven = true
-        i++
-      }
-      continue
-    }
-    out.push(word.value)
+/** How the command treats the files its words name: read only, or possibly changed. */
+function argumentKinds(name: string, words: readonly ShellWord[]): (value: string) => FileAccessKind {
+  const flags = words.map((w) => w.value)
+  if (name === 'sed') return () => (flags.some((f) => /^(-i|--in-place)/.test(f)) ? 'edit' : 'read')
+  if (name === 'find') return () => (flags.some((f) => /^-(delete|fprint|fprintf|fls)/.test(f)) ? 'edit' : 'read')
+  if (name === 'sort') return () => (flags.some((f) => /^(-o|--output)/.test(f)) ? 'edit' : 'read')
+  if (COPIERS.has(name)) {
+    const operands = words.slice(1).filter((w) => !w.value.startsWith('-'))
+    const destination = operands[operands.length - 1]?.value
+    return (value) => (value === destination ? 'edit' : 'read')
   }
-  return skipPattern && !patternGiven ? out.slice(1) : out
-}
-
-function commandAccesses(name: string, args: readonly ShellWord[]): ShellFileAccess[] {
-  const read = (paths: string[]): ShellFileAccess[] => paths.map((path) => ({ path, kind: 'read' }))
-  const edit = (paths: string[]): ShellFileAccess[] => paths.map((path) => ({ path, kind: 'edit' }))
-  if (name === 'dd') {
-    return args.flatMap((w): ShellFileAccess[] =>
-      w.value.startsWith('if=') ? read([w.value.slice(3)]) : w.value.startsWith('of=') ? edit([w.value.slice(3)]) : [],
-    )
-  }
-  if (PATTERN_FIRST.has(name)) {
-    const paths = positionalWords(args, true)
-    const inPlace = name === 'sed' && args.some((w) => /^(-i|--in-place)/.test(w.value))
-    return inPlace ? [...read(paths), ...edit(paths)] : read(paths)
-  }
-  const paths = positionalWords(args, false)
-  if (READERS.has(name)) return read(paths)
-  if (WRITERS.has(name)) return edit(paths)
-  if (MODE_FIRST.has(name)) return edit(paths.slice(1))
-  if (COPIERS.has(name)) return [...read(paths.slice(0, -1)), ...edit(paths.slice(-1))]
-  if (MOVERS.has(name)) return [...read(paths), ...edit(paths)]
-  return []
+  return READ_ONLY.has(name) ? () => 'read' : () => 'edit'
 }
 
 /** Files named by a shell command, by access kind, across every part of a compound command. */
@@ -160,9 +149,8 @@ export function shellFileUse(command: string, dialect: ShellDialect, depth = 0):
   const directories: string[] = []
   for (const segment of extractShellSubcommands(command, dialect)) {
     // Redirections count wherever they stand, even before the command word.
-    for (const { op, target } of splitRedirections(shellWords(segment, dialect)).redirections) {
-      accesses.push({ path: target, kind: op === '<' ? 'read' : 'edit' })
-    }
+    const { words: argumentWords, redirections } = splitRedirections(shellWords(segment, dialect))
+    for (const { op, target } of redirections) accesses.push({ path: target, kind: op === '<' ? 'read' : 'edit' })
     const { words, scripts } = simpleCommand(segment, dialect)
     if (depth < MAX_INLINE_DEPTH) {
       for (const script of scripts) {
@@ -171,11 +159,18 @@ export function shellFileUse(command: string, dialect: ShellDialect, depth = 0):
         directories.push(...inner.directories)
       }
     }
-    if (words.length === 0) continue
-    const name = commandName(words[0]!.value, dialect)
-    const rest = words.slice(1)
-    if (DIRECTORY_CHANGERS.has(name)) directories.push(...positionalWords(rest, false).slice(0, 1))
-    else accesses.push(...commandAccesses(name, rest))
+    const name = words.length > 0 ? commandName(words[0]!.value, dialect) : ''
+    if (DIRECTORY_CHANGERS.has(name)) {
+      const target = words.slice(1).find((w) => !w.value.startsWith('-'))
+      if (target) directories.push(target.value)
+    }
+    const kindOf = argumentKinds(name, words)
+    const expanded = dialect === 'bash' ? argumentWords.flatMap(expandBraces) : argumentWords
+    for (const word of expanded) {
+      // The program word itself is executed (read); every other word may name a file.
+      const kind = word.value === words[0]?.value ? 'read' : kindOf(word.value)
+      for (const path of mentions(word, dialect)) accesses.push({ path, kind })
+    }
   }
   return { accesses, directories }
 }

@@ -38,7 +38,7 @@ beforeAll(() => {
   fs.mkdirSync(path.join(cwd, '.claude'))
   fs.writeFileSync(
     path.join(cwd, '.claude', 'settings.json'),
-    JSON.stringify({ permissions: { deny: ['Read(./.env)'] } }),
+    JSON.stringify({ permissions: { deny: ['Read(.env)'] } }),
   )
   fs.writeFileSync(path.join(cwd, '.env'), 'SECRET=root\n')
   fs.mkdirSync(path.join(cwd, 'sub'))

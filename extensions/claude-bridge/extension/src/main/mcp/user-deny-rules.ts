@@ -16,7 +16,7 @@ import path from 'node:path'
 import {
   expandShellGlob,
   isWindowsPath,
-  pathSpecifierMatches,
+  pathSpecifierCovers,
   resolveTarget,
   targetSpellings,
   type PathRuleContext,
@@ -42,6 +42,8 @@ interface DenyRule {
   specifier?: string
   /** Where a `/path` specifier anchors for this rule's settings source. */
   anchorDir?: string
+  /** `!pattern` carve-outs listed after this rule in the same settings file. */
+  exceptions?: string[]
 }
 
 interface FileAccess {
@@ -110,12 +112,51 @@ function collectDenyRules(cwd: string | undefined, homeDir: string, options?: Us
   const rules: DenyRule[] = []
   for (const file of files) {
     const anchorDir = anchorFor(file, cwd, homeDir)
+    const fromFile: DenyRule[] = []
     for (const raw of readDenyRulesFromFile(file)) {
       const rule = parseRule(raw.trim(), anchorDir)
-      if (rule) rules.push(rule)
+      if (!rule) continue
+      const negated = rule.specifier?.trim().startsWith('!') ? negationPattern(rule.specifier) : null
+      if (negated === null) {
+        fromFile.push(rule)
+        continue
+      }
+      // Claude Code: a `!` pattern carves its paths out of the `path`/`./path`
+      // rules of the same kind listed before it in the same settings file.
+      const kind = pathRuleKind(rule.tool)
+      for (const earlier of fromFile) {
+        if (kind && pathRuleKind(earlier.tool) === kind && isRelativeSpecifier(earlier.specifier)) {
+          ;(earlier.exceptions ??= []).push(negated)
+        }
+      }
     }
+    rules.push(...fromFile)
   }
   return rules
+}
+
+function pathRuleKind(tool: string): FileAccessKind | null {
+  return READ_TOOLS.has(tool) ? 'read' : EDIT_TOOLS.has(tool) ? 'edit' : null
+}
+
+function isRelativeSpecifier(specifier: string | undefined): boolean {
+  const spec = specifier?.trim()
+  return !!spec && spec !== '*' && !/^(\/|~|[A-Za-z]:|\\\\)/.test(spec)
+}
+
+/** A `!` pattern is read relative to the working directory even when `/`, `~/` or `//` follows. */
+function negationPattern(specifier: string): string {
+  const pattern = specifier.trim().slice(1)
+  return /^[/~]/.test(pattern) ? `./${pattern.replace(/^\/+/, '')}` : pattern
+}
+
+/** Does a path rule cover the target, after its carve-outs? A carve-out never
+ *  reopens a file inside a directory the rule blocks as a whole. */
+function pathRuleCovers(rule: DenyRule, target: string, ctx: Omit<PathRuleContext, 'anchorDir'>): boolean {
+  const full: PathRuleContext = { ...ctx, anchorDir: rule.anchorDir }
+  const cover = pathSpecifierCovers(rule.specifier!, target, full)
+  if (cover !== 'file' || !rule.exceptions) return cover !== null
+  return !rule.exceptions.some((pattern) => pathSpecifierCovers(pattern, target, full) !== null)
 }
 
 function globRegex(pattern: string): RegExp {
@@ -156,8 +197,8 @@ function fileAccesses(
     const bases = [cwd, ...use.directories.map((d) => resolveTarget(d, cwd, homeDir, windowsNames))]
     return use.accesses.flatMap(({ path: p, kind }) =>
       bases.flatMap((base) =>
-        expandShellGlob(resolveTarget(p, base, homeDir, windowsNames), windowsNames).flatMap((expanded) =>
-          targetSpellings(expanded, undefined, homeDir, windowsNames).map((target) => ({ target, kind })),
+        expandShellGlob(resolveTarget(p, base, homeDir, windowsNames), windowsNames, dialect === 'powershell').flatMap(
+          (expanded) => targetSpellings(expanded, undefined, homeDir, windowsNames).map((target) => ({ target, kind })),
         ),
       ),
     )
@@ -209,11 +250,10 @@ function ruleMatches(rule: DenyRule, call: CallFacts): boolean {
   }
   if (toolNameMatches(rule.tool, tool) && parameterRuleMatches(spec, input)) return true
   // Path rules: a read rule covers every access to the path, an edit rule every change.
-  const ruleKind: FileAccessKind | null = READ_TOOLS.has(rule.tool) ? 'read' : EDIT_TOOLS.has(rule.tool) ? 'edit' : null
+  const ruleKind = pathRuleKind(rule.tool)
   if (ruleKind) {
-    const ctx: PathRuleContext = { ...call.pathCtx, anchorDir: rule.anchorDir }
     return call.accesses.some(
-      (access) => (ruleKind === 'read' || access.kind === 'edit') && pathSpecifierMatches(spec, access.target, ctx),
+      (access) => (ruleKind === 'read' || access.kind === 'edit') && pathRuleCovers(rule, access.target, call.pathCtx),
     )
   }
   // Shell rules apply to both shell tools, each parsed in its own dialect.
@@ -280,9 +320,7 @@ export function userReadDenyFilter(cwd?: string, options?: UserDenyOptions): ((f
     const ignoreCase = windowsHost(cwd) || isWindowsPath(file)
     const targets = targetSpellings(file, cwd, homeDir, ignoreCase)
     const denied = rules.some((rule) =>
-      targets.some((target) =>
-        pathSpecifierMatches(rule.specifier!, target, { cwd, homeDir, ignoreCase, anchorDir: rule.anchorDir }),
-      ),
+      targets.some((target) => pathRuleCovers(rule, target, { cwd, homeDir, ignoreCase })),
     )
     if (cache.size > 4096) cache.clear()
     cache.set(file, denied)
