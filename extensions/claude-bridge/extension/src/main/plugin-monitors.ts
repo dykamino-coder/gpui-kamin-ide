@@ -400,10 +400,26 @@ async function terminate(child: ChildProcess): Promise<boolean> {
   const signal = (name: NodeJS.Signals) => {
     try { process.kill(-pid, name) } catch { try { child.kill(name) } catch { /* already gone */ } }
   }
+  // The shell is the group's leader; the program it started may outlive it by
+  // a moment, so "gone" means the shell exited and its group is empty.
+  const gone = async (ms: number) => await waitForExit(child, ms) && await waitForGroupEmpty(pid, ms)
   signal('SIGTERM')
-  if (await waitForExit(child, STOP_GRACE_MS)) return true
+  if (await gone(STOP_GRACE_MS)) return true
   signal('SIGKILL')
-  return waitForExit(child, STOP_FORCE_MS)
+  return gone(STOP_FORCE_MS)
+}
+
+/** POSIX: true once no process is left in the group, false after `ms`. */
+async function waitForGroupEmpty(pgid: number, ms: number): Promise<boolean> {
+  const deadline = Date.now() + ms
+  for (;;) {
+    try { process.kill(-pgid, 0) } catch (error) {
+      // EPERM means members exist that we may not signal; anything else: none.
+      if ((error as NodeJS.ErrnoException).code !== 'EPERM') return true
+    }
+    if (Date.now() >= deadline) return false
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
 }
 
 /** Stops every monitor owned by a tab. Safe to call on tab close. A monitor
