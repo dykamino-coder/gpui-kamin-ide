@@ -2,7 +2,13 @@ import { afterEach, expect, it, vi } from 'vitest'
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
-import { ConnectionManager, SESSION_LIMIT_CLOSE_CODE, stickyRefusal } from './connection-manager'
+import {
+  ConnectionManager,
+  SESSION_LIMIT_CLOSE_CODE,
+  SESSION_TAKEN_CLOSE_CODE,
+  SESSION_TAKEN_NOTICE,
+  stickyRefusal,
+} from './connection-manager'
 
 // BR-05B: a tab refused at the per-token session limit kept retrying with only
 // "Reconnecting... (attempt N)": the 4002 reason was overwritten by the next state.
@@ -96,4 +102,24 @@ it('uses the latest Bridge refusal and preserves a slot refusal through a transp
   expect(manager.getState().refusal).toBeUndefined()
   refusedClose(internal)
   expect(manager.getState().refusal).toBe('session-limit')
+})
+
+it('does not take a chat back from the window that opened it later; Retry does', () => {
+  // Two workspaces on one conversation evicted each other without end: each
+  // reconnect made the server close the other one's socket.
+  const { manager, internal } = fixture()
+  internal.closedByPeer(SESSION_TAKEN_CLOSE_CODE, 'Session reattached from another client')
+  expect(manager.getState()).toMatchObject({ status: 'error', error: SESSION_TAKEN_NOTICE })
+  vi.advanceTimersByTime(600_000)
+  expect(manager.connect).not.toHaveBeenCalled()
+  manager.retryStoredConversation()
+  expect(manager.connect).toHaveBeenCalledOnce()
+})
+
+it('reconnects by itself after any other close from the server side', () => {
+  const { manager, internal } = fixture()
+  internal.closedByPeer(1006, '')
+  expect(manager.getState()).toMatchObject({ status: 'connecting', retryAttempt: 1 })
+  vi.advanceTimersByTime(1000)
+  expect(manager.connect).toHaveBeenCalledOnce()
 })
