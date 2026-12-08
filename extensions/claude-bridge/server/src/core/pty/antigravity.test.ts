@@ -38,6 +38,9 @@ vi.mock('./pty-launch', async (original) => {
 vi.mock('./model-selection', () => ({
   readModelSelection: (id: string) => (h.models.has(id) ? { model: h.models.get(id)!, at: '' } : null),
   rememberModelSelection: (id: string, model: string) => h.models.set(id, model),
+  // The pick-versus-answer rule itself is covered in model-selection.test.ts.
+  modelForResumeWithSelection: (id: string, answered: { model: string } | null) =>
+    h.models.get(id) ?? answered?.model ?? null,
 }))
 vi.mock('node:os', async (original) => {
   const real = await original<typeof import('node:os')>()
@@ -2255,6 +2258,25 @@ describe('Antigravity model and effort through its driver', () => {
       path.join(resumed.session.settingsDir, 'cli-debug.log'),
     ])
     expect(resumed.session).toMatchObject({ model: 'fake-pro-low', effort: 'low' })
+  }, 40000)
+
+  it('keeps the model a chat was started with across a resume that names none', async () => {
+    const cli = await start({ model: 'fake-pro-high' })
+    await named(cli.session)
+    const id = cli.session.cliConversationId!
+    // Kept from the first hook: a turn that fails before any answer leaves no row to read.
+    expect(h.models.get(id)).toBe('fake-pro-high')
+    cli.session.pty.write('hello\r')
+    await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end hello')
+    const done = exited(cli.session)
+    cli.session.pty.kill()
+    await done
+    // A chat started before the model was kept: its last answer names the model.
+    h.models.delete(id)
+    const resumed = await start({ resume: cli.session, model: null })
+    const argv = JSON.parse(fs.readFileSync(path.join(resumed.session.settingsDir, 'fake-args.json'), 'utf8'))
+    expect(argv.slice(0, 2)).toEqual(['--model', 'fake-pro-high'])
+    expect(resumed.session).toMatchObject({ model: 'fake-pro-high', effort: 'high' })
   }, 40000)
 
   it('repairs earlier imported user turns before agy opens the conversation, without a new delivery', async () => {
