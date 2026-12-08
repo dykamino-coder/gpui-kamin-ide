@@ -11,6 +11,7 @@ import { WorkspaceSessionState } from './session-state.js'
 import { WorkspaceDrafts } from './draft-state.js'
 import { WorkspaceSubmissionState } from './submission-state.js'
 import { isAgentEngine } from '../../extension/src/shared/types.js'
+import { entryFrames, ViewOutbox } from './view-outbox.js'
 
 export interface SharedBackendOptions {
   root: string
@@ -125,8 +126,11 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     if (disposed) throw new Error('Workspace runtime is closed')
     let listener: ((frame: ClientFrame) => unknown) | undefined
     let detached = false
+    // Paced and ordered: a snapshot is built frame by frame as the socket takes
+    // it, so a large or slow view no longer overflows the transport buffer.
+    const outbox = new ViewOutbox(frame => detached ? Promise.resolve(false) : view.postMessage(redact(frame) as HostFrame))
     const webview = {
-      postMessage: (frame: HostFrame) => detached ? Promise.resolve(false) : view.postMessage(redact(frame) as HostFrame),
+      postMessage: (frame: HostFrame) => outbox.post(frame),
       onDidReceiveMessage(callback: (frame: ClientFrame) => unknown) {
         listener = callback
         return { dispose() { listener = undefined } }
@@ -138,29 +142,32 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       const manager = host.getTabManager()
       const tabs = manager.listTabs()
       const active = manager.getActiveTabId()
-      const send = (channel: string, ...args: unknown[]) => { void webview.postMessage({ kind: 'event', channel, args }) }
-      // No await in this capture/send block: later live events cannot overtake
-      // the snapshot. The transport bounds its output; a slow view may detach.
-      if (full) {
-        send('workspace:snapshot-start', tabs, active, sessionState.recovery)
-        send('tab:list-changed', tabs)
-      }
       const id = tabId || active
-      if (id) {
-        const state = manager.getConnection(id)?.getViewSnapshot()
-        send('jsonl-status', id, { status: 'watching', replayComplete: false })
-        for (let offset = 0; offset < (state?.entries.length ?? 0); offset += 100) send('jsonl-entries', id, state!.entries.slice(offset, offset + 100))
-        for (const slot of state?.subagents ?? []) {
-          for (let offset = 0; offset < slot.entries.length; offset += 100) send('jsonl-subagent-entries', id, slot.agentName, slot.entries.slice(offset, offset + 100), slot.agentId)
+      // Capture everything now (no await): later live events queue behind this
+      // snapshot and cannot overtake it. Frames are built as the view takes them.
+      const state = id ? manager.getConnection(id)?.getViewSnapshot() : undefined
+      const presented = full ? presentation.snapshot() : []
+      const event = (channel: string, ...args: unknown[]): HostFrame => ({ kind: 'event', channel, args })
+      outbox.stream((function* () {
+        if (full) {
+          yield event('workspace:snapshot-start', tabs, active, sessionState.recovery)
+          yield event('tab:list-changed', tabs)
         }
-        if (state?.boundaries) send('jsonl:boundaries-result', id, state.boundaries)
-        send('jsonl-status', id, state?.status ?? { status: 'watching', replayComplete: true, unknownTab: true })
-        if (state?.streaming) send('streaming-entry', id, state.streaming)
-      }
-      if (full) {
-        for (const frame of presentation.snapshot()) void webview.postMessage(frame)
-        send('workspace:snapshot-end')
-      }
+        if (id) {
+          yield event('jsonl-status', id, { status: 'watching', replayComplete: false })
+          yield* entryFrames(state?.entries ?? [], slice => event('jsonl-entries', id, slice))
+          for (const slot of state?.subagents ?? []) {
+            yield* entryFrames(slot.entries, slice => event('jsonl-subagent-entries', id, slot.agentName, slice, slot.agentId))
+          }
+          if (state?.boundaries) yield event('jsonl:boundaries-result', id, state.boundaries)
+          yield event('jsonl-status', id, state?.status ?? { status: 'watching', replayComplete: true, unknownTab: true })
+          if (state?.streaming) yield event('streaming-entry', id, state.streaming)
+        }
+        if (full) {
+          yield* presented
+          yield event('workspace:snapshot-end')
+        }
+      })())
     }
     const attachment: HostAttachment = {
       async receive(frame) {
@@ -202,6 +209,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       dispose() {
         if (detached) return
         detached = true
+        outbox.close()
         subscription.dispose()
         attachments.delete(attachment)
       },
@@ -217,6 +225,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       for (const attachment of [...attachments]) attachment.dispose()
       observation.dispose()
       host.dispose()
+      presentation.flush()
     },
   }
 }

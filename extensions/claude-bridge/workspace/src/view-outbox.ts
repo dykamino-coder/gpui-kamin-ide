@@ -1,0 +1,99 @@
+// Ordered, paced delivery to one browser view: a snapshot is produced frame by
+// frame as the socket takes it, and live events queue behind it in order.
+// Only snapshot frames are paced: a live frame's delivery may legitimately wait
+// on the page (an invoke reply held for a human), so it never holds the window.
+import type { HostFrame } from './protocol.js'
+
+/** Snapshot frames handed to the transport and not yet written out. */
+export const SEND_WINDOW = 8
+/** Live frames waiting behind a stalled view. Past this the view is not
+ * keeping up: the rest goes to the transport, whose bounded buffer ends it. */
+export const MAX_WAITING = 4096
+/** Snapshot frames stay well under the transport's 16 MiB frame limit. */
+export const FRAME_BUDGET = 4 * 1024 * 1024
+export const FRAME_ENTRIES = 100
+
+type Waiting = { frame: HostFrame; done: (ok: boolean) => void } | { frames: Iterator<HostFrame> }
+
+export class ViewOutbox {
+  private waiting: Waiting[] = []
+  private live = 0
+  private inFlight = 0
+  private closed = false
+
+  constructor(private deliver: (frame: HostFrame) => Promise<boolean>) {}
+
+  /** Resolves when the transport took the frame (false after close). */
+  post(frame: HostFrame): Promise<boolean> {
+    if (this.closed) return Promise.resolve(false)
+    if (!this.waiting.length) return this.deliver(frame).catch(() => false)
+    return new Promise(done => {
+      this.waiting.push({ frame, done })
+      if (++this.live > MAX_WAITING) this.flush()
+      else this.pump()
+    })
+  }
+
+  /** A lazily produced sequence (a snapshot); later posts wait behind it. */
+  stream(frames: Iterable<HostFrame>): void {
+    if (this.closed) return
+    this.waiting.push({ frames: frames[Symbol.iterator]() })
+    this.pump()
+  }
+
+  close(): void {
+    this.closed = true
+    for (const item of this.waiting.splice(0)) if ('done' in item) item.done(false)
+    this.live = 0
+  }
+
+  private next(): { frame: HostFrame; done?: (ok: boolean) => void } | undefined {
+    while (this.waiting.length) {
+      const head = this.waiting[0]
+      if ('frame' in head) { this.waiting.shift(); this.live--; return head }
+      const step = head.frames.next()
+      if (!step.done) return { frame: step.value }
+      this.waiting.shift()
+    }
+    return undefined
+  }
+
+  private send(item: { frame: HostFrame; done?: (ok: boolean) => void }): void {
+    const delivered = this.deliver(item.frame).catch(() => false)
+    if (item.done) { void delivered.then(item.done); return }
+    this.inFlight++
+    void delivered.then(() => {
+      this.inFlight--
+      this.pump()
+    })
+  }
+
+  private pump(): void {
+    while (!this.closed && this.inFlight < SEND_WINDOW) {
+      const item = this.next()
+      if (!item) return
+      this.send(item)
+    }
+  }
+
+  private flush(): void {
+    for (let item = this.next(); item && !this.closed; item = this.next()) this.send(item)
+  }
+}
+
+/** Splits entries into frames by count and by serialized size. */
+export function* entryFrames(entries: readonly unknown[], frame: (slice: unknown[]) => HostFrame): Generator<HostFrame> {
+  let slice: unknown[] = []
+  let bytes = 0
+  for (const entry of entries) {
+    const size = JSON.stringify(entry)?.length ?? 4
+    if (slice.length && (slice.length >= FRAME_ENTRIES || bytes + size > FRAME_BUDGET)) {
+      yield frame(slice)
+      slice = []
+      bytes = 0
+    }
+    slice.push(entry)
+    bytes += size
+  }
+  if (slice.length) yield frame(slice)
+}

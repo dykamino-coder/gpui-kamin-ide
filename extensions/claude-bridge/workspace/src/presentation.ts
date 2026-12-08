@@ -19,6 +19,8 @@ const RECEIPTS: Record<string, string> = {
   'ask-user-resolved': 'ask-user-question',
 }
 type Question = { frame: HostFrame; kind: string; tabId: string | null; requestId: string; answered: boolean }
+/** Receipt status changes are written together: one write per burst. */
+export const PERSIST_DELAY_MS = 200
 export const STORAGE_REFUSED_WARNING = 'Not sent: the workspace could not save this message first (check its disk space and permissions). ' +
   'Your text is back in the input; send it again once storage works.'
 
@@ -30,6 +32,9 @@ export class WorkspacePresentation {
    *  different sessions can repeat. Kept until the recipient's receipt. */
   private questions = new Map<string, Question>()
   private submissions = new Map<string, HostFrame>()
+  /** Submission keys of each tab: a tab's batch never visits other tabs. */
+  private byTab = new Map<string, Set<string>>()
+  private persistTimer: ReturnType<typeof setTimeout> | undefined
   private accepted = new Map<string, { digest: string; bytes: number }>()
   private acceptedBytes = 0
   private consumedQueueRows = new Map<string, Set<string>>()
@@ -52,16 +57,44 @@ export class WorkspacePresentation {
       const key = `${item.tabId}:${receipt.id}`
       this.accepted.set(key, { digest: item.digest, bytes: item.bytes })
       this.acceptedBytes += item.bytes
-      this.submissions.set(key, { kind: 'event', channel: 'session:submission', args: [item.tabId, receipt] })
+      this.setSubmission(item.tabId, key, { kind: 'event', channel: 'session:submission', args: [item.tabId, receipt] })
     }
     for (const [tabId, rows] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.consumedQueueRows.set(tabId, new Set(rows))
   }
 
-  /** Writes the whole state; false when storage refused it. A refused status
-   *  update only loses detail a restart marks uncertain anyway (the identity
-   *  barrier of every accepted submission reached disk before its dispatch),
-   *  so the next save simply retries; nothing stays blocked by it. */
-  private persist(): boolean {
+  private setSubmission(tabId: string, key: string, frame: HostFrame): void {
+    this.submissions.set(key, frame)
+    let keys = this.byTab.get(tabId)
+    if (!keys) this.byTab.set(tabId, keys = new Set())
+    keys.add(key)
+  }
+
+  private deleteSubmission(tabId: string, key: string): void {
+    this.submissions.delete(key)
+    const keys = this.byTab.get(tabId)
+    if (keys?.delete(key) && !keys.size) this.byTab.delete(tabId)
+  }
+
+  /** A status change: written with the others of its burst. A crash before
+   *  that write loses only detail a restart marks uncertain anyway (the
+   *  identity barrier of every accepted submission reached disk before its
+   *  dispatch). */
+  private persist(): void {
+    if (!this.storage || this.persistTimer) return
+    this.persistTimer = setTimeout(() => { this.persistTimer = undefined; this.save() }, PERSIST_DELAY_MS)
+    this.persistTimer.unref?.()
+  }
+
+  /** Writes what is pending now (shutdown, tests). */
+  flush(): void {
+    if (this.persistTimer) this.save()
+  }
+
+  /** Writes the whole state now; false when storage refused it. A refused
+   *  write is retried by the next one; nothing stays blocked by it. */
+  private save(): boolean {
+    clearTimeout(this.persistTimer)
+    this.persistTimer = undefined
     if (!this.storage) return true
     try {
       this.storage.save({ submissions: [...this.accepted].map(([key, identity]) => {
@@ -109,7 +142,7 @@ export class WorkspacePresentation {
       // /resume, /clear, /compact); no transcript row will ever show it.
       if (receipt.state === 'fallback' && receipt.committed && receipt.fallbackQueue && !receipt.fallbackQueue.consumed)
         receipt.fallbackQueue = { ...receipt.fallbackQueue, consumed: true }
-      this.submissions.set(key, { ...frame, args: [args[0], receipt] })
+      this.setSubmission(String(args[0]), key, { ...frame, args: [args[0], receipt] })
       if (!receipt.committed) this.reconcileCommitted(args[0], this.entries(args[0]))
       if (args[1].state === 'fallback') this.reconcileFallback(args[0], this.entries(args[0]))
       if (!receipt.committed) this.reconcileTranscript(args[0], this.entries(args[0]))
@@ -156,9 +189,8 @@ export class WorkspacePresentation {
   private reconcileCommitted(tabId: string, entries: readonly QueueEntry[]): void {
     const uuids = new Set(entries.map(entry => entry.uuid).filter(Boolean))
     if (!uuids.size) return
-    for (const frame of this.submissions.values()) {
-      const [id, receipt] = frame.args as [string, SubmissionUpdate]
-      if (id !== tabId || !receipt.uuid || receipt.committed || !uuids.has(receipt.uuid)) continue
+    for (const receipt of this.pendingFor(tabId)) {
+      if (!receipt.uuid || receipt.committed || !uuids.has(receipt.uuid)) continue
       // Commit before broadcasting: the process-owned observer sees this event
       // recursively, and replicas may receive it before the original receipt.
       receipt.committed = true
@@ -167,8 +199,7 @@ export class WorkspacePresentation {
   }
 
   private pendingFor(tabId: string): SubmissionUpdate[] {
-    return [...this.submissions.values()].map(frame => frame.args as [string, SubmissionUpdate])
-      .filter(([id]) => id === tabId).map(([, receipt]) => receipt)
+    return [...this.byTab.get(tabId) ?? []].map(key => (this.submissions.get(key)!.args as [string, SubmissionUpdate])[1])
   }
 
   /** Receipts the server can no longer settle (restart, lost read receipt,
@@ -235,17 +266,17 @@ export class WorkspacePresentation {
       this.acceptedBytes += bytes
       const receipt: SubmissionUpdate = { id: args[2], text: args[1], state: 'queued', cancelable: true,
         fallbackQueue: { afterOrd: queueWatermark(this.entries(args[0])), enqueuedAt: Date.now() } }
-      this.submissions.set(key, { kind: 'event', channel: 'session:submission', args: [args[0], receipt] })
+      this.setSubmission(args[0], key, { kind: 'event', channel: 'session:submission', args: [args[0], receipt] })
       // The duplicate barrier must reach disk BEFORE handler dispatch. Without
       // it the message is not sent: the user sees why, gets the text back in
       // the input, and the next send retries the save (no restart needed).
-      if (!this.persist()) {
+      if (!this.save()) {
         this.accepted.delete(key)
         this.acceptedBytes -= bytes
-        this.submissions.delete(key) // the refusal is this identity's first receipt
+        this.deleteSubmission(args[0], key) // the refusal is this identity's first receipt
         this.publish('session:submission', args[0], { id: args[2], text: args[1], state: 'cancelled', rejected: true,
           cancelable: false, warning: STORAGE_REFUSED_WARNING })
-        this.submissions.delete(key) // nothing of a refused send stays in memory
+        this.deleteSubmission(args[0], key) // nothing of a refused send stays in memory
         return false
       }
       this.publish('session:submission', args[0], receipt)
@@ -274,10 +305,9 @@ export class WorkspacePresentation {
    *  items can no longer be matched. Every page drops them from its queue. */
   private endQueueOnEngineSwitch(tabId: string): void {
     this.consumedQueueRows.delete(tabId)
-    const pending = [...this.submissions.values()].map(frame => frame.args as [string, SubmissionUpdate])
-      .filter(([id, receipt]) => id === tabId && receipt.state === 'fallback' && receipt.fallbackQueue &&
-        !receipt.fallbackQueue.consumed && !receipt.fallbackQueue.dismissed)
-    for (const [, receipt] of pending) {
+    const pending = this.pendingFor(tabId).filter(receipt => receipt.state === 'fallback' && receipt.fallbackQueue &&
+      !receipt.fallbackQueue.consumed && !receipt.fallbackQueue.dismissed)
+    for (const receipt of pending) {
       receipt.fallbackQueue = { ...receipt.fallbackQueue!, dismissed: true }
       this.publish('session:submission', tabId, receipt)
     }
@@ -285,9 +315,9 @@ export class WorkspacePresentation {
   }
 
   private reconcileFallback(tabId: string, entries: readonly QueueEntry[]): void {
-    const pending = [...this.submissions.values()].map(frame => frame.args as [string, SubmissionUpdate])
-      .filter(([id, receipt]) => id === tabId && receipt.state === 'fallback' && receipt.fallbackQueue && !receipt.fallbackQueue.consumed)
-      .map(([, receipt]) => receipt)
+    const pending = this.pendingFor(tabId)
+      .filter(receipt => receipt.state === 'fallback' && receipt.fallbackQueue && !receipt.fallbackQueue.consumed)
+    if (!pending.length) return
     const used = this.consumedQueueRows.get(tabId) ?? new Set<string>()
     const matches = matchSubmissionQueue(pending.map(receipt => ({ id: receipt.id, content: receipt.text ?? '',
       afterOrd: receipt.fallbackQueue!.afterOrd, enqueuedAt: receipt.fallbackQueue!.enqueuedAt })), entries, used)
@@ -326,22 +356,24 @@ export class WorkspacePresentation {
   }
 
   private forgetTab(tabId: unknown): void {
-    this.consumedQueueRows.delete(String(tabId))
+    const rows = this.consumedQueueRows.delete(String(tabId))
     this.engines.delete(String(tabId))
     for (const [key, frame] of this.latest) if ((frame.args as unknown[])?.[0] === tabId && !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
     for (const [key, question] of this.questions) if (question.tabId === tabId) this.resolve(key)
-    for (const [key, frame] of this.submissions) if ((frame.args as unknown[])?.[0] === tabId) this.submissions.delete(key)
-    for (const [key, value] of this.accepted) if (key.startsWith(`${tabId}:`)) {
-      this.acceptedBytes -= value.bytes
-      this.accepted.delete(key)
+    const id = String(tabId)
+    for (const key of this.byTab.get(id) ?? []) {
+      this.submissions.delete(key)
+      const value = this.accepted.get(key)
+      if (value) { this.acceptedBytes -= value.bytes; this.accepted.delete(key) }
     }
-    this.persist()
+    if (this.byTab.delete(id) || rows) this.persist()
   }
 
   forgetSessions(): void {
     for (const id of [...this.questions.keys()]) this.resolve(id)
     for (const [key, frame] of this.latest) if (!GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
     this.submissions.clear()
+    this.byTab.clear()
     this.accepted.clear()
     this.acceptedBytes = 0
     this.consumedQueueRows.clear()

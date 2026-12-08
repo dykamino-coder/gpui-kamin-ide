@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { createHash } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import { WorkspaceDrafts } from '../src/draft-state.js'
 import type { WorkspaceDraft } from '../../webview/shared/workspace-draft.js'
@@ -15,7 +16,13 @@ function fixture(t: TestContext) {
     fs.rmSync(root, { recursive: true })
   })
   const store = (workspace = '/workspace', server = 'ws://fixture', token = 'synthetic-draft-secret') => new WorkspaceDrafts(root, workspace, server, token)
-  return { root, store, file: path.join(root, 'workspace-drafts.json') }
+  const directory = store().directory
+  /** The file of one chat's draft. */
+  const chat = (id: string) => path.join(directory, createHash('sha256').update(id).digest('hex') + '.json')
+  /** Every stored chat file and its content. */
+  const disk = () => fs.existsSync(directory)
+    ? Object.fromEntries(fs.readdirSync(directory).map(name => [name, fs.readFileSync(path.join(directory, name), 'utf8')])) : {}
+  return { root, store, directory, chat, disk, legacy: path.join(root, 'workspace-drafts.json') }
 }
 const empty = { text: '', attachments: [] }
 const draft = { text: 'несохранённый текст', attachments: [{ path: '/workspace/proof.txt', name: 'proof.txt', ext: 'txt' }] }
@@ -62,7 +69,7 @@ test('A7 text edits do not probe a persisted manifest again for every chat', t =
 })
 
 test('B6 every accepted escaped-text index can be reopened within the physical size limit', t => {
-  const { store, file } = fixture(t)
+  const { store, disk } = fixture(t)
   const host = store()
   let rejected = false
   for (let i = 0; i < 100; i++) {
@@ -70,12 +77,12 @@ test('B6 every accepted escaped-text index can be reopened within the physical s
     catch (error) { assert.match(String(error), /32 MiB/); rejected = true; break }
   }
   assert.equal(rejected, true)
-  assert.ok(fs.statSync(file).size <= 32 * 1024 * 1024)
+  assert.ok(Object.values(disk()).reduce((sum, data) => sum + Buffer.byteLength(data), 0) <= 32 * 1024 * 1024)
   assert.doesNotThrow(() => store())
 })
 
 test('acknowledged drafts survive restart, stale clears cannot overwrite, and empty revisions prevent resurrection', t => {
-  const { store, file, root } = fixture(t)
+  const { store, disk, root } = fixture(t)
   let host = store()
   assertState(host.get('first'), { revision: 0, value: empty })
   assert.equal(host.update('first', 0, draft).accepted, true)
@@ -86,8 +93,8 @@ test('acknowledged drafts survive restart, stale clears cannot overwrite, and em
   assert.equal(store().update('first', 1, draft).accepted, false)
   assertState(store().get('first'), { revision: 2, value: empty })
   assertState(host.get('second'), { revision: 0, value: empty })
-  assert.equal(fs.readFileSync(file, 'utf8').includes('synthetic-draft-secret'), false)
-  assert.deepEqual(fs.readdirSync(root), ['workspace-draft-manifests', 'workspace-drafts.json'])
+  assert.equal(Object.values(disk()).some(data => data.includes('synthetic-draft-secret')), false)
+  assert.deepEqual(fs.readdirSync(root), ['workspace-draft-manifests', 'workspace-drafts'])
   for (const other of [store('/other'), store(undefined, 'ws://other'), store(undefined, undefined, 'rotated')]) {
     assertState(other.get('first'), { revision: 0, value: empty })
   }
@@ -96,7 +103,8 @@ test('acknowledged drafts survive restart, stale clears cannot overwrite, and em
 })
 
 test('invalid and oversized drafts reject before changing accepted memory or disk; failed replacement leaves no temp file', t => {
-  const { store, file, root } = fixture(t)
+  const { store, chat, directory } = fixture(t)
+  const file = chat('first')
   const host = store()
   host.update('first', 0, draft)
   const before = fs.readFileSync(file, 'utf8')
@@ -113,15 +121,16 @@ test('invalid and oversized drafts reject before changing accepted memory or dis
   fs.unlinkSync(file); fs.mkdirSync(file)
   assert.throws(() => host.update('first', 1, empty))
   assertState(host.get('first'), { revision: 1, value: draft })
-  assert.deepEqual(fs.readdirSync(root), ['workspace-draft-manifests', 'workspace-drafts.json'])
+  assert.deepEqual(fs.readdirSync(directory), [path.basename(file)], 'no temporary file is left')
 })
 
 test('corrupt matching-scope disk never silently becomes an empty writable store', t => {
-  const { store, file } = fixture(t)
+  const { store, chat } = fixture(t)
+  const file = chat('first')
   store().update('first', 0, draft)
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
-  for (const bad of ['{', 'null', JSON.stringify({ ...saved, states: { first: { revision: 0, value: draft } } }),
-    JSON.stringify({ ...saved, states: { first: { revision: 1, value: { text: 2 } } } })]) {
+  for (const bad of ['{', 'null', JSON.stringify({ ...saved, revision: 0 }), JSON.stringify({ ...saved, text: 2 }),
+    JSON.stringify({ ...saved, id: 'second' }), JSON.stringify({ ...saved, manifest: 'f'.repeat(64) })]) {
     fs.writeFileSync(file, bad)
     assert.throws(() => store())
     assert.equal(fs.readFileSync(file, 'utf8'), bad)
@@ -129,7 +138,7 @@ test('corrupt matching-scope disk never silently becomes an empty writable store
 })
 
 test('session and aggregate limits reject without changing accepted drafts', t => {
-  const { store, file } = fixture(t)
+  const { store, disk } = fixture(t)
   const host = store()
   for (let i = 0; i < 128; i++) host.update(`tab-${i}`, 0, empty)
   assert.throws(() => host.update('overflow', 0, empty), /Too many/)
@@ -138,8 +147,42 @@ test('session and aggregate limits reject without changing accepted drafts', t =
   const large = { text: '', attachments: [{ path: '/proof', name: 'proof', ext: '',
     dataUri: 'data:image/png;base64,' + 'a'.repeat(7 * 1024 * 1024) }] }
   for (let i = 1; i <= 4; i++) host.update(`large-${i}`, 0, large)
-  const before = fs.readFileSync(file, 'utf8')
+  const before = disk()
   assert.throws(() => host.update('large-5', 0, large), /32 MiB/)
   assertState(host.get('large-5'), { revision: 0, value: empty })
-  assert.equal(fs.readFileSync(file, 'utf8'), before)
+  assert.deepEqual(disk(), before)
+})
+
+test('an edit in one chat writes only that chat, however many other drafts exist', t => {
+  const { store } = fixture(t)
+  const host = store()
+  const other = 'other chat text '.repeat(4096)
+  for (let i = 0; i < 20; i++) host.update(`chat-${i}`, 0, { text: other, attachments: [] })
+  const writes: string[] = []
+  const original = fs.writeFileSync
+  t.mock.method(fs, 'writeFileSync', (...args: Parameters<typeof fs.writeFileSync>) => {
+    writes.push(String(args[1]))
+    return original(...args)
+  })
+  assert.equal(host.update('chat-0', 1, { text: 'short' }).accepted, true)
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0].includes('other chat text'), false)
+  assert.ok(writes[0].length < 1024)
+  assert.equal(store().get('chat-0').value.text, 'short')
+  assert.equal(store().get('chat-1').value.text, other)
+})
+test('a draft store of the earlier single-file format moves into chat files on the first write', t => {
+  const { store, root, legacy, disk } = fixture(t)
+  const scope = createHash('sha256').update(JSON.stringify(['/workspace', 'ws://fixture', 'synthetic-draft-secret'])).digest('hex')
+  const manifest = createHash('sha256').update('[]').digest('hex')
+  fs.mkdirSync(path.join(root, 'workspace-draft-manifests', scope), { recursive: true })
+  fs.writeFileSync(path.join(root, 'workspace-draft-manifests', scope, manifest + '.json'), '[]')
+  fs.writeFileSync(legacy, JSON.stringify({ version: 2, scope, states: { first: { revision: 3, text: 'kept', manifest } } }))
+  const host = store()
+  assertState(host.get('first'), { revision: 3, value: { text: 'kept', attachments: [] } })
+  assert.equal(host.update('second', 0, { text: 'new', attachments: [] }).accepted, true)
+  assert.equal(fs.existsSync(legacy), false)
+  assert.equal(Object.keys(disk()).length, 2)
+  assertState(store().get('first'), { revision: 3, value: { text: 'kept', attachments: [] } })
+  assertState(store().get('second'), { revision: 1, value: { text: 'new', attachments: [] } })
 })

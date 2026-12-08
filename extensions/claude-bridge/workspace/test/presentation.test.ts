@@ -299,3 +299,20 @@ test('question cards are kept per tab until the recipient settles them, and a cl
   assert.deepEqual(resolved().slice(2), [['q', 'a', 'ask-user-question'], ['second', 'a', 'ask-user-question']])
   assert.deepEqual(pending(), [])
 })
+test('transcript batches for one tab cost the same however many receipts other tabs hold', () => {
+  const entries: any[] = []
+  const run = (others: number) => {
+    const state: WorkspacePresentation = new WorkspacePresentation((channel, ...args) => state.observe({ kind: 'event', channel, args }), () => entries)
+    for (let i = 0; i < others; i++) state.accept({ kind: 'send', channel: 'pty-submit-text', args: ['other', `text ${i}`, `id-${i}`] })
+    state.accept({ kind: 'send', channel: 'pty-submit-text', args: ['busy', 'waiting', 'busy-id'] })
+    state.observe({ kind: 'event', channel: 'session:submission', args: ['busy', { id: 'busy-id', state: 'fallback' }] })
+    const started = performance.now()
+    for (let i = 0; i < 2000; i++) state.observe({ kind: 'event', channel: 'jsonl-entries',
+      args: ['busy', [{ type: 'assistant', uuid: `row-${i}`, _ord: i, message: { role: 'assistant', content: 'x' } }]] })
+    return performance.now() - started
+  }
+  run(0)
+  const alone = run(0)
+  const crowded = run(9000)
+  assert.ok(crowded < alone * 5 + 100, `crowded ${crowded.toFixed(0)} ms vs alone ${alone.toFixed(0)} ms`)
+})
