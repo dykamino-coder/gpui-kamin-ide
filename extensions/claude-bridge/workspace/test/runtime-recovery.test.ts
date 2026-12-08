@@ -10,6 +10,70 @@ import { WorkspaceSessionState } from '../src/session-state.js'
 import { startRuntimeProcess } from './fixtures/runtime-process.js'
 import { waitFrame } from './fixtures/runtime-protocol.js'
 
+test('a restored chat keeps the permissions its user chose, on every engine, across two restarts', async t => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-runtime-permissions-')))
+  const home = path.join(root, 'home'), tmp = path.join(root, 'tmp'), storage = path.join(root, 'storage')
+  for (const directory of [home, tmp, storage]) fs.mkdirSync(directory)
+  const cleanup: Array<() => void | Promise<void>> = []
+  t.after(async () => {
+    for (const close of cleanup.reverse()) await close()
+    assert.equal(path.dirname(root), fs.realpathSync(os.tmpdir()))
+    assert.ok(path.basename(root).startsWith('bridgeweb-runtime-permissions-'))
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+  const http = createServer((request, response) => { request.resume(); response.end('{}') })
+  const upstream = new WebSocketServer({ server: http })
+  await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve))
+  const upstreamUrl = `ws://127.0.0.1:${(http.address() as { port: number }).port}`
+  upstream.on('connection', socket => socket.on('message', raw => {
+    const frame = JSON.parse(raw.toString())
+    if (['session:create', 'session:resume'].includes(frame.type)) socket.send(JSON.stringify({ type: 'session:created', sessionId: 'fixture-session' }))
+  }))
+  cleanup.push(async () => {
+    for (const socket of upstream.clients) socket.terminate()
+    await new Promise<void>(resolve => upstream.close(() => resolve()))
+    await new Promise<void>(resolve => http.close(() => resolve()))
+  })
+  // Manual chosen by the user, saved with its origin.
+  const manual = { workspace: 'ask', engine: 'ask', origin: 'manual' }
+  const tabs = ['claude', 'codex', 'antigravity'].map((engine, i) => ({
+    id: `chosen-${engine}`, engine, cwd: root, label: `#${i + 1}`, createdAt: '2026-12-04T00:00:00Z',
+    workspacePermission: 'ask', permissionSelection: manual,
+  }))
+  // An old Antigravity chat: the automatic 'ask' written without an origin.
+  const legacy = { id: 'legacy-antigravity', engine: 'antigravity', cwd: root, label: '#4',
+    createdAt: '2026-12-04T00:00:00Z', workspacePermission: 'ask' }
+  new WorkspaceSessionState(storage, root, upstreamUrl, 'synthetic-workspace-token').save([...tabs, legacy], tabs[0].id)
+  for (let restart = 0; restart < 2; restart++) {
+    const { child, exited, ready } = await startRuntimeProcess(root, tmp, home, upstreamUrl, cleanup)
+    const login = await fetch(`${ready.origin}/auth/login`, { method: 'POST', headers: { Origin: ready.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token: 'synthetic-workspace-token' }) })
+    const cookie = login.headers.get('set-cookie')!.split(';')[0]
+    const socket = new WebSocket(ready.origin.replace('http:', 'ws:') + '/bridge', { headers: { Origin: ready.origin, Cookie: cookie } })
+    cleanup.push(() => socket.terminate())
+    const frames: any[] = [], events = new EventEmitter()
+    socket.on('message', raw => { frames.push(JSON.parse(raw.toString())); events.emit('frame') })
+    await once(socket, 'open')
+    socket.send(JSON.stringify({ kind: 'send', channel: 'workspace:sync', args: [] }))
+    const snapshot = await waitFrame(frames, events, frame => frame.channel === 'workspace:snapshot-start')
+    for (const tab of snapshot.args[0].filter((tab: any) => tab.id !== legacy.id)) {
+      assert.equal(tab.workspacePermission, 'ask', `${tab.engine} after restart ${restart + 1}`)
+      assert.deepEqual(tab.permissionSelection, manual, `${tab.engine} after restart ${restart + 1}`)
+    }
+    // The old chat is reset once; the reset is saved with its origin, so the
+    // next restart reads it as a choice, not as the old automatic 'ask'.
+    const old = snapshot.args[0].find((tab: any) => tab.id === legacy.id)
+    assert.equal(old.workspacePermission, 'bypassPermissions', `legacy after restart ${restart + 1}`)
+    assert.equal(old.permissionSelection?.origin, 'default', `legacy after restart ${restart + 1}`)
+    if (restart === 1) {
+      const saved = JSON.parse(fs.readFileSync(path.join(storage, 'workspace-sessions.json'), 'utf8'))
+      assert.equal(saved.tabs.find((tab: any) => tab.id === legacy.id).permissionSelection.origin, 'default')
+    }
+    socket.terminate()
+    child.send('shutdown')
+    await exited
+  }
+})
+
 test('every workspace document receives recovery counts from disk and runtime failures', async t => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-runtime-recovery-')))
   const home = path.join(root, 'home'), tmp = path.join(root, 'tmp'), storage = path.join(root, 'storage')

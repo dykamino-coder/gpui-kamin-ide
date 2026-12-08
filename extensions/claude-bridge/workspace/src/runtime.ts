@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { ExtensionContext, Webview } from 'vscode'
 import { BridgeHost } from '../../extension/src/bridge-host'
 import { ipcMain } from '../../extension/src/shim/host-compat'
+import { ConnectionManager } from '../../extension/src/main/ws/connection-manager'
 import { configureEnvironment, withEnvironment, type WorkspaceEnvironment } from './environment.js'
 import type { ClientFrame, ClientView, HostAttachment, HostFrame, WorkspaceBackend } from './protocol.js'
 import { WorkspacePresentation } from './presentation.js'
@@ -67,6 +68,13 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     try { sessionState.save(manager.listTabs(), manager.getActiveTabId()) }
     catch (error) { console.warn('Could not persist workspace session state:', error instanceof Error ? error.message : String(error)) }
   }
+  // A permission choice, including one a restored chat migrates to, is saved
+  // when it is made, as the desktop saves it into its session metadata.
+  const priorPermissionHook = ConnectionManager.onWorkspacePermission
+  ConnectionManager.onWorkspacePermission = (tabId, mode) => {
+    priorPermissionHook?.(tabId, mode)
+    persistSessions()
+  }
   // A refused message goes back into its tab's stored draft here, whether or
   // not the page that sent it still exists.
   const refusals = new WorkspaceRefusalRestores(drafts,
@@ -102,7 +110,8 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
         ...(engine ? { engine } : {}),
         ...(tab.model ? { model: tab.model } : {}),
         ...(tab.effort ? { effort: tab.effort } : {}) }
-      const creation = { background: true, restored: tab, workspacePermission: tab.workspacePermission }
+      const creation = { background: true, restored: tab, workspacePermission: tab.workspacePermission,
+        permissionSelection: tab.permissionSelection }
       if (tab.conversationId) manager.resumeSession({ ...connection, conversationId: tab.conversationId,
         sessionLabel: tab.sessionTitle }, creation)
       else manager.createTab(connection, creation)
@@ -114,6 +123,12 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   const active = saved.active && manager.getTab(saved.active) ? saved.active : manager.listTabs()[0]?.id
   if (active) manager.switchTab(active)
   restoring = false
+  // A restored chat whose saved permissions were migrated (an old Antigravity
+  // chat's automatic 'ask') is saved now, so the reset and its notice happen
+  // once, not at every start.
+  const savedSelection = new Map(saved.tabs.map(tab => [tab.id, JSON.stringify(tab.permissionSelection ?? null)]))
+  if (manager.listTabs().some(tab => savedSelection.has(tab.id) &&
+      savedSelection.get(tab.id) !== JSON.stringify(tab.permissionSelection ?? null))) persistSessions()
 
   // The shared core exposes desktop server administration helpers with arbitrary
   // HTTP destinations. Keep them closed until the browser's pinned proxy exists.
@@ -229,6 +244,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     dispose() {
       if (disposed) return
       disposed = true
+      ConnectionManager.onWorkspacePermission = priorPermissionHook
       for (const attachment of [...attachments]) attachment.dispose()
       observation.dispose()
       host.dispose()
