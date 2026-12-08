@@ -91,6 +91,10 @@ let nextBgId = 1
 // run_in_background calls it grew without bound. Evict the oldest FINISHED
 // entries once over the cap (never evict a still-running shell).
 const MAX_BG_RETAINED = 100
+/** At most this many background shells run at once; past it a start is refused. */
+export const MAX_BG_RUNNING = 32
+/** A finished shell's output stays readable this long, then it is released. */
+export const BG_FINISHED_RETAIN_MS = 30 * 60_000
 function evictOldBackgroundOutput(): void {
   if (backgroundOutput.size <= MAX_BG_RETAINED) return
   for (const [id, out] of backgroundOutput) {
@@ -372,6 +376,12 @@ function runBackgroundCommand(
     return errorResult('Command cancelled')
   }
   evictOldBackgroundOutput()
+  if (backgroundProcesses.size >= MAX_BG_RUNNING) {
+    onExit()
+    return errorResult(
+      ` background shells are already running. Stop one with KillShell (or wait for one to finish) before starting another.`,
+    )
+  }
   const bgId = nextBgId++
 
   let child: ChildProcess
@@ -383,7 +393,12 @@ function runBackgroundCommand(
   }
   child.once('error', onExit)
   child.once('exit', onExit)
-  if (!child.pid) onExit()
+  if (!child.pid) {
+    // No process came of it (the error event follows): never report it as started.
+    onExit()
+    try { child.kill() } catch { /* nothing to stop */ }
+    return errorResult(`The background command did not start: the shell () produced no process.`)
+  }
   return registerBackground(child, bgId, description, context, tool, displayCommand)
 }
 
@@ -460,13 +475,19 @@ function registerBackground(
       output.running = false
       output.finishedAt = Date.now()
       backgroundProcesses.delete(bgId)
+      // Read later with BashOutput, then released without waiting for a new start.
+      const release = setTimeout(() => {
+        if (backgroundOutput.get(bgId) === output) backgroundOutput.delete(bgId)
+      }, BG_FINISHED_RETAIN_MS)
+      release.unref?.()
+      evictOldBackgroundOutput()
     })
 
     child.unref()
   }
 
   return textResult(
-    `Background process started (bash_id: ${bgId}, pid: ${child.pid || 'unknown'}).\n` +
+    `Background process started (bash_id: ${bgId}, pid: ${child.pid}).\n` +
       (description ? `Description: ${description}\n` : '') +
       `The command is running in the background. Read its output with BashOutput ` +
       `(bash_id: ${bgId}) and stop it with KillShell.`,

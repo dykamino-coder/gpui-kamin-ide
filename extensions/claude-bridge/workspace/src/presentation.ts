@@ -19,6 +19,8 @@ const RECEIPTS: Record<string, string> = {
   'elicitation-resolved': 'elicitation-request',
   'ask-user-resolved': 'ask-user-question',
 }
+/** An answer its chat did not take reopens the question of this kind. */
+const UNDELIVERED: Record<string, string> = { askUser: 'ask-user-question', elicitation: 'elicitation-request' }
 type Question = { frame: HostFrame; kind: string; tabId: string | null; requestId: string; answered: boolean }
 export const STORAGE_REFUSED_WARNING = 'Not sent: the workspace could not save this message first (check its disk space and permissions). ' +
   'Your text is back in the input; send it again once storage works.'
@@ -97,6 +99,10 @@ export class WorkspacePresentation {
     }
     if (RECEIPTS[channel] && typeof args[1]?.requestId === 'string')
       this.resolve(questionKey(RECEIPTS[channel], typeof args[0] === 'string' ? args[0] : null, args[1].requestId))
+    if (channel === 'question-undelivered' && typeof args[1]?.requestId === 'string' && UNDELIVERED[args[1].kind]) {
+      const question = this.questions.get(questionKey(UNDELIVERED[args[1].kind], typeof args[0] === 'string' ? args[0] : null, args[1].requestId))
+      if (question) question.answered = false
+    }
     if (channel === 'session:submission' && args[1]?.id) {
       const held = this.submissions.get(args[0], args[1].id)
       const previous = held?.receipt

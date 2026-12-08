@@ -49,8 +49,10 @@ export function switchTabLocal(tabId: string | null): void {
 }
 
 /** Apply an extension-driven tab switch, rejecting one that a newer switch — or
- *  a FRESH LOCAL intent — has already superseded. Returns whether it was applied. */
-export function applyTabSwitch(tabId: string, seq: number, generation = 0): boolean {
+ *  a FRESH LOCAL intent — has already superseded. Returns whether it was applied.
+ *  `null` is the host's "no active tab". A switch without a sequence applies
+ *  but leaves the high-water mark alone, so it cannot block later switches. */
+export function applyTabSwitch(tabId: string | null, seq?: number, generation = 0): boolean {
   if (generation < lastSwitchGeneration) return false
   if (generation > lastSwitchGeneration) {
     lastSwitchGeneration = generation

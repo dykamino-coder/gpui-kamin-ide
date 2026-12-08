@@ -35,6 +35,15 @@ describe('streamFileChunks', () => {
     expect(frames.every((x) => x.total === f.size)).toBe(true)
   })
 
+  it("names every chunk with the client's transfer id", async () => {
+    const f = file('y'.repeat(300))
+    const frames: { transferId?: string }[] = []
+    const ws = { readyState: 1, bufferedAmount: 0, send: (s: string) => frames.push(JSON.parse(s)) }
+    await streamFileChunks(ws, f.path, f.size, 100, drain, { transferId: 't-7' })
+    expect(frames).toHaveLength(3)
+    expect(frames.every((x) => x.transferId === 't-7')).toBe(true)
+  })
+
   it('reports a file that became shorter instead of finishing (audit K1)', async () => {
     const f = file('x'.repeat(10_000))
     let sends = 0
@@ -86,6 +95,14 @@ describe('sendTranscriptDownload (audit K1, K2)', () => {
     expect(id).toMatch(/^[0-9a-f-]{36}$/)
     expect(frames.every((x) => x.transferId === id)).toBe(true)
     expect(frames.at(-1)).toMatchObject({ total: 4_500, sent: 4_500 })
+  })
+
+  it("names the transfer with the client's id when the request carries one", async () => {
+    const f = file('v'.repeat(2_500))
+    const { frames, ws } = socket()
+    await sendTranscriptDownload(ws, f.path, { ...opts, transferId: 'client-7' })
+    expect(frames.length).toBeGreaterThan(2)
+    expect(frames.every((x) => x.transferId === 'client-7')).toBe(true)
   })
 
   it('answers a short read with an error naming the bytes received, never download-end', async () => {
