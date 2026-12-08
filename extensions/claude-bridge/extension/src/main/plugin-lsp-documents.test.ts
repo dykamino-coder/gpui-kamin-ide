@@ -40,3 +40,32 @@ it('keeps diagnostics only for open documents, and forgets everything on a resta
   expect(docs.open).toEqual([])
   expect(docs.diagnostics('file:///a')).toEqual([])
 })
+
+it('diagnostics are ready only once the server published for the current content', async () => {
+  const docs = new LspDocuments(4)
+  docs.sync('file:///a', 'one', 'ts')
+  expect(docs.ready('file:///a')).toBe(false)
+  const waiting = docs.whenReady('file:///a', 1000)
+  docs.setDiagnostics('file:///a', [{ message: 'old' }])
+  expect(await waiting).toBe(true)
+  expect(docs.diagnostics('file:///a')).toEqual([{ message: 'old' }])
+  // Unchanged content: what was published still describes it.
+  docs.sync('file:///a', 'one', 'ts')
+  expect(docs.ready('file:///a')).toBe(true)
+  // Changed content: a publish that names an older version is not the answer.
+  docs.sync('file:///a', 'two', 'ts')
+  docs.setDiagnostics('file:///a', [{ message: 'stale' }], 1)
+  expect(docs.ready('file:///a')).toBe(false)
+  docs.setDiagnostics('file:///a', [{ message: 'new' }], 2)
+  expect(docs.ready('file:///a')).toBe(true)
+  expect(docs.diagnostics('file:///a')).toEqual([{ message: 'new' }])
+})
+
+it('a server that never publishes for the content is reported, not answered with stale diagnostics', async () => {
+  const docs = new LspDocuments(4)
+  docs.sync('file:///a', 'one', 'ts')
+  expect(await docs.whenReady('file:///a', 20)).toBe(false)
+  const waiting = docs.whenReady('file:///a', 1000)
+  docs.clear()
+  expect(await waiting).toBe(false)
+})

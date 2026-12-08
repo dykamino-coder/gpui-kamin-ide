@@ -295,7 +295,7 @@ export class BridgeHost {
     const prevOnClosing = this.tabManager.onTabClosing
     this.tabManager.onTabClosing = (tab) => {
       prevOnClosing?.(tab)
-      stopMonitorsForTab(tab.id)
+      void stopMonitorsForTab(tab.id)
       // Its pending questions have no one left to answer them.
       cancelTabQuestions(tab.id)
       void pluginLspManager.stopTab(tab.id)
@@ -311,7 +311,7 @@ export class BridgeHost {
       await pluginLspManager.restart()
       if (this.disposed) return
       for (const tab of this.tabManager.listTabs()) {
-        stopMonitorsForTab(tab.id)
+        void stopMonitorsForTab(tab.id)
         const live = this.tabManager.getConnection(tab.id)
         if (live?.getExtendedState().status === 'authenticated') {
           const fullTab = this.tabManager.getTab(tab.id)
@@ -366,7 +366,7 @@ export class BridgeHost {
         const tab = this.tabManager.getTab(info.id)
         if (tab) {
           pluginLspManager.activateTab(tab.id)
-          stopMonitorsForTab(tab.id)
+          void stopMonitorsForTab(tab.id)
           startTabMonitors(tab)
         }
         break
@@ -399,7 +399,8 @@ export class BridgeHost {
 
     // ui-tools delivers AskUserQuestion/ExitPlanMode answers back through the PTY.
     setupUiTools(this.sink, () => this.tabManager.getActiveTabId(), (tabId, text) => this.tabManager.sendInput(tabId, text),
-      tabId => this.tabManager.getConnection(tabId)?.finishPlanMode())
+      tabId => this.tabManager.getConnection(tabId)?.finishPlanMode(),
+      tabId => this.tabManager.getConnection(tabId)?.selectPermissionMode('readOnly') ?? false)
 
     // The sidebar asks to reveal the center chat panel when a session activates.
     if (opts?.onOpenPermissionConsole) ipcMain.on("bridge:open-console", (_event, id: string) => {
@@ -531,7 +532,7 @@ export class BridgeHost {
     this.disposed = true
     this.cancelMarketplaceStartup?.()
     this.mcpStartup.dispose()
-    for (const tab of this.tabManager.listTabs()) stopMonitorsForTab(tab.id)
+    for (const tab of this.tabManager.listTabs()) void stopMonitorsForTab(tab.id)
     this.tabManager.dispose()
     this.mcpManager.dispose()
     void pluginLspManager.restart()

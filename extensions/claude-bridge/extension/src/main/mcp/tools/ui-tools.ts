@@ -4,6 +4,7 @@
 import type { BrowserWindow, IpcMainEvent } from '@kaminide/host-compat'
 import { ipcMain } from '@kaminide/host-compat'
 import type { McpResult } from '../tool-registry'
+import { errorResult, textResult } from '../tool-result'
 import { randomUUID } from 'crypto'
 import { PLAN_APPROVED, PLAN_REJECTED } from '../../../../../webview/shared/plan-approval'
 import { publishQuestionUndelivered } from '../../question-undelivered'
@@ -26,16 +27,19 @@ let activeTabId: string | null = null
 /** Types into the tab's session; false when the session could not take it now. */
 let sendToPty: ((tabId: string, text: string) => boolean) | null = null
 let approvePlan: ((tabId: string) => void) | undefined
+let enterPlan: ((tabId: string) => boolean) | undefined
 
 export function setupUiTools(
   win: BrowserWindow,
   _getActiveTabId: () => string | null,
   ptySender?: (tabId: string, text: string) => boolean,
   planApprover?: (tabId: string) => void,
+  planEnterer?: (tabId: string) => boolean,
 ): void {
   mainWindow = win
   activeTabId = null
   approvePlan = planApprover
+  enterPlan = planEnterer
   if (ptySender) sendToPty = ptySender
 
   ipcMain.on('ask-user-response', (_event: IpcMainEvent, requestId: string, answer: string, tabId?: string) => {
@@ -159,13 +163,13 @@ export async function askUserQuestion(input: Record<string, unknown>, context?: 
   return { content: [{ type: 'text', text: DEFERRED_RESULT_TEXT }] }
 }
 
-export async function enterPlanMode(_input: Record<string, unknown>): Promise<McpResult> {
-  return {
-    content: [{
-      type: 'text',
-      text: 'Entered plan mode. Changes will be planned but not executed until approved.',
-    }],
-  }
+/** Switches the calling chat to plan mode (read-only until the plan is
+ * approved). Success is reported only when the switch happened. */
+export async function enterPlanMode(_input: Record<string, unknown>, context?: { tabId?: string | null }): Promise<McpResult> {
+  const tabId = context?.tabId ?? activeTabId
+  if (!tabId) return errorResult('Plan mode is not available: this call is not tied to a chat.')
+  if (!enterPlan?.(tabId)) return errorResult('Plan mode could not be entered for this chat.')
+  return textResult('Entered plan mode. Changes will be planned but not executed until approved.')
 }
 
 export async function exitPlanMode(input: Record<string, unknown>, context?: { tabId?: string | null }): Promise<McpResult> {

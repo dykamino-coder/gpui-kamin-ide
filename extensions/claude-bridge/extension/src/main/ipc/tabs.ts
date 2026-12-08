@@ -10,7 +10,9 @@ export function registerTabsIPC(ctx: TabsIpcContext): void {
   ipcMain.handle('tabs:save-state', (_event: IpcMainInvokeEvent, tabs: PersistedTab[]) => {
     const token = ctx.configStore.get().token
     if (!token) return { ok: false }
-    saveTabsState(Array.isArray(tabs) ? tabs : [], token)
+    // The caller learns when the list did not reach disk.
+    try { saveTabsState(Array.isArray(tabs) ? tabs : [], token) }
+    catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
     return { ok: true }
   })
 
