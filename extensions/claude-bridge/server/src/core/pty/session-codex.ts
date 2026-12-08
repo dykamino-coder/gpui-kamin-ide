@@ -41,6 +41,7 @@ import { CodexConsoleRenderer, consoleBanner } from '../codex/console-render'
 import { recentConsoleMessages } from '../codex/console-history'
 import { unifiedLogPath } from '../conversation/conversation'
 import { CodexTranscriptProjector, codexContextFact, type CodexTranscriptEntry } from '../codex/transcript'
+import { hasRemoteImages, InOrder, inlineRemoteImages } from '../codex/codex-media'
 import { VirtualPty } from '../codex/virtual-pty'
 import { eventBus } from '../events/bus'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
@@ -976,15 +977,8 @@ export class CodexSessionBinding {
           await this.agent.rename(targetTitle)
           publishSessionTitle(this.session, targetTitle, 'custom')
           const threadId = this.agent.conversationId() ?? this.session.id
-          this.append(
-            this.projector.project({
-              kind: 'session.title',
-              threadId,
-              at: Date.now(),
-              title: targetTitle,
-              source: 'custom',
-            }),
-          )
+          const at = Date.now()
+          this.inOrder(() => this.write({ kind: 'session.title', threadId, at, title: targetTitle, source: 'custom' }))
         }
       } else await this.agent.send(text, submissionId, () => this.turnContext())
       accepted?.()
@@ -1093,8 +1087,24 @@ export class CodexSessionBinding {
         this.session.mcpCallCount++
         break
     }
+    this.inOrder(() =>
+      hasRemoteImages(event) ? inlineRemoteImages(event).then((ready) => this.write(ready)) : this.write(event),
+    )
+  }
+
+  private write(event: AgentEvent): void {
     const entries = this.projector.project(event)
     if (entries.length) this.append(entries)
+  }
+
+  // Journal writes wait behind a remote picture the server is fetching
+  // (codex/codex-media.ts): the journal keeps the order of the events.
+  private readonly journalOrder = new InOrder((error) =>
+    warnLog('codex transcript write failed', { sessionId: this.session.id, error: String(error) }),
+  )
+
+  private inOrder(step: () => void | Promise<void>): void {
+    this.journalOrder.run(step)
   }
 
   /** The dashboard Errors card counts codex failures beside Claude's. */
@@ -1148,10 +1158,15 @@ export class CodexSessionBinding {
     this.hooks?.console?.(this.console.notice(level, text))
     const threadId = this.agent.conversationId()
     if (!threadId) return
-    this.append(this.projector.project({ kind: 'notice', threadId, at: Date.now(), level, message: text }))
+    const at = Date.now()
+    this.inOrder(() => this.write({ kind: 'notice', threadId, at, level, message: text }))
   }
 
   appendSwitchMarker(marker: import('../conversation/switch-record').SwitchMarkerEntry): void {
+    this.inOrder(() => this.writeSwitchMarker(marker))
+  }
+
+  private writeSwitchMarker(marker: import('../conversation/switch-record').SwitchMarkerEntry): void {
     const parent = lastUuid(this.transcriptPath)
     const entry = { ...marker, parentUuid: parent } as unknown as CodexTranscriptEntry
     this.append([entry])
