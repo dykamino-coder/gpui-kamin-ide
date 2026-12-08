@@ -10,6 +10,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { SharedWhileHeld } from './shared-while-held'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
 import { StringDecoder } from 'node:string_decoder'
 import type { AgentEngineId } from '../../shared/agent-events'
@@ -192,7 +193,9 @@ function uuidsIn(
 // One writer per log file: the leaving segment's last copy can still run while
 // the joining segment's copy starts (session-core stops the leaving engine in
 // parallel with the start), so both must append through the same chain state.
-const writers = new Map<string, UnifiedLog>()
+// The writer is shared only while something holds it: its index is rebuilt
+// from the file, so an idle conversation keeps none of it in memory.
+const writers = new SharedWhileHeld<UnifiedLog>()
 
 export class UnifiedLog {
   private last: string | null
@@ -226,13 +229,23 @@ export class UnifiedLog {
     writers.clear()
   }
 
-  /** Byte length of the log: where the next entry starts. */
-  size(): number {
+  /** Writers something still holds. */
+  static liveWriters(): number {
+    return writers.live()
+  }
+
+  /** Byte length of a log, without building its writer. */
+  static sizeOf(file: string): number {
     try {
-      return fs.statSync(this.file).size
+      return fs.statSync(file).size
     } catch {
       return 0
     }
+  }
+
+  /** Byte length of the log: where the next entry starts. */
+  size(): number {
+    return UnifiedLog.sizeOf(this.file)
   }
 
   /** Whether the log already stores a row with this UUID. */
@@ -576,7 +589,7 @@ function copyRange(srcFd: number, dstFd: number, from: number, to: number, buf: 
   while (pos < to) {
     const len = Math.min(buf.length, to - pos)
     const n = fs.readSync(srcFd, buf, 0, len, pos)
-    if (n <= 0) break
+    if (n <= 0) throw new Error('Chat transcript shrank while it was copied')
     let written = 0
     while (written < n) written += fs.writeSync(dstFd, buf, written, n - written)
     pos += n
@@ -615,25 +628,37 @@ function writeSeedWithSwitches(file: string, source: string, switches: readonly 
 export function seedUnifiedLog(file: string, source: string, switchesSource: string = source): number {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const switches = readSingleEngineSwitches(switchesSource)
-  if (switches.length > 0 && fs.existsSync(source)) {
-    return writeSeedWithSwitches(file, source, switches)
-  }
+  // Built aside and renamed: a failed copy leaves no log behind, and only a
+  // transcript that does not exist means an empty chat. Any other failure
+  // (unreadable source, full disk) refuses the switch.
+  const staged = `${file}.${process.pid}.seed`
   try {
-    // A file copy, not a read into memory: the chat so far can be hundreds of MB.
-    fs.copyFileSync(source, file)
-  } catch {
-    /* an empty chat has no transcript yet */
-    fs.writeFileSync(file, '', { mode: 0o600 })
-    return 0
-  }
-  fs.chmodSync(file, 0o600)
-  // A torn last line (process killed mid-write) is dropped, not copied.
-  const fd = fs.openSync(file, 'r+')
-  try {
-    const keep = wholeLinesEndOf(fd)
-    if (keep < fs.fstatSync(fd).size) fs.ftruncateSync(fd, keep)
-  } finally {
-    fs.closeSync(fd)
+    if (switches.length > 0 && fs.existsSync(source)) {
+      const extra = writeSeedWithSwitches(staged, source, switches)
+      fs.renameSync(staged, file)
+      return extra
+    }
+    try {
+      // A file copy, not a read into memory: the chat so far can be hundreds of MB.
+      fs.copyFileSync(source, staged)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || fs.existsSync(source)) throw error
+      /* an empty chat has no transcript yet */
+      fs.writeFileSync(staged, '', { mode: 0o600 })
+    }
+    fs.chmodSync(staged, 0o600)
+    // A torn last line (process killed mid-write) is dropped, not copied.
+    const fd = fs.openSync(staged, 'r+')
+    try {
+      const keep = wholeLinesEndOf(fd)
+      if (keep < fs.fstatSync(fd).size) fs.ftruncateSync(fd, keep)
+    } finally {
+      fs.closeSync(fd)
+    }
+    fs.renameSync(staged, file)
+  } catch (error) {
+    fs.rmSync(staged, { force: true })
+    throw error
   }
   return 0
 }
