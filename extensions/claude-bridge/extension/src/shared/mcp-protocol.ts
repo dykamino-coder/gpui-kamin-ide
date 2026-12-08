@@ -34,7 +34,7 @@ export type ClientMessage =
       preferences?: true
     }
   | { type: 'session:input'; data: string }
-  | { type: 'session:interrupt' }
+  | { type: 'session:interrupt'; returnQueue?: boolean }
   | { type: 'session:warm' }
   | {
       type: 'session:conversation-id-ack'

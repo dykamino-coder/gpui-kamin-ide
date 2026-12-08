@@ -48751,6 +48751,7 @@ function waitForSessionClosed(sock, runHook, onMessage = () => {
 }
 
 // src/main/ws/connection-manager.ts
+var RETURNED_BY_ESCAPE = "Returned to your input: Escape stopped the turn before this message was sent.";
 var MIRROR_PAINT_RECORDS = 200;
 var REPLAY_TAIL_MAX = 4500;
 var CLIENT_STREAM_PROTOCOL = 1;
@@ -49733,6 +49734,13 @@ var ConnectionManager = class _ConnectionManager {
   /** Stop: abort the in-flight upstream stream on the server AND SIGINT the CLI. */
   interruptSession() {
     this.send({ type: "session:interrupt" });
+  }
+  /** Escape: stop the turn and take back every message no engine has taken
+   *  yet. What waits here for the chat to reconnect never reached the server:
+   *  it comes back from here; the server returns what it holds itself. */
+  escapeSession() {
+    for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, RETURNED_BY_ESCAPE);
+    this.send({ type: "session:interrupt", returnQueue: true });
   }
   /** The user is typing in a chat the server put to sleep: start its CLI. */
   warmSession() {
@@ -51161,6 +51169,9 @@ var TabManager = class {
   interruptSession(tabId) {
     this.tabs.get(tabId)?.connection.interruptSession();
   }
+  escapeSession(tabId) {
+    this.tabs.get(tabId)?.connection.escapeSession();
+  }
   /** The user typed in the chat: a dormant tab attaches now, a live one asks
    *  the server to wake a hibernated CLI. */
   warmSession(tabId) {
@@ -51827,6 +51838,9 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.on("session:interrupt", (_event, tabId) => {
     tm()?.interruptSession(tabId);
+  });
+  ipcMain.on("session:escape", (_event, tabId) => {
+    tm()?.escapeSession(tabId);
   });
   ipcMain.on("session:warm", (_event, tabId) => {
     tm()?.warmSession(tabId);
