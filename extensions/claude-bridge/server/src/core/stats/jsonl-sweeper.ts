@@ -36,7 +36,6 @@ import { isTranscriptRecord } from '../../shared/jsonl-record'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
-import os from 'os'
 import type { DuckDBConnection } from '@duckdb/node-api'
 import { getDb } from './database/lifecycle'
 import { withStatsWrite } from './database/write-lock'
@@ -57,8 +56,9 @@ import { insertEngineCostsSql, insertUsageGroupsSql, insertCostGroupsSql } from 
 import { EngineCostProjection, type CostState } from '../../shared/engine-cost-projection'
 import { legacyServiceUsage } from '../../shared/legacy-usage'
 import { rescanCodexTranscriptsOnce } from './codex-rescan'
+import { projectsDir } from '../conversation/native-paths'
 
-const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects')
+const PROJECTS_DIR = projectsDir()
 // One write transaction never exceeds this many rows; a checkpoint also
 // commits the durable byte cursor after this many source bytes.
 const SWEEP_BATCH_ROWS = 500
@@ -273,9 +273,11 @@ async function* listJsonlFiles(): AsyncGenerator<JsonlFileInfo> {
 
 /** Extract token attribution from a JSONL slug directory name.
  *
- *  CLI builds slugs as `path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-')`.
- *  Bridge spawns the CLI with `cwd = SESSIONS_BASE/<tokenUUID><cwdSuffix>/<sessionUUID>/`,
- *  so the slug always contains the token's UUID (api_tokens.id) verbatim.
+ *  The slug is the CLI's project folder name of the settings dir
+ *  (`computeProjectSlug`). Bridge spawns the CLI with
+ *  `cwd = SESSIONS_BASE/<tokenUUID><cwdSuffix>/<sessionUUID>/`, so the slug contains
+ *  the token's UUID (api_tokens.id) verbatim — also when the CLI cuts a name past
+ *  200 characters, as the token comes early in the path.
  *  We probe known token UUIDs against the slug — first match wins.
  *
  *  Returns the matching {tokenId, userName} or null when the slug isn't

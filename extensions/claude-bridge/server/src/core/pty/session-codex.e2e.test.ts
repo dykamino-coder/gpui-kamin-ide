@@ -646,7 +646,7 @@ describe('codex chat over the Bridge session WebSocket', () => {
         const { getSession } = await import('./session-core')
         const active = getSession(created.sessionId)!
         if (sibling) {
-          const { computeProjectSlug } = await import('./jsonl-watcher')
+          const { computeProjectSlug } = await import('../conversation/native-paths')
           const directory = path.join(state.home, '.claude', 'projects', computeProjectSlug(active.settingsDir))
           fs.mkdirSync(directory, { recursive: true })
           // A newer sibling must never become this thread's initial transcript.

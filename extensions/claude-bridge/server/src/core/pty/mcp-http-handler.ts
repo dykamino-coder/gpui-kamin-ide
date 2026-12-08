@@ -717,7 +717,14 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
       const isExternal = !skillCatalog && session.registeredTools.some((t) => t.name === toolName)
       if (!isBuiltin && !isExternal && !serverTool) {
         logMcpRequest(session, `tools/call:${toolName}`, 'error', `Unknown tool: ${toolName}`)
-        return jsonResponse(jsonRpcError(body.id, -32602, `Unknown tool: ${toolName}`), 400)
+        return jsonResponse(
+          jsonRpcError(
+            body.id,
+            -32602,
+            `Unknown tool: ${toolName}. Call only tools declared by tools/list; the engine's native agent tools are not served by this Bridge MCP server (use project_session_subagents for Bridge subagents).`,
+          ),
+          400,
+        )
       }
 
       const hooks = codexToolCall(session, toolName, toolInput)

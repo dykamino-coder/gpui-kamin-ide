@@ -5,6 +5,7 @@ import { randomUUID } from 'crypto'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { ConnectionManager } from './ws/connection-manager'
 import { closeSessionEndTransports } from './ws/session-close'
+import { closeOwnedNotices, tabNoticeOwner } from './notifications/owned-notices'
 import { syncUserData, syncProjectData, resetSyncTimers } from './sync/sync-client'
 import { hostGeneration } from './host-generation'
 import type { ConnectionConfig, ConnectionState, TabInfo, PermissionDecision } from '../shared/types'
@@ -259,6 +260,9 @@ export class TabManager {
 
     // Explicit close — end the server session (see disconnectTab).
     tab.connection.disconnect({ endSession: true })
+    // Every notice this tab owns ends with it (a pending choice settles
+    // `undefined`, so nothing acts on the closed tab afterwards).
+    closeOwnedNotices(tabNoticeOwner(tabId))
     const closedCwd = tab.config.cwd
     this.tabs.delete(tabId)
 

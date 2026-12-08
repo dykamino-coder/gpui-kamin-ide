@@ -492,7 +492,7 @@ export type ServerToClientMsg =
       reason?: string
     }
   /** The outcome of session:delete-data; a failed deletion kept the data. */
-  | { type: 'session:delete-result'; conversationId: string; ok: boolean; error?: string }
+  | { type: 'session:delete-result'; conversationId: string; ok: boolean; error?: string; code?: string }
   | { type: 'commands:request' }
   | { type: 'commands:snapshot'; snapshot: import('../../shared/commands').CommandSnapshot }
   | { type: 'commands:output'; id: string; output: string }
