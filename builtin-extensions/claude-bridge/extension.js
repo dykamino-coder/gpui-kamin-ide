@@ -49946,7 +49946,9 @@ var ConnectionManager = class _ConnectionManager {
       }
     };
   }
-  replayJsonlToRenderer() {
+  /** `mirrorPainted`: the caller has just painted this tab from its local
+   *  mirror, so the renderer already shows the chat's history. */
+  replayJsonlToRenderer(opts = {}) {
     this.submissions.replay();
     this.requestedSegment = null;
     this.batcher.flushMain();
@@ -49954,6 +49956,8 @@ var ConnectionManager = class _ConnectionManager {
     if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) {
       if (!this.conversationId && this.state.status !== "authenticated") {
         this.window.webContents.send("jsonl-status", this.tabId, { status: "watching", replayComplete: true });
+      } else if (this.conversationId && this.state.status === "disconnected" && !opts.mirrorPainted) {
+        this.window.webContents.send("jsonl-status", this.tabId, { status: "offline", historyOffline: true });
       }
       return;
     }
@@ -51914,8 +51918,8 @@ function registerSessionsIPC(ctx) {
         }
         continue;
       }
-      void conn.replayFromMirror().then(() => {
-        conn.replayJsonlToRenderer();
+      void conn.replayFromMirror().then((painted) => {
+        conn.replayJsonlToRenderer({ mirrorPainted: painted > 0 });
       }).catch(() => {
         conn.replayJsonlToRenderer();
       });
@@ -60273,8 +60277,8 @@ var SessionsBridge = class {
           const tabId = this.kaminToTab.get(s.id);
           const conn = tabId ? this.host.getTabManager().getConnection(tabId) : void 0;
           if (!conn) return;
-          void conn.replayFromMirror().then(() => {
-            conn.replayJsonlToRenderer();
+          void conn.replayFromMirror().then((painted) => {
+            conn.replayJsonlToRenderer({ mirrorPainted: painted > 0 });
           }).catch(() => {
             conn.replayJsonlToRenderer();
           });
