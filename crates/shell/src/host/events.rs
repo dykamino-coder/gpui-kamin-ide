@@ -123,8 +123,9 @@ pub enum ShellEvent {
     /// Тумблер видимости панели: "main"|"mainBottom"|"file"|"fileBottom"|
     /// "right"|"rightBottom".
     ToggleLayoutFlag(&'static str),
-    /// Hide a slot's panel: clears the same flag as its Layout menu entry.
-    HideSlotPanel(crate::activity::PanelSlot),
+    /// Eye button of a panel: hides a shown panel (the flag of its Layout menu
+    /// entry) and shows a hidden one together with its parent panel.
+    ToggleSlotPanel(crate::activity::PanelSlot),
     /// Выбор темы: "dark"|"light".
     SetThemeChoice(&'static str),
     /// Нажатие на плитку тула (начало возможного dnd): (слот, id, x, y).
