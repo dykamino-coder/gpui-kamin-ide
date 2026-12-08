@@ -38,6 +38,33 @@ describe('BR-04 replay from a replacement child', () => {
     const { manager, internal, send } = child()
     internal.state = { status }
     manager.replayJsonlToRenderer()
+    const statuses = send.mock.calls.filter(([channel]) => channel === 'jsonl-status').map(([, , s]) => s)
+    expect(statuses.filter((s) => 'replayComplete' in s)).toEqual([])
+    manager.dispose()
+  })
+
+  it('tells the viewer that an offline chat keeps its history on the server', () => {
+    // A restored chat with a conversation stays offline until the user acts.
+    // Nothing arrives by itself, and silence ended in a Retry that cannot work.
+    const { manager, internal, send } = child()
+    internal.state = { status: 'disconnected' }
+    manager.replayJsonlToRenderer()
+    expect(send.mock.calls).toEqual([['jsonl-status', 'stable-tab', { status: 'offline', historyOffline: true }]])
+    manager.dispose()
+  })
+
+  it.each(['connecting', 'connected', 'authenticated'])('waits for the server while %s', status => {
+    const { manager, internal, send } = child()
+    internal.state = { status }
+    manager.replayJsonlToRenderer()
+    expect(send.mock.calls.filter(([channel]) => channel === 'jsonl-status')).toEqual([])
+    manager.dispose()
+  })
+
+  it('does not contradict a chat the local mirror has already painted', () => {
+    const { manager, internal, send } = child()
+    internal.state = { status: 'disconnected' }
+    manager.replayJsonlToRenderer({ mirrorPainted: true })
     expect(send.mock.calls.filter(([channel]) => channel === 'jsonl-status')).toEqual([])
     manager.dispose()
   })

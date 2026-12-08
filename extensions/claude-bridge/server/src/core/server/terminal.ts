@@ -131,6 +131,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
     pty.onExit(({ exitCode }: { exitCode: number }) => {
       if (exited) return
       exited = true
+      cancelRedraw()
       autoType?.dispose()
       // kill() is asynchronous: keep the lease until the CLI actually exits.
       void release?.().catch((error) => warnLog('Terminal account refresh failed', { reason: String(error) }))
@@ -144,6 +145,29 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       broadcastSessionCount()
     })
 
+    // A TUI repaints on a window-size signal, and the kernel sends one only
+    // when the size really changes: the same size again signals nothing. A
+    // redraw is one column less and, a moment later, the size back.
+    let size = { cols: 80, rows: 24 }
+    let redrawTimer: ReturnType<typeof setTimeout> | null = null
+    function cancelRedraw() {
+      if (redrawTimer) clearTimeout(redrawTimer)
+      redrawTimer = null
+    }
+    function redraw() {
+      if (redrawTimer || exited || disconnected || size.cols <= 2) return
+      const { cols, rows } = size
+      pty.resize(cols - 1, rows)
+      redrawTimer = setTimeout(() => {
+        redrawTimer = null
+        try {
+          pty.resize(cols, rows)
+        } catch {
+          /* exited */
+        }
+      }, 150)
+    }
+
     // Browser → PTY
     ws.on('message', (raw: Buffer | string) => {
       try {
@@ -154,10 +178,12 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
           if (msg.user === true) autoType?.userInput()
           pty.write(msg.data)
         } else if (msg.type === 'resize' && typeof msg.cols === 'number' && typeof msg.rows === 'number') {
-          pty.resize(Math.max(1, msg.cols), Math.max(1, msg.rows))
+          // The browser's size is the size: a redraw in flight must not put the old one back.
+          cancelRedraw()
+          size = { cols: Math.max(1, msg.cols), rows: Math.max(1, msg.rows) }
+          pty.resize(size.cols, size.rows)
         } else if (msg.type === 'refresh') {
-          // Force TUI redraw — re-send same size triggers SIGWINCH
-          pty.resize(pty.cols, pty.rows)
+          redraw()
         }
       } catch {
         // Ignore malformed messages
@@ -166,6 +192,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
 
     function cleanup() {
       disconnected = true
+      cancelRedraw()
       autoType?.dispose()
       clearOutputTimers()
       outputBuffer = ''

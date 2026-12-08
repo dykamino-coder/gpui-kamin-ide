@@ -1,7 +1,7 @@
 import { useRef, useEffect } from 'preact/hooks'
 import { useSignal } from '@preact/signals'
 import type { ElicitationRequest } from '../../../shared/types'
-import { activeWidgets } from '../../signals/widgets'
+import { markAnswered } from '../../signals/widgets'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
@@ -13,9 +13,10 @@ import styles from './ElicitationWidget.module.css'
 interface ElicitationWidgetProps {
   tabId: string
   request: ElicitationRequest
+  answered?: boolean
 }
 
-export function ElicitationWidget({ request }: ElicitationWidgetProps) {
+export function ElicitationWidget({ tabId, request, answered }: ElicitationWidgetProps) {
   const bridge = useBridge()
   const firstInputRef = useRef<HTMLInputElement | HTMLSelectElement | null>(null)
 
@@ -45,8 +46,12 @@ export function ElicitationWidget({ request }: ElicitationWidgetProps) {
     }
   }, [])
 
-  function dismissCard() {
-    activeWidgets.value = activeWidgets.value.filter(w => w.requestId !== request.requestId)
+  // Sent once; the card stays, disabled, until the tab's host confirms it
+  // (elicitation-resolved).
+  function answer(action: 'accept' | 'deny' | 'dismiss', content?: Record<string, unknown>) {
+    if (answered) return
+    bridge.respondElicitation(request.requestId, action, content, tabId)
+    markAnswered(tabId, 'elicitation', request.requestId)
   }
 
   function handleAccept() {
@@ -59,18 +64,15 @@ export function ElicitationWidget({ request }: ElicitationWidgetProps) {
     } else if (isAskUser) {
       content['response'] = simpleResponse.value
     }
-    bridge.respondElicitation(request.requestId, 'accept', content)
-    dismissCard()
+    answer('accept', content)
   }
 
   function handleDeny() {
-    bridge.respondElicitation(request.requestId, 'deny')
-    dismissCard()
+    answer('deny')
   }
 
   function handleDismiss() {
-    bridge.respondElicitation(request.requestId, 'dismiss')
-    dismissCard()
+    answer('dismiss')
   }
 
   return (
@@ -123,16 +125,19 @@ export function ElicitationWidget({ request }: ElicitationWidgetProps) {
           variant="accept"
           label={isPlan ? 'Approve' : 'Submit'}
           onClick={handleAccept}
+          disabled={answered}
         />
         <WidgetButton
           variant="deny"
           label={isPlan ? 'Reject' : 'Deny'}
           onClick={handleDeny}
+          disabled={answered}
         />
         <WidgetButton
           variant="dismiss"
           label="Dismiss"
           onClick={handleDismiss}
+          disabled={answered}
         />
       </WidgetActions>
     </div>

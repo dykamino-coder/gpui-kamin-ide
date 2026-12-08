@@ -428,10 +428,27 @@ export class TabManager {
   /**
    * Respond to permission request (routed to correct tab's connection).
    */
-  respondPermission(requestId: string, decision: PermissionDecision): void {
-    // Permission requests may come from any tab, try all
+  respondPermission(requestId: string, decision: PermissionDecision, tabId?: string): void {
+    // A card names its tab: request ids of different sessions can repeat.
+    if (typeof tabId === 'string') {
+      const connection = this.tabs.get(tabId)?.connection
+      if (connection?.hasPendingPermission(requestId)) connection.respondPermission(requestId, decision)
+      // Answered elsewhere, cancelled, or the tab is gone: settle the card.
+      else this.settleQuestion('permission', tabId, requestId)
+      return
+    }
+    // An older client names no tab: the owner is whichever tab holds it.
     for (const tab of this.tabs.values()) {
       tab.connection.respondPermission(requestId, decision)
+    }
+  }
+
+  private settleQuestion(kind: 'permission' | 'elicitation', tabId: string, requestId: string): void {
+    try {
+      if (kind === 'permission') this.window.webContents.send('permission-resolved', tabId, { requestId })
+      else this.window.webContents.send('elicitation-resolved', tabId, { requestId })
+    } catch {
+      // A detached view reconciles its cards on the next workspace snapshot.
     }
   }
 
@@ -470,9 +487,17 @@ export class TabManager {
     requestId: string,
     action: 'accept' | 'deny' | 'dismiss',
     content?: Record<string, unknown>,
+    tabId?: string,
   ): void {
+    if (typeof tabId === 'string') {
+      const connection = this.tabs.get(tabId)?.connection
+      if (!connection?.respondElicitation(requestId, action, content))
+        this.settleQuestion('elicitation', tabId, requestId)
+      return
+    }
+    // An older client names no tab: only the tab that holds the request answers.
     for (const tab of this.tabs.values()) {
-      tab.connection.respondElicitation(requestId, action, content)
+      if (tab.connection.respondElicitation(requestId, action, content)) return
     }
   }
 

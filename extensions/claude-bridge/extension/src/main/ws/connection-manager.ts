@@ -345,6 +345,8 @@ export class ConnectionManager {
 
   // Permission responses waiting to be resolved
   private pendingPermissions = new Map<string, (decision: PendingPermissionDecision) => void>()
+  /** Elicitations this session asked and the person has not answered yet. */
+  private pendingElicitations = new Set<string>()
 
   private idleTracker: SessionIdleTracker
 
@@ -1501,6 +1503,11 @@ export class ConnectionManager {
     // handleMcpCall() sends mcp:denied if !allowed, mcp:response if allowed
   }
 
+  /** Whether this tab still waits for the person's decision on the request. */
+  hasPendingPermission(requestId: string): boolean {
+    return this.pendingPermissions.has(requestId)
+  }
+
   /** Владеет ли ЭТО соединение ожидающим MCP-вызовом (адресация ответа
    *  вместо броадкаста во все табы — аудит #70 C15). */
   hasPendingMcp(requestId: string): boolean {
@@ -1653,7 +1660,9 @@ export class ConnectionManager {
     }
   }
 
-  replayJsonlToRenderer(): void {
+  /** `mirrorPainted`: the caller has just painted this tab from its local
+   *  mirror, so the renderer already shows the chat's history. */
+  replayJsonlToRenderer(opts: { mirrorPainted?: boolean } = {}): void {
     this.submissions.replay()
     this.requestedSegment = null
     // Flush any in-flight IPC batches FIRST. Otherwise the renderer sees the
@@ -1670,6 +1679,14 @@ export class ConnectionManager {
       // "History not loaded" over what is simply an empty chat.
       if (!this.conversationId && this.state.status !== 'authenticated') {
         this.window.webContents.send('jsonl-status', this.tabId, { status: 'watching', replayComplete: true })
+      } else if (this.conversationId && this.state.status === 'disconnected' && !opts.mirrorPainted) {
+        // The history exists, but only on the server, and this tab is offline
+        // on purpose (a restored chat connects when the user acts). Nothing will
+        // arrive by itself, so say so: the viewer shows that state with the act
+        // that loads it, instead of timing out into a Retry that cannot work.
+        // Not a completion: the real replay still comes when the tab connects,
+        // and a completion here would let its history read as live.
+        this.window.webContents.send('jsonl-status', this.tabId, { status: 'offline', historyOffline: true })
       }
       // A replacement child has not received authoritative history yet. Closing
       // an empty synthetic replay here would erase the retained Agents snapshot.
@@ -1801,14 +1818,22 @@ export class ConnectionManager {
     return out.slice(-max * 2)
   }
 
-  /** Send an elicitation response back to the server. */
+  /** Send an elicitation response back to the server — only for a request
+   *  this session asked; false when it holds no such request. */
   respondElicitation(
     requestId: string,
     action: 'accept' | 'deny' | 'dismiss',
     content?: Record<string, unknown>,
-  ): void {
+  ): boolean {
+    if (!this.pendingElicitations.delete(requestId)) return false
     this.send({ type: 'elicitation:response', requestId, action, content })
     ConnectionManager.onElicitationResolved?.(this.tabId, requestId)
+    try {
+      this.window.webContents.send('elicitation-resolved', this.tabId, { requestId })
+    } catch {
+      // A detached view reconciles its cards on the next workspace snapshot.
+    }
+    return true
   }
 
   /** Request effort level change (triggers PTY restart on server). */
@@ -2504,7 +2529,10 @@ export class ConnectionManager {
         this.flushOutbox()
         ConnectionManager.onAuthenticated?.(this)
       },
-      notifyElicitationRequest: (p) => ConnectionManager.onElicitationRequest?.(this.tabId, p),
+      notifyElicitationRequest: (p) => {
+        this.pendingElicitations.add(p.requestId)
+        ConnectionManager.onElicitationRequest?.(this.tabId, p)
+      },
       notifySessionTitle: (t) => ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id) => ConnectionManager.onConversationId?.(this.tabId, id),
       noteClaudePermissions: (value, id) => {

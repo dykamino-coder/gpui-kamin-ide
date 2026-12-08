@@ -41440,19 +41440,31 @@ var init_git = __esm({
   }
 });
 
+// ../webview/shared/plan-approval.ts
+var PLAN_APPROVED, PLAN_REJECTED;
+var init_plan_approval = __esm({
+  "../webview/shared/plan-approval.ts"() {
+    "use strict";
+    PLAN_APPROVED = "Approved";
+    PLAN_REJECTED = "Rejected";
+  }
+});
+
 // src/main/mcp/tools/ui-tools.ts
 function setupUiTools(win, _getActiveTabId, ptySender, planApprover) {
   mainWindow2 = win;
   activeTabId = null;
   approvePlan = planApprover;
   if (ptySender) sendToPty = ptySender;
-  ipcMain.on("ask-user-response", (_event, requestId, answer) => {
+  ipcMain.on("ask-user-response", (_event, requestId, answer, tabId) => {
     const pending2 = pendingQuestions.get(requestId);
-    if (!pending2) return;
+    if (pending2 && typeof tabId === "string" && pending2.tabId !== null && pending2.tabId !== tabId) return;
+    if (!pending2) return publishResolved(typeof tabId === "string" ? tabId : null, requestId);
     pendingQuestions.delete(requestId);
+    publishResolved(pending2.tabId, requestId);
     if (pending2.tabId && sendToPty) {
       const clean = (answer ?? "").trim();
-      if (pending2.isPlanApproval && clean === "Approve") approvePlan?.(pending2.tabId);
+      if (pending2.isPlanApproval && clean === PLAN_APPROVED) approvePlan?.(pending2.tabId);
       const text = clean.length > 0 ? clean : "[User dismissed the question]";
       if (text.length < 400 && !text.includes("\n")) {
         sendToPty(pending2.tabId, text);
@@ -41463,6 +41475,19 @@ function setupUiTools(win, _getActiveTabId, ptySender, planApprover) {
       }
     }
   });
+}
+function publishResolved(tabId, requestId) {
+  try {
+    if (mainWindow2 && !mainWindow2.isDestroyed()) mainWindow2.webContents.send("ask-user-resolved", tabId, { requestId });
+  } catch {
+  }
+}
+function cancelTabQuestions(tabId) {
+  for (const [requestId, pending2] of pendingQuestions) {
+    if (pending2.tabId !== tabId) continue;
+    pendingQuestions.delete(requestId);
+    publishResolved(tabId, requestId);
+  }
 }
 function updateUiToolsWindow(win) {
   mainWindow2 = win;
@@ -41543,7 +41568,7 @@ ${plan.slice(0, 500)}
   mainWindow2.webContents.send("ask-user-question", targetTabId, {
     requestId,
     question: "Approve this plan?",
-    options: ["Approve", "Reject", "Edit"],
+    options: [PLAN_APPROVED, PLAN_REJECTED, "Edit"],
     plan,
     isPlanApproval: true
   });
@@ -41555,6 +41580,7 @@ var init_ui_tools = __esm({
     "use strict";
     init_host_compat();
     import_crypto3 = require("crypto");
+    init_plan_approval();
     pendingQuestions = /* @__PURE__ */ new Map();
     mainWindow2 = null;
     activeTabId = null;
@@ -48903,6 +48929,8 @@ var ConnectionManager = class _ConnectionManager {
   pendingMcpCalls = /* @__PURE__ */ new Map();
   // Permission responses waiting to be resolved
   pendingPermissions = /* @__PURE__ */ new Map();
+  /** Elicitations this session asked and the person has not answered yet. */
+  pendingElicitations = /* @__PURE__ */ new Set();
   idleTracker;
   // Cached JSONL data for replay after renderer reload
   cachedJsonlEntries = [];
@@ -49827,6 +49855,10 @@ var ConnectionManager = class _ConnectionManager {
       this.pendingPermissions.delete(requestId);
     }
   }
+  /** Whether this tab still waits for the person's decision on the request. */
+  hasPendingPermission(requestId) {
+    return this.pendingPermissions.has(requestId);
+  }
   /** Владеет ли ЭТО соединение ожидающим MCP-вызовом (адресация ответа
    *  вместо броадкаста во все табы — аудит #70 C15). */
   hasPendingMcp(requestId) {
@@ -49954,7 +49986,9 @@ var ConnectionManager = class _ConnectionManager {
       }
     };
   }
-  replayJsonlToRenderer() {
+  /** `mirrorPainted`: the caller has just painted this tab from its local
+   *  mirror, so the renderer already shows the chat's history. */
+  replayJsonlToRenderer(opts = {}) {
     this.submissions.replay();
     this.requestedSegment = null;
     this.batcher.flushMain();
@@ -49962,6 +49996,8 @@ var ConnectionManager = class _ConnectionManager {
     if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) {
       if (!this.conversationId && this.state.status !== "authenticated") {
         this.window.webContents.send("jsonl-status", this.tabId, { status: "watching", replayComplete: true });
+      } else if (this.conversationId && this.state.status === "disconnected" && !opts.mirrorPainted) {
+        this.window.webContents.send("jsonl-status", this.tabId, { status: "offline", historyOffline: true });
       }
       return;
     }
@@ -50032,10 +50068,17 @@ var ConnectionManager = class _ConnectionManager {
     }
     return out.slice(-max * 2);
   }
-  /** Send an elicitation response back to the server. */
+  /** Send an elicitation response back to the server — only for a request
+   *  this session asked; false when it holds no such request. */
   respondElicitation(requestId, action, content) {
+    if (!this.pendingElicitations.delete(requestId)) return false;
     this.send({ type: "elicitation:response", requestId, action, content });
     _ConnectionManager.onElicitationResolved?.(this.tabId, requestId);
+    try {
+      this.window.webContents.send("elicitation-resolved", this.tabId, { requestId });
+    } catch {
+    }
+    return true;
   }
   /** Request effort level change (triggers PTY restart on server). */
   changeEffort(effort) {
@@ -50592,7 +50635,10 @@ var ConnectionManager = class _ConnectionManager {
         this.flushOutbox();
         _ConnectionManager.onAuthenticated?.(this);
       },
-      notifyElicitationRequest: (p) => _ConnectionManager.onElicitationRequest?.(this.tabId, p),
+      notifyElicitationRequest: (p) => {
+        this.pendingElicitations.add(p.requestId);
+        _ConnectionManager.onElicitationRequest?.(this.tabId, p);
+      },
       notifySessionTitle: (t) => _ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id) => _ConnectionManager.onConversationId?.(this.tabId, id),
       noteClaudePermissions: (value, id) => {
@@ -51166,9 +51212,22 @@ var TabManager = class {
   /**
    * Respond to permission request (routed to correct tab's connection).
    */
-  respondPermission(requestId, decision) {
+  respondPermission(requestId, decision, tabId) {
+    if (typeof tabId === "string") {
+      const connection = this.tabs.get(tabId)?.connection;
+      if (connection?.hasPendingPermission(requestId)) connection.respondPermission(requestId, decision);
+      else this.settleQuestion("permission", tabId, requestId);
+      return;
+    }
     for (const tab of this.tabs.values()) {
       tab.connection.respondPermission(requestId, decision);
+    }
+  }
+  settleQuestion(kind, tabId, requestId) {
+    try {
+      if (kind === "permission") this.window.webContents.send("permission-resolved", tabId, { requestId });
+      else this.window.webContents.send("elicitation-resolved", tabId, { requestId });
+    } catch {
     }
   }
   /**
@@ -51200,9 +51259,15 @@ var TabManager = class {
   /**
    * Respond to elicitation request (routed to correct tab's connection).
    */
-  respondElicitation(requestId, action, content) {
+  respondElicitation(requestId, action, content, tabId) {
+    if (typeof tabId === "string") {
+      const connection = this.tabs.get(tabId)?.connection;
+      if (!connection?.respondElicitation(requestId, action, content))
+        this.settleQuestion("elicitation", tabId, requestId);
+      return;
+    }
     for (const tab of this.tabs.values()) {
-      tab.connection.respondElicitation(requestId, action, content);
+      if (tab.connection.respondElicitation(requestId, action, content)) return;
     }
   }
   /**
@@ -51798,8 +51863,8 @@ function registerSessionsIPC(ctx) {
   ipcMain.on("pty-resize", (_event, tabId, cols, rows) => {
     tm()?.resize(tabId, cols, rows);
   });
-  ipcMain.on("permission-response", (_event, requestId, decision) => {
-    tm()?.respondPermission(requestId, decision);
+  ipcMain.on("permission-response", (_event, requestId, decision, tabId) => {
+    tm()?.respondPermission(requestId, decision, typeof tabId === "string" ? tabId : void 0);
   });
   ipcMain.on("mcp-respond", (_event, requestId, result) => {
     tm()?.respondMcp(requestId, result);
@@ -51809,8 +51874,13 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.on(
     "elicitation-response",
-    (_event, requestId, action, content) => {
-      tm()?.respondElicitation(requestId, action, content);
+    (_event, requestId, action, content, tabId) => {
+      tm()?.respondElicitation(
+        requestId,
+        action,
+        content,
+        typeof tabId === "string" ? tabId : void 0
+      );
     }
   );
   function activeMenuConnection(tabId) {
@@ -51928,8 +51998,8 @@ function registerSessionsIPC(ctx) {
         }
         continue;
       }
-      void conn.replayFromMirror().then(() => {
-        conn.replayJsonlToRenderer();
+      void conn.replayFromMirror().then((painted) => {
+        conn.replayJsonlToRenderer({ mirrorPainted: painted > 0 });
       }).catch(() => {
         conn.replayJsonlToRenderer();
       });
@@ -59539,6 +59609,7 @@ var BridgeHost = class {
     this.tabManager.onTabClosing = (tab) => {
       prevOnClosing?.(tab);
       stopMonitorsForTab(tab.id);
+      cancelTabQuestions(tab.id);
       void pluginLspManager.stopTab(tab.id);
     };
     const reloadPluginRuntime = async () => {
@@ -60287,8 +60358,8 @@ var SessionsBridge = class {
           const tabId = this.kaminToTab.get(s.id);
           const conn = tabId ? this.host.getTabManager().getConnection(tabId) : void 0;
           if (!conn) return;
-          void conn.replayFromMirror().then(() => {
-            conn.replayJsonlToRenderer();
+          void conn.replayFromMirror().then((painted) => {
+            conn.replayJsonlToRenderer({ mirrorPainted: painted > 0 });
           }).catch(() => {
             conn.replayJsonlToRenderer();
           });
