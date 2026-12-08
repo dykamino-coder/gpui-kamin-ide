@@ -17,6 +17,9 @@ import { makeRoomForOneMore } from './session-hibernation'
 import { debugLog, warnLog, infoLog } from '../logging'
 import { forgetDigest } from '../engine/transcript-digest'
 import { slugDirOf } from '../conversation/native-paths'
+import { purgePromptHistory, removeNativeTraces } from './conversation-traces'
+import { forgetModelSwitchNotes } from './model-switch-note'
+import { ConversationDeletionError } from './deletion-error'
 import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
 import { transcriptEngine } from './transcript-engine'
 import { engineDriver, engineDrivers } from './engine-drivers'
@@ -1771,7 +1774,7 @@ export async function deleteSessionByConversationId(
 ): Promise<void> {
   function refuse(): never {
     warnLog('Session data deletion refused: conversation not owned by caller', { conversationId, user })
-    throw new Error('Conversation not found in caller token namespace')
+    throw new ConversationDeletionError('not-found', 'Conversation not found in caller token namespace')
   }
   // Token IDs come from randomUUID(). A fixed-length ID makes the project
   // separator unambiguous; accepting a shortened ID could match another token.
@@ -1812,13 +1815,16 @@ export async function deleteSessionByConversationId(
       if (!entry.isDirectory()) continue
       const settingsDir = path.join(tokenPath, entry.name)
       if (!isPlainDirectory(settingsDir)) continue
+      // The CLI's own folder: a long path is cut and hashed (native-paths).
       const projectDir = slugDirOf(settingsDir)
       const slug = path.basename(projectDir)
       const jsonlPath = path.join(projectDir, `${conversationId}.jsonl`)
       // The server-written archive slug preserves legitimate deletion after CLI
       // expiry. An absent namespace or conflicting archive ownership fails closed.
       if (meta && meta.slug !== slug) continue
-      if (meta?.slug === slug || (isPlainDirectory(projectDir) && fs.existsSync(jsonlPath))) {
+      // A deletion that failed part-way left its mark: the repeat finishes it.
+      const marked = fs.existsSync(path.join(settingsDir, deletionMark(conversationId)))
+      if (meta?.slug === slug || marked || (isPlainDirectory(projectDir) && fs.existsSync(jsonlPath))) {
         target = { settingsDir, jsonlPath }
         break
       }
@@ -1826,23 +1832,12 @@ export async function deleteSessionByConversationId(
     if (target) break
   }
   if (!target) refuse()
-  for (const session of sessions.values()) {
-    if (
-      session.tokenId === tokenId &&
-      (session.cliConversationId === conversationId || session.conversationAliases?.includes(conversationId))
-    ) {
-      throw new Error('Cannot delete an active session — close it first')
-    }
-  }
-  for (const session of sessions.values()) {
-    if (session.tokenId === tokenId && session.conversation?.id === conversationId) {
-      throw new Error('Cannot delete an active session — close it first')
-    }
-  }
+  await waitForEndingSessions(tokenId, conversationId)
   debugLog('Deleting session data', { conversationId, settingsDir: target.settingsDir, user })
   // A multi-engine conversation: every segment's directory, native transcript
   // and archive go too (only directories under this token's session root).
-  const tokenRoots = tokenPaths.map((p) => path.resolve(p) + path.sep)
+  const tokenRoots = tokenPaths.map((p) => path.resolve(p))
+  const owned = (dir: string) => tokenRoots.some((root) => isWithin(root, dir))
   // What an engine keeps of these native conversations outside the session
   // directories, while each directory still holds the driver's own record.
   const natives = [
@@ -1850,33 +1845,93 @@ export async function deleteSessionByConversationId(
     ...(manifestLayout(target.settingsDir)?.segments ?? []).flatMap((segment) =>
       segment.nativeId ? [{ dir: segment.settingsDir, id: segment.nativeId }] : [],
     ),
-  ].filter(({ dir }) => tokenRoots.some((root) => path.resolve(dir).startsWith(root)))
+  ].filter(({ dir }) => owned(dir))
   // From here until the files are gone no session may open this conversation
   // (createSession checks the mark), and one being opened stops the deletion.
   const keys = [...new Set([conversationId, ...natives.map(({ id }) => id)])].map((id) => conversationKey(tokenId, id))
   if (keys.some((key) => openingConversations.has(key) || deletingConversations.has(key)))
-    throw new Error('Cannot delete a conversation while it is being opened or deleted')
+    throw new ConversationDeletionError('active', 'This conversation is being opened or deleted; try again shortly.')
   for (const key of keys) deletingConversations.add(key)
   try {
-    // A failed native cleanup fails the deletion before Bridge's own files go:
-    // the conversation stays whole and the deletion can be repeated.
+    // Every step can be repeated, and what lets a repeat find the
+    // conversation goes last: the session directory with its deletion mark
+    // (written first), the manifest naming the segments, the transcript and
+    // the archive. A deletion that fails at any step leaves the conversation
+    // findable, and its repeat removes the rest.
+    const mark = path.join(target.settingsDir, deletionMark(conversationId))
+    fs.writeFileSync(mark, '')
+    // Engines first: a driver acts only while its own record is still in
+    // the session directory.
     for (const driver of engineDrivers()) for (const { dir, id } of natives) await driver.forgetNative?.(dir, id)
-    deleteConversationFiles(target.settingsDir, (dir) => {
-      const resolved = path.resolve(dir)
-      return tokenRoots.some((root) => resolved.startsWith(root)) && isPlainDirectory(resolved)
-    })
-    dropArchivedTranscript(conversationId)
-    forgetModelSelection(conversationId)
-    forgetEffortSelection(conversationId)
+    const ids = new Set([conversationId, ...natives.map(({ id }) => id)])
+    await purgePromptHistory(ids)
+    // Repair backups, subagent transcripts, the CLI's session-env and team.
+    for (const { dir, id } of natives) await removeNativeTraces(dir, id)
+    // Selections and notices are kept by the logical id or by a native one.
+    for (const id of ids) forgetModelSelection(id)
+    for (const id of ids) forgetEffortSelection(id)
+    forgetModelSwitchNotes(ids)
     for (const driver of engineDrivers()) driver.forgetConversation?.(tokenId, conversationId)
-    fs.rmSync(target.settingsDir, { recursive: true, force: true })
+    // Segments, unified log and, last of them, the manifest.
+    deleteConversationFiles(target.settingsDir, (dir) => owned(dir) && isPlainDirectory(path.resolve(dir)))
     // Do not follow a project-directory link even when an archive identified ownership.
-    if (isPlainDirectory(path.dirname(target.jsonlPath))) {
+    const projectDir = path.dirname(target.jsonlPath)
+    if (isPlainDirectory(projectDir)) {
       fs.rmSync(target.jsonlPath, { force: true })
       forgetDigest(target.jsonlPath)
+      if (fs.readdirSync(projectDir).length === 0) fs.rmdirSync(projectDir)
     }
+    dropArchivedTranscript(conversationId)
+    for (const entry of fs.readdirSync(target.settingsDir)) {
+      const file = path.join(target.settingsDir, entry)
+      if (file !== mark) fs.rmSync(file, { recursive: true, force: true })
+    }
+    fs.rmSync(mark, { force: true })
+    fs.rmdirSync(target.settingsDir)
   } finally {
     for (const key of keys) deletingConversations.delete(key)
+  }
+}
+
+/** Marks a session directory whose conversation is being deleted. */
+function deletionMark(conversationId: string): string {
+  return `.bridge-deleting-${conversationId}`
+}
+
+/** Case-insensitive where the file system is (path.relative on Windows). */
+function isWithin(root: string, dir: string): boolean {
+  const relative = path.relative(root, path.resolve(dir))
+  return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)
+}
+
+/** How long a deletion waits for the chat's own session to end: the client
+ *  ends it right before deleting, and the CLI flushes its transcript on exit. */
+export const ENDING_SESSION_WAIT_MS = 20_000
+/** An open chat whose end was asked for over its socket may not have been
+ *  seen yet when the deletion request arrives on another connection. */
+export const END_REQUEST_GRACE_MS = 3_000
+
+async function waitForEndingSessions(tokenId: string, conversationId: string): Promise<void> {
+  const matching = () =>
+    [...sessions.values()].filter(
+      (session) =>
+        session.tokenId === tokenId &&
+        (session.cliConversationId === conversationId ||
+          session.conversationAliases?.includes(conversationId) ||
+          session.conversation?.id === conversationId),
+    )
+  const started = Date.now()
+  for (;;) {
+    const live = matching()
+    if (live.length === 0) return
+    const elapsed = Date.now() - started
+    const ending = live.every((session) => session.teardown)
+    if (elapsed >= ENDING_SESSION_WAIT_MS || (!ending && elapsed >= END_REQUEST_GRACE_MS))
+      throw new ConversationDeletionError(
+        'active',
+        'This conversation is open in a chat; close the chat and try again.',
+      )
+    await new Promise((resolve) => setTimeout(resolve, 100))
   }
 }
 

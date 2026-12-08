@@ -33,7 +33,14 @@
 .ws-session-row .session-time { font-size:var(--fs-xs); font-weight:600; opacity:.7; flex-shrink:0; }
 .ws-row-pin { width:16px; opacity:0; font-size:9px !important; }
 .ws-session-row:hover .ws-row-pin,.ws-row-pin.pinned { opacity:.8; }
+.ws-row-delete { width:16px; opacity:0; font-size:10px !important; color:var(--text-muted); flex-shrink:0; }
+.ws-session-row:hover .ws-row-delete,.ws-row-delete:focus-visible { opacity:.85; }
+.ws-row-delete:hover { color:var(--accent-red,#f38ba8); }
 .ws-saved { opacity:.6; text-align:left; }
+.ws-delete-confirm { margin:var(--space-2); padding:var(--space-3); border:1px solid var(--bg-overlay); border-radius:var(--radius-sm); background:var(--bg-surface); font-size:var(--fs-sm); display:flex; flex-direction:column; gap:var(--space-2); }
+.ws-delete-confirm-actions { display:flex; justify-content:flex-end; gap:var(--space-2); }
+.ws-delete-confirm-actions button { padding:4px 10px; border-radius:var(--radius-xs); border:1px solid var(--bg-overlay); }
+.ws-delete-confirm-actions button.danger { background:color-mix(in srgb,var(--accent-red,#f38ba8) 20%,transparent); border-color:var(--accent-red,#f38ba8); color:var(--accent-red,#f38ba8); }
 .ws-empty { padding:12px; color:var(--text-muted); line-height:1.6; }
 .ws-session-tabs { flex:1; display:flex; align-items:center; gap:4px; min-width:0; overflow:auto; scrollbar-width:none; }
 .ws-session-tab { display:flex; align-items:center; gap:6px; height:28px; min-width:44px; max-width:240px; flex:0 1 180px; padding:0 6px 0 10px; border:1px solid transparent; border-radius:12px; background:color-mix(in srgb,var(--accent-purple) 8%,transparent); }
