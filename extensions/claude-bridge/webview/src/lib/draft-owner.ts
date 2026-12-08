@@ -27,6 +27,24 @@ const entries = new Map<string, Entry>()
 const states = new Map<DraftOwner, OwnedValue>()
 let retained: Set<string> | undefined
 export const draftOperations = signal<DraftOperation[]>([])
+/** A native draft whose save or restore failed, per tab — shown by the composer
+ *  (Retry writes it again). Cleared by the next successful save. */
+export interface DraftSaveFailure { kind: 'save' | 'read'; reason: string }
+export const draftSaveFailures = signal<ReadonlyMap<string, DraftSaveFailure>>(new Map())
+function noteFailure(tabId: string, failure: DraftSaveFailure | null): void {
+  const current = draftSaveFailures.peek()
+  if (!failure && !current.has(tabId)) return
+  const next = new Map(current)
+  if (failure) next.set(tabId, failure)
+  else next.delete(tabId)
+  draftSaveFailures.value = next
+}
+const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+// Attachments are stored as compact references (path, name, ext); an image's
+// preview lives under its own key, so a large preview can neither crowd out nor
+// take down the references the draft needs.
+const ATTACHMENTS = 'input-attachments:'
+const PREVIEWS = 'input-attachment-previews:'
 function publish(): void {
   draftOperations.value = [...draftOperations.peek()]
 }
@@ -66,14 +84,28 @@ function save(e: Entry): void {
 function project(e: Entry): void {
   for (const listener of e.listeners) listener(e.current.value)
 }
+function storedPreviews(tabId: string): Record<string, string> {
+  try {
+    const saved: unknown = JSON.parse(storage.getItem(PREVIEWS + tabId) ?? '{}')
+    return saved && typeof saved === 'object' ? saved as Record<string, string> : {}
+  } catch { return {} } // previews only: the attachments themselves are intact
+}
 function storedAttachments(tabId: string): FileAttachment[] {
   try {
-    const saved: unknown = JSON.parse(storage.getItem('input-attachments:' + tabId) ?? '[]')
+    const saved: unknown = JSON.parse(storage.getItem(ATTACHMENTS + tabId) ?? '[]')
     if (!Array.isArray(saved) || saved.some(item => !item ||
         !['path', 'name', 'ext'].every(key => typeof item[key] === 'string') ||
         (item.dataUri !== undefined && typeof item.dataUri !== 'string'))) throw new Error('Invalid saved attachments')
-    return saved
-  } catch (error) { console.warn('Could not restore draft attachments', error); return [] }
+    const previews = storedPreviews(tabId)
+    return (saved as FileAttachment[]).map(item => {
+      const dataUri = item.dataUri ?? (typeof previews[item.path] === 'string' ? previews[item.path] : undefined)
+      return dataUri ? { path: item.path, name: item.name, ext: item.ext, dataUri } : { path: item.path, name: item.name, ext: item.ext }
+    })
+  } catch (error) {
+    console.warn('Could not restore draft attachments', error)
+    noteFailure(tabId, { kind: 'read', reason: `Saved attachments could not be read: ${reasonOf(error)}` })
+    return []
+  }
 }
 /** A native draft no composer shows and no pending save holds IS its storage. */
 function unbound(e: Entry): boolean { return !inputDraftPort() && !e.listeners.size && !e.timer }
@@ -166,11 +198,34 @@ export function flushOwnedDraft(owner: DraftOwner): void {
   if (!e || inputDraftPort()) return
   clearTimeout(e.timer); e.timer = undefined
   const value = e.current.value
-  if (!value.text) storage.removeItem('input-draft:' + owner.tabId)
-  else if (e.persisted?.text !== value.text) storage.setItem('input-draft:' + owner.tabId, value.text)
-  if (!value.attachments.length) storage.removeItem('input-attachments:' + owner.tabId)
-  else if (e.persisted?.attachments !== value.attachments) storage.setItem('input-attachments:' + owner.tabId, JSON.stringify(value.attachments))
+  const tabId = owner.tabId
+  try {
+    if (!value.text) storage.removeItem('input-draft:' + tabId)
+    else if (e.persisted?.text !== value.text) storage.setItem('input-draft:' + tabId, value.text)
+    if (!value.attachments.length) {
+      storage.removeItem(ATTACHMENTS + tabId)
+      storage.removeItem(PREVIEWS + tabId)
+    } else if (e.persisted?.attachments !== value.attachments) {
+      storage.setItem(ATTACHMENTS + tabId, JSON.stringify(value.attachments.map(({ path, name, ext }) => ({ path, name, ext }))))
+      const previews = Object.fromEntries(value.attachments.filter(a => a.dataUri).map(a => [a.path, a.dataUri!]))
+      try {
+        if (Object.keys(previews).length) storage.setItem(PREVIEWS + tabId, JSON.stringify(previews))
+        else storage.removeItem(PREVIEWS + tabId)
+      } catch (error) { console.warn('Draft previews not saved', error) } // the references are
+    }
+  } catch (error) {
+    // Not saved: `persisted` stays behind, so Retry (or the next change) writes it again.
+    noteFailure(tabId, { kind: 'save', reason: `Draft not saved: ${reasonOf(error)}` })
+    return
+  }
   e.persisted = value
+  noteFailure(tabId, null)
+}
+/** Write the tab's draft again after a failed save; dismiss a read failure. */
+export function retryDraftSave(tabId: string): void {
+  const e = entries.get(tabId)
+  if (draftSaveFailures.peek().get(tabId)?.kind === 'read' || !e) { noteFailure(tabId, null); return }
+  flushOwnedDraft(e.current.owner)
 }
 export function bindOwnedDraft(tabId: string, apply: (value: WorkspaceDraft) => void): () => void {
   const e = entry(tabId)

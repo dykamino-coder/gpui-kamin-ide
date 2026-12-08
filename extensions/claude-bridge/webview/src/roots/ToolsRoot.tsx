@@ -6,8 +6,8 @@ import { useSignal } from '@preact/signals'
 import { activePlan } from '../signals/plan'
 import { activeTodos } from '../signals/todos'
 import { tabs } from '../signals/tabs'
-import { initializing } from '../signals/ui'
-import { RestoringContent } from '../components/layout/EmptyState'
+import { initFailure, initializing } from '../signals/ui'
+import { RestoringContent, StartupFailure } from '../components/layout/EmptyState'
 
 import { useBridge } from '../hooks/useBridge'
 import { useInit } from '../hooks/useInit'
@@ -81,6 +81,8 @@ export function ToolsRoot(): JSX.Element {
           {noTabs ? (
             initializing.value ? (
               <RestoringContent />
+            ) : initFailure.value ? (
+              <StartupFailure stage={initFailure.value.stage} reason={initFailure.value.reason} onRetry={initFailure.value.retry} />
             ) : (
               <EmptyState icon="fa-terminal" title="Console" hint="The active session's terminal appears here." />
             )

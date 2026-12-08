@@ -1,8 +1,64 @@
+import { signal } from '@preact/signals'
 import type { TabInfo, PersistedTabState } from '../../shared/types'
 import { tabs, pinnedTabs, tabOrder, topTabsOrder, ghostPinnedTabs } from '../signals/tabs'
+import { showToast } from '../signals/toasts'
 
 const SAVE_DEBOUNCE_MS = 200
+// A refused save is written again after these delays (the last one repeats)
+// until the host confirms it; a newer change saves at once.
+const SAVE_RETRY_MS = [2_000, 10_000, 30_000, 60_000]
 let saveTimer: ReturnType<typeof setTimeout> | null = null
+let retryTimer: ReturnType<typeof setTimeout> | null = null
+let retries = 0
+
+/** Pins and order on disk versus in this view. `dirty` counts changes, `saved`
+ *  the newest change the host confirmed; while saved < dirty the layout shown
+ *  is not yet durable. The errors are what the user was told. */
+export const tabsPersistState = signal<{ dirty: number; saved: number; saveError: string | null; restoreError: string | null }>({
+  dirty: 0, saved: 0, saveError: null, restoreError: null,
+})
+
+const update = (patch: Partial<typeof tabsPersistState.value>): void => {
+  tabsPersistState.value = { ...tabsPersistState.peek(), ...patch }
+}
+
+/** The saved pins and order could not be read at start-up. */
+export function failTabsRestore(reason: string): void {
+  update({ restoreError: reason })
+  showToast({ type: 'error', title: 'Pinned sessions and order were not restored', message: reason, duration: 0 })
+}
+
+async function saveNow(): Promise<void> {
+  const bridge = (window as any).kaminBridge
+  if (!bridge?.saveTabsState) return
+  const version = tabsPersistState.peek().dirty
+  let error: string | null = null
+  try {
+    const snapshot = buildPersistedSnapshot(tabs.value, pinnedTabs.value, tabOrder.value)
+    const result = await bridge.saveTabsState(snapshot) as { ok?: boolean; error?: string } | undefined
+    if (result && result.ok === false) error = result.error || 'the host did not save it'
+  } catch (e) {
+    error = e instanceof Error ? e.message : String(e)
+  }
+  const state = tabsPersistState.peek()
+  if (error === null) {
+    retries = 0
+    update({ saved: Math.max(state.saved, version), saveError: null })
+    return
+  }
+  // One notice per failure episode; the state carries it until a save succeeds.
+  if (state.saveError === null) {
+    showToast({ type: 'error', title: 'Pinned sessions and order are not saved', message: error, duration: 0 })
+  }
+  update({ saveError: error })
+  if (retryTimer) clearTimeout(retryTimer)
+  const delay = SAVE_RETRY_MS[Math.min(retries++, SAVE_RETRY_MS.length - 1)]!
+  retryTimer = setTimeout(() => {
+    retryTimer = null
+    const now = tabsPersistState.peek()
+    if (now.saved < now.dirty) void saveNow()
+  }, delay)
+}
 
 /** Mirror of `normalizeCwd` in SidebarTree.tsx — keep grouping consistent
  *  between the tree (which groups by this key) and the persisted order map. */
@@ -52,15 +108,11 @@ export function buildPersistedSnapshot(tabList: TabInfo[], pinned: Set<string>, 
 }
 
 export function scheduleSaveTabsState(): void {
+  update({ dirty: tabsPersistState.peek().dirty + 1 })
   if (saveTimer) clearTimeout(saveTimer)
-  saveTimer = setTimeout(async () => {
+  saveTimer = setTimeout(() => {
     saveTimer = null
-    const bridge = (window as any).kaminBridge
-    if (!bridge?.saveTabsState) return
-    try {
-      const snapshot = buildPersistedSnapshot(tabs.value, pinnedTabs.value, tabOrder.value)
-      await bridge.saveTabsState(snapshot)
-    } catch { /* best-effort */ }
+    void saveNow()
   }, SAVE_DEBOUNCE_MS)
 }
 

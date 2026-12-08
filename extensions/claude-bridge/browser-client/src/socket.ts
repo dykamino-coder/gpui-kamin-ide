@@ -37,7 +37,16 @@ function hostFrame(value: unknown): boolean {
     && (f.args === undefined || Array.isArray(f.args))
 }
 
-export type BridgeSocket = HostPort & Required<Pick<HostPort, 'onHostMessage' | 'onDisconnect'>> & { connect(): void; dispose(): void }
+export type BridgeSocket = HostPort & Required<Pick<HostPort, 'onHostMessage' | 'onDisconnect'>> & {
+  connect(): void
+  dispose(): void
+  /** The page is hidden but kept (back/forward cache): close the connection and
+   *  stop reconnecting, keeping every subscription. */
+  suspend(): void
+  /** The kept page is shown again: reconnect the same transport; subscribers get
+   *  `bridge:reconnected` and reconcile what changed while it was away. */
+  resume(): void
+}
 
 /** Cookie-authenticated same-origin socket. Never buffers or replays commands. */
 export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket {
@@ -51,6 +60,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
   let retry: ReturnType<typeof setTimeout> | undefined
   let deadline: ReturnType<typeof setTimeout> | undefined
   let stopped = false
+  let suspended = false
   let connectedBefore = false
   let delay = 250
   let state: unknown
@@ -63,7 +73,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     delay = Math.min(delay * 2, 10_000)
   }
   function connect(): void {
-    if (stopped || socket) return
+    if (stopped || suspended || socket) return
     clearTimeout(retry)
     retry = undefined
     options.onState?.('connecting')
@@ -138,6 +148,23 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     setState: value => { state = value },
     onHostMessage(receive) { messages.add(receive); return () => { messages.delete(receive) } },
     onDisconnect(receive) { disconnects.add(receive); return () => { disconnects.delete(receive) } },
+    suspend() {
+      if (stopped || suspended) return
+      suspended = true
+      clearTimeout(retry)
+      retry = undefined
+      clearDeadline()
+      const current = socket
+      socket = undefined
+      current?.close(1000, 'Page hidden')
+      if (current) lost()
+    },
+    resume() {
+      if (stopped || !suspended) return
+      suspended = false
+      delay = 250
+      connect()
+    },
     dispose() {
       if (stopped && !socket && !retry) return
       stopped = true
