@@ -2,6 +2,7 @@
 import { parseStatusline } from '../server/utils/plan-usage'
 import { autoCompactThreshold } from './auto-compact'
 import { contextOccupancy } from '../../shared/context-occupancy'
+import type { EngineContextFact } from '../../shared/engine-accounting'
 
 export interface SessionUsageWindow {
   scope?: string
@@ -31,6 +32,19 @@ export interface SessionUsage {
   /** The agent the snapshot describes. The Claude status line leaves it out
    *  (clients read untagged as Claude); codex plan windows say `codex`. */
   engine?: 'claude' | 'codex' | 'antigravity'
+}
+
+/** The context fields of a snapshot from an engine's own count (one fact for
+ *  every engine, shared/engine-accounting.ts). Unknown occupancy has no
+ *  `contextTokens` and a null percent; a zero reading stays zero. `window` is
+ *  the engine's window when the fact does not name one. */
+export function engineContextUsage(
+  fact: EngineContextFact | null,
+  window: number | null = null,
+): Pick<SessionUsage, 'contextPercent' | 'contextWindowSize' | 'contextTokens'> {
+  const size = fact?.window ?? (typeof window === 'number' && Number.isSafeInteger(window) && window > 0 ? window : null)
+  if (!fact) return { contextPercent: null, contextWindowSize: size }
+  return { contextPercent: contextOccupancy(fact.tokens, size), contextTokens: fact.tokens, contextWindowSize: size }
 }
 
 function clean(value: unknown): string | null {

@@ -113,20 +113,20 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
 
   const limitNote = (s.limitSource === 'model' ? ' (estimated window)' : '') +
     (s.autoCompactPercent === null ? '' : `; auto-compact at ${s.autoCompactPercent}%`)
-  const approximate = s.freshness === 'compact' || s.estimated
+  // Every engine reports its own count of its window (Claude's status line,
+  // codex's token report, agy's status line): one reading, shown alike.
+  const approximate = s.freshness === 'compact'
   // After an agent switch the chip keeps its place (empty meter, a dash) until
   // the joining agent's first answer instead of jumping to a wider label.
   const switching = s.freshness === 'switch'
-  const contextText = switching ? '—' : s.used === null ? 'Context pending' : s.estimated ? 'CLI estimate' : `${approximate ? '≈' : ''}${formatTokens(s.used)}`
+  const contextText = switching ? '—' : s.used === null ? 'Context pending' : `${approximate ? '≈' : ''}${formatTokens(s.used)}`
   const contextTooltip = s.freshness === 'switch'
     ? 'Switched agent: its context shows after its first answer.'
-    : s.freshness === 'pending'
-    ? 'Waiting for CLI context usage.'
+    : s.freshness === 'pending' || s.used === null
+    ? 'Waiting for the agent to report its context usage.'
     : s.freshness === 'compact'
-      ? `Post-compact context ≈ ${formatTokens(s.used!)} / ${formatTokens(s.limit)}; waiting for the next model usage.`
-      : s.estimated
-        ? `Context: approximately ${s.pct}% of the full model window${limitNote}. Antigravity reports a rounded percentage; an exact token count is unavailable.`
-        : `Context: ${formatTokens(s.used!)} / ${formatTokens(s.limit)}${limitNote}`
+      ? `Post-compact context ≈ ${formatTokens(s.used)} / ${formatTokens(s.limit)}; waiting for the next model usage.`
+      : `Context: ${formatTokens(s.used)} / ${formatTokens(s.limit)}${limitNote}`
 
   if (variant === 'pills') {
     // Pills for the row under the chat input (UsageLimitsRow): context meter +
