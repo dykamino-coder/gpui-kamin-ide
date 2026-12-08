@@ -20,6 +20,7 @@ import {
   type EngineChatTraits,
   type EngineDescriptor,
 } from '../engine/engines'
+import { lastEngineModels, rememberEngineModels } from '../engine/model-names'
 import { sendToClient } from './session-io'
 
 export type AgentWsMessage =
@@ -40,9 +41,13 @@ async function sendEngineModels(ws: WS, engine: unknown): Promise<void> {
   }
   try {
     const catalog = driver.modelCatalog ? await driver.modelCatalog() : { models: await driver.listModels!() }
+    rememberEngineModels(engine, catalog.models)
     sendToClient(ws, { type: 'engine:models', engine, ...catalog })
   } catch (error) {
-    sendToClient(ws, { type: 'engine:models', engine, models: [], error: (error as Error).message.slice(0, 200) })
+    // A failed read does not take the names away: the last list read goes with
+    // the error (model-names.ts), so the chat keeps naming its models.
+    const models = lastEngineModels(engine) ?? []
+    sendToClient(ws, { type: 'engine:models', engine, models, error: (error as Error).message.slice(0, 200) })
   }
 }
 
@@ -109,6 +114,7 @@ export async function handleAgentWsMessage(
   } else {
     try {
       const [models, account] = await Promise.all([runtime.models(), runtime.accountStatus()])
+      rememberEngineModels('codex', models)
       sendToClient(ws, { type: 'codex:models', models, account })
     } catch (error) {
       sendToClient(ws, { type: 'codex:models', models: [], error: classifyCodexError((error as Error).message) })

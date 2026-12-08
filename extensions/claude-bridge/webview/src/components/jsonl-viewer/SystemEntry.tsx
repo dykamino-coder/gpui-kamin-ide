@@ -4,8 +4,8 @@ import type { JsonlEntryData } from '../../types/jsonl'
 import { hasCliXmlTags } from './utils'
 import { CliXmlContent } from './CliXmlContent'
 import { JsonlTimestamp } from './JsonlTimestamp'
-import { engineCatalogs, engineInfo } from '../../signals/agent'
-import { entryOf, modelOption, modelsOf } from '../../lib/model-options'
+import { engineInfo, namingModels } from '../../signals/agent'
+import { entryOf, modelOption } from '../../lib/model-options'
 import { engineName } from '../../lib/engine-icon'
 import { EngineIcon } from '../common/EngineIcon'
 import { HookSummary } from './HookSummary'
@@ -62,9 +62,10 @@ function CompactBoundary({ entry }: { entry: JsonlEntryData }): JSX.Element {
 function EngineSwitch({ entry }: { entry: JsonlEntryData }): JSX.Element {
   const model = (entry as { model?: unknown }).model
   const engine = (entry as { engine?: unknown }).engine
-  // The model's entry in the list of the engine the chat moved to.
+  // The model's entry in the list of the engine the chat moved to, or in the
+  // last list it reported (a reopened chat before it connects).
   const info = engineInfo(engine)
-  const listed = typeof model === 'string' ? entryOf(model, modelsOf(info.id, engineCatalogs.value[info.id]?.models)) : undefined
+  const listed = typeof model === 'string' ? entryOf(model, namingModels(info.id)) : undefined
   const known = listed ? modelOption(listed, info) : undefined
   const fallback = typeof entry.content === 'string' ? entry.content.replace(/^→\s*/, '') : ''
   const label = known?.name ?? (fallback || engineName(engine))
