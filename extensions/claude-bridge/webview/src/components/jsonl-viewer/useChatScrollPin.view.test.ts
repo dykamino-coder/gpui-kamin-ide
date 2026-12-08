@@ -37,7 +37,7 @@ it('follows the end again when another segment of the same tab is opened (INC-20
   const render = (entries: number[], view: string) => {
     harness.slot = 0; harness.fx = 0; harness.effects = []
     const hook = useChatScrollPin('tab', entries, undefined, view)
-    hook.containerRef.current = { closest: () => host } as unknown as HTMLDivElement
+    hook.containerRef.current = { closest: () => host, querySelectorAll: () => [] } as unknown as HTMLDivElement
     for (const effect of harness.effects) effect()
     flush()
   }
