@@ -125,7 +125,7 @@ describe('conversation deletion is complete in the Claude home', () => {
     // stayed (live UI check, a workspace under a long home path).
     const settingsDir = claude('bridge-sessions', `${TOKEN}-${'w'.repeat(80)}`, 'b'.repeat(64))
     fs.mkdirSync(settingsDir, { recursive: true })
-    const { computeProjectSlug } = await import('./jsonl-watcher')
+    const { computeProjectSlug } = await import('../conversation/native-paths')
     const slug = computeProjectSlug(settingsDir)
     expect(slug).not.toBe(path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-'))
     const slugDir = claude('projects', slug)
