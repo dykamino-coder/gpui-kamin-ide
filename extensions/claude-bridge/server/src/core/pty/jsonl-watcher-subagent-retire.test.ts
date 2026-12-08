@@ -89,6 +89,24 @@ describe('retired subagent transcripts', () => {
     await waitForSends(2)
   }
 
+  it('drops the watcher of a vanished transcript and replays a new file at its path', async () => {
+    await discover()
+    rmSync(file)
+    await retire()
+    expect(state.subagentWatchers.size).toBe(0)
+    writeFileSync(file, line('again'))
+    await watcher.scanSubagents()
+    await waitForSends(2)
+    expect(send.mock.calls[1]?.[1]).toEqual([expect.objectContaining({ uuid: 'again', _pos: 0 })])
+  })
+
+  it('arms no index announcement after stop', () => {
+    watcher.stop()
+    const timers = vi.getTimerCount()
+    ;(watcher as unknown as { announceIndexSoon(): void }).announceIndexSoon()
+    expect(vi.getTimerCount()).toBe(timers)
+  })
+
   it('sends only appended lines after retirement', async () => {
     await discover()
     await retire()

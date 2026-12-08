@@ -29,7 +29,10 @@ vi.mock('../../signals/ui', async () => {
 })
 
 const { useInputDraft } = await import('./useInputDraft')
-const { restoreRejectedInputDraft } = await import('../../lib/rejected-input-draft')
+const { returnToDraft } = await import('../../lib/draft-owner')
+let operation = 0
+const restoreRejectedInputDraft = (tabId: string, text: string, attachments: { path: string; name: string; ext: string }[] = []) =>
+  returnToDraft(tabId, `test:${++operation}`, { text, attachments })
 
 class Textarea extends EventTarget { value = ''; readOnly = false }
 const textareaElement = (): HTMLTextAreaElement => new Textarea() as unknown as HTMLTextAreaElement
@@ -54,14 +57,18 @@ afterEach(() => {
 })
 
 describe('useInputDraft', () => {
-  it('restores a refused message beside newer typing, and saves a background tab separately', () => {
+  it('restores a refused message beside newer typing, and saves a background tab separately', async () => {
     mocked.setItem.mockImplementation((k: string, v: string) => { mocked.values.set(k, v) })
     const textarea = textareaElement()
     const setHasText = vi.fn()
     useInputDraft({ tabId: 'tab-1', textareaRef: { current: textarea }, setHasText })
     textarea.value = 'new typing'
-    restoreRejectedInputDraft('tab-1', 'one\ntwo\nthree\nfour')
+    textarea.dispatchEvent(new Event('input'))
+    const { pendingAttachments } = await import('../../signals/ui')
+    const file = { path: 'C:/work/shot.png', name: 'shot.png', ext: 'png' }
+    restoreRejectedInputDraft('tab-1', 'one\ntwo\nthree\nfour', [file])
     expect(textarea.value).toBe('new typing\none\ntwo\nthree\nfour')
+    expect(pendingAttachments.value).toEqual([file])
     window.dispatchEvent(new Event('pagehide'))
     expect(mocked.values.get('input-draft:tab-1')).toBe(textarea.value)
     expect(setHasText).toHaveBeenLastCalledWith(true)
