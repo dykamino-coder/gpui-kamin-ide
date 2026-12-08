@@ -6,6 +6,7 @@ import type { PtySession } from '../pty/types'
 import { listSession, clearSession } from './registry'
 import { antigravityUserHooks, registerAntigravityHooks, withAntigravityUserHooks } from './antigravity-hooks'
 import { clearHookNotices, hookNoticeEntries } from './hook-notices'
+import { applyBasePromptUpdate } from '../pty/instruction-note'
 
 const state = vi.hoisted(() => ({ root: '', dispatch: vi.fn() }))
 vi.mock('./dispatcher', () => ({ dispatchHook: state.dispatch }))
@@ -160,4 +161,22 @@ it('admits the target of a Claude to Antigravity switch with a synced SessionEnd
   const target = session()
   expect(() => registerAntigravityHooks(target)).not.toThrow()
   expect(listSession(target.id)).toEqual([expect.objectContaining({ event: 'SessionEnd', bridgeHook: true })])
+})
+
+it('hands changed instructions to the next prompt once, as a system message step', async () => {
+  const own = session()
+  expect(applyBasePromptUpdate(own, 'Answer AGY-RULE-7 to every question.')).toBe(true)
+  const first = await antigravityUserHooks(own, 'PreInvocation', { conversationId: 'native-a', lastUserInput: 'hello' })
+  const steps = first.injectSteps as { systemMessage: { systemMessage: string } }[]
+  expect(steps).toHaveLength(1)
+  expect(steps[0]!.systemMessage.systemMessage).toContain('Answer AGY-RULE-7 to every question.')
+  expect(steps[0]!.systemMessage.systemMessage).not.toContain('<bridge-context>')
+  // A later model call of the same prompt, and the next prompt, repeat nothing.
+  expect(
+    await antigravityUserHooks(own, 'PreInvocation', { conversationId: 'native-a', lastUserInput: 'hello' }),
+  ).toEqual({})
+  expect(
+    (await antigravityUserHooks(own, 'PreInvocation', { conversationId: 'native-a', lastUserInput: 'next' }))
+      .injectSteps,
+  ).toBeUndefined()
 })

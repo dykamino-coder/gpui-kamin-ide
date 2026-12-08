@@ -21,8 +21,12 @@ export function rememberOriginal(tabId: string, message: string, draft: Workspac
 export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message: string, steer = false): string {
   // Every prompt needs an identity, including before capabilities arrive: a
   // local refusal must remove exactly its optimistic row. Native CLI delivery
-  // already reports receipts/fallback with this same ID.
-  const submissionId = optimisticSubmission(tabId, message)
+  // already reports receipts/fallback with this same ID. The id keeps the
+  // composer's draft (its own text and attachments) until the outcome is known.
+  const original = originals.get(tabId)
+  originals.delete(tabId)
+  const draft = original?.message === message ? original.draft : undefined
+  const submissionId = optimisticSubmission(tabId, message, draft)
 
   const nextSend = new Map(lastSendAt.value)
   nextSend.set(tabId, Date.now())
@@ -31,9 +35,6 @@ export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message:
   next.set(tabId, false)
   tabPromptReady.value = next
 
-  const original = originals.get(tabId)
-  originals.delete(tabId)
-  const draft = original?.message === message ? original.draft : undefined
   bridge.submitText(tabId, message, submissionId,
     draft && (draft.text !== message || draft.attachments.length) ? draft : undefined)
   if (steer) bridge.submissionAction(tabId, submissionId, 'steer')

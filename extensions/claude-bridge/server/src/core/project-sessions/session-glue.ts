@@ -2,13 +2,13 @@
 // caller context from the session (never from tool arguments) and writes the
 // access log — caller, tool, outcome, target ref and size, never content.
 
-import os from 'node:os'
 import path from 'node:path'
 import { infoLog, warnLog } from '../logging'
 import { conversationRef, lifecycleLog } from '../logging/lifecycle'
 import { getAllSessions } from '../pty/session-manager'
 import type { PtySession } from '../pty/types'
 import type { CallerContext } from './scope'
+import { projectsDir } from '../conversation/native-paths'
 import { runProjectSessionTool, type AccessRecord, type McpToolResult, type ProjectSessionToolName } from './tools'
 
 /** Settings and archive modules are loaded on first use: the MCP handler is
@@ -35,7 +35,7 @@ export async function callerContext(session: PtySession): Promise<CallerContext>
     selfIds: [session.cliConversationId, ...(session.conversationAliases ?? [])].filter((v): v is string => !!v),
     live,
     sessionsBase: SESSIONS_BASE,
-    projectsDir: path.join(os.homedir(), '.claude', 'projects'),
+    projectsDir: projectsDir(),
     archiveRoot: archive,
     sanitizeDirName,
   }

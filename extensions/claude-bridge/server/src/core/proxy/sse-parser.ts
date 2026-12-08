@@ -40,30 +40,56 @@ export type AnthropicContentDelta =
   | { type: 'input_json_delta'; partial_json: string }
   | { type: 'signature_delta'; signature: string }
 
+/** The longest unfinished event the projection keeps, in UTF-16 units (what
+ *  the buffer really holds). Anthropic events are far smaller; a stream that
+ *  never ends an event must not grow the server's memory with it. */
+export const MAX_SSE_EVENT_LENGTH = 8 * 1024 * 1024
+
 export class SseStreamParser {
   private buf = ''
+  /** Start of the part of `buf` not yet searched for an event boundary. */
+  private scanned = 0
+  private failed = false
+
+  constructor(private readonly maxEventLength: number = MAX_SSE_EVENT_LENGTH) {}
+
+  /** An unfinished event outgrew the limit: the buffer was released and this
+   *  parser returns nothing more. The raw stream is not affected. */
+  get overflowed(): boolean {
+    return this.failed
+  }
 
   /** Push a raw chunk of bytes (already utf-8 decoded) and return whatever
    *  full events became available. Leftover (incomplete) data stays in buf. */
   push(chunk: string): AnthropicSseEvent[] {
+    if (this.failed) return []
     this.buf += chunk
     const out: AnthropicSseEvent[] = []
     while (true) {
-      const sep = this.buf.indexOf('\n\n')
+      // Only the new part can hold a boundary; step back over a boundary that
+      // a chunk edge split (`\r\n\r\n` is four characters).
+      const from = Math.max(0, this.scanned - 3)
+      let sep = this.buf.indexOf('\n\n', from)
+      let width = 2
       if (sep < 0) {
         // Some servers use \r\n\r\n — handle both.
-        const sepCRLF = this.buf.indexOf('\r\n\r\n')
-        if (sepCRLF < 0) break
-        const block = this.buf.slice(0, sepCRLF)
-        this.buf = this.buf.slice(sepCRLF + 4)
-        const evt = this.parseBlock(block)
-        if (evt) out.push(evt)
-        continue
+        sep = this.buf.indexOf('\r\n\r\n', from)
+        width = 4
+      }
+      if (sep < 0) {
+        this.scanned = this.buf.length
+        break
       }
       const block = this.buf.slice(0, sep)
-      this.buf = this.buf.slice(sep + 2)
+      this.buf = this.buf.slice(sep + width)
+      this.scanned = 0
       const evt = this.parseBlock(block)
       if (evt) out.push(evt)
+    }
+    if (this.buf.length > this.maxEventLength) {
+      this.failed = true
+      this.buf = ''
+      this.scanned = 0
     }
     return out
   }
@@ -74,6 +100,7 @@ export class SseStreamParser {
     if (!this.buf.trim()) return []
     const evt = this.parseBlock(this.buf)
     this.buf = ''
+    this.scanned = 0
     return evt ? [evt] : []
   }
 

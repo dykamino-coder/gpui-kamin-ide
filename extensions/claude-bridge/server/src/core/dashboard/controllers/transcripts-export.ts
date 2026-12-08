@@ -23,10 +23,10 @@ import type { Context, Hono } from 'hono'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
-import os from 'os'
 import { resolveToken } from '../../auth/tokens'
+import { projectsDir } from '../../conversation/native-paths'
 
-const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects')
+const PROJECTS_DIR = projectsDir()
 /** Hard ceiling on a single range request, so a bad `len` can't ask the server
  *  to buffer an arbitrary slice. The client batches well under this. */
 const MAX_RANGE_LEN = 8 * 1024 * 1024
