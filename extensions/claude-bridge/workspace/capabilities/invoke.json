@@ -113,6 +113,7 @@
   {"id":"invoke:sync:force","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sync.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"invoke:workspace:queue-dismiss","status":"supported-in-browser-host","provider":"presentation","sources":{"workspace/src/presentation.ts":1,"workspace/src/runtime.ts":1}},
   {"id":"invoke:tab:create","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sessions.ts":1,"webview/src/lib/bridge-channels.ts":1}},
+  {"id":"invoke:submission:claim-restores","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sessions.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"invoke:tab:get-active","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sessions.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"invoke:tab:list","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sessions.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"invoke:tabs:restore-state","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/tabs.ts":1,"webview/src/lib/bridge-channels.ts":1}},

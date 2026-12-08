@@ -1,3 +1,4 @@
+import { installRefusalRestores } from '../lib/refusal-restores'
 import { receiveSubmission, noteSubmissionRows, forgetSubmissions, forgetModCapability, shouldToastDelivery, shouldToastNotice, submissions } from '../signals/submissions'
 import { dropQueueOnEngineSwitch } from '../signals/queue'
 import { forgetCompaction, noteCompactionRows } from '../signals/compaction'
@@ -19,7 +20,7 @@ import { mcpServers } from '../signals/customize'
 import { tabActivity, tabWaiting, sidebarMode, activeCustomizePanel, setTabHibernation } from '../signals/ui'
 import { hostEditorSelection } from '../signals/file-viewer'
 import { showToast } from '../signals/toasts'
-import { activeWidgets, forgetTabQuestions, settleQuestion, showQuestion, type WidgetType } from '../signals/widgets'
+import { activeWidgets, forgetTabQuestions, reopenQuestion, settleQuestion, showQuestion, type WidgetType } from '../signals/widgets'
 
 const QUESTION_KINDS: Record<string, WidgetType> = {
   'permission-request': 'permission', 'elicitation-request': 'elicitation',
@@ -36,10 +37,11 @@ import { parseAgentEntries, markAllAgentsExited, scheduleCleanup, mergeAgentTree
 import { beginAgentReplay, stageAgentEntries, publishAgentReplay, abandonAgentReplay } from '../signals/agent-replay'
 
 // Queue: auto-send queued messages when CLI becomes idle
-import { appendJsonlEntries, applyStreamingEntry, applyStreamingDelta, clearJsonlEntries, jsonlEntriesByTab, replaceWindowWithSegment, setArchivedView, archivedViewTs, tabOwesHistory } from '../signals/jsonl'
+import { appendJsonlEntries, applyStreamingEntry, applyStreamingDelta, clearJsonlEntries, forgetJsonlTab, jsonlEntriesByTab, replaceWindowWithSegment, setArchivedView, archivedViewTs, tabOwesHistory } from '../signals/jsonl'
 import { setSegmentIndex, dropSegmentIndex, type SegmentIndex } from '../signals/all-segments'
 import { setReplayProgress } from '../signals/replay-progress'
 import { touchTab, sweepTabMemory, forgetTabRecency } from '../signals/jsonl-eviction'
+import { tabScrollMemory } from '../signals/scroll-memory'
 import { projectPlanTodoEntries } from '../signals/jsonl-project'
 import { recordToolUsage, resetToolUsage } from '../signals/tool-usage'
 import { vscodeApi } from '../lib/webview-api'
@@ -84,6 +86,13 @@ const POST_COMPACTION_REPLAY_ATTEMPTS = 3
 function cancelStuckIdle(tabId: string): void {
   const t = stuckIdleTimers.get(tabId)
   if (t) { clearTimeout(t); stuckIdleTimers.delete(tabId) }
+}
+/** The activity source belongs to the process: a new one (restart, engine
+ *  switch, exit) or a closed tab starts on the terminal title until its own
+ *  hooks, if it has any, announce themselves. */
+function forgetActivitySource(tabId: string): void {
+  hookDrivenTabs.delete(tabId)
+  cancelStuckIdle(tabId)
 }
 
 export function useBridgeListeners(
@@ -149,19 +158,20 @@ export function useBridgeListeners(
       // user out of Customize for a tab they never asked to see was wrong.
     })
 
-    const unsubTabClosed = bridge.onTabClosed((tabId: string) => {
+    // Everything a tab owns in this view ends with it — whether the host says
+    // so with `tab:closed` or by leaving it out of a tab-list snapshot.
+    const releaseTab = (tabId: string, closedTab: TabInfo | undefined, remaining: TabInfo[]): void => {
+      forgetActivitySource(tabId)
       terminalSnapshots.close(tabId)
       forgetTabConnection(tabId)
       forgetSubmissions(tabId)
       forgetCompaction(tabId)
-      const closedTab = tabs.value.find(t => t.id === tabId)
-      const remaining = tabs.value.filter(t => t.id !== tabId)
-      tabs.value = remaining
       // Release the closed session's memory — this was the cumulative leak that
       // walked the shared WebView2 renderer toward OOM: closing a huge tab kept
       // its full ~100MB entries graph (+ window.__jsonlEntries ref + agent tree)
       // reachable forever. Only the SESSION that was closed is dropped.
-      clearJsonlEntries(tabId)
+      forgetJsonlTab(tabId)
+      tabScrollMemory.delete(tabId)
       clearAgentTabState(tabId)
       cancelReplayCompletion(tabId)
       replayEpochs.delete(tabId)
@@ -193,12 +203,20 @@ export function useBridgeListeners(
           sidebarMode.value = 'sessions'
         }
       }
+    }
+
+    const unsubTabClosed = bridge.onTabClosed((tabId: string) => {
+      const closedTab = tabs.value.find(t => t.id === tabId)
+      const remaining = tabs.value.filter(t => t.id !== tabId)
+      tabs.value = remaining
+      releaseTab(tabId, closedTab, remaining)
     })
 
-    const unsubTabSwitched = bridge.onTabSwitched((tabId: string, seq?: number, generation?: number) => {
+    const unsubTabSwitched = bridge.onTabSwitched((tabId: string | null, seq?: number, generation?: number) => {
       // Reject a switch the user has already moved past (see applyTabSwitch).
       // A stale one must not touch recency or trigger an eviction sweep either.
-      if (!applyTabSwitch(tabId, typeof seq === 'number' ? seq : Number.MAX_SAFE_INTEGER, generation)) return
+      if (!applyTabSwitch(tabId, seq, generation)) return
+      if (tabId === null) return // the host has no tab: nothing to reveal
       // A tab becoming ACTIVE while the user sits in Customize pulls them back
       // to the chat — covers renderer paths and OS-level entry points (Explorer
       // "Open Claude Bridge" calls createTab in the main process directly).
@@ -219,7 +237,10 @@ export function useBridgeListeners(
     const unsubTabListChanged = bridge.onTabListChanged((newTabs: TabInfo[]) => {
       const pinSet = pinnedTabs.value
       const reconciled = reconcileTabSnapshot(newTabs)
+      const held = new Set(reconciled.map(t => t.id))
+      const dropped = tabs.value.filter(t => !held.has(t.id))
       tabs.value = reconciled.map(t => ({ ...t, pinned: pinSet.has(t.id) }))
+      for (const gone of dropped) releaseTab(gone.id, gone, tabs.value)
       tabPromptReady.value = reconcilePromptReadiness(tabPromptReady.value, reconciled)
       // Sync model/effort for active tab
       const tid = activeTabId.value
@@ -238,6 +259,15 @@ export function useBridgeListeners(
       // ленты) на каждый флап соединения (аудит #70 D3).
       const applied = applyConnectionEvent(tabs.value, tabId, state)
       tabs.value = applied.tabs
+      // A replay ends with the connection sending it: the published tree stays,
+      // the staged batches go, and the next connection replays again.
+      if (applied.accepted && (state.status === 'disconnected' || state.status === 'error')) {
+        const generation = replayGeneration.get(tabId)
+        if (generation !== undefined) {
+          abandonAgentReplay(tabId, generation)
+          replayGeneration.delete(tabId)
+        }
+      }
       // A stale state must not execute the promptReady side effect after its
       // tab update was rejected by revision/authority ordering.
       if (!applied.accepted) return
@@ -287,6 +317,7 @@ export function useBridgeListeners(
 
     // PTY exit
     const unsubExit = bridge.onExit((tabId: string, code: number) => {
+      forgetActivitySource(tabId)
       const entry = terminalRegistry.get(tabId)
       if (entry) {
         entry.terminal.writeln('')
@@ -307,6 +338,7 @@ export function useBridgeListeners(
       // прокрутку консоли ни за что (INC-2026-0053). Отсутствие признака —
       // отправитель старого образца, то есть настоящий перезапуск.
       if (entry && data?.inPlace !== true) entry.needsClear = true
+      if (data?.inPlace !== true) forgetActivitySource(tabId)
       // The main agent is signed out: this chat opened on the other engine.
       // Every panel hears this; only the chat panel tells the user once.
       if (data?.engineNotice && role === 'chat') showToast({ type: 'info', title: 'Agent', message: data.engineNotice, engine: data.engine })
@@ -543,6 +575,12 @@ export function useBridgeListeners(
       showQuestion(tabId, 'askUser', data.requestId, { tabId, data }))
     const unsubAskUserResolved = bridge.onAskUserResolved?.((tabId, data) =>
       settleQuestion(tabId ?? undefined, data.requestId, 'askUser')) ?? (() => {})
+    // The answer never reached its chat: that card can be answered again.
+    const unsubQuestionUndelivered = bridge.onQuestionUndelivered?.((tabId, data) => {
+      if (data.kind !== 'askUser' && data.kind !== 'elicitation') return
+      if (reopenQuestion(tabId, data.kind, data.requestId))
+        showToast({ type: 'error', title: 'Answer not delivered', message: data.reason })
+    }) ?? (() => {})
 
     // Session tree
     const unsubTreeUpdate = bridge.onTreeUpdate((tree: TreeNode[]) => {
@@ -564,6 +602,17 @@ export function useBridgeListeners(
       setTabUsage(tabId, usage)
     })
 
+    // The chat's composer takes back refused drafts, also those refused while
+    // this view was reloading (claimed once the tabs are known).
+    const refusalRestores = role === 'chat' ? installRefusalRestores(bridge) : undefined
+    if (refusalRestores)
+      bridge.listTabs().then(
+        (list) => { if (!disposed) refusalRestores.claimPending(list.map((tab) => tab.id)) },
+        () => {},
+      )
+    const unsubRestoresOnTabs = refusalRestores
+      ? bridge.onTabListChanged((list: TabInfo[]) => refusalRestores.claimPending(list.map((tab) => tab.id)))
+      : () => {}
     const unsubSubmission = bridge.onSubmission((tabId, data) => {
       if (data.rejected && !tabs.peek().some(tab => tab.id === tabId)) return
       const shown = data.id ? submissions.peek().get(tabId)?.find(item => item.id === data.id) : undefined
@@ -822,6 +871,8 @@ export function useBridgeListeners(
       unsubTabClosed()
       unsubTabSwitched()
       unsubTabListChanged()
+      unsubRestoresOnTabs()
+      refusalRestores?.dispose()
       unsubConnectionState()
       unsubOutput()
       unsubExit()
@@ -844,6 +895,7 @@ export function useBridgeListeners(
       unsubPermissionResolved()
       unsubElicitationResolved()
       unsubAskUserResolved()
+      unsubQuestionUndelivered()
       unsubAskUser()
       unsubTreeUpdate()
       unsubSessionTitle()

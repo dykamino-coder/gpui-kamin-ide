@@ -527,7 +527,7 @@ export interface KaminBridgeApi {
   getActiveTab(): Promise<string | null>
   onTabCreated(callback: (tab: TabInfo) => void): () => void
   onTabClosed(callback: (tabId: string) => void): () => void
-  onTabSwitched(callback: (tabId: string, sequence?: number, generation?: number) => void): () => void
+  onTabSwitched(callback: (tabId: string | null, sequence?: number, generation?: number) => void): () => void
   onTabListChanged(callback: (tabs: TabInfo[]) => void): () => void
   saveTabsState(tabs: PersistedTabState[]): Promise<{ ok: boolean }>
   restoreTabsState(): Promise<PersistedTabState[]>
@@ -612,6 +612,12 @@ export interface KaminBridgeApi {
   /** Escape: stop the turn and return every message no engine has taken yet
    *  (each as a refusal its sending view returns to its draft, once). */
   escapeSession(tabId: string, dismissedQueueIds?: string[]): void
+  /** Take back the drafts (text and attachments) of this tab's refused
+   *  messages, all or these ids; the host hands each out once. */
+  claimRefusalRestores(
+    tabId: string,
+    ids?: string[],
+  ): Promise<Array<{ id: string; draft: import('./workspace-draft').WorkspaceDraft }>>
   /** The user is typing in a chat its server put to sleep: start the CLI now. */
   warmSession(tabId: string): void
   /** Submit a full user message via server-side paste + quiet-window Enter gate. */
@@ -706,7 +712,7 @@ export interface KaminBridgeApi {
   /** The older page requested via loadOlderPage: records entirely older than
    *  `beforePos`, in file order — the renderer prepends them as-is. Empty
    *  `records` means the start of the transcript was reached. */
-  onOlderPage(cb: (tabId: string, p: { beforePos: number; records: any[] }) => void): () => void
+  onOlderPage(cb: (tabId: string, p: { beforePos: number; records: any[]; unavailable?: boolean }) => void): () => void
   /** Ask for the FULL compact-segment index (all segments incl. out-of-window +
    *  per-segment record counts), built from the disk mirror by timestamp. Answer
    *  on `onBoundaries`. */
@@ -925,6 +931,10 @@ export interface KaminBridgeApi {
   respondAskUser(requestId: string, answer: string, tabId?: string): void
   /** Receipt: the question was answered, cancelled with its tab, or is unknown. */
   onAskUserResolved(callback: (tabId: string | null, data: { requestId: string }) => void): () => void
+  /** The answer did not reach the tab's chat: the question is open again. */
+  onQuestionUndelivered(
+    callback: (tabId: string, data: { requestId: string; kind: 'askUser' | 'elicitation'; reason: string }) => void,
+  ): () => void
 
   // ─── Session Title ─────────────────────────────────
   onSessionTitle(callback: (tabId: string, title: string) => void): () => void

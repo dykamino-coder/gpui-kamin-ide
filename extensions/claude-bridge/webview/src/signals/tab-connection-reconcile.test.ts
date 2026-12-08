@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { ConnectionState, TabInfo } from '../../shared/types'
 import {
   applyConnectionEvent,
+  CLOSED_TABS_REMEMBERED,
   ConnectionSnapshotRequestGate,
   forgetTabConnection,
   mergeInitialTabSnapshot,
@@ -38,6 +39,13 @@ function tab(
 
 describe('tab connection reconciliation', () => {
   beforeEach(resetConnectionReconciliation)
+
+  it('remembers a bounded number of closed tabs, the most recent ones', () => {
+    for (let i = 0; i <= CLOSED_TABS_REMEMBERED; i++) forgetTabConnection(`closed-${i}`)
+    const ids = reconcileTabSnapshot([tab('closed-0', 'connected', 1), tab(`closed-${CLOSED_TABS_REMEMBERED}`, 'connected', 1)]).map(t => t.id)
+    // The oldest fell out of the bounded memory; the latest is still refused.
+    expect(ids).toEqual(['closed-0'])
+  })
 
   it('keeps the no-session recovery flag through stale snapshots and clears it on confirmation', () => {
     const missing = applyConnectionEvent([tab('A', 'connecting', 1)], 'A', {

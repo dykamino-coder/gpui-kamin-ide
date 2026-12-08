@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { localQueue, enqueueLocal, clearLocalQueue, reconcileQueueWithEntries, dropQueueOnEngineSwitch } from './queue'
+import { localQueue, enqueueLocal, clearLocalQueue, reconcileQueueWithEntries, dropQueueOnEngineSwitch, consumedRowCount } from './queue'
 import { jsonlEntriesByTab } from './jsonl'
 import type { JsonlEntryData } from '../types/jsonl'
 
@@ -29,6 +29,21 @@ describe('reconcileQueueWithEntries', () => {
     expect(queued()).toBe(0)
   })
 
+  it('forgets the rows that answered delivered items once nothing older can match', () => {
+    const delivered: unknown[] = []
+    for (let i = 0; i < 20; i++) {
+      enqueueLocal(TAB, `message number ${i} for the queue`)
+      delivered.push(row({ type: 'user', message: { content: `message number ${i} for the queue` } }))
+      setEntries(delivered)
+      reconcileQueueWithEntries(TAB)
+    }
+    expect(queued()).toBe(0)
+    expect(consumedRowCount(TAB)).toBe(0)
+    // A repeat of an old text still waits for its own row.
+    enqueueLocal(TAB, 'message number 3 for the queue')
+    reconcileQueueWithEntries(TAB)
+    expect(queued()).toBe(1)
+  })
   it('is not consumed by the PREVIOUS message it was queued behind', () => {
     // Queue a message one second after sending another: the first message's own
     // user row is already in the stream. Matching on timestamps needed slack for

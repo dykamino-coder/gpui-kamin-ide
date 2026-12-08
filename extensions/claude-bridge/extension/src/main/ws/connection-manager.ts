@@ -1,4 +1,5 @@
 import { refreshComponents } from '../sync/sync-client'
+import { publishQuestionUndelivered } from '../question-undelivered'
 import WebSocket from 'ws'
 import { DEFAULT_WORKSPACE_PERMISSION, PERMISSION_RESET_NOTICE, nativePermission, permissionSelection, type PermissionSelection, workspacePermission as workspaceMode } from '../../../../server/src/shared/permission-policy'
 import * as vscode from 'vscode'
@@ -27,6 +28,7 @@ import { McpTaskExecutor } from './mcp-task-executor'
 import { mcpExecutorJournal } from './mcp-executor-journal'
 import { ClientCommands } from './client-commands'
 import { SubmissionHandoff } from './submission-handoff'
+import { draftOf, RefusalRestores, type RefusalRestore } from './refusal-restores'
 import { SessionHelpSnapshots } from './session-help-snapshots'
 import { CHANGED_WARNING, EXPIRED_WARNING, ReconnectOutbox } from './reconnect-outbox'
 
@@ -57,6 +59,9 @@ import {
   type McpCallCtx,
 } from './mcp-call-pipeline'
 import { waitForSessionClosed } from './session-close'
+import { TranscriptDownload, type DownloadResult } from './transcript-download'
+import { EntryKeyIndex } from './entry-key-index'
+import { SubagentCache } from './subagent-cache'
 
 import type { TabInfo, WorkspacePermissionMode } from '../../shared/types'
 export type PermissionMode = WorkspacePermissionMode
@@ -145,7 +150,7 @@ const SESSION_ESTABLISH_TIMEOUT_MS = 25000
 // 20MB of transcript is nowhere near 30s. A download that "never arrives" is
 // therefore a FAILURE, not a slow transfer — and stretching the window only made
 // the user wait longer for the error. Keep it short so the failure surfaces fast.
-const DOWNLOAD_TIMEOUT_MS = 30_000
+// (Applied as DOWNLOAD_TIMEOUT_MS in transcript-download.ts.)
 // After this many consecutive establish-timeouts or fast resumed exits the user
 // is OFFERED a fresh conversation. The stored id is never dropped on its own
 // (INC-2026-0070): a server restart, a reconnect storm or a slow cold resume of a
@@ -184,8 +189,9 @@ export class ConnectionManager {
   )
   private outbox = new ReconnectOutbox(
     (update) => this.window.webContents.send('session:submission', this.tabId, update),
-    (held) => this.returnToComposer(held.id, held.text, EXPIRED_WARNING),
+    (held) => this.returnToComposer(held.id, held.text, EXPIRED_WARNING, held.original),
   )
+  private restores = new RefusalRestores()
   private handoffWait?: {
     sessionId?: string
     finish: (transferable?: string[]) => void
@@ -355,9 +361,10 @@ export class ConnectionManager {
   // По cacheKey (agentId — хэш файла) храним И имя агента: реплей из кэша
   // обязан слать НАСТОЯЩЕЕ agentName — под ключом-хэшем вид агента по имени
   // записи не находил («No messages from this agent yet» после рестарта).
-  private cachedSubagentEntries = new Map<string, { agentName: string; agentId?: string; entries: any[] }>()
-  // Предел записей на одного сабагента в кэше хоста (см. pushSubagentCache).
-  private static readonly SUBAGENT_CACHE_CAP = 5000
+  // Bounded and deduplicated (subagent-cache.ts): every resync replays them.
+  private cachedSubagentEntries = new SubagentCache()
+  // Keys of cachedJsonlEntries, kept between batches (entry-key-index.ts).
+  private readonly jsonlKeys = new EntryKeyIndex()
   private cachedJsonlStatus: any = null
   // Server's authoritative compact-segment index (delivered with replayComplete).
   // Held so an on-demand `loadBoundaries` re-request answers instantly; nulled on
@@ -395,11 +402,11 @@ export class ConnectionManager {
   lastEffort: string | null = null
   private conversationId: string | null = null
   private settingsDir: string | null = null
-  private _downloadResolve:
-    ((result: { content: string | null; fileName: string | null; error?: string }) => void) | null = null
-  private _downloadTimeout: NodeJS.Timeout | null = null
-  /** Chunks of an in-flight transcript download, joined once at the end. */
-  private _downloadParts: string[] | null = null
+  /** The transcript download of this connection (one at a time, by transfer id). */
+  private readonly download = new TranscriptDownload(
+    (msg) => this.sendRaw(msg),
+    (p) => this.window.webContents.send('jsonl:download-progress', this.tabId, p),
+  )
 
   /** Local copy of this session's transcript, so a restart doesn't re-pull it
    *  over the network. Created once the conversation id is known — that is the
@@ -1325,6 +1332,7 @@ export class ConnectionManager {
     this.disposed = true
     this.outbox.take()
     this.handoffWait?.finish()
+    this.download.dispose()
     this.disconnect()
   }
 
@@ -1345,9 +1353,16 @@ export class ConnectionManager {
     return { ...this.state }
   }
 
-  sendInput(data: string): void {
-    this.send({ type: 'session:input', data })
+  /** False when the input could not be handed to an open session socket. */
+  sendInput(data: string): boolean {
+    return this.trySend({ type: 'session:input', data })
   }
+  /** Take refused drafts (all, or these ids) to put back into a composer.
+   *  Each is handed out once. */
+  claimRestores(ids?: readonly string[]): RefusalRestore[] {
+    return this.restores.claim(ids)
+  }
+
   /** Stop: abort the in-flight upstream stream on the server AND SIGINT the CLI. */
   interruptSession(): void {
     this.send({ type: 'session:interrupt' })
@@ -1357,7 +1372,7 @@ export class ConnectionManager {
    *  yet. What waits here for the chat to reconnect never reached the server:
    *  it comes back from here; the server returns what it holds itself. */
   escapeSession(): void {
-    for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, RETURNED_BY_ESCAPE)
+    for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, RETURNED_BY_ESCAPE, held.original)
     this.send({ type: 'session:interrupt', returnQueue: true })
   }
   /** The user is typing in a chat the server put to sleep: start its CLI. */
@@ -1392,6 +1407,7 @@ export class ConnectionManager {
         submissionId ?? randomUUID(),
         text,
         'Message not sent: the chat is reconnecting. Your text was returned to the composer.',
+        original,
       )
     if (this.identityHold || this.handoffWait) {
       reject()
@@ -1430,8 +1446,10 @@ export class ConnectionManager {
     if (submissionId) this.submissions.remember(submissionId, text, original)
   }
 
-  /** Refuse a prompt: the webview puts the text back into the composer and says why. */
-  private returnToComposer(id: string, text: string, warning: string): void {
+  /** Refuse a prompt: its draft waits for a composer to claim it, and the
+   *  webview says why. */
+  private returnToComposer(id: string, text: string, warning: string, original?: unknown): void {
+    this.restores.note(id, draftOf(original) ?? { text, attachments: [] })
     const update: SubmissionUpdate = {
       id,
       text,
@@ -1451,7 +1469,7 @@ export class ConnectionManager {
       if (!this.identityHold && this.conversationId === held.conversationId) {
         this.submitText(held.text, held.id, held.original)
         if (held.action) this.submissionAction(held.id, held.action)
-      } else this.returnToComposer(held.id, held.text, CHANGED_WARNING)
+      } else this.returnToComposer(held.id, held.text, CHANGED_WARNING, held.original)
     }
   }
 
@@ -1819,21 +1837,26 @@ export class ConnectionManager {
   }
 
   /** Send an elicitation response back to the server — only for a request
-   *  this session asked; false when it holds no such request. */
+   *  this session asked ('unknown' otherwise). An answer the socket cannot
+   *  carry now keeps the request open and offers its card again. */
   respondElicitation(
     requestId: string,
     action: 'accept' | 'deny' | 'dismiss',
     content?: Record<string, unknown>,
-  ): boolean {
-    if (!this.pendingElicitations.delete(requestId)) return false
-    this.send({ type: 'elicitation:response', requestId, action, content })
+  ): 'answered' | 'unknown' | 'undelivered' {
+    if (!this.pendingElicitations.has(requestId)) return 'unknown'
+    if (!this.trySend({ type: 'elicitation:response', requestId, action, content })) {
+      publishQuestionUndelivered(this.window, this.tabId, requestId, 'elicitation')
+      return 'undelivered'
+    }
+    this.pendingElicitations.delete(requestId)
     ConnectionManager.onElicitationResolved?.(this.tabId, requestId)
     try {
       this.window.webContents.send('elicitation-resolved', this.tabId, { requestId })
     } catch {
       // A detached view reconciles its cards on the next workspace snapshot.
     }
-    return true
+    return 'answered'
   }
 
   /** Request effort level change (triggers PTY restart on server). */
@@ -2043,10 +2066,18 @@ export class ConnectionManager {
       return
     }
     this.ensureMirror()
-    const records = (await this.mirror?.readRange(beforePos, count)) ?? []
+    // Offline, an empty page is not the start of the history: the mirror may
+    // not hold that range, or cannot be read. Say so, and the chat asks again.
+    let records: unknown[] = []
+    try {
+      records = (await this.mirror?.readRange(beforePos, count)) ?? []
+    } catch (error) {
+      console.warn(`[transcript-mirror] older page unreadable: ${error instanceof Error ? error.message : String(error)}`)
+    }
     this.window.webContents.send('jsonl:older-page', this.tabId, {
       beforePos,
       records,
+      ...(records.length === 0 && beforePos > 0 ? { unavailable: true } : {}),
       ...(this.requestedSegment ?? {}),
     })
   }
@@ -2078,40 +2109,9 @@ export class ConnectionManager {
     this.sendRaw({ type: 'jsonl:subagent-select', agentId })
   }
 
-  requestJsonlDownload(agentId?: string): Promise<{
-    content: string | null
-    fileName: string | null
-    error?: string
-  }> {
-    if (this._downloadResolve)
-      return Promise.resolve({
-        content: null,
-        fileName: null,
-        error: 'Another transcript download is already in progress',
-      })
-    return new Promise((resolve) => {
-      this._downloadResolve = resolve
-      this.sendRaw({ type: 'jsonl:download-request', agentId })
-      // If this fires, the response never came at all — the transport is fast
-      // (36MB in ~2s from this same server), so a timeout means a fault, not a
-      // slow file. The caller used to discard this result, which is why a failed
-      // download looked like a button that does nothing.
-      // The handle is kept and cleared on resolve: a stale timer from download A
-      // otherwise fired into download B's resolver (killing it mid-transfer) —
-      // B's chunks then hit a null resolver and were silently dropped.
-      if (this._downloadTimeout) clearTimeout(this._downloadTimeout)
-      this._downloadTimeout = setTimeout(() => {
-        this._downloadTimeout = null
-        if (this._downloadResolve) {
-          this._downloadResolve({
-            content: null,
-            fileName: null,
-            error: 'No response from the server (30s) — the session may have no active JSONL watcher',
-          })
-          this._downloadResolve = null
-        }
-      }, DOWNLOAD_TIMEOUT_MS)
-    })
+  requestJsonlDownload(agentId?: string): Promise<DownloadResult> {
+    // The caller shows this result: a failed download is never a silent button.
+    return this.download.request(agentId)
   }
 
   // ─── Private ────────────────────────────────────────────
@@ -2172,6 +2172,14 @@ export class ConnectionManager {
     }
     if (msg.type === 'session:closing') return
     if (msg.type === 'session:submission') {
+      // A live refusal keeps its draft here before anything else forgets it:
+      // the view that sent it may no longer exist.
+      if (msg.rejected && !msg.snapshot && !msg.actionRejected && msg.id)
+        this.restores.note(
+          msg.id,
+          draftOf(msg.restore) ??
+            draftOf(this.submissions.original(msg.id)) ?? { text: String(msg.text ?? ''), attachments: [] },
+        )
       if (!msg.actionRejected) this.submissions.receive(msg)
       msg = { ...msg, retryable: false }
       if (msg.known)
@@ -2420,62 +2428,13 @@ export class ConnectionManager {
         this.mirrorHead = null
         void this.mirror?.reset()
       },
-      resolveDownload: (r) => {
-        if (this._downloadTimeout) {
-          clearTimeout(this._downloadTimeout)
-          this._downloadTimeout = null
-        }
-        if (this._downloadResolve) {
-          this._downloadResolve(r)
-          this._downloadResolve = null
-        }
-      },
-      beginDownload: (total) => {
-        this._downloadParts = []
-        this.window.webContents.send('jsonl:download-progress', this.tabId, {
-          received: 0,
-          total,
-        })
-      },
-      appendDownloadChunk: (chunk, sent, total) => {
-        this._downloadParts?.push(chunk)
-        this.window.webContents.send('jsonl:download-progress', this.tabId, {
-          received: sent,
-          total,
-        })
-      },
-      endDownload: (fileName) => {
-        if (this._downloadTimeout) {
-          clearTimeout(this._downloadTimeout)
-          this._downloadTimeout = null
-        }
-        // join() once at the end: the parts were never concatenated per chunk,
-        // so the transcript is materialised exactly once instead of growing a
-        // string by repeated re-allocation.
-        const content = this._downloadParts ? this._downloadParts.join('') : null
-        this._downloadParts = null
-        if (this._downloadResolve) {
-          this._downloadResolve({ content, fileName })
-          this._downloadResolve = null
-        }
-      },
+      resolveDownload: (frame) => this.download.response(frame),
+      beginDownload: (frame) => this.download.begin(frame),
+      appendDownloadChunk: (frame) => this.download.chunk(frame),
+      endDownload: (frame) => this.download.end(frame),
       pushJsonlCache: (entries, replay) => {
-        const known = new Set(
-          this.cachedJsonlEntries.map((entry) => {
-            const row = entry as { _pos?: number; uuid?: string }
-            return row._pos ?? row.uuid
-          }),
-        )
-        this.cachedJsonlEntries.push(
-          ...entries.filter((entry) => {
-            const row = entry as { _pos?: number; uuid?: string }
-            const key = row._pos ?? row.uuid
-            if (key === undefined) return true
-            if (known.has(key)) return false
-            known.add(key)
-            return true
-          }),
-        )
+        // Only records the cache does not hold; costs the batch, not the cache.
+        this.jsonlKeys.appendNew(this.cachedJsonlEntries, entries)
         // Persist as they arrive. Never a bulk dump: an append-only mirror can
         // be resumed after a crash, and writing the whole transcript at once is
         // exactly the stall this is meant to remove.
@@ -2499,20 +2458,7 @@ export class ConnectionManager {
         appendStreamingText(this.cachedStreamingEntry, delta)
       },
       pushSubagentCache: (key, agentName, agentId, entries) => {
-        const slot = this.cachedSubagentEntries.get(key) ?? {
-          agentName,
-          agentId,
-          entries: [],
-        }
-        slot.entries.push(...entries)
-        // Крышка на слот (аналог trimJsonlCache для основного кэша): реплей
-        // повторяется на каждый resync, а чистка была ТОЛЬКО на реконнекте
-        // (clearJsonlCache) — долгая сессия с многими сабагентами копила все
-        // их записи в памяти хоста без предела (главный накопитель 1.2GB).
-        if (slot.entries.length > ConnectionManager.SUBAGENT_CACHE_CAP) {
-          slot.entries.splice(0, slot.entries.length - ConnectionManager.SUBAGENT_CACHE_CAP)
-        }
-        this.cachedSubagentEntries.set(key, slot)
+        this.cachedSubagentEntries.push(key, agentName, agentId, entries)
       },
       setCachedJsonlStatus: (s) => {
         this.cachedJsonlStatus = s
@@ -2661,9 +2607,18 @@ export class ConnectionManager {
   /** Send a message to the server via WebSocket. Only sends if the
    *  connection is open. */
   private send(msg: ClientMessage): void {
-    if (this.identityHold && msg.type !== 'session:resume') return
-    if (this.ws?.readyState === WebSocket.OPEN) {
+    this.trySend(msg)
+  }
+
+  /** Whether the message was handed to an open socket of this session. */
+  private trySend(msg: ClientMessage): boolean {
+    if (this.identityHold && msg.type !== 'session:resume') return false
+    if (this.ws?.readyState !== WebSocket.OPEN) return false
+    try {
       this.ws.send(JSON.stringify(msg))
+      return true
+    } catch {
+      return false
     }
   }
 

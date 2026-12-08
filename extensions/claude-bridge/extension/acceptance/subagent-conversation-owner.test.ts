@@ -127,7 +127,7 @@ it.each([
     await watcher.scanSubagents()
     await vi.waitFor(() => expect(client.cachedSubagentEntries.size).toBe(1))
     client.batcher.flushSubagent()
-    expect([...client.cachedSubagentEntries.values()].flatMap((slot: any) => slot.entries.map((entry: any) => entry.uuid))).toEqual(['B_ONLY'])
+    expect([...client.cachedSubagentEntries].flatMap(([, slot]: [string, any]) => slot.entries.map((entry: any) => entry.uuid))).toEqual(['B_ONLY'])
     expect(frames.filter(f => f.type === 'jsonl:subagent-entries' && f.conversationId === B).flatMap(f => f.entries.map((entry: any) => entry.uuid))).toEqual(['B_ONLY'])
     expect(publish.mock.calls.slice(boundary).filter(([channel]) => channel === 'jsonl-subagent-entries')).toHaveLength(1)
   } finally {

@@ -525,7 +525,7 @@ export interface KaminBridgeApi {
   getActiveTab(): Promise<string | null>
   onTabCreated(callback: (tab: TabInfo) => void): () => void
   onTabClosed(callback: (tabId: string) => void): () => void
-  onTabSwitched(callback: (tabId: string, sequence?: number, generation?: number) => void): () => void
+  onTabSwitched(callback: (tabId: string | null, sequence?: number, generation?: number) => void): () => void
   onTabListChanged(callback: (tabs: TabInfo[]) => void): () => void
   saveTabsState(tabs: PersistedTabState[]): Promise<{ ok: boolean }>
   restoreTabsState(): Promise<PersistedTabState[]>
@@ -830,6 +830,10 @@ export interface KaminBridgeApi {
   respondAskUser(requestId: string, answer: string, tabId?: string): void
   /** Receipt: the question was answered, cancelled with its tab, or is unknown. */
   onAskUserResolved(callback: (tabId: string | null, data: { requestId: string }) => void): () => void
+  /** The answer did not reach the tab's chat: the question is open again. */
+  onQuestionUndelivered(
+    callback: (tabId: string, data: { requestId: string; kind: 'askUser' | 'elicitation'; reason: string }) => void,
+  ): () => void
 
   // ─── Session Title ─────────────────────────────────
   onSessionTitle(callback: (tabId: string, title: string) => void): () => void
@@ -1186,15 +1190,9 @@ export interface KaminBridgeApi {
   invoke(channel: string, ...args: unknown[]): Promise<unknown>
 }
 
-/** Immutable owner and ordered attachment manifest accepted with a submission. */
+/** Sent with a submission: the composer draft that produced it. */
 export interface SubmissionContext {
-  owner: { scope: string; tabId: string; generation: number }
-  attachments: Array<{
-    id: string
-    path: string
-    name?: string
-    ownership: 'managed' | 'user'
-  }>
+  original?: import('../../../server/src/shared/navigation').NavigationDraft
 }
 export interface SubmissionUpdate {
   navigation?: import('../../../server/src/shared/navigation').NavigationPanel
@@ -1209,8 +1207,10 @@ export interface SubmissionUpdate {
   receiptMissing?: boolean
   /** Explicit close is valid only for this observed dialog epoch. */
   dialogEpoch?: string
-  /** Local transport refused this prompt before sending it; restore its draft. */
+  /** Refused before reaching the engine; its draft goes back to a composer. */
   rejected?: boolean
+  /** The refused draft (text and attachments), for whichever view receives it. */
+  restore?: import('../../../server/src/shared/navigation').NavigationDraft
   /** Repeated state on attach or duplicate send; never restores a draft. */
   snapshot?: boolean
   committed?: boolean

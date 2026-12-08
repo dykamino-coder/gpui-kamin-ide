@@ -251,12 +251,14 @@ async function connect(query = '') {
     kill: vi.fn(),
     write: vi.fn(),
     resize: vi.fn(),
+    pause: vi.fn(),
+    resume: vi.fn(),
     onData: (fn: (...args: any[]) => void) => process.on('data', fn),
     onExit: (fn: (...args: any[]) => void) => process.on('exit', fn),
   }
   mocks.spawn.mockReturnValue(pty)
   mocks.acquire.mockResolvedValue(mocks.release)
-  const ws = Object.assign(new EventEmitter(), { readyState: 1, send: vi.fn(), close: vi.fn() })
+  const ws = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, send: vi.fn(), close: vi.fn() })
   attachTerminalWebSocket(null as unknown as Server)
   mocks.route.emit('connection', ws, { url: `/ws/terminal${query}` })
   await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledOnce())
@@ -424,6 +426,39 @@ describe('a console action that types a TUI command', () => {
       expect(write).toHaveBeenCalledOnce()
     } finally {
       await cli.close()
+    }
+  })
+})
+
+describe('terminal output flow', () => {
+  const say = (ws: EventEmitter, message: unknown) => ws.emit('message', JSON.stringify(message))
+  it('pauses the CLI while the page has not drawn its output and lets it run when the page reports', async () => {
+    mocks.spawn.mockClear()
+    const { ws, pty, process } = await connect('?engine=codex&command=interactive')
+    vi.useFakeTimers()
+    try {
+      const chunk = 'x'.repeat(300 * 1024)
+      process.emit('data', chunk)
+      vi.advanceTimersByTime(40)
+      say(ws, { type: 'drawn', total: 1024 })
+      expect(pty.pause).not.toHaveBeenCalled()
+      process.emit('data', chunk)
+      vi.advanceTimersByTime(40)
+      expect(pty.pause).toHaveBeenCalledOnce()
+      say(ws, { type: 'drawn', total: 600 * 1024 })
+      expect(pty.resume).toHaveBeenCalledOnce()
+      // A slow connection holds the output in the socket: the same pause.
+      ws.bufferedAmount = 600 * 1024
+      process.emit('data', 'y')
+      vi.advanceTimersByTime(40)
+      expect(pty.pause).toHaveBeenCalledTimes(2)
+      // Only the stop deadline is left after the page goes, and nothing after the exit.
+      ws.emit('close')
+      expect(vi.getTimerCount()).toBe(1)
+      process.emit('exit', { exitCode: 0 })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
     }
   })
 })

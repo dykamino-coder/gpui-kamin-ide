@@ -330,8 +330,9 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
   on('tab:list-changed', (list) => {
     if (Array.isArray(list)) tabs = list as Tab[]
   })
+  // The host owns the active tab: `null` is its "no tab" (the last one closed).
   on('tab:switched', (id) => {
-    if (typeof id === 'string') active = id
+    if (typeof id === 'string' || id === null) active = id
   })
   on('workspace:preview-state', (state) => {
     if (state && typeof state === 'object') preview = state as PreviewState
@@ -460,8 +461,8 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
       }
     },
     switchTab(id) {
+      // Not applied here: the host may refuse it; its `tab:switched` sets it.
       live().snd('tab:switch', id)
-      active = id
     },
     closeTab(id) {
       live().snd('tab:close', id)

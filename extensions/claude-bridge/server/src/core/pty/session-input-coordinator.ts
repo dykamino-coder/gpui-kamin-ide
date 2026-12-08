@@ -2,6 +2,7 @@ import type { PtySession } from './types'
 import type { InputSurface } from './terminal-input-screen'
 import type { PrepareSubmission } from './cli-submissions'
 import { recordSkillsMaintenance } from '../sync/skills-reload-telemetry'
+import { inputBudget } from './session-input-budget'
 import type { ReloadReason, SkillsReloadContext, SkillsReloadEvent } from '../sync/skills-reload-telemetry'
 
 const INPUT_CLEAR_SETTLE_MS = 50
@@ -27,6 +28,12 @@ interface QueuedSubmission {
   submitKey?: string
   /** Recheck the driver's screen immediately before each owned PTY write. */
   guard?: () => boolean
+}
+
+/** Empties the typed keys held during a submission and frees their budget. */
+function takeBufferedRaw(state: SessionInputState): string[] {
+  for (const release of state.bufferedRawRelease.splice(0)) release()
+  return state.bufferedRawInput.splice(0)
 }
 
 /** Drops queued messages, telling each sender it was not sent. */
@@ -67,6 +74,8 @@ interface SessionInputState {
   queue: QueuedSubmission[]
   active: ActiveSubmission | null
   bufferedRawInput: string[]
+  /** Frees the input budget the buffered keys reserved (takeBufferedRaw). */
+  bufferedRawRelease: Array<() => void>
   pendingMaintenance: Map<string, PendingMaintenance>
   maintenanceRevision: number
   maintenanceTimer: ReturnType<typeof setTimeout> | null
@@ -160,6 +169,7 @@ function inputState(session: PtySession): SessionInputState {
       queue: [],
       active: null,
       bufferedRawInput: [],
+      bufferedRawRelease: [],
       pendingMaintenance: new Map(),
       maintenanceRevision: 0,
       maintenanceTimer: null,
@@ -387,7 +397,7 @@ function finishSubmission(
   if (!submitted && active.kind === 'maintenance') state.maintenanceRetryAt = Date.now() + 1000
   active.written?.(submitted)
 
-  const buffered = state.bufferedRawInput.splice(0)
+  const buffered = takeBufferedRaw(state)
   for (const data of buffered) writeRawNow(session, state, data)
 
   const next = state.queue.shift()
@@ -563,7 +573,7 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
  *  put the screen back at the prompt, and the key does not reach the CLI (it
  *  would land in the driver's own screen, and no turn of the user runs yet). */
 function cancelActiveSubmission(state: SessionInputState): boolean {
-  state.bufferedRawInput = []
+  takeBufferedRaw(state)
   dropQueue(state)
   if (state.active?.kind === 'preparation' && state.preparing) {
     state.preparing.cancelled.abort()
@@ -579,16 +589,33 @@ function cancelActiveSubmission(state: SessionInputState): boolean {
   return false
 }
 
-export function writeCoordinatedInput(session: PtySession, data: string): void {
-  if (session.state !== 'running') return
+/** The reason typed input would be refused now, before anything sees it:
+ *  only keys held behind a submission being typed take budget. */
+export function rawInputRefusal(session: PtySession, data: string): string | undefined {
+  const state = sessionInputStates.get(session)
+  if (!state?.active || data.includes('\x03')) return undefined
+  const reserved = inputBudget(session).reserve(Buffer.byteLength(data))
+  if (typeof reserved === 'string') return reserved
+  reserved.release()
+  return undefined
+}
+
+/** Returns the reason when typed input is refused: keys held while a message
+ *  is being typed reserve their bytes in the session's input budget. */
+export function writeCoordinatedInput(session: PtySession, data: string): string | undefined {
+  if (session.state !== 'running') return undefined
   const state = inputState(session)
   if (data.includes('\x03')) {
     if (!cancelActiveSubmission(state)) writeRawNow(session, state, data)
   } else if (state.active) {
+    const reserved = inputBudget(session).reserve(Buffer.byteLength(data))
+    if (typeof reserved === 'string') return reserved
     state.bufferedRawInput.push(data)
+    state.bufferedRawRelease.push(reserved.release)
   } else {
     writeRawNow(session, state, data)
   }
+  return undefined
 }
 
 export function submitCoordinatedText(
@@ -661,7 +688,7 @@ function startPreparation(session: PtySession, state: SessionInputState): void {
       if (state.active !== active) return
       if (outcome === 'drop') {
         dropQueue(state)
-        state.bufferedRawInput = []
+        takeBufferedRaw(state)
       } else if (outcome === 'again') {
         // The messages wait for the preparation: it starts again at once when
         // one is held (it keeps the typed keys held too), else at the next one.
@@ -671,7 +698,7 @@ function startPreparation(session: PtySession, state: SessionInputState): void {
         state.active = null
         if (state.promptReady) startPreparation(session, state)
         if (state.active) return
-        for (const data of state.bufferedRawInput.splice(0)) writeRawNow(session, state, data)
+        for (const data of takeBufferedRaw(state)) writeRawNow(session, state, data)
         return
       }
       // A returned prompt may still be settling according to the driver's
@@ -686,7 +713,7 @@ function startPreparation(session: PtySession, state: SessionInputState): void {
             return
           }
           dropQueue(state)
-          state.bufferedRawInput = []
+          takeBufferedRaw(state)
         }
         finishSubmission(session, state, active, false)
       }
@@ -816,7 +843,7 @@ export function clearSessionInputState(session: PtySession): void {
   const active = state.active
   state.active = null
   const queued = state.queue.splice(0)
-  state.bufferedRawInput = []
+  takeBufferedRaw(state)
   if (active) disposeActiveTimers(active)
   for (const pending of state.pendingMaintenance.values()) {
     retireMaintenance(session, state, pending)

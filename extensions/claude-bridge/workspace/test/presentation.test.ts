@@ -274,6 +274,21 @@ test('receipts the server forgot settle from the transcript instead of hanging f
   assert.equal(receipt('kept').committed, undefined, 'A repeated batch cannot confirm identical prose twice')
 })
 
+test('an answer its chat did not take reopens the question for every page, and the next answer is forwarded', () => {
+  const state = new WorkspacePresentation(() => {})
+  const pending = () => state.snapshot().map(frame => [frame.channel, (frame.args as any)[0], (frame.args as any)[1].requestId])
+  state.observe({ kind: 'event', channel: 'ask-user-question', args: ['a', { requestId: 'q' }] })
+  state.observe({ kind: 'event', channel: 'elicitation-request', args: ['a', { requestId: 'e' }] })
+  assert.equal(state.accept({ kind: 'send', channel: 'ask-user-response', args: ['q', 'yes', 'a'] }), true)
+  assert.equal(state.accept({ kind: 'send', channel: 'elicitation-response', args: ['e', 'accept', {}, 'a'] }), true)
+  assert.deepEqual(pending(), [])
+  state.observe({ kind: 'event', channel: 'question-undelivered', args: ['a', { requestId: 'q', kind: 'askUser', reason: 'offline' }] })
+  state.observe({ kind: 'event', channel: 'question-undelivered', args: ['a', { requestId: 'e', kind: 'elicitation', reason: 'offline' }] })
+  assert.deepEqual(pending(), [['ask-user-question', 'a', 'q'], ['elicitation-request', 'a', 'e']])
+  assert.equal(state.accept({ kind: 'send', channel: 'ask-user-response', args: ['q', 'yes', 'a'] }), true)
+  assert.equal(state.accept({ kind: 'send', channel: 'elicitation-response', args: ['e', 'accept', {}, 'a'] }), true)
+})
+
 test('question cards are kept per tab until the recipient settles them, and a closed tab drops its own', () => {
   const events: any[] = []
   const state = new WorkspacePresentation((channel, ...args) => events.push({ channel, args }))

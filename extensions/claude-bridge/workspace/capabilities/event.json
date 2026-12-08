@@ -2,6 +2,7 @@
   {"id":"event:agent-preferences","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ws/handle-server-message.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"event:agent-spawned","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ws/handle-server-message.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"event:ask-user-question","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/mcp/tools/ui-tools.ts":2,"webview/src/lib/bridge-channels.ts":1}},
+  {"id":"event:question-undelivered","status":"supported-in-browser-host","provider":"presentation","sources":{"extension/src/main/question-undelivered.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"event:ask-user-resolved","status":"supported-in-browser-host","provider":"presentation","sources":{"extension/src/main/mcp/tools/ui-tools.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"event:bridge:console-reset","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/tab-manager.ts":1,"extension/src/main/ws/connection-manager.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"event:bridge:reconnected","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ws/connection-manager.ts":1,"webview/src/bridge-shim.ts":1,"browser-client/src/socket.ts":1,"webview/src/browser/drafts.tsx":1}},
@@ -23,7 +24,7 @@
   {"id":"event:jsonl-subagent-entries","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ws/connection-manager.ts":1,"extension/src/main/ws/jsonl-batcher.ts":1,"webview/src/lib/bridge-channels.ts":1,"workspace/src/runtime.ts":1}},
   {"id":"event:jsonl:boundaries-result","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ws/connection-manager.ts":1,"extension/src/main/ws/handle-server-message.ts":1,"webview/src/lib/bridge-channels.ts":1,"workspace/src/runtime.ts":1}},
   {"id":"event:jsonl:download-all-progress","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ipc/sessions.ts":2,"webview/src/lib/bridge-channels.ts":1}},
-  {"id":"event:jsonl:download-progress","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ws/connection-manager.ts":2,"webview/src/lib/bridge-channels.ts":1}},
+  {"id":"event:jsonl:download-progress","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ws/connection-manager.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"event:jsonl:older-page","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ws/connection-manager.ts":1,"extension/src/main/ws/handle-server-message.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"event:jsonl:segment-page","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ws/handle-server-message.ts":1,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"event:logs:entry","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/error-log.ts":1,"webview/src/lib/bridge-channels.ts":1}},
@@ -57,7 +58,7 @@
   {"id":"event:saved-sessions:changed","status":"explicitly-not-applicable-with-reason","reason":"Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.","evidence":"webview/src/hooks/useBridgeListeners.ts","sources":{"webview/src/lib/bridge-channels.ts":1}},
   {"id":"event:session-restarted","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ws/handle-server-message.ts":5,"webview/src/lib/bridge-channels.ts":1}},
   {"id":"event:session:activity","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ws/handle-server-message.ts":1,"webview/src/lib/bridge-channels.ts":1,"workspace/src/presentation.ts":1}},
-  {"id":"event:session:submission","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ws/connection-manager.ts":4,"extension/src/main/ws/handle-server-message.ts":1,"webview/src/lib/bridge-channels.ts":1,"workspace/src/presentation.ts":10}},
+  {"id":"event:session:submission","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ws/connection-manager.ts":4,"extension/src/main/ws/handle-server-message.ts":1,"webview/src/lib/bridge-channels.ts":1,"workspace/src/presentation.ts":4}},
   {"id":"event:session:title","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ws/handle-server-message.ts":1,"webview/src/lib/bridge-channels.ts":1,"workspace/src/presentation.ts":1}},
   {"id":"event:session:usage","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ws/handle-server-message.ts":1,"webview/src/lib/bridge-channels.ts":1,"workspace/src/presentation.ts":1}},
   {"id":"event:streaming-delta","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/ws/handle-server-message.ts":1,"webview/src/lib/bridge-channels.ts":1}},
@@ -81,5 +82,5 @@
   {"id":"event:workspace:terminal-removed","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"workspace/src/terminals.ts":1}},
   {"id":"event:workspace:terminal-state","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"workspace/src/terminals.ts":1}},
   {"id":"event:workspace:shell:state","status":"supported-in-browser-host","provider":"shell","sources":{"workspace/src/shell-state.ts":2,"webview/src/browser/shell/state.ts":1}},
-  {"id":"event:workspace:draft:state","status":"supported-in-browser-host","provider":"drafts","sources":{"webview/src/browser/drafts.tsx":1,"workspace/src/runtime.ts":1}}
+  {"id":"event:workspace:draft:state","status":"supported-in-browser-host","provider":"drafts","sources":{"webview/src/browser/drafts.tsx":1,"workspace/src/runtime.ts":2}}
 ]

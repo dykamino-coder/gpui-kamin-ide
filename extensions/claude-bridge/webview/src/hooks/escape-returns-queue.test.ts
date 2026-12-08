@@ -5,6 +5,7 @@ const f = vi.hoisted(() => ({
   cleanups: [] as (() => void)[],
   active: { value: 'a' },
   ready: { value: new Map<string, boolean>() },
+  activity: { value: new Map<string, { rawTitle: string; isWorking: boolean }>() },
   queue: { value: new Map() },
   submissions: { value: new Map(), peek() { return this.value } },
   clear: vi.fn(),
@@ -14,6 +15,7 @@ const f = vi.hoisted(() => ({
 vi.mock('preact/hooks', () => ({ useEffect: (fn: () => () => void) => f.cleanups.push(fn()) }))
 vi.mock('../signals/tabs', () => ({ activeTabId: f.active }))
 vi.mock('../signals/connection', () => ({ tabPromptReady: f.ready }))
+vi.mock('../signals/ui', () => ({ tabActivity: f.activity }))
 vi.mock('../signals/queue', () => ({ localQueue: f.queue, clearLocalQueue: f.clear }))
 vi.mock('../signals/submissions', () => ({ submissions: f.submissions }))
 vi.mock('../signals/jsonl', () => ({ abortStreamingForTab: f.abort }))
@@ -32,6 +34,7 @@ beforeEach(() => {
   vi.stubGlobal('document', doc)
   vi.stubGlobal('window', new EventTarget())
   f.ready.value = new Map([['a', true]])
+  f.activity.value = new Map()
   f.queue.value = new Map()
   f.submissions.value = new Map()
   vi.clearAllMocks()
@@ -74,4 +77,12 @@ it('does nothing when there is no turn and nothing to take back', () => {
   escape()
   expect(bridge.escapeSession).not.toHaveBeenCalled()
   expect(bridge.interruptSession).not.toHaveBeenCalled()
+})
+
+it('a turn the engine reports as working is stopped even when the prompt reads ready', () => {
+  // A connection snapshot marks the prompt ready; the engine's activity still
+  // says the turn runs. Busy is the same pair the input bar reads.
+  f.activity.value = new Map([['a', { rawTitle: '', isWorking: true }]])
+  escape()
+  expect(bridge.escapeSession).toHaveBeenCalledOnce()
 })

@@ -9,6 +9,7 @@ import { WorkspacePresentation } from './presentation.js'
 import { WORKSPACE_HOST_PLACE, projectDirectory, workspaceSessionInstructions } from './session-context.js'
 import { WorkspaceSessionState } from './session-state.js'
 import { WorkspaceDrafts } from './draft-state.js'
+import { WorkspaceRefusalRestores } from './refusal-restores.js'
 import { WorkspaceSubmissionState } from './submission-state.js'
 import { isAgentEngine } from '../../extension/src/shared/types.js'
 import { entryFrames, ViewOutbox } from './view-outbox.js'
@@ -66,6 +67,11 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     try { sessionState.save(manager.listTabs(), manager.getActiveTabId()) }
     catch (error) { console.warn('Could not persist workspace session state:', error instanceof Error ? error.message : String(error)) }
   }
+  // A refused message goes back into its tab's stored draft here, whether or
+  // not the page that sent it still exists.
+  const refusals = new WorkspaceRefusalRestores(drafts,
+    (tabId, id) => manager.getConnection(tabId)?.claimRestores([id])[0]?.draft,
+    (tabId, state) => host.broadcast('workspace:draft:state', tabId, state))
   const attachments = new Set<HostAttachment>()
   const presentation = new WorkspacePresentation((channel, ...args) => host.broadcast(channel, ...args),
     tabId => host.getTabManager().getConnection(tabId)?.getViewSnapshot().entries ?? [], submissionState)
@@ -75,6 +81,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   const observer = {
     postMessage(frame: HostFrame) {
       presentation.observe(frame)
+      refusals.observe(frame)
       if (frame.channel === 'tab:list-changed' || frame.channel === 'tab:switched') persistSessions()
       if (frame.channel === 'tab:list-changed' && !restoring) {
         try { drafts.prune(manager.listTabs().map(tab => tab.id)) }

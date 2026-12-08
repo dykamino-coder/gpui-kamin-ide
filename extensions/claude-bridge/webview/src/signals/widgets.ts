@@ -34,6 +34,14 @@ export function markAnswered(tabId: string, type: WidgetType, requestId: string)
     same(widget, tabId, type, requestId) ? { ...widget, resolved: true } : widget)
 }
 
+/** The answer did not reach the card's chat: the card can be answered again. */
+export function reopenQuestion(tabId: string, type: WidgetType, requestId: string): boolean {
+  if (!activeWidgets.value.some(widget => same(widget, tabId, type, requestId) && widget.resolved)) return false
+  activeWidgets.value = activeWidgets.value.map(widget =>
+    same(widget, tabId, type, requestId) ? { ...widget, resolved: false } : widget)
+  return true
+}
+
 /** The recipient's receipt: the question is settled (answered, cancelled or
  *  no longer known) and its card goes. Without a type, any card of that tab
  *  and id goes (a host that resolves questions of every kind). */

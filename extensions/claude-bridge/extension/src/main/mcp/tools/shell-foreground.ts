@@ -6,6 +6,8 @@ import { windowsJobRunner } from './windows-job-runner'
 import { StreamCapture } from './shell-output'
 
 const TERMINATION_GRACE_MS = 1000
+/** A tree kill that never reports back still ends the root at this point. */
+const TREE_KILL_CEILING_MS = 15_000
 const textResult = (text: string): McpResult => ({
   content: [{ type: 'text', text }],
 })
@@ -49,6 +51,10 @@ export function runForegroundCommand(
     let cancelled = false
     let settled = false
     let forceTimer: ReturnType<typeof setTimeout> | undefined
+    /** `taskkill /T` is still enumerating the tree from its live root. */
+    let treeKilling = false
+    let treeCeiling: ReturnType<typeof setTimeout> | undefined
+    let rootExited = false
 
     const finish = (code: number | null, failure?: string): void => {
       if (settled) return
@@ -115,7 +121,10 @@ export function runForegroundCommand(
       // Do not depend on close: descendants can keep inherited pipes open
       // after the shell exits, and .killed only means a signal was sent.
       forceTimer = setTimeout(() => {
-        signalTree('SIGKILL')
+        // The call settles here, but a tree kill still running keeps the root:
+        // ending the root first orphans its descendants on Windows (Git Bash
+        // children outlive it), and `taskkill /T` can then no longer find them.
+        if (!treeKilling) signalTree('SIGKILL')
         finish(child.exitCode)
       }, TERMINATION_GRACE_MS)
       if (runner) {
@@ -135,11 +144,25 @@ export function runForegroundCommand(
             windowsHide: true,
             stdio: 'ignore',
           })
+          treeKilling = true
+          // Only a live root is worth ending later; a gone one needs no timer.
+          if (!rootExited) {
+            treeCeiling = setTimeout(() => {
+              treeKilling = false
+              signalTree('SIGKILL')
+            }, TREE_KILL_CEILING_MS)
+            treeCeiling.unref?.()
+          }
+          const ceiling = treeCeiling
           killer.on('error', () => {
-            signalTree('SIGTERM')
+            treeKilling = false
+            clearTimeout(ceiling)
+            signalTree('SIGKILL')
           })
           killer.on('exit', (code) => {
-            if (code !== 0) signalTree('SIGTERM')
+            treeKilling = false
+            clearTimeout(ceiling)
+            if (code !== 0) signalTree('SIGKILL')
           })
           // Let taskkill enumerate the live parent before terminating it.
           // Killing the shell first can orphan its descendants on Windows.
@@ -182,6 +205,10 @@ export function runForegroundCommand(
       stderrCapture.push(chunk)
     })
 
+    child.on('exit', () => {
+      rootExited = true
+      clearTimeout(treeCeiling)
+    })
     child.on('error', (err) => finish(null, `Failed to execute command: ${err.message}`))
     child.on('close', (code) => finish(code))
   })
