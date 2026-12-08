@@ -149,14 +149,13 @@ export function useBridgeListeners(
       // user out of Customize for a tab they never asked to see was wrong.
     })
 
-    const unsubTabClosed = bridge.onTabClosed((tabId: string) => {
+    // Everything a tab owns in this view ends with it — whether the host says
+    // so with `tab:closed` or by leaving it out of a tab-list snapshot.
+    const releaseTab = (tabId: string, closedTab: TabInfo | undefined, remaining: TabInfo[]): void => {
       terminalSnapshots.close(tabId)
       forgetTabConnection(tabId)
       forgetSubmissions(tabId)
       forgetCompaction(tabId)
-      const closedTab = tabs.value.find(t => t.id === tabId)
-      const remaining = tabs.value.filter(t => t.id !== tabId)
-      tabs.value = remaining
       // Release the closed session's memory — this was the cumulative leak that
       // walked the shared WebView2 renderer toward OOM: closing a huge tab kept
       // its full ~100MB entries graph (+ window.__jsonlEntries ref + agent tree)
@@ -193,12 +192,20 @@ export function useBridgeListeners(
           sidebarMode.value = 'sessions'
         }
       }
+    }
+
+    const unsubTabClosed = bridge.onTabClosed((tabId: string) => {
+      const closedTab = tabs.value.find(t => t.id === tabId)
+      const remaining = tabs.value.filter(t => t.id !== tabId)
+      tabs.value = remaining
+      releaseTab(tabId, closedTab, remaining)
     })
 
-    const unsubTabSwitched = bridge.onTabSwitched((tabId: string, seq?: number, generation?: number) => {
+    const unsubTabSwitched = bridge.onTabSwitched((tabId: string | null, seq?: number, generation?: number) => {
       // Reject a switch the user has already moved past (see applyTabSwitch).
       // A stale one must not touch recency or trigger an eviction sweep either.
-      if (!applyTabSwitch(tabId, typeof seq === 'number' ? seq : Number.MAX_SAFE_INTEGER, generation)) return
+      if (!applyTabSwitch(tabId, seq, generation)) return
+      if (tabId === null) return // the host has no tab: nothing to reveal
       // A tab becoming ACTIVE while the user sits in Customize pulls them back
       // to the chat — covers renderer paths and OS-level entry points (Explorer
       // "Open Claude Bridge" calls createTab in the main process directly).
@@ -219,7 +226,10 @@ export function useBridgeListeners(
     const unsubTabListChanged = bridge.onTabListChanged((newTabs: TabInfo[]) => {
       const pinSet = pinnedTabs.value
       const reconciled = reconcileTabSnapshot(newTabs)
+      const held = new Set(reconciled.map(t => t.id))
+      const dropped = tabs.value.filter(t => !held.has(t.id))
       tabs.value = reconciled.map(t => ({ ...t, pinned: pinSet.has(t.id) }))
+      for (const gone of dropped) releaseTab(gone.id, gone, tabs.value)
       tabPromptReady.value = reconcilePromptReadiness(tabPromptReady.value, reconciled)
       // Sync model/effort for active tab
       const tid = activeTabId.value

@@ -240,6 +240,8 @@ export class TabManager {
     // Bulk close must not lazily connect the next tab on its way to closing it.
     this.activeTabId = null
     for (const id of ids) this.closeTab(id)
+    // One sequenced "no active tab" for the whole batch, not one per close.
+    if (ids.length > 0) this.emitSwitched(null)
   }
 
   /** Close any tab, active or not. Idempotent: an id this host does not hold
@@ -272,6 +274,10 @@ export class TabManager {
       this.activeTabId = remaining.length > 0 ? remaining[remaining.length - 1] : null
       if (this.activeTabId) {
         this.switchTab(this.activeTabId)
+      } else {
+        // The last tab closed: every view (webview, browser SDK, workspace)
+        // learns it from the same sequenced switch, not by guessing.
+        this.emitSwitched(null)
       }
     }
 
