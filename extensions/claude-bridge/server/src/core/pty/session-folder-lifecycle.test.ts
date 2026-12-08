@@ -52,6 +52,9 @@ vi.mock('./engine-drivers', async (original) => {
       const left = h.failing.get(model)
       if (left !== undefined && left !== 0) {
         h.failing.set(model, left - 1)
+        // Like the Claude driver: a failed start removes only a folder it made.
+        fs.mkdirSync(launch.settingsDir, { recursive: true })
+        if (launch.ownsSettingsDir) launch.host.cleanupSessionDir(launch.settingsDir)
         throw new Error(`cannot start ${model}`)
       }
       fs.mkdirSync(launch.settingsDir, { recursive: true })
@@ -128,14 +131,22 @@ afterEach(() => {
 })
 
 describe('shutdown (audit B1)', () => {
-  it('removes a settings folder only after the CLI exited and the pump flushed', async () => {
+  it('copies the last lines after the CLI exited and keeps every settings folder, as a normal exit does', async () => {
     h.exitAfterMs = 50
-    const session = await core.createSession(socket, 'alice', 'tid-a', { engine: 'fake' as never, cwd: '/w' })
-    const done = core.shutdownAll()
-    expect(fs.existsSync(session.settingsDir)).toBe(true)
-    await done
-    expect(h.order).toEqual([`exit:${session.id}`, `flush:${session.id}:true`])
-    expect(fs.existsSync(session.settingsDir)).toBe(false)
+    // What each engine keeps in its folder to resume: Antigravity's transcript
+    // pointer, a Claude and a Codex chat's own files.
+    const kept = ['.bridge-agy-transcript-agy-1.json', 'claude-settings.json', 'codex-thread.json']
+    const live = []
+    for (const name of kept) {
+      const session = await core.createSession(socket, 'alice', 'tid-a', { engine: 'fake' as never, cwd: '/w' })
+      fs.writeFileSync(path.join(session.settingsDir, name), '{}')
+      live.push({ session, name })
+    }
+    await core.shutdownAll()
+    for (const { session } of live) expect(h.order).toContain(`flush:${session.id}:true`)
+    for (const { session } of live)
+      expect(h.order.indexOf(`exit:${session.id}`)).toBeLessThan(h.order.indexOf(`flush:${session.id}:true`))
+    for (const { session, name } of live) expect(fs.existsSync(path.join(session.settingsDir, name))).toBe(true)
     expect(core.sessions.size).toBe(0)
   })
 
@@ -145,8 +156,18 @@ describe('shutdown (audit B1)', () => {
     const started = Date.now()
     await core.shutdownAll()
     expect(Date.now() - started).toBeLessThan(6_000)
-    expect(fs.existsSync(session.settingsDir)).toBe(false)
+    expect(fs.existsSync(session.settingsDir)).toBe(true)
   }, 10_000)
+
+  it('still removes the folder a failed launch created itself', async () => {
+    h.failing.set('broken', 1)
+    await expect(
+      core.createSession(socket, 'alice', 'tid-a', { engine: 'fake' as never, model: 'broken' }),
+    ).rejects.toThrow('cannot start broken')
+    const launch = h.launches.at(-1)!
+    expect(launch.ownsSettingsDir).toBe(true)
+    expect(fs.existsSync(launch.settingsDir)).toBe(false)
+  })
 })
 
 describe('launch folder ownership (audit B4)', () => {

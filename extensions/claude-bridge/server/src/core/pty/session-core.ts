@@ -1594,8 +1594,9 @@ export function countUserSessions(tokenId: string): number {
 /**
  * Graceful shutdown: stop every CLI and wait for its exit (bounded by the kill
  * escalation), copy its last native lines into the conversation log, archive
- * its transcript, and only then remove its settings folder. The per-session
- * exit path (client notices, hooks) is not run: the server is going away.
+ * its transcript. Its settings folder is kept exactly as a normal exit keeps
+ * it, so every engine's chat resumes after a restart. The per-session exit
+ * path (client notices, hooks) is not run: the server is going away.
  */
 export async function shutdownAll(): Promise<void> {
   debugLog('Shutting down all PTY sessions', { count: sessions.size })
@@ -1628,7 +1629,14 @@ export async function shutdownAll(): Promise<void> {
         session.ws.close()
       } catch {}
       closeToolNotificationStream(id)
-      cleanupSessionDir(session.settingsDir)
+      if (session.streamingProxy) {
+        void session.streamingProxy.stop().catch(() => {
+          /* swallow */
+        })
+        session.streamingProxy = undefined
+      }
+      // The settings folder stays, as on a normal exit (cleanupSession): it
+      // holds what each engine resumes from.
     }),
   )
 
