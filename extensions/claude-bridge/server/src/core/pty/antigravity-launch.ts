@@ -8,7 +8,8 @@ import { randomUUID } from 'node:crypto'
 import { stripVTControlCharacters } from 'node:util'
 import { config as serverConfig } from '../config'
 import { nativeTranscriptPath } from '../conversation/conversation'
-import { forgetAntigravityTraces } from './antigravity-forget'
+import { agyProcessStarted, forgetAntigravityTraces } from './antigravity-forget'
+import { ConversationDeletionError } from './deletion-error'
 import { warnLog } from '../logging'
 import { HOOK_RELAY_TOKEN_ENV } from '../hooks/proxy-rewriter'
 import { devCli, waitForDevCliStartup } from './dev-cli'
@@ -303,13 +304,17 @@ export const antigravityDriver: EngineDriver = {
     if (fs.existsSync(database)) {
       const message = failure instanceof Error ? failure.message : 'the database is still there'
       warnLog('Antigravity conversation not deleted from its home', { error: message.slice(0, 200) })
-      throw new Error('Antigravity could not delete this conversation from its home; try again.', { cause: failure })
+      throw new ConversationDeletionError(
+        'engine',
+        'Antigravity could not delete this conversation from its home; try again.',
+        { cause: failure },
+      )
     }
     // agy's clean deletes the database and leaves brain/<id> with the
     // conversation's transcripts (seen live 02.12); Bridge's projection keeps
     // its cursor and step digests beside the projected transcript.
     fs.rmSync(path.join(appDir, 'brain', id), { recursive: true, force: true })
-    forgetAntigravityTraces(appDir, dir, id)
+    await forgetAntigravityTraces(appDir, dir, id)
     const projected = nativeTranscriptPath({ settingsDir: dir, nativeId: id })
     if (projected) for (const side of ['.cursor', '.steps']) fs.rmSync(projected + side, { force: true })
   },
@@ -1326,6 +1331,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       write(data)
       identity.input(text)
     }
+    // agy's shared caches are edited only while no agy runs (antigravity-forget.ts).
+    pty.onExit(agyProcessStarted())
     pty.onExit(stop)
     session = {
       ...interactiveSession(launch, pty, mcpToken, mcpEndpoint),

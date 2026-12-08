@@ -27,7 +27,13 @@ function setup() {
     getSavedSessions: () => [],
   }
   const connection = { changeClaudePermissionMode: vi.fn(), selectPermissionMode: vi.fn(), changeCodexCollaboration: vi.fn(), getSessionId: () => 'live' }
-  const tabs = { createTab: vi.fn(() => 'tab-1'), resumeSession: vi.fn(() => 'tab-2'), getActiveTabId: () => 'active', getConnection: vi.fn(() => connection) }
+  const tabs = {
+    createTab: vi.fn(() => 'tab-1'), resumeSession: vi.fn(() => 'tab-2'), getActiveTabId: () => 'active', getConnection: vi.fn(() => connection),
+    listTabs: () => [{ id: 'tab-open' }, { id: 'tab-other' }],
+    getTab: (id: string) => ({ conversationId: id === 'tab-open' ? 'conv-1' : 'conv-2' }),
+    closeTab: vi.fn(),
+    getFirstConnection: () => null,
+  }
   registerSessionsIPC({
     configStore: configStore as never,
     getTabManager: () => tabs as never,
@@ -124,8 +130,10 @@ describe('session:delete-data (the browser sidebar delete)', () => {
     const fetch = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ ok: true }))
     vi.stubGlobal('fetch', fetch)
     try {
-      const { call } = setup()
+      const { call, tabs } = setup()
       expect(await call('session:delete-data', 'conv-1')).toEqual({ ok: true })
+      // Its own open chat is ended first; another conversation's is left alone.
+      expect(tabs.closeTab).toHaveBeenCalledExactlyOnceWith('tab-open')
       expect(fetch).toHaveBeenCalledExactlyOnceWith(
         'http://127.0.0.1:3462/api/conversations/conv-1',
         expect.objectContaining({ method: 'DELETE', headers: { Authorization: 'Bearer stored-token' } }),

@@ -130,23 +130,151 @@ describe('conversation deletion is complete in the Claude home', () => {
     expect(fs.existsSync(slugDir)).toBe(false)
   })
 
-  it('keeps the prompt history whole when another process appends during the rewrite', async () => {
+  it("rewrites the prompt history only under the CLI's own lock, waiting for a holder", async () => {
     const file = claude('history.jsonl')
-    const appended = historyLine(OTHER, 'appended meanwhile')
     write(file, [historyLine(CONV, 'secret'), historyLine(OTHER, 'kept'), ''].join('\n'))
+    // A CLI flushing its prompts holds the lock and appends meanwhile.
+    fs.mkdirSync(`${file}.lock`)
+    const appended = historyLine(OTHER, 'appended by the lock holder')
+    setTimeout(() => {
+      fs.appendFileSync(file, `${appended}\n`)
+      fs.rmdirSync(`${file}.lock`)
+    }, 300)
     const { purgePromptHistory } = await import('./conversation-traces')
-    const original = fs.writeFileSync
-    let raced = false
-    vi.spyOn(fs, 'writeFileSync').mockImplementation((target, data, options) => {
-      // The CLI appends between Bridge's read and its replacement of the file.
-      if (!raced && String(target).endsWith('.deleting')) {
-        raced = true
-        fs.appendFileSync(file, `${appended}\n`)
-      }
-      original(target, data, options)
-    })
-    purgePromptHistory([CONV])
+    await purgePromptHistory([CONV])
     expect(fs.readFileSync(file, 'utf8')).toBe([historyLine(OTHER, 'kept'), appended, ''].join('\n'))
+    expect(fs.existsSync(`${file}.lock`)).toBe(false)
     expect(fs.readdirSync(path.dirname(file)).filter((name) => name.endsWith('.deleting'))).toEqual([])
   })
+
+  it('takes over a lock its dead holder left behind', async () => {
+    const file = claude('history.jsonl')
+    write(file, [historyLine(CONV, 'secret'), ''].join('\n'))
+    fs.mkdirSync(`${file}.lock`)
+    const old = new Date(Date.now() - 60_000)
+    fs.utimesSync(`${file}.lock`, old, old)
+    const { purgePromptHistory } = await import('./conversation-traces')
+    await purgePromptHistory([CONV])
+    expect(fs.readFileSync(file, 'utf8')).toBe('')
+    expect(fs.existsSync(`${file}.lock`)).toBe(false)
+  })
+})
+
+describe('a deletion that fails part-way is finished by its repeat', () => {
+  function seed() {
+    const settingsDir = claude('bridge-sessions', TOKEN, 'sess-3')
+    fs.mkdirSync(settingsDir, { recursive: true })
+    write(path.join(settingsDir, 'settings.json'), '{}')
+    const slugDir = claude('projects', path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-'))
+    const jsonl = path.join(slugDir, `${CONV}.jsonl`)
+    write(jsonl, '{"type":"user","uuid":"u1"}\n')
+    write(`${jsonl}.bak-1-tail-1`, '{}\n')
+    fs.mkdirSync(claude('session-env', CONV), { recursive: true })
+    write(claude('history.jsonl'), [historyLine(CONV, 'secret'), ''].join('\n'))
+    return { settingsDir, slugDir, jsonl }
+  }
+
+  function expectGone({ settingsDir, slugDir }: { settingsDir: string; slugDir: string }) {
+    expect(fs.existsSync(settingsDir)).toBe(false)
+    expect(fs.existsSync(slugDir)).toBe(false)
+    expect(fs.existsSync(claude('session-env', CONV))).toBe(false)
+    expect(fs.readFileSync(claude('history.jsonl'), 'utf8')).toBe('')
+  }
+
+  it('after a trace that could not be removed (a file held open on Windows)', async () => {
+    const files = seed()
+    const fsp = (await import('node:fs/promises')).default
+    const rm = fsp.rm.bind(fsp)
+    let refused = false
+    vi.spyOn(fsp, 'rm').mockImplementation(async (target, options) => {
+      if (!refused && String(target).includes('session-env')) {
+        refused = true
+        throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+      }
+      return rm(target, options)
+    })
+    const { deleteSessionByConversationId } = await import('./session-core')
+    await expect(deleteSessionByConversationId(CONV, 'owner', TOKEN)).rejects.toThrow('EBUSY')
+    // Nothing that finds the conversation went before the failed step.
+    expect(fs.existsSync(files.jsonl)).toBe(true)
+    await deleteSessionByConversationId(CONV, 'owner', TOKEN)
+    expectGone(files)
+  })
+
+  it('after the transcript went and the session directory could not be emptied', async () => {
+    const files = seed()
+    const rmSync = fs.rmSync.bind(fs)
+    let refused = false
+    vi.spyOn(fs, 'rmSync').mockImplementation((target, options) => {
+      if (!refused && String(target).endsWith('settings.json')) {
+        refused = true
+        throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
+      }
+      return rmSync(target, options)
+    })
+    const { deleteSessionByConversationId } = await import('./session-core')
+    await expect(deleteSessionByConversationId(CONV, 'owner', TOKEN)).rejects.toThrow('EPERM')
+    expect(fs.existsSync(files.jsonl)).toBe(false)
+    // The deletion mark still names the conversation in its directory.
+    await deleteSessionByConversationId(CONV, 'owner', TOKEN)
+    expectGone(files)
+  })
+
+  it('keeps the prompt history when an engine keeps its copy', async () => {
+    const files = seed()
+    const { engineDrivers } = await import('./engine-drivers')
+    const driver = engineDrivers()[0]!
+    const forget = driver.forgetNative
+    driver.forgetNative = async () => {
+      const { ConversationDeletionError } = await import('./deletion-error')
+      throw new ConversationDeletionError('engine', 'engine home busy')
+    }
+    const { deleteSessionByConversationId } = await import('./session-core')
+    try {
+      await expect(deleteSessionByConversationId(CONV, 'owner', TOKEN)).rejects.toThrow('engine home busy')
+    } finally {
+      driver.forgetNative = forget
+    }
+    expect(fs.readFileSync(claude('history.jsonl'), 'utf8')).toBe(`${historyLine(CONV, 'secret')}\n`)
+    expect(fs.existsSync(claude('session-env', CONV))).toBe(true)
+    await deleteSessionByConversationId(CONV, 'owner', TOKEN)
+    expectGone(files)
+  })
+})
+
+describe('the chat being deleted is open', () => {
+  async function liveSession(teardown: boolean) {
+    const settingsDir = claude('bridge-sessions', TOKEN, 'sess-4')
+    fs.mkdirSync(settingsDir, { recursive: true })
+    const slugDir = claude('projects', path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-'))
+    write(path.join(slugDir, `${CONV}.jsonl`), '{"type":"user","uuid":"u1"}\n')
+    const core = await import('./session-core')
+    const session = {
+      id: 'live-1',
+      tokenId: TOKEN,
+      cliConversationId: CONV,
+      teardown: teardown ? { startedAt: Date.now(), timer: null, finalized: false } : undefined,
+    }
+    core.sessions.set(session.id, session as never)
+    return { core, settingsDir }
+  }
+
+  it('waits for a chat that is ending, then deletes', async () => {
+    const { core, settingsDir } = await liveSession(true)
+    setTimeout(() => core.sessions.delete('live-1'), 300)
+    await core.deleteSessionByConversationId(CONV, 'owner', TOKEN)
+    expect(fs.existsSync(settingsDir)).toBe(false)
+  })
+
+  it('refuses a chat nobody ends, as `active`, and keeps everything', async () => {
+    const { core, settingsDir } = await liveSession(false)
+    try {
+      await expect(core.deleteSessionByConversationId(CONV, 'owner', TOKEN)).rejects.toMatchObject({
+        code: 'active',
+      })
+    } finally {
+      core.sessions.delete('live-1')
+    }
+    expect(fs.existsSync(settingsDir)).toBe(true)
+  }, 10_000)
 })

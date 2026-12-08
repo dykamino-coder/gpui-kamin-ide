@@ -38,7 +38,9 @@ import { SessionsBridge } from './sessions-bridge'
 
 type Answer = { status: number; body?: unknown }
 
-function setup(opts: { answer?: Answer; connected?: boolean } = {}) {
+type OpenTab = { kaminId: string; conversationId: string }
+
+function setup(opts: { answer?: Answer; connected?: boolean; openTab?: OpenTab } = {}) {
   onSessionsChangedHandler = undefined
   kaminState.deleteSession.mockReset()
   const answer = opts.answer ?? { status: 200, body: { ok: true } }
@@ -50,12 +52,15 @@ function setup(opts: { answer?: Answer; connected?: boolean } = {}) {
   vi.stubGlobal('fetch', fetch)
   const deleteConversationData = vi.fn(async () => ({ ok: true }))
   const removeSavedSession = vi.fn()
-  const closeTab = vi.fn()
+  const tabs = new Map<string, { conversationId: string }>()
+  if (opts.openTab) tabs.set('tab-open', { conversationId: opts.openTab.conversationId })
+  const closeTab = vi.fn((id: string) => void tabs.delete(id))
   const tm = {
     onTabClosing: undefined as any,
     onDidChangeTabs: () => () => {},
     getActiveTabId: () => null,
-    getTab: () => undefined,
+    listTabs: () => [...tabs.keys()].map((id) => ({ id })),
+    getTab: (id: string) => tabs.get(id),
     getConnection: () => undefined,
     // No chat is connected unless a test says so: the normal state after start.
     getFirstConnection: () => (opts.connected ? { deleteConversationData } : undefined),
@@ -70,6 +75,7 @@ function setup(opts: { answer?: Answer; connected?: boolean } = {}) {
   }
   const bridge = new SessionsBridge(host as any, () => {})
   bridge.install()
+  if (opts.openTab) (bridge as any).kaminToTab.set(opts.openTab.kaminId, 'tab-open')
   return { bridge, fetch, deleteConversationData, removeSavedSession, closeTab }
 }
 
@@ -177,5 +183,44 @@ describe('SessionsBridge explicit conversation deletion', () => {
     })
     expect(kaminState.deleteSession).not.toHaveBeenCalled()
     alone.bridge.dispose()
+  })
+
+  it('deletes the chat the user is in: ends its session first, then deletes on the server', async () => {
+    kaminState.all = [
+      { id: 'kamin-open', name: 'Open chat', metadata: { bridge: { conversationId: 'conv-open', engine: 'claude' } } },
+    ]
+    const order: string[] = []
+    const open = setup({ openTab: { kaminId: 'kamin-open', conversationId: 'conv-open' } })
+    const close = open.closeTab.getMockImplementation()!
+    open.closeTab.mockImplementation((id: string) => {
+      order.push('close')
+      close(id)
+    })
+    open.fetch.mockImplementation(async () => {
+      order.push('server')
+      return Response.json({ ok: true })
+    })
+    expect(await open.bridge.deleteSession('kamin-open')).toEqual({ ok: true })
+    expect(order).toEqual(['close', 'server'])
+    expect(open.closeTab).toHaveBeenCalledWith('tab-open')
+    expect(kaminState.deleteSession).toHaveBeenCalledExactlyOnceWith('kamin-open')
+    open.bridge.dispose()
+  })
+
+  it('drops an entry whose server copy is already gone; keeps one the server refuses', async () => {
+    kaminState.all = [
+      { id: 'kamin-gone', name: 'Gone', metadata: { bridge: { conversationId: 'conv-gone', engine: 'codex' } } },
+    ]
+    const notFound = { error: 'Conversation not found in caller token namespace', code: 'not-found' }
+    const gone = setup({ answer: { status: 404, body: notFound } })
+    expect(await gone.bridge.deleteSession('kamin-gone')).toEqual({ ok: true })
+    expect(gone.removeSavedSession).toHaveBeenCalledExactlyOnceWith('conv-gone')
+    expect(kaminState.deleteSession).toHaveBeenCalledExactlyOnceWith('kamin-gone')
+    gone.bridge.dispose()
+
+    const active = setup({ answer: { status: 409, body: { error: 'close the chat', code: 'active' } } })
+    expect(await active.bridge.deleteSession('kamin-gone')).toEqual({ ok: false, error: 'close the chat' })
+    expect(kaminState.deleteSession).not.toHaveBeenCalled()
+    active.bridge.dispose()
   })
 })

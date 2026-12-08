@@ -17,7 +17,7 @@ describe('deleteConversationOnServer', () => {
     })
     expect(await deleteConversationOnServer(server, 'conv', () => null, fetch as never)).toEqual({
       ok: false,
-      error: 'The server did not confirm the deletion; check the conversation and try again.',
+      error: 'The server did not confirm the deletion in time; try again.',
     })
   })
 

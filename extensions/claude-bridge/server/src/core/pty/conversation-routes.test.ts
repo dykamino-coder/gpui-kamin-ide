@@ -47,21 +47,28 @@ describe('DELETE /api/conversations/:conversationId', () => {
     for (const headers of attempts) {
       const result = await remove(headers)
       expect(result.status).toBe(401)
-      expect(result.body).toEqual({ error: 'Authentication required to delete session data' })
+      expect(result.body).toEqual({ error: 'Authentication required to delete session data', code: 'unauthorized' })
     }
     expect(h.deleteData).not.toHaveBeenCalled()
   })
 
-  it("reports another namespace's conversation as not found and a refused deletion as a conflict", async () => {
-    h.deleteData.mockRejectedValueOnce(new Error('Conversation not found in caller token namespace'))
-    expect(await remove({ Authorization: 'Bearer owner-token' })).toEqual({
-      status: 404,
-      body: { error: 'Conversation not found in caller token namespace' },
-    })
-    h.deleteData.mockRejectedValueOnce(new Error('Cannot delete an active session — close it first'))
-    expect(await remove({ Authorization: 'Bearer owner-token' })).toEqual({
-      status: 409,
-      body: { error: 'Cannot delete an active session — close it first' },
-    })
+  it('answers each outcome with a code the client acts on, and no server detail', async () => {
+    const { ConversationDeletionError } = await import('./deletion-error')
+    const busy = Object.assign(
+      new Error("EBUSY: resource busy or locked, rmdir '/home/bridge/.claude/session-env/x'"),
+      {
+        code: 'EBUSY',
+      },
+    )
+    const cases: [unknown, number, { error: string; code: string }][] = [
+      [new ConversationDeletionError('not-found', 'gone'), 404, { error: 'gone', code: 'not-found' }],
+      [new ConversationDeletionError('active', 'close the chat'), 409, { error: 'close the chat', code: 'active' }],
+      [new ConversationDeletionError('engine', 'codex kept it'), 503, { error: 'codex kept it', code: 'engine' }],
+      [busy, 500, { error: 'The server could not finish deleting this conversation; try again.', code: 'server' }],
+    ]
+    for (const [error, status, body] of cases) {
+      h.deleteData.mockRejectedValueOnce(error)
+      expect(await remove({ Authorization: 'Bearer owner-token' })).toEqual({ status, body })
+    }
   })
 })
