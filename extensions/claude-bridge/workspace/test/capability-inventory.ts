@@ -176,7 +176,7 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
         if (ts.isPropertyAccessExpression(node.expression) &&
           ((node.expression.name.text === 'send' && /(?:\.webContents|\.sender)$/.test(node.expression.expression.getText())) ||
            ['broadcast', 'publish'].includes(node.expression.name.text)) ||
-          expression === 'broadcast' || file.replaceAll('\\', '/').endsWith('workspace/src/runtime.ts') && expression === 'send') {
+          expression === 'broadcast' || file.replaceAll('\\', '/').endsWith('workspace/src/runtime.ts') && ['send', 'event'].includes(expression)) {
           outbound('event', file, node.arguments[0], node)
         }
         if (['inv', 'snd', 'sub'].includes(expression) && file !== shim) outbound(primitives[expression], file, node.arguments[0], node)

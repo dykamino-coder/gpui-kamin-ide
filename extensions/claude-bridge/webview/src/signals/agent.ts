@@ -106,13 +106,40 @@ export function namingModels(engine: AgentEngine): readonly CodexModelInfo[] {
 /** Engines whose list was asked for and has not come back yet. */
 export const catalogsLoading = signal<ReadonlySet<AgentEngine>>(new Set())
 
-export function requestingCatalog(engine: AgentEngine): void {
+/** How long a list request may stay unanswered before the selector says so. */
+export const CATALOG_REPLY_MS = 15_000
+const catalogTimers = new Map<AgentEngine, ReturnType<typeof setTimeout>>()
+
+/** A list request left: loading until its reply, or until `timeoutMs` passes
+ *  without one (a dropped socket, a server that ignores it). Then loading ends;
+ *  an engine with no list yet shows why, one with a list keeps it. Opening the
+ *  menu asks again, and a late reply still lands. */
+export function requestingCatalog(engine: AgentEngine, timeoutMs = CATALOG_REPLY_MS): void {
   catalogsLoading.value = new Set([...catalogsLoading.value, engine])
+  clearTimeout(catalogTimers.get(engine))
+  catalogTimers.set(engine, setTimeout(() => {
+    catalogTimers.delete(engine)
+    if (!catalogsLoading.value.has(engine)) return
+    const loading = new Set(catalogsLoading.value)
+    loading.delete(engine)
+    catalogsLoading.value = loading
+    const catalog = engineCatalogs.value[engine]
+    if (catalog?.models.length) return
+    engineCatalogs.value = {
+      ...engineCatalogs.value,
+      [engine]: {
+        ...(catalog ?? { engine, models: [] }),
+        error: `${engineInfo(engine).name} did not send its models. Open this menu again to retry.`,
+      },
+    }
+  }, timeoutMs))
 }
 
 export function receiveEngineModels(payload: EngineModelsPayload): void {
   const engine = payload.engine
   if (!isAgentEngine(engine)) return
+  clearTimeout(catalogTimers.get(engine))
+  catalogTimers.delete(engine)
   const models = Array.isArray(payload.models) ? payload.models : []
   rememberModelNames(engine, models)
   engineCatalogs.value = {
@@ -182,10 +209,9 @@ export function receiveAgentPreferences(data: AgentPreferencesPayload): void {
     // A full payload (not an error reply): its `engines` tell the server's age.
     serverListsEngines.value = Array.isArray(data.engines)
   }
-  if (Array.isArray(data.engines)) {
-    const known = data.engines.filter((info) => isAgentEngine(info?.id))
-    if (known.length) engines.value = known
-  }
+  // The server's registry, as it is: an empty one (no engine registered) offers
+  // none, instead of keeping the stand-in list of engines the server lacks.
+  if (Array.isArray(data.engines)) engines.value = data.engines.filter((info) => isAgentEngine(info?.id))
   if (data.auth && typeof data.auth === 'object') engineAuth.value = data.auth
 }
 

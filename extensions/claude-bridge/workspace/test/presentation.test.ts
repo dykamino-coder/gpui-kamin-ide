@@ -274,6 +274,21 @@ test('receipts the server forgot settle from the transcript instead of hanging f
   assert.equal(receipt('kept').committed, undefined, 'A repeated batch cannot confirm identical prose twice')
 })
 
+test('an answer its chat did not take reopens the question for every page, and the next answer is forwarded', () => {
+  const state = new WorkspacePresentation(() => {})
+  const pending = () => state.snapshot().map(frame => [frame.channel, (frame.args as any)[0], (frame.args as any)[1].requestId])
+  state.observe({ kind: 'event', channel: 'ask-user-question', args: ['a', { requestId: 'q' }] })
+  state.observe({ kind: 'event', channel: 'elicitation-request', args: ['a', { requestId: 'e' }] })
+  assert.equal(state.accept({ kind: 'send', channel: 'ask-user-response', args: ['q', 'yes', 'a'] }), true)
+  assert.equal(state.accept({ kind: 'send', channel: 'elicitation-response', args: ['e', 'accept', {}, 'a'] }), true)
+  assert.deepEqual(pending(), [])
+  state.observe({ kind: 'event', channel: 'question-undelivered', args: ['a', { requestId: 'q', kind: 'askUser', reason: 'offline' }] })
+  state.observe({ kind: 'event', channel: 'question-undelivered', args: ['a', { requestId: 'e', kind: 'elicitation', reason: 'offline' }] })
+  assert.deepEqual(pending(), [['ask-user-question', 'a', 'q'], ['elicitation-request', 'a', 'e']])
+  assert.equal(state.accept({ kind: 'send', channel: 'ask-user-response', args: ['q', 'yes', 'a'] }), true)
+  assert.equal(state.accept({ kind: 'send', channel: 'elicitation-response', args: ['e', 'accept', {}, 'a'] }), true)
+})
+
 test('question cards are kept per tab until the recipient settles them, and a closed tab drops its own', () => {
   const events: any[] = []
   const state = new WorkspacePresentation((channel, ...args) => events.push({ channel, args }))
@@ -298,4 +313,21 @@ test('question cards are kept per tab until the recipient settles them, and a cl
   state.observe({ kind: 'event', channel: 'tab:closed', args: ['a'] })
   assert.deepEqual(resolved().slice(2), [['q', 'a', 'ask-user-question'], ['second', 'a', 'ask-user-question']])
   assert.deepEqual(pending(), [])
+})
+test('transcript batches for one tab cost the same however many receipts other tabs hold', () => {
+  const entries: any[] = []
+  const run = (others: number) => {
+    const state: WorkspacePresentation = new WorkspacePresentation((channel, ...args) => state.observe({ kind: 'event', channel, args }), () => entries)
+    for (let i = 0; i < others; i++) state.accept({ kind: 'send', channel: 'pty-submit-text', args: ['other', `text ${i}`, `id-${i}`] })
+    state.accept({ kind: 'send', channel: 'pty-submit-text', args: ['busy', 'waiting', 'busy-id'] })
+    state.observe({ kind: 'event', channel: 'session:submission', args: ['busy', { id: 'busy-id', state: 'fallback' }] })
+    const started = performance.now()
+    for (let i = 0; i < 2000; i++) state.observe({ kind: 'event', channel: 'jsonl-entries',
+      args: ['busy', [{ type: 'assistant', uuid: `row-${i}`, _ord: i, message: { role: 'assistant', content: 'x' } }]] })
+    return performance.now() - started
+  }
+  run(0)
+  const alone = run(0)
+  const crowded = run(9000)
+  assert.ok(crowded < alone * 5 + 100, `crowded ${crowded.toFixed(0)} ms vs alone ${alone.toFixed(0)} ms`)
 })

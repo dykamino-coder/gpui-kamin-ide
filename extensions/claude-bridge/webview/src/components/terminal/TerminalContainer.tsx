@@ -34,7 +34,8 @@ export function TerminalContainer({ tabId, active, fill = false }: TerminalConta
     const sessionId = tab.sessionId
     const current = (id: unknown, runtime: unknown) => {
       const live = tabs.value.find(t => t.id === id)
-      return id === tabId && runtime === sessionId && activeTabId.value === tabId && live?.engine === 'claude' && live.sessionId === runtime
+      // The live tab's engine still gives its console a mode (registry), not a name.
+      return id === tabId && runtime === sessionId && activeTabId.value === tabId && !!live && !!engineInfo(live.engine).consoleModeHint && live.sessionId === runtime
     }
     const ready = (id: unknown, runtime: unknown) => { if (current(id, runtime)) snd('permission-console:ready', tabId, sessionId) }
     const offered = sub('permission-console:requested', ready)
@@ -80,7 +81,7 @@ export function TerminalContainer({ tabId, active, fill = false }: TerminalConta
           ) : tab?.status === 'error' ? (
             <span>{tab.error || 'Session connection failed.'}</span>
           ) : waitingForOutput ? (
-            <span>Codex is connected. Waiting for console output.</span>
+            <span>{engineInfo(tab?.engine).cliName} is connected. Waiting for console output.</span>
           ) : <LoadingCue compact title="Connecting to session…" />}
         </div>
       )}

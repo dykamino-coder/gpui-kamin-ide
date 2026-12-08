@@ -84,6 +84,7 @@ test('a restarted host still blocks a replay of a finished message whose receipt
   assert.throws(() => after.send('a', 'different', '1'), /identity/)
   // A closed tab's identities are not carried into the next start.
   after.state.observe({ kind: 'event', channel: 'tab:closed', args: ['a'] })
+  after.state.flush() // status changes are written once per burst
   const third = host({ open: 10, retained: 1 }, storage)
   third.state.restore(new Set(['a']))
   assert.equal(third.send('a', 'text 1', '1'), true)

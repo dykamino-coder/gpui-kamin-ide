@@ -716,6 +716,14 @@ export function clearJsonlEntries(tabId: string): void {
   setReplayProgress(tabId, null) // a cleared/compacted tab's old bar is meaningless
 }
 
+/** The tab closed: everything held for it goes, including what a wipe keeps
+ *  for the tab's next transcript (its paging generation and refill mark). */
+export function forgetJsonlTab(tabId: string): void {
+  clearJsonlEntries(tabId)
+  generationByTab.delete(tabId)
+  needsRefill.delete(tabId)
+}
+
 export function getJsonlEntries(tabId: string): JsonlEntryData[] {
   return jsonlEntriesByTab.value.get(tabId) ?? []
 }

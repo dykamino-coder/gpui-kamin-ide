@@ -9385,6 +9385,21 @@ var init_plugin_snapshot = __esm({
   }
 });
 
+// src/main/question-undelivered.ts
+function publishQuestionUndelivered(window8, tabId, requestId, kind, reason = ANSWER_NOT_DELIVERED) {
+  try {
+    if (window8 && !window8.isDestroyed?.()) window8.webContents.send("question-undelivered", tabId, { requestId, kind, reason });
+  } catch {
+  }
+}
+var ANSWER_NOT_DELIVERED;
+var init_question_undelivered = __esm({
+  "src/main/question-undelivered.ts"() {
+    "use strict";
+    ANSWER_NOT_DELIVERED = "Your answer did not reach the chat (it is not connected). Answer again once it is back.";
+  }
+});
+
 // node_modules/ws/lib/constants.js
 var require_constants = __commonJS({
   "node_modules/ws/lib/constants.js"(exports2, module2) {
@@ -14076,6 +14091,12 @@ function runBackgroundCommand(command, shell2, description, shellFlags = ["-c"],
     return errorResult2("Command cancelled");
   }
   evictOldBackgroundOutput();
+  if (backgroundProcesses.size >= MAX_BG_RUNNING) {
+    onExit();
+    return errorResult2(
+      ` background shells are already running. Stop one with KillShell (or wait for one to finish) before starting another.`
+    );
+  }
   const bgId = nextBgId++;
   let child;
   try {
@@ -14086,7 +14107,14 @@ function runBackgroundCommand(command, shell2, description, shellFlags = ["-c"],
   }
   child.once("error", onExit);
   child.once("exit", onExit);
-  if (!child.pid) onExit();
+  if (!child.pid) {
+    onExit();
+    try {
+      child.kill();
+    } catch {
+    }
+    return errorResult2(`The background command did not start: the shell () produced no process.`);
+  }
   return registerBackground(child, bgId, description, context, tool, displayCommand);
 }
 function spawnBackground(shell2, argv, tool, env4, context) {
@@ -14143,11 +14171,16 @@ function registerBackground(child, bgId, description, context, tool, displayComm
       output.running = false;
       output.finishedAt = Date.now();
       backgroundProcesses.delete(bgId);
+      const release = setTimeout(() => {
+        if (backgroundOutput.get(bgId) === output) backgroundOutput.delete(bgId);
+      }, BG_FINISHED_RETAIN_MS);
+      release.unref?.();
+      evictOldBackgroundOutput();
     });
     child.unref();
   }
   return textResult3(
-    `Background process started (bash_id: ${bgId}, pid: ${child.pid || "unknown"}).
+    `Background process started (bash_id: ${bgId}, pid: ${child.pid}).
 ` + (description ? `Description: ${description}
 ` : "") + `The command is running in the background. Read its output with BashOutput (bash_id: ${bgId}) and stop it with KillShell.`
   );
@@ -14289,7 +14322,7 @@ async function stopBackgroundShellForOwner(tabId, owner, id) {
   if (out?.tabId !== tabId || out.owner !== owner) return;
   await stopLocalBackgroundShell(tabId, id);
 }
-var import_node_child_process5, import_node_path9, WINDOWS_MODAL_SHIM, backgroundProcesses, backgroundOutput, nextBgId, MAX_BG_RETAINED, cachedBash, bashLookupInFlight, BG_OUTPUT_CAP, BASH_ID_REQUIRED, cachedPwsh, pwshLookupInFlight;
+var import_node_child_process5, import_node_path9, WINDOWS_MODAL_SHIM, backgroundProcesses, backgroundOutput, nextBgId, MAX_BG_RETAINED, MAX_BG_RUNNING, BG_FINISHED_RETAIN_MS, cachedBash, bashLookupInFlight, BG_OUTPUT_CAP, BASH_ID_REQUIRED, cachedPwsh, pwshLookupInFlight;
 var init_shell = __esm({
   "src/main/mcp/tools/shell.ts"() {
     "use strict";
@@ -14310,6 +14343,8 @@ var init_shell = __esm({
     backgroundOutput = /* @__PURE__ */ new Map();
     nextBgId = 1;
     MAX_BG_RETAINED = 100;
+    MAX_BG_RUNNING = 32;
+    BG_FINISHED_RETAIN_MS = 30 * 6e4;
     cachedBash = null;
     bashLookupInFlight = null;
     BG_OUTPUT_CAP = 100 * 1024;
@@ -41479,22 +41514,18 @@ function setupUiTools(win, _getActiveTabId, ptySender, planApprover) {
   if (ptySender) sendToPty = ptySender;
   ipcMain.on("ask-user-response", (_event, requestId, answer, tabId) => {
     const pending2 = pendingQuestions.get(requestId);
-    if (pending2 && typeof tabId === "string" && pending2.tabId !== null && pending2.tabId !== tabId) return;
+    if (pending2 && typeof tabId === "string" && pending2.tabId !== tabId) return;
     if (!pending2) return publishResolved(typeof tabId === "string" ? tabId : null, requestId);
+    const clean = (answer ?? "").trim();
+    const text = clean.length > 0 ? clean : "[User dismissed the question]";
+    const typed = text.length < 400 && !text.includes("\n") ? text : `\x1B[200~${text}\x1B[201~`;
+    if (!sendToPty?.(pending2.tabId, typed) || !sendToPty(pending2.tabId, "\r")) {
+      publishQuestionUndelivered(mainWindow2, pending2.tabId, requestId, "askUser");
+      return;
+    }
     pendingQuestions.delete(requestId);
     publishResolved(pending2.tabId, requestId);
-    if (pending2.tabId && sendToPty) {
-      const clean = (answer ?? "").trim();
-      if (pending2.isPlanApproval && clean === PLAN_APPROVED) approvePlan?.(pending2.tabId);
-      const text = clean.length > 0 ? clean : "[User dismissed the question]";
-      if (text.length < 400 && !text.includes("\n")) {
-        sendToPty(pending2.tabId, text);
-        sendToPty(pending2.tabId, "\r");
-      } else {
-        sendToPty(pending2.tabId, `\x1B[200~${text}\x1B[201~`);
-        sendToPty(pending2.tabId, "\r");
-      }
-    }
+    if (pending2.isPlanApproval && clean === PLAN_APPROVED) approvePlan?.(pending2.tabId);
   });
 }
 function publishResolved(tabId, requestId) {
@@ -41538,7 +41569,8 @@ async function askUserQuestion(input, context) {
     const legacyOptions = input.options;
     questionsList = [{ question: legacyQuestion, options: legacyOptions }];
   }
-  if (!mainWindow2 || mainWindow2.isDestroyed()) {
+  const targetTabId = context?.tabId ?? activeTabId;
+  if (!mainWindow2 || mainWindow2.isDestroyed() || !targetTabId) {
     const flattened = questionsList.map(
       (q) => `${q.header ? q.header + "\n" : ""}${q.question}${q.options ? "\n" + q.options.join(", ") : ""}`
     ).join("\n\n");
@@ -41549,7 +41581,6 @@ async function askUserQuestion(input, context) {
     };
   }
   const requestId = (0, import_crypto3.randomUUID)();
-  const targetTabId = context?.tabId ?? activeTabId;
   const firstQuestion = questionsList[0]?.question ?? "";
   pendingQuestions.set(requestId, { tabId: targetTabId, question: firstQuestion, isPlanApproval: false });
   mainWindow2.webContents.send("ask-user-question", targetTabId, {
@@ -41572,7 +41603,8 @@ async function enterPlanMode(_input) {
 }
 async function exitPlanMode(input, context) {
   const plan = input.plan || "";
-  if (!mainWindow2 || mainWindow2.isDestroyed()) {
+  const targetTabId = context?.tabId ?? activeTabId;
+  if (!mainWindow2 || mainWindow2.isDestroyed() || !targetTabId) {
     return {
       content: [{
         type: "text",
@@ -41584,7 +41616,6 @@ ${plan.slice(0, 500)}
     };
   }
   const requestId = (0, import_crypto3.randomUUID)();
-  const targetTabId = context?.tabId ?? activeTabId;
   pendingQuestions.set(requestId, { tabId: targetTabId, question: "Approve plan", isPlanApproval: true });
   mainWindow2.webContents.send("ask-user-question", targetTabId, {
     requestId,
@@ -41602,6 +41633,7 @@ var init_ui_tools = __esm({
     init_host_compat();
     import_crypto3 = require("crypto");
     init_plan_approval();
+    init_question_undelivered();
     pendingQuestions = /* @__PURE__ */ new Map();
     mainWindow2 = null;
     activeTabId = null;
@@ -41923,7 +41955,7 @@ function matchLspLanguage(extensionToLanguage, file) {
   }
   return null;
 }
-var import_node_child_process11, import_node_fs21, import_node_os13, import_node_path25, import_node_url, LSP_MAX_HEADER_BYTES, LSP_MAX_CONTENT_BYTES, LSP_MAX_STDOUT_BUFFER_BYTES, LspFrameDecoder, resolveProject, LspProcess, PluginLspManager, pluginLspManager;
+var import_node_child_process11, import_node_fs21, import_node_os13, import_node_path25, import_node_url, LSP_MAX_HEADER_BYTES, LSP_MAX_CONTENT_BYTES, LSP_MAX_STDOUT_BUFFER_BYTES, LspFrameDecoder, resolveProject, LSP_MAX_OPEN_DOCUMENTS, LspDocuments, LspProcess, PluginLspManager, pluginLspManager;
 var init_plugin_lsp = __esm({
   "src/main/plugin-lsp.ts"() {
     "use strict";
@@ -41982,6 +42014,52 @@ var init_plugin_lsp = __esm({
       }
     };
     resolveProject = (_tabId, file) => import_node_path25.default.dirname(file);
+    LSP_MAX_OPEN_DOCUMENTS = 64;
+    LspDocuments = class {
+      constructor(cap = LSP_MAX_OPEN_DOCUMENTS) {
+        this.cap = cap;
+      }
+      cap;
+      docs = /* @__PURE__ */ new Map();
+      published = /* @__PURE__ */ new Map();
+      get open() {
+        return [...this.docs.keys()];
+      }
+      /** The notifications that bring the server to `content` for `uri`. */
+      sync(uri, content, languageId) {
+        const out = [];
+        const previous = this.docs.get(uri);
+        if (previous) this.docs.delete(uri);
+        if (!previous) {
+          this.docs.set(uri, { content, version: 1, languageId });
+          for (const [oldest] of this.docs) {
+            if (this.docs.size <= this.cap) break;
+            this.docs.delete(oldest);
+            this.published.delete(oldest);
+            out.push({ method: "textDocument/didClose", params: { textDocument: { uri: oldest } } });
+          }
+          out.push({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId, version: 1, text: content } } });
+        } else if (previous.content !== content) {
+          const version = previous.version + 1;
+          this.docs.set(uri, { content, version, languageId });
+          out.push({ method: "textDocument/didChange", params: { textDocument: { uri, version }, contentChanges: [{ text: content }] } });
+        } else {
+          this.docs.set(uri, previous);
+        }
+        return out;
+      }
+      setDiagnostics(uri, diagnostics) {
+        if (this.docs.has(uri)) this.published.set(uri, diagnostics);
+      }
+      diagnostics(uri) {
+        return this.published.get(uri) ?? [];
+      }
+      /** The server process ended: it holds no documents any more. */
+      clear() {
+        this.docs.clear();
+        this.published.clear();
+      }
+    };
     LspProcess = class {
       constructor(config, projectRoot) {
         this.config = config;
@@ -41993,13 +42071,12 @@ var init_plugin_lsp = __esm({
       nextId = 1;
       pending = /* @__PURE__ */ new Map();
       frameDecoder = new LspFrameDecoder();
-      documents = /* @__PURE__ */ new Map();
+      documents = new LspDocuments();
       startPromise = null;
       stopping = false;
       restartAttempts = 0;
       restartTimer = null;
       stableTimer = null;
-      diagnostics = /* @__PURE__ */ new Map();
       initialized = false;
       error;
       substitute(value) {
@@ -42169,7 +42246,7 @@ var init_plugin_lsp = __esm({
         }
         if (message.method === "textDocument/publishDiagnostics") {
           const uri = String(message.params?.uri ?? "");
-          if (uri) this.diagnostics.set(uri, Array.isArray(message.params?.diagnostics) ? message.params.diagnostics : []);
+          if (uri) this.documents.setDiagnostics(uri, Array.isArray(message.params?.diagnostics) ? message.params.diagnostics : []);
           return;
         }
         if (message.id !== void 0 && message.method) {
@@ -42192,15 +42269,7 @@ var init_plugin_lsp = __esm({
       async syncDocument(file, languageId) {
         const uri = fileUri(file);
         const content = await import_node_fs21.default.promises.readFile(file, "utf-8");
-        const previous = this.documents.get(uri);
-        if (!previous) {
-          this.documents.set(uri, { content, version: 1, languageId });
-          this.notify("textDocument/didOpen", { textDocument: { uri, languageId, version: 1, text: content } });
-        } else if (previous.content !== content) {
-          const version = previous.version + 1;
-          this.documents.set(uri, { content, version, languageId });
-          this.notify("textDocument/didChange", { textDocument: { uri, version }, contentChanges: [{ text: content }] });
-        }
+        for (const { method, params } of this.documents.sync(uri, content, languageId)) this.notify(method, params);
         return uri;
       }
       failAll(err) {
@@ -42316,7 +42385,7 @@ var init_plugin_lsp = __esm({
         const matches = await this.matching(file, tabId);
         const uri = fileUri(file);
         await new Promise((resolve) => setTimeout(resolve, 150));
-        return matches.flatMap(({ process: process2 }) => process2.config.diagnostics ? process2.diagnostics.get(uri) ?? [] : []);
+        return matches.flatMap(({ process: process2 }) => process2.config.diagnostics ? process2.documents.diagnostics(uri) : []);
       }
       async list() {
         await this.refresh();
@@ -44918,8 +44987,8 @@ __export(oauth_flow_exports, {
   registerOAuthClient: () => registerOAuthClient
 });
 function generatePkce() {
-  const verifier = base64UrlEncode((0, import_crypto8.randomBytes)(32));
-  const challenge = base64UrlEncode((0, import_crypto8.createHash)("sha256").update(verifier).digest());
+  const verifier = base64UrlEncode((0, import_crypto9.randomBytes)(32));
+  const challenge = base64UrlEncode((0, import_crypto9.createHash)("sha256").update(verifier).digest());
   return { codeVerifier: verifier, codeChallenge: challenge, method: "S256" };
 }
 function base64UrlEncode(buf) {
@@ -44939,7 +45008,7 @@ async function authorize(params, fetchImpl = fetch) {
   const { metadata, clientId, clientSecret, scope, openAuthorizationUrl, signal } = params;
   const pkce = generatePkce();
   const stateSuffix = params.serverId ? "." + base64UrlEncode(Buffer.from(params.serverId, "utf-8")) : "";
-  const state = base64UrlEncode((0, import_crypto8.randomBytes)(16)) + stateSuffix;
+  const state = base64UrlEncode((0, import_crypto9.randomBytes)(16)) + stateSuffix;
   const { server, port, codePromise } = await startCallbackServer(params.callbackPort ?? 0, state, signal);
   try {
     const redirectUri = `http://localhost:${port}/callback`;
@@ -45159,12 +45228,12 @@ function renderCallbackHtml(message) {
 h1{margin:0 0 8px;font-size:18px}p{margin:0;color:#a6adc8;font-size:14px}</style>
 </head><body><div class="card"><h1>Open Claude Bridge</h1><p>${safe}</p></div></body></html>`;
 }
-var import_http, import_crypto8;
+var import_http, import_crypto9;
 var init_oauth_flow = __esm({
   "src/main/mcp/oauth-flow.ts"() {
     "use strict";
     import_http = require("http");
-    import_crypto8 = require("crypto");
+    import_crypto9 = require("crypto");
   }
 });
 
@@ -45533,7 +45602,7 @@ init_host_compat();
 var import_path10 = __toESM(require("path"), 1);
 var import_fs9 = __toESM(require("fs"), 1);
 var import_os6 = __toESM(require("os"), 1);
-var import_crypto4 = require("crypto");
+var import_crypto5 = require("crypto");
 
 // src/main/sync/sync-client.ts
 var import_fs5 = __toESM(require("fs"), 1);
@@ -45840,6 +45909,9 @@ function refreshComponents(serverUrl, token, cwd) {
     if (componentRefreshes.get(key2) === pending2) componentRefreshes.delete(key2);
   });
 }
+
+// src/main/ws/connection-manager.ts
+init_question_undelivered();
 
 // node_modules/ws/wrapper.mjs
 var import_stream = __toESM(require_stream(), 1);
@@ -47633,6 +47705,18 @@ function uuidProof(records, previous) {
   }
   return { lastUuid: previous?.lastUuid, lastPos: previous?.lastPos };
 }
+function contiguous(sorted, from) {
+  const out = [];
+  let end = from;
+  for (const r of sorted) {
+    if (r._pos - end > MAX_APPEND_GAP_BYTES) break;
+    out.push(r);
+    end = r._posEnd ?? r._pos + Buffer.byteLength(JSON.stringify(r)) + 1;
+  }
+  return out;
+}
+var MAX_PENDING_BYTES = 32 * 1024 * 1024;
+var fileQueues = /* @__PURE__ */ new Map();
 var TranscriptMirror = class {
   file;
   sidecar;
@@ -47640,9 +47724,49 @@ var TranscriptMirror = class {
   cursor = null;
   /** Writes are chained so a burst of arriving batches cannot interleave. */
   queue = Promise.resolve();
-  constructor(dir, conversationId) {
+  maxPendingBytes;
+  pendingBytes = 0;
+  /** After close nothing is written by this instance again. */
+  closed = false;
+  state = "ok";
+  error;
+  constructor(dir, conversationId, options = {}) {
     this.file = import_path8.default.join(dir, `${conversationId}.jsonl`);
     this.sidecar = import_path8.default.join(dir, `${conversationId}.cursor.json`);
+    this.maxPendingBytes = options.maxPendingBytes ?? MAX_PENDING_BYTES;
+  }
+  /** `behind`: writes stopped at the cursor because the disk fell behind;
+   *  `failed`: a write failed. Either way the cursor names only what is on
+   *  disk, so the next resume asks the server for the rest. */
+  status() {
+    return this.error === void 0 ? { state: this.state } : { state: this.state, error: this.error };
+  }
+  stop(state, error) {
+    if (this.state === "failed") return;
+    this.state = state;
+    this.error = error instanceof Error ? error.message : String(error);
+    console.warn(`[transcript-mirror] ${import_path8.default.basename(this.file)} ${state}: ${this.error}`);
+    if (state === "failed") {
+      this.stream?.destroy();
+      this.stream = null;
+    }
+  }
+  enqueue(task) {
+    const previous = fileQueues.get(this.file) ?? Promise.resolve();
+    const next = previous.then(task).catch((error) => this.stop("failed", error));
+    fileQueues.set(this.file, next);
+    void next.then(() => {
+      if (fileQueues.get(this.file) === next) fileQueues.delete(this.file);
+    });
+    this.queue = next;
+    return next;
+  }
+  openStream() {
+    const stream = (0, import_fs7.createWriteStream)(this.file, { flags: "a" });
+    stream.on("error", (error) => {
+      if (this.stream === stream) this.stop("failed", error);
+    });
+    return stream;
   }
   /** What we can prove we already hold. `null` = nothing usable. */
   async readCursor() {
@@ -47669,31 +47793,27 @@ var TranscriptMirror = class {
    *  Locate the preceding local row by its stored source offset, then read a
    *  bounded byte window in the host process. */
   async readRange(beforePos, count) {
+    if (beforePos <= 0 || count <= 0) return [];
     const localEnd = await this.localPosition(beforePos);
+    if (localEnd === 0) return [];
     let window8 = Math.max(256 * 1024, count * 4096);
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (; ; ) {
       const out = await this.readRangeWindow(beforePos, count, window8, localEnd);
       if (out.length > 0 || localEnd <= window8) return out;
       window8 *= 4;
     }
-    return [];
   }
   async readRangeWindow(beforePos, count, windowSize, localEnd) {
-    if (beforePos <= 0 || count <= 0) return [];
     const window8 = Math.min(localEnd, windowSize);
     const start = localEnd - window8;
     let text;
+    const fh = await import_promises10.default.open(this.file, "r");
     try {
-      const fh = await import_promises10.default.open(this.file, "r");
-      try {
-        const buf = Buffer.alloc(window8);
-        const { bytesRead } = await fh.read(buf, 0, window8, start);
-        text = buf.subarray(0, bytesRead).toString("utf8");
-      } finally {
-        await fh.close();
-      }
-    } catch {
-      return [];
+      const buf = Buffer.alloc(window8);
+      const { bytesRead } = await fh.read(buf, 0, window8, start);
+      text = buf.subarray(0, bytesRead).toString("utf8");
+    } finally {
+      await fh.close();
     }
     const lines = text.split("\n");
     if (start > 0 && lines.length) lines.shift();
@@ -47754,29 +47874,50 @@ var TranscriptMirror = class {
   /** Append records as they arrive. Never rewrites the file: an append-only
    *  mirror can be resumed after a crash, a rewritten one cannot. */
   append(records, head) {
-    if (records.length === 0) return this.queue;
-    this.queue = this.queue.then(async () => {
-      const cur = this.cursor?.pos ?? 0;
-      const fresh = records.filter((r) => typeof r._pos === "number" && r._pos >= cur).sort((a, b) => (a._pos ?? 0) - (b._pos ?? 0));
-      if (fresh.length === 0) return;
-      if ((fresh[0]._pos ?? 0) - cur > MAX_APPEND_GAP_BYTES) return;
-      this.stream ??= (0, import_fs7.createWriteStream)(this.file, { flags: "a" });
-      const payload = fresh.map((r) => JSON.stringify(r)).join("\n") + "\n";
-      await new Promise((resolve, reject) => {
-        this.stream.write(payload, (err) => {
-          err ? reject(err) : resolve();
-        });
-      });
-      const last = fresh[fresh.length - 1];
-      this.cursor = {
-        head,
-        pos: last._posEnd ?? this.cursor?.pos ?? 0,
-        ...uuidProof(fresh, this.cursor)
-      };
-      this.scheduleSidecar();
-    }).catch(() => {
+    if (records.length === 0 || this.closed || this.state !== "ok") return this.queue;
+    const lines = records.filter((r) => typeof r._pos === "number").map((r) => ({ r, line: JSON.stringify(r) }));
+    const bytes = lines.reduce((sum, { line }) => sum + Buffer.byteLength(line) + 1, 0);
+    if (this.pendingBytes + bytes > this.maxPendingBytes) {
+      this.stop("behind", `more than ${this.maxPendingBytes} bytes waiting for disk`);
+      return this.queue;
+    }
+    this.pendingBytes += bytes;
+    return this.enqueue(async () => {
+      try {
+        if (this.state === "failed") return;
+        await this.appendNow(lines, head);
+      } finally {
+        this.pendingBytes -= bytes;
+      }
     });
-    return this.queue;
+  }
+  async appendNow(lines, head) {
+    const cur = this.cursor?.pos ?? 0;
+    const sorted = lines.filter(({ r }) => r._pos >= cur).sort((a, b) => a.r._pos - b.r._pos);
+    const fresh = [];
+    let end = cur;
+    for (const item of sorted) {
+      if (item.r._pos - end > MAX_APPEND_GAP_BYTES) break;
+      fresh.push(item);
+      end = item.r._posEnd ?? item.r._pos + Buffer.byteLength(item.line) + 1;
+    }
+    if (fresh.length === 0) return;
+    this.stream ??= this.openStream();
+    const stream = this.stream;
+    const payload = fresh.map(({ line }) => line).join("\n") + "\n";
+    await new Promise((resolve, reject) => {
+      stream.write(payload, (err) => {
+        err ? reject(err) : resolve();
+      });
+    });
+    const written = fresh.map(({ r }) => r);
+    const last = written[written.length - 1];
+    this.cursor = {
+      head,
+      pos: last._posEnd ?? this.cursor?.pos ?? 0,
+      ...uuidProof(written, this.cursor)
+    };
+    this.scheduleSidecar();
   }
   /** Replace the mirror with a clean, in-FILE-ORDER copy of `records`.
    *
@@ -47803,42 +47944,49 @@ var TranscriptMirror = class {
     const ordered = [...byUuid.values(), ...noUuid].sort(
       (a, b) => (a._pos ?? 0) - (b._pos ?? 0)
     );
-    if (ordered.length === 0) return;
-    this.queue = this.queue.then(async () => {
+    if (ordered.length === 0 || this.closed || this.state === "failed") return this.queue;
+    return this.enqueue(async () => {
+      if (this.state === "failed") return;
       const existing = await this.readCursor();
       if (existing?.head === head) {
-        const fresh = ordered.filter((r) => r._pos >= Math.max(existing.pos, (existing.lastPos ?? -1) + 1));
+        const fresh = contiguous(ordered.filter((r) => r._pos >= Math.max(existing.pos, (existing.lastPos ?? -1) + 1)), existing.pos);
         if (fresh.length === 0) return;
-        await this.close();
+        await this.closeStream();
         await import_promises10.default.appendFile(this.file, fresh.map((r) => JSON.stringify(r)).join("\n") + "\n", "utf8");
         const last2 = fresh.at(-1);
         this.cursor = { head, pos: last2._posEnd ?? existing.pos, ...uuidProof(fresh, existing) };
         await this.writeSidecar();
         return;
       }
-      await this.close();
+      await this.closeStream();
       const payload = ordered.map((r) => JSON.stringify(r)).join("\n") + "\n";
       await import_promises10.default.writeFile(this.file, payload, "utf8");
       const last = ordered[ordered.length - 1];
       this.cursor = { head, pos: last._posEnd ?? 0, ...uuidProof(ordered) };
       await this.writeSidecar();
-    }).catch(() => {
     });
-    return this.queue;
   }
   /** The server says its file is a different one (compaction rewrote it). Start
    *  over rather than extend something that is no longer a prefix. */
   async reset() {
-    this.queue = this.queue.then(async () => {
-      await this.close();
+    if (this.closed) return this.queue;
+    return this.enqueue(async () => {
+      await this.closeStream();
       this.cursor = null;
       await import_promises10.default.rm(this.file, { force: true });
       await import_promises10.default.rm(this.sidecar, { force: true });
-    }).catch(() => {
+      this.state = "ok";
+      this.error = void 0;
     });
-    return this.queue;
   }
-  async close() {
+  /** Final: after the writes accepted before it, flush the cursor and end the
+   *  stream. Nothing is written by this instance afterwards. */
+  close() {
+    if (this.closed) return this.queue;
+    this.closed = true;
+    return this.enqueue(() => this.closeStream());
+  }
+  async closeStream() {
     if (this.sidecarTimer) {
       clearTimeout(this.sidecarTimer);
       this.sidecarTimer = null;
@@ -47858,11 +48006,17 @@ var TranscriptMirror = class {
   /** Server offsets address the original JSONL, not JSON.stringify's mirror.
    * Locate their local byte position without parsing the entire disk cache. */
   async localPosition(beforePos) {
-    const fh = await import_promises10.default.open(this.file, "r").catch(() => null);
+    const fh = await import_promises10.default.open(this.file, "r").catch((error) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
     if (!fh) return 0;
+    let size = 0;
     try {
+      const stat2 = await fh.stat();
+      if (!stat2.isFile()) throw new Error(`transcript mirror is not a file: ${this.file}`);
       let low = 0;
-      let high = (await fh.stat()).size;
+      let high = size = stat2.size;
       const buf = Buffer.alloc(64 * 1024);
       while (low < high) {
         const mid = Math.floor((low + high) / 2);
@@ -47895,8 +48049,9 @@ var TranscriptMirror = class {
         if (!found) high = mid;
       }
       return low;
-    } catch {
-      return 0;
+    } catch (error) {
+      if (error instanceof SyntaxError) return size;
+      throw error;
     } finally {
       await fh.close();
     }
@@ -48608,27 +48763,19 @@ function handleServerMessage(msg, ctx) {
       break;
     }
     case "jsonl:download-response":
-      ctx.resolveDownload({
-        content: msg.content,
-        fileName: msg.fileName,
-        error: msg.error
-      });
+      ctx.resolveDownload(msg);
       break;
     // Chunked transfer for a big transcript. One 36MB frame meant one huge
     // stringify on the server and one huge parse here, with nothing to report
     // in between — the UI could only spin. Chunks make the progress real.
     case "jsonl:download-begin":
-      ctx.beginDownload(msg.total);
+      ctx.beginDownload(msg);
       break;
     case "jsonl:download-chunk":
-      ctx.appendDownloadChunk(
-        msg.chunk,
-        msg.sent,
-        msg.total
-      );
+      ctx.appendDownloadChunk(msg);
       break;
     case "jsonl:download-end":
-      ctx.endDownload(msg.fileName);
+      ctx.endDownload(msg);
       break;
     case "elicitation:request": {
       const requestId = msg.requestId;
@@ -48815,6 +48962,174 @@ function waitForSessionClosed(sock, runHook, onMessage = () => {
   closing.add(finish);
 }
 
+// src/main/ws/transcript-download.ts
+var import_crypto4 = require("crypto");
+var MAX_DOWNLOAD_CHARS = 2 ** 29 - 24;
+var DOWNLOAD_TIMEOUT_MS = 3e4;
+var TranscriptDownload = class {
+  constructor(send, progress, options = {}) {
+    this.send = send;
+    this.progress = progress;
+    this.timeoutMs = options.timeoutMs ?? DOWNLOAD_TIMEOUT_MS;
+    this.maxChars = options.maxChars ?? MAX_DOWNLOAD_CHARS;
+    this.mintId = options.mintId ?? import_crypto4.randomUUID;
+  }
+  send;
+  progress;
+  active = null;
+  timeoutMs;
+  maxChars;
+  mintId;
+  /** Characters held for the running transfer (0 when none runs). */
+  get heldChars() {
+    return this.active?.chars ?? 0;
+  }
+  request(agentId) {
+    if (this.active)
+      return Promise.resolve({ content: null, fileName: null, error: "Another transcript download is already in progress" });
+    return new Promise((resolve) => {
+      const id = this.mintId();
+      const timer = setTimeout(() => {
+        this.finish(id, {
+          content: null,
+          fileName: null,
+          error: `No response from the server (${Math.round(this.timeoutMs / 1e3)}s) \u2014 the session may have no active JSONL watcher`
+        });
+      }, this.timeoutMs);
+      this.active = { id, resolve, timer, parts: null, chars: 0 };
+      this.send({ type: "jsonl:download-request", agentId, transferId: id });
+    });
+  }
+  /** The frame belongs to the running transfer: its id, or no id (an older server). */
+  current(frame) {
+    const t = this.active;
+    if (!t) return null;
+    return frame.transferId === void 0 || frame.transferId === t.id ? t : null;
+  }
+  response(frame) {
+    const t = this.current(frame);
+    if (t) this.finish(t.id, { content: frame.content ?? null, fileName: frame.fileName ?? null, ...frame.error ? { error: frame.error } : {} });
+  }
+  begin(frame) {
+    const t = this.current(frame);
+    if (!t) return;
+    t.parts = [];
+    t.chars = 0;
+    this.progress({ received: 0, total: Number(frame.total) || 0 });
+  }
+  chunk(frame) {
+    const t = this.current(frame);
+    if (!t?.parts || typeof frame.chunk !== "string") return;
+    t.chars += frame.chunk.length;
+    if (t.chars > this.maxChars) {
+      this.finish(t.id, {
+        content: null,
+        fileName: null,
+        error: `The transcript is too large to download in one piece (over ${Math.floor(this.maxChars / 2 ** 20)} M characters)`
+      });
+      return;
+    }
+    t.parts.push(frame.chunk);
+    this.progress({ received: Number(frame.sent) || 0, total: Number(frame.total) || 0 });
+  }
+  end(frame) {
+    const t = this.current(frame);
+    if (!t) return;
+    this.finish(t.id, { content: t.parts ? t.parts.join("") : null, fileName: frame.fileName ?? null });
+  }
+  /** The connection is going away: the running transfer ends with an error. */
+  dispose() {
+    if (this.active) this.finish(this.active.id, { content: null, fileName: null, error: "The connection closed during the download" });
+  }
+  finish(id, result) {
+    const t = this.active;
+    if (!t || t.id !== id) return;
+    clearTimeout(t.timer);
+    this.active = null;
+    t.resolve(result);
+  }
+};
+
+// src/main/ws/entry-key-index.ts
+function entryKey(entry) {
+  const row = entry;
+  return row?._pos ?? row?.uuid;
+}
+var EntryKeyIndex = class {
+  of = null;
+  length = 0;
+  keys = /* @__PURE__ */ new Set();
+  /** How many times the key set was rebuilt from a cache (for tests). */
+  rebuilds = 0;
+  appendNew(cache2, entries2) {
+    if (this.of !== cache2 || this.length !== cache2.length) {
+      this.keys = /* @__PURE__ */ new Set();
+      for (const row of cache2) {
+        const key2 = entryKey(row);
+        if (key2 !== void 0) this.keys.add(key2);
+      }
+      this.of = cache2;
+      this.rebuilds++;
+    }
+    const added = [];
+    for (const row of entries2) {
+      const key2 = entryKey(row);
+      if (key2 !== void 0) {
+        if (this.keys.has(key2)) continue;
+        this.keys.add(key2);
+      }
+      added.push(row);
+    }
+    for (const row of added) cache2.push(row);
+    this.length = cache2.length;
+    return added;
+  }
+  reset() {
+    this.of = null;
+    this.length = 0;
+    this.keys = /* @__PURE__ */ new Set();
+  }
+};
+
+// src/main/ws/subagent-cache.ts
+var SUBAGENT_CACHE_LIMITS = { maxSlots: 64, maxRecords: 5e4, maxPerSlot: 5e3 };
+var SubagentCache = class {
+  constructor(limits = SUBAGENT_CACHE_LIMITS) {
+    this.limits = limits;
+  }
+  limits;
+  // Map order is recency: a slot is moved to the end when it hears records.
+  slots = /* @__PURE__ */ new Map();
+  records = 0;
+  push(key2, agentName, agentId, entries2) {
+    const held = this.slots.get(key2) ?? { slot: { agentName, agentId, entries: [] }, index: new EntryKeyIndex() };
+    this.slots.delete(key2);
+    this.slots.set(key2, held);
+    const before = held.slot.entries.length;
+    held.index.appendNew(held.slot.entries, entries2);
+    const over = held.slot.entries.length - this.limits.maxPerSlot;
+    if (over > 0) held.slot.entries.splice(0, over);
+    this.records += held.slot.entries.length - before;
+    for (const [oldest, { slot }] of this.slots) {
+      if (this.slots.size <= this.limits.maxSlots && this.records <= this.limits.maxRecords) break;
+      if (oldest === key2) break;
+      this.slots.delete(oldest);
+      this.records -= slot.entries.length;
+    }
+  }
+  /** Agents held now. */
+  get size() {
+    return this.slots.size;
+  }
+  clear() {
+    this.slots.clear();
+    this.records = 0;
+  }
+  *[Symbol.iterator]() {
+    for (const [key2, { slot }] of this.slots) yield [key2, slot];
+  }
+};
+
 // src/main/ws/connection-manager.ts
 var RETURNED_BY_ESCAPE = "Returned to your input: Escape stopped the turn before this message was sent.";
 var MIRROR_PAINT_RECORDS = 200;
@@ -48836,7 +49151,6 @@ var STABLE_RESET_MS = 1e4;
 var RECONNECT_RELOAD_GRACE_MS = 3e4;
 var RECONNECT_RELOAD_DEBOUNCE_MS = 6e4;
 var SESSION_ESTABLISH_TIMEOUT_MS = 25e3;
-var DOWNLOAD_TIMEOUT_MS = 3e4;
 var MAX_RESUME_FAILURES_BEFORE_FRESH = 3;
 var RESUME_LOOP_ALIVE_MS = 8e3;
 var parsedHostGeneration = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? "0", 10);
@@ -49003,9 +49317,10 @@ var ConnectionManager = class _ConnectionManager {
   // По cacheKey (agentId — хэш файла) храним И имя агента: реплей из кэша
   // обязан слать НАСТОЯЩЕЕ agentName — под ключом-хэшем вид агента по имени
   // записи не находил («No messages from this agent yet» после рестарта).
-  cachedSubagentEntries = /* @__PURE__ */ new Map();
-  // Предел записей на одного сабагента в кэше хоста (см. pushSubagentCache).
-  static SUBAGENT_CACHE_CAP = 5e3;
+  // Bounded and deduplicated (subagent-cache.ts): every resync replays them.
+  cachedSubagentEntries = new SubagentCache();
+  // Keys of cachedJsonlEntries, kept between batches (entry-key-index.ts).
+  jsonlKeys = new EntryKeyIndex();
   cachedJsonlStatus = null;
   // Server's authoritative compact-segment index (delivered with replayComplete).
   // Held so an on-demand `loadBoundaries` re-request answers instantly; nulled on
@@ -49037,10 +49352,11 @@ var ConnectionManager = class _ConnectionManager {
   lastEffort = null;
   conversationId = null;
   settingsDir = null;
-  _downloadResolve = null;
-  _downloadTimeout = null;
-  /** Chunks of an in-flight transcript download, joined once at the end. */
-  _downloadParts = null;
+  /** The transcript download of this connection (one at a time, by transfer id). */
+  download = new TranscriptDownload(
+    (msg) => this.sendRaw(msg),
+    (p) => this.window.webContents.send("jsonl:download-progress", this.tabId, p)
+  );
   /** Local copy of this session's transcript, so a restart doesn't re-pull it
    *  over the network. Created once the conversation id is known — that is the
    *  file's identity. Absent (no id yet, or no cache dir) simply means no
@@ -49777,6 +50093,7 @@ var ConnectionManager = class _ConnectionManager {
     this.disposed = true;
     this.outbox.take();
     this.handoffWait?.finish();
+    this.download.dispose();
     this.disconnect();
   }
   /** Returns current connection state. Maps ExtendedConnectionState to
@@ -49794,8 +50111,9 @@ var ConnectionManager = class _ConnectionManager {
   getExtendedState() {
     return { ...this.state };
   }
+  /** False when the input could not be handed to an open session socket. */
   sendInput(data) {
-    this.send({ type: "session:input", data });
+    return this.trySend({ type: "session:input", data });
   }
   /** Take refused drafts (all, or these ids) to put back into a composer.
    *  Each is handed out once. */
@@ -50143,16 +50461,21 @@ var ConnectionManager = class _ConnectionManager {
     return out.slice(-max * 2);
   }
   /** Send an elicitation response back to the server — only for a request
-   *  this session asked; false when it holds no such request. */
+   *  this session asked ('unknown' otherwise). An answer the socket cannot
+   *  carry now keeps the request open and offers its card again. */
   respondElicitation(requestId, action, content) {
-    if (!this.pendingElicitations.delete(requestId)) return false;
-    this.send({ type: "elicitation:response", requestId, action, content });
+    if (!this.pendingElicitations.has(requestId)) return "unknown";
+    if (!this.trySend({ type: "elicitation:response", requestId, action, content })) {
+      publishQuestionUndelivered(this.window, this.tabId, requestId, "elicitation");
+      return "undelivered";
+    }
+    this.pendingElicitations.delete(requestId);
     _ConnectionManager.onElicitationResolved?.(this.tabId, requestId);
     try {
       this.window.webContents.send("elicitation-resolved", this.tabId, { requestId });
     } catch {
     }
-    return true;
+    return "answered";
   }
   /** Request effort level change (triggers PTY restart on server). */
   changeEffort(effort) {
@@ -50320,10 +50643,16 @@ var ConnectionManager = class _ConnectionManager {
       return;
     }
     this.ensureMirror();
-    const records = await this.mirror?.readRange(beforePos, count) ?? [];
+    let records = [];
+    try {
+      records = await this.mirror?.readRange(beforePos, count) ?? [];
+    } catch (error) {
+      console.warn(`[transcript-mirror] older page unreadable: ${error instanceof Error ? error.message : String(error)}`);
+    }
     this.window.webContents.send("jsonl:older-page", this.tabId, {
       beforePos,
       records,
+      ...records.length === 0 && beforePos > 0 ? { unavailable: true } : {},
       ...this.requestedSegment ?? {}
     });
   }
@@ -50351,28 +50680,7 @@ var ConnectionManager = class _ConnectionManager {
     this.sendRaw({ type: "jsonl:subagent-select", agentId });
   }
   requestJsonlDownload(agentId) {
-    if (this._downloadResolve)
-      return Promise.resolve({
-        content: null,
-        fileName: null,
-        error: "Another transcript download is already in progress"
-      });
-    return new Promise((resolve) => {
-      this._downloadResolve = resolve;
-      this.sendRaw({ type: "jsonl:download-request", agentId });
-      if (this._downloadTimeout) clearTimeout(this._downloadTimeout);
-      this._downloadTimeout = setTimeout(() => {
-        this._downloadTimeout = null;
-        if (this._downloadResolve) {
-          this._downloadResolve({
-            content: null,
-            fileName: null,
-            error: "No response from the server (30s) \u2014 the session may have no active JSONL watcher"
-          });
-          this._downloadResolve = null;
-        }
-      }, DOWNLOAD_TIMEOUT_MS);
-    });
+    return this.download.request(agentId);
   }
   // ─── Private ────────────────────────────────────────────
   commandAction(action, id = "") {
@@ -50623,59 +50931,12 @@ var ConnectionManager = class _ConnectionManager {
         this.mirrorHead = null;
         void this.mirror?.reset();
       },
-      resolveDownload: (r) => {
-        if (this._downloadTimeout) {
-          clearTimeout(this._downloadTimeout);
-          this._downloadTimeout = null;
-        }
-        if (this._downloadResolve) {
-          this._downloadResolve(r);
-          this._downloadResolve = null;
-        }
-      },
-      beginDownload: (total) => {
-        this._downloadParts = [];
-        this.window.webContents.send("jsonl:download-progress", this.tabId, {
-          received: 0,
-          total
-        });
-      },
-      appendDownloadChunk: (chunk, sent, total) => {
-        this._downloadParts?.push(chunk);
-        this.window.webContents.send("jsonl:download-progress", this.tabId, {
-          received: sent,
-          total
-        });
-      },
-      endDownload: (fileName) => {
-        if (this._downloadTimeout) {
-          clearTimeout(this._downloadTimeout);
-          this._downloadTimeout = null;
-        }
-        const content = this._downloadParts ? this._downloadParts.join("") : null;
-        this._downloadParts = null;
-        if (this._downloadResolve) {
-          this._downloadResolve({ content, fileName });
-          this._downloadResolve = null;
-        }
-      },
+      resolveDownload: (frame) => this.download.response(frame),
+      beginDownload: (frame) => this.download.begin(frame),
+      appendDownloadChunk: (frame) => this.download.chunk(frame),
+      endDownload: (frame) => this.download.end(frame),
       pushJsonlCache: (entries2, replay) => {
-        const known = new Set(
-          this.cachedJsonlEntries.map((entry) => {
-            const row = entry;
-            return row._pos ?? row.uuid;
-          })
-        );
-        this.cachedJsonlEntries.push(
-          ...entries2.filter((entry) => {
-            const row = entry;
-            const key2 = row._pos ?? row.uuid;
-            if (key2 === void 0) return true;
-            if (known.has(key2)) return false;
-            known.add(key2);
-            return true;
-          })
-        );
+        this.jsonlKeys.appendNew(this.cachedJsonlEntries, entries2);
         if (!replay && this.mirrorHead)
           void this.mirror?.append(entries2, this.mirrorHead);
       },
@@ -50688,16 +50949,7 @@ var ConnectionManager = class _ConnectionManager {
         appendStreamingText(this.cachedStreamingEntry, delta);
       },
       pushSubagentCache: (key2, agentName, agentId, entries2) => {
-        const slot = this.cachedSubagentEntries.get(key2) ?? {
-          agentName,
-          agentId,
-          entries: []
-        };
-        slot.entries.push(...entries2);
-        if (slot.entries.length > _ConnectionManager.SUBAGENT_CACHE_CAP) {
-          slot.entries.splice(0, slot.entries.length - _ConnectionManager.SUBAGENT_CACHE_CAP);
-        }
-        this.cachedSubagentEntries.set(key2, slot);
+        this.cachedSubagentEntries.push(key2, agentName, agentId, entries2);
       },
       setCachedJsonlStatus: (s) => {
         this.cachedJsonlStatus = s;
@@ -50827,9 +51079,17 @@ var ConnectionManager = class _ConnectionManager {
   /** Send a message to the server via WebSocket. Only sends if the
    *  connection is open. */
   send(msg) {
-    if (this.identityHold && msg.type !== "session:resume") return;
-    if (this.ws?.readyState === wrapper_default.OPEN) {
+    this.trySend(msg);
+  }
+  /** Whether the message was handed to an open socket of this session. */
+  trySend(msg) {
+    if (this.identityHold && msg.type !== "session:resume") return false;
+    if (this.ws?.readyState !== wrapper_default.OPEN) return false;
+    try {
       this.ws.send(JSON.stringify(msg));
+      return true;
+    } catch {
+      return false;
     }
   }
   pendingDeletions = /* @__PURE__ */ new Map();
@@ -51062,7 +51322,7 @@ var TabManager = class {
    * Automatically connects and becomes the active tab.
    */
   createTab(config, opts = {}) {
-    const tabId = opts.restored?.id ?? opts.id ?? (0, import_crypto4.randomUUID)();
+    const tabId = opts.restored?.id ?? opts.id ?? (0, import_crypto5.randomUUID)();
     const existing = this.tabs.get(tabId);
     if (existing) {
       if ((existing.config.cwd ?? "") !== (config.cwd ?? ""))
@@ -51148,6 +51408,7 @@ var TabManager = class {
     const ids = Array.from(this.tabs.keys());
     this.activeTabId = null;
     for (const id of ids) this.closeTab(id);
+    if (ids.length > 0) this.emitSwitched(null);
   }
   /** Close any tab, active or not. Idempotent: an id this host does not hold
    *  still gets `tab:closed`, so a view that kept a row the host had already
@@ -51170,6 +51431,8 @@ var TabManager = class {
       this.activeTabId = remaining.length > 0 ? remaining[remaining.length - 1] : null;
       if (this.activeTabId) {
         this.switchTab(this.activeTabId);
+      } else {
+        this.emitSwitched(null);
       }
     }
     this.window.webContents.send("tab:closed", tabId);
@@ -51261,9 +51524,10 @@ var TabManager = class {
     if (this.wake(tabId)) return;
     this.tabs.get(tabId)?.connection.warmSession();
   }
+  /** False when the tab is gone or its session could not take the input now. */
   sendInput(tabId, data) {
     this.wake(tabId);
-    this.tabs.get(tabId)?.connection.sendInput(data);
+    return this.tabs.get(tabId)?.connection.sendInput(data) ?? false;
   }
   /** Submit a user message via the server-side quiet-window Enter gate. */
   submitText(tabId, text, submissionId, original) {
@@ -51345,12 +51609,12 @@ var TabManager = class {
   respondElicitation(requestId, action, content, tabId) {
     if (typeof tabId === "string") {
       const connection = this.tabs.get(tabId)?.connection;
-      if (!connection?.respondElicitation(requestId, action, content))
+      if ((connection?.respondElicitation(requestId, action, content) ?? "unknown") === "unknown")
         this.settleQuestion("elicitation", tabId, requestId);
       return;
     }
     for (const tab of this.tabs.values()) {
-      if (tab.connection.respondElicitation(requestId, action, content)) return;
+      if (tab.connection.respondElicitation(requestId, action, content) !== "unknown") return;
     }
   }
   /**
@@ -51364,7 +51628,7 @@ var TabManager = class {
    * the user data, and a burst of warm-pool resumes must not become a sync storm.
    */
   resumeSession(config, opts = {}) {
-    const tabId = opts.restored?.id ?? opts.id ?? (0, import_crypto4.randomUUID)();
+    const tabId = opts.restored?.id ?? opts.id ?? (0, import_crypto5.randomUUID)();
     if (this.tabs.has(tabId)) return tabId;
     for (const open of this.tabs.values()) if (open.conversationId === config.conversationId) return open.id;
     const folderName = config.cwd ? import_path10.default.basename(config.cwd) : "default";
@@ -51553,13 +51817,13 @@ var TabManager = class {
 // src/main/config/store.ts
 var import_fs10 = __toESM(require("fs"), 1);
 var import_path11 = __toESM(require("path"), 1);
-var import_crypto5 = __toESM(require("crypto"), 1);
+var import_crypto6 = __toESM(require("crypto"), 1);
 var defaults = { serverUrl: "ws://localhost:3456", token: "" };
 var notificationsDefaults = { backgroundToasts: true };
 var terminalPrefsDefaults = { useConptyDll: false };
 function tokenKey(token) {
   if (!token) return "no-token";
-  return import_crypto5.default.createHash("sha256").update(token).digest("hex").slice(0, 16);
+  return import_crypto6.default.createHash("sha256").update(token).digest("hex").slice(0, 16);
 }
 var ConfigStore = class {
   constructor(storageDir, persistToken = true) {
@@ -52320,10 +52584,10 @@ init_host_compat();
 // src/main/tabs-state-store.ts
 var import_fs12 = __toESM(require("fs"), 1);
 var import_path13 = __toESM(require("path"), 1);
-var import_crypto6 = __toESM(require("crypto"), 1);
+var import_crypto7 = __toESM(require("crypto"), 1);
 init_bridge_state();
 function hashToken(token) {
-  return import_crypto6.default.createHash("sha256").update(token).digest("hex").slice(0, 8);
+  return import_crypto7.default.createHash("sha256").update(token).digest("hex").slice(0, 8);
 }
 function saveTabsState(tabs, token) {
   if (!token) return;
@@ -53014,7 +53278,7 @@ init_bridge_state();
 init_plugin_snapshot();
 init_plugin_helpers();
 var import_semver = __toESM(require_semver2(), 1);
-var import_crypto7 = __toESM(require("crypto"), 1);
+var import_crypto8 = __toESM(require("crypto"), 1);
 
 // src/main/ipc/plugins/shared.ts
 var import_path16 = __toESM(require("path"), 1);
@@ -53439,7 +53703,7 @@ async function assertCanEnablePlugins(pluginIds) {
   assertUniqueEnabledPluginNames([...activeIds, ...pluginIds]);
 }
 function hookReviewMarker(hashes) {
-  const digest = import_crypto7.default.createHash("sha256").update([...hashes].sort().join(","), "utf-8").digest("hex").slice(0, 16);
+  const digest = import_crypto8.default.createHash("sha256").update([...hashes].sort().join(","), "utf-8").digest("hex").slice(0, 16);
   return `reviewed:${digest}`;
 }
 async function collectHookApprovalEntries(pluginId, pluginRoot) {
@@ -55285,7 +55549,7 @@ var import_os18 = __toESM(require("os"), 1);
 var import_fs23 = __toESM(require("fs"), 1);
 var import_path24 = __toESM(require("path"), 1);
 var import_os17 = __toESM(require("os"), 1);
-var import_crypto9 = require("crypto");
+var import_crypto10 = require("crypto");
 async function pullSubClone(baseDir, pluginName) {
   const pluginDir = import_path24.default.join(baseDir, "plugins", pluginName);
   if (!import_fs23.default.existsSync(pluginDir)) {
@@ -55360,7 +55624,7 @@ function syncPluginCacheFromSubClone(pluginName, marketplace, baseDir, sourceRev
   if (sourceRevision && existingEntry?.sourceRevision === sourceRevision && existingEntry?.version === version && typeof installedPath === "string" && import_path24.default.dirname(installedPath) === pluginCacheParent && import_fs23.default.existsSync(installedPath)) {
     return { ok: true, version, changed: false };
   }
-  const generation = (0, import_crypto9.randomUUID)();
+  const generation = (0, import_crypto10.randomUUID)();
   const cacheDir = import_path24.default.join(pluginCacheParent, `cache-${generation}`);
   const metadataTemp = `${installedFile}.${generation}.tmp`;
   let staging = "";
@@ -56009,7 +56273,7 @@ init_ui_tools();
 init_toast_window();
 
 // src/main/mcp/manager.ts
-var import_crypto13 = require("crypto");
+var import_crypto14 = require("crypto");
 var import_path34 = __toESM(require("path"), 1);
 var import_os25 = __toESM(require("os"), 1);
 
@@ -56102,7 +56366,7 @@ function saveToolSchemaCache(cache2) {
 var import_fs33 = __toESM(require("fs"), 1);
 var import_path32 = __toESM(require("path"), 1);
 var import_os23 = __toESM(require("os"), 1);
-var import_crypto10 = __toESM(require("crypto"), 1);
+var import_crypto11 = __toESM(require("crypto"), 1);
 init_host_compat();
 var CREDS_PATH = import_path32.default.join(import_os23.default.homedir(), ".claude", ".credentials.json");
 function readCreds() {
@@ -56123,7 +56387,7 @@ function writeCreds(data) {
   }
 }
 function hashUrl(url) {
-  return import_crypto10.default.createHash("sha256").update(url).digest("hex").slice(0, 16);
+  return import_crypto11.default.createHash("sha256").update(url).digest("hex").slice(0, 16);
 }
 function normalizeUrl(url) {
   return url.replace(/\/$/, "");
@@ -56329,7 +56593,7 @@ async function doRefreshTokens(state) {
 }
 
 // src/main/mcp/discovery.ts
-var import_crypto11 = require("crypto");
+var import_crypto12 = require("crypto");
 var import_path33 = __toESM(require("path"), 1);
 var import_fs34 = __toESM(require("fs"), 1);
 var import_os24 = __toESM(require("os"), 1);
@@ -56386,7 +56650,7 @@ function parseMcpJson(parsed, sourcePath, pluginId) {
     const serverType = entry.type === "sse" ? "sse" : entry.type === "http" ? "http" : entry.type === "ws" ? "ws" : "stdio";
     if (entry.disabled === true) continue;
     const config = {
-      id: (0, import_crypto11.randomUUID)(),
+      id: (0, import_crypto12.randomUUID)(),
       name,
       type: serverType,
       enabled: true,
@@ -56568,7 +56832,7 @@ async function discoverFromClaudeJsonAsync(claudeDir) {
       if (e.disabled === true) continue;
       const serverType = e.type === "sse" ? "sse" : e.type === "http" ? "http" : e.type === "ws" ? "ws" : "stdio";
       const config = {
-        id: (0, import_crypto11.randomUUID)(),
+        id: (0, import_crypto12.randomUUID)(),
         name,
         type: serverType,
         enabled: true,
@@ -57624,7 +57888,7 @@ async function dispatchRpcRequest(ctx, id, method, params) {
 }
 
 // src/main/mcp/server-message-handlers.ts
-var import_crypto12 = require("crypto");
+var import_crypto13 = require("crypto");
 function handleServerMessage2(ctx, serverId, msg, sendResponse) {
   const state = ctx.servers.get(serverId);
   if (!state) return;
@@ -57653,7 +57917,7 @@ async function handleServerRequest(ctx, serverId, msg) {
   const method = msg.method;
   const state = ctx.servers.get(serverId);
   if (method === "elicitation/create") {
-    const requestId = (0, import_crypto12.randomUUID)();
+    const requestId = (0, import_crypto13.randomUUID)();
     const params = msg.params ?? {};
     const { ipcMain: ipcMain2 } = await Promise.resolve().then(() => (init_host_compat(), host_compat_exports));
     return await new Promise((resolve) => {
@@ -58293,7 +58557,7 @@ var McpServerManager = class _McpServerManager {
   }
   /** Add a new external MCP server */
   addServer(config) {
-    const id = (0, import_crypto13.randomUUID)();
+    const id = (0, import_crypto14.randomUUID)();
     const claudeJsonPath = import_path34.default.join(import_os25.default.homedir(), ".claude.json");
     const fullConfig = {
       ...config,
@@ -60163,7 +60427,7 @@ function bridgeMetaFor(conversationId, cwd, engine) {
 // src/native-respawn-state.ts
 var import_fs36 = __toESM(require("fs"), 1);
 var import_path36 = __toESM(require("path"), 1);
-var import_crypto14 = require("crypto");
+var import_crypto15 = require("crypto");
 var NativeRespawnState = class {
   constructor(storageDir, tm, config, tabToNative, nativeToTab, nativeActive) {
     this.tm = tm;
@@ -60183,7 +60447,7 @@ var NativeRespawnState = class {
   lastSaved = "";
   scope() {
     const cfg = this.config();
-    return (0, import_crypto14.createHash)("sha256").update(JSON.stringify([cfg.serverUrl, cfg.token])).digest("hex");
+    return (0, import_crypto15.createHash)("sha256").update(JSON.stringify([cfg.serverUrl, cfg.token])).digest("hex");
   }
   /** True when a previous child's journal was consumed (this is a respawn). */
   restore(sessions3, active) {
@@ -60689,6 +60953,40 @@ function relayToolUsage(name, broadcast2) {
 // src/index.ts
 init_toast_window();
 init_shell_output();
+
+// src/view-lifetime.ts
+var ViewLifetimes = class {
+  live = /* @__PURE__ */ new Set();
+  /** Ties `items` to `view`: disposed with it, or at extension teardown. */
+  bind(view, ...items) {
+    let done = false;
+    const lifetime = {
+      dispose: () => {
+        if (done) return;
+        done = true;
+        this.live.delete(lifetime);
+        for (const item of items) {
+          try {
+            item.dispose();
+          } catch (error) {
+            console.warn("[bridge] view disposable failed:", error);
+          }
+        }
+      }
+    };
+    this.live.add(lifetime);
+    view.onDidDispose(() => lifetime.dispose());
+  }
+  /** Views alive now (for tests and diagnostics). */
+  get size() {
+    return this.live.size;
+  }
+  dispose() {
+    for (const lifetime of [...this.live]) lifetime.dispose();
+  }
+};
+
+// src/index.ts
 var CHAT_VIEW_ID = "claudeBridgeChat";
 var TOOLS_VIEW_IDS = ["claudeBridgePlanView", "claudeBridgeTodosView", "claudeBridgeAgentsView", "claudeBridgeConsoleView", "claudeBridgeToolsUsageView"];
 var CUSTOMIZE_VIEW_IDS = [
@@ -60750,6 +61048,8 @@ function activate(context) {
   } });
   context.subscriptions.push(installEditorContext(host));
   context.subscriptions.push(installMcpStatusBar(host.getMcpManager()));
+  const viewLifetimes = new ViewLifetimes();
+  context.subscriptions.push(viewLifetimes);
   const registerView = (viewId, htmlFile, role, trackVisibility = false) => {
     const provider = {
       resolveWebviewView(view) {
@@ -60758,20 +61058,16 @@ function activate(context) {
         view.webview.html = loadWebviewHtml(context, htmlFile);
         const attached = host.attach(view.webview, role);
         if (viewId === "claudeBridgeConsoleView") permissionConsole.attach(view);
-        view.onDidDispose(() => attached.dispose());
-        context.subscriptions.push(attached);
+        const owned = [attached];
         if (trackVisibility) {
           host.setWebviewVisible(view.webview, view.visible);
-          const vis = view.onDidChangeVisibility(() => host.setWebviewVisible(view.webview, view.visible));
-          view.onDidDispose(() => vis.dispose());
-          context.subscriptions.push(vis);
+          owned.push(view.onDidChangeVisibility(() => host.setWebviewVisible(view.webview, view.visible)));
         } else {
-          const vis = view.onDidChangeVisibility(() => {
+          owned.push(view.onDidChangeVisibility(() => {
             if (view.visible) void host.flushDeferredReplies(view.webview);
-          });
-          view.onDidDispose(() => vis.dispose());
-          context.subscriptions.push(vis);
+          }));
         }
+        viewLifetimes.bind(view, ...owned);
       }
     };
     context.subscriptions.push(

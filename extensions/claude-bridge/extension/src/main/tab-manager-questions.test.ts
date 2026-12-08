@@ -16,7 +16,9 @@ vi.mock('./ws/connection-manager', () => ({ ConnectionManager: class {
   getExtendedState = () => ({ status: 'authenticated' })
   hasPendingPermission = (id: string) => this.pending.has(id)
   respondPermission = vi.fn((id: string) => { this.pending.delete(id) })
-  respondElicitation = vi.fn((id: string) => this.pending.delete(id))
+  respondElicitation = vi.fn((id: string) => this.pending.delete(id) ? 'answered' : 'unknown')
+  sendInput = vi.fn(() => this.open)
+  open = true
 } }))
 vi.mock('./sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
 vi.mock('fs', () => ({ default: { appendFileSync: vi.fn() } }))
@@ -44,6 +46,14 @@ it('an elicitation answer reaches only the named tab', () => {
   f.tabs.respondElicitation('same', 'accept', { response: 'ok' }, f.a)
   expect(f.conn(f.a).respondElicitation).toHaveBeenCalledWith('same', 'accept', { response: 'ok' })
   expect(f.conn(f.b).respondElicitation).not.toHaveBeenCalled()
+})
+
+it('input reports whether the tab took it', () => {
+  const f = fixture()
+  expect(f.tabs.sendInput(f.a, 'x')).toBe(true)
+  f.conn(f.a).open = false
+  expect(f.tabs.sendInput(f.a, 'x')).toBe(false)
+  expect(f.tabs.sendInput('closed-tab', 'x')).toBe(false)
 })
 
 it('an answer the named tab no longer holds settles that card', () => {

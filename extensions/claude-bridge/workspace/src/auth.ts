@@ -29,6 +29,9 @@ export function sessionCookieHeader(cookie: string, options: { secure: boolean; 
 }
 
 export interface TokenIdentity { id: string }
+/** The token's identity, or null when the server refuses the token (revoked,
+ * unknown, auth disabled). Throws when the server cannot answer (unreachable,
+ * timeout, server error): that is not a revocation. */
 export type ResolveToken = (token: string) => Promise<TokenIdentity | null>
 interface Session { identity: string; expiresAt: number }
 export interface PersistentAuth { secret: string; file: string }
@@ -43,18 +46,19 @@ export function serverTokenResolver(serverUrl: string): ResolveToken {
   base.search = ''
   base.hash = ''
   return async token => {
-    try {
-      const response = await fetch(base, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token }),
-        redirect: 'error',
-        signal: AbortSignal.timeout(5000),
-      })
-      if (!response.ok) return null
-      const result = await response.json() as { id?: unknown }
-      return typeof result.id === 'string' && result.id ? { id: result.id } : null
-    } catch { return null }
+    // Network errors and the timeout throw: the server could not answer.
+    const response = await fetch(base, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(5000),
+    })
+    // A redirect or a refusal is the server's answer about this token.
+    if (response.status >= 300 && response.status < 500) return null
+    if (!response.ok) throw new Error(`Bridge server answered ${response.status}`)
+    const result = await response.json().catch(() => null) as { id?: unknown } | null
+    return typeof result?.id === 'string' && result.id ? { id: result.id } : null
   }
 }
 
@@ -90,8 +94,9 @@ export class WorkspaceAuth implements WorkspaceAuthPolicy {
     return this.persistent ? createHmac('sha256', this.persistent.secret).update(cookie).digest('hex') : cookie
   }
   private save(): void { if (this.persistent) privateWrite(this.persistent.file, [...this.sessions]) }
-  private async resolveIdentity(): Promise<TokenIdentity | null> {
-    try { return await this.resolve(this.token) } catch { return null }
+  /** 'unavailable': the server could not answer; never treated as a revocation. */
+  private async resolveIdentity(): Promise<TokenIdentity | null | 'unavailable'> {
+    try { return await this.resolve(this.token) } catch { return 'unavailable' }
   }
   private prune(): void {
     for (const [key, value] of this.sessions) {
@@ -103,7 +108,7 @@ export class WorkspaceAuth implements WorkspaceAuthPolicy {
     if (typeof candidate !== 'string' || candidate.length > 4096 ||
       !timingSafeEqual(this.hash(candidate), this.digest)) return null
     const identity = await this.resolveIdentity()
-    if (!identity || (this.identity && this.identity !== identity.id)) return null
+    if (!identity || identity === 'unavailable' || (this.identity && this.identity !== identity.id)) return null
     this.identity = identity.id
     this.prune()
     if (this.sessions.size >= 128) return null
@@ -123,6 +128,9 @@ export class WorkspaceAuth implements WorkspaceAuthPolicy {
     const session = this.sessions.get(key)
     if (!session) return false
     const identity = await this.resolveIdentity()
+    // The server could not answer: fail closed for now, but keep the session —
+    // an outage is not a sign-out. Only a refusal below ends it.
+    if (identity === 'unavailable') return false
     // Logout/expiry can occur while the upstream request is outstanding.
     if (!identity || identity.id !== session.identity || session.expiresAt <= this.now() ||
       this.sessions.get(key) !== session) {

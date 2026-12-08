@@ -6,6 +6,7 @@ import { ipcMain } from '@kaminide/host-compat'
 import type { McpResult } from '../tool-registry'
 import { randomUUID } from 'crypto'
 import { PLAN_APPROVED, PLAN_REJECTED } from '../../../../../webview/shared/plan-approval'
+import { publishQuestionUndelivered } from '../../question-undelivered'
 
 // ─── Pending question bookkeeping ───────────────────────
 // We run everything in "deferred" mode: the MCP call returns immediately with
@@ -13,7 +14,8 @@ import { PLAN_APPROVED, PLAN_REJECTED } from '../../../../../webview/shared/plan
 // fire. The user's real answer is later injected as a normal user turn via
 // PTY (that's what the CLI would see if the user just typed it).
 type PendingQuestion = {
-  tabId: string | null
+  /** The asking tab: its answer can reach no other chat. */
+  tabId: string
   question: string
   isPlanApproval: boolean
 }
@@ -21,13 +23,14 @@ const pendingQuestions = new Map<string, PendingQuestion>()
 
 let mainWindow: BrowserWindow | null = null
 let activeTabId: string | null = null
-let sendToPty: ((tabId: string, text: string) => void) | null = null
+/** Types into the tab's session; false when the session could not take it now. */
+let sendToPty: ((tabId: string, text: string) => boolean) | null = null
 let approvePlan: ((tabId: string) => void) | undefined
 
 export function setupUiTools(
   win: BrowserWindow,
   _getActiveTabId: () => string | null,
-  ptySender?: (tabId: string, text: string) => void,
+  ptySender?: (tabId: string, text: string) => boolean,
   planApprover?: (tabId: string) => void,
 ): void {
   mainWindow = win
@@ -38,28 +41,25 @@ export function setupUiTools(
   ipcMain.on('ask-user-response', (_event: IpcMainEvent, requestId: string, answer: string, tabId?: string) => {
     const pending = pendingQuestions.get(requestId)
     // A card names its tab; an answer from another tab's card is not this one.
-    if (pending && typeof tabId === 'string' && pending.tabId !== null && pending.tabId !== tabId) return
+    if (pending && typeof tabId === 'string' && pending.tabId !== tabId) return
     // Unknown (answered elsewhere, cancelled with its tab): still settle the card.
     if (!pending) return publishResolved(typeof tabId === 'string' ? tabId : null, requestId)
+
+    // The answer goes into the asking tab as if the user typed it. The question
+    // is settled only once its chat took the answer; otherwise it stays open
+    // and the card is offered again, so an answer is never lost behind a
+    // card that looks answered.
+    const clean = (answer ?? '').trim()
+    const text = clean.length > 0 ? clean : '[User dismissed the question]'
+    // Short answers: plain type + CR. Long/multiline: bracketed paste.
+    const typed = text.length < 400 && !text.includes('\n') ? text : `\x1b[200~${text}\x1b[201~`
+    if (!sendToPty?.(pending.tabId, typed) || !sendToPty(pending.tabId, '\r')) {
+      publishQuestionUndelivered(mainWindow, pending.tabId, requestId, 'askUser')
+      return
+    }
     pendingQuestions.delete(requestId)
     publishResolved(pending.tabId, requestId)
-
-    // Deliver the user's answer as if they just typed it in the terminal.
-    // If we don't have a tabId or PTY sender, we simply drop — the CLI already
-    // got our placeholder response and moved on; it'll ask again or continue.
-    if (pending.tabId && sendToPty) {
-      const clean = (answer ?? '').trim()
-      if (pending.isPlanApproval && clean === PLAN_APPROVED) approvePlan?.(pending.tabId)
-      const text = clean.length > 0 ? clean : '[User dismissed the question]'
-      // Short answers: plain type + CR. Long/multiline: bracketed paste.
-      if (text.length < 400 && !text.includes('\n')) {
-        sendToPty(pending.tabId, text)
-        sendToPty(pending.tabId, '\r')
-      } else {
-        sendToPty(pending.tabId, `\x1b[200~${text}\x1b[201~`)
-        sendToPty(pending.tabId, '\r')
-      }
-    }
+    if (pending.isPlanApproval && clean === PLAN_APPROVED) approvePlan?.(pending.tabId)
   })
 }
 
@@ -90,7 +90,7 @@ export function updateUiToolsActiveTab(tabId: string | null): void {
   activeTabId = tabId
 }
 
-export function updateUiToolsPtySender(fn: (tabId: string, text: string) => void): void {
+export function updateUiToolsPtySender(fn: (tabId: string, text: string) => boolean): void {
   sendToPty = fn
 }
 
@@ -129,7 +129,10 @@ export async function askUserQuestion(input: Record<string, unknown>, context?: 
     questionsList = [{ question: legacyQuestion, options: legacyOptions }]
   }
 
-  if (!mainWindow || mainWindow.isDestroyed()) {
+  const targetTabId = context?.tabId ?? activeTabId
+  // Without a window, or without a tab whose chat would receive the answer, a
+  // card could never deliver it: ask in the terminal instead.
+  if (!mainWindow || mainWindow.isDestroyed() || !targetTabId) {
     const flattened = questionsList.map(q =>
       `${q.header ? q.header + '\n' : ''}${q.question}${q.options ? '\n' + q.options.join(', ') : ''}`
     ).join('\n\n')
@@ -139,7 +142,6 @@ export async function askUserQuestion(input: Record<string, unknown>, context?: 
   }
 
   const requestId = randomUUID()
-  const targetTabId = context?.tabId ?? activeTabId
   const firstQuestion = questionsList[0]?.question ?? ''
 
   pendingQuestions.set(requestId, { tabId: targetTabId, question: firstQuestion, isPlanApproval: false })
@@ -168,8 +170,9 @@ export async function enterPlanMode(_input: Record<string, unknown>): Promise<Mc
 
 export async function exitPlanMode(input: Record<string, unknown>, context?: { tabId?: string | null }): Promise<McpResult> {
   const plan = (input.plan as string) || ''
+  const targetTabId = context?.tabId ?? activeTabId
 
-  if (!mainWindow || mainWindow.isDestroyed()) {
+  if (!mainWindow || mainWindow.isDestroyed() || !targetTabId) {
     return {
       content: [{
         type: 'text',
@@ -179,7 +182,6 @@ export async function exitPlanMode(input: Record<string, unknown>, context?: { t
   }
 
   const requestId = randomUUID()
-  const targetTabId = context?.tabId ?? activeTabId
 
   pendingQuestions.set(requestId, { tabId: targetTabId, question: 'Approve plan', isPlanApproval: true })
 

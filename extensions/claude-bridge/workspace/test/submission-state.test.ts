@@ -43,6 +43,7 @@ test('durable identities recover uncertainty, retain exact metadata and never re
   before.accept({ kind: 'invoke', id: 1, generation: 'fixture', channel: 'workspace:queue-dismiss', args: ['tab', ['dismissed']] })
   update(before, { id: 'cancelled', state: 'cancelled' })
   send(before, 'other', 'other prompt', 'closed-tab')
+  before.flush()
   const disk = fs.readFileSync(file, 'utf8')
   assert.equal(disk.includes('synthetic-journal-token'), false)
   if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600)
@@ -66,9 +67,11 @@ test('durable identities recover uncertainty, retain exact metadata and never re
   rows(after, 'late-uuid')
   assert.equal(receipt(after, 'pending').committed, true, 'Exact upstream UUID can resolve recovered uncertainty')
   after.observe({ kind: 'event', channel: 'tab:closed', args: ['tab'] })
+  after.flush()
   assert.deepEqual(storage.load(), { submissions: [], consumedRows: [] })
   send(after, 'disconnect')
   after.forgetSessions()
+  after.flush()
   assert.deepEqual(storage.load(), { submissions: [], consumedRows: [] })
 })
 
@@ -150,6 +153,7 @@ test('REAL119: a receipt with the engine input (text plus hidden history) keeps 
     assert.equal(receipt(state, id).text, text)
     assert.equal(receipt(state, id).uuid, `uuid-${id}`)
   }
+  state.flush()
   const saved = storage.load().submissions
   assert.deepEqual(saved.map(item => [item.receipt.id, item.receipt.text, item.receipt.state]),
     [['to-codex', 'what did we decide?', 'read'], ['to-claude', 'and now? see report.pdf', 'read']])
@@ -177,6 +181,7 @@ test('a receipt recovered as uncertain keeps server time and settles from a late
   const before = host()
   send(before, 'pending')
   update(before, { id: 'pending', state: 'native', createdAt: t0 })
+  before.flush()
   const after = host(['tab'])
   assert.equal(receipt(after, 'pending').state, 'uncertain')
   assert.equal(receipt(after, 'pending').createdAt, t0)
@@ -186,5 +191,23 @@ test('a receipt recovered as uncertain keeps server time and settles from a late
   assert.equal(receipt(after, 'pending').committed, undefined)
   row('answered', t0 + 1_000)
   assert.equal(receipt(after, 'pending').committed, true)
+  after.flush()
   assert.equal(receipt(host(['tab']), 'pending').committed, true, 'Settlement is durable')
+})
+
+test('receipt updates are written together, while each send still reaches disk before dispatch', t => {
+  const { storage, host } = fixture(t)
+  let saves = 0
+  const counting: SubmissionStorage = { load: () => storage.load(), save: value => { saves++; storage.save(value) } }
+  const state: WorkspacePresentation = new WorkspacePresentation((channel, ...args) => state.observe({ kind: 'event', channel, args }), () => [], counting)
+  assert.equal(send(state, 'first'), true)
+  assert.equal(saves, 1, 'the duplicate barrier is on disk before the send is dispatched')
+  for (const step of ['sending', 'native', 'read'] as const) for (let i = 0; i < 10; i++) update(state, { id: 'first', state: step })
+  assert.equal(saves, 1, 'status updates do not each rewrite the state')
+  state.flush()
+  assert.equal(saves, 2)
+  assert.equal(receipt(host(['tab']), 'first').state, 'uncertain', 'a restart still never resends it')
+  assert.equal(storage.load().submissions[0].receipt.state, 'read')
+  state.flush()
+  assert.equal(saves, 2, 'nothing left to write')
 })

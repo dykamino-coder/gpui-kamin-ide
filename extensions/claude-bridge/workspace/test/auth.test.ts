@@ -55,6 +55,33 @@ test('upstream resolver exceptions fail closed without exposing error details', 
   assert.equal(await auth.validate(cookie), false)
 })
 
+test('an upstream that cannot answer fails closed without ending the session; a revocation ends it', async () => {
+  let state: 'ok' | 'down' | 'revoked' = 'ok'
+  const auth = new WorkspaceAuth('test-token', async () => {
+    if (state === 'down') throw new Error('upstream unavailable')
+    return state === 'ok' ? { id: 'a' } : null
+  })
+  const cookie = await auth.login('test-token')
+  assert.ok(cookie)
+  state = 'down'
+  assert.equal(await auth.validate(cookie), false)
+  state = 'ok'
+  assert.equal(await auth.validate(cookie), true, 'an outage must not sign the browser out')
+  state = 'revoked'
+  assert.equal(await auth.validate(cookie), false)
+  state = 'ok'
+  assert.equal(await auth.validate(cookie), false, 'a revoked session stays ended')
+})
+
+test('the real resolver tells a refused token from an upstream that cannot answer', async t => {
+  let status = 401
+  const upstream = createServer((_request, response) => { response.writeHead(status); response.end('{}') })
+  await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise<void>(resolve => upstream.close(() => resolve())))
+  const resolve = serverTokenResolver(`http://127.0.0.1:${(upstream.address() as AddressInfo).port}`)
+  for (status of [401, 403, 404]) assert.equal(await resolve('fixture-token'), null)
+  for (status of [500, 502, 503]) await assert.rejects(resolve('fixture-token'))
+})
 test('bounded sessions and strict duplicate-cookie handling', async () => {
   const auth = new WorkspaceAuth('test-token', async () => ({ id: 'a' }))
   const cookie = await auth.login('test-token')

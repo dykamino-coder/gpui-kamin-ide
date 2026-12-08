@@ -48,6 +48,17 @@ describe("selectTabsToEvict", () => {
     expect(selectTabsToEvict(tabs, policy())).toEqual(["big"]) // tiny is under minTabEntries
   })
 
+  it("evicts small background tabs too when only they are over the budget, least recent first", () => {
+    // Background tabs are trimmed to their store window, far below the size
+    // preference: many of them must still fit the budget.
+    const tabs = [tab("active", 2_000, 99), ...Array.from({ length: 12 }, (_, i) => tab(`s${i}`, 900, i + 1))]
+    expect(selectTabsToEvict(tabs, policy())).toEqual(["s0", "s1", "s2", "s3"])
+  })
+
+  it("prefers big tabs before small ones", () => {
+    const tabs = [tab("active", 8_000, 9), tab("small-old", 900, 1), tab("big", 2_000, 5)]
+    expect(selectTabsToEvict(tabs, policy())).toEqual(["big"])
+  })
   it("returns what it can when the budget is unreachable, rather than looping", () => {
     const tabs = [tab("active", 40_000, 9), tab("a", 1_000, 2), tab("b", 1_000, 1)]
     expect(selectTabsToEvict(tabs, policy())).toEqual(["b", "a"]) // still over budget, but done

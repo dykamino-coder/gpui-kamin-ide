@@ -246,7 +246,13 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
     }
     validating = true
     void Promise.all([...new Set([...sockets.values(), ...previewSockets.values()])].map(async cookie => {
-      if (!await options.auth.validate(cookie)) {
+      // A check that throws (an auth policy, its session store) cannot confirm
+      // the session: fail closed for its sockets, never as an unhandled rejection.
+      const valid = await Promise.resolve().then(() => options.auth.validate(cookie)).catch(error => {
+        console.warn('[workspace] session check failed:', error instanceof Error ? error.message : String(error))
+        return false
+      })
+      if (!valid) {
         for (const [socket, id] of sockets) if (id === cookie) socket.close(4001, 'Session ended')
         for (const [socket, id] of previewSockets) if (id === cookie) socket.destroy()
       }
