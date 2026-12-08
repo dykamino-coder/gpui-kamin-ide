@@ -20,6 +20,7 @@ import { restoredEngineMode, retainModeSelection } from './permission-selections
 import { observeEngineMode } from './permission-modes'
 import { antigravityPermissionMode, antigravityPromptFrame } from './antigravity-permission-mode'
 import { NativeModeControl } from './native-mode-control'
+import { appendAntigravityDiagnostic } from './antigravity-diagnostic'
 import { attachOutputDebounce, publishSessionTitle, sendToClient, writeInputToSession } from './session-io'
 import { agyUsageWindows, lastAntigravityBuckets, loadAntigravityUsage, onAntigravityUsage } from './antigravity-usage'
 import {
@@ -422,11 +423,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const diagnostic = (reason: string, detail: Record<string, string> = {}) => {
     // Только категория (и текст вопроса самого CLI), без текста пользователя,
     // аргументов инструментов и URL входа.
-    fs.appendFileSync(
-      path.join(settingsDir, 'antigravity-diagnostic.jsonl'),
-      `${JSON.stringify({ at: new Date().toISOString(), reason, ...detail })}\n`,
-      { mode: 0o600 },
-    )
+    appendAntigravityDiagnostic(settingsDir, reason, detail)
   }
   // Readiness uses the native model/effort catalog even when the session was
   // started with an explicit model. Prime it before observing the first frame.
@@ -452,15 +449,20 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       }
       failed = false
     } catch (error) {
+      // The next drain reads again. One report per run of failures: the chat is
+      // told when the projection stops, not on every poll while it is down.
+      const first = !failed
       failed = true
-      diagnostic('transcript projection stopped; native file retained')
-      warnLog('Antigravity transcript projection stopped', { sessionId: launch.sessionId })
-      if (session)
-        sendToClient(session.ws, {
-          type: 'session:error',
-          sessionId: session.id,
-          error: 'Antigravity transcript projection stopped; inspect the native console.',
-        })
+      if (first) {
+        diagnostic('transcript projection stopped; native file retained')
+        warnLog('Antigravity transcript projection stopped', { sessionId: launch.sessionId })
+        if (session)
+          sendToClient(session.ws, {
+            type: 'session:error',
+            sessionId: session.id,
+            error: 'Antigravity transcript projection stopped; inspect the native console.',
+          })
+      }
       if (required) throw error
     }
   }
