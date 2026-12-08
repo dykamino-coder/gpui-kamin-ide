@@ -19,11 +19,10 @@ import { activeTabId, tabs } from '../../signals/tabs'
 import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
 import { attachActiveFile, activeSelectionByTab } from '../../signals/file-viewer'
-import { draftOperations, draftOwner, flushOwnedDraft, ownsDraft, startDraftOperation } from '../../lib/draft-owner'
+import { draftOperations, draftOwner, flushOwnedDraft, ownsDraft, returnToDraft, startDraftOperation } from '../../lib/draft-owner'
 import { attachFiles } from '../../lib/attach-files'
 import { pendingAttachments } from '../../signals/ui'
 import { storage } from '../../lib/storage'
-import { restoreRejectedInputDraft } from '../../lib/rejected-input-draft'
 import { toasts } from '../../signals/toasts'
 import type { KaminBridgeApi } from '../../../shared/types'
 import type { TabInfo } from '../../../shared/types'
@@ -160,7 +159,7 @@ for (const engine of ['claude', 'codex', 'antigravity'] as const) {
     startDraftOperation(owner, 'Dictation', () => new Promise(resolve => { finish = () => resolve({ text: 'dictated' }) }))
     await act(() => { activeTabId.value = other; boundTabId.value = other })
     await tick(); await type('other draft')
-    restoreRejectedInputDraft(id, 'rejected')
+    returnToDraft(id, `submission:${id}:restore`, { text: 'rejected', attachments: [] })
     expect(storage.getItem('input-draft:' + id)).toBe('original\nrejected')
     finish(); await tick(); flushOwnedDraft(owner)
     expect(field().value).toBe('other draft')
