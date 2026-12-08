@@ -2,7 +2,7 @@ import { refreshComponents } from '../sync/sync-client'
 import WebSocket from 'ws'
 import { DEFAULT_WORKSPACE_PERMISSION, PERMISSION_RESET_NOTICE, nativePermission, permissionSelection, type PermissionSelection, workspacePermission as workspaceMode } from '../../../../server/src/shared/permission-policy'
 import * as vscode from 'vscode'
-import { humanWindow } from '../../human-window'
+import { closeOwnedNotices, showOwnedNotice, tabConditionOwner } from '../notifications/toast-window'
 import { randomUUID } from 'node:crypto'
 import { appendStreamingText } from '../../shared/streaming-delta'
 import { ipcMain, type BrowserWindow } from '@kaminide/host-compat'
@@ -29,6 +29,8 @@ import { ClientCommands } from './client-commands'
 import { SubmissionHandoff } from './submission-handoff'
 import { SessionHelpSnapshots } from './session-help-snapshots'
 import { CHANGED_WARNING, EXPIRED_WARNING, ReconnectOutbox } from './reconnect-outbox'
+
+const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
 import { TranscriptMirror } from './transcript-mirror'
 import { toRendererConnectionState } from './connection-state'
 import { recordConversationIdentity, type IdentityAction } from '../../incident-diagnostics'
@@ -343,6 +345,8 @@ export class ConnectionManager {
 
   // Permission responses waiting to be resolved
   private pendingPermissions = new Map<string, (decision: PendingPermissionDecision) => void>()
+  /** Elicitations this session asked and the person has not answered yet. */
+  private pendingElicitations = new Set<string>()
 
   private idleTracker: SessionIdleTracker
 
@@ -962,7 +966,7 @@ export class ConnectionManager {
     }
     this.identityHold = null
     this.resumeParked = false
-    this.identityNoticeShown = false
+    this.endIdentityEpisode()
   }
 
   /** The server reported conversation `id` for this tab's live session. Returns
@@ -1008,6 +1012,16 @@ export class ConnectionManager {
     return true
   }
 
+  private resumeNoticeOwner(): string {
+    return tabConditionOwner(this.tabId, 'resume')
+  }
+
+  /** The resume episode is over (resumed, or the user chose): its notice goes. */
+  private endIdentityEpisode(): void {
+    this.identityNoticeShown = false
+    closeOwnedNotices(this.resumeNoticeOwner())
+  }
+
   /** Offer the user an explicit way out instead of silently rebinding the tab.
    *  Non-blocking: auto-reconnect (unless parked) keeps resuming meanwhile. */
   private offerIdentityChoice(reason: 'establish' | 'rapid-exit'): void {
@@ -1023,7 +1037,9 @@ export class ConnectionManager {
     const items = reason === 'establish' ? [NEW] : [NEW, RETRY]
     let shown: Thenable<string | undefined> | undefined
     try {
-      shown = humanWindow.showWarningMessage(message, ...items)
+      // Owned by this tab's resume episode: it closes when the resume succeeds,
+      // when the user decides in the tab itself, or with the tab.
+      shown = showOwnedNotice(this.resumeNoticeOwner(), 'warning', message, items)
     } catch {
       shown = undefined
     }
@@ -1045,7 +1061,7 @@ export class ConnectionManager {
     this.pendingNewConversation = true
     this.resumeParked = false
     this.heldRefusal = null
-    this.identityNoticeShown = false
+    this.endIdentityEpisode()
     this.establishFailures = 0
     this.rapidResumeExits = 0
     this.reconnectAttempt = 0
@@ -1059,7 +1075,7 @@ export class ConnectionManager {
     this.logIdentity('user-retry')
     this.pendingNewConversation = false
     this.resumeParked = false
-    this.identityNoticeShown = false
+    this.endIdentityEpisode()
     this.establishFailures = 0
     this.rapidResumeExits = 0
     this.reconnectAttempt = 0
@@ -1336,6 +1352,14 @@ export class ConnectionManager {
   interruptSession(): void {
     this.send({ type: 'session:interrupt' })
   }
+
+  /** Escape: stop the turn and take back every message no engine has taken
+   *  yet. What waits here for the chat to reconnect never reached the server:
+   *  it comes back from here; the server returns what it holds itself. */
+  escapeSession(): void {
+    for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, RETURNED_BY_ESCAPE)
+    this.send({ type: 'session:interrupt', returnQueue: true })
+  }
   /** The user is typing in a chat the server put to sleep: start its CLI. */
   warmSession(): void {
     this.send({ type: 'session:warm' })
@@ -1479,6 +1503,11 @@ export class ConnectionManager {
     // handleMcpCall() sends mcp:denied if !allowed, mcp:response if allowed
   }
 
+  /** Whether this tab still waits for the person's decision on the request. */
+  hasPendingPermission(requestId: string): boolean {
+    return this.pendingPermissions.has(requestId)
+  }
+
   /** Владеет ли ЭТО соединение ожидающим MCP-вызовом (адресация ответа
    *  вместо броадкаста во все табы — аудит #70 C15). */
   hasPendingMcp(requestId: string): boolean {
@@ -1515,7 +1544,9 @@ export class ConnectionManager {
   }
 
   private reportMcpDeliveryFailure(): void {
-    void humanWindow.showWarningMessage(
+    void showOwnedNotice(
+      tabConditionOwner(this.tabId, 'mcp-delivery'),
+      'warning',
       'Bridge did not acknowledge a tool result. Delivery stopped; the session may still be waiting. Check the session and tool outcome before continuing.',
     )
   }
@@ -1629,7 +1660,9 @@ export class ConnectionManager {
     }
   }
 
-  replayJsonlToRenderer(): void {
+  /** `mirrorPainted`: the caller has just painted this tab from its local
+   *  mirror, so the renderer already shows the chat's history. */
+  replayJsonlToRenderer(opts: { mirrorPainted?: boolean } = {}): void {
     this.submissions.replay()
     this.requestedSegment = null
     // Flush any in-flight IPC batches FIRST. Otherwise the renderer sees the
@@ -1638,9 +1671,27 @@ export class ConnectionManager {
     this.batcher.flushMain()
     this.batcher.flushSubagent()
 
-    // A replacement child has not received authoritative history yet. Closing
-    // an empty synthetic replay here would erase the retained Agents snapshot.
-    if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) return
+    if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) {
+      // A tab with no conversation has no history anywhere: the first message
+      // creates it. A restored chat that never had a message is that tab — it
+      // stays offline until the user types, so no server will ever complete its
+      // replay, and staying silent let the viewer's give-up watchdog declare
+      // "History not loaded" over what is simply an empty chat.
+      if (!this.conversationId && this.state.status !== 'authenticated') {
+        this.window.webContents.send('jsonl-status', this.tabId, { status: 'watching', replayComplete: true })
+      } else if (this.conversationId && this.state.status === 'disconnected' && !opts.mirrorPainted) {
+        // The history exists, but only on the server, and this tab is offline
+        // on purpose (a restored chat connects when the user acts). Nothing will
+        // arrive by itself, so say so: the viewer shows that state with the act
+        // that loads it, instead of timing out into a Retry that cannot work.
+        // Not a completion: the real replay still comes when the tab connects,
+        // and a completion here would let its history read as live.
+        this.window.webContents.send('jsonl-status', this.tabId, { status: 'offline', historyOffline: true })
+      }
+      // A replacement child has not received authoritative history yet. Closing
+      // an empty synthetic replay here would erase the retained Agents snapshot.
+      return
+    }
 
     // Reset the renderer's live flag so it re-enters replay mode. Without
     // this, a tab that previously saw `replayComplete` would treat the
@@ -1767,14 +1818,22 @@ export class ConnectionManager {
     return out.slice(-max * 2)
   }
 
-  /** Send an elicitation response back to the server. */
+  /** Send an elicitation response back to the server — only for a request
+   *  this session asked; false when it holds no such request. */
   respondElicitation(
     requestId: string,
     action: 'accept' | 'deny' | 'dismiss',
     content?: Record<string, unknown>,
-  ): void {
+  ): boolean {
+    if (!this.pendingElicitations.delete(requestId)) return false
     this.send({ type: 'elicitation:response', requestId, action, content })
     ConnectionManager.onElicitationResolved?.(this.tabId, requestId)
+    try {
+      this.window.webContents.send('elicitation-resolved', this.tabId, { requestId })
+    } catch {
+      // A detached view reconciles its cards on the next workspace snapshot.
+    }
+    return true
   }
 
   /** Request effort level change (triggers PTY restart on server). */
@@ -2470,7 +2529,10 @@ export class ConnectionManager {
         this.flushOutbox()
         ConnectionManager.onAuthenticated?.(this)
       },
-      notifyElicitationRequest: (p) => ConnectionManager.onElicitationRequest?.(this.tabId, p),
+      notifyElicitationRequest: (p) => {
+        this.pendingElicitations.add(p.requestId)
+        ConnectionManager.onElicitationRequest?.(this.tabId, p)
+      },
       notifySessionTitle: (t) => ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id) => ConnectionManager.onConversationId?.(this.tabId, id),
       noteClaudePermissions: (value, id) => {

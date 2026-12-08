@@ -1,5 +1,6 @@
 import { useSignal } from '@preact/signals'
-import { activeWidgets } from '../../signals/widgets'
+import { markAnswered } from '../../signals/widgets'
+import { PLAN_APPROVED, PLAN_REJECTED } from '../../../shared/plan-approval'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
@@ -27,9 +28,10 @@ interface AskUserWidgetProps {
     isPlanApproval?: boolean
     questions?: MultiQuestion[]
   }
+  answered?: boolean
 }
 
-export function AskUserWidget({ data }: AskUserWidgetProps) {
+export function AskUserWidget({ tabId, data, answered }: AskUserWidgetProps) {
   const bridge = useBridge()
   // Multi-question: array of {selectedIndex, text} per question; otherwise
   // single-question path uses items[0].
@@ -49,8 +51,12 @@ export function AskUserWidget({ data }: AskUserWidgetProps) {
   const title = isPlan ? 'Plan Review' : 'Claude is asking'
   const typeBadge = isPlan ? 'Plan' : isMulti ? `${items.length} questions` : 'Question'
 
-  function dismiss() {
-    activeWidgets.value = activeWidgets.value.filter(w => w.requestId !== data.requestId)
+  // Sent once; the card stays, disabled, until the host confirms the answer
+  // reached its tab (ask-user-resolved).
+  function respond(answer: string) {
+    if (answered) return
+    bridge.respondAskUser(data.requestId, answer, tabId)
+    markAnswered(tabId, 'askUser', data.requestId)
   }
 
   function updateAnswer(idx: number, patch: { selected?: number | null; picked?: number[]; text?: string }) {
@@ -86,25 +92,21 @@ export function AskUserWidget({ data }: AskUserWidgetProps) {
   }
 
   function handleApprove() {
-    bridge.respondAskUser(data.requestId, 'Approved')
-    dismiss()
+    respond(PLAN_APPROVED)
   }
 
   function handleReject() {
-    bridge.respondAskUser(data.requestId, 'Rejected')
-    dismiss()
+    respond(PLAN_REJECTED)
   }
 
   function handleSubmit() {
     const answer = collectAnswer()
     if (!answer) return
-    bridge.respondAskUser(data.requestId, answer)
-    dismiss()
+    respond(answer)
   }
 
   function handleSkip() {
-    bridge.respondAskUser(data.requestId, '[Skipped by user]')
-    dismiss()
+    respond('[Skipped by user]')
   }
 
   const current = items[activeTab.value]!
@@ -172,8 +174,8 @@ export function AskUserWidget({ data }: AskUserWidgetProps) {
       <WidgetActions>
         {isPlan ? (
           <>
-            <button class="widget-btn accept" onClick={handleApprove}>Approve</button>
-            <button class="widget-btn deny" onClick={handleReject}>Reject</button>
+            <button class="widget-btn accept" onClick={handleApprove} disabled={answered}>Approve</button>
+            <button class="widget-btn deny" onClick={handleReject} disabled={answered}>Reject</button>
           </>
         ) : (
           <>
@@ -182,10 +184,10 @@ export function AskUserWidget({ data }: AskUserWidgetProps) {
                 Next →
               </button>
             )}
-            <button class="widget-btn accept" onClick={handleSubmit} disabled={!allAnswered} style={!allAnswered ? 'opacity:0.5;cursor:not-allowed' : ''}>
+            <button class="widget-btn accept" onClick={handleSubmit} disabled={!allAnswered || answered} style={!allAnswered ? 'opacity:0.5;cursor:not-allowed' : ''}>
               Submit{isMulti ? ` (${items.filter((q, i) => { const a = answers.value[i]!; return !!a.text.trim() || optionDone(q, a) }).length}/${items.length})` : ''}
             </button>
-            <button class="widget-btn dismiss" onClick={handleSkip}>Skip</button>
+            <button class="widget-btn dismiss" onClick={handleSkip} disabled={answered}>Skip</button>
           </>
         )}
       </WidgetActions>

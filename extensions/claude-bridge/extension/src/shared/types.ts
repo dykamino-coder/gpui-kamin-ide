@@ -560,7 +560,7 @@ export interface KaminBridgeApi {
   getTerminalPrefs(): Promise<{ useConptyDll: boolean }>
   setTerminalPrefs(patch: { useConptyDll?: boolean }): Promise<void>
   setTheme(theme: 'dark' | 'light'): void
-  testNotification(variant?: 'single' | 'burst' | 'sticky'): Promise<{ ok: boolean }>
+  testNotification(variant?: 'single' | 'burst' | 'sticky', tabId?: string): Promise<{ ok: boolean }>
   onToastRoute(callback: (payload: { tabId: string; requestId?: string }) => void): () => void
 
   pathExists(p: string): Promise<boolean>
@@ -589,7 +589,8 @@ export interface KaminBridgeApi {
   // ─── MCP permissions ──────────────────────────────────
   onPermissionRequest(callback: (tabId: string, req: PermissionRequest) => void): () => void
   onPermissionResolved(callback: (tabId: string, data: { requestId: string }) => void): () => void
-  respondPermission(requestId: string, decision: PermissionDecision): void
+  /** `tabId` names the card's tab: only that tab's pending request is answered. */
+  respondPermission(requestId: string, decision: PermissionDecision, tabId?: string): void
 
   // ─── MCP activity (per-tab) ───────────────────────────
   onMcpActivity(
@@ -809,7 +810,9 @@ export interface KaminBridgeApi {
 
   // ─── Elicitation (interactive prompts from Claude) ──
   onElicitationRequest(callback: (tabId: string, req: ElicitationRequest) => void): () => void
-  respondElicitation(requestId: string, action: 'accept' | 'deny' | 'dismiss', content?: Record<string, unknown>): void
+  respondElicitation(requestId: string, action: 'accept' | 'deny' | 'dismiss', content?: Record<string, unknown>, tabId?: string): void
+  /** Receipt: the tab's elicitation was answered and left the host. */
+  onElicitationResolved(callback: (tabId: string, data: { requestId: string }) => void): () => void
 
   // ─── AskUserQuestion widget ───────────────────────
   onAskUserQuestion(
@@ -824,7 +827,9 @@ export interface KaminBridgeApi {
       },
     ) => void,
   ): () => void
-  respondAskUser(requestId: string, answer: string): void
+  respondAskUser(requestId: string, answer: string, tabId?: string): void
+  /** Receipt: the question was answered, cancelled with its tab, or is unknown. */
+  onAskUserResolved(callback: (tabId: string | null, data: { requestId: string }) => void): () => void
 
   // ─── Session Title ─────────────────────────────────
   onSessionTitle(callback: (tabId: string, title: string) => void): () => void
@@ -1191,16 +1196,8 @@ export interface SubmissionContext {
     ownership: 'managed' | 'user'
   }>
 }
-export interface SubmissionRestore extends SubmissionContext {
-  operationId: string
-  submissionId: string
-  text: string
-}
-
 export interface SubmissionUpdate {
   navigation?: import('../../../server/src/shared/navigation').NavigationPanel
-  /** Stable rejected-send restoration operation; the host commits it atomically. */
-  restore?: SubmissionRestore
   /** Addressed action refusal; never changes the delivery outcome. */
   actionRejected?: boolean
   localResponseTitle?: string

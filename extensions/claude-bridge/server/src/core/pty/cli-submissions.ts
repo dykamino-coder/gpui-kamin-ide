@@ -114,6 +114,7 @@ const PROMPT_NOTICE_MS = 1500
 const STUCK_TURN_MS = 30_000
 /** A slash command, not a path line such as `/home/me/shot.png`. */
 const SLASH_COMMAND = TERMINAL_COMMAND
+const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
 
 export class CliSubmissions {
   capable = true
@@ -123,7 +124,9 @@ export class CliSubmissions {
   private handOffAt = 0
   private promptWaitSince: number | undefined
   private promptBackSince: number | undefined
-  private timer: ReturnType<typeof setInterval>
+  /** Runs only while a message is on its way (arm): an idle chat, however
+   *  many finished messages it remembers, wakes nothing. */
+  private timer: ReturnType<typeof setInterval> | undefined
   /** In hand-off order, which is the order the CLI stores them in. */
   private awaiting: Awaiting[] = []
   /** Rows already matched: a range the watcher re-reads must not match twice. */
@@ -139,14 +142,26 @@ export class CliSubmissions {
     private dialogEpoch: () => string | undefined = () => undefined,
   ) {
     retainQueueReceipts(session, (id) => this.items.has(id))
+  }
+
+  /** Delivery depends on the CLI's readiness, which has no change signal, so
+   *  it is polled, but only between a message's arrival and its final outcome. */
+  private arm(): void {
+    if (this.timer || this.retired || !this.pending()) return
     this.timer = setInterval(() => {
-      if (session.state !== 'running') {
+      if (this.session.state !== 'running') {
         this.close()
         return
       }
       this.drain()
+      if (!this.pending()) this.disarm()
     }, 100)
     this.timer.unref()
+  }
+
+  private disarm(): void {
+    if (this.timer) clearInterval(this.timer)
+    this.timer = undefined
   }
 
   private emit(item: Submission, snapshot = false): void {
@@ -241,7 +256,7 @@ export class CliSubmissions {
 
   /** PTY loss has a final outcome too; late transport callbacks become inert. */
   close(): void {
-    clearInterval(this.timer)
+    this.disarm()
     this.capable = false
     if (this.retired) return
     closeTerminalCommands(this.session)
@@ -316,7 +331,7 @@ export class CliSubmissions {
   /** Freeze before PTY destruction. Only these IDs can move automatically to
    * another CLI; native/claimed submits require the user's delivery decision. */
   handoff(): string[] {
-    clearInterval(this.timer)
+    this.disarm()
     this.capable = false
     const safe: string[] = []
     for (const item of this.items.values()) {
@@ -385,6 +400,7 @@ export class CliSubmissions {
     this.items.set(id, item)
     this.emit(item)
     this.drain()
+    this.arm()
     return true
   }
 
@@ -437,6 +453,24 @@ export class CliSubmissions {
       }
       // Native CLI owns an already-handed-off message across abort. Resubmitting duplicates it.
     }
+  }
+
+  /** Escape: the user takes back every message no engine has taken yet. Each
+   *  comes back once, as a refusal whose sending view returns its own draft;
+   *  none of them is sent when the turn ends. A message already handed to the
+   *  CLI (sending, native, fallback) is the CLI's and keeps its own receipt. */
+  returnQueued(): string[] {
+    const returned: string[] = []
+    for (const item of this.items.values()) {
+      if (item.state !== 'queued' || final(item)) continue
+      this.releasePrepared(item)
+      item.state = 'cancelled'
+      item.rejected = true
+      item.warning = RETURNED_BY_ESCAPE
+      this.emit(item)
+      returned.push(item.id)
+    }
+    return returned
   }
 
   disableReceipts(): void {

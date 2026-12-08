@@ -49,6 +49,7 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     registry,
     emitNotification,
     showMessage: opts.showMessage,
+    closeMessages: opts.closeMessages,
     showInputBox: opts.showInputBox,
     showQuickPick: opts.showQuickPick,
     showOpenDialog: opts.showOpenDialog,

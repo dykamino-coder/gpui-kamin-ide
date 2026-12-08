@@ -4,7 +4,6 @@ import { pendingAttachments } from '../../signals/ui'
 import { inputDraftPort } from '../../lib/input-draft-port'
 import { bindOwnedDraft, draftOwner, flushOwnedDraft, resetOwnedDraft, retainOwnedDrafts, writeDraft } from '../../lib/draft-owner'
 import { tabs } from '../../signals/tabs'
-import { appendDraftText, bindRejectedInputDraft } from '../../lib/rejected-input-draft'
 
 interface Args {
   tabId: string | undefined
@@ -36,10 +35,6 @@ export function useInputDraft({ tabId, textareaRef, setHasText }: Args): { clear
         { text: el?.value ?? '', attachments: pendingAttachments.peek() })
     }
     const unsubscribe = pendingAttachments.subscribe(flush)
-    const reject = el ? bindRejectedInputDraft(tabId, text => {
-      el.value = appendDraftText(el.value, text)
-      el.dispatchEvent(new Event('input', { bubbles: true }))
-    }) : () => {}
     el?.addEventListener('input', flush)
     const persist = (): void => { flush(); flushOwnedDraft(owner) }
     window.addEventListener('pagehide', persist, true)
@@ -47,7 +42,7 @@ export function useInputDraft({ tabId, textareaRef, setHasText }: Args): { clear
       // Capture phase/switch cleanup must use the previous owner, never activeTabId.
       if (loaded && !applying) writeDraft(draftOwner(owner.tabId), { text: el?.value ?? '', attachments: pendingAttachments.peek() })
       flushOwnedDraft(owner)
-      reject(); unbind(); unsubscribe()
+      unbind(); unsubscribe()
       el?.removeEventListener('input', flush)
       window.removeEventListener('pagehide', persist, true)
       if (el) el.readOnly = false

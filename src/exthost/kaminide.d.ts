@@ -72,8 +72,20 @@ declare module "kaminide" {
     /** Countdown in ms; the shell bounds it. Default 8000. */
     durationMs?: number
   }
+  /** API 2.2.0+. A notice that lives no longer than its owner. `owner` is a
+   *  path inside the calling extension (e.g. `tab/<id>/resume`); closing an
+   *  owner closes its notices and those of every nested path, and settles their
+   *  pending result `undefined`. Without `durationMs` a notice with buttons
+   *  waits for the user, as `vscode.window.show*Message` does. */
+  export interface OwnedMessageOptions extends TransientMessageOptions {
+    owner: string
+  }
   export interface WindowApi {
     showTransientMessage(message: string, options?: TransientMessageOptions, ...items: string[]): Promise<string | undefined>
+    /** API 2.2.0+ — feature-detect. */
+    showOwnedMessage?(message: string, options: OwnedMessageOptions, ...items: string[]): Promise<string | undefined>
+    /** API 2.2.0+ — close the notices of `owner` and every path under it. */
+    closeMessages?(owner: string): void
   }
 
   export const version: string

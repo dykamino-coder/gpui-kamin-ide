@@ -355,6 +355,31 @@ it.each(['text/event-stream', 'application/json'])(
   },
 )
 
+it('sends nothing upstream for a client that left while a connection was being chosen', async () => {
+  const { startNativeMitm } = await import('./native-mitm')
+  mocks.fetch.mockResolvedValue(new Response('late', { status: 200 }))
+  await startNativeMitm({ ptySessionId: 'left-early', onEntryUpdate: vi.fn() })
+  const res = request()
+  res.destroy()
+  for (let i = 0; i < 20; i++) await tick()
+  expect(mocks.fetch).not.toHaveBeenCalled()
+})
+
+it('a Stop that arrives while a connection is being chosen reaches the request', async () => {
+  const { startNativeMitm } = await import('./native-mitm')
+  // Read at the call: the finished response aborts the signal later anyway.
+  let stoppedAtCall: boolean | undefined
+  mocks.fetch.mockImplementation(async (_url: string, init: { signal: AbortSignal }) => {
+    stoppedAtCall = init.signal.aborted
+    return new Response('late', { status: 200 })
+  })
+  const handle = await startNativeMitm({ ptySessionId: 'stop-early', onEntryUpdate: vi.fn() })
+  request()
+  handle.interrupt()
+  await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(1))
+  expect(stoppedAtCall).toBe(true)
+})
+
 it('interrupts a queued request and retires its pool without aborting a neighbor', async () => {
   const { startNativeMitm } = await import('./native-mitm')
   const opts = { ptySessionId: 'interrupt', onEntryUpdate: vi.fn() }

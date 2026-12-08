@@ -1,5 +1,5 @@
-import type { PermissionRequest } from '../../../shared/types'
-import { activeWidgets } from '../../signals/widgets'
+import type { PermissionDecision, PermissionRequest } from '../../../shared/types'
+import { markAnswered } from '../../signals/widgets'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
@@ -20,32 +20,26 @@ const CATEGORY_LABELS: Record<string, string> = {
 }
 
 interface PermissionWidgetProps {
+  tabId: string
   request: PermissionRequest
+  answered?: boolean
 }
 
-export function PermissionWidget({ request }: PermissionWidgetProps) {
+export function PermissionWidget({ tabId, request, answered }: PermissionWidgetProps) {
   const bridge = useBridge()
 
   const categoryLabel = CATEGORY_LABELS[request.category] || request.category
 
-  function dismissCard() {
-    activeWidgets.value = activeWidgets.value.filter(w => w.requestId !== request.requestId)
+  // The card stays, disabled, until the tab's host confirms the decision
+  // (permission-resolved); a lost answer is not a vanished request.
+  function answer(decision: PermissionDecision) {
+    if (answered) return
+    bridge.respondPermission(request.requestId, decision, tabId)
+    markAnswered(tabId, 'permission', request.requestId)
   }
-
-  function handleAllowOnce() {
-    bridge.respondPermission(request.requestId, 'allow_once')
-    dismissCard()
-  }
-
-  function handleAllowSession() {
-    bridge.respondPermission(request.requestId, 'allow_session')
-    dismissCard()
-  }
-
-  function handleDeny() {
-    bridge.respondPermission(request.requestId, 'deny')
-    dismissCard()
-  }
+  const handleAllowOnce = () => answer('allow_once')
+  const handleAllowSession = () => answer('allow_session')
+  const handleDeny = () => answer('deny')
 
   return (
     <div class={styles.card}>
@@ -57,9 +51,9 @@ export function PermissionWidget({ request }: PermissionWidgetProps) {
         <PermissionInputSummary input={request.input} />
       </WidgetBody>
       <WidgetActions>
-        <button class="widget-btn accept" onClick={handleAllowOnce}>Allow</button>
-        <button class={`widget-btn accept ${styles.allowAlways}`} onClick={handleAllowSession}>Always</button>
-        <button class="widget-btn deny" onClick={handleDeny}>Deny</button>
+        <button class="widget-btn accept" onClick={handleAllowOnce} disabled={answered}>Allow</button>
+        <button class={`widget-btn accept ${styles.allowAlways}`} onClick={handleAllowSession} disabled={answered}>Always</button>
+        <button class="widget-btn deny" onClick={handleDeny} disabled={answered}>Deny</button>
       </WidgetActions>
     </div>
   )

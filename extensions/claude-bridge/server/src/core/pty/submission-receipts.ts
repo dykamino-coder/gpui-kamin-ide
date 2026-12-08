@@ -122,16 +122,6 @@ export function publishSubmission(session: PtySession, receipt: Record<string, u
     ...receipt,
     text: entry.text,
     ...(entry.notice ? { notice: entry.notice } : {}),
-    ...(receipt.rejected && entry.context
-      ? {
-          restore: {
-            operationId: `submission:${id}:restore`,
-            submissionId: id,
-            text: entry.text,
-            ...parseSubmissionContext(entry.context),
-          },
-        }
-      : {}),
   }
   sendToClient(session.ws, entry.receipt)
 }

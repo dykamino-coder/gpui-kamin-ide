@@ -47,6 +47,42 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+describe('submission queue wakeups', () => {
+  it('wakes nothing before the first message and after the last one is final', () => {
+    const f = fixture()
+    expect(vi.getTimerCount()).toBe(0)
+    f.queue.submit('a', 'first')
+    expect(f.queue.pending()).toBe(true)
+    expect(vi.getTimerCount()).toBe(1)
+    f.queue.transcript([prompt('first', 'row-a')])
+    expect(f.frames.at(-1)).toMatchObject({ id: 'a', state: 'read' })
+    vi.advanceTimersByTime(100)
+    expect(vi.getTimerCount()).toBe(0)
+    f.queue.submit('b', 'second')
+    expect(vi.getTimerCount()).toBe(1)
+  })
+
+  it('keeps delivering a message that had to wait for the CLI', () => {
+    const f = fixture()
+    let ready = false
+    f.mod.healthy = () => ready
+    f.queue.submit('a', 'held')
+    expect(f.mod.submit).not.toHaveBeenCalled()
+    ready = true
+    vi.advanceTimersByTime(100)
+    expect(f.mod.submit).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops waking when the session ends with a message still on its way', () => {
+    const f = fixture()
+    f.queue.submit('a', 'lost')
+    ;(f.session as { state: string }).state = 'exited'
+    vi.advanceTimersByTime(100)
+    expect(f.frames.at(-1)).toMatchObject({ id: 'a', warning: 'Session ended before delivery was confirmed.' })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
 describe('submission ownership across lifecycle boundaries', () => {
   it('keeps an uncertain outcome final and consumes its late row before a repeated text', () => {
     const f = fixture()

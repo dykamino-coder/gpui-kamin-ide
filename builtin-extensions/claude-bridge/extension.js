@@ -8919,7 +8919,7 @@ var init_plugin_modules = __esm({
 // ../server/src/shared/component-limits.ts
 function isPublishableResource(relative) {
   const segments = relative.split("/").filter(Boolean);
-  return segments.length > 0 && !segments.some((segment) => segment.startsWith(".") || KEY_MATERIAL.test(segment));
+  return segments.length > 0 && !segments.some((segment2) => segment2.startsWith(".") || KEY_MATERIAL.test(segment2));
 }
 function createResourceBudget(bytes = PUBLICATION_RESOURCE_BYTES, files = PUBLICATION_RESOURCE_FILES) {
   let remainingBytes = bytes;
@@ -13112,6 +13112,124 @@ var require_websocket_server = __commonJS({
   }
 });
 
+// src/session-activation.ts
+function setSessionActivateHandler(fn) {
+  handler = fn;
+}
+function activateSessionForTab(tabId) {
+  if (!handler) return false;
+  handler(tabId);
+  return true;
+}
+var handler;
+var init_session_activation = __esm({
+  "src/session-activation.ts"() {
+    "use strict";
+    handler = null;
+  }
+});
+
+// src/main/notifications/owned-notices.ts
+function configureOwnedNotices(host) {
+  ownedHost = host;
+}
+function getOwnedNoticeHost() {
+  return ownedHost;
+}
+function tabNoticeOwner(tabId) {
+  return `tab/${segment(tabId)}`;
+}
+function tabConditionOwner(tabId, ...kind) {
+  return [tabNoticeOwner(tabId), ...kind.map(segment)].join("/");
+}
+function closeOwnedNotices(owner) {
+  ownedHost?.close(owner);
+}
+var ownedHost, segment;
+var init_owned_notices = __esm({
+  "src/main/notifications/owned-notices.ts"() {
+    "use strict";
+    ownedHost = null;
+    segment = (value) => encodeURIComponent(value) || "_";
+  }
+});
+
+// src/main/notifications/toast-window.ts
+function setToastRouteHandler(handler2) {
+  routeHandler = handler2;
+}
+function configureTransientNotice(fn) {
+  transientNotice = fn;
+}
+function showPlain(severity, text, ...items) {
+  if (severity === "error") return humanWindow.showErrorMessage(text, ...items);
+  if (severity === "warning") return humanWindow.showWarningMessage(text, ...items);
+  return humanWindow.showInformationMessage(text, ...items);
+}
+function showTimedNotice(severity, text, durationMs) {
+  if (transientNotice && typeof durationMs === "number" && durationMs > 0) {
+    void transientNotice(text, { severity, durationMs });
+    return;
+  }
+  void showPlain(severity, text);
+}
+function showOwnedNotice(owner, severity, text, items = [], durationMs) {
+  const host = getOwnedNoticeHost();
+  if (!host) return Promise.resolve(showPlain(severity, text, ...items));
+  const waits = items.length > 0 && !durationMs;
+  const notify = waits ? invokeHumanWait() : null;
+  notify?.(true);
+  const options = durationMs ? { severity, owner, durationMs } : { severity, owner };
+  return host.show(text, options, ...items).finally(() => notify?.(false));
+}
+function toastOwner(opts) {
+  return opts.kind === "question" ? tabConditionOwner(opts.tabId, "question", opts.requestId ?? "") : tabConditionOwner(opts.tabId, "finished");
+}
+function spawnToast(opts, forceOpts) {
+  if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return;
+  const text = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
+  const owner = toastOwner(opts);
+  let shown;
+  if (opts.kind === "question") {
+    shown = getOwnedNoticeHost() ? showOwnedNotice(owner, "info", text, ["Open"]) : humanWindow.showInformationMessage(text, "Open");
+  } else {
+    shown = getOwnedNoticeHost() ? showOwnedNotice(owner, "info", text, ["Open"], FINISHED_TOAST_MS) : transientNotice ? transientNotice(text, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text, "Open");
+  }
+  liveToasts.set(owner, opts);
+  const settled = () => {
+    if (liveToasts.get(owner) === opts) liveToasts.delete(owner);
+  };
+  void Promise.resolve(shown).then((picked) => {
+    settled();
+    if (picked !== "Open") return;
+    if (opts.kind === "question") routeHandler?.({ tabId: opts.tabId, requestId: opts.requestId });
+    else if (!activateSessionForTab(opts.tabId)) routeHandler?.({ tabId: opts.tabId });
+  }, settled);
+}
+function closeToastsMatching(predicate) {
+  for (const [owner, opts] of [...liveToasts]) {
+    if (!predicate(opts)) continue;
+    liveToasts.delete(owner);
+    closeOwnedNotices(owner);
+  }
+}
+var routeHandler, notificationsEnabled, transientNotice, FINISHED_TOAST_MS, liveToasts;
+var init_toast_window = __esm({
+  "src/main/notifications/toast-window.ts"() {
+    "use strict";
+    init_human_interaction();
+    init_human_window();
+    init_session_activation();
+    init_owned_notices();
+    init_owned_notices();
+    routeHandler = null;
+    notificationsEnabled = () => true;
+    transientNotice = null;
+    FINISHED_TOAST_MS = 8e3;
+    liveToasts = /* @__PURE__ */ new Map();
+  }
+});
+
 // src/main/mcp/tools/windows-job-runner.ts
 function findWindowsJobRunner(probe) {
   if (probe.platform !== "win32") return null;
@@ -14198,10 +14316,10 @@ function normalizePath(p) {
   const slashed = p.replaceAll("\\", "/");
   return WINDOWS_DRIVE.test(p) ? `/${slashed[0].toLowerCase()}${slashed.slice(2)}` : slashed;
 }
-function windowsSegment(segment) {
-  if (segment === "" || segment === "." || segment === "..") return segment;
-  const colon = segment.indexOf(":");
-  const name = (colon === -1 ? segment : segment.slice(0, colon)).replace(/[. ]+$/, "");
+function windowsSegment(segment2) {
+  if (segment2 === "" || segment2 === "." || segment2 === "..") return segment2;
+  const colon = segment2.indexOf(":");
+  const name = (colon === -1 ? segment2 : segment2.slice(0, colon)).replace(/[. ]+$/, "");
   return name === "" ? "." : name;
 }
 function resolveTarget(p, base, homeDir, windowsNames = false) {
@@ -14468,7 +14586,7 @@ function extractShellSubcommands(command, dialect = "bash", depth = 0) {
   flush();
   return [...out, ...nested];
 }
-function shellWords(segment, dialect) {
+function shellWords(segment2, dialect) {
   const esc = escapeChar(dialect);
   const words = [];
   let raw = "";
@@ -14482,10 +14600,10 @@ function shellWords(segment, dialect) {
     value = "";
     started2 = false;
   };
-  for (let i = 0; i < segment.length; i++) {
-    const ch = segment[i];
-    if (quote !== "'" && ch === esc && i + 1 < segment.length) {
-      const next = segment[i + 1];
+  for (let i = 0; i < segment2.length; i++) {
+    const ch = segment2[i];
+    if (quote !== "'" && ch === esc && i + 1 < segment2.length) {
+      const next = segment2[i + 1];
       const literal = dialect === "bash" && quote === '"' && !'$`"\\\n'.includes(next);
       raw += ch + next;
       value += literal ? ch + next : next;
@@ -14650,8 +14768,8 @@ function commandArgument(words, dialect) {
   const spec = WRAPPERS[name];
   return spec ? wrapperArgument(spec, words, name) : null;
 }
-function simpleCommand(segment, dialect) {
-  let words = splitRedirections(shellWords(segment, dialect)).words;
+function simpleCommand(segment2, dialect) {
+  let words = splitRedirections(shellWords(segment2, dialect)).words;
   if (dialect === "bash") words = words.flatMap(expandBraces);
   const scripts = [];
   for (let guard = 0; guard < 32 && words.length > 0; guard++) {
@@ -14694,9 +14812,9 @@ function shellCommandCandidates(command, dialect, depth = 0) {
     if (trimmed) out.add(trimmed);
   };
   add(command);
-  for (const segment of extractShellSubcommands(command, dialect)) {
-    add(segment);
-    const { words, scripts } = simpleCommand(segment, dialect);
+  for (const segment2 of extractShellSubcommands(command, dialect)) {
+    add(segment2);
+    const { words, scripts } = simpleCommand(segment2, dialect);
     if (words.length > 0) {
       const rest = words.slice(1).map((w) => w.raw);
       const first = words[0].value;
@@ -14898,10 +15016,10 @@ function argumentKinds(name, words) {
 function shellFileUse(command, dialect, depth = 0) {
   const accesses = [];
   const directories = [];
-  for (const segment of extractShellSubcommands(command, dialect)) {
-    const { words: argumentWords, redirections } = splitRedirections(shellWords(segment, dialect));
+  for (const segment2 of extractShellSubcommands(command, dialect)) {
+    const { words: argumentWords, redirections } = splitRedirections(shellWords(segment2, dialect));
     for (const { op, target } of redirections) accesses.push({ path: target, kind: op === "<" ? "read" : "edit" });
-    const { words, scripts } = simpleCommand(segment, dialect);
+    const { words, scripts } = simpleCommand(segment2, dialect);
     if (depth < MAX_INLINE_DEPTH) {
       for (const script of scripts) {
         const inner = shellFileUse(script.body, script.dialect, depth + 1);
@@ -21171,7 +21289,7 @@ var require_matcher = __commonJS({
         });
       }
       _splitSegmentsIntoSections(segments) {
-        return utils.array.splitWhen(segments, (segment) => segment.dynamic && utils.pattern.hasGlobStar(segment.pattern));
+        return utils.array.splitWhen(segments, (segment2) => segment2.dynamic && utils.pattern.hasGlobStar(segment2.pattern));
       }
     };
     exports2.default = Matcher;
@@ -21195,11 +21313,11 @@ var require_partial = __commonJS({
             return true;
           }
           const match = parts.every((part, index) => {
-            const segment = pattern.segments[index];
-            if (segment.dynamic && segment.patternRe.test(part)) {
+            const segment2 = pattern.segments[index];
+            if (segment2.dynamic && segment2.patternRe.test(part)) {
               return true;
             }
-            if (!segment.dynamic && segment.pattern === part) {
+            if (!segment2.dynamic && segment2.pattern === part) {
               return true;
             }
             return false;
@@ -28708,9 +28826,9 @@ var require_URL = __commonJS({
               path64 = "/" + path64.substring(4);
               output = output.replace(/\/?[^\/]*$/, "");
             } else {
-              var segment = path64.match(/(\/?([^\/]*))/)[0];
-              output += segment;
-              path64 = path64.substring(segment.length);
+              var segment2 = path64.match(/(\/?([^\/]*))/)[0];
+              output += segment2;
+              path64 = path64.substring(segment2.length);
             }
           }
           return output;
@@ -41322,19 +41440,31 @@ var init_git = __esm({
   }
 });
 
+// ../webview/shared/plan-approval.ts
+var PLAN_APPROVED, PLAN_REJECTED;
+var init_plan_approval = __esm({
+  "../webview/shared/plan-approval.ts"() {
+    "use strict";
+    PLAN_APPROVED = "Approved";
+    PLAN_REJECTED = "Rejected";
+  }
+});
+
 // src/main/mcp/tools/ui-tools.ts
 function setupUiTools(win, _getActiveTabId, ptySender, planApprover) {
   mainWindow2 = win;
   activeTabId = null;
   approvePlan = planApprover;
   if (ptySender) sendToPty = ptySender;
-  ipcMain.on("ask-user-response", (_event, requestId, answer) => {
+  ipcMain.on("ask-user-response", (_event, requestId, answer, tabId) => {
     const pending2 = pendingQuestions.get(requestId);
-    if (!pending2) return;
+    if (pending2 && typeof tabId === "string" && pending2.tabId !== null && pending2.tabId !== tabId) return;
+    if (!pending2) return publishResolved(typeof tabId === "string" ? tabId : null, requestId);
     pendingQuestions.delete(requestId);
+    publishResolved(pending2.tabId, requestId);
     if (pending2.tabId && sendToPty) {
       const clean = (answer ?? "").trim();
-      if (pending2.isPlanApproval && clean === "Approve") approvePlan?.(pending2.tabId);
+      if (pending2.isPlanApproval && clean === PLAN_APPROVED) approvePlan?.(pending2.tabId);
       const text = clean.length > 0 ? clean : "[User dismissed the question]";
       if (text.length < 400 && !text.includes("\n")) {
         sendToPty(pending2.tabId, text);
@@ -41345,6 +41475,19 @@ function setupUiTools(win, _getActiveTabId, ptySender, planApprover) {
       }
     }
   });
+}
+function publishResolved(tabId, requestId) {
+  try {
+    if (mainWindow2 && !mainWindow2.isDestroyed()) mainWindow2.webContents.send("ask-user-resolved", tabId, { requestId });
+  } catch {
+  }
+}
+function cancelTabQuestions(tabId) {
+  for (const [requestId, pending2] of pendingQuestions) {
+    if (pending2.tabId !== tabId) continue;
+    pendingQuestions.delete(requestId);
+    publishResolved(tabId, requestId);
+  }
 }
 function updateUiToolsWindow(win) {
   mainWindow2 = win;
@@ -41425,7 +41568,7 @@ ${plan.slice(0, 500)}
   mainWindow2.webContents.send("ask-user-question", targetTabId, {
     requestId,
     question: "Approve this plan?",
-    options: ["Approve", "Reject", "Edit"],
+    options: [PLAN_APPROVED, PLAN_REJECTED, "Edit"],
     plan,
     isPlanApproval: true
   });
@@ -41437,76 +41580,12 @@ var init_ui_tools = __esm({
     "use strict";
     init_host_compat();
     import_crypto3 = require("crypto");
+    init_plan_approval();
     pendingQuestions = /* @__PURE__ */ new Map();
     mainWindow2 = null;
     activeTabId = null;
     sendToPty = null;
     DEFERRED_RESULT_TEXT = "The user is still answering this question in the UI. Their reply will arrive as the next user message \u2014 do not act yet, wait for it.";
-  }
-});
-
-// src/session-activation.ts
-function setSessionActivateHandler(fn) {
-  handler = fn;
-}
-function activateSessionForTab(tabId) {
-  if (!handler) return false;
-  handler(tabId);
-  return true;
-}
-var handler;
-var init_session_activation = __esm({
-  "src/session-activation.ts"() {
-    "use strict";
-    handler = null;
-  }
-});
-
-// src/main/notifications/toast-window.ts
-function setToastRouteHandler(handler2) {
-  routeHandler = handler2;
-}
-function configureTransientNotice(fn) {
-  transientNotice = fn;
-}
-function showPlain(severity, text, ...items) {
-  if (severity === "error") return humanWindow.showErrorMessage(text, ...items);
-  if (severity === "warning") return humanWindow.showWarningMessage(text, ...items);
-  return humanWindow.showInformationMessage(text, ...items);
-}
-function showTimedNotice(severity, text, durationMs) {
-  if (transientNotice && typeof durationMs === "number" && durationMs > 0) {
-    void transientNotice(text, { severity, durationMs });
-    return;
-  }
-  void showPlain(severity, text);
-}
-function spawnToast(opts, forceOpts) {
-  if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return;
-  const text = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
-  if (opts.kind === "question") {
-    void humanWindow.showInformationMessage(text, "Open").then((picked) => {
-      if (picked === "Open") routeHandler?.({ tabId: opts.tabId, requestId: opts.requestId });
-    });
-  } else {
-    const shown = transientNotice ? transientNotice(text, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text, "Open");
-    void Promise.resolve(shown).then((picked) => {
-      if (picked === "Open" && !activateSessionForTab(opts.tabId)) routeHandler?.({ tabId: opts.tabId });
-    });
-  }
-}
-function closeToastsMatching(_predicate) {
-}
-var routeHandler, notificationsEnabled, transientNotice, FINISHED_TOAST_MS;
-var init_toast_window = __esm({
-  "src/main/notifications/toast-window.ts"() {
-    "use strict";
-    init_human_window();
-    init_session_activation();
-    routeHandler = null;
-    notificationsEnabled = () => true;
-    transientNotice = null;
-    FINISHED_TOAST_MS = 8e3;
   }
 });
 
@@ -45814,7 +45893,7 @@ function nativePermission(policy, gateway) {
 }
 
 // src/main/ws/connection-manager.ts
-init_human_window();
+init_toast_window();
 var import_node_crypto7 = require("node:crypto");
 
 // src/shared/streaming-delta.ts
@@ -48672,6 +48751,7 @@ function waitForSessionClosed(sock, runHook, onMessage = () => {
 }
 
 // src/main/ws/connection-manager.ts
+var RETURNED_BY_ESCAPE = "Returned to your input: Escape stopped the turn before this message was sent.";
 var MIRROR_PAINT_RECORDS = 200;
 var REPLAY_TAIL_MAX = 4500;
 var CLIENT_STREAM_PROTOCOL = 1;
@@ -48849,6 +48929,8 @@ var ConnectionManager = class _ConnectionManager {
   pendingMcpCalls = /* @__PURE__ */ new Map();
   // Permission responses waiting to be resolved
   pendingPermissions = /* @__PURE__ */ new Map();
+  /** Elicitations this session asked and the person has not answered yet. */
+  pendingElicitations = /* @__PURE__ */ new Set();
   idleTracker;
   // Cached JSONL data for replay after renderer reload
   cachedJsonlEntries = [];
@@ -49335,7 +49417,7 @@ var ConnectionManager = class _ConnectionManager {
     }
     this.identityHold = null;
     this.resumeParked = false;
-    this.identityNoticeShown = false;
+    this.endIdentityEpisode();
   }
   /** The server reported conversation `id` for this tab's live session. Returns
    *  whether the tab adopted it (and so whether listeners should persist it). */
@@ -49373,6 +49455,14 @@ var ConnectionManager = class _ConnectionManager {
     this.ensureMirror();
     return true;
   }
+  resumeNoticeOwner() {
+    return tabConditionOwner(this.tabId, "resume");
+  }
+  /** The resume episode is over (resumed, or the user chose): its notice goes. */
+  endIdentityEpisode() {
+    this.identityNoticeShown = false;
+    closeOwnedNotices(this.resumeNoticeOwner());
+  }
   /** Offer the user an explicit way out instead of silently rebinding the tab.
    *  Non-blocking: auto-reconnect (unless parked) keeps resuming meanwhile. */
   offerIdentityChoice(reason) {
@@ -49385,7 +49475,7 @@ var ConnectionManager = class _ConnectionManager {
     const items = reason === "establish" ? [NEW] : [NEW, RETRY];
     let shown;
     try {
-      shown = humanWindow.showWarningMessage(message, ...items);
+      shown = showOwnedNotice(this.resumeNoticeOwner(), "warning", message, items);
     } catch {
       shown = void 0;
     }
@@ -49405,7 +49495,7 @@ var ConnectionManager = class _ConnectionManager {
     this.pendingNewConversation = true;
     this.resumeParked = false;
     this.heldRefusal = null;
-    this.identityNoticeShown = false;
+    this.endIdentityEpisode();
     this.establishFailures = 0;
     this.rapidResumeExits = 0;
     this.reconnectAttempt = 0;
@@ -49418,7 +49508,7 @@ var ConnectionManager = class _ConnectionManager {
     this.logIdentity("user-retry");
     this.pendingNewConversation = false;
     this.resumeParked = false;
-    this.identityNoticeShown = false;
+    this.endIdentityEpisode();
     this.establishFailures = 0;
     this.rapidResumeExits = 0;
     this.reconnectAttempt = 0;
@@ -49645,6 +49735,13 @@ var ConnectionManager = class _ConnectionManager {
   interruptSession() {
     this.send({ type: "session:interrupt" });
   }
+  /** Escape: stop the turn and take back every message no engine has taken
+   *  yet. What waits here for the chat to reconnect never reached the server:
+   *  it comes back from here; the server returns what it holds itself. */
+  escapeSession() {
+    for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, RETURNED_BY_ESCAPE);
+    this.send({ type: "session:interrupt", returnQueue: true });
+  }
   /** The user is typing in a chat the server put to sleep: start its CLI. */
   warmSession() {
     this.send({ type: "session:warm" });
@@ -49758,6 +49855,10 @@ var ConnectionManager = class _ConnectionManager {
       this.pendingPermissions.delete(requestId);
     }
   }
+  /** Whether this tab still waits for the person's decision on the request. */
+  hasPendingPermission(requestId) {
+    return this.pendingPermissions.has(requestId);
+  }
   /** Владеет ли ЭТО соединение ожидающим MCP-вызовом (адресация ответа
    *  вместо броадкаста во все табы — аудит #70 C15). */
   hasPendingMcp(requestId) {
@@ -49789,7 +49890,9 @@ var ConnectionManager = class _ConnectionManager {
     });
   }
   reportMcpDeliveryFailure() {
-    void humanWindow.showWarningMessage(
+    void showOwnedNotice(
+      tabConditionOwner(this.tabId, "mcp-delivery"),
+      "warning",
       "Bridge did not acknowledge a tool result. Delivery stopped; the session may still be waiting. Check the session and tool outcome before continuing."
     );
   }
@@ -49883,12 +49986,21 @@ var ConnectionManager = class _ConnectionManager {
       }
     };
   }
-  replayJsonlToRenderer() {
+  /** `mirrorPainted`: the caller has just painted this tab from its local
+   *  mirror, so the renderer already shows the chat's history. */
+  replayJsonlToRenderer(opts = {}) {
     this.submissions.replay();
     this.requestedSegment = null;
     this.batcher.flushMain();
     this.batcher.flushSubagent();
-    if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) return;
+    if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) {
+      if (!this.conversationId && this.state.status !== "authenticated") {
+        this.window.webContents.send("jsonl-status", this.tabId, { status: "watching", replayComplete: true });
+      } else if (this.conversationId && this.state.status === "disconnected" && !opts.mirrorPainted) {
+        this.window.webContents.send("jsonl-status", this.tabId, { status: "offline", historyOffline: true });
+      }
+      return;
+    }
     this.window.webContents.send("jsonl-status", this.tabId, {
       status: "watching",
       replayComplete: false
@@ -49956,10 +50068,17 @@ var ConnectionManager = class _ConnectionManager {
     }
     return out.slice(-max * 2);
   }
-  /** Send an elicitation response back to the server. */
+  /** Send an elicitation response back to the server — only for a request
+   *  this session asked; false when it holds no such request. */
   respondElicitation(requestId, action, content) {
+    if (!this.pendingElicitations.delete(requestId)) return false;
     this.send({ type: "elicitation:response", requestId, action, content });
     _ConnectionManager.onElicitationResolved?.(this.tabId, requestId);
+    try {
+      this.window.webContents.send("elicitation-resolved", this.tabId, { requestId });
+    } catch {
+    }
+    return true;
   }
   /** Request effort level change (triggers PTY restart on server). */
   changeEffort(effort) {
@@ -50516,7 +50635,10 @@ var ConnectionManager = class _ConnectionManager {
         this.flushOutbox();
         _ConnectionManager.onAuthenticated?.(this);
       },
-      notifyElicitationRequest: (p) => _ConnectionManager.onElicitationRequest?.(this.tabId, p),
+      notifyElicitationRequest: (p) => {
+        this.pendingElicitations.add(p.requestId);
+        _ConnectionManager.onElicitationRequest?.(this.tabId, p);
+      },
       notifySessionTitle: (t) => _ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id) => _ConnectionManager.onConversationId?.(this.tabId, id),
       noteClaudePermissions: (value, id) => {
@@ -50779,6 +50901,9 @@ var ConnectionManager = class _ConnectionManager {
   }
 };
 
+// src/main/tab-manager.ts
+init_owned_notices();
+
 // src/main/host-generation.ts
 function hostGeneration() {
   const value = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? "0", 10);
@@ -50958,6 +51083,7 @@ var TabManager = class {
     this.dormant.delete(tabId);
     this.onTabClosing?.(tab);
     tab.connection.disconnect({ endSession: true });
+    closeOwnedNotices(tabNoticeOwner(tabId));
     const closedCwd = tab.config.cwd;
     this.tabs.delete(tabId);
     if (this.activeTabId === tabId) {
@@ -51043,6 +51169,9 @@ var TabManager = class {
   interruptSession(tabId) {
     this.tabs.get(tabId)?.connection.interruptSession();
   }
+  escapeSession(tabId) {
+    this.tabs.get(tabId)?.connection.escapeSession();
+  }
   /** The user typed in the chat: a dormant tab attaches now, a live one asks
    *  the server to wake a hibernated CLI. */
   warmSession(tabId) {
@@ -51083,9 +51212,22 @@ var TabManager = class {
   /**
    * Respond to permission request (routed to correct tab's connection).
    */
-  respondPermission(requestId, decision) {
+  respondPermission(requestId, decision, tabId) {
+    if (typeof tabId === "string") {
+      const connection = this.tabs.get(tabId)?.connection;
+      if (connection?.hasPendingPermission(requestId)) connection.respondPermission(requestId, decision);
+      else this.settleQuestion("permission", tabId, requestId);
+      return;
+    }
     for (const tab of this.tabs.values()) {
       tab.connection.respondPermission(requestId, decision);
+    }
+  }
+  settleQuestion(kind, tabId, requestId) {
+    try {
+      if (kind === "permission") this.window.webContents.send("permission-resolved", tabId, { requestId });
+      else this.window.webContents.send("elicitation-resolved", tabId, { requestId });
+    } catch {
     }
   }
   /**
@@ -51117,9 +51259,15 @@ var TabManager = class {
   /**
    * Respond to elicitation request (routed to correct tab's connection).
    */
-  respondElicitation(requestId, action, content) {
+  respondElicitation(requestId, action, content, tabId) {
+    if (typeof tabId === "string") {
+      const connection = this.tabs.get(tabId)?.connection;
+      if (!connection?.respondElicitation(requestId, action, content))
+        this.settleQuestion("elicitation", tabId, requestId);
+      return;
+    }
     for (const tab of this.tabs.values()) {
-      tab.connection.respondElicitation(requestId, action, content);
+      if (tab.connection.respondElicitation(requestId, action, content)) return;
     }
   }
   /**
@@ -51691,6 +51839,9 @@ function registerSessionsIPC(ctx) {
   ipcMain.on("session:interrupt", (_event, tabId) => {
     tm()?.interruptSession(tabId);
   });
+  ipcMain.on("session:escape", (_event, tabId) => {
+    tm()?.escapeSession(tabId);
+  });
   ipcMain.on("session:warm", (_event, tabId) => {
     tm()?.warmSession(tabId);
   });
@@ -51712,8 +51863,8 @@ function registerSessionsIPC(ctx) {
   ipcMain.on("pty-resize", (_event, tabId, cols, rows) => {
     tm()?.resize(tabId, cols, rows);
   });
-  ipcMain.on("permission-response", (_event, requestId, decision) => {
-    tm()?.respondPermission(requestId, decision);
+  ipcMain.on("permission-response", (_event, requestId, decision, tabId) => {
+    tm()?.respondPermission(requestId, decision, typeof tabId === "string" ? tabId : void 0);
   });
   ipcMain.on("mcp-respond", (_event, requestId, result) => {
     tm()?.respondMcp(requestId, result);
@@ -51723,8 +51874,13 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.on(
     "elicitation-response",
-    (_event, requestId, action, content) => {
-      tm()?.respondElicitation(requestId, action, content);
+    (_event, requestId, action, content, tabId) => {
+      tm()?.respondElicitation(
+        requestId,
+        action,
+        content,
+        typeof tabId === "string" ? tabId : void 0
+      );
     }
   );
   function activeMenuConnection(tabId) {
@@ -51842,8 +51998,8 @@ function registerSessionsIPC(ctx) {
         }
         continue;
       }
-      void conn.replayFromMirror().then(() => {
-        conn.replayJsonlToRenderer();
+      void conn.replayFromMirror().then((painted) => {
+        conn.replayJsonlToRenderer({ mirrorPainted: painted > 0 });
       }).catch(() => {
         conn.replayJsonlToRenderer();
       });
@@ -52017,14 +52173,15 @@ function registerConfigIPC(ctx) {
   ipcMain.on("notifications:set", (_event, patch) => {
     ctx.configStore.setNotifications(patch);
   });
-  ipcMain.handle("notifications:test", (_event, variant) => {
+  ipcMain.handle("notifications:test", (_event, variant, tabId) => {
     const mode = variant ?? "single";
+    const owner = typeof tabId === "string" && tabId ? tabId : "test";
     const force = { bypassFocusGate: true, bypassEnabledGate: true };
     if (mode === "single") {
       spawnToast(
         {
           kind: "finished",
-          tabId: "test",
+          tabId: owner,
           title: "Test notification",
           message: "If you can see this, background toasts work."
         },
@@ -52034,7 +52191,7 @@ function registerConfigIPC(ctx) {
       spawnToast(
         {
           kind: "question",
-          tabId: "test",
+          tabId: owner,
           requestId: `test-${Date.now()}`,
           title: "Sticky test",
           message: "This toast only goes away when you close it manually.",
@@ -59452,6 +59609,7 @@ var BridgeHost = class {
     this.tabManager.onTabClosing = (tab) => {
       prevOnClosing?.(tab);
       stopMonitorsForTab(tab.id);
+      cancelTabQuestions(tab.id);
       void pluginLspManager.stopTab(tab.id);
     };
     const reloadPluginRuntime = async () => {
@@ -60200,8 +60358,8 @@ var SessionsBridge = class {
           const tabId = this.kaminToTab.get(s.id);
           const conn = tabId ? this.host.getTabManager().getConnection(tabId) : void 0;
           if (!conn) return;
-          void conn.replayFromMirror().then(() => {
-            conn.replayJsonlToRenderer();
+          void conn.replayFromMirror().then((painted) => {
+            conn.replayJsonlToRenderer({ mirrorPainted: painted > 0 });
           }).catch(() => {
             conn.replayJsonlToRenderer();
           });
@@ -60464,6 +60622,13 @@ function activate(context) {
     configureTransientNotice((message, options, ...items) => kWindow.showTransientMessage(message, options, ...items));
   } else {
     configureTransientNotice(null);
+  }
+  if (typeof kWindow?.showOwnedMessage === "function" && typeof kWindow.closeMessages === "function") {
+    const show = kWindow.showOwnedMessage.bind(kWindow);
+    const close = kWindow.closeMessages.bind(kWindow);
+    configureOwnedNotices({ show: (message, options, ...items) => show(message, options, ...items), close });
+  } else {
+    configureOwnedNotices(null);
   }
   const openChat = () => {
     void vscode8.commands.executeCommand(`${CHAT_VIEW_ID}.focus`).then(void 0, () => vscode8.commands.executeCommand("workbench.view.extension.claudeBridge"));

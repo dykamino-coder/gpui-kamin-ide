@@ -19,8 +19,17 @@ import type { JsonlEntryData } from '../types/jsonl'
 import { enqueueLocal, reconcileQueueWithEntries, removeLocalQueueItem } from './queue'
 import { jsonlEntriesByTab } from './jsonl'
 import { withoutBridgeContext } from '../utils/bridge-context'
-import { restoreRejectedInputDraft } from '../lib/rejected-input-draft'
+import { returnToDraft } from '../lib/draft-owner'
+import type { WorkspaceDraft } from '../../shared/workspace-draft'
 
+// A submission's states and who moves them:
+//   draft -> queued        the composer (optimisticSubmission), which keeps the
+//                          draft it sent under the id until the outcome is known;
+//   queued/sending/native/fallback/uncertain -> ...   server receipts (the
+//                          extension's local refusals use the same receipt);
+//   -> read/committed/cancelled/rejected   final: never reverts, even after the
+//                          row leaves the display window (settledIds);
+//   rejected (live, sent from here) -> back in the draft, once (returnToDraft).
 export interface Submission extends SubmissionUpdate {
   engine?: AgentEngine
   text: string
@@ -31,9 +40,29 @@ export interface Submission extends SubmissionUpdate {
   matchedRow?: string
   /** Only an optimistic send from this view can return text to its composer. */
   originatedHere?: boolean
+  /** What the composer held when this view sent it; returned if refused. */
+  draft?: WorkspaceDraft
 }
 export const modCapabilities = signal(new Map<string, boolean>())
 export const submissions = signal(new Map<string, Submission[]>())
+
+// Display keeps the last DISPLAY receipts per tab. IDs that leave it already
+// final are remembered apart, well beyond the server's own replay window
+// (256 receipts per session), so a late or replayed receipt cannot revive them.
+const DISPLAY = 256
+const SETTLED = 4096
+const settledIds = new Map<string, Set<string>>()
+const isFinal = (item: Submission): boolean =>
+  !!item.committed || !!item.rejected || item.state === 'read' || item.state === 'cancelled'
+function settle(tabId: string, evicted: Submission[]): void {
+  let ids = settledIds.get(tabId)
+  for (const item of evicted) {
+    if (!isFinal(item)) continue
+    if (!ids) settledIds.set(tabId, (ids = new Set()))
+    ids.add(item.id)
+    if (ids.size > SETTLED) ids.delete(ids.values().next().value!)
+  }
+}
 
 // Retain the free prompt that this view temporarily hid for optimistic sends.
 // A local answer can restore it only if no CLI activity or pending send intervened.
@@ -43,7 +72,12 @@ export function receiveSubmission(tabId: string, data: SubmissionUpdate): void {
   updateSubmission(tabId, data)
 }
 
-function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere = false): void {
+function updateSubmission(
+  tabId: string,
+  data: SubmissionUpdate,
+  originatedHere = false,
+  draft?: WorkspaceDraft,
+): void {
   if (typeof data.capable === 'boolean') {
     modCapabilities.value = new Map(modCapabilities.value).set(tabId, data.capable)
     return
@@ -57,6 +91,7 @@ function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere 
   if (typeof data.text === 'string') data = { ...data, text: withoutBridgeContext(data.text) }
   const current = submissions.value.get(tabId) ?? []
   const existing = current.find((item) => item.id === data.id)
+  if (!existing && settledIds.get(tabId)?.has(data.id)) return
   if (data.actionRejected) {
     if (existing)
       submissions.value = new Map(submissions.value).set(
@@ -71,8 +106,15 @@ function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere 
   if (existing?.rejected || existing?.state === 'cancelled') return
 
   if (data.rejected) {
-    // Duplicate IPC must neither duplicate draft text nor revive a cancelled send.
-    if (isLiveDeliveryOutcome(data, existing)) restoreRejectedInputDraft(tabId, data.text ?? existing?.text ?? '')
+    // Duplicate IPC must neither duplicate the draft nor revive a cancelled send.
+    // The draft the composer sent comes back, not the wire text (which carries
+    // editor context and attachment paths).
+    if (isLiveDeliveryOutcome(data, existing))
+      returnToDraft(
+        tabId,
+        `submission:${data.id}:restore`,
+        existing?.draft ?? { text: data.text ?? existing?.text ?? '', attachments: [] },
+      )
     removeLocalQueueItem(tabId, data.id)
   }
   // The engine declined a command it was handed ("Nothing to compact yet"):
@@ -89,6 +131,7 @@ function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere 
     afterOrd: existing?.afterOrd ?? queueWatermark(jsonlEntriesByTab.peek().get(tabId) ?? []),
   }
   item.originatedHere = existing?.originatedHere || originatedHere
+  if (draft) item.draft = { text: draft.text, attachments: draft.attachments.map((a) => ({ ...a })) }
   if (existing?.committed) item.committed = true
   // An engine without a CLI mod (codex) reports 'read' without the stored UUID;
   // its transcript row is the message itself, so the receipt adds no row.
@@ -122,20 +165,15 @@ function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere 
       ?.some((row) => row.uuid === item.uuid)
   )
     item.committed = true
+  // The outcome is known: nothing can be returned to the composer any more.
+  if (isFinal(item)) delete item.draft
   const next = existing ? current.map((old) => (old.id === item.id ? item : old)) : [...current, item]
   // Receipt retention is bounded independently of the transcript window.
-  const retained = new Set(next.slice(-256).map((item) => item.id))
-  submissions.value = new Map(submissions.value).set(
-    tabId,
-    settleFromTranscript(
-      tabId,
-      next.filter(
-        (item) =>
-          retained.has(item.id) ||
-          (item.originatedHere && !item.committed && !item.rejected && item.state !== 'cancelled'),
-      ),
-    ),
-  )
+  const retained = new Set(next.slice(-DISPLAY).map((item) => item.id))
+  const keep = (item: Submission): boolean =>
+    retained.has(item.id) || (!!item.originatedHere && !item.committed && !item.rejected && item.state !== 'cancelled')
+  settle(tabId, next.filter((item) => !keep(item)))
+  submissions.value = new Map(submissions.value).set(tabId, settleFromTranscript(tabId, next.filter(keep)))
   const prompt = optimisticPrompts.get(item.id)
   if (item.state === 'read' || item.state === 'cancelled' || item.state === 'fallback' || item.state === 'uncertain') {
     optimisticPrompts.delete(item.id)
@@ -192,7 +230,7 @@ function isLiveDeliveryOutcome(data: SubmissionUpdate, shown: Submission | undef
   return shown.warning !== data.warning
 }
 
-export function optimisticSubmission(tabId: string, text: string): string {
+export function optimisticSubmission(tabId: string, text: string, draft?: WorkspaceDraft): string {
   const id = crypto.randomUUID()
   const activity = tabActivity.value.get(tabId)
   const inherited = [...optimisticPrompts.values()].some(
@@ -204,8 +242,7 @@ export function optimisticSubmission(tabId: string, text: string): string {
     ready: tabPromptReady.value.get(tabId) === true || inherited,
   })
   if (optimisticPrompts.size > 256) optimisticPrompts.delete(optimisticPrompts.keys().next().value!)
-  updateSubmission(tabId, { id, text, state: 'queued', cancelable: true }, true)
-
+  updateSubmission(tabId, { id, text, state: 'queued', cancelable: true }, true, draft)
   return id
 }
 
@@ -320,6 +357,7 @@ export function forgetSubmissions(tabId: string): void {
   const next = new Map(submissions.peek())
   next.delete(tabId)
   submissions.value = next
+  settledIds.delete(tabId)
   const capabilities = new Map(modCapabilities.peek())
   capabilities.delete(tabId)
   modCapabilities.value = capabilities

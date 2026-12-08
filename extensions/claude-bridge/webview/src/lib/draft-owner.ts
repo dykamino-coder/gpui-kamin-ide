@@ -65,20 +65,22 @@ function save(e: Entry): void {
 function project(e: Entry): void {
   for (const listener of e.listeners) listener(e.current.value)
 }
+function storedAttachments(tabId: string): FileAttachment[] {
+  try {
+    const saved: unknown = JSON.parse(storage.getItem('input-attachments:' + tabId) ?? '[]')
+    if (!Array.isArray(saved) || saved.some(item => !item ||
+        !['path', 'name', 'ext'].every(key => typeof item[key] === 'string') ||
+        (item.dataUri !== undefined && typeof item.dataUri !== 'string'))) throw new Error('Invalid saved attachments')
+    return saved
+  } catch (error) { console.warn('Could not restore draft attachments', error); return [] }
+}
+/** A native draft no composer shows and no pending save holds IS its storage. */
+function unbound(e: Entry): boolean { return !inputDraftPort() && !e.listeners.size && !e.timer }
 function entry(tabId: string): Entry {
   const existing = entries.get(tabId)
   if (existing) return existing
   const port = inputDraftPort()
-  let attachments: FileAttachment[] = []
-  if (!port) {
-    try {
-      const saved: unknown = JSON.parse(storage.getItem('input-attachments:' + tabId) ?? '[]')
-      if (!Array.isArray(saved) || saved.some(item => !item ||
-          !['path', 'name', 'ext'].every(key => typeof item[key] === 'string') ||
-          (item.dataUri !== undefined && typeof item.dataUri !== 'string'))) throw new Error('Invalid saved attachments')
-      attachments = saved
-    } catch (error) { console.warn('Could not restore draft attachments', error) }
-  }
+  const attachments = port ? [] : storedAttachments(tabId)
   const e: Entry = { current: owned(tabId, 0, { text: port ? '' : storage.getItem('input-draft:' + tabId) ?? '', attachments }),
     generation: 0, loaded: !port, listeners: new Set() }
   e.persisted = e.current.value
@@ -118,6 +120,56 @@ export async function restoreOwnedDraft(tabId: string, value: WorkspaceDraft, op
   e.current.applied.add(operationId)
   return true
 }
+/** What a refused submission returns, after whatever the draft holds now. */
+/** What the returns of a tab put at the top of its draft so far. */
+export interface ReturnedBlock { text: string; attachments: number }
+const join = (a: string, b: string): string => a && b ? `${a}\n${b}` : a || b
+/** A returned message was written before what the composer holds now, so it
+ * goes in front of it; returns that follow each other keep their own order
+ * (after the block the previous ones put there, while it is unedited). */
+export function withReturned(draft: WorkspaceDraft, returned: WorkspaceDraft, block?: ReturnedBlock):
+  { draft: WorkspaceDraft; block: ReturnedBlock } {
+  const continues = !!block && draft.text.startsWith(block.text) && block.attachments <= draft.attachments.length
+  const head = continues ? block!.text : ''
+  let rest = draft.text.slice(head.length)
+  if (head && rest.startsWith('\n')) rest = rest.slice(1)
+  const at = continues ? block!.attachments : 0
+  const held = new Set(draft.attachments.map(item => item.path))
+  const fresh = returned.attachments.filter(item => !held.has(item.path))
+  const text = join(head, returned.text)
+  return {
+    draft: { text: join(text, rest), attachments: [...draft.attachments.slice(0, at), ...fresh, ...draft.attachments.slice(at)] },
+    block: { text, attachments: at + fresh.length },
+  }
+}
+const blocks = new Map<string, ReturnedBlock>()
+function returnInto(tabId: string, draft: WorkspaceDraft, value: WorkspaceDraft): WorkspaceDraft {
+  const next = withReturned(draft, value, blocks.get(tabId))
+  blocks.set(tabId, next.block)
+  return next.draft
+}
+const returned = new Set<string>()
+/** The one way a refused submission comes back: its text AND attachments join
+ * the tab's current draft (any generation, newer typing kept) exactly once per
+ * operation. The browser host applies it atomically to its stored draft. */
+export function returnToDraft(tabId: string, operationId: string, value: WorkspaceDraft): boolean {
+  if ((!value.text && !value.attachments.length) || returned.has(operationId)) return false
+  returned.add(operationId)
+  if (returned.size > 1024) returned.delete(returned.values().next().value!)
+  const port = inputDraftPort()
+  if (port) {
+    port.edit(tabId, draft => returnInto(tabId, draft, value))
+    return true
+  }
+  const e = entry(tabId)
+  if (unbound(e)) {
+    e.current.value = { text: storage.getItem('input-draft:' + tabId) ?? '', attachments: storedAttachments(tabId) }
+    e.persisted = e.current.value
+  }
+  writeDraft(e.current.owner, returnInto(tabId, e.current.value, value))
+  flushOwnedDraft(e.current.owner)
+  return true
+}
 export function ownsDraft(owner: DraftOwner): boolean { return states.has(owner) }
 export function draftValue(owner: DraftOwner): WorkspaceDraft { return states.get(owner)?.value ?? { text: '', attachments: [] } }
 export function writeDraft(owner: DraftOwner, value: WorkspaceDraft): void {
@@ -144,7 +196,7 @@ export function bindOwnedDraft(tabId: string, apply: (value: WorkspaceDraft) => 
   const e = entry(tabId)
   if (!inputDraftPort() && !e.timer) {
     e.current.value = { ...e.current.value, text: storage.getItem('input-draft:' + tabId) ?? '' }
-    // Background rejected-input restoration writes storage outside this owner.
+    // An unbound native draft is its storage (another document may have saved it).
     e.persisted = e.current.value
   }
   e.listeners.add(apply)
@@ -171,8 +223,8 @@ export function applyDraftResult(owner: DraftOwner, id: string, result: { text?:
     const index = later < 0 ? attachments.length : later
     attachments = [...attachments.slice(0, index), ...result.attachments, ...attachments.slice(index)]
   }
-  // An inactive native draft can receive rejected text directly in storage.
-  if (result.text && !inputDraftPort() && !e.listeners.size && !e.timer) {
+  // An unbound native draft is its storage.
+  if (result.text && unbound(e)) {
     state.value = { ...state.value, text: storage.getItem('input-draft:' + owner.tabId) ?? '' }
   }
   const text = state.value.text

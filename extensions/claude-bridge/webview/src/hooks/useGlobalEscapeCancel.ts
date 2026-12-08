@@ -15,19 +15,26 @@
 //   - Ctrl+C on idle (e.g. user double-presses, or CLI just finalized):
 //     handleCancel priority 2 → popQueue. CLI input rehydrated.
 //
-// Bridge wants the local queue to live ONLY in our textarea. So:
+// Escape means the same in the chat and in the console, for every engine:
+// stop the turn, and every message the user queued that no engine has taken
+// yet comes back to the draft exactly once. So:
 //   1. Handle Esc outside native console input; the focused console owns its
-//      own Escape (including dismissing native menus).
-//   2. Send \x03 (Ctrl+C) to the PTY — cancels turn / triggers handleCancel.
+//      own Escape (the server returns the queue for it, unless a CLI dialog or
+//      picker takes that key).
+//   2. escapeSession: the host returns what waits for a reconnect, the server
+//      returns what it holds and stops the turn (abort + Ctrl+C).
 //   3. Send \x15 (Ctrl+U) right after — Ink TextInput scrubs the current
 //      line. Idempotent: if pristine, no-op; if popQueue rehydrated, clears.
-//   4. Restore queued text into Bridge textarea + clearLocalQueue.
+//   4. Items already typed into the CLI's own queue (terminal fallback) come
+//      back through the draft owner under their submission operation.
 
 import { useEffect } from 'preact/hooks'
 import type { KaminBridgeApi } from '../../shared/types'
 import { activeTabId } from '../signals/tabs'
 import { tabPromptReady } from '../signals/connection'
 import { localQueue, clearLocalQueue } from '../signals/queue'
+import { submissions } from '../signals/submissions'
+import { returnToDraft } from '../lib/draft-owner'
 import { abortStreamingForTab } from '../signals/jsonl'
 import { showToast } from '../signals/toasts'
 import { retainEscapeRouter, routeEscape } from '../lib/escape-router'
@@ -47,16 +54,18 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
       if (!isPromptInput && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return false
 
       const queued = localQueue.value.get(tabId) ?? []
+      const sent = submissions.peek().get(tabId) ?? []
+      const held = sent.some(item => item.state === 'queued')
       const isBusy = !(tabPromptReady.value.get(tabId) ?? true)
-      const shouldCancel = isBusy || queued.length > 0
+      const shouldCancel = isBusy || queued.length > 0 || held
       if (!shouldCancel) return false
 
-      // Freeze the chat's streamed answer, then interrupt for real — aborts the
-      // in-flight upstream response server-side so it stops NOW (SIGINT alone let
-      // the already-requested SSE keep flushing). See stop() in useTabSend.
+      // Freeze the chat's streamed answer, then stop the turn for real and take
+      // back what the session still holds: it returns each such message as a
+      // refusal, which its sending view puts back into the draft once.
       abortStreamingForTab(tabId)
       // Host хранит сброс именно восстановленных строк для других страниц/reload.
-      bridge.interruptSession(tabId, queued.filter(item => item.hostOwned).map(item => item.id))
+      bridge.escapeSession(tabId, queued.filter(item => item.hostOwned).map(item => item.id))
       // Scrub CLI input line a tick later — covers the popQueue rehydrate
       // path (handleCancel priority 2 / Esc-driven popAllCommandsFromQueue
       // when the runner already finalized). Ctrl+U is Ink TextInput's
@@ -65,17 +74,12 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
 
       if (queued.length === 0) return true
 
-      const textarea = document.getElementById('prompt-input') as HTMLTextAreaElement | null
-      if (textarea) {
-        const current = textarea.value
-        const queuedText = queued.map(q => q.content).join('\n\n')
-        textarea.value = current.trim()
-          ? `${queuedText}\n\n${current}`
-          : queuedText
-        textarea.dispatchEvent(new Event('input', { bubbles: true }))
-        textarea.focus()
-        const end = textarea.value.length
-        try { textarea.setSelectionRange(end, end) } catch { /* unsupported */ }
+      // Messages typed into the CLI's own queue (terminal fallback): the CLI
+      // put them back into its input line, scrubbed above; they come back here
+      // through the same draft operation a refusal of that id would use.
+      for (const item of queued) {
+        const draft = sent.find(other => other.id === item.id)?.draft
+        returnToDraft(tabId, `submission:${item.id}:restore`, draft ?? { text: item.content, attachments: [] })
       }
       clearLocalQueue(tabId)
 
