@@ -30,6 +30,7 @@ import { HOOK_LIBRARY } from './library'
 import { emitBridgeEvent } from './bridge-emitter'
 import { applyDeterministicStatus, isBridgeStatusEvent } from './bridge-status-hooks'
 import { runUserStatusLine, USER_STATUSLINE_EVENT } from '../pty/user-statusline'
+import { peekInstructionUpdate } from '../pty/instruction-note'
 import { BRIDGE_HOOK_EVENTS, type BridgeHookEvent } from './types'
 import { resolveToken } from '../auth/tokens'
 import type { ResolvedToken } from '../auth/tokens'
@@ -171,11 +172,21 @@ export function createHooksRoutes(): Hono {
         if (event === 'SessionEnd') observeSessionEndFired(session, payload.reason)
         if (reg.event === event && payload.hook_event_name === event && (commandRelay || httpRelay))
           observeClaudePermission(session, payload)
+        // Bridge's own prompt hook carries what this turn owes the model from
+        // Bridge: the CLI adds it as hook context, its channel for system text.
+        const update =
+          event === 'UserPromptSubmit' && reg.event === event
+            ? peekInstructionUpdate(session, typeof payload.prompt === 'string' ? payload.prompt : '')
+            : null
+        const output = update
+          ? { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: update.text } }
+          : undefined
+        update?.accepted()
         if (commandRelay) {
           return c.json(
             {
               result: {
-                stdout: '',
+                stdout: output ? JSON.stringify(output) : '',
                 stderr: '',
                 exitCode: 0,
                 outcome: 'success',
@@ -185,8 +196,8 @@ export function createHooksRoutes(): Hono {
             200,
           )
         }
-        if (httpRelay) return c.json({}, 200)
-        return c.json({ continue: true, suppressOutput: true }, 200)
+        if (httpRelay) return c.json(output ?? {}, 200)
+        return c.json({ continue: true, suppressOutput: true, ...output }, 200)
       }
     }
 
