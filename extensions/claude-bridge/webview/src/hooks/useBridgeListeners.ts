@@ -1,3 +1,4 @@
+import { installRefusalRestores } from '../lib/refusal-restores'
 import { receiveSubmission, noteSubmissionRows, forgetSubmissions, forgetModCapability, shouldToastDelivery, shouldToastNotice, submissions } from '../signals/submissions'
 import { dropQueueOnEngineSwitch } from '../signals/queue'
 import { forgetCompaction, noteCompactionRows } from '../signals/compaction'
@@ -601,6 +602,17 @@ export function useBridgeListeners(
       setTabUsage(tabId, usage)
     })
 
+    // The chat's composer takes back refused drafts, also those refused while
+    // this view was reloading (claimed once the tabs are known).
+    const refusalRestores = role === 'chat' ? installRefusalRestores(bridge) : undefined
+    if (refusalRestores)
+      bridge.listTabs().then(
+        (list) => { if (!disposed) refusalRestores.claimPending(list.map((tab) => tab.id)) },
+        () => {},
+      )
+    const unsubRestoresOnTabs = refusalRestores
+      ? bridge.onTabListChanged((list: TabInfo[]) => refusalRestores.claimPending(list.map((tab) => tab.id)))
+      : () => {}
     const unsubSubmission = bridge.onSubmission((tabId, data) => {
       if (data.rejected && !tabs.peek().some(tab => tab.id === tabId)) return
       const shown = data.id ? submissions.peek().get(tabId)?.find(item => item.id === data.id) : undefined
@@ -859,6 +871,8 @@ export function useBridgeListeners(
       unsubTabClosed()
       unsubTabSwitched()
       unsubTabListChanged()
+      unsubRestoresOnTabs()
+      refusalRestores?.dispose()
       unsubConnectionState()
       unsubOutput()
       unsubExit()

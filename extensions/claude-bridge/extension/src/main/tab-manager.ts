@@ -378,6 +378,11 @@ export class TabManager {
     this.tabs.get(tabId)?.connection.interruptSession()
   }
 
+  /** Refused drafts of this tab (all, or these ids), each handed out once. */
+  claimRestores(tabId: string, ids?: readonly string[]): ReturnType<ConnectionManager['claimRestores']> {
+    return this.tabs.get(tabId)?.connection.claimRestores(ids) ?? []
+  }
+
   escapeSession(tabId: string): void {
     this.tabs.get(tabId)?.connection.escapeSession()
   }

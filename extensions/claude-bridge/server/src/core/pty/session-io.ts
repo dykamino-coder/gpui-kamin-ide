@@ -18,8 +18,10 @@ import {
   setSessionPromptReady,
   submitCoordinatedText,
   whenPromptReady,
+  rawInputRefusal,
   writeCoordinatedInput,
 } from './session-input-coordinator'
+import { inputBudget } from './session-input-budget'
 import type { SendOutcome } from './jsonl-replay'
 import { needsTerminalDelivery, sessionCliControl } from './session-cli-control'
 import { observeSwitchTurn } from './switch-turn'
@@ -240,6 +242,13 @@ export function writeInputToSession(session: PtySession, data: string): boolean 
   session.lastActivityAt = new Date()
   // Non-PTY engines (codex app-server) own their input; see SessionAgentInput.
   if (session.agentInput) return session.agentInput.input(data)
+  // Keys held while a message is typed share the session's input budget;
+  // beyond it they are refused with the reason, never held silently.
+  const refused = rawInputRefusal(session, data)
+  if (refused) {
+    sendToClient(session.ws, { type: 'session:error', error: refused, fatal: false })
+    return false
+  }
   if (data.includes('\x03')) {
     // Remove queued deliveries before cancelling the active coordinator lease:
     // its completion callback immediately wakes the next item.
@@ -250,7 +259,11 @@ export function writeInputToSession(session: PtySession, data: string): boolean 
   // Every Ctrl+C that reaches the CLI (Stop, Esc, the host's interrupt
   // command, a key typed in the native console) is the user's interrupt.
   if (data.includes('\x03')) session.onUserInterrupt?.()
-  writeCoordinatedInput(session, data)
+  const late = writeCoordinatedInput(session, data)
+  if (late) {
+    sendToClient(session.ws, { type: 'session:error', error: late, fatal: false })
+    return false
+  }
 
   // Ctrl+C (\x03) is the user's interrupt (Stop button / Esc → sendInput). The
   // CLI aborts the turn but fires NO Stop hook (it didn't "finish"), so the
@@ -329,6 +342,26 @@ export function submitTextToSession(session: PtySession, text: string, submissio
     // Reassert the driver's current state, including a busy turn or dialog.
     sessionCliControl(session)?.snapshot()
     return
+  }
+  // From here on Bridge holds the message until it reaches the CLI (a gate,
+  // a queue, a prompt that has not come): it takes its place in the session's
+  // input budget first, or goes back to its sender with the reason.
+  if (submissionId) {
+    const refused = inputBudget(session).hold(submissionId, text)
+    if (refused) {
+      publishSubmission(session, {
+        type: 'session:submission',
+        sessionId: session.id,
+        id: submissionId,
+        text,
+        state: 'cancelled',
+        rejected: true,
+        cancelable: false,
+        warning: refused,
+        createdAt: Date.now(),
+      })
+      return
+    }
   }
   // Messages sent while the first turn waits for the CLI keep their order.
   const gate = firstTurnGates.get(session)
@@ -534,6 +567,8 @@ function deliverText(
         session,
         deliveryText,
         (sent, boundary) => {
+          // Typed into the CLI (or dropped): Bridge no longer holds it.
+          if (submissionId) inputBudget(session).settle(submissionId)
           if (sent && submissionId)
             trackTerminalCommand(session, submissionId, deliveryText, Date.now(), undefined, undefined, boundary)
           if (submissionId && (!sent || !sessionStartCommand(deliveryText, session)))
