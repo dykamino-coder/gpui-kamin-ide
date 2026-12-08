@@ -60,3 +60,30 @@ it('discovers the same canonical user, project and enabled plugin commands as th
   const disabled = await fixture.handlers.get('skills:list')!({}, 'disabled')
   expect(disabled.some((r: any) => r.source.startsWith('plugin:'))).toBe(false)
 })
+
+it('agents: an unreadable agents folder, agent file or plugin list fails the listing instead of hiding agents', async () => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-agents-errors-'))
+  vi.spyOn(os, 'homedir').mockReturnValue(root)
+  fs.mkdirSync(path.join(root, '.claude', 'agents'), { recursive: true })
+  fs.writeFileSync(path.join(root, '.claude', 'agents', 'helper.md'), '---\nname: helper\ndescription: helps\n---\n')
+  registerSkillsAgentsIPC({ getUserCwd: () => '', getTabManager: () => null as any })
+  const list = () => fixture.handlers.get('agents:list')!({})
+  expect((await list()).map((agent: any) => agent.name)).toEqual(['helper'])
+
+  const readdir = fs.promises.readdir
+  const denied = (target: unknown) => String(target).endsWith(path.join('.claude', 'agents'))
+  const spy = vi.spyOn(fs.promises, 'readdir').mockImplementation(((target: any, options: any) => denied(target)
+    ? Promise.reject(Object.assign(new Error('EACCES: agents folder'), { code: 'EACCES' })) : readdir(target, options)) as any)
+  await expect(list()).rejects.toThrow(/EACCES/)
+  spy.mockRestore()
+
+  const readFile = fs.promises.readFile
+  const fileSpy = vi.spyOn(fs.promises, 'readFile').mockImplementation(((target: any, options: any) => String(target).endsWith('helper.md')
+    ? Promise.reject(Object.assign(new Error('EIO: agent file'), { code: 'EIO' })) : readFile(target, options)) as any)
+  await expect(list()).rejects.toThrow(/EIO/)
+  fileSpy.mockRestore()
+
+  fs.mkdirSync(path.join(root, '.claude', 'plugins'), { recursive: true })
+  fs.writeFileSync(path.join(root, '.claude', 'plugins', 'installed_plugins.json'), '{ broken')
+  await expect(list()).rejects.toThrow(/installed_plugins/)
+})

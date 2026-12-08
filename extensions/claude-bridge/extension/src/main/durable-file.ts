@@ -1,0 +1,50 @@
+// State files are replaced whole or not at all, and an unreadable file is an
+// error, never an empty state that the next write would save over it.
+import fs from 'fs'
+import path from 'path'
+import { randomUUID } from 'crypto'
+
+/** Writes through a unique temporary file, fsync and rename. On failure the
+ * previous file is untouched and no temporary file is left. Throws. */
+export function writeFileDurably(file: string, data: string): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const temporary = `${file}.${randomUUID()}.tmp`
+  try {
+    const descriptor = fs.openSync(temporary, 'wx', 0o600)
+    try { fs.writeFileSync(descriptor, data, 'utf-8'); fs.fsyncSync(descriptor) }
+    finally { fs.closeSync(descriptor) }
+    fs.renameSync(temporary, file)
+    if (process.platform !== 'win32') {
+      const directory = fs.openSync(path.dirname(file), 'r')
+      try { fs.fsyncSync(directory) } finally { fs.closeSync(directory) }
+    }
+  } finally {
+    try { fs.rmSync(temporary, { force: true }) } catch { /* the rename already moved it */ }
+  }
+}
+
+export class UnreadableStateError extends Error {
+  constructor(readonly file: string, cause: unknown) {
+    super(`${path.basename(file)} could not be read: ${cause instanceof Error ? cause.message : String(cause)}`)
+    this.name = 'UnreadableStateError'
+  }
+}
+
+/** The parsed file, or undefined when it does not exist. Any other failure
+ * (permissions, I/O, invalid JSON) throws UnreadableStateError. */
+export function readJsonFile(file: string): unknown {
+  let raw: string
+  try { raw = fs.readFileSync(file, 'utf-8') }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw new UnreadableStateError(file, error)
+  }
+  try { return JSON.parse(raw) } catch (error) { throw new UnreadableStateError(file, error) }
+}
+
+/** Moves an unreadable file aside (kept as evidence) so a later write cannot
+ * replace it silently. Returns the new name, or undefined if it could not move. */
+export function keepUnreadable(file: string): string | undefined {
+  const target = `${file}.unreadable-${new Date().toISOString().replace(/[:.]/g, '-')}`
+  try { fs.renameSync(file, target); return target } catch { return undefined }
+}
