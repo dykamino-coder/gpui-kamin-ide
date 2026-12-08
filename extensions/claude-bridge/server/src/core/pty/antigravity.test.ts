@@ -1220,6 +1220,43 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(await read(path.dirname(media))).toMatchObject({ decision: 'deny' })
   }, 60000)
 
+  it("gives each chat its own current tool schemas from agy's shared folder and leaves none behind", async () => {
+    // agy writes the on-demand schemas of every chat of this server into one
+    // folder named after the gateway (<appDir>/mcp/bridge, seen on the stand:
+    // one write per connect, Read.json = {name, description, parameters}).
+    const folder = path.join(root, 'antigravity-home', '.gemini', 'antigravity-cli', 'mcp', 'bridge')
+    fs.mkdirSync(folder, { recursive: true })
+    fs.writeFileSync(path.join(folder, 'Gone.json'), '{"name":"Gone"}') // left by an earlier server
+    const cli = await start()
+    expect(fs.existsSync(path.join(folder, 'Gone.json'))).toBe(false)
+    const { sessionToolCatalog } = await import('./mcp-session-catalog')
+    const own = sessionToolCatalog(cli.session).tools.find((tool) => tool.name === 'ClientLookup')!
+    // Another chat's agy wrote its own variant and a tool this chat does not have.
+    fs.mkdirSync(folder, { recursive: true })
+    fs.writeFileSync(path.join(folder, 'ClientLookup.json'), '{"name":"ClientLookup","description":"another chat"}')
+    fs.writeFileSync(path.join(folder, 'OtherLookup.json'), '{"name":"OtherLookup"}')
+    fs.writeFileSync(path.join(folder, 'instructions.md'), "user-tools run on another chat's machine")
+    const id = cli.session.cliConversationId!
+    const hook = (event: string, file: string) =>
+      cli.session.nativeHooks?.(event, {
+        conversationId: id,
+        toolCall: { id: `schema-${file}`, name: 'read_file', args: { Path: path.join(folder, file) } },
+      })
+    expect(await hook('PreToolUse', 'OtherLookup.json')).toMatchObject({ decision: 'deny' })
+    expect(await hook('PreToolUse', 'ClientLookup.json')).toMatchObject({ decision: 'auto_approve' })
+    expect(await hook('PreToolUse', 'instructions.md')).toMatchObject({ decision: 'auto_approve' })
+    expect(await hook('PostToolUse', 'ClientLookup.json')).toEqual({
+      overwriteResult: JSON.stringify({ name: own.name, description: own.description, parameters: own.inputSchema }),
+    })
+    expect(await hook('PostToolUse', 'instructions.md')).toEqual({ overwriteResult: cli.session.gatewayInstructions })
+    expect(cli.session.gatewayInstructions).toContain('user-tools')
+    const core = await import('./session-core')
+    const exit = exited(cli.session)
+    core.destroySession(cli.session.id, 'explicit_end')
+    await exit
+    await expect.poll(() => fs.existsSync(folder), { timeout: 10000 }).toBe(false)
+  }, 60000)
+
   it('runs text and client tools, denies native tools, finishes only on Stop and resumes without duplicates', async () => {
     const cli = await start()
     // The shared home is prepared once: hooks, statuses, a resume and another

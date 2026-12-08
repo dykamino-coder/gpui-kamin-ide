@@ -65,17 +65,44 @@ process.stdin.on('end', () => {
     const target = process.argv[2]; const temp = target + '.' + process.pid + '.tmp';
     fs.writeFileSync(temp, result, { mode: 0o600 }); fs.renameSync(temp, target);
   } catch { /* never echo stdin, paths or errors */ }
+  // The user's own status line runs on their machine: hand the snapshot to the
+  // session's relay and print what their command printed. Anything else prints
+  // nothing, so a broken relay leaves an empty line, never an error text.
+  const relay = process.argv[3]; const key = process.env.CLAUDE_BRIDGE_HOOK_TOKEN;
+  if (!relay || !key) return;
+  try {
+    const q = require('node:http').request(relay, { method: 'POST', agent: false, timeout: 7000,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key, 'X-Bridge-Hook-Relay': 'command' } }, s => {
+      let text = ''; s.setEncoding('utf8');
+      s.on('data', chunk => { if (text.length < 65536) text += chunk; });
+      s.on('error', () => {});
+      s.on('end', () => {
+        try {
+          const out = JSON.parse(text).result;
+          if (s.statusCode === 200 && out && typeof out.stdout === 'string') process.stdout.write(out.stdout);
+        } catch { /* not an answer */ }
+      });
+    });
+    q.on('timeout', () => q.destroy()); q.on('error', () => {}); q.end(input);
+  } catch { /* no status line */ }
 });
 `
 
 /** Write the per-session status-line script and return the `statusLine`
- *  setting that runs it with the Bridge's own Node. */
-export function writeStatusLineScript(claudeDir: string): { type: 'command'; command: string } {
+ *  setting that runs it with the Bridge's own Node. With `relayUrl` the script
+ *  also shows the user's own status line (user-statusline.ts). */
+export function writeStatusLineScript(
+  claudeDir: string,
+  relayUrl?: string,
+  padding?: number,
+): { type: 'command'; command: string; padding?: number } {
   const script = path.join(claudeDir, STATUSLINE_SCRIPT_NAME)
   const result = path.join(claudeDir, STATUSLINE_RESULT_NAME)
   fs.writeFileSync(script, SCRIPT, { mode: 0o600 })
-  const command = [process.execPath, script, result].map((value) => quoteCaptureArgument(value)).join(' ')
-  return { type: 'command', command }
+  const command = [process.execPath, script, result, ...(relayUrl ? [relayUrl] : [])]
+    .map((value) => quoteCaptureArgument(value))
+    .join(' ')
+  return { type: 'command', command, ...(padding === undefined ? {} : { padding }) }
 }
 
 const lastUsage = new WeakMap<PtySession, SessionUsage>()
