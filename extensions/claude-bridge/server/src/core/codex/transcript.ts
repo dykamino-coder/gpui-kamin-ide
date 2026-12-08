@@ -10,11 +10,26 @@
 // ============================================================================
 
 import type { AgentEvent, AgentToolOutput, AgentToolRef } from '../../shared/agent-events'
-import { ENGINE_USAGE_SUBTYPE } from '../../shared/engine-accounting'
+import {
+  ENGINE_CONTEXT_SUBTYPE,
+  ENGINE_USAGE_SUBTYPE,
+  engineContextFact,
+  type EngineContextFact,
+} from '../../shared/engine-accounting'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
 
 /** System entry with one model response's token usage (no content, not drawn). */
 const CODEX_USAGE_SUBTYPE = ENGINE_USAGE_SUBTYPE
+
+/** codex's count of its context window in a token report: the last response's
+ *  total tokens (codex-rs TokenUsage::tokens_in_context_window) of
+ *  model_context_window. A report with no tokens (codex's own is_zero) says
+ *  nothing about the window: null, not zero. */
+export function codexContextFact(event: Extract<AgentEvent, { kind: 'usage' }>): EngineContextFact | null {
+  const tokens = event.last?.totalTokens
+  if (!(typeof tokens === 'number' && tokens > 0)) return null
+  return engineContextFact(tokens, event.contextWindow)
+}
 
 export interface CodexUsage {
   input_tokens: number
@@ -33,6 +48,8 @@ export type CodexTranscriptEntry = JsonlEntry & {
   model?: string
   usage?: CodexUsage
   contextWindow?: number
+  /** ENGINE_CONTEXT_SUBTYPE entries: codex's count of its window. */
+  contextTokens?: number
   requestedEffort?: string | null
   turnId?: string
 }
@@ -150,7 +167,9 @@ export class CodexTranscriptProjector {
       }
       case 'usage': {
         const e = this.usage(event)
-        return e ? [e] : []
+        if (!e) return []
+        const context = this.context(event)
+        return context ? [e, context] : [e]
       }
       case 'turn.requestAccepted': {
         const parent = this.parent
@@ -252,6 +271,23 @@ export class CodexTranscriptProjector {
       reasoning_output_tokens: Math.max(0, u.reasoningOutputTokens),
     }
     if (event.contextWindow) e.contextWindow = event.contextWindow
+    return e
+  }
+
+  /** codex's own count of its context window after a response: the last
+   *  response's total tokens of the model's window (codex-rs TokenUsage::
+   *  tokens_in_context_window, what its TUI shows), the fact every engine
+   *  records (ENGINE_CONTEXT_SUBTYPE). A report codex repeats maps to the
+   *  same line. */
+  private context(event: Extract<AgentEvent, { kind: 'usage' }>): CodexTranscriptEntry | null {
+    const fact = codexContextFact(event)
+    if (!fact) return null
+    const parent = this.parent
+    const e = this.entry(event, `context:${event.turnId}:${event.total.totalTokens}`, 'system')
+    this.parent = parent
+    e.subtype = ENGINE_CONTEXT_SUBTYPE
+    e.contextTokens = fact.tokens
+    if (fact.window !== null) e.contextWindow = fact.window
     return e
   }
 

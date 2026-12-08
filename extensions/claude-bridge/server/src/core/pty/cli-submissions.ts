@@ -114,6 +114,7 @@ const PROMPT_NOTICE_MS = 1500
 const STUCK_TURN_MS = 30_000
 /** A slash command, not a path line such as `/home/me/shot.png`. */
 const SLASH_COMMAND = TERMINAL_COMMAND
+const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
 
 export class CliSubmissions {
   capable = true
@@ -452,6 +453,24 @@ export class CliSubmissions {
       }
       // Native CLI owns an already-handed-off message across abort. Resubmitting duplicates it.
     }
+  }
+
+  /** Escape: the user takes back every message no engine has taken yet. Each
+   *  comes back once, as a refusal whose sending view returns its own draft;
+   *  none of them is sent when the turn ends. A message already handed to the
+   *  CLI (sending, native, fallback) is the CLI's and keeps its own receipt. */
+  returnQueued(): string[] {
+    const returned: string[] = []
+    for (const item of this.items.values()) {
+      if (item.state !== 'queued' || final(item)) continue
+      this.releasePrepared(item)
+      item.state = 'cancelled'
+      item.rejected = true
+      item.warning = RETURNED_BY_ESCAPE
+      this.emit(item)
+      returned.push(item.id)
+    }
+    return returned
   }
 
   disableReceipts(): void {

@@ -27,6 +27,7 @@ import {
   engineBlock,
   engineCatalogs,
   engineInfo,
+  namingModels,
   noEngineNotice,
   offeredEngines,
   requestingCatalog,
@@ -77,7 +78,9 @@ export function ModelDropdown(): JSX.Element {
     ? (activeTab.model || shownModels.find(m => m.isDefault)?.model || (shownEngine === LEGACY_ENGINE ? DEFAULT_MODEL_ID : ''))
     : currentModel.value
   const shownEngineInfo = engineInfo(shownEngine, engines)
-  const current = selectedOption(model, shownModels, shownEngineInfo)
+  // Named by the engine's list, or its last one while the list is not here
+  // (a reopened chat, a read that failed): a name, not an internal id.
+  const current = selectedOption(model, namingModels(shownEngine), shownEngineInfo)
   const currentEntry = model ? entryOf(model, shownModels) : undefined
   const effortEntry = currentEntry ?? shownModels.find(m => m.isDefault)
   const effortCurrent = effortShown(activeTab, pickedEffortFor(tabId), effortEntry)
