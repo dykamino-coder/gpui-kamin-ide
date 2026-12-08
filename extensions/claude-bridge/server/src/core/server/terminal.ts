@@ -12,6 +12,7 @@ import { launchEngineCommand } from '../engine/admin-commands'
 import type { EngineTerminalLaunch } from '../engine/admin-driver'
 import { warnLog } from '../logging'
 import { typeWhenReady } from './terminal-type-when-ready'
+import { OutputFlow } from './terminal-output-flow'
 
 const sessions = new Set<{ pty: ReturnType<typeof import('node-pty').spawn>; ws: WS }>()
 
@@ -81,6 +82,14 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
     let maxTimer: ReturnType<typeof setTimeout> | null = null
     let exited = false
     let stopping = false
+    // The CLI waits while the page has not taken what was already sent.
+    const flow = new OutputFlow({
+      buffered: () => ws.bufferedAmount,
+      pause: () => pty.pause(),
+      resume: () => {
+        if (!exited && !disconnected) pty.resume()
+      },
+    })
     function clearOutputTimers() {
       if (trailTimer) {
         clearTimeout(trailTimer)
@@ -97,6 +106,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       outputBuffer = ''
       if (data && !disconnected && ws.readyState === WS.OPEN) {
         ws.send(JSON.stringify({ type: 'output', data }))
+        flow.noteSent(data.length)
       }
     }
     // A launch may name a TUI command to type once the CLI shows its input prompt.
@@ -131,6 +141,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
     pty.onExit(({ exitCode }: { exitCode: number }) => {
       if (exited) return
       exited = true
+      flow.dispose()
       cancelRedraw()
       autoType?.dispose()
       // kill() is asynchronous: keep the lease until the CLI actually exits.
@@ -184,6 +195,8 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
           pty.resize(size.cols, size.rows)
         } else if (msg.type === 'refresh') {
           redraw()
+        } else if (msg.type === 'drawn') {
+          flow.noteTaken(msg.total)
         }
       } catch {
         // Ignore malformed messages
@@ -192,6 +205,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
 
     function cleanup() {
       disconnected = true
+      flow.dispose()
       cancelRedraw()
       autoType?.dispose()
       clearOutputTimers()
