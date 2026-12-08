@@ -21,10 +21,30 @@ it('answers only a request this session asked, once, with a receipt', () => {
   internal.dispatchMessage({ type: 'elicitation:request', requestId: 'asked', toolName: 'Tool', message: '?' })
   const answers = () => frames.filter(frame => frame.type === 'elicitation:response')
   const receipts = () => publish.mock.calls.filter(([channel]) => channel === 'elicitation-resolved').map(call => call.slice(1))
-  expect(manager.respondElicitation('foreign', 'accept')).toBe(false)
+  expect(manager.respondElicitation('foreign', 'accept')).toBe('unknown')
   expect(answers()).toEqual([])
-  expect(manager.respondElicitation('asked', 'accept', { response: 'yes' })).toBe(true)
-  expect(manager.respondElicitation('asked', 'deny')).toBe(false)
+  expect(manager.respondElicitation('asked', 'accept', { response: 'yes' })).toBe('answered')
+  expect(manager.respondElicitation('asked', 'deny')).toBe('unknown')
   expect(answers()).toEqual([{ type: 'elicitation:response', requestId: 'asked', action: 'accept', content: { response: 'yes' } }])
   expect(receipts()).toEqual([['tab', { requestId: 'asked' }]])
+})
+
+it('an answer the closed socket cannot carry keeps the request and tells the card; it goes once the socket is back', () => {
+  const publish = vi.fn(), frames: any[] = []
+  const manager = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic' } as any,
+    { webContents: { send: publish } } as any, 'tab')
+  managers.push(manager)
+  const internal = manager as any
+  internal.ws = { readyState: 1, send: (frame: string) => frames.push(JSON.parse(frame)), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
+  internal.dispatchMessage({ type: 'session:created', sessionId: 'session' })
+  internal.dispatchMessage({ type: 'elicitation:request', requestId: 'asked', toolName: 'Tool', message: '?' })
+  internal.ws.readyState = 3
+  expect(manager.respondElicitation('asked', 'accept', { response: 'yes' })).toBe('undelivered')
+  const channel = (name: string) => publish.mock.calls.filter(([c]) => c === name).map(call => call.slice(1))
+  expect(channel('elicitation-resolved')).toEqual([])
+  expect(channel('question-undelivered')).toEqual([['tab', expect.objectContaining({ requestId: 'asked', kind: 'elicitation' })]])
+  internal.ws.readyState = 1
+  expect(manager.respondElicitation('asked', 'accept', { response: 'yes' })).toBe('answered')
+  expect(frames.filter(frame => frame.type === 'elicitation:response')).toHaveLength(1)
+  expect(channel('elicitation-resolved')).toEqual([['tab', { requestId: 'asked' }]])
 })

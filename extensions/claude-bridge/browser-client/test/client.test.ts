@@ -547,3 +547,28 @@ test('createTab names the tab before asking and undoes a create that failed or a
   }
   client.disconnect()
 })
+
+test('the active tab follows the host: a switch waits for its confirmation, and closing the last tab clears it', async () => {
+  const host = fakeHost()
+  const client = createBridgeClient(options(host))
+  const connected = client.connect()
+  host.sockets[0].open()
+  await connected
+  try {
+    const seen: unknown[] = []
+    client.onTabsChanged((_tabs, active) => seen.push(active))
+    host.sockets[0].push(event('workspace:snapshot-start', [{ id: 'tab-1' }, { id: 'tab-2' }], 'tab-1'))
+    // The host may refuse the switch (an unknown or closed tab): until it says
+    // so, the active tab is the one it confirmed.
+    client.switchTab('tab-2')
+    assert.equal(client.activeTabId(), 'tab-1')
+    host.sockets[0].push(event('tab:switched', 'tab-2', 1, 0))
+    assert.equal(client.activeTabId(), 'tab-2')
+    host.sockets[0].push(event('tab:list-changed', []))
+    host.sockets[0].push(event('tab:switched', null, 2, 0))
+    assert.equal(client.activeTabId(), null)
+    assert.equal(seen.at(-1), null)
+  } finally {
+    client.disconnect()
+  }
+})
