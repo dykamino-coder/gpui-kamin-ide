@@ -135,12 +135,28 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
                         0
                     };
                     let (toast, _) = crate::host::show_message::toast_for(ticket, params);
-                    let _ = req_tx.try_send(ShellEvent::Toast(toast));
+                    let event = match crate::host::show_message::owner_of(params) {
+                        Some(owner) => ShellEvent::OwnedToast(toast, owner),
+                        None => ShellEvent::Toast(toast),
+                    };
+                    let _ = req_tx.try_send(event);
                     if has_items {
                         kamin_ws::HostReply::Later
                     } else {
                         kamin_ws::HostReply::Now(Ok(Value::Null))
                     }
+                }
+                // (owner) → снять тосты владельца и вложенных путей; ожидающие
+                // запросы этих тостов получают `null`, как при dismiss.
+                "shell.closeMessages" => {
+                    if let Some(owner) = params
+                        .first()
+                        .and_then(Value::as_str)
+                        .and_then(crate::host::show_message::valid_owner)
+                    {
+                        let _ = req_tx.try_send(ShellEvent::CloseOwnedToasts(owner));
+                    }
+                    kamin_ws::HostReply::Now(Ok(Value::Null))
                 }
                 // Скрепка чата и загрузки страниц: нативные диалоги.
                 // Диалог блокирует — уводим в поток, ответ отдаём позже.

@@ -560,7 +560,7 @@ export interface KaminBridgeApi {
   getTerminalPrefs(): Promise<{ useConptyDll: boolean }>
   setTerminalPrefs(patch: { useConptyDll?: boolean }): Promise<void>
   setTheme(theme: 'dark' | 'light'): void
-  testNotification(variant?: 'single' | 'burst' | 'sticky'): Promise<{ ok: boolean }>
+  testNotification(variant?: 'single' | 'burst' | 'sticky', tabId?: string): Promise<{ ok: boolean }>
   onToastRoute(callback: (payload: { tabId: string; requestId?: string }) => void): () => void
 
   pathExists(p: string): Promise<boolean>
@@ -1191,16 +1191,8 @@ export interface SubmissionContext {
     ownership: 'managed' | 'user'
   }>
 }
-export interface SubmissionRestore extends SubmissionContext {
-  operationId: string
-  submissionId: string
-  text: string
-}
-
 export interface SubmissionUpdate {
   navigation?: import('../../../server/src/shared/navigation').NavigationPanel
-  /** Stable rejected-send restoration operation; the host commits it atomically. */
-  restore?: SubmissionRestore
   /** Addressed action refusal; never changes the delivery outcome. */
   actionRejected?: boolean
   localResponseTitle?: string

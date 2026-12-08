@@ -95,6 +95,7 @@ import {
 } from './session-manager'
 import { acquireWakeSlot, promoteWake, registerHibernationHandle, type WakeTicket } from './session-hibernation'
 import { hasInflightMcpCall, settleMcpResult } from './session-mcp-call'
+import { deletionFailure } from './deletion-error'
 import { resendSessionTitle, sendToClient } from './session-io'
 import { wsDeflateOptions } from './ws-compression'
 import { isTerminalResponseInput } from './session-input-coordinator'
@@ -1809,9 +1810,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               debugLog('Session data deleted', { conversationId: convId })
               sendToClient(ws, { type: 'session:delete-result', conversationId: convId, ok: true })
             } catch (err) {
-              warnLog('Failed to delete session data', { conversationId: convId, error: String(err) })
-              const error = err instanceof Error ? err.message : String(err)
-              sendToClient(ws, { type: 'session:delete-result', conversationId: convId, ok: false, error })
+              // Server faults reach the client without their paths (deletion-error.ts).
+              const { error, code } = deletionFailure(err)
+              warnLog('Failed to delete session data', { conversationId: convId, code, error: String(err) })
+              sendToClient(ws, { type: 'session:delete-result', conversationId: convId, ok: false, error, code })
             }
           }
           break
