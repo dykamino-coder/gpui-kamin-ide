@@ -63,7 +63,7 @@ import { engineOrLegacy, isAgentEngineId, requestedEngine } from '../engine/engi
 import { broadcastAgentPreferences, handleAgentWsMessage, sendAgentPreferences } from './session-ws-agent'
 import { chooseEngineForNewChat, mainAgentRefusal } from '../engine/engine-auth'
 import { codexRuntime } from '../codex/codex-runtime'
-import { streamFileChunks, waitForDrain, type DrainOutcome } from './download-backpressure'
+import { sendTranscriptDownload, waitForDrain, type DrainOutcome } from './download-backpressure'
 import { fingerprintTranscript, canResume, isRecordBoundary, recordUuidMatches } from './jsonl-fingerprint'
 import { isTranscriptRecord } from '../../shared/jsonl-record'
 import { readJsonlLines } from './jsonl-lines'
@@ -98,8 +98,10 @@ import { hasInflightMcpCall, settleMcpResult } from './session-mcp-call'
 import { deletionFailure } from './deletion-error'
 import { resendSessionTitle, sendToClient } from './session-io'
 import { wsDeflateOptions } from './ws-compression'
+import { randomUUID } from 'node:crypto'
 import { isTerminalResponseInput } from './session-input-coordinator'
-import { sessionCliControl } from './session-cli-control'
+import { inputBudget } from './session-input-budget'
+import { returnSessionQueue, sessionCliControl } from './session-cli-control'
 
 /** A queued message the leaving CLI had taken but not confirmed when the chat
  *  moved to the other engine: it is not sent on, the user decides. */
@@ -626,6 +628,52 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         sendError(ws, 'Invalid JSON')
         return
       }
+      const waited = holdWhileWaiting(msg)
+      if (waited === false) return
+      try {
+        await handleMessage(msg)
+      } finally {
+        waited?.()
+      }
+    })
+
+    // While a wake or an engine switch runs, input waits in this handler
+    // before any session takes it. It reserves its place in the chat's input
+    // budget first, or goes back to the client with the reason (false).
+    const holdWhileWaiting = (msg: ClientToServerMsg): (() => void) | false | undefined => {
+      if (msg.type !== 'session:submitText' && msg.type !== 'session:input') return undefined
+      if (!asleep && !engineSwitch) return undefined
+      if (msg.type === 'session:input' && isTerminalResponseInput(msg.data)) return undefined
+      const owner = asleep?.session ?? (authenticatedSessionId ? getSession(authenticatedSessionId) : undefined)
+      if (!owner) return undefined
+      const budget = inputBudget(owner)
+      const text = typeof msg.data === 'string' ? msg.data : ''
+      if (msg.type === 'session:input') {
+        const reserved = budget.reserve(Buffer.byteLength(text))
+        if (typeof reserved !== 'string') return reserved.release
+        sendActionError(ws, reserved)
+        return false
+      }
+      const key = `waiting:${msg.submissionId ?? randomUUID()}`
+      const refused = budget.hold(key, text)
+      if (!refused) return () => budget.settle(key)
+      if (msg.submissionId)
+        sendToClient(ws, {
+          type: 'session:submission',
+          sessionId: owner.id,
+          id: msg.submissionId,
+          text,
+          state: 'cancelled',
+          rejected: true,
+          cancelable: false,
+          warning: refused,
+          createdAt: Date.now(),
+        })
+      else sendActionError(ws, refused)
+      return false
+    }
+
+    const handleMessage = async (msg: ClientToServerMsg): Promise<void> => {
       if (msg.type === 'session:change-claude-permission-mode') {
         const id = authenticatedSessionId
         if (!id || msg.sessionId !== id) return
@@ -942,6 +990,9 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             sendError(ws, 'Not authenticated — send session:create first')
             return
           }
+          // Escape typed in this session's console: the CLI stops its turn
+          // itself; what Bridge still holds goes back before the turn ends.
+          if (msg.data === '\x1b') returnSessionQueue(getSession(authenticatedSessionId), true)
           writeInput(authenticatedSessionId, msg.data)
           break
         }
@@ -951,8 +1002,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           // upstream SSE it already requested keeps flushing until the CLI drops
           // the socket, so the streamed message "arrives to completion" first.
           // Abort the in-flight upstream request directly so the stream stops NOW,
-          // then SIGINT the CLI to end the turn.
+          // then SIGINT the CLI to end the turn. Escape in the chat also takes
+          // back the queue, first, so the turn's end cannot send it.
           if (!authenticatedSessionId) return
+          if (msg.returnQueue) returnSessionQueue(getSession(authenticatedSessionId), false)
           interruptClaudeTurn(authenticatedSessionId, getSession, writeInput)
           break
         }
@@ -1945,52 +1998,13 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             )
             return
           }
-          try {
-            // Streamed: the transcript (often 100+ MiB) is never held whole —
-            // one bounded chunk is read, decoded and sent at a time, under the
-            // same drain gate. `total`/`sent` are BYTES of the file snapshot
-            // taken now (the client only uses them for progress); a UTF-8
-            // character split by a chunk edge is carried by the decoder.
-            const fileName = path.basename(filePath)
-            const total = (await fsp.stat(filePath)).size
-            if (total <= DOWNLOAD_CHUNK_BYTES) {
-              const content = await fsp.readFile(filePath, 'utf-8')
-              ws.send(JSON.stringify({ type: 'jsonl:download-response', content, fileName }))
-            } else {
-              ws.send(JSON.stringify({ type: 'jsonl:download-begin', fileName, total }))
-              // Обратное давление БЕЗ ПОТЕРЬ. Раньше куски уходили подряд, без
-              // ожидания опустошения буфера и без отмены при разрыве: на
-              // медленном соединении выгрузка копилась поверх обычного трафика
-              // сессии (INC-2026-0019). Бросать кусок, как это делает
-              // `sendToClient` за пределом, здесь нельзя — у выгрузки нет
-              // повторной доставки, и брошенный кусок означает молча
-              // испорченный файл.
-              const aborted = await streamFileChunks(ws, filePath, total, DOWNLOAD_CHUNK_BYTES, DOWNLOAD_DRAIN)
-              if (aborted === null) {
-                ws.send(JSON.stringify({ type: 'jsonl:download-end', fileName, total }))
-              } else if (aborted === 'timeout' && ws.readyState === ws.OPEN) {
-                // Молчания быть не должно: клиент обязан узнать, что файл
-                // неполон, а не остаться с оборванной выгрузкой.
-                ws.send(
-                  JSON.stringify({
-                    type: 'jsonl:download-response',
-                    content: null,
-                    fileName: null,
-                    error: 'Download aborted: the connection did not drain',
-                  }),
-                )
-              }
-            }
-          } catch (err) {
-            ws.send(
-              JSON.stringify({
-                type: 'jsonl:download-response',
-                content: null,
-                fileName: null,
-                error: `Failed to read file: ${String(err)}`,
-              }),
-            )
-          }
+          // Streamed: the transcript (often 100+ MiB) is never held whole —
+          // one bounded chunk is read, decoded and sent at a time, under a
+          // lossless drain gate (INC-2026-0019: dropping a chunk the way
+          // `sendToClient` does would silently corrupt the file). `total`/`sent`
+          // are BYTES of the open file; a short file ends with an error, every
+          // frame names its transfer, and one transfer runs per connection.
+          await sendTranscriptDownload(ws, filePath, { chunkBytes: DOWNLOAD_CHUNK_BYTES, drain: DOWNLOAD_DRAIN })
           break
         }
 
@@ -2097,7 +2111,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           warnLog('Unknown WS message type', { type: (msg as any).type })
         }
       }
-    })
+    }
 
     // Shared teardown for close/error. A bare WS drop DETACHES the session
     // (grace window awaiting reattach) instead of killing the CLI — the old

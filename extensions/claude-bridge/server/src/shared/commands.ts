@@ -14,6 +14,8 @@ export interface CommandSnapshot {
   commands: RunningCommand[]
   /** False when only local shells are known (older or disconnected server). */
   serverAvailable?: boolean
+  /** The session's commands could not be read this time (dashboard feed). */
+  error?: string
 }
 export interface ShellSnapshot {
   id: string

@@ -108,6 +108,22 @@ it('a held message can be cancelled; Send now waits for the chat like the hold i
   expect(f.sent()).toEqual([{ type: 'session:submitText', data: 'keep me', submissionId: 'y' }])
 })
 
+it('Escape returns what waits for the reconnect, once, and asks the server for the rest', () => {
+  const f = fixture()
+  f.drop()
+  f.manager.submitText('first held', 'h1')
+  f.manager.submitText('second held', 'h2')
+  f.manager.escapeSession()
+  const returned = f.rows().filter(r => r.rejected)
+  expect(returned.map(r => [r.id, r.text])).toEqual([['h1', 'first held'], ['h2', 'second held']])
+  f.manager.escapeSession()
+  expect(f.rows().filter(r => r.rejected)).toHaveLength(2)
+  f.back()
+  expect(f.sent()).toEqual([])
+  f.manager.escapeSession()
+  expect(f.frames.filter(m => m.type === 'session:interrupt').at(-1)).toEqual({ type: 'session:interrupt', returnQueue: true })
+})
+
 it('still refuses during identity recovery, a chosen new conversation or a parked resume', () => {
   for (const setup of [
     (i: any) => { i.identityHold = { pendingId: null } },

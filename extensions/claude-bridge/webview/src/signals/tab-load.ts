@@ -25,3 +25,6 @@ export function clearTabLoad(tabId: string): void {
 
 export const UNKNOWN_TAB_REASON = 'KaminIDE no longer holds this chat, so its history cannot be loaded.'
 export const STALLED_REASON = 'The history of this chat did not load.'
+/** Not a failure: the history is on the Bridge server and this chat is
+ *  offline until it connects. The action connects it. */
+export const OFFLINE_HISTORY_REASON = 'This chat’s history is on the Bridge server. It loads when the chat connects.'

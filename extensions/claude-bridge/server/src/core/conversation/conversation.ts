@@ -15,6 +15,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AgentEngineId } from '../../shared/agent-events'
 import { engineDisplayName } from '../engine/engines'
+import { engineModelName } from '../engine/model-names'
 import { nativePortionLimit, type NativeCapacity } from '../engine/native-capacity'
 import { buildHandoff, readHandoff, type HandoffSource } from '../engine/handoff'
 import { copyDigest, forgetDigest, handoffFromLog } from '../engine/transcript-digest'
@@ -84,8 +85,10 @@ function fileSize(file: string): number {
   }
 }
 
+/** How a switch divider names where the chat went: the engine's name of the
+ *  model (its catalog, engine/model-names.ts), else the id, else the engine. */
 export function engineLabel(engine: AgentEngineId, model: string | null): string {
-  return model ? model : engineDisplayName(engine)
+  return engineModelName(engine, model) ?? model ?? engineDisplayName(engine)
 }
 
 /** The chat the switch leaves: its engine and native session. */
@@ -804,6 +807,7 @@ export function deleteConversationFiles(dir: string, owned: (settingsDir: string
       fs.rmSync(segment.settingsDir, { recursive: true, force: true })
   }
   fs.rmSync(unifiedLogPath(manifest), { force: true })
+  UnifiedLog.invalidate(unifiedLogPath(manifest))
   forgetDigest(unifiedLogPath(manifest))
   dropArchivedTranscript(manifest.id)
   forgetManifest(dir)

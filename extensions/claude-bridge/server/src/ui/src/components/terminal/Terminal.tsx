@@ -21,6 +21,10 @@ import {
   type QuickCommand,
 } from './quick-commands'
 
+/** Characters drawn between two reports to the server; well under the level
+ *  at which the server lets a paused CLI run again. */
+const DRAWN_REPORT_STEP = 32 * 1024
+
 export function Terminal() {
   const containerRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<import('@xterm/xterm').Terminal | null>(null)
@@ -137,17 +141,30 @@ export function Terminal() {
       }
     }
 
-    // Auto-refresh: SIGWINCH every 1s (same-size resize, no jitter)
-    const refreshInterval = setInterval(() => {
-      if (current() && ws.readyState === WebSocket.OPEN) {
+    // A page shown again asks the CLI for one redraw: a hidden page's xterm
+    // may have skipped frames. An idle visible console asks for nothing.
+    const page = typeof document === 'undefined' ? null : document
+    const redrawWhenShown = () => {
+      if (page?.visibilityState === 'visible' && current() && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'refresh' }))
       }
-    }, 1000)
+    }
+    page?.addEventListener('visibilitychange', redrawWhenShown)
 
     // Client-side write batching — trailing debounce so xterm gets
     // complete TUI redraws in one write() call instead of partial frames
     let writeBuf = ''
     let writeTimer = 0
+    // The server pauses the CLI while output it sent is not drawn yet: report
+    // what the terminal has drawn, once per DRAWN_REPORT_STEP characters.
+    let drawn = 0
+    let reported = 0
+    const noteDrawn = (length: number) => {
+      drawn += length
+      if (drawn - reported < DRAWN_REPORT_STEP || ws.readyState !== WebSocket.OPEN) return
+      reported = drawn
+      ws.send(JSON.stringify({ type: 'drawn', total: drawn }))
+    }
     const flushWrites = () => {
       if (writeTimer) clearTimeout(writeTimer)
       writeTimer = 0
@@ -156,7 +173,8 @@ export function Terminal() {
         return
       }
       if (writeBuf) {
-        term.write(writeBuf)
+        const length = writeBuf.length
+        term.write(writeBuf, () => noteDrawn(length))
         writeBuf = ''
       }
     }
@@ -164,7 +182,7 @@ export function Terminal() {
       flushWrites()
       launch.active = false
       active = false
-      clearInterval(refreshInterval)
+      page?.removeEventListener('visibilitychange', redrawWhenShown)
       if (writeTimer) clearTimeout(writeTimer)
       writeTimer = 0
       writeBuf = ''
@@ -375,7 +393,7 @@ export function Terminal() {
     if (launch) requestLaunch({ ...launch, executed: false }, true)
   }
 
-  /** Force TUI redraw by sending SIGWINCH (resize toggle) to PTY */
+  /** Ask the server for one TUI redraw (terminal.ts `redraw`). */
   function handleRefresh() {
     const ws = wsRef.current
     if (ws && ws.readyState === WebSocket.OPEN) {

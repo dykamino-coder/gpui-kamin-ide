@@ -321,6 +321,25 @@ describe('codex chat over the Bridge session WebSocket', () => {
     client.close()
   }, 30_000)
 
+  it('a lone Escape typed in the console stops the turn; an escape sequence does not', async () => {
+    const client = await Client.open(port)
+    await createChat(client, { engine: 'codex' })
+    await say(client, '/fake-slow', 'esc-1')
+    await client.next((f) => f.type === 'streaming:entry' && f.entry.message.content[0].text.length > 0)
+    const interrupted = (e: any) => e.type === 'system' && e.interruptedByUser === true
+    const from = client.frames.length
+    // Arrow keys and other sequences start with ESC; only Escape itself stops.
+    client.send({ type: 'session:input', data: '\x1b[A' })
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(client.frames.slice(from).some((f: any) => f.type === 'jsonl:entries' && f.entries?.some(interrupted))).toBe(
+      false,
+    )
+    client.send({ type: 'session:input', data: '\x1b' })
+    await client.entry(interrupted)
+    client.send({ type: 'session:end' })
+    client.close()
+  }, 30_000)
+
   it('publishes the account window on admission before any model turn', async () => {
     const client = await Client.open(port)
     const created = await createChat(client, { engine: 'codex' })
@@ -1844,6 +1863,10 @@ describe('engine switch inside one chat', () => {
     await say(client, '/fake-note 4217', 'n1')
     await client.entry((e) => e.type === 'assistant' && text(e) === 'noted: 4217', 15_000)
     const first = (await client.next((f) => f.type === 'session:conversation-id')).conversationId
+    // The engine's catalog names the model in the switch line once it has been read.
+    const catalogAt = client.frames.length
+    client.send({ type: 'codex:models', token: 'tok-a' })
+    await client.next((f) => f.type === 'codex:models', 15_000, catalogAt)
 
     // Claude → ChatGPT: same socket, same chat; the conversation gets its own id.
     const toGpt = await switchTo(client, 'codex', 'gpt-fake')
@@ -1855,7 +1878,7 @@ describe('engine switch inside one chat', () => {
     ).conversationId
     const since = after(client, toGpt.from)
     await since((e) => e.type === 'assistant' && text(e) === 'noted: 4217') // history replayed into the chat
-    await since((e) => e.subtype === 'engine_switch' && e.content === '→ gpt-fake')
+    await since((e) => e.subtype === 'engine_switch' && e.model === 'gpt-fake' && e.content === '→ GPT Fake')
     let mark = client.frames.length
     await say(client, '/fake-recall 4217', 'g1')
     const gptRecall = await after(client, mark)((e) => e.type === 'assistant' && text(e).startsWith('recall:'))
@@ -1868,7 +1891,8 @@ describe('engine switch inside one chat', () => {
     const toClaude = await switchTo(client, 'claude', 'claude-sonnet-5-5')
     expect(toClaude.restarted).toMatchObject({ engine: 'claude', model: 'claude-sonnet-5-5' })
     const back = after(client, toClaude.from)
-    await back((e) => e.subtype === 'engine_switch' && e.content === '→ claude-sonnet-5-5')
+    // The divider names the model as its engine's list does.
+    await back((e) => e.subtype === 'engine_switch' && e.model === 'claude-sonnet-5-5' && e.content === '→ Sonnet 5.5')
     expect((await client.next((f) => f.type === 'session:conversation-id', 15_000, toClaude.from)).conversationId).toBe(
       id,
     )

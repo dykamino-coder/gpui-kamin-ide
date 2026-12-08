@@ -12,11 +12,19 @@ import { launchEngineCommand } from '../engine/admin-commands'
 import type { EngineTerminalLaunch } from '../engine/admin-driver'
 import { warnLog } from '../logging'
 import { typeWhenReady } from './terminal-type-when-ready'
+import { OutputFlow } from './terminal-output-flow'
 
 const sessions = new Set<{ pty: ReturnType<typeof import('node-pty').spawn>; ws: WS }>()
 
+/** Console processes told to stop that have not exited yet. They are still
+ *  processes of this server: counted, and ended at shutdown. */
+const stopping = new Set<ReturnType<typeof import('node-pty').spawn>>()
+/** How long a console process gets to exit after its browser left, before it
+ *  is killed outright; and how long after that until it is reported as stuck. */
+export const TERMINAL_STOP_GRACE_MS = 5000
+
 function broadcastSessionCount(): void {
-  eventBus.emit('terminal:sessions', { count: sessions.size })
+  eventBus.emit('terminal:sessions', { count: getTerminalSessionCount() })
 }
 
 /**
@@ -80,7 +88,15 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
     let trailTimer: ReturnType<typeof setTimeout> | null = null
     let maxTimer: ReturnType<typeof setTimeout> | null = null
     let exited = false
-    let stopping = false
+    let stopRequested = false
+    // The CLI waits while the page has not taken what was already sent.
+    const flow = new OutputFlow({
+      buffered: () => ws.bufferedAmount,
+      pause: () => pty.pause(),
+      resume: () => {
+        if (!exited && !disconnected) pty.resume()
+      },
+    })
     function clearOutputTimers() {
       if (trailTimer) {
         clearTimeout(trailTimer)
@@ -97,6 +113,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       outputBuffer = ''
       if (data && !disconnected && ws.readyState === WS.OPEN) {
         ws.send(JSON.stringify({ type: 'output', data }))
+        flow.noteSent(data.length)
       }
     }
     // A launch may name a TUI command to type once the CLI shows its input prompt.
@@ -127,10 +144,44 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       }
     })
 
+    // The browser left: the process is asked to stop, stays accounted until it
+    // really exits, is killed outright after the grace and reported if even
+    // that does not end it.
+    let stopTimer: ReturnType<typeof setTimeout> | null = null
+    function stopProcess() {
+      stopping.add(pty)
+      try {
+        pty.kill()
+      } catch {
+        /* already gone: onExit follows */
+      }
+      stopTimer = setTimeout(() => {
+        warnLog('Terminal process ignored the stop request; killing it', { pid: pty.pid })
+        try {
+          // Windows has no signals: a second kill is the forced one there.
+          if (process.platform === 'win32') pty.kill()
+          else pty.kill('SIGKILL')
+        } catch {
+          /* already gone */
+        }
+        stopTimer = setTimeout(() => {
+          stopTimer = null
+          warnLog('Terminal process is still alive after a forced kill', { pid: pty.pid })
+        }, TERMINAL_STOP_GRACE_MS)
+        stopTimer.unref?.()
+      }, TERMINAL_STOP_GRACE_MS)
+      stopTimer.unref?.()
+    }
+
     // PTY exit
     pty.onExit(({ exitCode }: { exitCode: number }) => {
       if (exited) return
       exited = true
+      flow.dispose()
+      if (stopTimer) clearTimeout(stopTimer)
+      stopTimer = null
+      stopping.delete(pty)
+      cancelRedraw()
       autoType?.dispose()
       // kill() is asynchronous: keep the lease until the CLI actually exits.
       void release?.().catch((error) => warnLog('Terminal account refresh failed', { reason: String(error) }))
@@ -144,6 +195,29 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       broadcastSessionCount()
     })
 
+    // A TUI repaints on a window-size signal, and the kernel sends one only
+    // when the size really changes: the same size again signals nothing. A
+    // redraw is one column less and, a moment later, the size back.
+    let size = { cols: 80, rows: 24 }
+    let redrawTimer: ReturnType<typeof setTimeout> | null = null
+    function cancelRedraw() {
+      if (redrawTimer) clearTimeout(redrawTimer)
+      redrawTimer = null
+    }
+    function redraw() {
+      if (redrawTimer || exited || disconnected || size.cols <= 2) return
+      const { cols, rows } = size
+      pty.resize(cols - 1, rows)
+      redrawTimer = setTimeout(() => {
+        redrawTimer = null
+        try {
+          pty.resize(cols, rows)
+        } catch {
+          /* exited */
+        }
+      }, 150)
+    }
+
     // Browser → PTY
     ws.on('message', (raw: Buffer | string) => {
       try {
@@ -154,10 +228,14 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
           if (msg.user === true) autoType?.userInput()
           pty.write(msg.data)
         } else if (msg.type === 'resize' && typeof msg.cols === 'number' && typeof msg.rows === 'number') {
-          pty.resize(Math.max(1, msg.cols), Math.max(1, msg.rows))
+          // The browser's size is the size: a redraw in flight must not put the old one back.
+          cancelRedraw()
+          size = { cols: Math.max(1, msg.cols), rows: Math.max(1, msg.rows) }
+          pty.resize(size.cols, size.rows)
         } else if (msg.type === 'refresh') {
-          // Force TUI redraw — re-send same size triggers SIGWINCH
-          pty.resize(pty.cols, pty.rows)
+          redraw()
+        } else if (msg.type === 'drawn') {
+          flow.noteTaken(msg.total)
         }
       } catch {
         // Ignore malformed messages
@@ -166,14 +244,14 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
 
     function cleanup() {
       disconnected = true
+      flow.dispose()
+      cancelRedraw()
       autoType?.dispose()
       clearOutputTimers()
       outputBuffer = ''
-      if (!exited && !stopping) {
-        stopping = true
-        try {
-          pty.kill()
-        } catch {}
+      if (!exited && !stopRequested) {
+        stopRequested = true
+        stopProcess()
       }
       sessions.delete(session)
       broadcastSessionCount()
@@ -185,9 +263,9 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
   })
 }
 
-/** Get the number of active terminal sessions. */
+/** Console processes of this server: open consoles and those still exiting. */
 export function getTerminalSessionCount(): number {
-  return sessions.size
+  return sessions.size + stopping.size
 }
 
 /** Clean up all active PTY sessions (called on server shutdown). */
@@ -201,4 +279,12 @@ export function cleanupTerminal(): void {
     } catch {}
   }
   sessions.clear()
+  // The server is going: what was still exiting gets no more grace.
+  for (const pty of stopping) {
+    try {
+      if (process.platform === 'win32') pty.kill()
+      else pty.kill('SIGKILL')
+    } catch {}
+  }
+  stopping.clear()
 }
