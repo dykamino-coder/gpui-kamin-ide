@@ -57,6 +57,9 @@ import {
   type McpCallCtx,
 } from './mcp-call-pipeline'
 import { waitForSessionClosed } from './session-close'
+import { TranscriptDownload, type DownloadResult } from './transcript-download'
+import { EntryKeyIndex } from './entry-key-index'
+import { SubagentCache } from './subagent-cache'
 
 import type { TabInfo, WorkspacePermissionMode } from '../../shared/types'
 export type PermissionMode = WorkspacePermissionMode
@@ -145,7 +148,7 @@ const SESSION_ESTABLISH_TIMEOUT_MS = 25000
 // 20MB of transcript is nowhere near 30s. A download that "never arrives" is
 // therefore a FAILURE, not a slow transfer — and stretching the window only made
 // the user wait longer for the error. Keep it short so the failure surfaces fast.
-const DOWNLOAD_TIMEOUT_MS = 30_000
+// (Applied as DOWNLOAD_TIMEOUT_MS in transcript-download.ts.)
 // After this many consecutive establish-timeouts or fast resumed exits the user
 // is OFFERED a fresh conversation. The stored id is never dropped on its own
 // (INC-2026-0070): a server restart, a reconnect storm or a slow cold resume of a
@@ -355,9 +358,10 @@ export class ConnectionManager {
   // По cacheKey (agentId — хэш файла) храним И имя агента: реплей из кэша
   // обязан слать НАСТОЯЩЕЕ agentName — под ключом-хэшем вид агента по имени
   // записи не находил («No messages from this agent yet» после рестарта).
-  private cachedSubagentEntries = new Map<string, { agentName: string; agentId?: string; entries: any[] }>()
-  // Предел записей на одного сабагента в кэше хоста (см. pushSubagentCache).
-  private static readonly SUBAGENT_CACHE_CAP = 5000
+  // Bounded and deduplicated (subagent-cache.ts): every resync replays them.
+  private cachedSubagentEntries = new SubagentCache()
+  // Keys of cachedJsonlEntries, kept between batches (entry-key-index.ts).
+  private readonly jsonlKeys = new EntryKeyIndex()
   private cachedJsonlStatus: any = null
   // Server's authoritative compact-segment index (delivered with replayComplete).
   // Held so an on-demand `loadBoundaries` re-request answers instantly; nulled on
@@ -395,11 +399,11 @@ export class ConnectionManager {
   lastEffort: string | null = null
   private conversationId: string | null = null
   private settingsDir: string | null = null
-  private _downloadResolve:
-    ((result: { content: string | null; fileName: string | null; error?: string }) => void) | null = null
-  private _downloadTimeout: NodeJS.Timeout | null = null
-  /** Chunks of an in-flight transcript download, joined once at the end. */
-  private _downloadParts: string[] | null = null
+  /** The transcript download of this connection (one at a time, by transfer id). */
+  private readonly download = new TranscriptDownload(
+    (msg) => this.sendRaw(msg),
+    (p) => this.window.webContents.send('jsonl:download-progress', this.tabId, p),
+  )
 
   /** Local copy of this session's transcript, so a restart doesn't re-pull it
    *  over the network. Created once the conversation id is known — that is the
@@ -1325,6 +1329,7 @@ export class ConnectionManager {
     this.disposed = true
     this.outbox.take()
     this.handoffWait?.finish()
+    this.download.dispose()
     this.disconnect()
   }
 
@@ -2078,40 +2083,9 @@ export class ConnectionManager {
     this.sendRaw({ type: 'jsonl:subagent-select', agentId })
   }
 
-  requestJsonlDownload(agentId?: string): Promise<{
-    content: string | null
-    fileName: string | null
-    error?: string
-  }> {
-    if (this._downloadResolve)
-      return Promise.resolve({
-        content: null,
-        fileName: null,
-        error: 'Another transcript download is already in progress',
-      })
-    return new Promise((resolve) => {
-      this._downloadResolve = resolve
-      this.sendRaw({ type: 'jsonl:download-request', agentId })
-      // If this fires, the response never came at all — the transport is fast
-      // (36MB in ~2s from this same server), so a timeout means a fault, not a
-      // slow file. The caller used to discard this result, which is why a failed
-      // download looked like a button that does nothing.
-      // The handle is kept and cleared on resolve: a stale timer from download A
-      // otherwise fired into download B's resolver (killing it mid-transfer) —
-      // B's chunks then hit a null resolver and were silently dropped.
-      if (this._downloadTimeout) clearTimeout(this._downloadTimeout)
-      this._downloadTimeout = setTimeout(() => {
-        this._downloadTimeout = null
-        if (this._downloadResolve) {
-          this._downloadResolve({
-            content: null,
-            fileName: null,
-            error: 'No response from the server (30s) — the session may have no active JSONL watcher',
-          })
-          this._downloadResolve = null
-        }
-      }, DOWNLOAD_TIMEOUT_MS)
-    })
+  requestJsonlDownload(agentId?: string): Promise<DownloadResult> {
+    // The caller shows this result: a failed download is never a silent button.
+    return this.download.request(agentId)
   }
 
   // ─── Private ────────────────────────────────────────────
@@ -2420,62 +2394,13 @@ export class ConnectionManager {
         this.mirrorHead = null
         void this.mirror?.reset()
       },
-      resolveDownload: (r) => {
-        if (this._downloadTimeout) {
-          clearTimeout(this._downloadTimeout)
-          this._downloadTimeout = null
-        }
-        if (this._downloadResolve) {
-          this._downloadResolve(r)
-          this._downloadResolve = null
-        }
-      },
-      beginDownload: (total) => {
-        this._downloadParts = []
-        this.window.webContents.send('jsonl:download-progress', this.tabId, {
-          received: 0,
-          total,
-        })
-      },
-      appendDownloadChunk: (chunk, sent, total) => {
-        this._downloadParts?.push(chunk)
-        this.window.webContents.send('jsonl:download-progress', this.tabId, {
-          received: sent,
-          total,
-        })
-      },
-      endDownload: (fileName) => {
-        if (this._downloadTimeout) {
-          clearTimeout(this._downloadTimeout)
-          this._downloadTimeout = null
-        }
-        // join() once at the end: the parts were never concatenated per chunk,
-        // so the transcript is materialised exactly once instead of growing a
-        // string by repeated re-allocation.
-        const content = this._downloadParts ? this._downloadParts.join('') : null
-        this._downloadParts = null
-        if (this._downloadResolve) {
-          this._downloadResolve({ content, fileName })
-          this._downloadResolve = null
-        }
-      },
+      resolveDownload: (frame) => this.download.response(frame),
+      beginDownload: (frame) => this.download.begin(frame),
+      appendDownloadChunk: (frame) => this.download.chunk(frame),
+      endDownload: (frame) => this.download.end(frame),
       pushJsonlCache: (entries, replay) => {
-        const known = new Set(
-          this.cachedJsonlEntries.map((entry) => {
-            const row = entry as { _pos?: number; uuid?: string }
-            return row._pos ?? row.uuid
-          }),
-        )
-        this.cachedJsonlEntries.push(
-          ...entries.filter((entry) => {
-            const row = entry as { _pos?: number; uuid?: string }
-            const key = row._pos ?? row.uuid
-            if (key === undefined) return true
-            if (known.has(key)) return false
-            known.add(key)
-            return true
-          }),
-        )
+        // Only records the cache does not hold; costs the batch, not the cache.
+        this.jsonlKeys.appendNew(this.cachedJsonlEntries, entries)
         // Persist as they arrive. Never a bulk dump: an append-only mirror can
         // be resumed after a crash, and writing the whole transcript at once is
         // exactly the stall this is meant to remove.
@@ -2499,20 +2424,7 @@ export class ConnectionManager {
         appendStreamingText(this.cachedStreamingEntry, delta)
       },
       pushSubagentCache: (key, agentName, agentId, entries) => {
-        const slot = this.cachedSubagentEntries.get(key) ?? {
-          agentName,
-          agentId,
-          entries: [],
-        }
-        slot.entries.push(...entries)
-        // Крышка на слот (аналог trimJsonlCache для основного кэша): реплей
-        // повторяется на каждый resync, а чистка была ТОЛЬКО на реконнекте
-        // (clearJsonlCache) — долгая сессия с многими сабагентами копила все
-        // их записи в памяти хоста без предела (главный накопитель 1.2GB).
-        if (slot.entries.length > ConnectionManager.SUBAGENT_CACHE_CAP) {
-          slot.entries.splice(0, slot.entries.length - ConnectionManager.SUBAGENT_CACHE_CAP)
-        }
-        this.cachedSubagentEntries.set(key, slot)
+        this.cachedSubagentEntries.push(key, agentName, agentId, entries)
       },
       setCachedJsonlStatus: (s) => {
         this.cachedJsonlStatus = s

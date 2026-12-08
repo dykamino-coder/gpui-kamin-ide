@@ -198,6 +198,8 @@ export interface WsMsgRegisterExternalContent {
 export interface WsMsgJsonlDownloadRequest {
   type: 'jsonl:download-request'
   agentId?: string
+  /** Echoed on every frame of the answer, so the client can tell transfers apart. */
+  transferId?: string
 }
 
 /** Incremental catch-up: the client mirrors the transcript locally and asks for
@@ -480,6 +482,7 @@ export interface WsMsgJsonlDownloadResponse {
   content: string | null
   fileName: string | null
   error?: string
+  transferId?: string
 }
 
 export type ServerToClientMsg =

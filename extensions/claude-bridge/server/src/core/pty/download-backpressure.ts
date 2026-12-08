@@ -70,6 +70,7 @@ export interface ChunkSocket extends DrainableSocket {
  * of at most `chunkBytes` source bytes, waiting for drain before each. Only one
  * chunk is in memory; a UTF-8 character split by a chunk edge is carried over
  * by the decoder. Returns null when every chunk was sent, else why it stopped.
+ * Fields of `frame` (the client's transferId) are carried on every chunk.
  */
 export async function streamFileChunks(
   ws: ChunkSocket,
@@ -77,6 +78,7 @@ export async function streamFileChunks(
   total: number,
   chunkBytes: number,
   drain: DrainOptions,
+  frame: Record<string, unknown> = {},
 ): Promise<DrainOutcome | null> {
   const decoder = new StringDecoder('utf8')
   const fh = await fsp.open(filePath, 'r')
@@ -90,7 +92,7 @@ export async function streamFileChunks(
       sent += bytesRead
       let chunk = decoder.write(buf.subarray(0, bytesRead))
       if (sent >= total) chunk += decoder.end()
-      ws.send(JSON.stringify({ type: 'jsonl:download-chunk', chunk, sent, total }))
+      ws.send(JSON.stringify({ type: 'jsonl:download-chunk', ...frame, chunk, sent, total }))
     }
     return null
   } finally {

@@ -35,6 +35,15 @@ describe('streamFileChunks', () => {
     expect(frames.every((x) => x.total === f.size)).toBe(true)
   })
 
+  it("names every chunk with the client's transfer id", async () => {
+    const f = file('y'.repeat(300))
+    const frames: { transferId?: string }[] = []
+    const ws = { readyState: 1, bufferedAmount: 0, send: (s: string) => frames.push(JSON.parse(s)) }
+    await streamFileChunks(ws, f.path, f.size, 100, drain, { transferId: 't-7' })
+    expect(frames).toHaveLength(3)
+    expect(frames.every((x) => x.transferId === 't-7')).toBe(true)
+  })
+
   it('stops on a closed socket instead of reading on', async () => {
     const f = file('x'.repeat(10_000))
     let sends = 0

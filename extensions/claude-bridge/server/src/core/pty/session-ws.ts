@@ -1923,11 +1923,15 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             sendError(ws, 'Not authenticated')
             return
           }
+          // The client's transfer id goes back on every frame of this answer.
+          const transfer =
+            typeof msg.transferId === 'string' && msg.transferId.length <= 128 ? { transferId: msg.transferId } : {}
           const dlSession = getSession(authenticatedSessionId)
           if (!dlSession?.jsonlWatcher) {
             ws.send(
               JSON.stringify({
                 type: 'jsonl:download-response',
+                ...transfer,
                 content: null,
                 fileName: null,
                 error: 'No active JSONL watcher',
@@ -1943,6 +1947,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             ws.send(
               JSON.stringify({
                 type: 'jsonl:download-response',
+                ...transfer,
                 content: null,
                 fileName: null,
                 error: 'JSONL file not yet discovered',
@@ -1960,9 +1965,9 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             const total = (await fsp.stat(filePath)).size
             if (total <= DOWNLOAD_CHUNK_BYTES) {
               const content = await fsp.readFile(filePath, 'utf-8')
-              ws.send(JSON.stringify({ type: 'jsonl:download-response', content, fileName }))
+              ws.send(JSON.stringify({ type: 'jsonl:download-response', ...transfer, content, fileName }))
             } else {
-              ws.send(JSON.stringify({ type: 'jsonl:download-begin', fileName, total }))
+              ws.send(JSON.stringify({ type: 'jsonl:download-begin', ...transfer, fileName, total }))
               // Обратное давление БЕЗ ПОТЕРЬ. Раньше куски уходили подряд, без
               // ожидания опустошения буфера и без отмены при разрыве: на
               // медленном соединении выгрузка копилась поверх обычного трафика
@@ -1970,15 +1975,23 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               // `sendToClient` за пределом, здесь нельзя — у выгрузки нет
               // повторной доставки, и брошенный кусок означает молча
               // испорченный файл.
-              const aborted = await streamFileChunks(ws, filePath, total, DOWNLOAD_CHUNK_BYTES, DOWNLOAD_DRAIN)
+              const aborted = await streamFileChunks(
+                ws,
+                filePath,
+                total,
+                DOWNLOAD_CHUNK_BYTES,
+                DOWNLOAD_DRAIN,
+                transfer,
+              )
               if (aborted === null) {
-                ws.send(JSON.stringify({ type: 'jsonl:download-end', fileName, total }))
+                ws.send(JSON.stringify({ type: 'jsonl:download-end', ...transfer, fileName, total }))
               } else if (aborted === 'timeout' && ws.readyState === ws.OPEN) {
                 // Молчания быть не должно: клиент обязан узнать, что файл
                 // неполон, а не остаться с оборванной выгрузкой.
                 ws.send(
                   JSON.stringify({
                     type: 'jsonl:download-response',
+                    ...transfer,
                     content: null,
                     fileName: null,
                     error: 'Download aborted: the connection did not drain',
@@ -1990,6 +2003,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             ws.send(
               JSON.stringify({
                 type: 'jsonl:download-response',
+                ...transfer,
                 content: null,
                 fileName: null,
                 error: `Failed to read file: ${String(err)}`,

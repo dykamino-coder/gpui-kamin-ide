@@ -179,18 +179,73 @@ export function matchLspLanguage(extensionToLanguage: Record<string, string>, fi
   return null
 }
 
+/** How many documents one plugin language server keeps open for the agent. */
+export const LSP_MAX_OPEN_DOCUMENTS = 64
+
+/** The documents a language server has open, least recently used first, and
+ *  their diagnostics. Past the bound the oldest is closed on the server
+ *  (didClose) and its text and diagnostics go; diagnostics a server publishes
+ *  for a document that is not open (workspace-wide checks) are not kept. */
+export class LspDocuments {
+  private docs = new Map<string, { content: string; version: number; languageId: string }>()
+  private published = new Map<string, any[]>()
+
+  constructor(private readonly cap = LSP_MAX_OPEN_DOCUMENTS) {}
+
+  get open(): string[] {
+    return [...this.docs.keys()]
+  }
+
+  /** The notifications that bring the server to `content` for `uri`. */
+  sync(uri: string, content: string, languageId: string): Array<{ method: string; params: unknown }> {
+    const out: Array<{ method: string; params: unknown }> = []
+    const previous = this.docs.get(uri)
+    if (previous) this.docs.delete(uri) // re-inserted below: most recently used
+    if (!previous) {
+      this.docs.set(uri, { content, version: 1, languageId })
+      for (const [oldest] of this.docs) {
+        if (this.docs.size <= this.cap) break
+        this.docs.delete(oldest)
+        this.published.delete(oldest)
+        out.push({ method: 'textDocument/didClose', params: { textDocument: { uri: oldest } } })
+      }
+      out.push({ method: 'textDocument/didOpen', params: { textDocument: { uri, languageId, version: 1, text: content } } })
+    } else if (previous.content !== content) {
+      const version = previous.version + 1
+      this.docs.set(uri, { content, version, languageId })
+      out.push({ method: 'textDocument/didChange', params: { textDocument: { uri, version }, contentChanges: [{ text: content }] } })
+    } else {
+      this.docs.set(uri, previous)
+    }
+    return out
+  }
+
+  publish(uri: string, diagnostics: any[]): void {
+    if (this.docs.has(uri)) this.published.set(uri, diagnostics)
+  }
+
+  diagnostics(uri: string): any[] {
+    return this.published.get(uri) ?? []
+  }
+
+  /** The server process ended: it holds no documents any more. */
+  clear(): void {
+    this.docs.clear()
+    this.published.clear()
+  }
+}
+
 class LspProcess {
   private child: ChildProcessWithoutNullStreams | null = null
   private nextId = 1
   private pending = new Map<number | string, Pending>()
   private frameDecoder = new LspFrameDecoder()
-  private documents = new Map<string, { content: string; version: number; languageId: string }>()
+  readonly documents = new LspDocuments()
   private startPromise: Promise<void> | null = null
   private stopping = false
   private restartAttempts = 0
   private restartTimer: ReturnType<typeof setTimeout> | null = null
   private stableTimer: ReturnType<typeof setTimeout> | null = null
-  readonly diagnostics = new Map<string, any[]>()
   initialized = false
   error: string | undefined
 
@@ -348,7 +403,7 @@ class LspProcess {
     }
     if (message.method === 'textDocument/publishDiagnostics') {
       const uri = String(message.params?.uri ?? '')
-      if (uri) this.diagnostics.set(uri, Array.isArray(message.params?.diagnostics) ? message.params.diagnostics : [])
+      if (uri) this.documents.publish(uri, Array.isArray(message.params?.diagnostics) ? message.params.diagnostics : [])
       return
     }
     if (message.id !== undefined && message.method) {
@@ -369,15 +424,7 @@ class LspProcess {
   async syncDocument(file: string, languageId: string): Promise<string> {
     const uri = fileUri(file)
     const content = await fs.promises.readFile(file, 'utf-8')
-    const previous = this.documents.get(uri)
-    if (!previous) {
-      this.documents.set(uri, { content, version: 1, languageId })
-      this.notify('textDocument/didOpen', { textDocument: { uri, languageId, version: 1, text: content } })
-    } else if (previous.content !== content) {
-      const version = previous.version + 1
-      this.documents.set(uri, { content, version, languageId })
-      this.notify('textDocument/didChange', { textDocument: { uri, version }, contentChanges: [{ text: content }] })
-    }
+    for (const { method, params } of this.documents.sync(uri, content, languageId)) this.notify(method, params)
     return uri
   }
 
@@ -485,7 +532,7 @@ class PluginLspManager {
     const matches = await this.matching(file, tabId)
     const uri = fileUri(file)
     await new Promise(resolve => setTimeout(resolve, 150))
-    return matches.flatMap(({ process }) => process.config.diagnostics ? (process.diagnostics.get(uri) ?? []) : [])
+    return matches.flatMap(({ process }) => process.config.diagnostics ? process.documents.diagnostics(uri) : [])
   }
 
   async list(): Promise<PluginLspSummary[]> {
