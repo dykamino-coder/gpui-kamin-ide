@@ -2043,10 +2043,18 @@ export class ConnectionManager {
       return
     }
     this.ensureMirror()
-    const records = (await this.mirror?.readRange(beforePos, count)) ?? []
+    // Offline, an empty page is not the start of the history: the mirror may
+    // not hold that range, or cannot be read. Say so, and the chat asks again.
+    let records: unknown[] = []
+    try {
+      records = (await this.mirror?.readRange(beforePos, count)) ?? []
+    } catch (error) {
+      console.warn(`[transcript-mirror] older page unreadable: ${error instanceof Error ? error.message : String(error)}`)
+    }
     this.window.webContents.send('jsonl:older-page', this.tabId, {
       beforePos,
       records,
+      ...(records.length === 0 && beforePos > 0 ? { unavailable: true } : {}),
       ...(this.requestedSegment ?? {}),
     })
   }

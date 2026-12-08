@@ -706,7 +706,7 @@ export interface KaminBridgeApi {
   /** The older page requested via loadOlderPage: records entirely older than
    *  `beforePos`, in file order — the renderer prepends them as-is. Empty
    *  `records` means the start of the transcript was reached. */
-  onOlderPage(cb: (tabId: string, p: { beforePos: number; records: any[] }) => void): () => void
+  onOlderPage(cb: (tabId: string, p: { beforePos: number; records: any[]; unavailable?: boolean }) => void): () => void
   /** Ask for the FULL compact-segment index (all segments incl. out-of-window +
    *  per-segment record counts), built from the disk mirror by timestamp. Answer
    *  on `onBoundaries`. */
