@@ -149,6 +149,7 @@ import { observeClaudePermission } from './claude-permissions'
 import * as dbLifecycle from '../stats/database/lifecycle'
 import { SessionCliControl } from './session-cli-control'
 import { setSessionPromptReady } from './session-input-coordinator'
+import { INPUT_BUDGET } from './session-input-budget'
 
 class Socket extends EventEmitter {
   readyState: number = WebSocket.OPEN
@@ -305,8 +306,7 @@ describe('idle hibernation on the session socket', () => {
       return fresh
     })
     const submissionContext = {
-      owner: { scope: 'workspace', tabId: 'tab-1', generation: 3 },
-      attachments: [{ id: 'file-1', path: '/work/input.txt', ownership: 'user' }],
+      original: { text: 'continue', attachments: [{ path: '/work/input.txt', name: 'input.txt', ext: 'txt' }] },
     }
     await socket.message({ type: 'session:submitText', data: 'continue', submissionId: 'sub-1', submissionContext })
     const [, user, tokenId, config] = h.create.mock.calls[1]!
@@ -357,6 +357,36 @@ describe('idle hibernation on the session socket', () => {
       ['s-new', 'one', 'a', undefined],
       ['s-new', 'two', 'b', undefined],
     ])
+  })
+
+  it('refuses a message beyond the input budget while the chat wakes, and never delivers it', async () => {
+    await asleepChat()
+    let started!: () => void
+    const fresh = makeSession('s-new', socket)
+    h.create.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          started = () => {
+            h.sessions.set(fresh.id, fresh)
+            resolve(fresh)
+          }
+        }),
+    )
+    const frames = () => vi.mocked(sendToClient).mock.calls.map(([, m]) => m as any)
+    const waiting: Array<Promise<unknown>> = []
+    for (let i = 0; i < INPUT_BUDGET.messages; i++) {
+      waiting.push(socket.message({ type: 'session:submitText', data: `m${i}`, submissionId: `w-${i}` }))
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    await socket.message({ type: 'session:submitText', data: 'one too many', submissionId: 'over' })
+    expect(frames()).toContainEqual(
+      expect.objectContaining({ type: 'session:submission', id: 'over', state: 'cancelled', rejected: true }),
+    )
+    expect(frames()).not.toContainEqual(expect.objectContaining({ id: 'over', state: 'queued' }))
+    started()
+    await Promise.all(waiting)
+    expect(h.submit).toHaveBeenCalledTimes(INPUT_BUDGET.messages)
+    expect(h.submit.mock.calls.some(([, text]) => text === 'one too many')).toBe(false)
   })
 
   it('confirms a message at once and reports asleep, waking and awake', async () => {

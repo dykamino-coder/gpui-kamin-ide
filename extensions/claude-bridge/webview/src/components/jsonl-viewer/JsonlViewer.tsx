@@ -28,6 +28,7 @@ import { isApiErrorEntry } from './prepare-jsonl-entries'
 import { shouldShrinkWindow } from './shrink-window'
 import { selectDrawableWindow } from './render-window'
 import { noteChatWindow } from './chat-window-diag'
+import { DeliveryAnnouncer } from './DeliveryAnnouncer'
 import { chatAtBottom } from '../../signals/ui'
 import { hideSystemLines, setHideSystemLines } from '../../signals/system-lines'
 import { isHideableSystemLine } from './system-line-filter'
@@ -520,6 +521,7 @@ export function JsonlViewer(): JSX.Element {
 
   return (
     <>
+      <DeliveryAnnouncer />
       {silentTopUpPct !== undefined && (
         // Silent top-up: history is still arriving behind content that is
         // already on screen. Anchored to .chat-panel (position:relative), not

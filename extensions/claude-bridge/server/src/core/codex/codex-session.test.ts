@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../shared/agent-events'
 import { CodexHost } from './codex-host'
-import { CodexAgentSession } from './codex-session'
+import { CodexAgentSession, COMPLETED_TURNS_KEPT } from './codex-session'
 import { bridgeMcpThreadConfig } from './config-toml'
 import { FakeCodexProcess, flush } from './fixtures/fake-process'
 
@@ -245,6 +245,34 @@ describe('CodexAgentSession', () => {
       },
     })
     await session.compact()
+  })
+
+  it('remembers a window of completed turns, not every turn of a long session', async () => {
+    const { proc, session } = await started()
+    const total = COMPLETED_TURNS_KEPT * 20
+    for (let i = 0; i < total; i++) {
+      proc.notify('turn/started', { threadId: 't1', turn: { id: `u${i}` } })
+      proc.notify('turn/completed', { threadId: 't1', turn: { id: `u${i}`, status: 'completed' } })
+    }
+    await flush()
+    expect((session as unknown as { completed: Set<string> }).completed.size).toBe(COMPLETED_TURNS_KEPT)
+
+    // What can still arrive late names a recent turn: it does not start again.
+    for (const late of [total - 1, total - COMPLETED_TURNS_KEPT]) {
+      proc.notify('turn/started', { threadId: 't1', turn: { id: `u${late}` } })
+      await flush()
+      expect(session.running).toBe(false)
+    }
+    // A turn completed twice keeps its place among the recent ones.
+    proc.notify('turn/completed', {
+      threadId: 't1',
+      turn: { id: `u${total - COMPLETED_TURNS_KEPT}`, status: 'completed' },
+    })
+    proc.notify('turn/started', { threadId: 't1', turn: { id: 'next' } })
+    proc.notify('turn/completed', { threadId: 't1', turn: { id: 'next', status: 'completed' } })
+    proc.notify('turn/started', { threadId: 't1', turn: { id: `u${total - COMPLETED_TURNS_KEPT}` } })
+    await flush()
+    expect(session.running).toBe(false)
   })
 
   it('does not accept delayed receipts from an earlier compaction on repeated returns', async () => {

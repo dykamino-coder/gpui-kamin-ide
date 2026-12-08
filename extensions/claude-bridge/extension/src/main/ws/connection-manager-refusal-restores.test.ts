@@ -1,0 +1,75 @@
+import { afterEach, expect, it, vi } from 'vitest'
+vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
+vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
+vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
+import { ConnectionManager } from './connection-manager'
+import { RECONNECT_HOLD_MS } from './reconnect-outbox'
+import { MAX_REFUSAL_RESTORES } from './refusal-restores'
+
+// A refused message must come back to a composer with its attachments even when
+// the view that sent it is gone (reloaded) by the time the refusal arrives. The
+// tab keeps each refused draft until a composer claims it, exactly once.
+
+const managers: ConnectionManager[] = []
+afterEach(() => { managers.splice(0).forEach(m => m.dispose()); vi.useRealTimers() })
+function fixture() {
+  vi.useFakeTimers()
+  const publish = vi.fn(), frames: any[] = []
+  const manager = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic' } as any,
+    { webContents: { send: publish } } as any, 'tab')
+  managers.push(manager)
+  const internal = manager as any
+  const socket = { readyState: 1, send: (frame: string) => frames.push(JSON.parse(frame)), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
+  internal.ws = socket
+  internal.dispatchMessage({ type: 'session:created', sessionId: 'old' })
+  internal.conversationId = 'conv-1'
+  const drop = () => { internal.ws = { ...socket, readyState: 3 }; internal.state.status = 'connecting' }
+  return { manager, internal, drop }
+}
+const file = (path: string) => ({ path, name: path.split('/').pop()!, ext: 'png' })
+const draft = (text: string, ...paths: string[]) => ({ text, attachments: paths.map(file) })
+
+it('keeps a draft refused by the tab itself until a composer claims it, once', () => {
+  const f = fixture()
+  f.drop()
+  f.manager.submitText('expired text', 'expired', draft('expired text', '/w/a.png'))
+  vi.advanceTimersByTime(RECONNECT_HOLD_MS)
+  f.manager.submitText('escaped', 'escaped', draft('escaped', '/w/b.png'))
+  f.manager.escapeSession()
+  f.internal.identityHold = { pendingId: null }
+  f.manager.submitText('plain', 'plain')
+  expect(f.manager.claimRestores()).toEqual([
+    { id: 'expired', draft: draft('expired text', '/w/a.png') },
+    { id: 'escaped', draft: draft('escaped', '/w/b.png') },
+    { id: 'plain', draft: draft('plain') },
+  ])
+  expect(f.manager.claimRestores()).toEqual([])
+})
+
+it('keeps a draft the server refused, with the attachments the tab sent it with', () => {
+  const f = fixture()
+  f.manager.submitText('with context', 'a', draft('typed', '/w/a.png'))
+  f.manager.submitText('server knows', 'b', draft('typed b'))
+  f.manager.submitText('text only', 'c')
+  f.manager.submitText('read', 'd', draft('read', '/w/d.png'))
+  f.internal.dispatchMessage({ type: 'session:submission', id: 'a', state: 'cancelled', rejected: true, text: 'with context' })
+  f.internal.dispatchMessage({ type: 'session:submission', id: 'b', state: 'cancelled', rejected: true, text: 'server knows', restore: draft('from server', '/w/s.png') })
+  f.internal.dispatchMessage({ type: 'session:submission', id: 'c', state: 'cancelled', rejected: true, text: 'text only' })
+  f.internal.dispatchMessage({ type: 'session:submission', id: 'd', state: 'read', text: 'read' })
+  // A replayed refusal is history: it was kept (or claimed) when it happened.
+  f.internal.dispatchMessage({ type: 'session:submission', id: 'e', state: 'cancelled', rejected: true, snapshot: true, text: 'old' })
+  expect(f.manager.claimRestores(['c', 'a'])).toEqual([
+    { id: 'a', draft: draft('typed', '/w/a.png') },
+    { id: 'c', draft: draft('text only') },
+  ])
+  expect(f.manager.claimRestores()).toEqual([{ id: 'b', draft: draft('from server', '/w/s.png') }])
+})
+
+it('keeps a bounded number of unclaimed drafts, dropping the oldest', () => {
+  const f = fixture()
+  f.internal.identityHold = { pendingId: null }
+  for (let i = 0; i <= MAX_REFUSAL_RESTORES; i++) f.manager.submitText(`m${i}`, `m${i}`)
+  const kept = f.manager.claimRestores()
+  expect(kept).toHaveLength(MAX_REFUSAL_RESTORES)
+  expect(kept[0].id).toBe('m1')
+})

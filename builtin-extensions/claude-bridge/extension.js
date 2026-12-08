@@ -13451,6 +13451,9 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
     let cancelled = false;
     let settled = false;
     let forceTimer;
+    let treeKilling = false;
+    let treeCeiling;
+    let rootExited = false;
     const finish = (code, failure) => {
       if (settled) return;
       settled = true;
@@ -13507,7 +13510,7 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
     const terminate = () => {
       if (forceTimer) return;
       forceTimer = setTimeout(() => {
-        signalTree("SIGKILL");
+        if (!treeKilling) signalTree("SIGKILL");
         finish(child.exitCode);
       }, TERMINATION_GRACE_MS);
       if (runner) {
@@ -13523,11 +13526,24 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
             windowsHide: true,
             stdio: "ignore"
           });
+          treeKilling = true;
+          if (!rootExited) {
+            treeCeiling = setTimeout(() => {
+              treeKilling = false;
+              signalTree("SIGKILL");
+            }, TREE_KILL_CEILING_MS);
+            treeCeiling.unref?.();
+          }
+          const ceiling = treeCeiling;
           killer.on("error", () => {
-            signalTree("SIGTERM");
+            treeKilling = false;
+            clearTimeout(ceiling);
+            signalTree("SIGKILL");
           });
           killer.on("exit", (code) => {
-            if (code !== 0) signalTree("SIGTERM");
+            treeKilling = false;
+            clearTimeout(ceiling);
+            if (code !== 0) signalTree("SIGKILL");
           });
           return;
         } catch {
@@ -13561,11 +13577,15 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
       }
       stderrCapture.push(chunk);
     });
+    child.on("exit", () => {
+      rootExited = true;
+      clearTimeout(treeCeiling);
+    });
     child.on("error", (err) => finish(null, `Failed to execute command: ${err.message}`));
     child.on("close", (code) => finish(code));
   });
 }
-var import_node_child_process3, import_node_string_decoder2, TERMINATION_GRACE_MS, textResult, errorResult;
+var import_node_child_process3, import_node_string_decoder2, TERMINATION_GRACE_MS, TREE_KILL_CEILING_MS, textResult, errorResult;
 var init_shell_foreground = __esm({
   "src/main/mcp/tools/shell-foreground.ts"() {
     "use strict";
@@ -13574,6 +13594,7 @@ var init_shell_foreground = __esm({
     init_windows_job_runner();
     init_shell_output();
     TERMINATION_GRACE_MS = 1e3;
+    TREE_KILL_CEILING_MS = 15e3;
     textResult = (text) => ({
       content: [{ type: "text", text }]
     });
@@ -47273,6 +47294,11 @@ var SubmissionHandoff = class {
   remember(id, text, original) {
     if (!this.pending.has(id)) this.pending.set(id, { id, text, original, state: "queued" });
   }
+  /** The draft a remembered submission was sent from, while it is pending. */
+  original(id) {
+    const item = this.pending.get(id);
+    return item?.original ?? (item ? { text: item.text, attachments: [] } : void 0);
+  }
   receive(update) {
     if (!update.id) return;
     this.inFlight.delete(update.id);
@@ -47345,6 +47371,45 @@ var SubmissionHandoff = class {
       this.emit({ ...item });
     }
     return true;
+  }
+};
+
+// src/main/ws/refusal-restores.ts
+var MAX_REFUSAL_RESTORES = 64;
+function draftOf(value) {
+  if (!value || typeof value !== "object") return void 0;
+  const { text, attachments } = value;
+  if (typeof text !== "string") return void 0;
+  const items = Array.isArray(attachments) ? attachments : [];
+  const out = [];
+  for (const item of items) {
+    if (!item || typeof item !== "object") continue;
+    const { path: path64, name, ext, dataUri } = item;
+    if (typeof path64 !== "string" || !path64 || out.some((a) => a.path === path64)) continue;
+    const base = typeof name === "string" && name ? name : path64.split(/[\\/]/).pop() || path64;
+    out.push({
+      path: path64,
+      name: base,
+      ext: typeof ext === "string" ? ext : (/\.([^.]+)$/.exec(base)?.[1] ?? "").toLowerCase(),
+      ...typeof dataUri === "string" ? { dataUri } : {}
+    });
+  }
+  return { text, attachments: out };
+}
+var RefusalRestores = class {
+  items = /* @__PURE__ */ new Map();
+  note(id, draft) {
+    if (!id || this.items.has(id)) return;
+    this.items.set(id, draft);
+    while (this.items.size > MAX_REFUSAL_RESTORES) this.items.delete(this.items.keys().next().value);
+  }
+  claim(ids) {
+    const wanted = ids ? [...this.items.keys()].filter((id) => ids.includes(id)) : [...this.items.keys()];
+    return wanted.map((id) => {
+      const draft = this.items.get(id);
+      this.items.delete(id);
+      return { id, draft };
+    });
   }
 };
 
@@ -48786,8 +48851,9 @@ var ConnectionManager = class _ConnectionManager {
   );
   outbox = new ReconnectOutbox(
     (update) => this.window.webContents.send("session:submission", this.tabId, update),
-    (held) => this.returnToComposer(held.id, held.text, EXPIRED_WARNING)
+    (held) => this.returnToComposer(held.id, held.text, EXPIRED_WARNING, held.original)
   );
+  restores = new RefusalRestores();
   handoffWait;
   reconnectAfterHandoff = false;
   // Shared cache of the last tree update (all connections share one tree per token)
@@ -49731,6 +49797,11 @@ var ConnectionManager = class _ConnectionManager {
   sendInput(data) {
     this.send({ type: "session:input", data });
   }
+  /** Take refused drafts (all, or these ids) to put back into a composer.
+   *  Each is handed out once. */
+  claimRestores(ids) {
+    return this.restores.claim(ids);
+  }
   /** Stop: abort the in-flight upstream stream on the server AND SIGINT the CLI. */
   interruptSession() {
     this.send({ type: "session:interrupt" });
@@ -49739,7 +49810,7 @@ var ConnectionManager = class _ConnectionManager {
    *  yet. What waits here for the chat to reconnect never reached the server:
    *  it comes back from here; the server returns what it holds itself. */
   escapeSession() {
-    for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, RETURNED_BY_ESCAPE);
+    for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, RETURNED_BY_ESCAPE, held.original);
     this.send({ type: "session:interrupt", returnQueue: true });
   }
   /** The user is typing in a chat the server put to sleep: start its CLI. */
@@ -49764,7 +49835,8 @@ var ConnectionManager = class _ConnectionManager {
     const reject = () => this.returnToComposer(
       submissionId ?? (0, import_node_crypto7.randomUUID)(),
       text,
-      "Message not sent: the chat is reconnecting. Your text was returned to the composer."
+      "Message not sent: the chat is reconnecting. Your text was returned to the composer.",
+      original
     );
     if (this.identityHold || this.handoffWait) {
       reject();
@@ -49794,8 +49866,10 @@ var ConnectionManager = class _ConnectionManager {
     }
     if (submissionId) this.submissions.remember(submissionId, text, original);
   }
-  /** Refuse a prompt: the webview puts the text back into the composer and says why. */
-  returnToComposer(id, text, warning) {
+  /** Refuse a prompt: its draft waits for a composer to claim it, and the
+   *  webview says why. */
+  returnToComposer(id, text, warning, original) {
+    this.restores.note(id, draftOf(original) ?? { text, attachments: [] });
     const update = {
       id,
       text,
@@ -49814,7 +49888,7 @@ var ConnectionManager = class _ConnectionManager {
       if (!this.identityHold && this.conversationId === held.conversationId) {
         this.submitText(held.text, held.id, held.original);
         if (held.action) this.submissionAction(held.id, held.action);
-      } else this.returnToComposer(held.id, held.text, CHANGED_WARNING);
+      } else this.returnToComposer(held.id, held.text, CHANGED_WARNING, held.original);
     }
   }
   submissionAction(id, action, dialogEpoch) {
@@ -50340,6 +50414,11 @@ var ConnectionManager = class _ConnectionManager {
     }
     if (msg.type === "session:closing") return;
     if (msg.type === "session:submission") {
+      if (msg.rejected && !msg.snapshot && !msg.actionRejected && msg.id)
+        this.restores.note(
+          msg.id,
+          draftOf(msg.restore) ?? draftOf(this.submissions.original(msg.id)) ?? { text: String(msg.text ?? ""), attachments: [] }
+        );
       if (!msg.actionRejected) this.submissions.receive(msg);
       msg = { ...msg, retryable: false };
       if (msg.known)
@@ -51169,6 +51248,10 @@ var TabManager = class {
   interruptSession(tabId) {
     this.tabs.get(tabId)?.connection.interruptSession();
   }
+  /** Refused drafts of this tab (all, or these ids), each handed out once. */
+  claimRestores(tabId, ids) {
+    return this.tabs.get(tabId)?.connection.claimRestores(ids) ?? [];
+  }
   escapeSession(tabId) {
     this.tabs.get(tabId)?.connection.escapeSession();
   }
@@ -51787,6 +51870,11 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.handle("tab:get-active", () => {
     return tm()?.getActiveTabId() ?? null;
+  });
+  ipcMain.handle("submission:claim-restores", (_event, tabId, ids) => {
+    if (typeof tabId !== "string") return [];
+    const wanted = Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : void 0;
+    return tm()?.claimRestores(tabId, wanted) ?? [];
   });
   ipcMain.on("connect", (_event, config) => {
     if (tabConfigProblem(config)) return;

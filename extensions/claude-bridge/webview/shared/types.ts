@@ -612,6 +612,12 @@ export interface KaminBridgeApi {
   /** Escape: stop the turn and return every message no engine has taken yet
    *  (each as a refusal its sending view returns to its draft, once). */
   escapeSession(tabId: string, dismissedQueueIds?: string[]): void
+  /** Take back the drafts (text and attachments) of this tab's refused
+   *  messages, all or these ids; the host hands each out once. */
+  claimRefusalRestores(
+    tabId: string,
+    ids?: string[],
+  ): Promise<Array<{ id: string; draft: import('./workspace-draft').WorkspaceDraft }>>
   /** The user is typing in a chat its server put to sleep: start the CLI now. */
   warmSession(tabId: string): void
   /** Submit a full user message via server-side paste + quiet-window Enter gate. */

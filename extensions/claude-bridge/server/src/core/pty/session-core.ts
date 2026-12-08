@@ -176,11 +176,18 @@ export async function createSession(
   const opening = config.resumeConversationId ? conversationKey(tokenId, config.resumeConversationId) : undefined
   if (opening && deletingConversations.has(opening)) throw new Error(CONVERSATION_BEING_DELETED)
   if (opening) openingConversations.set(opening, (openingConversations.get(opening) ?? 0) + 1)
-  // Over the running-CLI bound: the least recently used idle chat sleeps first.
-  if (!config.isSubAgent) makeRoomForOneMore()
-  const release = admission.reserve(tokenId)
+  // An engine switch starts the chat's next session beside the one it replaces:
+  // the chat keeps its place instead of asking for a second one.
+  const predecessor = config.replaces
+  const replacing = !!predecessor && predecessor.tokenId === tokenId && sessions.get(predecessor.id) === predecessor
+  let release: (() => void) | undefined
   let registered: PtySession | undefined
+  // The opening mark is held from here: a refused admission takes it back too.
   try {
+    release = admission.reserve(tokenId, replacing)
+    // Over the running-CLI bound: the least recently used idle chat sleeps
+    // first. Only for an admitted start: a refused one costs nobody their CLI.
+    if (!config.isSubAgent) makeRoomForOneMore()
     signal?.throwIfAborted()
     return await createAdmittedSession(
       ws,
@@ -189,7 +196,7 @@ export async function createSession(
       config,
       (session) => {
         registered = session
-        release()
+        release?.()
       },
       signal,
     )
@@ -197,7 +204,7 @@ export async function createSession(
     if (registered) destroySession(registered.id, 'startup_failed')
     throw error
   } finally {
-    release()
+    release?.()
     if (opening) {
       const left = (openingConversations.get(opening) ?? 1) - 1
       if (left > 0) openingConversations.set(opening, left)
@@ -212,6 +219,10 @@ const conversationKey = (tokenId: string, id: string) => `${tokenId}\0${id}`
 const deletingConversations = new Set<string>()
 /** Conversations a createSession is opening (until it returns), with a count. */
 const openingConversations = new Map<string, number>()
+/** Whether a createSession is opening this conversation right now. */
+export function isConversationOpening(tokenId: string, conversationId: string): boolean {
+  return openingConversations.has(conversationKey(tokenId, conversationId))
+}
 
 async function createAdmittedSession(
   ws: WS,
@@ -1303,6 +1314,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
       // to the engine: the joining engine starts with it, like a wake or restart.
       ...engineSwitchLaunchContext(old.launchConfig),
       carryRegistrations: old,
+      replaces: old,
       cwd: old.cwd,
       cols: 120,
       rows: 40,

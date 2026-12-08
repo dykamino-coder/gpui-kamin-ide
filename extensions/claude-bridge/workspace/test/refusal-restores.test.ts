@@ -1,0 +1,61 @@
+// In the browser the host owns every tab's draft, so the host puts a refused
+// message back into it: no page needs to be open, a page reloaded while the
+// message was in flight sees it like any other draft change, and it lands once.
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { WorkspaceDrafts } from '../src/draft-state.js'
+import { WorkspaceRefusalRestores } from '../src/refusal-restores.js'
+import type { WorkspaceDraft } from '../../webview/shared/workspace-draft.js'
+
+function fixture(t: TestContext, held: Record<string, WorkspaceDraft> = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-restores-'))
+  t.after(() => fs.rmSync(root, { recursive: true }))
+  const drafts = new WorkspaceDrafts(root, '/workspace', 'ws://fixture', 'synthetic-restore-secret')
+  const broadcasts: unknown[][] = []
+  const claimed: string[] = []
+  const restores = new WorkspaceRefusalRestores(drafts, (_tab, id) => {
+    claimed.push(id)
+    const draft = held[id]
+    delete held[id]
+    return draft
+  }, (...args) => { broadcasts.push(['workspace:draft:state', ...args]) })
+  const refusal = (id: string, extra: object = {}) => ({ kind: 'event', channel: 'session:submission',
+    args: ['tab', { id, text: 'wire text', state: 'cancelled', rejected: true, ...extra }] })
+  return { drafts, restores, broadcasts, claimed, refusal }
+}
+const file = (name: string) => ({ path: `/workspace/${name}`, name, ext: 'png' })
+
+test('a refusal goes back into the stored draft with its attachments, once, before newer typing', t => {
+  const f = fixture(t, { one: { text: 'first', attachments: [file('a.png')] }, two: { text: 'second', attachments: [file('b.png')] } })
+  f.drafts.update('tab', 0, { text: 'typed meanwhile', attachments: [file('mine.png')] })
+  f.restores.observe(f.refusal('one'))
+  f.restores.observe(f.refusal('one'))
+  f.restores.observe(f.refusal('two'))
+  assert.deepEqual(f.drafts.get('tab').value, {
+    text: 'first\nsecond\ntyped meanwhile',
+    attachments: [file('a.png'), file('b.png'), file('mine.png')],
+  })
+  assert.deepEqual(f.claimed, ['one', 'two'])
+  // Every page sees the new draft state, the reloaded one included.
+  assert.deepEqual(f.broadcasts.map(args => [args[0], args[1], (args[2] as { revision: number }).revision]),
+    [['workspace:draft:state', 'tab', 2], ['workspace:draft:state', 'tab', 3]])
+})
+
+test('a draft the host did not keep comes from the refusal itself, else its text', t => {
+  const f = fixture(t)
+  f.restores.observe(f.refusal('carried', { restore: { text: 'carried', attachments: [file('c.png')] } }))
+  f.restores.observe(f.refusal('bare', { text: 'bare text\n<bridge-context>history</bridge-context>' }))
+  assert.deepEqual(f.drafts.get('tab').value, { text: 'carried\nbare text', attachments: [file('c.png')] })
+})
+
+test('history and outcomes that are not refusals change nothing', t => {
+  const f = fixture(t, { old: { text: 'old', attachments: [] } })
+  f.restores.observe(f.refusal('old', { snapshot: true }))
+  f.restores.observe(f.refusal('old', { actionRejected: true }))
+  f.restores.observe({ kind: 'event', channel: 'session:submission', args: ['tab', { id: 'old', state: 'read' }] })
+  assert.deepEqual(f.drafts.get('tab').value, { text: '', attachments: [] })
+  assert.deepEqual(f.claimed, [])
+})

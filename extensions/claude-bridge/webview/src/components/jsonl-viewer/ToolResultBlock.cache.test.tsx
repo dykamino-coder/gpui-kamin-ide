@@ -26,4 +26,17 @@ describe('tool results through the shared history cache', () => {
     expect(root.textContent).not.toContain('"type":')
     if (!image && !ref) expect(result.content).toBe('read file')
   })
+
+  it('never loads a remote image from the page; inline pictures still show', () => {
+    // An image a tool named by URL (Codex dynamic tool output, journals written
+    // before the server inlined pictures): the chat names it, the page fetches nothing.
+    const content = [
+      { type: 'image', source: { type: 'url', url: 'https://example.invalid/pixel.png' } },
+      { type: 'image', source: { type: 'url', url: 'data:image/png;base64,aGVsbG8=' } },
+    ]
+    act(() => render(<ToolResultBlock block={{ type: 'tool_result', content } as never} />, root))
+    const sources = [...root.querySelectorAll('img')].map((img) => img.getAttribute('src'))
+    expect(sources).toEqual(['data:image/png;base64,aGVsbG8='])
+    expect(root.textContent).toContain('https://example.invalid/pixel.png')
+  })
 })
