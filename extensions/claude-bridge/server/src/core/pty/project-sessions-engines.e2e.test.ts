@@ -332,8 +332,7 @@ describe('project session tools for Claude and ChatGPT chats', () => {
         data: `Remember this attachment\n${file}`,
         submissionId: 'switch-attachment',
         submissionContext: {
-          owner: { scope: 'chat', tabId: 'switch-attachment', generation: 0 },
-          attachments: [{ id: 'image', path: file, ownership: 'managed' }],
+          original: { text: 'Remember this attachment', attachments: [{ path: file, name: 'pasted-image.png', ext: 'png' }] },
         },
       })
       await client.next((f) => f.type === 'session:submission' && f.id === 'switch-attachment', 10_000, submitted)

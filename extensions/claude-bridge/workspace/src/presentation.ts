@@ -244,7 +244,9 @@ export class WorkspacePresentation {
         this.acceptedBytes -= bytes
         this.submissions.delete(key) // the refusal is this identity's first receipt
         this.publish('session:submission', args[0], { id: args[2], text: args[1], state: 'cancelled', rejected: true,
-          cancelable: false, warning: STORAGE_REFUSED_WARNING })
+          cancelable: false, warning: STORAGE_REFUSED_WARNING,
+          // The composer draft it was sent from goes back with the refusal.
+          ...(args[3] && typeof args[3] === 'object' ? { restore: args[3] } : {}) })
         this.submissions.delete(key) // nothing of a refused send stays in memory
         return false
       }

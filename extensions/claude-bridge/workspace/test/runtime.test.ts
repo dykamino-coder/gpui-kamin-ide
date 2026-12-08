@@ -235,7 +235,7 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     a.on('message', raw => { framesA.push(JSON.parse(raw.toString())); eventsA.emit('frame') })
     await once(a, 'open')
     assert.equal((await invoke('tab:list')).result.length, 3)
-    assert.equal((await invoke('workspace:draft:get', [activeTab])).result.value.text, '', 'A live upstream refusal unseen by every browser must not restore the host draft')
+    assert.equal((await invoke('workspace:draft:get', [activeTab])).result.value.text, rejectedText, 'The host returns a refused message to its stored draft while no browser exists')
     const start = framesA.length
     send('workspace:sync', [])
     await wait(framesA, eventsA, frame => framesA.indexOf(frame) >= start && frame.channel === 'workspace:snapshot-end')
@@ -255,13 +255,13 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     peer!.send(JSON.stringify({ type: 'session:submission', id: 'offline-refusal', text: rejectedText,
       state: 'cancelled', rejected: true, snapshot: true }))
     await tool('Read', { file_path: file })
-    assert.equal((await invoke('workspace:draft:get', [activeTab])).result.value.text, '', 'Repeated terminal snapshots must leave the shared draft empty')
+    assert.equal((await invoke('workspace:draft:get', [activeTab])).result.value.text, rejectedText, 'Repeated terminal snapshots must not return the draft again')
     send('pty-submit-text', [activeTab, rejectedText, 'live-refusal'])
     await wait(upstreamFrames, upstreamEvents, frame => frame.type === 'session:submitText' && frame.submissionId === 'live-refusal')
     peer!.send(JSON.stringify({ type: 'session:submission', id: 'live-refusal', text: rejectedText, state: 'cancelled', rejected: true }))
     await wait(framesA, eventsA, frame => frame.channel === 'session:submission' && frame.args[1].id === 'live-refusal' && !frame.args[1].snapshot)
     const restored = (await invoke('workspace:draft:get', [activeTab])).result
-    assert.equal(restored.value.text, '', 'Only the browser that receives the outcome may restore its draft')
+    assert.equal(restored.value.text, `${rejectedText}\n${rejectedText}`, 'The host returns each refused message once, whichever page sent it')
     peer!.send(JSON.stringify({ type: 'session:submission', id: 'live-refusal', text: rejectedText, state: 'cancelled', rejected: true }))
     await tool('Read', { file_path: file })
     assert.deepEqual((await invoke('workspace:draft:get', [activeTab])).result, restored, 'Repeated refusals cannot mutate the host draft')

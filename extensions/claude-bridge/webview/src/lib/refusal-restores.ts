@@ -1,0 +1,46 @@
+// A refused message returns to the composer through its host: the host keeps
+// every refused draft (text and attachments) until a composer claims it, and a
+// claim takes it. So the draft comes back once, also into a view that was
+// reloaded while the message was in flight and never saw it sent.
+//   native window: this view claims from the extension and writes its draft;
+//   browser page:  the workspace host writes the tab's stored draft itself
+//                  (every page sees it through the draft port), the page does
+//                  nothing, so no page reload can lose or repeat it.
+import type { KaminBridgeApi } from '../../shared/types'
+import type { WorkspaceDraft } from '../../shared/workspace-draft'
+import { withoutBridgeContext } from '../utils/bridge-context'
+import { inputDraftPort } from './input-draft-port'
+import { returnToDraft } from './draft-owner'
+import { setRefusalRestorer } from '../signals/submissions'
+
+const operation = (id: string): string => `submission:${id}:restore`
+
+function put(tabId: string, items: Array<{ id: string; draft: WorkspaceDraft }>): void {
+  for (const { id, draft } of items)
+    returnToDraft(tabId, operation(id), { text: withoutBridgeContext(draft.text), attachments: draft.attachments })
+}
+
+export function installRefusalRestores(bridge: KaminBridgeApi): {
+  claimPending(tabIds: readonly string[]): void
+  dispose(): void
+} {
+  const claim = (tabId: string, ids?: string[]): Promise<Array<{ id: string; draft: WorkspaceDraft }>> =>
+    typeof bridge.claimRefusalRestores === 'function'
+      ? Promise.resolve(bridge.claimRefusalRestores(tabId, ids))
+      : Promise.reject(new Error('claimRefusalRestores is not available'))
+  setRefusalRestorer((tabId, id, own) => {
+    if (inputDraftPort()) return
+    claim(tabId, [id]).then(
+      (items) => put(tabId, items),
+      // A host without the store: only the view that sent it knows the draft.
+      () => { if (own) returnToDraft(tabId, operation(id), own) },
+    )
+  })
+  return {
+    claimPending(tabIds) {
+      if (inputDraftPort()) return
+      for (const tabId of tabIds) claim(tabId).then((items) => put(tabId, items), () => {})
+    },
+    dispose() { setRefusalRestorer(undefined) },
+  }
+}

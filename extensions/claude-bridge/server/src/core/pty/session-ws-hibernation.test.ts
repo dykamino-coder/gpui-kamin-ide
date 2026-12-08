@@ -305,8 +305,7 @@ describe('idle hibernation on the session socket', () => {
       return fresh
     })
     const submissionContext = {
-      owner: { scope: 'workspace', tabId: 'tab-1', generation: 3 },
-      attachments: [{ id: 'file-1', path: '/work/input.txt', ownership: 'user' }],
+      original: { text: 'continue', attachments: [{ path: '/work/input.txt', name: 'input.txt', ext: 'txt' }] },
     }
     await socket.message({ type: 'session:submitText', data: 'continue', submissionId: 'sub-1', submissionContext })
     const [, user, tokenId, config] = h.create.mock.calls[1]!

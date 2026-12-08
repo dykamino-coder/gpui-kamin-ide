@@ -101,6 +101,13 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     return tm()?.getActiveTabId() ?? null
   })
 
+  // A composer takes back the drafts of its tab's refused messages, once each.
+  ipcMain.handle('submission:claim-restores', (_event: IpcMainInvokeEvent, tabId: string, ids?: unknown) => {
+    if (typeof tabId !== 'string') return []
+    const wanted = Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : undefined
+    return tm()?.claimRestores(tabId, wanted) ?? []
+  })
+
   // ─── Connection (legacy) ──────
   ipcMain.on('connect', (_event: IpcMainEvent, config: ConnectionConfig) => {
     // A send has no reply to carry an error: a partial config changes nothing.
