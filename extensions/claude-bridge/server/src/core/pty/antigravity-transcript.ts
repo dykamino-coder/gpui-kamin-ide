@@ -466,11 +466,12 @@ export class AntigravityTranscript {
   }
 
   /** agy's own count of its context window (what its /context shows and its
-   *  auto-compaction compares, 30.7k where the model's usage says 22.5k: the
-   *  categories are agy's estimate). Each new count becomes one bookkeeping
-   *  line after the turn's usage, so the chat's meter reads agy's figure. */
-  context(tokens: number): void {
-    if (!Number.isSafeInteger(tokens) || tokens <= 0) return
+   *  auto-compaction compares, 30.7k where the model's usage says 22.5k) and
+   *  the window it counts in. Each new count becomes one bookkeeping line
+   *  after the turn's usage, so the chat's meter reads agy's figure; a zero
+   *  is a count like any other. */
+  context(tokens: number, window: number | null = null): void {
+    if (!Number.isSafeInteger(tokens) || tokens < 0) return
     this.drain()
     if (this.cursor.contextTokens === tokens && this.cursor.contextInput === this.cursor.input) return
     this.cursor.contextTokens = tokens
@@ -485,6 +486,7 @@ export class AntigravityTranscript {
       engine: 'antigravity',
       timestamp: new Date().toISOString(),
       contextTokens: tokens,
+      ...(window !== null && Number.isSafeInteger(window) && window > 0 ? { contextWindow: window } : {}),
     }
     const encoded = `${JSON.stringify(entry)}\n`
     fs.appendFileSync(this.output, encoded)

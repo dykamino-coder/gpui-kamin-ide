@@ -22,8 +22,9 @@ describe('one context snapshot on the server and in the header', () => {
             expect(header).toMatchObject({
               pct: snapshot.contextPercent, used: tokens, limit: 1_000_000,
               autoCompactPercent: threshold === null ? null : 47,
-              estimated: engine === 'antigravity',
             })
+            // One reading for every engine: no engine's count is shown as a guess.
+            expect(header).not.toHaveProperty('estimated')
           }
         })
       }

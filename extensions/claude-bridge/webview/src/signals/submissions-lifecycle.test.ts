@@ -40,13 +40,13 @@ const refusal = (id: string, message: string) => ({
 })
 
 describe('a refused send returns the composer draft', () => {
-  it('native: text and attachments come back once, beside what was typed since', () => {
+  it('native: text and attachments come back once, before what was typed since', () => {
     const { id, message } = send('look at this')
     storage.setItem('input-draft:' + tab, 'typed meanwhile')
     receiveSubmission(tab, refusal(id, message))
     receiveSubmission(tab, refusal(id, message))
     receiveSubmission(tab, { ...refusal(id, message), snapshot: true })
-    expect(storage.getItem('input-draft:' + tab)).toBe('typed meanwhile\nlook at this')
+    expect(storage.getItem('input-draft:' + tab)).toBe('look at this\ntyped meanwhile')
     expect(JSON.parse(storage.getItem('input-attachments:' + tab) ?? '[]')).toEqual([file])
   })
 

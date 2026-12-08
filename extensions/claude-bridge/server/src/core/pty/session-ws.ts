@@ -99,7 +99,7 @@ import { deletionFailure } from './deletion-error'
 import { resendSessionTitle, sendToClient } from './session-io'
 import { wsDeflateOptions } from './ws-compression'
 import { isTerminalResponseInput } from './session-input-coordinator'
-import { sessionCliControl } from './session-cli-control'
+import { returnSessionQueue, sessionCliControl } from './session-cli-control'
 
 /** A queued message the leaving CLI had taken but not confirmed when the chat
  *  moved to the other engine: it is not sent on, the user decides. */
@@ -942,6 +942,9 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             sendError(ws, 'Not authenticated — send session:create first')
             return
           }
+          // Escape typed in this session's console: the CLI stops its turn
+          // itself; what Bridge still holds goes back before the turn ends.
+          if (msg.data === '\x1b') returnSessionQueue(getSession(authenticatedSessionId), true)
           writeInput(authenticatedSessionId, msg.data)
           break
         }
@@ -951,8 +954,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           // upstream SSE it already requested keeps flushing until the CLI drops
           // the socket, so the streamed message "arrives to completion" first.
           // Abort the in-flight upstream request directly so the stream stops NOW,
-          // then SIGINT the CLI to end the turn.
+          // then SIGINT the CLI to end the turn. Escape in the chat also takes
+          // back the queue, first, so the turn's end cannot send it.
           if (!authenticatedSessionId) return
+          if (msg.returnQueue) returnSessionQueue(getSession(authenticatedSessionId), false)
           interruptClaudeTurn(authenticatedSessionId, getSession, writeInput)
           break
         }

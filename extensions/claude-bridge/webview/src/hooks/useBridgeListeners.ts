@@ -19,7 +19,12 @@ import { mcpServers } from '../signals/customize'
 import { tabActivity, tabWaiting, sidebarMode, activeCustomizePanel, setTabHibernation } from '../signals/ui'
 import { hostEditorSelection } from '../signals/file-viewer'
 import { showToast } from '../signals/toasts'
-import { activeWidgets } from '../signals/widgets'
+import { activeWidgets, forgetTabQuestions, settleQuestion, showQuestion, type WidgetType } from '../signals/widgets'
+
+const QUESTION_KINDS: Record<string, WidgetType> = {
+  'permission-request': 'permission', 'elicitation-request': 'elicitation',
+  'ask-user-question': 'askUser', 'mcp-elicitation-request': 'mcpElicitation',
+}
 import { tabAgentTrees, tabJsonlLive, ingestAgentEntries, clearAgentTabState } from '../signals/agents'
 
 // Terminal registry for bridge.onOutput routing
@@ -164,11 +169,9 @@ export function useBridgeListeners(
       replayGeneration.delete(tabId)
       forgetTabRecency(tabId)
       resetToolUsage(tabId)
-      // Виджеты (permission/elicitation/askUser) закрытого таба — сироты:
-      // ответить по ним уже некому, а они оставались на экране (аудит #70 C11).
-      if (activeWidgets.value.some(w => w.data?.tabId === tabId)) {
-        activeWidgets.value = activeWidgets.value.filter(w => w.data?.tabId !== tabId)
-      }
+      // Closing the tab cancels its questions (the host drops their pending
+      // answers); nothing else is touched (аудит #70 C11).
+      forgetTabQuestions(tabId)
       // If a pinned tab was closed, keep the pin alive as a ghost so the chip
       // stays in the top strip and the user can click to resume the session.
       if (closedTab && pinnedTabs.value.has(tabId)) {
@@ -525,50 +528,21 @@ export function useBridgeListeners(
       touchAgentAlive(tabId, agentName)
     })
 
-    // Widget events
-    const unsubElicitation = bridge.onElicitationRequest((tabId: string, req: ElicitationRequest) => {
-      // Dedup ONLY the exact same request (a resend of the same requestId). Do
-      // NOT evict other pending questions for the tab — a genuine second question
-      // arriving while the first is unanswered used to wipe the first, so it
-      // "never appeared". Keeping both is the safe tradeoff (worst case: a retry
-      // shows twice; the user answers the live one).
-      const filtered = activeWidgets.value.filter(w => w.requestId !== req.requestId)
-      activeWidgets.value = [...filtered, {
-        requestId: req.requestId,
-        resolved: false,
-        type: 'elicitation',
-        data: { tabId, request: req },
-      }]
-    })
-
-    const unsubPermission = bridge.onPermissionRequest((tabId: string, req: PermissionRequest) => {
-      const filtered = activeWidgets.value.filter(w => w.requestId !== req.requestId)
-      activeWidgets.value = [...filtered, {
-        requestId: req.requestId,
-        resolved: false,
-        type: 'permission',
-        data: { tabId, request: req },
-      }]
-    })
-
-    const unsubPermissionResolved = bridge.onPermissionResolved((tabId, data) => {
-      activeWidgets.value = activeWidgets.value.filter(widget =>
-        widget.type !== 'permission' || widget.data.tabId !== tabId || widget.requestId !== data.requestId,
-      )
-    })
-
-    const unsubAskUser = bridge.onAskUserQuestion((tabId: string, data) => {
-      const filtered = activeWidgets.value.filter(w =>
-        w.requestId !== data.requestId &&
-        !((w.type === 'elicitation' || w.type === 'askUser') && w.data?.tabId === tabId)
-      )
-      activeWidgets.value = [...filtered, {
-        requestId: data.requestId,
-        resolved: false,
-        type: 'askUser',
-        data: { tabId, data },
-      }]
-    })
+    // Question and permission cards: one per tab + kind + request id. A
+    // second question never evicts the first; a card leaves only on its
+    // recipient's receipt (answered, cancelled or unknown there).
+    const unsubElicitation = bridge.onElicitationRequest((tabId: string, req: ElicitationRequest) =>
+      showQuestion(tabId, 'elicitation', req.requestId, { tabId, request: req }))
+    const unsubElicitationResolved = bridge.onElicitationResolved?.((tabId, data) =>
+      settleQuestion(tabId, data.requestId, 'elicitation')) ?? (() => {})
+    const unsubPermission = bridge.onPermissionRequest((tabId: string, req: PermissionRequest) =>
+      showQuestion(tabId, 'permission', req.requestId, { tabId, request: req }))
+    const unsubPermissionResolved = bridge.onPermissionResolved((tabId, data) =>
+      settleQuestion(tabId, data.requestId, 'permission'))
+    const unsubAskUser = bridge.onAskUserQuestion((tabId: string, data) =>
+      showQuestion(tabId, 'askUser', data.requestId, { tabId, data }))
+    const unsubAskUserResolved = bridge.onAskUserResolved?.((tabId, data) =>
+      settleQuestion(tabId ?? undefined, data.requestId, 'askUser')) ?? (() => {})
 
     // Session tree
     const unsubTreeUpdate = bridge.onTreeUpdate((tree: TreeNode[]) => {
@@ -786,8 +760,11 @@ export function useBridgeListeners(
     const unsubWorkspaceQuestion = vscodeApi.onHostMessage?.((frame: unknown) => {
       const event = frame as { kind?: string; channel?: string; args?: unknown[] } | null
       if (event?.kind !== 'event' || event.channel !== 'workspace:question-resolved') return
-      const requestId = event.args?.[0]
-      activeWidgets.value = activeWidgets.value.filter(widget => widget.requestId !== requestId)
+      const [requestId, tabId, channel] = (event.args ?? []) as [unknown, unknown, unknown]
+      if (typeof requestId !== 'string') return
+      // An older host names only the id; a current one also names the tab and kind.
+      settleQuestion(typeof tabId === 'string' ? tabId : undefined, requestId,
+        typeof channel === 'string' ? QUESTION_KINDS[channel] : undefined)
     }) ?? (() => {})
     const unsubWorkspaceFiles = browserWorkspace ? installWorkspaceFilePanel() : () => {}
     if (browserWorkspace) vscodeApi.postMessage({ kind: 'send', channel: 'workspace:sync', args: [] })
@@ -865,6 +842,8 @@ export function useBridgeListeners(
       unsubElicitation()
       unsubPermission()
       unsubPermissionResolved()
+      unsubElicitationResolved()
+      unsubAskUserResolved()
       unsubAskUser()
       unsubTreeUpdate()
       unsubSessionTitle()
