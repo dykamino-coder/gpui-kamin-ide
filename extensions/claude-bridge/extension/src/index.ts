@@ -20,6 +20,7 @@ import { relayToolUsage } from './tool-usage-relay'
 import { configureOwnedNotices, configureTransientNotice } from "./main/notifications/toast-window"
 import { sweepOutputDirectory } from "./main/mcp/tools/shell-output"
 import { isAgentEngine } from "./shared/types"
+import { ViewLifetimes } from "./view-lifetime"
 
 const CHAT_VIEW_ID = "claudeBridgeChat"
 // Plan / Todos / Agents / Console are SEPARATE tools (own auxiliarybar container
@@ -93,6 +94,8 @@ export function activate(context: vscode.ExtensionContext): void {
   // Session-consuming views report visibility to the host: a hidden webview view
   // drops postMessage (VS Code semantics), so the host records the gap per view
   // at the dropped send and catches that view up when it's revealed.
+  const viewLifetimes = new ViewLifetimes()
+  context.subscriptions.push(viewLifetimes)
   const registerView = (viewId: string, htmlFile: string, role: WebviewRole, trackVisibility = false): void => {
     const provider: vscode.WebviewViewProvider = {
       resolveWebviewView(view) {
@@ -107,27 +110,23 @@ export function activate(context: vscode.ExtensionContext): void {
         if (viewId === 'claudeBridgeConsoleView') permissionConsole.attach(view)
         // Tie the fan-out registration to THIS view's lifetime, not the
         // extension's: a disposed view must leave the broadcast Set (and its
-        // visibility/stale bookkeeping) rather than linger as a dead target.
-        // dispose() is idempotent, so also keeping it in subscriptions
-        // (extension-teardown cleanup) is safe.
-        view.onDidDispose(() => attached.dispose())
-        context.subscriptions.push(attached)
+        // visibility/stale bookkeeping) rather than linger as a dead target,
+        // and nothing of it stays in the extension's subscriptions
+        // (view-lifetime.ts; extension teardown disposes the live views).
+        const owned: { dispose(): unknown }[] = [attached]
         // Message DELIVERY to a hidden view is refused by the host, faithfully to
         // VS Code ("You cannot send messages to a hidden webview, even with
         // retainContextWhenHidden enabled"), so a panel that missed entries while
         // hidden is caught up on reveal — not by delivery-while-hidden.
         if (trackVisibility) {
           host.setWebviewVisible(view.webview, view.visible) // seed (visible at resolve)
-          const vis = view.onDidChangeVisibility(() => host.setWebviewVisible(view.webview, view.visible))
-          view.onDidDispose(() => vis.dispose())
-          context.subscriptions.push(vis)
+          owned.push(view.onDidChangeVisibility(() => host.setWebviewVisible(view.webview, view.visible)))
         } else {
           // Customize pages consume no session data (nothing to resync), but a
           // request they sent while hidden still has to get its reply on reveal.
-          const vis = view.onDidChangeVisibility(() => { if (view.visible) void host.flushDeferredReplies(view.webview) })
-          view.onDidDispose(() => vis.dispose())
-          context.subscriptions.push(vis)
+          owned.push(view.onDidChangeVisibility(() => { if (view.visible) void host.flushDeferredReplies(view.webview) }))
         }
+        viewLifetimes.bind(view, ...owned)
       },
     }
     context.subscriptions.push(

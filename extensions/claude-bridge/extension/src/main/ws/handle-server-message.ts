@@ -31,14 +31,15 @@ export interface HandlerCtx {
   /** session:created resumed/created as requested — ends any identity hold. */
   noteIdentityConfirmed: () => void
   clearJsonlCache: () => void
-  resolveDownload: (r: { content: string | null; fileName: string | null; error?: string }) => void
+  /** Frames of a transcript download; each may carry the request's transferId. */
+  resolveDownload: (frame: { transferId?: unknown; content: string | null; fileName: string | null; error?: string }) => void
   /** Identity of the transcript file, so the mirror can be trusted later. */
   noteTranscriptFingerprint: (head: string) => void
   /** The file was rewritten — throw the local copy away rather than extend it. */
   resetTranscriptMirror: () => void
-  beginDownload: (total: number) => void
-  appendDownloadChunk: (chunk: string, sent: number, total: number) => void
-  endDownload: (fileName: string | null) => void
+  beginDownload: (frame: { transferId?: unknown; total?: number }) => void
+  appendDownloadChunk: (frame: { transferId?: unknown; chunk?: string; sent?: number; total?: number }) => void
+  endDownload: (frame: { transferId?: unknown; fileName?: string | null }) => void
   /** `replay` — серверный флаг батча истории/превью (вне файла-порядка):
    *  зеркалу такой батч отдавать нельзя, курсор прыгнет на конец файла и
    *  недосланный промежуток навсегда отфильтруется как «дубль». */
@@ -396,30 +397,22 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
     }
 
     case 'jsonl:download-response':
-      ctx.resolveDownload({
-        content: (msg as any).content as string | null,
-        fileName: (msg as any).fileName as string | null,
-        error: (msg as any).error as string | undefined,
-      })
+      ctx.resolveDownload(msg as any)
       break
 
     // Chunked transfer for a big transcript. One 36MB frame meant one huge
     // stringify on the server and one huge parse here, with nothing to report
     // in between — the UI could only spin. Chunks make the progress real.
     case 'jsonl:download-begin':
-      ctx.beginDownload((msg as any).total as number)
+      ctx.beginDownload(msg as any)
       break
 
     case 'jsonl:download-chunk':
-      ctx.appendDownloadChunk(
-        (msg as any).chunk as string,
-        (msg as any).sent as number,
-        (msg as any).total as number,
-      )
+      ctx.appendDownloadChunk(msg as any)
       break
 
     case 'jsonl:download-end':
-      ctx.endDownload((msg as any).fileName as string | null)
+      ctx.endDownload(msg as any)
       break
 
     case 'elicitation:request': {

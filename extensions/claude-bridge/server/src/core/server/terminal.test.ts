@@ -20,7 +20,7 @@ vi.mock('../codex/codex-runtime', () => ({
 }))
 // The host's real launcher (for example node + codex.js on Windows) would prefix the argv under test.
 vi.mock('../codex/binary', () => ({ resolveCodexCommand: () => ({ command: 'codex', args: [] }) }))
-import { attachTerminalWebSocket, cleanupTerminal } from './terminal'
+import { attachTerminalWebSocket, cleanupTerminal, getTerminalSessionCount, TERMINAL_STOP_GRACE_MS } from './terminal'
 
 afterEach(() => {
   cleanupTerminal()
@@ -117,7 +117,8 @@ describe('terminal output at process exit', () => {
     process.emit('data', 'late output')
     expect(pty.kill).toHaveBeenCalledOnce()
     expect(mocks.release).not.toHaveBeenCalled()
-    expect(vi.getTimerCount()).toBe(0)
+    // Only the deadline for the process to stop is left.
+    expect(vi.getTimerCount()).toBe(1)
     process.emit('exit', { exitCode: 1 })
     process.emit('exit', { exitCode: 1 })
     vi.runAllTimers()
@@ -196,7 +197,51 @@ describe('terminal redraw', () => {
     vi.useFakeTimers()
     say(leaving.ws, { type: 'refresh' })
     leaving.ws.emit('close')
+    // The redraw timer is gone; the deadline for the process to stop remains.
+    expect(vi.getTimerCount()).toBe(1)
+    leaving.process.emit('exit', { exitCode: 0 })
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('a console whose browser left', () => {
+  it('stays counted until its process really exits', async () => {
+    const { ws, pty, process } = await connect('?engine=codex&command=interactive')
+    vi.useFakeTimers()
+    expect(getTerminalSessionCount()).toBe(1)
+    ws.emit('close')
+    expect(pty.kill).toHaveBeenCalledOnce()
+    expect(getTerminalSessionCount()).toBe(1)
+    process.emit('exit', { exitCode: 0 })
+    expect(getTerminalSessionCount()).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('kills a process that ignores the stop request and reports one that survives even that', async () => {
+    const { ws, pty, process } = await connect('?engine=codex&command=interactive')
+    vi.useFakeTimers()
+    ws.emit('close')
+    ws.emit('close')
+    vi.advanceTimersByTime(TERMINAL_STOP_GRACE_MS - 1)
+    expect(pty.kill).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(1)
+    expect(pty.kill).toHaveBeenCalledTimes(2)
+    if (globalThis.process.platform !== 'win32') expect(pty.kill).toHaveBeenLastCalledWith('SIGKILL')
+    vi.advanceTimersByTime(TERMINAL_STOP_GRACE_MS)
+    expect(pty.kill).toHaveBeenCalledTimes(2)
+    expect(getTerminalSessionCount()).toBe(1)
+    process.emit('exit', { exitCode: 137 })
+    expect(getTerminalSessionCount()).toBe(0)
+    expect(mocks.release).toHaveBeenCalledOnce()
+  })
+
+  it('is ended without grace when the server shuts down', async () => {
+    const { ws, pty } = await connect('?engine=codex&command=interactive')
+    vi.useFakeTimers()
+    ws.emit('close')
+    cleanupTerminal()
+    expect(pty.kill).toHaveBeenCalledTimes(2)
+    expect(getTerminalSessionCount()).toBe(0)
   })
 })
 

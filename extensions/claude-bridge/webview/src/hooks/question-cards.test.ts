@@ -64,6 +64,20 @@ it('an answered card stays until its own receipt, of its own tab and kind', () =
   expect(cards()).toEqual([['b', 'askUser', 'q', false]])
 })
 
+it('an answer that did not reach its chat opens that card again, with the reason shown', async () => {
+  const { showToast } = await import('../signals/toasts')
+  const on = listen()
+  on.onAskUserQuestion('a', { requestId: 'q', question: '?' })
+  on.onAskUserQuestion('b', { requestId: 'q', question: '?' })
+  on.onElicitationRequest('a', { requestId: 'q', message: 'same id, other kind' })
+  markAnswered('a', 'askUser', 'q')
+  markAnswered('b', 'askUser', 'q')
+  markAnswered('a', 'elicitation', 'q')
+  on.onQuestionUndelivered('a', { requestId: 'q', kind: 'askUser', reason: 'The chat is reconnecting.' })
+  expect(cards()).toEqual([['a', 'askUser', 'q', false], ['b', 'askUser', 'q', true], ['a', 'elicitation', 'q', true]])
+  expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('The chat is reconnecting.') }))
+})
+
 it('the workspace host settles only the named tab and kind', () => {
   const on = listen()
   on.onAskUserQuestion('a', { requestId: 'q', question: '?' })

@@ -19,7 +19,7 @@ import { mcpServers } from '../signals/customize'
 import { tabActivity, tabWaiting, sidebarMode, activeCustomizePanel, setTabHibernation } from '../signals/ui'
 import { hostEditorSelection } from '../signals/file-viewer'
 import { showToast } from '../signals/toasts'
-import { activeWidgets, forgetTabQuestions, settleQuestion, showQuestion, type WidgetType } from '../signals/widgets'
+import { activeWidgets, forgetTabQuestions, reopenQuestion, settleQuestion, showQuestion, type WidgetType } from '../signals/widgets'
 
 const QUESTION_KINDS: Record<string, WidgetType> = {
   'permission-request': 'permission', 'elicitation-request': 'elicitation',
@@ -86,6 +86,13 @@ function cancelStuckIdle(tabId: string): void {
   const t = stuckIdleTimers.get(tabId)
   if (t) { clearTimeout(t); stuckIdleTimers.delete(tabId) }
 }
+/** The activity source belongs to the process: a new one (restart, engine
+ *  switch, exit) or a closed tab starts on the terminal title until its own
+ *  hooks, if it has any, announce themselves. */
+function forgetActivitySource(tabId: string): void {
+  hookDrivenTabs.delete(tabId)
+  cancelStuckIdle(tabId)
+}
 
 export function useBridgeListeners(
   bridge: KaminBridgeApi,
@@ -150,14 +157,14 @@ export function useBridgeListeners(
       // user out of Customize for a tab they never asked to see was wrong.
     })
 
-    const unsubTabClosed = bridge.onTabClosed((tabId: string) => {
+    // Everything a tab owns in this view ends with it — whether the host says
+    // so with `tab:closed` or by leaving it out of a tab-list snapshot.
+    const releaseTab = (tabId: string, closedTab: TabInfo | undefined, remaining: TabInfo[]): void => {
+      forgetActivitySource(tabId)
       terminalSnapshots.close(tabId)
       forgetTabConnection(tabId)
       forgetSubmissions(tabId)
       forgetCompaction(tabId)
-      const closedTab = tabs.value.find(t => t.id === tabId)
-      const remaining = tabs.value.filter(t => t.id !== tabId)
-      tabs.value = remaining
       // Release the closed session's memory — this was the cumulative leak that
       // walked the shared WebView2 renderer toward OOM: closing a huge tab kept
       // its full ~100MB entries graph (+ window.__jsonlEntries ref + agent tree)
@@ -195,12 +202,20 @@ export function useBridgeListeners(
           sidebarMode.value = 'sessions'
         }
       }
+    }
+
+    const unsubTabClosed = bridge.onTabClosed((tabId: string) => {
+      const closedTab = tabs.value.find(t => t.id === tabId)
+      const remaining = tabs.value.filter(t => t.id !== tabId)
+      tabs.value = remaining
+      releaseTab(tabId, closedTab, remaining)
     })
 
-    const unsubTabSwitched = bridge.onTabSwitched((tabId: string, seq?: number, generation?: number) => {
+    const unsubTabSwitched = bridge.onTabSwitched((tabId: string | null, seq?: number, generation?: number) => {
       // Reject a switch the user has already moved past (see applyTabSwitch).
       // A stale one must not touch recency or trigger an eviction sweep either.
-      if (!applyTabSwitch(tabId, typeof seq === 'number' ? seq : Number.MAX_SAFE_INTEGER, generation)) return
+      if (!applyTabSwitch(tabId, seq, generation)) return
+      if (tabId === null) return // the host has no tab: nothing to reveal
       // A tab becoming ACTIVE while the user sits in Customize pulls them back
       // to the chat — covers renderer paths and OS-level entry points (Explorer
       // "Open Claude Bridge" calls createTab in the main process directly).
@@ -221,7 +236,10 @@ export function useBridgeListeners(
     const unsubTabListChanged = bridge.onTabListChanged((newTabs: TabInfo[]) => {
       const pinSet = pinnedTabs.value
       const reconciled = reconcileTabSnapshot(newTabs)
+      const held = new Set(reconciled.map(t => t.id))
+      const dropped = tabs.value.filter(t => !held.has(t.id))
       tabs.value = reconciled.map(t => ({ ...t, pinned: pinSet.has(t.id) }))
+      for (const gone of dropped) releaseTab(gone.id, gone, tabs.value)
       tabPromptReady.value = reconcilePromptReadiness(tabPromptReady.value, reconciled)
       // Sync model/effort for active tab
       const tid = activeTabId.value
@@ -298,6 +316,7 @@ export function useBridgeListeners(
 
     // PTY exit
     const unsubExit = bridge.onExit((tabId: string, code: number) => {
+      forgetActivitySource(tabId)
       const entry = terminalRegistry.get(tabId)
       if (entry) {
         entry.terminal.writeln('')
@@ -318,6 +337,7 @@ export function useBridgeListeners(
       // прокрутку консоли ни за что (INC-2026-0053). Отсутствие признака —
       // отправитель старого образца, то есть настоящий перезапуск.
       if (entry && data?.inPlace !== true) entry.needsClear = true
+      if (data?.inPlace !== true) forgetActivitySource(tabId)
       // The main agent is signed out: this chat opened on the other engine.
       // Every panel hears this; only the chat panel tells the user once.
       if (data?.engineNotice && role === 'chat') showToast({ type: 'info', title: 'Agent', message: data.engineNotice, engine: data.engine })
@@ -554,6 +574,12 @@ export function useBridgeListeners(
       showQuestion(tabId, 'askUser', data.requestId, { tabId, data }))
     const unsubAskUserResolved = bridge.onAskUserResolved?.((tabId, data) =>
       settleQuestion(tabId ?? undefined, data.requestId, 'askUser')) ?? (() => {})
+    // The answer never reached its chat: that card can be answered again.
+    const unsubQuestionUndelivered = bridge.onQuestionUndelivered?.((tabId, data) => {
+      if (data.kind !== 'askUser' && data.kind !== 'elicitation') return
+      if (reopenQuestion(tabId, data.kind, data.requestId))
+        showToast({ type: 'error', title: 'Answer not delivered', message: data.reason })
+    }) ?? (() => {})
 
     // Session tree
     const unsubTreeUpdate = bridge.onTreeUpdate((tree: TreeNode[]) => {
@@ -855,6 +881,7 @@ export function useBridgeListeners(
       unsubPermissionResolved()
       unsubElicitationResolved()
       unsubAskUserResolved()
+      unsubQuestionUndelivered()
       unsubAskUser()
       unsubTreeUpdate()
       unsubSessionTitle()

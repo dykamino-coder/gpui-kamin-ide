@@ -240,6 +240,8 @@ export class TabManager {
     // Bulk close must not lazily connect the next tab on its way to closing it.
     this.activeTabId = null
     for (const id of ids) this.closeTab(id)
+    // One sequenced "no active tab" for the whole batch, not one per close.
+    if (ids.length > 0) this.emitSwitched(null)
   }
 
   /** Close any tab, active or not. Idempotent: an id this host does not hold
@@ -272,6 +274,10 @@ export class TabManager {
       this.activeTabId = remaining.length > 0 ? remaining[remaining.length - 1] : null
       if (this.activeTabId) {
         this.switchTab(this.activeTabId)
+      } else {
+        // The last tab closed: every view (webview, browser SDK, workspace)
+        // learns it from the same sequenced switch, not by guessing.
+        this.emitSwitched(null)
       }
     }
 
@@ -383,9 +389,10 @@ export class TabManager {
     this.tabs.get(tabId)?.connection.warmSession()
   }
 
-  sendInput(tabId: string, data: string): void {
+  /** False when the tab is gone or its session could not take the input now. */
+  sendInput(tabId: string, data: string): boolean {
     this.wake(tabId)
-    this.tabs.get(tabId)?.connection.sendInput(data)
+    return this.tabs.get(tabId)?.connection.sendInput(data) ?? false
   }
 
   /** Submit a user message via the server-side quiet-window Enter gate. */
@@ -491,13 +498,14 @@ export class TabManager {
   ): void {
     if (typeof tabId === 'string') {
       const connection = this.tabs.get(tabId)?.connection
-      if (!connection?.respondElicitation(requestId, action, content))
+      // An undelivered answer keeps the question; its connection says so to the card.
+      if ((connection?.respondElicitation(requestId, action, content) ?? 'unknown') === 'unknown')
         this.settleQuestion('elicitation', tabId, requestId)
       return
     }
     // An older client names no tab: only the tab that holds the request answers.
     for (const tab of this.tabs.values()) {
-      if (tab.connection.respondElicitation(requestId, action, content)) return
+      if (tab.connection.respondElicitation(requestId, action, content) !== 'unknown') return
     }
   }
 
