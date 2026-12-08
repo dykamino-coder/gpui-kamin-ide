@@ -321,6 +321,25 @@ describe('codex chat over the Bridge session WebSocket', () => {
     client.close()
   }, 30_000)
 
+  it('a lone Escape typed in the console stops the turn; an escape sequence does not', async () => {
+    const client = await Client.open(port)
+    await createChat(client, { engine: 'codex' })
+    await say(client, '/fake-slow', 'esc-1')
+    await client.next((f) => f.type === 'streaming:entry' && f.entry.message.content[0].text.length > 0)
+    const interrupted = (e: any) => e.type === 'system' && e.interruptedByUser === true
+    const from = client.frames.length
+    // Arrow keys and other sequences start with ESC; only Escape itself stops.
+    client.send({ type: 'session:input', data: '\x1b[A' })
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(client.frames.slice(from).some((f: any) => f.type === 'jsonl:entries' && f.entries?.some(interrupted))).toBe(
+      false,
+    )
+    client.send({ type: 'session:input', data: '\x1b' })
+    await client.entry(interrupted)
+    client.send({ type: 'session:end' })
+    client.close()
+  }, 30_000)
+
   it('publishes the account window on admission before any model turn', async () => {
     const client = await Client.open(port)
     const created = await createChat(client, { engine: 'codex' })

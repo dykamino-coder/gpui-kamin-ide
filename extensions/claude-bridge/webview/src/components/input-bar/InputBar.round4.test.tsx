@@ -160,12 +160,12 @@ for (const engine of ['claude', 'codex', 'antigravity'] as const) {
     await act(() => { activeTabId.value = other; boundTabId.value = other })
     await tick(); await type('other draft')
     returnToDraft(id, `submission:${id}:restore`, { text: 'rejected', attachments: [] })
-    expect(storage.getItem('input-draft:' + id)).toBe('original\nrejected')
+    expect(storage.getItem('input-draft:' + id)).toBe('rejected\noriginal')
     finish(); await tick(); flushOwnedDraft(owner)
     expect(field().value).toBe('other draft')
     await act(() => { activeTabId.value = id; boundTabId.value = id })
     await tick()
-    expect(field().value).toBe('original\nrejected dictated')
+    expect(field().value).toBe('rejected\noriginal dictated')
   })
 
   it(`${engine}: sending removes empty native draft keys`, async () => {

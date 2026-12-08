@@ -929,8 +929,9 @@ export class CodexSessionBinding {
       })
   }
 
+  /** Ctrl+C, or Escape typed in the console (as a CLI console stops its turn). */
   input(data: string): boolean {
-    if (!data.includes('\x03')) return false
+    if (!data.includes('\x03') && data !== '\x1b') return false
     void this.agent.interrupt().catch(() => undefined)
     this.activity(false)
     return true
