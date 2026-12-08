@@ -22,7 +22,7 @@ import { useBridge } from '../../hooks/useBridge'
 import { JsonlEntry } from './JsonlEntry'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { useChatScrollPin, NEAR_TOP_PX } from './useChatScrollPin'
-import { viewportUnfilled, olderPageIsStale } from './fill-viewport'
+import { viewportUnfilled, olderPageIsStale, olderPageOutcome } from './fill-viewport'
 import { getRenderModel } from './derived-cache'
 import { isApiErrorEntry } from './prepare-jsonl-entries'
 import { shouldShrinkWindow } from './shrink-window'
@@ -197,6 +197,7 @@ export function JsonlViewer(): JSX.Element {
           fromTs?: string
           beforePos?: number
           nextPos?: number
+          unavailable?: boolean
         },
       ) => {
         if (tabId !== activeTabId.value) return
@@ -217,6 +218,9 @@ export function JsonlViewer(): JSX.Element {
         // …unless the page was asked for to FILL a window shorter than the
         // viewport, which is always "at the bottom" (see fill-viewport.ts).
         if (olderPageIsStale(chatAtBottom.peek(), pending.fill)) return
+        // Not served (offline, not held locally): the history goes on; the next
+        // approach to the top asks for the same page again.
+        if (p.unavailable) return
         pageCursorRef.current = p.nextPos ?? null
         // A page that adds nothing — empty, or every row already held — is not the
         // start of history while the cursor still moves: keep walking back, or the
@@ -226,7 +230,7 @@ export function JsonlViewer(): JSX.Element {
           setRenderCap((c) => c + p.records.length)
           return
         }
-        reachedStartRef.current = p.nextPos === undefined || p.nextPos <= 0 || p.nextPos >= pending.before
+        reachedStartRef.current = olderPageOutcome(p, pending.before) === 'start'
         if (!reachedStartRef.current) {
           olderLoadingRef.current = true
           pendingPageRef.current = { ...pending, before: p.nextPos! }

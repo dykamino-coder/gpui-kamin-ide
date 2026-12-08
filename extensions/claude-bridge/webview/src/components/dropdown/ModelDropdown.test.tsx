@@ -176,6 +176,18 @@ describe('two-level model selector built from the engine registry', () => {
     expect([...catalogsLoading.value]).toEqual(KNOWN_ENGINES.map(info => info.id))
   })
 
+  it('a host that cannot ask for an engine list never shows it as loading', () => {
+    const request = f.bridge.requestEngineModels
+    ;(f.bridge as { requestEngineModels?: unknown }).requestEngineModels = undefined
+    try {
+      tab('claude', 'claude-opus-5-5')
+      render().props.onToggle()
+      expect([...catalogsLoading.value]).toEqual([])
+    } finally {
+      f.bridge.requestEngineModels = request
+    }
+  })
+
   it('loads the lists as soon as the chat connects, before the menu is opened', () => {
     engineCatalogs.value = {}
     tab('claude', 'claude-opus-5-5', { status: 'connecting' })

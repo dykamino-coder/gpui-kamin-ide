@@ -40,6 +40,19 @@ function uuidProof(
   return { lastUuid: previous?.lastUuid, lastPos: previous?.lastPos }
 }
 
+/** The run of `sorted` (by `_pos`) that continues `from` without a hole: each
+ *  record starts at most MAX_APPEND_GAP_BYTES after the previous one ends. */
+function contiguous<T extends { _pos?: number; _posEnd?: number }>(sorted: readonly T[], from: number): T[] {
+  const out: T[] = []
+  let end = from
+  for (const r of sorted) {
+    if (r._pos! - end > MAX_APPEND_GAP_BYTES) break
+    out.push(r)
+    end = r._posEnd ?? r._pos! + Buffer.byteLength(JSON.stringify(r)) + 1
+  }
+  return out
+}
+
 export interface MirrorCursor {
   /** Fingerprint of the server file this mirror was built from. */
   head: string
@@ -62,6 +75,16 @@ interface Sidecar extends MirrorCursor {
   size?: number
 }
 
+/** Serialized bytes a mirror may have queued for disk before it stops at its
+ *  cursor (the next resume fetches the rest from the server). */
+const MAX_PENDING_BYTES = 32 * 1024 * 1024
+
+/** Every writer of one mirror file, across the instances a session creates
+ *  over reconnects, writes in one order: a new instance waits for the old one. */
+const fileQueues = new Map<string, Promise<void>>()
+
+export type MirrorState = 'ok' | 'behind' | 'failed'
+
 export class TranscriptMirror {
   private readonly file: string
   private readonly sidecar: string
@@ -69,10 +92,52 @@ export class TranscriptMirror {
   private cursor: MirrorCursor | null = null
   /** Writes are chained so a burst of arriving batches cannot interleave. */
   private queue: Promise<void> = Promise.resolve()
+  private readonly maxPendingBytes: number
+  private pendingBytes = 0
+  /** After close nothing is written by this instance again. */
+  private closed = false
+  private state: MirrorState = 'ok'
+  private error: string | undefined
 
-  constructor(dir: string, conversationId: string) {
+  constructor(dir: string, conversationId: string, options: { maxPendingBytes?: number } = {}) {
     this.file = path.join(dir, `${conversationId}.jsonl`)
     this.sidecar = path.join(dir, `${conversationId}.cursor.json`)
+    this.maxPendingBytes = options.maxPendingBytes ?? MAX_PENDING_BYTES
+  }
+
+  /** `behind`: writes stopped at the cursor because the disk fell behind;
+   *  `failed`: a write failed. Either way the cursor names only what is on
+   *  disk, so the next resume asks the server for the rest. */
+  status(): { state: MirrorState; error?: string } {
+    return this.error === undefined ? { state: this.state } : { state: this.state, error: this.error }
+  }
+
+  private stop(state: Exclude<MirrorState, 'ok'>, error: unknown): void {
+    if (this.state === 'failed') return
+    this.state = state
+    this.error = error instanceof Error ? error.message : String(error)
+    console.warn(`[transcript-mirror] ${path.basename(this.file)} ${state}: ${this.error}`)
+    if (state === 'failed') {
+      this.stream?.destroy()
+      this.stream = null
+    }
+  }
+
+  private enqueue(task: () => Promise<void>): Promise<void> {
+    const previous = fileQueues.get(this.file) ?? Promise.resolve()
+    const next = previous.then(task).catch((error: unknown) => this.stop('failed', error))
+    fileQueues.set(this.file, next)
+    void next.then(() => { if (fileQueues.get(this.file) === next) fileQueues.delete(this.file) })
+    this.queue = next
+    return next
+  }
+
+  private openStream(): WriteStream {
+    const stream = createWriteStream(this.file, { flags: 'a' })
+    // A stream error (disk full, file replaced by a directory) ends this run's
+    // mirroring; without a listener it would escape to the process.
+    stream.on('error', (error) => { if (this.stream === stream) this.stop('failed', error) })
+    return stream
   }
 
   /** What we can prove we already hold. `null` = nothing usable. */
@@ -107,38 +172,33 @@ export class TranscriptMirror {
    *  Locate the preceding local row by its stored source offset, then read a
    *  bounded byte window in the host process. */
   async readRange(beforePos: number, count: number): Promise<unknown[]> {
+    if (beforePos <= 0 || count <= 0) return []
     const localEnd = await this.localPosition(beforePos)
-    // Одна запись КРУПНЕЕ окна (жирный tool_result: зеркало хранит полные
-    // записи, trimHeavyToolResults живёт только в webview-сторе) давала
-    // пустую страницу — рендерер трактовал её как «начало файла» и навсегда
-    // выключал скролл-ап (аудит #70 C10). Пустой результат при beforePos
-    // больше окна → повторить с удвоенным окном, до 3 попыток.
+    if (localEnd === 0) return [] // nothing held before it (or no mirror file)
+    // A record larger than the window (a heavy tool_result: the mirror keeps
+    // whole records) leaves only its tail in it. Grow the window until it holds
+    // a record or covers the file start, so an empty page always means that no
+    // older record is held locally. Read errors reach the caller.
     let window = Math.max(256 * 1024, count * 4096)
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (;;) {
       const out = await this.readRangeWindow(beforePos, count, window, localEnd)
       if (out.length > 0 || localEnd <= window) return out
       window *= 4
     }
-    return []
   }
 
   private async readRangeWindow(beforePos: number, count: number, windowSize: number, localEnd: number): Promise<unknown[]> {
-    if (beforePos <= 0 || count <= 0) return []
     // Sized to comfortably hold `count` records; the first (partial) line of a
     // mid-file read is dropped below.
     const window = Math.min(localEnd, windowSize)
     const start = localEnd - window
     let text: string
+    const fh = await fsp.open(this.file, 'r')
     try {
-      const fh = await fsp.open(this.file, 'r')
-      try {
-        const buf = Buffer.alloc(window)
-        const { bytesRead } = await fh.read(buf, 0, window, start)
-        text = buf.subarray(0, bytesRead).toString('utf8')
-      } finally { await fh.close() }
-    } catch {
-      return []
-    }
+      const buf = Buffer.alloc(window)
+      const { bytesRead } = await fh.read(buf, 0, window, start)
+      text = buf.subarray(0, bytesRead).toString('utf8')
+    } finally { await fh.close() }
     const lines = text.split('\n')
     if (start > 0 && lines.length) lines.shift() // partial leading line
     const out: unknown[] = []
@@ -196,36 +256,64 @@ export class TranscriptMirror {
   /** Append records as they arrive. Never rewrites the file: an append-only
    *  mirror can be resumed after a crash, a rewritten one cannot. */
   append(records: readonly { _pos?: number; _posEnd?: number; uuid?: string }[], head: string): Promise<void> {
-    if (records.length === 0) return this.queue
-    this.queue = this.queue.then(async () => {
+    if (records.length === 0 || this.closed || this.state !== 'ok') return this.queue
+    // Serialized once, here: the size bounds what may wait for the disk.
+    const lines = records
+      .filter((r) => typeof r._pos === 'number')
+      .map((r) => ({ r, line: JSON.stringify(r) }))
+    const bytes = lines.reduce((sum, { line }) => sum + Buffer.byteLength(line) + 1, 0)
+    if (this.pendingBytes + bytes > this.maxPendingBytes) {
+      // The disk is slower than the stream. Stop at the cursor instead of
+      // queueing without limit; the next resume fetches the rest from it.
+      this.stop('behind', `more than ${this.maxPendingBytes} bytes waiting for disk`)
+      return this.queue
+    }
+    this.pendingBytes += bytes
+    return this.enqueue(async () => {
+      try {
+        if (this.state === 'failed') return
+        await this.appendNow(lines, head)
+      } finally {
+        this.pendingBytes -= bytes
+      }
+    })
+  }
+
+  private async appendNow(lines: { r: { _pos?: number; _posEnd?: number; uuid?: string }; line: string }[], head: string): Promise<void> {
       // Only bytes BEYOND the cursor. Every resume replays the whole history
       // again, and appending it unfiltered duplicated the transcript per
       // resume — a real mirror was measured at 460MB for a ~20k-entry session,
       // and the disk churn of rewriting megabytes on every boot-time warm-pool
-      // resume was a big part of the extension host's startup stall. A record
-      // with no `_pos` can't be placed, so it's skipped rather than duplicated.
+      // resume was a big part of the extension host's startup stall.
       const cur = this.cursor?.pos ?? 0
-      const fresh = records
-        .filter((r) => typeof r._pos === 'number' && r._pos >= cur)
-        .sort((a, b) => (a._pos ?? 0) - (b._pos ?? 0))
+      const sorted = lines
+        .filter(({ r }) => r._pos! >= cur)
+        .sort((a, b) => a.r._pos! - b.r._pos!)
+      // Contiguity: append only the run that continues the cursor, record by
+      // record. A record far past the previous one's end means records between
+      // them are missing (an out-of-order replay batch, a gap inside a live
+      // batch); writing past it would move the cursor over a hole that the
+      // `_pos >= cursor` filter then cuts off for good. The missing range
+      // arrives later or is fetched from the cursor on the next resume. A small
+      // gap is allowed: the server skips torn lines silently (bytes, not MBs).
+      const fresh: typeof sorted = []
+      let end = cur
+      for (const item of sorted) {
+        if (item.r._pos! - end > MAX_APPEND_GAP_BYTES) break
+        fresh.push(item)
+        end = item.r._posEnd ?? item.r._pos! + Buffer.byteLength(item.line) + 1
+      }
       if (fresh.length === 0) return
-      // Гейт примыкания: append принимает ТОЛЬКО хвост, продолжающий курсор.
-      // Батч, начинающийся сильно дальше курсора, — это out-of-order реплей
-      // (tail-preview шлёт КОНЕЦ файла первым): записать его = прыгнуть
-      // курсором через недосланный промежуток, который затем навсегда
-      // отсекается фильтром выше (прод-дыра «сообщение не отрисовалось»).
-      // Основная защита — серверный флаг `replay` до этого вызова; гейт
-      // страхует от старого сервера. Малый зазор допустим: сервер молча
-      // пропускает torn-строки, это байты, не мегабайты.
-      if ((fresh[0]!._pos ?? 0) - cur > MAX_APPEND_GAP_BYTES) return
-      this.stream ??= createWriteStream(this.file, { flags: 'a' })
-      const payload = fresh.map((r) => JSON.stringify(r)).join('\n') + '\n'
+      this.stream ??= this.openStream()
+      const stream = this.stream
+      const payload = fresh.map(({ line }) => line).join('\n') + '\n'
       await new Promise<void>((resolve, reject) => {
-        this.stream!.write(payload, (err) => { err ? reject(err) : resolve() })
+        stream.write(payload, (err) => { err ? reject(err) : resolve() })
       })
       // Последняя ЗАПИСАННАЯ (fresh отсортирован по _pos) — не последняя в
       // батче: отфильтрованный «старый» хвост батча не должен решать курсор.
-      const last = fresh[fresh.length - 1]!
+      const written = fresh.map(({ r }) => r)
+      const last = written[written.length - 1]!
       // The cursor is the boundary just PAST the last record (`_posEnd`), never
       // its start + 1: that lands one byte inside the record, and the server
       // then resumes mid-line and streams a truncated first record. Verified on
@@ -239,14 +327,12 @@ export class TranscriptMirror {
       this.cursor = {
         head,
         pos: last._posEnd ?? this.cursor?.pos ?? 0,
-        ...uuidProof(fresh, this.cursor),
+        ...uuidProof(written, this.cursor),
       }
       // Дебаунс: writeFile+rename на КАЖДЫЙ батч — сотни пар fs-операций за
       // реплей (аудит #70 B8). Курсор в памяти всегда актуален; отставший на
       // секунду sidecar значит лишь чуть больший дозапрос при рестарте.
       this.scheduleSidecar()
-    }).catch(() => { /* mirror is an optimisation: never break the session */ })
-    return this.queue
   }
 
   /** Replace the mirror with a clean, in-FILE-ORDER copy of `records`.
@@ -276,44 +362,55 @@ export class TranscriptMirror {
     const ordered = [...byUuid.values(), ...noUuid].sort(
       (a, b) => (a._pos ?? 0) - (b._pos ?? 0),
     )
-    if (ordered.length === 0) return
-    this.queue = this.queue.then(async () => {
+    if (ordered.length === 0 || this.closed || this.state === 'failed') return this.queue
+    return this.enqueue(async () => {
+      if (this.state === 'failed') return
       // Preserve earlier cached pages when the server identity still matches.
       // A different identity replaces the snapshot instead of mixing files.
       const existing = await this.readCursor()
       if (existing?.head === head) {
-        const fresh = ordered.filter((r) => r._pos! >= Math.max(existing.pos, (existing.lastPos ?? -1) + 1))
+        const fresh = contiguous(ordered.filter((r) => r._pos! >= Math.max(existing.pos, (existing.lastPos ?? -1) + 1)), existing.pos)
         if (fresh.length === 0) return
-        await this.close()
+        await this.closeStream()
         await fsp.appendFile(this.file, fresh.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf8')
         const last = fresh.at(-1)!
         this.cursor = { head, pos: last._posEnd ?? existing.pos, ...uuidProof(fresh, existing) }
         await this.writeSidecar()
         return
       }
-      await this.close() // drop any append stream — we're initialising the file
+      await this.closeStream() // drop any append stream — we're initialising the file
       const payload = ordered.map((r) => JSON.stringify(r)).join('\n') + '\n'
       await fsp.writeFile(this.file, payload, 'utf8') // fresh, in order
       const last = ordered[ordered.length - 1]!
       this.cursor = { head, pos: last._posEnd ?? 0, ...uuidProof(ordered) }
       await this.writeSidecar()
-    }).catch(() => { /* mirror is an optimisation: never break the session */ })
-    return this.queue
+    })
   }
 
   /** The server says its file is a different one (compaction rewrote it). Start
    *  over rather than extend something that is no longer a prefix. */
   async reset(): Promise<void> {
-    this.queue = this.queue.then(async () => {
-      await this.close()
+    if (this.closed) return this.queue
+    return this.enqueue(async () => {
+      await this.closeStream()
       this.cursor = null
       await fsp.rm(this.file, { force: true })
       await fsp.rm(this.sidecar, { force: true })
-    }).catch(() => { /* best effort */ })
-    return this.queue
+      // A fresh file: an earlier stop no longer describes it.
+      this.state = 'ok'
+      this.error = undefined
+    })
   }
 
-  async close(): Promise<void> {
+  /** Final: after the writes accepted before it, flush the cursor and end the
+   *  stream. Nothing is written by this instance afterwards. */
+  close(): Promise<void> {
+    if (this.closed) return this.queue
+    this.closed = true
+    return this.enqueue(() => this.closeStream())
+  }
+
+  private async closeStream(): Promise<void> {
     // Отложенный sidecar доносим при закрытии — курсор не должен пропасть.
     if (this.sidecarTimer) {
       clearTimeout(this.sidecarTimer)
@@ -331,11 +428,20 @@ export class TranscriptMirror {
   /** Server offsets address the original JSONL, not JSON.stringify's mirror.
    * Locate their local byte position without parsing the entire disk cache. */
   private async localPosition(beforePos: number): Promise<number> {
-    const fh = await fsp.open(this.file, 'r').catch(() => null)
+    // No mirror file holds nothing; any other failure to read it is an error,
+    // not an empty history.
+    const fh = await fsp.open(this.file, 'r').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null
+      throw error
+    })
     if (!fh) return 0
+    let size = 0
     try {
+      const stat = await fh.stat()
+      // Windows opens a directory for reading; its size 0 is not an empty history.
+      if (!stat.isFile()) throw new Error(`transcript mirror is not a file: ${this.file}`)
       let low = 0
-      let high = (await fh.stat()).size
+      let high = size = stat.size
       const buf = Buffer.alloc(64 * 1024)
       while (low < high) {
         const mid = Math.floor((low + high) / 2)
@@ -369,7 +475,12 @@ export class TranscriptMirror {
         if (!found) high = mid
       }
       return low
-    } catch { return 0 } finally { await fh.close() }
+    } catch (error) {
+      // A torn row cannot be positioned: read back from the end of the file
+      // instead (readRange filters by _pos and skips torn lines).
+      if (error instanceof SyntaxError) return size
+      throw error
+    } finally { await fh.close() }
   }
 
   /** Дебаунс-запись sidecar (~1с): курсор двигается часто, диск — редко. */
