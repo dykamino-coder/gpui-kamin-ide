@@ -42,6 +42,18 @@ describe('BR-04 replay from a replacement child', () => {
     manager.dispose()
   })
 
+  it.each(['disconnected', 'connecting', 'connected'])('completes the replay of a chat that never had a message while %s', status => {
+    // A restored chat with no conversation stays offline until the user types.
+    // Silence here left the viewer to give up and show "History not loaded".
+    const send = vi.fn()
+    const manager = new ConnectionManager({ serverUrl: 'ws://synthetic.invalid', token: 'synthetic' },
+      { isDestroyed: () => false, webContents: { send } } as any, 'empty-tab')
+    ;(manager as any).state = { status }
+    manager.replayJsonlToRenderer()
+    expect(send.mock.calls).toEqual([['jsonl-status', 'empty-tab', { status: 'watching', replayComplete: true }]])
+    manager.dispose()
+  })
+
   it('replays new-child authoritative Agent rows before completion, including a genuinely empty history', () => {
     const { manager, internal, send } = child()
     const rows = ['one', 'two'].map(name => ({ type: 'assistant', uuid: name,

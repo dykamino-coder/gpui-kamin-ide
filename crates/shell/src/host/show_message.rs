@@ -16,6 +16,24 @@ use crate::ui::toasts::Toast;
 pub const TRANSIENT_MIN_MS: u32 = 1_000;
 pub const TRANSIENT_MAX_MS: u32 = 60_000;
 
+/// Предел длины владельца: это путь вида `ext/tab/<id>/…`, а не текст.
+pub const OWNER_MAX_LEN: usize = 256;
+
+/// Владелец тоста (`options.owner`, API `kaminide.window.showOwnedMessage`):
+/// путь, с закрытием которого (`shell.closeMessages`) тост снимается. Пустой,
+/// слишком длинный или не-строковый владелец — тост без владельца.
+pub fn owner_of(params: &[Value]) -> Option<String> {
+    valid_owner(params.get(3)?.get("owner")?.as_str()?)
+}
+
+/// Владелец как путь: непустой, ограниченный, без пустых сегментов.
+pub fn valid_owner(owner: &str) -> Option<String> {
+    let ok = !owner.is_empty()
+        && owner.len() <= OWNER_MAX_LEN
+        && owner.split('/').all(|seg| !seg.is_empty());
+    ok.then(|| owner.to_string())
+}
+
 /// Есть ли у сообщения кнопки: тогда ответ хосту откладывается до решения.
 pub fn has_actions(params: &[Value]) -> bool {
     params
@@ -53,6 +71,10 @@ pub fn toast_for(req_id: u64, params: &[Value]) -> (Toast, bool) {
     let toast = Toast {
         id: if has_items {
             format!("shellreq-{req_id}")
+        } else if let Some(owner) = owner_of(params) {
+            // Один текст у двух владельцев — две карточки: закрытие одного
+            // владельца не должно снимать чужую.
+            format!("shellown-{owner}-{severity}-{message:.32}")
         } else {
             format!("shellmsg-{severity}-{message:.32}")
         },
@@ -123,6 +145,40 @@ mod tests {
         assert_eq!(short.life_ms(), TRANSIENT_MIN_MS);
         assert_eq!(long.life_ms(), TRANSIENT_MAX_MS);
         assert!(bad.sticky, "an invalid duration keeps the waiting default");
+    }
+
+    #[test]
+    fn владелец_читается_из_опций() {
+        let p = params(json!(["warning", "x", ["Retry"], { "owner": "ext/tab/1/resume" }]));
+        assert_eq!(owner_of(&p).as_deref(), Some("ext/tab/1/resume"));
+        assert_eq!(owner_of(&params(json!(["warning", "x", []]))), None);
+        for bad in [
+            json!(""),
+            json!("a//b"),
+            json!("/a"),
+            json!(7),
+            json!("x".repeat(OWNER_MAX_LEN + 1)),
+        ] {
+            assert_eq!(
+                owner_of(&params(json!(["info", "x", [], { "owner": bad }]))),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn один_текст_у_двух_владельцев_две_карточки() {
+        let a = toast_for(
+            0,
+            &params(json!(["info", "Busy", [], { "owner": "e/tab/a" }])),
+        )
+        .0;
+        let b = toast_for(
+            0,
+            &params(json!(["info", "Busy", [], { "owner": "e/tab/b" }])),
+        )
+        .0;
+        assert_ne!(a.id, b.id);
     }
 
     #[test]

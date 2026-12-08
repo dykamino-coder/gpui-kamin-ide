@@ -92,6 +92,56 @@ describe('shared notification navigation', () => {
     expect(transient).toHaveBeenCalledExactlyOnceWith('Anthropic busy', { severity: 'info', durationMs: 6000 })
   })
 
+  function ownedHost(answer: string | undefined = undefined) {
+    let settle: (v: string | undefined) => void = () => {}
+    const host = {
+      show: vi.fn(() => new Promise<string | undefined>((resolve) => { settle = resolve })),
+      close: vi.fn(),
+    }
+    return { host, settle: () => settle(answer) }
+  }
+
+  it('gives every chat notice an owner under its tab', async () => {
+    const f = await fixture()
+    const { host } = ownedHost()
+    f.configureOwnedNotices(host)
+    f.spawnToast({ ...finished, kind: 'question', requestId: 'q1' })
+    f.spawnToast(finished)
+    expect(host.show).toHaveBeenNthCalledWith(1, 'Done — Ready', { severity: 'info', owner: 'tab/finished-tab/question/q1' }, 'Open')
+    expect(host.show).toHaveBeenNthCalledWith(2, 'Done — Ready', { severity: 'info', owner: 'tab/finished-tab/finished', durationMs: f.FINISHED_TOAST_MS }, 'Open')
+    expect(show).not.toHaveBeenCalled()
+  })
+
+  it('closes an answered question through its owner and leaves the others', async () => {
+    const f = await fixture()
+    const { host } = ownedHost()
+    f.configureOwnedNotices(host)
+    f.spawnToast({ ...finished, kind: 'question', requestId: 'q1' })
+    f.spawnToast({ ...finished, tabId: 'other-tab', kind: 'question', requestId: 'q2' })
+    f.closeToastsMatching((o) => o.kind === 'question' && o.requestId === 'q1')
+    expect(host.close).toHaveBeenCalledExactlyOnceWith('tab/finished-tab/question/q1')
+  })
+
+  it('does not close a notice that already settled', async () => {
+    const f = await fixture()
+    const h = ownedHost()
+    f.configureOwnedNotices(h.host)
+    f.spawnToast({ ...finished, kind: 'question', requestId: 'q1' })
+    h.settle()
+    await flush()
+    f.closeToastsMatching(() => true)
+    expect(h.host.close).not.toHaveBeenCalled()
+  })
+
+  it('closes a whole tab and a single condition by owner path', async () => {
+    const f = await fixture()
+    const { host } = ownedHost()
+    f.configureOwnedNotices(host)
+    f.closeOwnedNotices(f.tabNoticeOwner('t/1'))
+    f.closeOwnedNotices(f.tabConditionOwner('t/1', 'resume'))
+    expect(host.close.mock.calls).toEqual([['tab/t%2F1'], ['tab/t%2F1/resume']])
+  })
+
   it('keeps the existing enabled gate and explicit bypass', async () => {
     const f = await fixture()
     f.configureToastGate({ notificationsEnabled: () => false })
