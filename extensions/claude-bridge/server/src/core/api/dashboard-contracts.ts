@@ -214,7 +214,13 @@ export const dashboardContracts: Contract[] = [
     body: s.streaming.partial(),
     security: [],
   }),
-  d('GET', '/sessions', 'Live PTY sessions and counters', z.object({ sessions: z.array(s.session) }), admin),
+  d(
+    'GET',
+    '/sessions',
+    'Live PTY sessions and counters; revision is the dashboard event seq the list reflects',
+    z.object({ sessions: z.array(s.session), revision: z.number().int() }),
+    admin,
+  ),
   d('POST', '/sessions/:id/kill', 'Terminate a live session', s.ok.extend({ id: s.str })),
   d(
     'GET',

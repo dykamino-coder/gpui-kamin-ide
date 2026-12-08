@@ -6,7 +6,7 @@
 // that reports its own cost (`system/engine_cost` lines) is shown at that figure.
 //
 // Per-million-token rates in USD.
-import { engineContextOf, engineCostOf, isEngineUsageLine, isServiceUsage, lineEngine } from '../../../server/src/shared/engine-accounting'
+import { engineContextFactOf, engineCostOf, isEngineUsageLine, isServiceUsage, lineEngine } from '../../../server/src/shared/engine-accounting'
 import { EngineCostProjection } from '../../../server/src/shared/engine-cost-projection'
 import { legacyServiceUsage, type LegacyUsageState } from '../../../server/src/shared/legacy-usage'
 import { apiEquivalentCost, pricingNote, type PricingTable } from '../../../server/src/shared/engine-pricing'
@@ -188,7 +188,6 @@ export interface ContextStats {
   /** `cli` — live snapshot; `engine` — response; `model` — estimated from id. */
   limitSource: 'cli' | 'engine' | 'model'
   autoCompactPercent: number | null
-  estimated: boolean
   /** Cumulative session cost (deduped by message.id). */
   cost: number
   /** Other engines' responses (usage lines), one entry per engine in order of
@@ -257,7 +256,6 @@ export function computeContextStats(
   let peakUsedTokens = -1
   let peakModel: string | null = null
   let peakWindow = 0
-  let peakEstimated = false
   let latestUsage: UsageBlock | null = null
   let latestUsedTokens = -1
   let latestModel: string | null = null
@@ -300,9 +298,10 @@ export function computeContextStats(
   let compactTimestamp = Number.NaN
   let switchedSinceUsage = false
   // An engine's own count of its window (`system/engine_context`), newer than
-  // the latest usage line: what the engine's /context shows and compacts by.
+  // the latest usage line: what the engine's /context shows and compacts by,
+  // with the window it counts in (0: not named).
   let latestEngineContext: number | null = null
-  let estimatedContext = false
+  let latestContextWindow = 0
   let latestContextTimestamp = Number.NaN
 
   for (const e of entries) {
@@ -315,6 +314,7 @@ export function computeContextStats(
       latestUsage = null
       latestUsedTokens = -1
       latestEngineContext = null
+      latestContextWindow = 0
       continue
     }
     if (isLiveSegment && e.type === 'system' && e.subtype === 'engine_switch') {
@@ -326,17 +326,18 @@ export function computeContextStats(
       latestUsage = null
       latestUsedTokens = -1
       latestEngineContext = null
+      latestContextWindow = 0
       lastCompact = null
       continue
     }
-    const counted = engineContextOf(e)
+    const counted = engineContextFactOf(e)
     if (counted !== null) {
       latestContextTimestamp = Date.parse(e.timestamp ?? '')
-      latestEngineContext = counted
-      estimatedContext = lineEngine(e) === 'antigravity'
-      if (counted > peakUsedTokens && peakUsage) {
-        peakUsedTokens = counted
-        peakEstimated = estimatedContext
+      latestEngineContext = counted.tokens
+      latestContextWindow = counted.window ?? 0
+      if (counted.tokens > peakUsedTokens && peakUsage) {
+        peakUsedTokens = counted.tokens
+        if (counted.window) peakWindow = counted.window
       }
       continue
     }
@@ -360,7 +361,6 @@ export function computeContextStats(
     const used = effectiveInputTokens(usage)
     if (used > peakUsedTokens) {
       peakUsedTokens = used
-      peakEstimated = false
       peakUsage = usage
       peakWindow = window
       if (modelId) peakModel = modelId
@@ -368,8 +368,8 @@ export function computeContextStats(
     // Chronological input → last assignment is the newest real turn.
     switchedSinceUsage = false
     latestEngineContext = null
+    latestContextWindow = 0
     latestContextTimestamp = Date.parse(e.timestamp ?? '')
-    estimatedContext = false
     latestUsedTokens = used
     latestUsage = usage
     latestWindow = window
@@ -399,7 +399,16 @@ export function computeContextStats(
   // and it outranks the Claude CLI's auto-compact point and status-line window
   // (a chat switched from Claude still holds those; 25.8K of a 258K codex
   // window is 10%, not 3% of a 900K Claude compact point).
-  const engineLimit = valid(isLiveSegment && latestUsage ? latestWindow : peakWindow)
+  // An engine's own count names its window too (agy: its status line's).
+  const engineLimit = valid(
+    isLiveSegment
+      ? latestEngineContext !== null && latestContextWindow
+        ? latestContextWindow
+        : latestUsage
+          ? latestWindow
+          : peakWindow
+      : peakWindow,
+  )
   const cliLimit = isLiveSegment && (hasSnapshot || !engineLimit) ? valid(session?.contextWindowSize) : 0
   // Оценка по имени: у сессии ДВА источника модели, и легаси может застрять в
   // ЛЮБОМ из них (витки хранят opus-4-8 до апгрейда, а таб уже живой opus-5
@@ -430,7 +439,6 @@ export function computeContextStats(
   if (hasSnapshot) {
     used = contextOccupancy(session.contextTokens, limit) === null ? null : session.contextTokens!
     freshness = used === null ? 'pending' : 'usage'
-    estimatedContext = session.engine === 'antigravity'
   }
   const pct = contextOccupancy(used, limit)
   return {
@@ -439,7 +447,6 @@ export function computeContextStats(
     limit,
     limitSource: cliLimit ? 'cli' : engineLimit ? 'engine' : 'model',
     autoCompactPercent: isLiveSegment ? contextOccupancy(session?.autoCompactAt, limit) : null,
-    estimated: isLiveSegment ? estimatedContext : peakEstimated,
     cost: cumulativeCost,
     engineCosts: [...engineCosts.values()],
     model: modelForLimit,

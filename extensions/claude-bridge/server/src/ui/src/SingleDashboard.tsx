@@ -9,6 +9,7 @@ import { serverHealth, serverStats, serverStatus, isConnected, ptySessions } fro
 import { errorLog, clearErrors, capturedLog } from './signals/requests'
 import { api } from './services/api-client'
 import { wsClient } from './services/ws-client'
+import { createPoll, pollAge, type PollState } from './services/dashboard-poll'
 import { EngineCards } from './components/dashboard/EngineCards'
 import { UsageChart } from './components/dashboard/UsageChart'
 import { SpendChart } from './components/dashboard/SpendChart'
@@ -49,6 +50,8 @@ function SelectedTokenModal() {
     </Modal>
   )
 }
+const statusPoll = signal<PollState>({ lastSuccessAt: null, error: null })
+const sessionsPoll = signal<PollState>({ lastSuccessAt: null, error: null })
 const healthRefreshing = signal(false)
 const healthPrompt = signal('Say hi briefly (one short sentence)')
 
@@ -92,64 +95,22 @@ export function SingleDashboard() {
   })()
 
   useEffect(() => {
-    const fetchStatus = () =>
-      api
-        .getStatus()
-        .then((data) => {
-          serverStatus.value = data as any
-        })
-        .catch(() => {})
-    // Merge live CPU%/RSS and the live message/token counters from the sessions REST endpoint into the WS-driven
-    // ptySessions list (which carries the richer title/token fields), keyed by id.
-    const refreshSessionStats = () =>
-      api
-        .getSessions()
-        .then((data) => {
-          type LiveStat = {
-            id: string
-            tokenId?: string
-            engine?: string
-            userName?: string
-            lastActivityAt?: string
-            mcpCallCount?: number
-            cpuPercent?: number | null
-            memBytes?: number | null
-            attached?: boolean
-            detachedForSec?: number | null
-            userMessages?: number
-            assistantMessages?: number
-            contextTokens?: number
-            totalTokens?: number
-            engineCosts?: import('./signals/server').PtySessionInfo['engineCosts']
-          }
-          const byId = new Map((data.sessions as LiveStat[]).map((s) => [s.id, s]))
-          ptySessions.value = ptySessions.value.map((p) => {
-            const st = byId.get(p.id)
-            // Also overlay attached/detachedForSec — the WS init payload omits them,
-            // so the "⚠ detached" indicator only lights up via this REST merge.
-            return st
-              ? {
-                  ...p,
-                  tokenId: st.tokenId ?? p.tokenId,
-                  engine: st.engine ?? p.engine,
-                  userName: st.userName ?? p.userName,
-                  lastActivityAt: st.lastActivityAt ?? p.lastActivityAt,
-                  mcpCallCount: st.mcpCallCount ?? p.mcpCallCount,
-                  cpuPercent: st.cpuPercent ?? null,
-                  memBytes: st.memBytes ?? null,
-                  attached: st.attached,
-                  detachedForSec: st.detachedForSec ?? null,
-                  // Live counters: the WS init is only a snapshot.
-                  userMessages: st.userMessages ?? p.userMessages,
-                  assistantMessages: st.assistantMessages ?? p.assistantMessages,
-                  contextTokens: st.contextTokens ?? p.contextTokens,
-                  totalTokens: st.totalTokens ?? p.totalTokens,
-                  engineCosts: st.engineCosts ?? p.engineCosts,
-                }
-              : p
-          })
-        })
-        .catch(() => {})
+    // One request in flight per data set; a late answer never replaces a newer
+    // one, and a failure shows with the age of the last success.
+    const fetchStatus = createPoll(
+      () => api.getStatus(),
+      (data) => {
+        serverStatus.value = data as any
+      },
+      statusPoll,
+    )
+    // The sessions REST list adds live CPU%/RSS, presence and counters to the
+    // WS-driven list, and restores its membership when it is at least as new.
+    const refreshSessionStats = createPoll(
+      () => api.getSessions(),
+      (data) => wsClient.reconcileSessions(data.sessions, data.revision),
+      sessionsPoll,
+    )
     api
       .getRequests(100)
       .then((entries) => {
@@ -158,7 +119,9 @@ export function SingleDashboard() {
       .catch(() => {})
     fetchStatus()
     refreshSessionStats()
-    wsClient.onReconnect = fetchStatus
+    wsClient.onReconnect = () => {
+      fetchStatus()
+    }
     // Poll server + per-session CPU/RAM every 5s. The server samples on its own
     // 2s background loop, so these endpoint reads just return the latest values.
     const statsTimer = setInterval(() => {
@@ -223,6 +186,14 @@ export function SingleDashboard() {
     { label: 'User msg', value: String(totalInputs), color: 'var(--text-secondary)' },
     { label: 'MCP Calls', value: String(totalMcpCalls), color: 'var(--text-secondary)' },
     { label: 'Last Activity', value: lastActivityAgo, color: 'var(--text-muted)' },
+    (() => {
+      const age = pollAge(sessionsPoll.value, Date.now())
+      return {
+        label: 'Updated',
+        value: age.text,
+        color: age.stale ? 'var(--accent-red)' : 'var(--text-muted)',
+      }
+    })(),
   ]
 
   return (
@@ -273,6 +244,14 @@ export function SingleDashboard() {
                 })(),
               },
               { label: 'Node', value: status?.nodeVersion || '—' },
+              (() => {
+                const age = pollAge(statusPoll.value, Date.now())
+                return {
+                  label: 'Updated',
+                  value: age.text,
+                  color: age.stale ? 'var(--accent-red)' : 'var(--text-muted)',
+                }
+              })(),
             ]
           })()}
         />
