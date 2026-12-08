@@ -44,6 +44,11 @@ export class SubagentCache implements Iterable<[string, SubagentSlot]> {
     }
   }
 
+  /** Agents held now. */
+  get size(): number {
+    return this.slots.size
+  }
+
   clear(): void {
     this.slots.clear()
     this.records = 0

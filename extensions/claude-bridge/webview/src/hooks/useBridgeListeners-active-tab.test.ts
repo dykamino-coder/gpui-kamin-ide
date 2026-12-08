@@ -14,13 +14,14 @@ import type { KaminBridgeApi, TabInfo } from '../../shared/types'
 afterEach(() => { for (const cleanup of effects.splice(0)) cleanup() })
 
 function listen() {
-  const listeners = new Map<string, (...args: any[]) => void>()
+  // An event may have several subscribers; every one of them hears it.
+  const listeners = new Map<string, Array<(...args: any[]) => void>>()
   const bridge = new Proxy({}, { get: (_, name: string) => {
-    if (name.startsWith('on')) return (callback: (...args: any[]) => void) => { listeners.set(name, callback); return () => {} }
+    if (name.startsWith('on')) return (callback: (...args: any[]) => void) => { listeners.set(name, [...(listeners.get(name) ?? []), callback]); return () => {} }
     return () => Promise.resolve(name === 'listTabs' ? [] : null)
   } }) as KaminBridgeApi
   useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat', true)
-  return (name: string, ...args: unknown[]) => listeners.get(name)!(...args)
+  return (name: string, ...args: unknown[]) => { for (const heard of listeners.get(name)!) heard(...args) }
 }
 const tab = (id: string): TabInfo => ({ id, label: id, cwd: '/project', folderName: 'project', createdAt: '2026-12-09', status: 'connected' } as TabInfo)
 
