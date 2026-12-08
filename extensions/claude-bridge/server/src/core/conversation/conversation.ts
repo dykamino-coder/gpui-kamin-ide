@@ -807,6 +807,7 @@ export function deleteConversationFiles(dir: string, owned: (settingsDir: string
       fs.rmSync(segment.settingsDir, { recursive: true, force: true })
   }
   fs.rmSync(unifiedLogPath(manifest), { force: true })
+  UnifiedLog.invalidate(unifiedLogPath(manifest))
   forgetDigest(unifiedLogPath(manifest))
   dropArchivedTranscript(manifest.id)
   forgetManifest(dir)
