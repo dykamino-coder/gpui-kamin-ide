@@ -10,7 +10,25 @@ import { matchSubmissionQueue, queueRowIdentity, queueWatermark, type LocalQueue
 // message). The queue-operation stream is only a fallback for counts.
 
 export type { LocalQueueItem } from '../../shared/submission-queue'
-const consumedRows = new Map<string, Set<string>>()
+// Rows that already answered an item, by identity, with their `_ord` (untagged
+// rows: +Infinity). A row can only answer an item queued before it
+// (row._ord > item.afterOrd), so once no pending item is older than a row, the
+// row is forgotten: the set holds what can still match, not every delivery.
+const consumedRows = new Map<string, Map<string, number>>()
+
+/** Rows remembered as consumed for a tab (diagnostics and tests). */
+export function consumedRowCount(tabId: string): number {
+  return consumedRows.get(tabId)?.size ?? 0
+}
+
+function pruneConsumed(tabId: string): void {
+  const used = consumedRows.get(tabId)
+  if (!used) return
+  const pending = (localQueue.peek().get(tabId) ?? []).filter(item => !item.hostOwned)
+  const oldest = pending.reduce((min, item) => Math.min(min, item.afterOrd), Number.POSITIVE_INFINITY)
+  for (const [key, ord] of used) if (ord <= oldest && Number.isFinite(ord)) used.delete(key)
+  if (used.size === 0) consumedRows.delete(tabId)
+}
 export const localQueue = signal<Map<string, LocalQueueItem[]>>(new Map())
 
 export function enqueueLocal(tabId: string, content: string, identity?: Partial<LocalQueueItem>): void {
@@ -63,15 +81,16 @@ export function dropQueueOnEngineSwitch(tabId: string): void {
 export function reconcileQueueWithEntries(tabId: string): void {
   const list = localQueue.value.get(tabId)
   if (!list?.length) return
-  const used = consumedRows.get(tabId) ?? new Set<string>()
-  const matches = matchSubmissionQueue(list.filter(item => !item.hostOwned), jsonlEntriesByTab.value.get(tabId) ?? [], used)
+  const used = consumedRows.get(tabId) ?? new Map<string, number>()
+  const matches = matchSubmissionQueue(list.filter(item => !item.hostOwned), jsonlEntriesByTab.value.get(tabId) ?? [], new Set(used.keys()))
   if (!matches.length) return
   consumedRows.set(tabId, used)
   for (const { item, entry } of matches) {
     const key = queueRowIdentity(entry)
-    if (key) used.add(key)
+    if (key) used.set(key, typeof entry._ord === 'number' ? entry._ord : Number.POSITIVE_INFINITY)
     removeLocalQueueItem(tabId, item.id)
   }
+  pruneConsumed(tabId)
 }
 
 // TTL sweep: anything older than 10 minutes without a matching JSONL entry

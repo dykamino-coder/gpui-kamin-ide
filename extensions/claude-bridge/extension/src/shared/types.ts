@@ -525,7 +525,7 @@ export interface KaminBridgeApi {
   getActiveTab(): Promise<string | null>
   onTabCreated(callback: (tab: TabInfo) => void): () => void
   onTabClosed(callback: (tabId: string) => void): () => void
-  onTabSwitched(callback: (tabId: string, sequence?: number, generation?: number) => void): () => void
+  onTabSwitched(callback: (tabId: string | null, sequence?: number, generation?: number) => void): () => void
   onTabListChanged(callback: (tabs: TabInfo[]) => void): () => void
   saveTabsState(tabs: PersistedTabState[]): Promise<{ ok: boolean; error?: string }>
   restoreTabsState(): Promise<PersistedTabState[]>
@@ -830,6 +830,10 @@ export interface KaminBridgeApi {
   respondAskUser(requestId: string, answer: string, tabId?: string): void
   /** Receipt: the question was answered, cancelled with its tab, or is unknown. */
   onAskUserResolved(callback: (tabId: string | null, data: { requestId: string }) => void): () => void
+  /** The answer did not reach the tab's chat: the question is open again. */
+  onQuestionUndelivered(
+    callback: (tabId: string, data: { requestId: string; kind: 'askUser' | 'elicitation'; reason: string }) => void,
+  ): () => void
 
   // ─── Session Title ─────────────────────────────────
   onSessionTitle(callback: (tabId: string, title: string) => void): () => void

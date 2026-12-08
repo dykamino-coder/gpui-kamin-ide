@@ -3,7 +3,7 @@
 // chunks, an older or interrupted replay cannot land on top of a newer one,
 // and entries that arrive on the boundary are neither lost nor doubled.
 import { describe, it, expect, beforeEach } from 'vitest'
-import { beginAgentReplay, stageAgentEntries, publishAgentReplay, isAgentReplayStaging, abandonAgentReplay, stagedAgentEntryCount } from './agent-replay'
+import { AGENT_REPLAY_STAGE_MAX, beginAgentReplay, stageAgentEntries, publishAgentReplay, isAgentReplayStaging, abandonAgentReplay, stagedAgentEntryCount } from './agent-replay'
 import { tabAgentTrees, tabAgentHistory, tabJsonlLive, findAgentByName } from './agents'
 import { partitionAgents } from './agent-partition'
 import { parseAgentEntries, markAllAgentsExited } from '../hooks/useAgentTree'
@@ -120,5 +120,17 @@ describe('generation-scoped agent replay', () => {
     expect(stageAgentEntries(TAB, [agentCall('a')])).toBe(false)
     parseAgentEntries(TAB, [agentCall('a'), spawnEcho('a')])
     expect(statusOf('a')).toBe('running')
+  })
+})
+
+describe('staging is bounded', () => {
+  it('keeps at most the stage limit, the batches that arrived first (the newest history)', () => {
+    const tab = 'tab-bounded'
+    const generation = beginAgentReplay(tab)
+    const batch = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ type: 'user', uuid: `b-${from + i}` }))
+    stageAgentEntries(tab, batch(0, AGENT_REPLAY_STAGE_MAX - 10))
+    expect(stageAgentEntries(tab, batch(AGENT_REPLAY_STAGE_MAX, 50))).toBe(true)
+    expect(stagedAgentEntryCount(tab)).toBe(AGENT_REPLAY_STAGE_MAX)
+    expect(publishAgentReplay(tab, generation)).toBe(true)
   })
 })

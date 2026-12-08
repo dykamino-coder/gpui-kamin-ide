@@ -85,6 +85,25 @@ describe('closeTab works for any tab', () => {
     expect(send).toHaveBeenCalledWith('tab:closed', inactive)
   })
 
+  it('closing the last tab tells every view there is no active tab', () => {
+    const { tabs, send } = manager()
+    const only = tabs.createTab(config)
+    send.mockClear()
+    tabs.closeTab(only)
+    expect(tabs.getActiveTabId()).toBeNull()
+    expect(send).toHaveBeenCalledWith('tab:switched', null, expect.any(Number), expect.any(Number))
+  })
+
+  it('closing every tab at once ends with no active tab in every view', () => {
+    const { tabs, send } = manager()
+    tabs.createTab(config)
+    tabs.createTab(config)
+    send.mockClear()
+    tabs.closeAllTabs()
+    const switches = send.mock.calls.filter(([channel]) => channel === 'tab:switched')
+    expect(switches.map(([, id]) => id)).toEqual([null])
+  })
+
   it('reports tab:closed for an id the host no longer holds, so a view cannot keep it', () => {
     const { tabs, send } = manager()
     tabs.closeTab('stale-tab-from-previous-child')

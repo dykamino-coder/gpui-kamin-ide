@@ -1971,11 +1971,15 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             sendError(ws, 'Not authenticated')
             return
           }
+          // The client's transfer id goes back on every frame of this answer.
+          const transfer =
+            typeof msg.transferId === 'string' && msg.transferId.length <= 128 ? { transferId: msg.transferId } : {}
           const dlSession = getSession(authenticatedSessionId)
           if (!dlSession?.jsonlWatcher) {
             ws.send(
               JSON.stringify({
                 type: 'jsonl:download-response',
+                ...transfer,
                 content: null,
                 fileName: null,
                 error: 'No active JSONL watcher',
@@ -1991,6 +1995,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             ws.send(
               JSON.stringify({
                 type: 'jsonl:download-response',
+                ...transfer,
                 content: null,
                 fileName: null,
                 error: 'JSONL file not yet discovered',
@@ -2004,7 +2009,11 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           // `sendToClient` does would silently corrupt the file). `total`/`sent`
           // are BYTES of the open file; a short file ends with an error, every
           // frame names its transfer, and one transfer runs per connection.
-          await sendTranscriptDownload(ws, filePath, { chunkBytes: DOWNLOAD_CHUNK_BYTES, drain: DOWNLOAD_DRAIN })
+          await sendTranscriptDownload(ws, filePath, {
+            chunkBytes: DOWNLOAD_CHUNK_BYTES,
+            drain: DOWNLOAD_DRAIN,
+            ...transfer,
+          })
           break
         }
 

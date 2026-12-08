@@ -15,8 +15,9 @@ import { setRefusalRestorer } from '../signals/submissions'
 
 const operation = (id: string): string => `submission:${id}:restore`
 
-function put(tabId: string, items: Array<{ id: string; draft: WorkspaceDraft }>): void {
-  for (const { id, draft } of items)
+// A host with nothing kept for the tab may answer with no list at all.
+function put(tabId: string, items: Array<{ id: string; draft: WorkspaceDraft }> | null | undefined): void {
+  for (const { id, draft } of items ?? [])
     returnToDraft(tabId, operation(id), { text: withoutBridgeContext(draft.text), attachments: draft.attachments })
 }
 

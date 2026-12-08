@@ -11,7 +11,16 @@ export interface ToolUsage {
 }
 
 const countsByTab = new Map<string, Map<string, ToolUsage>>()
+// Ids already counted: a window of the most recent ones (Set order is insertion
+// order). Repeats come from a reconnect re-sending the recent tail; a replay
+// from the start resets the tab first, so older ids never come back.
+export const TOOL_USAGE_SEEN_MAX = 20_000
 const seenByTab = new Map<string, Set<string>>()
+
+/** Ids remembered for a tab (diagnostics and tests). */
+export function toolUsageSeenCount(tabId: string): number {
+  return seenByTab.get(tabId)?.size ?? 0
+}
 
 /** Бамп версии — панель перерисовывается по нему, не по глубоким структурам. */
 export const toolUsageVersion = signal(0)
@@ -47,6 +56,7 @@ export function recordToolUsage(tabId: string, entries: unknown[]): void {
       seen ??= new Set<string>(); if (!seenByTab.has(tabId)) seenByTab.set(tabId, seen)
       if (seen.has(key)) continue
       seen.add(key)
+      if (seen.size > TOOL_USAGE_SEEN_MAX) seen.delete(seen.values().next().value as string)
       counts ??= new Map<string, ToolUsage>(); if (!countsByTab.has(tabId)) countsByTab.set(tabId, counts)
       const name = stripMcpPrefix(b.name)
       const cur = counts.get(name)

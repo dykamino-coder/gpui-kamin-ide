@@ -110,6 +110,8 @@ export interface DownloadOptions {
   /** Files up to this size go in one download-response frame. */
   chunkBytes: number
   drain: DrainOptions
+  /** The client's id for this transfer (echoed on every frame); minted when absent. */
+  transferId?: string
 }
 
 // One transfer per connection: chunks of two transfers would interleave on it.
@@ -123,7 +125,7 @@ const transferring = new WeakSet<object>()
  * that ignore `transferId` keep working: they never see two transfers at once.
  */
 export async function sendTranscriptDownload(ws: ChunkSocket, filePath: string, opts: DownloadOptions): Promise<void> {
-  const transferId = randomUUID()
+  const transferId = opts.transferId ?? randomUUID()
   const fail = (error: string) => {
     if (ws.readyState === OPEN)
       ws.send(JSON.stringify({ type: 'jsonl:download-response', transferId, content: null, fileName: null, error }))
