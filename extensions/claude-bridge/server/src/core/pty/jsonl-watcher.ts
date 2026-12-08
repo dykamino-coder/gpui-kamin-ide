@@ -687,7 +687,11 @@ export class JsonlWatcher {
     this.discoveryTimeout = setTimeout(() => {
       if (this.stopped || this.filePath) return
       if (this.discoveryTimer) clearInterval(this.discoveryTimer)
-      this.sendStatus({ status: 'searching' })
+      // Still nothing to replay. The client caches the last lifecycle status and
+      // re-sends it on every reveal; a bare `searching` here replaced the earlier
+      // completion and turned the next reveal of this empty chat into a replay
+      // that never completes.
+      this.sendStatus({ status: 'searching', replayComplete: true })
       this.discoveryTimer = setInterval(() => {
         void tick()
       }, 5000)
@@ -1347,7 +1351,17 @@ export class JsonlWatcher {
     cursor?: { head: string; pos: number; lastPos?: number; lastUuid?: string }
   }): void {
     if (history) this.history = history
-    if (this.stopped || !this.filePath) return
+    if (this.stopped) return
+    if (!this.filePath) {
+      // A reattached client starts with an empty chat and waits for this replay
+      // to finish. A chat that never had a message has no transcript yet, so
+      // there is nothing to re-emit — but silence is not "nothing": the client
+      // reads it as a history that never arrived (its give-up watchdog shows
+      // "History not loaded" over an empty chat). Give it the same "nothing to
+      // replay" answer discovery gave the first client; discovery keeps polling.
+      if (this.started) this.sendStatus({ status: 'searching', replayComplete: true })
+      return
+    }
     this.cancelDebounce()
     // Stop the live tail BEFORE re-reading from byte 0 (like switchToFile does):
     // otherwise the running poller/watcher and this full replay both parse any
