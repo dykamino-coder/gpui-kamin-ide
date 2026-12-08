@@ -1,3 +1,4 @@
+import { once } from 'node:events'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -64,8 +65,16 @@ beforeEach(async () => {
 afterEach(async () => {
   client?.disconnect({ endSession: true })
   client = undefined
+  // The stdio fixture runs with `home` as its working directory. Windows
+  // refuses to remove a directory a live process runs in, so wait for every
+  // child that dispose() kills to exit before removing `home`.
+  const children = [...manager.servers.values()].flatMap((state) => (state.process ? [state.process] : []))
+  const exited = children.map((child) =>
+    child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : once(child, 'exit'),
+  )
   startup.dispose()
   manager.dispose()
+  await Promise.all(exited)
   ConnectionManager.whenExternalToolsReady = null
   ConnectionManager.getExternalToolSchemas = null
   calls.length = 0

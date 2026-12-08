@@ -211,7 +211,12 @@ export async function powerShellExecute(input: Record<string, unknown>, context?
   // Console encoding also controls native programs (cmd/git); $OutputEncoding
   // controls PowerShell pipelines into them. Keep the user's command last and
   // in the same scope so exit, $LASTEXITCODE and error handling retain their meaning.
-  const encoding = '[Console]::OutputEncoding = $OutputEncoding = New-Object System.Text.UTF8Encoding $false;'
+  // PowerShell 7 colours its own output (the error view, tables) when an
+  // inherited TERM names a colour terminal; the result goes to a pipe, so it
+  // is always plain text. Windows PowerShell 5.1 has no $PSStyle and no colour.
+  const encoding =
+    '[Console]::OutputEncoding = $OutputEncoding = New-Object System.Text.UTF8Encoding $false; ' +
+    "if ($null -ne $PSStyle) { $PSStyle.OutputRendering = 'PlainText' };"
   const background = input.run_in_background === true && context?.taskDeadlineMs === undefined
   let commandFile: ScriptFile | undefined
   let script: ScriptInvocation

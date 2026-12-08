@@ -13818,7 +13818,7 @@ async function powerShellExecute(input, context) {
   }
   const env4 = await shellEnv();
   if (context?.signal?.aborted) return errorResult2("Command cancelled");
-  const encoding = "[Console]::OutputEncoding = $OutputEncoding = New-Object System.Text.UTF8Encoding $false;";
+  const encoding = "[Console]::OutputEncoding = $OutputEncoding = New-Object System.Text.UTF8Encoding $false; if ($null -ne $PSStyle) { $PSStyle.OutputRendering = 'PlainText' };";
   const background = input.run_in_background === true && context?.taskDeadlineMs === void 0;
   let commandFile;
   let script;
