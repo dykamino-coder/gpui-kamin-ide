@@ -6,6 +6,9 @@ import { errorLog } from '../logging'
 import { McpTaskStore, TASK_LIMITS } from './mcp-task-store'
 
 vi.mock('../logging', () => ({ errorLog: vi.fn() }))
+// Windows has no fsync of a directory handle (mcp-task-store.ts syncDirectory
+// skips it there), so a directory-sync failure cannot happen on win32.
+const noDirectorySync = process.platform === 'win32'
 let directory: string
 let store: McpTaskStore
 const limits = { ...TASK_LIMITS }
@@ -24,7 +27,9 @@ afterEach(async () => {
 
 describe('task payload and capacity metadata have independent recovery', () => {
   for (const fault of ['open', 'file-sync', 'directory-sync'] as const)
-    it.each(['working', 'completed', 'failed', 'cancelled'] as const)(
+    it
+      .skipIf(fault === 'directory-sync' && noDirectorySync)
+      .each(['working', 'completed', 'failed', 'cancelled'] as const)(
       `indexes readable legacy %s records during metadata ${fault} failure`,
       async (status) => {
         const task = await store.create('owner', 'Bash', {})
@@ -66,9 +71,10 @@ describe('task payload and capacity metadata have independent recovery', () => {
       },
     )
 
-  it.each(['file', 'directory'] as const)(
+  it.for(['file', 'directory'] as const)(
     'rolls back new owner files when %s sync fails before indexing',
-    async (stage) => {
+    async (stage, context) => {
+      if (stage === 'directory' && noDirectorySync) return context.skip()
       const open = fs.open.bind(fs)
       vi.spyOn(fs, 'open').mockImplementation((async (file: any, ...args: any[]) => {
         const handle = await (open as any)(file, ...args)
@@ -118,9 +124,10 @@ describe('task payload and capacity metadata have independent recovery', () => {
           }
         },
       )
-  it.each(['rename', 'directory-sync'] as const)(
+  it.for(['rename', 'directory-sync'] as const)(
     'retries a failed settled marker %s without hiding the result',
-    async (fault) => {
+    async (fault, context) => {
+      if (fault === 'directory-sync' && noDirectorySync) return context.skip()
       TASK_LIMITS.activePerOwner = 1
       const task = await store.create('owner', 'Bash', {})
       const rename = fs.rename.bind(fs)
@@ -176,7 +183,9 @@ describe('task payload and capacity metadata have independent recovery', () => {
     failure.mockRestore()
     cleanup.mockRestore()
     await vi.advanceTimersByTimeAsync(100)
-    expect(await fs.readdir(directory)).toEqual([])
+    // The due maintenance has started its unlink, a real file operation that
+    // the fake clock does not complete: wait for its effect, not a fixed tick.
+    await vi.waitFor(async () => expect(await fs.readdir(directory)).toEqual([]))
     await expect(store.create('owner', 'Bash', {})).resolves.toHaveProperty('taskId')
   })
 

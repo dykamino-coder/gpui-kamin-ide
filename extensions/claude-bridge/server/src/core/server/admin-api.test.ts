@@ -151,7 +151,11 @@ describe('admin API discovery', () => {
     vi.unstubAllEnvs()
   })
 
-  it('serves Scalar using only local assets', async () => {
+  // The page is the dashboard build output: `npm test` builds it first
+  // (package.json pretest), a bare `vitest run` may not have it. CI always
+  // requires it, so a missing build fails there instead of skipping.
+  const builtDocs = fs.existsSync(path.resolve('dist/dashboard/api-docs.html'))
+  it.skipIf(!builtDocs && !process.env.CI)('serves Scalar using only local assets', async () => {
     const response = await createApp().request('/api/docs')
     expect(response.status).toBe(200)
     const html = await response.text()
