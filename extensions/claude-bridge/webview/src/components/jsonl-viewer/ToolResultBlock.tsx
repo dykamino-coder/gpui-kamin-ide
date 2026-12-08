@@ -20,10 +20,12 @@ interface AttachmentSummary {
   detail?: string
 }
 
+/** Only an inline picture is drawn. The server puts every engine's picture
+ *  into its journal entry; a remote URL (an older journal) is named, never
+ *  loaded by the page. */
 function safeImageUrl(url: string): string | null {
   const s = url.trim()
   if (s.startsWith('data:image/')) return extractDataUri(s)
-  if (/^https?:\/\//i.test(s)) return s
   return null
 }
 

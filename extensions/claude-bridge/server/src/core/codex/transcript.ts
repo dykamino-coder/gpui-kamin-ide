@@ -12,6 +12,7 @@
 import type { AgentEvent, AgentToolOutput, AgentToolRef } from '../../shared/agent-events'
 import { ENGINE_USAGE_SUBTYPE } from '../../shared/engine-accounting'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
+import { codexImageBlock } from './codex-media'
 
 /** System entry with one model response's token usage (no content, not drawn). */
 const CODEX_USAGE_SUBTYPE = ENGINE_USAGE_SUBTYPE
@@ -55,7 +56,7 @@ function resultContent(output: AgentToolOutput[], error?: string): string | Cont
     o.type === 'text'
       ? { type: 'text', text: o.text }
       : o.type === 'image'
-        ? ({ type: 'image', source: { type: 'url', url: o.url } } as unknown as ContentBlock)
+        ? codexImageBlock(o.url)
         : { type: 'text', text: JSON.stringify(o.value) },
   )
   if (error) blocks.push({ type: 'text', text: `Error: ${error}` })
@@ -110,7 +111,7 @@ export class CodexTranscriptProjector {
         const content: string | ContentBlock[] = event.media?.length
           ? [
               ...(event.text ? [{ type: 'text' as const, text: event.text }] : []),
-              ...event.media.map((m) => ({ type: 'image' as const, source: { type: 'url' as const, url: m.url } })),
+              ...event.media.map((m) => codexImageBlock(m.url)),
             ]
           : event.text
         return [this.entry(event, event.id, 'user', { role: 'user', content })]
