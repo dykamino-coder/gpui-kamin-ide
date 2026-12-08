@@ -188,7 +188,7 @@ export function useTerminal(tabId: string): TerminalRefs {
     fitAddonRef.current = fitAddon
 
     // Register in global registry for bridge.onOutput routing
-    terminalRegistry.set(tabId, { terminal, fitAddon, needsClear: false, pendingOutput: [], rafHandle: null, flushTimer: null })
+    terminalRegistry.set(tabId, { terminal, fitAddon, needsClear: false, pendingOutput: [], rafHandle: null, flushTimer: null, pendingBytes: 0, writing: false, writeId: 0, skipped: 0 })
 
     // Send initial size
     bridge.resize(tabId, terminal.cols, terminal.rows)

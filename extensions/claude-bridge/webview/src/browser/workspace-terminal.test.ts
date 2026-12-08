@@ -118,3 +118,27 @@ describe('browser projection of host-owned file-panel terminal', () => {
     }
   })
 })
+
+describe('browser terminal output pacing (W11)', () => {
+  it('holds one parse pipeline, not a closure per frame, and re-syncs from the host snapshot when it falls too far behind', async () => {
+    const messages = new Set<(frame: unknown) => void>()
+    const postMessage = vi.fn()
+    const api: WebviewApi = { postMessage, getState: () => undefined, setState: () => {},
+      onHostMessage: cb => { messages.add(cb); return () => { messages.delete(cb) } },
+      onDisconnect: () => () => {},
+    }
+    const pending: Array<() => void> = []
+    const terminal = { cols: 80, rows: 24, reset() {}, resize() {}, write: vi.fn((_data: string, done?: () => void) => { if (done) pending.push(done) }) }
+    projections.push(attachWorkspaceTerminal({ api, bridge: { ptySpawn: vi.fn(), ptyKill: vi.fn() } as never,
+      tabId: 'chat', cwd: '/w', terminal, onIdentity: () => {}, onProfile: () => {} }))
+    const event = (channel: string, ...args: unknown[]) => { for (const cb of messages) cb({ kind: 'event', channel, args }) }
+    event('workspace:terminal-state', { ptyId: 'p', profile: { id: 'sh' }, cols: 80, rows: 24, sequence: 1, screen: 'S' }, 'chat')
+    await vi.waitFor(() => expect(pending.length).toBe(1))
+    postMessage.mockClear()
+    const chunk = 'y'.repeat(1024 * 1024)
+    for (let i = 0; i < 40; i++) event('pty:data', { ptyId: 'p', sequence: 2 + i, data: chunk })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(terminal.write, 'the snapshot write is still being parsed').toHaveBeenCalledTimes(1)
+    expect(postMessage).toHaveBeenCalledWith({ kind: 'send', channel: 'workspace:terminal-sync', args: ['chat'] })
+  })
+})

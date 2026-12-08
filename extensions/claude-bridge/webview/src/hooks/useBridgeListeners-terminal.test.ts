@@ -21,7 +21,7 @@ beforeEach(() => {
   terminal = new Terminal({ allowProposedApi: true })
   terminalRegistry.set('a', {
     terminal: terminal as unknown as BrowserTerminal, fitAddon: {} as FitAddon,
-    needsClear: false, pendingOutput: [], rafHandle: null, flushTimer: null,
+    needsClear: false, pendingOutput: [], rafHandle: null, flushTimer: null, pendingBytes: 0, writing: false, writeId: 0, skipped: 0,
   })
   const bridge = new Proxy({}, { get: (_, name: string) => {
     if (name.startsWith('on')) return (callback: (...args: any[]) => void) => { listeners.set(name, callback); return () => {} }
