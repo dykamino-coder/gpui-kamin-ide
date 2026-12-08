@@ -5,7 +5,7 @@ import { boundTabId } from '../../signals/session-binding'
 import { clearRefillDebt, jsonlEntriesByTab, tabNeedsRefill } from '../../signals/jsonl'
 import { setReplayProgress } from '../../signals/replay-progress'
 import { markOpen } from '../../signals/open-timeline'
-import { clearTabLoad, failTabLoad, UNKNOWN_TAB_REASON } from '../../signals/tab-load'
+import { clearTabLoad, failTabLoad, OFFLINE_HISTORY_REASON, UNKNOWN_TAB_REASON } from '../../signals/tab-load'
 
 export function useJsonlReplay(
   bridge: ReturnType<typeof useBridge>,
@@ -23,6 +23,19 @@ export function useJsonlReplay(
         if (p && typeof p.sent === 'number' && p.total > 0) {
           markOpen(tabId, 'replay-progress')
           setReplayProgress(tabId, Math.min(99, Math.floor((p.sent / p.total) * 100)))
+        }
+        if (status?.historyOffline) {
+          // The host says the history is on the server and this chat is offline:
+          // stop waiting for a replay that only comes after it connects, and let
+          // the viewer offer that act. The composer stays usable (typing connects).
+          failTabLoad(tabId, OFFLINE_HISTORY_REASON)
+          setReplayingTab((previous) => (previous === tabId ? null : previous))
+          setReplayProgress(tabId, null)
+          if (tabId === activeTabId.value) {
+            boundTabId.value = tabId
+            markOpen(tabId, 'bound')
+          }
+          return
         }
         if (!status?.replayComplete) return
         markOpen(tabId, 'replay-complete')
