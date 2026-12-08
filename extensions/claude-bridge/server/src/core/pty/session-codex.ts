@@ -145,7 +145,8 @@ export interface CodexChoice {
   context?: { prompt: string; model: string }
 }
 
-function choiceFile(settingsDir: string, threadId: string): string {
+/** The thread's saved choices; every thread Bridge starts has one (its own record). */
+export function choiceFile(settingsDir: string, threadId: string): string {
   return path.join(settingsDir, `codex-choice-${threadId.replace(/[^\w.-]/g, '_')}.json`)
 }
 

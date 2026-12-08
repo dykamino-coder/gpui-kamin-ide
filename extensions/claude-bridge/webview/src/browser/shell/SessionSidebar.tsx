@@ -1,4 +1,7 @@
+import { useEffect, useRef, useState } from 'preact/hooks'
+import type { SavedSession } from '../../../shared/types'
 import { useSavedSessions } from '../../hooks/useSavedSessions'
+import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 import { EngineIcon } from '../../components/common/EngineIcon'
 import { activeTabId, tabs, pinnedTabs } from '../../signals/tabs'
 import { togglePinTab } from '../../lib/tabs-persist'
@@ -12,7 +15,20 @@ function SessionAge({ createdAt }: { createdAt: string }) {
 }
 
 export function SessionSidebar() {
-  const { savedSessions } = useSavedSessions()
+  const { savedSessions, removeSaved } = useSavedSessions()
+  const [pendingDelete, setPendingDelete] = useState<SavedSession | null>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const cancelBtnRef = useRef<HTMLButtonElement>(null)
+  const returnFocusRef = useRef<HTMLElement | null>(null)
+  const closeDeleteDialog = () => {
+    setPendingDelete(null)
+    returnFocusRef.current?.focus()
+    returnFocusRef.current = null
+  }
+  useEscapeLayer(!!pendingDelete, escapePriority.dialog, closeDeleteDialog, () => dialogRef.current)
+  useEffect(() => {
+    if (pendingDelete) cancelBtnRef.current?.focus()
+  }, [pendingDelete])
   const live = tabs.value
   const opened = new Set(live.map(t => t.conversationId).filter(Boolean))
   const saved = savedSessions.filter(s => !opened.has(s.conversationId))
@@ -46,13 +62,37 @@ export function SessionSidebar() {
             <button class={'ws-row-pin' + (pinnedTabs.value.has(tab.id) ? ' pinned' : '')} aria-label={pinnedTabs.value.has(tab.id) ? 'Unpin session' : 'Pin session'}
               onClick={() => togglePinTab(tab.id)}><i class="fas fa-thumbtack" /></button>
           </div>)}
-          {expanded && history.map(session => <button class="ws-session-row ws-saved" key={session.conversationId}
-            title={session.label} onClick={() => void resumeSession(session.conversationId, cwd, session.label)}>
-            <i class="ws-status" /><EngineIcon engine={session.engine} /><span>{session.label || new Date(session.lastActivity).toLocaleDateString('en-CA')}</span>
-            <SessionAge createdAt={session.lastActivity} />
-          </button>)}
+          {expanded && history.map(session => <div class="ws-session-row ws-saved" key={session.conversationId}>
+            <button class="ws-session-open" title={session.label}
+              onClick={() => void resumeSession(session.conversationId, cwd, session.label)}>
+              <i class="ws-status" /><EngineIcon engine={session.engine} /><span>{session.label || new Date(session.lastActivity).toLocaleDateString('en-CA')}</span>
+              <SessionAge createdAt={session.lastActivity} />
+            </button>
+            <button class="ws-row-delete" aria-label={`Delete saved conversation ${session.label || session.conversationId}`}
+              title="Delete saved conversation" onClick={(e) => {
+                returnFocusRef.current = e.currentTarget
+                setPendingDelete(session)
+              }}>
+              <i class="fas fa-trash" />
+            </button>
+          </div>)}
         </section>
       })}
     </div>
+    {pendingDelete && (
+      <div ref={dialogRef} class="ws-delete-confirm" role="dialog" aria-modal="true" aria-label="Delete saved conversation"
+        onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); closeDeleteDialog() } }}>
+        <p>Delete saved conversation <strong>{pendingDelete.label || pendingDelete.conversationId}</strong>? This removes its history on the server and cannot be undone.</p>
+        <div class="ws-delete-confirm-actions">
+          <button ref={cancelBtnRef} type="button" onClick={closeDeleteDialog}>Cancel</button>
+          <button type="button" class="danger" onClick={() => {
+            const target = pendingDelete
+            setPendingDelete(null)
+            returnFocusRef.current = null
+            removeSaved(target.conversationId)
+          }}>Delete</button>
+        </div>
+      </div>
+    )}
   </aside>
 }
