@@ -31,6 +31,7 @@ interface ConversationCost {
 export interface CostState {
   conversations: Record<string, ConversationCost>
   legacyUsage?: LegacyUsageState
+  titleSource?: 'custom' | 'ai' | 'fallback'
 }
 export interface UsageAssignment {
   uuid: string

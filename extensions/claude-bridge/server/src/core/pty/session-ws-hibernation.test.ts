@@ -130,6 +130,7 @@ vi.mock('./jsonl-watcher', () => ({
   },
 }))
 vi.mock('./session-io', () => ({
+  resendSessionTitle: vi.fn(),
   sendToClient: vi.fn(),
   writeInputToSession: vi.fn(),
   submitTextToSession: vi.fn(),

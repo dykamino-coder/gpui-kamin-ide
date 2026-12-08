@@ -44,6 +44,15 @@ export class CodexEventNormalizer {
     const at = typeof emittedAtMs === 'number' ? emittedAtMs : this.now()
     const base = { threadId, at }
     switch (method) {
+      case 'thread/started': {
+        const name = typeof p.thread?.name === 'string' ? p.thread.name.trim() : ''
+        return name ? [{ ...base, kind: 'session.title', title: name, source: 'custom' }] : []
+      }
+      case 'thread/name/updated': {
+        const raw = typeof p.threadName === 'string' ? p.threadName : typeof p.name === 'string' ? p.name : ''
+        const name = raw.trim()
+        return name ? [{ ...base, kind: 'session.title', title: name, source: 'custom' }] : []
+      }
       case 'turn/started':
         return [{ ...base, kind: 'turn.started', turnId: p.turn.id }]
       case 'turn/completed': {

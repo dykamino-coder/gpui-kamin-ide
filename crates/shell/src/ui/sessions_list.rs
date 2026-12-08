@@ -58,7 +58,7 @@ pub fn sessions_sidebar(
         .flex()
         .flex_col()
         .pt(px(m::SPACE_2))
-        .text_size(px(m::FS_SM));
+        .text_size(px(m::SIDEBAR_FONT_SIZE));
 
     // actions
     root = root.child(
@@ -113,7 +113,7 @@ pub fn sessions_sidebar(
                     div()
                         .px(px(m::SPACE_3))
                         .py(px(m::SPACE_3))
-                        .text_size(px(m::FS_SM))
+                        .text_size(px(m::SIDEBAR_FONT_SIZE))
                         .text_color(rgba(p.text_muted))
                         .child("No projects yet. Open a folder or start a session."),
                 ),

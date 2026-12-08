@@ -38,7 +38,7 @@ import {
 } from './handoff'
 
 export const DIGEST_SUFFIX = '.idx'
-const VERSION = 1
+const VERSION = 2
 /** Line index stride (one offset per STRIDE lines). */
 export const DIGEST_STRIDE = 1024
 /** Log bytes between handoff checkpoints: the most a switch re-reads. */
@@ -66,6 +66,8 @@ export interface CompactionPointer extends Pointer {
 export interface SegmentPointer extends Pointer {
   engine: string | null
   model: string | null
+  fromEngine?: string | null
+  fromModel?: string | null
 }
 export interface PeriodCount {
   /** UTC hour, "YYYY-MM-DDTHH". */
@@ -327,10 +329,13 @@ function feed(d: Digest, raw: Buffer, start: number, out: Rec[]): void {
     d.compactions.push(r)
     out.push({ k: 'c', ...r })
   } else if (e.type === 'system' && e.subtype === 'engine_switch') {
-    const r = {
+    const sw = e as { fromEngine?: unknown; fromModel?: unknown }
+    const r: SegmentPointer = {
       ...ptr,
       engine: typeof e.engine === 'string' ? e.engine : null,
       model: typeof e.model === 'string' ? e.model : null,
+      ...(typeof sw.fromEngine === 'string' ? { fromEngine: sw.fromEngine } : {}),
+      ...(typeof sw.fromModel === 'string' || sw.fromModel === null ? { fromModel: sw.fromModel } : {}),
     }
     d.segments.push(r)
     out.push({ k: 's', ...r })

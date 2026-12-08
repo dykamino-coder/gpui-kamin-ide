@@ -45,6 +45,7 @@ vi.mock('./session-cli-control', () => ({
 }))
 vi.mock('./session-codex', () => ({ codexBinding: () => undefined, saveCodexChoice: vi.fn() }))
 vi.mock('./session-io', () => ({
+  resendSessionTitle: vi.fn(),
   sendToClient: (ws: { readyState: number; send: (s: string) => void }, msg: unknown) => {
     if (ws.readyState === 1) ws.send(JSON.stringify(msg))
   },

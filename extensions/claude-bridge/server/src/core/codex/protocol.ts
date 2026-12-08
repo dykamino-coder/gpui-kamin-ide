@@ -81,6 +81,7 @@ export interface Thread {
   model: string | null
   cwd: string
   path: string | null
+  name?: string | null
   [key: string]: unknown
 }
 
@@ -212,6 +213,7 @@ export interface ItemNotification {
 /** Server→client notifications Bridge consumes, keyed by method. */
 export interface CodexNotificationMap {
   'thread/started': { thread: Thread }
+  'thread/name/updated': { threadId: string; threadName?: string | null; name?: string | null }
   'turn/started': { threadId: string; turn: Turn }
   'turn/completed': { threadId: string; turn: Turn }
   'item/started': ItemNotification

@@ -24,9 +24,10 @@ function setup() {
     get: () => stored,
     set: vi.fn((next: typeof stored) => { stored = next }),
     getDefaultEngine: () => 'claude',
+    getSavedSessions: () => [],
   }
   const connection = { changeClaudePermissionMode: vi.fn(), selectPermissionMode: vi.fn(), changeCodexCollaboration: vi.fn(), getSessionId: () => 'live' }
-  const tabs = { createTab: vi.fn(() => 'tab-1'), getActiveTabId: () => 'active', getConnection: vi.fn(() => connection) }
+  const tabs = { createTab: vi.fn(() => 'tab-1'), resumeSession: vi.fn(() => 'tab-2'), getActiveTabId: () => 'active', getConnection: vi.fn(() => connection) }
   registerSessionsIPC({
     configStore: configStore as never,
     getTabManager: () => tabs as never,
@@ -34,7 +35,8 @@ function setup() {
     getUserCwd: () => null,
   })
   const create = (config: unknown) => ipc.handlers.get('tab:create')!({}, config)
-  return { create, configStore, tabs, stored: () => stored }
+  const call = (channel: string, config: unknown) => ipc.handlers.get(channel)!({}, config)
+  return { create, call, configStore, tabs, stored: () => stored }
 }
 
 describe('tab:create', () => {
@@ -82,4 +84,37 @@ it('ignores all permission menu actions delivered after another tab becomes acti
   // The Bridge tools menu forwards its Bridge-only scope.
   ipc.handlers.get('change-permission-mode')!({}, 'active', 'ask', 'live', true)
   expect(conn.selectPermissionMode).toHaveBeenLastCalledWith('ask', true)
+})
+
+// The same rule for every channel that stores the connection of a new tab: a
+// resume without the server URL and token erased both, and the tab stayed
+// "connecting" forever (2026-12-08).
+describe('session:resume and the legacy connect', () => {
+  const kept = { serverUrl: 'ws://127.0.0.1:3462', token: 'stored-token' }
+
+  it.each([
+    [{ conversationId: 'c1', cwd: 'C:\\w' }, 'serverUrl is required'],
+    [{ conversationId: 'c1', serverUrl: 'ws://127.0.0.1:3462' }, 'token is required'],
+  ])('resume refuses %j without touching the stored config', async (config, problem) => {
+    const { call, configStore, tabs, stored } = setup()
+    await expect(call('session:resume', config)).rejects.toThrow(`session:resume: ${problem}`)
+    expect(configStore.set).not.toHaveBeenCalled()
+    expect(tabs.resumeSession).not.toHaveBeenCalled()
+    expect(stored()).toEqual(kept)
+  })
+
+  it('resume with a complete config opens the conversation and stores it', async () => {
+    const { call, tabs, stored } = setup()
+    await expect(call('session:resume', { serverUrl: 'ws://bridge:3456', token: 'new-token', conversationId: 'c1' })).resolves.toBe('tab-2')
+    expect(tabs.resumeSession).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'c1' }), {})
+    expect(stored()).toMatchObject({ serverUrl: 'ws://bridge:3456', token: 'new-token' })
+  })
+
+  it('a partial legacy connect changes nothing', () => {
+    const { call, configStore, tabs, stored } = setup()
+    call('connect', { cwd: 'C:\\w' })
+    expect(configStore.set).not.toHaveBeenCalled()
+    expect(tabs.createTab).not.toHaveBeenCalled()
+    expect(stored()).toEqual(kept)
+  })
 })

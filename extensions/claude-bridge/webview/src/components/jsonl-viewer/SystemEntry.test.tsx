@@ -81,6 +81,37 @@ it('falls back to the model id the server wrote, and counts as a drawn row', () 
   expect(systemEntryDraws(entry)).toBe(true)
 })
 
+it('draws in-engine Antigravity model switch with one divider line matching Claude and Codex', () => {
+  receiveEngineModels({
+    engine: 'antigravity',
+    models: [
+      {
+        id: 'gemini-4-neon',
+        model: 'gemini-4-neon-high',
+        displayName: 'Gemini 4 Neon',
+        description: '',
+        isDefault: true,
+        efforts: { medium: 'gemini-4-neon-medium', high: 'gemini-4-neon-high' },
+      },
+    ],
+  } as never)
+  const entry = {
+    type: 'system',
+    subtype: 'engine_switch',
+    uuid: 'm-agy-1',
+    fromEngine: 'antigravity',
+    fromModel: 'gemini-4-carbon-medium',
+    engine: 'antigravity',
+    model: 'gemini-4-neon-high',
+    timestamp: '2026-12-05T12:00:00.000Z',
+    content: '→ gemini-4-neon-high',
+  } as unknown as JsonlEntryData
+  const node = render(SystemEntry({ entry }))
+  expect(node.props['data-engine-switch']).toBe('antigravity')
+  expect(text(node)).toContain('→ Gemini 4 Neon')
+  expect(systemEntryDraws(entry)).toBe(true)
+})
+
 it('draws permissions_reset as a quiet status line, never a raw SYSTEM (PERMISSIONS_RESET) card', () => {
   const entry = {
     type: 'system',

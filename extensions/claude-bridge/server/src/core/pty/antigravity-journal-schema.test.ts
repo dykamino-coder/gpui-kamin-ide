@@ -129,6 +129,7 @@ it('writes only current fields across text, tool calls/results, errors and all m
   const result = await antigravityContinuation.seed!({ engine: 'antigravity', model: null, settingsDir: home }, items, {
     conversationId: 'schema',
     log: '',
+    cwd: home,
   })
   if (result.kind !== 'seeded') throw new Error('not seeded')
   const db = new Database(antigravityDatabase(result.nativeId)!)
@@ -159,6 +160,12 @@ it('writes only current fields across text, tool calls/results, errors and all m
     expect(meta).toHaveLength(1)
     member(capture, 'exa.cortex_pb.CortexTrajectoryType', meta[0]!.trajectory_type, 'trajectory_meta.trajectory_type')
     member(capture, 'exa.cortex_pb.CortexTrajectorySource', meta[0]!.source, 'trajectory_meta.source')
+    // trajectory_metadata_blob carries workspace URIs and created_at so agy
+    // indexes the seeded conversation like a normal one.
+    const metaBlob = db.prepare("SELECT data FROM trajectory_metadata_blob WHERE id = 'main'").get() as
+      { data: Buffer } | undefined
+    expect(metaBlob?.data.length).toBeGreaterThan(0)
+    audit(capture, 'exa.cortex_pb.CortexTrajectoryMetadata', metaBlob!.data, seen)
   } finally {
     db.close()
   }
@@ -193,6 +200,8 @@ it('writes only current fields across text, tool calls/results, errors and all m
       'exa.codeium_common_pb.Media.mime_type',
       'exa.codeium_common_pb.Media.inline_data',
       'exa.codeium_common_pb.Media.uri',
+      'exa.cortex_pb.CortexTrajectoryMetadata.created_at',
+      'exa.cortex_pb.CortexTrajectoryMetadata.workspace_uris',
     ].sort(),
   )
 }, 60_000)

@@ -349,6 +349,16 @@ describe('the history block of a joining engine', () => {
     submitTextToSession(f.session, 'deliver me', 'second')
     vi.advanceTimersByTime(3000)
     expect(f.delivered()).toContain('earlier')
+    // Retained until the CLI's transcript confirms receipt (`read`).
+    expect(pending.context).toContain('earlier')
+    control.transcript([
+      {
+        type: 'user',
+        uuid: 'stored-second',
+        timestamp: new Date().toISOString(),
+        message: { role: 'user', content: f.delivered() },
+      } as any,
+    ])
     expect(pending.context).toBeNull()
   })
   it('waits past a slash command for the first real message', () => {

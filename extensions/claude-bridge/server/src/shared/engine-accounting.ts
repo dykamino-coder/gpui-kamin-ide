@@ -87,11 +87,25 @@ export function isUsagelessItemLine(line: Line | null | undefined): boolean {
  *  Claude session. No Claude API response; their usage is an estimate. */
 export const BRIDGE_MESSAGE_ID_PREFIX = 'msg_bridge_'
 
-/** An assistant record Bridge wrote into a Claude transcript: never a
- *  response of the Claude API, so never Claude usage. Its turn is billed
- *  where it happened (the conversation's log, its own engine). */
-export function isBridgeRecord(line: { type?: unknown; message?: unknown } | null | undefined): boolean {
-  if (line?.type !== 'assistant') return false
-  const id = (line.message as { id?: unknown } | undefined)?.id
-  return typeof id === 'string' && id.startsWith(BRIDGE_MESSAGE_ID_PREFIX)
+/** Prompt id prefix of the user records Bridge writes into a Claude transcript
+ *  (pty/claude-journal.ts): another engine's prompts, tool results, or switch
+ *  notices. Keeps native visibility in Claude CLI (no `isMeta`) while letting
+ *  the stats sweeper exclude them from Claude prompt billing and fallback
+ *  titles even across split sweeper batches. */
+export const BRIDGE_PROMPT_ID_PREFIX = 'prompt_bridge_'
+
+/** A record Bridge wrote into a Claude transcript (assistant or user): never a
+ *  native Claude prompt, tool result, or API response, so never Claude usage.
+ *  Its turn is billed where it happened (the conversation's log, its engine). */
+export function isBridgeRecord(
+  line: { type?: unknown; promptId?: unknown; message?: unknown } | null | undefined,
+): boolean {
+  if (line?.type === 'assistant') {
+    const id = (line.message as { id?: unknown } | undefined)?.id
+    return typeof id === 'string' && id.startsWith(BRIDGE_MESSAGE_ID_PREFIX)
+  }
+  if (line?.type === 'user') {
+    return typeof line.promptId === 'string' && line.promptId.startsWith(BRIDGE_PROMPT_ID_PREFIX)
+  }
+  return false
 }

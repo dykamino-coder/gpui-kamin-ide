@@ -281,6 +281,22 @@ describe('ChatGPT (codex) responses in the cost and context chip', () => {
     expect(computeContextStats(toClaude, true, 'claude-opus-5')!.engineCosts[0]!.usd).toBeGreaterThan(0)
     // An archived segment is not live: it keeps its peak.
     expect(computeContextStats(toGpt, false, 'gpt-5.5')).toMatchObject({ used: 400_000 })
+    // Same-engine model switch keeps the live session's context occupancy.
+    const inEngine = [
+      turn('c1', 400_000),
+      {
+        type: 'system',
+        subtype: 'engine_switch',
+        fromEngine: 'claude',
+        fromModel: 'claude-sonnet-5-5',
+        engine: 'claude',
+        model: 'claude-opus-5-5',
+      },
+    ] as any
+    expect(computeContextStats(inEngine, true, 'claude-opus-5-5')).toMatchObject({
+      used: 400_000,
+      freshness: 'usage',
+    })
   })
 
   it('shows tokens without a price for a model with no published API price', () => {

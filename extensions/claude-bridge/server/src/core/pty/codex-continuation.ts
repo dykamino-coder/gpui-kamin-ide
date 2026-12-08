@@ -24,7 +24,7 @@ import { nativeMedia } from '../conversation/media'
 import { createHash } from 'node:crypto'
 import type { ContentBlock } from '../../shared/jsonl-types'
 import type { CodexHost } from '../codex/codex-host'
-import { JsonRpcError, METHOD_NOT_FOUND } from '../codex/jsonrpc'
+import { JsonRpcError, JsonRpcTimeoutError, METHOD_NOT_FOUND } from '../codex/jsonrpc'
 import { codexRuntime } from '../codex/codex-runtime'
 import type {
   ContinuationContext,
@@ -204,6 +204,18 @@ async function inject(
     // capable server is different: it must keep the current engine running.
     if (err instanceof JsonRpcError && err.code === METHOD_NOT_FOUND)
       return { kind: 'fallback', reason: 'no_native_sync' }
+    if (err instanceof JsonRpcTimeoutError) {
+      // The rollout may have flushed before the 30s RPC response timed out.
+      // Re-check durable receipts so we never fail or duplicate an accepted write.
+      const after = await host.rpc
+        .request<{ thread: { path: string | null } }>('thread/read', { threadId: nativeId, includeTurns: false })
+        .catch(() => null)
+      const rolloutPath = after?.thread.path ?? read.thread.path
+      if (rolloutPath) {
+        const confirmed = await codexReceipts.read(rolloutPath).catch(() => null)
+        if (confirmed && injected.every((item) => confirmed.has(item.id!))) return { kind: 'delivered' }
+      }
+    }
     throw err
   }
   return { kind: 'delivered' }

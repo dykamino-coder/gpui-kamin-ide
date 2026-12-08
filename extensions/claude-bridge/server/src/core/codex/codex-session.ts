@@ -147,6 +147,15 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
         model: response.model ?? response.thread.model ?? null,
         resumed: Boolean(o.resumeThreadId),
       })
+      if (typeof response.thread.name === 'string' && response.thread.name.trim()) {
+        this.events.emit({
+          kind: 'session.title',
+          threadId: this.threadId,
+          at: Date.now(),
+          title: response.thread.name.trim(),
+          source: 'custom',
+        })
+      }
     } finally {
       admission?.dispose()
     }
@@ -402,6 +411,12 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     const turnId = this.activeTurnId
     if (!turnId || this.stopped || !this.threadId || !this.options.host.alive) return
     await this.options.host.rpc.request('turn/interrupt', { threadId: this.threadId, turnId })
+  }
+
+  /** Best-effort native thread rename; older app-servers without thread/name/set ignore it. */
+  async rename(name: string): Promise<void> {
+    if (!name || this.stopped || !this.threadId || !this.options.host.alive) return
+    await this.options.host.rpc.request('thread/name/set', { threadId: this.threadId, name }).catch(() => undefined)
   }
 
   /** turn/start.model applies to that turn and all later ones; codex inserts the switch itself. */

@@ -94,7 +94,7 @@ import {
 } from './session-manager'
 import { acquireWakeSlot, promoteWake, registerHibernationHandle, type WakeTicket } from './session-hibernation'
 import { hasInflightMcpCall, settleMcpResult } from './session-mcp-call'
-import { sendToClient } from './session-io'
+import { resendSessionTitle, sendToClient } from './session-io'
 import { wsDeflateOptions } from './ws-compression'
 import { isTerminalResponseInput } from './session-input-coordinator'
 import { sessionCliControl } from './session-cli-control'
@@ -116,6 +116,7 @@ import { EngineDisabledError } from '../engine/engine-enablement'
 import { notifyToolListChanged, replaceRegisteredTools } from './mcp-tool-notify'
 import { normalizeHostDeclaration, sameHostDeclaration } from './host-declaration'
 import { noteSegmentModel } from '../conversation/conversation'
+import { recordInPlaceModelSwitch } from './model-switch-record'
 
 /**
  * Map: sessionId → WS client.
@@ -856,6 +857,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 }),
               )
               publishClaudePermissions(session)
+              resendSessionTitle(session)
               codexBinding(session)?.pushPlanLimits()
               void sendAgentPreferences(ws, resolved.tokenId)
 
@@ -1297,6 +1299,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               )
 
               publishClaudePermissions(session)
+              resendSessionTitle(session)
               codexBinding(session)?.pushPlanLimits()
               // The requested conversation is not on this server — a fresh one
               // was started. Nothing hits the JSONL until the first message, so
@@ -1427,7 +1430,11 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 rememberEffortSelection(conversationId, session.effort)
               if (session.model && session.model !== before.model) {
                 if (conversationId) rememberModelSelection(conversationId, session.model)
-                if (session.conversation) noteSegmentModel(session.conversation, session.model)
+                if (isModel) {
+                  await recordInPlaceModelSwitch(session, before.model ?? null, session.model)
+                } else if (session.conversation) {
+                  noteSegmentModel(session.conversation, session.model)
+                }
               }
               ws.send(
                 JSON.stringify({
@@ -1548,7 +1555,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               try {
                 newSession = await restartWithSettings(
                   oldSessionId,
-                  { model: outcome.model, effort: outcome.effort },
+                  { model: outcome.model, effort: outcome.effort, reason },
                   ws,
                   authenticatedUser!,
                   session.tokenId,

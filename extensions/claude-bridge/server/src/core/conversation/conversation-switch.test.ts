@@ -287,8 +287,10 @@ describe('engine switch: plan and commit', () => {
     const failed = (await planSwitch(options))!
     const plan = (await planSwitch(options))!
     expect(plan.segment.pendingContext).toContain('UNRECORDED PARTIAL')
-    expect(plan.segment.pendingContext?.replaceAll(plan.ref.id, 'CHAT')).toBe(
-      failed.segment.pendingContext?.replaceAll(failed.ref.id, 'CHAT'),
+    const normalize = (text: string | null | undefined, id: string) =>
+      text?.replaceAll(id, 'CHAT').replace(/at \d{4}-\d{2}-\d{2}T[\d:.]+Z/g, 'at TS')
+    expect(normalize(plan.segment.pendingContext, plan.ref.id)).toBe(
+      normalize(failed.segment.pendingContext, failed.ref.id),
     )
     expect(fs.statSync(chat.native).size).toBe(nativeEnd)
     const manifest = commitSwitch(plan)
@@ -536,10 +538,10 @@ describe('engine switch: return to the engine its own session', () => {
     expect(back.segment.pendingContext).toContain('teal')
   })
 
-  it('sends nothing when the engine missed nothing', async () => {
+  it('delivers only the switch records when returning with no intervening turns', async () => {
     const { chat, plan } = await planFirst()
     const manifest = commitSwitch(plan)
-    const sync = vi.fn()
+    const sync = vi.fn(async () => ({ kind: 'delivered' as const }))
     const back = (await planSwitch({
       manifest,
       sessionsDir: chat.sessionsDir,
@@ -547,9 +549,14 @@ describe('engine switch: return to the engine its own session', () => {
       target: { engine: 'claude', model: null },
       driver: { continuation: { sync } },
     }))!
-    expect(back.continuation).toEqual({ session: 'resume', delivery: 'none' })
+    expect(back.continuation).toEqual({ session: 'resume', delivery: 'native' })
     expect(back.segment.pendingContext).toBeNull()
-    expect(sync).not.toHaveBeenCalled()
+    expect(sync).toHaveBeenCalledTimes(1)
+    const delivered = (
+      sync.mock.calls[0] as unknown as [unknown, Array<{ entry: { type: string; subtype?: string } }>]
+    )[1]
+    expect(delivered.every((item) => item.entry.type === 'system' && item.entry.subtype === 'engine_switch')).toBe(true)
+    expect(delivered).toHaveLength(1)
   })
 
   it('starts a new session with the whole conversation when the earlier one is gone', async () => {
