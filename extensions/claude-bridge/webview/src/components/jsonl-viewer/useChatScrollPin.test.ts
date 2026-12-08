@@ -37,7 +37,7 @@ it('releases the pin on the first upward scroll after a no-op bottom snap', () =
     removeEventListener() {},
   }
   const hook = useChatScrollPin('tab', [1])
-  hook.containerRef.current = { closest: () => host } as unknown as HTMLDivElement
+  hook.containerRef.current = { closest: () => host, querySelectorAll: () => [] } as unknown as HTMLDivElement
   for (const effect of harness.effects) effect()
   flush()
   // Already at bottom: the browser emits NO scroll event for these snaps.
@@ -67,7 +67,7 @@ it('preserves the browser anchor when prepended content has estimated offscreen 
   }
   const loadOlder = vi.fn()
   const hook = useChatScrollPin('tab', [1], loadOlder)
-  hook.containerRef.current = { closest: () => host } as unknown as HTMLDivElement
+  hook.containerRef.current = { closest: () => host, querySelectorAll: () => [] } as unknown as HTMLDivElement
   // Attach the scroll observer; tab restoration is deliberately still pending.
   // Complete restoration first through its two animation frames.
   const frames: Array<() => void> = []
@@ -104,7 +104,7 @@ it('BR-16: a 30px wheel scroll-up inside the bottom band stays put while text st
     removeEventListener() {},
   }
   const hook = useChatScrollPin('tab', [1])
-  hook.containerRef.current = { closest: () => host } as unknown as HTMLDivElement
+  hook.containerRef.current = { closest: () => host, querySelectorAll: () => [] } as unknown as HTMLDivElement
   for (const effect of harness.effects) effect()
   flush()
   // Layout jitter: a few px up with no input keeps following the bottom.
@@ -143,7 +143,7 @@ it('BR-16: PageUp and a scrollbar drag are the reader scrolling up too', () => {
     removeEventListener() {},
   }
   const hook = useChatScrollPin('tab', [1])
-  hook.containerRef.current = { closest: () => host } as unknown as HTMLDivElement
+  hook.containerRef.current = { closest: () => host, querySelectorAll: () => [] } as unknown as HTMLDivElement
   for (const effect of harness.effects) effect()
   harness.scroll() // lands at the bottom
   harness.on.keydown!({ key: 'PageUp', shiftKey: false })

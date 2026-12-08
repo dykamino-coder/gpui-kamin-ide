@@ -1,0 +1,75 @@
+import { afterEach, expect, it, vi } from 'vitest'
+
+// Same hook harness as useChatScrollPin.view.test.ts: a second call is a re-render.
+const harness = vi.hoisted(() => ({ effects: [] as Array<() => unknown>, refs: [] as Array<{ current: unknown }>, deps: [] as Array<unknown[] | undefined>, slot: 0, fx: 0, scroll: () => {} }))
+vi.mock('preact/hooks', () => ({
+  useRef: (current: unknown) => (harness.refs[harness.slot++] ??= { current }),
+  useEffect: (effect: () => unknown, deps?: unknown[]) => {
+    const i = harness.fx++, old = harness.deps[i]
+    if (i in harness.deps && deps && old && deps.every((d, n) => Object.is(d, old[n]))) return
+    harness.deps[i] = deps
+    harness.effects.push(effect)
+  },
+}))
+vi.mock('../../signals/tabs', () => ({ activeTabId: { value: 'a' } }))
+vi.mock('../../signals/ui', () => ({ chatAtBottom: { value: true } }))
+vi.mock('../../signals/scroll-memory', () => ({ tabScrollMemory: new Map() }))
+import { useChatScrollPin } from './useChatScrollPin'
+import { activeTabId } from '../../signals/tabs'
+import { anchorWindowCap, rowKey } from './scroll-anchor'
+
+afterEach(() => { harness.effects = []; harness.refs = []; harness.deps = []; vi.unstubAllGlobals() })
+
+it('returning to a long chat puts the row the reader was on back in place, not the old pixel offset', () => {
+  const frames: Array<() => void> = []
+  const flush = () => { for (let n = 0; n < 20 && frames.length; n++) frames.shift()!() }
+  vi.stubGlobal('requestAnimationFrame', (callback: () => void) => { frames.push(callback); return frames.length })
+  vi.stubGlobal('window', {})
+  vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} })
+  vi.stubGlobal('performance', { now: () => 0 })
+  let top = 0
+  // Rows of 100px; `first` is the first row drawn (the window above it is not mounted).
+  let first = 0
+  const ROWS = 50
+  const host = {
+    get scrollTop() { return top },
+    set scrollTop(value: number) { top = Math.min(this.scrollHeight - this.clientHeight, Math.max(0, value)) },
+    get scrollHeight() { return (ROWS - first) * 100 },
+    clientHeight: 500,
+    getBoundingClientRect: () => ({ top: 0, bottom: 500 }),
+    addEventListener: (name: string, callback: () => void) => { if (name === 'scroll') harness.scroll = callback },
+    removeEventListener() {},
+  }
+  const row = (i: number) => ({
+    getAttribute: () => `row-${i}`,
+    getBoundingClientRect: () => ({ top: (i - first) * 100 - top, bottom: (i - first + 1) * 100 - top }),
+  })
+  const container = {
+    closest: () => host,
+    querySelectorAll: () => Array.from({ length: ROWS - first }, (_, n) => row(first + n)),
+  }
+  const render = (tab: string) => {
+    ;(activeTabId as { value: string }).value = tab
+    harness.slot = 0; harness.fx = 0; harness.effects = []
+    const hook = useChatScrollPin(tab, [1], undefined, '|')
+    hook.containerRef.current = container as unknown as HTMLDivElement
+    for (const effect of harness.effects) effect()
+    flush()
+  }
+  render('a')
+  expect(host.scrollTop).toBe(4500)
+  // The reader scrolls up to row 12, 30px into it.
+  host.scrollTop = 1230; harness.scroll()
+  render('b')
+  // Back in A the window is drawn from row 10 (the earlier rows were let go).
+  first = 10
+  render('a')
+  expect(host.scrollTop, 'row 12 is 30px above the top again').toBe(230)
+})
+
+it('the window drawn on return reaches back to the anchored row', () => {
+  const entries = Array.from({ length: 1000 }, (_, i) => ({ uuid: `u${i}` }))
+  expect(rowKey(entries[700]!)).toBe('u700')
+  expect(anchorWindowCap(entries, 'u700', 150)).toBeGreaterThanOrEqual(300)
+  expect(anchorWindowCap(entries, 'gone', 150)).toBe(150)
+})

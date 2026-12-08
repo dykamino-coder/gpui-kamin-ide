@@ -22,6 +22,8 @@ import { useBridge } from '../../hooks/useBridge'
 import { JsonlEntry } from './JsonlEntry'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { useChatScrollPin, NEAR_TOP_PX } from './useChatScrollPin'
+import { anchorWindowCap, rowKey } from './scroll-anchor'
+import { tabScrollMemory } from '../../signals/scroll-memory'
 import { viewportUnfilled, olderPageIsStale, olderPageOutcome } from './fill-viewport'
 import { getRenderModel } from './derived-cache'
 import { isApiErrorEntry } from './prepare-jsonl-entries'
@@ -84,6 +86,10 @@ const CAP_SHRINK_DELAY_MS = 3000
 // BEFORE the first batch and flash the "empty session" placeholder mid-replay
 // (the same premature-drop the console overlay had) — give it real headroom.
 const REPLAY_WATCHDOG_MS = 20_000
+// An older page whose reply does not come within this long is given up: the
+// lock is released and the same cursor is asked for again (by the next approach
+// to the top, or at once when the page was asked for to fill the viewport).
+const OLDER_PAGE_TIMEOUT_MS = 15_000
 
 export function JsonlViewer(): JSX.Element {
   const bridge = useBridge()
@@ -136,6 +142,26 @@ export function JsonlViewer(): JSX.Element {
     before: number
     fill: boolean
   } | null>(null)
+  // Bumped when an older-page request expires, so the viewport-fill check runs
+  // again (a scroll-up asks again by itself on the next approach to the top).
+  const [pageRetry, setPageRetry] = useState(0)
+  const pageTimerRef = useRef<number | undefined>(undefined)
+  const requestOlderPage = useCallback(
+    (page: NonNullable<typeof pendingPageRef.current>) => {
+      olderLoadingRef.current = true
+      pendingPageRef.current = page
+      window.clearTimeout(pageTimerRef.current)
+      pageTimerRef.current = window.setTimeout(() => {
+        if (pendingPageRef.current !== page) return
+        olderLoadingRef.current = false
+        pendingPageRef.current = null
+        setPageRetry((n) => n + 1)
+      }, OLDER_PAGE_TIMEOUT_MS)
+      bridge.loadOlderPage(page.tab, page.before, OLDER_PAGE)
+    },
+    [bridge],
+  )
+  useEffect(() => () => window.clearTimeout(pageTimerRef.current), [])
   const segment = currentTabId ? archivedViewTs(currentTabId) : null
   // A transcript replaced in the same tab (compact → new file, reseed) is a new
   // history: its paging starts over, even when the previous one had already
@@ -174,17 +200,15 @@ export function JsonlViewer(): JSX.Element {
         reachedStartRef.current = true
         return
       }
-      olderLoadingRef.current = true
-      pendingPageRef.current = {
+      requestOlderPage({
         tab: currentTabId,
         segment: archivedViewTs(currentTabId) ?? null,
         generation: getJsonlGeneration(currentTabId),
         before: oldestPos,
         fill,
-      }
-      bridge.loadOlderPage(currentTabId, oldestPos, OLDER_PAGE)
+      })
     },
-    [currentTabId, bridge],
+    [currentTabId, requestOlderPage],
   )
 
   // The older page requested above. Prepend it and grow the DOM window to show
@@ -213,6 +237,7 @@ export function JsonlViewer(): JSX.Element {
           return
         olderLoadingRef.current = false
         pendingPageRef.current = null
+        window.clearTimeout(pageTimerRef.current)
         // If the reader scrolled back to the bottom while this was in flight, don't
         // prepend rows they're no longer looking at (and don't grow the cap the
         // bottom-trim is about to shrink) — the request is stale.
@@ -232,11 +257,7 @@ export function JsonlViewer(): JSX.Element {
           return
         }
         reachedStartRef.current = olderPageOutcome(p, pending.before) === 'start'
-        if (!reachedStartRef.current) {
-          olderLoadingRef.current = true
-          pendingPageRef.current = { ...pending, before: p.nextPos! }
-          bridge.loadOlderPage(tabId, p.nextPos!, OLDER_PAGE)
-        }
+        if (!reachedStartRef.current) requestOlderPage({ ...pending, before: p.nextPos! })
       },
     )
     return unsub
@@ -301,7 +322,14 @@ export function JsonlViewer(): JSX.Element {
 
   useEffect(() => {
     if (!currentTabId) return
-    setRenderCap(INITIAL_RENDER_CAP) // fresh window when switching sessions
+    // Fresh window when switching sessions — one that reaches back to the row
+    // the reader left this tab on, so the scroll pin can put it back in place.
+    const saved = tabScrollMemory.get(currentTabId)
+    setRenderCap(
+      saved && !saved.atBottom && saved.anchor
+        ? anchorWindowCap(jsonlEntriesByTab.peek().get(currentTabId) ?? [], saved.anchor.key, INITIAL_RENDER_CAP)
+        : INITIAL_RENDER_CAP,
+    )
     vnodeCacheRef.current.clear() // different session → cached vnodes are stale
     loadingMoreRef.current = false // drop any in-flight scroll-up load from the old tab
     olderLoadingRef.current = false // …and any in-flight older-page fetch
@@ -378,12 +406,10 @@ export function JsonlViewer(): JSX.Element {
         // Giving up is a visible failure with a retry, not an empty chat.
         failTabLoad(currentTabId, STALLED_REASON)
         setReplayProgress(currentTabId, null) // a stalled replay must not leave the bar frozen
-        // Giving up on the replay means this tab IS what the viewer is showing,
-        // so bind it. Clearing only the cover left `sessionBindingPending` true
-        // forever — the composer accepted text but Send stayed dead with nothing
-        // on screen to explain why (the reported "can type, cannot send").
-        boundTabId.value = currentTabId
-        markOpen(currentTabId, 'bound')
+        // NOT bound: a timeout does not prove the history is empty, and Send must
+        // not act on a conversation the user cannot see. The failure with Retry
+        // explains the held composer (its draft is kept); the replay's real
+        // outcome — entries or a confirmed empty completion — binds.
       }
     }, REPLAY_WATCHDOG_MS)
     return () => window.clearTimeout(t)
@@ -506,7 +532,7 @@ export function JsonlViewer(): JSX.Element {
     return () => {
       cancelAnimationFrame(raf)
     }
-  }, [currentTabId, segment, currentEntries, renderCap, loadingUnderway, hideSys, onNearTop])
+  }, [currentTabId, segment, currentEntries, renderCap, loadingUnderway, hideSys, onNearTop, pageRetry])
 
   useEffect(() => {
     if (!showCover) {
@@ -715,6 +741,7 @@ export function JsonlViewer(): JSX.Element {
                         <div
                           key={rp.entry.message?.id ?? rp.entry.uuid ?? (rp.entry as { _ord?: number })._ord ?? ri}
                           class={cls}
+                          data-row-key={rowKey(rp.entry) ?? undefined}
                         >
                           {rp.rendered}
                         </div>
@@ -731,7 +758,7 @@ export function JsonlViewer(): JSX.Element {
                 out.push(
                   // _ord стабилен в сторе — индексный фолбэк ремаунтил uuid-less строки при
                   // prepend скролл-апа ровно в момент якорения вьюпорта (аудит #70 D8)
-                  <div key={p.entry.uuid ?? (p.entry as { _ord?: number })._ord ?? i} class={wrapCls}>
+                  <div key={p.entry.uuid ?? (p.entry as { _ord?: number })._ord ?? i} class={wrapCls} data-row-key={rowKey(p.entry) ?? undefined}>
                     {p.rendered}
                   </div>,
                 )

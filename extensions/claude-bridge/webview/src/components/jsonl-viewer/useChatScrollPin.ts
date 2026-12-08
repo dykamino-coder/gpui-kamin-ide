@@ -21,6 +21,7 @@ import { useEffect, useRef } from 'preact/hooks'
 import { activeTabId } from '../../signals/tabs'
 import { chatAtBottom } from '../../signals/ui'
 import { tabScrollMemory } from '../../signals/scroll-memory'
+import { captureAnchor, restoreAnchor } from './scroll-anchor'
 
 // Distance (px) from the bottom still counted as "at bottom".
 const AT_BOTTOM_PX = 80
@@ -108,8 +109,13 @@ export function useChatScrollPin(
         const el = host()
         if (!el) { restoringRef.current = false; return }
         if (saved && !saved.atBottom) {
-          // Clamp — tab may have shrunk (truncate, /clear) since the save.
-          el.scrollTop = Math.max(0, Math.min(saved.scrollTop, el.scrollHeight - el.clientHeight))
+          // The row the reader was on, at the same offset (the viewer drew a
+          // window that contains it). Only when that row is gone does the pixel
+          // offset stand in — clamped, the tab may have shrunk since the save.
+          const container = containerRef.current
+          if (!(saved.anchor && container && restoreAnchor(el, container, saved.anchor))) {
+            el.scrollTop = Math.max(0, Math.min(saved.scrollTop, el.scrollHeight - el.clientHeight))
+          }
         } else {
           el.scrollTop = el.scrollHeight
         }
@@ -187,7 +193,11 @@ export function useChatScrollPin(
         onNearTopRef.current?.()
       }
       const id = tabRef.current
-      if (id) tabScrollMemory.set(id, { scrollTop: top, atBottom: stickRef.current })
+      if (id) {
+        const rows = containerRef.current
+        const anchor = !stickRef.current && rows ? captureAnchor(h, rows) : null
+        tabScrollMemory.set(id, { scrollTop: top, atBottom: stickRef.current, anchor })
+      }
     }
     h.addEventListener('scroll', onScroll, { passive: true })
     h.addEventListener('wheel', onWheel, { passive: true })

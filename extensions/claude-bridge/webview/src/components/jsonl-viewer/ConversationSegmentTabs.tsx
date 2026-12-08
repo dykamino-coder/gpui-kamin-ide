@@ -5,7 +5,9 @@ import { archivedViewTs } from '../../signals/jsonl'
 import { activeTabId } from '../../signals/tabs'
 import { replayProgressByTab } from '../../signals/replay-progress'
 import { useBridge } from '../../hooks/useBridge'
-import { openDisplaySegment } from '../../lib/open-segment'
+import { openDisplaySegment, retrySegmentNav } from '../../lib/open-segment'
+import { segmentNavByTab } from '../../signals/segment-nav'
+import { Button } from '../ui/Button'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
 /** Tab strip for compact-boundary-delimited conversation segments.
@@ -89,8 +91,13 @@ export function ConversationSegmentTabs(): JSX.Element | null {
   // Newest-first: Current segment leftmost, then older segments in descending
   // date order. Reversing only the *render* order keeps the chronological list.
   const ordered = segs.slice().reverse()
+  // A transition that failed keeps the view the reader had; its reason and the
+  // same transition again are shown under the strip (signals/segment-nav).
+  const nav = tabId ? segmentNavByTab.value.get(tabId) : undefined
+  const failure = nav?.status === 'failed' ? nav : undefined
 
   return (
+    <>
     <div style="z-index:5;padding:6px 12px;display:flex;align-items:center;gap:6px;flex-shrink:0;background:var(--bg-base)">
       <div
         ref={stripRef}
@@ -149,6 +156,19 @@ export function ConversationSegmentTabs(): JSX.Element | null {
         </div>
       )}
     </div>
+    {failure && tabId && (
+      <div
+        role="alert"
+        style="z-index:5;padding:0 12px 6px;display:flex;align-items:center;gap:8px;flex-shrink:0;background:var(--bg-base);font-size:var(--fs-xs);color:var(--text-muted)"
+      >
+        <i class="fas fa-triangle-exclamation" aria-hidden="true" />
+        <span style="flex:1;min-width:0">{failure.reason}</span>
+        <Button variant="secondary" icon="fa-rotate" onClick={() => { retrySegmentNav(bridge, tabId) }}>
+          Retry
+        </Button>
+      </div>
+    )}
+    </>
   )
 }
 
