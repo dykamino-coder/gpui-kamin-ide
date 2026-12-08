@@ -13,7 +13,7 @@ import {
   applyBasePromptUpdate,
   forgetInstructionsUpdate,
   noteSyncedInstructionsUpdated,
-  peekInstructionNote,
+  peekInstructionUpdate,
   recordInitialSyncedInstructions,
   syncedInstructionsBaseline,
 } from './instruction-note'
@@ -81,11 +81,11 @@ describe('engine context parity: Base Prompt & user instructions across Claude, 
     const claude = makeSession('claude')
     expect(applyBasePromptUpdate(claude, 'MARK-V2')).toBe(true)
     expect(claude.launchConfig?.basePrompt).toBe('MARK-V2')
-    expect(peekInstructionNote(claude, '/compact')).toBeNull()
-    const claudeNote = peekInstructionNote(claude, 'hello')
+    expect(peekInstructionUpdate(claude, '/compact')).toBeNull()
+    const claudeNote = peekInstructionUpdate(claude, 'hello')
     expect(claudeNote?.text).toContain('MARK-V2')
     claudeNote!.accepted()
-    expect(peekInstructionNote(claude, 'next')).toBeNull()
+    expect(peekInstructionUpdate(claude, 'next')).toBeNull()
     // Engine switch carries the updated Base Prompt forward.
     expect(engineSwitchLaunchContext(claude.launchConfig).basePrompt).toBe('MARK-V2')
 
@@ -127,7 +127,7 @@ describe('engine context parity: Base Prompt & user instructions across Claude, 
     expect(fs.readFileSync(gen1Real, 'utf8')).toContain('MARK-V1')
     expect(fs.readFileSync(gen1Real, 'utf8')).not.toContain('MARK-V2')
     expect(fs.readFileSync(revFile, 'utf8')).toBe(gen1Rev)
-    const agyNote = peekInstructionNote(agy, 'hello')
+    const agyNote = peekInstructionUpdate(agy, 'hello')
     expect(agyNote?.text).toContain('MARK-V2')
     // Neither a launch-time write nor a prepared-but-unapplied generation touches it.
     writeLaunchInstructions(agyDir, agy.launchConfig!)
@@ -147,11 +147,11 @@ describe('engine context parity: Base Prompt & user instructions across Claude, 
     expect(fs.readFileSync(gen2Real, 'utf8')).toContain('MARK-V2')
     // Respawn clears pending live note (fresh GEMINI.md already has MARK-V2).
     forgetInstructionsUpdate(agy)
-    expect(peekInstructionNote(agy, 'hello')).toBeNull()
+    expect(peekInstructionUpdate(agy, 'hello')).toBeNull()
 
     // Clearing Base Prompt propagates cleanly.
     expect(applyBasePromptUpdate(claude, '')).toBe(true)
-    expect(peekInstructionNote(claude, 'hello')?.text).toContain('cleared')
+    expect(peekInstructionUpdate(claude, 'hello')?.text).toContain('cleared')
   })
 
   it('hibernation and wake apply updated Base Prompt directly without duplicating the hidden note', () => {
@@ -163,7 +163,7 @@ describe('engine context parity: Base Prompt & user instructions across Claude, 
       launchConfig: { cwd: '/work/proj', basePrompt: 'OLD-RULE' },
     } as unknown as PtySession
     expect(applyBasePromptUpdate(beforeSleep, 'WOKEN-RULE')).toBe(true)
-    expect(peekInstructionNote(beforeSleep, 'hi')?.text).toContain('WOKEN-RULE')
+    expect(peekInstructionUpdate(beforeSleep, 'hi')?.text).toContain('WOKEN-RULE')
 
     // Wake creates a brand-new PtySession from `beforeSleep.launchConfig`:
     // its system prompt / GEMINI.md / developerInstructions already hold WOKEN-RULE,
@@ -177,7 +177,7 @@ describe('engine context parity: Base Prompt & user instructions across Claude, 
     expect(buildSystemPrompt(woken.cwd, woken.launchConfig?.basePrompt)).toContain('WOKEN-RULE')
     expect(sessionInstructions(woken.launchConfig!, 'antigravity')).toContain('WOKEN-RULE')
     expect(sessionInstructions(woken.launchConfig!, 'codex')).toContain('WOKEN-RULE')
-    expect(peekInstructionNote(woken, 'first message after wake')).toBeNull()
+    expect(peekInstructionUpdate(woken, 'first message after wake')).toBeNull()
   })
 
   it('Antigravity: edit -> hibernation -> wake publishes the new instruction through apply, once', () => {
@@ -206,7 +206,7 @@ describe('engine context parity: Base Prompt & user instructions across Claude, 
 
     // Edit while awake: launchConfig and the one-time hidden note, nothing on disk.
     expect(applyBasePromptUpdate(awake, 'RULE-AFTER-WAKE')).toBe(true)
-    expect(peekInstructionNote(awake, 'hi')?.text).toContain('RULE-AFTER-WAKE')
+    expect(peekInstructionUpdate(awake, 'hi')?.text).toContain('RULE-AFTER-WAKE')
     expect(fs.readFileSync(gen1Real, 'utf8')).not.toContain('RULE-AFTER-WAKE')
 
     // Hibernation keeps launchConfig only (session-ws.ts sleepingChat); the wake
@@ -229,7 +229,7 @@ describe('engine context parity: Base Prompt & user instructions across Claude, 
     expect(woke).not.toContain('RULE-BEFORE-SLEEP')
     expect(woke.split('RULE-AFTER-WAKE').length - 1).toBe(1)
     // ...and the hidden note does not repeat it: it belonged to the stopped process.
-    expect(peekInstructionNote(woken, 'first message after wake')).toBeNull()
+    expect(peekInstructionUpdate(woken, 'first message after wake')).toBeNull()
     // A second wake with the same config publishes nothing new.
     writeLaunchInstructions(settingsDir, wakeConfig)
     expect(refreshAntigravityUserConfiguration({ ...woken, id: 's-again' } as PtySession)).toBe(false)
@@ -247,7 +247,7 @@ describe('engine context parity: Base Prompt & user instructions across Claude, 
       } as unknown as PtySession
       expect(applyBasePromptUpdate(awake, 'RULE-NEW')).toBe(true)
       // Claude carries the edit as a hidden note while awake; Codex recomputes turnContext.
-      expect(Boolean(peekInstructionNote(awake, 'hi'))).toBe(engine === 'claude')
+      expect(Boolean(peekInstructionUpdate(awake, 'hi'))).toBe(engine === 'claude')
       const woken = { ...awake, id: `${engine}-woken`, launchConfig: { ...awake.launchConfig! } } as PtySession
       const prompt =
         engine === 'claude'
@@ -255,7 +255,7 @@ describe('engine context parity: Base Prompt & user instructions across Claude, 
           : sessionInstructions(woken.launchConfig!, 'codex')
       expect(prompt).toContain('RULE-NEW')
       expect(prompt).not.toContain('RULE-OLD')
-      expect(peekInstructionNote(woken, 'first message after wake')).toBeNull()
+      expect(peekInstructionUpdate(woken, 'first message after wake')).toBeNull()
     }
   })
 
@@ -279,7 +279,7 @@ describe('engine context parity: Base Prompt & user instructions across Claude, 
 
     fs.writeFileSync(path.join(userDir, 'CLAUDE.md'), 'SYNC-V2', 'utf8')
     expect(noteSyncedInstructionsUpdated(claude)).toBe(true)
-    expect(peekInstructionNote(claude, 'hi')?.text).toContain('SYNC-V2')
+    expect(peekInstructionUpdate(claude, 'hi')?.text).toContain('SYNC-V2')
 
     const codexDelta = sessionContextFor(
       codexInitial,
@@ -292,7 +292,7 @@ describe('engine context parity: Base Prompt & user instructions across Claude, 
 
 describe('synced instructions note: only a real change after the launch baseline', () => {
   const countNotes = (session: PtySession) => {
-    const note = peekInstructionNote(session, 'hi')
+    const note = peekInstructionUpdate(session, 'hi')
     return note ? note.text.split('Synced user/project instructions were updated').length - 1 : 0
   }
 
@@ -330,7 +330,7 @@ describe('synced instructions note: only a real change after the launch baseline
     fs.writeFileSync(path.join(userDir, 'CLAUDE.md'), 'AGY-SYNC-V2', 'utf8')
     expect(refreshAntigravityUserConfiguration(session)).toBe(true)
     expect(countNotes(session)).toBe(1)
-    const note = peekInstructionNote(session, 'hi')!
+    const note = peekInstructionUpdate(session, 'hi')!
     expect(note.text.split('AGY-SYNC-V2').length - 1).toBe(1)
     note.accepted()
     // Delivered once; a further generation with the same instructions adds none.
@@ -389,7 +389,7 @@ describe('synced instructions note: only a real change after the launch baseline
     fs.writeFileSync(path.join(userDir, 'CLAUDE.md'), 'CLAUDE-SYNC-V2', 'utf8')
     refresh(woken)
     expect(countNotes(woken)).toBe(1)
-    peekInstructionNote(woken, 'hi')!.accepted()
+    peekInstructionUpdate(woken, 'hi')!.accepted()
     refresh(woken)
     expect(countNotes(woken)).toBe(0)
   })

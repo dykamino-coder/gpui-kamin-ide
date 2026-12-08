@@ -3,13 +3,17 @@
 // Claude receives `--append-system-prompt` and `CLAUDE.md` at process spawn;
 // Antigravity reads `GEMINI.md` at process spawn. When the user edits Base
 // Prompt or synced CLAUDE.md/AGENTS.md mid-conversation, we update the session
-// files / launchConfig (for future respawns and switches) AND queue one hidden
-// `<bridge-context>` update for the next user turn — the same mechanism as
-// `effort-note.ts` and Codex's `sessionContextFor`.
+// files / launchConfig (for future respawns and switches) AND queue one update
+// for the next user turn. It reaches the model through the engine's own channel
+// for system text, never inside the user's message: a block in a user turn that
+// says "your instructions changed" is what a prompt injection looks like, and
+// the model is right to distrust it (live, 08.12).
+//   Claude       the CLI's UserPromptSubmit hook context (hooks/routes.ts);
+//   Antigravity  a system message step on PreInvocation (antigravity-hooks.ts);
+//   Codex        its turn context (CodexSessionBinding.turnContext()).
 
 import { createHash } from 'node:crypto'
 import type { PtySession } from './types'
-import { CONTEXT_TAG } from '../engine/handoff'
 import { syncedInstructions } from './synced-instructions'
 
 interface PendingUpdate {
@@ -79,9 +83,11 @@ export function forgetInstructionsUpdate(session: PtySession): void {
   pending.delete(session)
 }
 
-/** Hidden `<bridge-context>` carrying updated Base Prompt and/or synced
- *  instructions for the next real user turn; null for slash commands or Codex. */
-export function peekInstructionNote(
+/** The updated Base Prompt and/or synced instructions the next real user turn
+ *  owes the model, as plain text for the engine's system channel; null for a
+ *  slash command (no model turn is certain) or Codex. `accepted` once the
+ *  engine has taken it. */
+export function peekInstructionUpdate(
   session: PtySession,
   userText: string,
 ): { text: string; accepted: () => void } | null {
@@ -93,21 +99,21 @@ export function peekInstructionNote(
     const trimmed = item.basePrompt.trim()
     parts.push(
       trimmed
-        ? `Bridge note: User Instructions (Base Prompt) were updated during this chat and replace the earlier User Instructions:\n\n${trimmed}`
-        : 'Bridge note: User Instructions (Base Prompt) were cleared during this chat; disregard the earlier User Instructions section.',
+        ? `The user changed their User Instructions (Base Prompt) in the Bridge settings during this chat. They replace the earlier User Instructions:\n\n${trimmed}`
+        : 'The user cleared their User Instructions (Base Prompt) in the Bridge settings during this chat; disregard the earlier User Instructions section.',
     )
   }
   if (item.synced !== undefined) {
     const trimmed = item.synced.trim()
     parts.push(
       trimmed
-        ? `Bridge note: Synced user/project instructions were updated during this chat and replace earlier synced instructions:\n\n${trimmed}`
-        : 'Bridge note: Synced user/project instructions were cleared during this chat.',
+        ? `Synced user/project instructions were updated during this chat and replace earlier synced instructions:\n\n${trimmed}`
+        : 'Synced user/project instructions were cleared during this chat.',
     )
   }
   if (parts.length === 0) return null
   const rev = item.rev
-  const text = [`<${CONTEXT_TAG}>`, parts.join('\n\n'), `</${CONTEXT_TAG}>`].join('\n')
+  const text = parts.join('\n\n')
   return {
     text,
     accepted: () => {
