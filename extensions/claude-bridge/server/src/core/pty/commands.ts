@@ -156,7 +156,9 @@ export async function commandOutput(session: PtySession, id: string): Promise<st
   if (task?.error) return task.error.message
   return output.get(outputKey(session, id)) ?? ''
 }
-export async function stopCommand(session: PtySession, id: string): Promise<void> {
+/** 'requested': a stop went to the command's owner; 'not_found': no running
+ *  command has this id (unknown or already finished). */
+export async function stopCommand(session: PtySession, id: string): Promise<'requested' | 'not_found'> {
   const task = await mcpTasks.get(owner(session), id)
   if (task?.status === 'working') {
     await mcpTasks.update(owner(session), id, (t) => {
@@ -167,7 +169,8 @@ export async function stopCommand(session: PtySession, id: string): Promise<void
     sendToClient(session.ws, { type: 'mcp:cancel', requestId: id })
   } else if (reports.get(owner(session))?.report.shells.some((s) => s.id === id && s.running)) {
     sendToClient(session.ws, { type: 'commands:stop-shell', id, owner: owner(session) })
-  }
+  } else return 'not_found'
+  return 'requested'
 }
 
 export async function clearCompletedCommands(session: PtySession): Promise<void> {

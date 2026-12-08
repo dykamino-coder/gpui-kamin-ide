@@ -589,7 +589,7 @@ function copyRange(srcFd: number, dstFd: number, from: number, to: number, buf: 
   while (pos < to) {
     const len = Math.min(buf.length, to - pos)
     const n = fs.readSync(srcFd, buf, 0, len, pos)
-    if (n <= 0) break
+    if (n <= 0) throw new Error('Chat transcript shrank while it was copied')
     let written = 0
     while (written < n) written += fs.writeSync(dstFd, buf, written, n - written)
     pos += n
@@ -628,25 +628,37 @@ function writeSeedWithSwitches(file: string, source: string, switches: readonly 
 export function seedUnifiedLog(file: string, source: string, switchesSource: string = source): number {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const switches = readSingleEngineSwitches(switchesSource)
-  if (switches.length > 0 && fs.existsSync(source)) {
-    return writeSeedWithSwitches(file, source, switches)
-  }
+  // Built aside and renamed: a failed copy leaves no log behind, and only a
+  // transcript that does not exist means an empty chat. Any other failure
+  // (unreadable source, full disk) refuses the switch.
+  const staged = `${file}.${process.pid}.seed`
   try {
-    // A file copy, not a read into memory: the chat so far can be hundreds of MB.
-    fs.copyFileSync(source, file)
-  } catch {
-    /* an empty chat has no transcript yet */
-    fs.writeFileSync(file, '', { mode: 0o600 })
-    return 0
-  }
-  fs.chmodSync(file, 0o600)
-  // A torn last line (process killed mid-write) is dropped, not copied.
-  const fd = fs.openSync(file, 'r+')
-  try {
-    const keep = wholeLinesEndOf(fd)
-    if (keep < fs.fstatSync(fd).size) fs.ftruncateSync(fd, keep)
-  } finally {
-    fs.closeSync(fd)
+    if (switches.length > 0 && fs.existsSync(source)) {
+      const extra = writeSeedWithSwitches(staged, source, switches)
+      fs.renameSync(staged, file)
+      return extra
+    }
+    try {
+      // A file copy, not a read into memory: the chat so far can be hundreds of MB.
+      fs.copyFileSync(source, staged)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || fs.existsSync(source)) throw error
+      /* an empty chat has no transcript yet */
+      fs.writeFileSync(staged, '', { mode: 0o600 })
+    }
+    fs.chmodSync(staged, 0o600)
+    // A torn last line (process killed mid-write) is dropped, not copied.
+    const fd = fs.openSync(staged, 'r+')
+    try {
+      const keep = wholeLinesEndOf(fd)
+      if (keep < fs.fstatSync(fd).size) fs.ftruncateSync(fd, keep)
+    } finally {
+      fs.closeSync(fd)
+    }
+    fs.renameSync(staged, file)
+  } catch (error) {
+    fs.rmSync(staged, { force: true })
+    throw error
   }
   return 0
 }
