@@ -21,6 +21,10 @@ import {
   type QuickCommand,
 } from './quick-commands'
 
+/** Characters drawn between two reports to the server; well under the level
+ *  at which the server lets a paused CLI run again. */
+const DRAWN_REPORT_STEP = 32 * 1024
+
 export function Terminal() {
   const containerRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<import('@xterm/xterm').Terminal | null>(null)
@@ -151,6 +155,16 @@ export function Terminal() {
     // complete TUI redraws in one write() call instead of partial frames
     let writeBuf = ''
     let writeTimer = 0
+    // The server pauses the CLI while output it sent is not drawn yet: report
+    // what the terminal has drawn, once per DRAWN_REPORT_STEP characters.
+    let drawn = 0
+    let reported = 0
+    const noteDrawn = (length: number) => {
+      drawn += length
+      if (drawn - reported < DRAWN_REPORT_STEP || ws.readyState !== WebSocket.OPEN) return
+      reported = drawn
+      ws.send(JSON.stringify({ type: 'drawn', total: drawn }))
+    }
     const flushWrites = () => {
       if (writeTimer) clearTimeout(writeTimer)
       writeTimer = 0
@@ -159,7 +173,8 @@ export function Terminal() {
         return
       }
       if (writeBuf) {
-        term.write(writeBuf)
+        const length = writeBuf.length
+        term.write(writeBuf, () => noteDrawn(length))
         writeBuf = ''
       }
     }
