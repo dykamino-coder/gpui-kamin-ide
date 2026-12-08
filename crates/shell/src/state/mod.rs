@@ -53,6 +53,7 @@ pub(crate) mod slot_toggle;
 pub mod splitters;
 pub mod term_grid;
 pub mod terminal_body;
+pub mod toast_owners;
 pub mod tools;
 
 mod editor_panels;
