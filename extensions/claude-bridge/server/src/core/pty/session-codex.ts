@@ -19,7 +19,6 @@ import { CodexNavigationProjection } from './codex-navigation-projection'
 
 import { createHash, randomUUID } from 'crypto'
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
 import type { WebSocket as WS } from 'ws'
 import type { AgentEvent } from '../../shared/agent-events'
@@ -49,7 +48,7 @@ import { isEngineUsageLine } from '../../shared/engine-accounting'
 import { debugLog, warnLog } from '../logging'
 import { noteAppended } from '../engine/transcript-digest'
 import { lifecycleLog } from '../logging/lifecycle'
-import { computeProjectSlug } from './jsonl-watcher'
+import { projectsDir as cliProjectsDir, transcriptPathOf } from '../conversation/native-paths'
 import { holdMcpEndpoint, mcpIdentity } from './mcp-tasks'
 import { ResumeNotFoundError } from './session-resume-not-found'
 import { attachOutputDebounce, publishSessionTitle, sendToClient } from './session-io'
@@ -102,11 +101,11 @@ const REASONING_EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', '
 const STREAM_THROTTLE_MS = 100
 
 export function projectsDir(deps?: { projectsDir?: string }): string {
-  return deps?.projectsDir ?? path.join(os.homedir(), '.claude', 'projects')
+  return deps?.projectsDir ?? cliProjectsDir()
 }
 
 export function codexTranscriptPath(settingsDir: string, threadId: string, dir = projectsDir()): string {
-  return path.join(dir, computeProjectSlug(settingsDir), `${threadId}.jsonl`)
+  return transcriptPathOf(settingsDir, threadId, dir)
 }
 
 export { transcriptEngine } from './transcript-engine'
