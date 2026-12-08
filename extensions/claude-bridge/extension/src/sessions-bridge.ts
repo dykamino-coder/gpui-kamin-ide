@@ -257,8 +257,8 @@ export class SessionsBridge {
           if (!conn) return
           void conn
             .replayFromMirror()
-            .then(() => {
-              conn.replayJsonlToRenderer()
+            .then((painted) => {
+              conn.replayJsonlToRenderer({ mirrorPainted: painted > 0 })
             })
             .catch(() => {
               conn.replayJsonlToRenderer()
