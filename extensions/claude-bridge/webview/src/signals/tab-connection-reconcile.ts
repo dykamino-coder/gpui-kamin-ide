@@ -6,6 +6,10 @@ const latest = new Map<string, ConnectionState>()
 /** Authorities superseded by a newer manager for this tab. A late frame from a
  * dead extension host must not take authority back after respawn. */
 const retiredAuthorities = new Map<string, Set<string>>()
+// Recently closed tabs: a late event or snapshot row for one must not bring it
+// back. Only recent closes can still have events in flight, so the memory is
+// bounded to the most recent ones (Set order is insertion order).
+export const CLOSED_TABS_REMEMBERED = 256
 const closed = new Set<string>()
 
 /** Orders asynchronous host snapshots within one mounted renderer. A response
@@ -199,7 +203,9 @@ export function reconcileCreatedTab(tab: TabInfo): TabInfo {
 export function forgetTabConnection(tabId: string): void {
   latest.delete(tabId)
   retiredAuthorities.delete(tabId)
+  closed.delete(tabId)
   closed.add(tabId)
+  if (closed.size > CLOSED_TABS_REMEMBERED) closed.delete(closed.values().next().value as string)
 }
 
 /** Test-only reset for module-scoped ordering state. */

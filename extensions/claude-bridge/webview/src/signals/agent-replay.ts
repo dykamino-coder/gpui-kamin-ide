@@ -11,6 +11,11 @@ interface Staging {
 }
 
 const staging = new Map<string, Staging>()
+
+/** Most records one replay generation stages. Replay batches arrive newest
+ *  first, so what is kept past it is the newest history; the rest is dropped
+ *  instead of holding a whole marathon transcript twice in the renderer. */
+export const AGENT_REPLAY_STAGE_MAX = 50_000
 let nextGeneration = 0
 
 /** A replay started (`jsonl-status { replayComplete:false }`). Opens a new
@@ -32,7 +37,9 @@ export function isAgentReplayStaging(tabId: string): boolean {
 export function stageAgentEntries(tabId: string, entries: unknown[]): boolean {
   const st = staging.get(tabId)
   if (!st) return false
-  st.entries.push(...entries)
+  const room = AGENT_REPLAY_STAGE_MAX - st.entries.length
+  // Not push(...entries): a large batch would exceed V8's argument limit.
+  for (let i = 0; i < entries.length && i < room; i++) st.entries.push(entries[i])
   return true
 }
 

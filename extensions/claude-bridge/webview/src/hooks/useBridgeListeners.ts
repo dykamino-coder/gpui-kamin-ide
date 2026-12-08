@@ -36,10 +36,11 @@ import { parseAgentEntries, markAllAgentsExited, scheduleCleanup, mergeAgentTree
 import { beginAgentReplay, stageAgentEntries, publishAgentReplay, abandonAgentReplay } from '../signals/agent-replay'
 
 // Queue: auto-send queued messages when CLI becomes idle
-import { appendJsonlEntries, applyStreamingEntry, applyStreamingDelta, clearJsonlEntries, jsonlEntriesByTab, replaceWindowWithSegment, setArchivedView, archivedViewTs, tabOwesHistory } from '../signals/jsonl'
+import { appendJsonlEntries, applyStreamingEntry, applyStreamingDelta, clearJsonlEntries, forgetJsonlTab, jsonlEntriesByTab, replaceWindowWithSegment, setArchivedView, archivedViewTs, tabOwesHistory } from '../signals/jsonl'
 import { setSegmentIndex, dropSegmentIndex, type SegmentIndex } from '../signals/all-segments'
 import { setReplayProgress } from '../signals/replay-progress'
 import { touchTab, sweepTabMemory, forgetTabRecency } from '../signals/jsonl-eviction'
+import { tabScrollMemory } from '../signals/scroll-memory'
 import { projectPlanTodoEntries } from '../signals/jsonl-project'
 import { recordToolUsage, resetToolUsage } from '../signals/tool-usage'
 import { vscodeApi } from '../lib/webview-api'
@@ -161,7 +162,8 @@ export function useBridgeListeners(
       // walked the shared WebView2 renderer toward OOM: closing a huge tab kept
       // its full ~100MB entries graph (+ window.__jsonlEntries ref + agent tree)
       // reachable forever. Only the SESSION that was closed is dropped.
-      clearJsonlEntries(tabId)
+      forgetJsonlTab(tabId)
+      tabScrollMemory.delete(tabId)
       clearAgentTabState(tabId)
       cancelReplayCompletion(tabId)
       replayEpochs.delete(tabId)
@@ -238,6 +240,15 @@ export function useBridgeListeners(
       // ленты) на каждый флап соединения (аудит #70 D3).
       const applied = applyConnectionEvent(tabs.value, tabId, state)
       tabs.value = applied.tabs
+      // A replay ends with the connection sending it: the published tree stays,
+      // the staged batches go, and the next connection replays again.
+      if (applied.accepted && (state.status === 'disconnected' || state.status === 'error')) {
+        const generation = replayGeneration.get(tabId)
+        if (generation !== undefined) {
+          abandonAgentReplay(tabId, generation)
+          replayGeneration.delete(tabId)
+        }
+      }
       // A stale state must not execute the promptReady side effect after its
       // tab update was rejected by revision/authority ordering.
       if (!applied.accepted) return
