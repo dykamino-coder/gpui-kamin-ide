@@ -29,6 +29,8 @@ import { ClientCommands } from './client-commands'
 import { SubmissionHandoff } from './submission-handoff'
 import { SessionHelpSnapshots } from './session-help-snapshots'
 import { CHANGED_WARNING, EXPIRED_WARNING, ReconnectOutbox } from './reconnect-outbox'
+
+const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
 import { TranscriptMirror } from './transcript-mirror'
 import { toRendererConnectionState } from './connection-state'
 import { recordConversationIdentity, type IdentityAction } from '../../incident-diagnostics'
@@ -1349,6 +1351,14 @@ export class ConnectionManager {
   /** Stop: abort the in-flight upstream stream on the server AND SIGINT the CLI. */
   interruptSession(): void {
     this.send({ type: 'session:interrupt' })
+  }
+
+  /** Escape: stop the turn and take back every message no engine has taken
+   *  yet. What waits here for the chat to reconnect never reached the server:
+   *  it comes back from here; the server returns what it holds itself. */
+  escapeSession(): void {
+    for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, RETURNED_BY_ESCAPE)
+    this.send({ type: 'session:interrupt', returnQueue: true })
   }
   /** The user is typing in a chat the server put to sleep: start its CLI. */
   warmSession(): void {

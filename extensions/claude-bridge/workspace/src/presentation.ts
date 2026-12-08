@@ -215,7 +215,7 @@ export class WorkspacePresentation {
     }
     if (frame.kind !== 'send') return true
     const { channel, args } = frame
-    if (channel === 'session:interrupt' && typeof args[0] === 'string' && Array.isArray(args[1])) {
+    if ((channel === 'session:interrupt' || channel === 'session:escape') && typeof args[0] === 'string' && Array.isArray(args[1])) {
       this.dismissQueue(args[0], args[1].filter((id: unknown) => typeof id === 'string'))
     }
     if (channel === 'pty-submit-text' && typeof args[0] === 'string' && typeof args[1] === 'string' && typeof args[2] === 'string') {
