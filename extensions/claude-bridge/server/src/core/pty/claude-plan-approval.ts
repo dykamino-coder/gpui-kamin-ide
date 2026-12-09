@@ -44,10 +44,16 @@ export async function answerNativePlanApproval(
     (m) => isClaudeMode(m) && m !== 'plan',
     fallback && fallback !== 'plan' ? fallback : 'default',
   )
+  // The CLI drops a hook's allow for a tool that needs the person (ExitPlanMode
+  // does) unless it carries the tool input; it goes back unchanged.
   return {
     hookSpecificOutput: {
       hookEventName: 'PermissionRequest',
-      decision: { behavior: 'allow', updatedPermissions: [{ type: 'setMode', mode, destination: 'session' }] },
+      decision: {
+        behavior: 'allow',
+        updatedInput: input ?? {},
+        updatedPermissions: [{ type: 'setMode', mode, destination: 'session' }],
+      },
     },
   }
 }

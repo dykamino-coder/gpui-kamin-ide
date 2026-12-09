@@ -1,6 +1,25 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import type { PtySession } from './types'
 import { acceptSessionTitle, recallConversationTitle } from './session-title'
+import { declareConversationIdentity } from './session-conversation-identity'
+
+vi.mock('./session-io', () => ({ sendToClient: vi.fn() }))
+
+// Live 1.0.165: Kill of "One Word Reply Test" in the dashboard, and the chat
+// came back as a session named by its raw id. Its CLI showed the title before
+// it named its conversation, and a title it then repeats is no change, so the
+// title was never filed under the conversation. It is filed when the
+// conversation is named.
+it('a title shown before the conversation is named still carries over to a new session of it', () => {
+  const killed = session({ id: 'killed', state: 'exited' } as Partial<PtySession>)
+  acceptSessionTitle(killed, 'One Word Reply Test', 'osc')
+  declareConversationIdentity(killed, 'conversation-early')
+  acceptSessionTitle(killed, 'One Word Reply Test', 'osc')
+  expect(recallConversationTitle(session(), ['conversation-early'])).toEqual({
+    title: 'One Word Reply Test',
+    source: 'osc',
+  })
+})
 
 const session = (over: Partial<PtySession> = {}) => ({ sessionTitle: null, ...over }) as unknown as PtySession
 

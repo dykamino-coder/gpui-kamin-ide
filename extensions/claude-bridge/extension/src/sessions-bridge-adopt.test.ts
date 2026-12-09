@@ -129,6 +129,33 @@ it('a resumed conversation that a session already shows is bound to that session
   expect(tm.getActiveTabId()).toBe(resumed)
 })
 
+// Live 1.0.165: a conversation resumed from the chat view while its session's
+// row was bound to a tab that had moved on got a second row; the next start
+// keeps one row per conversation and dropped the newer chat with its tab.
+// One conversation has one row: the chat that holds it gets that row, and the
+// tab that moved on gets a row of its own.
+it('a resumed conversation never gets a second row, even when its row is bound to a tab that moved on', async () => {
+  k.sessions = [{ id: 'native-b', name: 'B', projectId: 'none', open: true, lastOpened: 1, createdAt: 0,
+    metadata: { bridge: { conversationId: 'conversation-b' } } }]
+  k.active = k.sessions[0]
+  const tm = host()
+  const moved = tm.getActiveTabId()!
+  tm.getTab(moved)!.conversationId = 'conversation-c'
+  const resumed = tm.resumeSession({ ...cfg, conversationId: 'conversation-b' })!
+  await new Promise((resolve) => setImmediate(resolve))
+  const rows = (conversation: string) =>
+    k.sessions.filter((s) => s.metadata?.bridge?.conversationId === conversation).map((s) => s.id)
+  expect(rows('conversation-b')).toEqual(['native-b'])
+  expect(rows('conversation-c')).toHaveLength(1)
+  expect(k.active.id).toBe('native-b')
+  expect(tm.getActiveTabId()).toBe(resumed)
+  // Each row opens its own chat.
+  kaminide.sessions.setActiveSession(rows('conversation-c')[0]!)
+  expect(tm.getActiveTabId()).toBe(moved)
+  kaminide.sessions.setActiveSession('native-b')
+  expect(tm.getActiveTabId()).toBe(resumed)
+})
+
 it('a chat opened in the background joins the strip without taking the highlight', async () => {
   const tm = host()
   tm.createTab({ ...cfg }, { background: true })

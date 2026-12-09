@@ -56,6 +56,9 @@ import { ResumeNotFoundError } from './session-resume-not-found'
 import { attachOutputDebounce, publishSessionTitle, sendToClient } from './session-io'
 import { deriveSessionTitleAsync, parseRenameCommand } from './session-rename'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
+import { declareConversationIdentity } from './session-conversation-identity'
+import { askPlanApproval } from './plan-approval'
+import { CODEX_CHAT_COMMANDS } from '../../shared/codex-chat-commands'
 import type { SessionUsage, SessionUsageWindow } from './session-statusline'
 import { engineContextUsage } from './session-statusline-snapshot'
 import { sessionInstructions } from './session-instructions'
@@ -84,6 +87,9 @@ const DEAD_NOTICE_GRACE_MS = 1_500
 export interface CodexBindingHooks {
   /** Resume the thread on `host`, by default the runtime's current app-server. */
   reopen(threadId: string, model: string | null, host?: CodexHost): Promise<CodexAgentSession>
+  /** Another thread for this chat (/clear: a new one; /resume: one of its own),
+   *  on the runtime's current app-server, with the chat's current context. */
+  open?(threadId: string | undefined, model: string | null): Promise<CodexAgentSession>
   /** The thread cannot continue: end the Bridge session with this code. */
   onDead(code: number): void
   /** Bridge Console text (the virtual PTY's output). */
@@ -336,9 +342,75 @@ export function codexPlanUsage(
   }
 }
 
-/** `/compact`, alone or with instructions after a space or newline. */
-export function isCompactCommand(text: string): boolean {
-  return /^\s*\/compact(?:\s|$)/.test(text)
+/** What codex's own TUI sends in Default mode when its plan is approved
+ *  (codex-rs tui chatwidget/plan_implementation.rs). */
+export const PLAN_IMPLEMENTATION_MESSAGE = 'Implement the plan.'
+
+type CodexCommandRun = (
+  binding: CodexSessionBinding,
+  args: string,
+  submissionId: string | undefined,
+) => Promise<string | void>
+
+/** What each declared ChatGPT chat command does (CODEX_CHAT_COMMANDS names
+ *  them; a returned text is the command's answer in the chat). */
+const CODEX_COMMAND_RUNS: Readonly<Record<string, CodexCommandRun>> = {
+  compact: (binding) => binding.compactCommand(),
+  rename: (binding, args) => binding.renameCommand(`/rename ${args}`),
+  clear: (binding) => binding.clearCommand(),
+  new: (binding) => binding.clearCommand(),
+  resume: (binding, args) => binding.resumeCommand(args),
+  plan: (binding, args, id) => binding.planCommand(args, id),
+}
+
+/** Declared commands without a run, or runs without a declaration (tests). */
+export function undeclaredCodexCommands(): { declared: string[]; runs: string[] } {
+  const declared = CODEX_CHAT_COMMANDS.map((command) => command.name.slice(1))
+  return {
+    declared: declared.filter((name) => !CODEX_COMMAND_RUNS[name]),
+    runs: Object.keys(CODEX_COMMAND_RUNS).filter((name) => !declared.includes(name)),
+  }
+}
+
+/** A declared chat command with its arguments, or null for a message. */
+export function codexChatCommand(text: string): { run: CodexCommandRun; args: string } | null {
+  const match = /^\s*\/([\w-]+)(?:\s+([\s\S]*))?$/.exec(text)
+  const run = match && Object.hasOwn(CODEX_COMMAND_RUNS, match[1]!) ? CODEX_COMMAND_RUNS[match[1]!] : undefined
+  return run ? { run, args: match![2] ?? '' } : null
+}
+
+/** The first thing the user asked in a projected transcript (for /resume). */
+function firstPrompt(file: string): string {
+  const fd = fs.openSync(file, 'r')
+  try {
+    const buffer = Buffer.alloc(256 * 1024)
+    const read = fs.readSync(fd, buffer, 0, buffer.length, 0)
+    for (const line of buffer.subarray(0, read).toString('utf8').split('\n')) {
+      try {
+        const entry = JSON.parse(line) as { type?: unknown; message?: { content?: unknown } }
+        if (entry.type !== 'user') continue
+        const content = entry.message?.content
+        const text =
+          typeof content === 'string'
+            ? content
+            : Array.isArray(content)
+              ? content
+                  .map((block: { type?: unknown; text?: unknown }) =>
+                    block.type === 'text' ? String(block.text ?? '') : '',
+                  )
+                  .join(' ')
+              : ''
+        const prompt = text.replace(/\s+/g, ' ').trim()
+        if (prompt && !prompt.startsWith(SESSION_CONTEXT_OPEN))
+          return prompt.length > 80 ? `${prompt.slice(0, 79)}…` : prompt
+      } catch {
+        /* torn or partial line */
+      }
+    }
+  } finally {
+    fs.closeSync(fd)
+  }
+  return ''
 }
 
 /** The pinned app-server accepts model-advertised effort strings. */
@@ -590,6 +662,37 @@ export async function createCodexSession(
         effort: session.effort ?? undefined,
       })
     },
+    // A new thread gets the chat's instructions and model line as they are now
+    // and keeps its collaboration mode; a resumed one keeps what it was given
+    // (the next turn brings what changed, turnContext).
+    open: async (threadId, model) => {
+      const host = await deps.runtime.host()
+      const instructionsNow = developerInstructions(session.launchConfig ?? config)
+      const picked = codexModel(model ?? undefined) ?? startOptions.model
+      const line = modelLine(picked ?? lineModel, effectiveEffort(picked ?? lineModel, session.effort, deps.runtime))
+      const collaborationMode = threadId
+        ? loadCodexChoice(settingsDir, threadId)?.collaborationMode
+        : binding.agent.collaboration.selected
+      const next = await CodexAgentSession.start({
+        ...startOptions,
+        host,
+        availableModes: await collaborationModes(host),
+        collaborationMode,
+        resumeThreadId: threadId,
+        model: picked,
+        effort: session.effort ?? undefined,
+        developerInstructions: [instructionsNow, line].filter(Boolean).join('\n\n'),
+      })
+      const id = next.conversationId()
+      if (!threadId && id)
+        writeCodexChoice(settingsDir, id, {
+          ...(picked ? { model: picked } : {}),
+          ...(session.effort ? { effort: session.effort } : {}),
+          ...(collaborationMode ? { collaborationMode } : {}),
+          context: startedContext(instructionsNow, line),
+        })
+      return next
+    },
     onDead: (code) => vpty.markExited(code),
     console: (data) => vpty.emit(data),
     stallMs: deps.stallMs,
@@ -691,7 +794,9 @@ export function codexBinding(session: PtySession): CodexSessionBinding | undefin
 
 /** Event stream of one codex session → transcript file, live stream and status frames. */
 export class CodexSessionBinding {
-  readonly navigation: CodexNavigation
+  private nav!: CodexNavigation
+  /** The current thread's transcript (another one after /clear or /resume). */
+  private transcript: string
   private readonly projector: CodexTranscriptProjector
   private offEvents: () => void
   private current: CodexAgentSession
@@ -715,14 +820,31 @@ export class CodexSessionBinding {
     private readonly session: PtySession,
     agent: CodexAgentSession,
     private readonly runtime: CodexRuntime,
-    readonly transcriptPath: string,
+    transcriptPath: string,
     cwd?: string,
     private readonly hooks?: CodexBindingHooks,
   ) {
     this.current = agent
     this.stallMs = hooks?.stallMs ?? (Number(process.env.BRIDGE_CODEX_STALL_MS) || DEFAULT_STALL_MS)
+    this.transcript = transcriptPath
     this.projector = new CodexTranscriptProjector(cwd || undefined, lastUuid(transcriptPath))
-    const projection = new CodexNavigationProjection(session, transcriptPath, (parent) => {
+    this.bindNavigation()
+    this.offEvents = agent.events.subscribe((event) => this.onEvent(event))
+  }
+
+  get transcriptPath(): string {
+    return this.transcript
+  }
+
+  /** /rewind of the current thread. */
+  get navigation(): CodexNavigation {
+    return this.nav
+  }
+
+  /** Navigation state lives beside the thread's transcript. */
+  private bindNavigation(): void {
+    const session = this.session
+    const projection = new CodexNavigationProjection(session, this.transcript, (parent) => {
       this.projector.resetParent(parent)
       const threadId = this.agent.conversationId()
       if (threadId)
@@ -731,13 +853,12 @@ export class CodexSessionBinding {
           context: undefined,
         })
     })
-    this.navigation = new CodexNavigation(new NavigationStore(`${transcriptPath}.navigation-state`), () => this.agent, {
+    this.nav = new CodexNavigation(new NavigationStore(`${this.transcript}.navigation-state`), () => this.agent, {
       busy: () => this.turnOpen || this.agent.running || this.delivering > 0 || !!this.recovering,
       hold: () => projection.hold(),
       prepare: (turnId) => projection.prepare(turnId),
       apply: () => projection.apply(),
     })
-    this.offEvents = agent.events.subscribe((event) => this.onEvent(event))
   }
 
   /** A model change: the next turn's entries carry the new model. */
@@ -752,6 +873,7 @@ export class CodexSessionBinding {
 
   dispose(): void {
     this.disposed = true
+    this.withdrawPlan()
     clearTimeout(this.stream?.timer)
     this.disarmStall()
     this.offEvents()
@@ -858,6 +980,81 @@ export class CodexSessionBinding {
     return this.recovering
   }
 
+  // ── Another thread in this chat (/clear, /resume) ──────────────────────
+  // As the Claude CLI's /clear and /resume do in a running session: the chat
+  // stays, the native conversation changes. The thread left keeps its rollout
+  // and transcript (it can be resumed); the view follows the new transcript.
+
+  private async replaceThread(resumeThreadId: string | undefined): Promise<void> {
+    if (!this.hooks?.open) throw new Error('This chat cannot open another conversation.')
+    if (this.turnOpen || this.current.running) throw new Error('Wait for the current reply to finish, or press Stop.')
+    const old = this.current
+    const next = await this.hooks.open(resumeThreadId, old.model)
+    const threadId = next.conversationId()
+    if (this.stopping || this.disposed || !threadId) {
+      await next.stop('session destroyed')
+      return
+    }
+    this.offEvents()
+    this.flushStream()
+    await old.stop(resumeThreadId ? 'resumed another conversation' : 'cleared')
+    this.current = next
+    this.offEvents = next.events.subscribe((event) => this.onEvent(event))
+    this.context = null
+    // Every thread of the chat is projected into the same directory.
+    const transcript = path.join(path.dirname(this.transcript), `${threadId}.jsonl`)
+    try {
+      fs.mkdirSync(path.dirname(transcript), { recursive: true })
+      fs.appendFileSync(transcript, '', { mode: 0o600 })
+    } catch (error) {
+      warnLog('codex transcript not created', { sessionId: this.session.id, error: String(error) })
+    }
+    this.transcript = transcript
+    this.projector.resetParent(lastUuid(transcript))
+    this.bindNavigation()
+    this.session.model = next.model ?? this.session.model
+    // The thread left must not lead a later resume to this one (no successor
+    // link): the two are independent conversations, as after Claude's /clear.
+    declareConversationIdentity(this.session, threadId, undefined, false)
+    if (!this.session.conversation) this.session.jsonlWatcher?.followFixedTranscript?.(transcript)
+    this.hooks.console?.(
+      this.console.notice('info', resumeThreadId ? `Resumed conversation ${threadId}` : `New conversation ${threadId}`),
+    )
+    lifecycleLog('codex_thread_replaced', {
+      sessionId: this.session.id,
+      from: old.conversationId() ?? undefined,
+      to: threadId,
+      resumed: Boolean(resumeThreadId),
+    })
+    void runObservedLifecycle(this.session, { event: 'SessionStart', source: resumeThreadId ? 'resume' : 'clear' })
+    this.pushPlanLimits()
+  }
+
+  /** The threads this chat started (Bridge keeps a choice record for each),
+   *  newest first, with the first prompt of each, except the current one. */
+  savedThreads(): Array<{ id: string; prompt: string; at: number }> {
+    const dir = path.dirname(this.transcript)
+    const current = this.agent.conversationId()
+    let names: string[]
+    try {
+      names = fs.readdirSync(dir).filter((name) => name.endsWith('.jsonl'))
+    } catch {
+      return []
+    }
+    const threads: Array<{ id: string; prompt: string; at: number }> = []
+    for (const name of names) {
+      const id = name.slice(0, -'.jsonl'.length)
+      if (id === current || !fs.existsSync(choiceFile(this.session.settingsDir, id))) continue
+      const file = path.join(dir, name)
+      try {
+        threads.push({ id, prompt: firstPrompt(file), at: fs.statSync(file).mtimeMs })
+      } catch {
+        /* removed meanwhile */
+      }
+    }
+    return threads.sort((a, b) => b.at - a.at).slice(0, 20)
+  }
+
   private markDead(code: number | null): void {
     this.hooks?.onDead(code ?? 1)
   }
@@ -919,6 +1116,8 @@ export class CodexSessionBinding {
   // ── Input ──────────────────────────────────────────────────────────────
 
   submit(text: string, submissionId?: string, userText = text, accepted?: () => void): void {
+    // An answer sent instead of the plan card is the answer to it.
+    this.withdrawPlan()
     this.delivering++
     void this.deliver(text, submissionId, userText, accepted).finally(() => this.delivering--)
   }
@@ -1019,23 +1218,15 @@ export class CodexSessionBinding {
         this.appendSystem(message, 'error')
         return
       }
-      // `/compact [instructions]` (typed, or the Compact button) compacts the
-      // thread like codex's own command; sent as text it was a paid model turn
-      // that compacted nothing. Codex compaction takes no instructions.
-      const rename = parseRenameCommand(text)
-      if (isCompactCommand(text)) await this.agent.compact()
-      else if (rename) {
-        const targetTitle = rename.name || (await deriveSessionTitleAsync(this.session))
-        if (targetTitle) {
-          await this.agent.rename(targetTitle)
-          publishSessionTitle(this.session, targetTitle, 'custom')
-          const threadId = this.agent.conversationId() ?? this.session.id
-          const at = Date.now()
-          this.inOrder(() => this.write({ kind: 'session.title', threadId, at, title: targetTitle, source: 'custom' }))
-        }
-      } else await this.agent.send(text, submissionId, () => this.turnContext())
+      // A declared chat command (CODEX_CHAT_COMMANDS) runs through app-server,
+      // as the Claude CLI runs its own; sent as text it was a paid model turn
+      // that did nothing the user asked for.
+      const command = codexChatCommand(text)
+      const answer = command
+        ? await command.run(this, command.args, submissionId)
+        : await this.agent.send(text, submissionId, () => this.turnContext())
       accepted?.()
-      this.receipt(userText, submissionId, 'read')
+      this.receipt(userText, submissionId, 'read', undefined, typeof answer === 'string' ? answer : undefined)
     } catch (error) {
       const info = classifyCodexError((error as Error).message)
       this.receipt(userText, submissionId, 'uncertain', describeCodexError(info))
@@ -1068,7 +1259,13 @@ export class CodexSessionBinding {
     }
   }
 
-  private receipt(text: string, id: string | undefined, state: 'read' | 'uncertain', warning?: string): void {
+  private receipt(
+    text: string,
+    id: string | undefined,
+    state: 'read' | 'uncertain',
+    warning?: string,
+    localResponse?: string,
+  ): void {
     if (!id) return
     publishSubmission(this.session, {
       type: 'session:submission',
@@ -1078,8 +1275,122 @@ export class CodexSessionBinding {
       state,
       cancelable: false,
       ...(warning ? { warning } : {}),
+      ...(localResponse ? { committed: true, localResponse } : {}),
       createdAt: Date.now(),
     })
+  }
+
+  // ── Chat commands (CODEX_CHAT_COMMANDS) ────────────────────────────────
+
+  /** `/compact [instructions]` (typed, or the Compact button). Codex
+   *  compaction takes no instructions. */
+  async compactCommand(): Promise<void> {
+    await this.agent.compact()
+  }
+
+  async renameCommand(text: string): Promise<void> {
+    const rename = parseRenameCommand(text)
+    const targetTitle = rename?.name || (await deriveSessionTitleAsync(this.session))
+    if (!targetTitle) return
+    await this.agent.rename(targetTitle)
+    publishSessionTitle(this.session, targetTitle, 'custom')
+    const threadId = this.agent.conversationId() ?? this.session.id
+    const at = Date.now()
+    this.inOrder(() => this.write({ kind: 'session.title', threadId, at, title: targetTitle, source: 'custom' }))
+  }
+
+  /** `/clear`: a new thread in this chat (thread/start). */
+  clearCommand(): Promise<void> {
+    return this.replaceThread(undefined)
+  }
+
+  /** `/resume`: the chat's own saved conversations; `/resume <id>` continues
+   *  one of them in this chat (thread/resume). */
+  async resumeCommand(args: string): Promise<string | void> {
+    const id = args.trim()
+    const saved = this.savedThreads()
+    if (!id) {
+      if (!saved.length) return 'This chat has no other conversations to resume.'
+      return [
+        'Conversations of this chat, newest first. Send /resume <id> to continue one here:',
+        ...saved.map(
+          (thread) =>
+            `• ${thread.prompt || '(no prompt)'} — ${new Date(thread.at).toISOString().slice(0, 16).replace('T', ' ')} — /resume ${thread.id}`,
+        ),
+      ].join('\n')
+    }
+    if (id === this.agent.conversationId()) return 'This conversation is already open.'
+    if (!saved.some((thread) => thread.id === id))
+      return `${id} is not one of the conversations of this chat. Send /resume to list them.`
+    await this.replaceThread(id)
+  }
+
+  /** `/plan [request]`: Plan collaboration mode (collaborationMode/list names
+   *  it); with a request, the request goes to the thread in that mode. */
+  async planCommand(args: string, submissionId: string | undefined): Promise<string | void> {
+    if (!this.agent.chooseCollaboration('plan'))
+      return 'This ChatGPT server offers no Plan mode (collaborationMode/list does not name it).'
+    saveCodexChoice(this.session, { collaborationMode: 'plan' })
+    sendToClient(this.session.ws, {
+      type: 'session:codex-collaboration',
+      sessionId: this.session.id,
+      codexCollaboration: this.agent.collaboration,
+    })
+    const request = args.trim()
+    if (request) await this.agent.send(request, submissionId, () => this.turnContext())
+  }
+
+  // ── Plan approval (plan-approval.ts, one card for every engine) ─────────
+  // codex ends a Plan-mode turn with its `plan` item and its own TUI then asks
+  // "Implement this plan?". Bridge asks it on the common plan card: approval
+  // leaves Plan and sends codex's own implementation message; a rejection
+  // stays in Plan; a message, a command or Stop sent instead withdraws it.
+
+  private proposedPlan: { turnId: string; text: string } | undefined
+  private planAsk: AbortController | undefined
+
+  private offerPlan(turnId: string, status: 'completed' | 'interrupted' | 'failed'): void {
+    const plan = this.proposedPlan
+    this.proposedPlan = undefined
+    // A message sent during the turn was steered into it, so the plan already
+    // answers it; one sent after the card appears withdraws it (submit).
+    if (!plan || plan.turnId !== turnId || status !== 'completed') return
+    if (this.agent.collaboration.selected !== 'plan') return
+    this.withdrawPlan()
+    const ask = new AbortController()
+    this.planAsk = ask
+    askPlanApproval(this.session, plan.text, ask.signal).then(
+      (answer) => {
+        if (this.planAsk === ask) this.planAsk = undefined
+        if (answer.action === 'accept' && !this.disposed) this.implementPlan()
+      },
+      () => {
+        if (this.planAsk === ask) this.planAsk = undefined
+      },
+    )
+  }
+
+  /** A plan card still on screen is withdrawn (its question no longer stands). */
+  private withdrawPlan(): void {
+    this.planAsk?.abort(new Error('plan withdrawn'))
+    this.planAsk = undefined
+  }
+
+  private implementPlan(): void {
+    if (!this.agent.chooseCollaboration('default')) {
+      this.appendSystem(
+        'The plan was approved, but this ChatGPT server offers no Default mode to implement it in.',
+        'warning',
+      )
+      return
+    }
+    saveCodexChoice(this.session, { collaborationMode: 'default' })
+    sendToClient(this.session.ws, {
+      type: 'session:codex-collaboration',
+      sessionId: this.session.id,
+      codexCollaboration: this.agent.collaboration,
+    })
+    this.submit(PLAN_IMPLEMENTATION_MESSAGE)
   }
 
   // ── Output ─────────────────────────────────────────────────────────────
@@ -1103,6 +1414,7 @@ export class CodexSessionBinding {
         break
       case 'turn.completed':
         this.flushStream()
+        this.offerPlan(event.turnId, event.status)
         this.activity(false)
         void runObservedLifecycle(this.session, { event: 'Stop' })
         // A turn error codex already reported as a notice is counted there.
@@ -1119,6 +1431,7 @@ export class CodexSessionBinding {
         break
       case 'message.assistant':
         this.endStream(event.id)
+        if (event.plan) this.proposedPlan = { turnId: event.turnId, text: event.text }
         break
       case 'model.rerouted':
         this.session.model = event.to

@@ -342,11 +342,10 @@ describe('retained input ownership', () => {
       expect(f.wait(0)).toContain('menu, panel or picker')
       expect(antigravitySurveyDismissKey(f.screen.lines)).toBe('0')
 
-      // Even when the user manually types '0' into the console to dismiss the
-      // survey, returning to an empty composer clears rawInputDirty instead of
-      // stranding the queue on "The terminal composer has a draft".
+      // A '0' typed into the console to dismiss the survey answers the panel:
+      // it is no draft, and the empty composer after it holds nothing either.
       writeCoordinatedInput(session, '0')
-      expect(getSessionInputSnapshot(session).rawInputDirty).toBe(true)
+      expect(getSessionInputSnapshot(session).rawInputDirty).toBe(false)
 
       const emptyComposer =
         '\x1b[H\x1b[2Jhistory\r\n────────────\r\n> \r\n────────────\r\n? for shortcuts auto · model · low'
