@@ -11,6 +11,7 @@ import { hookBlockedReason, hookCapability, selectEngineHooks } from './hook-cap
 import { queueHookNotices, flushHookNotices } from './hook-notices'
 import { peekInstructionUpdate } from '../pty/instruction-note'
 import { antigravityTurnEnd, stopFailureInput, type TurnEndHook } from './turn-end'
+import { observeAntigravitySubagents } from './antigravity-subagent-hooks'
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
@@ -352,7 +353,9 @@ export async function withAntigravityUserHooks(
     const gate = await native(payload)
     if (record(gate) && gate.decision === 'deny') return gate
     const user = await antigravityUserHooks(session, event, payload)
-    return { ...gate, ...user }
+    const answer = { ...gate, ...user }
+    observeAntigravitySubagents(session, event, payload, answer)
+    return answer
   }
   if (event === 'Stop') {
     const user = await antigravityUserHooks(session, event, payload)
@@ -361,6 +364,7 @@ export async function withAntigravityUserHooks(
   }
   const base = await native(payload)
   const answer = { ...base, ...(await antigravityUserHooks(session, event, payload)) }
+  observeAntigravitySubagents(session, event, payload, answer)
   // Status stdout is rendered below the native footer; an absent answer must
   // remain absent rather than printing an empty JSON object into that frame.
   return Object.keys(answer).length ? answer : undefined
