@@ -16,6 +16,16 @@ export interface ToolGroupSummaryProps {
   timestamp?: string
   /** Agent-lane colour (entry-level groups only). */
   accent?: string
+  /** Calls in the run whose result is an error: the collapsed row says so too. */
+  failed?: number
+}
+
+/** How many of these tool calls came back as errors (the result the expanded
+ *  card reads, the same for every engine). */
+export function failedCalls(ids: Iterable<string>, toolResults?: Map<string, { isError: boolean }>): number {
+  let failed = 0
+  for (const id of ids) if (toolResults?.get(id)?.isError) failed++
+  return failed
 }
 
 /** The one header a collapsed/expanded tool run gets, wherever it came from.
@@ -30,7 +40,7 @@ export interface ToolGroupSummaryProps {
  *  across messages — "turns" only means something in the second); the look
  *  should not. */
 export function ToolGroupSummary({
-  ranked, totalCalls, turns, expanded, onToggle, timestamp, accent,
+  ranked, totalCalls, turns, expanded, onToggle, timestamp, accent, failed = 0,
 }: ToolGroupSummaryProps): JSX.Element {
   const showTurns = turns !== undefined && turns > 1
   return (
@@ -46,6 +56,7 @@ export function ToolGroupSummary({
       <span class="tool-group-title">
         {totalCalls} tool call{totalCalls === 1 ? '' : 's'}
         {showTurns && <span class="tool-group-turns"> · {turns} turns</span>}
+        {failed > 0 && <span class="tool-group-failed"> · {failed} failed</span>}
       </span>
       {/* Chips stay visible while expanded too — they're the summary of what's
           below, and hiding them made the header jump on every toggle. */}

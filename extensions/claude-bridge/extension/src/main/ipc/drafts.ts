@@ -38,6 +38,10 @@ export interface NativeDrafts {
    *  its chat's draft here, with or without a panel open (refusal-restores.ts,
    *  the browser host's mechanism). */
   observe(frame: HostFrame): void
+  /** The chat a tab shows now (its store key). */
+  chat(tabId: string): string
+  /** Hears every tab that is bound to its chat (other per-chat state follows). */
+  onBound(listener: (tabId: string) => void): void
 }
 
 /** Drafts are scoped to the profile's server and token, like the browser host's. */
@@ -68,6 +72,7 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     (tabId, id) => ctx.claimRestore?.(tabId, id),
     (tabId, state) => ctx.published(tabId, state),
   )
+  const boundListeners: Array<(tabId: string) => void> = []
   const guard = (what: string, run: () => void): void => {
     try {
       run()
@@ -80,11 +85,17 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     useChats: (next) => {
       chats = next
     },
-    bound: (tabId) =>
+    bound: (tabId) => {
       guard('file a draft under its chat', () => {
         const moved = drafts().move(tabId, chats.key(tabId))
         if (moved) ctx.published(tabId, moved)
-      }),
+      })
+      for (const listener of boundListeners) guard('bind a chat', () => listener(tabId))
+    },
     observe: (frame) => refusals.observe(frame),
+    chat: (tabId) => chats.key(tabId),
+    onBound: (listener) => {
+      boundListeners.push(listener)
+    },
   }
 }

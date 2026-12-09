@@ -7,6 +7,9 @@ export const claudeInputGrammar: TerminalInputGrammar = {
   // Small terminal viewports can end inside the wrapped editor. Its upper
   // boundary and the entire visible editor must still be freshly painted.
   clippedComposer: true,
+  // Claude's renderer rewrites only the cells that change: typing or erasing
+  // repaints the edited rows of the editor and leaves its frame as it was.
+  editsInPlace: true,
   panel(lines) {
     let bottom = lines.length - 1
     while (bottom >= 0 && !lines[bottom]!.trim()) bottom--

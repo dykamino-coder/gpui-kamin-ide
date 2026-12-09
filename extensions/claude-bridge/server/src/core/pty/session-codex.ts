@@ -62,6 +62,7 @@ import { deriveSessionTitleAsync, parseRenameCommand } from './session-rename'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { declareConversationIdentity } from './session-conversation-identity'
 import { askPlanApproval } from './plan-approval'
+import { CodexHeldSubmissions, type HeldSubmission } from './codex-held-submissions'
 import { CODEX_CHAT_COMMANDS } from '../../shared/codex-chat-commands'
 import { costCommand, mcpCommand, reviewCommand, skillsCommand, type CommandTarget } from '../codex/app-server-commands'
 import { codexModelCommand } from './codex-model-command'
@@ -1193,8 +1194,38 @@ export class CodexSessionBinding {
   submit(text: string, submissionId?: string, userText = text, accepted?: () => void): void {
     // An answer sent instead of the plan card is the answer to it.
     this.withdrawPlan()
+    const item = { id: submissionId ?? '', text, userText, accepted, createdAt: Date.now() }
+    if (submissionId && this.held.hold(item)) return
+    this.send(item)
+  }
+
+  /** Messages sent during a turn wait for its end (codex-held-submissions.ts). */
+  private heldSubmissions?: CodexHeldSubmissions
+  private get held(): CodexHeldSubmissions {
+    return (this.heldSubmissions ??= new CodexHeldSubmissions(
+      this.session,
+      () => this.turnOpen || this.agent.running || this.delivering > 0 || !!this.recovering,
+      (item) => this.send(item),
+    ))
+  }
+
+  private send(item: HeldSubmission): void {
     this.delivering++
-    void this.deliver(text, submissionId, userText, accepted).finally(() => this.delivering--)
+    void this.deliver(item.text, item.id || undefined, item.userText, item.accepted).finally(() => {
+      this.delivering--
+      this.held.next()
+    })
+  }
+
+  /** The chat's actions on a message that still waits: steer, cancel. */
+  action(id: string, action: string): void {
+    if (action === 'steer') this.held.steer(id)
+    else if (action === 'cancel') this.held.cancel(id)
+  }
+
+  /** Escape: the messages that still wait go back to their senders. */
+  returnQueue(): string[] {
+    return this.held.returnAll()
   }
 
   showStatus(text: string, submissionId?: string): void {
@@ -1546,6 +1577,8 @@ export class CodexSessionBinding {
         this.offerPlan(event.turnId, event.status)
         this.activity(false)
         void runObservedLifecycle(this.session, turnEndHook(event.status, event.error?.message))
+        // The thread is free once codex's own session saw the end too.
+        setImmediate(() => this.held.next())
         // A turn error codex already reported as a notice is counted there.
         if (event.status === 'failed' && event.error && !event.errorReported)
           this.recordError(raw.kind, event.error.message)

@@ -65,6 +65,19 @@ describe('versioned conversation declaration', () => {
     },
   )
 
+  it.each([claudeDriver, antigravityDriver])(
+    "$id keeps its native identity when the unified log's watcher declares the shared id",
+    (driver) => {
+      // After an engine switch the driver names its journal (agy: --conversation)
+      // and the watcher of the chat's unified log then names the chat.
+      const session = { id: 'live', ws: { send: vi.fn() }, conversation: { id: 'shared' } } as unknown as PtySession
+      declareConversationIdentity(session, 'native', undefined, false)
+      declareConversationIdentity(session, 'shared')
+      expect(driver.openedNativeId!(session)).toBe('native')
+      expect(session.cliConversationId).toBe('shared')
+    },
+  )
+
   it('retains the canonical shared history across native segment changes', () => {
     const send = vi.fn()
     const link = vi.fn()

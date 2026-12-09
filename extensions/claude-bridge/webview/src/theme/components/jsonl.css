@@ -379,6 +379,7 @@
 /* "· N turns" — secondary to the call count, and only rendered when the run
    actually spans several assistant messages (see ToolGroupSummary). */
 .tool-group-turns { color: var(--text-muted); font-weight: 400; }
+.tool-group-failed { color: var(--accent-red); font-weight: 500; }
 .tool-group-chips { display: flex; gap: 6px; flex-wrap: nowrap; overflow: hidden; flex: 1; }
 .tool-group-chip {
   background: var(--bg-surface); color: var(--text-secondary); white-space: nowrap;
