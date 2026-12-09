@@ -60326,7 +60326,7 @@ var STREAMING_ONLY_CHANNELS = /* @__PURE__ */ new Set([
   "streaming-delta",
   "streaming-status"
 ]);
-var RESYNC_ON_REVEAL_CHANNELS = /* @__PURE__ */ new Set(["tab:switched"]);
+var RESYNC_ON_REVEAL_CHANNELS = /* @__PURE__ */ new Set(["tab:switched", "tab:list-changed"]);
 var CHAT_ONLY_CHANNELS = /* @__PURE__ */ new Set(["commands:snapshot", "commands:output"]);
 var NOT_TOOLS_CHANNELS = /* @__PURE__ */ new Set(["mcp:test-log", "mcp:test-log-cleared", "logs:entry"]);
 var BridgeHost = class {
@@ -61452,7 +61452,16 @@ var SessionsBridge = class {
     const tab = tm.getTab(tabId);
     if (!tab || this.tabToKamin.has(tabId)) return;
     const conversationId = tab.conversationId ?? null;
-    let owner = conversationId ? kaminide.sessions.all.find((s) => readBridgeMeta(s.metadata)?.conversationId === conversationId && !this.kaminToTab.has(s.id)) : void 0;
+    let owner = conversationId ? kaminide.sessions.all.find((s) => readBridgeMeta(s.metadata)?.conversationId === conversationId) : void 0;
+    let displaced;
+    if (owner) {
+      const previous = this.kaminToTab.get(owner.id);
+      if (previous && previous !== tabId && tm.getTab(previous)?.conversationId === conversationId) return;
+      if (previous && previous !== tabId) {
+        this.forgetTab(previous);
+        if (tm.getTab(previous)) displaced = previous;
+      }
+    }
     if (!owner) {
       const cwd = tab.config.cwd;
       const project = cwd ? kaminide.sessions.projects.find((p) => p.folderPath === cwd) : void 0;
@@ -61466,6 +61475,10 @@ var SessionsBridge = class {
         metadata: { bridge: bridgeMetaFor(conversationId, tab.config.cwd ?? null, tab.connection.getEngine()) },
         ...tab.sessionTitle ? { name: tab.sessionTitle } : {}
       });
+    }
+    if (displaced) {
+      const other = displaced;
+      this.adoptions = this.adoptions.then(() => this.adoptTab(other)).catch((error) => console.warn("[sessions] Could not give a chat its KaminIDE session", error));
     }
     if (!tm.getTab(tabId)) return;
     if (!this.tabToKamin.has(tabId)) this.bind(owner.id, tabId);
