@@ -1,6 +1,7 @@
 import type { Terminal } from '@xterm/xterm'
 import type { FitAddon } from '@xterm/addon-fit'
 import { terminalSnapshots } from './terminal-snapshots'
+import { consolesHosted, restartColdOutput } from './terminal-cold'
 
 export interface TerminalEntry {
   terminal: Terminal
@@ -195,6 +196,6 @@ export function resetConsoleForReconnect(tabId: string): void {
   if (entry) {
     entry.needsClear = true
     cancelTerminalOutput(entry)
-  }
+  } else if (consolesHosted()) restartColdOutput(tabId)
   terminalSnapshots.reset(tabId)
 }

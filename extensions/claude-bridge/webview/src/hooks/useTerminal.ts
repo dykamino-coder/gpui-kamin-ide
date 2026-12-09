@@ -9,7 +9,8 @@ import '../../../server/src/ui/src/lib/terminal-console/console.css'
 import { buildTerminalTheme } from '../theme/terminal-theme'
 import { resolvedTheme, themeNonce } from '../theme/apply-theme'
 import { useBridge } from './useBridge'
-import { terminalRegistry, createTerminalEntry, releaseTerminalEntry } from '../signals/terminal-registry'
+import { terminalRegistry, createTerminalEntry, releaseTerminalEntry, queueTerminalOutput } from '../signals/terminal-registry'
+import { consolesHosted, holdColdOutput, takeColdOutput } from '../signals/terminal-cold'
 import { terminalSnapshots } from '../signals/terminal-snapshots'
 import { terminalAtBottom } from '../signals/ui'
 import { activeTabId } from '../signals/tabs'
@@ -103,10 +104,14 @@ export function useTerminal(tabId: string): TerminalRefs {
       firstOutput.dispose()
     })
 
+    // Output that arrived while this console had no live terminal (W12). Past
+    // its bound the held text and the snapshot are gone: the CLI redraws.
+    const held = takeColdOutput(tabId)
+
     // Restore a prior mount in this document before attaching PTY output.
     // Document recreation/restart starts fresh; reconnect clears this cache.
     try {
-      const stored = terminalSnapshots.get(tabId)
+      const stored = held?.lost ? undefined : terminalSnapshots.get(tabId)
       // Restore application mouse modes together with the screen contents.
       if (stored) terminal.write(stored)
     } catch { /* malformed historical snapshot */ }
@@ -188,19 +193,37 @@ export function useTerminal(tabId: string): TerminalRefs {
     fitAddonRef.current = fitAddon
 
     // Register in global registry for bridge.onOutput routing
-    terminalRegistry.set(tabId, createTerminalEntry(terminal, fitAddon))
+    const entry = createTerminalEntry(terminal, fitAddon)
+    terminalRegistry.set(tabId, entry)
+    if (held) {
+      for (const chunk of held.chunks) queueTerminalOutput(tabId, entry, chunk.data, chunk.mark)
+      if (held.needsClear) entry.needsClear = true
+    }
 
     // Send initial size
     bridge.resize(tabId, terminal.cols, terminal.rows)
+    let redrawTimer: ReturnType<typeof setTimeout> | null = null
+    if (held?.lost) {
+      terminal.write('\x1b[90m[Console output while this console was not shown is too large to keep; the CLI redraws its screen]\x1b[0m\r\n')
+      // A size change makes a terminal CLI repaint its whole screen.
+      const { cols, rows } = terminal
+      if (cols > 2) {
+        bridge.resize(tabId, cols - 1, rows)
+        redrawTimer = setTimeout(() => { redrawTimer = null; bridge.resize(tabId, terminal.cols, terminal.rows) }, 150)
+      }
+    }
 
     return () => {
       snapshotDirty.dispose()
       snapshot.detach() // close invalidates the owner before this cleanup
 
       try { firstOutput.dispose() } catch { /* already disposed */ }
+      if (redrawTimer) clearTimeout(redrawTimer)
+      // Output not handed to xterm yet waits for the next mount (W12).
+      if (terminalRegistry.get(tabId) === entry && entry.pendingOutput.length && consolesHosted())
+        holdColdOutput(tabId, entry.pendingOutput.join(''))
       // This view no longer draws the console: no CLI waits for it.
-      const entry = terminalRegistry.get(tabId)
-      if (entry) releaseTerminalEntry(tabId, entry)
+      releaseTerminalEntry(tabId, entry)
       if (promptVisibleTimer) clearTimeout(promptVisibleTimer)
       const next = new Map(tabPromptVisible.value)
       if (next.delete(tabId)) tabPromptVisible.value = next

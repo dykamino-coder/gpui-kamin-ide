@@ -297,7 +297,7 @@ export function applyStreamingEntry(tabId: string, entry: JsonlEntryData): void 
   // fresh snapshot (block count can change). Always a shape change.
   bumpStructureVersion(tabId)
   jsonlEntriesByTab.value = nextMap
-  ensureStubSweeper()
+  ensureStubSweeper(tabId)
   if (entry.uuid) {
     let seen = jsonlSeenUuidsByTab.value.get(tabId)
     if (!seen) {
@@ -352,9 +352,10 @@ function scheduleStreamFlush(): void {
       carryWindow(entries, cloned) // same rows, same positions, same keys
       nextMap.set(tabId, cloned)
       changed = true
+      ensureStubSweeper(tabId)
     }
     dirtyStreamTabs.clear()
-    if (changed) { jsonlEntriesByTab.value = nextMap; ensureStubSweeper() }
+    if (changed) jsonlEntriesByTab.value = nextMap
   }
   // Hidden windows can receive every delta while Chrome suspends their rAF.
   // Publish without waiting for a frame; either path cancels the other.
@@ -401,8 +402,16 @@ export function applyStreamingDelta(
 // still marked `__streaming` after it is orphaned and gets swept.
 const STUB_TTL_MS = 20_000
 let stubSweeper: ReturnType<typeof setInterval> | null = null
+/** Tabs with a stub still streaming (written within the TTL): the only ones
+ *  the periodic sweep visits. */
+const streamingStubTabs = new Set<string>()
+/** Tabs whose tail stub outlived its stream with text on screen. It stays,
+ *  waiting for its canonical row; no timer looks at it again — the tab's next
+ *  rows settle it (see settleStalledStubs). */
+const stalledStubTabs = new Set<string>()
 
-function ensureStubSweeper(): void {
+function ensureStubSweeper(tabId: string): void {
+  streamingStubTabs.add(tabId)
   if (stubSweeper) return
   stubSweeper = setInterval(sweepOrphanStubs, 5_000)
 }
@@ -495,46 +504,72 @@ function foldHeldParts(stub: JsonlEntryData): JsonlEntryData | null {
   return parts.slice(1).reduce((acc, p) => mergeAssistantEntry(acc, p), parts[0]!)
 }
 
+/** One tab's stubs at `now`: which still stream, which stalled with text on
+ *  screen, and the rows without the orphans (only when one went). */
+function sweepTabStubs(entries: JsonlEntryData[], now: number): { kept?: JsonlEntryData[]; streaming: boolean; stalled: boolean } {
+  let streaming = false
+  let stalled = false
+  let kept: JsonlEntryData[] | undefined
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i]!
+    // A canonical entry has __streaming === undefined (stripped on merge);
+    // only stubs carry a defined flag + a start stamp.
+    const started = e.__streaming === undefined ? undefined : e.__streamStartedAt
+    let out: JsonlEntryData | null = e
+    if (typeof started === 'number') {
+      if (now - started <= STUB_TTL_MS) streaming = true
+      // TTL expired. Only a stub that a later turn has SUPERSEDED is a genuine
+      // orphan (retry / interrupt). A tail stub that still carries content is
+      // kept: its canonical merges when it finally arrives, and until then a
+      // shown answer beats a vanished one.
+      else if (stubHasContent(e) && !stubSuperseded(entries, i)) stalled = true
+      else {
+        // #78 telemetry: record WHY a streamed bubble was dropped so the next
+        // "streamed then vanished" report is root-caused from the bug-dump.
+        logDrop(stubHasContent(e) ? 'orphan-stub-superseded' : 'orphan-stub-empty', e)
+        // Canonical rows held under the stub are real transcript rows: they stay.
+        out = foldHeldParts(e)
+      }
+    }
+    if (!kept && out !== e) kept = entries.slice(0, i)
+    if (kept && out) kept.push(out)
+  }
+  return { kept, streaming, stalled }
+}
+
+function settleStubsOf(tabId: string, now: number, nextMap: Map<string, JsonlEntryData[]>): boolean {
+  const entries = nextMap.get(tabId)
+  if (!entries) { streamingStubTabs.delete(tabId); stalledStubTabs.delete(tabId); return false }
+  const { kept, streaming, stalled } = sweepTabStubs(entries, now)
+  if (!streaming) streamingStubTabs.delete(tabId)
+  if (stalled) stalledStubTabs.add(tabId)
+  else stalledStubTabs.delete(tabId)
+  if (!kept) return false
+  nextMap.set(tabId, kept)
+  bumpStructureVersion(tabId)
+  reindexSeen(tabId, kept)
+  return true
+}
+
 function sweepOrphanStubs(): void {
   const now = Date.now()
-  let changed = false
-  const nextMap = new Map(jsonlEntriesByTab.value)
-  let anyStubsLeft = false
-  for (const [tabId, entries] of nextMap) {
-    let replaced = false
-    // flatMap, not in-place: committed store arrays are immutable.
-    const kept = entries.flatMap((e, i): JsonlEntryData[] => {
-      // A canonical entry has __streaming === undefined (stripped on merge);
-      // only stubs carry a defined flag + a start stamp.
-      if (e.__streaming === undefined) return [e]
-      const started = e.__streamStartedAt
-      if (typeof started !== 'number') return [e]
-      if (now - started <= STUB_TTL_MS) { anyStubsLeft = true; return [e] }
-      // TTL expired. Only sweep a stub that a later turn has SUPERSEDED — that is
-      // a genuine orphan (retry / interrupt). A tail stub that still carries
-      // content is kept: its canonical merges when it finally arrives, and until
-      // then a shown answer beats a vanished one. Keep the sweeper alive
-      // (anyStubsLeft) so the moment a successor appears the orphan is swept.
-      if (stubHasContent(e) && !stubSuperseded(entries, i)) { anyStubsLeft = true; return [e] }
-      // #78 telemetry: record WHY a streamed bubble was dropped so the next
-      // "streamed then vanished" report is root-caused from the bug-dump instead
-      // of showing an empty drop log.
-      logDrop(stubHasContent(e) ? 'orphan-stub-superseded' : 'orphan-stub-empty', e)
-      // Canonical rows held under the stub are real transcript rows: they stay.
-      const held = foldHeldParts(e)
-      if (held) { replaced = true; return [held] }
-      return []
-    })
-    if (kept.length !== entries.length || replaced) {
-      nextMap.set(tabId, kept)
-      changed = true
-      bumpStructureVersion(tabId)
-      reindexSeen(tabId, kept)
-    }
+  let nextMap: Map<string, JsonlEntryData[]> | undefined
+  // Only tabs with a stub still streaming; committed arrays are immutable, so
+  // a tab is copied only when an orphan actually goes.
+  for (const tabId of [...streamingStubTabs]) {
+    const map = nextMap ?? new Map(jsonlEntriesByTab.value)
+    if (settleStubsOf(tabId, now, map)) nextMap = map
   }
-  if (changed) jsonlEntriesByTab.value = nextMap
-  // Stop the timer once no stubs remain — restarts on the next stream.
-  if (!anyStubsLeft && stubSweeper) { clearInterval(stubSweeper); stubSweeper = null }
+  if (nextMap) jsonlEntriesByTab.value = nextMap
+  // Stop the timer once nothing streams — restarts on the next stream.
+  if (!streamingStubTabs.size && stubSweeper) { clearInterval(stubSweeper); stubSweeper = null }
+}
+
+/** New rows of a tab settle its stalled stub: superseded now, it goes. */
+function settleStalledStubs(tabId: string): void {
+  if (!stalledStubTabs.has(tabId) || streamingStubTabs.has(tabId)) return
+  const map = new Map(jsonlEntriesByTab.value)
+  if (settleStubsOf(tabId, Date.now(), map)) jsonlEntriesByTab.value = map
 }
 
 /** The store keeps only the types the chat renders or reads; the list is shared
@@ -678,6 +713,7 @@ function ingestEntries(tabId: string, entries: JsonlEntryData[], ofShownWindow: 
   }
 
   enforceTabCap(tabId)
+  settleStalledStubs(tabId)
 
   // Best-effort reconcile of the local visual queue: pops items that the CLI
   // has now recorded as user entries. Lazy-imported to avoid circular deps.
@@ -763,6 +799,8 @@ export function clearJsonlEntries(tabId: string): void {
  *  for the tab's next transcript (its paging generation and refill mark). */
 export function forgetJsonlTab(tabId: string): void {
   clearJsonlEntries(tabId)
+  streamingStubTabs.delete(tabId)
+  stalledStubTabs.delete(tabId)
   generationByTab.delete(tabId)
   needsRefill.delete(tabId)
 }
