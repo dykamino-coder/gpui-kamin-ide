@@ -380,7 +380,8 @@ const CODEX_COMMAND_RUNS: Readonly<Record<string, CodexCommandRun>> = {
 
 /** Declared commands without a run, or runs without a declaration (tests). */
 export function undeclaredCodexCommands(): { declared: string[]; runs: string[] } {
-  const declared = CODEX_CHAT_COMMANDS.map((command) => command.name.slice(1))
+  // Bridge's prompt commands are messages to the model (user-components.ts).
+  const declared = CODEX_CHAT_COMMANDS.filter((command) => !command.prompt).map((command) => command.name.slice(1))
   return {
     declared: declared.filter((name) => !CODEX_COMMAND_RUNS[name]),
     runs: Object.keys(CODEX_COMMAND_RUNS).filter((name) => !declared.includes(name)),
