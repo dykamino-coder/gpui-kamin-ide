@@ -16,6 +16,18 @@ pub(crate) fn wanted_size(id: &str) -> Option<(i32, i32)> {
     SIZES.lock().ok()?.get(id).map(|(w, h, _)| (*w, *h))
 }
 
+/// Прямоугольник вью, который отдаём CEF из `view_rect`. Никогда не нулевой:
+/// на нулевом CEF валит ВЕСЬ процесс (`CHECK_GT(screenRect.width, 0)` в
+/// `GetNewScreenInfosForUpdate`, крах 0x80000003 в libcef). Заменённый при
+/// смене чата браузер (`current == false`) ещё получает ресайз, пока
+/// закрывается: ему — прежний размер вью, а «танец на 1px» (`nudge`) остаётся
+/// живому браузеру.
+pub(crate) fn view_rect(id: &str, current: bool) -> (i32, i32) {
+    let (w, h) = wanted_size(id).unwrap_or((1, 1));
+    let h = if current && take_dance(id) { h - 1 } else { h };
+    (w.max(1), h.max(1))
+}
+
 /// Масштаб экрана для вью (это читает `screen_info`).
 pub(crate) fn scale_of(id: &str) -> f32 {
     SIZES
@@ -197,4 +209,31 @@ pub(super) fn forget(id: &str) {
     PENDING.lock().unwrap().remove(id);
     NUDGES.lock().unwrap().remove(id);
     DANCE.lock().unwrap().remove(id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A browser replaced on a chat switch still gets resize callbacks while it
+    /// closes. A zero rect there aborts the whole process inside CEF
+    /// (`CHECK_GT(screenRect.width, 0)` in `GetNewScreenInfosForUpdate`).
+    #[test]
+    fn a_replaced_browser_still_gets_a_non_zero_rect() {
+        let id = "browser-size-replaced-view";
+        assert_eq!(view_rect(id, false), (1, 1), "unsized replaced view");
+        set_wanted(id, 480, 300, 1.25);
+        DANCE.lock().unwrap().insert(id.to_string());
+        assert_eq!(
+            view_rect(id, false),
+            (480, 300),
+            "replaced view keeps its size"
+        );
+        assert!(
+            take_dance(id),
+            "a replaced view must not eat the live view's dance"
+        );
+        assert_eq!(view_rect(id, true), (480, 300));
+        forget(id);
+    }
 }

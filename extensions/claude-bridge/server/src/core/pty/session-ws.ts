@@ -1052,6 +1052,8 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           if (session && typeof msg.id === 'string') {
             const control = sessionCliControl(session)
             if (control) control.action(msg.id, msg.action, msg.dialogEpoch, ws)
+            else if (session.agentInput?.action && msg.action !== 'interrupt')
+              session.agentInput.action(msg.id, msg.action)
             else if (msg.action === 'interrupt')
               sendToClient(ws, {
                 type: 'session:submission',

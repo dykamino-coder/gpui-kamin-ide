@@ -90,8 +90,6 @@ export interface AgentEngineInfo {
   reportsEffort: boolean
   /** Whether a conversation exposes a terminal console. */
   hasConsole?: boolean
-  /** Slash commands supported by this engine's chat menu. */
-  chatCommands?: readonly string[]
   supportsUserCommands?: boolean
   consoleModeHint: string | null
   consoleWaitsForOutput: boolean
@@ -118,7 +116,6 @@ export function undescribedEngine(id: AgentEngine): DescribedEngineInfo {
     modes: 'session',
     reportsEffort: false,
     hasConsole: false,
-    chatCommands: [],
     supportsUserCommands: false,
     consoleModeHint: null,
     consoleWaitsForOutput: false,
@@ -139,7 +136,6 @@ export type DescribedEngineInfo = AgentEngineInfo & {
 export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
   {
     hasConsole: true,
-    chatCommands: ['/help', '/compact', '/clear', '/model'],
     supportsUserCommands: true,
     brandIcon: ENGINE_ICONS.claude,
     id: 'claude',
@@ -158,7 +154,6 @@ export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
   },
   {
     hasConsole: true,
-    chatCommands: ['/help', '/model', '/status', '/compact'],
     supportsUserCommands: true,
     brandIcon: ENGINE_ICONS.codex,
     id: 'codex',
@@ -168,6 +163,7 @@ export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
     cliName: 'Codex',
     slashCommands: CODEX_CHAT_COMMANDS,
     modes: 'collaboration',
+    immediateClarification: true,
     reportsEffort: true,
     consoleModeHint: null,
     consoleWaitsForOutput: true,
@@ -176,7 +172,6 @@ export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
   },
   {
     hasConsole: true,
-    chatCommands: ['/help', '/model'],
     supportsUserCommands: true,
     brandIcon: ENGINE_ICONS.antigravity,
     id: 'antigravity',

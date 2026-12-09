@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const f = vi.hoisted(() => ({ cleanups: [] as (() => void)[], active: { value: 'a' }, ready: { value: new Map<string, boolean>() },
   queue: { value: new Map() }, clear: vi.fn(), abort: vi.fn() }))
 vi.mock('preact/hooks', () => ({ useEffect: (fn: () => (() => void)) => f.cleanups.push(fn()) }))
-vi.mock('../signals/tabs', () => ({ activeTabId: f.active }))
+vi.mock('../signals/tabs', () => ({ activeTabId: f.active, tabs: { value: [{ id: 'a', status: 'connected' }] } }))
 vi.mock('../signals/connection', () => ({ tabPromptReady: f.ready }))
 vi.mock('../signals/queue', () => ({ localQueue: f.queue, clearLocalQueue: f.clear }))
 vi.mock('../signals/jsonl', () => ({ abortStreamingForTab: f.abort }))

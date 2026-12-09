@@ -62,8 +62,12 @@ import { deriveSessionTitleAsync, parseRenameCommand } from './session-rename'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { declareConversationIdentity } from './session-conversation-identity'
 import { askPlanApproval } from './plan-approval'
+import { CodexHeldSubmissions, type HeldSubmission } from './codex-held-submissions'
 import { CODEX_CHAT_COMMANDS } from '../../shared/codex-chat-commands'
 import { costCommand, mcpCommand, reviewCommand, skillsCommand, type CommandTarget } from '../codex/app-server-commands'
+import { codexModelCommand } from './codex-model-command'
+import { copyChoiceRecord, copyThreadTranscript } from './codex-thread-branch'
+import { describeSessionHooks } from '../hooks/session-hooks-list'
 import type { SessionUsage, SessionUsageWindow } from './session-statusline'
 import { engineContextUsage } from './session-statusline-snapshot'
 import { sessionInstructions } from './session-instructions'
@@ -360,6 +364,7 @@ type CodexCommandRun = (
 /** What each declared ChatGPT chat command does (CODEX_CHAT_COMMANDS names
  *  them; a returned text is the command's answer in the chat). */
 const CODEX_COMMAND_RUNS: Readonly<Record<string, CodexCommandRun>> = {
+  model: (binding, args) => binding.modelCommand(args),
   compact: (binding) => binding.compactCommand(),
   rename: (binding, args) => binding.renameCommand(`/rename ${args}`),
   clear: (binding) => binding.clearCommand(),
@@ -370,12 +375,29 @@ const CODEX_COMMAND_RUNS: Readonly<Record<string, CodexCommandRun>> = {
   mcp: (binding) => mcpCommand(binding.commandTarget()),
   skills: (binding) => skillsCommand(binding.commandTarget()),
   cost: (binding) => costCommand(binding.commandTarget()),
+  branch: (binding) => binding.branchCommand(),
+  hooks: (binding) => Promise.resolve(binding.hooksCommand()),
+  // Bridge runs codex with these features off (config-toml.ts
+  // CODEX_DISABLED_FEATURES): the command says so instead of reaching the model.
+  goal: () => Promise.resolve('/goal is not available in ChatGPT chats: Bridge runs codex with goals turned off.'),
+  memory: () =>
+    Promise.resolve(
+      "/memory is not available in ChatGPT chats: Bridge runs codex with memories turned off. The chat's standing instructions are the project's AGENTS.md or CLAUDE.md and the Base Prompt.",
+    ),
+  plugin: () =>
+    Promise.resolve(
+      "/plugin is not available in ChatGPT chats: Bridge runs codex with its plugins turned off. Bridge's plugins (Customize → Plugins) apply to this chat.",
+    ),
 }
 
 /** Declared commands without a run, or runs without a declaration (tests). */
 export function undeclaredCodexCommands(): { declared: string[]; runs: string[] } {
-  // Bridge's prompt commands are messages to the model (user-components.ts).
-  const declared = CODEX_CHAT_COMMANDS.filter((command) => !command.prompt).map((command) => command.name.slice(1))
+  // Bridge's prompt commands are messages to the model (user-components.ts);
+  // Bridge answers /help (the driver's session menu, codex-launch.ts) and
+  // /status (session-io.ts showStatus) before a chat command runs.
+  const declared = CODEX_CHAT_COMMANDS.filter(
+    (command) => !command.prompt && command.name !== '/help' && command.name !== '/status',
+  ).map((command) => command.name.slice(1))
   return {
     declared: declared.filter((name) => !CODEX_COMMAND_RUNS[name]),
     runs: Object.keys(CODEX_COMMAND_RUNS).filter((name) => !declared.includes(name)),
@@ -1166,8 +1188,38 @@ export class CodexSessionBinding {
   submit(text: string, submissionId?: string, userText = text, accepted?: () => void): void {
     // An answer sent instead of the plan card is the answer to it.
     this.withdrawPlan()
+    const item = { id: submissionId ?? '', text, userText, accepted, createdAt: Date.now() }
+    if (submissionId && this.held.hold(item)) return
+    this.send(item)
+  }
+
+  /** Messages sent during a turn wait for its end (codex-held-submissions.ts). */
+  private heldSubmissions?: CodexHeldSubmissions
+  private get held(): CodexHeldSubmissions {
+    return (this.heldSubmissions ??= new CodexHeldSubmissions(
+      this.session,
+      () => this.turnOpen || this.agent.running || this.delivering > 0 || !!this.recovering,
+      (item) => this.send(item),
+    ))
+  }
+
+  private send(item: HeldSubmission): void {
     this.delivering++
-    void this.deliver(text, submissionId, userText, accepted).finally(() => this.delivering--)
+    void this.deliver(item.text, item.id || undefined, item.userText, item.accepted).finally(() => {
+      this.delivering--
+      this.held.next()
+    })
+  }
+
+  /** The chat's actions on a message that still waits: steer, cancel. */
+  action(id: string, action: string): void {
+    if (action === 'steer') this.held.steer(id)
+    else if (action === 'cancel') this.held.cancel(id)
+  }
+
+  /** Escape: the messages that still wait go back to their senders. */
+  returnQueue(): string[] {
+    return this.held.returnAll()
   }
 
   showStatus(text: string, submissionId?: string): void {
@@ -1352,6 +1404,29 @@ export class CodexSessionBinding {
     return { rpc: this.agent.host.rpc, threadId: this.agent.conversationId(), cwd: this.session.cwd }
   }
 
+  /** `/branch`: codex copies the thread here (thread/fork) and the chat goes
+   *  on with the copy; the original stays a conversation of this chat. */
+  async branchCommand(): Promise<string | void> {
+    const threadId = this.agent.conversationId()
+    if (!threadId) return 'This chat has no ChatGPT conversation yet: send a message first.'
+    if (this.turnOpen || this.current.running) throw new Error('Wait for the current reply to finish, or press Stop.')
+    const { thread } = await this.agent.host.rpc.request<{ thread: { id: string } }>('thread/fork', { threadId })
+    copyThreadTranscript(this.transcript, threadId, thread.id)
+    copyChoiceRecord((id) => choiceFile(this.session.settingsDir, id), threadId, thread.id)
+    await this.replaceThread(thread.id)
+    return `Branched: this chat now continues on a copy of the conversation. /resume ${threadId} returns to the original.`
+  }
+
+  /** `/model [id]` (codex-model-command.ts). */
+  async modelCommand(args: string): Promise<string> {
+    return codexModelCommand(this.session, args, await this.runtime.models())
+  }
+
+  /** `/hooks`: the hooks Bridge runs for this ChatGPT chat. */
+  hooksCommand(): string {
+    return describeSessionHooks(this.session.id, (hook) => hook.codexToolHook === true && !hook.antigravityHook)
+  }
+
   /** `/clear`: a new thread in this chat (thread/start). */
   clearCommand(): Promise<void> {
     return this.replaceThread(undefined)
@@ -1470,6 +1545,8 @@ export class CodexSessionBinding {
         this.offerPlan(event.turnId, event.status)
         this.activity(false)
         void runObservedLifecycle(this.session, turnEndHook(event.status, event.error?.message))
+        // The thread is free once codex's own session saw the end too.
+        setImmediate(() => this.held.next())
         // A turn error codex already reported as a notice is counted there.
         if (event.status === 'failed' && event.error && !event.errorReported)
           this.recordError(raw.kind, event.error.message)

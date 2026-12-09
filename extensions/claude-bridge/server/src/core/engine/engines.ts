@@ -79,7 +79,6 @@ export interface EngineDescriptor {
  *  from this registry instead of naming engines (session-ws-agent.ts). */
 export interface EngineChatTraits {
   readonly hasConsole: boolean
-  readonly chatCommands: readonly string[]
   readonly supportsUserCommands?: boolean
   /** Font Awesome icon of the engine in the chat (`fa-…`). */
   readonly icon: string
@@ -103,7 +102,8 @@ export interface EngineChatTraits {
   readonly slashCommands: readonly { name: string; description: string }[]
   /** The native CLI delegates permission enforcement to the client gateway. */
   readonly workspacePermissionsFollowMode?: boolean
-  /** The native CLI accepts an immediate clarification during a running turn. */
+  /** The engine accepts an immediate clarification during a running turn; any
+   *  other message sent then waits for the turn's end, on every engine. */
   readonly immediateClarification?: boolean
 }
 
@@ -196,7 +196,6 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     userComponents: 'native',
     chat: {
       hasConsole: true,
-      chatCommands: ['/help', '/compact', '/clear', '/model'],
       supportsUserCommands: true,
       icon: 'fa-gem',
       newChats: 'New chats run Claude Code',
@@ -269,12 +268,13 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     chat: {
       supportsUserCommands: true,
       hasConsole: true,
-      chatCommands: ['/help', '/model', '/status', '/compact'],
       icon: 'fa-robot',
       newChats: 'New chats run ChatGPT through Codex',
       cliName: 'Codex',
       slashCommands: CODEX_CHAT_COMMANDS,
       modes: 'collaboration',
+      // codex's turn/steer (pty/codex-held-submissions.ts).
+      immediateClarification: true,
       reportsEffort: true,
       consoleModeHint: null,
       // The chat runs on codex's app-server: its console shows output only
@@ -353,7 +353,6 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     chat: {
       supportsUserCommands: true,
       hasConsole: true,
-      chatCommands: ['/help', '/model'],
       icon: 'fa-rocket',
       newChats: 'New chats run the Antigravity CLI',
       cliName: 'Antigravity CLI',
