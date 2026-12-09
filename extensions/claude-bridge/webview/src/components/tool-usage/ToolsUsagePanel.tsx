@@ -83,10 +83,12 @@ export function ToolsUsagePanel(): JSX.Element {
   }
 
   const total = usage.reduce((s, u) => s + u.count, 0)
+  const failed = usage.reduce((s, u) => s + u.failed, 0)
   return (
     <div style="display:flex;flex-direction:column;gap:2px">
       <div style="font-size:var(--fs-xs);color:var(--text-muted-2);padding:2px 6px 6px">
         {usage.length} tools · {total} calls
+        {failed > 0 && <span class="tool-usage-failed" style="color:var(--accent-red)"> · {failed} failed</span>}
       </div>
       {usage.map((u) => (
         <button
@@ -101,6 +103,11 @@ export function ToolsUsagePanel(): JSX.Element {
           <JsonlToolIcon toolName={u.name} />
           <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{u.name}</span>
           <span style="font-size:var(--fs-xs);color:var(--text-muted-2);white-space:nowrap">{lastCallLabel(u.lastTs)}</span>
+          {u.failed > 0 && (
+            <span class="tool-usage-failed" title={` failed`} style="font-size:var(--fs-xs);color:var(--accent-red);white-space:nowrap">
+              <i class="fas fa-circle-xmark" aria-hidden="true" /> {u.failed}
+            </span>
+          )}
           <span style="font-size:var(--fs-xs);color:var(--text-muted-2);background:var(--bg-surface);border-radius:9px;padding:1px 7px;min-width:22px;text-align:center">{u.count}</span>
         </button>
       ))}
