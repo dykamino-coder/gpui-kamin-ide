@@ -25,6 +25,14 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[] }> = [
     owners: ['extension/src/main/ipc/drafts.ts', 'workspace/src/refusal-restores.ts'] },
   { what: 'the submission window', pattern: /\bnew SubmissionWindow\(|\bclass SubmissionWindow\b/,
     owners: ['workspace/src/presentation.ts', 'workspace/src/submission-window.ts'] },
+  { what: 'the per-view delivery queue', pattern: /\bnew ViewOutbox\(|\bclass ViewOutbox\b/,
+    owners: ['extension/src/bridge-host.ts', 'workspace/src/view-outbox.ts'] },
+  { what: 'resync after a refused delivery', pattern: /\bnew ResyncTracker\b|\bclass ResyncTracker\b/,
+    owners: ['extension/src/bridge-host.ts', 'extension/src/resync-tracker.ts'] },
+  { what: 'invoke replies held for a hidden view', pattern: /\bnew DeferredReplies\b|\bclass DeferredReplies\b/,
+    owners: ['extension/src/bridge-host.ts', 'extension/src/deferred-replies.ts'] },
+  { what: 'a catch-up chain of its own beside the view queue', pattern: /setImmediate\(resolve\)\)\.then/,
+    owners: [] },
   { what: 'an embedder switching a host ledger off', pattern: /\bembedder(Drafts|Presentation)\b/, owners: [] },
 ]
 

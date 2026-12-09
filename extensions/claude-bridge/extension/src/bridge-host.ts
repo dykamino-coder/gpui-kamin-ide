@@ -25,6 +25,7 @@ import { registerDraftsIPC, type NativeDrafts } from "./main/ipc/drafts"
 import { NativeSubmissions } from "./main/native-submissions"
 import type { SubmissionStorage } from "../../workspace/src/submission-state"
 import type { HostFrame } from "../../workspace/src/protocol"
+import { ViewOutbox } from "../../workspace/src/view-outbox"
 import { bridgeStatePath } from "./main/bridge-state"
 import { registerSkillsAgentsIPC } from "./main/ipc/skills-agents"
 import { registerHooksIPC } from "./main/ipc/hooks"
@@ -136,6 +137,10 @@ export class BridgeHost {
   // Invoke replies a hidden view refused, sent when it is shown (INC-2026-0065):
   // a request's reply is not an event resync can regenerate.
   private readonly deferredReplies = new DeferredReplies<vscode.Webview>()
+  // One ordered queue per attached view, for both embedders: live events,
+  // invoke replies and a catch-up reach a view in the order they were sent,
+  // and a catch-up is produced as the transport takes it.
+  private outboxes?: Map<vscode.Webview, { box: ViewOutbox; failed: WeakSet<object> }>
   private onResyncNeeded: ((views: vscode.Webview[]) => void) | undefined
   /** Each chat's draft and the way a refused message goes back into it. */
   private drafts: NativeDrafts | undefined
@@ -485,6 +490,8 @@ export class BridgeHost {
         // behind as "hidden" would otherwise keep accruing staleness forever.
         this.resync.forget(webview)
         this.deferredReplies.forget(webview)
+        this.outboxes?.get(webview)?.box.close()
+        this.outboxes?.delete(webview)
         // A chat's CLI no longer waits for this view to draw its console.
         this.tabManager.forgetTerminalView(webview)
         // The chat is the only view that reports which transcript is on screen.
@@ -537,25 +544,49 @@ export class BridgeHost {
   }
 
   /** A sender that reaches only `views` (each still attached, shown and of a
-   *  role that renders the channel), in order, one frame per event-loop turn.
-   *  The catch-up of a revealed view goes here instead of to every view. */
+   *  role that renders the channel), in order, paced by what each view takes.
+   *  The catch-up of a revealed view goes here instead of to every view; live
+   *  events sent after it wait behind it in the view's queue. */
   catchUpSink(views: vscode.Webview[]): (channel: string, ...args: unknown[]) => void {
-    let chain = Promise.resolve()
     return (channel, ...args) => {
-      const msg = { kind: "event", channel, args }
-      chain = chain.then(() => new Promise<void>(resolve => setImmediate(resolve))).then(() => {
-        for (const wv of views) {
-          if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue
-          if (this.resync.isHidden(wv)) { this.resync.markStale(wv); continue }
-          try {
-            void Promise.resolve(wv.postMessage(msg)).then(
-              accepted => this.deliveryResult(wv, true, accepted),
-              () => this.deliveryResult(wv, true, false),
-            )
-          } catch { this.deliveryResult(wv, true, false) }
-        }
-      })
+      const msg = { kind: "event", channel, args } as HostFrame
+      for (const wv of views) {
+        if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue
+        if (this.resync.isHidden(wv)) { this.resync.markStale(wv); continue }
+        this.outbox(wv).box.stream([msg], accepted => this.deliveryResult(wv, true, accepted))
+      }
     }
+  }
+
+  /** One frame to one view, behind everything sent to it before. Resolves
+   *  with whether the view took it (false: refused, a hidden view); rejects
+   *  when its transport failed. */
+  async sendTo(view: vscode.Webview, frame: Record<string, unknown>): Promise<boolean> {
+    const { box, failed } = this.outbox(view)
+    const accepted = await box.post(frame as HostFrame)
+    if (!accepted && failed.delete(frame)) throw new Error('View delivery failed')
+    return accepted
+  }
+
+  /** A lazily produced snapshot to one view; later frames wait behind it. */
+  streamTo(view: vscode.Webview, frames: Iterable<HostFrame>): void {
+    this.outbox(view).box.stream(frames)
+  }
+
+  private outbox(view: vscode.Webview): { box: ViewOutbox; failed: WeakSet<object> } {
+    const all = this.outboxes ??= new Map()
+    let queue = all.get(view)
+    if (!queue) {
+      const failed = new WeakSet<object>()
+      const fail = (frame: object): false => { failed.add(frame); return false }
+      const box = new ViewOutbox(frame => {
+        try { return Promise.resolve(view.postMessage(frame)).catch(() => fail(frame)) } catch { return Promise.resolve(fail(frame)) }
+      })
+      queue = { box, failed }
+      // A view that is gone (a late reply) gets no queue kept for it.
+      if (this.webviews?.has(view)) all.set(view, queue)
+    }
+    return queue
   }
 
   /** A tracked webview view's visibility changed; resync if this reveal has a
@@ -577,7 +608,7 @@ export class BridgeHost {
     for (let i = 0; i < pending.length; i++) {
       if (!this.deferredReplies.isCurrent(webview, pending[i].ticket)) continue
       let accepted = false
-      try { accepted = await webview.postMessage(pending[i].frame) } catch { /* view gone: nothing to keep */ }
+      try { accepted = await this.sendTo(webview, pending[i].frame) } catch { /* view gone: nothing to keep */ }
       pending[i].flushed(accepted)
       if (!this.deferredReplies.isCurrent(webview, pending[i].ticket)) continue
       if (!accepted) {
@@ -595,7 +626,7 @@ export class BridgeHost {
       while (ticket.phase && this.deferredReplies.isCurrent(view, ticket)) {
         const phase = ticket.phase
         let accepted = false
-        try { accepted = await view.postMessage(phase) } catch { /* retain until the next delivery */ }
+        try { accepted = await this.sendTo(view, phase) } catch { /* retain until the next delivery */ }
         if (!accepted) return
         if (ticket.phase === phase) ticket.phase = undefined
       }
@@ -624,6 +655,8 @@ export class BridgeHost {
       this.invokeDiagnostics.detach(view)
       this.deferredReplies.forget(view)
     }
+    for (const { box } of this.outboxes?.values() ?? []) box.close()
+    this.outboxes?.clear()
     this.webviews.clear()
     this.deliveryFailures?.clear()
     this.submissions?.flush()
@@ -717,12 +750,10 @@ export class BridgeHost {
         if (resyncable) this.resync.markStale(wv)
         continue
       }
-      try {
-        void Promise.resolve(wv.postMessage(msg)).then(
-          accepted => this.deliveryResult(wv, resyncable, accepted),
-          () => this.deliveryResult(wv, resyncable, false),
-        )
-      } catch { this.deliveryResult(wv, resyncable, false) }
+      void this.sendTo(wv, msg).then(
+        accepted => this.deliveryResult(wv, resyncable, accepted),
+        () => this.deliveryResult(wv, resyncable, false),
+      )
     }
   }
 
@@ -769,14 +800,14 @@ export class BridgeHost {
       const trace = this.invokeDiagnostics.begin(source, msg.id, msg.channel, msg.generation)
       const ticket = this.deferredReplies.reserve(source, msg.generation, msg.id)
       if (!ticket) {
-        await trace.reply(() => source.postMessage({ kind: 'invoke-reply', id: msg.id, generation: msg.generation,
+        await trace.reply(() => this.sendTo(source, { kind: 'invoke-reply', id: msg.id, generation: msg.generation,
           ok: false, errorCode: 'INVOKE_CAPACITY', error: 'Invoke rejected before execution: document, request ID or capacity unavailable' }))
         return
       }
       const reply = async (frame: Record<string, unknown>): Promise<void> => {
         if (!this.deferredReplies.isCurrent(source, ticket)) return
         const full = { kind: "invoke-reply", id: msg.id, generation: msg.generation, ...frame }
-        const outcome = await trace.reply(() => source.postMessage(full))
+        const outcome = await trace.reply(() => this.sendTo(source, full))
         // Refused by a hidden view: the requesting page is alive and waits for
         // this answer, so hold it until the view is shown (see DeferredReplies).
         if (outcome === "refused") this.deferredReplies.defer(source, { ticket, frame: full, flushed: trace.deferred() })

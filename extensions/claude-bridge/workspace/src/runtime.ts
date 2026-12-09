@@ -10,7 +10,7 @@ import { WORKSPACE_HOST_PLACE, projectDirectory, workspaceSessionInstructions } 
 import { WorkspaceSessionState } from './session-state.js'
 import { WorkspaceSubmissionState } from './submission-state.js'
 import { isAgentEngine } from '../../extension/src/shared/types.js'
-import { entryFrames, ViewOutbox } from './view-outbox.js'
+import { entryFrames } from './view-outbox.js'
 
 export interface SharedBackendOptions {
   root: string
@@ -136,11 +136,11 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     if (disposed) throw new Error('Workspace runtime is closed')
     let listener: ((frame: ClientFrame) => unknown) | undefined
     let detached = false
-    // Paced and ordered: a snapshot is built frame by frame as the socket takes
-    // it, so a large or slow view no longer overflows the transport buffer.
-    const outbox = new ViewOutbox(frame => detached ? Promise.resolve(false) : view.postMessage(redact(frame) as HostFrame))
+    // The socket is this view's transport. The host's queue for the view keeps
+    // its frames in order and builds a snapshot as the socket takes it, so a
+    // large or slow view does not overflow the transport buffer.
     const webview = {
-      postMessage: (frame: HostFrame) => outbox.post(frame),
+      postMessage: (frame: HostFrame) => detached ? Promise.resolve(false) : view.postMessage(redact(frame) as HostFrame),
       onDidReceiveMessage(callback: (frame: ClientFrame) => unknown) {
         listener = callback
         return { dispose() { listener = undefined } }
@@ -159,7 +159,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       const state = id ? manager.getConnection(id)?.getViewSnapshot() : undefined
       const presented = full ? host.deliverySnapshot() : []
       const event = (channel: string, ...args: unknown[]): HostFrame => ({ kind: 'event', channel, args })
-      outbox.stream((function* () {
+      host.streamTo(webview, (function* () {
         if (full) {
           yield event('workspace:snapshot-start', tabs, active, sessionState.recovery)
           yield event('tab:list-changed', tabs, list.revision)
@@ -200,15 +200,14 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
           if (frame.channel === 'disconnect') { host.forgetDeliverySessions(); persistSessions() }
         } catch (error) {
           if (frame.kind !== 'invoke') throw error
-          await webview.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation,
+          await host.sendTo(webview, { kind: 'invoke-reply', id: frame.id, generation: frame.generation,
             ok: false, error: error instanceof Error ? error.message : 'Workspace dispatch failed',
-            errorCode: (error as { code?: string } | null)?.code })
+            errorCode: (error as { code?: string } | null)?.code }).catch(() => false)
         }
       },
       dispose() {
         if (detached) return
         detached = true
-        outbox.close()
         subscription.dispose()
         attachments.delete(attachment)
       },
