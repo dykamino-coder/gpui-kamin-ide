@@ -100,7 +100,7 @@ import { resendSessionTitle, sendToClient } from './session-io'
 import { wsDeflateOptions } from './ws-compression'
 import { randomUUID } from 'node:crypto'
 import { isTerminalResponseInput } from './session-input-coordinator'
-import { inputBudget } from './session-input-budget'
+import { INPUT_BUDGET, inputBudget } from './session-input-budget'
 import { returnSessionQueue, sessionCliControl } from './session-cli-control'
 
 /** A queued message the leaving CLI had taken but not confirmed when the chat
@@ -972,6 +972,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 JSON.stringify({
                   type: 'session:created',
                   sessionEndProtocol: 1,
+                  inputBytes: INPUT_BUDGET.bytes,
                   sessionId: session.id,
                   mcpTaskOwner: session.mcpEndpoint?.id,
                   codexCollaboration: codexBinding(session)?.agent.collaboration,
@@ -1340,6 +1341,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 JSON.stringify({
                   type: 'session:created',
                   sessionEndProtocol: 1,
+                  inputBytes: INPUT_BUDGET.bytes,
                   sessionId: live.id,
                   mcpTaskOwner: live.mcpEndpoint?.id,
                   codexCollaboration: codexBinding(live)?.agent.collaboration,
@@ -1476,6 +1478,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                   // The opening already said session:created: now its CLI runs.
                   type: opening ? 'session:started' : 'session:created',
                   sessionEndProtocol: 1,
+                  inputBytes: INPUT_BUDGET.bytes,
                   sessionId: session.id,
                   mcpTaskOwner: session.mcpEndpoint?.id,
                   codexCollaboration: codexBinding(session)?.agent.collaboration,

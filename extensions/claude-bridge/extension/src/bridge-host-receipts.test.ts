@@ -1,0 +1,117 @@
+import { expect, it, vi } from 'vitest'
+const ipc = vi.hoisted(() => ({ emit: (..._args: unknown[]) => {} }))
+vi.mock('vscode', () => ({}))
+vi.mock('@kaminide/host-compat', () => ({ ipcMain: ipc }))
+vi.mock('./main/tab-manager', () => ({}))
+vi.mock('./main/config/store', () => ({}))
+vi.mock('./main/ipc/sessions', () => ({}))
+vi.mock('./main/ipc/config', () => ({}))
+vi.mock('./main/ipc/tabs', () => ({}))
+vi.mock('./main/ipc/skills-agents', () => ({}))
+vi.mock('./main/ipc/hooks', () => ({}))
+vi.mock('./main/ipc/logs', () => ({}))
+vi.mock('./main/ipc/mcp', () => ({}))
+vi.mock('./main/ipc/plugins', () => ({}))
+vi.mock('./main/ipc/marketplaces', () => ({}))
+vi.mock('./main/ipc/monitors', () => ({}))
+vi.mock('./main/plugin-monitors', () => ({}))
+vi.mock('./main/plugin-lsp', () => ({}))
+vi.mock('./main/sync/sync-client', () => ({}))
+vi.mock('./main/error-log', () => ({}))
+vi.mock('./main/mcp/tools/ui-tools', () => ({}))
+vi.mock('./main/notifications/toast-window', () => ({}))
+vi.mock('./main/mcp/permission-manager', () => ({}))
+vi.mock('./main/mcp/manager', () => ({}))
+vi.mock('./main/mcp/executor', () => ({}))
+vi.mock('./main/hooks/emit-bridge-event', () => ({}))
+vi.mock('./main/ws/connection-manager', () => ({}))
+vi.mock('./core-ipc', () => ({}))
+vi.mock('./main/ipc/sync', () => ({}))
+vi.mock('./incident-diagnostics', () => ({}))
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach } from 'vitest'
+import { BridgeHost } from './bridge-host'
+import { NativeSubmissions } from './main/native-submissions'
+import { joinParts } from '../../browser-client/src/parts'
+
+// A receipt tells a page that a message moved on; it does not carry the
+// message. Before, every receipt echoed the full text, and a KaminIDE page
+// takes at most 1 MiB in one post: a 4.6 MiB message's refusal was dropped
+// ("pending message quota") and its row stayed Queued forever.
+
+type Frame = { kind?: string; channel: string; args: unknown[] }
+let dir: string
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-receipts-'))
+})
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve)) }
+
+function host(partedPosts = false) {
+  const page: Frame[] = []
+  const posts: unknown[] = []
+  const view = { postMessage: async (frame: Frame) => (posts.push(frame), page.push(frame), true) }
+  const bridge = Object.assign(Object.create(BridgeHost.prototype), {
+    webviews: new Set([view]),
+    webviewRoles: new Map([[view, 'chat']]),
+    partedPosts,
+    resync: { isHidden: () => false, markStale: vi.fn(), setVisible: () => false },
+    tabManager: { forgetTerminalView: vi.fn() },
+    event: { sender: 'sink' },
+  }) as unknown as Pick<BridgeHost, 'broadcast' | 'catchUpFrames' | 'catchUpSink' | 'sendTo'> & { submissions: NativeSubmissions }
+  bridge.submissions = new NativeSubmissions({
+    storageDir: () => dir,
+    config: () => ({ serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }),
+    publish: (channel, ...args) => bridge.broadcast(channel, ...args),
+    entries: () => [],
+    chat: (id) => id,
+  })
+  return { bridge, page, posts, view }
+}
+
+it('pages get receipts of any size without the text; the host ledger keeps it whole', async () => {
+  const f = host()
+  const text = 'PARITY big line\n'.repeat(300_000)
+  f.bridge.broadcast('session:submission', 'tab', {
+    id: 'big', text, state: 'cancelled', rejected: true, warning: 'Not sent', restore: { text, attachments: [] },
+  })
+  await settle()
+  const [shown] = f.page.filter((frame) => frame.channel === 'session:submission')
+  const receipt = shown!.args[1] as Record<string, unknown>
+  expect(receipt).toMatchObject({ id: 'big', state: 'cancelled', rejected: true, warning: 'Not sent' })
+  expect(receipt.text).toBeUndefined()
+  expect(receipt.restore).toBeUndefined()
+  expect((receipt.preview as string).length).toBe(4096)
+  expect(receipt.truncated).toBe(true)
+  expect(JSON.stringify(shown).length).toBeLessThan(16 * 1024)
+  // The whole stays with the host: a view asks for it to edit or take it back.
+  expect(f.bridge.submissions.submissionDraft('tab', 'big')).toEqual({ text, attachments: [] })
+  expect(f.bridge.submissions.submissionDraft('tab', 'unknown')).toBeUndefined()
+  const ledger = f.bridge.catchUpFrames().filter((frame) => frame.channel === 'session:submission')
+  expect(ledger.some((frame) => (frame.args[1] as { text?: string }).text === text)).toBe(true)
+  // A reloaded page's catch-up carries no text either.
+  f.page.length = 0
+  const send = f.bridge.catchUpSink([f.view as never])
+  for (const frame of f.bridge.catchUpFrames()) send(frame.channel, ...frame.args)
+  await settle()
+  const caught = f.page.filter((frame) => frame.channel === 'session:submission')
+  expect(caught.length).toBeGreaterThan(0)
+  for (const frame of caught) expect(JSON.stringify(frame).length).toBeLessThan(16 * 1024)
+})
+
+it('a reply larger than one post reaches a KaminIDE page in parts and is joined whole', async () => {
+  const f = host(true)
+  const text = 'draft line\n'.repeat(400_000)
+  const reply = { kind: 'invoke-reply', id: 7, ok: true, result: { value: { text } } }
+  expect(await f.bridge.sendTo(f.view as never, reply)).toBe(true)
+  expect(f.posts.length).toBeGreaterThan(1)
+  for (const post of f.posts) expect(JSON.stringify(post).length).toBeLessThan(1024 * 1024)
+  const joined: unknown[] = []
+  const receive = joinParts((msg) => joined.push(msg))
+  for (const post of f.posts) receive(post)
+  expect(joined).toEqual([reply])
+})

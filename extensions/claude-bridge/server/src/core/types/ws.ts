@@ -370,6 +370,9 @@ export interface WsMsgSessionCreated {
   engine?: 'claude' | 'codex'
   /** The requested engine is signed out: why this chat runs the other one. */
   engineNotice?: string
+  /** The most UTF-8 bytes of input this session holds before the CLI takes
+   *  it (its input budget): no single message can be larger. */
+  inputBytes?: number
 }
 
 export interface WsMsgSessionOutput {

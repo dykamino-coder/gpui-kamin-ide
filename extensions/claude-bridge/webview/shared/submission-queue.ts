@@ -6,6 +6,13 @@ export interface SubmissionContext {
   original?: import('./workspace-draft.js').WorkspaceDraft
 }
 export interface SubmissionUpdate {
+  /** A refusal its chat's input could not take back: the host keeps it whole
+   *  (claimed through claimRefusalRestores) and views offer it back. */
+  kept?: { bytes: number }
+  /** Receipts to views carry no text (the sender has it): at most a preview. */
+  preview?: string
+  /** The preview is the start of a longer text: the host gives the whole by id (submission:draft). */
+  truncated?: boolean
   navigation?: import('./navigation.js').NavigationPanel
   /** Local CLI output, without a model turn or terminal panel. */
   actionRejected?: boolean
@@ -241,6 +248,29 @@ export function matchSubmissionQueue(
 // (`uncertain`, or a receipt lost while the socket was down).
 
 const SERVER_OWNED = new Set<SubmissionUpdate['state']>(['queued', 'sending', 'native'])
+
+/** Characters of a message a status frame to a view carries at most. */
+export const RECEIPT_PREVIEW_CHARS = 4096
+
+/** A receipt as a view gets it: the message id and states, never the text the
+ *  sender already holds (a hosted view takes at most 1 MiB in one post, and a
+ *  status change must not cost the size of the message), only a preview for a
+ *  view that never had it. Hosts keep the full receipt for themselves. */
+export function receiptForView(update: SubmissionUpdate & { restore?: unknown }): SubmissionUpdate {
+  if (typeof update.text !== 'string' && update.restore === undefined) return update
+  const { text, restore: _restore, ...rest } = update
+  if (typeof text !== 'string') return rest
+  const shown = withoutBridgeContext(text)
+  return shown.length > RECEIPT_PREVIEW_CHARS
+    ? { ...rest, preview: shown.slice(0, RECEIPT_PREVIEW_CHARS), truncated: true }
+    : { ...rest, preview: shown }
+}
+
+/** The frame a view gets for a host event: receipts lose their text. */
+export function eventForView(channel: string, args: readonly unknown[]): unknown[] {
+  if (channel !== 'session:submission' || !args[1] || typeof args[1] !== 'object') return args as unknown[]
+  return [args[0], receiptForView(args[1] as SubmissionUpdate), ...args.slice(2)]
+}
 
 export const LOST_RECEIPT_WARNING =
   'Bridge server no longer tracks this message after a restart. Check the transcript before resending.'
