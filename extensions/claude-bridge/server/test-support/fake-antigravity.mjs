@@ -524,6 +524,12 @@ async function turn(text) {
   }
   if (text === '/compact' && !userSteps.length) {
     // As agy 1.5.20 live (02.12): no turn, no step, only its line.
+    // FAKE_AGY_REFUSAL_IN_PLACE: the whole screen is repainted with the line at
+    // the same place, so a second refusal looks exactly like the first one.
+    if (process.env.FAKE_AGY_REFUSAL_IN_PLACE) {
+      process.stdout.write(`\x1b[2J\x1b[HNothing to compact yet.\r\n${promptFrame()}`)
+      return
+    }
     process.stdout.write(
       `\r\n${process.env.FAKE_AGY_PROMPT_REFUSAL ? '› ' : ''}Nothing to compact yet.\r\n${process.env.FAKE_AGY_LONG_REFUSAL ? 'footer '.repeat(500) : ''}${promptFrame()}`,
     )

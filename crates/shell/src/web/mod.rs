@@ -63,6 +63,7 @@ pub(crate) use input::{
 mod keyed_access;
 mod keyed_mutex;
 mod motion_css;
+mod occlusion;
 mod open_shared;
 mod outbox;
 mod page_frame;
@@ -242,6 +243,9 @@ pub(crate) fn execute_menu_command(id: &str, cmd: i32) {
 }
 
 pub(crate) use focus::blur_if_outside;
+#[cfg(test)]
+pub(crate) use occlusion::covered as covered_by_overlay;
+pub(crate) use occlusion::{begin_frame as begin_overlay_frame, cover as cover_overlay};
 
 pub fn set_wake(tx: smol::channel::Sender<()>) {
     let _ = WAKE.set(tx);

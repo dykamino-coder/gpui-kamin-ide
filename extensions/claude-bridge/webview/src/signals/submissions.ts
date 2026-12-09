@@ -280,6 +280,7 @@ export function pendingSubmissionRows(entries: JsonlEntryData[], items: Submissi
         message: { role: 'user', content: item.text },
         submissionId: item.id,
         localCommand: item.localResponse !== undefined,
+        ...(item.state === 'uncertain' ? { unconfirmedSubmission: true } : {}),
       }
       return item.localResponse === undefined
         ? [user]
@@ -300,10 +301,13 @@ export function pendingSubmissionRows(entries: JsonlEntryData[], items: Submissi
     })
 }
 
-/** Insert local CLI replies in time order without reordering stored CLI rows. */
+/** Insert local CLI replies and unconfirmed sends in time order without
+ *  reordering stored CLI rows. A message still waiting to be delivered stays
+ *  last: it has not reached the CLI, so nothing stored can follow it yet. */
 export function mergeSubmissionRows(committed: JsonlEntryData[], pending: JsonlEntryData[]): JsonlEntryData[] {
+  const timed = (row: JsonlEntryData) => row.localCommand || row.unconfirmedSubmission
   const local = pending
-    .filter((row) => row.localCommand)
+    .filter(timed)
     .sort((a, b) => (a.timestamp ?? '').localeCompare(b.timestamp ?? ''))
   const merged: JsonlEntryData[] = []
   let index = 0
@@ -312,7 +316,7 @@ export function mergeSubmissionRows(committed: JsonlEntryData[], pending: JsonlE
       merged.push(local[index++]!)
     merged.push(row)
   }
-  return [...merged, ...local.slice(index), ...pending.filter((row) => !row.localCommand)]
+  return [...merged, ...local.slice(index), ...pending.filter((row) => !timed(row))]
 }
 
 export function noteSubmissionRows(tabId: string, entries: JsonlEntryData[]): void {

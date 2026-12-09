@@ -419,6 +419,10 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   /** The token count this agy compacts at (set at launch from its model's window). */
   let compactAt = autoCompactThreshold(null)
   let inTurn = false
+  // agy refused /compact with nothing to compact, and no model turn ran since:
+  // a repeated /compact gets the same answer, which agy may draw at the same
+  // place over the old one (no screen change to tell them apart).
+  let nothingToCompact = false
   /** Bridge sent the user's Stop (Ctrl+C) during the current turn. */
   let interruptSent = false
   // An effort level picked for agy's default model before agy named it.
@@ -736,6 +740,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
           interruptSent = false
         }
         inTurn = true
+        nothingToCompact = false
         control?.nativeStatus('working')
         return undefined
       case 'Stop': {
@@ -775,7 +780,12 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         else if (typeof state === 'string' && state) started()
         if (state === 'error') control?.nativeStatus('error')
         else if (!inTurn && state === 'idle') control?.nativeStatus('idle')
-        else if (state === 'working' || state === 'tool_use' || state === 'reviewing') control?.nativeStatus('working')
+        // A turn begins only with its PreInvocation hook. agy writes its status
+        // line after the hooks, so a "working" outside a turn is the last frame
+        // of one that already ended (live: after a quota error's Stop ERROR the
+        // chat stayed "running" for an hour).
+        else if (inTurn && (state === 'working' || state === 'tool_use' || state === 'reviewing'))
+          control?.nativeStatus('working')
         drain()
         if (interruptSent && state === 'idle') interrupted()
         return undefined
@@ -1066,6 +1076,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const refusalScreen = new CommandRefusalScreen(
     AGY_NOTHING_TO_COMPACT,
     (id) => {
+      nothingToCompact = true
       if (session)
         refuseTerminalCommand(session, 'compact', `Antigravity: ${AGY_NOTHING_TO_COMPACT.toLowerCase()}.`, id)
     },
@@ -1397,9 +1408,13 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     driverNavigation(session, (source) =>
       ['rewind', 'resume', 'clear'].includes(source) && (rewind.occupied || resume.occupied)
         ? 'Занято: предыдущая навигация ещё не завершена.'
-        : undefined,
+        : source === 'compact' && nothingToCompact
+          ? `Antigravity: ${AGY_NOTHING_TO_COMPACT.toLowerCase()}.`
+          : undefined,
     )
     driverSettles(session, (command) => {
+      // Another conversation (resume, rewind, clear) may have something to compact.
+      if (command.source !== 'compact') nothingToCompact = false
       if (command.source === 'compact') refusalScreen.delivered(command.id)
       if (command.source === 'rewind')
         rewind.delivered(command.id, conversation?.nativeId ?? '', undefined, command.inputBoundary)

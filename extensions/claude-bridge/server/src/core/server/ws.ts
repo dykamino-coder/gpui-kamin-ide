@@ -10,6 +10,7 @@ import { getAllSessions } from '../pty/session-manager'
 import { warnLog } from '../logging'
 import {
   CommandFeed,
+  DashboardFanout,
   buildDashboardInit,
   handleCommandMessage,
   stampDashboardEvent,
@@ -107,6 +108,18 @@ export function attachWebSocket(_server: HttpServer): void {
   // Register route
   registerWsRoute('/ws/dashboard', wss)
 
+  // A tab whose send buffer is this far behind stops receiving events (a
+  // stalled socket would otherwise grow without bound) and gets a new snapshot
+  // once it caught up, instead of silently staying stale.
+  const MAX_DASH_BUFFERED = 16 * 1024 * 1024
+  const resyncs = new WeakMap<object, () => Promise<void>>()
+  const fanout = new DashboardFanout({
+    maxBuffered: MAX_DASH_BUFFERED,
+    resync: (client) => void resyncs.get(client)?.(),
+    lagged: (_client, bufferedAmount) =>
+      warnLog('dashboard ws: a tab fell behind; it gets a new snapshot once it caught up', { bufferedAmount }),
+  })
+
   wss.on('connection', (ws: WS) => {
     // The snapshot's session list is read at the revision it is sent with
     // (dashboard-feed.ts): events broadcast while it was built are in it, and
@@ -140,6 +153,7 @@ export function attachWebSocket(_server: HttpServer): void {
         sendingInit = false
       }
     }
+    resyncs.set(ws, sendInit)
     void sendInit()
 
     ws.once('close', () => commandFeed.unsubscribe(ws))
@@ -162,29 +176,12 @@ export function attachWebSocket(_server: HttpServer): void {
             stop: stopCommand,
             output: commandOutput,
           })
-      })().catch(() => {})
+      })().catch((error: unknown) => warnLog('dashboard ws: message failed', { error: String(error) }))
     })
 
     // No per-client wildcard listener needed — broadcast handles all forwarding
     ws.on('error', () => {})
   })
-
-  // Drop dashboard broadcasts to a client whose send buffer is already this far
-  // behind — a stalled/slow dashboard socket would otherwise let bufferedAmount
-  // grow unbounded (event firehose) until the server OOMs. 16 MiB is generous
-  // for the small JSON events; a client that far behind gets stale data anyway.
-  const MAX_DASH_BUFFERED = 16 * 1024 * 1024
-  function broadcastToAll(json: string): void {
-    for (const client of wss.clients) {
-      if (client.readyState !== WS.OPEN) continue
-      if (client.bufferedAmount > MAX_DASH_BUFFERED) continue
-      try {
-        client.send(json)
-      } catch {
-        /* client gone mid-iteration */
-      }
-    }
-  }
 
   // Set broadcast function on eventBus
   eventBus.setBroadcast((event) => {
@@ -194,6 +191,6 @@ export function attachWebSocket(_server: HttpServer): void {
     // No dashboard connected (the common case) → skip the JSON.stringify
     // entirely; otherwise every session/turn event serializes for nobody.
     if (wss.clients.size === 0) return
-    broadcastToAll(JSON.stringify(stamped))
+    fanout.send(wss.clients, JSON.stringify(stamped))
   })
 }

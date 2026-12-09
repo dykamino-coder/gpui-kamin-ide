@@ -201,6 +201,161 @@ describe('resume by id stays within the caller token', () => {
     expect(await helpers.resolveNewestInChain(settingsDir, 'base')).toBe('continued')
   })
 
+  const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+
+  async function chain(files: Record<string, object[]>): Promise<string | null> {
+    const helpers = await freshHelpers()
+    const settingsDir = path.join(home, 'settings')
+    const dir = path.join(home, '.claude', 'projects', slugOf(settingsDir))
+    fs.mkdirSync(dir, { recursive: true })
+    for (const [i, [name, records]] of Object.entries(files).entries()) {
+      const file = path.join(dir, `${name}.jsonl`)
+      fs.writeFileSync(file, records.map((row) => JSON.stringify(row)).join('\n') + '\n')
+      fs.utimesSync(file, 100 + i, 100 + i)
+    }
+    return helpers.resolveNewestInChain(settingsDir, 'base')
+  }
+
+  it('follows a long continuation whose start is far from its end', async () => {
+    const root = { type: 'user', uuid: CONV, parentUuid: null }
+    const tip = { type: 'assistant', uuid: SESSION, parentUuid: CONV }
+    // A continuation copies the history and grows: thousands of turns and
+    // several compactions after the requested tip, tens of megabytes of text.
+    const rows: object[] = [root, tip]
+    let parent = SESSION
+    const pad = 'x'.repeat(8 * 1024)
+    for (let n = 100; n < 3_100; n++) {
+      if (n % 600 === 0) {
+        rows.push({
+          type: 'system',
+          subtype: 'compact_boundary',
+          uuid: id(n),
+          parentUuid: null,
+          logicalParentUuid: parent,
+        })
+      } else
+        rows.push({ type: n % 2 ? 'assistant' : 'user', uuid: id(n), parentUuid: parent, message: { content: pad } })
+      parent = id(n)
+    }
+    expect(await chain({ base: [root, tip], continued: rows })).toBe('continued')
+  })
+
+  it('finds a parent the CLI wrote after its child', async () => {
+    const root = { type: 'user', uuid: CONV, parentUuid: null }
+    const tip = { type: 'assistant', uuid: SESSION, parentUuid: CONV }
+    const continued = [
+      root,
+      tip,
+      { type: 'assistant', uuid: id(3), parentUuid: id(2) },
+      { type: 'user', uuid: id(2), parentUuid: SESSION },
+    ]
+    expect(await chain({ base: [root, tip], continued })).toBe('continued')
+  })
+
+  it('does not take a branch rewound past the requested tip for its continuation', async () => {
+    const root = { type: 'user', uuid: CONV, parentUuid: null }
+    const tip = { type: 'assistant', uuid: SESSION, parentUuid: CONV }
+    // The continuation was rewound to before the requested tip and went on from there.
+    const rewound = [
+      root,
+      tip,
+      { type: 'user', uuid: id(2), parentUuid: SESSION },
+      { type: 'user', uuid: id(3), parentUuid: CONV },
+      { type: 'assistant', uuid: id(4), parentUuid: id(3) },
+    ]
+    expect(await chain({ base: [root, tip], rewound })).toBeNull()
+  })
+
+  /** The proof by its definition: parse every line, walk the tip's branch. */
+  function referenceDescends(records: object[], tip: string): boolean {
+    const rows = records
+      .map((row: any) => {
+        const compact = row.type === 'system' && row.subtype === 'compact_boundary'
+        if (row.isSidechain || (!compact && row.type !== 'user' && row.type !== 'assistant')) return null
+        const parent = compact ? (row.logicalParentUuid ?? row.parentUuid) : row.parentUuid
+        return { uuid: row.uuid as string, parent: (parent as string | null) ?? null }
+      })
+      .filter((row): row is { uuid: string; parent: string | null } => !!row)
+    const parents = new Map(rows.map((row) => [row.uuid, row.parent]))
+    const seen = new Set<string>()
+    for (let link: string | null | undefined = rows.at(-1)?.uuid; link && !seen.has(link); link = parents.get(link)) {
+      if (link === tip) return true
+      seen.add(link)
+    }
+    return false
+  }
+
+  it('proves the same as a full parse on random branches, rewinds and compactions', async () => {
+    const helpers = await freshHelpers()
+    const dir = path.join(home, 'random')
+    fs.mkdirSync(dir, { recursive: true })
+    let seed = 7
+    const random = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), seed % n)
+    for (let round = 0; round < 60; round++) {
+      const records: object[] = []
+      const uuids: string[] = []
+      for (let n = 0; n < 40; n++) {
+        const uuid = id(round * 100 + n)
+        const parent = uuids.length && random(5) ? uuids[uuids.length - 1 - random(Math.min(3, uuids.length))]! : null
+        const kind = random(10)
+        records.push(
+          kind === 0
+            ? { type: 'system', subtype: 'compact_boundary', uuid, parentUuid: null, logicalParentUuid: parent }
+            : kind === 1
+              ? { type: 'assistant', uuid, parentUuid: parent, isSidechain: true }
+              : kind === 2
+                ? { type: 'progress', uuid, parentUuid: parent }
+                : {
+                    type: n % 2 ? 'assistant' : 'user',
+                    uuid,
+                    parentUuid: parent,
+                    // Text that names other rows' ids, quoted as JSON would be.
+                    message: { content: `see "uuid":"${uuids[0] ?? ''}" \\" ${'x'.repeat(random(200))}` },
+                  },
+        )
+        uuids.push(uuid)
+      }
+      const file = path.join(dir, `r${round}.jsonl`)
+      fs.writeFileSync(file, records.map((row) => JSON.stringify(row)).join('\n') + '\n')
+      for (const tip of [uuids[random(40)]!, uuids[random(40)]!, id(999_999)])
+        expect(await helpers.descendsFrom(file, tip)).toBe(referenceDescends(records, tip))
+    }
+  })
+
+  it('refuses a candidate that never names the tip by a byte search, without parsing a row', async () => {
+    const helpers = await freshHelpers()
+    const dir = path.join(home, 'budget')
+    fs.mkdirSync(dir, { recursive: true })
+    const rows: object[] = []
+    let parent: string | null = null
+    for (let n = 0; n < 4_000; n++) {
+      rows.push({
+        type: n % 2 ? 'assistant' : 'user',
+        uuid: id(n),
+        parentUuid: parent,
+        message: { content: 'y'.repeat(2_000) },
+      })
+      parent = id(n)
+    }
+    const unrelated = path.join(dir, 'unrelated.jsonl')
+    fs.writeFileSync(unrelated, rows.map((row) => JSON.stringify(row)).join('\n') + '\n')
+    const size = fs.statSync(unrelated).size
+    const counters = helpers.ancestryProofCounters
+    counters.bytesRead = counters.rowsParsed = 0
+    expect(await helpers.descendsFrom(unrelated, SESSION)).toBe(false)
+    expect(counters.rowsParsed).toBe(0)
+    expect(counters.bytesRead).toBeLessThanOrEqual(size + 64 * 36)
+    // The same file and tip again: nothing is read.
+    counters.bytesRead = counters.rowsParsed = 0
+    expect(await helpers.descendsFrom(unrelated, SESSION)).toBe(false)
+    expect(counters).toMatchObject({ bytesRead: 0, rowsParsed: 0 })
+    // A continuation that names the tip near its end is proven from its last window.
+    counters.bytesRead = counters.rowsParsed = 0
+    expect(await helpers.descendsFrom(unrelated, id(3_990))).toBe(true)
+    expect(counters.rowsParsed).toBeLessThanOrEqual((4 * 1024 * 1024) / 2_000)
+    expect(counters.bytesRead).toBeLessThanOrEqual(2 * 4 * 1024 * 1024)
+  })
+
   it('cannot prove ancestry from identical invalid or empty UUIDs', async () => {
     const helpers = await freshHelpers()
     const settingsDir = path.join(home, 'settings')

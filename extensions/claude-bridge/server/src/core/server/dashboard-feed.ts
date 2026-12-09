@@ -162,6 +162,67 @@ export class CommandFeed {
   }
 }
 
+export interface FanoutDeps {
+  /** A tab this far behind (bufferedAmount) stops receiving events. */
+  maxBuffered: number
+  /** Send the tab a fresh snapshot with its revision. */
+  resync: (ws: FeedSocket) => void
+  /** A tab fell behind (once per episode). */
+  lagged?: (ws: FeedSocket, bufferedAmount: number) => void
+  checkMs?: number
+}
+
+/** Broadcast to every dashboard tab. A tab that falls behind is marked: it
+ *  gets no events until it caught up, then a snapshot instead of the ones it
+ *  missed, even when no later event would reveal the gap. */
+export class DashboardFanout {
+  private readonly lagging = new Set<FeedSocket>()
+  private timer: ReturnType<typeof setInterval> | undefined
+
+  constructor(private readonly deps: FanoutDeps) {}
+
+  send(clients: Iterable<FeedSocket>, json: string): void {
+    for (const ws of clients) {
+      if (ws.readyState !== OPEN) {
+        this.lagging.delete(ws)
+        continue
+      }
+      if (this.lagging.has(ws)) continue
+      if (ws.bufferedAmount > this.deps.maxBuffered) {
+        this.lag(ws)
+        continue
+      }
+      try {
+        ws.send(json)
+      } catch {
+        // Closing mid-iteration: its close handler forgets it.
+      }
+    }
+  }
+
+  private lag(ws: FeedSocket): void {
+    this.lagging.add(ws)
+    this.deps.lagged?.(ws, ws.bufferedAmount)
+    if (this.timer) return
+    this.timer = setInterval(() => this.check(), this.deps.checkMs ?? 1000)
+    this.timer.unref?.()
+  }
+
+  private check(): void {
+    for (const ws of [...this.lagging]) {
+      if (ws.readyState !== OPEN) this.lagging.delete(ws)
+      else if (ws.bufferedAmount <= this.deps.maxBuffered / 2) {
+        this.lagging.delete(ws)
+        this.deps.resync(ws)
+      }
+    }
+    if (this.lagging.size === 0 && this.timer) {
+      clearInterval(this.timer)
+      this.timer = undefined
+    }
+  }
+}
+
 export interface CommandMessageDeps {
   sessions: () => readonly PtySession[]
   allowed: (token?: string) => Promise<boolean>
