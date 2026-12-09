@@ -732,6 +732,65 @@ describe('codex chat over the Bridge session WebSocket', () => {
       client.close()
     }, 30_000)
 
+    it('/branch continues on a fork with the same history; the original stays resumable', async () => {
+      const client = await Client.open(port)
+      const created = await createChat(client, { engine: 'codex' })
+      await say(client, 'remember BRANCH-B4', 'b1')
+      await client.entry((e) => text(e).startsWith('echo: remember BRANCH-B4'), 15_000)
+      const { getSession } = await import('./session-core')
+      const { codexBinding } = await import('./session-codex')
+      const session = getSession(created.sessionId)!
+      const original = codexBinding(session)!.agent.conversationId()!
+      const turns = rpcCalls('turn/start').length
+      const from = client.frames.length
+      expect(await say(client, '/branch', 'b2')).toMatchObject({ state: 'read' })
+      const fork = codexBinding(session)!.agent.conversationId()!
+      expect(fork).not.toBe(original)
+      expect(rpcCalls('thread/fork')).not.toHaveLength(0)
+      expect(rpcCalls('turn/start')).toHaveLength(turns)
+      await client.next((f) => f.type === 'session:conversation-id' && f.conversationId === fork, 10_000, from)
+      // The view keeps the history: the branch transcript starts with it.
+      const branched = fs.readFileSync(codexBinding(session)!.transcriptPath, 'utf8')
+      expect(branched).toContain('remember BRANCH-B4')
+      expect(branched).not.toContain(`"sessionId":"${original}"`)
+      await say(client, '/fake-recall BRANCH-B4', 'b3')
+      const recalled = await client.entry(
+        (e) => e.type === 'assistant' && text(e).startsWith('recall: remember BRANCH-B4') && e.sessionId === fork,
+        15_000,
+      )
+      expect(recalled).toBeTruthy()
+      await say(client, '/resume', 'b4')
+      await vi.waitFor(() =>
+        expect(
+          client.frames.findLast((f) => f.type === 'session:submission' && f.id === 'b4')?.localResponse,
+        ).toContain(`/resume ${original}`),
+      )
+      client.send({ type: 'session:end' })
+      client.close()
+    }, 60_000)
+
+    it('/hooks lists the chat hooks; /goal, /memory and /plugin say why they are off, without a model turn', async () => {
+      const client = await Client.open(port)
+      await createChat(client, { engine: 'codex' })
+      const turns = rpcCalls('turn/start').length
+      const answers: Record<string, string> = {}
+      for (const name of ['hooks', 'goal', 'memory', 'plugin']) {
+        await say(client, `/${name}`, `x-${name}`)
+        await vi.waitFor(() => {
+          const receipt = client.frames.findLast((f) => f.type === 'session:submission' && f.id === `x-${name}`)
+          expect(receipt).toMatchObject({ state: 'read', committed: true })
+          answers[name] = receipt!.localResponse
+        })
+      }
+      expect(answers.hooks).toContain('Customize → Hooks')
+      expect(answers.goal).toContain('goals turned off')
+      expect(answers.memory).toContain('memories turned off')
+      expect(answers.plugin).toContain('Customize → Plugins')
+      expect(rpcCalls('turn/start')).toHaveLength(turns)
+      client.send({ type: 'session:end' })
+      client.close()
+    }, 30_000)
+
     const planCard = (client: Client, from: number) =>
       client.next((f) => f.type === 'elicitation:request' && f.toolName === 'ExitPlanMode', 15_000, from)
 
