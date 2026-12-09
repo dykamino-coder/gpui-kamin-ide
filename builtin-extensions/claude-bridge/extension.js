@@ -48018,6 +48018,7 @@ var RECONNECT_HOLD_MS = 6e4;
 var HOLD_WARNING = "Not delivered yet: the chat is reconnecting. It is sent as soon as the chat is back.";
 var EXPIRED_WARNING = "Message not delivered: the chat did not reconnect within a minute. Your text was returned to the composer.";
 var CHANGED_WARNING = "Message not delivered: the chat reconnected to another conversation. Your text was returned to the composer.";
+var CLOSED_WARNING = "Message not sent: KaminIDE closed while the chat was reconnecting. Your text was returned to the composer.";
 var ReconnectOutbox = class {
   constructor(emit2, expire, holdMs = RECONNECT_HOLD_MS) {
     this.emit = emit2;
@@ -50615,7 +50616,7 @@ var ConnectionManager = class _ConnectionManager {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
-    this.outbox.take();
+    for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, CLOSED_WARNING, held.original);
     this.handoffWait?.finish();
     this.download.dispose();
     this.disconnect();

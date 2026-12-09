@@ -32,7 +32,7 @@ import { SubmissionHandoff } from './submission-handoff'
 import { RefusalRestores, type RefusalRestore } from './refusal-restores'
 import { draftOf } from '../../../../webview/shared/workspace-draft'
 import { SessionHelpSnapshots } from './session-help-snapshots'
-import { CHANGED_WARNING, EXPIRED_WARNING, ReconnectOutbox } from './reconnect-outbox'
+import { CHANGED_WARNING, CLOSED_WARNING, EXPIRED_WARNING, ReconnectOutbox } from './reconnect-outbox'
 
 const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
 import { TranscriptMirror } from './transcript-mirror'
@@ -1386,7 +1386,9 @@ export class ConnectionManager {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
-    this.outbox.take()
+    // Certainly not sent: given back (the host files the refusal and the
+    // chat's draft before it closes), never left to read as uncertain.
+    for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, CLOSED_WARNING, held.original)
     this.handoffWait?.finish()
     this.download.dispose()
     this.disconnect()
