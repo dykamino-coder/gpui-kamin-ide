@@ -696,11 +696,17 @@ async function turn(text) {
   }
   const skill = text.startsWith('/') ? configuration.skills[text.slice(1).split(' ')[0]] : undefined
   const agent = text.startsWith('agent ') ? configuration.agents[text.slice(6)] : undefined
+  // agy's invoke_subagent declares {Subagents: [{TypeName, Role, Prompt}]}.
+  const subagents = [{ TypeName: text.slice(6), Role: 'Code Reviewer', Prompt: 'Review the change' }]
   const delegation = agent
     ? await hook('PreToolUse', {
-        toolCall: { id: `call-${stepIndex}`, name: 'invoke_subagent', args: { TypeName: text.slice(6) } },
+        toolCall: { id: `call-${stepIndex}`, name: 'invoke_subagent', args: { Subagents: subagents } },
       })
     : undefined
+  if (delegation?.decision === 'auto_approve') {
+    respond({ tool_calls: [{ name: 'invoke_subagent', args: { Subagents: JSON.stringify(subagents) } }] })
+    step('INVOKE_SUBAGENT', 'MODEL', { content: `Subagent report: ${agent.body}` })
+  }
   if (text === 'child turn') {
     const childId = randomUUID()
     await hook('PreInvocation', { conversationId: childId, lastUserInput: 'child task' })
