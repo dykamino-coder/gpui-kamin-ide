@@ -361,11 +361,20 @@ const status = (agent_state) =>
       })
 let stepIndex = fs.existsSync(transcript) ? fs.readFileSync(transcript, 'utf8').split('\n').filter(Boolean).length : 0
 // Одна строка — один завершённый шаг: {step_index, source, type, status, created_at, ...}.
-const step = (type, source, extra = {}) =>
-  fs.appendFileSync(
-    transcript,
-    `${JSON.stringify({ step_index: stepIndex++, source, type, status: 'DONE', created_at: new Date().toISOString(), ...extra })}\n`,
-  )
+// FAKE_AGY_REWIND_REWRITE: a rewind rewrites the file in place with the new
+// message (the steps from the rewound one replaced), not shorter than before
+// when the message is long, instead of appending as agy 1.5.20 does live.
+let rewriteFrom = null
+const step = (type, source, extra = {}) => {
+  const record = `${JSON.stringify({ step_index: stepIndex++, source, type, status: 'DONE', created_at: new Date().toISOString(), ...extra })}\n`
+  if (rewriteFrom === null) return fs.appendFileSync(transcript, record)
+  const kept = fs
+    .readFileSync(transcript, 'utf8')
+    .split('\n')
+    .filter((row) => row && JSON.parse(row).step_index < rewriteFrom)
+  rewriteFrom = null
+  fs.writeFileSync(transcript, kept.map((row) => `${row}\n`).join('') + record)
+}
 const respond = (extra) =>
   step('PLANNER_RESPONSE', 'MODEL', { model, input_tokens: 120, cache_read_tokens: 30, output_tokens: 15, ...extra })
 let rpcId = 0
@@ -788,6 +797,7 @@ process.stdin.on('data', (chunk) => {
       userSteps.splice(picker.choice)
       stepIndex = chosen.index
       forkAfterRewind = !!process.env.FAKE_AGY_REWIND_FORK && chosen.index === 0
+      if (process.env.FAKE_AGY_REWIND_REWRITE) rewriteFrom = chosen.index
       nativeLog(
         forkAfterRewind
           ? `Stopping conversation stream\nStream goroutine exited for ${id}, sending completion signal\n`
