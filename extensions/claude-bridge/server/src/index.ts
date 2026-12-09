@@ -304,8 +304,9 @@ async function shutdown(): Promise<void> {
     stopBackgroundJobs()
   } catch {}
 
-  // Kill all PTY sessions and reject pending MCP calls
-  shutdownAll()
+  // Stop all PTY sessions (each waits for its CLI's exit, bounded by the kill
+  // escalation, before its folder goes) and reject pending MCP calls
+  await shutdownAll()
 
   // The shared codex app-server (one per server) goes with its sessions.
   try {

@@ -208,7 +208,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   const { shutdownAll } = await import('./session-core')
-  shutdownAll()
+  await shutdownAll()
   await runtimeMod.shutdownCodexRuntime()
   await new Promise((r) => server.close(r))
   // Windows: a just-stopped CLI (fake Claude under ConPTY, the app-server) can
@@ -389,7 +389,7 @@ describe('project session tools for Claude and ChatGPT chats', () => {
       live.segmentPump?.stop()
       live.statusLineWatcher?.stop()
     }
-    shutdownAll()
+    await shutdownAll()
     await runtimeMod.shutdownCodexRuntime()
     await new Promise<void>((resolve) => server.close(() => resolve()))
     runtimeMod.setCodexRuntimeForTests(newRuntime())

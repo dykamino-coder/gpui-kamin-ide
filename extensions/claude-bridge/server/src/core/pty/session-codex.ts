@@ -1054,7 +1054,9 @@ export class CodexSessionBinding {
         this.flushStream()
         this.activity(false)
         void runObservedLifecycle(this.session, { event: 'Stop' })
-        if (event.status === 'failed' && event.error) this.recordError(raw.kind, event.error.message)
+        // A turn error codex already reported as a notice is counted there.
+        if (event.status === 'failed' && event.error && !event.errorReported)
+          this.recordError(raw.kind, event.error.message)
         this.pushPlanLimits()
         break
       case 'notice':

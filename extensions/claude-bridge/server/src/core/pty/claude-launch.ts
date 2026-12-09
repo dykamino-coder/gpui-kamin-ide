@@ -72,6 +72,7 @@ const CLAUDE_EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'x
 
 export const claudeDriver: EngineDriver = {
   id: 'claude',
+  permissionModeChange: 'native',
   inputGrammar: claudeInputGrammar,
   terminalCommands: {
     resume: 'resume',
@@ -412,7 +413,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
         /* swallow */
       })
     }
-    if (!config.reuseSettingsDir) host.cleanupSessionDir(settingsDir)
+    if (launch.ownsSettingsDir) host.cleanupSessionDir(settingsDir)
     throw err
   }
 
