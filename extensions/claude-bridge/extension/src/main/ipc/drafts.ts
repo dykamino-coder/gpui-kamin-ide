@@ -4,10 +4,15 @@
 // revision, one file per chat) and the same client in the webview.
 import { ipcMain } from '@kaminide/host-compat'
 import { WorkspaceDrafts } from '../../../../workspace/src/draft-state'
+import { WorkspaceRefusalRestores } from '../../../../workspace/src/refusal-restores'
+import type { HostFrame } from '../../../../workspace/src/protocol'
+import type { WorkspaceDraft } from '../../../../webview/shared/workspace-draft'
 
 export interface DraftsIpcContext {
   storageDir: () => string
   config: () => { serverUrl?: string; token?: string }
+  /** The draft a tab's connection kept for a refused message (taken once). */
+  claimRestore?: (tabId: string, id: string) => WorkspaceDraft | undefined
   /** Every view hears an accepted draft (workspace:draft:state). */
   published: (id: string, state: unknown) => void
   /** The chats that are open: a draft of any other is gone with its chat. */
@@ -29,6 +34,10 @@ export interface NativeDrafts {
   useChats(chats: DraftChats): void
   /** The tab now belongs to its chat: a draft typed before that moves with it. */
   bound(tabId: string): void
+  /** Every frame the host sends its views: a refused message goes back into
+   *  its chat's draft here, with or without a panel open (refusal-restores.ts,
+   *  the browser host's mechanism). */
+  observe(frame: HostFrame): void
 }
 
 /** Drafts are scoped to the profile's server and token, like the browser host's. */
@@ -49,6 +58,16 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     if (result.accepted) ctx.published(String(id), result.state)
     return result
   })
+  // The same store under the tab's chat: what a view sees for this tab.
+  const byTab = {
+    get: (tabId: string) => drafts().get(chats.key(tabId)),
+    update: (tabId: string, revision: unknown, value: unknown) => drafts().update(chats.key(tabId), revision, value),
+  }
+  const refusals = new WorkspaceRefusalRestores(
+    byTab,
+    (tabId, id) => ctx.claimRestore?.(tabId, id),
+    (tabId, state) => ctx.published(tabId, state),
+  )
   const guard = (what: string, run: () => void): void => {
     try {
       run()
@@ -66,5 +85,6 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
         const moved = drafts().move(tabId, chats.key(tabId))
         if (moved) ctx.published(tabId, moved)
       }),
+    observe: (frame) => refusals.observe(frame),
   }
 }

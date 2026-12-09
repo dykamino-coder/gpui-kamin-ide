@@ -45,6 +45,34 @@ it('a draft typed in a panel is there for the next panel, and after the host res
   expect(call('workspace:draft:get', 'tab-1')).toMatchObject({ value: { text: 'half a thought' } })
 })
 
+it("a refused message goes back into its chat's draft on the host, with no panel open", () => {
+  // The panel's composer stays out of it once drafts live on the host (as the
+  // browser page does): the host is the one that returns a refused message,
+  // as the browser workspace host does. Before, nobody did.
+  const broadcast = vi.fn()
+  const kept = new Map([['m1', { text: 'please run the tests', attachments: [] }]])
+  const drafts = registerDraftsIPC({
+    storageDir: () => dir,
+    config: () => config,
+    published: broadcast,
+    tabIds: () => ['tab-1'],
+    claimRestore: (tabId, id) => (tabId === 'tab-1' ? kept.get(id) : undefined),
+  })
+  drafts.useChats({ key: (id) => `chat-of-${id}`, live: () => ['chat-of-tab-1'] })
+  call('workspace:draft:update', 'tab-1', 0, { text: 'typed meanwhile', attachments: [] })
+  const refusal = { kind: 'event', channel: 'session:submission', args: ['tab-1', { id: 'm1', rejected: true, state: 'cancelled' }] }
+  drafts.observe(refusal)
+  drafts.observe(refusal) // a repeated frame changes nothing
+  const state = call('workspace:draft:get', 'tab-1') as { value: { text: string } }
+  expect(state.value.text).toContain('please run the tests')
+  expect(state.value.text).toContain('typed meanwhile')
+  expect(state.value.text.split('please run the tests')).toHaveLength(2)
+  expect(broadcast).toHaveBeenLastCalledWith('tab-1', expect.objectContaining({ value: state.value }))
+  // A restarted host still has it.
+  register(vi.fn(), ['tab-1']).drafts.useChats({ key: (id) => `chat-of-${id}`, live: () => ['chat-of-tab-1'] })
+  expect((call('workspace:draft:get', 'tab-1') as { value: { text: string } }).value.text).toContain('please run the tests')
+})
+
 it('a stale revision is refused, and a closed chat takes its draft with it', () => {
   const ids = ['tab-1', 'tab-2']
   const { drafts } = register(vi.fn(), ids)
