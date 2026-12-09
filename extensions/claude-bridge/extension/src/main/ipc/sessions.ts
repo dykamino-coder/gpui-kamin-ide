@@ -412,6 +412,9 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
         }
         continue
       }
+      // The usage chip (limits, context) arrives only when the CLI's status
+      // line changes; a reloaded page gets the last one back with the replay.
+      conn.resendUsage()
       // Paint from the local copy FIRST — it is a disk read, not a download —
       // then let the in-memory replay land on top. The renderer dedups on uuid,
       // so the overlap is free; what the user gets is a chat that is already
