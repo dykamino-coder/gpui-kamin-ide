@@ -92,6 +92,14 @@ function rememberConversationTitle(session: PtySession, state: { title: string; 
   while (conversationTitles.size > MAX_REMEMBERED) conversationTitles.delete(conversationTitles.keys().next().value!)
 }
 
+/** The session's conversation was just named: file the title it already
+ *  shows under it. A CLI often shows its title before it names the
+ *  conversation, and repeating that title is no change to remember. */
+export function fileConversationTitle(session: PtySession): void {
+  const state = titleStates.get(session)
+  if (state) rememberConversationTitle(session, { title: state.title, source: state.source })
+}
+
 /** The title a conversation last had in this server, for a new session of it. */
 export function recallConversationTitle(
   session: PtySession,

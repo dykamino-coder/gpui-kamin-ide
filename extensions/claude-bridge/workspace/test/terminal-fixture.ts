@@ -1,5 +1,5 @@
+import { endProcessTreeSync } from '../../server/src/shared/process-tree.js'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -33,7 +33,7 @@ export async function fixture(t: TestContext) {
     backend.dispose()
     // Fallback cleanup is restricted to child PIDs recorded by this fixture.
     for (const pid of ownedChildren) if (alive(pid)) {
-      if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 10000 })
+      if (process.platform === 'win32') endProcessTreeSync(pid, { deadlineMs: 10000 })
       else try { process.kill(pid, 'SIGKILL') } catch { /* already exited */ }
     }
     assert.equal(resolve(root).startsWith(resolve(tmpdir()) + '\\') ||
