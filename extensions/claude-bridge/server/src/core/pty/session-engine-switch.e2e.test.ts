@@ -101,6 +101,8 @@ const text = (e: Record<string, any>): string =>
 let port = 0
 let server: import('node:http').Server
 let runtimeMod: typeof import('../codex/codex-runtime')
+let engineAuth: typeof import('../engine/engine-auth')
+let claudeSignedIn: import('../engine/engine-auth').ClaudeAuthMonitor
 
 beforeAll(async () => {
   vi.stubEnv('NODE_ENV', 'test')
@@ -122,10 +124,11 @@ beforeAll(async () => {
       extraEnv: { FAKE_CODEX_LOGGED_IN: '1', FAKE_CODEX_LOGIN_DELAY_MS: '50' },
     }),
   )
-  const engineAuth = await import('../engine/engine-auth')
+  engineAuth = await import('../engine/engine-auth')
   const claude = new engineAuth.ClaudeAuthMonitor({ probe: async () => ({ loggedIn: true }), onChange: () => {} })
   claude.record({ loggedIn: true })
   engineAuth.setClaudeAuthForTests(claude)
+  claudeSignedIn = claude
   const { Hono } = await import('hono')
   const { serve } = await import('@hono/node-server')
   const { handleMcpRequest, handleMcpGet, handleMcpDelete } = await import('./mcp-http-handler')
@@ -247,4 +250,45 @@ describe('engine switch there and back keeps the history, for every pair of engi
     },
     120_000,
   )
+})
+
+// A switch that does not commit always answers: KaminIDE keeps the chat's
+// engine request pending until it hears, and a silent end left it waiting.
+describe('every engine switch gets an answer', () => {
+  async function chat(engine: Engine): Promise<Client> {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/session`)
+    await new Promise((resolve, reject) => ws.once('open', resolve).once('error', reject))
+    const client = new Client(ws)
+    client.send({ type: 'session:create', token: 'tok-a', protocolVersion: 1, engine, cwd: '/work/project' })
+    expect(await client.next((f) => f.type === 'session:created' || f.type === 'session:error')).toMatchObject({ engine })
+    return client
+  }
+  const answer = (client: Client, from: number) =>
+    client.next((f) => f.type === 'session:restarted' || f.type === 'session:engine-switch-failed', from, 10_000)
+
+  it('when the sign-in check of the joining engine breaks', async () => {
+    const client = await chat('codex')
+    engineAuth.setClaudeAuthForTests({ loggedInWithin: async () => { throw new Error('sign-in probe broke') } } as never)
+    try {
+      const from = client.frames.length
+      client.send({ type: 'session:switch-engine', engine: 'claude', model: MODEL.claude })
+      expect(await answer(client, from)).toMatchObject({ type: 'session:engine-switch-failed', error: expect.stringContaining('sign-in probe broke') })
+    } finally {
+      engineAuth.setClaudeAuthForTests(claudeSignedIn)
+      client.send({ type: 'session:end' })
+      client.ws.close()
+    }
+  }, 60_000)
+
+  it('when the chat ends while the switch runs', async () => {
+    const client = await chat('claude')
+    try {
+      const from = client.frames.length
+      client.send({ type: 'session:switch-engine', engine: 'codex', model: MODEL.codex })
+      client.send({ type: 'session:end' })
+      expect(await answer(client, from)).toMatchObject({ type: 'session:engine-switch-failed' })
+    } finally {
+      client.ws.close()
+    }
+  }, 60_000)
 })
