@@ -367,7 +367,6 @@ export function createHooksRoutes(): Hono {
     }
     if (!draft?.handler || !draft.event) return c.json({ ok: false, error: 'event and handler required' }, 400)
 
-    const { resolveHost } = await import('./host-resolver')
     const { dispatchHook: _ } = await import('./dispatcher')
     void _
     const { registerSessionHooks, clearSession } = await import('./registry')
@@ -379,8 +378,11 @@ export function createHooksRoutes(): Hono {
       const fakeHooks = {
         [draft.event]: [{ matcher: draft.matcher, hooks: [draft.handler] }],
       } as import('./types').HookSettings
-      const reg = registerSessionHooks(fakeSessionId, fakeHooks, { kind: 'user' })
-      const hookId = Array.from(reg.values())[0]?.id
+      // A draft comes from the client's hook editor and is saved into the
+      // client's settings: it is a client hook, run where it will run later.
+      const reg = registerSessionHooks(fakeSessionId, fakeHooks, { kind: 'user', client: true })
+      const registered = Array.from(reg.values())[0]
+      const hookId = registered?.id
       if (!hookId) return c.json({ ok: false, error: 'Failed to register draft' }, 500)
 
       const payload: import('./types').HookInputPayload = {
@@ -388,8 +390,8 @@ export function createHooksRoutes(): Hono {
         session_id: fakeSessionId,
         ...(draft.mockPayload ?? {}),
       }
-      // Resolve host explicitly so we route via the right path
-      const effective = resolveHost(draft.event as import('./types').HookEvent, draft.handler, draft.matcher)
+      // The host the dispatcher uses for this registration.
+      const effective = registered.effectiveHost
       // Local hooks need an active session WS — for tests we fall back to
       // server-side dispatch when no session is around.
       let ws: import('ws').WebSocket | null = null
