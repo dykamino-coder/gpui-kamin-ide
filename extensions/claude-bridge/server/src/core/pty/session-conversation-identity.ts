@@ -59,7 +59,10 @@ export function declareConversationIdentity(
   recordSuccessor?: (previous: string, next: string) => void,
   successor = true,
 ): void {
-  nativeIdentities.set(session, conversationId)
+  // The chat's shared id (one conversation across engines, conversation/
+  // manifest.ts) names no engine journal: the watcher of the unified log
+  // declares it too, after the driver declared its native id.
+  if (conversationId !== session.conversation?.id) nativeIdentities.set(session, conversationId)
   if (session.ws) socketOwners.set(session.ws, session)
   rememberSubmissionIdentity(session, conversationId)
   conversationId = session.conversation?.id ?? conversationId

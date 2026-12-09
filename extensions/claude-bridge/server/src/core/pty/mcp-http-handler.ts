@@ -47,6 +47,7 @@ import { advertisedTool, sessionToolCatalog } from './mcp-session-catalog'
 import { engineDriver } from './engine-drivers'
 import { engineOrLegacy } from '../engine/engines'
 import { GATEWAY_PLAN_TOOLS, runPlanModeTool } from './plan-mode-gateway'
+import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
 
 export { MCP_TOOLS } from './mcp-tools-defs'
 
@@ -1053,6 +1054,8 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
         requestedSchema,
       })
       eventBus.emit('elicitation:pending', { sessionId, requestId, message })
+      // The engine waits for the user's answer: Notification (elicitation_dialog).
+      void runObservedLifecycle(session, { event: 'Notification', notificationType: 'elicitation_dialog', message })
 
       logMcpRequest(session, 'elicitation/create', 'ok', undefined, Date.now() - reqStart)
       return jsonResponse(

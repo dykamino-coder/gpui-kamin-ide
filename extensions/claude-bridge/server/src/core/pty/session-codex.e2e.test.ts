@@ -340,6 +340,50 @@ describe('codex chat over the Bridge session WebSocket', () => {
     client.close()
   }, 30_000)
 
+  it('a message sent during a turn waits for its end; the clarification steers it in; Escape returns the rest', async () => {
+    const client = await Client.open(port)
+    await createChat(client, { engine: 'codex' })
+    const rpc = path.join(state.home, 'codex-home', 'fake-state', 'rpc.jsonl')
+    const calls = (method: string) =>
+      fs
+        .readFileSync(rpc, 'utf8')
+        .split('\n')
+        .filter((line) => line.includes(`"method":"${method}"`)).length
+    const receipt = (id: string, state: string, from = 0) =>
+      client.next((f) => f.type === 'session:submission' && f.id === id && f.state === state, 10_000, from)
+    await say(client, '/fake-slow', 'slow-1')
+    await client.next((f) => f.type === 'streaming:entry' && f.entry.message.content[0].text.length > 0)
+    const starts = calls('turn/start')
+    const steers = calls('turn/steer')
+    // As in a Claude or Antigravity chat: it waits, nothing reaches the thread.
+    client.send({ type: 'session:submitText', data: 'after the turn', submissionId: 'later' })
+    expect(await receipt('later', 'queued')).toMatchObject({ cancelable: true })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect([calls('turn/start'), calls('turn/steer')]).toEqual([starts, steers])
+    // The clarification goes into the running turn (codex turn/steer).
+    client.send({ type: 'session:submitText', data: 'clarify now', submissionId: 'steer' })
+    client.send({ type: 'session:submission-action', id: 'steer', action: 'steer' })
+    await receipt('steer', 'read')
+    expect([calls('turn/start'), calls('turn/steer')]).toEqual([starts, steers + 1])
+    await client.entry((e) => e.type === 'user' && text(e) === 'clarify now')
+    // Stop ends the turn: the waiting message runs as its own turn.
+    client.send({ type: 'session:interrupt' })
+    await receipt('later', 'read')
+    await client.entry((e) => text(e).startsWith('echo: after the turn'))
+    expect(calls('turn/start')).toBe(starts + 1)
+    // Escape takes back what still waits; it is never sent.
+    await say(client, '/fake-slow', 'slow-2')
+    const mark = client.frames.length
+    client.send({ type: 'session:submitText', data: 'take it back', submissionId: 'back' })
+    await receipt('back', 'queued', mark)
+    client.send({ type: 'session:interrupt', returnQueue: true })
+    expect(await receipt('back', 'cancelled', mark)).toMatchObject({ rejected: true })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(client.entries().some((e) => text(e).includes('take it back'))).toBe(false)
+    client.send({ type: 'session:end' })
+    client.close()
+  }, 30_000)
+
   it('publishes the account window on admission before any model turn', async () => {
     const client = await Client.open(port)
     const created = await createChat(client, { engine: 'codex' })
@@ -789,6 +833,70 @@ describe('codex chat over the Bridge session WebSocket', () => {
       expect(rpcCalls('turn/start')).toHaveLength(turns)
       client.send({ type: 'session:end' })
       client.close()
+    }, 30_000)
+
+    it("runs the chat's UserPromptSubmit, PreCompact and PostCompact hooks from Bridge's own facts", async () => {
+      const dispatcher = await import('../hooks/dispatcher')
+      const { registerSessionHooks } = await import('../hooks/registry')
+      const calls: Record<string, any>[] = []
+      const answers: Record<string, Record<string, unknown>> = {}
+      const spy = vi.spyOn(dispatcher, 'dispatchHook').mockImplementation(async (_session, _hook, payload) => {
+        calls.push(payload)
+        return {
+          stdout: '',
+          stderr: '',
+          exitCode: 0,
+          outcome: 'success' as const,
+          durationMs: 1,
+          ...answers[String(payload.hook_event_name)],
+        }
+      })
+      const client = await Client.open(port)
+      try {
+        const created = await createChat(client, { engine: 'codex' })
+        const registered = registerSessionHooks(
+          created.sessionId,
+          {
+            UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'prompt-check' }] }],
+            PreCompact: [{ hooks: [{ type: 'command', command: 'before' }] }],
+            PostCompact: [{ hooks: [{ type: 'command', command: 'after' }] }],
+          },
+          { kind: 'user', client: true },
+        )
+        for (const hook of registered.values()) hook.bridgeHook = true
+        const turns = rpcCalls('turn/start').length
+        answers.UserPromptSubmit = {
+          stdout: JSON.stringify({ hookSpecificOutput: { additionalContext: 'HOOK-CTX-7' } }),
+        }
+        await say(client, 'with hook context', 'h1')
+        const echoed = await client.entry((e) => text(e).startsWith('echo:') && text(e).includes('with hook context'))
+        // The model got the hook's context with the prompt.
+        expect(text(echoed)).toContain('HOOK-CTX-7')
+        expect(calls[0]).toMatchObject({ hook_event_name: 'UserPromptSubmit', prompt: 'with hook context' })
+
+        answers.UserPromptSubmit = { exitCode: 2, stderr: 'NO-SEND-3' }
+        await say(client, 'blocked prompt', 'h2')
+        await vi.waitFor(() => {
+          const receipt = client.frames.findLast((f) => f.type === 'session:submission' && f.id === 'h2')
+          expect(receipt).toMatchObject({ state: 'read', committed: true })
+          expect(receipt!.localResponse).toContain('NO-SEND-3')
+        })
+        expect(rpcCalls('turn/start')).toHaveLength(turns + 1)
+
+        await say(client, '/compact', 'h3')
+        await vi.waitFor(() =>
+          expect(
+            calls.filter((c) => c.hook_event_name !== 'UserPromptSubmit').map((c) => [c.hook_event_name, c.trigger]),
+          ).toEqual([
+            ['PreCompact', 'manual'],
+            ['PostCompact', 'manual'],
+          ]),
+        )
+      } finally {
+        spy.mockRestore()
+        client.send({ type: 'session:end' })
+        client.close()
+      }
     }, 30_000)
 
     it('/model names the model and switches the next turn as the model selector does, without a model turn', async () => {

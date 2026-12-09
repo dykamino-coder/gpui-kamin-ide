@@ -2,7 +2,7 @@ import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import type { ContentBlock } from '../../types/jsonl'
 import { JsonlToolUse } from './JsonlToolUse'
-import { ToolGroupSummary } from './ToolGroupSummary'
+import { failedCalls, ToolGroupSummary } from './ToolGroupSummary'
 import { prettyToolName } from './utils'
 
 interface ToolUseGroupProps {
@@ -32,6 +32,7 @@ export function ToolUseGroup({ blocks, toolResults }: ToolUseGroupProps): JSX.El
       <ToolGroupSummary
         ranked={ranked}
         totalCalls={blocks.length}
+        failed={failedCalls(blocks.map(b => b.id || ''), toolResults)}
         expanded={expanded}
         onToggle={() => { setExpanded(!expanded) }}
       />
