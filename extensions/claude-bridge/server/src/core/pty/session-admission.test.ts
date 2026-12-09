@@ -326,7 +326,10 @@ describe('INC-2026-0012 actual core admission', () => {
   })
   it.each([
     ['restores the previous settings', 1],
-    ['reports no session', 2],
+    // The restore is retried: one failed restore attempt still ends on a CLI.
+    ['restores the previous settings on a later attempt', 2],
+    // The new start and all three restore attempts failed.
+    ['reports no session', 4],
   ] as const)('a restart whose new start fails %s instead of losing the chat', async (_, failures) => {
     const { RestartFailedError } = await import('./session-restart-error')
     const first = await core.createSession(socket, 'tester', 'token', { model: 'old-model' })
@@ -339,7 +342,7 @@ describe('INC-2026-0012 actual core admission', () => {
     expect(failed).toBeInstanceOf(RestartFailedError)
     expect(failed.message).toContain('synthetic start failure')
     expect(core.sessions.has(first.id)).toBe(false)
-    if (failures === 1) {
+    if (failures < 4) {
       expect(failed.restored?.state).toBe('running')
       expect(core.sessions.get(failed.restored.id)).toBe(failed.restored)
       expect(failed.restored.launchConfig?.model).toBe('old-model')

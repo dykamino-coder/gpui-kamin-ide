@@ -274,11 +274,13 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
     const signals: Array<string | undefined> = []
     const order: string[] = []
     const exitCb: Array<() => void> = []
+    // The hard kill of a real PTY: SIGKILL, or a plain kill() on Windows.
+    const hard = process.platform === 'win32' ? undefined : 'SIGKILL'
     source.pty = {
       pid: 0,
       kill: (signal?: string) => {
         signals.push(signal)
-        if (signal === 'SIGKILL') {
+        if (signal === hard) {
           order.push('sigkill_sent')
           setTimeout(() => {
             exited = true
@@ -296,7 +298,7 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
     } as unknown as PtySession['pty']
     const result = await core.switchSessionEngine(source.id, { engine: to, model: null }, ws, 'tester', 'tid')
     order.push('switch_returned')
-    expect(signals).toEqual(['SIGKILL'])
+    expect(signals).toEqual([hard])
     expect(exited).toBe(true)
     expect(order).toEqual(['sigkill_sent', 'old_exited', 'switch_returned'])
     expect(result.timings.retireMs).toBeLessThan(200)

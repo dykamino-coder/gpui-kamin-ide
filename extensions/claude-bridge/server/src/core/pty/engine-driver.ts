@@ -44,6 +44,9 @@ export interface EngineLaunch {
   sessionId: string
   settingsDir: string
   settingsDirSource: 'found' | 'fresh' | 'fresh_not_found' | 'reuse'
+  /** The folder did not exist before this launch: only then may a failed
+   *  launch remove it. A found, reused or prepared folder is never removed. */
+  ownsSettingsDir: boolean
   /** The id the client asked to resume, before the chain or a fallback moved it. */
   requestedResumeId: string | undefined
   resumeNotFound: boolean
