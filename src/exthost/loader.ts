@@ -31,12 +31,10 @@ import {
 } from "./loader-discovery.js"
 import { installVscodeRequireHook } from "./loader-hook.js"
 import { installFromDir, uninstallSideloaded, type KnownEntry, type SideloadOps } from "./loader-install.js"
+import {
+  DEACTIVATE_TIMEOUT_MS, deactivateWithin, disposeQuietly, isRetired, recordActivationFailure, settleWithin, type ExtModule,
+} from "./loader-lifetime.js"
 import type { LoaderOptions } from "./loader-options.js"
-
-interface ExtModule {
-  activate?: (ctx: unknown) => unknown
-  deactivate?: () => unknown
-}
 
 export interface LoadedExtension {
   descriptor: ExtensionDescriptor
@@ -45,8 +43,14 @@ export interface LoadedExtension {
   /** Disposables for STATIC contributions (menus/keybindings/views/…) applied
    *  at load — dropped on unload so they don't linger in the snapshot. */
   contributions: Disposable[]
-  /** The required CJS module — kept so `unloadAll` can call `deactivate()`. */
+  /** The loaded module — kept so an unload can call `deactivate()`. Set before
+   *  `activate` runs, so an unload during activation can deactivate it too. */
   module?: ExtModule
+  /** The one activation of this load (each enable or install is a new load). */
+  activation?: Promise<void>
+  /** Unloaded: whatever its activation still produces is released, not kept. */
+  retired?: boolean
+  deactivated?: boolean
 }
 
 export class ExtensionLoader {
@@ -66,6 +70,9 @@ export class ExtensionLoader {
   private readonly known = new Map<string, KnownEntry>()
   // User-disabled ids (persisted) — skipped at load, listed as enabled:false.
   private readonly disabledIds = new Set<string>()
+  // Unloads still releasing their extension: the next load of the same id
+  // activates only after its previous copy is deactivated and disposed.
+  private readonly teardowns = new Map<string, Promise<void>>()
 
   // Reserved storage namespace for the host's own state (not a real extension).
   private static readonly CORE_ID = "kaminide.core"
@@ -156,7 +163,11 @@ export class ExtensionLoader {
     const descriptor = buildDescriptor(id, manifest, extPath, builtin, false, true)
     const facade = makeFacade(descriptor, extPath, manifest)
     const contributions = applyStaticContributions(this.opts.registry, manifest, extPath)
-    this.loaded.set(id, { descriptor, subscriptions: [], facade, contributions })
+    // The subscriptions container exists before `activate` runs, so whatever
+    // the extension registers is owned by this load even if activation fails
+    // or the extension is unloaded meanwhile.
+    const entry: LoadedExtension = { descriptor, subscriptions: [], facade, contributions }
+    this.loaded.set(id, entry)
 
     const mainRel = coerceManifestString(manifest.main)
     if (!mainRel) {
@@ -175,60 +186,60 @@ export class ExtensionLoader {
       id,
       events: normalizeActivationEvents(manifest),
       deps: parseExtensionDependencies(manifest),
-      activate: () => this.activateOne(id, manifest, extPath, mainPath),
+      activate: () => (entry.activation ??= this.activateOne(entry, manifest, extPath, mainPath)),
     })
   }
 
-  /** Idempotently run an extension's `activate(context)`. Called by the
-   *  activation engine when a trigger fires. The `entry.descriptor.active`
-   *  guard is belt-and-suspenders — the ActivationManager already dedups by
-   *  removing from `pending` before awaiting `activate`. */
-  private async activateOne(id: string, manifest: Record<string, unknown>, extPath: string, mainPath: string): Promise<void> {
-    const entry = this.loaded.get(id)
-    if (!entry || entry.descriptor.active) return
+  /** Run one load's `activate(context)`. A failure rolls back what it
+   *  registered; a result that arrives after the load was unloaded is released. */
+  private async activateOne(entry: LoadedExtension, manifest: Record<string, unknown>, extPath: string, mainPath: string): Promise<void> {
+    const id = entry.descriptor.id
+    await this.teardowns.get(id)
+    if (entry.retired || entry.descriptor.active) return
+    let exports: unknown
     try {
       let identity: Promise<string | undefined> | undefined
       this.opts.webviews.setInstallation(id, () => identity ??= installationIdentity(extPath))
       // ESM extensions load via import(); CJS via require — see loadExtensionModule.
       const ext = await loadExtensionModule(mainPath, manifest, (p) => this.requireFromHere(p)) as ExtModule
-      const subscriptions: Disposable[] = []
-      const context = makeContext(extPath, subscriptions, entry.facade, this.opts.storage, this.opts.env, id)
-      let exports: unknown
-      if (typeof ext.activate === "function") {
-        exports = await Promise.resolve(ext.activate(context))
-      }
       entry.module = ext
-      entry.subscriptions = subscriptions
-      entry.descriptor.active = true
-      facadeSetActive(entry.facade, true)
-      facadeSetExports(entry.facade, exports)
-      applyCommandTitles(this.opts.registry, manifest)
+      const context = makeContext(extPath, entry.subscriptions, entry.facade, this.opts.storage, this.opts.env, id)
+      if (typeof ext.activate === "function") exports = await Promise.resolve(ext.activate(context))
     } catch (err) {
-      entry.descriptor.active = false
-      // Extensions can `throw` ANYTHING — undefined (golang.Go), a plain object
-      // with a `message` (redhat.java's "needs a JDK"), a string. Reading
-      // `.stack`/`.message` off a non-object crashes THIS handler, and that
-      // crash escapes activateOne and aborts the whole load — so be defensive.
-      const detail = err instanceof Error ? (err.stack ?? err.message)
-        : (typeof err === "object" && err !== null && "message" in err) ? String(err.message)
-          : String(err)
-      entry.descriptor.activationError = detail
-      console.error(`KaminIDE: failed to activate ${id}:`, err)
-      // Surface lazy-activation failures too — without this they were only
-      // visible in DevTools (the startup notification covers startup only).
-      this.opts.emitNotification({
-        severity: "error",
-        message: `Extension ${id} failed to activate: ${detail.split("\n")[0]}`,
-      })
+      delete entry.module
+      disposeQuietly(id, entry.subscriptions.splice(0))
+      if (isRetired(entry)) return
+      this.opts.registry.disposeCommandsFrom(id)
+      recordActivationFailure(entry.descriptor, err, this.opts.emitNotification)
+      return
     }
+    if (isRetired(entry)) {
+      await this.release(entry)
+      return
+    }
+    entry.descriptor.active = true
+    facadeSetActive(entry.facade, true)
+    facadeSetExports(entry.facade, exports)
+    applyCommandTitles(this.opts.registry, manifest)
   }
 
-  unloadAll(): void {
-    for (const id of [...this.loaded.keys()]) this.unloadOne(id)
+  /** Deactivate a load once and dispose its subscriptions. */
+  private async release(entry: LoadedExtension): Promise<void> {
+    const id = entry.descriptor.id
+    if (entry.module && !entry.deactivated) {
+      entry.deactivated = true
+      await deactivateWithin(id, entry.module, (this.opts.deactivateTimeoutMs ?? DEACTIVATE_TIMEOUT_MS))
+    }
+    disposeQuietly(id, entry.subscriptions.splice(0))
+  }
+
+  async unloadAll(): Promise<void> {
+    const unloads = [...this.loaded.keys()].map((id) => this.unloadOne(id))
     // Drop cached api shims + owner lookups so a re-load yields fresh
     // `extensions.all` closures rather than serving stale facades.
     this.vscodeCache.clear()
     this.ownerCache.clear()
+    await Promise.all(unloads)
   }
 
   /** Enable or disable an extension at runtime — no app restart. Disabling
@@ -248,33 +259,46 @@ export class ExtensionLoader {
       await this.activateStartup()
     } else {
       if (this.disabledIds.has(id)) return
-      this.unloadOne(id)
       this.disabledIds.add(id)
       this.persistDisabled()
+      await this.unloadOne(id)
     }
   }
 
-  /** Tear one extension down: deactivate, dispose its subscriptions + static
-   *  contributions (which removes its commands/views/providers live), and drop
-   *  its cached api so a later enable rebuilds fresh. */
-  private unloadOne(id: string): void {
+  /** Tear one extension down: deactivate it (waiting up to the deadline),
+   *  dispose its subscriptions, static contributions and commands (which
+   *  removes its commands/views/providers live), and drop its cached api so a
+   *  later enable rebuilds fresh. The load is retired at once; the returned
+   *  promise settles when its resources are released. */
+  private unloadOne(id: string): Promise<void> {
     const ext = this.loaded.get(id)
     if (!ext) {
       // Uninstalling a disabled extension must also forget its persisted views.
       this.opts.webviews.disposeForExtension(id, this.known.get(id)?.path, this.contributedWebviews(id))
-      return
+      return this.teardowns.get(id) ?? Promise.resolve()
     }
-    try { ext.module?.deactivate?.() } catch (err) { console.warn(`KaminIDE: deactivate threw for ${id}:`, err) }
-    for (const s of [...ext.subscriptions, ...ext.contributions]) {
-      try { s.dispose() } catch (err) { console.warn(`KaminIDE: dispose threw for ${id}:`, err) }
-    }
-    this.opts.webviews.disposeForExtension(id, ext.descriptor.extensionPath, this.contributedWebviews(id))
+    ext.retired = true
     this.loaded.delete(id)
     this.vscodeCache.delete(id)
     for (const [path, owner] of this.ownerCache) if (owner === id) this.ownerCache.delete(path)
     this.activation.unregister(id)
+    const teardown = this.tearDown(ext, this.teardowns.get(id))
+    this.teardowns.set(id, teardown)
+    void teardown.then(() => { if (this.teardowns.get(id) === teardown) this.teardowns.delete(id) })
+    return teardown
   }
 
+  private async tearDown(ext: LoadedExtension, previous: Promise<void> | undefined): Promise<void> {
+    const id = ext.descriptor.id
+    await previous
+    // An activation still running gets the same deadline as `deactivate`;
+    // if it finishes later, activateOne releases its result itself.
+    if (ext.activation) await settleWithin(ext.activation, (this.opts.deactivateTimeoutMs ?? DEACTIVATE_TIMEOUT_MS))
+    await this.release(ext)
+    disposeQuietly(id, ext.contributions)
+    this.opts.registry.disposeCommandsFrom(id)
+    this.opts.webviews.disposeForExtension(id, ext.descriptor.extensionPath, this.contributedWebviews(id))
+  }
   private persistDisabled(): void {
     this.opts.storage.globalUpdate(ExtensionLoader.CORE_ID, ExtensionLoader.DISABLED_KEY, [...this.disabledIds])
   }
@@ -303,8 +327,9 @@ export class ExtensionLoader {
     return installFromDir(this.sideloadOps(), extDir)
   }
 
-  /** Uninstall a sideloaded extension live; returns its dir to delete. */
-  uninstall(id: string): string {
+  /** Uninstall a sideloaded extension live; resolves its dir to delete once
+   *  the extension is released. */
+  uninstall(id: string): Promise<string> {
     return uninstallSideloaded(this.sideloadOps(), id)
   }
 
@@ -315,7 +340,7 @@ export class ExtensionLoader {
       known: this.known,
       registerDefaults: (v) => { this.opts.workspaceHost.config.registerDefaults(v) },
       prepare: (m, p, b) => { this.prepare(m, p, b) },
-      unload: (id) => { this.unloadOne(id) },
+      unload: (id) => this.unloadOne(id),
       clearDisabled: (id) => { if (this.disabledIds.delete(id)) this.persistDisabled() },
       activate: () => this.activateStartup(),
     }

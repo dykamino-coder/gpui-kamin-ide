@@ -21,6 +21,6 @@ describe("ExtensionLoader activation", () => {
       await loader.setExtensionEnabled(id, true)
       expect(registry.hasCommand("hello-world.sayHello")).toBe(true)
       expect(loader.list().find(d => d.id === id)?.enabled).toBe(true)
-    } finally { loader.unloadAll() }
+    } finally { await loader.unloadAll() }
   })
 })
