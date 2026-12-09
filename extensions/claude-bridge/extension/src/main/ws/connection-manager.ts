@@ -99,6 +99,9 @@ export interface ExtendedConnectionState {
   retryAttempt?: number
   refusal?: ConnectionRefusal
   closeCode?: number
+  /** The server's input budget for this chat (session:created), kept across
+   *  reconnects: the largest message it can take. */
+  inputBytes?: number
 }
 
 /** Server close code for "this token already has the maximum number of
@@ -1377,6 +1380,12 @@ export class ConnectionManager {
    *  Each is handed out once. */
   claimRestores(ids?: readonly string[]): RefusalRestore[] {
     return this.restores.claim(ids)
+  }
+
+  /** A refused draft its chat's input could not take back: kept here whole
+   *  until a view claims it (the Put back of the notice). */
+  keepRestore(id: string, draft: RefusalRestore['draft']): void {
+    this.restores.note(id, { draft, unrestored: [] })
   }
 
   /** Stop: abort the in-flight upstream stream on the server AND SIGINT the CLI. */
@@ -2731,6 +2740,7 @@ export class ConnectionManager {
     if (this.identityHold && state.status !== 'authenticated') state = { ...state, resumeNotFound: true }
     const refusal = stickyRefusal(this.state.refusal, state, this.intentionalDisconnect)
     if (refusal !== state.refusal) state = { ...state, refusal }
+    if (state.inputBytes === undefined && this.state.inputBytes !== undefined) state = { ...state, inputBytes: this.state.inputBytes }
     this.state = state
     this.stateRevision++
     // Session confirmed — the establish watchdog did its job; disarm + reset.

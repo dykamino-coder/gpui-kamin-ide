@@ -244,7 +244,7 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     assert.equal(snapshot.filter(frame => frame.channel === 'jsonl-entries').flatMap(frame => frame.args[1]).filter(row => row.uuid === 'closed-history').length, 1)
     assert.equal(snapshot.find(frame => frame.channel === 'streaming-entry').args[1].message.content[0].text, 'before during absence')
     assert.ok(snapshot.some(frame => frame.channel === 'permission-request' && frame.args[1].requestId === 'reopen-permission'))
-    assert.ok(snapshot.some(frame => frame.channel === 'session:submission' && frame.args[1].text === 'message once' && frame.args[1].state === 'native'))
+    assert.ok(snapshot.some(frame => frame.channel === 'session:submission' && frame.args[1].preview === 'message once' && frame.args[1].text === undefined && frame.args[1].state === 'native'))
     assert.equal(snapshot.find(frame => frame.channel === 'session:submission' && frame.args[1].id === 'stable-submission').args[1].committed, true)
     assert.ok(snapshot.some(frame => frame.channel === 'session:submission' && frame.args[1].id === 'dismissed-submission' && frame.args[1].state === 'cancelled' && frame.args[1].committed === true),
       'Panel reload must retain the server Dismiss outcome')
@@ -279,7 +279,7 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     c.send(JSON.stringify({ kind: 'send', channel: 'workspace:sync', args: [] }))
     await wait(framesC, eventsC, frame => frame.channel === 'workspace:snapshot-end')
     assert.equal(fallback(framesC, 'fallback-accepted').fallbackQueue.consumed, true, 'A second page must retain the consumed marker')
-    assert.equal(fallback(framesC, 'fallback-pending').text, 'fallback still waiting')
+    assert.equal(fallback(framesC, 'fallback-pending').preview, 'fallback still waiting')
     assert.equal(fallback(framesC, 'dismissed-submission').state, 'cancelled')
     assert.equal(fallback(framesC, 'dismissed-submission').committed, true, 'A second page must retain the server Dismiss outcome')
     assert.equal(framesA.slice(aLength).some(frame => frame.channel === 'workspace:snapshot-start' || frame.channel === 'jsonl-entries'), false,
