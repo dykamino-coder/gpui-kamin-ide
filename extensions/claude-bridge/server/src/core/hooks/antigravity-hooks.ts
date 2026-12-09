@@ -10,6 +10,7 @@ import type { HookEvent, HookInputPayload, HookExecutionResult } from './types'
 import { hookBlockedReason, hookCapability, selectEngineHooks } from './hook-capabilities'
 import { queueHookNotices, flushHookNotices } from './hook-notices'
 import { peekInstructionUpdate } from '../pty/instruction-note'
+import { antigravityTurnEnd, stopFailureInput, type TurnEndHook } from './turn-end'
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
@@ -158,6 +159,7 @@ export async function antigravityUserHooks(
   const queued = nativeEvent === 'PreInvocation' ? (pending.get(conversation) ?? []) : []
   if (queued.length) pending.delete(conversation)
   let event: HookEvent
+  let end: TurnEndHook | null = null
   if (nativeEvent === 'PreInvocation') {
     const key = JSON.stringify([native.conversationId, native.lastUserInput])
     if (prompts.get(conversation) === key)
@@ -166,13 +168,8 @@ export async function antigravityUserHooks(
     event = 'UserPromptSubmit'
   } else if (nativeEvent === 'PostToolUse') event = native.error ? 'PostToolUseFailure' : 'PostToolUse'
   else if (nativeEvent === 'Stop') {
-    if (
-      native.fullyIdle !== true ||
-      native.terminationReason === 'USER_CANCELED' ||
-      native.terminationReason === 'ERROR'
-    )
-      return {}
-    event = 'Stop'
+    if (!(end = antigravityTurnEnd(native))) return {}
+    event = end.event
   } else if (hookCapability('antigravity', nativeEvent as HookEvent).mode === 'native') event = nativeEvent as HookEvent
   else return {}
   const call = record(native.toolCall) ? native.toolCall : {}
@@ -208,7 +205,7 @@ export async function antigravityUserHooks(
     ...(event === 'UserPromptSubmit' ? { prompt: native.lastUserInput } : {}),
     ...(event === 'Stop' ? { stop_hook_active: native.continuationActive === true } : {}),
     ...(rawName ? { tool_name: toolName, tool_input: call.args, tool_use_id: call.id } : {}),
-    ...(native.error ? { error: native.error } : {}),
+    ...(end?.event === 'StopFailure' ? stopFailureInput(end) : native.error ? { error: native.error } : {}),
   }
   const answer: Record<string, unknown> = {}
   const contexts: string[] = [...queued]
@@ -225,8 +222,8 @@ export async function antigravityUserHooks(
     if (!hook.antigravityHook || hook.event !== event) continue
     const toolEvent = event === 'PreToolUse' || event === 'PostToolUse' || event === 'PostToolUseFailure'
     if (toolEvent && ![rawName, bareName, toolName].some((name) => matcherAccepts(hook.matcher, name))) continue
-    if (event === 'SessionStart' && hook.matcher && !matcherAccepts(hook.matcher, String(payload.source ?? '')))
-      continue
+    const matchValue = event === 'SessionStart' ? payload.source : end?.event === 'StopFailure' ? end.error : undefined
+    if (matchValue !== undefined && hook.matcher && !matcherAccepts(hook.matcher, String(matchValue))) continue
     if (!hook.blockedReason && hook.handler.if !== undefined) {
       if (!toolEvent) continue
       const rule = parseRule(hook.handler.if)
@@ -279,6 +276,7 @@ export async function antigravityUserHooks(
       if (event === 'PostToolUse' || event === 'PostToolUseFailure') return { overwriteResult: reason }
       return { terminationBehavior: 'terminate' }
     }
+    if (event === 'StopFailure') continue // output and exit code are ignored, as in Claude Code
     const data = output(result)
     const specific = record(data.hookSpecificOutput) ? data.hookSpecificOutput : {}
     const blocked =
@@ -331,7 +329,7 @@ export async function antigravityUserHooks(
           : JSON.stringify(specific.updatedMCPToolOutput)
   }
   delete answer.resultWithheld
-  if (event === 'Stop' && answer.decision !== 'continue') prompts.delete(conversation)
+  if (end && answer.decision !== 'continue') prompts.delete(conversation)
   if (contexts.length) {
     const text = contexts.join('\n\n')
     if (event === 'SessionStart' || event === 'UserPromptSubmit')
