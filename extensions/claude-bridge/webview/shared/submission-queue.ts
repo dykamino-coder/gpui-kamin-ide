@@ -1,4 +1,5 @@
 import { withoutBridgeContext } from './bridge-context.js'
+import { withoutPasteWrapper } from './pasted-content.js'
 
 /** Sent with a submission: the composer draft that produced it. */
 export interface SubmissionContext {
@@ -189,7 +190,7 @@ export function matchSubmissionQueue(
       // the user's text; items carry only what the user wrote.
       rows.push({
         entry,
-        text: norm(withoutBridgeContext(text)),
+        text: norm(withoutPasteWrapper(withoutBridgeContext(text))),
         ord,
         ts,
         kind: command ? 'command' : 'user',

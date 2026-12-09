@@ -469,68 +469,8 @@ export function mergeAssistantEntriesByMessageId(entries: JsonlEntryData[]): Jso
   return out
 }
 
-/**
- * Merge consecutive user entries with CLI XML tags (command + stdout/stderr).
- * e.g. entry1: "<command-name>/context</command-name>" + entry2: "<local-command-stdout>...</local-command-stdout>"
- * become a single entry with merged content.
- */
-export function mergeConsecutiveCliEntries(entries: JsonlEntryData[]): JsonlEntryData[] {
-  if (entries.length === 0) return entries
-  const result: JsonlEntryData[] = []
-
-  for (let i = 0; i < entries.length; i++) {
-    const entry = entries[i]
-    const text = getEntryText(entry)
-
-    // Check if this is a command entry (has <command-name>) — can be user or system type
-    if ((entry.type === 'user' || entry.type === 'system') && text && /<command-name>/i.test(text)) {
-      let merged = text
-      // Look ahead: merge following entries of same type with same timestamp (within 2s)
-      while (i + 1 < entries.length) {
-        const next = entries[i + 1]
-        if (next.type !== entry.type) break
-        const nextText = getEntryText(next)
-        if (!nextText) break
-        // Check timestamp proximity
-        if (entry.timestamp && next.timestamp) {
-          const diff = Math.abs(new Date(entry.timestamp).getTime() - new Date(next.timestamp).getTime())
-          if (diff > 2000) break
-        }
-        // Don't merge if the next entry is also a command
-        if (/<command-name>/i.test(nextText)) break
-        merged += '\n' + nextText
-        i++
-      }
-      if (merged !== text) {
-        const mergedEntry = entry.type === 'system'
-          ? { ...entry, content: merged, _merged: true } as any
-          : { ...entry, message: { ...entry.message, content: merged }, _merged: true } as any
-        result.push(mergedEntry)
-      } else {
-        result.push(entry)
-      }
-    } else {
-      result.push(entry)
-    }
-  }
-  return result
-}
-
-function getEntryText(entry: JsonlEntryData): string {
-  // System entries store content directly, user/assistant in message.content
-  if (entry.type === 'system' && typeof entry.content === 'string') {
-    return entry.content
-  }
-  const content = entry.message?.content
-  if (typeof content === 'string') return content
-  if (Array.isArray(content)) {
-    return (content as ContentBlock[])
-      .filter(b => b.type === 'text')
-      .map(b => b.text || '')
-      .join('\n')
-  }
-  return ''
-}
+// Command echo + its output rows → one block (cli-command-merge.ts).
+export { mergeConsecutiveCliEntries } from './cli-command-merge'
 
 // The tool-result map and its incremental cache moved to lib/tool-result-cache
 // once the Files panel needed the same data: it was rebuilding an identical map

@@ -21,8 +21,14 @@ export interface PromptRow {
   at: number
 }
 
+// The CLI can store pasted input in a wrapper (webview/shared/pasted-content.ts).
+const PASTED = /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g
+
 export function normalizePrompt(text: string): string {
-  return text.replace(/\s+/g, ' ').trim().slice(0, 200)
+  const shown = text.includes('<pasted_content')
+    ? text.replace(PASTED, (_all, _id: string, inner: string) => inner)
+    : text
+  return shown.replace(/\s+/g, ' ').trim().slice(0, 200)
 }
 
 /** The main-thread prompt a record stores: a prompt line, or a prompt the

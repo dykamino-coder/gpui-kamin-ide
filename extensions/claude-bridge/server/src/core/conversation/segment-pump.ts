@@ -23,6 +23,7 @@ import path from 'node:path'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import type { UnifiedLog } from './unified-log'
 import { infoLog, warnLog } from '../logging'
+import { anchorHolds, anchorOf, relocate, type LineAnchor } from './pump-anchor'
 
 const POLL_MS = 250
 /** A directory listing at least this often, whatever its mtime says. */
@@ -37,6 +38,8 @@ const NEWLINE = 0x0a
 export interface PumpPosition {
   file: string | null
   pos: number
+  /** The last copied line: proves pos still ends it (pump-anchor.ts). */
+  tail?: LineAnchor
 }
 
 export interface CorruptLine {
@@ -251,6 +254,10 @@ export class SegmentPump {
     try {
       const size = fs.fstatSync(fd).size
       if (size === this.seenSize) return
+      // The copied part was rewritten (a resume-time repair): find the copied
+      // line again before reading on, or records after it are lost.
+      const pos = this.position.pos
+      if (pos > size || !anchorHolds(fd, pos, this.position.tail, fs.readSync)) this.reanchor(fd, file, size)
       if (size <= this.position.pos) {
         this.seenSize = size
         return
@@ -269,6 +276,28 @@ export class SegmentPump {
     } finally {
       fs.closeSync(fd)
     }
+  }
+
+  private anchorAt(fd: number, from: number, to: number): LineAnchor {
+    const line = Buffer.allocUnsafe(to - from)
+    readFully(fd, line, from, line.length)
+    return anchorOf(line)
+  }
+
+  /** Move to the end of the copied line in the rewritten file (pump-anchor.ts). */
+  private reanchor(fd: number, file: string, size: number): void {
+    const from = this.position.pos
+    const pos = relocate(fd, size, from, this.position.tail, (uuid) => this.options.log.has(uuid), fs.readSync)
+    warnLog('Conversation copy re-anchored: the native transcript was rewritten before the copied position', {
+      dir: this.options.dir,
+      file,
+      from,
+      to: pos,
+      anchored: this.position.tail !== undefined,
+    })
+    this.position = { file, pos }
+    this.scanned = pos
+    this.options.onProgress?.(this.at)
   }
 
   /** Offset of the last newline in [from, to), read backwards; -1 if none. */
@@ -293,6 +322,8 @@ export class SegmentPump {
     let carryStart = from
     let entries: JsonlEntry[] = []
     let batchBytes = 0
+    // Start of the last complete line read: the anchor of the next position.
+    let lastLineStart = from
     const commit = (upTo: number) => {
       if (entries.length > 0) {
         const before = this.options.log.size()
@@ -302,7 +333,11 @@ export class SegmentPump {
       }
       entries = []
       batchBytes = 0
-      this.position = { file, pos: upTo }
+      this.position = {
+        file,
+        pos: upTo,
+        ...(upTo > lastLineStart ? { tail: this.anchorAt(fd, lastLineStart, upTo) } : {}),
+      }
       this.options.onProgress?.(this.at)
     }
     const take = (bytes: Buffer, start: number, end: number) => {
@@ -322,6 +357,7 @@ export class SegmentPump {
         const piece = buf.subarray(lineStart, i)
         const bytes = carry.length ? Buffer.concat([...carry, piece]) : piece
         take(bytes, carryStart, pos + i + 1)
+        lastLineStart = carryStart
         carry = []
         lineStart = i + 1
         carryStart = pos + i + 1
