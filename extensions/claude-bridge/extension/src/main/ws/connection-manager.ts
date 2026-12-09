@@ -62,6 +62,7 @@ import { waitForSessionClosed } from './session-close'
 import { TranscriptDownload, type DownloadResult } from './transcript-download'
 import { EntryKeyIndex } from './entry-key-index'
 import { SubagentCache } from './subagent-cache'
+import { describeLostFrame, LostFrames, readFrame } from './inbound-frames'
 
 import type { TabInfo, WorkspacePermissionMode } from '../../shared/types'
 export type PermissionMode = WorkspacePermissionMode
@@ -192,6 +193,7 @@ export class ConnectionManager {
     (held) => this.returnToComposer(held.id, held.text, EXPIRED_WARNING, held.original),
   )
   private restores = new RefusalRestores()
+  private lostFrames = new LostFrames()
   private handoffWait?: {
     sessionId?: string
     finish: (transferable?: string[]) => void
@@ -733,18 +735,7 @@ export class ConnectionManager {
       void import('../mcp/tools/shell-prewarm').then((m) => m.prewarmShellTools()).catch(() => {})
     })
 
-    this.ws.on('message', (raw) => {
-      // Any inbound traffic counts as proof-of-life — refresh the heartbeat
-      // clock so a busy stream doesn't trigger a false-positive termination
-      // just because the server happens not to ping in a 30s window.
-      this.lastHeartbeatAt = Date.now()
-      try {
-        const msg = JSON.parse(raw.toString()) as ServerMessage
-        this.dispatchMessage(msg)
-      } catch {
-        // Ignore unparsable messages
-      }
-    })
+    this.ws.on('message', (raw) => this.receiveFrame(raw))
 
     this.ws.on('pong', () => {
       this.lastHeartbeatAt = Date.now()
@@ -2697,6 +2688,23 @@ export class ConnectionManager {
     const rendererState = this.getState()
     this.window.webContents.send('connection-state-changed', this.tabId, rendererState)
     ConnectionManager.onStatus?.(this.tabId, rendererState.status)
+  }
+
+  /** One frame of the session socket. Any message the server sent counts as
+   *  proof of life (a busy stream must not look dead between pings); a frame
+   *  that cannot be read does not. A lost event leaves this chat on a state
+   *  the server already left: it is reported without its content and the
+   *  socket is closed, so the reattach restores the session from the server. */
+  private receiveFrame(raw: { toString(): string }): void {
+    const outcome = readFrame(raw, (msg) => this.dispatchMessage(msg))
+    if (outcome.kind !== 'malformed') this.lastHeartbeatAt = Date.now()
+    if (outcome.kind === 'ok') return
+    const lost = describeLostFrame(outcome)
+    const resync = this.lostFrames.shouldResync(Date.now())
+    console.error(`[Bridge] tab ${this.tabId}: lost ${lost}${resync ? '; reattaching to restore the session' : ''}`)
+    if (!resync || this.ws?.readyState !== WebSocket.OPEN) return
+    const what = outcome.kind === 'failed' ? outcome.type : 'unreadable frame'
+    this.ws.close(1011, `Lost server event: ${what}`.slice(0, 120))
   }
 
   /** `session:error` is a fatal lifecycle/protocol failure. Close our socket as

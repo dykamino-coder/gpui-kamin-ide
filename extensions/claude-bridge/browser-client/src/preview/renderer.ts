@@ -85,7 +85,15 @@ export function createPreviewRenderer(options: PreviewRendererOptions): RenderRe
     if (options.base && addresses) relocate(require, remoteRoot(name), addresses)
     context.cleanups.push(shareRefresh(require, name, Refresh))
   }
+  // The chunk globals the current load of each remote installed. They go
+  // with that load's unmount, or with the next load of the same name.
   const chunkGlobals = new Map<string, Map<string, unknown>>()
+  const retire = (name: string, installed: Map<string, unknown>) => {
+    if (chunkGlobals.get(name) !== installed) return
+    chunkGlobals.delete(name)
+    const globals = globalThis as unknown as Record<string, unknown>
+    for (const [key, value] of installed) if (globals[key] === value) delete globals[key]
+  }
   const pending = new Map<string, { before: Set<string>; runtimes: RemoteRequire[]; cleanups: (() => void)[] }>()
   const shared = (lib: object) => ({ version, lib: () => lib,
     shareConfig: { singleton: true, requiredVersion: version, strictVersion: true } })
@@ -124,26 +132,28 @@ export function createPreviewRenderer(options: PreviewRendererOptions): RenderRe
     entry.searchParams.set('build', build)
     entry.searchParams.set('revision', String(descriptor.revision))
     const globals = globalThis as unknown as Record<string, unknown>
-    for (const [key, value] of chunkGlobals.get(descriptor.name) ?? []) {
-      if (globals[key] === value) delete globals[key]
-    }
+    const previous = chunkGlobals.get(descriptor.name)
+    if (previous) retire(descriptor.name, previous)
     const before = new Set(Object.keys(globals))
     const context = { before, runtimes: [] as RemoteRequire[], cleanups: [] as (() => void)[] }
+    const cleanup = () => context.cleanups.splice(0).reverse().forEach(dispose => dispose())
     const response = await fetch(entry, { credentials: 'same-origin', cache: 'no-store' })
     if (!response.ok) throw new Error('Preview dev server is unavailable')
     context.cleanups.push(prepareEntry(await response.text(), globals, require => adopt(context, descriptor.name, require)))
     pending.set(descriptor.name, context)
     registerRemotes([{ name: descriptor.name, entry: entry.href, type: descriptor.type }], { force: true })
-    let module: RemoteModule | null
+    let module: RemoteModule | null = null
+    let failure: { error: unknown } | undefined
     try { module = await loadRemote<RemoteModule>(`${descriptor.name}/${descriptor.exposedModule.slice(2)}`) }
-    catch (error) { context.cleanups.forEach(cleanup => cleanup()); throw error }
-    finally {
-      pending.delete(descriptor.name)
-      chunkGlobals.set(descriptor.name, new Map(Object.keys(globals)
-        .filter(key => !before.has(key) && isChunkGlobal(key) && Array.isArray(globals[key]))
-        .map(key => [key, globals[key]])))
-    }
-    const cleanup = () => context.cleanups.splice(0).reverse().forEach(dispose => dispose())
+    catch (error) { failure = { error } }
+    finally { pending.delete(descriptor.name) }
+    const installed = new Map(Object.keys(globals)
+      .filter(key => !before.has(key) && isChunkGlobal(key) && Array.isArray(globals[key]))
+      .map(key => [key, globals[key]]))
+    chunkGlobals.set(descriptor.name, installed)
+    // Runs first on unmount or failure (cleanups run in reverse).
+    context.cleanups.push(() => retire(descriptor.name, installed))
+    if (failure) { cleanup(); throw failure.error }
     const managed = (mounted: MountedPreview): MountedPreview => ({ update: mounted.update?.bind(mounted), hot: context.runtimes.some(supportsHot),
       unmount() { cleanup(); mounted.unmount() } })
     try {
