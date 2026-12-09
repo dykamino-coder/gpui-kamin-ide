@@ -184,6 +184,14 @@ export class CodexHost {
     return this.retireGraceMs !== undefined
   }
 
+  /** A replaced app-server that serves no thread any more closes now instead
+   *  of after its grace: a thread moving to the new app-server needs codex's
+   *  writer lock, which the old process holds while it keeps the thread loaded. */
+  async closeIfReplacedAndUnused(): Promise<void> {
+    if (!this.replaced || !this.alive || this.sinks.size > 0 || this.admissions.size > 0) return
+    await this.close()
+  }
+
   /** Why it was replaced; undefined while it serves new threads. */
   get replacedBecause(): RetireReason | undefined {
     return this.retireReason
