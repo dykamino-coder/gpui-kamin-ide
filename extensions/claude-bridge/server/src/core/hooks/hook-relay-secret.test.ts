@@ -45,9 +45,11 @@ describe('hook relay credential never reaches a shown surface', () => {
     const result = await new Promise<{ stderr: string; exitCode: number | null }>((resolve, reject) => {
       const child = spawn(process.execPath, ['-e', script], { stdio: ['pipe', 'pipe', 'pipe'], env })
       let stderr = ''
-      child.stderr.on('data', chunk => { stderr += chunk.toString() })
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk.toString()
+      })
       child.on('error', reject)
-      child.on('close', exitCode => resolve({ stderr, exitCode }))
+      child.on('close', (exitCode) => resolve({ stderr, exitCode }))
       child.stdin.end('{"hook_event_name":"SessionEnd"}')
     })
 
