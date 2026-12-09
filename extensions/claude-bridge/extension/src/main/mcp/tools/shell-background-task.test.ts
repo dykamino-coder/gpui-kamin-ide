@@ -170,7 +170,9 @@ describe('background task execution policy', () => {
       expect((await readBackgroundOutput({ bash_id: entry.id.slice(6) })).content[0]?.text).toContain('still unread')
       expect((await readBackgroundOutput({ bash_id: entry.id.slice(6) })).content[0]?.text).toContain('no new output')
       await stopBackgroundShellForOwner('tab', 'owner', entry.id)
-      if (process.platform === 'win32') expect(proc.kill).toHaveBeenCalled()
+      // Windows: the shell and what it started end through the shared tree end.
+      if (process.platform === 'win32')
+        expect(mock.spawn).toHaveBeenCalledWith('taskkill', ['/pid', '7654321', '/T', '/F'], expect.anything())
       else expect(process.kill).toHaveBeenCalledWith(-7654321, 'SIGTERM')
       proc.emit('exit', 0)
       vi.restoreAllMocks()

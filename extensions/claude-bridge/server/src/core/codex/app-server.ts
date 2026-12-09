@@ -13,6 +13,7 @@ import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:ch
 import type { CodexCommand } from './binary'
 import { JsonRpcClosedError, JsonRpcConnection } from './jsonrpc'
 import type { ClientInfo, InitializeParams, InitializeResponse } from './protocol'
+import { endProcessTree } from '../../shared/process-tree'
 
 export interface CodexExit {
   code: number | null
@@ -46,45 +47,11 @@ export const BRIDGE_CLIENT_INFO: ClientInfo = { name: 'kamin_bridge', title: 'Ka
 
 /** Kills the app-server and everything it started (the npm launcher, the native
  *  binary and its children). Field lesson: terminating only the launcher left
- *  the native app-server holding the thread store. */
-/** How long taskkill /T may take before the root is terminated directly. */
-export const TREE_KILL_DEADLINE_MS = 3_000
-
+ *  the native app-server holding the thread store. The launcher's native codex
+ *  sits in its libuv job object, so it also ends when only the root can be
+ *  terminated (shared/process-tree.ts). */
 export function killProcessTree(child: ChildProcessWithoutNullStreams): void {
-  if (child.pid === undefined) return
-  if (process.platform === 'win32') {
-    // taskkill /T walks the whole tree, but it depends on WMI: on a machine
-    // whose WMI does not answer it fails after a minute or more and kills
-    // nothing. The root is then terminated directly. A Node launcher's
-    // children (the native codex) sit in its libuv job object, which kills
-    // them when the launcher's last handle closes, so they end with it.
-    const terminateRoot = () => {
-      if (child.exitCode === null && child.signalCode === null) child.kill()
-    }
-    const tree = nodeSpawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
-      windowsHide: true,
-      stdio: 'ignore',
-    })
-    const deadline = setTimeout(() => {
-      tree.kill()
-      terminateRoot()
-    }, TREE_KILL_DEADLINE_MS)
-    deadline.unref?.()
-    tree.on('error', () => {
-      clearTimeout(deadline)
-      terminateRoot()
-    })
-    tree.on('exit', (code) => {
-      clearTimeout(deadline)
-      if (code !== 0) terminateRoot()
-    })
-    return
-  }
-  try {
-    process.kill(-child.pid, 'SIGKILL') // detached → own process group
-  } catch {
-    child.kill('SIGKILL')
-  }
+  void endProcessTree(child)
 }
 
 export class CodexAppServer {

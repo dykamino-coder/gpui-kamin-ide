@@ -16,6 +16,7 @@ import { powerShellSingleQuote, toPosixShellPath } from '../../utils/command-run
 import { startWarmShell, takeWarmShell, warmKey, type WarmKind } from './warm-shell'
 import { POWERSHELL_OUTPUT_SETUP } from './powershell-output'
 import { errorResult } from '../tool-result'
+import { endProcessTree } from '../../../../../server/src/shared/process-tree'
 
 async function shellEnv(): Promise<NodeJS.ProcessEnv> {
   const binDirs = await listEnabledPluginBinDirs()
@@ -570,7 +571,9 @@ export async function killBackgroundShell(input: Record<string, unknown>): Promi
         child.kill('SIGTERM')
       }
     } else {
-      child.kill()
+      // Windows has no group signal: the shared tree end stops the shell and
+      // what it started (a dev server's workers), bounded without WMI.
+      void endProcessTree(child)
     }
   } catch (e) {
     return errorResult(`Failed to kill shell ${bgId}: ${e instanceof Error ? e.message : String(e)}`)
@@ -642,15 +645,7 @@ export function disposeBackgroundShells(tabId: string): void {
     const child = backgroundProcesses.get(id)
     if (!child?.pid) continue
     out.stopped = true
-    if (process.platform === 'win32') {
-      const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
-        windowsHide: true, stdio: 'ignore',
-      })
-      killer.on('error', () => { child.kill('SIGKILL') })
-    } else {
-      try { process.kill(-child.pid, 'SIGKILL') }
-      catch { child.kill('SIGKILL') }
-    }
+    void endProcessTree(child)
   }
 }
 export async function stopBackgroundShellForOwner(tabId: string, owner: string | undefined, id: string): Promise<void> {
