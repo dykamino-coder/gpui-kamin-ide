@@ -47722,8 +47722,12 @@ var SubmissionHandoff = class {
   pending = /* @__PURE__ */ new Map();
   ready = /* @__PURE__ */ new Set();
   inFlight = /* @__PURE__ */ new Set();
+  /** Sent ids the server answered for; the rest may have died with their socket. */
+  confirmed = /* @__PURE__ */ new Set();
+  /** A message went out on the socket; it is in flight until the server answers. */
   remember(id, text2, original) {
     if (!this.pending.has(id)) this.pending.set(id, { id, text: text2, original, state: "queued" });
+    if (!this.confirmed.has(id)) this.inFlight.add(id);
   }
   /** The draft a remembered submission was sent from, while it is pending. */
   original(id) {
@@ -47736,8 +47740,10 @@ var SubmissionHandoff = class {
     if (["read", "cancelled", "fallback"].includes(update.state ?? "")) {
       this.pending.delete(update.id);
       this.ready.delete(update.id);
+      this.confirmed.delete(update.id);
       return;
     }
+    this.confirmed.add(update.id);
     const previous = this.pending.get(update.id);
     if (previous || update.text) this.pending.set(update.id, {
       ...previous,
@@ -47770,6 +47776,29 @@ var SubmissionHandoff = class {
   }
   replay() {
     for (const item of this.pending.values()) this.emit({ ...item });
+  }
+  /**
+   * A new socket is authenticated. What went out on an earlier one without any
+   * answer may have died with it (the server had already closed it). The same
+   * server session keeps every id it took, so it gets them again under their
+   * ids and drops a repeat; another session may have run them, so the user
+   * checks the transcript and retries. Call before `resume`.
+   */
+  reattached(sameSession, send) {
+    for (const item of [...this.pending.values()]) {
+      if (this.confirmed.has(item.id) || this.ready.has(item.id) || item.retryable) continue;
+      if (sameSession) {
+        this.inFlight.add(item.id);
+        send(item.text, item.id, item.original);
+        continue;
+      }
+      this.inFlight.delete(item.id);
+      item.state = "uncertain";
+      item.retryable = true;
+      item.cancelable = true;
+      item.warning = "The connection dropped before Bridge confirmed this message. Check the transcript, then retry or cancel.";
+      this.emit({ ...item });
+    }
   }
   resume(send) {
     for (const id of this.ready) {
@@ -47807,42 +47836,55 @@ var SubmissionHandoff = class {
 
 // src/main/ws/refusal-restores.ts
 var MAX_REFUSAL_RESTORES = 64;
-function draftOf(value2) {
-  if (!value2 || typeof value2 !== "object") return void 0;
-  const { text: text2, attachments } = value2;
-  if (typeof text2 !== "string") return void 0;
-  const items = Array.isArray(attachments) ? attachments : [];
-  const out = [];
-  for (const item of items) {
-    if (!item || typeof item !== "object") continue;
-    const { path: path67, name, ext, dataUri } = item;
-    if (typeof path67 !== "string" || !path67 || out.some((a) => a.path === path67)) continue;
-    const base = typeof name === "string" && name ? name : path67.split(/[\\/]/).pop() || path67;
-    out.push({
-      path: path67,
-      name: base,
-      ext: typeof ext === "string" ? ext : (/\.([^.]+)$/.exec(base)?.[1] ?? "").toLowerCase(),
-      ...typeof dataUri === "string" ? { dataUri } : {}
-    });
-  }
-  return { text: text2, attachments: out };
-}
 var RefusalRestores = class {
   items = /* @__PURE__ */ new Map();
-  note(id, draft) {
+  note(id, checked) {
     if (!id || this.items.has(id)) return;
-    this.items.set(id, draft);
+    this.items.set(id, checked);
     while (this.items.size > MAX_REFUSAL_RESTORES) this.items.delete(this.items.keys().next().value);
   }
   claim(ids) {
     const wanted = ids ? [...this.items.keys()].filter((id) => ids.includes(id)) : [...this.items.keys()];
     return wanted.map((id) => {
-      const draft = this.items.get(id);
+      const { draft, unrestored } = this.items.get(id);
       this.items.delete(id);
-      return { id, draft };
+      return { id, draft, unrestored };
     });
   }
 };
+
+// ../webview/shared/workspace-draft.ts
+var emptyDraft = () => ({ text: "", attachments: [] });
+function draftOf(value2) {
+  if (!value2 || typeof value2 !== "object") return void 0;
+  const { text: text2, attachments } = value2;
+  if (typeof text2 !== "string") return void 0;
+  const kept = [];
+  const unrestored = [];
+  for (const item of Array.isArray(attachments) ? attachments : []) {
+    if (!validAttachment(item)) {
+      unrestored.push(attachmentLabel(item));
+      continue;
+    }
+    const { path: path67, name, ext, dataUri } = item;
+    if (kept.some((a) => a.path === path67)) continue;
+    kept.push({ path: path67, name, ext, ...dataUri === void 0 ? {} : { dataUri } });
+  }
+  return { draft: { text: text2, attachments: kept }, unrestored };
+}
+function validAttachment(item) {
+  const { path: path67, name, ext, dataUri } = item && typeof item === "object" ? item : {};
+  return typeof path67 === "string" && !!path67 && typeof name === "string" && typeof ext === "string" && (dataUri === void 0 || typeof dataUri === "string" && dataUri.startsWith("data:image/"));
+}
+function attachmentLabel(item) {
+  const { name, path: path67 } = item && typeof item === "object" ? item : {};
+  if (typeof name === "string" && name) return name;
+  if (typeof path67 === "string" && path67) return path67.split(/[\\/]/).pop() || path67;
+  return "an attachment";
+}
+function unrestoredNotice(unrestored) {
+  return `Not returned to the draft: ${unrestored.join(", ")} (incomplete file reference; attach it again).`;
+}
 
 // ../server/src/shared/chat-menu.ts
 var TERMINAL_ONLY = /* @__PURE__ */ new Set([
@@ -49587,6 +49629,8 @@ var ConnectionManager = class _ConnectionManager {
     (held) => this.returnToComposer(held.id, held.text, EXPIRED_WARNING, held.original)
   );
   restores = new RefusalRestores();
+  /** The server session the last authenticated socket belonged to. */
+  authenticatedSessionId;
   lostFrames = new LostFrames();
   // The server holds this chat's CLI while its console output is not drawn;
   // the views report what they drew, the server hears the slowest view.
@@ -50616,7 +50660,7 @@ var ConnectionManager = class _ConnectionManager {
   /** Refuse a prompt: its draft waits for a composer to claim it, and the
    *  webview says why. */
   returnToComposer(id, text2, warning, original) {
-    this.restores.note(id, draftOf(original) ?? { text: text2, attachments: [] });
+    this.restores.note(id, draftOf(original) ?? { draft: { text: text2, attachments: [] }, unrestored: [] });
     const update = {
       id,
       text: text2,
@@ -51171,7 +51215,10 @@ var ConnectionManager = class _ConnectionManager {
       if (msg.rejected && !msg.snapshot && !msg.actionRejected && msg.id)
         this.restores.note(
           msg.id,
-          draftOf(msg.restore) ?? draftOf(this.submissions.original(msg.id)) ?? { text: String(msg.text ?? ""), attachments: [] }
+          draftOf(msg.restore) ?? draftOf(this.submissions.original(msg.id)) ?? {
+            draft: { text: String(msg.text ?? ""), attachments: [] },
+            unrestored: []
+          }
         );
       if (!msg.actionRejected) this.submissions.receive(msg);
       msg = { ...msg, retryable: false };
@@ -51409,6 +51456,12 @@ var ConnectionManager = class _ConnectionManager {
       notifyAuthenticated: () => {
         if (this.permissionChoice) _ConnectionManager.onWorkspacePermission?.(this.tabId, this.permissionMode);
         this.applyPermissionChoice();
+        const sessionId = this.state.sessionId;
+        this.submissions.reattached(
+          sessionId !== void 0 && sessionId === this.authenticatedSessionId,
+          (text2, id, original) => this.submitText(text2, id, original)
+        );
+        this.authenticatedSessionId = sessionId;
         this.submissions.resume((text2, id, original) => this.submitText(text2, id, original));
         this.flushOutbox();
         _ConnectionManager.onAuthenticated?.(this);
@@ -52661,6 +52714,7 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.on("disconnect", (_event) => {
     tm()?.disconnectAll();
+    ctx.forgetDeliverySessions?.();
   });
   ipcMain.on("tab:disconnect", (_event, tabId) => {
     tm()?.disconnectTab(tabId);
@@ -53211,11 +53265,6 @@ init_host_compat();
 var import_node_fs25 = __toESM(require("node:fs"), 1);
 var import_node_path28 = __toESM(require("node:path"), 1);
 var import_node_crypto8 = require("node:crypto");
-
-// ../webview/shared/workspace-draft.ts
-var emptyDraft = () => ({ text: "", attachments: [] });
-
-// ../workspace/src/draft-state.ts
 var MAX_DRAFT = 8 * 1024 * 1024;
 var MAX_STORE = 32 * 1024 * 1024;
 var object = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -53223,7 +53272,7 @@ var idValid = (id) => /^[\w-]{1,128}$/.test(id) && !["__proto__", "constructor",
 function value(input) {
   if (!object(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > 256 * 1024 || !Array.isArray(input.attachments) || input.attachments.length > 32 || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
   const attachments = input.attachments.map((item) => {
-    if (!object(item) || !["path", "name", "ext"].every((key2) => typeof item[key2] === "string" && item[key2].length <= 4096) || !item.path || item.dataUri !== void 0 && (typeof item.dataUri !== "string" || !item.dataUri.startsWith("data:image/")) || Object.keys(item).some((key2) => !["path", "name", "ext", "dataUri"].includes(key2))) throw new Error("Invalid draft attachment");
+    if (!object(item) || !validAttachment(item) || ![item.path, item.name, item.ext].every((field) => field.length <= 4096) || Object.keys(item).some((key2) => !["path", "name", "ext", "dataUri"].includes(key2))) throw new Error("Invalid draft attachment");
     return { path: item.path, name: item.name, ext: item.ext, ...item.dataUri === void 0 ? {} : { dataUri: item.dataUri } };
   });
   const draft = { text: input.text, attachments };
@@ -53487,28 +53536,19 @@ var SIGNATURE = /<!-- bridge-context hmac=[a-f0-9]{64} length=\d+ -->\n?/g;
 
 // ../workspace/src/refusal-restores.ts
 var MAX_APPLIED = 4096;
-function draftOf2(value2) {
-  if (!value2 || typeof value2 !== "object") return void 0;
-  const { text: text2, attachments } = value2;
-  if (typeof text2 !== "string") return void 0;
-  const items = (Array.isArray(attachments) ? attachments : []).flatMap((item) => {
-    if (!item || typeof item !== "object") return [];
-    const { path: path67, name, ext, dataUri } = item;
-    if (typeof path67 !== "string" || !path67 || typeof name !== "string" || typeof ext !== "string") return [];
-    return [{ path: path67, name, ext, ...typeof dataUri === "string" && dataUri.startsWith("data:image/") ? { dataUri } : {} }];
-  });
-  return { text: text2, attachments: items };
-}
 var WorkspaceRefusalRestores = class {
   /** `claim` takes the draft the tab's connection kept for this refusal. */
-  constructor(drafts, claim, announce) {
+  constructor(drafts, claim, announce, notice = () => {
+  }) {
     this.drafts = drafts;
     this.claim = claim;
     this.announce = announce;
+    this.notice = notice;
   }
   drafts;
   claim;
   announce;
+  notice;
   applied = /* @__PURE__ */ new Set();
   blocks = /* @__PURE__ */ new Map();
   observe(frame) {
@@ -53520,8 +53560,9 @@ var WorkspaceRefusalRestores = class {
     if (this.applied.has(key2)) return;
     this.applied.add(key2);
     if (this.applied.size > MAX_APPLIED) this.applied.delete(this.applied.values().next().value);
-    const draft = draftOf2(this.claim(tabId, update.id)) ?? draftOf2(update.restore) ?? { text: typeof update.text === "string" ? update.text : "", attachments: [] };
-    const value2 = { text: withoutBridgeContext(draft.text), attachments: draft.attachments };
+    const checked = this.claim(tabId, update.id) ?? draftOf(update.restore) ?? { draft: { text: typeof update.text === "string" ? update.text : "", attachments: [] }, unrestored: [] };
+    if (checked.unrestored.length) this.notice(tabId, unrestoredNotice(checked.unrestored));
+    const value2 = { text: withoutBridgeContext(checked.draft.text), attachments: checked.draft.attachments };
     if (!value2.text && !value2.attachments.length) return;
     try {
       const state = this.drafts.get(tabId);
@@ -53543,7 +53584,7 @@ function registerDraftsIPC(ctx) {
   const drafts = () => {
     const { serverUrl = "", token = "" } = ctx.config();
     const key2 = JSON.stringify([serverUrl, token]);
-    if (current2?.key !== key2) current2 = { key: key2, drafts: new WorkspaceDrafts(ctx.storageDir(), NATIVE_ROOT, serverUrl, token) };
+    if (current2?.key !== key2) current2 = { key: key2, drafts: new WorkspaceDrafts(ctx.storageDir(), ctx.root ?? NATIVE_ROOT, serverUrl, token) };
     return current2.drafts;
   };
   let chats = { key: (id) => id, live: () => ctx.tabIds() };
@@ -53560,7 +53601,8 @@ function registerDraftsIPC(ctx) {
   const refusals = new WorkspaceRefusalRestores(
     byTab,
     (tabId, id) => ctx.claimRestore?.(tabId, id),
-    (tabId, state) => ctx.published(tabId, state)
+    (tabId, state) => ctx.published(tabId, state),
+    (tabId, text2) => ctx.notice?.(tabId, text2)
   );
   const boundListeners = [];
   const guard = (what, run2) => {
@@ -54168,6 +54210,10 @@ var WorkspacePresentation = class {
     this.consumedQueueRows.clear();
     this.persist();
   }
+  /** The question cards still waiting for an answer, oldest first. */
+  openQuestions() {
+    return this.questions.open();
+  }
   snapshot() {
     const receipts = [...this.submissions.all()].map((held) => ({ kind: "event", channel: "session:submission", args: [held.tabId, held.receipt] }));
     const open = this.questions.open();
@@ -54291,7 +54337,7 @@ var ChatFiledStorage = class {
     const scope = JSON.stringify([serverUrl, token]);
     if (!this.store || scope !== this.scope) {
       this.scope = scope;
-      this.store = new WorkspaceSubmissionState(this.ctx.storageDir(), NATIVE_ROOT2, serverUrl, token);
+      this.store = new WorkspaceSubmissionState(this.ctx.storageDir(), this.ctx.root ?? NATIVE_ROOT2, serverUrl, token);
       this.dormant = void 0;
     }
     return this.store;
@@ -54359,13 +54405,25 @@ var ChatFiledStorage = class {
 var NativeSubmissions = class {
   constructor(ctx) {
     this.ctx = ctx;
-    this.storage = new ChatFiledStorage(ctx);
-    this.presentation = new WorkspacePresentation(ctx.publish, ctx.entries, this.storage);
+    this.storage = ctx.storage ? void 0 : new ChatFiledStorage(ctx);
+    this.presentation = new WorkspacePresentation(ctx.publish, ctx.entries, ctx.storage ?? this.storage);
   }
   ctx;
   storage;
   presentation;
   restored = /* @__PURE__ */ new Set();
+  /** The embedder's tabs are back (its own storage): their state comes back. */
+  restore(tabIds) {
+    this.presentation.restore(tabIds);
+  }
+  /** The question cards still waiting for an answer, oldest first. */
+  openQuestions() {
+    return this.presentation.openQuestions();
+  }
+  /** Every session ended at once (disconnect): nothing of them stays. */
+  forgetSessions() {
+    this.presentation.forgetSessions();
+  }
   /** Every frame the host sends its views. */
   observe(frame) {
     this.presentation.observe(frame);
@@ -54386,7 +54444,7 @@ var NativeSubmissions = class {
   /** A tab now shows its chat: what that chat had on its way comes back. */
   bound(tabId) {
     const chat = this.ctx.chat(tabId);
-    if (this.restored.has(chat)) return;
+    if (!this.storage || this.restored.has(chat)) return;
     this.restored.add(chat);
     this.storage.restoring = /* @__PURE__ */ new Map([[chat, tabId]]);
     try {
@@ -54404,6 +54462,130 @@ var NativeSubmissions = class {
     this.presentation.flush();
   }
 };
+
+// ../workspace/src/view-outbox.ts
+var SEND_WINDOW = 8;
+var MAX_WAITING = 4096;
+var FRAME_BUDGET = 4 * 1024 * 1024;
+var FRAME_ENTRIES = 100;
+var ViewOutbox = class {
+  constructor(deliver) {
+    this.deliver = deliver;
+  }
+  deliver;
+  waiting = [];
+  live = 0;
+  inFlight = 0;
+  closed = false;
+  /** Resolves when the transport took the frame (false after close). */
+  post(frame) {
+    if (this.closed) return Promise.resolve(false);
+    if (!this.waiting.length) return this.deliver(frame).catch(() => false);
+    return new Promise((done) => {
+      this.waiting.push({ frame, done });
+      if (++this.live > MAX_WAITING) this.flush();
+      else this.pump();
+    });
+  }
+  /** A lazily produced sequence (a snapshot); later posts wait behind it.
+   *  `each` hears whether the transport took each of its frames. */
+  stream(frames, each) {
+    if (this.closed) return;
+    this.waiting.push({ frames: frames[Symbol.iterator](), each });
+    this.pump();
+  }
+  close() {
+    this.closed = true;
+    for (const item of this.waiting.splice(0)) if ("done" in item) item.done(false);
+    this.live = 0;
+  }
+  next() {
+    while (this.waiting.length) {
+      const head = this.waiting[0];
+      if ("frame" in head) {
+        this.waiting.shift();
+        this.live--;
+        return head;
+      }
+      const step = head.frames.next();
+      if (!step.done) return { frame: step.value, each: head.each };
+      this.waiting.shift();
+    }
+    return void 0;
+  }
+  send(item) {
+    const delivered = this.deliver(item.frame).catch(() => false);
+    if (item.done) {
+      void delivered.then(item.done);
+      return;
+    }
+    this.inFlight++;
+    void delivered.then((ok) => {
+      this.inFlight--;
+      item.each?.(ok);
+      this.pump();
+    });
+  }
+  pump() {
+    while (!this.closed && this.inFlight < SEND_WINDOW) {
+      const item = this.next();
+      if (!item) return;
+      this.send(item);
+    }
+  }
+  flush() {
+    for (let item = this.next(); item && !this.closed; item = this.next()) this.send(item);
+  }
+};
+function* entryFrames(entries2, frame) {
+  let slice = [];
+  let bytes = 0;
+  for (const entry of entries2) {
+    const size = JSON.stringify(entry)?.length ?? 4;
+    if (slice.length && (slice.length >= FRAME_ENTRIES || bytes + size > FRAME_BUDGET)) {
+      yield frame(slice);
+      slice = [];
+      bytes = 0;
+    }
+    slice.push(entry);
+    bytes += size;
+  }
+  if (slice.length) yield frame(slice);
+}
+
+// src/catch-up.ts
+function catchUp(host, views, parts) {
+  const tabs = host.getTabManager();
+  const send = host.catchUpSink(views);
+  const list = parts.list || parts.bracket ? tabs.tabListSnapshot() : void 0;
+  if (parts.bracket) send("workspace:snapshot-start", list.tabs, tabs.activeSwitch().tabId, parts.bracket.recovery);
+  if (list) send("tab:list-changed", list.tabs, list.revision);
+  if (parts.switched) {
+    const { tabId, seq, generation } = tabs.activeSwitch();
+    send("tab:switched", tabId, seq, generation);
+  }
+  const transcript = parts.transcript;
+  if (transcript?.source === "replay") tabs.getConnection(transcript.tabId)?.replayJsonlToRenderer({ to: send });
+  else if (transcript) for (const frame of windowFrames(tabs, transcript.tabId)) send(frame.channel, ...frame.args);
+  if (parts.delivery) {
+    const frames = host.catchUpFrames?.() ?? host.openQuestions?.() ?? [];
+    for (const frame of frames) send(frame.channel, ...frame.args);
+  }
+  if (parts.bracket) send("workspace:snapshot-end");
+}
+function* windowFrames(tabs, id) {
+  const state = tabs.getConnection(id)?.getViewSnapshot();
+  const event = (channel, ...args) => ({ kind: "event", channel, args });
+  yield event("jsonl-status", id, { status: "watching", replayComplete: false });
+  const slices = (entries2, frame) => entryFrames(entries2, frame);
+  yield* slices(state?.entries ?? [], (slice) => event("jsonl-entries", id, slice));
+  for (const slot of state?.subagents ?? []) {
+    yield* slices(slot.entries, (slice) => event("jsonl-subagent-entries", id, slot.agentName, slice, slot.agentId));
+  }
+  if (state?.boundaries) yield event("jsonl:boundaries-result", id, state.boundaries);
+  yield event("jsonl-status", id, state?.status ?? { status: "watching", replayComplete: true, unknownTab: true });
+  if (state?.streaming) yield event("streaming-entry", id, state.streaming);
+}
 
 // src/bridge-host.ts
 init_bridge_state();
@@ -61626,7 +61808,6 @@ var STREAMING_ONLY_CHANNELS = /* @__PURE__ */ new Set([
   "streaming-status"
 ]);
 var RESYNC_ON_REVEAL_CHANNELS = /* @__PURE__ */ new Set(["tab:switched", "tab:list-changed"]);
-var SUBMISSION_CHANNELS = /* @__PURE__ */ new Set(["pty-submit-text", "session:interrupt", "session:escape"]);
 var CHAT_ONLY_CHANNELS = /* @__PURE__ */ new Set(["commands:snapshot", "commands:output"]);
 var NOT_TOOLS_CHANNELS = /* @__PURE__ */ new Set(["mcp:test-log", "mcp:test-log-cleared", "logs:entry"]);
 var BridgeHost = class {
@@ -61647,16 +61828,17 @@ var BridgeHost = class {
   // Invoke replies a hidden view refused, sent when it is shown (INC-2026-0065):
   // a request's reply is not an event resync can regenerate.
   deferredReplies = new DeferredReplies();
-  // The question cards still waiting for an answer. The page only draws them:
-  // one that reloads, or was hidden when a card came, gets them back from here.
-  questionLedger;
-  get questions() {
-    return this.questionLedger ??= new QuestionLedger();
-  }
+  // One ordered queue per attached view, for both embedders: live events,
+  // invoke replies and a catch-up reach a view in the order they were sent,
+  // and a catch-up is produced as the transport takes it.
+  outboxes;
   onResyncNeeded;
+  /** Each chat's draft and the way a refused message goes back into it. */
   drafts;
-  /** The delivery state of every message (receipts, the duplicate barrier, the
-   *  terminal queue), kept here as the browser host keeps it (presentation.ts). */
+  /** What views show besides transcripts, for every embedder: the delivery
+   *  state of every message (receipts, the duplicate barrier, the terminal
+   *  queue) and the question cards still waiting for an answer. The page only
+   *  draws them; one that reloads, or was hidden, gets them back from here. */
   submissions;
   disposed = false;
   mcpStartup;
@@ -61754,7 +61936,8 @@ var BridgeHost = class {
       configStore: this.configStore,
       getTabManager: () => this.tabManager,
       getMainWindow: () => this.sink,
-      getUserCwd
+      getUserCwd,
+      forgetDeliverySessions: () => this.forgetDeliverySessions()
     };
     this.mcpManager = new McpServerManager(this.sink);
     setExternalMcpManager(this.mcpManager);
@@ -61766,27 +61949,29 @@ var BridgeHost = class {
     registerSessionsIPC(ctx);
     registerConfigIPC(ctx);
     registerTabsIPC({ configStore: this.configStore });
-    const drafts = this.drafts = opts?.embedderDrafts ? void 0 : registerDraftsIPC({
+    const drafts = this.drafts = registerDraftsIPC({
       storageDir: () => bridgeStatePath(),
       config: () => this.configStore.get(),
       published: (id, state) => this.broadcast("workspace:draft:state", id, state),
       tabIds: () => this.tabManager.listTabs().map((tab) => tab.id),
-      claimRestore: (tabId, id) => this.tabManager.claimRestores(tabId, [id])[0]?.draft
+      claimRestore: (tabId, id) => this.tabManager.claimRestores(tabId, [id])[0],
+      notice: (tabId, text2) => this.broadcast("workspace:draft:notice", tabId, text2),
+      root: opts?.ledgers?.root
     });
-    if (drafts && !opts?.embedderPresentation) {
-      const submissions = this.submissions = new NativeSubmissions({
-        storageDir: () => bridgeStatePath(),
-        config: () => this.configStore.get(),
-        publish: (channel, ...args) => this.broadcast(channel, ...args),
-        entries: (tabId) => this.tabManager.getConnection(tabId)?.getViewSnapshot().entries ?? [],
-        chat: (tabId) => drafts.chat(tabId)
-      });
-      drafts.onBound((tabId) => submissions.bound(tabId));
-      ipcMain.handle("workspace:queue-dismiss", (_event, tabId, ids) => {
-        if (typeof tabId !== "string" || !this.tabManager.getConnection(tabId)) throw new Error("Unknown queue session");
-        submissions.dismissQueue(tabId, Array.isArray(ids) ? ids : []);
-      });
-    }
+    const submissions = this.submissions = new NativeSubmissions({
+      storageDir: () => bridgeStatePath(),
+      config: () => this.configStore.get(),
+      publish: (channel, ...args) => this.broadcast(channel, ...args),
+      entries: (tabId) => this.tabManager.getConnection(tabId)?.getViewSnapshot().entries ?? [],
+      chat: (tabId) => drafts.chat(tabId),
+      root: opts?.ledgers?.root,
+      storage: opts?.ledgers?.submissions
+    });
+    drafts.onBound((tabId) => submissions.bound(tabId));
+    ipcMain.handle("workspace:queue-dismiss", (_event, tabId, ids) => {
+      if (typeof tabId !== "string" || !this.tabManager.getConnection(tabId)) throw new Error("Unknown queue session");
+      submissions.dismissQueue(tabId, ids);
+    });
     registerSkillsAgentsIPC({ getTabManager: () => this.tabManager, getUserCwd });
     registerHooksIPC({ configStore: this.configStore });
     registerMcpIPC({
@@ -61818,7 +62003,7 @@ var BridgeHost = class {
       void stopMonitorsForTab(tab.id);
       cancelTabQuestions(tab.id);
       void pluginLspManager.stopTab(tab.id);
-      queueMicrotask(() => drafts?.prune());
+      queueMicrotask(() => drafts.prune());
     };
     const reloadPluginRuntime = async () => {
       if (this.disposed) return;
@@ -61944,6 +62129,8 @@ var BridgeHost = class {
         this.invokeDiagnostics.detach(webview);
         this.resync.forget(webview);
         this.deferredReplies.forget(webview);
+        this.outboxes?.get(webview)?.box.close();
+        this.outboxes?.delete(webview);
         this.tabManager.forgetTerminalView(webview);
         if (this.webviewRoles.get(webview) === "chat") clearDisplayedTab();
         this.webviewRoles.delete(webview);
@@ -61957,42 +62144,77 @@ var BridgeHost = class {
   }
   /** The question cards still waiting for an answer, for a view's catch-up. */
   openQuestions() {
-    return this.questions.open();
+    return this.submissions?.openQuestions() ?? [];
   }
   /** What a view that lost everything gets back besides its transcript: the
    *  questions still waiting, every message's delivery state and the latest
    *  state of each chat (activity, usage, title, MCP calls still waiting). */
   catchUpFrames() {
-    const latest = (this.submissions?.snapshot() ?? []).flatMap(
+    const latest = this.deliverySnapshot().flatMap(
       (frame) => typeof frame.channel === "string" && !QUESTION_CHANNELS.has(frame.channel) ? [{ channel: frame.channel, args: Array.isArray(frame.args) ? frame.args : [] }] : []
     );
-    return [...this.questions.open(), ...latest];
+    return [...this.openQuestions(), ...latest];
+  }
+  /** Every message's delivery state, the latest state of each chat and the
+   *  questions still waiting, as frames for a view that lost everything. */
+  deliverySnapshot() {
+    return this.submissions?.snapshot() ?? [];
+  }
+  /** The embedder's own delivery storage (`ledgers.submissions`): its restored
+   *  tabs get back what they had on its way. */
+  restoreDelivery(tabIds) {
+    this.submissions?.restore(tabIds);
+  }
+  /** Every session ended at once: no receipt, queue or card of them stays. */
+  forgetDeliverySessions() {
+    this.submissions?.forgetSessions();
   }
   /** A sender that reaches only `views` (each still attached, shown and of a
-   *  role that renders the channel), in order, one frame per event-loop turn.
-   *  The catch-up of a revealed view goes here instead of to every view. */
+   *  role that renders the channel), in order, paced by what each view takes.
+   *  The catch-up of a revealed view goes here instead of to every view; live
+   *  events sent after it wait behind it in the view's queue. */
   catchUpSink(views) {
-    let chain = Promise.resolve();
     return (channel, ...args) => {
       const msg = { kind: "event", channel, args };
-      chain = chain.then(() => new Promise((resolve) => setImmediate(resolve))).then(() => {
-        for (const wv of views) {
-          if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue;
-          if (this.resync.isHidden(wv)) {
-            this.resync.markStale(wv);
-            continue;
-          }
-          try {
-            void Promise.resolve(wv.postMessage(msg)).then(
-              (accepted) => this.deliveryResult(wv, true, accepted),
-              () => this.deliveryResult(wv, true, false)
-            );
-          } catch {
-            this.deliveryResult(wv, true, false);
-          }
+      for (const wv of views) {
+        if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue;
+        if (this.resync.isHidden(wv)) {
+          this.resync.markStale(wv);
+          continue;
+        }
+        this.outbox(wv).box.stream([msg], (accepted) => this.deliveryResult(wv, true, accepted));
+      }
+    };
+  }
+  /** One frame to one view, behind everything sent to it before. Resolves
+   *  with whether the view took it (false: refused, a hidden view); rejects
+   *  when its transport failed. */
+  async sendTo(view, frame) {
+    const { box, failed } = this.outbox(view);
+    const accepted = await box.post(frame);
+    if (!accepted && failed.delete(frame)) throw new Error("View delivery failed");
+    return accepted;
+  }
+  outbox(view) {
+    const all = this.outboxes ??= /* @__PURE__ */ new Map();
+    let queue = all.get(view);
+    if (!queue) {
+      const failed = /* @__PURE__ */ new WeakSet();
+      const fail = (frame) => {
+        failed.add(frame);
+        return false;
+      };
+      const box = new ViewOutbox((frame) => {
+        try {
+          return Promise.resolve(view.postMessage(frame)).catch(() => fail(frame));
+        } catch {
+          return Promise.resolve(fail(frame));
         }
       });
-    };
+      queue = { box, failed };
+      if (this.webviews?.has(view)) all.set(view, queue);
+    }
+    return queue;
   }
   /** A tracked webview view's visibility changed; resync if this reveal has a
    *  recorded gap (see ResyncTracker.setVisible). */
@@ -62012,7 +62234,7 @@ var BridgeHost = class {
       if (!this.deferredReplies.isCurrent(webview, pending2[i].ticket)) continue;
       let accepted = false;
       try {
-        accepted = await webview.postMessage(pending2[i].frame);
+        accepted = await this.sendTo(webview, pending2[i].frame);
       } catch {
       }
       pending2[i].flushed(accepted);
@@ -62031,7 +62253,7 @@ var BridgeHost = class {
         const phase = ticket.phase;
         let accepted = false;
         try {
-          accepted = await view.postMessage(phase);
+          accepted = await this.sendTo(view, phase);
         } catch {
         }
         if (!accepted) return;
@@ -62064,6 +62286,8 @@ var BridgeHost = class {
       this.invokeDiagnostics.detach(view);
       this.deferredReplies.forget(view);
     }
+    for (const { box } of this.outboxes?.values() ?? []) box.close();
+    this.outboxes?.clear();
     this.webviews.clear();
     this.deliveryFailures?.clear();
     this.submissions?.flush();
@@ -62117,14 +62341,13 @@ var BridgeHost = class {
     return true;
   }
   replayQuestions(view) {
-    const send = this.catchUpSink([view]);
-    for (const frame of this.catchUpFrames()) send(frame.channel, ...frame.args);
+    catchUp(this, [view], { delivery: true });
   }
-  /** A send that delivers a message (or interrupts) is filed before it goes
-   *  on; false when it must not: the same message again, or one refused with
-   *  its text given back (presentation.ts, as the browser host does). */
+  /** Every send passes here before it is handled. A message (or interrupt) is
+   *  filed first; false when it must not go on: the same message again, one
+   *  refused with its text given back, or a second answer to a question. */
   acceptSubmission(channel, args) {
-    if (!this.submissions || !SUBMISSION_CHANNELS.has(channel)) return true;
+    if (!this.submissions) return true;
     if (channel === "pty-submit-text" && (typeof args[0] !== "string" || !this.tabManager.getConnection(args[0]))) return true;
     try {
       return this.submissions.accept({ kind: "send", channel, args });
@@ -62136,7 +62359,6 @@ var BridgeHost = class {
   post(msg) {
     const channel = typeof msg.channel === "string" ? msg.channel : "";
     if (msg.kind === "event") {
-      this.questions.observe(channel, Array.isArray(msg.args) ? msg.args : []);
       this.drafts?.observe(msg);
       this.submissions?.observe(msg);
     }
@@ -62147,14 +62369,10 @@ var BridgeHost = class {
         if (resyncable) this.resync.markStale(wv);
         continue;
       }
-      try {
-        void Promise.resolve(wv.postMessage(msg)).then(
-          (accepted) => this.deliveryResult(wv, resyncable, accepted),
-          () => this.deliveryResult(wv, resyncable, false)
-        );
-      } catch {
-        this.deliveryResult(wv, resyncable, false);
-      }
+      void this.sendTo(wv, msg).then(
+        (accepted) => this.deliveryResult(wv, resyncable, accepted),
+        () => this.deliveryResult(wv, resyncable, false)
+      );
     }
   }
   async onMessage(msg, source) {
@@ -62183,7 +62401,6 @@ var BridgeHost = class {
     if (msg.kind === "send") {
       if (msg.channel === "pty-drawn" && args[1] !== null && (this.resync.isHidden(source) || this.deliveryFailures?.has(source))) return;
       if (!this.acceptSubmission(msg.channel, args)) return;
-      this.questions.answer(msg.channel, args);
       ipcMain.emit(msg.channel, { ...this.event, view: source }, ...args);
       if (msg.channel === "jsonl:request-replay" && typeof args[0] !== "string") this.replayQuestions(source);
       return;
@@ -62192,7 +62409,7 @@ var BridgeHost = class {
       const trace = this.invokeDiagnostics.begin(source, msg.id, msg.channel, msg.generation);
       const ticket = this.deferredReplies.reserve(source, msg.generation, msg.id);
       if (!ticket) {
-        await trace.reply(() => source.postMessage({
+        await trace.reply(() => this.sendTo(source, {
           kind: "invoke-reply",
           id: msg.id,
           generation: msg.generation,
@@ -62205,7 +62422,7 @@ var BridgeHost = class {
       const reply = async (frame) => {
         if (!this.deferredReplies.isCurrent(source, ticket)) return;
         const full = { kind: "invoke-reply", id: msg.id, generation: msg.generation, ...frame };
-        const outcome = await trace.reply(() => source.postMessage(full));
+        const outcome = await trace.reply(() => this.sendTo(source, full));
         if (outcome === "refused") this.deferredReplies.defer(source, { ticket, frame: full, flushed: trace.deferred() });
         else this.deferredReplies.release(source, ticket);
       };
@@ -62358,6 +62575,28 @@ function bridgeMetaFor(conversationId, cwd, engine) {
 var import_fs35 = __toESM(require("fs"), 1);
 var import_path36 = __toESM(require("path"), 1);
 var import_crypto16 = require("crypto");
+
+// src/session-record.ts
+function sessionChoice(tab) {
+  const choice = {};
+  for (const key2 of ["model", "effort"]) {
+    const value2 = tab?.[key2];
+    if (typeof value2 === "string" && value2 && value2.length <= 256) choice[key2] = value2;
+  }
+  return choice;
+}
+function openSessionRecord(tabs, base, record, creation = {}) {
+  const config = { ...base, cwd: record.cwd };
+  for (const key2 of ["engine", "model", "effort"]) if (key2 in record) Object.assign(config, { [key2]: record[key2] });
+  const opts = {
+    ...creation,
+    workspacePermission: record.workspacePermission,
+    permissionSelection: record.permissionSelection
+  };
+  return record.conversationId ? tabs.resumeSession({ ...config, conversationId: record.conversationId, sessionLabel: record.title }, opts) : tabs.createTab(config, opts);
+}
+
+// src/native-respawn-state.ts
 var NativeRespawnState = class {
   constructor(storageDir, tm, config, tabToNative, nativeToTab, nativeActive) {
     this.tm = tm;
@@ -62394,19 +62633,25 @@ var NativeRespawnState = class {
     const cfg = this.config();
     for (const tab of saved.tabs) {
       if (tab.nativeId && !nativeSessions.get(tab.nativeId)?.open) continue;
-      const config = { ...cfg, cwd: tab.cwd, engine: tab.engine, model: tab.model };
-      const opts = {
-        background: true,
-        dormant: tab.dormant === true,
-        workspacePermission: tab.workspacePermission,
-        permissionSelection: tab.permissionSelection,
-        restored: { id: tab.id, label: tab.label, createdAt: tab.createdAt }
-      };
-      if (tab.conversationId) {
-        this.tm.resumeSession({ ...config, conversationId: tab.conversationId, sessionLabel: tab.sessionTitle }, opts);
-      } else {
-        this.tm.createTab(config, opts);
-      }
+      openSessionRecord(
+        this.tm,
+        cfg,
+        {
+          cwd: tab.cwd,
+          conversationId: tab.conversationId ?? void 0,
+          title: tab.sessionTitle,
+          engine: tab.engine,
+          model: tab.model,
+          ...sessionChoice({ effort: tab.effort }),
+          workspacePermission: tab.workspacePermission,
+          permissionSelection: tab.permissionSelection
+        },
+        {
+          background: true,
+          dormant: tab.dormant === true,
+          restored: { id: tab.id, label: tab.label, createdAt: tab.createdAt }
+        }
+      );
       if (tab.nativeId) {
         this.tabToNative.set(tab.id, tab.nativeId);
         this.nativeToTab.set(tab.nativeId, tab.id);
@@ -62432,10 +62677,12 @@ var NativeRespawnState = class {
           sessionTitle,
           engine,
           model,
+          effort,
           workspacePermission: workspacePermission2,
           permissionSelection: permissionSelection2,
           dormant
         }) => ({
+          effort,
           id,
           label,
           createdAt,
@@ -62502,6 +62749,7 @@ var SessionsBridge = class {
   // Последние опубликованные значения — дедуп широковещательных апдейтов.
   lastStatus = /* @__PURE__ */ new Map();
   lastWorking = /* @__PURE__ */ new Map();
+  lastChoice = /* @__PURE__ */ new Map();
   // Tabs whose working-state is now driven by the CLI's lifecycle hooks; once a
   // tab is in here the flappy OSC fallback is ignored for its bridgeWorking dot.
   hookDrivenTabs = /* @__PURE__ */ new Set();
@@ -62531,6 +62779,11 @@ var SessionsBridge = class {
           }
         });
       this.recovery?.save();
+    };
+    const prevInfo = ConnectionManager.onSessionInfo;
+    ConnectionManager.onSessionInfo = (tabId, effort, model) => {
+      prevInfo?.(tabId, effort, model);
+      this.rememberChoice(tabId);
     };
     const prevTitle = ConnectionManager.onSessionTitle;
     ConnectionManager.onSessionTitle = (tabId, title) => {
@@ -62637,23 +62890,10 @@ var SessionsBridge = class {
       return !(t && tm.getTab(t));
     }).filter((s) => !!s.metadata?.bridge?.conversationId).sort((a, b) => b.lastOpened - a.lastOpened).slice(0, WARM_POOL_MAX);
     for (const s of candidates) {
-      const meta = readBridgeMeta(s.metadata);
-      const tabId = tm.resumeSession(
-        {
-          serverUrl: cfg.serverUrl,
-          token: cfg.token,
-          cwd: this.projectFolder(s),
-          conversationId: meta.conversationId,
-          sessionLabel: s.name,
-          ...meta.engine ? { engine: meta.engine } : {}
-        },
-        {
-          background: true,
-          dormant: true,
-          workspacePermission: s.metadata?.bridgeWorkspacePermission,
-          permissionSelection: s.metadata?.bridgePermissionSelection
-        }
-      );
+      const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, this.record(s), {
+        background: true,
+        dormant: true
+      });
       if (tabId) this.bind(s.id, tabId);
     }
     candidates.forEach((s, i) => {
@@ -62710,15 +62950,13 @@ var SessionsBridge = class {
       const targets = [...this.resyncViews];
       this.resyncViews.clear();
       if (!targets.length) return;
-      const tm = this.host.getTabManager();
-      const send = this.host.catchUpSink(targets);
-      const list = tm.tabListSnapshot();
-      send("tab:list-changed", list.tabs, list.revision);
-      const { tabId, seq, generation } = tm.activeSwitch();
-      send("tab:switched", tabId, seq, generation);
-      if (tabId) tm.getConnection(tabId)?.replayJsonlToRenderer({ to: send });
-      const frames = this.host.catchUpFrames?.() ?? this.host.openQuestions?.() ?? [];
-      for (const frame of frames) send(frame.channel, ...frame.args);
+      const tabId = this.host.getTabManager().activeSwitch().tabId;
+      catchUp(this.host, targets, {
+        list: true,
+        switched: true,
+        delivery: true,
+        ...tabId ? { transcript: { tabId, source: "replay" } } : {}
+      });
     }, 300);
   }
   resyncTimer = null;
@@ -62731,6 +62969,7 @@ var SessionsBridge = class {
     this.tabToKamin.delete(tabId);
     if (kid !== void 0) this.kaminToTab.delete(kid);
     this.hookDrivenTabs.delete(tabId);
+    this.lastChoice.delete(tabId);
   }
   /** Explicit user-confirmed deletion of a KaminIDE session: deletes the
    *  conversation on the Bridge server FIRST, by the client's token and with
@@ -62791,6 +63030,19 @@ var SessionsBridge = class {
   }
   projectFolder(s) {
     return kaminide2.sessions.projects.find((p) => p.id === s.projectId)?.folderPath ?? void 0;
+  }
+  /** A native session as the chat it reopens (the IDE keeps the open set). */
+  record(s) {
+    const meta = readBridgeMeta(s.metadata);
+    return {
+      cwd: this.projectFolder(s),
+      ...meta?.conversationId ? { conversationId: meta.conversationId } : {},
+      title: s.name,
+      ...meta?.engine ? { engine: meta.engine } : {},
+      ...sessionChoice({ model: s.metadata?.bridgeModel, effort: s.metadata?.bridgeEffort }),
+      workspacePermission: s.metadata?.bridgeWorkspacePermission,
+      permissionSelection: s.metadata?.bridgePermissionSelection
+    };
   }
   /** Mark the ACTIVE session as showing-or-not. Only the active one can be in
    *  the gap: every other session's chat is not on screen at all, so a stale
@@ -62865,6 +63117,18 @@ var SessionsBridge = class {
     this.tabToKamin.set(tabId, kaminId);
     this.recovery?.save();
     this.drafts()?.bound(tabId);
+    this.rememberChoice(tabId);
+  }
+  /** Keep the chat's model and effort on its session when they change. */
+  rememberChoice(tabId) {
+    const kid = this.tabToKamin.get(tabId);
+    const choice = sessionChoice(this.host.getTabManager().getTab(tabId));
+    const key2 = `${kid}:${JSON.stringify(choice)}`;
+    if (!kid || !Object.keys(choice).length || this.lastChoice.get(tabId) === key2) return;
+    this.lastChoice.set(tabId, key2);
+    void kaminide2.sessions.updateSession(kid, {
+      metadata: { ...choice.model ? { bridgeModel: choice.model } : {}, ...choice.effort ? { bridgeEffort: choice.effort } : {} }
+    });
   }
   drafts() {
     return this.host.getDrafts?.();
@@ -62895,37 +63159,19 @@ var SessionsBridge = class {
       this.openChat();
       return;
     }
-    const cwd = this.projectFolder(s);
     const meta = readBridgeMeta(s.metadata);
-    let tabId;
-    if (meta?.conversationId) {
-      tabId = tm.resumeSession(
-        {
-          serverUrl: cfg.serverUrl,
-          token: cfg.token,
-          cwd,
-          conversationId: meta.conversationId,
-          sessionLabel: s.name,
-          ...meta.engine ? { engine: meta.engine } : {}
-        },
-        {
-          ...restoring ? { dormant: true } : {},
-          workspacePermission: s.metadata?.bridgeWorkspacePermission,
-          permissionSelection: s.metadata?.bridgePermissionSelection
-        }
-      );
-    } else {
+    let record = this.record(s);
+    if (!meta?.conversationId) {
       const choice = agentForNewChat(meta, this.pendingChoice, this.host.getConfigStore().getDefaultEngine());
       if (!meta?.engine) this.pendingChoice = null;
-      tabId = tm.createTab(
-        { serverUrl: cfg.serverUrl, token: cfg.token, cwd, ...choice },
-        {
-          ...restoring ? { dormant: true } : {},
-          workspacePermission: s.metadata?.bridgeWorkspacePermission,
-          permissionSelection: s.metadata?.bridgePermissionSelection
-        }
-      );
+      record = { ...record, ...choice };
     }
+    const tabId = openSessionRecord(
+      tm,
+      { serverUrl: cfg.serverUrl, token: cfg.token },
+      record,
+      restoring ? { dormant: true } : {}
+    );
     if (tabId) this.bind(s.id, tabId);
     this.openChat();
   }
