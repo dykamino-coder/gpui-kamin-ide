@@ -1,19 +1,17 @@
 //! Спавн одного host-процесса + чтение stdout до его смерти
 //! (порт sidecar.rs::run_once; embed-runtime режим добавится в фазе packaging).
 
-use std::io::{BufRead as _, BufReader};
-#[cfg(windows)]
-use std::os::windows::process::CommandExt as _;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
-use crate::HostState;
-use crate::job::assign_to_job;
-use crate::ready::{HostEndpoint, parse_ready};
+use crate::child::{Outcome, start_owned, supervise};
+use crate::ready::HostEndpoint;
+use crate::{HostPhase, HostState};
 
-/// node.exe — console-binary: без флага из GUI-шелла выскочит консоль.
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// A live host that has not reported READY within this long is stopped. The
+/// dev path without a bundle transpiles the whole host first (~12 s).
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub enum HostMode {
     /// Dev: репо kamin-ide, `node --import tsx src/kamin-host/kamin-host.ts`.
@@ -34,8 +32,7 @@ pub struct HostConfig {
     pub open_folder: Option<PathBuf>,
 }
 
-/// Один запуск: спавн, ready-парсинг, ожидание смерти.
-/// true = хост хотя бы раз стал ready (сброс бюджета рестартов).
+/// Один запуск: спавн внутри job, ready-парсинг со сроком, ожидание смерти.
 #[allow(
     clippy::print_stderr,
     clippy::disallowed_methods,
@@ -45,7 +42,7 @@ pub fn run_once(
     config: &HostConfig,
     state: &HostState,
     on_endpoint: &(dyn Fn(HostEndpoint) + Send + Sync),
-) -> bool {
+) -> Outcome {
     let mut command = match &config.mode {
         HostMode::DevRepo { repo_root } => {
             // СОБРАННЫЙ бандл, если он есть: `--import tsx` транспилирует весь
@@ -109,44 +106,19 @@ pub fn run_once(
     if let Some(folder) = &config.open_folder {
         command.arg(format!("--open-folder={}", folder.display()));
     }
-    #[cfg(windows)]
-    command.creation_flags(CREATE_NO_WINDOW);
-
-    let mut child = match command.spawn() {
+    let child = match start_owned(&mut command, crate::job::attach) {
         Ok(child) => child,
-        Err(err) => {
-            eprintln!("failed to spawn kamin-host (is `node` on PATH?): {err}");
-            return false;
+        Err(reason) => {
+            return Outcome {
+                ready_for: None,
+                reason,
+            };
         }
     };
-
-    assign_to_job(&child);
-
-    // stderr хоста → наш лог (у него нет консоли — CREATE_NO_WINDOW)
-    if let Some(stderr) = child.stderr.take() {
-        std::thread::spawn(move || {
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                eprintln!("[kamin-host] {line}");
-            }
-        });
-    }
-
-    let mut became_ready = false;
-    if let Some(stdout) = child.stdout.take() {
-        for line in BufReader::new(stdout).lines() {
-            let Ok(line) = line else { break };
-            if let Some(endpoint) = parse_ready(&line) {
-                became_ready = true;
-                eprintln!("kamin-host ready on port {}", endpoint.port);
-                state.set(endpoint.clone());
-                on_endpoint(endpoint);
-            }
-        }
-    }
-
-    match child.wait() {
-        Ok(status) => eprintln!("kamin-host exited: {status}"),
-        Err(err) => eprintln!("kamin-host wait failed: {err}"),
-    }
-    became_ready
+    supervise(child, HANDSHAKE_TIMEOUT, &|endpoint| {
+        eprintln!("kamin-host ready on port {}", endpoint.port);
+        state.set(endpoint.clone());
+        state.set_phase(HostPhase::Ready);
+        on_endpoint(endpoint);
+    })
 }
