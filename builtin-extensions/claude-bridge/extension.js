@@ -46439,7 +46439,11 @@ var CODEX_CHAT_COMMANDS = [
   { name: "/clear", description: "Start a new conversation in this chat" },
   { name: "/new", description: "Start a new conversation in this chat" },
   { name: "/resume", description: "Resume another conversation of this chat" },
-  { name: "/plan", description: "Switch to Plan mode; with a request, plan it" }
+  { name: "/plan", description: "Switch to Plan mode; with a request, plan it" },
+  { name: "/review", description: "Review uncommitted changes; with instructions, review by them" },
+  { name: "/mcp", description: "List MCP servers and their status" },
+  { name: "/skills", description: "List available skills" },
+  { name: "/cost", description: "Show the estimated cost of this conversation" }
 ];
 
 // src/shared/types.ts
