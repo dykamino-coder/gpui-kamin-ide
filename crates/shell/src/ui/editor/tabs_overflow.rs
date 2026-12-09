@@ -93,7 +93,7 @@ pub(crate) fn overflow(
                     }),
                 );
             }
-            btn = btn.child(gpui::deferred(menu).with_priority(60));
+            btn = btn.child(crate::ui::overlay_cover::overlay(menu, 60));
         }
         bar = bar.child(btn);
     }

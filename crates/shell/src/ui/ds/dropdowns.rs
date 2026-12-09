@@ -156,7 +156,7 @@ pub fn sample_dropdown(
         }
         // `z-index: var(--z-dropdown)` — в gpui порядок отрисовки задаётся
         // deferred-приоритетом, иначе следующие блоки семплов рисуются ПОВЕРХ
-        anchor = anchor.child(gpui::deferred(menu).with_priority(60));
+        anchor = anchor.child(crate::ui::overlay_cover::overlay(menu, 60));
     }
     anchor.into_any_element()
 }

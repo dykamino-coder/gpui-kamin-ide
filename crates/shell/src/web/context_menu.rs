@@ -51,6 +51,10 @@ fn known(cmd: i32) -> bool {
 
 /// Выполнить команду меню над браузером вью (на потоке CEF).
 pub(crate) fn execute(id: &str, cmd: i32) {
+    // Нажатие по меню — нажатие по оверлею, оно забрало фокус у страницы
+    // (H35). Команда меню адресована странице: фокус возвращается ей, как
+    // после закрытия контекстного меню в браузере.
+    super::focus::focus_view(id);
     super::input::on_browser(id, move |host| {
         let Some(browser) = host.browser() else {
             return;

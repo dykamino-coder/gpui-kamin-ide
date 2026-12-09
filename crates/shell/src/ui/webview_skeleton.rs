@@ -61,8 +61,24 @@ pub fn skeleton(seconds: u64, attempts: u32, p: &Palette) -> AnyElement {
 
 /// Терминальное состояние: бюджет resolve исчерпан.
 pub fn load_error(view_id: &str, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement {
+    error_card(
+        "This panel didn't load",
+        "The extension host may still be starting up.",
+        ShellEvent::Term(TermEvent::RetryView(view_id.to_string())),
+        tx,
+        p,
+    )
+}
+
+/// Ошибка загрузки с повтором — один вид для всех состояний загрузки оболочки.
+pub fn error_card(
+    title: &'static str,
+    hint: &'static str,
+    retry: ShellEvent,
+    tx: &Sender<ShellEvent>,
+    p: &Palette,
+) -> AnyElement {
     let tx = tx.clone();
-    let id = view_id.to_string();
     let hover_bg = tint(rgba(p.text_primary), 0.12);
     card(p)
         .flex()
@@ -88,7 +104,7 @@ pub fn load_error(view_id: &str, tx: &Sender<ShellEvent>, p: &Palette) -> AnyEle
                 .text_size(px(m::FS_MD))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgba(p.text_primary))
-                .child("This panel didn't load"),
+                .child(title),
         )
         .child(
             div()
@@ -97,7 +113,7 @@ pub fn load_error(view_id: &str, tx: &Sender<ShellEvent>, p: &Palette) -> AnyEle
                 // `.errHint { line-height: 1.4 }`
                 .line_height(px(m::FS_SM * 1.4))
                 .text_color(rgba(p.text_muted))
-                .child("The extension host may still be starting up."),
+                .child(hint),
         )
         .child(
             div()
@@ -119,7 +135,7 @@ pub fn load_error(view_id: &str, tx: &Sender<ShellEvent>, p: &Palette) -> AnyEle
                 .hover(move |s| s.bg(hover_bg))
                 .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
                     cx.stop_propagation();
-                    let _ = tx.try_send(ShellEvent::Term(TermEvent::RetryView(id.clone())));
+                    let _ = tx.try_send(retry.clone());
                 })
                 .child(
                     // fa-rotate; кегль наследуется от кнопки (fs-sm)

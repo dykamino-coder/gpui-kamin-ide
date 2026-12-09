@@ -160,15 +160,29 @@ pub(super) fn start_worker(worker: Arc<HtmlCache>) -> Queue {
         let _completed = done;
         let mut deadline = None;
         loop {
-            match rx.recv_timeout(Duration::from_millis(200)) {
-                Err(mpsc::RecvTimeoutError::Disconnected) => return,
-                Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+            // Простой — сон до задания: только повторы и закрытие ждут по
+            // таймеру. Прежде работник просыпался каждые 200 мс и обходил
+            // историю страниц даже без работы (перепроверка 7, Б3).
+            let idle = work.lock().unwrap().is_empty() && !stop.load(Ordering::Acquire);
+            if idle {
+                if rx.recv().is_err() {
+                    return;
+                }
+            } else if let Err(mpsc::RecvTimeoutError::Disconnected) =
+                rx.recv_timeout(Duration::from_millis(200))
+            {
+                return;
             }
             if stop.load(Ordering::Acquire) {
                 deadline.get_or_insert_with(|| Instant::now() + Duration::from_secs(5));
             }
             let jobs = std::mem::take(&mut *work.lock().unwrap());
-            worker.trim();
+            // История меняется публикациями и заданиями: обрезка до пачки (её
+            // задания уже принесли страницы) и после неё (загрузки добавляют).
+            let worked = !jobs.is_empty();
+            if worked {
+                worker.trim();
+            }
             let mut retries = Vec::new();
             for job in jobs {
                 if retries.iter().any(|failed| blocks(failed, &job)) {
@@ -181,6 +195,8 @@ pub(super) fn start_worker(worker: Arc<HtmlCache>) -> Queue {
                         retries.push(job);
                     }
                 }
+            }
+            if worked {
                 worker.trim();
             }
             let mut pending = work.lock().unwrap();
