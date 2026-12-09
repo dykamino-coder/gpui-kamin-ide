@@ -1,6 +1,6 @@
 import { Fragment } from 'preact'
 import { useState } from 'preact/compat'
-import { Card, SectionHeader } from '../shared'
+import { Card, Modal, SectionHeader } from '../shared'
 import { api } from '../../services/api-client'
 import type { PtySessionInfo } from '../../signals/server'
 import { EngineBadge, asEngine } from './engine'
@@ -50,8 +50,10 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
       ...prefs,
       expanded: prefs.expanded.includes(name) ? prefs.expanded.filter((n) => n !== name) : [...prefs.expanded, name],
     })
+  // Asked in the page's own dialog: a native confirm() froze the whole tab.
+  const [confirming, setConfirming] = useState<PtySessionInfo | null>(null)
   const kill = async (s: PtySessionInfo) => {
-    if (!confirm(`Kill session "${s.sessionTitle || s.id}"?\nThis terminates its CLI process on the server.`)) return
+    setConfirming(null)
     setError(null)
     try {
       await api.killSession(s.id)
@@ -178,7 +180,7 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
                           <button
                             type="button"
                             class={styles.kill}
-                            onClick={() => void kill(s)}
+                            onClick={() => setConfirming(s)}
                             aria-label={`Kill session ${s.sessionTitle || s.id}`}
                           >
                             Kill
@@ -192,6 +194,27 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
           </table>
         </div>
       )}
+      <Modal
+        isOpen={confirming !== null}
+        onClose={() => setConfirming(null)}
+        title="Kill session?"
+        size="sm"
+        footer={
+          <>
+            <button type="button" class={styles.cancel} onClick={() => setConfirming(null)}>
+              Cancel
+            </button>
+            <button type="button" class={styles.kill} onClick={() => confirming && kill(confirming)}>
+              Kill
+            </button>
+          </>
+        }
+      >
+        <p>
+          Kill session “{confirming?.sessionTitle || confirming?.id.slice(0, 8)}”? This terminates its CLI process on
+          the server.
+        </p>
+      </Modal>
     </Card>
   )
 }
