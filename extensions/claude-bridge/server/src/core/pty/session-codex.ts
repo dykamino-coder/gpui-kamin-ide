@@ -63,7 +63,7 @@ import type { SessionUsage, SessionUsageWindow } from './session-statusline'
 import { engineContextUsage } from './session-statusline-snapshot'
 import { sessionInstructions } from './session-instructions'
 import { HOOK_SYNC_ERROR, refreshCodexToolHooks } from '../hooks/codex-tool-hooks'
-import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
+import { runObservedLifecycle, turnEndHook } from '../hooks/bridge-lifecycle'
 import { clearSession as clearHooks } from '../hooks/registry'
 import type { PtySession, SessionConfig } from './types'
 
@@ -1416,7 +1416,7 @@ export class CodexSessionBinding {
         this.flushStream()
         this.offerPlan(event.turnId, event.status)
         this.activity(false)
-        void runObservedLifecycle(this.session, { event: 'Stop' })
+        void runObservedLifecycle(this.session, turnEndHook(event.status, event.error?.message))
         // A turn error codex already reported as a notice is counted there.
         if (event.status === 'failed' && event.error && !event.errorReported)
           this.recordError(raw.kind, event.error.message)
