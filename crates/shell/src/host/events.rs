@@ -179,6 +179,8 @@ pub enum ShellEvent {
     /// Хост ответил на выбор сессии этого поколения: его активная сессия
     /// после запроса либо отказ (или хоста нет).
     SessionSelectSettled(u64, Result<Option<String>, String>),
+    /// Повтор переключения чата, не подтверждённого в срок (H06).
+    RetryChatSwitch,
     /// Открыть контекст-меню сессии в точке (x, y).
     OpenSessionMenu(crate::ui::context_menu::SessionMenuData, f32, f32),
     /// Закрыть контекст-меню сессии.

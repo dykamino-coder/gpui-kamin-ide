@@ -8,21 +8,21 @@ use crate::ui::modal::render_modal;
 use gpui::prelude::*;
 use gpui::{Context, Focusable as _, div};
 
-use gpui::Div;
+use crate::ui::overlay_cover::OverlayLayer;
 
 impl RootView {
     // Компонент дизайн-системы: аргументы — его пропсы.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn add_modal(
         &mut self,
-        mut layer: Div,
+        mut layer: OverlayLayer,
         modal: Option<crate::ui::modal::Modal>,
         p: &'static kamin_theme::Palette,
         tx: &smol::channel::Sender<ShellEvent>,
         modal_age_ms: u128,
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> OverlayLayer {
         if let Some(modal) = modal {
             // Prompt-модалка: лениво создать инпут в ЭТОМ окне + фокус.
             if let Some(seed) = &modal.prompt {
