@@ -47,14 +47,37 @@ export const BRIDGE_CLIENT_INFO: ClientInfo = { name: 'kamin_bridge', title: 'Ka
 /** Kills the app-server and everything it started (the npm launcher, the native
  *  binary and its children). Field lesson: terminating only the launcher left
  *  the native app-server holding the thread store. */
+/** How long taskkill /T may take before the root is terminated directly. */
+export const TREE_KILL_DEADLINE_MS = 3_000
+
 export function killProcessTree(child: ChildProcessWithoutNullStreams): void {
   if (child.pid === undefined) return
   if (process.platform === 'win32') {
-    // TerminateProcess on the Node launcher would orphan the native codex.
-    nodeSpawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on(
-      'error',
-      () => child.kill(),
-    )
+    // taskkill /T walks the whole tree, but it depends on WMI: on a machine
+    // whose WMI does not answer it fails after a minute or more and kills
+    // nothing. The root is then terminated directly. A Node launcher's
+    // children (the native codex) sit in its libuv job object, which kills
+    // them when the launcher's last handle closes, so they end with it.
+    const terminateRoot = () => {
+      if (child.exitCode === null && child.signalCode === null) child.kill()
+    }
+    const tree = nodeSpawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+      windowsHide: true,
+      stdio: 'ignore',
+    })
+    const deadline = setTimeout(() => {
+      tree.kill()
+      terminateRoot()
+    }, TREE_KILL_DEADLINE_MS)
+    deadline.unref?.()
+    tree.on('error', () => {
+      clearTimeout(deadline)
+      terminateRoot()
+    })
+    tree.on('exit', (code) => {
+      clearTimeout(deadline)
+      if (code !== 0) terminateRoot()
+    })
     return
   }
   try {
