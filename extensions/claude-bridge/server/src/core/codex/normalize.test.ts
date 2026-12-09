@@ -297,7 +297,10 @@ describe('CodexEventNormalizer edge cases', () => {
         kind: 'tool.completed',
         status: 'completed',
         input: expect.objectContaining({ agents: ['child-1'] }),
-        output: [{ type: 'text', text: 'child-1 (completed): Sections: Intro, Usage.' }],
+        output: [
+          { type: 'text', text: 'child-1 (completed): Sections: Intro, Usage.' },
+          { type: 'text', text: 'agent_id: child-1' },
+        ],
       }),
     ])
     const failed = { ...done, status: 'failed', agentsStates: { 'child-1': { status: 'errored', message: 'quota' } } }
