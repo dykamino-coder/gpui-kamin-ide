@@ -160,6 +160,19 @@ export class SessionsBridge {
       prevClosing?.(tab)
       this.noteTabClosed(tab.id)
     }
+    // The session strip is the one list of chats. A chat opened from the chat
+    // view itself (createTab, a resumed saved conversation) had no session
+    // there: the strip kept highlighting the chat the user had left. Whoever
+    // opens a tab here binds it right away; any other tab is adopted.
+    const prevCreated = tm0.onTabCreated
+    tm0.onTabCreated = (tab) => {
+      prevCreated?.(tab)
+      queueMicrotask(() => {
+        if (this.tabToKamin.has(tab.id)) return
+        this.adoptions = this.adoptions.then(() => this.adoptTab(tab.id)).catch((error) =>
+          console.warn('[sessions] Could not give a chat its KaminIDE session', error))
+      })
+    }
     let respawned = false
     if (this.storageDir) {
       const tm = this.host.getTabManager()
@@ -428,8 +441,58 @@ export class SessionsBridge {
     this.forgetTab(tabId)
   }
 
+  private adoptions: Promise<void> = Promise.resolve()
+  /** The chat whose session is being created: the host may activate that
+   *  session before createSession returns it. */
+  private adopting: string | null = null
+
+  /** Gives a tab no session owns its session in the strip: the one already
+   *  showing its conversation, else a new one in its folder's project. */
+  private async adoptTab(tabId: string): Promise<void> {
+    const tm = this.host.getTabManager()
+    const tab = tm.getTab(tabId)
+    if (!tab || this.tabToKamin.has(tabId)) return
+    const conversationId = tab.conversationId ?? null
+    let owner = conversationId
+      ? kaminide.sessions.all.find((s) => readBridgeMeta(s.metadata)?.conversationId === conversationId && !this.kaminToTab.has(s.id))
+      : undefined
+    if (!owner) {
+      const cwd = tab.config.cwd
+      const project = cwd ? kaminide.sessions.projects.find((p) => p.folderPath === cwd) : undefined
+      this.adopting = tabId
+      try {
+        owner = await kaminide.sessions.createSession(project ? { projectId: project.id } : {})
+      } finally {
+        this.adopting = null
+      }
+      await kaminide.sessions.updateSession(owner.id, {
+        metadata: { bridge: bridgeMetaFor(conversationId, tab.config.cwd ?? null, tab.connection.getEngine()) },
+        ...(tab.sessionTitle ? { name: tab.sessionTitle } : {}),
+      })
+    }
+    if (!tm.getTab(tabId)) return
+    if (!this.tabToKamin.has(tabId)) this.bind(owner.id, tabId)
+    // The chat on screen is the highlighted session.
+    if (tm.getActiveTabId() === tabId && kaminide.sessions.active?.id !== owner.id)
+      kaminide.sessions.setActiveSession(owner.id)
+  }
+
+  private bind(kaminId: string, tabId: string): void {
+    this.kaminToTab.set(kaminId, tabId)
+    this.tabToKamin.set(tabId, kaminId)
+    this.recovery?.save()
+  }
+
   private onActive(s: KaminSession | undefined, restoring = false, userOpened = false): void {
     if (!s) return
+    const tm0 = this.host.getTabManager()
+    // The session being created for a chat (adoptTab) is that chat.
+    if (this.adopting && !this.kaminToTab.has(s.id) && tm0.getTab(this.adopting)) {
+      this.bind(s.id, this.adopting)
+      tm0.switchTab(this.adopting)
+      this.openChat()
+      return
+    }
     if (userOpened) this.closedSessions.delete(s.id)
     else if (this.closedSessions.has(s.id)) {
       this.openChat()

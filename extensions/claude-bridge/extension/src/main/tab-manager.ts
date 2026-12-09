@@ -598,6 +598,11 @@ export class TabManager {
     this.window.webContents.send('tab:created', this.getTabInfo(tab))
     if (!opts.background) this.emitSwitched(tabId)
     this.notifyTabListChanged()
+    try {
+      this.onTabCreated?.(tab)
+    } catch (err) {
+      tabLog(`onTabCreated threw: ${err}`)
+    }
 
     if (opts.dormant && !opts.background) return tabId
     if (opts.background) {
