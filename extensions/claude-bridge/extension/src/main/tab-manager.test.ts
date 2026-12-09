@@ -90,7 +90,8 @@ describe('initial connection ownership', () => {
         tabs.switchTab(id)
         tabs.switchTab(id)
         expect(tabs.getActiveTabId()).toBe(id)
-        expect(connection.connect).not.toHaveBeenCalled()
+        // A reopened chat connects at once (its CLI waits on the server).
+        expect(connection.connect).toHaveBeenCalledTimes(resume ? 1 : 0)
         finish()
         await vi.waitFor(() => expect(connection.connect).toHaveBeenCalledTimes(1))
         tabs.switchTab(id)
@@ -114,7 +115,7 @@ describe('initial connection ownership', () => {
         finish()
         // Flush both sync stages and their completion callback.
         await new Promise(resolve => setTimeout(resolve, 0))
-        expect(connection.connect).toHaveBeenCalledTimes(action === 'reconnect' ? 1 : 0)
+        expect(connection.connect).toHaveBeenCalledTimes((resume ? 1 : 0) + (action === 'reconnect' ? 1 : 0))
       })
     }
   }
@@ -157,5 +158,21 @@ describe('only the shown tab forwards its live transcript', () => {
     const before = send.mock.calls.length
     expect(tabs.activeSwitch()).toEqual({ tabId: a, seq: switched[2], generation: switched[3] })
     expect(send.mock.calls.length).toBe(before)
+  })
+})
+// The hook upload no longer holds a reopened chat's socket: the resume goes
+// out with configPending and the upload result follows (connection-manager).
+describe('connecting around the hook upload', () => {
+  it('a reopened chat connects before the upload ends; a new one after it', async () => {
+    let finish!: (result: SyncResult) => void
+    vi.mocked(syncUserData).mockReturnValue(new Promise<SyncResult>((resolve) => (finish = resolve)))
+    const tabs = manager()
+    const reopened = tabs.resumeSession({ ...config, conversationId: 'known' })
+    const fresh = tabs.createTab(config)
+    expect(tabs.getConnection(reopened)!.connect).toHaveBeenCalledTimes(1)
+    expect(tabs.getConnection(fresh)!.connect).not.toHaveBeenCalled()
+    finish({ ok: true })
+    await vi.waitFor(() => expect(tabs.getConnection(fresh)!.connect).toHaveBeenCalledTimes(1))
+    expect(tabs.getConnection(reopened)!.connect).toHaveBeenCalledTimes(1)
   })
 })
