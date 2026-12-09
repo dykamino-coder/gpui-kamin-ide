@@ -101,7 +101,8 @@ it('tools panels get the projection of a transcript batch, computed once; the ch
   await settle()
   const got = (name: string) => f.seen.get(name)!.find((m) => m.channel === 'jsonl-entries')!
   expect(got('chat').args[1]).toEqual(transcript)
-  expect(got('plan')).toBe(got('usage'))
+  // Computed once: both panels get the same projected batch.
+  expect(got('plan').args[1]).toBe(got('usage').args[1])
   const slim = got('plan').args[1] as Array<{ uuid: string }>
   expect(slim.map((entry) => entry.uuid)).toEqual(['a2', 'u1'])
   expect(JSON.stringify(got('plan')).length).toBeLessThan(1024)
