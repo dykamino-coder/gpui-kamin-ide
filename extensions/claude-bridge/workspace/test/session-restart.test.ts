@@ -1,6 +1,6 @@
+import { endProcessTreeSync } from '../../server/src/shared/process-tree.js'
 import assert from 'node:assert/strict'
 import { once, EventEmitter } from 'node:events'
-import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import { createServer } from 'node:http'
 import os from 'node:os'
@@ -66,7 +66,7 @@ test('real host restores open conversations, titles and active selection from di
       }, async stop(crash = false) {
         socket.close()
         if (!crash) runtime.child.send('shutdown')
-        else if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(runtime.child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+        else if (process.platform === 'win32') endProcessTreeSync(runtime.child.pid)
         else runtime.child.kill('SIGKILL')
         await runtime.exited
       } }
