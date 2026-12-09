@@ -1,0 +1,122 @@
+// ============================================================================
+// What each engine can do, declared by the engine, read by everyone else.
+//
+// Code outside an engine's driver asks a capability (`capabilitiesOf(engine)
+// .transcript === 'native'`), never the engine's name: a new engine is then one
+// more table here, and the compiler reports one it lacks. A fact is a value, or
+// `false` (checked: it does not), or 'unverified' (nobody has checked). A
+// caller that acts only on a proven fact tests `=== true`, so 'unverified' is
+// never read as yes, and never silently as a checked no.
+// The guard core/engine/engine-name-branches.test.ts keeps name branches out.
+// Shared by the server, its UI and the extension: no imports beyond shared/.
+// ============================================================================
+
+import type { DashboardEngineId } from './dashboard-engines'
+
+export type Fact = boolean | 'unverified'
+
+export interface EngineNetworkFacts {
+  /** The CLI's TLS client: Node's bundled roots plus NODE_EXTRA_CA_CERTS, honouring
+   *  NODE_TLS_REJECT_UNAUTHORIZED; or the platform store plus its own CA variable. */
+  readonly trust: 'node' | 'native'
+  /** Variables the CLI reads an extra CA file from, in its order. With native
+   *  trust the first is filled from NODE_EXTRA_CA_CERTS when unset. */
+  readonly caEnv: readonly string[]
+  /** Proxy variables the CLI reads, in its order of precedence. */
+  readonly proxyEnv: readonly string[]
+  /** Loopback is added to NO_PROXY whenever any proxy variable is set. */
+  readonly loopbackNoProxy: boolean
+  /** Bridge's intercepting streaming proxy can stand in front of the CLI. */
+  readonly interception: boolean
+}
+
+export interface EngineCapabilities {
+  /** Where the transcript records billable usage: on the assistant lines of one
+   *  API response, or on separate `system/api_usage` lines (engine-accounting.ts). */
+  readonly usageLines: 'assistant' | 'api-usage'
+  /** The chat transcript is the CLI's own file, or Bridge's projection of it. */
+  readonly transcript: 'native' | 'projection'
+  /** A newer transcript in the same directory can be this one's continuation. */
+  readonly transcriptSuccessors: Fact
+  /** Where an in-place model switch of a single-engine chat is kept: a sidecar
+   *  next to the native transcript, or the transcript itself. */
+  readonly switchMarkers: 'sidecar' | 'transcript'
+  /** The flag Bridge sets on the hook registrations it makes for this engine;
+   *  null: the engine runs hooks natively. */
+  readonly hookMark: 'codexToolHook' | 'antigravityHook' | null
+  /** The CLI rejects a bare `/rename`, so Bridge supplies the title. */
+  readonly bareRenameRejected: Fact
+  /** An older Bridge stored its automatic 'ask' permission without an origin. */
+  readonly autoAskStoredWithoutOrigin: boolean
+  readonly network: EngineNetworkFacts
+}
+
+const CLAUDE: EngineCapabilities = {
+  usageLines: 'assistant',
+  transcript: 'native',
+  transcriptSuccessors: true,
+  switchMarkers: 'sidecar',
+  hookMark: null,
+  bareRenameRejected: false,
+  autoAskStoredWithoutOrigin: false,
+  network: {
+    trust: 'node',
+    caEnv: ['NODE_EXTRA_CA_CERTS'],
+    proxyEnv: ['https_proxy', 'HTTPS_PROXY', 'http_proxy', 'HTTP_PROXY'],
+    loopbackNoProxy: false,
+    interception: true,
+  },
+}
+
+const CODEX: EngineCapabilities = {
+  usageLines: 'api-usage',
+  transcript: 'projection',
+  transcriptSuccessors: 'unverified',
+  switchMarkers: 'transcript',
+  hookMark: 'codexToolHook',
+  bareRenameRejected: 'unverified',
+  autoAskStoredWithoutOrigin: false,
+  network: {
+    trust: 'native',
+    caEnv: ['CODEX_CA_CERTIFICATE', 'SSL_CERT_FILE'],
+    proxyEnv: ['HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy'],
+    loopbackNoProxy: true,
+    interception: false,
+  },
+}
+
+const ANTIGRAVITY: EngineCapabilities = {
+  usageLines: 'api-usage',
+  transcript: 'projection',
+  // agy `/clear` starts an independent chat in the same settings directory.
+  transcriptSuccessors: false,
+  switchMarkers: 'transcript',
+  hookMark: 'antigravityHook',
+  // "Please provide a new name for the conversation."
+  bareRenameRejected: true,
+  // PR 1397 wrote Antigravity's automatic 'ask' without recording its origin.
+  autoAskStoredWithoutOrigin: true,
+  network: {
+    trust: 'native',
+    caEnv: ['AGY_CA_CERT'],
+    proxyEnv: ['HTTPS_PROXY', 'https_proxy'],
+    loopbackNoProxy: false,
+    interception: false,
+  },
+}
+
+export const ENGINE_CAPABILITIES: Readonly<Record<DashboardEngineId, EngineCapabilities>> = {
+  claude: CLAUDE,
+  codex: CODEX,
+  antigravity: ANTIGRAVITY,
+}
+
+/** The capabilities of a stored or received engine id. Absent (old data, written
+ *  before engines were recorded) is Claude, as everywhere; a value this server
+ *  does not run has none (null), so the caller keeps its own fallback. */
+export function capabilitiesOf(engine: unknown): EngineCapabilities | null {
+  if (engine === undefined || engine === null) return CLAUDE
+  return typeof engine === 'string' && Object.prototype.hasOwnProperty.call(ENGINE_CAPABILITIES, engine)
+    ? ENGINE_CAPABILITIES[engine as DashboardEngineId]
+    : null
+}

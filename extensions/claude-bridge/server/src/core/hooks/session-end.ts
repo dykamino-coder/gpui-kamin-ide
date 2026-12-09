@@ -6,6 +6,7 @@ import { cancelSessionLocalExecs, dispatchHook } from './dispatcher'
 import { flushHookNotices, queueSessionEndItem } from './hook-notices'
 import type { HookExecutionResult, RegisteredHook } from './types'
 import { matcherAccepts } from './tool-names'
+import { capabilitiesOf } from '../../shared/engine-capabilities'
 
 export type SessionEndOutcome = 'success' | 'error' | 'unacknowledged'
 interface Closing {
@@ -40,9 +41,8 @@ function internal(hook: RegisteredHook): boolean {
  * antigravity-hooks.ts, proxy-rewriter.ts). One session ID hosts the
  * registrations of every engine the chat moved through. */
 function registeredBy(session: PtySession, hook: RegisteredHook): boolean {
-  if (session.engine === 'antigravity') return hook.antigravityHook === true
-  if (session.engine === 'codex') return hook.codexToolHook === true && !hook.antigravityHook
-  return !hook.codexToolHook && !hook.antigravityHook
+  const mark = hook.antigravityHook ? 'antigravityHook' : hook.codexToolHook ? 'codexToolHook' : null
+  return mark === (capabilitiesOf(session.engine)?.hookMark ?? null)
 }
 
 function ownHooks(session: PtySession): RegisteredHook[] {
