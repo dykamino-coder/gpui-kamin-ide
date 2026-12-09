@@ -1,25 +1,18 @@
 // Spawn only synthetic Node programs. Never load a user shell or profile.
 import fs from 'node:fs'
-import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 import { runForegroundCommand } from './shell-foreground'
+import { REGISTER_CHILD, treeEnv } from './tree-kill.test-double'
 
 // A tree kill is slow on Windows: `taskkill /T` took 2.1-2.5 s for a Git Bash
-// command on the development machine, longer than the settlement ceiling.
-// Delay it here the same way so the ordering is the one real hosts see.
+// command on the development machine, longer than the settlement ceiling. The
+// double answers after the same delay so the ordering is the one real hosts
+// see, without depending on how fast this host's WMI is.
 vi.mock('node:child_process', async (load) => {
   const real = await load<typeof import('node:child_process')>()
-  const spawn = ((command: string, args: readonly string[], options: object) => {
-    if (command !== 'taskkill') return real.spawn(command, args, options)
-    const slow = new EventEmitter()
-    setTimeout(() => {
-      const killer = real.spawn(command, args, options)
-      killer.on('error', (error) => slow.emit('error', error))
-      killer.on('exit', (code, signal) => slow.emit('exit', code, signal))
-    }, 2000)
-    return slow
-  }) as typeof real.spawn
-  return { ...real, spawn }
+  const { withTreeKillDouble } = await import('./tree-kill.test-double')
+  const spawn = withTreeKillDouble(real, 2000)
+  return { ...real, default: { ...real, spawn }, spawn }
 })
 
 describe('foreground shell local process acceptance', () => {
@@ -29,12 +22,13 @@ describe('foreground shell local process acceptance', () => {
       const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 15000)'], {
         stdio: ['ignore', process.stdout, process.stderr], windowsHide: true
       });
+      ${REGISTER_CHILD}
       console.log('synthetic-descendant=' + child.pid);
       child.unref();
       ${process.platform === 'win32' ? 'setTimeout(() => {}, 15000);' : ''}
     `
     const start = Date.now()
-    const result = await runForegroundCommand(program, process.execPath, 300, ['-e'], {})
+    const result = await runForegroundCommand(program, process.execPath, 300, ['-e'], treeEnv())
     const text = result.content.map(item => item.text).join('')
     const ownPid = Number(/synthetic-descendant=(\d+)/.exec(text)?.[1])
     // This PID comes only from the test program we just launched.
@@ -56,6 +50,7 @@ describe('foreground shell local process acceptance', () => {
         stdio: ['ignore', process.stdout, process.stderr], windowsHide: true,
         detached: process.platform === 'win32'
       });
+      ${REGISTER_CHILD}
       console.log('synthetic-descendant=' + child.pid);
       setTimeout(() => {}, 30000);
     `
@@ -67,7 +62,7 @@ describe('foreground shell local process acceptance', () => {
         const pid = Number(/synthetic-descendant=(\d+)/.exec(seen)?.[1])
         if (pid > 0) resolve(pid)
       }
-      void runForegroundCommand(program, process.execPath, how === 'timeout' ? 1500 : 30000, ['-e'], {},
+      void runForegroundCommand(program, process.execPath, how === 'timeout' ? 1500 : 30000, ['-e'], treeEnv(),
         controller.signal, done).then(result => { expect(result.isError).toBe(true) })
     })
     const pid = await descendant

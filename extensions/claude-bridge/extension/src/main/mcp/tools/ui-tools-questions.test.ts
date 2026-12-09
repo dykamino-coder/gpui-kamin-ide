@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 const ipc = vi.hoisted(() => ({ handlers: new Map<string, (...args: any[]) => void>() }))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: { on: (channel: string, fn: (...args: any[]) => void) => ipc.handlers.set(channel, fn) } }))
-import { askUserQuestion, cancelTabQuestions, exitPlanMode, setupUiTools } from './ui-tools'
+import { askUserQuestion, cancelTabQuestions, enterPlanMode, exitPlanMode, setupUiTools } from './ui-tools'
 import { PLAN_APPROVED, PLAN_REJECTED } from '../../../../../webview/shared/plan-approval'
 
 const sent: Array<[string, ...unknown[]]> = []
@@ -96,4 +96,19 @@ it('an answer to an unknown question still settles that card', () => {
   answer('gone', 'whatever', 'a')
   expect(typed).toEqual([])
   expect(receipts()).toEqual([['a', 'gone']])
+})
+
+it('EnterPlanMode puts the asking tab into plan mode, and reports an error when it could not', async () => {
+  const entered: string[] = []
+  const win = { isDestroyed: () => false, webContents: { send: (...args: [string, ...unknown[]]) => sent.push(args) } }
+  setupUiTools(win as any, () => null, (tabId, text) => { typed.push([tabId, text]); return true }, undefined,
+    tabId => { entered.push(tabId); return tabId === 'a' })
+  const done = await enterPlanMode({}, { tabId: 'a' })
+  expect(entered).toEqual(['a'])
+  expect(done.isError).toBeFalsy()
+  const refused = await enterPlanMode({}, { tabId: 'b' })
+  expect(refused.isError).toBe(true)
+  const unknown = await enterPlanMode({}, {})
+  expect(unknown.isError).toBe(true)
+  expect(entered).toEqual(['a', 'b'])
 })
