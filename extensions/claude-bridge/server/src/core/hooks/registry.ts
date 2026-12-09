@@ -68,12 +68,18 @@ export function registerSessionHooks(
         // for plain Claude Code and do not know the bridge-only `host`
         // extension, so their default must be local even for events otherwise
         // preferred on server; in the container such a command only fails.
+        // Settings read from the server's own disk are the mirror case: their
+        // commands name the container's files, for every event alike. Before,
+        // the per-event default split one project file across both hosts
+        // (SubagentStart ran here, PreCompact on the client, where its path
+        // did not exist).
         const explicitHost = h.type === 'command' ? h.host : undefined
-        const clientCommand =
-          source.kind === 'plugin' || ((source.kind === 'user' || source.kind === 'project') && source.client === true)
+        const settingsFile = source.kind === 'user' || source.kind === 'project'
+        const clientCommand = source.kind === 'plugin' || (settingsFile && source.client === true)
+        const homeHost = clientCommand ? 'local' : settingsFile ? 'server' : undefined
         const effectiveHost =
-          clientCommand && h.type === 'command' && (!explicitHost || explicitHost === 'auto')
-            ? 'local'
+          homeHost && h.type === 'command' && (!explicitHost || explicitHost === 'auto')
+            ? homeHost
             : resolveHost(event as HookEvent, h, m.matcher)
         const reg: RegisteredHook = {
           id,

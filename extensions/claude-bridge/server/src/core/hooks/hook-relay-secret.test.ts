@@ -22,7 +22,7 @@ describe('hook relay credential never reaches a shown surface', () => {
       PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'guard.sh' }] }],
     }
     try {
-      const rewritten = rewriteHooksForCli('secret-free-session', hooks, { kind: 'user' })
+      const rewritten = rewriteHooksForCli('secret-free-session', hooks, { kind: 'user', client: true })
       const declaration = JSON.stringify(rewritten)
 
       expect(declaration).toContain('/api/hooks/secret-free-session/')
