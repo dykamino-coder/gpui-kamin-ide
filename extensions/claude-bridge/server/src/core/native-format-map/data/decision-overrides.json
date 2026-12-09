@@ -762,7 +762,11 @@
           "reason": "Subagent call projected to a tool card (spawnAgent as Agent) with the agents' reported states as its result",
           "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
           "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse",
-          "defaultField": { "action": "process", "reason": "Projected into the subagent tool card input or result", "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem" },
+          "defaultField": {
+            "action": "process",
+            "reason": "Projected into the subagent tool card input or result",
+            "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+          },
           "fields": {
             "reasoningEffort": { "action": "skip", "reason": "Not shown on the subagent tool card" },
             "id": {
