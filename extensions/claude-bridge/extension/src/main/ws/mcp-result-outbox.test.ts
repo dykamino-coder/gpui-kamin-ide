@@ -64,7 +64,9 @@ describe('bounded acknowledged MCP outcomes', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('bounds count, frame bytes and total bytes, and frees capacity after ack', async () => {
+  // Serializes the whole count of 3 MB results: real work whose duration is the
+  // machine's load, not a property of the outbox (its own clock is faked).
+  it('bounds count, frame bytes and total bytes, and frees capacity after ack', { timeout: 0 }, async () => {
     outbox.attach('s')
     const rejected: Promise<unknown>[] = []
     for (let i = 0; i < MCP_RESULT_LIMITS.count; i++) {

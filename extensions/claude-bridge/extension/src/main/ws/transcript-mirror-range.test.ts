@@ -9,7 +9,14 @@ import { describe, it, expect, afterAll } from 'vitest'
 import { TranscriptMirror } from './transcript-mirror'
 
 const dirs: string[] = []
-afterAll(async () => { for (const d of dirs) await rm(d, { recursive: true, force: true }) })
+const mirrors: TranscriptMirror[] = []
+const track = (m: TranscriptMirror): TranscriptMirror => (mirrors.push(m), m)
+// Each mirror keeps its append stream open and may still flush its cursor:
+// close them first, or removing the directory races the writes (EBUSY).
+afterAll(async () => {
+  await Promise.all(mirrors.map((m) => m.close()))
+  for (const d of dirs) await rm(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+})
 
 // Build `n` records and write them through append, returning the REAL byte
 // offset each record lands at. `_pos` is set before serialising and nothing is
@@ -18,7 +25,7 @@ afterAll(async () => { for (const d of dirs) await rm(d, { recursive: true, forc
 async function realMirror(n: number): Promise<{ m: TranscriptMirror; posOf: number[] }> {
   const dir = await mkdtemp(join(tmpdir(), 'mir-'))
   dirs.push(dir)
-  const m = new TranscriptMirror(dir, 'conv')
+  const m = track(new TranscriptMirror(dir, 'conv'))
   const posOf: number[] = []
   const recs: { _pos: number; uuid: string; type: string }[] = []
   let p = 0
@@ -65,7 +72,7 @@ describe('TranscriptMirror.readRange', () => {
   it('returns [] for a missing mirror file instead of throwing', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'mir-'))
     dirs.push(dir)
-    const m = new TranscriptMirror(dir, 'does-not-exist')
+    const m = track(new TranscriptMirror(dir, 'does-not-exist'))
     expect(await m.readRange(1000, 5)).toEqual([])
   })
 })
@@ -77,7 +84,7 @@ describe('TranscriptMirror.rewriteInOrder', () => {
   it('writes shuffled input in _pos order, and readRange then works', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'mir-'))
     dirs.push(dir)
-    const m = new TranscriptMirror(dir, 'conv')
+    const m = track(new TranscriptMirror(dir, 'conv'))
     // Build 30 records whose `_pos` equals their real byte offset in the written
     // file. No `_posEnd` field, so the serialised length is self-consistent (the
     // earlier off-by-one was a multi-digit `_posEnd` changing the line length).
@@ -102,7 +109,7 @@ describe('TranscriptMirror.rewriteInOrder', () => {
   it('no-ops on empty input', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'mir-'))
     dirs.push(dir)
-    const m = new TranscriptMirror(dir, 'conv')
+    const m = track(new TranscriptMirror(dir, 'conv'))
     await m.rewriteInOrder([], 'head')
     expect(await m.readTail(5)).toEqual([])
   })
@@ -110,7 +117,7 @@ describe('TranscriptMirror.rewriteInOrder', () => {
   it('NEVER shrinks an existing mirror — a lived-from-start >cache session keeps its full disk copy', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'mir-'))
     dirs.push(dir)
-    const m = new TranscriptMirror(dir, 'conv')
+    const m = track(new TranscriptMirror(dir, 'conv'))
     // The mirror already holds 40 live-appended records (the uncapped on-disk copy).
     const built: { _pos: number; uuid: string }[] = []
     let p = 0
@@ -127,7 +134,7 @@ describe('TranscriptMirror.rewriteInOrder', () => {
   it('dedups by uuid when initialising an empty mirror', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'mir-'))
     dirs.push(dir)
-    const m = new TranscriptMirror(dir, 'conv')
+    const m = track(new TranscriptMirror(dir, 'conv'))
     await m.rewriteInOrder([{ _pos: 0, uuid: 'a' }, { _pos: 50, uuid: 'a' }, { _pos: 100, uuid: 'b' }], 'head')
     const all = (await m.readTail(10)) as { uuid: string }[]
     expect(all.map((r) => r.uuid)).toEqual(['a', 'b']) // 'a' not doubled
