@@ -83,3 +83,41 @@ fn host_audit_r7_b5_retry_and_concurrent_save_share_one_queue_reducer() {
         Some("latest")
     );
 }
+
+fn trims(root: &std::path::Path) -> usize {
+    super::super::retention::TRIMS
+        .lock()
+        .unwrap()
+        .get(root)
+        .copied()
+        .unwrap_or(0)
+}
+
+#[test]
+fn host_audit_r7_7_b3_an_idle_worker_does_not_walk_the_page_history() {
+    let cache = cache("idle-trim");
+    let root = cache.root.clone();
+    let jobs = start_worker(cache);
+    std::thread::sleep(Duration::from_millis(1100));
+    assert_eq!(
+        trims(&root),
+        0,
+        "the idle worker woke up to trim the history"
+    );
+    jobs.send(Job::Save("view".into())).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while trims(&root) == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // The batch is done once its last trim has run.
+    std::thread::sleep(Duration::from_millis(300));
+    let after_work = trims(&root);
+    assert!(after_work > 0, "a batch of jobs keeps the history bounded");
+    std::thread::sleep(Duration::from_millis(1100));
+    assert_eq!(
+        trims(&root),
+        after_work,
+        "trim kept running with nothing to do"
+    );
+    jobs.shutdown();
+}
