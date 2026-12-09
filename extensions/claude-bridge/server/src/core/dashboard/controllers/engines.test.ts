@@ -73,6 +73,34 @@ describe('registry-driven administrative inventory', () => {
       expect(second.observedAt.settings > first.observedAt.settings).toBe(true)
     },
   )
+  it.each(ADMIN_ENGINES.map(({ id }) => id))(
+    '%s: an open card shows the models again once its CLI recovers within the catalog cache',
+    async (id) => {
+      const { mergeEngineObservation } = await import('../../../shared/engine-observations')
+      const { app, deps } = fixture()
+      const source = '2026-12-03T00:00:00.000Z'
+      vi.mocked(deps.details).mockResolvedValue({
+        models: 3,
+        defaultModel: 'cached',
+        network: { proxy: false },
+        observedAt: { quotas: source, models: source, defaultModel: source, network: source },
+        accountSnapshot: { email: null, plan: null, windows: [], errors: [], observedAt: source },
+      })
+      const read = async () =>
+        ((await (await app.request(`/api/dashboard/engines?engine=${id}`)).json()) as any).engines[0]
+      let card = mergeEngineObservation(undefined, await read())!
+      expect(card.details?.defaultModel).toBe('cached')
+      // The CLI check fails once: its details are not read at all.
+      vi.mocked(deps.cli).mockResolvedValueOnce({ available: false, version: null, reason: 'CLI version check failed' })
+      card = mergeEngineObservation(card, await read()) ?? card
+      // Back again: the cache answers with the time it was read.
+      card = mergeEngineObservation(card, await read()) ?? card
+      expect(card.details?.defaultModel).toBe('cached')
+      expect(card.details?.network).toEqual({ proxy: false })
+      if (ADMIN_ENGINES.find((engine) => engine.id === id)!.admin.models !== 'history')
+        expect(card.details?.models).toBe(3)
+    },
+  )
   it.each(
     ADMIN_ENGINES.flatMap(({ id }) =>
       ['signed-out', 'signed-in-empty', 'signed-in-limits', 'request-error', 'cli-unavailable'].map((state) => ({

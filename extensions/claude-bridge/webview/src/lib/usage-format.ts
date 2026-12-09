@@ -52,6 +52,7 @@ export function usageItems(usage: SessionUsage | undefined, now: number = Date.n
   if (!usage) return []
   const items: UsageItem[] = []
   const reported = reportedNote(usage.limitsObservedAt, now)
+  const plan = usage.plan ? `Plan ${usage.plan} · ` : ''
   for (const w of usage.windows) {
     if (w.resetsAt && Date.parse(w.resetsAt) <= now) continue
     const scope = w.scope && w.scope !== 'All models' ? w.scope : ''
@@ -65,7 +66,7 @@ export function usageItems(usage: SessionUsage | undefined, now: number = Date.n
       percent: w.percent,
       reset,
       level: usageLevel(w.percent),
-      title: `${scope ? `${scope} · ` : ''}${w.label} limit: ${formatPercent(w.percent)} used, ${remaining} remaining${resetNotice}${reported}`,
+      title: `${plan}${scope ? `${scope} · ` : ''}${w.label} limit: ${formatPercent(w.percent)} used, ${remaining} remaining${resetNotice}${reported}`,
     })
   }
   if (usage.contextPercent !== null) {

@@ -68,3 +68,42 @@ test('a non-HMR rebuild remounts after the quiet period; an HMR remote keeps its
   assert.equal(hot.mounts.length, 1)
   hot.view.dispose()
 })
+
+test('an unavailable server stops the pending rebuild and the mount in flight; its return mounts again', async () => {
+  let push!: (state: PreviewState) => void
+  const mounts: string[] = []
+  let unmounted = 0
+  let release: (() => void) | undefined
+  const view = createPreviewView({
+    states: listener => { push = listener; return () => {} },
+    render: async (_element, _value, build) => {
+      mounts.push(build)
+      if (build === 'slow') await new Promise<void>(resolve => { release = resolve })
+      return { update: () => {}, unmount: () => { unmounted++ } }
+    },
+    rebuildDelayMs: 20,
+  })
+  // A rebuild is pending when the server goes away: it must not fire.
+  push({ descriptor: descriptor(1), build: 'b1', available: true })
+  await settle()
+  push({ descriptor: descriptor(1), build: 'b2', available: true })
+  push({ descriptor: descriptor(1), build: null, available: false })
+  await new Promise(resolve => setTimeout(resolve, 40))
+  assert.deepEqual(mounts, ['b1'])
+  assert.equal(view.status, 'unavailable')
+  view.reload()
+  assert.deepEqual(mounts, ['b1'], 'no reload against a server that is not there')
+  // A mount in flight when the server goes away is abandoned, not shown.
+  push({ descriptor: descriptor(2), build: 'slow', available: true })
+  push({ descriptor: descriptor(2), build: null, available: false })
+  release!()
+  await settle()
+  assert.equal(view.status, 'unavailable')
+  assert.equal(unmounted, 2, 'the first mount and the abandoned one are both unmounted')
+  // The server is back: the revision that never finished mounts now.
+  push({ descriptor: descriptor(2), build: 'b3', available: true })
+  await settle()
+  assert.deepEqual(mounts, ['b1', 'slow', 'b3'])
+  assert.equal(view.status, 'ready')
+  view.dispose()
+})

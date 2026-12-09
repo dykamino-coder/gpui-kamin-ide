@@ -15,6 +15,7 @@ import type { PtySession, SessionConfig } from './types'
 import { eventBus } from '../events/bus'
 import { makeRoomForOneMore } from './session-hibernation'
 import { debugLog, warnLog, infoLog } from '../logging'
+import { VirtualPty } from '../codex/virtual-pty'
 import { forgetDigest } from '../engine/transcript-digest'
 import { slugDirOf } from '../conversation/native-paths'
 import { purgePromptHistory, removeNativeTraces } from './conversation-traces'
@@ -378,6 +379,9 @@ async function createAdmittedSession(
     sessionId,
     settingsDir,
     settingsDirSource,
+    // Every branch above that adopts an existing folder (found, reused, a
+    // segment's) has it on disk by now; a new session's folder does not exist yet.
+    ownsSettingsDir: !fs.existsSync(settingsDir),
     requestedResumeId,
     resumeNotFound,
     manifest,
@@ -438,8 +442,17 @@ const TEARDOWN_GRACE_MS = 5000
  * grace) — callers use this to guarantee the old CLI stopped writing before
  * the new engine takes over.
  */
+/** The signal that ends a session's process for certain, or none: node-pty on
+ * Windows has no signals — kill() always terminates, and a named signal throws
+ * later, outside any try, as an uncaught exception. A virtual PTY (an engine
+ * without a CLI process) takes the signal itself. */
+export function hardKillSignal(session: PtySession): 'SIGKILL' | undefined {
+  return process.platform === 'win32' && !(session.pty instanceof VirtualPty) ? undefined : 'SIGKILL'
+}
+
 function killPtyAndWait(session: PtySession, options?: { immediate?: boolean }): Promise<void> {
   const immediate = Boolean(options?.immediate)
+  const hard = hardKillSignal(session)
   const hardStopMs = immediate ? 1000 : KILL_ESCALATE_MS + 1000
   return new Promise<void>((resolve) => {
     let settled = false
@@ -455,20 +468,23 @@ function killPtyAndWait(session: PtySession, options?: { immediate?: boolean }):
       sub.dispose()
       finish()
     })
-    const escalate = immediate
-      ? null
-      : setTimeout(() => {
-          try {
-            session.pty.kill('SIGKILL')
-          } catch {
-            /* already gone */
-          }
-        }, KILL_ESCALATE_MS)
+    // On a Windows PTY the first kill() already terminates; a second one while
+    // node-pty's console-list helper still runs crashes the process.
+    const escalate =
+      immediate || !hard
+        ? null
+        : setTimeout(() => {
+            try {
+              session.pty.kill(hard)
+            } catch {
+              /* already gone */
+            }
+          }, KILL_ESCALATE_MS)
     // SIGKILL cannot be ignored — if onExit still hasn't fired shortly after,
     // the process is gone and node-pty just lost the event; don't hang forever.
     const hardStop = setTimeout(finish, hardStopMs)
     try {
-      session.pty.kill(immediate ? 'SIGKILL' : undefined)
+      session.pty.kill(immediate ? hard : undefined)
     } catch {
       finish()
     }
@@ -674,15 +690,20 @@ export function destroySession(sessionId: string, reason: DestroyReason = 'unspe
   try {
     session.pty.kill()
   } catch {}
-  setTimeout(() => {
-    if (session.state !== 'exited') {
-      try {
-        session.pty.kill('SIGKILL')
-      } catch {
-        /* already gone */
+  // Where the first kill() already terminates (a Windows PTY) there is no
+  // escalation: a second kill there crashes the process.
+  const hard = hardKillSignal(session)
+  if (hard) {
+    setTimeout(() => {
+      if (session.state !== 'exited') {
+        try {
+          session.pty.kill(hard)
+        } catch {
+          /* already gone */
+        }
       }
-    }
-  }, KILL_ESCALATE_MS)
+    }, KILL_ESCALATE_MS)
+  }
   // Watcher уже остановлен, а CLI на выходе мог финализировать НОВЫЙ файл
   // цепочки — без этого скана ребро терялось навсегда и следующий резюм шёл
   // по устаревшему id (дыра в чате). Отложенный скан ловит файл после смерти.
@@ -899,10 +920,25 @@ async function startOrRestore(
     return await start(settings)
   } catch (error) {
     undo()
-    const restored = await start(previous).catch(() => null)
+    // The old CLI is already gone (one writer per transcript): the chat must
+    // not stay without one. The last working settings are retried, spaced out,
+    // before the failure is reported with no live session.
+    let restored: PtySession | null = null
+    for (let attempt = 0; attempt < RESTORE_ATTEMPTS && !restored; attempt++) {
+      if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, RESTORE_RETRY_MS * attempt))
+      restored = await start(previous).catch((restoreError: unknown) => {
+        warnLog('Restart: restoring the previous settings failed', {
+          attempt: attempt + 1,
+          error: restoreError instanceof Error ? restoreError.message : String(restoreError),
+        })
+        return null
+      })
+    }
     throw new RestartFailedError(error instanceof Error ? error.message : String(error), restored)
   }
 }
+const RESTORE_ATTEMPTS = 3
+const RESTORE_RETRY_MS = 250
 
 /** Restart a session with a new effort level, resuming its conversation. */
 export async function restartWithEffort(
@@ -1578,27 +1614,53 @@ export function countUserSessions(tokenId: string): number {
 }
 
 /**
- * Graceful shutdown: kill all PTY sessions.
+ * Graceful shutdown: stop every CLI and wait for its exit (bounded by the kill
+ * escalation), copy its last native lines into the conversation log, archive
+ * its transcript. Its settings folder is kept exactly as a normal exit keeps
+ * it, so every engine's chat resumes after a restart. The per-session exit
+ * path (client notices, hooks) is not run: the server is going away.
  */
-export function shutdownAll(): void {
+export async function shutdownAll(): Promise<void> {
   debugLog('Shutting down all PTY sessions', { count: sessions.size })
-  for (const [id, session] of sessions) {
-    lifecycleLog('session_destroy', { sessionId: id, reason: 'shutdown' })
-    session.outputDebounce?.dispose()
-    closeTerminalQueue(session)
-    sessionCliControl(session)?.close()
-    clearSessionInputState(session)
-    closeTerminalCommands(session)
-    try {
-      session.pty.kill()
-    } catch {}
-    try {
-      session.ws.close()
-    } catch {}
-    closeToolNotificationStream(id)
-    cleanupSessionDir(session.settingsDir)
-  }
+  const all = [...sessions]
   sessions.clear()
+  await Promise.all(
+    all.map(async ([id, session]) => {
+      lifecycleLog('session_destroy', { sessionId: id, reason: 'shutdown' })
+      session.outputDebounce?.dispose()
+      closeTerminalQueue(session)
+      sessionCliControl(session)?.close()
+      clearSessionInputState(session)
+      closeTerminalCommands(session)
+      await killPtyAndWait(session)
+      try {
+        session.jsonlWatcher?.stop()
+        session.statusLineWatcher?.stop()
+        session.segmentPump?.stop()
+      } catch (error) {
+        warnLog('Shutdown: last conversation copy failed', { sessionId: id, error: String(error) })
+      }
+      try {
+        if (session.conversation) await archiveConversation(session.conversation)
+        else if (session.cliConversationId)
+          await archiveTranscriptForSession(session.settingsDir, session.cliConversationId)
+      } catch (error) {
+        warnLog('Shutdown: transcript archive failed', { sessionId: id, error: String(error) })
+      }
+      try {
+        session.ws.close()
+      } catch {}
+      closeToolNotificationStream(id)
+      if (session.streamingProxy) {
+        void session.streamingProxy.stop().catch(() => {
+          /* swallow */
+        })
+        session.streamingProxy = undefined
+      }
+      // The settings folder stays, as on a normal exit (cleanupSession): it
+      // holds what each engine resumes from.
+    }),
+  )
 
   rejectAllPending('Server shutting down')
 }

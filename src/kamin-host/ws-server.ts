@@ -26,10 +26,34 @@ export interface WsRpcServer {
 }
 
 const TOKEN_BYTES = 24
+/** Unsent output a client may hold before it is dropped: a client that stops
+ *  reading would otherwise grow this process's memory without bound. */
+const MAX_BUFFERED_BYTES = 0x400_0000 // 64 MiB
+/** WebSocket close codes (RFC 6455 §7.4.1). */
+const CLOSE_NORMAL = 1000
+const CLOSE_GOING_AWAY = 1001
+const CLOSE_NO_STATUS = 1005
+const CLOSE_INVALID_DATA = 1007
+/** A close reason must fit the 123-byte close frame payload. */
+const CLOSE_REASON_CHARS = 120
+const ORDERLY_CLOSE = new Set([CLOSE_NORMAL, CLOSE_GOING_AWAY, CLOSE_NO_STATUS])
 
-function portFromSocket(ws: WebSocket): MessagePortLike {
+export interface WsRpcServerOptions {
+  maxBufferedBytes?: number
+}
+
+/** Ends the connection; its pending calls are rejected with `reason`. */
+type Drop = (reason: string, code?: number) => void
+
+function portFromSocket(ws: WebSocket, maxBufferedBytes: number, drop: Drop): MessagePortLike {
   return {
     post: (frame) => {
+      if (ws.readyState !== ws.OPEN) {
+        // A request must fail its caller; an answer or event for a client
+        // that has gone has no one left to read it.
+        if (frame.kind === "req") throw new Error("shell client disconnected")
+        return
+      }
       // Замер отправки: сериализация мегабайтных кадров (HTML вью) — главный
       // подозреваемый в полусекундных остановках цикла родителя.
       const t0 = Date.now()
@@ -42,18 +66,24 @@ function portFromSocket(ws: WebSocket): MessagePortLike {
         const KB = 1024
         console.error(`[ws send] ${kind} ${(text.length / KB) | 0}KB сериализация ${tSer - t0}ms всего ${dt}ms`)
       }
+      if (ws.bufferedAmount > maxBufferedBytes)
+        drop(`shell client stopped reading (${ws.bufferedAmount} bytes unsent)`)
     },
     onFrame: (fn) => {
       ws.on("message", (raw: Buffer | string) => {
         let parsed: unknown
-        try { parsed = JSON.parse(typeof raw === "string" ? raw : raw.toString("utf8")) } catch { return }
-        if (isRpcFrame(parsed)) fn(parsed)
+        try { parsed = JSON.parse(typeof raw === "string" ? raw : raw.toString("utf8")) } catch { parsed = undefined }
+        // A broken frame breaks the protocol: say so instead of letting the
+        // shell's calls wait for answers that will never be matched.
+        if (!isRpcFrame(parsed)) { drop("invalid RPC frame from the shell client", CLOSE_INVALID_DATA); return }
+        fn(parsed)
       })
     },
   }
 }
 
-export function startWsRpcServer(methods: MethodTable): Promise<WsRpcServer> {
+export function startWsRpcServer(methods: MethodTable, options: WsRpcServerOptions = {}): Promise<WsRpcServer> {
+  const maxBufferedBytes = options.maxBufferedBytes ?? MAX_BUFFERED_BYTES
   const token = randomBytes(TOKEN_BYTES).toString("base64url")
   const httpServer: Server = createServer()
   const wss = new WebSocketServer({ noServer: true })
@@ -68,7 +98,18 @@ export function startWsRpcServer(methods: MethodTable): Promise<WsRpcServer> {
       return
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
-      const endpoint = new RpcEndpoint(portFromSocket(ws))
+      let dropped: string | undefined
+      const drop: Drop = (reason, code) => {
+        if (dropped) return
+        dropped = reason
+        console.error(`[ws] ${reason}; closing the connection`)
+        clients.delete(endpoint)
+        endpoint.failAll(reason)
+        // A client that does not read cannot receive a close frame either.
+        if (code === undefined) ws.terminate()
+        else ws.close(code, reason.slice(0, CLOSE_REASON_CHARS))
+      }
+      const endpoint = new RpcEndpoint(portFromSocket(ws, maxBufferedBytes, drop))
       // Диагностика зависаний RPC: логируем каждый вызов дольше секунды —
       // без этого «панелей нет минуту» неотличимо от «хост не отвечает».
       const SLOW_MS = 1000
@@ -84,8 +125,10 @@ export function startWsRpcServer(methods: MethodTable): Promise<WsRpcServer> {
         })
       }
       clients.add(endpoint)
-      ws.on("close", () => {
+      ws.on("close", (code) => {
         clients.delete(endpoint)
+        if (dropped) return
+        if (!ORDERLY_CLOSE.has(code)) console.error(`[ws] shell client closed with code ${code}`)
         // Reject this endpoint's in-flight host→shell calls — otherwise a
         // window reload/reconnect (frequent here) leaves every pending
         // showQuickPick / TextEditor.edit / secrets.store awaiting forever,

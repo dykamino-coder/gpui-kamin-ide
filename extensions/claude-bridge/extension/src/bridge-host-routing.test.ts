@@ -124,3 +124,16 @@ it('does not feed delivery failures back into the captured console transport', a
     expect(view.postMessage).toHaveBeenCalledTimes(1)
   } finally { captured.mockRestore() }
 })
+
+it('a catch-up reaches only the views it is for, in order, and only what their role renders', async () => {
+  const f = fanOut()
+  const [chat, tools] = [...(f.host as any).webviews] as Array<{ postMessage: unknown }>
+  const send = f.host.catchUpSink([chat, tools] as never)
+  send('tab:switched', 'a', 3, 'g')
+  send('jsonl-entries', 'a', [1])
+  send('streaming-entry', 'a', {})
+  for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve))
+  expect(f.got.get('chat')).toEqual(['tab:switched', 'jsonl-entries', 'streaming-entry'])
+  expect(f.got.get('tools')).toEqual(['tab:switched', 'jsonl-entries'])
+  expect(f.got.get('customize')).toEqual([])
+})

@@ -8,7 +8,7 @@ import { useEffect, useRef } from 'preact/hooks'
 
 import type { KaminBridgeApi } from '../../shared/types'
 import { installWorkspaceFilePanel } from '../signals/workspace-file-panel'
-import type { TabInfo, TreeNode } from '../../shared/types'
+import { LEGACY_ENGINE, type TabInfo, type TreeNode } from '../../shared/types'
 import type { ElicitationRequest, PermissionRequest } from '../../shared/types'
 
 // Signals
@@ -50,6 +50,7 @@ import { setSegmentIndex, dropSegmentIndex, type SegmentIndex } from '../signals
 import { setReplayProgress } from '../signals/replay-progress'
 import { touchTab, sweepTabMemory, forgetTabRecency } from '../signals/jsonl-eviction'
 import { tabScrollMemory } from '../signals/scroll-memory'
+import { settleSegmentNav } from '../signals/segment-nav'
 import { projectPlanTodoEntries } from '../signals/jsonl-project'
 import { recordToolUsage, resetToolUsage } from '../signals/tool-usage'
 import { vscodeApi } from '../lib/webview-api'
@@ -181,6 +182,7 @@ export function useBridgeListeners(
       // reachable forever. Only the SESSION that was closed is dropped.
       forgetJsonlTab(tabId)
       tabScrollMemory.delete(tabId)
+      settleSegmentNav(tabId)
       clearAgentTabState(tabId)
       cancelReplayCompletion(tabId)
       replayEpochs.delete(tabId)
@@ -370,7 +372,7 @@ export function useBridgeListeners(
         const nextModel = data.model ?? cur?.model
         const nextEngine = data.engine ?? cur?.engine
         // An engine switch: receipts follow the new engine's own announcement.
-        if (cur && data.engine && (cur.engine ?? 'claude') !== data.engine) {
+        if (cur && data.engine && (cur.engine ?? LEGACY_ENGINE) !== data.engine) {
           forgetModCapability(tabId)
           dropQueueOnEngineSwitch(tabId)
         }
@@ -558,6 +560,8 @@ export function useBridgeListeners(
     // live entries are held off and the view resolves to this segment.
     const unsubSegmentPage = role === 'customize' ? (() => {}) : bridge.onSegmentPage?.((tabId: string, p: { records: any[]; fromTs?: string }) => {
       if (archivedViewTs(tabId) !== p.fromTs) return
+      // The answer to the pending transition (signals/segment-nav).
+      settleSegmentNav(tabId, p.fromTs)
       // An empty segment (all-system rows, or ts-less) must NOT leave the tab
       // stuck in archived mode with live updates gated off and the old window
       // still showing — revert to Current instead of silently no-op'ing.

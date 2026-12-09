@@ -44,6 +44,9 @@ export interface EngineLaunch {
   sessionId: string
   settingsDir: string
   settingsDirSource: 'found' | 'fresh' | 'fresh_not_found' | 'reuse'
+  /** The folder did not exist before this launch: only then may a failed
+   *  launch remove it. A found, reused or prepared folder is never removed. */
+  ownsSettingsDir: boolean
   /** The id the client asked to resume, before the chain or a fallback moved it. */
   requestedResumeId: string | undefined
   resumeNotFound: boolean
@@ -123,6 +126,16 @@ export interface EngineDriver {
     /** True when discoverable commands/skills/agents changed. */
     refresh(session: PtySession): boolean | void
   }
+  /** How the chat changes this engine's permission mode: 'native' - the CLI's
+   *  own modes, observed from its hooks and applied by resuming the
+   *  conversation (claude-permissions.ts); 'launch' - the modes the driver
+   *  puts in `session.permissionModes` at launch, applied by restarting
+   *  (permission-modes.ts). Absent: the chat answers a change as unavailable. */
+  readonly permissionModeChange?: 'native' | 'launch'
+  /** Brings a live session up to the configuration of a host reattaching to
+   *  it, after `userConfiguration.verifyAttach`. A rejection refuses the
+   *  attach with the error's message. */
+  reattach?(session: PtySession, config: SessionConfig): Promise<void>
   /** Whether `launch` continues a native conversation id. */
   readonly resume: 'native' | 'unsupported'
   /** Источник живого потока выбирает драйвер; журнал остаётся историей. */

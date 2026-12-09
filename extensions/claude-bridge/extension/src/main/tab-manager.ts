@@ -74,6 +74,12 @@ export class TabManager {
   }
   /** Emit `tab:switched` with the next sequence number. The single choke point
    *  for every switch so none can slip out unsequenced. */
+  /** The last switch every view has been told, to repeat it to a view that
+   *  missed it (same sequence number: nothing switches again). */
+  activeSwitch(): { tabId: string | null; seq: number; generation: number } {
+    return { tabId: this.activeTabId, seq: this.switchSeq, generation: this.generation }
+  }
+
   private emitSwitched(tabId: string | null): void {
     this.window.webContents.send('tab:switched', tabId, ++this.switchSeq, this.generation)
     this.publishState()
@@ -298,8 +304,12 @@ export class TabManager {
     const tab = this.tabs.get(tabId)
     if (!tab) return
     tabLog(`switchTab: tabId=${tabId.slice(0, 8)} seq=${this.switchSeq + 1}`)
-    // First reveal of a warm-pool tab: turn its live forwarding on. The webview
-    // finds its store empty and pulls the cached transcript itself.
+    // Only the shown tab forwards its live transcript; the one left behind is
+    // muted again (its activity and questions still arrive on their own
+    // channels). First reveal of a warm-pool tab: the webview finds its store
+    // empty and pulls the cached transcript itself; a return catches up.
+    const previous = this.activeTabId
+    if (previous && previous !== tabId) this.tabs.get(previous)?.connection.setRendererMuted(true)
     tab.connection.setRendererMuted(false)
     // Lazy attach: warm-pool tabs are created WITHOUT a server connection (see
     // resumeSession background) — the first switch binds to the live CLI.

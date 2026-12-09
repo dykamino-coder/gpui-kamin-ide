@@ -19,6 +19,8 @@ import { activeSegment, loadManifest } from '../conversation/manifest'
 import { nativeTranscriptPath, slugDirOf } from '../conversation/conversation'
 import type { HookInputPayload } from '../hooks/types'
 import { publishEngineModes } from './permission-modes'
+import { engineDriver } from './engine-drivers'
+import { engineOrLegacy } from '../engine/engines'
 
 const observed = new WeakMap<PtySession, { mode: string; id: string }>()
 // Capture actual launch arguments once; launchConfig later holds pending requests.
@@ -46,9 +48,11 @@ export function observedClaudeMode(session: PtySession): string | undefined {
   return receipt && (!id || receipt.id === id) ? receipt.mode : undefined
 }
 export function publishClaudePermissions(session: PtySession, reason?: string) {
-  if (session.engine === 'codex') return
-  // An engine whose driver declares its modes reports them itself.
-  if (session.permissionModes) return publishEngineModes(session, session.permissionModes, reason)
+  // The driver declares how its engine changes modes (engine-driver.ts).
+  const change = engineDriver(engineOrLegacy(session.engine)).permissionModeChange
+  if (change === 'launch')
+    return session.permissionModes ? publishEngineModes(session, session.permissionModes, reason) : undefined
+  if (change !== 'native') return
   const selected = observedClaudeMode(session) ?? launched.get(session)
   const supported =
     selected !== undefined || pristineIds.has(session) || sessionCliControl(session)?.pinnedModReady() === true
@@ -63,7 +67,13 @@ export function publishClaudePermissions(session: PtySession, reason?: string) {
 }
 
 export function observeClaudePermission(session: PtySession, payload: HookInputPayload): void {
-  if (session.engine === 'codex' || session.teardown || session.isSubAgent || payload.agent_id) return
+  if (
+    engineDriver(engineOrLegacy(session.engine)).permissionModeChange !== 'native' ||
+    session.teardown ||
+    session.isSubAgent ||
+    payload.agent_id
+  )
+    return
   if (
     payload.hook_event_name === 'SessionStart' &&
     payload.source === 'startup' &&
