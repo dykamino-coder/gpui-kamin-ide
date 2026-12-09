@@ -6,6 +6,7 @@
 // they do during a wake, as Queued, and go to the CLI once it takes input.
 import type WS from 'ws'
 import { sendToClient } from './session-io'
+import { INPUT_BUDGET } from './session-input-budget'
 import { previewHistory, type HistoryPreview } from './session-history-preview'
 import type { SessionOpening, SessionPlacement } from './session-core'
 import type { SessionConfig } from './types'
@@ -63,6 +64,7 @@ export function configPendingOpening(options: {
       sendToClient(ws, {
         type: 'session:created',
         sessionEndProtocol: 1,
+        inputBytes: INPUT_BUDGET.bytes,
         sessionId: placement.sessionId,
         engine: placement.engine,
         cliPending: true,

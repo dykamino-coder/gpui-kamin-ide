@@ -58,6 +58,7 @@ vi.mock('./session-io', () => ({
 import { WebSocket } from 'ws'
 import { attachSessionWebSocket } from './session-ws'
 import { sendToClient } from './session-io'
+import { INPUT_BUDGET } from './session-input-budget'
 
 class Socket extends EventEmitter {
   readyState: number = WebSocket.OPEN
@@ -125,7 +126,14 @@ it('sends history before the CLI starts, starts it after config-ready, delivers 
   void socket.message(resume({ configPending: true }))
   await flush()
   // The start has not finished (it may never): the chat is shown already.
-  expect(toClient()[0]).toMatchObject({ type: 'session:created', sessionId: 's-new', cliPending: true })
+  // The early session:created tells the input budget too: the page checks a
+  // message's size before the CLI has started.
+  expect(toClient()[0]).toMatchObject({
+    type: 'session:created',
+    sessionId: 's-new',
+    cliPending: true,
+    inputBytes: INPUT_BUDGET.bytes,
+  })
   expect(h.preview).toHaveBeenCalledWith(
     expect.objectContaining({ sessionId: 's-new', transcript: '/transcripts/conv-1.jsonl' }),
   )
