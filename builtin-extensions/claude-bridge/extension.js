@@ -48979,6 +48979,25 @@ function handleServerMessage(msg, ctx) {
       ctx.notifyAuthenticated();
       break;
     }
+    // The CLI of a chat shown before it ran (session:created + cliPending)
+    // started: its settings, engine and owner arrive now. The transcript the
+    // chat already shows goes on; nothing is searched again.
+    case "session:started": {
+      ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
+      if (msg.settingsDir) ctx.setSettingsDir(msg.settingsDir);
+      const engine = isAgentEngine(msg.engine) ? msg.engine : void 0;
+      ctx.window.webContents.send("session-restarted", ctx.tabId, {
+        sessionId: msg.sessionId,
+        effort: msg.effort,
+        model: msg.model,
+        ...engine ? { engine } : {}
+      });
+      ctx.noteSessionEngine?.(engine, msg.model);
+      ctx.noteClaudePermissions?.(void 0);
+      ctx.noteCollaboration?.(msg.codexCollaboration);
+      ctx.notifySessionInfo(msg.effort, msg.model);
+      break;
+    }
     case "session:output": {
       const mark = ctx.markConsoleFrame?.(msg.total);
       if (mark === void 0) ctx.window.webContents.send("pty-output", ctx.tabId, msg.data);
@@ -50127,7 +50146,9 @@ var ConnectionManager = class _ConnectionManager {
       } catch {
       }
     }
-    if (this.prepareHookSnapshot) {
+    const configPending = !!this.prepareHookSnapshot && !!this.conversationId && !this.pendingNewConversation;
+    if (configPending) this.awaitConfig(sock);
+    else if (this.prepareHookSnapshot) {
       const ready = await this.prepareHookSnapshot().catch(() => false);
       if (this.ws !== sock || sock.readyState !== wrapper_default.OPEN) return;
       this.hookSyncFailed = !ready;
@@ -50145,7 +50166,7 @@ var ConnectionManager = class _ConnectionManager {
       this.sendRaw({
         type: "session:resume",
         ...this.lastEffort || this.config.effort ? { effort: this.lastEffort || this.config.effort } : {},
-        ...this.prepareHookSnapshot ? {
+        ...configPending ? { configPending: true } : this.prepareHookSnapshot ? {
           codexHookProtocol: 1,
           hookSyncFailed: this.hookSyncFailed
         } : {},
@@ -50187,6 +50208,28 @@ var ConnectionManager = class _ConnectionManager {
       });
     }
     this.armEstablishTimer();
+  }
+  /** A `configPending` resume on this socket: the hook upload result, and
+   *  whether the server holds the CLI for it (`session:created` + `cliPending`).
+   *  A server that started the CLI at once (live reattach, older server) gets
+   *  nothing: the upload still lands for the next start. */
+  configWait = null;
+  awaitConfig(sock) {
+    const wait = { sock };
+    this.configWait = wait;
+    void this.prepareHookSnapshot().catch(() => false).then((ready) => {
+      if (this.configWait !== wait) return;
+      this.hookSyncFailed = !ready;
+      wait.result = { hookSyncFailed: !ready, codexHookProtocol: 1 };
+      this.sendConfigReady();
+    });
+  }
+  sendConfigReady() {
+    const wait = this.configWait;
+    if (!wait?.held || !wait.result) return;
+    this.configWait = null;
+    if (this.ws !== wait.sock || wait.sock.readyState !== wrapper_default.OPEN) return;
+    this.sendRaw({ type: "session:config-ready", ...wait.result });
   }
   /** Watchdog for a socket that opened but never got its session confirmed.
    *  Tears the socket down (→ close → scheduleReconnect). Repeated failures
@@ -51259,8 +51302,14 @@ var ConnectionManager = class _ConnectionManager {
       }
       if (msg.revision !== current2.revision || msg.conversationId !== this.conversationId) return;
     }
-    if (msg.type === "session:created") this.sessionEndProtocol = msg.sessionEndProtocol === 1;
-    if (msg.type === "session:created" || msg.type === "session:restarted") {
+    if (msg.type === "session:created" && this.configWait) {
+      if (msg.cliPending && this.configWait.sock === this.ws) {
+        this.configWait.held = true;
+        this.sendConfigReady();
+      } else this.configWait = null;
+    }
+    if (msg.type === "session:created" || msg.type === "session:started") this.sessionEndProtocol = msg.sessionEndProtocol === 1;
+    if (msg.type === "session:created" || msg.type === "session:restarted" || msg.type === "session:started") {
       this.hibernating = false;
       this.mcpTaskOwner = msg.mcpTaskOwner;
     }
@@ -51838,8 +51887,22 @@ var TabManager = class {
     this.publishState();
   }
   window;
-  // Per-folder session counter: folderName → next number
-  folderCounters = /* @__PURE__ */ new Map();
+  // The highest "#n" label given or restored. Labels count across folders: the
+  // native session strip lists every open chat, and per-folder numbers showed
+  // two "#1".
+  labelCounter = 0;
+  /** A label no open tab has: the restored one while free, else the next "#n". */
+  labelFor(restored) {
+    const taken = new Set([...this.tabs.values()].map((tab) => tab.label));
+    const numbered = restored?.match(/^#(\d+)$/);
+    if (numbered) this.labelCounter = Math.max(this.labelCounter, Number(numbered[1]));
+    if (restored && !taken.has(restored)) return restored;
+    let label;
+    do
+      label = `#${++this.labelCounter}`;
+    while (taken.has(label));
+    return label;
+  }
   /** Invoked when a tab's cwd becomes active (tab created with cwd). */
   onProjectOpened = null;
   /** Invoked when a tab with a cwd is closed and no other tab references that cwd. */
@@ -51879,9 +51942,7 @@ var TabManager = class {
     tabLog(
       `createTab: tabId=${tabId.slice(0, 8)} folder=${folderName} cwd=${config.cwd || "none"} total=${this.tabs.size + 1} stack=${new Error().stack?.split("\n").slice(1, 4).map((l) => l.trim()).join(" | ")}`
     );
-    const counter = opts.restored ? Math.max(this.folderCounters.get(folderName) ?? 0, Number(opts.restored.label.slice(1))) : (this.folderCounters.get(folderName) ?? 0) + 1;
-    this.folderCounters.set(folderName, counter);
-    const label = opts.restored?.label ?? `#${counter}`;
+    const label = this.labelFor(opts.restored?.label);
     const connection = new ConnectionManager(
       config,
       this.window,
@@ -52201,9 +52262,7 @@ var TabManager = class {
     tabLog(
       `resumeSession: tabId=${tabId.slice(0, 8)} convId=${config.conversationId.slice(0, 8)} folder=${folderName} label=${config.sessionLabel || "none"} bg=${opts.background ? 1 : 0} total=${this.tabs.size + 1}`
     );
-    const counter = opts.restored ? Math.max(this.folderCounters.get(folderName) ?? 0, Number(opts.restored.label.slice(1))) : (this.folderCounters.get(folderName) ?? 0) + 1;
-    this.folderCounters.set(folderName, counter);
-    const label = opts.restored?.label ?? `#${counter}`;
+    const label = this.labelFor(opts.restored?.label);
     const connection = new ConnectionManager(
       config,
       this.window,
@@ -52294,7 +52353,9 @@ var TabManager = class {
     const connectIfAlive = () => {
       if (this.pendingConnect.delete(tab.id) && this.tabs.get(tab.id) === tab) tab.connection.connect();
     };
-    this.triggerSync(tab.config).then(connectIfAlive, connectIfAlive);
+    const sync = this.triggerSync(tab.config);
+    if (tab.conversationId) connectIfAlive();
+    else sync.then(connectIfAlive, connectIfAlive);
   }
   /**
    * Sync user-level and project-level data to the bridge server.
