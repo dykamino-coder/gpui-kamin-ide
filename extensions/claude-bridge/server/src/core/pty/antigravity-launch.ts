@@ -218,6 +218,7 @@ export const ANTIGRAVITY_TOOLS_UNAVAILABLE =
 const nativeModes = new WeakMap<PtySession, NativeModeControl>()
 export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
+  permissionModeChange: 'launch',
   inputGrammar: antigravityInputGrammar,
   async planModeGateway(session, mode, signal) {
     const control = nativeModes.get(session)

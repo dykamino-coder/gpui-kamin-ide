@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import { codexRuntime } from '../codex/codex-runtime'
 import { unknownCapacity } from '../engine/native-capacity'
-import { registerCodexToolHooks } from '../hooks/codex-tool-hooks'
+import { HOOK_SYNC_ERROR, refreshCodexToolHooks, registerCodexToolHooks } from '../hooks/codex-tool-hooks'
 import { restartSegmentFresh } from '../conversation/conversation'
 import { codexContinuation } from './codex-continuation'
 import { forgetCodexThread } from './codex-forget'
@@ -46,6 +46,16 @@ export const codexDriver: EngineDriver = {
     help: { opensPanel: true, source: 'session-menu' },
   },
   userConfiguration: { refresh: registerCodexToolHooks },
+  // A reattaching host must have synchronized its workspace hooks; the live
+  // thread then reloads them under the host's hook protocol.
+  reattach: async (session, config) => {
+    try {
+      if (config.hookSyncFailed) throw new Error(HOOK_SYNC_ERROR)
+      await refreshCodexToolHooks(session, undefined, config.codexHookProtocol)
+    } catch {
+      throw new Error(HOOK_SYNC_ERROR)
+    }
+  },
   navigation: async (session, args, id) => {
     const binding = codexBinding(session)
     if (!binding) return { title: 'Return to a prompt', detail: 'The session is not ready.' }
