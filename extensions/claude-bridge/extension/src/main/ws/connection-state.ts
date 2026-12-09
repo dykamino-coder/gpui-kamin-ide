@@ -28,5 +28,6 @@ export function toRendererConnectionState(
     // without a reason text — dropping it here turned every such close into an
     // unknown cause downstream (INC-2026-0027).
     closeCode: state.closeCode,
+    inputBytes: state.inputBytes,
   }
 }

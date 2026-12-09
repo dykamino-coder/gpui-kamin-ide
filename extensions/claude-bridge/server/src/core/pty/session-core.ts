@@ -17,7 +17,7 @@ import { makeRoomForOneMore } from './session-hibernation'
 import { debugLog, warnLog, infoLog } from '../logging'
 import { VirtualPty } from '../codex/virtual-pty'
 import { forgetDigest } from '../engine/transcript-digest'
-import { slugDirOf } from '../conversation/native-paths'
+import { slugDirOf, transcriptPathOf } from '../conversation/native-paths'
 import { purgePromptHistory, removeNativeTraces } from './conversation-traces'
 import { forgetModelSwitchNotes } from './model-switch-note'
 import { ConversationDeletionError } from './deletion-error'
@@ -165,12 +165,32 @@ function reclaimUnattachedSessions(tokenId: string): number {
  * Create a new session bound to a WebSocket client: the core places it, the
  * engine's driver starts it.
  */
+/** Where an opening session will be, before its engine starts. */
+export interface SessionPlacement {
+  sessionId: string
+  engine: AgentEngineId
+  /** The file the session's watcher tails; null for a chat without history. */
+  transcript: string | null
+  /** A multi-engine conversation shows its unified log. */
+  conversation: boolean
+  resumeNotFound: boolean
+}
+
+/** A caller that shows the chat before its CLI runs (session-ws, a
+ *  `configPending` resume): told where the session is as soon as that is known,
+ *  and the engine starts only after `ready` settles. */
+export interface SessionOpening {
+  placed(placement: SessionPlacement): void
+  ready(): Promise<void>
+}
+
 export async function createSession(
   ws: WS,
   userName: string,
   tokenId: string,
   config: SessionConfig = {},
   signal?: AbortSignal,
+  shown?: SessionOpening,
 ): Promise<PtySession> {
   // Opening and deleting one conversation exclude each other for their whole
   // duration (deleteSessionByConversationId awaits engines' native cleanup).
@@ -200,6 +220,7 @@ export async function createSession(
         release?.()
       },
       signal,
+      shown,
     )
   } catch (error) {
     if (registered) destroySession(registered.id, 'startup_failed')
@@ -232,6 +253,7 @@ async function createAdmittedSession(
   config: SessionConfig,
   registered: (session: PtySession) => void,
   signal?: AbortSignal,
+  opening?: SessionOpening,
 ): Promise<PtySession> {
   const sessionId = randomUUID()
   // The joining engine's start set waits with the chat's held summary.
@@ -323,6 +345,25 @@ async function createAdmittedSession(
       : config.resumeConversationId
         ? loadManifest(settingsDir)
         : null
+  // The opening shows the chat now: its history comes from the file the
+  // session's watcher will tail, while preparation and the engine start go on.
+  if (opening && !config.segmentStart) {
+    const resumeId = config.resumeConversationId
+    opening.placed({
+      sessionId,
+      engine:
+        (manifest ? activeSegment(manifest).engine : null) ??
+        (resumeId ? resumedEngine(settingsDir, resumeId) : null) ??
+        engineOrLegacy(config.engine),
+      transcript: manifest
+        ? unifiedLogPath({ id: manifest.id, dir: manifest.dir })
+        : resumeId
+          ? transcriptPathOf(settingsDir, resumeId)
+          : null,
+      conversation: !!manifest,
+      resumeNotFound,
+    })
+  }
   if (config.segmentStart) {
     settingsDir = config.segmentStart.settingsDir
     fs.mkdirSync(settingsDir, { recursive: true })
@@ -373,6 +414,10 @@ async function createAdmittedSession(
   // The id the chain led to may be one a deletion is removing.
   if (config.resumeConversationId && deletingConversations.has(conversationKey(tokenId, config.resumeConversationId)))
     throw new Error(CONVERSATION_BEING_DELETED)
+  // A Codex/Antigravity CLI reads its hooks at start: they are on the server
+  // only once the client's upload finished.
+  if (opening) await opening.ready()
+  signal?.throwIfAborted()
 
   return driver.launch({
     ws,

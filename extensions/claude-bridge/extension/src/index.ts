@@ -9,8 +9,7 @@
 import * as vscode from "vscode"
 import { PermissionConsoleFocus } from "./permission-console-focus"
 import * as kaminide from "kaminide"
-import fs from "fs"
-import path from "path"
+import { loadWebviewHtml, PAGES_DIR } from "./webview-html"
 import { BridgeHost, type WebviewRole } from "./bridge-host"
 import { installEditorContext } from "./editor-context"
 import { installMcpStatusBar } from "./mcp-status-bar"
@@ -67,6 +66,8 @@ export function activate(context: vscode.ExtensionContext): void {
   const openTools = (): void => { void vscode.commands.executeCommand(`${TOOLS_VIEW_IDS[0]}.focus`) }
 
   const host = new BridgeHost(context, {
+    // A KaminIDE page takes at most 1 MiB in one post.
+    partedPosts: true,
     onOpenChat: openChat,
     onOpenPermissionConsole: id => permissionConsole.request(id),
     onRegenerateTitle: tabId => sessionsBridge.regenerateTitleByTab(tabId),
@@ -100,8 +101,10 @@ export function activate(context: vscode.ExtensionContext): void {
     const provider: vscode.WebviewViewProvider = {
       resolveWebviewView(view) {
         console.log(`[bridge] resolveWebviewView ${viewId}`)
-        view.webview.options = { enableScripts: true, localResourceRoots: [] }
-        view.webview.html = loadWebviewHtml(context, htmlFile)
+        // The page's script is read from disk (pages/), not sent with its HTML.
+        const pages = vscode.Uri.joinPath(context.extensionUri, PAGES_DIR)
+        view.webview.options = { enableScripts: true, localResourceRoots: [pages] }
+        view.webview.html = loadWebviewHtml(context.extensionPath, htmlFile, view.webview.asWebviewUri(pages).toString())
         // The role withholds the per-session firehose (jsonl/streaming/pty) from
         // panels that render none of it — the customize sections get none, the
         // tools panels keep only a projected slice on the webview side. This is
@@ -195,12 +198,3 @@ export function deactivate(): void {}
 
 /** Load a built single-file webview bundle produced by
  *  extensions/claude-bridge/webview. */
-function loadWebviewHtml(context: vscode.ExtensionContext, file: string): string {
-  const p = path.join(context.extensionPath, file)
-  try {
-    return fs.readFileSync(p, "utf8")
-  } catch {
-    return "<html><body style='font-family:system-ui;padding:16px;color:#e1e4e8'>"
-      + `<h2>Claude Bridge</h2><p>${file} missing — run <code>npm run build</code> in extensions/claude-bridge/webview.</p></body></html>`
-  }
-}

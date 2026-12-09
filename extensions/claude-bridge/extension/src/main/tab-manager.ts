@@ -402,6 +402,10 @@ export class TabManager {
     return this.tabs.get(tabId)?.connection.claimRestores(ids) ?? []
   }
 
+  keepRestore(tabId: string, id: string, draft: Parameters<ConnectionManager['keepRestore']>[1]): void {
+    this.tabs.get(tabId)?.connection.keepRestore(id, draft)
+  }
+
   escapeSession(tabId: string): void {
     this.tabs.get(tabId)?.connection.escapeSession()
   }
@@ -765,6 +769,7 @@ export class TabManager {
       connectionAuthorityGeneration: connection.authorityGeneration,
       connectionAuthoritySequence: connection.authoritySequence,
       connectionRevision: connection.revision,
+      inputBytes: connection.inputBytes,
       error: connection.error,
       resumeNotFound: connection.resumeNotFound,
       nextRetryAt: connection.nextRetryAt,

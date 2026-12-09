@@ -65,17 +65,46 @@ it('a running turn is stopped by the same request that returns the queue', () =>
   expect(bridge.escapeSession).toHaveBeenCalledOnce()
 })
 
-it('returns local fallback items through the draft owner under their submission operation', () => {
+const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve() }
+
+it('returns local fallback items through the draft owner under their submission operation', async () => {
   const draft = { text: 'typed', attachments: [{ path: 'C:/x.png', name: 'x.png', ext: 'png' }] }
   f.submissions.value = new Map([['a', [{ id: 'q1', text: 'typed\nC:/x.png', state: 'fallback', draft }]]])
   f.queue.value = new Map([['a', [{ id: 'q1', content: 'typed\nC:/x.png', hostOwned: true }, { id: 'q2', content: 'plain' }]]])
   escape()
+  await settle()
   expect(bridge.escapeSession).toHaveBeenCalledWith('a', ['q1'])
   expect(f.returned.mock.calls).toEqual([
     ['a', 'submission:q1:restore', draft],
     ['a', 'submission:q2:restore', { text: 'plain', attachments: [] }],
   ])
   expect(f.clear).toHaveBeenCalledWith('a')
+})
+
+// A reloaded page holds only the 4096-character preview of a long queued
+// message. Taking it back must give the user the whole text, from the host.
+it('a long queued message seen only as a preview comes back whole from the host', async () => {
+  const whole = 'long queued line\n'.repeat(2000)
+  const preview = whole.slice(0, 4096)
+  f.submissions.value = new Map([['a', [{ id: 'q1', text: preview, truncated: true, state: 'fallback' }]]])
+  f.queue.value = new Map([['a', [{ id: 'q1', content: preview, hostOwned: true }]]])
+  const submissionDraft = vi.fn(async () => ({ text: whole, attachments: [] }))
+  Object.assign(bridge, { submissionDraft })
+  try {
+    escape()
+    await settle()
+    expect(submissionDraft).toHaveBeenCalledWith('a', 'q1')
+    expect(f.returned.mock.calls).toEqual([['a', 'submission:q1:restore', { text: whole, attachments: [] }]])
+    // The host cannot give it: no part of it is put back in its place.
+    f.returned.mockClear()
+    submissionDraft.mockResolvedValueOnce(null as never)
+    f.queue.value = new Map([['a', [{ id: 'q1', content: preview, hostOwned: true }]]])
+    escape()
+    await settle()
+    expect(f.returned).not.toHaveBeenCalled()
+  } finally {
+    delete (bridge as { submissionDraft?: unknown }).submissionDraft
+  }
 })
 
 it('does nothing when there is no turn and nothing to take back', () => {
