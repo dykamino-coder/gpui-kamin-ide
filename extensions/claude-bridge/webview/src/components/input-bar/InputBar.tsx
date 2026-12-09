@@ -15,6 +15,7 @@ import { AttachmentsArea } from './AttachmentsArea'
 import { PromptTextarea } from './PromptTextarea'
 import { ResumeNotFoundNotice } from './ResumeNotFoundNotice'
 import { ConnectionErrorNotice } from './ConnectionErrorNotice'
+import { KeptRefusalNotice } from './KeptRefusalNotice'
 import { sendHint, SendButton } from './SendButton'
 import type { SendMode } from './SendButton'
 import { AttachButton } from './AttachButton'
@@ -28,6 +29,7 @@ import { UsageLimitsRow } from './UsageLimitsRow'
 import { useTabSend } from './useTabSend'
 import { NOT_CONNECTED_WARNING, sendGate } from './send-gate'
 import { showToast } from '../../signals/toasts'
+import { sendSizeRefusal } from '../../lib/send-size'
 import { useAutoFocusOnTabSwitch } from './useAutoFocusOnTabSwitch'
 import { useAppendToInputBridge } from './useAppendToInputBridge'
 import { useInputDraft } from './useInputDraft'
@@ -130,6 +132,12 @@ export function InputBar(): JSX.Element {
     try {
       const message = send.buildMessage(textareaRef.current)
       if (!message) return
+      // Too large: said now, and the text stays in the box (nor goes to history).
+      const tooLarge = sendSizeRefusal(tabId, message)
+      if (tooLarge) {
+        showToast({ type: 'error', title: 'Message delivery', message: tooLarge })
+        return
+      }
       const gate = sendGate(connStatus, isNotReady)
       if (gate === 'wait') return
       if (gate === 'not-connected') {
@@ -277,6 +285,7 @@ export function InputBar(): JSX.Element {
           <strong>Session limit reached.</strong> {SESSION_LIMIT_NOTICE}
         </div>
       )}
+      {tabId && <KeptRefusalNotice bridge={bridge} tabId={tabId} input={() => textareaRef.current?.value ?? ''} />}
       {connStatus === 'error' && tab?.error && (
         <ConnectionErrorNotice
           error={tab.error}

@@ -35,6 +35,7 @@ import { turnBusy } from '../lib/turn-busy'
 import { localQueue, clearLocalQueue } from '../signals/queue'
 import { submissions } from '../signals/submissions'
 import { returnToDraft } from '../lib/draft-owner'
+import { wholeDraft } from '../lib/whole-draft'
 import { abortStreamingForTab } from '../signals/jsonl'
 import { showToast } from '../signals/toasts'
 import { retainEscapeRouter, routeEscape } from '../lib/escape-router'
@@ -80,10 +81,14 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
       // Messages typed into the CLI's own queue (terminal fallback): the CLI
       // put them back into its input line, scrubbed above; they come back here
       // through the same draft operation a refusal of that id would use.
-      for (const item of queued) {
-        const draft = sent.find(other => other.id === item.id)?.draft
-        returnToDraft(tabId, `submission:${item.id}:restore`, draft ?? { text: item.content, attachments: [] })
-      }
+      // A reloaded view holds only a preview of a long message: the whole comes
+      // from the host, in queue order; a part never replaces it.
+      void Promise.all(queued.map(item => wholeDraft(bridge, tabId, sent.find(other => other.id === item.id) ?? { id: item.id, text: item.content })))
+        .then(drafts => drafts.forEach((draft, i) => {
+          if (draft) returnToDraft(tabId, `submission:${queued[i]!.id}:restore`, draft)
+          else showToast({ type: 'error', title: 'Queue restored',
+            message: 'A long queued message could not be taken back whole from the host, so it was not put into the input.' })
+        }))
       clearLocalQueue(tabId)
 
       showToast({

@@ -284,6 +284,8 @@ export interface ConnectionState {
   refusal?: ConnectionRefusal
   /** Allowlisted diagnostic only; the server-provided close reason is excluded. */
   closeCode?: number
+  /** The server's input budget for this chat: the largest message it takes. */
+  inputBytes?: number
 }
 
 /** A refusal the client can name without trusting server text. `session-limit`:
@@ -324,6 +326,8 @@ export interface TabInfo {
   connectionAuthorityGeneration: number
   connectionAuthoritySequence: number
   connectionRevision: number
+  /** The server's input budget for this chat (ConnectionState.inputBytes). */
+  inputBytes?: number
   error?: string
   resumeNotFound?: boolean
   /** Mirrored from the tab's ConnectionState so the header can count down to a
@@ -650,6 +654,8 @@ export interface KaminBridgeApi {
     tabId: string,
     ids?: string[],
   ): Promise<Array<{ id: string; draft: import('./workspace-draft').WorkspaceDraft }>>
+  /** A message's whole draft by id: a view gets only a preview of a long one. */
+  submissionDraft(tabId: string, id: string): Promise<import('./workspace-draft').WorkspaceDraft | null>
   /** The user is typing in a chat its server put to sleep: start the CLI now. */
   warmSession(tabId: string): void
   /** Submit a full user message via server-side paste + quiet-window Enter gate. */

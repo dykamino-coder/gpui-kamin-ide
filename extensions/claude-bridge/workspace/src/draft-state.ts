@@ -3,15 +3,15 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
-import { emptyDraft, validAttachment, type WorkspaceDraft, type WorkspaceDraftState, type WorkspaceDraftWireState } from '../../webview/shared/workspace-draft.js'
+import { emptyDraft, MAX_DRAFT_BYTES, validAttachment, type WorkspaceDraft, type WorkspaceDraftState, type WorkspaceDraftWireState } from '../../webview/shared/workspace-draft.js'
 
-const MAX_DRAFT = 8 * 1024 * 1024
+const MAX_DRAFT = MAX_DRAFT_BYTES
 const MAX_STORE = 32 * 1024 * 1024
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const idValid = (id: string) => /^[\w-]{1,128}$/.test(id) && !['__proto__', 'constructor', 'prototype'].includes(id)
 
 function value(input: unknown): WorkspaceDraft {
-  if (!object(input) || typeof input.text !== 'string' || Buffer.byteLength(input.text) > 256 * 1024 ||
+  if (!object(input) || typeof input.text !== 'string' || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES ||
       !Array.isArray(input.attachments) || input.attachments.length > 32 ||
       Object.keys(input).some(key => !['text', 'attachments'].includes(key))) throw new Error('Invalid workspace draft')
   const attachments = input.attachments.map(item => {
@@ -65,7 +65,7 @@ export class WorkspaceDrafts {
       if (version === 1) draft = value(state.value)
       else {
         const attachments = readManifest(state.manifest)
-        if (typeof state.text !== 'string' || Buffer.byteLength(state.text) > 256 * 1024) throw new Error('Invalid workspace draft')
+        if (typeof state.text !== 'string' || Buffer.byteLength(state.text) > MAX_DRAFT_BYTES) throw new Error('Invalid workspace draft')
         draft = { text: state.text, attachments }
       }
       const size = this.bytes(draft)
@@ -114,7 +114,7 @@ export class WorkspaceDrafts {
     if (!idValid(id)) throw new Error('Invalid draft session')
     const before = this.states[id] ?? { revision: 0, value: emptyDraft() }
     if (!Number.isSafeInteger(revision) || (revision as number) < 0) throw new Error('Invalid draft revision')
-    if (!object(input) || typeof input.text !== 'string' || Buffer.byteLength(input.text) > 256 * 1024 ||
+    if (!object(input) || typeof input.text !== 'string' || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES ||
         Object.keys(input).some(key => !['text', 'attachments'].includes(key))) throw new Error('Invalid workspace draft')
     const next: WorkspaceDraft = { text: input.text,
       attachments: 'attachments' in input ? value({ text: '', attachments: input.attachments }).attachments : before.value.attachments }

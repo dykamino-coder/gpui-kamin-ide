@@ -11,6 +11,7 @@ export const INVOKE: Record<string, string> = {
   listTabSnapshot: 'tab:list-snapshot',
   getActiveTab: 'tab:get-active',
   claimRefusalRestores: 'submission:claim-restores',
+  submissionDraft: 'submission:draft',
   saveTabsState: 'tabs:save-state',
   restoreTabsState: 'tabs:restore-state',
   refreshPluginSource: 'plugins:refresh-plugin-source',

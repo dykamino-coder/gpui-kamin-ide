@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto'
 import type { SubmissionStorage } from './submission-state.js'
 import { DEFAULT_WINDOW_LIMITS, SubmissionWindow, type Held, type Receipt, type WindowLimits } from './submission-window.js'
 import { QuestionLedger } from '../../webview/shared/question-ledger.js'
+import { withoutBridgeContext } from '../../webview/shared/bridge-context.js'
+import { draftOf, type WorkspaceDraft } from '../../webview/shared/workspace-draft.js'
 import { LOST_RECEIPT_WARNING, lostAfterSnapshot, matchReceiptsToTranscript, matchSubmissionQueue, mergeFallbackQueue, queueRowIdentity, queueWatermark, type QueueEntry, type SubmissionUpdate } from '../../webview/shared/submission-queue.js'
 
 const TAB_EVENTS = new Set(['session:activity', 'session:usage', 'session:title', 'connection-state-changed'])
@@ -328,6 +330,16 @@ export class WorkspacePresentation {
   /** The question cards still waiting for an answer, oldest first. */
   openQuestions(): HostFrame[] {
     return this.questions.open()
+  }
+
+  /** A message's whole draft by id: views get only a preview of a long one
+   *  and ask for the rest when the user edits or takes it back. */
+  submissionDraft(tabId: string, id: string): WorkspaceDraft | undefined {
+    const receipt = this.submissions.get(tabId, id)?.receipt as (Receipt & { restore?: unknown }) | undefined
+    if (!receipt) return undefined
+    const restored = draftOf(receipt.restore)
+    if (restored && !restored.unrestored.length) return restored.draft
+    return typeof receipt.text === 'string' ? { text: withoutBridgeContext(receipt.text), attachments: [] } : undefined
   }
 
   snapshot(): HostFrame[] {

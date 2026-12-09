@@ -137,7 +137,9 @@ test('real host restores open conversations, titles and active selection from di
   const receipt = view.frames.find(f => f.channel === 'session:submission' && f.args[1]?.id === 'restart-identity')?.args[1]
   assert.equal(receipt?.state, 'uncertain', 'Crash recovery must retain an honest delivery receipt')
   assert.equal(receipt.cancelable, false)
-  assert.equal(receipt.text, 'restart delivery sentinel')
+  // A view gets the message's preview, never its full text (the host keeps that).
+  assert.equal(receipt.text, undefined)
+  assert.equal(receipt.preview, 'restart delivery sentinel')
   await waitFrame(view.frames, view.events, f => f.channel === 'connection-state-changed' && f.args[0] === firstTab && f.args[1].status === 'connected')
   view.send('pty-submit-text', firstTab, 'restart delivery sentinel', 'restart-identity')
   view.send('pty-submit-text', firstTab, 'new delivery sentinel', 'new-identity')

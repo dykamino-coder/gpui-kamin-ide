@@ -75,6 +75,7 @@
   {"id":"api:installPlugin","status":"supported-in-browser-host","provider":"routes","routes":["invoke:plugins:install"],"sources":{"extension/src/shared/types.ts":1,"webview/shared/types.ts":1}},
   {"id":"api:interruptSession","status":"supported-in-browser-host","provider":"routes","routes":["send:session:interrupt"],"sources":{"webview/shared/types.ts":1}},
   {"id":"api:claimRefusalRestores","status":"supported-in-browser-host","provider":"routes","routes":["invoke:submission:claim-restores"],"sources":{"webview/shared/types.ts":1}},
+  {"id":"api:submissionDraft","status":"supported-in-browser-host","provider":"routes","routes":["invoke:submission:draft"],"sources":{"webview/shared/types.ts":1}},
   {"id":"api:escapeSession","status":"supported-in-browser-host","provider":"routes","routes":["send:session:escape"],"sources":{"webview/shared/types.ts":1}},
   {"id":"api:openPermissionConsole","status":"supported-in-browser-host","provider":"shell","routes":["send:bridge:open-console"],"sources":{"extension/src/shared/types.ts":1,"webview/shared/types.ts":1}},
   {"id":"api:warmSession","status":"supported-in-browser-host","provider":"routes","routes":["send:session:warm"],"sources":{"webview/shared/types.ts":1}},

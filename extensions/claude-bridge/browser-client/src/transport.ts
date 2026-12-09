@@ -21,6 +21,8 @@ export interface BridgeTransport {
    *  An invoke rejects; a send is published on `transport:undelivered`. */
   undelivered(frame: unknown): void
 }
+import { joinParts } from './parts'
+
 type Listener = Pick<Window, 'addEventListener'>
 
 interface ReplyFrame {
@@ -153,8 +155,10 @@ export function createBridgeTransport(
     }
   }
 
-  if (port.onHostMessage) port.onHostMessage(receive)
-  else window?.addEventListener('message', (event: Event) => receive((event as MessageEvent).data))
+  // A message larger than one post arrives in parts (parts.ts).
+  const joined = joinParts(receive)
+  if (port.onHostMessage) port.onHostMessage(joined)
+  else window?.addEventListener('message', (event: Event) => joined((event as MessageEvent).data))
   port.onDisconnect?.(() => {
     // The host may already have executed a mutation. Reject without replaying it
     // or implying cancellation; reconnect only restores read snapshots/events.
