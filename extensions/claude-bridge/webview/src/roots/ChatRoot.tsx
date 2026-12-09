@@ -1,5 +1,5 @@
 import { Fragment } from 'preact'
-import type { JSX } from 'preact'
+import type { ComponentChildren, JSX } from 'preact'
 import { useRef, useEffect } from 'preact/hooks'
 import { useSignal } from '@preact/signals'
 
@@ -39,7 +39,7 @@ const COLUMN = 'display:flex;flex-direction:column;flex:1;min-width:0;height:100
 // terminal + input + widgets + agent tiles + plan/todos. Sessions themselves are
 // KaminIDE-native (bound by the extension's SessionsBridge); this panel just
 // shows whichever is active. Runs its own bridge listeners (separate iframe).
-export function ChatRoot(): JSX.Element {
+export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}): JSX.Element {
   const bridge = useBridge()
   const { isDragging } = useDragDrop()
   const promptDebounceTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
@@ -116,6 +116,7 @@ export function ChatRoot(): JSX.Element {
         <ActivityStrip />
         <LiveLoopWarning bridge={bridge} tabId={tabId} />
         <WidgetsPanel />
+        {aboveInput}
         <InputBar />
       </div>
       {overlays}
