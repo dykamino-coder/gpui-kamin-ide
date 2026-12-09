@@ -5,11 +5,15 @@ export class SubmissionHandoff {
   private pending = new Map<string, SubmissionUpdate & { text: string; original?: unknown }>()
   private ready = new Set<string>()
   private inFlight = new Set<string>()
+  /** Sent ids the server answered for; the rest may have died with their socket. */
+  private confirmed = new Set<string>()
 
   constructor(private emit: (update: SubmissionUpdate) => void) {}
 
+  /** A message went out on the socket; it is in flight until the server answers. */
   remember(id: string, text: string, original?: unknown): void {
     if (!this.pending.has(id)) this.pending.set(id, { id, text, original, state: 'queued' })
+    if (!this.confirmed.has(id)) this.inFlight.add(id)
   }
 
   /** The draft a remembered submission was sent from, while it is pending. */
@@ -24,8 +28,10 @@ export class SubmissionHandoff {
     if (['read', 'cancelled', 'fallback'].includes(update.state ?? '')) {
       this.pending.delete(update.id)
       this.ready.delete(update.id)
+      this.confirmed.delete(update.id)
       return
     }
+    this.confirmed.add(update.id)
     const previous = this.pending.get(update.id)
     if (previous || update.text) this.pending.set(update.id, {
       ...previous, ...update, text: previous?.text ?? update.text!, retryable: false,
@@ -59,6 +65,30 @@ export class SubmissionHandoff {
 
   replay(): void {
     for (const item of this.pending.values()) this.emit({ ...item })
+  }
+
+  /**
+   * A new socket is authenticated. What went out on an earlier one without any
+   * answer may have died with it (the server had already closed it). The same
+   * server session keeps every id it took, so it gets them again under their
+   * ids and drops a repeat; another session may have run them, so the user
+   * checks the transcript and retries. Call before `resume`.
+   */
+  reattached(sameSession: boolean, send: (text: string, id: string, original?: unknown) => void): void {
+    for (const item of [...this.pending.values()]) {
+      if (this.confirmed.has(item.id) || this.ready.has(item.id) || item.retryable) continue
+      if (sameSession) {
+        this.inFlight.add(item.id)
+        send(item.text, item.id, item.original)
+        continue
+      }
+      this.inFlight.delete(item.id)
+      item.state = 'uncertain'
+      item.retryable = true
+      item.cancelable = true
+      item.warning = 'The connection dropped before Bridge confirmed this message. Check the transcript, then retry or cancel.'
+      this.emit({ ...item })
+    }
   }
 
   resume(send: (text: string, id: string, original?: unknown) => void): void {
