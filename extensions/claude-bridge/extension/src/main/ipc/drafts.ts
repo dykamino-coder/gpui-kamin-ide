@@ -1,0 +1,90 @@
+// The host keeps each chat's draft, as the browser workspace host does. In
+// KaminIDE the chat panel's own document state dies with the panel, so a draft
+// kept there was lost when the panel closed. Same channels, same store (CAS by
+// revision, one file per chat) and the same client in the webview.
+import { ipcMain } from '@kaminide/host-compat'
+import { WorkspaceDrafts } from '../../../../workspace/src/draft-state'
+import { WorkspaceRefusalRestores } from '../../../../workspace/src/refusal-restores'
+import type { HostFrame } from '../../../../workspace/src/protocol'
+import type { WorkspaceDraft } from '../../../../webview/shared/workspace-draft'
+
+export interface DraftsIpcContext {
+  storageDir: () => string
+  config: () => { serverUrl?: string; token?: string }
+  /** The draft a tab's connection kept for a refused message (taken once). */
+  claimRestore?: (tabId: string, id: string) => WorkspaceDraft | undefined
+  /** Every view hears an accepted draft (workspace:draft:state). */
+  published: (id: string, state: unknown) => void
+  /** The chats that are open: a draft of any other is gone with its chat. */
+  tabIds: () => string[]
+}
+
+/** Which chat a tab shows. A tab id lives only as long as the process; the
+ *  chat outlives it (KaminIDE gives its tabs new ids at every start), so the
+ *  draft is filed under the chat. Without an owner a tab is its own chat. */
+export interface DraftChats {
+  key(tabId: string): string
+  /** Every chat that still exists, open in a tab or not. */
+  live(): string[]
+}
+
+export interface NativeDrafts {
+  prune(): void
+  /** Files drafts by the owner's chats from now on. */
+  useChats(chats: DraftChats): void
+  /** The tab now belongs to its chat: a draft typed before that moves with it. */
+  bound(tabId: string): void
+  /** Every frame the host sends its views: a refused message goes back into
+   *  its chat's draft here, with or without a panel open (refusal-restores.ts,
+   *  the browser host's mechanism). */
+  observe(frame: HostFrame): void
+}
+
+/** Drafts are scoped to the profile's server and token, like the browser host's. */
+const NATIVE_ROOT = 'kaminide-native'
+
+export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
+  let current: { key: string; drafts: WorkspaceDrafts } | undefined
+  const drafts = (): WorkspaceDrafts => {
+    const { serverUrl = '', token = '' } = ctx.config()
+    const key = JSON.stringify([serverUrl, token])
+    if (current?.key !== key) current = { key, drafts: new WorkspaceDrafts(ctx.storageDir(), NATIVE_ROOT, serverUrl, token) }
+    return current.drafts
+  }
+  let chats: DraftChats = { key: (id) => id, live: () => ctx.tabIds() }
+  ipcMain.handle('workspace:draft:get', (_event: unknown, id: unknown) => drafts().get(chats.key(String(id))))
+  ipcMain.handle('workspace:draft:update', (_event: unknown, id: unknown, revision: unknown, value: unknown) => {
+    const result = drafts().update(chats.key(String(id)), revision, value)
+    if (result.accepted) ctx.published(String(id), result.state)
+    return result
+  })
+  // The same store under the tab's chat: what a view sees for this tab.
+  const byTab = {
+    get: (tabId: string) => drafts().get(chats.key(tabId)),
+    update: (tabId: string, revision: unknown, value: unknown) => drafts().update(chats.key(tabId), revision, value),
+  }
+  const refusals = new WorkspaceRefusalRestores(
+    byTab,
+    (tabId, id) => ctx.claimRestore?.(tabId, id),
+    (tabId, state) => ctx.published(tabId, state),
+  )
+  const guard = (what: string, run: () => void): void => {
+    try {
+      run()
+    } catch (error) {
+      console.warn(`[bridge] Could not ${what}`, error)
+    }
+  }
+  return {
+    prune: () => guard('drop the drafts of closed chats', () => drafts().prune(chats.live())),
+    useChats: (next) => {
+      chats = next
+    },
+    bound: (tabId) =>
+      guard('file a draft under its chat', () => {
+        const moved = drafts().move(tabId, chats.key(tabId))
+        if (moved) ctx.published(tabId, moved)
+      }),
+    observe: (frame) => refusals.observe(frame),
+  }
+}

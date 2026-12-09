@@ -9,14 +9,19 @@ import { dispatchHook } from './dispatcher'
 import { flushHookNotices, queueHookExecutionNotice } from './hook-notices'
 import { matcherAccepts } from './tool-names'
 import type { HookExecutionResult, HookInputPayload } from './types'
+import { stopFailureInput, type TurnEndHook } from './turn-end'
 
+export { turnEndHook } from './turn-end'
 export type ObservedLifecycle =
-  { event: 'SessionStart'; source: 'startup' | 'resume' | 'clear' | 'compact' } | { event: 'Stop' }
+  { event: 'SessionStart'; source: 'startup' | 'resume' | 'clear' | 'compact' } | TurnEndHook
 
 /** A user command must not hold the turn or the start: runs in background,
- * settles once, and reports only a failure (one notice per hook and kind). */
-export function runObservedLifecycle(session: PtySession, observed: ObservedLifecycle): Promise<void> {
-  const matchValue = observed.event === 'SessionStart' ? observed.source : ''
+ * settles once, and reports only a failure (one notice per hook and kind).
+ * `null` is a turn end that runs no hook (an interrupted turn). */
+export function runObservedLifecycle(session: PtySession, observed: ObservedLifecycle | null): Promise<void> {
+  if (!observed) return Promise.resolve()
+  const matchValue =
+    observed.event === 'SessionStart' ? observed.source : observed.event === 'StopFailure' ? observed.error : ''
   const hooks = listSession(session.id).filter(
     (hook) => hook.bridgeHook && hook.event === observed.event && matcherAccepts(hook.matcher, matchValue),
   )
@@ -25,7 +30,11 @@ export function runObservedLifecycle(session: PtySession, observed: ObservedLife
     hook_event_name: observed.event,
     session_id: nativeConversationIdentity(session) ?? session.id,
     cwd: session.cwd,
-    ...(observed.event === 'SessionStart' ? { source: observed.source } : { stop_hook_active: false }),
+    ...(observed.event === 'SessionStart'
+      ? { source: observed.source }
+      : observed.event === 'StopFailure'
+        ? stopFailureInput(observed)
+        : { stop_hook_active: false }),
   }
   return Promise.all(
     hooks.map(async (hook) => {

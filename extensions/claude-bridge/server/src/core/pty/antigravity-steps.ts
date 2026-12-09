@@ -257,6 +257,52 @@ export function canonicalAntigravityToolCall(
   return { name: call.name, input: args }
 }
 
+/** The Bridge's shared subagent card: the call the Agents panel and the chat's
+ *  agent card read (`description`, `subagent_type`, `prompt`), Claude's Agent tool. */
+export const SUBAGENT_CARD_TOOL = 'Agent'
+
+/** One subagent agy's `invoke_subagent` launches. Its declared arguments are
+ *  {Subagents: [{TypeName, Role, Prompt}]}, launched concurrently (jsonschema
+ *  tags of the agy 1.5 binary). */
+export interface AntigravitySubagent {
+  typeName: string
+  role: string
+  prompt: string
+}
+
+/** The subagents an `invoke_subagent` call launches, from hook arguments (an
+ *  object) or transcript arguments (each value JSON-encoded); null: another
+ *  tool, or arguments without a typed subagent list. */
+export function antigravitySubagents(call: unknown): AntigravitySubagent[] | null {
+  if (!object(call) || call.name !== 'invoke_subagent') return null
+  const list = toolArgs(call.args).Subagents
+  if (!Array.isArray(list) || !list.length) return null
+  const subagents: AntigravitySubagent[] = []
+  for (const entry of list) {
+    if (!object(entry) || typeof entry.TypeName !== 'string' || !entry.TypeName) return null
+    subagents.push({
+      typeName: entry.TypeName,
+      role: typeof entry.Role === 'string' ? entry.Role : '',
+      prompt: typeof entry.Prompt === 'string' ? entry.Prompt : '',
+    })
+  }
+  return subagents
+}
+
+/** The canonical `tool_use` blocks of one agy tool call: a call launching
+ *  subagents becomes one shared subagent card per subagent, as Claude shows
+ *  each Agent call; any other call is canonicalAntigravityToolCall. */
+export function canonicalAntigravityToolUses(call: unknown): Array<{ name: string; input: Record<string, unknown> }> {
+  const subagents = antigravitySubagents(call)
+  if (subagents)
+    return subagents.map(({ typeName, role, prompt }) => ({
+      name: SUBAGENT_CARD_TOOL,
+      input: { description: role || typeName, subagent_type: typeName, prompt },
+    }))
+  const single = canonicalAntigravityToolCall(call)
+  return single ? [single] : []
+}
+
 /** The Bridge tool an agy tool call names, unprefixed; undefined: not a Bridge
  *  tool. agy 1.5.20 calls an MCP tool either through `call_mcp_tool`
  *  {ServerName, ToolName, Arguments} or by the eager name `mcp_<server>_<tool>`
