@@ -13,7 +13,10 @@ vi.mock('preact/hooks', () => ({
 }))
 vi.mock('../../signals/tabs', () => ({ activeTabId: { value: 'a' } }))
 vi.mock('../../signals/ui', () => ({ chatAtBottom: { value: true } }))
-vi.mock('../../signals/scroll-memory', () => ({ tabScrollMemory: new Map() }))
+vi.mock('../../signals/scroll-memory', () => {
+  const tabScrollMemory = new Map()
+  return { tabScrollMemory, rememberScroll: (id: string, place: unknown) => tabScrollMemory.set(id, place) }
+})
 import { useChatScrollPin } from './useChatScrollPin'
 import { activeTabId } from '../../signals/tabs'
 import { anchorWindowCap, rowKey } from './scroll-anchor'

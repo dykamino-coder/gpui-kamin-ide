@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const f = vi.hoisted(() => ({
   cleanups: [] as (() => void)[],
   active: { value: 'a' },
+  tabs: { value: [{ id: 'a', status: 'connected' }] as { id: string; status: string }[] },
   ready: { value: new Map<string, boolean>() },
   activity: { value: new Map<string, { rawTitle: string; isWorking: boolean }>() },
   queue: { value: new Map() },
@@ -13,9 +14,12 @@ const f = vi.hoisted(() => ({
   returned: vi.fn(),
 }))
 vi.mock('preact/hooks', () => ({ useEffect: (fn: () => () => void) => f.cleanups.push(fn()) }))
-vi.mock('../signals/tabs', () => ({ activeTabId: f.active }))
+vi.mock('../signals/tabs', () => ({ activeTabId: f.active, tabs: f.tabs }))
 vi.mock('../signals/connection', () => ({ tabPromptReady: f.ready }))
-vi.mock('../signals/ui', () => ({ tabActivity: f.activity }))
+vi.mock('../signals/ui', () => ({
+  tabActivity: f.activity,
+  tabWorking: { get value() { return new Map([...f.activity.value].map(([id, a]) => [id, a.isWorking])) } },
+}))
 vi.mock('../signals/queue', () => ({ localQueue: f.queue, clearLocalQueue: f.clear }))
 vi.mock('../signals/submissions', () => ({ submissions: f.submissions }))
 vi.mock('../signals/jsonl', () => ({ abortStreamingForTab: f.abort }))
@@ -35,6 +39,7 @@ beforeEach(() => {
   vi.stubGlobal('window', new EventTarget())
   f.ready.value = new Map([['a', true]])
   f.activity.value = new Map()
+  f.tabs.value = [{ id: 'a', status: 'connected' }]
   f.queue.value = new Map()
   f.submissions.value = new Map()
   vi.clearAllMocks()
@@ -85,4 +90,19 @@ it('a turn the engine reports as working is stopped even when the prompt reads r
   f.activity.value = new Map([['a', { rawTitle: '', isWorking: true }]])
   escape()
   expect(bridge.escapeSession).toHaveBeenCalledOnce()
+})
+// Live 1.0.167 (W25): the chat page reloaded during a running turn. The tab had
+// no prompt readiness yet, so the input bar showed Stop while Escape read the
+// tab as idle and did nothing. Both answer one question the same way.
+it('after a reload mid-turn the tab has no readiness yet: Escape stops it like the Stop button', () => {
+  f.ready.value = new Map()
+  escape()
+  expect(bridge.escapeSession).toHaveBeenCalledOnce()
+})
+
+it('a tab still connecting shows no Stop button, and Escape leaves it alone', () => {
+  f.ready.value = new Map([['a', false]])
+  f.tabs.value = [{ id: 'a', status: 'connecting' }]
+  escape()
+  expect(bridge.escapeSession).not.toHaveBeenCalled()
 })
