@@ -10,6 +10,8 @@ export const EXPIRED_WARNING =
   'Message not delivered: the chat did not reconnect within a minute. Your text was returned to the composer.'
 export const CHANGED_WARNING =
   'Message not delivered: the chat reconnected to another conversation. Your text was returned to the composer.'
+export const CLOSED_WARNING =
+  'Message not sent: KaminIDE closed while the chat was reconnecting. Your text was returned to the composer.'
 
 export interface HeldMessage {
   original?: unknown
