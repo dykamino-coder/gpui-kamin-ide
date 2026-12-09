@@ -68,6 +68,11 @@ export function buildHookCommandRelay(
     'process.stdin.setEncoding("utf8");',
     'process.stdin.on("data",c=>d+=c);',
     'process.stdin.on("end",async()=>{try{',
+    // A shared-home relay serves the processes of Bridge's sessions, each with
+    // its session's base. A CLI of that home that is no session (the console
+    // of the dashboard) is not Bridge's: its hooks pass as if absent, rather
+    // than fail as an unreachable Bridge would (a PreToolUse deny).
+    ...(options.baseUrlEnv ? [`if(!process.env[${JSON.stringify(options.baseUrlEnv)}])return;`] : []),
     `const k=process.env[${JSON.stringify(HOOK_RELAY_TOKEN_ENV)}];`,
     'if(!k){fail("Missing hook relay credential");return}',
     'const {request}=require("node:http");',
