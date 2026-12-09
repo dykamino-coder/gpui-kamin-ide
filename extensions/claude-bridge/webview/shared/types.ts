@@ -90,8 +90,6 @@ export interface AgentEngineInfo {
   reportsEffort: boolean
   /** Whether a conversation exposes a terminal console. */
   hasConsole?: boolean
-  /** Slash commands supported by this engine's chat menu. */
-  chatCommands?: readonly string[]
   supportsUserCommands?: boolean
   consoleModeHint: string | null
   consoleWaitsForOutput: boolean
@@ -118,7 +116,6 @@ export function undescribedEngine(id: AgentEngine): DescribedEngineInfo {
     modes: 'session',
     reportsEffort: false,
     hasConsole: false,
-    chatCommands: [],
     supportsUserCommands: false,
     consoleModeHint: null,
     consoleWaitsForOutput: false,
@@ -139,7 +136,6 @@ export type DescribedEngineInfo = AgentEngineInfo & {
 export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
   {
     hasConsole: true,
-    chatCommands: ['/help', '/compact', '/clear', '/model'],
     supportsUserCommands: true,
     brandIcon: ENGINE_ICONS.claude,
     id: 'claude',
@@ -158,7 +154,6 @@ export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
   },
   {
     hasConsole: true,
-    chatCommands: ['/help', '/model', '/status', '/compact'],
     supportsUserCommands: true,
     brandIcon: ENGINE_ICONS.codex,
     id: 'codex',
@@ -176,7 +171,6 @@ export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
   },
   {
     hasConsole: true,
-    chatCommands: ['/help', '/model'],
     supportsUserCommands: true,
     brandIcon: ENGINE_ICONS.antigravity,
     id: 'antigravity',
@@ -558,11 +552,14 @@ export interface KaminBridgeApi {
   regenerateTitle(tabId: string): void
   switchTab(tabId: string): void
   listTabs(): Promise<TabInfo[]>
+  /** The host's whole tab list with its revision (absent on an older host). */
+  listTabSnapshot?(): Promise<{ revision: number; tabs: TabInfo[] }>
   getActiveTab(): Promise<string | null>
   onTabCreated(callback: (tab: TabInfo) => void): () => void
   onTabClosed(callback: (tabId: string) => void): () => void
   onTabSwitched(callback: (tabId: string | null, sequence?: number, generation?: number) => void): () => void
-  onTabListChanged(callback: (tabs: TabInfo[]) => void): () => void
+  /** `revision`: the host's list revision (tab:list-snapshot numbers the same list). */
+  onTabListChanged(callback: (tabs: TabInfo[], revision?: number) => void): () => void
   saveTabsState(tabs: PersistedTabState[]): Promise<{ ok: boolean; error?: string }>
   restoreTabsState(): Promise<PersistedTabState[]>
 

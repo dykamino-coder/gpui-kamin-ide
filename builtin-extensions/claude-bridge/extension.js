@@ -331,17 +331,17 @@ var require_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    function visit_(key2, node, visitor, path65) {
-      const ctrl = callVisitor(key2, node, visitor, path65);
+    function visit_(key2, node, visitor, path67) {
+      const ctrl = callVisitor(key2, node, visitor, path67);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key2, path65, ctrl);
-        return visit_(key2, ctrl, visitor, path65);
+        replaceNode(key2, path67, ctrl);
+        return visit_(key2, ctrl, visitor, path67);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path65 = Object.freeze(path65.concat(node));
+          path67 = Object.freeze(path67.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = visit_(i, node.items[i], visitor, path65);
+            const ci = visit_(i, node.items[i], visitor, path67);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -352,13 +352,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path65 = Object.freeze(path65.concat(node));
-          const ck = visit_("key", node.key, visitor, path65);
+          path67 = Object.freeze(path67.concat(node));
+          const ck = visit_("key", node.key, visitor, path67);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = visit_("value", node.value, visitor, path65);
+          const cv = visit_("value", node.value, visitor, path67);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -379,17 +379,17 @@ var require_visit = __commonJS({
     visitAsync.BREAK = BREAK;
     visitAsync.SKIP = SKIP;
     visitAsync.REMOVE = REMOVE;
-    async function visitAsync_(key2, node, visitor, path65) {
-      const ctrl = await callVisitor(key2, node, visitor, path65);
+    async function visitAsync_(key2, node, visitor, path67) {
+      const ctrl = await callVisitor(key2, node, visitor, path67);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key2, path65, ctrl);
-        return visitAsync_(key2, ctrl, visitor, path65);
+        replaceNode(key2, path67, ctrl);
+        return visitAsync_(key2, ctrl, visitor, path67);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path65 = Object.freeze(path65.concat(node));
+          path67 = Object.freeze(path67.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = await visitAsync_(i, node.items[i], visitor, path65);
+            const ci = await visitAsync_(i, node.items[i], visitor, path67);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -400,13 +400,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path65 = Object.freeze(path65.concat(node));
-          const ck = await visitAsync_("key", node.key, visitor, path65);
+          path67 = Object.freeze(path67.concat(node));
+          const ck = await visitAsync_("key", node.key, visitor, path67);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = await visitAsync_("value", node.value, visitor, path65);
+          const cv = await visitAsync_("value", node.value, visitor, path67);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -433,23 +433,23 @@ var require_visit = __commonJS({
       }
       return visitor;
     }
-    function callVisitor(key2, node, visitor, path65) {
+    function callVisitor(key2, node, visitor, path67) {
       if (typeof visitor === "function")
-        return visitor(key2, node, path65);
+        return visitor(key2, node, path67);
       if (identity.isMap(node))
-        return visitor.Map?.(key2, node, path65);
+        return visitor.Map?.(key2, node, path67);
       if (identity.isSeq(node))
-        return visitor.Seq?.(key2, node, path65);
+        return visitor.Seq?.(key2, node, path67);
       if (identity.isPair(node))
-        return visitor.Pair?.(key2, node, path65);
+        return visitor.Pair?.(key2, node, path67);
       if (identity.isScalar(node))
-        return visitor.Scalar?.(key2, node, path65);
+        return visitor.Scalar?.(key2, node, path67);
       if (identity.isAlias(node))
-        return visitor.Alias?.(key2, node, path65);
+        return visitor.Alias?.(key2, node, path67);
       return void 0;
     }
-    function replaceNode(key2, path65, node) {
-      const parent = path65[path65.length - 1];
+    function replaceNode(key2, path67, node) {
+      const parent = path67[path67.length - 1];
       if (identity.isCollection(parent)) {
         parent.items[key2] = node;
       } else if (identity.isPair(parent)) {
@@ -1061,10 +1061,10 @@ var require_Collection = __commonJS({
     var createNode = require_createNode();
     var identity = require_identity();
     var Node = require_Node();
-    function collectionFromPath(schema, path65, value2) {
+    function collectionFromPath(schema, path67, value2) {
       let v = value2;
-      for (let i = path65.length - 1; i >= 0; --i) {
-        const k = path65[i];
+      for (let i = path67.length - 1; i >= 0; --i) {
+        const k = path67[i];
         if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
           const a = [];
           a[k] = v;
@@ -1083,7 +1083,7 @@ var require_Collection = __commonJS({
         sourceObjects: /* @__PURE__ */ new Map()
       });
     }
-    var isEmptyPath = (path65) => path65 == null || typeof path65 === "object" && !!path65[Symbol.iterator]().next().done;
+    var isEmptyPath = (path67) => path67 == null || typeof path67 === "object" && !!path67[Symbol.iterator]().next().done;
     var Collection = class extends Node.NodeBase {
       constructor(type, schema) {
         super(type);
@@ -1113,11 +1113,11 @@ var require_Collection = __commonJS({
        * be a Pair instance or a `{ key, value }` object, which may not have a key
        * that already exists in the map.
        */
-      addIn(path65, value2) {
-        if (isEmptyPath(path65))
+      addIn(path67, value2) {
+        if (isEmptyPath(path67))
           this.add(value2);
         else {
-          const [key2, ...rest] = path65;
+          const [key2, ...rest] = path67;
           const node = this.get(key2, true);
           if (identity.isCollection(node))
             node.addIn(rest, value2);
@@ -1131,8 +1131,8 @@ var require_Collection = __commonJS({
        * Removes a value from the collection.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path65) {
-        const [key2, ...rest] = path65;
+      deleteIn(path67) {
+        const [key2, ...rest] = path67;
         if (rest.length === 0)
           return this.delete(key2);
         const node = this.get(key2, true);
@@ -1146,8 +1146,8 @@ var require_Collection = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path65, keepScalar) {
-        const [key2, ...rest] = path65;
+      getIn(path67, keepScalar) {
+        const [key2, ...rest] = path67;
         const node = this.get(key2, true);
         if (rest.length === 0)
           return !keepScalar && identity.isScalar(node) ? node.value : node;
@@ -1165,8 +1165,8 @@ var require_Collection = __commonJS({
       /**
        * Checks if the collection includes a value with the key `key`.
        */
-      hasIn(path65) {
-        const [key2, ...rest] = path65;
+      hasIn(path67) {
+        const [key2, ...rest] = path67;
         if (rest.length === 0)
           return this.has(key2);
         const node = this.get(key2, true);
@@ -1176,8 +1176,8 @@ var require_Collection = __commonJS({
        * Sets a value in this collection. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path65, value2) {
-        const [key2, ...rest] = path65;
+      setIn(path67, value2) {
+        const [key2, ...rest] = path67;
         if (rest.length === 0) {
           this.set(key2, value2);
         } else {
@@ -1221,14 +1221,14 @@ var require_foldFlowLines = __commonJS({
     var FOLD_FLOW = "flow";
     var FOLD_BLOCK = "block";
     var FOLD_QUOTED = "quoted";
-    function foldFlowLines(text, indent, mode = "flow", { indentAtStart, lineWidth = 80, minContentWidth = 20, onFold, onOverflow } = {}) {
+    function foldFlowLines(text2, indent, mode = "flow", { indentAtStart, lineWidth = 80, minContentWidth = 20, onFold, onOverflow } = {}) {
       if (!lineWidth || lineWidth < 0)
-        return text;
+        return text2;
       if (lineWidth < minContentWidth)
         minContentWidth = 0;
       const endStep = Math.max(1 + minContentWidth, 1 + lineWidth - indent.length);
-      if (text.length <= endStep)
-        return text;
+      if (text2.length <= endStep)
+        return text2;
       const folds = [];
       const escapedFolds = {};
       let end = lineWidth - indent.length;
@@ -1245,14 +1245,14 @@ var require_foldFlowLines = __commonJS({
       let escStart = -1;
       let escEnd = -1;
       if (mode === FOLD_BLOCK) {
-        i = consumeMoreIndentedLines(text, i, indent.length);
+        i = consumeMoreIndentedLines(text2, i, indent.length);
         if (i !== -1)
           end = i + endStep;
       }
-      for (let ch; ch = text[i += 1]; ) {
+      for (let ch; ch = text2[i += 1]; ) {
         if (mode === FOLD_QUOTED && ch === "\\") {
           escStart = i;
-          switch (text[i + 1]) {
+          switch (text2[i + 1]) {
             case "x":
               i += 3;
               break;
@@ -1269,12 +1269,12 @@ var require_foldFlowLines = __commonJS({
         }
         if (ch === "\n") {
           if (mode === FOLD_BLOCK)
-            i = consumeMoreIndentedLines(text, i, indent.length);
+            i = consumeMoreIndentedLines(text2, i, indent.length);
           end = i + indent.length + endStep;
           split = void 0;
         } else {
           if (ch === " " && prev && prev !== " " && prev !== "\n" && prev !== "	") {
-            const next = text[i + 1];
+            const next = text2[i + 1];
             if (next && next !== " " && next !== "\n" && next !== "	")
               split = i;
           }
@@ -1286,12 +1286,12 @@ var require_foldFlowLines = __commonJS({
             } else if (mode === FOLD_QUOTED) {
               while (prev === " " || prev === "	") {
                 prev = ch;
-                ch = text[i += 1];
+                ch = text2[i += 1];
                 overflow = true;
               }
               const j = i > escEnd + 1 ? i - 2 : escStart - 1;
               if (escapedFolds[j])
-                return text;
+                return text2;
               folds.push(j);
               escapedFolds[j] = true;
               end = j + endStep;
@@ -1306,39 +1306,39 @@ var require_foldFlowLines = __commonJS({
       if (overflow && onOverflow)
         onOverflow();
       if (folds.length === 0)
-        return text;
+        return text2;
       if (onFold)
         onFold();
-      let res = text.slice(0, folds[0]);
+      let res = text2.slice(0, folds[0]);
       for (let i2 = 0; i2 < folds.length; ++i2) {
         const fold = folds[i2];
-        const end2 = folds[i2 + 1] || text.length;
+        const end2 = folds[i2 + 1] || text2.length;
         if (fold === 0)
           res = `
-${indent}${text.slice(0, end2)}`;
+${indent}${text2.slice(0, end2)}`;
         else {
           if (mode === FOLD_QUOTED && escapedFolds[fold])
-            res += `${text[fold]}\\`;
+            res += `${text2[fold]}\\`;
           res += `
-${indent}${text.slice(fold + 1, end2)}`;
+${indent}${text2.slice(fold + 1, end2)}`;
         }
       }
       return res;
     }
-    function consumeMoreIndentedLines(text, i, indent) {
+    function consumeMoreIndentedLines(text2, i, indent) {
       let end = i;
       let start = i + 1;
-      let ch = text[start];
+      let ch = text2[start];
       while (ch === " " || ch === "	") {
         if (i < start + indent) {
-          ch = text[++i];
+          ch = text2[++i];
         } else {
           do {
-            ch = text[++i];
+            ch = text2[++i];
           } while (ch && ch !== "\n");
           end = i;
           start = i + 1;
-          ch = text[start];
+          ch = text2[start];
         }
       }
       return end;
@@ -3692,9 +3692,9 @@ var require_Document = __commonJS({
           this.contents.add(value2);
       }
       /** Adds a value to the document. */
-      addIn(path65, value2) {
+      addIn(path67, value2) {
         if (assertCollection(this.contents))
-          this.contents.addIn(path65, value2);
+          this.contents.addIn(path67, value2);
       }
       /**
        * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -3769,14 +3769,14 @@ var require_Document = __commonJS({
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path65) {
-        if (Collection.isEmptyPath(path65)) {
+      deleteIn(path67) {
+        if (Collection.isEmptyPath(path67)) {
           if (this.contents == null)
             return false;
           this.contents = null;
           return true;
         }
-        return assertCollection(this.contents) ? this.contents.deleteIn(path65) : false;
+        return assertCollection(this.contents) ? this.contents.deleteIn(path67) : false;
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
@@ -3791,10 +3791,10 @@ var require_Document = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path65, keepScalar) {
-        if (Collection.isEmptyPath(path65))
+      getIn(path67, keepScalar) {
+        if (Collection.isEmptyPath(path67))
           return !keepScalar && identity.isScalar(this.contents) ? this.contents.value : this.contents;
-        return identity.isCollection(this.contents) ? this.contents.getIn(path65, keepScalar) : void 0;
+        return identity.isCollection(this.contents) ? this.contents.getIn(path67, keepScalar) : void 0;
       }
       /**
        * Checks if the document includes a value with the key `key`.
@@ -3805,10 +3805,10 @@ var require_Document = __commonJS({
       /**
        * Checks if the document includes a value at `path`.
        */
-      hasIn(path65) {
-        if (Collection.isEmptyPath(path65))
+      hasIn(path67) {
+        if (Collection.isEmptyPath(path67))
           return this.contents !== void 0;
-        return identity.isCollection(this.contents) ? this.contents.hasIn(path65) : false;
+        return identity.isCollection(this.contents) ? this.contents.hasIn(path67) : false;
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
@@ -3825,13 +3825,13 @@ var require_Document = __commonJS({
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path65, value2) {
-        if (Collection.isEmptyPath(path65)) {
+      setIn(path67, value2) {
+        if (Collection.isEmptyPath(path67)) {
           this.contents = value2;
         } else if (this.contents == null) {
-          this.contents = Collection.collectionFromPath(this.schema, Array.from(path65), value2);
+          this.contents = Collection.collectionFromPath(this.schema, Array.from(path67), value2);
         } else if (assertCollection(this.contents)) {
-          this.contents.setIn(path65, value2);
+          this.contents.setIn(path67, value2);
         }
       }
       /**
@@ -5792,9 +5792,9 @@ var require_cst_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    visit.itemAtPath = (cst, path65) => {
+    visit.itemAtPath = (cst, path67) => {
       let item = cst;
-      for (const [field, index] of path65) {
+      for (const [field, index] of path67) {
         const tok = item?.[field];
         if (tok && "items" in tok) {
           item = tok.items[index];
@@ -5803,23 +5803,23 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit.parentCollection = (cst, path65) => {
-      const parent = visit.itemAtPath(cst, path65.slice(0, -1));
-      const field = path65[path65.length - 1][0];
+    visit.parentCollection = (cst, path67) => {
+      const parent = visit.itemAtPath(cst, path67.slice(0, -1));
+      const field = path67[path67.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
     };
-    function _visit(path65, item, visitor) {
-      let ctrl = visitor(item, path65);
+    function _visit(path67, item, visitor) {
+      let ctrl = visitor(item, path67);
       if (typeof ctrl === "symbol")
         return ctrl;
       for (const field of ["key", "value"]) {
         const token = item[field];
         if (token && "items" in token) {
           for (let i = 0; i < token.items.length; ++i) {
-            const ci = _visit(Object.freeze(path65.concat([[field, i]])), token.items[i], visitor);
+            const ci = _visit(Object.freeze(path67.concat([[field, i]])), token.items[i], visitor);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -5830,10 +5830,10 @@ var require_cst_visit = __commonJS({
             }
           }
           if (typeof ctrl === "function" && field === "key")
-            ctrl = ctrl(item, path65);
+            ctrl = ctrl(item, path67);
         }
       }
-      return typeof ctrl === "function" ? ctrl(item, path65) : ctrl;
+      return typeof ctrl === "function" ? ctrl(item, path67) : ctrl;
     }
     exports2.visit = visit;
   }
@@ -7135,14 +7135,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs60 = this.flowScalar(this.type);
+              const fs62 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs60, sep: [] });
+                map.items.push({ start, key: fs62, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs60);
+                this.stack.push(fs62);
               } else {
-                Object.assign(it, { key: fs60, sep: [] });
+                Object.assign(it, { key: fs62, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -7270,13 +7270,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs60 = this.flowScalar(this.type);
+              const fs62 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs60, sep: [] });
+                fc.items.push({ start: [], key: fs62, sep: [] });
               else if (it.sep)
-                this.stack.push(fs60);
+                this.stack.push(fs62);
               else
-                Object.assign(it, { key: fs60, sep: [] });
+                Object.assign(it, { key: fs62, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -8515,10 +8515,10 @@ function flushClaudeNotifications(inst) {
   } catch {
   }
 }
-function queueClaudeNotification(inst, text) {
+function queueClaudeNotification(inst, text2) {
   if (!inst.notifyClaude) return;
   const truncationMarker = "\n[monitor] line truncated";
-  const clipped = text.length > MAX_NOTIFICATION_CHARS ? `${text.slice(0, MAX_NOTIFICATION_CHARS - truncationMarker.length)}${truncationMarker}` : text;
+  const clipped = text2.length > MAX_NOTIFICATION_CHARS ? `${text2.slice(0, MAX_NOTIFICATION_CHARS - truncationMarker.length)}${truncationMarker}` : text2;
   if (inst.pendingNotifications.length >= MAX_NOTIFICATION_LINES || inst.pendingNotificationChars + clipped.length > MAX_NOTIFICATION_CHARS) {
     inst.droppedNotifications += 1;
   } else {
@@ -8532,11 +8532,11 @@ function queueClaudeNotification(inst, text) {
   );
   inst.notifyTimer = setTimeout(() => flushClaudeNotifications(inst), delay);
 }
-function appendLine(inst, stream, text) {
-  const entry = { ts: Date.now(), stream, text };
+function appendLine(inst, stream, text2) {
+  const entry = { ts: Date.now(), stream, text: text2 };
   inst.ring.add(entry);
   broadcast("monitor:output", { id: inst.id, entry });
-  if (stream === "stdout" && text) queueClaudeNotification(inst, text);
+  if (stream === "stdout" && text2) queueClaudeNotification(inst, text2);
 }
 function consumeMonitorOutput(previous, chunk, emit2) {
   let buffer = previous + chunk;
@@ -11802,7 +11802,7 @@ var require_websocket = __commonJS({
     var net2 = require("net");
     var querystring = require("querystring");
     var tls = require("tls");
-    var { randomBytes: randomBytes6, createHash: createHash8 } = require("crypto");
+    var { randomBytes: randomBytes6, createHash: createHash10 } = require("crypto");
     var { Duplex, Readable } = require("stream");
     var { URL: URL3 } = require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -12493,7 +12493,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash8("sha1").update(key2 + GUID).digest("base64");
+        const digest = createHash10("sha1").update(key2 + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -12878,7 +12878,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter2 = require("events");
     var http = require("http");
     var { Duplex } = require("stream");
-    var { createHash: createHash8 } = require("crypto");
+    var { createHash: createHash10 } = require("crypto");
     var extension2 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -13188,7 +13188,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash8("sha1").update(key2 + GUID).digest("base64");
+        const digest = createHash10("sha1").update(key2 + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -13324,39 +13324,39 @@ function setToastRouteHandler(handler2) {
 function configureTransientNotice(fn) {
   transientNotice = fn;
 }
-function showPlain(severity, text, ...items) {
-  if (severity === "error") return humanWindow.showErrorMessage(text, ...items);
-  if (severity === "warning") return humanWindow.showWarningMessage(text, ...items);
-  return humanWindow.showInformationMessage(text, ...items);
+function showPlain(severity, text2, ...items) {
+  if (severity === "error") return humanWindow.showErrorMessage(text2, ...items);
+  if (severity === "warning") return humanWindow.showWarningMessage(text2, ...items);
+  return humanWindow.showInformationMessage(text2, ...items);
 }
-function showTimedNotice(severity, text, durationMs) {
+function showTimedNotice(severity, text2, durationMs) {
   if (transientNotice && typeof durationMs === "number" && durationMs > 0) {
-    void transientNotice(text, { severity, durationMs });
+    void transientNotice(text2, { severity, durationMs });
     return;
   }
-  void showPlain(severity, text);
+  void showPlain(severity, text2);
 }
-function showOwnedNotice(owner, severity, text, items = [], durationMs) {
+function showOwnedNotice(owner, severity, text2, items = [], durationMs) {
   const host = getOwnedNoticeHost();
-  if (!host) return Promise.resolve(showPlain(severity, text, ...items));
+  if (!host) return Promise.resolve(showPlain(severity, text2, ...items));
   const waits = items.length > 0 && !durationMs;
   const notify = waits ? invokeHumanWait() : null;
   notify?.(true);
   const options = durationMs ? { severity, owner, durationMs } : { severity, owner };
-  return host.show(text, options, ...items).finally(() => notify?.(false));
+  return host.show(text2, options, ...items).finally(() => notify?.(false));
 }
 function toastOwner(opts) {
   return opts.kind === "question" ? tabConditionOwner(opts.tabId, "question", opts.requestId ?? "") : tabConditionOwner(opts.tabId, "finished");
 }
 function spawnToast(opts, forceOpts) {
   if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return;
-  const text = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
+  const text2 = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
   const owner = toastOwner(opts);
   let shown;
   if (opts.kind === "question") {
-    shown = getOwnedNoticeHost() ? showOwnedNotice(owner, "info", text, ["Open"]) : humanWindow.showInformationMessage(text, "Open");
+    shown = getOwnedNoticeHost() ? showOwnedNotice(owner, "info", text2, ["Open"]) : humanWindow.showInformationMessage(text2, "Open");
   } else {
-    shown = getOwnedNoticeHost() ? showOwnedNotice(owner, "info", text, ["Open"], FINISHED_TOAST_MS) : transientNotice ? transientNotice(text, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text, "Open");
+    shown = getOwnedNoticeHost() ? showOwnedNotice(owner, "info", text2, ["Open"], FINISHED_TOAST_MS) : transientNotice ? transientNotice(text2, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text2, "Open");
   }
   liveToasts.set(owner, opts);
   const settled = () => {
@@ -13598,8 +13598,8 @@ ${decodeTail(tail)}
 });
 
 // src/main/mcp/tools/shell-foreground.ts
-function normalizeOutput(text) {
-  return text.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
+function normalizeOutput(text2) {
+  return text2.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
 }
 function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env4 = process.env, signal, onOutput, cwd, prestarted, label = "Command") {
   if (signal?.aborted)
@@ -13704,15 +13704,15 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
     const liveStderr = new import_node_string_decoder2.StringDecoder("utf8");
     child.stdout?.on("data", (chunk) => {
       if (onOutput) {
-        const text = liveStdout.write(chunk);
-        if (text) onOutput(text);
+        const text2 = liveStdout.write(chunk);
+        if (text2) onOutput(text2);
       }
       stdoutCapture.push(chunk);
     });
     child.stderr?.on("data", (chunk) => {
       if (onOutput) {
-        const text = liveStderr.write(chunk);
-        if (text) onOutput(text);
+        const text2 = liveStderr.write(chunk);
+        if (text2) onOutput(text2);
       }
       stderrCapture.push(chunk);
     });
@@ -13731,8 +13731,8 @@ var init_shell_foreground = __esm({
     init_process_tree();
     TERMINATION_GRACE_MS = 1e3;
     TREE_KILL_CEILING_MS = 15e3;
-    textResult = (text) => ({
-      content: [{ type: "text", text }]
+    textResult = (text2) => ({
+      content: [{ type: "text", text: text2 }]
     });
     errorResult = (message) => ({
       ...textResult(`Error: ${message}`),
@@ -14018,8 +14018,8 @@ var init_warm_shell = __esm({
 });
 
 // src/main/mcp/tool-result.ts
-function textResult2(text) {
-  return { content: [{ type: "text", text }] };
+function textResult2(text2) {
+  return { content: [{ type: "text", text: text2 }] };
 }
 function errorResult2(message) {
   return { isError: true, content: [{ type: "text", text: message.startsWith("Error:") ? message : `Error: ${message}` }] };
@@ -14040,8 +14040,8 @@ async function shellEnv() {
     CLAUDECODE: "1"
   };
 }
-function textResult3(text) {
-  return { content: [{ type: "text", text }] };
+function textResult3(text2) {
+  return { content: [{ type: "text", text: text2 }] };
 }
 function evictOldBackgroundOutput() {
   if (backgroundOutput.size <= MAX_BG_RETAINED) return;
@@ -14195,15 +14195,15 @@ async function bashExecute(input, context) {
   }
 }
 function appendTail(window8, chunk, cap = BG_OUTPUT_CAP) {
-  const text = window8 + chunk;
-  if (text.length <= cap) return { text, dropped: 0 };
-  let cut = text.length - cap;
-  const first = text.charCodeAt(cut);
+  const text2 = window8 + chunk;
+  if (text2.length <= cap) return { text: text2, dropped: 0 };
+  let cut = text2.length - cap;
+  const first = text2.charCodeAt(cut);
   if (first >= 56320 && first <= 57343) cut++;
-  return { text: text.slice(cut), dropped: cut };
+  return { text: text2.slice(cut), dropped: cut };
 }
-function unread(text, dropped, cursor) {
-  return { fresh: text.slice(Math.max(0, cursor - dropped)), lost: Math.max(0, dropped - cursor) };
+function unread(text2, dropped, cursor) {
+  return { fresh: text2.slice(Math.max(0, cursor - dropped)), lost: Math.max(0, dropped - cursor) };
 }
 function runBackgroundCommand(command, shell2, description, shellFlags = ["-c"], env4 = process.env, context, tool = "Bash", displayCommand = command, onExit = () => {
 }) {
@@ -14309,8 +14309,8 @@ function registerBackground(child, bgId, description, context, tool, displayComm
 function backgroundShellId(input) {
   const raw = input.bash_id ?? input.shell_id ?? input.id;
   if (typeof raw === "number") return Number.isSafeInteger(raw) && raw >= 0 ? raw : null;
-  const text = typeof raw === "string" ? raw.trim() : "";
-  return /^\d{1,15}$/.test(text) ? Number(text) : null;
+  const text2 = typeof raw === "string" ? raw.trim() : "";
+  return /^\d{1,15}$/.test(text2) ? Number(text2) : null;
 }
 async function readBackgroundOutput(input) {
   const bgId = backgroundShellId(input);
@@ -14516,8 +14516,8 @@ function targetSpellings(p, base, homeDir, windowsNames) {
   const real = realTarget(lexical);
   return real && real !== lexical ? [lexical, real] : [lexical];
 }
-function escapeRegex(text) {
-  return text.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+function escapeRegex(text2) {
+  return text2.replace(/[.+^${}()|[\]\\]/g, "\\$&");
 }
 function pathGlobRegex(pattern, ignoreCase) {
   let out = "^";
@@ -14637,14 +14637,14 @@ var init_user_deny_paths = __esm({
 function escapeChar(dialect) {
   return dialect === "powershell" ? "`" : "\\";
 }
-function findClose(text, open, dialect) {
-  const openCh = text[open];
+function findClose(text2, open, dialect) {
+  const openCh = text2[open];
   const closeCh = OPEN_TO_CLOSE[openCh];
   const esc = escapeChar(dialect);
   let depth = 0;
   let quote = null;
-  for (let i = open; i < text.length; i++) {
-    const ch = text[i];
+  for (let i = open; i < text2.length; i++) {
+    const ch = text2[i];
     if (quote !== "'" && ch === esc) {
       i++;
       continue;
@@ -14659,16 +14659,16 @@ function findClose(text, open, dialect) {
   }
   return -1;
 }
-function findClosingBacktick(text, open) {
-  for (let i = open + 1; i < text.length; i++) {
-    if (text[i] === "\\") i++;
-    else if (text[i] === "`") return i;
+function findClosingBacktick(text2, open) {
+  for (let i = open + 1; i < text2.length; i++) {
+    if (text2[i] === "\\") i++;
+    else if (text2[i] === "`") return i;
   }
   return -1;
 }
-function isRedirectionOperator(text, i) {
-  const prev = text[i - 1];
-  if (text[i] === "&") return prev === ">" || prev === "<" || text[i + 1] === ">";
+function isRedirectionOperator(text2, i) {
+  const prev = text2[i - 1];
+  if (text2[i] === "&") return prev === ">" || prev === "<" || text2[i + 1] === ">";
   return prev === ">";
 }
 function extractShellSubcommands(command, dialect = "bash", depth = 0) {
@@ -14825,15 +14825,15 @@ function splitRedirections(words) {
 function expandBraces(word) {
   if (/['"]/.test(word.raw) || word.value.includes("${")) return [word];
   const out = [];
-  const expand = (text) => {
+  const expand = (text2) => {
     if (out.length >= MAX_BRACE_WORDS) return;
-    const match = /\{([^{}]*,[^{}]*)\}/.exec(text);
+    const match = /\{([^{}]*,[^{}]*)\}/.exec(text2);
     if (!match) {
-      out.push(text);
+      out.push(text2);
       return;
     }
-    const head = text.slice(0, match.index);
-    const tail = text.slice(match.index + match[0].length);
+    const head = text2.slice(0, match.index);
+    const tail = text2.slice(match.index + match[0].length);
     for (const option of match[1].split(",")) expand(head + option + tail);
   };
   expand(word.value);
@@ -14971,8 +14971,8 @@ function simpleCommand(segment2, dialect) {
 }
 function shellCommandCandidates(command, dialect, depth = 0) {
   const out = /* @__PURE__ */ new Set();
-  const add = (text) => {
-    const trimmed = text.trim();
+  const add = (text2) => {
+    const trimmed = text2.trim();
     if (trimmed) out.add(trimmed);
   };
   add(command);
@@ -14992,8 +14992,8 @@ function shellCommandCandidates(command, dialect, depth = 0) {
   }
   return [...out];
 }
-function escapeRegex2(text) {
-  return text.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+function escapeRegex2(text2) {
+  return text2.replace(/[.+^${}()|[\]\\]/g, "\\$&");
 }
 function shellRuleRegex(rule, ignoreCase) {
   const pattern = rule.endsWith(":*") ? `${rule.slice(0, -2)} *` : rule;
@@ -15140,30 +15140,30 @@ function mentions(word, dialect) {
   for (const m of word.raw.matchAll(QUOTED)) out.add(m[1] ?? m[2] ?? "");
   if (dialect === "powershell") for (const part of word.value.split(/[(),]/)) out.add(part);
   const candidates = /* @__PURE__ */ new Set();
-  for (const text of out) {
-    if (URL2.test(text)) continue;
-    for (const tail of gluedTails(text)) candidates.add(knownVariables(tail.trim(), dialect));
+  for (const text2 of out) {
+    if (URL2.test(text2)) continue;
+    for (const tail of gluedTails(text2)) candidates.add(knownVariables(tail.trim(), dialect));
   }
   return [...candidates].filter((m) => m !== "" && !m.startsWith("-") && !URL2.test(m));
 }
-function gluedTails(text) {
-  const tails = [text];
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
+function gluedTails(text2) {
+  const tails = [text2];
+  for (let i = 0; i < text2.length; i++) {
+    const ch = text2[i];
     if (ch !== "=" && ch !== "@" && ch !== ":") continue;
-    if (ch === ":" && i === 1 && /^[A-Za-z]$/.test(text[0])) continue;
-    tails.push(text.slice(i + 1));
+    if (ch === ":" && i === 1 && /^[A-Za-z]$/.test(text2[0])) continue;
+    tails.push(text2.slice(i + 1));
   }
-  const shortOption = /^-[A-Za-z](.+)$/.exec(text);
-  if (shortOption && !text.startsWith("--")) tails.push(shortOption[1]);
+  const shortOption = /^-[A-Za-z](.+)$/.exec(text2);
+  if (shortOption && !text2.startsWith("--")) tails.push(shortOption[1]);
   return tails;
 }
-function knownVariables(text, dialect) {
+function knownVariables(text2, dialect) {
   const pwd = dialect === "powershell" ? POWERSHELL_PWD_PREFIX : PWD_PREFIX;
   const home = dialect === "powershell" ? POWERSHELL_HOME_PREFIX : HOME_PREFIX;
-  if (pwd.test(text)) return `.${text.replace(pwd, "")}`;
-  if (home.test(text)) return `~${text.replace(home, "")}`;
-  return text;
+  if (pwd.test(text2)) return `.${text2.replace(pwd, "")}`;
+  if (home.test(text2)) return `~${text2.replace(home, "")}`;
+  return text2;
 }
 function argumentKinds(name, words) {
   const flags = words.map((w) => w.value);
@@ -15200,7 +15200,7 @@ function shellFileUse(command, dialect, depth = 0) {
     const expanded = dialect === "bash" ? argumentWords.flatMap(expandBraces) : argumentWords;
     for (const word of expanded) {
       const kind = word.value === words[0]?.value ? "read" : kindOf(word.value);
-      for (const path65 of mentions(word, dialect)) accesses.push({ path: path65, kind });
+      for (const path67 of mentions(word, dialect)) accesses.push({ path: path67, kind });
     }
   }
   return { accesses, directories };
@@ -15928,15 +15928,15 @@ var init_executor = __esm({
 });
 
 // src/main/mcp/tools/notebook.ts
-async function readNotebookCapped(path65) {
-  const st = await import_promises2.default.stat(path65);
+async function readNotebookCapped(path67) {
+  const st = await import_promises2.default.stat(path67);
   if (st.size > MAX_NOTEBOOK_BYTES) {
     throw new Error(`Notebook too large (${Math.round(st.size / 1024 / 1024)} MB > 50 MB cap)`);
   }
-  return import_promises2.default.readFile(path65, "utf8");
+  return import_promises2.default.readFile(path67, "utf8");
 }
-function textResult4(text) {
-  return { content: [{ type: "text", text }] };
+function textResult4(text2) {
+  return { content: [{ type: "text", text: text2 }] };
 }
 async function notebookRead(input) {
   const notebookPath = input.notebook_path || input.file_path;
@@ -15962,15 +15962,15 @@ async function notebookRead(input) {
         for (const output of cell.outputs) {
           const out = output;
           if (out.output_type === "stream") {
-            const text = Array.isArray(out.text) ? out.text.join("") : out.text;
+            const text2 = Array.isArray(out.text) ? out.text.join("") : out.text;
             lines.push(`[Output: ${out.name || "stdout"}]`);
-            lines.push(text);
+            lines.push(text2);
           } else if (out.output_type === "execute_result" || out.output_type === "display_data") {
             const data = out.data;
             if (data?.["text/plain"]) {
-              const text = Array.isArray(data["text/plain"]) ? data["text/plain"].join("") : data["text/plain"];
+              const text2 = Array.isArray(data["text/plain"]) ? data["text/plain"].join("") : data["text/plain"];
               lines.push("[Output]");
-              lines.push(text);
+              lines.push(text2);
             }
           } else if (out.output_type === "error") {
             lines.push(`[Error: ${out.ename}] ${out.evalue}`);
@@ -16118,16 +16118,16 @@ function decodeText(bytes) {
       return { text: bytes.toString("utf8"), encoding };
   }
 }
-function encodeText(text, encoding) {
+function encodeText(text2, encoding) {
   switch (encoding) {
     case "utf8bom":
-      return Buffer.concat([Buffer.from([239, 187, 191]), Buffer.from(text, "utf8")]);
+      return Buffer.concat([Buffer.from([239, 187, 191]), Buffer.from(text2, "utf8")]);
     case "utf16le":
-      return Buffer.concat([Buffer.from([255, 254]), Buffer.from(text, "utf16le")]);
+      return Buffer.concat([Buffer.from([255, 254]), Buffer.from(text2, "utf16le")]);
     case "utf16be":
-      return Buffer.concat([Buffer.from([254, 255]), Buffer.from(text, "utf16le").swap16()]);
+      return Buffer.concat([Buffer.from([254, 255]), Buffer.from(text2, "utf16le").swap16()]);
     default:
-      return Buffer.from(text, "utf8");
+      return Buffer.from(text2, "utf8");
   }
 }
 var init_text_codec = __esm({
@@ -16193,22 +16193,22 @@ var init_file_read_cache = __esm({
 });
 
 // src/main/mcp/tools/read-range.ts
-function lineWindow(text, offset, limit) {
+function lineWindow(text2, offset, limit) {
   let pos = 0;
   for (let skipped = 0; skipped < offset; skipped++) {
-    const nl = text.indexOf("\n", pos);
+    const nl = text2.indexOf("\n", pos);
     if (nl < 0) return { lines: [], more: false, total: () => skipped + 1 };
     pos = nl + 1;
   }
   const lines = [];
   while (lines.length < limit) {
-    const nl = text.indexOf("\n", pos);
+    const nl = text2.indexOf("\n", pos);
     if (nl < 0) {
-      lines.push(text.slice(pos));
+      lines.push(text2.slice(pos));
       const count = offset + lines.length;
       return { lines, more: false, total: () => count };
     }
-    lines.push(text.slice(pos, nl));
+    lines.push(text2.slice(pos, nl));
     pos = nl + 1;
   }
   const rest = pos;
@@ -16218,7 +16218,7 @@ function lineWindow(text, offset, limit) {
     more: true,
     total: () => {
       let count = shown + 1;
-      for (let at = text.indexOf("\n", rest); at >= 0; at = text.indexOf("\n", at + 1)) count++;
+      for (let at = text2.indexOf("\n", rest); at >= 0; at = text2.indexOf("\n", at + 1)) count++;
       return count;
     }
   };
@@ -16231,8 +16231,8 @@ async function readUtf8LineWindow(filePath, offset, limit, countAll) {
     const kept = [];
     let collected = 0;
     const decodeWindow = () => {
-      const text = Buffer.concat(kept).toString("utf8");
-      return text.split("\n");
+      const text2 = Buffer.concat(kept).toString("utf8");
+      return text2.split("\n");
     };
     for (; ; ) {
       const buffer = Buffer.allocUnsafe(CHUNK);
@@ -16367,7 +16367,7 @@ var require_path = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.convertPosixPathToPattern = exports2.convertWindowsPathToPattern = exports2.convertPathToPattern = exports2.escapePosixPath = exports2.escapeWindowsPath = exports2.escape = exports2.removeLeadingDotSegment = exports2.makeAbsolute = exports2.unixify = void 0;
     var os41 = require("os");
-    var path65 = require("path");
+    var path67 = require("path");
     var IS_WINDOWS_PLATFORM = os41.platform() === "win32";
     var LEADING_DOT_SEGMENT_CHARACTERS_COUNT = 2;
     var POSIX_UNESCAPED_GLOB_SYMBOLS_RE = /(\\?)([()*?[\]{|}]|^!|[!+@](?=\()|\\(?![!()*+?@[\]{|}]))/g;
@@ -16379,7 +16379,7 @@ var require_path = __commonJS({
     }
     exports2.unixify = unixify;
     function makeAbsolute(cwd, filepath) {
-      return path65.resolve(cwd, filepath);
+      return path67.resolve(cwd, filepath);
     }
     exports2.makeAbsolute = makeAbsolute;
     function removeLeadingDotSegment(entry) {
@@ -17676,7 +17676,7 @@ var require_braces = __commonJS({
 var require_constants3 = __commonJS({
   "node_modules/picomatch/lib/constants.js"(exports2, module2) {
     "use strict";
-    var path65 = require("path");
+    var path67 = require("path");
     var WIN_SLASH = "\\\\/";
     var WIN_NO_SLASH = `[^${WIN_SLASH}]`;
     var DEFAULT_MAX_EXTGLOB_RECURSION = 0;
@@ -17850,7 +17850,7 @@ var require_constants3 = __commonJS({
       /* | */
       CHAR_ZERO_WIDTH_NOBREAK_SPACE: 65279,
       /* \uFEFF */
-      SEP: path65.sep,
+      SEP: path67.sep,
       /**
        * Create EXTGLOB_CHARS
        */
@@ -17877,7 +17877,7 @@ var require_constants3 = __commonJS({
 var require_utils2 = __commonJS({
   "node_modules/picomatch/lib/utils.js"(exports2) {
     "use strict";
-    var path65 = require("path");
+    var path67 = require("path");
     var win32 = process.platform === "win32";
     var {
       REGEX_BACKSLASH,
@@ -17906,7 +17906,7 @@ var require_utils2 = __commonJS({
       if (options && typeof options.windows === "boolean") {
         return options.windows;
       }
-      return win32 === true || path65.sep === "\\";
+      return win32 === true || path67.sep === "\\";
     };
     exports2.escapeLast = (input, char, lastIdx) => {
       const idx = input.lastIndexOf(char, lastIdx);
@@ -17999,7 +17999,7 @@ var require_scan = __commonJS({
       let backslashes = false;
       let negated = false;
       let negatedExtglob = false;
-      let finished = false;
+      let finished2 = false;
       let braces = 0;
       let prev;
       let code;
@@ -18036,7 +18036,7 @@ var require_scan = __commonJS({
             if (braceEscaped !== true && code === CHAR_DOT && (code = advance()) === CHAR_DOT) {
               isBrace = token.isBrace = true;
               isGlob = token.isGlob = true;
-              finished = true;
+              finished2 = true;
               if (scanToEnd === true) {
                 continue;
               }
@@ -18045,7 +18045,7 @@ var require_scan = __commonJS({
             if (braceEscaped !== true && code === CHAR_COMMA) {
               isBrace = token.isBrace = true;
               isGlob = token.isGlob = true;
-              finished = true;
+              finished2 = true;
               if (scanToEnd === true) {
                 continue;
               }
@@ -18056,7 +18056,7 @@ var require_scan = __commonJS({
               if (braces === 0) {
                 braceEscaped = false;
                 isBrace = token.isBrace = true;
-                finished = true;
+                finished2 = true;
                 break;
               }
             }
@@ -18070,7 +18070,7 @@ var require_scan = __commonJS({
           slashes.push(index);
           tokens.push(token);
           token = { value: "", depth: 0, isGlob: false };
-          if (finished === true) continue;
+          if (finished2 === true) continue;
           if (prev === CHAR_DOT && index === start + 1) {
             start += 2;
             continue;
@@ -18083,7 +18083,7 @@ var require_scan = __commonJS({
           if (isExtglobChar === true && peek() === CHAR_LEFT_PARENTHESES) {
             isGlob = token.isGlob = true;
             isExtglob = token.isExtglob = true;
-            finished = true;
+            finished2 = true;
             if (code === CHAR_EXCLAMATION_MARK && index === start) {
               negatedExtglob = true;
             }
@@ -18096,7 +18096,7 @@ var require_scan = __commonJS({
                 }
                 if (code === CHAR_RIGHT_PARENTHESES) {
                   isGlob = token.isGlob = true;
-                  finished = true;
+                  finished2 = true;
                   break;
                 }
               }
@@ -18108,7 +18108,7 @@ var require_scan = __commonJS({
         if (code === CHAR_ASTERISK) {
           if (prev === CHAR_ASTERISK) isGlobstar = token.isGlobstar = true;
           isGlob = token.isGlob = true;
-          finished = true;
+          finished2 = true;
           if (scanToEnd === true) {
             continue;
           }
@@ -18116,7 +18116,7 @@ var require_scan = __commonJS({
         }
         if (code === CHAR_QUESTION_MARK) {
           isGlob = token.isGlob = true;
-          finished = true;
+          finished2 = true;
           if (scanToEnd === true) {
             continue;
           }
@@ -18132,7 +18132,7 @@ var require_scan = __commonJS({
             if (next === CHAR_RIGHT_SQUARE_BRACKET) {
               isBracket = token.isBracket = true;
               isGlob = token.isGlob = true;
-              finished = true;
+              finished2 = true;
               break;
             }
           }
@@ -18156,7 +18156,7 @@ var require_scan = __commonJS({
                 continue;
               }
               if (code === CHAR_RIGHT_PARENTHESES) {
-                finished = true;
+                finished2 = true;
                 break;
               }
             }
@@ -18165,7 +18165,7 @@ var require_scan = __commonJS({
           break;
         }
         if (isGlob === true) {
-          finished = true;
+          finished2 = true;
           if (scanToEnd === true) {
             continue;
           }
@@ -19270,7 +19270,7 @@ var require_parse2 = __commonJS({
 var require_picomatch = __commonJS({
   "node_modules/picomatch/lib/picomatch.js"(exports2, module2) {
     "use strict";
-    var path65 = require("path");
+    var path67 = require("path");
     var scan = require_scan();
     var parse = require_parse2();
     var utils = require_utils2();
@@ -19355,7 +19355,7 @@ var require_picomatch = __commonJS({
     };
     picomatch.matchBase = (input, glob, options, posix = utils.isWindows(options)) => {
       const regex = glob instanceof RegExp ? glob : picomatch.makeRe(glob, options);
-      return regex.test(path65.basename(input));
+      return regex.test(path67.basename(input));
     };
     picomatch.isMatch = (str, patterns, options) => picomatch(patterns, options)(str);
     picomatch.parse = (pattern, options) => {
@@ -19582,7 +19582,7 @@ var require_pattern = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.isAbsolute = exports2.partitionAbsoluteAndRelative = exports2.removeDuplicateSlashes = exports2.matchAny = exports2.convertPatternsToRe = exports2.makeRe = exports2.getPatternParts = exports2.expandBraceExpansion = exports2.expandPatternsWithBraceExpansion = exports2.isAffectDepthOfReadingPattern = exports2.endsWithSlashGlobStar = exports2.hasGlobStar = exports2.getBaseDirectory = exports2.isPatternRelatedToParentDirectory = exports2.getPatternsOutsideCurrentDirectory = exports2.getPatternsInsideCurrentDirectory = exports2.getPositivePatterns = exports2.getNegativePatterns = exports2.isPositivePattern = exports2.isNegativePattern = exports2.convertToNegativePattern = exports2.convertToPositivePattern = exports2.isDynamicPattern = exports2.isStaticPattern = void 0;
-    var path65 = require("path");
+    var path67 = require("path");
     var globParent = require_glob_parent();
     var micromatch = require_micromatch();
     var GLOBSTAR = "**";
@@ -19677,7 +19677,7 @@ var require_pattern = __commonJS({
     }
     exports2.endsWithSlashGlobStar = endsWithSlashGlobStar;
     function isAffectDepthOfReadingPattern(pattern) {
-      const basename = path65.basename(pattern);
+      const basename = path67.basename(pattern);
       return endsWithSlashGlobStar(pattern) || isStaticPattern(basename);
     }
     exports2.isAffectDepthOfReadingPattern = isAffectDepthOfReadingPattern;
@@ -19735,7 +19735,7 @@ var require_pattern = __commonJS({
     }
     exports2.partitionAbsoluteAndRelative = partitionAbsoluteAndRelative;
     function isAbsolute(pattern) {
-      return path65.isAbsolute(pattern);
+      return path67.isAbsolute(pattern);
     }
     exports2.isAbsolute = isAbsolute;
   }
@@ -19910,10 +19910,10 @@ var require_utils3 = __commonJS({
     exports2.array = array;
     var errno = require_errno();
     exports2.errno = errno;
-    var fs60 = require_fs();
-    exports2.fs = fs60;
-    var path65 = require_path();
-    exports2.path = path65;
+    var fs62 = require_fs();
+    exports2.fs = fs62;
+    var path67 = require_path();
+    exports2.path = path67;
     var pattern = require_pattern();
     exports2.pattern = pattern;
     var stream = require_stream2();
@@ -20025,8 +20025,8 @@ var require_async = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.read = void 0;
-    function read(path65, settings, callback) {
-      settings.fs.lstat(path65, (lstatError, lstat) => {
+    function read(path67, settings, callback) {
+      settings.fs.lstat(path67, (lstatError, lstat) => {
         if (lstatError !== null) {
           callFailureCallback(callback, lstatError);
           return;
@@ -20035,7 +20035,7 @@ var require_async = __commonJS({
           callSuccessCallback(callback, lstat);
           return;
         }
-        settings.fs.stat(path65, (statError, stat2) => {
+        settings.fs.stat(path67, (statError, stat2) => {
           if (statError !== null) {
             if (settings.throwErrorOnBrokenSymbolicLink) {
               callFailureCallback(callback, statError);
@@ -20067,13 +20067,13 @@ var require_sync = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.read = void 0;
-    function read(path65, settings) {
-      const lstat = settings.fs.lstatSync(path65);
+    function read(path67, settings) {
+      const lstat = settings.fs.lstatSync(path67);
       if (!lstat.isSymbolicLink() || !settings.followSymbolicLink) {
         return lstat;
       }
       try {
-        const stat2 = settings.fs.statSync(path65);
+        const stat2 = settings.fs.statSync(path67);
         if (settings.markSymbolicLink) {
           stat2.isSymbolicLink = () => true;
         }
@@ -20095,12 +20095,12 @@ var require_fs2 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.createFileSystemAdapter = exports2.FILE_SYSTEM_ADAPTER = void 0;
-    var fs60 = require("fs");
+    var fs62 = require("fs");
     exports2.FILE_SYSTEM_ADAPTER = {
-      lstat: fs60.lstat,
-      stat: fs60.stat,
-      lstatSync: fs60.lstatSync,
-      statSync: fs60.statSync
+      lstat: fs62.lstat,
+      stat: fs62.stat,
+      lstatSync: fs62.lstatSync,
+      statSync: fs62.statSync
     };
     function createFileSystemAdapter(fsMethods) {
       if (fsMethods === void 0) {
@@ -20117,12 +20117,12 @@ var require_settings = __commonJS({
   "node_modules/@nodelib/fs.stat/out/settings.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var fs60 = require_fs2();
+    var fs62 = require_fs2();
     var Settings = class {
       constructor(_options = {}) {
         this._options = _options;
         this.followSymbolicLink = this._getValue(this._options.followSymbolicLink, true);
-        this.fs = fs60.createFileSystemAdapter(this._options.fs);
+        this.fs = fs62.createFileSystemAdapter(this._options.fs);
         this.markSymbolicLink = this._getValue(this._options.markSymbolicLink, false);
         this.throwErrorOnBrokenSymbolicLink = this._getValue(this._options.throwErrorOnBrokenSymbolicLink, true);
       }
@@ -20144,17 +20144,17 @@ var require_out = __commonJS({
     var sync = require_sync();
     var settings_1 = require_settings();
     exports2.Settings = settings_1.default;
-    function stat2(path65, optionsOrSettingsOrCallback, callback) {
+    function stat2(path67, optionsOrSettingsOrCallback, callback) {
       if (typeof optionsOrSettingsOrCallback === "function") {
-        async.read(path65, getSettings(), optionsOrSettingsOrCallback);
+        async.read(path67, getSettings(), optionsOrSettingsOrCallback);
         return;
       }
-      async.read(path65, getSettings(optionsOrSettingsOrCallback), callback);
+      async.read(path67, getSettings(optionsOrSettingsOrCallback), callback);
     }
     exports2.stat = stat2;
-    function statSync2(path65, optionsOrSettings) {
+    function statSync2(path67, optionsOrSettings) {
       const settings = getSettings(optionsOrSettings);
-      return sync.read(path65, settings);
+      return sync.read(path67, settings);
     }
     exports2.statSync = statSync2;
     function getSettings(settingsOrOptions = {}) {
@@ -20277,8 +20277,8 @@ var require_utils4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.fs = void 0;
-    var fs60 = require_fs3();
-    exports2.fs = fs60;
+    var fs62 = require_fs3();
+    exports2.fs = fs62;
   }
 });
 
@@ -20370,16 +20370,16 @@ var require_async2 = __commonJS({
           return;
         }
         const tasks = names.map((name) => {
-          const path65 = common.joinPathSegments(directory, name, settings.pathSegmentSeparator);
+          const path67 = common.joinPathSegments(directory, name, settings.pathSegmentSeparator);
           return (done) => {
-            fsStat.stat(path65, settings.fsStatSettings, (error, stats) => {
+            fsStat.stat(path67, settings.fsStatSettings, (error, stats) => {
               if (error !== null) {
                 done(error);
                 return;
               }
               const entry = {
                 name,
-                path: path65,
+                path: path67,
                 dirent: utils.fs.createDirentFromStats(name, stats)
               };
               if (settings.stats) {
@@ -20473,14 +20473,14 @@ var require_fs4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.createFileSystemAdapter = exports2.FILE_SYSTEM_ADAPTER = void 0;
-    var fs60 = require("fs");
+    var fs62 = require("fs");
     exports2.FILE_SYSTEM_ADAPTER = {
-      lstat: fs60.lstat,
-      stat: fs60.stat,
-      lstatSync: fs60.lstatSync,
-      statSync: fs60.statSync,
-      readdir: fs60.readdir,
-      readdirSync: fs60.readdirSync
+      lstat: fs62.lstat,
+      stat: fs62.stat,
+      lstatSync: fs62.lstatSync,
+      statSync: fs62.statSync,
+      readdir: fs62.readdir,
+      readdirSync: fs62.readdirSync
     };
     function createFileSystemAdapter(fsMethods) {
       if (fsMethods === void 0) {
@@ -20497,15 +20497,15 @@ var require_settings2 = __commonJS({
   "node_modules/@nodelib/fs.scandir/out/settings.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var path65 = require("path");
+    var path67 = require("path");
     var fsStat = require_out();
-    var fs60 = require_fs4();
+    var fs62 = require_fs4();
     var Settings = class {
       constructor(_options = {}) {
         this._options = _options;
         this.followSymbolicLinks = this._getValue(this._options.followSymbolicLinks, false);
-        this.fs = fs60.createFileSystemAdapter(this._options.fs);
-        this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path65.sep);
+        this.fs = fs62.createFileSystemAdapter(this._options.fs);
+        this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path67.sep);
         this.stats = this._getValue(this._options.stats, false);
         this.throwErrorOnBrokenSymbolicLink = this._getValue(this._options.throwErrorOnBrokenSymbolicLink, true);
         this.fsStatSettings = new fsStat.Settings({
@@ -20532,17 +20532,17 @@ var require_out2 = __commonJS({
     var sync = require_sync2();
     var settings_1 = require_settings2();
     exports2.Settings = settings_1.default;
-    function scandir(path65, optionsOrSettingsOrCallback, callback) {
+    function scandir(path67, optionsOrSettingsOrCallback, callback) {
       if (typeof optionsOrSettingsOrCallback === "function") {
-        async.read(path65, getSettings(), optionsOrSettingsOrCallback);
+        async.read(path67, getSettings(), optionsOrSettingsOrCallback);
         return;
       }
-      async.read(path65, getSettings(optionsOrSettingsOrCallback), callback);
+      async.read(path67, getSettings(optionsOrSettingsOrCallback), callback);
     }
     exports2.scandir = scandir;
-    function scandirSync(path65, optionsOrSettings) {
+    function scandirSync(path67, optionsOrSettings) {
       const settings = getSettings(optionsOrSettings);
-      return sync.read(path65, settings);
+      return sync.read(path67, settings);
     }
     exports2.scandirSync = scandirSync;
     function getSettings(settingsOrOptions = {}) {
@@ -21189,7 +21189,7 @@ var require_settings3 = __commonJS({
   "node_modules/@nodelib/fs.walk/out/settings.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var path65 = require("path");
+    var path67 = require("path");
     var fsScandir = require_out2();
     var Settings = class {
       constructor(_options = {}) {
@@ -21199,7 +21199,7 @@ var require_settings3 = __commonJS({
         this.deepFilter = this._getValue(this._options.deepFilter, null);
         this.entryFilter = this._getValue(this._options.entryFilter, null);
         this.errorFilter = this._getValue(this._options.errorFilter, null);
-        this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path65.sep);
+        this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path67.sep);
         this.fsScandirSettings = new fsScandir.Settings({
           followSymbolicLinks: this._options.followSymbolicLinks,
           fs: this._options.fs,
@@ -21261,7 +21261,7 @@ var require_reader2 = __commonJS({
   "node_modules/fast-glob/out/readers/reader.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var path65 = require("path");
+    var path67 = require("path");
     var fsStat = require_out();
     var utils = require_utils3();
     var Reader = class {
@@ -21274,7 +21274,7 @@ var require_reader2 = __commonJS({
         });
       }
       _getFullEntryPath(filepath) {
-        return path65.resolve(this._settings.cwd, filepath);
+        return path67.resolve(this._settings.cwd, filepath);
       }
       _makeEntry(stats, pattern) {
         const entry = {
@@ -21690,7 +21690,7 @@ var require_provider = __commonJS({
   "node_modules/fast-glob/out/providers/provider.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var path65 = require("path");
+    var path67 = require("path");
     var deep_1 = require_deep();
     var entry_1 = require_entry();
     var error_1 = require_error();
@@ -21704,7 +21704,7 @@ var require_provider = __commonJS({
         this.entryTransformer = new entry_2.default(this._settings);
       }
       _getRootDirectory(task) {
-        return path65.resolve(this._settings.cwd, task.base);
+        return path67.resolve(this._settings.cwd, task.base);
       }
       _getReaderOptions(task) {
         const basePath = task.base === "." ? "" : task.base;
@@ -21885,16 +21885,16 @@ var require_settings4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.DEFAULT_FILE_SYSTEM_ADAPTER = void 0;
-    var fs60 = require("fs");
+    var fs62 = require("fs");
     var os41 = require("os");
     var CPU_COUNT = Math.max(os41.cpus().length, 1);
     exports2.DEFAULT_FILE_SYSTEM_ADAPTER = {
-      lstat: fs60.lstat,
-      lstatSync: fs60.lstatSync,
-      stat: fs60.stat,
-      statSync: fs60.statSync,
-      readdir: fs60.readdir,
-      readdirSync: fs60.readdirSync
+      lstat: fs62.lstat,
+      lstatSync: fs62.lstatSync,
+      stat: fs62.stat,
+      statSync: fs62.statSync,
+      readdir: fs62.readdir,
+      readdirSync: fs62.readdirSync
     };
     var Settings = class {
       constructor(_options = {}) {
@@ -22377,10 +22377,10 @@ function matchRules(rules, rel, isDir) {
   }
   return null;
 }
-function parseIgnoreFile(text) {
-  if (text.startsWith("\uFEFF")) return null;
+function parseIgnoreFile(text2) {
+  if (text2.startsWith("\uFEFF")) return null;
   const rules = [];
-  const lines = text.split("\n");
+  const lines = text2.split("\n");
   for (let i = 0; i < lines.length; i++) {
     let line = lines[i];
     if (i < lines.length - 1 && line.endsWith("\r")) line = line.slice(0, -1);
@@ -23015,8 +23015,8 @@ function searchFile(o, re, file, withName, budget) {
   }
   budget.bytes -= buf.length;
   if (budget.bytes < 0) throw new WalkBudgetExceeded();
-  const text = buf.toString("utf8");
-  const lines = text.split("\n");
+  const text2 = buf.toString("utf8");
+  const lines = text2.split("\n");
   const terminated = lines[lines.length - 1] === "";
   if (terminated) lines.pop();
   const exact = !hasBom(buf) && !buf.includes(0) && (0, import_node_buffer2.isUtf8)(buf);
@@ -23444,8 +23444,8 @@ async function matchFile(regex, file, outputMode, lineNumbers, withPath) {
       if (!regex.test(line)) continue;
       count++;
       if (outputMode === "content") {
-        const text = line.length > MAX_COLUMNS ? "[Omitted long matching line]" : line;
-        out.push(`${withPath ? `${file}:` : ""}${lineNumbers ? `${i + 1}:` : ""}${text}`);
+        const text2 = line.length > MAX_COLUMNS ? "[Omitted long matching line]" : line;
+        out.push(`${withPath ? `${file}:` : ""}${lineNumbers ? `${i + 1}:` : ""}${text2}`);
       }
     }
     if (count === 0) return null;
@@ -23494,8 +23494,8 @@ async function walkFallback(regex, searchPath, outputMode, limit, timeoutMs, glo
 function deniedLineFilter(o, denied) {
   if (o.outputMode === "files_with_matches") return denied;
   const fold = process.platform === "win32";
-  const norm = (p) => fold ? p.replaceAll("\\", "/").toLowerCase() : p;
-  const root = `${norm(o.searchPath).replace(/\/+$/, "")}/`;
+  const norm2 = (p) => fold ? p.replaceAll("\\", "/").toLowerCase() : p;
+  const root = `${norm2(o.searchPath).replace(/\/+$/, "")}/`;
   const context = o.outputMode === "content" && Boolean(o.contextLines || o.afterContext || o.beforeContext);
   const separator = context ? /[:-]/g : /:/g;
   const files = /* @__PURE__ */ new Map();
@@ -23518,7 +23518,7 @@ function deniedLineFilter(o, denied) {
     return context ? /^([:-])\d+\1/.test(rest) : /^:\d+:/.test(rest);
   };
   return (line) => {
-    if (!norm(line).startsWith(root)) return false;
+    if (!norm2(line).startsWith(root)) return false;
     separator.lastIndex = root.length;
     for (let m = separator.exec(line); m; m = separator.exec(line)) {
       if (!followsPath(line.slice(m.index))) continue;
@@ -23699,8 +23699,8 @@ async function readFile(input, context) {
     }
     const slice = view.lines;
     const formatted = slice.map((line, i) => {
-      const text = line.endsWith("\r") ? line.slice(0, -1) : line;
-      const shown = text.length > MAX_LINE_LENGTH ? text.slice(0, MAX_LINE_LENGTH) + "... [truncated]" : text;
+      const text2 = line.endsWith("\r") ? line.slice(0, -1) : line;
+      const shown = text2.length > MAX_LINE_LENGTH ? text2.slice(0, MAX_LINE_LENGTH) + "... [truncated]" : text2;
       return `${offset + i + 1}	${shown}`;
     }).join("\n");
     if (formatted.length > WARN_READ_BYTES) {
@@ -26332,8 +26332,8 @@ var require_select = __commonJS({
       // Non-standard, for compatibility purposes.
       ":contains": function(param) {
         return function(el) {
-          var text = el.innerText || el.textContent || el.value || "";
-          return text.indexOf(param) !== -1;
+          var text2 = el.innerText || el.textContent || el.value || "";
+          return text2.indexOf(param) !== -1;
         };
       },
       ":has": function(param) {
@@ -27000,9 +27000,9 @@ var require_Element = __commonJS({
         position = utils.toASCIILowerCase(String(position));
         this._insertAdjacent(position, textNode);
       } },
-      insertAdjacentHTML: { value: function insertAdjacentHTML(position, text) {
+      insertAdjacentHTML: { value: function insertAdjacentHTML(position, text2) {
         position = utils.toASCIILowerCase(String(position));
-        text = String(text);
+        text2 = String(text2);
         var context;
         switch (position) {
           case "beforebegin":
@@ -27026,7 +27026,7 @@ var require_Element = __commonJS({
           this.ownerDocument._address,
           context
         );
-        parser.parse(text, true);
+        parser.parse(text2, true);
         this._insertAdjacent(position, parser._asDocumentFragment());
       } },
       children: { get: function() {
@@ -28949,32 +28949,32 @@ var require_URL = __commonJS({
           else
             return basepath.substring(0, lastslash + 1) + refpath;
         }
-        function remove_dot_segments(path65) {
-          if (!path65) return path65;
+        function remove_dot_segments(path67) {
+          if (!path67) return path67;
           var output = "";
-          while (path65.length > 0) {
-            if (path65 === "." || path65 === "..") {
-              path65 = "";
+          while (path67.length > 0) {
+            if (path67 === "." || path67 === "..") {
+              path67 = "";
               break;
             }
-            var twochars = path65.substring(0, 2);
-            var threechars = path65.substring(0, 3);
-            var fourchars = path65.substring(0, 4);
+            var twochars = path67.substring(0, 2);
+            var threechars = path67.substring(0, 3);
+            var fourchars = path67.substring(0, 4);
             if (threechars === "../") {
-              path65 = path65.substring(3);
+              path67 = path67.substring(3);
             } else if (twochars === "./") {
-              path65 = path65.substring(2);
+              path67 = path67.substring(2);
             } else if (threechars === "/./") {
-              path65 = "/" + path65.substring(3);
-            } else if (twochars === "/." && path65.length === 2) {
-              path65 = "/";
-            } else if (fourchars === "/../" || threechars === "/.." && path65.length === 3) {
-              path65 = "/" + path65.substring(4);
+              path67 = "/" + path67.substring(3);
+            } else if (twochars === "/." && path67.length === 2) {
+              path67 = "/";
+            } else if (fourchars === "/../" || threechars === "/.." && path67.length === 3) {
+              path67 = "/" + path67.substring(4);
               output = output.replace(/\/?[^\/]*$/, "");
             } else {
-              var segment2 = path65.match(/(\/?([^\/]*))/)[0];
+              var segment2 = path67.match(/(\/?([^\/]*))/)[0];
               output += segment2;
-              path65 = path65.substring(segment2.length);
+              path67 = path67.substring(segment2.length);
             }
           }
           return output;
@@ -29145,9 +29145,9 @@ var require_CSSStyleDeclaration = __commonJS({
       // Note that the styles don't get parsed until they're actually needed
       _parsed: { get: function() {
         if (!this._parsedStyles || this.cssText !== this._lastParsedText) {
-          var text = this.cssText;
-          this._parsedStyles = parseStyles(text);
-          this._lastParsedText = text;
+          var text2 = this.cssText;
+          this._parsedStyles = parseStyles(text2);
+          this._lastParsedText = text2;
           delete this._names;
         }
         return this._parsedStyles;
@@ -40892,15 +40892,15 @@ var require_turndown_cjs = __commonJS({
       var node = next(prev, element, isPre);
       while (node !== element) {
         if (node.nodeType === 3 || node.nodeType === 4) {
-          var text = node.data.replace(/[ \r\n\t]+/g, " ");
-          if ((!prevText || / $/.test(prevText.data)) && !keepLeadingWs && text[0] === " ") {
-            text = text.substr(1);
+          var text2 = node.data.replace(/[ \r\n\t]+/g, " ");
+          if ((!prevText || / $/.test(prevText.data)) && !keepLeadingWs && text2[0] === " ") {
+            text2 = text2.substr(1);
           }
-          if (!text) {
+          if (!text2) {
             node = remove2(node);
             continue;
           }
-          node.data = text;
+          node.data = text2;
           prevText = node;
         } else if (node.nodeType === 1) {
           if (isBlock2(node) || node.nodeName === "BR") {
@@ -41176,7 +41176,7 @@ var require_turndown_cjs = __commonJS({
         } else if (node.nodeType === 1) {
           replacement = replacementForNode.call(self, node);
         }
-        join5(output, replacement);
+        join6(output, replacement);
         return output;
       }, []);
     }
@@ -41184,7 +41184,7 @@ var require_turndown_cjs = __commonJS({
       var self = this;
       this.rules.forEach(function(rule) {
         if (typeof rule.append === "function") {
-          join5(output, rule.append(self.options));
+          join6(output, rule.append(self.options));
         }
       });
       return output.join("").replace(/^[\t\r\n]+/, "").replace(/[\t\r\n\s]+$/, "");
@@ -41196,7 +41196,7 @@ var require_turndown_cjs = __commonJS({
       if (whitespace.leading || whitespace.trailing) content = content.trim();
       return whitespace.leading + rule.replacement(content, node, this.options) + whitespace.trailing;
     }
-    function join5(output, replacement) {
+    function join6(output, replacement) {
       var tail = output.pop() || "";
       var s1 = trimTrailingNewlines(tail);
       var s2 = trimLeadingNewlines(replacement);
@@ -41214,8 +41214,8 @@ var require_turndown_cjs = __commonJS({
 });
 
 // src/main/mcp/tools/web.ts
-function textResult5(text) {
-  return { content: [{ type: "text", text }] };
+function textResult5(text2) {
+  return { content: [{ type: "text", text: text2 }] };
 }
 function transportFailure(error) {
   const codes = {
@@ -41244,27 +41244,27 @@ function transportFailure(error) {
   return null;
 }
 function htmlToText(html) {
-  let text = html;
-  text = text.replace(/<script[\s\S]*?<\/script>/gi, "");
-  text = text.replace(/<style[\s\S]*?<\/style>/gi, "");
-  text = text.replace(/<noscript[\s\S]*?<\/noscript>/gi, "");
-  text = text.replace(/<\/?(p|div|br|hr|h[1-6]|li|tr|blockquote|pre|section|article|header|footer|nav|main|aside)[^>]*>/gi, "\n");
-  text = text.replace(/<li[^>]*>/gi, "\n- ");
-  text = text.replace(/<h1[^>]*>(.*?)<\/h1>/gi, "\n# $1\n");
-  text = text.replace(/<h2[^>]*>(.*?)<\/h2>/gi, "\n## $1\n");
-  text = text.replace(/<h3[^>]*>(.*?)<\/h3>/gi, "\n### $1\n");
-  text = text.replace(/<a[^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/gi, "[$2]($1)");
-  text = text.replace(/<[^>]+>/g, "");
-  text = text.replace(/&amp;/g, "&");
-  text = text.replace(/&lt;/g, "<");
-  text = text.replace(/&gt;/g, ">");
-  text = text.replace(/&quot;/g, '"');
-  text = text.replace(/&#39;/g, "'");
-  text = text.replace(/&nbsp;/g, " ");
-  text = text.replace(/[ \t]+/g, " ");
-  text = text.replace(/\n{3,}/g, "\n\n");
-  text = text.trim();
-  return text;
+  let text2 = html;
+  text2 = text2.replace(/<script[\s\S]*?<\/script>/gi, "");
+  text2 = text2.replace(/<style[\s\S]*?<\/style>/gi, "");
+  text2 = text2.replace(/<noscript[\s\S]*?<\/noscript>/gi, "");
+  text2 = text2.replace(/<\/?(p|div|br|hr|h[1-6]|li|tr|blockquote|pre|section|article|header|footer|nav|main|aside)[^>]*>/gi, "\n");
+  text2 = text2.replace(/<li[^>]*>/gi, "\n- ");
+  text2 = text2.replace(/<h1[^>]*>(.*?)<\/h1>/gi, "\n# $1\n");
+  text2 = text2.replace(/<h2[^>]*>(.*?)<\/h2>/gi, "\n## $1\n");
+  text2 = text2.replace(/<h3[^>]*>(.*?)<\/h3>/gi, "\n### $1\n");
+  text2 = text2.replace(/<a[^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/gi, "[$2]($1)");
+  text2 = text2.replace(/<[^>]+>/g, "");
+  text2 = text2.replace(/&amp;/g, "&");
+  text2 = text2.replace(/&lt;/g, "<");
+  text2 = text2.replace(/&gt;/g, ">");
+  text2 = text2.replace(/&quot;/g, '"');
+  text2 = text2.replace(/&#39;/g, "'");
+  text2 = text2.replace(/&nbsp;/g, " ");
+  text2 = text2.replace(/[ \t]+/g, " ");
+  text2 = text2.replace(/\n{3,}/g, "\n\n");
+  text2 = text2.trim();
+  return text2;
 }
 function extractMainContent(html) {
   let s = html;
@@ -41358,8 +41358,8 @@ async function blockReason(parsed) {
 async function readCapped(resp, maxBytes) {
   const reader = resp.body?.getReader();
   if (!reader) {
-    const text2 = await resp.text();
-    return { text: text2.slice(0, maxBytes), truncated: text2.length > maxBytes };
+    const text3 = await resp.text();
+    return { text: text3.slice(0, maxBytes), truncated: text3.length > maxBytes };
   }
   const chunks = [];
   let total = 0;
@@ -41379,8 +41379,8 @@ async function readCapped(resp, maxBytes) {
     }
   }
   const buf = Buffer.concat(chunks, total);
-  const text = new TextDecoder("utf-8", { fatal: false }).decode(buf.subarray(0, maxBytes), { stream: total > maxBytes });
-  return { text, truncated: total >= maxBytes };
+  const text2 = new TextDecoder("utf-8", { fatal: false }).decode(buf.subarray(0, maxBytes), { stream: total > maxBytes });
+  return { text: text2, truncated: total >= maxBytes };
 }
 async function fetchGuarded(start, headers, signal) {
   let current2 = start;
@@ -41483,8 +41483,8 @@ var init_web = __esm({
 });
 
 // src/main/mcp/tools/git.ts
-function textResult6(text) {
-  return { content: [{ type: "text", text }] };
+function textResult6(text2) {
+  return { content: [{ type: "text", text: text2 }] };
 }
 function runGitLocal(args, opts = {}) {
   return new Promise((resolve, reject) => {
@@ -41608,8 +41608,8 @@ function setupUiTools(win, _getActiveTabId, ptySender, planApprover, planEnterer
     if (pending2 && typeof tabId === "string" && pending2.tabId !== tabId) return;
     if (!pending2) return publishResolved(typeof tabId === "string" ? tabId : null, requestId);
     const clean = (answer ?? "").trim();
-    const text = clean.length > 0 ? clean : "[User dismissed the question]";
-    const typed = text.length < 400 && !text.includes("\n") ? text : `\x1B[200~${text}\x1B[201~`;
+    const text2 = clean.length > 0 ? clean : "[User dismissed the question]";
+    const typed = text2.length < 400 && !text2.includes("\n") ? text2 : `\x1B[200~${text2}\x1B[201~`;
     if (!sendToPty?.(pending2.tabId, typed) || !sendToPty(pending2.tabId, "\r")) {
       publishQuestionUndelivered(mainWindow2, pending2.tabId, requestId, "askUser");
       return;
@@ -41867,14 +41867,14 @@ async function skillFiles(root, refs, recursive, budget) {
 async function describeSkill(file, source) {
   const stat2 = await import_promises9.default.stat(file);
   if (stat2.size > 1e5) return null;
-  const text = (await import_promises9.default.readFile(file, "utf8")).replace(/^\uFEFF/, "");
-  const front = extractFrontmatter(text);
-  if (front === null && /^---/.test(text)) return null;
+  const text2 = (await import_promises9.default.readFile(file, "utf8")).replace(/^\uFEFF/, "");
+  const front = extractFrontmatter(text2);
+  if (front === null && /^---/.test(text2)) return null;
   const meta = (front ? import_yaml2.default.parse(front) : {}) ?? {};
   if (typeof meta !== "object" || Array.isArray(meta)) return null;
   const name = typeof meta.name === "string" && meta.name.trim() ? meta.name : import_node_path24.default.basename(import_node_path24.default.dirname(file));
   const requiresNativeRuntime = ["hooks", "allowed-tools", "disallowed-tools", "context", "agent", "paths", "shell", "model", "effort"];
-  if (requiresNativeRuntime.some((k) => k in meta) || /!`|^\s*```!/m.test(text)) return { name };
+  if (requiresNativeRuntime.some((k) => k in meta) || /!`|^\s*```!/m.test(text2)) return { name };
   const disable = meta["disable-model-invocation"] ?? meta.disableModelInvocation;
   if (disable !== void 0 && parseYamlBool(String(disable)) !== false) return { name };
   const description = typeof meta.description === "string" ? meta.description : name;
@@ -42555,8 +42555,8 @@ var init_plugin_lsp = __esm({
 });
 
 // src/main/mcp/tools/lsp.ts
-function textResult7(text) {
-  return { content: [{ type: "text", text }] };
+function textResult7(text2) {
+  return { content: [{ type: "text", text: text2 }] };
 }
 function requireAbsolutePath(input, key2 = "file") {
   const raw = input[key2];
@@ -42584,11 +42584,11 @@ async function lspDiagnostics(input, context) {
     const code = d.code != null ? ` [${typeof d.code === "object" ? JSON.stringify(d.code) : String(d.code)}]` : "";
     return `[${label}] ${file}:${line}:${col} ${d.message ?? ""}${src}${code}`;
   });
-  const text = lines.join("\n");
-  return errors.length ? errorResult2(`${text}
+  const text2 = lines.join("\n");
+  return errors.length ? errorResult2(`${text2}
 
 Diagnostics incomplete:
-${errors.join("\n")}`) : textResult7(text);
+${errors.join("\n")}`) : textResult7(text2);
 }
 async function queryProviders(providers, collect = false) {
   const errors = [];
@@ -42611,9 +42611,9 @@ async function queryProviders(providers, collect = false) {
   }
   return { values: combined, errors };
 }
-function queryResult({ values, errors }, empty, format) {
+function queryResult({ values, errors }, empty2, format) {
   if (values.length) return textResult7(format(values));
-  return errors.length ? errorResult2(errors.join("\n")) : textResult7(empty);
+  return errors.length ? errorResult2(errors.join("\n")) : textResult7(empty2);
 }
 function hoverText(contents) {
   const values = Array.isArray(contents) ? contents : [contents];
@@ -45193,8 +45193,8 @@ async function exchangeCodeForTokens(tokenEndpoint, body, fetchImpl = fetch) {
     body: form.toString()
   });
   if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`Token exchange failed: HTTP ${res.status} \u2014 ${text.slice(0, 200)}`);
+    const text2 = await res.text().catch(() => "");
+    throw new Error(`Token exchange failed: HTTP ${res.status} \u2014 ${text2.slice(0, 200)}`);
   }
   const data = await res.json();
   if (typeof data.access_token !== "string" || data.access_token.length === 0) {
@@ -45525,7 +45525,7 @@ function mcpStartup(initialize) {
 
 // src/bridge-host.ts
 var vscode5 = __toESM(require("vscode"), 1);
-var import_node_path32 = __toESM(require("node:path"), 1);
+var import_node_path34 = __toESM(require("node:path"), 1);
 var import_node_console = require("node:console");
 
 // src/resync-tracker.ts
@@ -46260,6 +46260,24 @@ var ENGINE_ICONS = {
   }
 };
 
+// ../server/src/shared/bridge-prompt-commands.ts
+var BRIDGE_PROMPT_COMMANDS = [
+  { name: "/init", description: "Create an AGENTS.md with documentation of this codebase", prompt: true },
+  { name: "/review", description: "Review a pull request", prompt: true },
+  {
+    name: "/security-review",
+    description: "Security review of the pending changes on the current branch",
+    prompt: true
+  },
+  { name: "/pr-comments", description: "Get comments from a GitHub pull request", prompt: true },
+  { name: "/commit", description: "Create a git commit", prompt: true },
+  { name: "/commit-push-pr", description: "Commit, push, and open a pull request", prompt: true }
+];
+function withBridgePrompts(own) {
+  const names = new Set(own.map((entry) => entry.name));
+  return [...own, ...BRIDGE_PROMPT_COMMANDS.filter((entry) => !names.has(entry.name))];
+}
+
 // ../server/src/shared/antigravity-chat-commands.ts
 var commands2 = [
   ["add-dir", "Add a directory to the workspace"],
@@ -46336,8 +46354,10 @@ var ANTIGRAVITY_TERMINAL_COMMANDS = Object.fromEntries(
     (operation) => operation.completion ? operation.spellings.map((name) => [name, operation.completion]) : []
   )
 );
-var ANTIGRAVITY_CHAT_COMMANDS = ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
-  (operation) => operation.spellings.filter((name) => name !== "reset").map((name) => ({ name: `/${name}`, description: operation.description }))
+var ANTIGRAVITY_CHAT_COMMANDS = withBridgePrompts(
+  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
+    (operation) => operation.spellings.filter((name) => name !== "reset").map((name) => ({ name: `/${name}`, description: operation.description }))
+  )
 );
 
 // ../server/src/shared/claude-chat-commands.ts
@@ -46433,7 +46453,10 @@ var SLASH_COMMANDS = [
 ];
 
 // ../server/src/shared/codex-chat-commands.ts
-var CODEX_CHAT_COMMANDS = [
+var CODEX_CHAT_COMMANDS = withBridgePrompts([
+  { name: "/help", description: "Show the commands of this chat" },
+  { name: "/model", description: "Show the model, or set it for the next turns: /model <id>" },
+  { name: "/status", description: "Show the account, model and effort of this chat" },
   { name: "/compact", description: "Compact conversation context" },
   { name: "/rename", description: "Rename the conversation" },
   { name: "/clear", description: "Start a new conversation in this chat" },
@@ -46443,8 +46466,13 @@ var CODEX_CHAT_COMMANDS = [
   { name: "/review", description: "Review uncommitted changes; with instructions, review by them" },
   { name: "/mcp", description: "List MCP servers and their status" },
   { name: "/skills", description: "List available skills" },
-  { name: "/cost", description: "Show the estimated cost of this conversation" }
-];
+  { name: "/cost", description: "Show the estimated cost of this conversation" },
+  { name: "/branch", description: "Branch this conversation here and continue on the branch" },
+  { name: "/hooks", description: "List the hooks of this chat" },
+  { name: "/goal", description: "Not available: codex goals are off in Bridge" },
+  { name: "/memory", description: "Not available: codex memories are off in Bridge" },
+  { name: "/plugin", description: "Not available here: use Customize \u2192 Plugins" }
+]);
 
 // src/shared/types.ts
 var ENGINE_ID = /^[a-z][a-z0-9_-]{0,63}$/;
@@ -46461,7 +46489,6 @@ function undescribedEngine(id) {
     modes: "session",
     reportsEffort: false,
     hasConsole: false,
-    chatCommands: [],
     supportsUserCommands: false,
     consoleModeHint: null,
     consoleWaitsForOutput: false,
@@ -46474,7 +46501,6 @@ var LEGACY_ENGINE = "claude";
 var KNOWN_ENGINES = [
   {
     hasConsole: true,
-    chatCommands: ["/help", "/compact", "/clear", "/model"],
     supportsUserCommands: true,
     brandIcon: ENGINE_ICONS.claude,
     id: "claude",
@@ -46492,7 +46518,6 @@ var KNOWN_ENGINES = [
   },
   {
     hasConsole: true,
-    chatCommands: ["/help", "/model", "/status", "/compact"],
     supportsUserCommands: true,
     brandIcon: ENGINE_ICONS.codex,
     id: "codex",
@@ -46510,7 +46535,6 @@ var KNOWN_ENGINES = [
   },
   {
     hasConsole: true,
-    chatCommands: ["/help", "/model"],
     supportsUserCommands: true,
     brandIcon: ENGINE_ICONS.antigravity,
     id: "antigravity",
@@ -47539,8 +47563,8 @@ function boundedOutcome(outcome) {
   if (outcome.type === "mcp:denied") return { ...outcome, reason: outcome.reason.slice(0, 1024) };
   if (Buffer.byteLength(JSON.stringify(outcome.result) ?? "") <= EXECUTOR_LIMITS.resultBytes - 4096) return outcome;
   const result = outcome.result;
-  const text = typeof outcome.result === "string" ? outcome.result : JSON.stringify(result.content ?? result);
-  return { ...outcome, result: { isError: result.isError, exitCode: result.exitCode, outputTruncated: true, content: [{ type: "text", text: Buffer.from(text).subarray(0, (EXECUTOR_LIMITS.resultBytes - 8192) / 6).toString("utf8") + "\n[Output truncated; execution outcome preserved.]" }] } };
+  const text2 = typeof outcome.result === "string" ? outcome.result : JSON.stringify(result.content ?? result);
+  return { ...outcome, result: { isError: result.isError, exitCode: result.exitCode, outputTruncated: true, content: [{ type: "text", text: Buffer.from(text2).subarray(0, (EXECUTOR_LIMITS.resultBytes - 8192) / 6).toString("utf8") + "\n[Output truncated; execution outcome preserved.]" }] } };
 }
 var journals = /* @__PURE__ */ new Map();
 function mcpExecutorJournal() {
@@ -47635,8 +47659,8 @@ var SubmissionHandoff = class {
   pending = /* @__PURE__ */ new Map();
   ready = /* @__PURE__ */ new Set();
   inFlight = /* @__PURE__ */ new Set();
-  remember(id, text, original) {
-    if (!this.pending.has(id)) this.pending.set(id, { id, text, original, state: "queued" });
+  remember(id, text2, original) {
+    if (!this.pending.has(id)) this.pending.set(id, { id, text: text2, original, state: "queued" });
   }
   /** The draft a remembered submission was sent from, while it is pending. */
   original(id) {
@@ -47722,23 +47746,23 @@ var SubmissionHandoff = class {
 var MAX_REFUSAL_RESTORES = 64;
 function draftOf(value2) {
   if (!value2 || typeof value2 !== "object") return void 0;
-  const { text, attachments } = value2;
-  if (typeof text !== "string") return void 0;
+  const { text: text2, attachments } = value2;
+  if (typeof text2 !== "string") return void 0;
   const items = Array.isArray(attachments) ? attachments : [];
   const out = [];
   for (const item of items) {
     if (!item || typeof item !== "object") continue;
-    const { path: path65, name, ext, dataUri } = item;
-    if (typeof path65 !== "string" || !path65 || out.some((a) => a.path === path65)) continue;
-    const base = typeof name === "string" && name ? name : path65.split(/[\\/]/).pop() || path65;
+    const { path: path67, name, ext, dataUri } = item;
+    if (typeof path67 !== "string" || !path67 || out.some((a) => a.path === path67)) continue;
+    const base = typeof name === "string" && name ? name : path67.split(/[\\/]/).pop() || path67;
     out.push({
-      path: path65,
+      path: path67,
       name: base,
       ext: typeof ext === "string" ? ext : (/\.([^.]+)$/.exec(base)?.[1] ?? "").toLowerCase(),
       ...typeof dataUri === "string" ? { dataUri } : {}
     });
   }
-  return { text, attachments: out };
+  return { text: text2, attachments: out };
 }
 var RefusalRestores = class {
   items = /* @__PURE__ */ new Map();
@@ -47757,97 +47781,56 @@ var RefusalRestores = class {
   }
 };
 
+// ../server/src/shared/chat-menu.ts
+var TERMINAL_ONLY = /* @__PURE__ */ new Set([
+  // The account and the installation.
+  "login",
+  "logout",
+  "upgrade",
+  "passes",
+  "privacy-settings",
+  "rate-limit-options",
+  "usage-credits",
+  "install-github-app",
+  "install-slack-app",
+  "web-setup",
+  "doctor",
+  "feedback",
+  "bug",
+  "think-back",
+  // The CLI's settings and the terminal it draws in.
+  "config",
+  "settings",
+  "output-style",
+  "keybindings",
+  "statusline",
+  "terminal-setup",
+  "theme",
+  "color",
+  "title",
+  "vim",
+  "exit",
+  "quit",
+  // Other apps and devices.
+  "ide",
+  "chrome",
+  "desktop",
+  "mobile",
+  "voice",
+  "record",
+  "remote-control",
+  "remote-env",
+  "teleport",
+  "session"
+]);
+function chatMenuCommand(name) {
+  return !TERMINAL_ONLY.has(name.replace(/^\//, "").toLowerCase());
+}
+function chatMenu(table) {
+  return table.filter((command) => chatMenuCommand(command.name));
+}
+
 // ../webview/shared/session-commands.ts
-var SLASH_COMMANDS2 = [
-  { name: "/add-dir", description: "Add a new working directory" },
-  { name: "/advisor", description: "Configure the advisor model" },
-  { name: "/agents", description: "Manage agent configurations" },
-  { name: "/branch", description: "Create a branch of the current conversation at this point" },
-  { name: "/brief", description: "Toggle brief-only mode" },
-  { name: "/btw", description: "Ask a quick side question without interrupting the main conversation" },
-  { name: "/bug", description: "Report a bug" },
-  { name: "/chrome", description: "Claude in Chrome (Beta) settings" },
-  { name: "/clear", description: "Clear conversation history and free up context" },
-  { name: "/color", description: "Set the prompt bar color for this session" },
-  { name: "/commit", description: "Create a git commit" },
-  { name: "/commit-push-pr", description: "Commit, push, and open a PR" },
-  {
-    name: "/compact",
-    description: "Clear conversation history but keep a summary in context. Optional: /compact [instructions]"
-  },
-  { name: "/config", description: "Open config panel" },
-  { name: "/context", description: "Visualize current context usage as a colored grid" },
-  { name: "/copy", description: "Copy Claude's last response to clipboard (or /copy N for the Nth-latest)" },
-  { name: "/cost", description: "Show the total cost and duration of the current session" },
-  { name: "/desktop", description: "Continue the current session in Claude Desktop" },
-  { name: "/diff", description: "View uncommitted changes and per-turn diffs" },
-  { name: "/doctor", description: "Diagnose and verify your Claude Code installation and settings" },
-  { name: "/effort", description: "Set effort level for model usage" },
-  { name: "/exit", description: "Exit the REPL" },
-  { name: "/export", description: "Export the current conversation to a file or clipboard" },
-  { name: "/cd", description: "Change the working directory" },
-  { name: "/fast", description: "Toggle fast mode (Opus with faster output)" },
-  { name: "/feedback", description: "Submit feedback about Claude Code" },
-  { name: "/files", description: "List all files currently in context" },
-  { name: "/help", description: "Show help and available commands" },
-  { name: "/hooks", description: "View hook configurations for tool events" },
-  { name: "/ide", description: "Manage IDE integrations and show status" },
-  { name: "/init", description: "Initialize a new CLAUDE.md file with codebase documentation" },
-  { name: "/insights", description: "Generate a report analyzing your Claude Code sessions" },
-  { name: "/install-github-app", description: "Set up Claude GitHub Actions for a repository" },
-  { name: "/install-slack-app", description: "Install the Claude Slack app" },
-  { name: "/keybindings", description: "Open or create your keybindings configuration file" },
-  { name: "/login", description: "Sign in to your Anthropic account" },
-  { name: "/logout", description: "Sign out from your Anthropic account" },
-  { name: "/mcp", description: "Manage MCP servers" },
-  { name: "/memory", description: "Edit Claude's memory files (CLAUDE.md)" },
-  { name: "/mobile", description: "Show QR code to download the Claude mobile app" },
-  { name: "/model", description: "Set the AI model for this conversation" },
-  { name: "/output-style", description: "Deprecated: use /config to change output style" },
-  { name: "/passes", description: "Show available referrer-reward passes" },
-  { name: "/permissions", description: "Manage allow & deny tool permission rules" },
-  { name: "/plan", description: "Enable plan mode or view the current session plan" },
-  { name: "/plugin", description: "Manage Claude Code plugins" },
-  { name: "/pr-comments", description: "Get comments from a GitHub pull request" },
-  { name: "/privacy-settings", description: "View and update your privacy settings" },
-  { name: "/quit", description: "Exit Claude Code" },
-  { name: "/rate-limit-options", description: "Show options when rate limit is reached" },
-  { name: "/release-notes", description: "View release notes" },
-  { name: "/reload-plugins", description: "Activate pending plugin changes in the current session" },
-  { name: "/remote-control", description: "Remote-control (bridge) settings" },
-  { name: "/remote-env", description: "Configure the default remote environment for teleport sessions" },
-  { name: "/recap", description: "Show a recap of recent work in this session" },
-  { name: "/reload-skills", description: "Reload skills from disk into the current session" },
-  { name: "/rename", description: "Rename the current conversation" },
-  { name: "/resume", description: "Resume a previous conversation" },
-  { name: "/review", description: "Review a pull request" },
-  { name: "/goal", description: "Set a goal the session keeps working toward" },
-  { name: "/sandbox", description: "Toggle sandboxed command execution" },
-  { name: "/security-review", description: "Complete a security review of the pending changes on the current branch" },
-  { name: "/session", description: "Show remote session URL and QR code" },
-  { name: "/skills", description: "List available skills" },
-  { name: "/stats", description: "Show your Claude Code usage statistics and activity" },
-  { name: "/status", description: "Show session status for the current engine" },
-  { name: "/statusline", description: "Set up Claude Code's status line UI" },
-  { name: "/tag", description: "Toggle a searchable tag on the current session" },
-  { name: "/teleport", description: "Continue the current session on a remote environment" },
-  { name: "/usage-credits", description: "Configure extra usage to keep working when limits are hit" },
-  { name: "/terminal-setup", description: "Configure the terminal for Claude Code's best experience" },
-  { name: "/theme", description: "Change the theme" },
-  { name: "/think", description: "Enable extended thinking" },
-  { name: "/think-back", description: "Your 2025 Claude Code Year in Review" },
-  { name: "/ultrareview", description: "~10\u201320 min \xB7 Finds and verifies bugs in your branch (runs on the web)" },
-  {
-    name: "/ultraplan",
-    description: "~10\u201330 min \xB7 Drafts an advanced plan you can edit and approve (runs on the web)"
-  },
-  { name: "/upgrade", description: "Upgrade to Max for higher rate limits and more Opus" },
-  { name: "/usage", description: "Show plan usage limits" },
-  { name: "/version", description: "Print the version this session is running (not what autoupdate downloaded)" },
-  { name: "/vim", description: "Toggle between Vim and Normal editing modes" },
-  { name: "/voice", description: "Toggle voice mode" },
-  { name: "/web-setup", description: "Setup Claude Code on the web (requires connecting your GitHub account)" }
-];
 function skillCommands(list) {
   const raws = list.map((s) => ({
     name: String(s.name),
@@ -47866,17 +47849,24 @@ function skillCommands(list) {
   });
 }
 function chatCommands(info, skills = []) {
-  const allowed = new Set(info.chatCommands ?? []);
-  const builtIns = new Set(SLASH_COMMANDS2.map((command) => command.name));
+  const table = info.slashCommands ?? [];
+  const engineOwn = new Set(table.map((command) => command.name));
+  const user = info.supportsUserCommands ? skills : [];
   return [
-    ...SLASH_COMMANDS2.filter((command) => allowed.has(command.name)),
-    ...info.supportsUserCommands ? skills.filter((command) => !builtIns.has(command.name)) : []
+    ...chatMenu(table).map(({ name, description }) => ({ name, description })),
+    ...user.filter((command) => !engineOwn.has(command.name)),
+    ...user.filter((command) => engineOwn.has(command.name)).map((command) => ({
+      ...command,
+      shadowed: `Your command is not run: ${info.name} runs its own ${command.name}`
+    }))
   ];
 }
 function sessionHelp(commands8) {
   return [
     "Conversation commands",
-    ...commands8.map((command) => `${command.name} \u2014 ${command.description}`),
+    ...commands8.map(
+      (command) => `${command.name} \u2014 ${command.description}${command.shadowed ? ` (${command.shadowed})` : ""}`
+    ),
     "",
     "Chat keys",
     "Enter \u2014 send; Shift+Enter \u2014 new line",
@@ -48078,16 +48068,16 @@ var TranscriptMirror = class {
   async readRangeWindow(beforePos, count, windowSize, localEnd) {
     const window8 = Math.min(localEnd, windowSize);
     const start = localEnd - window8;
-    let text;
+    let text2;
     const fh = await import_promises10.default.open(this.file, "r");
     try {
       const buf = Buffer.alloc(window8);
       const { bytesRead } = await fh.read(buf, 0, window8, start);
-      text = buf.subarray(0, bytesRead).toString("utf8");
+      text2 = buf.subarray(0, bytesRead).toString("utf8");
     } finally {
       await fh.close();
     }
-    const lines = text.split("\n");
+    const lines = text2.split("\n");
     if (start > 0 && lines.length) lines.shift();
     const out = [];
     for (const line of lines) {
@@ -48118,20 +48108,20 @@ var TranscriptMirror = class {
     if (size === 0 || maxRecords <= 0) return [];
     const window8 = Math.min(size, Math.max(256 * 1024, maxRecords * 4096));
     const start = size - window8;
-    let text;
+    let text2;
     try {
       const fh = await import_promises10.default.open(this.file, "r");
       try {
         const buf = Buffer.alloc(window8);
         const { bytesRead } = await fh.read(buf, 0, window8, start);
-        text = buf.subarray(0, bytesRead).toString("utf8");
+        text2 = buf.subarray(0, bytesRead).toString("utf8");
       } finally {
         await fh.close();
       }
     } catch {
       return [];
     }
-    const lines = text.split("\n");
+    const lines = text2.split("\n");
     if (start > 0 && lines.length) lines.shift();
     const recs = [];
     for (const line of lines) {
@@ -48301,16 +48291,16 @@ var TranscriptMirror = class {
           if (nl >= 0) break;
         }
         let at = rowStart;
-        let text = "";
+        let text2 = "";
         let found = false;
         for (let n = 0; n < 256; n++) {
           const { bytesRead } = await fh.read(buf, 0, buf.length, at);
           if (!bytesRead) break;
           const a = 0;
           const nl = buf.subarray(0, bytesRead).indexOf(10, a);
-          text += buf.toString("utf8", a, nl < 0 ? bytesRead : nl);
+          text2 += buf.toString("utf8", a, nl < 0 ? bytesRead : nl);
           if (nl >= 0) {
-            const row = JSON.parse(text);
+            const row = JSON.parse(text2);
             if (typeof row._pos === "number" && row._pos < beforePos) low = at + nl + 1;
             else high = rowStart;
             found = true;
@@ -48375,32 +48365,32 @@ var import_node_path27 = require("node:path");
 
 // ../../../src/kamin-host/rolling-log.ts
 var import_node_fs23 = require("node:fs");
-function removeIfPresent(path65) {
+function removeIfPresent(path67) {
   try {
-    if ((0, import_node_fs23.existsSync)(path65)) (0, import_node_fs23.unlinkSync)(path65);
+    if ((0, import_node_fs23.existsSync)(path67)) (0, import_node_fs23.unlinkSync)(path67);
   } catch {
   }
 }
-function rotateLogFiles(path65, backups) {
+function rotateLogFiles(path67, backups) {
   if (backups <= 0) {
-    removeIfPresent(path65);
-    return !(0, import_node_fs23.existsSync)(path65);
+    removeIfPresent(path67);
+    return !(0, import_node_fs23.existsSync)(path67);
   }
-  removeIfPresent(`${path65}.${String(backups)}`);
+  removeIfPresent(`${path67}.${String(backups)}`);
   for (let i = backups - 1; i >= 1; i -= 1) {
-    const from = `${path65}.${String(i)}`;
+    const from = `${path67}.${String(i)}`;
     if (!(0, import_node_fs23.existsSync)(from)) continue;
-    const to = `${path65}.${String(i + 1)}`;
+    const to = `${path67}.${String(i + 1)}`;
     removeIfPresent(to);
     try {
       (0, import_node_fs23.renameSync)(from, to);
     } catch {
     }
   }
-  if ((0, import_node_fs23.existsSync)(path65)) {
-    removeIfPresent(`${path65}.1`);
+  if ((0, import_node_fs23.existsSync)(path67)) {
+    removeIfPresent(`${path67}.1`);
     try {
-      (0, import_node_fs23.renameSync)(path65, `${path65}.1`);
+      (0, import_node_fs23.renameSync)(path67, `${path67}.1`);
     } catch {
       return false;
     }
@@ -48408,8 +48398,8 @@ function rotateLogFiles(path65, backups) {
   return true;
 }
 var RollingLogWriter = class {
-  constructor(path65, options) {
-    this.path = path65;
+  constructor(path67, options) {
+    this.path = path67;
     this.options = options;
     if (!Number.isSafeInteger(options.maxBytes) || options.maxBytes <= 0) {
       throw new Error("rolling log maxBytes must be a positive safe integer");
@@ -48417,8 +48407,8 @@ var RollingLogWriter = class {
     if (!Number.isSafeInteger(options.backups) || options.backups < 0) {
       throw new Error("rolling log backups must be a non-negative safe integer");
     }
-    if (options.rotateOnOpen && (0, import_node_fs23.existsSync)(path65) && (0, import_node_fs23.statSync)(path65).size > 0) {
-      rotateLogFiles(path65, options.backups);
+    if (options.rotateOnOpen && (0, import_node_fs23.existsSync)(path67) && (0, import_node_fs23.statSync)(path67).size > 0) {
+      rotateLogFiles(path67, options.backups);
     }
     this.open();
   }
@@ -48583,12 +48573,12 @@ function classifyCause(value2, status, closeCode) {
   if (closeCode === 1006 || closeCode === 1012 || closeCode === 1013 || closeCode === 1014) return "network";
   if (typeof closeCode === "number") return "remote-close";
   if (typeof value2 !== "string" || value2.length === 0) return "unknown";
-  const text = value2.toLowerCase();
-  if (text.includes("401") || text.includes("403") || text.includes("auth") || text.includes("token")) return "auth";
-  if (text.includes("timeout") || text.includes("timed out")) return "timeout";
-  if (text.includes("session")) return "session";
-  if (text.includes("closed") || text.includes("close code")) return "remote-close";
-  if (text.includes("network") || text.includes("socket") || text.includes("econn") || text.includes("dns")) return "network";
+  const text2 = value2.toLowerCase();
+  if (text2.includes("401") || text2.includes("403") || text2.includes("auth") || text2.includes("token")) return "auth";
+  if (text2.includes("timeout") || text2.includes("timed out")) return "timeout";
+  if (text2.includes("session")) return "session";
+  if (text2.includes("closed") || text2.includes("close code")) return "remote-close";
+  if (text2.includes("network") || text2.includes("socket") || text2.includes("econn") || text2.includes("dns")) return "network";
   return "unknown";
 }
 function tabRef(value2) {
@@ -49415,21 +49405,21 @@ var SubagentCache = class {
 
 // src/main/ws/inbound-frames.ts
 function readFrame(raw, dispatch) {
-  const text = raw.toString();
+  const text2 = raw.toString();
   let msg;
   try {
-    msg = JSON.parse(text);
+    msg = JSON.parse(text2);
   } catch (error) {
-    return { kind: "malformed", bytes: text.length, error: error instanceof Error ? error.name : "Error" };
+    return { kind: "malformed", bytes: text2.length, error: error instanceof Error ? error.name : "Error" };
   }
   if (!msg || typeof msg !== "object" || Array.isArray(msg) || typeof msg.type !== "string") {
-    return { kind: "malformed", bytes: text.length, error: "Not a message" };
+    return { kind: "malformed", bytes: text2.length, error: "Not a message" };
   }
   try {
     dispatch(msg);
     return { kind: "ok" };
   } catch (error) {
-    return { kind: "failed", type: msg.type, bytes: text.length, error: error instanceof Error ? error.message : String(error) };
+    return { kind: "failed", type: msg.type, bytes: text2.length, error: error instanceof Error ? error.message : String(error) };
   }
 }
 function describeLostFrame(outcome) {
@@ -50514,9 +50504,9 @@ var ConnectionManager = class _ConnectionManager {
   /** Submit a full user message — server wraps it in bracketed paste and
    *  times the Enter via a quiet-window gate. Replaces the renderer's manual
    *  paste+retry dance. */
-  submitText(text, submissionId, original) {
-    if (/^\s*\//.test(text)) this.refreshComponentsInBackground();
-    this.submitTextNow(text, submissionId, original);
+  submitText(text2, submissionId, original) {
+    if (/^\s*\//.test(text2)) this.refreshComponentsInBackground();
+    this.submitTextNow(text2, submissionId, original);
   }
   refreshComponentsInBackground() {
     const config = this.config;
@@ -50524,11 +50514,11 @@ var ConnectionManager = class _ConnectionManager {
       (error) => console.warn(`[sync] Background component publication failed: ${error instanceof Error ? error.message : String(error)}`)
     );
   }
-  submitTextNow(text, submissionId, original) {
+  submitTextNow(text2, submissionId, original) {
     if (this.disposed) return;
     const reject = () => this.returnToComposer(
       submissionId ?? (0, import_node_crypto7.randomUUID)(),
-      text,
+      text2,
       "Message not sent: the chat is reconnecting. Your text was returned to the composer.",
       original
     );
@@ -50539,7 +50529,7 @@ var ConnectionManager = class _ConnectionManager {
     if (this.state.status !== "authenticated" || this.ws?.readyState !== wrapper_default.OPEN) {
       const conversationId = this.conversationId;
       if (submissionId && conversationId && !this.pendingNewConversation && !this.resumeParked && !this.intentionalDisconnect) {
-        this.outbox.hold({ id: submissionId, text, conversationId, original });
+        this.outbox.hold({ id: submissionId, text: text2, conversationId, original });
         return;
       }
       reject();
@@ -50549,7 +50539,7 @@ var ConnectionManager = class _ConnectionManager {
       this.ws.send(
         JSON.stringify({
           type: "session:submitText",
-          data: text,
+          data: text2,
           submissionId,
           ...original === void 0 ? {} : { submissionContext: { original } }
         })
@@ -50558,15 +50548,15 @@ var ConnectionManager = class _ConnectionManager {
       reject();
       return;
     }
-    if (submissionId) this.submissions.remember(submissionId, text, original);
+    if (submissionId) this.submissions.remember(submissionId, text2, original);
   }
   /** Refuse a prompt: its draft waits for a composer to claim it, and the
    *  webview says why. */
-  returnToComposer(id, text, warning, original) {
-    this.restores.note(id, draftOf(original) ?? { text, attachments: [] });
+  returnToComposer(id, text2, warning, original) {
+    this.restores.note(id, draftOf(original) ?? { text: text2, attachments: [] });
     const update = {
       id,
-      text,
+      text: text2,
       state: "cancelled",
       rejected: true,
       cancelable: false,
@@ -50602,7 +50592,7 @@ var ConnectionManager = class _ConnectionManager {
       id,
       action,
       this.state.status === "authenticated",
-      (text, id2, original) => this.submitText(text, id2, original)
+      (text2, id2, original) => this.submitText(text2, id2, original)
     ))
       return;
     this.send({
@@ -51356,7 +51346,7 @@ var ConnectionManager = class _ConnectionManager {
       notifyAuthenticated: () => {
         if (this.permissionChoice) _ConnectionManager.onWorkspacePermission?.(this.tabId, this.permissionMode);
         this.applyPermissionChoice();
-        this.submissions.resume((text, id, original) => this.submitText(text, id, original));
+        this.submissions.resume((text2, id, original) => this.submitText(text2, id, original));
         this.flushOutbox();
         _ConnectionManager.onAuthenticated?.(this);
       },
@@ -51890,6 +51880,13 @@ var TabManager = class {
   listTabs() {
     return Array.from(this.tabs.values()).map((tab) => this.getTabInfo(tab));
   }
+  /** Numbers every list a view is sent: a view takes the newest one, whether
+   *  it came as a change event or as the snapshot it asked for. */
+  listRevision = 0;
+  /** The whole list with its revision (tab:list-snapshot). */
+  tabListSnapshot() {
+    return { revision: this.listRevision, tabs: this.listTabs() };
+  }
   /**
    * Find an existing tab with the given cwd (case-insensitive on Windows).
    */
@@ -51958,9 +51955,9 @@ var TabManager = class {
     return this.tabs.get(tabId)?.connection.sendInput(data) ?? false;
   }
   /** Submit a user message via the server-side quiet-window Enter gate. */
-  submitText(tabId, text, submissionId, original) {
+  submitText(tabId, text2, submissionId, original) {
     this.wake(tabId);
-    this.tabs.get(tabId)?.connection.submitText(text, submissionId, original);
+    this.tabs.get(tabId)?.connection.submitText(text2, submissionId, original);
   }
   isDormant(tabId) {
     return this.dormant.has(tabId);
@@ -52246,8 +52243,9 @@ var TabManager = class {
   }
   notifyTabListChanged() {
     this.publishState();
+    this.listRevision++;
     if (this.window.isDestroyed()) return;
-    this.window.webContents.send("tab:list-changed", this.listTabs());
+    this.window.webContents.send("tab:list-changed", this.listTabs(), this.listRevision);
   }
   /** Public version for external callers (e.g. onConversationId, onSessionInfo) */
   notifyTabListChangedPublic() {
@@ -52340,9 +52338,9 @@ var ConfigStore = class {
   getBasePrompt() {
     return (this.data.basePromptByToken ?? {})[this.currentKey()] ?? "";
   }
-  setBasePrompt(text) {
+  setBasePrompt(text2) {
     const map = { ...this.data.basePromptByToken ?? {} };
-    const trimmed = text.trim();
+    const trimmed = text2.trim();
     if (trimmed) map[this.currentKey()] = trimmed;
     else delete map[this.currentKey()];
     this.data.basePromptByToken = map;
@@ -52573,6 +52571,9 @@ function registerSessionsIPC(ctx) {
   ipcMain.handle("tab:list", () => {
     return tm()?.listTabs() ?? [];
   });
+  ipcMain.handle("tab:list-snapshot", () => {
+    return tm()?.tabListSnapshot() ?? { revision: 0, tabs: [] };
+  });
   ipcMain.handle("tab:get-active", () => {
     return tm()?.getActiveTabId() ?? null;
   });
@@ -52643,8 +52644,8 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.on(
     "pty-submit-text",
-    (_event, tabId, text, submissionId, original) => {
-      tm()?.submitText(tabId, text, submissionId, original);
+    (_event, tabId, text2, submissionId, original) => {
+      tm()?.submitText(tabId, text2, submissionId, original);
     }
   );
   ipcMain.on(
@@ -52945,8 +52946,8 @@ init_toast_window();
 function registerConfigIPC(ctx) {
   ipcMain.handle("get-config", () => ctx.configStore.get());
   ipcMain.handle("base-prompt:get", () => ctx.configStore.getBasePrompt());
-  ipcMain.handle("base-prompt:set", (_e, text) => {
-    ctx.configStore.setBasePrompt(text);
+  ipcMain.handle("base-prompt:set", (_e, text2) => {
+    ctx.configStore.setBasePrompt(text2);
     const tm = ctx.getTabManager();
     if (tm) {
       for (const info of tm.listTabs()) {
@@ -53390,6 +53391,88 @@ var WorkspaceDrafts = class {
   }
 };
 
+// ../webview/shared/draft-return.ts
+var join5 = (a, b) => a && b ? `${a}
+${b}` : a || b;
+function withReturned(draft, returned, block) {
+  const continues = !!block && draft.text.startsWith(block.text) && block.attachments <= draft.attachments.length;
+  const head = continues ? block.text : "";
+  let rest = draft.text.slice(head.length);
+  if (head && rest.startsWith("\n")) rest = rest.slice(1);
+  const at = continues ? block.attachments : 0;
+  const held = new Set(draft.attachments.map((item) => item.path));
+  const fresh = returned.attachments.filter((item) => !held.has(item.path));
+  const text2 = join5(head, returned.text);
+  return {
+    draft: { text: join5(text2, rest), attachments: [...draft.attachments.slice(0, at), ...fresh, ...draft.attachments.slice(at)] },
+    block: { text: text2, attachments: at + fresh.length }
+  };
+}
+
+// ../webview/shared/bridge-context.ts
+var OPEN = "<bridge-context>";
+var CLOSE = "</bridge-context>";
+function withoutBridgeContext(text2) {
+  const start = text2.indexOf(OPEN);
+  if (start < 0) return text2;
+  const end = text2.lastIndexOf(CLOSE);
+  if (end < start) return text2;
+  return `${text2.slice(0, start)}
+${text2.slice(end + CLOSE.length)}`.replace(SIGNATURE, "").trim();
+}
+var SIGNATURE = /<!-- bridge-context hmac=[a-f0-9]{64} length=\d+ -->\n?/g;
+
+// ../workspace/src/refusal-restores.ts
+var MAX_APPLIED = 4096;
+function draftOf2(value2) {
+  if (!value2 || typeof value2 !== "object") return void 0;
+  const { text: text2, attachments } = value2;
+  if (typeof text2 !== "string") return void 0;
+  const items = (Array.isArray(attachments) ? attachments : []).flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const { path: path67, name, ext, dataUri } = item;
+    if (typeof path67 !== "string" || !path67 || typeof name !== "string" || typeof ext !== "string") return [];
+    return [{ path: path67, name, ext, ...typeof dataUri === "string" && dataUri.startsWith("data:image/") ? { dataUri } : {} }];
+  });
+  return { text: text2, attachments: items };
+}
+var WorkspaceRefusalRestores = class {
+  /** `claim` takes the draft the tab's connection kept for this refusal. */
+  constructor(drafts, claim, announce) {
+    this.drafts = drafts;
+    this.claim = claim;
+    this.announce = announce;
+  }
+  drafts;
+  claim;
+  announce;
+  applied = /* @__PURE__ */ new Set();
+  blocks = /* @__PURE__ */ new Map();
+  observe(frame) {
+    if (frame.kind !== "event" || frame.channel !== "session:submission" || !Array.isArray(frame.args)) return;
+    const [tabId, update] = frame.args;
+    if (typeof tabId !== "string" || !update || typeof update.id !== "string" || !update.id) return;
+    if (!update.rejected || update.snapshot || update.actionRejected) return;
+    const key2 = JSON.stringify([tabId, update.id]);
+    if (this.applied.has(key2)) return;
+    this.applied.add(key2);
+    if (this.applied.size > MAX_APPLIED) this.applied.delete(this.applied.values().next().value);
+    const draft = draftOf2(this.claim(tabId, update.id)) ?? draftOf2(update.restore) ?? { text: typeof update.text === "string" ? update.text : "", attachments: [] };
+    const value2 = { text: withoutBridgeContext(draft.text), attachments: draft.attachments };
+    if (!value2.text && !value2.attachments.length) return;
+    try {
+      const state = this.drafts.get(tabId);
+      const next = withReturned(state.value, value2, this.blocks.get(tabId));
+      const result = this.drafts.update(tabId, state.revision, next.draft);
+      if (!result.accepted) return;
+      this.blocks.set(tabId, next.block);
+      this.announce(tabId, result.state);
+    } catch (error) {
+      console.warn("Could not return a refused message to its draft:", error instanceof Error ? error.message : String(error));
+    }
+  }
+};
+
 // src/main/ipc/drafts.ts
 var NATIVE_ROOT = "kaminide-native";
 function registerDraftsIPC(ctx) {
@@ -53407,6 +53490,16 @@ function registerDraftsIPC(ctx) {
     if (result.accepted) ctx.published(String(id), result.state);
     return result;
   });
+  const byTab = {
+    get: (tabId) => drafts().get(chats.key(tabId)),
+    update: (tabId, revision, value2) => drafts().update(chats.key(tabId), revision, value2)
+  };
+  const refusals = new WorkspaceRefusalRestores(
+    byTab,
+    (tabId, id) => ctx.claimRestore?.(tabId, id),
+    (tabId, state) => ctx.published(tabId, state)
+  );
+  const boundListeners = [];
   const guard = (what, run2) => {
     try {
       run2();
@@ -53419,12 +53512,835 @@ function registerDraftsIPC(ctx) {
     useChats: (next) => {
       chats = next;
     },
-    bound: (tabId) => guard("file a draft under its chat", () => {
-      const moved = drafts().move(tabId, chats.key(tabId));
-      if (moved) ctx.published(tabId, moved);
-    })
+    bound: (tabId) => {
+      guard("file a draft under its chat", () => {
+        const moved = drafts().move(tabId, chats.key(tabId));
+        if (moved) ctx.published(tabId, moved);
+      });
+      for (const listener of boundListeners) guard("bind a chat", () => listener(tabId));
+    },
+    observe: (frame) => refusals.observe(frame),
+    chat: (tabId) => chats.key(tabId),
+    onBound: (listener) => {
+      boundListeners.push(listener);
+    }
   };
 }
+
+// src/main/native-submissions.ts
+var import_node_fs27 = __toESM(require("node:fs"), 1);
+var import_node_path30 = __toESM(require("node:path"), 1);
+
+// ../workspace/src/presentation.ts
+var import_node_crypto9 = require("node:crypto");
+
+// ../workspace/src/submission-window.ts
+var DEFAULT_WINDOW_LIMITS = {
+  open: 1e3,
+  openBytes: 16 * 1024 * 1024,
+  retained: 8e3,
+  retainedBytes: 16 * 1024 * 1024,
+  identities: 4096,
+  identitiesTotal: 2e4
+};
+function finished(receipt) {
+  return receipt.committed === true || receipt.state === "cancelled" || receipt.state === "read" || receipt.state === "uncertain" || receipt.fallbackQueue?.consumed === true || receipt.fallbackQueue?.dismissed === true;
+}
+var SubmissionWindow = class {
+  constructor(limits = DEFAULT_WINDOW_LIMITS) {
+    this.limits = limits;
+  }
+  limits;
+  tabs = /* @__PURE__ */ new Map();
+  dropped = /* @__PURE__ */ new Map();
+  /** Every dropped identity, oldest first, for the overall bound and saving. */
+  droppedOrder = /* @__PURE__ */ new Map();
+  finishedOrder = /* @__PURE__ */ new Set();
+  openCount = 0;
+  openBytes = 0;
+  retainedBytes = 0;
+  get(tabId, id) {
+    return this.tabs.get(tabId)?.get(id);
+  }
+  /** This tab's receipts only, in arrival order. */
+  of(tabId) {
+    return [...this.tabs.get(tabId)?.values() ?? []];
+  }
+  *all() {
+    for (const tab of this.tabs.values()) yield* tab.values();
+  }
+  /** The digest an id was accepted with, while it is still a duplicate barrier. */
+  identity(tabId, id) {
+    return this.get(tabId, id)?.digest ?? this.dropped.get(tabId)?.get(id);
+  }
+  hasRoom(bytes) {
+    return this.openCount < this.limits.open && this.openBytes + bytes <= this.limits.openBytes;
+  }
+  add(tabId, id, receipt, digest, bytes = 0) {
+    const held = { tabId, id, receipt, digest, bytes, open: false };
+    let tab = this.tabs.get(tabId);
+    if (!tab) this.tabs.set(tabId, tab = /* @__PURE__ */ new Map());
+    tab.set(id, held);
+    this.retainedBytes += bytes;
+    this.finishedOrder.add(held);
+    this.update(held, receipt);
+    return held;
+  }
+  update(held, receipt) {
+    held.receipt = receipt;
+    const open = !finished(receipt);
+    if (open !== held.open) {
+      held.open = open;
+      const sign = open ? 1 : -1;
+      this.openCount += sign;
+      this.openBytes += sign * held.bytes;
+      this.retainedBytes -= sign * held.bytes;
+      if (open) this.finishedOrder.delete(held);
+      else this.finishedOrder.add(held);
+    }
+    this.evict();
+  }
+  /** A refused first acceptance leaves nothing behind. */
+  remove(held) {
+    if (this.tabs.get(held.tabId)?.get(held.id) !== held) return;
+    this.detach(held);
+  }
+  forgetTab(tabId) {
+    for (const held of this.of(tabId)) this.detach(held);
+    this.tabs.delete(tabId);
+    for (const id of this.dropped.get(tabId)?.keys() ?? []) this.droppedOrder.delete(droppedKey(tabId, id));
+    this.dropped.delete(tabId);
+  }
+  /** The duplicate barrier of dropped finished receipts, oldest first. */
+  droppedIdentities() {
+    return [...this.droppedOrder.values()].map(([tabId, id]) => [tabId, id, this.dropped.get(tabId).get(id)]);
+  }
+  /** Restores a saved barrier (identities that are held again stay held). */
+  restoreDropped(identities) {
+    for (const [tabId, id, digest] of identities) if (!this.get(tabId, id)) this.drop(tabId, id, digest);
+  }
+  clear() {
+    this.tabs.clear();
+    this.dropped.clear();
+    this.droppedOrder.clear();
+    this.finishedOrder.clear();
+    this.openCount = this.openBytes = this.retainedBytes = 0;
+  }
+  detach(held) {
+    const tab = this.tabs.get(held.tabId);
+    tab.delete(held.id);
+    if (!tab.size) this.tabs.delete(held.tabId);
+    if (held.open) {
+      this.openCount--;
+      this.openBytes -= held.bytes;
+    } else {
+      this.retainedBytes -= held.bytes;
+      this.finishedOrder.delete(held);
+    }
+  }
+  /** Oldest finished receipts leave memory first; their identity stays a
+   *  duplicate barrier, bounded per tab. Unfinished ones are never dropped. */
+  evict() {
+    while (this.finishedOrder.size > this.limits.retained || this.retainedBytes > this.limits.retainedBytes) {
+      const oldest = this.finishedOrder.values().next().value;
+      this.detach(oldest);
+      if (oldest.digest) this.drop(oldest.tabId, oldest.id, oldest.digest);
+    }
+  }
+  drop(tabId, id, digest) {
+    let ids = this.dropped.get(tabId);
+    if (!ids) this.dropped.set(tabId, ids = /* @__PURE__ */ new Map());
+    ids.delete(id);
+    ids.set(id, digest);
+    this.droppedOrder.delete(droppedKey(tabId, id));
+    this.droppedOrder.set(droppedKey(tabId, id), [tabId, id]);
+    if (ids.size > this.limits.identities) this.undrop(tabId, ids.keys().next().value);
+    while (this.droppedOrder.size > this.limits.identitiesTotal) {
+      const [oldTab, oldId] = this.droppedOrder.values().next().value;
+      this.undrop(oldTab, oldId);
+    }
+  }
+  undrop(tabId, id) {
+    const ids = this.dropped.get(tabId);
+    ids?.delete(id);
+    if (ids && !ids.size) this.dropped.delete(tabId);
+    this.droppedOrder.delete(droppedKey(tabId, id));
+  }
+};
+var droppedKey = (tabId, id) => JSON.stringify([tabId, id]);
+
+// ../webview/shared/pasted-content.ts
+var WRAPPED = /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g;
+function withoutPasteWrapper(text2) {
+  if (!text2.includes("<pasted_content")) return text2;
+  const unwrapped = text2.replace(WRAPPED, (_all, _id, inner) => inner);
+  return unwrapped === text2 ? text2 : unwrapped.trim();
+}
+
+// ../webview/shared/submission-queue.ts
+function mergeFallbackQueue(previous, update) {
+  if (!previous) return update;
+  return {
+    ...previous,
+    ...update,
+    ...previous.consumed ? { consumed: true } : {},
+    ...previous.dismissed ? { dismissed: true } : {}
+  };
+}
+function queueWatermark(entries2) {
+  return entries2.reduce((max, row) => Math.max(max, row._ord ?? -1), -1);
+}
+function queueRowIdentity(row) {
+  if (row.uuid) return `uuid:${row.uuid}`;
+  if (typeof row._ord === "number") return `ord:${row._ord}`;
+}
+function norm(text2) {
+  return text2.replace(/\s+/g, " ").trim().slice(0, 200);
+}
+function hasOwnText(content) {
+  return content.split("\n").filter((line) => !/^(?:\/|[A-Za-z]:\\).*\.(?:png|jpg|jpeg|gif|webp|svg|pdf)$/i.test(line.trim())).join(" ").trim().length >= 8;
+}
+function typedCommand(text2) {
+  const match = /^\s*\/([A-Za-z][\w:-]*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text2);
+  return match ? `${match[1].toLowerCase()} ${norm(match[2] ?? "")}` : void 0;
+}
+function recordedCommand(text2) {
+  const name = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/i.exec(text2)?.[1];
+  if (!name) return void 0;
+  return `${name.toLowerCase()} ${norm(/<command-args>([\s\S]*?)<\/command-args>/i.exec(text2)?.[1] ?? "")}`;
+}
+var COMMAND_OUTPUT = /^\s*<local-command-(?:stdout|stderr|caveat)>/i;
+function matchSubmissionQueue(items, entries2, consumed = /* @__PURE__ */ new Set()) {
+  const rows = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const entry of entries2) {
+    const identity = queueRowIdentity(entry);
+    if (identity && (consumed.has(identity) || seen.has(identity))) continue;
+    if (identity) seen.add(identity);
+    const ord = entry._ord ?? Number.MAX_SAFE_INTEGER;
+    const ts = entry.timestamp ? Date.parse(entry.timestamp) : NaN;
+    if (entry.type === "attachment" && entry.attachment?.type === "queued_command" && typeof entry.attachment.prompt === "string") {
+      rows.push({
+        entry,
+        text: norm(entry.attachment.prompt),
+        ord,
+        ts,
+        kind: "queued"
+      });
+    } else if (entry.type === "system" && typeof entry.content === "string" && /<command-name>/i.test(entry.content)) {
+      rows.push({
+        entry,
+        text: norm(entry.content),
+        ord,
+        ts,
+        kind: "command",
+        command: recordedCommand(entry.content)
+      });
+    } else if (entry.type === "user" && !entry.isMeta) {
+      const content = entry.message?.content;
+      const blocks = Array.isArray(content) ? content.filter((block) => block?.type === "text" && typeof block.text === "string") : [];
+      const text2 = typeof content === "string" ? content : blocks.length ? blocks.map((block) => block.text).join("\n") : void 0;
+      if (text2 === void 0 || COMMAND_OUTPUT.test(text2)) continue;
+      const command = recordedCommand(text2);
+      rows.push({
+        entry,
+        text: norm(withoutPasteWrapper(withoutBridgeContext(text2))),
+        ord,
+        ts,
+        kind: command ? "command" : "user",
+        ...command ? { command } : {}
+      });
+    }
+  }
+  const matches = [];
+  let cursor = 0;
+  for (const item of items) {
+    const text2 = norm(item.content);
+    const command = typedCommand(item.content);
+    const after = (row) => row.ord > item.afterOrd && !(item.notBefore !== void 0 && Number.isFinite(row.ts) && row.ts < item.notBefore - 2e3);
+    let index = command !== void 0 ? rows.findIndex(
+      (row, i) => i >= cursor && after(row) && (row.command === command || row.kind === "user" && row.text === text2)
+    ) : rows.findIndex(
+      (row, i) => i >= cursor && after(row) && (row.text === text2 || text2.length >= 20 && row.text.includes(text2.slice(0, 40)) || row.text.length >= 20 && text2.includes(row.text.slice(0, 40)))
+    );
+    if (index < 0 && command === void 0 && !hasOwnText(item.content))
+      index = rows.findIndex((row, i) => i >= cursor && row.kind !== "command" && after(row));
+    if (index >= 0) {
+      matches.push({ item, entry: rows[index].entry });
+      cursor = index + 1;
+    }
+  }
+  return matches;
+}
+var SERVER_OWNED = /* @__PURE__ */ new Set(["queued", "sending", "native"]);
+var LOST_RECEIPT_WARNING = "Bridge server no longer tracks this message after a restart. Check the transcript before resending.";
+function unresolvedReceipt(receipt) {
+  return !receipt.committed && !receipt.uuid && receipt.state === "uncertain" && !!receipt.text;
+}
+function lostAfterSnapshot(receipt, known) {
+  return !receipt.committed && !receipt.uuid && SERVER_OWNED.has(receipt.state) && !known.has(receipt.id);
+}
+function matchReceiptsToTranscript(receipts, entries2, consumed) {
+  const items = receipts.filter(unresolvedReceipt).map((receipt) => ({
+    id: receipt.id,
+    content: receipt.text,
+    enqueuedAt: 0,
+    afterOrd: receipt.afterOrd,
+    ...receipt.createdAt !== void 0 ? { notBefore: receipt.createdAt } : {}
+  }));
+  const timed = items.filter((item) => item.notBefore !== void 0);
+  const untimed = items.filter((item) => item.notBefore === void 0);
+  const used = new Set(consumed);
+  const out = [];
+  for (const [group, rows] of [
+    [timed, entries2],
+    [untimed, entries2.filter((row) => typeof row._ord === "number")]
+  ]) {
+    for (const { item, entry } of matchSubmissionQueue(group, rows, used)) {
+      const key2 = queueRowIdentity(entry);
+      if (key2) used.add(key2);
+      out.push({ id: item.id, entry });
+    }
+  }
+  return out;
+}
+
+// ../workspace/src/presentation.ts
+var TAB_EVENTS = /* @__PURE__ */ new Set(["session:activity", "session:usage", "session:title", "connection-state-changed"]);
+var GLOBAL_EVENTS = /* @__PURE__ */ new Set(["tree-update", "mcp-servers-changed", "mcp-loading", "mcp-ready", "config-ready"]);
+var PERSIST_DELAY_MS = 200;
+var STORAGE_REFUSED_WARNING = "Not sent: the workspace could not save this message first (check its disk space and permissions). Your text is back in the input; send it again once storage works.";
+var WINDOW_FULL_WARNING = "Not sent: too many messages are still on their way in this workspace. Your text is back in the input; send it again once some of them are answered.";
+var WorkspacePresentation = class {
+  constructor(publish, entries2 = () => [], storage, limits = DEFAULT_WINDOW_LIMITS) {
+    this.publish = publish;
+    this.entries = entries2;
+    this.storage = storage;
+    this.submissions = new SubmissionWindow(limits);
+    this.questions = new QuestionLedger((requestId, tabId, kind) => this.publish("workspace:question-resolved", requestId, tabId, kind));
+  }
+  publish;
+  entries;
+  storage;
+  latest = /* @__PURE__ */ new Map();
+  /** Pending question cards, kept until the recipient's receipt (the same
+   *  ledger the KaminIDE host keeps). */
+  questions;
+  /** Submissions by tab and id; its accept budget counts unfinished ones only. */
+  submissions;
+  persistTimer;
+  consumedQueueRows = /* @__PURE__ */ new Map();
+  engines = /* @__PURE__ */ new Map();
+  storageFailed = false;
+  restore(tabIds) {
+    const state = this.storage?.load();
+    for (const item of state?.submissions ?? []) {
+      if (!tabIds.has(item.tabId)) continue;
+      const receipt = { ...item.receipt, cancelable: false };
+      if (!receipt.committed && receipt.state !== "cancelled" && !receipt.fallbackQueue?.consumed) {
+        receipt.state = "uncertain";
+        receipt.warning = "Workspace host restarted; delivery is uncertain. This message will not be sent again automatically.";
+      }
+      this.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes);
+    }
+    for (const [tabId, rows] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.consumedQueueRows.set(tabId, new Set(rows));
+    this.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId)));
+  }
+  /** A status change: written with the others of its burst. A crash before
+   *  that write loses only detail a restart marks uncertain anyway (the
+   *  identity barrier of every accepted submission reached disk before its
+   *  dispatch). */
+  persist() {
+    if (!this.storage || this.persistTimer) return;
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = void 0;
+      this.save();
+    }, PERSIST_DELAY_MS);
+    this.persistTimer.unref?.();
+  }
+  /** Writes what is pending now (shutdown, tests). */
+  flush() {
+    if (this.persistTimer) this.save();
+  }
+  /** Writes the whole state now; false when storage refused it. A refused
+   *  write is retried by the next one; nothing stays blocked by it. */
+  save() {
+    clearTimeout(this.persistTimer);
+    this.persistTimer = void 0;
+    if (!this.storage) return true;
+    try {
+      const submissions = [...this.submissions.all()].filter((held) => held.digest !== void 0).map((held) => ({ tabId: held.tabId, digest: held.digest, bytes: held.bytes, receipt: held.receipt }));
+      this.storage.save({
+        submissions,
+        consumedRows: [...this.consumedQueueRows].map(([tab, rows]) => [tab, [...rows]]),
+        settled: this.submissions.droppedIdentities()
+      });
+    } catch {
+      if (!this.storageFailed) console.warn("Could not persist workspace submission state; new submissions are refused until it can be saved");
+      this.storageFailed = true;
+      return false;
+    }
+    if (this.storageFailed) console.warn("Workspace submission state saved again; submissions accepted");
+    this.storageFailed = false;
+    return true;
+  }
+  observe(frame) {
+    if (frame.kind !== "event" || typeof frame.channel !== "string" || !Array.isArray(frame.args)) return;
+    const { channel, args } = frame;
+    if (GLOBAL_EVENTS.has(channel)) this.latest.set(channel, frame);
+    if (TAB_EVENTS.has(channel)) this.latest.set(`${channel}:${args[0]}`, frame);
+    this.questions.observe(channel, args);
+    if (channel === "session:submission" && args[1]?.id) {
+      const held = this.submissions.get(args[0], args[1].id);
+      const previous = held?.receipt;
+      const receipt = { ...previous, ...args[1] };
+      const identity = previous?.text;
+      if (typeof identity === "string") receipt.text = identity;
+      if (previous?.committed) receipt.committed = true;
+      receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, args[1].fallbackQueue);
+      if (receipt.state === "fallback" && receipt.committed && receipt.fallbackQueue && !receipt.fallbackQueue.consumed)
+        receipt.fallbackQueue = { ...receipt.fallbackQueue, consumed: true };
+      if (held) this.submissions.update(held, receipt);
+      else this.submissions.add(args[0], args[1].id, receipt);
+      if (!receipt.committed) this.reconcileCommitted(args[0], this.entries(args[0]));
+      if (args[1].state === "fallback") this.reconcileFallback(args[0], this.entries(args[0]));
+      if (!receipt.committed) this.reconcileTranscript(args[0], this.entries(args[0]));
+      this.persist();
+    }
+    if (channel === "tab:created" && typeof args[0]?.id === "string" && typeof args[0]?.engine === "string") {
+      this.engines.set(args[0].id, args[0].engine);
+    }
+    if (channel === "tab:list-changed" && Array.isArray(args[0])) {
+      for (const tab of args[0]) {
+        if (typeof tab?.id === "string" && typeof tab?.engine === "string") {
+          const before = this.engines.get(tab.id);
+          this.engines.set(tab.id, tab.engine);
+          if (before && before !== tab.engine) this.endQueueOnEngineSwitch(tab.id);
+        }
+      }
+    }
+    if (channel === "session-restarted" && typeof args[1]?.engine === "string") {
+      const tabId = String(args[0]);
+      const before = this.engines.get(tabId);
+      this.engines.set(tabId, args[1].engine);
+      if (before && before !== args[1].engine) this.endQueueOnEngineSwitch(tabId);
+    }
+    if (channel === "session:submission" && Array.isArray(args[1]?.known)) this.applyKnownSnapshot(args[0], new Set(args[1].known));
+    if (channel === "jsonl-entries" && Array.isArray(args[1])) {
+      this.reconcileCommitted(args[0], args[1]);
+      this.reconcileFallback(args[0], args[1]);
+      if (this.reconcileTranscript(args[0], args[1])) this.persist();
+    }
+    if (channel === "session:submission" && typeof args[1]?.capable === "boolean") this.latest.set(`submission-capability:${args[0]}`, frame);
+    if (channel === "mcp-activity" && args[1]?.requestId) {
+      const key2 = `mcp:${args[0]}:${args[1].requestId}`;
+      if (args[1].status === "pending") this.latest.set(key2, frame);
+      else this.latest.delete(key2);
+    }
+    if (channel === "tab:closed") this.forgetTab(args[0]);
+  }
+  reconcileCommitted(tabId, entries2) {
+    const uuids = new Set(entries2.map((entry) => entry.uuid).filter(Boolean));
+    if (!uuids.size) return;
+    for (const held of this.submissions.of(tabId)) {
+      const receipt = held.receipt;
+      if (!receipt.uuid || receipt.committed || !uuids.has(receipt.uuid)) continue;
+      receipt.committed = true;
+      this.changed(held);
+    }
+  }
+  pendingFor(tabId) {
+    return this.submissions.of(tabId).map((held) => held.receipt);
+  }
+  /** A receipt changed in place: recount its window place, then tell every view. */
+  changed(held) {
+    this.submissions.update(held, held.receipt);
+    this.publish("session:submission", held.tabId, held.receipt);
+  }
+  heldReceipt(tabId, receipt) {
+    return this.submissions.get(tabId, receipt.id);
+  }
+  /** Receipts the server can no longer settle (restart, lost read receipt,
+   *  host restore) are committed by the prompt the CLI wrote after them. */
+  reconcileTranscript(tabId, entries2) {
+    const receipts = this.pendingFor(tabId);
+    if (!entries2.length || !receipts.some((receipt) => !receipt.committed && !receipt.uuid)) return false;
+    const used = this.consumedQueueRows.get(tabId) ?? /* @__PURE__ */ new Set();
+    const claimed = new Set(used);
+    for (const receipt of receipts) if (receipt.uuid) claimed.add(`uuid:${receipt.uuid}`);
+    const matches = matchReceiptsToTranscript(receipts.map((receipt) => ({
+      ...receipt,
+      afterOrd: receipt.fallbackQueue?.afterOrd ?? -1
+    })), entries2, claimed);
+    if (!matches.length) return false;
+    this.consumedQueueRows.set(tabId, used);
+    for (const { id, entry } of matches) {
+      const identity = queueRowIdentity(entry);
+      if (identity) used.add(identity);
+      const held = this.submissions.get(tabId, id);
+      held.receipt.committed = true;
+      this.changed(held);
+    }
+    return true;
+  }
+  /** Reattach snapshot: pending receipts the server process does not track
+   *  will never be updated again; stop offering Cancel for them. */
+  applyKnownSnapshot(tabId, known) {
+    const lost = this.pendingFor(tabId).filter((receipt) => lostAfterSnapshot(receipt, known));
+    for (const receipt of lost) {
+      Object.assign(receipt, { state: "uncertain", cancelable: false, warning: LOST_RECEIPT_WARNING });
+      this.changed(this.heldReceipt(tabId, receipt));
+    }
+    if (this.reconcileTranscript(tabId, this.entries(tabId)) || lost.length) this.persist();
+  }
+  /** Called once at host ingress. Never re-send accepted submissions on attach. */
+  accept(frame) {
+    if (frame.kind === "invoke" && frame.channel === "workspace:queue-dismiss") {
+      const [tabId, ids] = frame.args;
+      if (typeof tabId !== "string" || !Array.isArray(ids) || ids.length > 256 || ids.some((id) => typeof id !== "string" || !id || id.length > 1024)) throw new Error("Expected queue item IDs");
+      this.dismissQueue(tabId, ids);
+      return true;
+    }
+    if (frame.kind !== "send") return true;
+    const { channel, args } = frame;
+    if ((channel === "session:interrupt" || channel === "session:escape") && typeof args[0] === "string" && Array.isArray(args[1])) {
+      this.dismissQueue(args[0], args[1].filter((id) => typeof id === "string"));
+    }
+    if (channel === "pty-submit-text" && typeof args[0] === "string" && typeof args[1] === "string" && typeof args[2] === "string") {
+      if (!args[2] || args[2].length > 1024) throw new Error("Expected a submission identity");
+      const digest = (0, import_node_crypto9.createHash)("sha256").update(args[1]).digest("hex");
+      const prior = this.submissions.identity(args[0], args[2]);
+      if (prior !== void 0) {
+        if (prior !== digest) throw new Error("Submission identity already used for different text");
+        return false;
+      }
+      const bytes = Buffer.byteLength(args[1]);
+      const refuse = (warning) => {
+        this.publish("session:submission", args[0], {
+          id: args[2],
+          text: args[1],
+          state: "cancelled",
+          rejected: true,
+          cancelable: false,
+          warning,
+          // The composer draft it was sent from goes back with the refusal.
+          ...args[3] && typeof args[3] === "object" ? { restore: args[3] } : {}
+        });
+        const echoed = this.submissions.get(args[0], args[2]);
+        if (echoed) this.submissions.remove(echoed);
+      };
+      if (!this.submissions.hasRoom(bytes)) {
+        refuse(WINDOW_FULL_WARNING);
+        return false;
+      }
+      const receipt = {
+        id: args[2],
+        text: args[1],
+        state: "queued",
+        cancelable: true,
+        fallbackQueue: { afterOrd: queueWatermark(this.entries(args[0])), enqueuedAt: Date.now() }
+      };
+      const held = this.submissions.add(args[0], args[2], receipt, digest, bytes);
+      if (!this.save()) {
+        this.submissions.remove(held);
+        refuse(STORAGE_REFUSED_WARNING);
+        return false;
+      }
+      this.publish("session:submission", args[0], receipt);
+    }
+    return this.questions.answer(channel, args);
+  }
+  dismissQueue(tabId, ids) {
+    for (const id of new Set(ids)) {
+      const held = this.submissions.get(tabId, id);
+      const receipt = held?.receipt;
+      if (!held || !receipt?.fallbackQueue || receipt.fallbackQueue.consumed || receipt.fallbackQueue.dismissed) continue;
+      receipt.fallbackQueue = { ...receipt.fallbackQueue, dismissed: true };
+      this.changed(held);
+    }
+  }
+  /** The chat moved to the other agent: the previous CLI is gone with what it
+   *  had queued, and the replay re-tags positions, so rows that answered these
+   *  items can no longer be matched. Every page drops them from its queue. */
+  endQueueOnEngineSwitch(tabId) {
+    this.consumedQueueRows.delete(tabId);
+    const pending2 = this.submissions.of(tabId).filter(({ receipt }) => receipt.state === "fallback" && receipt.fallbackQueue && !receipt.fallbackQueue.consumed && !receipt.fallbackQueue.dismissed);
+    for (const held of pending2) {
+      held.receipt.fallbackQueue = { ...held.receipt.fallbackQueue, dismissed: true };
+      this.changed(held);
+    }
+    if (pending2.length) this.persist();
+  }
+  reconcileFallback(tabId, entries2) {
+    const pending2 = this.submissions.of(tabId).map((held) => held.receipt).filter((receipt) => receipt.state === "fallback" && receipt.fallbackQueue && !receipt.fallbackQueue.consumed);
+    const used = this.consumedQueueRows.get(tabId) ?? /* @__PURE__ */ new Set();
+    const matches = matchSubmissionQueue(pending2.map((receipt) => ({
+      id: receipt.id,
+      content: receipt.text ?? "",
+      afterOrd: receipt.fallbackQueue.afterOrd,
+      enqueuedAt: receipt.fallbackQueue.enqueuedAt
+    })), entries2, used);
+    if (!matches.length) return;
+    this.consumedQueueRows.set(tabId, used);
+    for (const { item, entry } of matches) {
+      const identity = queueRowIdentity(entry);
+      if (identity) used.add(identity);
+      const held = this.submissions.get(tabId, item.id);
+      held.receipt.fallbackQueue = { ...held.receipt.fallbackQueue, consumed: true };
+      this.changed(held);
+    }
+  }
+  forgetTab(tabId) {
+    this.consumedQueueRows.delete(String(tabId));
+    this.engines.delete(String(tabId));
+    for (const [key2, frame] of this.latest) if (frame.args?.[0] === tabId && !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key2);
+    this.questions.forgetTab(tabId);
+    this.submissions.forgetTab(String(tabId));
+    this.persist();
+  }
+  forgetSessions() {
+    this.questions.forgetAll();
+    for (const [key2, frame] of this.latest) if (!GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key2);
+    this.submissions.clear();
+    this.consumedQueueRows.clear();
+    this.persist();
+  }
+  snapshot() {
+    const receipts = [...this.submissions.all()].map((held) => ({ kind: "event", channel: "session:submission", args: [held.tabId, held.receipt] }));
+    const open = this.questions.open();
+    return [...this.latest.values(), ...receipts, ...open].map((frame) => frame.channel === "session:submission" && Array.isArray(frame.args) ? { ...frame, args: [frame.args[0], { ...frame.args[1], snapshot: true }] } : frame);
+  }
+};
+
+// ../workspace/src/submission-state.ts
+var import_node_crypto10 = require("node:crypto");
+var import_node_fs26 = __toESM(require("node:fs"), 1);
+var import_node_path29 = __toESM(require("node:path"), 1);
+var MAX_TEXT = 32 * 1024 * 1024;
+var MAX_SETTLED = 2e4;
+var MAX_FILE = 256 * 1024 * 1024;
+var STATES = /* @__PURE__ */ new Set(["queued", "sending", "native", "read", "cancelled", "uncertain", "fallback"]);
+var text = (value2, max) => typeof value2 === "string" && value2.length > 0 && value2.length <= max;
+var boolean = (value2) => value2 === void 0 || typeof value2 === "boolean";
+var WorkspaceSubmissionState = class {
+  file;
+  scope;
+  constructor(storage, root, serverUrl, token) {
+    this.file = import_node_path29.default.join(storage, "workspace-submissions.json");
+    this.scope = (0, import_node_crypto10.createHash)("sha256").update(JSON.stringify([root, serverUrl, token])).digest("hex");
+  }
+  load() {
+    try {
+      if (import_node_fs26.default.statSync(this.file).size > MAX_FILE) throw new Error("oversized");
+      const state = JSON.parse(import_node_fs26.default.readFileSync(this.file, "utf8"));
+      if (state.version !== 1 || !/^[a-f0-9]{64}$/.test(state.scope)) throw new Error("invalid scope");
+      if (state.scope !== this.scope) return { submissions: [], consumedRows: [] };
+      return this.validate(state);
+    } catch (error) {
+      if (error.code === "ENOENT") return { submissions: [], consumedRows: [] };
+      throw new Error("Workspace submission state is unreadable; restore storage before starting");
+    }
+  }
+  save(state) {
+    const value2 = JSON.stringify({ version: 1, scope: this.scope, ...this.validate(state) });
+    if (Buffer.byteLength(value2) > MAX_FILE) throw new Error("Workspace submission state limit reached");
+    const temporary = `${this.file}.tmp`;
+    const descriptor = import_node_fs26.default.openSync(temporary, "w", 384);
+    try {
+      import_node_fs26.default.writeFileSync(descriptor, value2);
+      import_node_fs26.default.fsyncSync(descriptor);
+    } finally {
+      import_node_fs26.default.closeSync(descriptor);
+    }
+    import_node_fs26.default.renameSync(temporary, this.file);
+    if (process.platform !== "win32") {
+      const directory = import_node_fs26.default.openSync(import_node_path29.default.dirname(this.file), "r");
+      try {
+        import_node_fs26.default.fsyncSync(directory);
+      } finally {
+        import_node_fs26.default.closeSync(directory);
+      }
+    }
+  }
+  validate(state) {
+    if (!Array.isArray(state.submissions) || state.submissions.length > 1e4 || !Array.isArray(state.consumedRows) || state.consumedRows.length > 500) throw new Error("Invalid submission state");
+    const ids = /* @__PURE__ */ new Set();
+    let bytes = 0;
+    const submissions = state.submissions.map((item) => {
+      const receipt = item?.receipt;
+      if (!text(item?.tabId, 128) || !receipt || !text(receipt.id, 1024) || typeof receipt.text !== "string" || !Number.isSafeInteger(item.bytes) || item.bytes !== Buffer.byteLength(receipt.text) || item.digest !== (0, import_node_crypto10.createHash)("sha256").update(receipt.text).digest("hex") || receipt.state !== void 0 && !STATES.has(receipt.state) || !boolean(receipt.cancelable) || !boolean(receipt.committed) || !(receipt.uuid === void 0 || text(receipt.uuid, 1024)) || !(receipt.warning === void 0 || typeof receipt.warning === "string" && receipt.warning.length <= 4096) || !(receipt.createdAt === void 0 || Number.isSafeInteger(receipt.createdAt) && receipt.createdAt >= 0)) throw new Error("Invalid submission");
+      const key2 = `${item.tabId}:${receipt.id}`;
+      bytes += item.bytes;
+      if (ids.has(key2) || bytes > MAX_TEXT) throw new Error("Invalid submission identities");
+      ids.add(key2);
+      const queue = receipt.fallbackQueue;
+      if (queue && (!Number.isSafeInteger(queue.afterOrd) || queue.afterOrd < -1 || !Number.isSafeInteger(queue.enqueuedAt) || queue.enqueuedAt < 0 || !boolean(queue.consumed) || !boolean(queue.dismissed))) throw new Error("Invalid queue receipt");
+      return {
+        tabId: item.tabId,
+        digest: item.digest,
+        bytes: item.bytes,
+        receipt: {
+          id: receipt.id,
+          text: receipt.text,
+          state: receipt.state,
+          uuid: receipt.uuid,
+          committed: receipt.committed,
+          cancelable: receipt.cancelable,
+          warning: receipt.warning,
+          createdAt: receipt.createdAt,
+          fallbackQueue: queue && { afterOrd: queue.afterOrd, enqueuedAt: queue.enqueuedAt, consumed: queue.consumed, dismissed: queue.dismissed }
+        }
+      };
+    });
+    const tabs = /* @__PURE__ */ new Set();
+    let rows = 0;
+    const consumedRows = state.consumedRows.map((item) => {
+      if (!Array.isArray(item) || item.length !== 2 || !text(item[0], 128) || tabs.has(item[0]) || !Array.isArray(item[1]) || item[1].some((row) => !text(row, 2048)) || new Set(item[1]).size !== item[1].length || (rows += item[1].length) > 1e4) throw new Error("Invalid consumed rows");
+      tabs.add(item[0]);
+      return [item[0], [...item[1]]];
+    });
+    if (state.settled !== void 0 && (!Array.isArray(state.settled) || state.settled.length > MAX_SETTLED)) throw new Error("Invalid settled identities");
+    const settled = (state.settled ?? []).map((item) => {
+      if (!Array.isArray(item) || item.length !== 3 || !text(item[0], 128) || !text(item[1], 1024) || typeof item[2] !== "string" || !/^[a-f0-9]{64}$/.test(item[2]) || ids.has(`${item[0]}:${item[1]}`)) throw new Error("Invalid settled identity");
+      ids.add(`${item[0]}:${item[1]}`);
+      return [item[0], item[1], item[2]];
+    });
+    return { submissions, consumedRows, ...settled.length ? { settled } : {} };
+  }
+};
+
+// src/main/native-submissions.ts
+var NATIVE_ROOT2 = "kaminide-native";
+var STATE_FILE = "workspace-submissions.json";
+var empty = () => ({ submissions: [], consumedRows: [] });
+var ChatFiledStorage = class {
+  constructor(ctx) {
+    this.ctx = ctx;
+  }
+  ctx;
+  dormant;
+  scope = "";
+  store;
+  /** chat → tab of the restore in progress. */
+  restoring;
+  file() {
+    const { serverUrl = "", token = "" } = this.ctx.config();
+    const scope = JSON.stringify([serverUrl, token]);
+    if (!this.store || scope !== this.scope) {
+      this.scope = scope;
+      this.store = new WorkspaceSubmissionState(this.ctx.storageDir(), NATIVE_ROOT2, serverUrl, token);
+      this.dormant = void 0;
+    }
+    return this.store;
+  }
+  stored() {
+    const file = this.file();
+    if (!this.dormant) {
+      try {
+        this.dormant = file.load();
+      } catch (error) {
+        const kept = `${import_node_path30.default.join(this.ctx.storageDir(), STATE_FILE)}.unreadable-${Date.now()}`;
+        try {
+          import_node_fs27.default.renameSync(import_node_path30.default.join(this.ctx.storageDir(), STATE_FILE), kept);
+        } catch {
+        }
+        console.warn("[bridge] Could not read the message delivery state; kept aside as", kept, error);
+        this.dormant = empty();
+      }
+    }
+    return this.dormant;
+  }
+  /** The records of the chats being restored, under their tab ids; they leave
+   *  the dormant set (the presentation holds them from now on). */
+  load() {
+    const dormant = this.stored();
+    const tabOf = this.restoring;
+    if (!tabOf?.size) return empty();
+    const mine = (chat) => tabOf.has(chat);
+    const out = {
+      submissions: dormant.submissions.filter((item) => mine(item.tabId)).map((item) => ({ ...item, tabId: tabOf.get(item.tabId) })),
+      consumedRows: dormant.consumedRows.filter(([chat]) => mine(chat)).map(([chat, rows]) => [tabOf.get(chat), rows]),
+      settled: (dormant.settled ?? []).filter(([chat]) => mine(chat)).map(([chat, id, digest]) => [tabOf.get(chat), id, digest])
+    };
+    this.dormant = {
+      submissions: dormant.submissions.filter((item) => !mine(item.tabId)),
+      consumedRows: dormant.consumedRows.filter(([chat]) => !mine(chat)),
+      settled: (dormant.settled ?? []).filter(([chat]) => !mine(chat))
+    };
+    return out;
+  }
+  save(state) {
+    const dormant = this.stored();
+    const chat = (tabId) => this.ctx.chat(tabId);
+    const held = /* @__PURE__ */ new Set();
+    const submissions = state.submissions.map((item) => {
+      held.add(chat(item.tabId));
+      return { ...item, tabId: chat(item.tabId) };
+    });
+    const consumedRows = state.consumedRows.map(([tabId, rows]) => [chat(tabId), rows]);
+    const settled = (state.settled ?? []).map(([tabId, id, digest]) => [
+      chat(tabId),
+      id,
+      digest
+    ]);
+    for (const [key2] of consumedRows) held.add(key2);
+    for (const [key2] of settled) held.add(key2);
+    const other = (key2) => !held.has(key2);
+    this.file().save({
+      submissions: [...submissions, ...dormant.submissions.filter((item) => other(item.tabId))],
+      consumedRows: [...consumedRows, ...dormant.consumedRows.filter(([key2]) => other(key2))],
+      settled: [...settled, ...(dormant.settled ?? []).filter(([key2]) => other(key2))]
+    });
+  }
+};
+var NativeSubmissions = class {
+  constructor(ctx) {
+    this.ctx = ctx;
+    this.storage = new ChatFiledStorage(ctx);
+    this.presentation = new WorkspacePresentation(ctx.publish, ctx.entries, this.storage);
+  }
+  ctx;
+  storage;
+  presentation;
+  restored = /* @__PURE__ */ new Set();
+  /** Every frame the host sends its views. */
+  observe(frame) {
+    this.presentation.observe(frame);
+  }
+  /** A frame a view sends, before it is handled: false when it must not go on
+   *  (a message already accepted, or one refused with its text given back). */
+  accept(frame) {
+    return this.presentation.accept(frame);
+  }
+  /** The terminal-queue items a view removed (workspace:queue-dismiss). */
+  dismissQueue(tabId, ids) {
+    this.presentation.accept({
+      kind: "invoke",
+      channel: "workspace:queue-dismiss",
+      args: [tabId, ids]
+    });
+  }
+  /** A tab now shows its chat: what that chat had on its way comes back. */
+  bound(tabId) {
+    const chat = this.ctx.chat(tabId);
+    if (this.restored.has(chat)) return;
+    this.restored.add(chat);
+    this.storage.restoring = /* @__PURE__ */ new Map([[chat, tabId]]);
+    try {
+      this.presentation.restore(/* @__PURE__ */ new Set([tabId]));
+    } finally {
+      this.storage.restoring = void 0;
+    }
+  }
+  /** What a view that lost everything (opened, reloaded) gets back. */
+  snapshot() {
+    return this.presentation.snapshot();
+  }
+  /** Writes what is pending now (shutdown). */
+  flush() {
+    this.presentation.flush();
+  }
+};
 
 // src/bridge-host.ts
 init_bridge_state();
@@ -54106,8 +55022,8 @@ function redactUrl(url) {
     return redactUrlsInText(url);
   }
 }
-function redactUrlsInText(text) {
-  return text.replace(/(https?:\/\/)([^@\s/]*):([^@\s/]*)@/gi, "$1$2:***@");
+function redactUrlsInText(text2) {
+  return text2.replace(/(https?:\/\/)([^@\s/]*):([^@\s/]*)@/gi, "$1$2:***@");
 }
 
 // src/main/lib/git-async.ts
@@ -55670,8 +56586,8 @@ function listPluginContents(pluginDir) {
       }
       if (raw == null) raw = extractFmField(fm, "description");
       if (raw == null) return void 0;
-      const text = typeof raw === "string" ? raw : String(raw);
-      return text.replace(/\s+/g, " ").trim().slice(0, 200);
+      const text2 = typeof raw === "string" ? raw : String(raw);
+      return text2.replace(/\s+/g, " ").trim().slice(0, 200);
     } catch {
       return void 0;
     }
@@ -58217,10 +59133,10 @@ async function httpJsonRpcAuth(ctx, id, body) {
   }
   const contentType = res.headers.get("content-type") || "";
   if (contentType.includes("text/event-stream")) {
-    const text = await res.text();
+    const text2 = await res.text();
     const requestId = body.id;
     let matched = {};
-    for (const line of text.split("\n")) {
+    for (const line of text2.split("\n")) {
       if (!line.startsWith("data: ")) continue;
       let parsed;
       try {
@@ -58328,8 +59244,8 @@ function suggestFetchHint(cause, host) {
 var import_child_process4 = require("child_process");
 
 // src/main/mcp/transports/stdio-launch.ts
-var import_node_fs26 = __toESM(require("node:fs"), 1);
-var import_node_path29 = __toESM(require("node:path"), 1);
+var import_node_fs28 = __toESM(require("node:fs"), 1);
+var import_node_path31 = __toESM(require("node:path"), 1);
 init_script_file();
 function envValue2(env4, name) {
   const key2 = Object.keys(env4).find((key3) => key3.toLowerCase() === name.toLowerCase());
@@ -58337,13 +59253,13 @@ function envValue2(env4, name) {
 }
 function windowsCommand(command, cwd, env4) {
   const directories = /[\\/]/.test(command) ? [""] : [cwd, ...(envValue2(env4, "PATH") ?? "").split(";")];
-  const extensions = import_node_path29.default.win32.extname(command) ? [""] : (envValue2(env4, "PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").split(";");
+  const extensions = import_node_path31.default.win32.extname(command) ? [""] : (envValue2(env4, "PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").split(";");
   for (const directory of directories) {
-    const base = import_node_path29.default.win32.resolve(cwd, directory.replace(/^"(.*)"$/, "$1"), command);
+    const base = import_node_path31.default.win32.resolve(cwd, directory.replace(/^"(.*)"$/, "$1"), command);
     for (const extension2 of extensions) {
       const file = base + extension2;
       try {
-        if (import_node_fs26.default.statSync(file).isFile()) return file;
+        if (import_node_fs28.default.statSync(file).isFile()) return file;
       } catch {
       }
     }
@@ -58475,8 +59391,8 @@ async function connectStdio(ctx, id) {
     };
     proc.stderr?.on("data", (data) => {
       if (circuitTripped) return;
-      const text = data;
-      stderrBuf += text;
+      const text2 = data;
+      stderrBuf += text2;
       let idx;
       while ((idx = stderrBuf.indexOf("\n")) !== -1) {
         const line = stderrBuf.slice(0, idx).replace(/\r$/, "");
@@ -60015,13 +60931,13 @@ var vscode4 = __toESM(require("vscode"), 1);
 init_human_window();
 var import_fs34 = __toESM(require("fs"), 1);
 var import_path35 = __toESM(require("path"), 1);
-var import_node_crypto10 = require("node:crypto");
+var import_node_crypto12 = require("node:crypto");
 
 // src/attachments.ts
 var import_promises11 = __toESM(require("node:fs/promises"), 1);
 var import_node_os15 = __toESM(require("node:os"), 1);
-var import_node_path30 = __toESM(require("node:path"), 1);
-var import_node_crypto9 = require("node:crypto");
+var import_node_path32 = __toESM(require("node:path"), 1);
+var import_node_crypto11 = require("node:crypto");
 async function saveAttachment(base64, name, root = import_node_os15.default.tmpdir(), operationId) {
   if (typeof base64 !== "string" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(base64)) {
     throw new Error("Invalid attachment encoding");
@@ -60030,13 +60946,13 @@ async function saveAttachment(base64, name, root = import_node_os15.default.tmpd
   if (operationId !== void 0 && !/^[\w-]{1,128}$/.test(operationId)) throw new Error("Invalid attachment operation");
   await import_promises11.default.mkdir(root, { recursive: true });
   const bytes = Buffer.from(base64, "base64");
-  const digest = (0, import_node_crypto9.createHash)("sha256").update(bytes).digest("hex");
-  const committed = operationId === void 0 ? void 0 : import_node_path30.default.join(root, "bridge-upload-" + (0, import_node_crypto9.createHash)("sha256").update(operationId).digest("hex"));
+  const digest = (0, import_node_crypto11.createHash)("sha256").update(bytes).digest("hex");
+  const committed = operationId === void 0 ? void 0 : import_node_path32.default.join(root, "bridge-upload-" + (0, import_node_crypto11.createHash)("sha256").update(operationId).digest("hex"));
   const filename = safe === "." || safe === ".." ? "attachment" : safe;
   async function existing() {
-    const record = JSON.parse(await import_promises11.default.readFile(import_node_path30.default.join(committed, "result.json"), "utf8"));
+    const record = JSON.parse(await import_promises11.default.readFile(import_node_path32.default.join(committed, "result.json"), "utf8"));
     if (record.name !== filename || record.digest !== digest) throw new Error("Attachment operation was already committed with different data");
-    return import_node_path30.default.join(committed, "payload", filename);
+    return import_node_path32.default.join(committed, "payload", filename);
   }
   if (committed) {
     try {
@@ -60045,9 +60961,9 @@ async function saveAttachment(base64, name, root = import_node_os15.default.tmpd
       if (error.code !== "ENOENT") throw error;
     }
   }
-  const directory = await import_promises11.default.mkdtemp(import_node_path30.default.join(root, "bridge-upload-"));
-  await import_promises11.default.mkdir(import_node_path30.default.join(directory, "payload"));
-  const file = import_node_path30.default.join(directory, "payload", filename);
+  const directory = await import_promises11.default.mkdtemp(import_node_path32.default.join(root, "bridge-upload-"));
+  await import_promises11.default.mkdir(import_node_path32.default.join(directory, "payload"));
+  const file = import_node_path32.default.join(directory, "payload", filename);
   let retained = false;
   try {
     const handle = await import_promises11.default.open(file, "wx", 384);
@@ -60061,7 +60977,7 @@ async function saveAttachment(base64, name, root = import_node_os15.default.tmpd
       retained = true;
       return file;
     }
-    const metadata = await import_promises11.default.open(import_node_path30.default.join(directory, "result.json"), "wx", 384);
+    const metadata = await import_promises11.default.open(import_node_path32.default.join(directory, "result.json"), "wx", 384);
     try {
       await metadata.writeFile(JSON.stringify({ name: filename, digest }));
       await metadata.sync();
@@ -60074,7 +60990,7 @@ async function saveAttachment(base64, name, root = import_node_os15.default.tmpd
       if (!["EEXIST", "ENOTEMPTY", "EPERM"].includes(error.code ?? "")) throw error;
       return await existing();
     }
-    return import_node_path30.default.join(committed, "payload", filename);
+    return import_node_path32.default.join(committed, "payload", filename);
   } finally {
     if (!retained) await import_promises11.default.rm(directory, { recursive: true, force: true });
   }
@@ -60118,7 +61034,7 @@ init_host_compat();
 
 // src/workspace-location.ts
 var import_promises12 = require("node:fs/promises");
-var import_node_path31 = __toESM(require("node:path"), 1);
+var import_node_path33 = __toESM(require("node:path"), 1);
 function parseWorkspaceLocation(destination) {
   if (typeof destination !== "string" || destination.length > 4096 || /[\r\n]/.test(destination)) return null;
   const url = /^file:/i.test(destination);
@@ -60142,11 +61058,11 @@ function parseWorkspaceLocation(destination) {
   return { path: file, line, column };
 }
 function contained2(root, target) {
-  const relative = import_node_path31.default.relative(root, target);
-  return !!relative && relative !== ".." && !relative.startsWith(".." + import_node_path31.default.sep) && !import_node_path31.default.isAbsolute(relative);
+  const relative = import_node_path33.default.relative(root, target);
+  return !!relative && relative !== ".." && !relative.startsWith(".." + import_node_path33.default.sep) && !import_node_path33.default.isAbsolute(relative);
 }
 async function projectTextFile(root, file) {
-  if (!import_node_path31.default.isAbsolute(root) || !import_node_path31.default.isAbsolute(file) || !contained2(root, file)) return null;
+  if (!import_node_path33.default.isAbsolute(root) || !import_node_path33.default.isAbsolute(file) || !contained2(root, file)) return null;
   try {
     const [project, target] = await Promise.all([(0, import_promises12.realpath)(root), (0, import_promises12.realpath)(file)]);
     return contained2(project, target) && (await (0, import_promises12.stat)(target)).isFile() ? target : null;
@@ -60207,8 +61123,8 @@ function enrichTreeWithTabs(tree, tabManager) {
 }
 
 // src/main/sync/request-auth.ts
-function withSyncAuthorization(path65, init, token) {
-  if (!path65.startsWith("/api/sync/") || !token) return init;
+function withSyncAuthorization(path67, init, token) {
+  if (!path67.startsWith("/api/sync/") || !token) return init;
   return {
     ...init,
     headers: { ...init?.headers ?? {}, Authorization: `Bearer ${token}` }
@@ -60234,7 +61150,7 @@ function createServerHttp(httpBase, token, options = {}) {
       signal: AbortSignal.timeout(8e3),
       ...options.pinned ? { redirect: "error" } : {}
     });
-    let text = "";
+    let text2 = "";
     if (options.maxBytes && response.body) {
       const reader = response.body.getReader();
       const chunks = [];
@@ -60247,16 +61163,16 @@ function createServerHttp(httpBase, token, options = {}) {
           if (size > options.maxBytes) throw new Error("Bridge response exceeds the browser limit");
           chunks.push(next.value);
         }
-        text = Buffer.concat(chunks).toString("utf8");
+        text2 = Buffer.concat(chunks).toString("utf8");
       } finally {
         await reader.cancel();
       }
-    } else text = await response.text();
+    } else text2 = await response.text();
     let data = null;
     try {
-      data = text ? JSON.parse(text) : null;
+      data = text2 ? JSON.parse(text2) : null;
     } catch {
-      data = text;
+      data = text2;
     }
     return { ok: response.ok, status: response.status, data };
   }
@@ -60309,8 +61225,8 @@ function registerCoreIpc(context, configStore, tabs) {
   });
   ipcMain.on("theme:set", () => {
   });
-  ipcMain.handle("write-clipboard", async (_e, text) => {
-    await vscode4.env.clipboard.writeText(String(text ?? ""));
+  ipcMain.handle("write-clipboard", async (_e, text2) => {
+    await vscode4.env.clipboard.writeText(String(text2 ?? ""));
     return true;
   });
   ipcMain.handle("read-clipboard", async () => {
@@ -60357,7 +61273,7 @@ function registerCoreIpc(context, configStore, tabs) {
       const ext = import_path35.default.extname(p).replace(/^\./, "").toLowerCase();
       const isImage = IMG_EXT.includes(ext);
       const encoded = (await import_fs34.default.promises.readFile(p)).toString("base64");
-      const saved = await saveAttachment(encoded, import_path35.default.basename(p), void 0, (0, import_node_crypto10.randomUUID)());
+      const saved = await saveAttachment(encoded, import_path35.default.basename(p), void 0, (0, import_node_crypto12.randomUUID)());
       const base64 = isImage ? encoded : "";
       const mimeType = isImage ? MIME[`.${ext}`] ?? "application/octet-stream" : "";
       out.push({ path: saved, name: import_path35.default.basename(p), ext, base64, mimeType, isImage });
@@ -60401,8 +61317,8 @@ function registerCoreIpc(context, configStore, tabs) {
   ipcMain.handle("bridge:server-version", async (_e, httpBase) => {
     return createServerHttp(httpBase).serverVersion();
   });
-  ipcMain.handle("bridge:server-fetch", async (_e, httpBase, path65, init) => {
-    return createServerHttp(httpBase, configStore.get().token).serverFetch(path65, init);
+  ipcMain.handle("bridge:server-fetch", async (_e, httpBase, path67, init) => {
+    return createServerHttp(httpBase, configStore.get().token).serverFetch(path67, init);
   });
   ipcMain.handle("save-text-as", async (_e, opts) => {
     try {
@@ -60518,9 +61434,9 @@ function registerSyncIPC(ctx) {
 }
 
 // src/invoke-diagnostics.ts
-var import_node_crypto11 = require("node:crypto");
-var key = (0, import_node_crypto11.randomBytes)(32);
-var boot = (0, import_node_crypto11.randomBytes)(8).toString("hex");
+var import_node_crypto13 = require("node:crypto");
+var key = (0, import_node_crypto13.randomBytes)(32);
+var boot = (0, import_node_crypto13.randomBytes)(8).toString("hex");
 var MAX_INPUT_CHARS = 256;
 var MAX_ID = Number.MAX_SAFE_INTEGER;
 var rendererStages = /* @__PURE__ */ new Set(["renderer-sent", "renderer-received", "renderer-duplicate", "renderer-unknown", "renderer-other-document", "renderer-ended", "renderer-send-threw"]);
@@ -60539,7 +61455,7 @@ var knownChannels = /* @__PURE__ */ new Set([
 ]);
 function ref(domain, value2) {
   const input = typeof value2 === "string" && value2.length <= MAX_INPUT_CHARS ? value2 : "unavailable";
-  return (0, import_node_crypto11.createHmac)("sha256", key).update(domain).update(input).digest("hex").slice(0, 24);
+  return (0, import_node_crypto13.createHmac)("sha256", key).update(domain).update(input).digest("hex").slice(0, 24);
 }
 function safeId(value2) {
   return typeof value2 === "number" && Number.isSafeInteger(value2) && value2 >= 0 && value2 <= MAX_ID ? value2 : 0;
@@ -60647,6 +61563,7 @@ var STREAMING_ONLY_CHANNELS = /* @__PURE__ */ new Set([
   "streaming-status"
 ]);
 var RESYNC_ON_REVEAL_CHANNELS = /* @__PURE__ */ new Set(["tab:switched", "tab:list-changed"]);
+var SUBMISSION_CHANNELS = /* @__PURE__ */ new Set(["pty-submit-text", "session:interrupt", "session:escape"]);
 var CHAT_ONLY_CHANNELS = /* @__PURE__ */ new Set(["commands:snapshot", "commands:output"]);
 var NOT_TOOLS_CHANNELS = /* @__PURE__ */ new Set(["mcp:test-log", "mcp:test-log-cleared", "logs:entry"]);
 var BridgeHost = class {
@@ -60675,6 +61592,9 @@ var BridgeHost = class {
   }
   onResyncNeeded;
   drafts;
+  /** The delivery state of every message (receipts, the duplicate barrier, the
+   *  terminal queue), kept here as the browser host keeps it (presentation.ts). */
+  submissions;
   disposed = false;
   mcpStartup;
   cancelMarketplaceStartup;
@@ -60688,10 +61608,10 @@ var BridgeHost = class {
     const id = this.tabManager.getActiveTabId();
     return id ? { id, conn: this.tabManager.getConnection(id) } : null;
   }
-  cmdSendMessage(text) {
+  cmdSendMessage(text2) {
     const a = this.activeConn();
     if (!a?.conn) return false;
-    a.conn.submitText(text);
+    a.conn.submitText(text2);
     return true;
   }
   cmdRegenerateTitle(tabId) {
@@ -60763,8 +61683,8 @@ var BridgeHost = class {
     setPluginLspProjectResolver((tabId, file) => {
       const direct = tabId ? this.tabManager.getTab(tabId)?.config.cwd : void 0;
       if (direct) return direct;
-      const resolvedFile = import_node_path32.default.resolve(file);
-      return this.tabManager.getDistinctCwds().map((cwd) => import_node_path32.default.resolve(cwd)).filter((cwd) => resolvedFile === cwd || resolvedFile.startsWith(cwd + import_node_path32.default.sep)).sort((a, b) => b.length - a.length)[0] ?? vscode5.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      const resolvedFile = import_node_path34.default.resolve(file);
+      return this.tabManager.getDistinctCwds().map((cwd) => import_node_path34.default.resolve(cwd)).filter((cwd) => resolvedFile === cwd || resolvedFile.startsWith(cwd + import_node_path34.default.sep)).sort((a, b) => b.length - a.length)[0] ?? vscode5.workspace.workspaceFolders?.[0]?.uri.fsPath;
     });
     const getUserCwd = () => vscode5.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null;
     const ctx = {
@@ -60783,12 +61703,27 @@ var BridgeHost = class {
     registerSessionsIPC(ctx);
     registerConfigIPC(ctx);
     registerTabsIPC({ configStore: this.configStore });
-    const drafts = this.drafts = registerDraftsIPC({
+    const drafts = this.drafts = opts?.embedderDrafts ? void 0 : registerDraftsIPC({
       storageDir: () => bridgeStatePath(),
       config: () => this.configStore.get(),
       published: (id, state) => this.broadcast("workspace:draft:state", id, state),
-      tabIds: () => this.tabManager.listTabs().map((tab) => tab.id)
+      tabIds: () => this.tabManager.listTabs().map((tab) => tab.id),
+      claimRestore: (tabId, id) => this.tabManager.claimRestores(tabId, [id])[0]?.draft
     });
+    if (drafts && !opts?.embedderPresentation) {
+      const submissions = this.submissions = new NativeSubmissions({
+        storageDir: () => bridgeStatePath(),
+        config: () => this.configStore.get(),
+        publish: (channel, ...args) => this.broadcast(channel, ...args),
+        entries: (tabId) => this.tabManager.getConnection(tabId)?.getViewSnapshot().entries ?? [],
+        chat: (tabId) => drafts.chat(tabId)
+      });
+      drafts.onBound((tabId) => submissions.bound(tabId));
+      ipcMain.handle("workspace:queue-dismiss", (_event, tabId, ids) => {
+        if (typeof tabId !== "string" || !this.tabManager.getConnection(tabId)) throw new Error("Unknown queue session");
+        submissions.dismissQueue(tabId, Array.isArray(ids) ? ids : []);
+      });
+    }
     registerSkillsAgentsIPC({ getTabManager: () => this.tabManager, getUserCwd });
     registerHooksIPC({ configStore: this.configStore });
     registerMcpIPC({
@@ -60820,7 +61755,7 @@ var BridgeHost = class {
       void stopMonitorsForTab(tab.id);
       cancelTabQuestions(tab.id);
       void pluginLspManager.stopTab(tab.id);
-      queueMicrotask(() => drafts.prune());
+      queueMicrotask(() => drafts?.prune());
     };
     const reloadPluginRuntime = async () => {
       if (this.disposed) return;
@@ -60907,7 +61842,7 @@ var BridgeHost = class {
     setupUiTools(
       this.sink,
       () => this.tabManager.getActiveTabId(),
-      (tabId, text) => this.tabManager.sendInput(tabId, text),
+      (tabId, text2) => this.tabManager.sendInput(tabId, text2),
       (tabId) => this.tabManager.getConnection(tabId)?.finishPlanMode(),
       (tabId) => this.tabManager.getConnection(tabId)?.selectPermissionMode("readOnly") ?? false
     );
@@ -60960,6 +61895,15 @@ var BridgeHost = class {
   /** The question cards still waiting for an answer, for a view's catch-up. */
   openQuestions() {
     return this.questions.open();
+  }
+  /** What a view that lost everything gets back besides its transcript: the
+   *  questions still waiting, every message's delivery state and the latest
+   *  state of each chat (activity, usage, title, MCP calls still waiting). */
+  catchUpFrames() {
+    const latest = (this.submissions?.snapshot() ?? []).flatMap(
+      (frame) => typeof frame.channel === "string" && !QUESTION_CHANNELS.has(frame.channel) ? [{ channel: frame.channel, args: Array.isArray(frame.args) ? frame.args : [] }] : []
+    );
+    return [...this.questions.open(), ...latest];
   }
   /** A sender that reaches only `views` (each still attached, shown and of a
    *  role that renders the channel), in order, one frame per event-loop turn.
@@ -61059,6 +62003,7 @@ var BridgeHost = class {
     }
     this.webviews.clear();
     this.deliveryFailures?.clear();
+    this.submissions?.flush();
   }
   /** Public event fan-out — push a host→renderer event (e.g. editor-selection)
    *  to every attached webview, same shape the vendored `webContents.send` uses. */
@@ -61110,11 +62055,28 @@ var BridgeHost = class {
   }
   replayQuestions(view) {
     const send = this.catchUpSink([view]);
-    for (const frame of this.questions.open()) send(frame.channel, ...frame.args);
+    for (const frame of this.catchUpFrames()) send(frame.channel, ...frame.args);
+  }
+  /** A send that delivers a message (or interrupts) is filed before it goes
+   *  on; false when it must not: the same message again, or one refused with
+   *  its text given back (presentation.ts, as the browser host does). */
+  acceptSubmission(channel, args) {
+    if (!this.submissions || !SUBMISSION_CHANNELS.has(channel)) return true;
+    if (channel === "pty-submit-text" && (typeof args[0] !== "string" || !this.tabManager.getConnection(args[0]))) return true;
+    try {
+      return this.submissions.accept({ kind: "send", channel, args });
+    } catch (error) {
+      console.warn("[bridge] message refused before delivery:", error instanceof Error ? error.message : error);
+      return false;
+    }
   }
   post(msg) {
     const channel = typeof msg.channel === "string" ? msg.channel : "";
-    if (msg.kind === "event") this.questions.observe(channel, Array.isArray(msg.args) ? msg.args : []);
+    if (msg.kind === "event") {
+      this.questions.observe(channel, Array.isArray(msg.args) ? msg.args : []);
+      this.drafts?.observe(msg);
+      this.submissions?.observe(msg);
+    }
     const resyncable = HEAVY_SESSION_CHANNELS.has(channel) || RESYNC_ON_REVEAL_CHANNELS.has(channel) || QUESTION_CHANNELS.has(channel);
     for (const wv of this.webviews) {
       if (!this.renders(wv, channel)) continue;
@@ -61157,6 +62119,7 @@ var BridgeHost = class {
     const args = Array.isArray(msg.args) ? msg.args : [];
     if (msg.kind === "send") {
       if (msg.channel === "pty-drawn" && args[1] !== null && (this.resync.isHidden(source) || this.deliveryFailures?.has(source))) return;
+      if (!this.acceptSubmission(msg.channel, args)) return;
       this.questions.answer(msg.channel, args);
       ipcMain.emit(msg.channel, { ...this.event, view: source }, ...args);
       if (msg.channel === "jsonl:request-replay" && typeof args[0] !== "string") this.replayQuestions(source);
@@ -61215,7 +62178,7 @@ function snapshot() {
   if (!ed || ed.document.uri.scheme !== "file") return null;
   const s = ed.selection;
   const raw = ed.document.getText(s);
-  const text = raw.length > MAX_SELECTION_TEXT ? `${raw.slice(0, MAX_SELECTION_TEXT)}
+  const text2 = raw.length > MAX_SELECTION_TEXT ? `${raw.slice(0, MAX_SELECTION_TEXT)}
 \u2026 [truncated]` : raw;
   return {
     path: ed.document.uri.fsPath,
@@ -61223,7 +62186,7 @@ function snapshot() {
     // is 1-based inclusive line numbers.
     startLine: s.start.line + 1,
     endLine: s.end.line + 1,
-    text
+    text: text2
   };
 }
 function installEditorContext(host) {
@@ -61686,11 +62649,13 @@ var SessionsBridge = class {
       if (!targets.length) return;
       const tm = this.host.getTabManager();
       const send = this.host.catchUpSink(targets);
-      send("tab:list-changed", tm.listTabs());
+      const list = tm.tabListSnapshot();
+      send("tab:list-changed", list.tabs, list.revision);
       const { tabId, seq, generation } = tm.activeSwitch();
       send("tab:switched", tabId, seq, generation);
       if (tabId) tm.getConnection(tabId)?.replayJsonlToRenderer({ to: send });
-      for (const frame of this.host.openQuestions?.() ?? []) send(frame.channel, ...frame.args);
+      const frames = this.host.catchUpFrames?.() ?? this.host.openQuestions?.() ?? [];
+      for (const frame of frames) send(frame.channel, ...frame.args);
     }, 300);
   }
   resyncTimer = null;
@@ -62079,7 +63044,7 @@ function activate(context) {
     }),
     // Системные команды (правило тестируемости: ВСЁ системное доступно через
     // executeCommand — e2e зовут их вместо эмуляции кликов).
-    vscode8.commands.registerCommand("claude-bridge.sendMessage", (text) => typeof text === "string" && host.cmdSendMessage(text)),
+    vscode8.commands.registerCommand("claude-bridge.sendMessage", (text2) => typeof text2 === "string" && host.cmdSendMessage(text2)),
     vscode8.commands.registerCommand("claude-bridge.changeModel", (model, engine) => typeof model === "string" && host.cmdChangeModel(model, isAgentEngine(engine) ? engine : void 0)),
     vscode8.commands.registerCommand("claude-bridge.changeEffort", (effort) => typeof effort === "string" && host.cmdChangeEffort(effort)),
     vscode8.commands.registerCommand("claude-bridge.interrupt", () => host.cmdInterrupt()),

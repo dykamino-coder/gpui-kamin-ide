@@ -23,11 +23,23 @@ export class CodexSubagentTranscripts {
     return path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents')
   }
 
-  write(agentId: string, event: AgentEvent): void {
-    if (!/^[\w-]{1,128}$/.test(agentId)) return
+  private file(agentId: string): string | undefined {
+    return /^[\w-]{1,128}$/.test(agentId) ? path.join(this.directory(), `agent-${agentId}.jsonl`) : undefined
+  }
+
+  /** The subagent already has a transcript (followed live, or restored). */
+  has(agentId: string): boolean {
+    const file = this.file(agentId)
+    return !file || fs.existsSync(file)
+  }
+
+  /** `agentType`: the codex role the subagent was spawned with, shown as a
+   *  Claude subagent's type is. */
+  write(agentId: string, event: AgentEvent, agentType?: string | null): void {
+    const file = this.file(agentId)
+    if (!file) return
     let projector = this.projectors.get(agentId)
-    const directory = this.directory()
-    const file = path.join(directory, `agent-${agentId}.jsonl`)
+    const directory = path.dirname(file)
     try {
       if (!projector) {
         projector = new CodexTranscriptProjector(this.cwd)
@@ -35,7 +47,9 @@ export class CodexSubagentTranscripts {
         fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
         const meta = file.replace(/\.jsonl$/, '.meta.json')
         if (!fs.existsSync(meta))
-          fs.writeFileSync(meta, JSON.stringify({ agentType: 'subagent', engine: 'codex' }), { mode: 0o600 })
+          fs.writeFileSync(meta, JSON.stringify({ agentType: agentType || 'subagent', engine: 'codex' }), {
+            mode: 0o600,
+          })
       }
       const entries = projector.project(event).map((entry) => ({ ...entry, isSidechain: true, agentId }))
       if (entries.length)

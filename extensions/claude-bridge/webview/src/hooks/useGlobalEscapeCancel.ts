@@ -31,8 +31,7 @@
 import { useEffect } from 'preact/hooks'
 import type { KaminBridgeApi } from '../../shared/types'
 import { activeTabId } from '../signals/tabs'
-import { tabPromptReady } from '../signals/connection'
-import { tabActivity } from '../signals/ui'
+import { turnBusy } from '../lib/turn-busy'
 import { localQueue, clearLocalQueue } from '../signals/queue'
 import { submissions } from '../signals/submissions'
 import { returnToDraft } from '../lib/draft-owner'
@@ -57,9 +56,10 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
       const queued = localQueue.value.get(tabId) ?? []
       const sent = submissions.peek().get(tabId) ?? []
       const held = sent.some(item => item.state === 'queued')
-      // The same pair the input bar reads: a ready prompt (a connection snapshot
-      // sets it) does not end a turn the engine still reports as working.
-      const isBusy = !(tabPromptReady.value.get(tabId) ?? true) || !!tabActivity.value.get(tabId)?.isWorking
+      // Exactly what the Stop button shows: a ready prompt does not end a turn
+      // the engine still reports as working, and a reloaded page that has not
+      // heard readiness yet still stops the running turn.
+      const isBusy = turnBusy(tabId)
       const shouldCancel = isBusy || queued.length > 0 || held
       if (!shouldCancel) return false
 

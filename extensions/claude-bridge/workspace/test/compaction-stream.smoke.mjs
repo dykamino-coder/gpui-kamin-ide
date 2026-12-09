@@ -26,7 +26,7 @@ test('a compaction stream shows the Compacting indicator and no answer in IDE ch
     message: { id: 'compact-1', role: 'assistant', model: 'claude-opus-5-5', content: [] } })
   const replies = {
     'get-version': 'fixture', 'get-config': { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace' },
-    'tab:list': [tab], 'tab:get-active': tab.id, 'tabs:restore-state': [], 'session:get-saved': [],
+    'tab:list': [tab], 'tab:list-snapshot': { revision: 1, tabs: [tab] }, 'tab:get-active': tab.id, 'tabs:restore-state': [], 'session:get-saved': [],
     'layout:get': {}, 'skills:list': [], 'vscode:is-available': false, 'mcp:status': [],
     'get-editor-selection': null, 'bridge:server-version': null, 'get-machine-id': 'compact-fixture',
     'hooks:list-pending-plugin-approvals': [], 'base-prompt:get': '', 'notifications:get': {}, 'terminal:get-prefs': {},

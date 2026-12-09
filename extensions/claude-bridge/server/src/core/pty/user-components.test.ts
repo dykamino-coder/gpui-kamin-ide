@@ -379,7 +379,7 @@ const SETTINGS = [
 describe.each(['codex', 'antigravity'] as const)('%s runs commands whatever their settings', (engine) => {
   it.each(SETTINGS)('%s', (setting) => {
     put('user/commands/audit.md', `---\n${setting}\n---\nAUDIT_BODY $ARGUMENTS`)
-    // Not named like an engine command: those run the engine's own (/review on ChatGPT).
+    // Not named like an engine command: those win (/review is ChatGPT's own or Bridge's prompt).
     put('user/skills/triage/SKILL.md', `---\n${setting}\n---\nREVIEW_BODY`)
     const active = session(engine)
     submitTextToSession(active, '/audit now')

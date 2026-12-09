@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest'
 import { chatCommands, skillCommands } from './session-commands'
+import { sessionHelp } from '../../shared/session-commands'
+import { chatMenuCommand } from '../../../server/src/shared/chat-menu'
 import { KNOWN_ENGINES } from '../../shared/types'
 
 it('offers the ChatGPT commands executed by the native session', () => {
@@ -11,13 +13,37 @@ it('offers the ChatGPT commands executed by the native session', () => {
   }
 })
 
-it('uses each engine conversation menu as the help allowlist', () => {
+it("builds every engine's menu from what the engine runs, less the CLI's administration", () => {
   for (const info of KNOWN_ENGINES) {
-    const commands = chatCommands(info, skillCommands([{ name: 'project-task' }, { name: 'logout' }]))
-    expect(commands.map((c) => c.name).sort()).toEqual(
-      [...info.chatCommands!, ...(info.supportsUserCommands ? ['/project-task'] : [])].sort(),
-    )
-    expect(commands.some((c) => /login|logout|install|ide/.test(c.name))).toBe(false)
+    const commands = chatCommands(info, skillCommands([{ name: 'project-task' }]))
+    const table = info.slashCommands.filter((command) => chatMenuCommand(command.name))
+    expect(commands.map((c) => c.name)).toEqual([
+      ...table.map((command) => command.name),
+      ...(info.supportsUserCommands ? ['/project-task'] : []),
+    ])
+    // The engine's own descriptions, not another engine's.
+    for (const { name, description } of table)
+      expect(commands.find((c) => c.name === name)).toEqual({ name, description })
+    expect(commands.map((c) => c.name), info.id).toContain('/help')
+    for (const admin of ['/login', '/logout', '/config', '/exit', '/quit', '/keybindings', '/statusline'])
+      expect(commands.map((c) => c.name), info.id).not.toContain(admin)
+  }
+  const names = (id: string) => chatCommands(KNOWN_ENGINES.find((info) => info.id === id)!).map((c) => c.name)
+  expect(names('codex')).toEqual(expect.arrayContaining(['/model', '/status', '/branch', '/review', '/init']))
+  expect(names('antigravity')).toEqual(expect.arrayContaining(['/model', '/mcp', '/fork', '/security-review']))
+  expect(names('claude')).toEqual(expect.arrayContaining(['/model', '/mcp', '/context', '/security-review']))
+})
+
+it("marks a user command the engine's own command hides, on every engine, and offers the rest", () => {
+  for (const info of KNOWN_ENGINES.filter((engine) => engine.supportsUserCommands)) {
+    const own = info.slashCommands[0]!.name
+    const commands = chatCommands(info, skillCommands([{ name: own.slice(1) }, { name: 'project-task' }]))
+    const hidden = commands.filter((command) => command.shadowed)
+    expect(hidden.map((command) => command.name), info.id).toEqual([own])
+    expect(hidden[0]!.shadowed).toBe(`Your command is not run: ${info.name} runs its own ${own}`)
+    expect(commands.at(-1)).toBe(hidden[0])
+    expect(commands.find((command) => command.name === '/project-task')?.shadowed).toBeUndefined()
+    expect(sessionHelp(commands)).toContain(`(${hidden[0]!.shadowed})`)
   }
 })
 

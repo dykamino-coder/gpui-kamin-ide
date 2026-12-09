@@ -75,10 +75,18 @@ describe('whereOnPath', () => {
     expect(await whereOnPath('', env, all, 'C:\\w')).toBeNull()
   })
 
+  // where.exe is the oracle. Its seven starts run when the file is loaded, so a
+  // loaded machine does not spend the test's own time limit on them.
+  const oracle = (process.platform === 'win32'
+    ? ['git', 'node', 'cmd', 'powershell', 'pwsh', 'where', 'no-such-command-kamin']
+    : []
+  ).map(command => {
+    const r = spawnSync('where', [command], { encoding: 'utf8', windowsHide: true })
+    return { command, expected: r.status === 0 ? r.stdout.trim().split(/\r?\n/)[0]! : null }
+  })
+
   it.runIf(process.platform === 'win32')('prints what where.exe prints first on this machine', async () => {
-    for (const command of ['git', 'node', 'cmd', 'powershell', 'pwsh', 'where', 'no-such-command-kamin']) {
-      const r = spawnSync('where', [command], { encoding: 'utf8', windowsHide: true })
-      const expected = r.status === 0 ? r.stdout.trim().split(/\r?\n/)[0]! : null
+    for (const { command, expected } of oracle) {
       expect((await whereOnPath(command))?.toLowerCase() ?? null, command).toBe(expected?.toLowerCase() ?? null)
     }
   })

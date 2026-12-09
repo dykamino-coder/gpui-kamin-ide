@@ -1,7 +1,7 @@
 import type { JSX, RefObject } from 'preact'
 import { useRef, useEffect } from 'preact/hooks'
 import { tabPromptReady, mcpLoading } from '../../signals/connection'
-import { tabWorking } from '../../signals/ui'
+import { turnBusy } from '../../lib/turn-busy'
 import { activeTabId, tabs } from '../../signals/tabs'
 import type { ConnectionRefusal } from '../../../shared/types'
 
@@ -41,14 +41,13 @@ export function PromptTextarea({
   const mcp = mcpLoading.value
   const tabId = activeTabId.value
   const isPromptReady = tabId ? (tabPromptReady.value.get(tabId) ?? false) : false
-  const isActivityWorking = tabId ? (tabWorking.value.get(tabId) ?? false) : false
   const tab = tabs.value.find((t) => t.id === tabId)
   const connStatus = tab?.status ?? 'disconnected'
   const isDisconnected = connStatus === 'disconnected' || connStatus === 'error' || connStatus === 'connecting'
   // During ordinary reconnects the user can
   // keep typing; only sending is blocked (InputBar). A disabled textarea also
   // dropped focus and swallowed keystrokes during a short reconnect.
-  const isBusy = !isDisconnected && (!isPromptReady || isActivityWorking || mcp)
+  const isBusy = turnBusy(tabId) || (!isDisconnected && mcp)
 
   const resumeNotFound = tab?.resumeNotFound === true
   const placeholder = resumeNotFound
