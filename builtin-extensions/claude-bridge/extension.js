@@ -48750,9 +48750,12 @@ function handleServerMessage(msg, ctx) {
       ctx.notifyAuthenticated();
       break;
     }
-    case "session:output":
-      ctx.window.webContents.send("pty-output", ctx.tabId, msg.data);
+    case "session:output": {
+      const mark = ctx.markConsoleFrame?.(msg.total);
+      if (mark === void 0) ctx.window.webContents.send("pty-output", ctx.tabId, msg.data);
+      else ctx.window.webContents.send("pty-output", ctx.tabId, msg.data, mark);
       break;
+    }
     // Engine-level replies (not bound to the transcript): the user's main
     // agent, the GPT model list and the ChatGPT sign-in gate of a codex chat.
     case "agent:preferences": {
@@ -49276,6 +49279,56 @@ var SubagentCache = class {
   }
 };
 
+// src/main/ws/terminal-drawn-relay.ts
+var DRAWN_REPORT_STEP = 32 * 1024;
+var TerminalDrawnRelay = class {
+  constructor(report) {
+    this.report = report;
+  }
+  report;
+  nextMark = 0;
+  /** Frames sent and not yet drawn by every counted view. */
+  pending = [];
+  /** Last mark each counted view has drawn. */
+  views = /* @__PURE__ */ new Map();
+  reported = 0;
+  /** A stamped frame (server count `total` at its end) goes to the views. */
+  sent(total) {
+    const mark = ++this.nextMark;
+    this.pending.push({ mark, total });
+    this.settle();
+    return mark;
+  }
+  /** `view` has drawn every frame up to `mark`. */
+  drawn(view, mark) {
+    if (typeof mark !== "number" || !Number.isSafeInteger(mark) || mark < 0 || mark > this.nextMark) return;
+    const previous = this.views.get(view);
+    if (previous !== void 0 && mark <= previous) return;
+    this.views.set(view, mark);
+    this.settle();
+  }
+  /** `view` no longer draws this console. */
+  forget(view) {
+    if (this.views.delete(view)) this.settle();
+  }
+  /** A new connection: the server counts from zero again. Marks keep growing,
+   *  so a view's report about an earlier connection's frame settles nothing. */
+  reset() {
+    this.pending = [];
+    this.reported = 0;
+  }
+  settle() {
+    let floor = this.nextMark;
+    for (const mark of this.views.values()) if (mark < floor) floor = mark;
+    let total;
+    while (this.pending.length && this.pending[0].mark <= floor) total = this.pending.shift().total;
+    if (total === void 0) return;
+    if (total >= this.reported && total - this.reported < DRAWN_REPORT_STEP) return;
+    this.reported = total;
+    this.report(total);
+  }
+};
+
 // src/main/ws/connection-manager.ts
 var RETURNED_BY_ESCAPE = "Returned to your input: Escape stopped the turn before this message was sent.";
 var MIRROR_PAINT_RECORDS = 200;
@@ -49315,6 +49368,9 @@ var ConnectionManager = class _ConnectionManager {
     (held) => this.returnToComposer(held.id, held.text, EXPIRED_WARNING, held.original)
   );
   restores = new RefusalRestores();
+  // The server holds this chat's CLI while its console output is not drawn;
+  // the views report what they drew, the server hears the slowest view.
+  drawnRelay = new TerminalDrawnRelay((total) => this.send({ type: "session:drawn", total }));
   handoffWait;
   reconnectAfterHandoff = false;
   // Shared cache of the last tree update (all connections share one tree per token)
@@ -49735,6 +49791,7 @@ var ConnectionManager = class _ConnectionManager {
       return;
     }
     this.ws.on("open", () => {
+      this.drawnRelay.reset();
       this.setState({ status: "connected" });
       this.startHeartbeat();
       this.idleTracker.armSettle();
@@ -50395,6 +50452,11 @@ var ConnectionManager = class _ConnectionManager {
   resize(cols, rows) {
     this.send({ type: "session:resize", cols, rows });
   }
+  /** `view` has drawn this console up to `mark`; null: it no longer draws it. */
+  terminalDrawn(view, mark) {
+    if (mark === null) this.drawnRelay.forget(view);
+    else this.drawnRelay.drawn(view, mark);
+  }
   /** Respond to a permission request from the renderer. */
   respondPermission(requestId, decision) {
     const resolve = this.pendingPermissions.get(requestId);
@@ -51012,6 +51074,7 @@ var ConnectionManager = class _ConnectionManager {
       window: this.window,
       tabId: this.tabId,
       batcher: this.batcher,
+      markConsoleFrame: (total) => typeof total === "number" && Number.isSafeInteger(total) && total >= 0 ? this.drawnRelay.sent(total) : void 0,
       setState: (s) => this.setState(s),
       terminateSessionWithError: (error, awaitClosed) => this.terminateSessionWithError(error, awaitClosed),
       holdRefusal: (error) => {
@@ -51723,6 +51786,14 @@ var TabManager = class {
   resize(tabId, cols, rows) {
     this.tabs.get(tabId)?.connection.resize(cols, rows);
   }
+  /** `view` has drawn the tab's console up to `mark` (null: it stopped drawing it). */
+  terminalDrawn(tabId, view, mark) {
+    this.tabs.get(tabId)?.connection.terminalDrawn(view, mark);
+  }
+  /** `view` draws no console any more (gone, hidden or refusing delivery). */
+  forgetTerminalView(view) {
+    for (const tab of this.tabs.values()) tab.connection.terminalDrawn(view, null);
+  }
   /**
    * Respond to permission request (routed to correct tab's connection).
    */
@@ -52381,6 +52452,10 @@ function registerSessionsIPC(ctx) {
   );
   ipcMain.on("pty-resize", (_event, tabId, cols, rows) => {
     tm()?.resize(tabId, cols, rows);
+  });
+  ipcMain.on("pty-drawn", (event, tabId, mark) => {
+    if (typeof tabId !== "string") return;
+    tm()?.terminalDrawn(tabId, event.view ?? event.sender, mark);
   });
   ipcMain.on("permission-response", (_event, requestId, decision, tabId) => {
     tm()?.respondPermission(requestId, decision, typeof tabId === "string" ? tabId : void 0);
@@ -60361,6 +60436,7 @@ var BridgeHost = class {
         this.invokeDiagnostics.detach(webview);
         this.resync.forget(webview);
         this.deferredReplies.forget(webview);
+        this.tabManager.forgetTerminalView(webview);
         if (this.webviewRoles.get(webview) === "chat") clearDisplayedTab();
         this.webviewRoles.delete(webview);
       }
@@ -60402,6 +60478,7 @@ var BridgeHost = class {
   setWebviewVisible(webview, visible) {
     this.deliveryFailures?.delete(webview);
     this.invokeDiagnostics.setHidden(webview, !visible);
+    if (!visible) this.tabManager.forgetTerminalView(webview);
     if (visible) void this.flushDeferredReplies(webview);
     if (this.resync.setVisible(webview, visible)) this.onResyncNeeded?.([webview]);
   }
@@ -60495,6 +60572,7 @@ var BridgeHost = class {
       return;
     }
     this.resync.markStale(view);
+    this.tabManager.forgetTerminalView(view);
     if (failed.has(view)) return;
     failed.add(view);
     if (this.resyncScheduled) return;
@@ -60559,7 +60637,8 @@ var BridgeHost = class {
     if (!msg || typeof msg.channel !== "string") return;
     const args = Array.isArray(msg.args) ? msg.args : [];
     if (msg.kind === "send") {
-      ipcMain.emit(msg.channel, this.event, ...args);
+      if (msg.channel === "pty-drawn" && args[1] !== null && (this.resync.isHidden(source) || this.deliveryFailures?.has(source))) return;
+      ipcMain.emit(msg.channel, { ...this.event, view: source }, ...args);
       return;
     }
     if (msg.kind === "invoke") {
