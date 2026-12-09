@@ -14,6 +14,9 @@ import { confirmSignOut, DeviceAccountDetails, useDeviceAccount } from './CodexA
 import styles from './EngineCards.module.css'
 import { navigateToConsole } from '../../router'
 
+/** A fact the engine's CLI did not give: said as such on every engine's card. */
+export const NOT_KNOWN = 'Not known'
+
 export function engineCardState(engine: DashboardEngine): 'ok' | 'warning' | 'error' {
   if (engine.account.error || !engine.cli.available) return 'error'
   if (engine.cli.warning) return 'warning'
@@ -29,7 +32,7 @@ export function engineInventoryItems(engine: DashboardEngine, activeSessions = 0
       color: signedIn === null ? 'var(--text-secondary)' : signedIn ? 'var(--accent-green)' : 'var(--accent-yellow)',
     },
     { label: 'CLI', value: engine.cli.available ? 'Installed' : (engine.cli.reason ?? 'Not installed') },
-    { label: 'Version', value: engine.cli.version ?? '—' },
+    { label: 'Version', value: engine.cli.version ?? NOT_KNOWN },
     ...(engine.cli.warning ? [{ label: 'CLI warning', value: engine.cli.warning, color: 'var(--accent-yellow)' }] : []),
     { label: 'Active sessions', value: String(activeSessions) },
   ]
@@ -76,8 +79,8 @@ export function engineDetailItems(engine: DashboardEngine) {
     },
   ]
   // Every engine shows the same rows, so the cards line up; a value the engine
-  // does not report (yet) is a dash.
-  return rows.map((row) => ({ label: row.label, value: row.value || '—' }))
+  // does not report (yet) says so, never a guess.
+  return rows.map((row) => ({ label: row.label, value: row.value || NOT_KNOWN }))
 }
 
 function timestamp(value: string): string {
@@ -115,8 +118,8 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
   const reported = limits.flatMap((window) => (window.missing ? [] : [window]))
   const missing = limits.flatMap((window) => (window.missing ? [window] : []))
   const items = [
-    { label: 'Email', value: snapshot?.email ?? '—' },
-    { label: 'Plan', value: snapshot?.plan ?? '—' },
+    { label: 'Email', value: snapshot?.email ?? NOT_KNOWN },
+    { label: 'Plan', value: snapshot?.plan ?? NOT_KNOWN },
     ...(snapshot?.tokenExpiresAt ? [{ label: 'Token expires', value: timestamp(snapshot.tokenExpiresAt) }] : []),
     ...(snapshot?.signInExpiresAt ? [{ label: 'Sign-in ends', value: timestamp(snapshot.signInExpiresAt) }] : []),
     ...engineDetailItems(engine),

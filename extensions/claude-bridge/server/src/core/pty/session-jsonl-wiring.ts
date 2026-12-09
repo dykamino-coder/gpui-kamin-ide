@@ -19,6 +19,7 @@ import { handleJsonlUserEntry } from './session-stats-recorder'
 import { accumulateJsonlStats, resetJsonlStats } from './session-jsonl-stats'
 import type { PtySession, SessionConfig } from './types'
 import type { JsonlEntry } from '../../shared/jsonl-types'
+import { capabilitiesOf } from '../../shared/engine-capabilities'
 import { hookNoticeEntries, flushHookNotices } from '../hooks/hook-notices'
 
 export interface JsonlWiringHooks {
@@ -91,7 +92,7 @@ function startJsonlWatcher(
       if (!replay) noteScheduledWakeups(session, entries)
       const currentFile = jsonlWatcher.getFilePath()
       const withSwitches: JsonlEntry[] =
-        replay && !conversation && (hooks.engine ?? 'claude') === 'claude' && currentFile
+        replay && !conversation && capabilitiesOf(hooks.engine)?.switchMarkers === 'sidecar' && currentFile
           ? switchMerger.merge(currentFile, entries)
           : entries
       return trySendToClient(session.ws, {

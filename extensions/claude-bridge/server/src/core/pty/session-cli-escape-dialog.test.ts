@@ -86,6 +86,56 @@ describe('Stop or Escape from the chat while a CLI dialog holds it', () => {
     }
   })
 
+  it.each([
+    [
+      '/mcp server list',
+      'MCP Servers\r\n  bridge initializing... esc to cancel\r\n  ✓ bridge  Tools: Read\r\nKeyboard: esc Exit',
+    ],
+    [
+      '/mcp after a resize',
+      'MCP Servers\r\n  ✓ bridge  Tools: Read\r\n\r\nKeyboard: ↑/↓ Navigate  enter Actions  esc Exit',
+    ],
+    ['a scrolled view', 'Tools of bridge\r\n  Read\r\n↑/↓ Scroll  esc Close'],
+  ])('recognises the Antigravity %s as a panel the chat can close', async (_name, painted) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    const f = fixture()
+    const screen = new TerminalInputScreen(antigravityInputGrammar)
+    const control = new SessionCliControl(f.session, undefined, undefined, { inputScreen: screen, holdQueue: true })
+    try {
+      control.nativeStatus('idle')
+      screen.output('\x1b[H\x1b[2J' + painted)
+      await new Promise<void>((resolve) => screen.flush(resolve))
+      expect(screen.current.kind).toBe('panel')
+      f.stop()
+      expect(f.write.mock.calls).toEqual([['\x1b']])
+    } finally {
+      control.close()
+      screen.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it('leaves a picker painting without its selected row to the navigation that opened it', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    const f = fixture()
+    const screen = new TerminalInputScreen(antigravityInputGrammar)
+    const control = new SessionCliControl(f.session, undefined, undefined, { inputScreen: screen, holdQueue: true })
+    try {
+      control.nativeStatus('idle')
+      screen.output(
+        '\x1b[H\x1b[2JRewind Conversation\r\nType to search conversations\r\n(current)\r\n[BUG]\r\nKeyboard: ↑↓ Navigate enter Select esc Cancel',
+      )
+      await new Promise<void>((resolve) => screen.flush(resolve))
+      expect(screen.current.kind).not.toBe('panel')
+      f.stop()
+      expect(f.write).not.toHaveBeenCalledWith('\x1b')
+    } finally {
+      control.close()
+      screen.dispose()
+      vi.useRealTimers()
+    }
+  })
+
   it('sends Ctrl+C as before when nothing but the prompt is on screen', () => {
     const f = fixture()
     const control = new SessionCliControl(f.session, f.mod)

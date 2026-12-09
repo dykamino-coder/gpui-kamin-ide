@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { stepKind } from '../pty/antigravity-steps.js'
 import type { DefinitionDecision, EngineDecisionTable, FieldDecision } from './field-decisions.js'
-import { engines, type Capture, type Engine, type Snapshot } from './model.js'
+import { engines, protobufStepEnum, type Capture, type Engine, type Snapshot } from './model.js'
 
 export interface DefinitionOverride {
   action: FieldDecision['action']
@@ -116,6 +116,14 @@ function antigravityStepTypeDecision(enumFieldName: string): FieldDecision {
   }
 }
 
+/** How each engine's native step types project into the chat, for an engine
+ *  whose journal names its steps in an enum (protobufStepEnum); null: none. */
+const STEP_DECISIONS: Readonly<Record<Engine, ((enumFieldName: string) => FieldDecision) | null>> = {
+  claude: null,
+  codex: null,
+  antigravity: antigravityStepTypeDecision,
+}
+
 function prefixDefault(id: string, prefixes: Record<string, FieldDecision> | undefined): FieldDecision | undefined {
   if (!prefixes) return undefined
   let bestKey = ''
@@ -139,6 +147,7 @@ export function generateDecisionTable(
   overrides: EngineDecisionOverrides,
 ): EngineDecisionTable {
   const definitions: Record<string, DefinitionDecision> = {}
+  const stepDecision = STEP_DECISIONS[engine]
 
   // Ensure override keys don't silently go stale.
   for (const id of Object.keys(overrides.definitions)) {
@@ -154,8 +163,8 @@ export function generateDecisionTable(
     let base: FieldDecision
     if (override) {
       base = cleanDecision(override)
-    } else if (engine === 'antigravity' && snapDef.kind === 'step-variant' && id.includes('::')) {
-      base = cleanDecision(antigravityStepTypeDecision(id.split('::')[1]!))
+    } else if (stepDecision && snapDef.kind === 'step-variant' && id.includes('::')) {
+      base = cleanDecision(stepDecision(id.split('::')[1]!))
     } else {
       const fromPrefix = prefixDefault(id, overrides.prefixDefaults)
       const fromKind = overrides.kindDefaults?.[snapDef.kind]
@@ -176,8 +185,8 @@ export function generateDecisionTable(
       if (override?.fields && Object.prototype.hasOwnProperty.call(override.fields, fName)) {
         const entry = override.fields[fName]
         resolved = entry === null || entry === undefined ? null : cleanDecision(entry)
-      } else if (engine === 'antigravity' && id === 'exa.cortex_pb.CortexStepType') {
-        resolved = cleanDecision(antigravityStepTypeDecision(fName))
+      } else if (stepDecision && id === protobufStepEnum[engine]) {
+        resolved = cleanDecision(stepDecision(fName))
       } else if (override?.defaultField) {
         resolved = cleanDecision(override.defaultField)
       } else {

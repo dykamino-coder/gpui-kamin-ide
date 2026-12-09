@@ -57,6 +57,7 @@ import { SessionCliControl, sessionCliControl } from './session-cli-control'
 import { getSessionInputSnapshot } from './session-input-coordinator'
 import { interruptSessionToolCalls } from './mcp-foreground-calls'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
+import { claudeModelSwitch } from './claude-model-switch'
 import { changeClaudeSettings } from './claude-turn'
 import { claudeNativeCapacity, listClaudeModels } from './claude-models'
 import { claudeContinuation } from './claude-journal'
@@ -72,6 +73,7 @@ const CLAUDE_EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'x
 
 export const claudeDriver: EngineDriver = {
   id: 'claude',
+  modelSwitch: claudeModelSwitch,
   permissionModeChange: 'native',
   inputGrammar: claudeInputGrammar,
   terminalCommands: {

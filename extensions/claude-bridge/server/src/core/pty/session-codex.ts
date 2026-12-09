@@ -38,7 +38,7 @@ import { codexUnavailableReason, type CodexRuntime } from '../codex/codex-runtim
 import { codexLimitView, type EngineRateLimits } from '../../shared/engine-rate-limits'
 import { bridgeMcpThreadConfig, mergeTables } from '../codex/config-toml'
 import { codexAgentRoles } from '../codex/agent-roles'
-import { queueConfigurationNotice } from '../hooks/hook-notices'
+import { continueHookNotices, queueConfigurationNotice } from '../hooks/hook-notices'
 import { JsonRpcError } from '../codex/jsonrpc'
 import { CodexConsoleRenderer, consoleBanner } from '../codex/console-render'
 import { recentConsoleMessages } from '../codex/console-history'
@@ -475,6 +475,8 @@ export async function createCodexSession(
 ): Promise<PtySession> {
   if (config.hookSyncFailed) throw new Error(HOOK_SYNC_ERROR)
   const sessionId = randomUUID()
+  // The joining engine's start set waits with the chat's held summary.
+  if (config.replaces) continueHookNotices(sessionId, config.replaces.id)
   const mcpToken = randomUUID()
   const { settingsDir } = placement
   let resumeNotFound = placement.resumeNotFound
@@ -979,6 +981,7 @@ export class CodexSessionBinding {
     this.activity(false)
     this.appendSystem('The ChatGPT app-server stopped. Restarting it and resuming this conversation…', 'warning')
     lifecycleLog('codex_recover_start', { sessionId: this.session.id, threadId, code })
+    let resumed = false
     this.recovering = (async () => {
       try {
         const next = await this.hooks!.reopen(threadId, this.current.model)
@@ -994,6 +997,7 @@ export class CodexSessionBinding {
           'warning',
         )
         lifecycleLog('codex_recover_done', { sessionId: this.session.id, threadId })
+        resumed = true
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
         this.appendSystem(`ChatGPT could not be restarted: ${reason}`, 'error')
@@ -1004,6 +1008,9 @@ export class CodexSessionBinding {
       } finally {
         this.recovering = undefined
       }
+      // A message sent during the restart waited for it (`busy`): the resumed
+      // thread is free now, so it goes next — no turn end will start it.
+      if (resumed) this.held.next()
     })()
   }
 

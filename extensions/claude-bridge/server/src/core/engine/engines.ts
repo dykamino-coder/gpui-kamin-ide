@@ -4,7 +4,9 @@
 // Engine tables built here (names, capabilities, tool prefixes) are keyed by DashboardEngineId,
 // so the compiler reports a registered engine missing from them. That holds
 // only for such tables: a branch like `engine === 'codex' ? … : …` elsewhere
-// still sends a newly registered engine down the other branch unnoticed.
+// still sends a newly registered engine down the other branch unnoticed, so
+// code outside a driver asks the engine's capabilities instead
+// (shared/engine-capabilities.ts, guarded by engine-name-branches.test.ts).
 // Engine ids are read where data comes in (conversation manifest, transcript
 // line, client message), so code past that point holds a registered engine.
 //
@@ -26,6 +28,7 @@ import { SLASH_COMMANDS } from '../../shared/claude-chat-commands'
 import { CODEX_CHAT_COMMANDS } from '../../shared/codex-chat-commands'
 import { claudeNetwork, codexNetwork, antigravityNetwork, type EngineNetworkDriver } from './network-endpoints'
 import type { PricingTable } from '../../shared/engine-pricing'
+import { ENGINE_CAPABILITIES, type EngineCapabilities } from '../../shared/engine-capabilities'
 import { CLAUDE_RUNTIME_TEXT, type EngineRuntimeText } from '../pty/runtime-settings-context'
 import type {
   DashboardEngine,
@@ -37,6 +40,9 @@ import type {
 export interface EngineDescriptor {
   readonly id: DashboardEngineId
   readonly runnable: boolean
+  /** What the engine can do, asked by code outside its driver instead of its
+   *  name (shared/engine-capabilities.ts). */
+  readonly capabilities: EngineCapabilities
   readonly admin: EngineAdminCapabilities
   /** The product name users know the engine by. */
   readonly displayName: string
@@ -147,6 +153,7 @@ const agyTypes = (text: string) => ({ ready: AGY_PROMPT_READY, text, timeoutMs: 
 const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { readonly id: K } } = {
   claude: {
     id: 'claude',
+    capabilities: ENGINE_CAPABILITIES.claude,
     displayName: 'Claude',
     color: ENGINE_ICONS.claude.color,
     icon: { paths: ENGINE_ICONS.claude.paths },
@@ -220,6 +227,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
   },
   codex: {
     id: 'codex',
+    capabilities: ENGINE_CAPABILITIES.codex,
     displayName: 'ChatGPT',
     color: ENGINE_ICONS.codex.color,
     icon: { paths: ENGINE_ICONS.codex.paths },
@@ -294,6 +302,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
   },
   antigravity: {
     id: 'antigravity',
+    capabilities: ENGINE_CAPABILITIES.antigravity,
     displayName: 'Antigravity',
     color: ENGINE_ICONS.antigravity.color,
     icon: { paths: ENGINE_ICONS.antigravity.paths },
