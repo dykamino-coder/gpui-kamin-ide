@@ -32,7 +32,9 @@ export interface ScriptInvocation {
 
 const PREFIX = 'cmd-'
 const STALE_MS = 24 * 3600_000
-const RETRY_MS = 2000
+const REMOVE_FIRST_PAUSE_MS = 100
+const REMOVE_MAX_PAUSE_MS = 5_000
+export const REMOVE_DEADLINE_MS = 60_000
 let swept = false
 
 /** The Bridge's own directory for command scripts, readable only by the user. */
@@ -60,15 +62,44 @@ function sweepStale(directory: string): void {
   }
 }
 
-function remove(file: string, retry: boolean): void {
-  try {
-    fs.unlinkSync(file)
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code
-    if (code === 'ENOENT' || !retry) return
-    // Windows refuses to delete a file that a dying process still holds open.
-    setTimeout(() => remove(file, false), RETRY_MS).unref()
+export interface RemovalDeps {
+  unlink(file: string): void
+  schedule(run: () => void, ms: number): void
+  now(): number
+  /** The file is still there when the time for removing it is over. */
+  report(file: string, code: string | undefined): void
+}
+
+const realRemoval: RemovalDeps = {
+  unlink: (file) => fs.unlinkSync(file),
+  schedule: (run, ms) => void setTimeout(run, ms).unref(),
+  now: () => Date.now(),
+  report: (file, code) => console.warn(`[script-file] could not remove ${file} within ${REMOVE_DEADLINE_MS} ms (${code})`),
+}
+
+/**
+ * Removes a script file. Windows refuses to delete a file that a dying process
+ * (or a scanner) still holds open, often for longer than one retry under load:
+ * a single retry after 2 s left `cmd-*.sh` files behind. Retries with growing
+ * pauses until the file is gone or the deadline passes, then reports it; the
+ * day-old sweep is the last resort.
+ */
+export function removeScriptFile(file: string, deps: RemovalDeps = realRemoval): void {
+  const deadline = deps.now() + REMOVE_DEADLINE_MS
+  const attempt = (pause: number) => {
+    try {
+      deps.unlink(file)
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      if (code === 'ENOENT') return
+      if (deps.now() + pause > deadline) {
+        deps.report(file, code)
+        return
+      }
+      deps.schedule(() => attempt(Math.min(pause * 2, REMOVE_MAX_PAUSE_MS)), pause)
+    }
   }
+  attempt(REMOVE_FIRST_PAUSE_MS)
 }
 
 /** Writes `content` exactly (UTF-8 without BOM, line endings untouched). */
@@ -84,7 +115,7 @@ export function writeScriptFile(content: string, extension: '.sh' | '.ps1'): Scr
     dispose: () => {
       if (disposed) return
       disposed = true
-      remove(file, true)
+      removeScriptFile(file)
     },
   }
 }
