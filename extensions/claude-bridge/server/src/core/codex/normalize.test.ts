@@ -262,6 +262,68 @@ describe('CodexEventNormalizer edge cases', () => {
     ])
   })
 
+  // ChatGPT subagents (codex multi-agent, app-server v2 ThreadItem
+  // collabAgentToolCall / subAgentActivity, refs codex app-server-protocol
+  // v2/item.rs): a delegation is a tool call in the chat, like Claude's Agent.
+  it('shows a subagent spawn as an Agent tool call with what the subagent reported', () => {
+    const spawn = {
+      type: 'collabAgentToolCall',
+      id: 'c1',
+      tool: 'spawnAgent',
+      status: 'inProgress',
+      senderThreadId: 't',
+      receiverThreadIds: [],
+      prompt: 'Read the README and list its sections.',
+      model: 'gpt-6',
+      reasoningEffort: 'low',
+      agentsStates: {},
+    }
+    expect(n().normalize(...item(false, spawn))).toEqual([
+      expect.objectContaining({
+        kind: 'tool.started',
+        id: 'c1',
+        tool: { source: 'builtin', name: 'agent:spawnAgent' },
+        input: { prompt: spawn.prompt, model: 'gpt-6', agents: [] },
+      }),
+    ])
+    const done = {
+      ...spawn,
+      status: 'completed',
+      receiverThreadIds: ['child-1'],
+      agentsStates: { 'child-1': { status: 'completed', message: 'Sections: Intro, Usage.' } },
+    }
+    expect(n().normalize(...item(true, done))).toEqual([
+      expect.objectContaining({
+        kind: 'tool.completed',
+        status: 'completed',
+        input: expect.objectContaining({ agents: ['child-1'] }),
+        output: [{ type: 'text', text: 'child-1 (completed): Sections: Intro, Usage.' }],
+      }),
+    ])
+    const failed = { ...done, status: 'failed', agentsStates: { 'child-1': { status: 'errored', message: 'quota' } } }
+    expect(n().normalize(...item(true, failed))).toEqual([
+      expect.objectContaining({ kind: 'tool.completed', status: 'failed' }),
+    ])
+  })
+
+  it("shows a subagent's start and end as notices, not as unsupported items", () => {
+    const activity = (kind: string) => ({
+      type: 'subAgentActivity',
+      id: `a-${kind}`,
+      kind,
+      agentThreadId: 'child-1',
+      agentPath: 'root/reader',
+      model: null,
+      reasoningEffort: null,
+    })
+    expect(n().normalize(...item(true, activity('started')))).toEqual([
+      expect.objectContaining({ kind: 'notice', level: 'info', message: 'Subagent root/reader started' }),
+    ])
+    expect(n().normalize(...item(true, activity('interrupted')))).toEqual([
+      expect.objectContaining({ kind: 'notice', level: 'warning', message: 'Subagent root/reader interrupted' }),
+    ])
+  })
+
   it('reports unknown item types instead of dropping them', () => {
     expect(n().normalize(...item(true, { type: 'hookPrompt', id: 'h', text: 'x' }))).toEqual([
       expect.objectContaining({ kind: 'item.unsupported', itemType: 'hookPrompt', id: 'h' }),

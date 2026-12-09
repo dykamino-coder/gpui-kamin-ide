@@ -1,4 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
+// Imported once at collection: a cold module graph under machine load must not
+// spend the tests' own time budget.
+import { runAntigravityCommand } from './antigravity-catalog'
 
 type Done = (error: Error | null, stdout: string) => void
 const runs = vi.hoisted(
@@ -26,11 +29,11 @@ afterEach(() => {
 })
 
 it('runs one short agy command at a time', async () => {
-  const { runAntigravityCommand } = await import('./antigravity-catalog')
   const first = runAntigravityCommand(['models'])
   const second = runAntigravityCommand(['--output-format', 'json', '-p', '/usage'])
   await vi.waitFor(() => expect(runs).toHaveLength(1))
-  await new Promise((resolve) => setTimeout(resolve, 20))
+  // Every pending continuation has run: the second command is still queued.
+  await new Promise((resolve) => setImmediate(resolve))
   expect(runs).toHaveLength(1)
   runs[0]!.done(new Error('failed'), '')
   await expect(first).rejects.toThrow('failed')
@@ -42,7 +45,6 @@ it('runs one short agy command at a time', async () => {
 
 it('kills an agy that outlives its limit and its polite signal', async () => {
   vi.useFakeTimers()
-  const { runAntigravityCommand } = await import('./antigravity-catalog')
   void runAntigravityCommand(['models']).catch(() => {})
   await vi.waitFor(() => expect(runs).toHaveLength(1))
   const { child, done } = runs[0]!

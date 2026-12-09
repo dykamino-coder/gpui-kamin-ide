@@ -17,6 +17,7 @@ import { SessionCliControl } from './session-cli-control'
 import { PromptFooter } from './prompt-footer'
 import { antigravityInputGrammar } from './antigravity-permission-mode'
 import redraw from './__fixtures__/antigravity-r29-composer-redraw.json'
+import { VirtualPty } from '../codex/virtual-pty'
 
 vi.mock('./antigravity-catalog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./antigravity-catalog')>()),
@@ -175,6 +176,20 @@ describe('PTY input coordinator', () => {
     expect(prepared).toHaveBeenCalledOnce()
     expect(accepted).toHaveBeenCalledExactlyOnceWith(true, before)
     expect(accepted.mock.calls[0]![1]).not.toBe(before)
+    clearSessionInputState(f.session)
+  })
+
+  // ChatGPT's console is our log of its thread: it holds no typed text (the
+  // app-server has no terminal composer). Keys typed there were counted as a
+  // draft that nothing could clear, holding mode changes and queued sends.
+  it('a console that holds no typed text never has a draft', () => {
+    const f = fakePty()
+    f.session.engine = 'codex'
+    const console = new VirtualPty({ interrupt: vi.fn(), stop: async () => 0 })
+    ;(f.session as { pty: unknown }).pty = console.asPty()
+    writeInputToSession(f.session, 'typed into the log')
+    writeInputToSession(f.session, '\x1b[A')
+    expect(getSessionInputSnapshot(f.session).rawInputDirty).toBe(false)
     clearSessionInputState(f.session)
   })
 
