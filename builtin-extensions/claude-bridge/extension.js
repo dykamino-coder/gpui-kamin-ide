@@ -46321,9 +46321,28 @@ var CODEX_CHAT_COMMANDS = [
 ];
 
 // src/shared/types.ts
-var AGENT_ENGINES = ["claude", "codex", "antigravity"];
+var ENGINE_ID = /^[a-z][a-z0-9_-]{0,63}$/;
 function isAgentEngine(value) {
-  return AGENT_ENGINES.includes(value);
+  return typeof value === "string" && ENGINE_ID.test(value);
+}
+function undescribedEngine(id) {
+  return {
+    id,
+    name: id,
+    icon: "fa-robot",
+    newChats: `New chats run ${id}`,
+    cliName: id,
+    modes: "session",
+    reportsEffort: false,
+    hasConsole: false,
+    chatCommands: [],
+    supportsUserCommands: false,
+    consoleModeHint: null,
+    consoleWaitsForOutput: false,
+    saysNoPlanLimits: false,
+    pricing: "unpriced",
+    slashCommands: []
+  };
 }
 var LEGACY_ENGINE = "claude";
 var KNOWN_ENGINES = [
@@ -50845,7 +50864,7 @@ var ConnectionManager = class _ConnectionManager {
     if (msg.type === "session:submission" && msg.localResponseKind === "session-help" && msg.state === "read" && !msg.localResponseTitle) {
       const receipt = msg;
       const engine = receipt.localResponseEngine ?? this.engine ?? LEGACY_ENGINE;
-      const info = _ConnectionManager.engines.find((info2) => info2.id === engine) ?? KNOWN_ENGINES.find((info2) => info2.id === engine) ?? KNOWN_ENGINES[0];
+      const info = _ConnectionManager.engines.find((info2) => info2.id === engine) ?? KNOWN_ENGINES.find((info2) => info2.id === engine) ?? undescribedEngine(engine);
       void this.helpSnapshots.resolve(
         receipt,
         info,
@@ -52058,7 +52077,7 @@ var ConfigStore = class {
   /** The user's main agent for new chats under the current token. */
   getDefaultEngine() {
     const value = (this.data.defaultEngineByToken ?? {})[this.currentKey()];
-    return isAgentEngine(value) ? value : "claude";
+    return isAgentEngine(value) ? value : LEGACY_ENGINE;
   }
   setDefaultEngine(engine) {
     if (this.getDefaultEngine() === engine) return;
@@ -61207,7 +61226,7 @@ var SessionsBridge = class {
    *  session before its metadata is written. */
   pendingChoice = null;
   async openAgentChat(engine, model) {
-    if (!isAgentEngine(engine)) return;
+    if (!isAgentEngine(engine) || !ConnectionManager.engines.some((info) => info.id === engine)) return;
     const choice = { engine, ...typeof model === "string" && model ? { model } : {} };
     this.pendingChoice = choice;
     const projectId = kaminide.sessions.active?.projectId;
