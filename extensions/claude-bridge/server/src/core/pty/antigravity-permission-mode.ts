@@ -56,14 +56,18 @@ function navigationPanel(lines: readonly string[]): { top: number; bottom: numbe
 /** agy's own key-control row at the bottom of a panel that has no selected
  *  row: /mcp shows "Keyboard: esc Exit" under its server list, a scrolled view
  *  "↑/↓ Scroll … esc Close" (live 02.12, engines.ts). Like the selection
- *  panels, the row names the Escape that closes it; the busy hint
- *  ("esc to cancel") names no such key and stays a turn. */
-const keyControlRow = /^\s*(?:Keyboard:|↑\/?↓)\s.*\besc\s+(?:Exit|Close|Cancel)\s*$/i
+ *  panels, the row names the Escape that closes it ("esc Exit", "esc Close");
+ *  the busy hint ("esc to cancel") names no such key and stays a turn.
+ *  A picker's row ("enter Select … esc Cancel") is the selection rule's: a
+ *  picker is a panel only with its selected row, so one a navigation drives
+ *  (rewind, resume, model) while its list is still painting stays the
+ *  navigation's, never a screen the chat offers to close. */
+const keyControlRow = /^\s*(?:Keyboard:|↑\/?↓)\s.*\besc\s+(?:Exit|Close)\s*$/i
 
 function keyControlPanel(lines: readonly string[]): { top: number; bottom: number } | undefined {
   let bottom = lines.length - 1
   while (bottom >= 0 && !lines[bottom]!.trim()) bottom--
-  if (bottom < 0 || !keyControlRow.test(lines[bottom]!)) return undefined
+  if (bottom < 0 || !keyControlRow.test(lines[bottom]!) || /\benter\s+Select\b/i.test(lines[bottom]!)) return undefined
   let top = bottom
   while (top > 0 && lines[top - 1]!.trim()) top--
   return { top, bottom }

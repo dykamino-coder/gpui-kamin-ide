@@ -115,6 +115,27 @@ describe('Stop or Escape from the chat while a CLI dialog holds it', () => {
     }
   })
 
+  it('leaves a picker painting without its selected row to the navigation that opened it', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    const f = fixture()
+    const screen = new TerminalInputScreen(antigravityInputGrammar)
+    const control = new SessionCliControl(f.session, undefined, undefined, { inputScreen: screen, holdQueue: true })
+    try {
+      control.nativeStatus('idle')
+      screen.output(
+        '\x1b[H\x1b[2JRewind Conversation\r\nType to search conversations\r\n(current)\r\n[BUG]\r\nKeyboard: ↑↓ Navigate enter Select esc Cancel',
+      )
+      await new Promise<void>((resolve) => screen.flush(resolve))
+      expect(screen.current.kind).not.toBe('panel')
+      f.stop()
+      expect(f.write).not.toHaveBeenCalledWith('\x1b')
+    } finally {
+      control.close()
+      screen.dispose()
+      vi.useRealTimers()
+    }
+  })
+
   it('sends Ctrl+C as before when nothing but the prompt is on screen', () => {
     const f = fixture()
     const control = new SessionCliControl(f.session, f.mod)
