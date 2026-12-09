@@ -49044,7 +49044,10 @@ function handleServerMessage(msg, ctx) {
       break;
     case "session:usage": {
       const usage = msg.usage;
-      if (usage && typeof usage === "object") ctx.window.webContents.send("session:usage", ctx.tabId, usage);
+      if (usage && typeof usage === "object") {
+        ctx.noteUsage(usage);
+        ctx.window.webContents.send("session:usage", ctx.tabId, usage);
+      }
       break;
     }
     case "session:title": {
@@ -49642,6 +49645,9 @@ var ConnectionManager = class _ConnectionManager {
   pendingPermissions = /* @__PURE__ */ new Map();
   /** Elicitations this session asked and the person has not answered yet. */
   pendingElicitations = /* @__PURE__ */ new Set();
+  /** The server's last usage snapshot: it comes only when the CLI's status
+   *  line changes, so a page that reloads gets it from here. */
+  lastUsage;
   idleTracker;
   // Cached JSONL data for replay after renderer reload
   cachedJsonlEntries = [];
@@ -50803,6 +50809,14 @@ var ConnectionManager = class _ConnectionManager {
     }
     return out.slice(-max * 2);
   }
+  /** Give the last usage snapshot to the pages again (after a reload). */
+  resendUsage() {
+    if (!this.lastUsage) return;
+    try {
+      this.window.webContents.send("session:usage", this.tabId, this.lastUsage);
+    } catch {
+    }
+  }
   /** Send an elicitation response back to the server — only for a request
    *  this session asked ('unknown' otherwise). An answer the socket cannot
    *  carry now keeps the request open and offers its card again. */
@@ -51309,6 +51323,9 @@ var ConnectionManager = class _ConnectionManager {
         this.submissions.resume((text, id, original) => this.submitText(text, id, original));
         this.flushOutbox();
         _ConnectionManager.onAuthenticated?.(this);
+      },
+      noteUsage: (usage) => {
+        this.lastUsage = usage;
       },
       notifyElicitationRequest: (p) => {
         this.pendingElicitations.add(p.requestId);
@@ -52742,6 +52759,7 @@ function registerSessionsIPC(ctx) {
         }
         continue;
       }
+      conn.resendUsage();
       void conn.replayFromMirror().then((painted) => {
         conn.replayJsonlToRenderer({ mirrorPainted: painted > 0 });
       }).catch(() => {
