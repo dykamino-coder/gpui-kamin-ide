@@ -59,6 +59,7 @@ import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { declareConversationIdentity } from './session-conversation-identity'
 import { askPlanApproval } from './plan-approval'
 import { CODEX_CHAT_COMMANDS } from '../../shared/codex-chat-commands'
+import { costCommand, mcpCommand, reviewCommand, skillsCommand, type CommandTarget } from '../codex/app-server-commands'
 import type { SessionUsage, SessionUsageWindow } from './session-statusline'
 import { engineContextUsage } from './session-statusline-snapshot'
 import { sessionInstructions } from './session-instructions'
@@ -361,6 +362,10 @@ const CODEX_COMMAND_RUNS: Readonly<Record<string, CodexCommandRun>> = {
   new: (binding) => binding.clearCommand(),
   resume: (binding, args) => binding.resumeCommand(args),
   plan: (binding, args, id) => binding.planCommand(args, id),
+  review: (binding, args) => reviewCommand(binding.commandTarget(), args),
+  mcp: (binding) => mcpCommand(binding.commandTarget()),
+  skills: (binding) => skillsCommand(binding.commandTarget()),
+  cost: (binding) => costCommand(binding.commandTarget()),
 }
 
 /** Declared commands without a run, or runs without a declaration (tests). */
@@ -1297,6 +1302,11 @@ export class CodexSessionBinding {
     const threadId = this.agent.conversationId() ?? this.session.id
     const at = Date.now()
     this.inOrder(() => this.write({ kind: 'session.title', threadId, at, title: targetTitle, source: 'custom' }))
+  }
+
+  /** The chat's thread and folder on its app-server (app-server-commands.ts). */
+  commandTarget(): CommandTarget {
+    return { rpc: this.agent.host.rpc, threadId: this.agent.conversationId(), cwd: this.session.cwd }
   }
 
   /** `/clear`: a new thread in this chat (thread/start). */
