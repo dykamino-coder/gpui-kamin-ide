@@ -45,6 +45,10 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
   { what: 'an attachment preview check beside the draft contract', pattern: /startsWith\(['"]data:image\//,
     owners: ['webview/shared/workspace-draft.ts', 'webview/src/lib/legacy-drafts.ts',
       'webview/src/components/jsonl-viewer/ToolResultBlock.tsx', 'webview/src/signals/heavy-tool-result.ts'] },
+  // A view that missed frames is caught up by one composer, whatever the host.
+  { what: 'a catch-up composed beside the library one',
+    pattern: /\bcatchUpSink\(|\bsend\(['"]workspace:snapshot-(start|end)['"]|\bentryFrames\(|replayJsonlToRenderer\(\{\s*to\b/,
+    owners: ['extension/src/catch-up.ts', 'extension/src/bridge-host.ts', 'workspace/src/view-outbox.ts'] },
   { what: 'an embedder switching a host ledger off', pattern: /\bembedder(Drafts|Presentation)\b/, owners: [] },
 ]
 

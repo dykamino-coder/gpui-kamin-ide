@@ -26,6 +26,7 @@ import { NativeSubmissions } from "./main/native-submissions"
 import type { SubmissionStorage } from "../../workspace/src/submission-state"
 import type { HostFrame } from "../../workspace/src/protocol"
 import { ViewOutbox } from "../../workspace/src/view-outbox"
+import { catchUp } from "./catch-up"
 import { bridgeStatePath } from "./main/bridge-state"
 import { registerSkillsAgentsIPC } from "./main/ipc/skills-agents"
 import { registerHooksIPC } from "./main/ipc/hooks"
@@ -569,11 +570,6 @@ export class BridgeHost {
     return accepted
   }
 
-  /** A lazily produced snapshot to one view; later frames wait behind it. */
-  streamTo(view: vscode.Webview, frames: Iterable<HostFrame>): void {
-    this.outbox(view).box.stream(frames)
-  }
-
   private outbox(view: vscode.Webview): { box: ViewOutbox; failed: WeakSet<object> } {
     const all = this.outboxes ??= new Map()
     let queue = all.get(view)
@@ -712,8 +708,7 @@ export class BridgeHost {
   }
 
   private replayQuestions(view: vscode.Webview): void {
-    const send = this.catchUpSink([view])
-    for (const frame of this.catchUpFrames()) send(frame.channel, ...frame.args)
+    catchUp(this, [view], { delivery: true })
   }
 
   /** Every send passes here before it is handled. A message (or interrupt) is

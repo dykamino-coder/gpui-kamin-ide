@@ -18,6 +18,7 @@ import { NativeRespawnState } from './native-respawn-state'
 import { sessionDraftChats } from './native-draft-chats'
 import type { NativeDrafts } from './main/ipc/drafts'
 import { openSessionRecord, type SessionRecord } from './session-record'
+import { catchUp } from './catch-up'
 
 // Warm pool: how long after install/config the OTHER open sessions are resumed
 // in the background, and how many at most. The delay keeps the boot bandwidth
@@ -313,17 +314,12 @@ export class SessionsBridge {
       const targets = [...this.resyncViews]
       this.resyncViews.clear()
       if (!targets.length) return
-      const tm = this.host.getTabManager()
-      const send = this.host.catchUpSink(targets)
-      const list = tm.tabListSnapshot()
-      send('tab:list-changed', list.tabs, list.revision) // initial connection events may precede view attachment
-      const { tabId, seq, generation } = tm.activeSwitch()
-      send('tab:switched', tabId, seq, generation)
-      if (tabId) tm.getConnection(tabId)?.replayJsonlToRenderer({ to: send })
-      // A question card a hidden view missed still waits for its answer, and
-      // every message still has its delivery state.
-      const frames = this.host.catchUpFrames?.() ?? this.host.openQuestions?.() ?? []
-      for (const frame of frames) send(frame.channel, ...frame.args)
+      // The tab list (initial connection events may precede view attachment),
+      // the last switch, its chat's replay, and what still waits for an answer
+      // or has a delivery state.
+      const tabId = this.host.getTabManager().activeSwitch().tabId
+      catchUp(this.host, targets, { list: true, switched: true, delivery: true,
+        ...(tabId ? { transcript: { tabId, source: 'replay' as const } } : {}) })
     }, 300)
   }
   private resyncTimer: ReturnType<typeof setTimeout> | null = null

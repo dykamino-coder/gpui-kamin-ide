@@ -11,7 +11,7 @@ import { WorkspaceSessionState } from './session-state.js'
 import { WorkspaceSubmissionState } from './submission-state.js'
 import { isAgentEngine } from '../../extension/src/shared/types.js'
 import { openSessionRecord } from '../../extension/src/session-record'
-import { entryFrames } from './view-outbox.js'
+import { catchUp } from '../../extension/src/catch-up'
 
 export interface SharedBackendOptions {
   root: string
@@ -147,37 +147,12 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     } as unknown as Webview
     const subscription = host.attach(webview)
     host.setWebviewVisible(webview, true)
+    // The page's catch-up, composed by the library as for a KaminIDE view;
+    // captured now, so later live events queue behind it in the view's queue.
     function snapshot(tabId?: string, full = false): void {
-      const manager = host.getTabManager()
-      const list = manager.tabListSnapshot()
-      const tabs = list.tabs
-      const active = manager.getActiveTabId()
-      const id = tabId || active
-      // Capture everything now (no await): later live events queue behind this
-      // snapshot and cannot overtake it. Frames are built as the view takes them.
-      const state = id ? manager.getConnection(id)?.getViewSnapshot() : undefined
-      const presented = full ? host.deliverySnapshot() : []
-      const event = (channel: string, ...args: unknown[]): HostFrame => ({ kind: 'event', channel, args })
-      host.streamTo(webview, (function* () {
-        if (full) {
-          yield event('workspace:snapshot-start', tabs, active, sessionState.recovery)
-          yield event('tab:list-changed', tabs, list.revision)
-        }
-        if (id) {
-          yield event('jsonl-status', id, { status: 'watching', replayComplete: false })
-          yield* entryFrames(state?.entries ?? [], slice => event('jsonl-entries', id, slice))
-          for (const slot of state?.subagents ?? []) {
-            yield* entryFrames(slot.entries, slice => event('jsonl-subagent-entries', id, slot.agentName, slice, slot.agentId))
-          }
-          if (state?.boundaries) yield event('jsonl:boundaries-result', id, state.boundaries)
-          yield event('jsonl-status', id, state?.status ?? { status: 'watching', replayComplete: true, unknownTab: true })
-          if (state?.streaming) yield event('streaming-entry', id, state.streaming)
-        }
-        if (full) {
-          yield* presented
-          yield event('workspace:snapshot-end')
-        }
-      })())
+      const id = tabId || manager.getActiveTabId()
+      catchUp(host, [webview], { ...(full ? { bracket: { recovery: sessionState.recovery }, delivery: true } : {}),
+        ...(id ? { transcript: { tabId: id, source: 'window' as const } } : {}) })
     }
     const attachment: HostAttachment = {
       async receive(frame) {
