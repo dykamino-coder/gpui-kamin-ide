@@ -43,8 +43,8 @@ it('keeps the shared app-server and its chats running while a Codex terminal is 
     expect(processes[0]!.exited).toBeUndefined()
     expect(await runtime.host()).toBe(host)
     expect(fs.existsSync(path.join(home, CODEX_HOME_LOCK_FILE))).toBe(false)
-    // Account writers of the app-server wait for the console.
-    await expect(runtime.startDeviceLogin()).rejects.toThrow('Exit the Codex terminal')
+    // Sign-in goes ahead (the console's own Login is this action); sign-out
+    // waits for the console, which would write its tokens back.
     await expect(runtime.logout()).rejects.toThrow('Exit the Codex terminal')
     await release()
     await release()

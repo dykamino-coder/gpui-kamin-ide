@@ -8,6 +8,7 @@ import {
   engineNetworkEnvironment,
   engineProxy,
   engineTlsOptions,
+  engineTlsVerify,
   type NetworkEngine,
 } from './environment'
 import { DEFAULT_STREAMING_SETTINGS } from '../proxy/streaming-settings'
@@ -51,7 +52,7 @@ function fromEnvironment(kind: NetworkEngine, env: Record<string, string | undef
     proxy,
     source: proxySource(proxy),
     noProxy: env.NO_PROXY || env.no_proxy || '',
-    tlsVerify: kind !== 'claude' || env.NODE_TLS_REJECT_UNAUTHORIZED !== '0',
+    tlsVerify: engineTlsVerify(kind, env),
     tlsOptions: () => engineTlsOptions(kind, env),
   }
 }

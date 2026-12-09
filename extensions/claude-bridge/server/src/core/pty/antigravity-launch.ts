@@ -111,6 +111,7 @@ import { withAntigravityUserHooks, invalidateAntigravityHookPolicy } from '../ho
 import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
 import { withSyncSnapshotLock } from '../sync/lock'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
+import { antigravityModelSwitch } from './antigravity-model-switch'
 import type { PtySession } from './types'
 
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -219,6 +220,7 @@ export const ANTIGRAVITY_TOOLS_UNAVAILABLE =
 const nativeModes = new WeakMap<PtySession, NativeModeControl>()
 export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
+  modelSwitch: antigravityModelSwitch,
   permissionModeChange: 'launch',
   inputGrammar: antigravityInputGrammar,
   async planModeGateway(session, mode, signal) {

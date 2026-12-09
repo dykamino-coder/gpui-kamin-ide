@@ -14,6 +14,8 @@
 // Shared by the server and the webview.
 // ============================================================================
 
+import { capabilitiesOf } from './engine-capabilities'
+
 // Only a line WITHOUT `engine` is Claude's. Any other value — a registered
 // engine, a newer server's engine, a typo — keeps its own name (non-string or
 // blank: 'unknown') and never lands in Claude's usage or Anthropic pricing.
@@ -45,7 +47,13 @@ export function lineEngine(line: Line | null | undefined): AccountingEngine {
 
 /** A non-Claude `system/api_usage` line: one model response with its tokens. */
 export function isEngineUsageLine(line: Line | null | undefined): boolean {
-  return line?.type === 'system' && line.subtype === ENGINE_USAGE_SUBTYPE && lineEngine(line) !== 'claude'
+  return line?.type === 'system' && line.subtype === ENGINE_USAGE_SUBTYPE && billsOnUsageLines(line)
+}
+
+/** The line's engine records usage on its own lines, not on assistant lines.
+ *  An engine this code does not know is never billed as Claude. */
+function billsOnUsageLines(line: Line): boolean {
+  return capabilitiesOf(lineEngine(line))?.usageLines !== 'assistant'
 }
 
 /** Native cost observations. Legacy records contain increments; records with
@@ -58,7 +66,7 @@ export function isServiceUsage(line: Line & { usageKind?: unknown }): boolean {
 
 /** A non-Claude `system/engine_cost` line with a finite, non-negative amount. */
 export function engineCostOf(line: (Line & { costUsd?: unknown }) | null | undefined): number | null {
-  if (line?.type !== 'system' || line.subtype !== ENGINE_COST_SUBTYPE || lineEngine(line) === 'claude') return null
+  if (line?.type !== 'system' || line.subtype !== ENGINE_COST_SUBTYPE || !billsOnUsageLines(line)) return null
   const usd = line.costUsd
   return typeof usd === 'number' && Number.isFinite(usd) && usd >= 0 ? usd : null
 }
@@ -92,7 +100,7 @@ export function engineContextFact(tokens: unknown, window: unknown): EngineConte
 export function engineContextFactOf(
   line: (Line & { contextTokens?: unknown; contextWindow?: unknown }) | null | undefined,
 ): EngineContextFact | null {
-  if (line?.type !== 'system' || line.subtype !== ENGINE_CONTEXT_SUBTYPE || lineEngine(line) === 'claude') return null
+  if (line?.type !== 'system' || line.subtype !== ENGINE_CONTEXT_SUBTYPE || !billsOnUsageLines(line)) return null
   return engineContextFact(line.contextTokens, line.contextWindow)
 }
 
@@ -103,7 +111,7 @@ export function engineContextOf(line: (Line & { contextTokens?: unknown }) | nul
 
 /** A non-Claude item line (`assistant`, no usage): content only, never a response. */
 export function isUsagelessItemLine(line: Line | null | undefined): boolean {
-  return line?.type === 'assistant' && lineEngine(line) !== 'claude'
+  return line?.type === 'assistant' && billsOnUsageLines(line)
 }
 
 /** Message id prefix of the assistant records Bridge writes into a Claude
