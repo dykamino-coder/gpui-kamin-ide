@@ -11802,7 +11802,7 @@ var require_websocket = __commonJS({
     var net2 = require("net");
     var querystring = require("querystring");
     var tls = require("tls");
-    var { randomBytes: randomBytes6, createHash: createHash7 } = require("crypto");
+    var { randomBytes: randomBytes6, createHash: createHash8 } = require("crypto");
     var { Duplex, Readable } = require("stream");
     var { URL: URL3 } = require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -12493,7 +12493,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash7("sha1").update(key2 + GUID).digest("base64");
+        const digest = createHash8("sha1").update(key2 + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -12878,7 +12878,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter2 = require("events");
     var http = require("http");
     var { Duplex } = require("stream");
-    var { createHash: createHash7 } = require("crypto");
+    var { createHash: createHash8 } = require("crypto");
     var extension2 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -13188,7 +13188,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash7("sha1").update(key2 + GUID).digest("base64");
+        const digest = createHash8("sha1").update(key2 + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -45485,7 +45485,7 @@ var PermissionConsoleFocus = class {
 };
 
 // src/index.ts
-var kaminide2 = __toESM(require("kaminide"), 1);
+var kaminide3 = __toESM(require("kaminide"), 1);
 var import_fs36 = __toESM(require("fs"), 1);
 var import_path37 = __toESM(require("path"), 1);
 
@@ -52419,11 +52419,11 @@ var ConfigStore = class {
         this.data.config = { ...this.data.config, ...raw.config };
       }
       const src = raw.savedSessionsByToken ?? {};
-      for (const [key2, sessions3] of Object.entries(src)) {
-        if (!Array.isArray(sessions3) || sessions3.length === 0) continue;
+      for (const [key2, sessions4] of Object.entries(src)) {
+        if (!Array.isArray(sessions4) || sessions4.length === 0) continue;
         const byId = /* @__PURE__ */ new Map();
         for (const s of map[key2] ?? []) if (s?.conversationId) byId.set(s.conversationId, s);
-        for (const s of sessions3) if (s?.conversationId && !byId.has(s.conversationId)) byId.set(s.conversationId, s);
+        for (const s of sessions4) if (s?.conversationId && !byId.has(s.conversationId)) byId.set(s.conversationId, s);
         map[key2] = [...byId.values()].sort((a, b) => activityMs(b) - activityMs(a)).slice(0, 50);
         importedTokens++;
       }
@@ -53293,12 +53293,29 @@ var WorkspaceDrafts = class {
     const gone = Object.keys(this.states).filter((id) => !keep.has(id));
     if (!gone.length) return;
     this.migrate();
-    for (const id of gone) {
-      import_node_fs25.default.rmSync(import_node_path28.default.join(this.directory, this.fileName(id)), { force: true });
-      delete this.states[id];
-      this.sizes.delete(id);
-    }
+    for (const id of gone) this.drop(id);
     this.syncDirectory(this.directory);
+  }
+  /** Files `from`'s draft under `to`, a lasting name of the same chat, and
+   *  forgets `from`. With nothing under `to` the revision is kept, so a client
+   *  holding it saves on. When both exist the typed text wins (else the kept
+   *  one) under a revision newer than both: the returned state tells clients. */
+  move(from, to) {
+    if (!idValid(from) || !idValid(to)) throw new Error("Invalid draft session");
+    const source = this.states[from];
+    if (from === to || !source) return void 0;
+    const target = this.states[to];
+    const typed = source.value.text !== "" || source.value.attachments.length > 0;
+    const state = target ? { revision: Math.max(source.revision, target.revision) + 1, value: typed ? source.value : target.value } : source;
+    this.save(to, state);
+    this.drop(from);
+    this.syncDirectory(this.directory);
+    return target ? this.wire(state, true) : void 0;
+  }
+  drop(id) {
+    import_node_fs25.default.rmSync(import_node_path28.default.join(this.directory, this.fileName(id)), { force: true });
+    delete this.states[id];
+    this.sizes.delete(id);
   }
   /** Writes one chat's draft; nothing else is rewritten. */
   save(id, state) {
@@ -53383,20 +53400,29 @@ function registerDraftsIPC(ctx) {
     if (current2?.key !== key2) current2 = { key: key2, drafts: new WorkspaceDrafts(ctx.storageDir(), NATIVE_ROOT, serverUrl, token) };
     return current2.drafts;
   };
-  ipcMain.handle("workspace:draft:get", (_event, id) => drafts().get(String(id)));
+  let chats = { key: (id) => id, live: () => ctx.tabIds() };
+  ipcMain.handle("workspace:draft:get", (_event, id) => drafts().get(chats.key(String(id))));
   ipcMain.handle("workspace:draft:update", (_event, id, revision, value2) => {
-    const result = drafts().update(String(id), revision, value2);
+    const result = drafts().update(chats.key(String(id)), revision, value2);
     if (result.accepted) ctx.published(String(id), result.state);
     return result;
   });
-  return {
-    prune: () => {
-      try {
-        drafts().prune(ctx.tabIds());
-      } catch (error) {
-        console.warn("[bridge] Could not drop the drafts of closed chats", error);
-      }
+  const guard = (what, run2) => {
+    try {
+      run2();
+    } catch (error) {
+      console.warn(`[bridge] Could not ${what}`, error);
     }
+  };
+  return {
+    prune: () => guard("drop the drafts of closed chats", () => drafts().prune(chats.live())),
+    useChats: (next) => {
+      chats = next;
+    },
+    bound: (tabId) => guard("file a draft under its chat", () => {
+      const moved = drafts().move(tabId, chats.key(tabId));
+      if (moved) ctx.published(tabId, moved);
+    })
   };
 }
 
@@ -60648,6 +60674,7 @@ var BridgeHost = class {
     return this.questionLedger ??= new QuestionLedger();
   }
   onResyncNeeded;
+  drafts;
   disposed = false;
   mcpStartup;
   cancelMarketplaceStartup;
@@ -60756,7 +60783,7 @@ var BridgeHost = class {
     registerSessionsIPC(ctx);
     registerConfigIPC(ctx);
     registerTabsIPC({ configStore: this.configStore });
-    const drafts = registerDraftsIPC({
+    const drafts = this.drafts = registerDraftsIPC({
       storageDir: () => bridgeStatePath(),
       config: () => this.configStore.get(),
       published: (id, state) => this.broadcast("workspace:draft:state", id, state),
@@ -60896,6 +60923,9 @@ var BridgeHost = class {
   }
   getConfigStore() {
     return this.configStore;
+  }
+  getDrafts() {
+    return this.drafts;
   }
   /** Attach a webview (sidebar view or chat panel). Each gets its own
    *  message listener; events broadcast to all, invoke replies target the
@@ -61273,7 +61303,7 @@ function installMcpStatusBar(mgr) {
 }
 
 // src/sessions-bridge.ts
-var kaminide = __toESM(require("kaminide"), 1);
+var kaminide2 = __toESM(require("kaminide"), 1);
 init_host_compat();
 init_session_activation();
 
@@ -61324,7 +61354,7 @@ var NativeRespawnState = class {
     return (0, import_crypto16.createHash)("sha256").update(JSON.stringify([cfg.serverUrl, cfg.token])).digest("hex");
   }
   /** True when a previous child's journal was consumed (this is a respawn). */
-  restore(sessions3, active) {
+  restore(sessions4, active) {
     if (this.generation <= 1 || !this.config().token) return false;
     let saved;
     try {
@@ -61334,7 +61364,7 @@ var NativeRespawnState = class {
     }
     if (!saved || !Array.isArray(saved.tabs) || saved.parent !== process.ppid || saved.generation >= this.generation || saved.scope !== this.scope())
       return false;
-    const nativeSessions = new Map(sessions3.map((s) => [s.id, s]));
+    const nativeSessions = new Map(sessions4.map((s) => [s.id, s]));
     const cfg = this.config();
     for (const tab of saved.tabs) {
       if (tab.nativeId && !nativeSessions.get(tab.nativeId)?.open) continue;
@@ -61409,6 +61439,24 @@ var NativeRespawnState = class {
   }
 };
 
+// src/native-draft-chats.ts
+var import_crypto17 = require("crypto");
+var kaminide = __toESM(require("kaminide"), 1);
+var sessionDraftKey = (sessionId) => `session-${(0, import_crypto17.createHash)("sha256").update(sessionId).digest("hex").slice(0, 40)}`;
+function sessionDraftChats(tabToSession, tm) {
+  return {
+    key: (tabId) => {
+      const session = tabToSession.get(tabId);
+      return session === void 0 ? tabId : sessionDraftKey(session);
+    },
+    // A chat lives while its session does, open in a tab or not.
+    live: () => [
+      ...kaminide.sessions.all.map((session) => sessionDraftKey(session.id)),
+      ...tm.listTabs().filter((tab) => !tabToSession.has(tab.id)).map((tab) => tab.id)
+    ]
+  };
+}
+
 // src/sessions-bridge.ts
 var WARM_RESTORE_DELAY_MS = 4e3;
 var WARM_POOL_MAX = 4;
@@ -61442,7 +61490,7 @@ var SessionsBridge = class {
       const tm = this.host.getTabManager();
       const cwd = tm.getTab(tabId)?.config.cwd ?? null;
       const meta = bridgeMetaFor(conversationId, cwd, tm.getConnection(tabId)?.getEngine());
-      void kaminide.sessions.updateSession(kid, {
+      void kaminide2.sessions.updateSession(kid, {
         metadata: { bridge: meta },
         ...conversationId === null ? { name: "New conversation" } : {}
       });
@@ -61450,7 +61498,7 @@ var SessionsBridge = class {
     ConnectionManager.onWorkspacePermission = (tabId, mode) => {
       const kid = this.tabToKamin.get(tabId);
       if (kid)
-        void kaminide.sessions.updateSession(kid, {
+        void kaminide2.sessions.updateSession(kid, {
           metadata: {
             bridgeWorkspacePermission: mode,
             bridgePermissionSelection: this.host.getTabManager().getConnection(tabId)?.getPermissionSelection() ?? null
@@ -61462,14 +61510,14 @@ var SessionsBridge = class {
     ConnectionManager.onSessionTitle = (tabId, title) => {
       prevTitle?.(tabId, title);
       const kid = this.tabToKamin.get(tabId);
-      if (kid && title) void kaminide.sessions.updateSession(kid, { name: title });
+      if (kid && title) void kaminide2.sessions.updateSession(kid, { name: title });
     };
     ConnectionManager.onStatus = (tabId, status) => {
       const kid = this.tabToKamin.get(tabId);
       if (!kid) return;
       if (this.lastStatus.get(tabId) === status) return;
       this.lastStatus.set(tabId, status);
-      void kaminide.sessions.updateSession(kid, { metadata: { bridgeStatus: status } });
+      void kaminide2.sessions.updateSession(kid, { metadata: { bridgeStatus: status } });
     };
     ConnectionManager.onActivity = (tabId, working, hookDriven) => {
       if (hookDriven) this.hookDrivenTabs.add(tabId);
@@ -61478,20 +61526,20 @@ var SessionsBridge = class {
       if (!kid) return;
       if (this.lastWorking.get(tabId) === working) return;
       this.lastWorking.set(tabId, working);
-      void kaminide.sessions.updateSession(kid, { metadata: { bridgeWorking: working } });
+      void kaminide2.sessions.updateSession(kid, { metadata: { bridgeWorking: working } });
     };
     setSessionActivateHandler((tabId) => {
       const kid = this.tabToKamin.get(tabId);
-      if (kid) kaminide.sessions.setActiveSession(kid);
+      if (kid) kaminide2.sessions.setActiveSession(kid);
     });
     this.subs.push({ dispose: onDisplayedTabChange(() => this.publishDisplayGap()) });
     this.subs.push(
-      kaminide.sessions.onDidChangeActiveSession((s) => {
+      kaminide2.sessions.onDidChangeActiveSession((s) => {
         this.onActive(s, false, true);
         this.publishDisplayGap();
       })
     );
-    this.subs.push(kaminide.sessions.onDidChangeSessions((e) => this.onSessionsChanged(e)));
+    this.subs.push(kaminide2.sessions.onDidChangeSessions((e) => this.onSessionsChanged(e)));
     ipcMain.on("agent:new-session", (_event, engine, model) => {
       void this.openAgentChat(engine, model).catch(() => {
         this.pendingChoice = null;
@@ -61499,11 +61547,12 @@ var SessionsBridge = class {
     });
     ipcMain.on("set-config", () => {
       if (this.host.getConfigStore().get().token) {
-        this.onActive(kaminide.sessions.active);
+        this.onActive(kaminide2.sessions.active);
         this.scheduleWarmRestore();
       }
     });
     const tm0 = this.host.getTabManager();
+    this.drafts()?.useChats(sessionDraftChats(this.tabToKamin, tm0));
     const prevClosing = tm0.onTabClosing;
     tm0.onTabClosing = (tab) => {
       prevClosing?.(tab);
@@ -61526,12 +61575,12 @@ var SessionsBridge = class {
         () => this.host.getConfigStore().get(),
         this.tabToKamin,
         this.kaminToTab,
-        () => kaminide.sessions.active
+        () => kaminide2.sessions.active
       );
-      respawned = this.recovery.restore(kaminide.sessions.all, kaminide.sessions.active);
+      respawned = this.recovery.restore(kaminide2.sessions.all, kaminide2.sessions.active);
       this.subs.push({ dispose: tm.onDidChangeTabs(() => this.recovery?.save()) });
     }
-    if (!this.host.getTabManager().getActiveTabId()) this.onActive(kaminide.sessions.active, !respawned);
+    if (!this.host.getTabManager().getActiveTabId()) this.onActive(kaminide2.sessions.active, !respawned);
     this.recovery?.save();
     if (!respawned) this.scheduleWarmRestore();
   }
@@ -61556,8 +61605,8 @@ var SessionsBridge = class {
     const cfg = this.host.getConfigStore().get();
     if (!cfg.token) return;
     const tm = this.host.getTabManager();
-    const activeId = kaminide.sessions.active?.id;
-    const candidates = kaminide.sessions.all.filter((s) => s.open && s.id !== activeId && !this.closedSessions.has(s.id)).filter((s) => {
+    const activeId = kaminide2.sessions.active?.id;
+    const candidates = kaminide2.sessions.all.filter((s) => s.open && s.id !== activeId && !this.closedSessions.has(s.id)).filter((s) => {
       const t = this.kaminToTab.get(s.id);
       return !(t && tm.getTab(t));
     }).filter((s) => !!s.metadata?.bridge?.conversationId).sort((a, b) => b.lastOpened - a.lastOpened).slice(0, WARM_POOL_MAX);
@@ -61579,11 +61628,7 @@ var SessionsBridge = class {
           permissionSelection: s.metadata?.bridgePermissionSelection
         }
       );
-      if (tabId) {
-        this.kaminToTab.set(s.id, tabId);
-        this.tabToKamin.set(tabId, s.id);
-        this.recovery?.save();
-      }
+      if (tabId) this.bind(s.id, tabId);
     }
     candidates.forEach((s, i) => {
       const t = setTimeout(
@@ -61611,7 +61656,7 @@ var SessionsBridge = class {
   regen(tabId, kaminId) {
     const tm = this.host.getTabManager();
     if (!tm.getTab(tabId)) return;
-    if (kaminId) void kaminide.sessions.updateSession(kaminId, { metadata: { nameSetByUser: false } });
+    if (kaminId) void kaminide2.sessions.updateSession(kaminId, { metadata: { nameSetByUser: false } });
     this.host.cmdRegenerateTitle(tabId);
   }
   /** From the native session context menu (host renderer → command). */
@@ -61668,7 +61713,7 @@ var SessionsBridge = class {
    *  Snapshot diffs (`onSessionsChanged` `e.removed`) never delete server data. */
   async deleteSession(kaminSessionId) {
     const tm = this.host.getTabManager();
-    const s = kaminide.sessions.all.find((x) => x.id === kaminSessionId);
+    const s = kaminide2.sessions.all.find((x) => x.id === kaminSessionId);
     const tabId = this.kaminToTab.get(kaminSessionId);
     const tab = tabId ? tm.getTab(tabId) : void 0;
     if (!s && !tab) return { ok: false, error: "This conversation no longer exists." };
@@ -61689,7 +61734,7 @@ var SessionsBridge = class {
       if (!result.ok) return { ok: false, error: result.error ?? "The conversation was not deleted." };
       this.host.getConfigStore().removeSavedSession(conversationId);
     }
-    kaminide.sessions.deleteSession(kaminSessionId);
+    kaminide2.sessions.deleteSession(kaminSessionId);
     return { ok: true };
   }
   /** React to session list changes: a session turning `open:false` = the user
@@ -61706,6 +61751,7 @@ var SessionsBridge = class {
         this.forgetTab(tabId);
       }
     }
+    if (e.removed.length) this.drafts()?.prune();
     for (const s of e.changed) {
       if (s.open !== false) continue;
       const tabId = this.kaminToTab.get(s.id);
@@ -61716,7 +61762,7 @@ var SessionsBridge = class {
     }
   }
   projectFolder(s) {
-    return kaminide.sessions.projects.find((p) => p.id === s.projectId)?.folderPath ?? void 0;
+    return kaminide2.sessions.projects.find((p) => p.id === s.projectId)?.folderPath ?? void 0;
   }
   /** Mark the ACTIVE session as showing-or-not. Only the active one can be in
    *  the gap: every other session's chat is not on screen at all, so a stale
@@ -61730,7 +61776,7 @@ var SessionsBridge = class {
     const showing = getDisplayedTab() === activeTab;
     if (this.lastPublishedGap === `${kid}:${String(showing)}`) return;
     this.lastPublishedGap = `${kid}:${String(showing)}`;
-    void kaminide.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });
+    void kaminide2.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });
   }
   lastPublishedGap = "";
   /** Native sessions whose chat tab was closed. Only the user opening the
@@ -61753,7 +61799,7 @@ var SessionsBridge = class {
     const tab = tm.getTab(tabId);
     if (!tab || this.tabToKamin.has(tabId)) return;
     const conversationId = tab.conversationId ?? null;
-    let owner = conversationId ? kaminide.sessions.all.find((s) => readBridgeMeta(s.metadata)?.conversationId === conversationId) : void 0;
+    let owner = conversationId ? kaminide2.sessions.all.find((s) => readBridgeMeta(s.metadata)?.conversationId === conversationId) : void 0;
     let displaced;
     if (owner) {
       const previous = this.kaminToTab.get(owner.id);
@@ -61765,14 +61811,14 @@ var SessionsBridge = class {
     }
     if (!owner) {
       const cwd = tab.config.cwd;
-      const project = cwd ? kaminide.sessions.projects.find((p) => p.folderPath === cwd) : void 0;
+      const project = cwd ? kaminide2.sessions.projects.find((p) => p.folderPath === cwd) : void 0;
       this.adopting = tabId;
       try {
-        owner = await kaminide.sessions.createSession(project ? { projectId: project.id } : {});
+        owner = await kaminide2.sessions.createSession(project ? { projectId: project.id } : {});
       } finally {
         this.adopting = null;
       }
-      await kaminide.sessions.updateSession(owner.id, {
+      await kaminide2.sessions.updateSession(owner.id, {
         metadata: { bridge: bridgeMetaFor(conversationId, tab.config.cwd ?? null, tab.connection.getEngine()) },
         ...tab.sessionTitle ? { name: tab.sessionTitle } : {}
       });
@@ -61783,13 +61829,17 @@ var SessionsBridge = class {
     }
     if (!tm.getTab(tabId)) return;
     if (!this.tabToKamin.has(tabId)) this.bind(owner.id, tabId);
-    if (tm.getActiveTabId() === tabId && kaminide.sessions.active?.id !== owner.id)
-      kaminide.sessions.setActiveSession(owner.id);
+    if (tm.getActiveTabId() === tabId && kaminide2.sessions.active?.id !== owner.id)
+      kaminide2.sessions.setActiveSession(owner.id);
   }
   bind(kaminId, tabId) {
     this.kaminToTab.set(kaminId, tabId);
     this.tabToKamin.set(tabId, kaminId);
     this.recovery?.save();
+    this.drafts()?.bound(tabId);
+  }
+  drafts() {
+    return this.host.getDrafts?.();
   }
   onActive(s, restoring = false, userOpened = false) {
     if (!s) return;
@@ -61848,11 +61898,7 @@ var SessionsBridge = class {
         }
       );
     }
-    if (tabId) {
-      this.kaminToTab.set(s.id, tabId);
-      this.tabToKamin.set(tabId, s.id);
-      this.recovery?.save();
-    }
+    if (tabId) this.bind(s.id, tabId);
     this.openChat();
   }
   /** "Open a GPT chat" (or back to Claude) from the model selector: a new
@@ -61864,11 +61910,11 @@ var SessionsBridge = class {
     if (!isAgentEngine(engine) || !ConnectionManager.engines.some((info) => info.id === engine)) return;
     const choice = { engine, ...typeof model === "string" && model ? { model } : {} };
     this.pendingChoice = choice;
-    const projectId = kaminide.sessions.active?.projectId;
-    const session = await kaminide.sessions.createSession(projectId ? { projectId } : {});
+    const projectId = kaminide2.sessions.active?.projectId;
+    const session = await kaminide2.sessions.createSession(projectId ? { projectId } : {});
     const meta = { conversationId: null, cwd: null, ...choice };
-    await kaminide.sessions.updateSession(session.id, { metadata: { bridge: meta } });
-    kaminide.sessions.setActiveSession(session.id);
+    await kaminide2.sessions.updateSession(session.id, { metadata: { bridge: meta } });
+    kaminide2.sessions.setActiveSession(session.id);
     this.pendingChoice = null;
   }
   dispose() {
@@ -61948,7 +61994,7 @@ var CUSTOMIZE_VIEW_IDS = [
 ];
 function activate(context) {
   setTimeout(() => sweepOutputDirectory(), 0).unref?.();
-  const kWindow = kaminide2.window;
+  const kWindow = kaminide3.window;
   if (typeof kWindow?.showTransientMessage === "function") {
     configureTransientNotice((message, options, ...items) => kWindow.showTransientMessage(message, options, ...items));
   } else {
@@ -62044,11 +62090,11 @@ function activate(context) {
     }),
     // Жизненный цикл сессий (правило тестируемости): создание/активация идут
     // через нативный sessions-API хоста — sessionsBridge сам поднимет вкладку.
-    vscode8.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide2.sessions.createSession({
+    vscode8.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide3.sessions.createSession({
       ...typeof projectId === "string" ? { projectId } : {},
       ...typeof name === "string" ? { name } : {}
     })),
-    vscode8.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide2.sessions.setActiveSession(kaminId) : false),
+    vscode8.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide3.sessions.setActiveSession(kaminId) : false),
     vscode8.commands.registerCommand("claude-bridge.closeSession", () => host.cmdCloseSession()),
     vscode8.commands.registerCommand(
       "claude-bridge.deleteSession",
