@@ -442,12 +442,17 @@ const TEARDOWN_GRACE_MS = 5000
  * grace) — callers use this to guarantee the old CLI stopped writing before
  * the new engine takes over.
  */
+/** The signal that ends a session's process for certain, or none: node-pty on
+ * Windows has no signals — kill() always terminates, and a named signal throws
+ * later, outside any try, as an uncaught exception. A virtual PTY (an engine
+ * without a CLI process) takes the signal itself. */
+export function hardKillSignal(session: PtySession): 'SIGKILL' | undefined {
+  return process.platform === 'win32' && !(session.pty instanceof VirtualPty) ? undefined : 'SIGKILL'
+}
+
 function killPtyAndWait(session: PtySession, options?: { immediate?: boolean }): Promise<void> {
   const immediate = Boolean(options?.immediate)
-  // node-pty on Windows has no signals: kill() always terminates, and a named
-  // signal throws later, outside this try, as an uncaught exception. A
-  // virtual PTY (an engine without a CLI process) takes the signal itself.
-  const hard = process.platform === 'win32' && !(session.pty instanceof VirtualPty) ? undefined : 'SIGKILL'
+  const hard = hardKillSignal(session)
   const hardStopMs = immediate ? 1000 : KILL_ESCALATE_MS + 1000
   return new Promise<void>((resolve) => {
     let settled = false
@@ -685,15 +690,20 @@ export function destroySession(sessionId: string, reason: DestroyReason = 'unspe
   try {
     session.pty.kill()
   } catch {}
-  setTimeout(() => {
-    if (session.state !== 'exited') {
-      try {
-        session.pty.kill('SIGKILL')
-      } catch {
-        /* already gone */
+  // Where the first kill() already terminates (a Windows PTY) there is no
+  // escalation: a second kill there crashes the process.
+  const hard = hardKillSignal(session)
+  if (hard) {
+    setTimeout(() => {
+      if (session.state !== 'exited') {
+        try {
+          session.pty.kill(hard)
+        } catch {
+          /* already gone */
+        }
       }
-    }
-  }, KILL_ESCALATE_MS)
+    }, KILL_ESCALATE_MS)
+  }
   // Watcher уже остановлен, а CLI на выходе мог финализировать НОВЫЙ файл
   // цепочки — без этого скана ребро терялось навсегда и следующий резюм шёл
   // по устаревшему id (дыра в чате). Отложенный скан ловит файл после смерти.
