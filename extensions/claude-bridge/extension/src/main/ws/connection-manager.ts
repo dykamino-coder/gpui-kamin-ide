@@ -16,7 +16,7 @@ import type {
   PermissionDecision,
   SubmissionUpdate,
 } from '../../shared/types'
-import { KNOWN_ENGINES, LEGACY_ENGINE } from '../../shared/types'
+import { KNOWN_ENGINES, LEGACY_ENGINE, undescribedEngine } from '../../shared/types'
 import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
 import { PermissionManager } from '../mcp/permission-manager'
 import type { HostDeclaration } from '../mcp/host-declaration'
@@ -2168,7 +2168,7 @@ export class ConnectionManager {
       const info =
         ConnectionManager.engines.find((info) => info.id === engine) ??
         KNOWN_ENGINES.find((info) => info.id === engine) ??
-        KNOWN_ENGINES[0]
+        undescribedEngine(engine)
       void this.helpSnapshots
         .resolve(
           receipt,

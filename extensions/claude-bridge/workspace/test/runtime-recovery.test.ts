@@ -98,7 +98,9 @@ test('every workspace document receives recovery counts from disk and runtime fa
     await new Promise<void>(resolve => upstream.close(() => resolve()))
     await new Promise<void>(resolve => http.close(() => resolve()))
   })
-  const tabs = ['claude', 'codex', 'antigravity', 'unavailable', 'claude'].map((engine, i) => ({
+  // 'Not an engine' is no engine id at all; a well-formed id the server may not
+  // register is restored and left to the server (W36).
+  const tabs = ['claude', 'codex', 'antigravity', 'Not an engine', 'claude'].map((engine, i) => ({
     id: `restored-${i}`, engine, cwd: i === 4 ? path.join(root, 'missing') : root,
     label: `#${i + 1}`, createdAt: '2026-12-04T00:00:00Z',
   }))

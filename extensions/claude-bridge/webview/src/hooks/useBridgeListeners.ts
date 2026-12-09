@@ -8,7 +8,7 @@ import { useEffect, useRef } from 'preact/hooks'
 
 import type { KaminBridgeApi } from '../../shared/types'
 import { installWorkspaceFilePanel } from '../signals/workspace-file-panel'
-import type { TabInfo, TreeNode } from '../../shared/types'
+import { LEGACY_ENGINE, type TabInfo, type TreeNode } from '../../shared/types'
 import type { ElicitationRequest, PermissionRequest } from '../../shared/types'
 
 // Signals
@@ -350,7 +350,7 @@ export function useBridgeListeners(
         const nextModel = data.model ?? cur?.model
         const nextEngine = data.engine ?? cur?.engine
         // An engine switch: receipts follow the new engine's own announcement.
-        if (cur && data.engine && (cur.engine ?? 'claude') !== data.engine) {
+        if (cur && data.engine && (cur.engine ?? LEGACY_ENGINE) !== data.engine) {
           forgetModCapability(tabId)
           dropQueueOnEngineSwitch(tabId)
         }

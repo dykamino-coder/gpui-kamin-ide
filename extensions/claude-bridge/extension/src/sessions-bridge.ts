@@ -494,7 +494,8 @@ export class SessionsBridge {
   private pendingChoice: AgentChoice | null = null
 
   async openAgentChat(engine: unknown, model: unknown): Promise<void> {
-    if (!isAgentEngine(engine)) return
+    // Any engine the server's registry describes, not a list fixed in this build.
+    if (!isAgentEngine(engine) || !ConnectionManager.engines.some((info) => info.id === engine)) return
     const choice: AgentChoice = { engine, ...(typeof model === 'string' && model ? { model } : {}) }
     this.pendingChoice = choice
     const projectId = kaminide.sessions.active?.projectId
