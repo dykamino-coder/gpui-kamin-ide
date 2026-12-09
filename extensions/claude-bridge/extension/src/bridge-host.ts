@@ -277,6 +277,7 @@ export class BridgeHost {
       getTabManager: () => this.tabManager,
       getMainWindow: () => this.sink as unknown as BrowserWindow,
       getUserCwd,
+      forgetDeliverySessions: () => this.forgetDeliverySessions(),
     }
 
     // External MCP servers (Connectors panel): the manager owns discovery +

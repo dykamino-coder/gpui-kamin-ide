@@ -49,6 +49,10 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
   { what: 'a catch-up composed beside the library one',
     pattern: /\bcatchUpSink\(|\bsend\(['"]workspace:snapshot-(start|end)['"]|\bentryFrames\(|replayJsonlToRenderer\(\{\s*to\b/,
     owners: ['extension/src/catch-up.ts', 'extension/src/bridge-host.ts', 'workspace/src/view-outbox.ts'] },
+  // Disconnect resets every session's receipts in the library, on both hosts.
+  { what: 'a delivery reset beside the library disconnect', pattern: /\.forgetSessions\(|forgetDeliverySessions(\?\.)?\(/,
+    owners: ['extension/src/bridge-host.ts', 'extension/src/main/ipc/sessions.ts', 'extension/src/main/native-submissions.ts',
+      'workspace/src/presentation.ts'] },
   { what: 'an embedder switching a host ledger off', pattern: /\bembedder(Drafts|Presentation)\b/, owners: [] },
 ]
 

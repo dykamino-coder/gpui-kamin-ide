@@ -171,7 +171,8 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
           if (['set-config', 'connect', 'tab:create', 'session:resume'].includes(frame.channel)) args[0] = pinned(args[0])
           if (frame.channel === 'pty-submit-text' && !host.getTabManager().getConnection(String(args[0]))) throw new Error('Unknown submission session')
           await withEnvironment(options.environment, () => listener?.({ ...frame, args }))
-          if (frame.channel === 'disconnect') { host.forgetDeliverySessions(); persistSessions() }
+          // The library resets the delivery state of every session on disconnect.
+          if (frame.channel === 'disconnect') persistSessions()
         } catch (error) {
           if (frame.kind !== 'invoke') throw error
           await host.sendTo(webview, { kind: 'invoke-reply', id: frame.id, generation: frame.generation,
