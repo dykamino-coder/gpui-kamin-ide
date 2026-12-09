@@ -1209,6 +1209,38 @@ describe('codex chat over the Bridge session WebSocket', () => {
     }
   }, 30_000)
 
+  it('signs the shared account in from the ChatGPT card while a Codex console is open', async () => {
+    // The console's own Login button is this account action: refusing it while
+    // the console runs left the card with an error and "Not signed in".
+    const working = runtimeMod.codexRuntime()
+    const signedOut = new runtimeMod.CodexRuntime({
+      home: path.join(state.home, 'codex-home-console'),
+      command: { command: process.execPath, args: [FAKE_CODEX] },
+      env: { PATH: process.env.PATH ?? '', SystemRoot: process.env.SystemRoot ?? '' },
+      extraEnv: { FAKE_CODEX_LOGIN_DELAY_MS: '50' },
+    })
+    runtimeMod.setCodexRuntimeForTests(signedOut)
+    const { codexAccountDriver } = await import('../engine/codex-admin-driver')
+    const { codexCardDriver } = await import('../engine/card-drivers')
+    try {
+      const closeConsole = await signedOut.acquireTerminal()
+      try {
+        expect(await codexCardDriver.account(true)).toMatchObject({ loggedIn: false, error: null })
+        expect(await codexAccountDriver.login()).toMatchObject({ userCode: 'FAKE-1234' })
+        await vi.waitFor(
+          async () => expect(await codexCardDriver.account(true)).toMatchObject({ loggedIn: true, error: null }),
+          { timeout: 10_000 },
+        )
+      } finally {
+        await closeConsole()
+      }
+      expect(await codexCardDriver.account(true)).toMatchObject({ loggedIn: true, error: null })
+    } finally {
+      await signedOut.close()
+      runtimeMod.setCodexRuntimeForTests(working)
+    }
+  }, 30_000)
+
   it('lets an idle ChatGPT chat sleep instead of ending it, and wakes it with the next message', async () => {
     const { sweepIdleSessions } = await import('./session-hibernation')
     const client = await Client.open(port)
