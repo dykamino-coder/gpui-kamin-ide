@@ -42,11 +42,15 @@ const profiles = {
     // Bridge starts the thread (SessionStart), hands it the prompt
     // (UserPromptSubmit), sees turn/completed (Stop, or StopFailure for a failed
     // turn: turn-end.ts), runs /compact and sees codex's own compaction start
-    // and end (PreCompact/PostCompact), asks the user (Notification) and ends
-    // the instance (SessionEnd): bridge-lifecycle.ts runs these.
+    // and end (PreCompact/PostCompact), hears its subagents' turns
+    // (SubagentStart/SubagentStop: codex-subagent-hooks.ts), asks the user
+    // (Notification) and ends the instance (SessionEnd): bridge-lifecycle.ts
+    // runs these.
     bridge: [
       ...TOOL_HOOK_EVENTS,
       'SessionStart',
+      'SubagentStart',
+      'SubagentStop',
       'UserPromptSubmit',
       'Stop',
       'StopFailure',

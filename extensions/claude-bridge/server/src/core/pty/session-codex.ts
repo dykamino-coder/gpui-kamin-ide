@@ -69,6 +69,7 @@ import { engineContextUsage } from './session-statusline-snapshot'
 import { sessionInstructions } from './session-instructions'
 import { HOOK_SYNC_ERROR, refreshCodexToolHooks } from '../hooks/codex-tool-hooks'
 import { runObservedLifecycle, runPromptSubmit, turnEndHook } from '../hooks/bridge-lifecycle'
+import { codexSubagentHooks } from '../hooks/codex-subagent-hooks'
 import { withLeadingContextBlock } from '../engine/handoff'
 import { clearSession as clearHooks } from '../hooks/registry'
 import type { PtySession, SessionConfig } from './types'
@@ -873,7 +874,11 @@ export class CodexSessionBinding {
   private follow(agent: CodexAgentSession): () => void {
     const transcripts = this.subagentTranscripts
     const offEvents = agent.events.subscribe((event) => this.onEvent(event))
-    const offSubagents = agent.subagents.subscribe((agentId, event) => transcripts.write(agentId, event))
+    const hooks = codexSubagentHooks(this.session, (agentId) => agent.subagents.roleOf(agentId))
+    const offSubagents = agent.subagents.subscribe((agentId, event) => {
+      transcripts.write(agentId, event)
+      hooks(agentId, event)
+    })
     return () => {
       offEvents()
       offSubagents()

@@ -17,6 +17,8 @@ export const MAX_SUBAGENTS = 64
 interface Child {
   readonly normalizer: CodexEventNormalizer
   activeTurnId: string | null
+  /** Its role (v2 Thread.agentRole: default, explorer, worker or a user's). */
+  role?: string
   detach?: () => void
 }
 
@@ -35,6 +37,11 @@ export class CodexSubagents {
   /** The subagents this session holds now. */
   get ids(): string[] {
     return [...this.children.keys()]
+  }
+
+  /** The role its thread started with, once its start was heard. */
+  roleOf(threadId: string): string | undefined {
+    return this.children.get(threadId)?.role
   }
 
   /** Claims a thread the session's thread spawned: from the child's own start
@@ -65,6 +72,8 @@ export class CodexSubagents {
 
   private onChild(threadId: string, child: Child, method: string, params: unknown, at: unknown): void {
     const turnId = (params as { turn?: { id?: string } } | undefined)?.turn?.id
+    const role = (params as { thread?: { agentRole?: unknown } } | undefined)?.thread?.agentRole
+    if (method === 'thread/started' && typeof role === 'string') child.role = role
     if (method === 'turn/started' && turnId) child.activeTurnId = turnId
     for (const event of child.normalizer.normalize(method, params, at)) this.emit(threadId, event)
     if (method === 'turn/completed' && turnId === child.activeTurnId) child.activeTurnId = null

@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../pty/types'
-import type { AgentEngineId } from '../../shared/agent-events'
+import type { AgentEngineId, AgentEvent } from '../../shared/agent-events'
 import { clearSession, registerSessionHooks } from './registry'
 import { hookCapability, selectEngineHooks } from './hook-capabilities'
 import { clearHookNotices, hookNoticeEntries } from './hook-notices'
 import { runObservedLifecycle, runPromptSubmit } from './bridge-lifecycle'
 import { observeAntigravitySubagents } from './antigravity-subagent-hooks'
+import { codexSubagentHooks } from './codex-subagent-hooks'
 import type { HookSettings } from './types'
 
 const state = vi.hoisted(() => ({ dispatch: vi.fn() }))
@@ -65,12 +66,45 @@ describe('lifecycle events Bridge observes for an engine without the callback', 
     },
   )
 
-  it('every engine runs these events, but ChatGPT subagents (no session-owned subagent threads yet)', () => {
+  it('every engine runs every one of these events', () => {
     for (const engine of ['claude', 'codex', 'antigravity'] as AgentEngineId[])
       expect(
         selectEngineHooks(engine, settings, { kind: 'user', client: true }).notices.map((notice) => notice.event),
         engine,
-      ).toEqual(engine === 'codex' ? ['SubagentStart', 'SubagentStop'] : [])
+      ).toEqual([])
+  })
+
+  it("ChatGPT: a subagent thread's turn starts and stops it, matched by its role, with its last message", async () => {
+    register('codex')
+    state.dispatch.mockResolvedValue(ok)
+    const roles: Record<string, string> = { c1: 'reviewer' }
+    const hear = codexSubagentHooks(session, (agentId) => roles[agentId])
+    const at = { threadId: 'x', at: 0 }
+    hear('c1', { ...at, kind: 'turn.started', turnId: 't' } as AgentEvent)
+    hear('c1', { ...at, kind: 'message.assistant', id: 'm', turnId: 't', text: 'all good' } as AgentEvent)
+    hear('c1', { ...at, kind: 'turn.completed', turnId: 't' } as AgentEvent)
+    // A subagent without a role is codex's `default`: the `reviewer` matcher skips its start.
+    hear('c2', { ...at, kind: 'turn.started', turnId: 'u' } as AgentEvent)
+    hear('c2', { ...at, kind: 'session.exited', code: null, signal: null } as AgentEvent)
+    // An event of a subagent not in a turn starts and stops nothing.
+    hear('c2', { ...at, kind: 'turn.completed', turnId: 'u' } as AgentEvent)
+    await vi.waitFor(() => expect(state.dispatch).toHaveBeenCalledTimes(3))
+    expect(ran()).toEqual([
+      {
+        hook_event_name: 'SubagentStart',
+        session_id: 'lifecycle',
+        cwd: '/work',
+        agent_id: 'c1',
+        agent_type: 'reviewer',
+      },
+      expect.objectContaining({
+        hook_event_name: 'SubagentStop',
+        agent_id: 'c1',
+        agent_type: 'reviewer',
+        last_assistant_message: 'all good',
+      }),
+      expect.objectContaining({ hook_event_name: 'SubagentStop', agent_id: 'c2', agent_type: 'default' }),
+    ])
   })
 
   it('a failing hook gives one notice however many turns it fails', async () => {
