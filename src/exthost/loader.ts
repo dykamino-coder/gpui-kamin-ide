@@ -63,7 +63,7 @@ export class ExtensionLoader {
   // differs, so one extension cannot close another's notices.
   private readonly kaminideCache = new Map<string, KaminideApi>()
   private readonly ownerCache = new Map<string, string>()
-  private readonly activation = new ActivationManager()
+  private readonly activation: ActivationManager
   private hookInstalled = false
   // Every discovered extension's manifest+path+origin, so a disabled one can be
   // re-prepared on enable without re-scanning disk, and the UI knows whether it's
@@ -80,6 +80,7 @@ export class ExtensionLoader {
   private static readonly DISABLED_KEY = "disabledExtensions"
 
   constructor(private readonly opts: LoaderOptions) {
+    this.activation = new ActivationManager(opts.statusBar)
     // B3: a contributed command invoked before its extension is active fires
     // `onCommand:<id>`, which activates the owning extension (whose activate()
     // then registers the real handler the registry retries against).

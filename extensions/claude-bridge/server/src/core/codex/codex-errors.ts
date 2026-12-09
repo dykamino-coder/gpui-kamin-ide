@@ -65,11 +65,11 @@ export function isThreadNotFound(text: string): boolean {
 
 /** A chat still on the app-server of a sign-in the Codex terminal replaced. */
 export const ACCOUNT_CHANGED =
-  "The server's ChatGPT sign-in was changed in the Codex terminal. Open this chat again to continue on the new account."
+  "The server's ChatGPT sign-in was changed in the Codex terminal. Send the message again: the chat continues on the new account."
 
 /** A chat still on the app-server of a sign-in the Codex terminal removed. */
 export const ACCOUNT_SIGNED_OUT =
-  "The server's ChatGPT sign-in was removed in the Codex terminal (logout). Sign in again on the Codex account card, then open this chat again."
+  "The server's ChatGPT sign-in was removed in the Codex terminal (logout). Sign in again on the Codex account card, then send the message again."
 
 export const THREAD_WRITER_BUSY =
   'This ChatGPT conversation is open in another Codex process, such as the Codex terminal. Exit it there, then open the chat again.'

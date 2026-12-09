@@ -13,7 +13,6 @@ import { archiveTranscript, readArchiveMeta, restoreArchivedTranscript } from '.
 import { NO_REPAIR, repairJsonlTail, type JsonlRepairStats } from './jsonl-repair'
 import { transcriptEngine } from './transcript-engine'
 import { MANIFEST_FILE } from '../conversation/manifest'
-import { readJsonlLines } from './jsonl-lines'
 import {
   computeProjectSlug,
   projectsDir as cliProjectsDir,
@@ -266,21 +265,13 @@ export async function resolveNewestInChain(settingsDir: string, conversationId: 
     // Antigravity /clear creates independent chats in the same settings dir.
     // Touching an older projection on resume must never make it a successor.
     if (transcriptEngine(basePath) === 'antigravity') return null
-    const baseTip = (await ancestryTail(basePath)).at(-1)?.uuid
+    const baseTip = await lastAncestryRow(basePath)
     if (!baseTip) return null
     for (const candidate of files) {
       if (candidate.id === conversationId || candidate.mtime < base.mtime) continue
       const candidatePath = path.join(dir, `${candidate.id}.jsonl`)
       if (transcriptEngine(candidatePath) === 'antigravity') continue
-      const rows = await ancestryTail(candidatePath)
-      const parents = new Map(rows.map((row) => [row.uuid, row.parent]))
-      const seen = new Set<string>()
-      let tip: string | null = rows.at(-1)?.uuid ?? null
-      while (tip && !seen.has(tip)) {
-        if (tip === baseTip) return candidate.id
-        seen.add(tip)
-        tip = parents.get(tip) ?? null
-      }
+      if (await descendsFrom(candidatePath, baseTip.uuid)) return candidate.id
     }
     return null
   } catch (e) {
@@ -289,36 +280,157 @@ export async function resolveNewestInChain(settingsDir: string, conversationId: 
   }
 }
 
-/** Bounded, asynchronous tail proof: an absent link means no proven successor,
- * never a guess from the head of a potentially hundred-megabyte transcript. */
-async function ancestryTail(file: string): Promise<Array<{ uuid: string; parent: string | null }>> {
-  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-  const size = (await fsp.stat(file)).size
-  const start = Math.max(0, size - 8 * 1024 * 1024)
-  const rows: Array<{ uuid: string; parent: string | null }> = []
-  let first = true
-  for await (const line of readJsonlLines(file, { start, end: size })) {
-    if (first && start > 0) {
-      first = false
-      continue // The range can start inside a record.
-    }
-    first = false
-    if (!line.terminated) continue
-    try {
-      const row = JSON.parse(line.text)
-      const compact = row.type === 'system' && row.subtype === 'compact_boundary'
-      if (row.isSidechain || (!compact && row.type !== 'user' && row.type !== 'assistant')) continue
-      if (typeof row.uuid !== 'string' || !uuid.test(row.uuid)) continue
-      const parent = compact ? (row.logicalParentUuid ?? row.parentUuid) : row.parentUuid
-      rows.push({ uuid: row.uuid, parent: typeof parent === 'string' && uuid.test(parent) ? parent : null })
-      if (rows.length > 200) rows.shift()
-    } catch {
-      /* A torn or invalid record proves no parent link. */
-    }
-  }
-  return rows
+/** One link of a transcript's ancestry: a top-level chat row and its parent
+ *  (a compact boundary links to the conversation it summarises). */
+interface AncestryRow {
+  uuid: string
+  parent: string | null
 }
 
+const ANCESTRY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** Bytes read per step from the end of a transcript. */
+const ANCESTRY_WINDOW_BYTES = 4 * 1024 * 1024
+/** A parent the CLI wrote up to this many rows after its child is still found. */
+const ANCESTRY_REORDER_ROWS = 256
+/** A candidate read this far back without a proof is not taken as a continuation. */
+const ANCESTRY_MAX_BYTES = 512 * 1024 * 1024
+/** Proofs remembered per (file, size, mtime, tip): a resume asks again soon. */
+const ANCESTRY_PROOFS_KEPT = 64
+
+/** What the ancestry proof read and parsed (tests and diagnostics). */
+export const ancestryProofCounters = { bytesRead: 0, rowsParsed: 0 }
+
+function ancestryRow(text: string): AncestryRow | null {
+  ancestryProofCounters.rowsParsed++
+  try {
+    const row = JSON.parse(text)
+    const compact = row.type === 'system' && row.subtype === 'compact_boundary'
+    if (row.isSidechain || (!compact && row.type !== 'user' && row.type !== 'assistant')) return null
+    if (typeof row.uuid !== 'string' || !ANCESTRY_UUID.test(row.uuid)) return null
+    const parent = compact ? (row.logicalParentUuid ?? row.parentUuid) : row.parentUuid
+    return { uuid: row.uuid, parent: typeof parent === 'string' && ANCESTRY_UUID.test(parent) ? parent : null }
+  } catch {
+    return null // A torn or invalid record proves no parent link.
+  }
+}
+
+/** Whether `file` holds the bytes of `text` anywhere, read in bounded windows
+ *  without parsing a record. Every link the proof follows is a UUID value the
+ *  CLI wrote into the file (JSON.stringify keeps it verbatim), so a file that
+ *  never names the requested tip cannot descend from it. */
+async function mentions(file: string, text: string): Promise<boolean> {
+  const needle = Buffer.from(text)
+  const fd = await fsp.open(file, 'r')
+  try {
+    const size = (await fd.stat()).size
+    const buf = Buffer.allocUnsafe(Math.max(needle.length, Math.min(ANCESTRY_WINDOW_BYTES, size)))
+    let end = size
+    while (end > 0 && size - end < ANCESTRY_MAX_BYTES) {
+      const start = Math.max(0, end - buf.length)
+      const { bytesRead } = await fd.read(buf, 0, end - start, start)
+      ancestryProofCounters.bytesRead += bytesRead
+      if (buf.subarray(0, bytesRead).includes(needle)) return true
+      if (start === 0 || bytesRead < end - start) return false
+      // Windows overlap by the needle so a match across their edge is seen.
+      end = start + needle.length - 1
+    }
+    return false
+  } finally {
+    await fd.close()
+  }
+}
+
+/** The transcript's ancestry rows from its end towards its start, one bounded
+ *  window at a time: memory is one window, however long the transcript. */
+async function* ancestryFromEnd(file: string): AsyncGenerator<AncestryRow> {
+  const fd = await fsp.open(file, 'r')
+  try {
+    const size = (await fd.stat()).size
+    const buf = Buffer.allocUnsafe(Math.max(1, Math.min(ANCESTRY_WINDOW_BYTES, size)))
+    let end = size
+    while (end > 0 && size - end < ANCESTRY_MAX_BYTES) {
+      const start = Math.max(0, end - ANCESTRY_WINDOW_BYTES)
+      const { bytesRead } = await fd.read(buf, 0, end - start, start)
+      ancestryProofCounters.bytesRead += bytesRead
+      if (bytesRead < end - start) return
+      const win = buf.subarray(0, bytesRead)
+      // The window can start inside a record: the next window ends after it.
+      const cut = start > 0 ? win.indexOf(0x0a) + 1 : 0
+      if (start > 0 && cut === 0) {
+        end = start // A record longer than a window proves nothing and is stepped over.
+        continue
+      }
+      // A last line without its LF (end of file) is torn: it proves nothing.
+      let next = win[bytesRead - 1] === 0x0a ? bytesRead : win.lastIndexOf(0x0a, bytesRead - 1) + 1
+      const rows: AncestryRow[] = []
+      while (next > cut) {
+        const lf = next - 1
+        const lineStart = lf > cut ? Math.max(cut, win.lastIndexOf(0x0a, lf - 1) + 1) : cut
+        if (lineStart < lf) {
+          const row = ancestryRow(win.toString('utf8', lineStart, lf))
+          if (row) rows.push(row)
+        }
+        next = lineStart
+      }
+      for (const row of rows) yield row
+      end = start > 0 ? start + cut : 0
+    }
+  } finally {
+    await fd.close()
+  }
+}
+
+/** The transcript's last ancestry row: the tip of its active branch. */
+async function lastAncestryRow(file: string): Promise<AncestryRow | null> {
+  for await (const row of ancestryFromEnd(file)) return row
+  return null
+}
+
+const proofs = new Map<string, boolean>()
+
+/** Whether the active branch of `file` (from its last row back through its
+ *  parents and compact boundaries) passes through `tip`. Parents precede their
+ *  children in the file, so one pass from the end follows the branch; a parent
+ *  written shortly after its child is kept from the rows already passed. The
+ *  read stops at the proof, at the branch's root, or after ANCESTRY_MAX_BYTES.
+ *  A file that never names the tip is refused after a byte search, without
+ *  parsing; an unchanged file (size, mtime) is not read again for the same tip. */
+export async function descendsFrom(file: string, tip: string): Promise<boolean> {
+  const stat = await fsp.stat(file)
+  const key = `${file}\0${stat.size}\0${stat.mtimeMs}\0${tip}`
+  const known = proofs.get(key)
+  if (known !== undefined) return known
+  const proven = (await mentions(file, tip)) && (await walkAncestry(file, tip))
+  proofs.set(key, proven)
+  if (proofs.size > ANCESTRY_PROOFS_KEPT) proofs.delete(proofs.keys().next().value!)
+  return proven
+}
+
+async function walkAncestry(file: string, tip: string): Promise<boolean> {
+  const passed = new Map<string, string | null>()
+  const seen = new Set<string>()
+  let want: string | null | undefined
+  for await (const row of ancestryFromEnd(file)) {
+    if (want === undefined) want = row.uuid
+    if (row.uuid !== want) {
+      passed.set(row.uuid, row.parent)
+      if (passed.size > ANCESTRY_REORDER_ROWS) passed.delete(passed.keys().next().value!)
+      continue
+    }
+    if (row.uuid === tip) return true
+    seen.add(row.uuid)
+    let link = row.parent
+    // Parents the CLI wrote after this row were passed already.
+    while (link && link !== tip && passed.has(link) && !seen.has(link)) {
+      seen.add(link)
+      link = passed.get(link) ?? null
+    }
+    if (link === tip) return true
+    if (!link || seen.has(link)) return false
+    want = link
+  }
+  return false
+}
 /**
  * Repair the transcript for a session that resumes via reuseSettingsDir
  * (model/effort restart). The projects/ slug is derived from the settingsDir

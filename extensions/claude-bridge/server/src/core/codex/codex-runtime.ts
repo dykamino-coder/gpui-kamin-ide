@@ -475,7 +475,8 @@ export class CodexRuntime {
    *  (login/src/auth/manager.rs). A sign-in changed in the console is seen
    *  while it is open (auth.json is watched): new chats and the account card
    *  move to a new app-server at once, chats already running stay on the old
-   *  one until they end (CodexHostRegistry.replace). */
+   *  one until their turn ends and move at their next message
+   *  (CodexHostRegistry.replace, CodexSessionBinding.leaveReplacedHost). */
   async acquireTerminal(): Promise<() => Promise<void>> {
     if (this.pending) throw new Error('Finish or cancel Codex login before opening the terminal')
     // Use the normal home migration/preparation path even before the dashboard
