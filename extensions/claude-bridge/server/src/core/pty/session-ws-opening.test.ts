@@ -168,7 +168,12 @@ it('returns a held message with its text when the start fails', async () => {
   started.finish(false)
   await flush()
   await flush()
-  expect(toClient().at(-1), JSON.stringify(toClient())).toMatchObject({ id: 'm2', text: 'keep me', rejected: true, state: 'cancelled' })
+  expect(toClient().at(-1), JSON.stringify(toClient())).toMatchObject({
+    id: 'm2',
+    text: 'keep me',
+    rejected: true,
+    state: 'cancelled',
+  })
   expect(h.submit).not.toHaveBeenCalled()
 })
 

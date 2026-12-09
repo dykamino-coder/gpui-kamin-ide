@@ -34,7 +34,8 @@ function client() {
   return { ws: ws as any, frames }
 }
 
-const uuids = (frames: any[]) => frames.filter((f) => f.type === 'jsonl:entries').flatMap((f) => f.entries.map((e: any) => e.uuid))
+const uuids = (frames: any[]) =>
+  frames.filter((f) => f.type === 'jsonl:entries').flatMap((f) => f.entries.map((e: any) => e.uuid))
 
 it('sends the paged history at once and hands the session watcher where it ended', async () => {
   const file = transcript()
