@@ -321,7 +321,9 @@ export const antigravityDriver: EngineDriver = {
     fs.rmSync(path.join(appDir, 'brain', id), { recursive: true, force: true })
     await forgetAntigravityTraces(appDir, dir, id)
     const projected = nativeTranscriptPath({ settingsDir: dir, nativeId: id })
-    if (projected) for (const side of ['.cursor', '.steps']) fs.rmSync(projected + side, { force: true })
+    if (projected)
+      for (const side of ['.cursor', '.steps', '.steps.prev', '.steps.next'])
+        fs.rmSync(projected + side, { force: true })
   },
   launch: launchAntigravity,
 }
