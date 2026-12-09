@@ -612,7 +612,8 @@ export class BridgeHost {
 
   /** A view hidden during a folder switch learns of it when it is shown. */
   private tellFolderChange(view: vscode.Webview): void {
-    this.folderChanges.deliver(view, this.resync.isHidden(view), frame => view.postMessage(frame))
+    // Through the view's ordered queue, so it never overtakes a catch-up.
+    this.folderChanges.deliver(view, this.resync.isHidden(view), frame => this.sendTo(view, frame))
   }
 
   /** Send the invoke replies this view refused while it was hidden, oldest
