@@ -55,6 +55,12 @@ import { registerSyncIPC } from "./main/ipc/sync"
 import { installIncidentDiagnostics, recordBridgeOutbound, recordInvokeBoundary } from "./incident-diagnostics"
 import { InvokeDiagnostics } from './invoke-diagnostics'
 import { initBridgeState } from './main/bridge-state'
+import { eventForView } from '../../webview/shared/submission-queue'
+import { postsFor } from './webview-parts'
+
+/** Frames that may exceed one post: a draft (and so its reply) holds what the
+ *  server takes, megabytes. Only these are measured; the rest go as they are. */
+const PARTED_CHANNELS = new Set(['workspace:draft:state'])
 import type { AgentEngine } from './shared/types'
 
 // The global console is captured into logs:entry. Reporting a failed delivery
@@ -126,6 +132,7 @@ export class BridgeHost {
   // customize sections). Events fan out to all — except the per-session heavy
   // channels, withheld by role (see post()); invoke replies target the origin.
   private readonly webviews = new Set<vscode.Webview>()
+  private partedPosts = false
   private readonly invokeDiagnostics = new InvokeDiagnostics<vscode.Webview>(recordInvokeBoundary)
   // Each webview's role, so the fan-out can skip the heavy per-session streams
   // (jsonl / streaming / pty) for panels that render none of it. The customize
@@ -272,7 +279,11 @@ export class BridgeHost {
      *  names its workspace and keeps the delivery state by tab in its own
      *  storage, restored at once (`restoreDelivery`). */
     ledgers?: { root: string; submissions: SubmissionStorage }
+    /** Its pages take a bounded post (KaminIDE: 1 MiB): a larger frame goes in
+     *  parts (webview-parts.ts), joined by the page's transport. */
+    partedPosts?: boolean
   }) {
+    this.partedPosts = !!opts?.partedPosts
     const isDefaultProfile = (context as vscode.ExtensionContext & { kaminProfile?: { isDefault: boolean } }).kaminProfile?.isDefault ?? false
     initBridgeState(context.globalStorageUri.fsPath, { isDefaultProfile })
     const webContents: WebContents = {
@@ -339,6 +350,8 @@ export class BridgeHost {
       tabIds: () => this.tabManager.listTabs().map(tab => tab.id),
       claimRestore: (tabId, id) => this.tabManager.claimRestores(tabId, [id])[0],
       notice: (tabId, text) => this.broadcast('workspace:draft:notice', tabId, text),
+      keepRestore: (tabId, id, draft) => this.tabManager.keepRestore(tabId, id, draft),
+      keptNotice: (tabId, update) => this.broadcast('session:submission', tabId, update),
       root: opts?.ledgers?.root,
     })
     const submissions = this.submissions = new NativeSubmissions({
@@ -355,6 +368,10 @@ export class BridgeHost {
       if (typeof tabId !== 'string' || !this.tabManager.getConnection(tabId)) throw new Error('Unknown queue session')
       submissions.dismissQueue(tabId, ids)
     })
+    // A view holds only a preview of a long message: the whole when the user
+    // edits it or takes it back.
+    ipcMain.handle('submission:draft', (_event: unknown, tabId: unknown, id: unknown) =>
+      typeof tabId === 'string' && typeof id === 'string' ? submissions.submissionDraft(tabId, id) ?? null : null)
     registerSkillsAgentsIPC({ getTabManager: () => this.tabManager, getUserCwd })
     registerHooksIPC({ configStore: this.configStore })
     registerMcpIPC({
@@ -622,7 +639,7 @@ export class BridgeHost {
       const failed = new WeakSet<object>()
       const fail = (frame: object): false => { failed.add(frame); return false }
       const box = new ViewOutbox(frame => {
-        try { return Promise.resolve(view.postMessage(frame)).catch(() => fail(frame)) } catch { return Promise.resolve(fail(frame)) }
+        try { return this.deliver(view, frame).catch(() => fail(frame)) } catch { return Promise.resolve(fail(frame)) }
       })
       queue = { box, failed }
       // A view that is gone (a late reply) gets no queue kept for it.
@@ -745,6 +762,18 @@ export class BridgeHost {
   }
 
   /** Whether a view of this role renders the channel at all. */
+  /** What a page gets of a frame: receipts without the message text (the host
+   *  ledgers keep it; a status change must not cost the size of the message),
+   *  and on a host that bounds posts a larger frame in parts, in order, each
+   *  after the one before was taken. */
+  private async deliver(view: vscode.Webview, frame: HostFrame): Promise<boolean> {
+    const shown = frame.kind === 'event' && typeof frame.channel === 'string' && Array.isArray(frame.args)
+      ? { ...frame, args: eventForView(frame.channel, frame.args) } : frame
+    const large = frame.kind === 'invoke-reply' || (frame.kind === 'event' && PARTED_CHANNELS.has(String(frame.channel)))
+    for (const post of this.partedPosts && large ? postsFor(shown) : [shown]) if (!(await view.postMessage(post))) return false
+    return true
+  }
+
   private renders(wv: vscode.Webview, channel: string): boolean {
     const role = this.webviewRoles.get(wv)
     if (role === "customize" && (HEAVY_SESSION_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel))) return false

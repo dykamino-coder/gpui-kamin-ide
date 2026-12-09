@@ -6,6 +6,7 @@ import type { KaminBridgeApi } from '../../shared/types'
 import { tabPromptReady, lastSendAt } from '../signals/connection'
 import { optimisticSubmission } from '../signals/submissions'
 import { sentAttachment, type WorkspaceDraft } from '../../shared/workspace-draft'
+import { sendSizeRefusal } from './send-size'
 
 const originals = new Map<string, { message: string; draft: WorkspaceDraft }>()
 /** The draft a message is sent from, complete by the draft contract, so a
@@ -20,7 +21,11 @@ export function rememberOriginal(tabId: string, message: string, draft: Workspac
  *  webview sends one semantic frame so maintenance cannot occupy the prompt
  *  between separate clear and submit frames. `promptReady` still flips
  *  optimistically so Send becomes Stop without waiting for the server. */
+
 export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message: string, steer = false): string {
+  // Refused before anything is shown or sent: the composer keeps its text.
+  const tooLarge = sendSizeRefusal(tabId, message)
+  if (tooLarge) throw new Error(tooLarge)
   // Every prompt needs an identity, including before capabilities arrive: a
   // local refusal must remove exactly its optimistic row. Native CLI delivery
   // already reports receipts/fallback with this same ID. The id keeps the
