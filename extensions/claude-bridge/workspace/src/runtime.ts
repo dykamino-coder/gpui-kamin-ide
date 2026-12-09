@@ -52,7 +52,9 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     extension: { packageJSON: { version: options.version } },
   } as ExtensionContext, { persistConnectionToken: false,
     sessionInstructions: cwd => workspaceSessionInstructions(cwd || root),
-    hostTraits: { place: WORKSPACE_HOST_PLACE, preview: Boolean(options.environment.preview) } })
+    hostTraits: { place: WORKSPACE_HOST_PLACE, preview: Boolean(options.environment.preview) },
+    // This runtime keeps the drafts and returns refused messages into them.
+    embedderDrafts: true })
   // The browser workspace has no active editor. Match the native snapshot
   // contract instead of reporting a missing handler during composer startup.
   ipcMain.handle('get-editor-selection', () => null)
@@ -162,7 +164,8 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     host.setWebviewVisible(webview, true)
     function snapshot(tabId?: string, full = false): void {
       const manager = host.getTabManager()
-      const tabs = manager.listTabs()
+      const list = manager.tabListSnapshot()
+      const tabs = list.tabs
       const active = manager.getActiveTabId()
       const id = tabId || active
       // Capture everything now (no await): later live events queue behind this
@@ -173,7 +176,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       outbox.stream((function* () {
         if (full) {
           yield event('workspace:snapshot-start', tabs, active, sessionState.recovery)
-          yield event('tab:list-changed', tabs)
+          yield event('tab:list-changed', tabs, list.revision)
         }
         if (id) {
           yield event('jsonl-status', id, { status: 'watching', replayComplete: false })

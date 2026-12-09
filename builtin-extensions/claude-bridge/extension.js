@@ -41176,7 +41176,7 @@ var require_turndown_cjs = __commonJS({
         } else if (node.nodeType === 1) {
           replacement = replacementForNode.call(self, node);
         }
-        join5(output, replacement);
+        join6(output, replacement);
         return output;
       }, []);
     }
@@ -41184,7 +41184,7 @@ var require_turndown_cjs = __commonJS({
       var self = this;
       this.rules.forEach(function(rule) {
         if (typeof rule.append === "function") {
-          join5(output, rule.append(self.options));
+          join6(output, rule.append(self.options));
         }
       });
       return output.join("").replace(/^[\t\r\n]+/, "").replace(/[\t\r\n\s]+$/, "");
@@ -41196,7 +41196,7 @@ var require_turndown_cjs = __commonJS({
       if (whitespace.leading || whitespace.trailing) content = content.trim();
       return whitespace.leading + rule.replacement(content, node, this.options) + whitespace.trailing;
     }
-    function join5(output, replacement) {
+    function join6(output, replacement) {
       var tail = output.pop() || "";
       var s1 = trimTrailingNewlines(tail);
       var s2 = trimLeadingNewlines(replacement);
@@ -51910,6 +51910,13 @@ var TabManager = class {
   listTabs() {
     return Array.from(this.tabs.values()).map((tab) => this.getTabInfo(tab));
   }
+  /** Numbers every list a view is sent: a view takes the newest one, whether
+   *  it came as a change event or as the snapshot it asked for. */
+  listRevision = 0;
+  /** The whole list with its revision (tab:list-snapshot). */
+  tabListSnapshot() {
+    return { revision: this.listRevision, tabs: this.listTabs() };
+  }
   /**
    * Find an existing tab with the given cwd (case-insensitive on Windows).
    */
@@ -52266,8 +52273,9 @@ var TabManager = class {
   }
   notifyTabListChanged() {
     this.publishState();
+    this.listRevision++;
     if (this.window.isDestroyed()) return;
-    this.window.webContents.send("tab:list-changed", this.listTabs());
+    this.window.webContents.send("tab:list-changed", this.listTabs(), this.listRevision);
   }
   /** Public version for external callers (e.g. onConversationId, onSessionInfo) */
   notifyTabListChangedPublic() {
@@ -52592,6 +52600,9 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.handle("tab:list", () => {
     return tm()?.listTabs() ?? [];
+  });
+  ipcMain.handle("tab:list-snapshot", () => {
+    return tm()?.tabListSnapshot() ?? { revision: 0, tabs: [] };
   });
   ipcMain.handle("tab:get-active", () => {
     return tm()?.getActiveTabId() ?? null;
@@ -53410,6 +53421,88 @@ var WorkspaceDrafts = class {
   }
 };
 
+// ../webview/shared/draft-return.ts
+var join5 = (a, b) => a && b ? `${a}
+${b}` : a || b;
+function withReturned(draft, returned, block) {
+  const continues = !!block && draft.text.startsWith(block.text) && block.attachments <= draft.attachments.length;
+  const head = continues ? block.text : "";
+  let rest = draft.text.slice(head.length);
+  if (head && rest.startsWith("\n")) rest = rest.slice(1);
+  const at = continues ? block.attachments : 0;
+  const held = new Set(draft.attachments.map((item) => item.path));
+  const fresh = returned.attachments.filter((item) => !held.has(item.path));
+  const text = join5(head, returned.text);
+  return {
+    draft: { text: join5(text, rest), attachments: [...draft.attachments.slice(0, at), ...fresh, ...draft.attachments.slice(at)] },
+    block: { text, attachments: at + fresh.length }
+  };
+}
+
+// ../webview/shared/bridge-context.ts
+var OPEN = "<bridge-context>";
+var CLOSE = "</bridge-context>";
+function withoutBridgeContext(text) {
+  const start = text.indexOf(OPEN);
+  if (start < 0) return text;
+  const end = text.lastIndexOf(CLOSE);
+  if (end < start) return text;
+  return `${text.slice(0, start)}
+${text.slice(end + CLOSE.length)}`.replace(SIGNATURE, "").trim();
+}
+var SIGNATURE = /<!-- bridge-context hmac=[a-f0-9]{64} length=\d+ -->\n?/g;
+
+// ../workspace/src/refusal-restores.ts
+var MAX_APPLIED = 4096;
+function draftOf2(value2) {
+  if (!value2 || typeof value2 !== "object") return void 0;
+  const { text, attachments } = value2;
+  if (typeof text !== "string") return void 0;
+  const items = (Array.isArray(attachments) ? attachments : []).flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const { path: path65, name, ext, dataUri } = item;
+    if (typeof path65 !== "string" || !path65 || typeof name !== "string" || typeof ext !== "string") return [];
+    return [{ path: path65, name, ext, ...typeof dataUri === "string" && dataUri.startsWith("data:image/") ? { dataUri } : {} }];
+  });
+  return { text, attachments: items };
+}
+var WorkspaceRefusalRestores = class {
+  /** `claim` takes the draft the tab's connection kept for this refusal. */
+  constructor(drafts, claim, announce) {
+    this.drafts = drafts;
+    this.claim = claim;
+    this.announce = announce;
+  }
+  drafts;
+  claim;
+  announce;
+  applied = /* @__PURE__ */ new Set();
+  blocks = /* @__PURE__ */ new Map();
+  observe(frame) {
+    if (frame.kind !== "event" || frame.channel !== "session:submission" || !Array.isArray(frame.args)) return;
+    const [tabId, update] = frame.args;
+    if (typeof tabId !== "string" || !update || typeof update.id !== "string" || !update.id) return;
+    if (!update.rejected || update.snapshot || update.actionRejected) return;
+    const key2 = JSON.stringify([tabId, update.id]);
+    if (this.applied.has(key2)) return;
+    this.applied.add(key2);
+    if (this.applied.size > MAX_APPLIED) this.applied.delete(this.applied.values().next().value);
+    const draft = draftOf2(this.claim(tabId, update.id)) ?? draftOf2(update.restore) ?? { text: typeof update.text === "string" ? update.text : "", attachments: [] };
+    const value2 = { text: withoutBridgeContext(draft.text), attachments: draft.attachments };
+    if (!value2.text && !value2.attachments.length) return;
+    try {
+      const state = this.drafts.get(tabId);
+      const next = withReturned(state.value, value2, this.blocks.get(tabId));
+      const result = this.drafts.update(tabId, state.revision, next.draft);
+      if (!result.accepted) return;
+      this.blocks.set(tabId, next.block);
+      this.announce(tabId, result.state);
+    } catch (error) {
+      console.warn("Could not return a refused message to its draft:", error instanceof Error ? error.message : String(error));
+    }
+  }
+};
+
 // src/main/ipc/drafts.ts
 var NATIVE_ROOT = "kaminide-native";
 function registerDraftsIPC(ctx) {
@@ -53427,6 +53520,15 @@ function registerDraftsIPC(ctx) {
     if (result.accepted) ctx.published(String(id), result.state);
     return result;
   });
+  const byTab = {
+    get: (tabId) => drafts().get(chats.key(tabId)),
+    update: (tabId, revision, value2) => drafts().update(chats.key(tabId), revision, value2)
+  };
+  const refusals = new WorkspaceRefusalRestores(
+    byTab,
+    (tabId, id) => ctx.claimRestore?.(tabId, id),
+    (tabId, state) => ctx.published(tabId, state)
+  );
   const guard = (what, run2) => {
     try {
       run2();
@@ -53442,7 +53544,8 @@ function registerDraftsIPC(ctx) {
     bound: (tabId) => guard("file a draft under its chat", () => {
       const moved = drafts().move(tabId, chats.key(tabId));
       if (moved) ctx.published(tabId, moved);
-    })
+    }),
+    observe: (frame) => refusals.observe(frame)
   };
 }
 
@@ -60803,11 +60906,12 @@ var BridgeHost = class {
     registerSessionsIPC(ctx);
     registerConfigIPC(ctx);
     registerTabsIPC({ configStore: this.configStore });
-    const drafts = this.drafts = registerDraftsIPC({
+    const drafts = this.drafts = opts?.embedderDrafts ? void 0 : registerDraftsIPC({
       storageDir: () => bridgeStatePath(),
       config: () => this.configStore.get(),
       published: (id, state) => this.broadcast("workspace:draft:state", id, state),
-      tabIds: () => this.tabManager.listTabs().map((tab) => tab.id)
+      tabIds: () => this.tabManager.listTabs().map((tab) => tab.id),
+      claimRestore: (tabId, id) => this.tabManager.claimRestores(tabId, [id])[0]?.draft
     });
     registerSkillsAgentsIPC({ getTabManager: () => this.tabManager, getUserCwd });
     registerHooksIPC({ configStore: this.configStore });
@@ -60840,7 +60944,7 @@ var BridgeHost = class {
       void stopMonitorsForTab(tab.id);
       cancelTabQuestions(tab.id);
       void pluginLspManager.stopTab(tab.id);
-      queueMicrotask(() => drafts.prune());
+      queueMicrotask(() => drafts?.prune());
     };
     const reloadPluginRuntime = async () => {
       if (this.disposed) return;
@@ -61134,7 +61238,10 @@ var BridgeHost = class {
   }
   post(msg) {
     const channel = typeof msg.channel === "string" ? msg.channel : "";
-    if (msg.kind === "event") this.questions.observe(channel, Array.isArray(msg.args) ? msg.args : []);
+    if (msg.kind === "event") {
+      this.questions.observe(channel, Array.isArray(msg.args) ? msg.args : []);
+      this.drafts?.observe(msg);
+    }
     const resyncable = HEAVY_SESSION_CHANNELS.has(channel) || RESYNC_ON_REVEAL_CHANNELS.has(channel) || QUESTION_CHANNELS.has(channel);
     for (const wv of this.webviews) {
       if (!this.renders(wv, channel)) continue;
@@ -61706,7 +61813,8 @@ var SessionsBridge = class {
       if (!targets.length) return;
       const tm = this.host.getTabManager();
       const send = this.host.catchUpSink(targets);
-      send("tab:list-changed", tm.listTabs());
+      const list = tm.tabListSnapshot();
+      send("tab:list-changed", list.tabs, list.revision);
       const { tabId, seq, generation } = tm.activeSwitch();
       send("tab:switched", tabId, seq, generation);
       if (tabId) tm.getConnection(tabId)?.replayJsonlToRenderer({ to: send });

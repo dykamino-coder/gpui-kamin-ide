@@ -70,6 +70,21 @@ it('does not change application outcomes or print private paths when storage fai
   expect(warning).toHaveBeenCalledTimes(1)
   expect(warning.mock.calls.flat().join(' ')).not.toContain(directory)
 })
+
+it('retains the dedupe stage and row count without arbitrary status or database paths', () => {
+  lifecycleLog('db_requests_dedupe', { status: 'backup-started' })
+  lifecycleLog('db_requests_dedupe', { status: 'done', entries: 12, backup: '/private/db' })
+  lifecycleLog('db_requests_dedupe', { status: '/private/error' })
+  const content = fs.readFileSync(path.join(directory, 'lifecycle.jsonl'), 'utf8')
+  const rows = content
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+  expect(rows[0]).toMatchObject({ event: 'db_requests_dedupe', status: 'backup-started' })
+  expect(rows[1]).toMatchObject({ status: 'done', entries: 12 })
+  expect(rows[2]).not.toHaveProperty('status')
+  expect(content).not.toContain('/private/')
+})
 it('INC-2026-0070: records conversation identity only as stable refs', async () => {
   const conversation = '00000000-0000-4000-8000-000000000001'
   const next = '00000000-0000-4000-8000-000000000002'
