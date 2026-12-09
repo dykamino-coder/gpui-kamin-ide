@@ -386,6 +386,20 @@ export class SessionCliControl {
     return this.osc === 'blocked' || panel ? `${this.dialogSession}:${this.dialogRevision}` : undefined
   }
 
+  /** Stop or Escape from the chat while no turn runs: what holds the chat is a
+   *  dialog the CLI opened between turns (a command's own screen, such as
+   *  /mcp), and Escape closes it as it does from the console. Ctrl+C there
+   *  left the dialog open and the chat busy. A dialog inside a turn (a
+   *  permission question) is the turn's, which Stop interrupts as before. */
+  closeIdleDialog(): boolean {
+    const turn = this.modTurnWorking() || this.osc === 'working' || (!this.mod && this.osc === 'blocked')
+    const input = getSessionInputSnapshot(this.session)
+    if (turn || this.dialogEpoch() === undefined || input.activeKind || input.queuedSubmissions) return false
+    if (!writeInputToSession(this.session, '\x1b')) return false
+    this.submissions?.refreshDialog()
+    return true
+  }
+
   action(id: string, action: string, epoch?: string, origin = this.session.ws): void {
     if (action === 'close-dialog') {
       const input = getSessionInputSnapshot(this.session)

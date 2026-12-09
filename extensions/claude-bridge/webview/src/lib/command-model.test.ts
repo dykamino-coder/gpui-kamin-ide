@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { previewEntry, quiescenceKey, type BridgeState } from './command-model'
+import { busyOf, previewEntry, quiescenceKey, waitingCount, type BridgeState } from './command-model'
 
 const base: BridgeState = {
   activeTabId: 't1', boundTabId: 't1', mcpLoading: false, promptReady: true,
   working: false, replayPct: null, entryCount: 10, segmentCount: 2,
-  activeSegment: 1, archived: false, settling: false, busy: false, queued: 0,
+  activeSegment: 1, archived: false, settling: false, compacting: false, busy: false, queued: 0,
 }
 
 describe('previewEntry', () => {
@@ -38,5 +38,38 @@ describe('quiescenceKey', () => {
 
   it('ignores the replay percent, which ticks by design', () => {
     expect(quiescenceKey({ ...base, replayPct: 42 })).toBe(quiescenceKey(base))
+  })
+
+  it('changes when compaction starts or ends', () => {
+    expect(quiescenceKey({ ...base, compacting: true })).not.toBe(quiescenceKey(base))
+  })
+})
+
+describe('busyOf', () => {
+  const idle = { settling: false, working: false, compacting: false, promptReady: true }
+
+  it('reports a compacting chat as busy although no turn is running', () => {
+    expect(busyOf(idle)).toBe(false)
+    expect(busyOf({ ...idle, compacting: true })).toBe(true)
+  })
+})
+
+describe('waitingCount', () => {
+  it('counts a message the page shows as a Queued card', () => {
+    expect(waitingCount([], [{ id: 's1', state: 'queued' }, { id: 's2', state: 'native' }])).toBe(2)
+  })
+
+  it('counts a message shown in the queue widget and as a card once', () => {
+    expect(waitingCount([{ id: 's1' }, { id: 'l2' }], [{ id: 's1', state: 'queued' }])).toBe(2)
+  })
+
+  it('ignores messages the engine already has, refused ones and local answers', () => {
+    const held = [
+      { id: 'a', state: 'read' },
+      { id: 'b', state: 'sending' },
+      { id: 'c', state: 'queued', rejected: true },
+      { id: 'd', state: 'queued', localResponse: { text: 'ok' } },
+    ]
+    expect(waitingCount([], held)).toBe(0)
   })
 })

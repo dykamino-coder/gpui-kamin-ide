@@ -87,13 +87,16 @@ describe('hook portability never rejects a chat', () => {
         engine,
         {
           SessionEnd: [{ hooks: [{ type: 'command', command: 'echo ended' }] }],
-          Notification: [{ hooks: [{ type: 'command', command: 'echo notification' }] }],
+          PostToolBatch: [{ hooks: [{ type: 'command', command: 'echo batch' }] }],
         },
         { kind: 'user', client: true },
       )
       expect(selected.hooks.SessionEnd).toHaveLength(1)
-      expect(selected.notices).toMatchObject([{ event: 'Notification' }])
+      expect(selected.notices).toMatchObject([{ event: 'PostToolBatch' }])
       expect(hookCapability(engine, 'SessionEnd').mode).toBe('bridge')
+      // Events Bridge produces from its own facts (bridge-lifecycle.ts).
+      for (const event of ['PreCompact', 'PostCompact', 'Notification'] as const)
+        expect(hookCapability(engine, event).mode, event).toBe('bridge')
     },
   )
 
