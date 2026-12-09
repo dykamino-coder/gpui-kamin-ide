@@ -12,7 +12,7 @@ for (const engine of ['claude', 'codex', 'antigravity']) {
     const tab = { id: `preparation-${engine}`, engine, status: 'connected', cwd: '/workspace', sessionTitle: `${engine} — composer preparation` }
     const replies = {
       'get-version': 'fixture', 'get-config': { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace', whisperUrl: 'http://fixture.invalid' },
-      'tab:list': [tab], 'tab:get-active': tab.id, 'tabs:restore-state': [], 'session:get-saved': [],
+      'tab:list': [tab], 'tab:list-snapshot': { revision: 1, tabs: [tab] }, 'tab:get-active': tab.id, 'tabs:restore-state': [], 'session:get-saved': [],
       'layout:get': {}, 'skills:list': [], 'vscode:is-available': false, 'mcp:status': [],
       'get-editor-selection': null, 'bridge:server-version': null, 'get-machine-id': 'preparation-fixture',
       'hooks:list-pending-plugin-approvals': [], 'base-prompt:get': '', 'notifications:get': {}, 'terminal:get-prefs': {},

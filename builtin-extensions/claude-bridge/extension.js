@@ -51890,6 +51890,13 @@ var TabManager = class {
   listTabs() {
     return Array.from(this.tabs.values()).map((tab) => this.getTabInfo(tab));
   }
+  /** Numbers every list a view is sent: a view takes the newest one, whether
+   *  it came as a change event or as the snapshot it asked for. */
+  listRevision = 0;
+  /** The whole list with its revision (tab:list-snapshot). */
+  tabListSnapshot() {
+    return { revision: this.listRevision, tabs: this.listTabs() };
+  }
   /**
    * Find an existing tab with the given cwd (case-insensitive on Windows).
    */
@@ -52246,8 +52253,9 @@ var TabManager = class {
   }
   notifyTabListChanged() {
     this.publishState();
+    this.listRevision++;
     if (this.window.isDestroyed()) return;
-    this.window.webContents.send("tab:list-changed", this.listTabs());
+    this.window.webContents.send("tab:list-changed", this.listTabs(), this.listRevision);
   }
   /** Public version for external callers (e.g. onConversationId, onSessionInfo) */
   notifyTabListChangedPublic() {
@@ -52572,6 +52580,9 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.handle("tab:list", () => {
     return tm()?.listTabs() ?? [];
+  });
+  ipcMain.handle("tab:list-snapshot", () => {
+    return tm()?.tabListSnapshot() ?? { revision: 0, tabs: [] };
   });
   ipcMain.handle("tab:get-active", () => {
     return tm()?.getActiveTabId() ?? null;
@@ -61686,7 +61697,8 @@ var SessionsBridge = class {
       if (!targets.length) return;
       const tm = this.host.getTabManager();
       const send = this.host.catchUpSink(targets);
-      send("tab:list-changed", tm.listTabs());
+      const list = tm.tabListSnapshot();
+      send("tab:list-changed", list.tabs, list.revision);
       const { tabId, seq, generation } = tm.activeSwitch();
       send("tab:switched", tabId, seq, generation);
       if (tabId) tm.getConnection(tabId)?.replayJsonlToRenderer({ to: send });

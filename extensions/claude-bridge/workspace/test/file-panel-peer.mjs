@@ -11,7 +11,7 @@ export function filePanelPeer(root) {
   const replies = new Map([
     ['get-version', 'fixture'], ['get-config', { serverUrl: 'ws://fixture.invalid', token: '[synthetic]', cwd: root }],
     ['layout:get', { filePanelVisible: true, filePanelBottomVisible: false }],
-    ['skills:list', []], ['session:get-saved', []], ['tab:list', tabs], ['tabs:restore-state', []],
+    ['skills:list', []], ['session:get-saved', []], ['tab:list', tabs], ['tab:list-snapshot', { revision: 1, tabs }], ['tabs:restore-state', []],
     ['vscode:is-available', false], ['mcp:status', []], ['mic-connected', false],
     ['get-editor-selection', null], ['bridge:server-version', null], ['get-machine-id', 'fixture'],
     ['hooks:list-pending-plugin-approvals', []], ['base-prompt:get', ''], ['base-prompt:set', true],
