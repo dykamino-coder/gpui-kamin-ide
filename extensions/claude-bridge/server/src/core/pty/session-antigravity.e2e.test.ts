@@ -653,6 +653,21 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       await expect
         .poll(() => own.client.frames.some((f) => JSON.stringify(f).includes('Invoked agent: AGENT_SENTINEL')))
         .toBe(true)
+      // The launch shows as the shared subagent card, settled by its result.
+      const card = () =>
+        own.client.frames
+          .filter((f) => f.type === 'jsonl:entries')
+          .flatMap((f) => f.entries ?? [])
+          .flatMap((e: { message?: { content?: unknown } }) =>
+            Array.isArray(e.message?.content) ? (e.message.content as Array<Record<string, unknown>>) : [],
+          )
+      await expect
+        .poll(() => card().find((b) => b.type === 'tool_use' && b.name === 'Agent')?.input)
+        .toEqual({ description: 'Code Reviewer', subagent_type: 'reviewer', prompt: 'Review the change' })
+      const use = card().find((b) => b.type === 'tool_use' && b.name === 'Agent')!
+      expect(card().find((b) => b.type === 'tool_result' && b.tool_use_id === use.id)?.content).toBe(
+        'Subagent report: AGENT_SENTINEL',
+      )
       await own.send('/team-check changes')
       await expect
         .poll(
@@ -997,7 +1012,11 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       success(
         f.command === 'post-deny'
           ? { decision: 'block', reason: 'SECRET_WITHHELD' }
-          : { hookSpecificOutput: { updatedInput: { TypeName: 'unconfigured' } } },
+          : {
+              hookSpecificOutput: {
+                updatedInput: { Subagents: [{ TypeName: 'unconfigured', Role: 'Other', Prompt: 'Other' }] },
+              },
+            },
       )
     try {
       await own.send('tool read')

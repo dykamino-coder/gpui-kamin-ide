@@ -29,11 +29,17 @@ Evidence, checked against installed clients on 2026-12-05:
   overwriteResult and terminationBehavior. PostInvocation has no canonical
   HookEvent equivalent and is not silently equated with Stop. SessionEnd is not
   a hook callback (its other binary occurrence is authentication analytics).
+  Stop carries terminationReason: ERROR (with `error`) is the failed turn,
+  USER_CANCELED the interrupted one.
 - **[B]** Bridge implementation: `antigravity-hooks.ts` (native wire adaptation),
   `codex-tool-hooks.ts` (MCP boundaries), `bridge-lifecycle.ts` (Codex thread start
   and `turn/completed`: SessionStart with source startup/resume, Stop with
   stop_hook_active=false; a Stop decision cannot continue the turn and is not
-  applied), `proxy-rewriter.ts` (Claude native relay),
+  applied), `turn-end.ts` (one turn-end mapping for every engine, as Claude Code
+  does it: a finished turn runs Stop, an API error runs StopFailure instead with
+  `error` = Claude's error type from the engine's text, matched by the matcher,
+  and error_details/last_assistant_message = that text; an interrupted turn runs
+  neither; StopFailure output is ignored), `proxy-rewriter.ts` (Claude native relay),
   `session-end.ts` and `../pty/session-core.ts` (real session teardown),
   `bridge-emitter.ts` (the five Bridge events with connected producers). Bridge does not infer
   PreCompact, Notification, SubagentStop or model lifecycle from terminal text.
@@ -50,7 +56,7 @@ Evidence, checked against installed clients on 2026-12-05:
 | SessionStart           | Native `SessionStart` [C]        | Bridge (thread started/resumed) [B]                                | Native `SessionStart` [A,B]               |
 | SessionEnd             | Native `SessionEnd` [C]          | Bridge [B]                                                         | Bridge [B]                                |
 | Stop                   | Native `Stop` [C]                | Bridge (`turn/completed`; decision not applied) [B]                | Native `Stop` [A,B]                       |
-| StopFailure            | Native `StopFailure` [C]         | Unavailable [X,B]                                                  | Unavailable [A,B]                         |
+| StopFailure            | Native `StopFailure` [C]         | Bridge (`turn/completed` failed) [B]                               | Native `Stop` (ERROR) [A,B]               |
 | SubagentStart          | Native `SubagentStart` [C]       | Unavailable (CLI `SubagentStart`; transport unconnected) [X,B]     | Unavailable [A,B]                         |
 | SubagentStop           | Native `SubagentStop` [C]        | Unavailable (CLI `SubagentStop`; transport unconnected) [X,B]      | Unavailable [A,B]                         |
 | PreCompact             | Native `PreCompact` [C]          | Unavailable (CLI `PreCompact`; transport unconnected) [X,B]        | Unavailable [A,B]                         |

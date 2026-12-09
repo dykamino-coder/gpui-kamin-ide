@@ -550,3 +550,7 @@ select.mcp-input { cursor: pointer; }
 .draft-operations button { background: var(--bg-surface); color: inherit; border: 1px solid var(--divider-soft); border-radius: 5px; padding: 4px 8px; cursor: pointer; }
 .draft-operations button:hover { background: var(--bg-surface-hover); }
 .draft-operations button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+
+/* Draft status: the browser shell shows it above the work area, the KaminIDE panel above the input. */
+.ws-draft-status { flex-shrink: 0; padding: 3px 10px; font-size: var(--fs-xs); color: var(--text-secondary); }
+.ws-draft-status button { margin-left: 8px; font: inherit; cursor: pointer; }

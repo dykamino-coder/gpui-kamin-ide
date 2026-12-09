@@ -8,7 +8,7 @@ import type { ContentBlock, JsonlEntry, ToolResultBlock } from '../../shared/jso
 import { ENGINE_USAGE_SUBTYPE, type EngineUsageBlock } from '../../shared/engine-accounting'
 import {
   HIDDEN_STATUSES,
-  canonicalAntigravityToolCall,
+  canonicalAntigravityToolUses,
   stepKind,
   userRequest,
   withoutStepTimes,
@@ -23,8 +23,9 @@ export type AntigravityEntry = JsonlEntry & {
 }
 export type NoteLevel = 'info' | 'error'
 /** A tool call waiting for its result: `after` — the step_index of its
- *  response, `k` — its position among that response's calls. */
-export type PendingCall = { id: string; after: number; k?: number }
+ *  response, `k` — its position among that response's calls, `also` — the
+ *  other cards of the same call (one per subagent), answered by its result. */
+export type PendingCall = { id: string; after: number; k?: number; also?: string[] }
 export const INTERRUPTED = 'Interrupted by user'
 
 export interface StepContext {
@@ -125,7 +126,11 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
       ...base(id(`:closed:${call.id}`), 'user'),
       message: {
         role: 'user',
-        content: [{ type: 'tool_result', tool_use_id: call.id, content: 'No result recorded' }],
+        content: [call.id, ...(call.also ?? [])].map((tool_use_id) => ({
+          type: 'tool_result' as const,
+          tool_use_id,
+          content: 'No result recorded',
+        })),
       },
     })
   const closeCalls = () => {
@@ -194,11 +199,17 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
       blocks.push(...(ctx.resolvedMedia ?? ctx.media?.(row) ?? stepMedia(row)))
       const toolCalls = Array.isArray(row.tool_calls) ? row.tool_calls : []
       toolCalls.forEach((call, k) => {
-        const normalized = canonicalAntigravityToolCall(call)
-        if (!normalized) return
+        const uses = canonicalAntigravityToolUses(call)
+        if (!uses.length) return
         const callId = `${ctx.nativeId}:${key}:${k}`
-        calls.push({ id: callId, after: index ?? -1, k: calls.length })
-        blocks.push({ type: 'tool_use', id: callId, name: normalized.name, input: normalized.input })
+        const ids = uses.map((_, n) => (n ? `${callId}:${n}` : callId))
+        calls.push({
+          id: callId,
+          after: index ?? -1,
+          k: calls.length,
+          ...(ids.length > 1 ? { also: ids.slice(1) } : {}),
+        })
+        uses.forEach((use, n) => blocks.push({ type: 'tool_use', id: ids[n]!, name: use.name, input: use.input }))
       })
       const model = typeof row.model === 'string' ? row.model : undefined
       if (blocks.length)
@@ -248,7 +259,8 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
       const result =
         [withoutStepTimes(text), failure].filter(Boolean).join('\n') + exit || (failed ? status.toLowerCase() : '')
       const at = resultOwner(calls, ctx.gaps, index)
-      let callId = at >= 0 ? calls.splice(at, 1)[0]!.id : undefined
+      const owner = at >= 0 ? calls.splice(at, 1)[0] : undefined
+      let callId = owner?.id
       // A step without a call (injected by a hook or the CLI, or of an unknown
       // type) shows as its own tool card named after the step.
       if (!callId) {
@@ -260,13 +272,17 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
         })
       }
       const media = ctx.resolvedMedia ?? ctx.media?.(row) ?? stepMedia(row)
-      const block: ToolResultBlock & { is_error?: boolean } = {
-        type: 'tool_result',
-        tool_use_id: callId,
-        content: media.length ? [{ type: 'text', text: result }, ...media] : result,
-      }
-      if (failed) block.is_error = true
-      write({ ...base(id(), 'user'), message: { role: 'user', content: [block] } })
+      // One result answers every card of its call (each subagent of one launch).
+      const blocks = [callId, ...(owner?.also ?? [])].map((tool_use_id) => {
+        const block: ToolResultBlock & { is_error?: boolean } = {
+          type: 'tool_result',
+          tool_use_id,
+          content: media.length ? [{ type: 'text', text: result }, ...media] : result,
+        }
+        if (failed) block.is_error = true
+        return block
+      })
+      write({ ...base(id(), 'user'), message: { role: 'user', content: blocks } })
     }
   }
 }
