@@ -979,6 +979,7 @@ export class CodexSessionBinding {
     this.activity(false)
     this.appendSystem('The ChatGPT app-server stopped. Restarting it and resuming this conversation…', 'warning')
     lifecycleLog('codex_recover_start', { sessionId: this.session.id, threadId, code })
+    let resumed = false
     this.recovering = (async () => {
       try {
         const next = await this.hooks!.reopen(threadId, this.current.model)
@@ -994,6 +995,7 @@ export class CodexSessionBinding {
           'warning',
         )
         lifecycleLog('codex_recover_done', { sessionId: this.session.id, threadId })
+        resumed = true
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
         this.appendSystem(`ChatGPT could not be restarted: ${reason}`, 'error')
@@ -1004,6 +1006,9 @@ export class CodexSessionBinding {
       } finally {
         this.recovering = undefined
       }
+      // A message sent during the restart waited for it (`busy`): the resumed
+      // thread is free now, so it goes next — no turn end will start it.
+      if (resumed) this.held.next()
     })()
   }
 
