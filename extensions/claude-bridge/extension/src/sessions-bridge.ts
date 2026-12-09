@@ -17,6 +17,7 @@ import { isAgentEngine } from './shared/types'
 import { NativeRespawnState } from './native-respawn-state'
 import { sessionDraftChats } from './native-draft-chats'
 import type { NativeDrafts } from './main/ipc/drafts'
+import { openSessionRecord, type SessionRecord } from './session-record'
 
 // Warm pool: how long after install/config the OTHER open sessions are resumed
 // in the background, and how many at most. The delay keeps the boot bandwidth
@@ -242,23 +243,10 @@ export class SessionsBridge {
       .slice(0, WARM_POOL_MAX)
     // Создание фоновых табов дёшево (без connect) — все сразу.
     for (const s of candidates) {
-      const meta = readBridgeMeta(s.metadata)!
-      const tabId = tm.resumeSession(
-        {
-          serverUrl: cfg.serverUrl,
-          token: cfg.token,
-          cwd: this.projectFolder(s),
-          conversationId: meta.conversationId!,
-          sessionLabel: s.name,
-          ...(meta.engine ? { engine: meta.engine } : {}),
-        },
-        {
-          background: true,
-          dormant: true,
-          workspacePermission: s.metadata?.bridgeWorkspacePermission,
-          permissionSelection: s.metadata?.bridgePermissionSelection,
-        },
-      )
+      const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, this.record(s), {
+        background: true,
+        dormant: true,
+      })
       if (tabId) this.bind(s.id, tabId)
     }
     // Staggered webview pre-fill from the disk mirror (see PREFILL_*). If the
@@ -420,6 +408,19 @@ export class SessionsBridge {
     return kaminide.sessions.projects.find((p) => p.id === s.projectId)?.folderPath ?? undefined
   }
 
+  /** A native session as the chat it reopens (the IDE keeps the open set). */
+  private record(s: KaminSession): SessionRecord {
+    const meta = readBridgeMeta(s.metadata)
+    return {
+      cwd: this.projectFolder(s),
+      ...(meta?.conversationId ? { conversationId: meta.conversationId } : {}),
+      title: s.name,
+      ...(meta?.engine ? { engine: meta.engine } : {}),
+      workspacePermission: s.metadata?.bridgeWorkspacePermission,
+      permissionSelection: s.metadata?.bridgePermissionSelection,
+    }
+  }
+
   /** Mark the ACTIVE session as showing-or-not. Only the active one can be in
    *  the gap: every other session's chat is not on screen at all, so a stale
    *  flag left on it would render as a permanent spinner nothing would clear. */
@@ -542,37 +543,20 @@ export class SessionsBridge {
       return
     }
 
-    const cwd = this.projectFolder(s)
     const meta = readBridgeMeta(s.metadata)
-    let tabId: string | null
-    if (meta?.conversationId) {
-      tabId = tm.resumeSession(
-        {
-          serverUrl: cfg.serverUrl,
-          token: cfg.token,
-          cwd,
-          conversationId: meta.conversationId,
-          sessionLabel: s.name,
-          ...(meta.engine ? { engine: meta.engine } : {}),
-        },
-        {
-          ...(restoring ? { dormant: true } : {}),
-          workspacePermission: s.metadata?.bridgeWorkspacePermission,
-          permissionSelection: s.metadata?.bridgePermissionSelection,
-        },
-      )
-    } else {
+    let record = this.record(s)
+    if (!meta?.conversationId) {
+      // A new chat starts on the engine the user chose for it.
       const choice = agentForNewChat(meta, this.pendingChoice, this.host.getConfigStore().getDefaultEngine())
       if (!meta?.engine) this.pendingChoice = null
-      tabId = tm.createTab(
-        { serverUrl: cfg.serverUrl, token: cfg.token, cwd, ...choice },
-        {
-          ...(restoring ? { dormant: true } : {}),
-          workspacePermission: s.metadata?.bridgeWorkspacePermission,
-          permissionSelection: s.metadata?.bridgePermissionSelection,
-        },
-      )
+      record = { ...record, ...choice }
     }
+    const tabId: string | null = openSessionRecord(
+      tm,
+      { serverUrl: cfg.serverUrl, token: cfg.token },
+      record,
+      restoring ? { dormant: true } : {},
+    )
     if (tabId) this.bind(s.id, tabId)
     this.openChat()
   }

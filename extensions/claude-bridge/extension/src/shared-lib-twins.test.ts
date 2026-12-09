@@ -12,7 +12,7 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const SOURCES = ['extension/src', 'workspace/src', 'webview/src', 'webview/shared', 'browser-client/src']
 
 /** What may appear only in its owner file. */
-const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[] }> = [
+const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly?: boolean }> = [
   { what: 'the delivery ledger', pattern: /\bnew WorkspacePresentation\(|\bclass WorkspacePresentation\b/,
     owners: ['extension/src/main/native-submissions.ts', 'workspace/src/presentation.ts'] },
   { what: 'the host ledger of every embedder', pattern: /\bnew NativeSubmissions\(|\bregisterDraftsIPC\(/,
@@ -33,6 +33,11 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[] }> = [
     owners: ['extension/src/bridge-host.ts', 'extension/src/deferred-replies.ts'] },
   { what: 'a catch-up chain of its own beside the view queue', pattern: /setImmediate\(resolve\)\)\.then/,
     owners: [] },
+  // Page-driven channels (tab:create, session:resume) open what a page asks
+  // for; everything a host remembered reopens through one opener.
+  // (The page's own bridge API has methods of the same names; hosts only.)
+  { what: 'a remembered chat reopened beside the session opener', pattern: /\.(resumeSession|createTab)\(/,
+    owners: ['extension/src/session-record.ts', 'extension/src/main/ipc/sessions.ts'], hostsOnly: true },
   { what: 'an embedder switching a host ledger off', pattern: /\bembedder(Drafts|Presentation)\b/, owners: [] },
 ]
 
@@ -52,7 +57,11 @@ it('every library state module has one owner on both hosts', () => {
   const twins: string[] = []
   for (const file of files) {
     const text = fs.readFileSync(path.join(ROOT, file), 'utf8')
-    for (const rule of OWNERS) if (rule.pattern.test(text) && !rule.owners.includes(file)) twins.push(`${rule.what}: ${file}`)
+    const host = file.startsWith('extension/src/') || file.startsWith('workspace/src/')
+    for (const rule of OWNERS) {
+      if (rule.hostsOnly && !host) continue
+      if (rule.pattern.test(text) && !rule.owners.includes(file)) twins.push(`${rule.what}: ${file}`)
+    }
   }
   expect(twins).toEqual([])
 })

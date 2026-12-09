@@ -10,6 +10,7 @@ import { WORKSPACE_HOST_PLACE, projectDirectory, workspaceSessionInstructions } 
 import { WorkspaceSessionState } from './session-state.js'
 import { WorkspaceSubmissionState } from './submission-state.js'
 import { isAgentEngine } from '../../extension/src/shared/types.js'
+import { openSessionRecord } from '../../extension/src/session-record'
 import { entryFrames } from './view-outbox.js'
 
 export interface SharedBackendOptions {
@@ -94,15 +95,13 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     try {
       const engine = tab.engine
       if (engine !== undefined && !isAgentEngine(engine)) throw new Error('Unavailable session engine')
-      const connection = { ...config.get(), cwd: projectDirectory(root, tab.cwd),
+      openSessionRecord(manager, config.get(), { cwd: projectDirectory(root, tab.cwd),
+        conversationId: tab.conversationId, title: tab.sessionTitle,
         ...(engine ? { engine } : {}),
         ...(tab.model ? { model: tab.model } : {}),
-        ...(tab.effort ? { effort: tab.effort } : {}) }
-      const creation = { background: true, restored: tab, workspacePermission: tab.workspacePermission,
-        permissionSelection: tab.permissionSelection }
-      if (tab.conversationId) manager.resumeSession({ ...connection, conversationId: tab.conversationId,
-        sessionLabel: tab.sessionTitle }, creation)
-      else manager.createTab(connection, creation)
+        ...(tab.effort ? { effort: tab.effort } : {}),
+        workspacePermission: tab.workspacePermission, permissionSelection: tab.permissionSelection },
+      { background: true, restored: tab })
     } catch (error) {
       sessionState.recordSkippedSession(tab.id, error instanceof Error ? error.message : String(error))
     }
