@@ -353,6 +353,24 @@ describe('INC-2026-0096: interrupt stops the running host command', () => {
   }, 30_000)
 })
 
+it('answers a Stop with the cancellation outcome when the task store refuses every read', async () => {
+  const run = await startLong('task', 42)
+  const update = vi.spyOn(tasks.mcpTasks, 'update').mockRejectedValueOnce(new Error('fixture queue full'))
+  const get = vi.spyOn(tasks.mcpTasks, 'get').mockRejectedValue(new Error('fixture queue full'))
+  try {
+    expect(foreground.interruptSessionToolCalls(session)).toBe(1)
+    const result = rpcResult(await run.pending)
+    expect(result).toMatchObject({ resultType: 'task', taskId: run.requestId, isError: true })
+    expect(result.content[0].text).toContain('Cancellation not accepted')
+    expect(result.content[0].text).toContain(run.requestId)
+  } finally {
+    update.mockRestore()
+    get.mockRestore()
+    await tasks.cancelMcpTask(session, run.requestId)
+    await deadWithin(run.pids, KILL_LIMIT_MS)
+  }
+}, 30_000)
+
 it('reports a rejected durable cancellation without claiming the task stopped', async () => {
   const run = await startLong('task', 41)
   const update = vi.spyOn(tasks.mcpTasks, 'update').mockRejectedValueOnce(new Error('fixture disk full'))
