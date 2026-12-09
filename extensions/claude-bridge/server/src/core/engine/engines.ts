@@ -79,7 +79,6 @@ export interface EngineDescriptor {
  *  from this registry instead of naming engines (session-ws-agent.ts). */
 export interface EngineChatTraits {
   readonly hasConsole: boolean
-  readonly chatCommands: readonly string[]
   readonly supportsUserCommands?: boolean
   /** Font Awesome icon of the engine in the chat (`fa-…`). */
   readonly icon: string
@@ -196,7 +195,6 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     userComponents: 'native',
     chat: {
       hasConsole: true,
-      chatCommands: ['/help', '/compact', '/clear', '/model'],
       supportsUserCommands: true,
       icon: 'fa-gem',
       newChats: 'New chats run Claude Code',
@@ -269,7 +267,6 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     chat: {
       supportsUserCommands: true,
       hasConsole: true,
-      chatCommands: ['/help', '/model', '/status', '/compact'],
       icon: 'fa-robot',
       newChats: 'New chats run ChatGPT through Codex',
       cliName: 'Codex',
@@ -353,7 +350,6 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     chat: {
       supportsUserCommands: true,
       hasConsole: true,
-      chatCommands: ['/help', '/model'],
       icon: 'fa-rocket',
       newChats: 'New chats run the Antigravity CLI',
       cliName: 'Antigravity CLI',

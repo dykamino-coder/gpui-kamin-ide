@@ -36,13 +36,16 @@ import {
 } from '../codex/codex-errors'
 import { codexUnavailableReason, type CodexRuntime } from '../codex/codex-runtime'
 import { codexLimitView, type EngineRateLimits } from '../../shared/engine-rate-limits'
-import { bridgeMcpThreadConfig } from '../codex/config-toml'
+import { bridgeMcpThreadConfig, mergeTables } from '../codex/config-toml'
+import { codexAgentRoles } from '../codex/agent-roles'
+import { queueConfigurationNotice } from '../hooks/hook-notices'
 import { JsonRpcError } from '../codex/jsonrpc'
 import { CodexConsoleRenderer, consoleBanner } from '../codex/console-render'
 import { recentConsoleMessages } from '../codex/console-history'
 import { unifiedLogPath } from '../conversation/conversation'
 import { CodexTranscriptProjector, codexContextFact, type CodexTranscriptEntry } from '../codex/transcript'
 import { CodexSubagentTranscripts } from '../codex/subagent-transcripts'
+import { restoreSubagentHistory } from '../codex/subagent-history'
 import { hasRemoteImages, InOrder, inlineRemoteImages } from '../codex/codex-media'
 import { VirtualPty } from '../codex/virtual-pty'
 import { eventBus } from '../events/bus'
@@ -61,6 +64,9 @@ import { declareConversationIdentity } from './session-conversation-identity'
 import { askPlanApproval } from './plan-approval'
 import { CODEX_CHAT_COMMANDS } from '../../shared/codex-chat-commands'
 import { costCommand, mcpCommand, reviewCommand, skillsCommand, type CommandTarget } from '../codex/app-server-commands'
+import { codexModelCommand } from './codex-model-command'
+import { copyChoiceRecord, copyThreadTranscript } from './codex-thread-branch'
+import { describeSessionHooks } from '../hooks/session-hooks-list'
 import type { SessionUsage, SessionUsageWindow } from './session-statusline'
 import { engineContextUsage } from './session-statusline-snapshot'
 import { sessionInstructions } from './session-instructions'
@@ -357,6 +363,7 @@ type CodexCommandRun = (
 /** What each declared ChatGPT chat command does (CODEX_CHAT_COMMANDS names
  *  them; a returned text is the command's answer in the chat). */
 const CODEX_COMMAND_RUNS: Readonly<Record<string, CodexCommandRun>> = {
+  model: (binding, args) => binding.modelCommand(args),
   compact: (binding) => binding.compactCommand(),
   rename: (binding, args) => binding.renameCommand(`/rename ${args}`),
   clear: (binding) => binding.clearCommand(),
@@ -367,11 +374,29 @@ const CODEX_COMMAND_RUNS: Readonly<Record<string, CodexCommandRun>> = {
   mcp: (binding) => mcpCommand(binding.commandTarget()),
   skills: (binding) => skillsCommand(binding.commandTarget()),
   cost: (binding) => costCommand(binding.commandTarget()),
+  branch: (binding) => binding.branchCommand(),
+  hooks: (binding) => Promise.resolve(binding.hooksCommand()),
+  // Bridge runs codex with these features off (config-toml.ts
+  // CODEX_DISABLED_FEATURES): the command says so instead of reaching the model.
+  goal: () => Promise.resolve('/goal is not available in ChatGPT chats: Bridge runs codex with goals turned off.'),
+  memory: () =>
+    Promise.resolve(
+      "/memory is not available in ChatGPT chats: Bridge runs codex with memories turned off. The chat's standing instructions are the project's AGENTS.md or CLAUDE.md and the Base Prompt.",
+    ),
+  plugin: () =>
+    Promise.resolve(
+      "/plugin is not available in ChatGPT chats: Bridge runs codex with its plugins turned off. Bridge's plugins (Customize → Plugins) apply to this chat.",
+    ),
 }
 
 /** Declared commands without a run, or runs without a declaration (tests). */
 export function undeclaredCodexCommands(): { declared: string[]; runs: string[] } {
-  const declared = CODEX_CHAT_COMMANDS.map((command) => command.name.slice(1))
+  // Bridge's prompt commands are messages to the model (user-components.ts);
+  // Bridge answers /help (the driver's session menu, codex-launch.ts) and
+  // /status (session-io.ts showStatus) before a chat command runs.
+  const declared = CODEX_CHAT_COMMANDS.filter(
+    (command) => !command.prompt && command.name !== '/help' && command.name !== '/status',
+  ).map((command) => command.name.slice(1))
   return {
     declared: declared.filter((name) => !CODEX_COMMAND_RUNS[name]),
     runs: Object.keys(CODEX_COMMAND_RUNS).filter((name) => !declared.includes(name)),
@@ -462,10 +487,16 @@ export async function createCodexSession(
     throw new Error(`ChatGPT is unavailable: ${codexUnavailableReason(error)}`, { cause: error })
   })
   signal?.throwIfAborted()
-  const threadConfig = bridgeMcpThreadConfig({
-    url: `http://127.0.0.1:${bridgeConfig.port}/mcp/${mcpEndpoint.id}`,
-    token: mcpEndpoint.token,
-  })
+  const threadConfig = mergeTables(
+    bridgeMcpThreadConfig({
+      url: `http://127.0.0.1:${bridgeConfig.port}/mcp/${mcpEndpoint.id}`,
+      token: mcpEndpoint.token,
+    }),
+    // The user's agents, as roles of the thread's subagents (agent-roles.ts).
+    codexAgentRoles({ bearerHash: config.bearerHash, cwd: config.cwd || '', settingsDir }, (source, error) =>
+      queueConfigurationNotice({ id: sessionId }, source, error),
+    ),
+  )
   // A resumed thread continues on the model and effort last chosen in it —
   // unless an engine switch brings the chat back to it on a model and effort
   // picked now (config.segmentStart): that choice wins and is kept.
@@ -833,10 +864,26 @@ export class CodexSessionBinding {
     this.current = agent
     this.stallMs = hooks?.stallMs ?? (Number(process.env.BRIDGE_CODEX_STALL_MS) || DEFAULT_STALL_MS)
     this.transcript = transcriptPath
-    this.projector = new CodexTranscriptProjector(cwd || undefined, lastUuid(transcriptPath))
+    const last = lastUuid(transcriptPath)
+    this.projector = new CodexTranscriptProjector(cwd || undefined, last)
     this.bindNavigation()
-    this.subagentTranscripts = new CodexSubagentTranscripts(() => this.transcript, cwd || undefined)
+    this.subagentCwd = cwd || undefined
+    this.subagentTranscripts = new CodexSubagentTranscripts(() => this.transcript, this.subagentCwd)
     this.offEvents = this.follow(agent)
+    // Only a thread with history can have spawned subagents before.
+    if (last) this.restoreSubagents(agent)
+  }
+
+  private readonly subagentCwd: string | undefined
+
+  /** The subagents the thread spawned in earlier runs show as finished agents,
+   *  beside the transcript the thread has now (a later /clear keeps them there). */
+  private restoreSubagents(agent: CodexAgentSession): void {
+    const threadId = agent.conversationId()
+    if (!threadId) return
+    const transcript = this.transcript
+    const transcripts = new CodexSubagentTranscripts(() => transcript, this.subagentCwd)
+    void restoreSubagentHistory(agent.host, threadId, transcripts, agent.subagents.ids)
   }
 
   get transcriptPath(): string {
@@ -850,7 +897,7 @@ export class CodexSessionBinding {
   private follow(agent: CodexAgentSession): () => void {
     const transcripts = this.subagentTranscripts
     const offEvents = agent.events.subscribe((event) => this.onEvent(event))
-    const offSubagents = agent.subagents.subscribe((agentId, event) => transcripts.write(agentId, event))
+    const offSubagents = agent.subagents.subscribe((agentId, event, role) => transcripts.write(agentId, event, role))
     return () => {
       offEvents()
       offSubagents()
@@ -1033,6 +1080,7 @@ export class CodexSessionBinding {
     this.transcript = transcript
     this.projector.resetParent(lastUuid(transcript))
     this.bindNavigation()
+    if (resumeThreadId) this.restoreSubagents(next)
     this.session.model = next.model ?? this.session.model
     // The thread left must not lead a later resume to this one (no successor
     // link): the two are independent conversations, as after Claude's /clear.
@@ -1323,6 +1371,29 @@ export class CodexSessionBinding {
   /** The chat's thread and folder on its app-server (app-server-commands.ts). */
   commandTarget(): CommandTarget {
     return { rpc: this.agent.host.rpc, threadId: this.agent.conversationId(), cwd: this.session.cwd }
+  }
+
+  /** `/branch`: codex copies the thread here (thread/fork) and the chat goes
+   *  on with the copy; the original stays a conversation of this chat. */
+  async branchCommand(): Promise<string | void> {
+    const threadId = this.agent.conversationId()
+    if (!threadId) return 'This chat has no ChatGPT conversation yet: send a message first.'
+    if (this.turnOpen || this.current.running) throw new Error('Wait for the current reply to finish, or press Stop.')
+    const { thread } = await this.agent.host.rpc.request<{ thread: { id: string } }>('thread/fork', { threadId })
+    copyThreadTranscript(this.transcript, threadId, thread.id)
+    copyChoiceRecord((id) => choiceFile(this.session.settingsDir, id), threadId, thread.id)
+    await this.replaceThread(thread.id)
+    return `Branched: this chat now continues on a copy of the conversation. /resume ${threadId} returns to the original.`
+  }
+
+  /** `/model [id]` (codex-model-command.ts). */
+  async modelCommand(args: string): Promise<string> {
+    return codexModelCommand(this.session, args, await this.runtime.models())
+  }
+
+  /** `/hooks`: the hooks Bridge runs for this ChatGPT chat. */
+  hooksCommand(): string {
+    return describeSessionHooks(this.session.id, (hook) => hook.codexToolHook === true && !hook.antigravityHook)
   }
 
   /** `/clear`: a new thread in this chat (thread/start). */

@@ -22,6 +22,8 @@ import { registerSessionsIPC } from "./main/ipc/sessions"
 import { registerConfigIPC } from "./main/ipc/config"
 import { registerTabsIPC } from "./main/ipc/tabs"
 import { registerDraftsIPC, type NativeDrafts } from "./main/ipc/drafts"
+import { NativeSubmissions } from "./main/native-submissions"
+import type { HostFrame } from "../../workspace/src/protocol"
 import { bridgeStatePath } from "./main/bridge-state"
 import { registerSkillsAgentsIPC } from "./main/ipc/skills-agents"
 import { registerHooksIPC } from "./main/ipc/hooks"
@@ -103,6 +105,8 @@ const STREAMING_ONLY_CHANNELS = new Set<string>([
 // The tab list is state too: a view that missed one keeps a stale list and
 // cannot reach a chat it does not know (restart 1.0.165). The catch-up sends it.
 const RESYNC_ON_REVEAL_CHANNELS = new Set<string>(["tab:switched", "tab:list-changed"])
+/** Sends the message ledger files before they are handled (presentation.ts). */
+const SUBMISSION_CHANNELS = new Set<string>(["pty-submit-text", "session:interrupt", "session:escape"])
 
 /** Channels only the chat header renders (the commands popover and badge).
  *  The tools and customize panels never show it, and in an idle KaminIDE the
@@ -139,6 +143,9 @@ export class BridgeHost {
   private get questions(): QuestionLedger { return this.questionLedger ??= new QuestionLedger() }
   private onResyncNeeded: ((views: vscode.Webview[]) => void) | undefined
   private drafts: NativeDrafts | undefined
+  /** The delivery state of every message (receipts, the duplicate barrier, the
+   *  terminal queue), kept here as the browser host keeps it (presentation.ts). */
+  private submissions?: NativeSubmissions
   private disposed = false
   private readonly mcpStartup: ReturnType<typeof mcpStartup>
   private cancelMarketplaceStartup: (() => void) | undefined
@@ -219,6 +226,12 @@ export class BridgeHost {
     sessionInstructions?: (cwd?: string) => string
     /** What the embedding host is and has; defaults to the user's machine (KaminIDE). */
     hostTraits?: HostTraits
+    /** The embedder keeps the drafts itself (the browser workspace runtime):
+     *  this host serves no draft channels and returns no refused message. */
+    embedderDrafts?: boolean
+    /** The embedder keeps the delivery state of messages itself (the browser
+     *  workspace runtime, presentation.ts): this host keeps none. */
+    embedderPresentation?: boolean
   }) {
     const isDefaultProfile = (context as vscode.ExtensionContext & { kaminProfile?: { isDefault: boolean } }).kaminProfile?.isDefault ?? false
     initBridgeState(context.globalStorageUri.fsPath, { isDefaultProfile })
@@ -278,12 +291,28 @@ export class BridgeHost {
     registerSessionsIPC(ctx)
     registerConfigIPC(ctx)
     registerTabsIPC({ configStore: this.configStore })
-    const drafts = this.drafts = registerDraftsIPC({
+    const drafts = this.drafts = opts?.embedderDrafts ? undefined : registerDraftsIPC({
       storageDir: () => bridgeStatePath(),
       config: () => this.configStore.get(),
       published: (id, state) => this.broadcast('workspace:draft:state', id, state),
       tabIds: () => this.tabManager.listTabs().map(tab => tab.id),
+      claimRestore: (tabId, id) => this.tabManager.claimRestores(tabId, [id])[0]?.draft,
     })
+    if (drafts && !opts?.embedderPresentation) {
+      // Filed by chat (the drafts' key): a tab gets a new id at every start.
+      const submissions = this.submissions = new NativeSubmissions({
+        storageDir: () => bridgeStatePath(),
+        config: () => this.configStore.get(),
+        publish: (channel, ...args) => this.broadcast(channel, ...args),
+        entries: (tabId) => this.tabManager.getConnection(tabId)?.getViewSnapshot().entries ?? [],
+        chat: (tabId) => drafts.chat(tabId),
+      })
+      drafts.onBound((tabId) => submissions.bound(tabId))
+      ipcMain.handle('workspace:queue-dismiss', (_event: unknown, tabId: unknown, ids: unknown) => {
+        if (typeof tabId !== 'string' || !this.tabManager.getConnection(tabId)) throw new Error('Unknown queue session')
+        submissions.dismissQueue(tabId, Array.isArray(ids) ? ids : [])
+      })
+    }
     registerSkillsAgentsIPC({ getTabManager: () => this.tabManager, getUserCwd })
     registerHooksIPC({ configStore: this.configStore })
     registerMcpIPC({
@@ -316,7 +345,7 @@ export class BridgeHost {
       cancelTabQuestions(tab.id)
       void pluginLspManager.stopTab(tab.id)
       // A closed chat's draft goes with it, once the chat has left the list.
-      queueMicrotask(() => drafts.prune())
+      queueMicrotask(() => drafts?.prune())
     }
     const reloadPluginRuntime = async (): Promise<void> => {
       if (this.disposed) return
@@ -481,6 +510,18 @@ export class BridgeHost {
     return this.questions.open()
   }
 
+  /** What a view that lost everything gets back besides its transcript: the
+   *  questions still waiting, every message's delivery state and the latest
+   *  state of each chat (activity, usage, title, MCP calls still waiting). */
+  catchUpFrames(): Array<{ channel: string; args: unknown[] }> {
+    const latest = (this.submissions?.snapshot() ?? []).flatMap((frame) =>
+      typeof frame.channel === 'string' && !QUESTION_CHANNELS.has(frame.channel)
+        ? [{ channel: frame.channel, args: Array.isArray(frame.args) ? frame.args : [] }]
+        : [],
+    )
+    return [...this.questions.open(), ...latest]
+  }
+
   /** A sender that reaches only `views` (each still attached, shown and of a
    *  role that renders the channel), in order, one frame per event-loop turn.
    *  The catch-up of a revealed view goes here instead of to every view. */
@@ -571,6 +612,7 @@ export class BridgeHost {
     }
     this.webviews.clear()
     this.deliveryFailures?.clear()
+    this.submissions?.flush()
   }
 
   /** Public event fan-out — push a host→renderer event (e.g. editor-selection)
@@ -623,12 +665,32 @@ export class BridgeHost {
 
   private replayQuestions(view: vscode.Webview): void {
     const send = this.catchUpSink([view])
-    for (const frame of this.questions.open()) send(frame.channel, ...frame.args)
+    for (const frame of this.catchUpFrames()) send(frame.channel, ...frame.args)
+  }
+
+  /** A send that delivers a message (or interrupts) is filed before it goes
+   *  on; false when it must not: the same message again, or one refused with
+   *  its text given back (presentation.ts, as the browser host does). */
+  private acceptSubmission(channel: string, args: unknown[]): boolean {
+    if (!this.submissions || !SUBMISSION_CHANNELS.has(channel)) return true
+    if (channel === 'pty-submit-text' && (typeof args[0] !== 'string' || !this.tabManager.getConnection(args[0]))) return true
+    try {
+      return this.submissions.accept({ kind: 'send', channel, args })
+    } catch (error) {
+      console.warn('[bridge] message refused before delivery:', error instanceof Error ? error.message : error)
+      return false
+    }
   }
 
   private post(msg: Record<string, unknown>): void {
     const channel = typeof msg.channel === "string" ? msg.channel : ""
-    if (msg.kind === "event") this.questions.observe(channel, Array.isArray(msg.args) ? msg.args : [])
+    if (msg.kind === "event") {
+      this.questions.observe(channel, Array.isArray(msg.args) ? msg.args : [])
+      // A refused message goes back into its chat's stored draft, here and not
+      // in a panel that may be closed (the browser host does the same).
+      this.drafts?.observe(msg as unknown as HostFrame)
+      this.submissions?.observe(msg as unknown as HostFrame)
+    }
     // A card a hidden view missed is caught up from the open questions.
     const resyncable = HEAVY_SESSION_CHANNELS.has(channel) || RESYNC_ON_REVEAL_CHANNELS.has(channel)
       || QUESTION_CHANNELS.has(channel)
@@ -680,6 +742,7 @@ export class BridgeHost {
       // late report from its terminal must not make a CLI wait for it again.
       if (msg.channel === "pty-drawn" && args[1] !== null
         && (this.resync.isHidden(source) || this.deliveryFailures?.has(source))) return
+      if (!this.acceptSubmission(msg.channel, args)) return
       // An answer on its way keeps its card out of the next catch-up.
       this.questions.answer(msg.channel, args)
       // `view` names the sender for handlers that track views (console flow).

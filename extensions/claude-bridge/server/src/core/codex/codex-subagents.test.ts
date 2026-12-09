@@ -65,6 +65,17 @@ describe('ChatGPT subagents belong to the session that spawned them', () => {
     await host.close()
   })
 
+  it('a subagent is heard with the role it was spawned with', async () => {
+    const { proc, host, session, said } = await started()
+    const roles: Array<[string, string | null | undefined]> = []
+    session.subagents.subscribe((agent, _event, role) => roles.push([agent, role]))
+    proc.notify('thread/started', { thread: { id: 'c1', parentThreadId: 't1', agentRole: 'reviewer' } })
+    said('c1', 'reviewing')
+    await flush()
+    expect(roles).toContainEqual(['c1', 'reviewer'])
+    await host.close()
+  })
+
   it("Stop of the session's turn interrupts its running subagents", async () => {
     const { proc, host, session, childStarted } = await started()
     await session.send('delegate') // the parent turn runs

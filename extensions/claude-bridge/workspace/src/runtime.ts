@@ -52,7 +52,10 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     extension: { packageJSON: { version: options.version } },
   } as ExtensionContext, { persistConnectionToken: false,
     sessionInstructions: cwd => workspaceSessionInstructions(cwd || root),
-    hostTraits: { place: WORKSPACE_HOST_PLACE, preview: Boolean(options.environment.preview) } })
+    hostTraits: { place: WORKSPACE_HOST_PLACE, preview: Boolean(options.environment.preview) },
+    // This runtime keeps the drafts and returns refused messages into them,
+    // and keeps the delivery state of messages (presentation.ts).
+    embedderDrafts: true, embedderPresentation: true })
   // The browser workspace has no active editor. Match the native snapshot
   // contract instead of reporting a missing handler during composer startup.
   ipcMain.handle('get-editor-selection', () => null)

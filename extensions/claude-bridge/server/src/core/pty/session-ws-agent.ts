@@ -8,6 +8,7 @@
 import type { WebSocket as WS } from 'ws'
 import type { AgentEngineId } from '../../shared/agent-events'
 import type { EngineBrandIcon } from '../../shared/engine-icons'
+import { chatMenu } from '../../shared/chat-menu'
 import { resolveToken } from '../auth/tokens'
 import { classifyCodexError } from '../codex/codex-errors'
 import { codexRuntime, type CodexRuntime } from '../codex/codex-runtime'
@@ -176,6 +177,8 @@ export interface AgentEngineInfo extends EngineChatTraits {
   /** Price table of the engine's usage lines (shared/engine-pricing.ts): the
    *  chat's cost chip prices each engine by it. */
   pricing: EngineDescriptor['pricing']
+  /** The menu's names, for clients before the menu read slashCommands. */
+  chatCommands: readonly string[]
 }
 
 export function agentEngineInfos(): AgentEngineInfo[] {
@@ -186,6 +189,7 @@ export function agentEngineInfos(): AgentEngineInfo[] {
       name: descriptor.displayName,
       pricing: descriptor.pricing,
       ...descriptor.chat,
+      chatCommands: chatMenu(descriptor.chat.slashCommands).map((command) => command.name),
       ...(descriptor.icon.paths.length ? { brandIcon: { paths: descriptor.icon.paths, color: descriptor.color } } : {}),
     }
   })
