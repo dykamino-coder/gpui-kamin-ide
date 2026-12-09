@@ -156,6 +156,7 @@ describe('cross-engine /rename and bare /rename (magic-wand button)', () => {
       {
         conversationId: () => 't-codex',
         events: { subscribe: () => () => {} },
+        subagents: { subscribe: () => () => {} },
         send,
         rename,
         compact: vi.fn(),
