@@ -25,6 +25,7 @@ import { LiveLoopWarning } from '../components/chat-header/LoopWarning'
 import { ActivityStrip } from '../components/chat-header/ActivityStrip'
 import { WidgetsPanel } from '../components/widgets/WidgetsPanel'
 import { InputBar } from '../components/input-bar/InputBar'
+import { DraftNotice } from '../browser/drafts'
 import { Tooltip } from '../components/overlays/Tooltip'
 import { ConfirmModalHost } from '../components/overlays/ConfirmModalHost'
 import { DropOverlay } from '../components/overlays/DropOverlay'
@@ -116,6 +117,7 @@ export function ChatRoot(): JSX.Element {
         <ActivityStrip />
         <LiveLoopWarning bridge={bridge} tabId={tabId} />
         <WidgetsPanel />
+        <DraftNotice problemsOnly />
         <InputBar />
       </div>
       {overlays}

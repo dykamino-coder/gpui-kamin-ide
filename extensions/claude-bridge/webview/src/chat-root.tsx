@@ -16,7 +16,10 @@ import { notifyHostReady } from './lib/host-ready'
 import { installExternalLinkHandler } from './lib/external-links'
 import { ChatRoot } from './roots/ChatRoot'
 import { installCommandApi } from './lib/command-api'
+import { connectDrafts } from './browser/drafts'
 
+// Drafts live on the host, not in this document: closing the panel keeps them.
+connectDrafts()
 applyInitialTheme()
 installHljsThemeSwapper()
 installExternalLinkHandler()
