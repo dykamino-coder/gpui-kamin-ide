@@ -163,6 +163,18 @@ describe('submission transcript identity', () => {
     ])
   })
 
+  it('shows an unconfirmed message where it was sent, not below newer stored rows', () => {
+    receiveSubmission('tab', { id: 'old', text: 'sent four hours ago', state: 'uncertain', createdAt: 1000 })
+    receiveSubmission('tab', { id: 'waiting', text: 'still queued', state: 'queued', createdAt: 1500 })
+    const rows = pendingSubmissionRows([], submissions.value.get('tab')!)
+    const stored = [
+      { uuid: 'before', timestamp: new Date(0).toISOString() },
+      { uuid: 'newer', timestamp: new Date(2000).toISOString() },
+    ] as JsonlEntryData[]
+    // A message still waiting stays last: it has not reached the CLI yet.
+    expect(mergeSubmissionRows(stored, rows).map((row) => row.uuid)).toEqual(['before', 'old', 'newer', 'waiting'])
+  })
+
   it('does not restore a cancelled prompt on a later transport refusal', () => {
     storage.removeItem('input-draft:tab')
     receiveSubmission('tab', {

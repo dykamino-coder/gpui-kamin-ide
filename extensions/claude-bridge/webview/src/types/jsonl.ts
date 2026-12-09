@@ -45,6 +45,9 @@ export interface JsonlEntryData {
   fromEngine?: string
   fromModel?: string | null
   localCommand?: boolean
+  /** A sent message whose delivery Bridge could not confirm: it is shown at the
+   *  time it was sent, among the stored rows, not as the newest one. */
+  unconfirmedSubmission?: boolean
   localResponseKind?: 'session-help'
   localResponseTitle?: string
   submissionId?: string
