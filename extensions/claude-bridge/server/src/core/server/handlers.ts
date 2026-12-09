@@ -7,6 +7,7 @@ import type { Context } from 'hono'
 import { VERSION, SERVICE_NAME } from '../config'
 import { getAllSessions } from '../pty/session-manager'
 import { codexRuntime } from '../codex/codex-runtime'
+import { mcpTaskDeliveryHealth } from '../pty/mcp-tasks'
 
 export async function handleHealth(c: Context) {
   const sessions = getAllSessions()
@@ -36,6 +37,9 @@ export async function handleHealth(c: Context) {
       const q = statsWriteQueueInfo()
       return { depth: q.depth, oldestWaitMs: q.oldestWaitMs, headRunningMs: q.head?.runningMs ?? 0 }
     })(),
+    // Background task delivery: tasks in retry back-off and consecutive failed
+    // scans of the task store (a store outage).
+    taskDelivery: mcpTaskDeliveryHealth(),
     ...(codexNetwork ? { codexNetwork } : {}),
   })
 }

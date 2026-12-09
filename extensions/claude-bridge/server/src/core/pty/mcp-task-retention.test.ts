@@ -1,6 +1,6 @@
 // Real file I/O and production limits; logical time, no user commands or account.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { promises as fs } from 'node:fs'
+import { copyFileSync, promises as fs } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import os from 'node:os'
@@ -441,6 +441,29 @@ it.each([false, true])('recovers a pre-upgrade unoffered task for a main host (s
   expect(send).toHaveBeenCalledTimes(sent ? 1 : 2)
   await store.settle('owner', task.taskId, 'main host fact')
   expect((await store.get('owner', task.taskId))?.result?.content).toEqual([{ type: 'text', text: 'main host fact' }])
+})
+
+it('resolves a legacy offer interrupted between its record and its send as indeterminate at once', async () => {
+  const task = await store.create('owner', 'Bash', { command: 'synthetic command' })
+  const crashed = await fs.mkdtemp(path.join(os.tmpdir(), 'kamin-retention-contract-'))
+  try {
+    // The disk image at the moment of the send is what a process killed
+    // before the send left behind.
+    await store.offerLegacy('owner', task.taskId, () => {
+      copyFileSync(path.join(directory, `${task.taskId}.json`), path.join(crashed, `${task.taskId}.json`))
+      return true
+    })
+    const recovered = new McpTaskStore(crashed, () => clock)
+    expect(await recovered.get('owner', task.taskId)).toMatchObject({ delivered: true, status: 'indeterminate' })
+    const send = vi.fn(() => true)
+    await recovered.offerLegacy('owner', task.taskId, send)
+    expect(send).not.toHaveBeenCalled()
+    // A completed send is an ordinary delivered task after restart.
+    store = new McpTaskStore(directory, () => clock)
+    expect(await store.get('owner', task.taskId)).toMatchObject({ delivered: true, status: 'working' })
+  } finally {
+    await fs.rm(crashed, { recursive: true, force: true })
+  }
 })
 
 it.each(['working', 'indeterminate'] as const)(

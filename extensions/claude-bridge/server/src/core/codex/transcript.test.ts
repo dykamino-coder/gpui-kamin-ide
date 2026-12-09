@@ -114,6 +114,33 @@ describe('CodexTranscriptProjector', () => {
     }
   })
 
+  // codex app-server reports a turn-failing error twice: an `error`
+  // notification (willRetry false), then turn/completed failed carrying the
+  // same TurnError (bespoke_event_handling.rs handle_error_notification).
+  it('shows a turn error once when codex reports it as an error notice and as the failed turn', () => {
+    const normalizer = new CodexEventNormalizer(() => 0)
+    const projector = new CodexTranscriptProjector('/work/ws')
+    const limit = 'You have hit your usage limit.'
+    const raw = (turnId: string, message: string, completedMessage = message) => [
+      normalizer.normalize('error', { threadId: 't', turnId, willRetry: false, error: { message } }, 1),
+      normalizer.normalize(
+        'turn/completed',
+        { threadId: 't', turn: { id: turnId, status: 'failed', items: [], error: { message: completedMessage } } },
+        2,
+      ),
+    ]
+    const events = [...raw('a', limit), ...raw('b', 'first failure', 'last failure')].flat()
+    const entries = events.flatMap((e) => projector.project(e))
+    expect(entries.map((e) => [e.turnId, e.level, e.content])).toEqual([
+      ['a', 'error', limit],
+      ['b', 'error', 'first failure'],
+      ['b', 'error', 'last failure'],
+    ])
+    expect(
+      events.filter((e) => e.kind === 'turn.completed').map((e) => 'errorReported' in e && e.errorReported),
+    ).toEqual([true, false])
+  })
+
   it('marks failures, interrupts, compaction and reroutes as system entries', () => {
     const entries = project(
       { ...base, kind: 'model.rerouted', turnId: 'u', from: 'a', to: 'b', reason: 'capacity' },

@@ -231,6 +231,16 @@ export async function syncSkillsSnapshot(
   return { present: true, changed, count: Object.keys(incoming).length }
 }
 
+/** Identity of an upload's content: the same body onto the tree it built is not written again. */
+function uploadDigest(body: unknown): string {
+  return crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex')
+}
+
+/** The skills of an upload that is not written again: present as sent, unchanged. */
+function unchangedSkills(incoming: Record<string, string> | undefined): SkillsSnapshotUpdate {
+  return { present: incoming !== undefined, changed: false, count: Object.keys(incoming ?? {}).length }
+}
+
 /** Called while the authenticated upload still owns the snapshot lock. */
 function refreshUserConfigurations(tokenHash: string, projectPath?: string, telemetry?: SkillsReloadContext): void {
   for (const session of getAllSessions()) {
@@ -360,52 +370,59 @@ export function createSyncRoutes(): Hono {
     const hash = tokenId // tokenId is already the hash from the client host
 
     return withUserSyncLock(hash, async () => {
-      const transaction = await configurationTransaction(hash)
+      const transaction = await configurationTransaction(hash, undefined, uploadDigest(body))
       const userDir = transaction.directory
       try {
-        if (body.toolHookPlugins !== undefined) {
+        let skillsUpdate = unchangedSkills(body.skills)
+        if (!transaction.unchanged) {
+          if (body.toolHookPlugins !== undefined) {
+            await fsp.mkdir(userDir, { recursive: true })
+            await fsp.writeFile(
+              path.join(userDir, 'codex-tool-hooks.json'),
+              JSON.stringify(body.toolHookPlugins),
+              'utf8',
+            )
+          }
+          skillsUpdate = await syncSkillsSnapshot(path.join(userDir, 'skills'), body.skills)
+          if (body.rules !== undefined) await writeFileMap(path.join(userDir, 'rules'), body.rules)
+
+          // Write agents
+          await writeFileMap(path.join(userDir, 'agents'), body.agents ?? {})
+          debugLog('[sync] User agents synced', { tokenId: hash, count: Object.keys(body.agents ?? {}).length })
+
+          // Write commands (custom slash commands)
+          await writeFileMap(path.join(userDir, 'commands'), body.commands ?? {})
+          debugLog('[sync] User commands synced', { tokenId: hash, count: Object.keys(body.commands ?? {}).length })
+
+          // Namespaced plugin proxy roots + hook metadata. Executables are not
+          // materialised here; the host-side harness owns their processes.
+          await writePluginSnapshots(userDir, body.plugins ?? {})
+          debugLog('[sync] User plugins synced', { tokenId: hash, count: Object.keys(body.plugins ?? {}).length })
+
+          // Write settings.json
           await fsp.mkdir(userDir, { recursive: true })
-          await fsp.writeFile(path.join(userDir, 'codex-tool-hooks.json'), JSON.stringify(body.toolHookPlugins), 'utf8')
+          if (body.settings !== undefined)
+            await fsp.writeFile(path.join(userDir, 'settings.json'), body.settings, 'utf-8')
+          else await fsp.rm(path.join(userDir, 'settings.json'), { force: true })
+          debugLog('[sync] User settings.json synced', { tokenId: hash, present: body.settings !== undefined })
+
+          // Write CLAUDE.md
+          if (body.claudeMd !== undefined) await fsp.writeFile(path.join(userDir, 'CLAUDE.md'), body.claudeMd, 'utf-8')
+          else await fsp.rm(path.join(userDir, 'CLAUDE.md'), { force: true })
+          debugLog('[sync] User CLAUDE.md synced', { tokenId: hash, present: body.claudeMd !== undefined })
+
+          // Write AGENTS.md — same present/absent mirroring as CLAUDE.md. Both
+          // files are kept; session apply decides which one feeds instructions.
+          if (body.agentsMd !== undefined) await fsp.writeFile(path.join(userDir, 'AGENTS.md'), body.agentsMd, 'utf-8')
+          else await fsp.rm(path.join(userDir, 'AGENTS.md'), { force: true })
+          debugLog('[sync] User AGENTS.md synced', { tokenId: hash, present: body.agentsMd !== undefined })
+
+          await fsp.writeFile(
+            path.join(userDir, '.bridge-component-sources.json'),
+            JSON.stringify(body.componentSources ?? {}),
+            'utf-8',
+          )
         }
-        const skillsUpdate = await syncSkillsSnapshot(path.join(userDir, 'skills'), body.skills)
-        if (body.rules !== undefined) await writeFileMap(path.join(userDir, 'rules'), body.rules)
-
-        // Write agents
-        await writeFileMap(path.join(userDir, 'agents'), body.agents ?? {})
-        debugLog('[sync] User agents synced', { tokenId: hash, count: Object.keys(body.agents ?? {}).length })
-
-        // Write commands (custom slash commands)
-        await writeFileMap(path.join(userDir, 'commands'), body.commands ?? {})
-        debugLog('[sync] User commands synced', { tokenId: hash, count: Object.keys(body.commands ?? {}).length })
-
-        // Namespaced plugin proxy roots + hook metadata. Executables are not
-        // materialised here; the host-side harness owns their processes.
-        await writePluginSnapshots(userDir, body.plugins ?? {})
-        debugLog('[sync] User plugins synced', { tokenId: hash, count: Object.keys(body.plugins ?? {}).length })
-
-        // Write settings.json
-        await fsp.mkdir(userDir, { recursive: true })
-        if (body.settings !== undefined)
-          await fsp.writeFile(path.join(userDir, 'settings.json'), body.settings, 'utf-8')
-        else await fsp.rm(path.join(userDir, 'settings.json'), { force: true })
-        debugLog('[sync] User settings.json synced', { tokenId: hash, present: body.settings !== undefined })
-
-        // Write CLAUDE.md
-        if (body.claudeMd !== undefined) await fsp.writeFile(path.join(userDir, 'CLAUDE.md'), body.claudeMd, 'utf-8')
-        else await fsp.rm(path.join(userDir, 'CLAUDE.md'), { force: true })
-        debugLog('[sync] User CLAUDE.md synced', { tokenId: hash, present: body.claudeMd !== undefined })
-
-        // Write AGENTS.md — same present/absent mirroring as CLAUDE.md. Both
-        // files are kept; session apply decides which one feeds instructions.
-        if (body.agentsMd !== undefined) await fsp.writeFile(path.join(userDir, 'AGENTS.md'), body.agentsMd, 'utf-8')
-        else await fsp.rm(path.join(userDir, 'AGENTS.md'), { force: true })
-        debugLog('[sync] User AGENTS.md synced', { tokenId: hash, present: body.agentsMd !== undefined })
-
-        await fsp.writeFile(
-          path.join(userDir, '.bridge-component-sources.json'),
-          JSON.stringify(body.componentSources ?? {}),
-          'utf-8',
-        )
         await transaction.commit()
         const telemetry = skillsUpdate.present
           ? recordSkillsSnapshot(hash, 'user', undefined, body.skills!, skillsUpdate.changed)
@@ -447,100 +464,107 @@ export function createSyncRoutes(): Hono {
     const hash = tokenId
 
     return withProjectSyncLock(hash, body.projectPath, async () => {
-      const transaction = await configurationTransaction(hash, body.projectPath)
+      const transaction = await configurationTransaction(hash, body.projectPath, uploadDigest(body))
       const projDir = transaction.directory
       try {
-        await fsp.mkdir(projDir, { recursive: true })
-
-        if (body.toolHookPlugins !== undefined) {
+        let skillsUpdate = unchangedSkills(body.skills)
+        if (!transaction.unchanged) {
           await fsp.mkdir(projDir, { recursive: true })
-          await fsp.writeFile(path.join(projDir, 'codex-tool-hooks.json'), JSON.stringify(body.toolHookPlugins), 'utf8')
+
+          if (body.toolHookPlugins !== undefined) {
+            await fsp.mkdir(projDir, { recursive: true })
+            await fsp.writeFile(
+              path.join(projDir, 'codex-tool-hooks.json'),
+              JSON.stringify(body.toolHookPlugins),
+              'utf8',
+            )
+          }
+          await writePluginSnapshots(projDir, body.plugins ?? {})
+          skillsUpdate = await syncSkillsSnapshot(path.join(projDir, 'skills'), body.skills)
+
+          // Write rules
+          await writeFileMap(path.join(projDir, 'rules'), body.rules ?? {})
+          debugLog('[sync] Project rules synced', {
+            tokenId: hash,
+            project: body.projectPath,
+            count: Object.keys(body.rules ?? {}).length,
+          })
+
+          // Write agents
+          await writeFileMap(path.join(projDir, 'agents'), body.agents ?? {})
+          debugLog('[sync] Project agents synced', {
+            tokenId: hash,
+            project: body.projectPath,
+            count: Object.keys(body.agents ?? {}).length,
+          })
+
+          // Write commands
+          await writeFileMap(path.join(projDir, 'commands'), body.commands ?? {})
+          debugLog('[sync] Project commands synced', {
+            tokenId: hash,
+            project: body.projectPath,
+            count: Object.keys(body.commands ?? {}).length,
+          })
+
+          if (body.settings !== undefined)
+            await fsp.writeFile(path.join(projDir, 'settings.json'), body.settings, 'utf-8')
+          else await fsp.rm(path.join(projDir, 'settings.json'), { force: true })
+          debugLog('[sync] Project settings.json synced', {
+            tokenId: hash,
+            project: body.projectPath,
+            present: body.settings !== undefined,
+          })
+
+          // Write root CLAUDE.md
+          if (body.claudeMd !== undefined) await fsp.writeFile(path.join(projDir, 'CLAUDE.md'), body.claudeMd, 'utf-8')
+          else await fsp.rm(path.join(projDir, 'CLAUDE.md'), { force: true })
+          debugLog('[sync] Project CLAUDE.md synced', {
+            tokenId: hash,
+            project: body.projectPath,
+            present: body.claudeMd !== undefined,
+          })
+
+          // Write .claude/CLAUDE.md
+          if (body.dotClaudeMd !== undefined) {
+            const dotClaudeDir = path.join(projDir, '.claude')
+            await fsp.mkdir(dotClaudeDir, { recursive: true })
+            await fsp.writeFile(path.join(dotClaudeDir, 'CLAUDE.md'), body.dotClaudeMd, 'utf-8')
+            debugLog('[sync] Project .claude/CLAUDE.md synced', { tokenId: hash, project: body.projectPath })
+          } else await fsp.rm(path.join(projDir, '.claude', 'CLAUDE.md'), { force: true })
+
+          // Write root AGENTS.md and .claude/AGENTS.md beside the CLAUDE.md pair.
+          if (body.agentsMd !== undefined) await fsp.writeFile(path.join(projDir, 'AGENTS.md'), body.agentsMd, 'utf-8')
+          else await fsp.rm(path.join(projDir, 'AGENTS.md'), { force: true })
+          if (body.dotAgentsMd !== undefined) {
+            await fsp.mkdir(path.join(projDir, '.claude'), { recursive: true })
+            await fsp.writeFile(path.join(projDir, '.claude', 'AGENTS.md'), body.dotAgentsMd, 'utf-8')
+          } else await fsp.rm(path.join(projDir, '.claude', 'AGENTS.md'), { force: true })
+          debugLog('[sync] Project AGENTS.md synced', {
+            tokenId: hash,
+            project: body.projectPath,
+            present: body.agentsMd !== undefined,
+            dotPresent: body.dotAgentsMd !== undefined,
+          })
+
+          // Write .claude.json
+          if (body.claudeJson !== undefined)
+            await fsp.writeFile(path.join(projDir, '.claude.json'), body.claudeJson, 'utf-8')
+          else await fsp.rm(path.join(projDir, '.claude.json'), { force: true })
+          debugLog('[sync] Project .claude.json synced', {
+            tokenId: hash,
+            project: body.projectPath,
+            present: body.claudeJson !== undefined,
+          })
+
+          // Store the projectPath for later lookup
+          await fsp.writeFile(path.join(projDir, '_projectPath.txt'), body.projectPath, 'utf-8')
+
+          await fsp.writeFile(
+            path.join(projDir, '.bridge-component-sources.json'),
+            JSON.stringify(body.componentSources ?? {}),
+            'utf-8',
+          )
         }
-        await writePluginSnapshots(projDir, body.plugins ?? {})
-        const skillsUpdate = await syncSkillsSnapshot(path.join(projDir, 'skills'), body.skills)
-
-        // Write rules
-        await writeFileMap(path.join(projDir, 'rules'), body.rules ?? {})
-        debugLog('[sync] Project rules synced', {
-          tokenId: hash,
-          project: body.projectPath,
-          count: Object.keys(body.rules ?? {}).length,
-        })
-
-        // Write agents
-        await writeFileMap(path.join(projDir, 'agents'), body.agents ?? {})
-        debugLog('[sync] Project agents synced', {
-          tokenId: hash,
-          project: body.projectPath,
-          count: Object.keys(body.agents ?? {}).length,
-        })
-
-        // Write commands
-        await writeFileMap(path.join(projDir, 'commands'), body.commands ?? {})
-        debugLog('[sync] Project commands synced', {
-          tokenId: hash,
-          project: body.projectPath,
-          count: Object.keys(body.commands ?? {}).length,
-        })
-
-        if (body.settings !== undefined)
-          await fsp.writeFile(path.join(projDir, 'settings.json'), body.settings, 'utf-8')
-        else await fsp.rm(path.join(projDir, 'settings.json'), { force: true })
-        debugLog('[sync] Project settings.json synced', {
-          tokenId: hash,
-          project: body.projectPath,
-          present: body.settings !== undefined,
-        })
-
-        // Write root CLAUDE.md
-        if (body.claudeMd !== undefined) await fsp.writeFile(path.join(projDir, 'CLAUDE.md'), body.claudeMd, 'utf-8')
-        else await fsp.rm(path.join(projDir, 'CLAUDE.md'), { force: true })
-        debugLog('[sync] Project CLAUDE.md synced', {
-          tokenId: hash,
-          project: body.projectPath,
-          present: body.claudeMd !== undefined,
-        })
-
-        // Write .claude/CLAUDE.md
-        if (body.dotClaudeMd !== undefined) {
-          const dotClaudeDir = path.join(projDir, '.claude')
-          await fsp.mkdir(dotClaudeDir, { recursive: true })
-          await fsp.writeFile(path.join(dotClaudeDir, 'CLAUDE.md'), body.dotClaudeMd, 'utf-8')
-          debugLog('[sync] Project .claude/CLAUDE.md synced', { tokenId: hash, project: body.projectPath })
-        } else await fsp.rm(path.join(projDir, '.claude', 'CLAUDE.md'), { force: true })
-
-        // Write root AGENTS.md and .claude/AGENTS.md beside the CLAUDE.md pair.
-        if (body.agentsMd !== undefined) await fsp.writeFile(path.join(projDir, 'AGENTS.md'), body.agentsMd, 'utf-8')
-        else await fsp.rm(path.join(projDir, 'AGENTS.md'), { force: true })
-        if (body.dotAgentsMd !== undefined) {
-          await fsp.mkdir(path.join(projDir, '.claude'), { recursive: true })
-          await fsp.writeFile(path.join(projDir, '.claude', 'AGENTS.md'), body.dotAgentsMd, 'utf-8')
-        } else await fsp.rm(path.join(projDir, '.claude', 'AGENTS.md'), { force: true })
-        debugLog('[sync] Project AGENTS.md synced', {
-          tokenId: hash,
-          project: body.projectPath,
-          present: body.agentsMd !== undefined,
-          dotPresent: body.dotAgentsMd !== undefined,
-        })
-
-        // Write .claude.json
-        if (body.claudeJson !== undefined)
-          await fsp.writeFile(path.join(projDir, '.claude.json'), body.claudeJson, 'utf-8')
-        else await fsp.rm(path.join(projDir, '.claude.json'), { force: true })
-        debugLog('[sync] Project .claude.json synced', {
-          tokenId: hash,
-          project: body.projectPath,
-          present: body.claudeJson !== undefined,
-        })
-
-        // Store the projectPath for later lookup
-        await fsp.writeFile(path.join(projDir, '_projectPath.txt'), body.projectPath, 'utf-8')
-
-        await fsp.writeFile(
-          path.join(projDir, '.bridge-component-sources.json'),
-          JSON.stringify(body.componentSources ?? {}),
-          'utf-8',
-        )
         await transaction.commit()
         const telemetry = skillsUpdate.present
           ? recordSkillsSnapshot(hash, 'project', body.projectPath, body.skills!, skillsUpdate.changed)
