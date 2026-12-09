@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { chatCommands, skillCommands } from './session-commands'
+import { sessionHelp } from '../../shared/session-commands'
 import { KNOWN_ENGINES } from '../../shared/types'
 
 it('offers the ChatGPT commands executed by the native session', () => {
@@ -13,11 +14,24 @@ it('offers the ChatGPT commands executed by the native session', () => {
 
 it('uses each engine conversation menu as the help allowlist', () => {
   for (const info of KNOWN_ENGINES) {
-    const commands = chatCommands(info, skillCommands([{ name: 'project-task' }, { name: 'logout' }]))
+    const commands = chatCommands(info, skillCommands([{ name: 'project-task' }]))
     expect(commands.map((c) => c.name).sort()).toEqual(
       [...info.chatCommands!, ...(info.supportsUserCommands ? ['/project-task'] : [])].sort(),
     )
     expect(commands.some((c) => /login|logout|install|ide/.test(c.name))).toBe(false)
+  }
+})
+
+it("marks a user command the engine's own command hides, on every engine, and offers the rest", () => {
+  for (const info of KNOWN_ENGINES.filter((engine) => engine.supportsUserCommands)) {
+    const own = info.slashCommands[0]!.name
+    const commands = chatCommands(info, skillCommands([{ name: own.slice(1) }, { name: 'project-task' }]))
+    const hidden = commands.filter((command) => command.shadowed)
+    expect(hidden.map((command) => command.name), info.id).toEqual([own])
+    expect(hidden[0]!.shadowed).toBe(`Your command is not run: ${info.name} runs its own ${own}`)
+    expect(commands.at(-1)).toBe(hidden[0])
+    expect(commands.find((command) => command.name === '/project-task')?.shadowed).toBeUndefined()
+    expect(sessionHelp(commands)).toContain(`(${hidden[0]!.shadowed})`)
   }
 })
 
