@@ -171,6 +171,39 @@ describe('structural input ownership', () => {
     screen.dispose()
   })
 
+  // Live 1.0.167: Claude's renderer repaints only the cells that change. Typing
+  // and erasing rewrote the prompt row alone, so the editor never counted as
+  // freshly painted again and its draft stayed "unknown": the console kept the
+  // queue and the mode change waiting with an empty composer on screen.
+  it('an edit inside the shown composer updates its draft from the rows it repaints (recorded bytes)', async () => {
+    const screen = new TerminalInputScreen(claudeInputGrammar)
+    const history = Array.from({ length: 15 }, (_, i) => `history ${i}`)
+    screen.output(paint(frame(history)))
+    await flush(screen)
+    expect(screen.current).toMatchObject({ kind: 'composer', draft: '', complete: true })
+    screen.output('\x1b[H\r\x1b[2C\x1b[16Bxyz\x1b[7m \x1b[27m\x1b[20;1H\x1b[17;6H')
+    await flush(screen)
+    expect(screen.current).toMatchObject({ kind: 'composer', draft: 'xyz', complete: true })
+    screen.output('\x1b[H\r\x1b[2C\x1b[16B\x1b[7m \x1b[27m\x1b[K\x1b[20;1H\x1b[17;3H')
+    await flush(screen)
+    expect(screen.current).toMatchObject({ kind: 'composer', draft: '', complete: true })
+    screen.dispose()
+  })
+
+  it('a repaint of the editor rows alone cannot close a panel', async () => {
+    const screen = new TerminalInputScreen(claudeInputGrammar)
+    const history = Array.from({ length: 15 }, (_, i) => `history ${i}`)
+    screen.output(paint(frame(history)))
+    await flush(screen)
+    screen.output(paint([...history, '▔▔▔▔▔▔▔▔', 'Rewind', '❯ [BUG]', 'Enter to continue · Esc to cancel']))
+    await flush(screen)
+    expect(screen.current.kind).toBe('panel')
+    screen.output('\x1b[H\r\x1b[2C\x1b[16Bxyz')
+    await flush(screen)
+    expect(screen.current.kind).toBe('panel')
+    screen.dispose()
+  })
+
   it('a historical panel footer above a fresh composer cannot retain input ownership', () => {
     expect(
       parseInputRegions(frame(['▔▔▔▔▔▔▔▔', 'Rewind', 'Enter to continue · Esc to cancel']), claudeInputGrammar)?.kind,

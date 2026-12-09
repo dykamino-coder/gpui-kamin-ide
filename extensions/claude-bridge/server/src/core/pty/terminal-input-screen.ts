@@ -7,6 +7,11 @@ export interface TerminalInputGrammar {
   footer: (lines: readonly string[]) => 'composer' | 'busy' | 'panel' | undefined
   panel?: (lines: readonly string[]) => { top: number; bottom: number } | undefined
   clippedComposer?: boolean
+  /** The renderer edits the editor in place (only changed rows are written),
+   *  so an edit inside a confirmed editor whose frame stays untouched shows its
+   *  current draft. Renderers that redraw the editor over several frames do
+   *  not declare it: a partial redraw is not a draft. */
+  editsInPlace?: boolean
 }
 
 export interface InputSurface {
@@ -88,6 +93,7 @@ export class TerminalInputScreen {
   private outputRevision = 0
   private owner: InputSurface['kind'] = 'unknown'
   private confirmed: { top: number; bottom: number; footerRows: number[] } | undefined
+  private synchronizing = false
 
   constructor(private readonly grammar: TerminalInputGrammar) {
     // Observe erasure without consuming the sequence: xterm still renders it.
@@ -110,6 +116,9 @@ export class TerminalInputScreen {
         // can contain both a complete panel and the returning editor. Buffer
         // selection supplies a render boundary, never ownership by itself.
         if (params.some((mode) => mode === 47 || mode === 1047 || mode === 1049)) this.observe()
+        // Synchronized output (2026): rows written until it ends belong to one
+        // frame still being painted.
+        if (params.some((mode) => mode === 2026)) this.synchronizing = final === 'h'
         return false
       })
     }
@@ -185,6 +194,34 @@ export class TerminalInputScreen {
     }
     if (!regions) {
       this.publish({ ...this.facts, kind: this.owner === 'panel' ? 'panel' : 'unknown', complete: false })
+      return
+    }
+    if (
+      confirmed &&
+      this.grammar.editsInPlace &&
+      !this.synchronizing &&
+      regions.kind === this.owner &&
+      (regions.kind === 'composer' || regions.kind === 'busy') &&
+      regions.top === confirmed.top &&
+      regions.bottom === confirmed.bottom &&
+      regions.footerRows.join() === confirmed.footerRows.join() &&
+      !this.painted.has(regions.top) &&
+      !this.painted.has(regions.bottom)
+    ) {
+      // An edit inside the editor the screen already confirmed: a renderer
+      // that repaints only changed cells rewrites the edited rows alone and
+      // leaves the editor's frame as confirmed. The draft is what the editor
+      // shows now. A redraw of the frame itself (a clear, a resize) still has
+      // to complete, and a panel's return still needs a fresh frame.
+      this.publish({
+        kind: regions.kind,
+        revision: this.outputRevision,
+        panel: this.facts.panel,
+        returned: this.facts.returned,
+        draft: regions.draft,
+        complete: true,
+      })
+      this.painted.clear()
       return
     }
     const complete = Array.from(
