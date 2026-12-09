@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   CommandFeed,
+  DashboardFanout,
   buildDashboardInit,
   dashboardRevision,
   handleCommandMessage,
@@ -138,5 +139,34 @@ describe('command snapshots are computed once for all tabs (audit J2)', () => {
       'commands:stop-result',
       'commands:output',
     ])
+  })
+})
+
+describe('a dashboard that fell behind is marked and resynced (audit H41)', () => {
+  it('stops sending to a lagging tab, reports it once and sends it a snapshot once it caught up', () => {
+    vi.useFakeTimers()
+    try {
+      const resync = vi.fn()
+      const lagged = vi.fn()
+      const fanout = new DashboardFanout({ maxBuffered: 100, resync, lagged, checkMs: 50 })
+      const slow = { ...socket(), bufferedAmount: 500 }
+      const fast = socket()
+      fanout.send([slow, fast], JSON.stringify({ seq: 1 }))
+      fanout.send([slow, fast], JSON.stringify({ seq: 2 }))
+      expect(fast.sent).toEqual([{ seq: 1 }, { seq: 2 }])
+      expect(slow.sent).toEqual([])
+      expect(lagged).toHaveBeenCalledTimes(1)
+      // Caught up, with no further event to reveal the gap.
+      slow.bufferedAmount = 0
+      vi.advanceTimersByTime(50)
+      expect(resync).toHaveBeenCalledTimes(1)
+      expect(resync).toHaveBeenCalledWith(slow)
+      fanout.send([slow, fast], JSON.stringify({ seq: 3 }))
+      expect(slow.sent).toEqual([{ seq: 3 }])
+      vi.advanceTimersByTime(500)
+      expect(resync).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
