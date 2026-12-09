@@ -19,6 +19,7 @@ import { resolveWorkingDirectory } from '../utils/working-directory'
 import { scriptInvocation, type ScriptInvocation } from '../utils/script-file'
 import { startWarmShell, takeWarmShell, warmKey } from '../mcp/tools/warm-shell'
 import { captureEnv, capturedEnv, ENV_PROBE_COMMAND, simpleNodeArgs } from './direct-node'
+import { endProcessTree } from '../../../../server/src/shared/process-tree'
 
 export interface HookExecuteRequest {
   type: 'hook:execute'
@@ -128,22 +129,10 @@ function powerShellEnvPlaceholders(command: string): string {
     .replace(/\$\{CLAUDE_PROJECT_DIR\}/g, '${env:CLAUDE_PROJECT_DIR}')
 }
 
-async function killProcessTree(proc: import('node:child_process').ChildProcess): Promise<void> {
-  if (!proc.pid) return
-  if (process.platform === 'win32') {
-    await new Promise<void>((resolve) => {
-      const killer = spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], {
-        windowsHide: true,
-        stdio: 'ignore',
-      })
-      killer.on('error', () => resolve())
-      killer.on('close', () => resolve())
-    })
-    return
-  }
-  try { process.kill(-proc.pid, 'SIGKILL') } catch {
-    try { proc.kill('SIGKILL') } catch { /* best effort */ }
-  }
+/** A timed-out hook ends with everything it started, bounded even when the
+ *  host's WMI does not answer (server/src/shared/process-tree.ts). */
+async function killProcessTree(proc: ChildProcess): Promise<void> {
+  await endProcessTree(proc)
 }
 
 /** A Bash hook runs in a shell started after the previous run of the same
