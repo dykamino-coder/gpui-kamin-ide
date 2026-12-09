@@ -30,6 +30,7 @@ vi.mock('./main/ipc/sync', () => ({}))
 vi.mock('./incident-diagnostics', () => ({}))
 
 import { BridgeHost } from './bridge-host'
+import { NativeSubmissions } from './main/native-submissions'
 
 type Frame = { channel: string; args: unknown[] }
 type HostInternals = Pick<BridgeHost, 'broadcast' | 'openQuestions'> & { onMessage(msg: unknown, source: unknown): Promise<void> }
@@ -46,6 +47,12 @@ function chatHost(hidden = false) {
     tabManager: { forgetTerminalView: vi.fn() },
     event: { sender: 'sink' },
   }) as unknown as HostInternals
+  // The host's one ledger of what views show, kept in memory here.
+  Object.assign(host, { submissions: new NativeSubmissions({
+    storageDir: () => '', config: () => ({}), entries: () => [], chat: id => id,
+    publish: (channel, ...args) => host.broadcast(channel, ...args),
+    storage: { load: () => ({ submissions: [], consumedRows: [] }), save: () => {} },
+  }) })
   const questions = () => seen.filter(frame => frame.channel === 'ask-user-question' || frame.channel === 'permission-request')
     .map(frame => (frame.args[1] as { requestId: string }).requestId)
   const reload = async () => {

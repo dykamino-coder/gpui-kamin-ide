@@ -17,6 +17,8 @@ export interface DraftsIpcContext {
   published: (id: string, state: unknown) => void
   /** The chats that are open: a draft of any other is gone with its chat. */
   tabIds: () => string[]
+  /** The scope drafts are filed under besides server and token. */
+  root?: string
 }
 
 /** Which chat a tab shows. A tab id lives only as long as the process; the
@@ -52,7 +54,7 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
   const drafts = (): WorkspaceDrafts => {
     const { serverUrl = '', token = '' } = ctx.config()
     const key = JSON.stringify([serverUrl, token])
-    if (current?.key !== key) current = { key, drafts: new WorkspaceDrafts(ctx.storageDir(), NATIVE_ROOT, serverUrl, token) }
+    if (current?.key !== key) current = { key, drafts: new WorkspaceDrafts(ctx.storageDir(), ctx.root ?? NATIVE_ROOT, serverUrl, token) }
     return current.drafts
   }
   let chats: DraftChats = { key: (id) => id, live: () => ctx.tabIds() }

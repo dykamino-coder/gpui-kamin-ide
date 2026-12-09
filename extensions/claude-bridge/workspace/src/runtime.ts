@@ -6,11 +6,8 @@ import { ipcMain } from '../../extension/src/shim/host-compat'
 import { ConnectionManager } from '../../extension/src/main/ws/connection-manager'
 import { configureEnvironment, withEnvironment, type WorkspaceEnvironment } from './environment.js'
 import type { ClientFrame, ClientView, HostAttachment, HostFrame, WorkspaceBackend } from './protocol.js'
-import { WorkspacePresentation } from './presentation.js'
 import { WORKSPACE_HOST_PLACE, projectDirectory, workspaceSessionInstructions } from './session-context.js'
 import { WorkspaceSessionState } from './session-state.js'
-import { WorkspaceDrafts } from './draft-state.js'
-import { WorkspaceRefusalRestores } from './refusal-restores.js'
 import { WorkspaceSubmissionState } from './submission-state.js'
 import { isAgentEngine } from '../../extension/src/shared/types.js'
 import { entryFrames, ViewOutbox } from './view-outbox.js'
@@ -53,9 +50,10 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   } as ExtensionContext, { persistConnectionToken: false,
     sessionInstructions: cwd => workspaceSessionInstructions(cwd || root),
     hostTraits: { place: WORKSPACE_HOST_PLACE, preview: Boolean(options.environment.preview) },
-    // This runtime keeps the drafts and returns refused messages into them,
-    // and keeps the delivery state of messages (presentation.ts).
-    embedderDrafts: true, embedderPresentation: true })
+    // The host keeps drafts and the delivery state of messages, as in KaminIDE;
+    // here they are filed under this workspace and by tab (tab ids outlive a
+    // restart), in storage checked above before any session starts.
+    ledgers: { root, submissions: submissionState } })
   // The browser workspace has no active editor. Match the native snapshot
   // contract instead of reporting a missing handler during composer startup.
   ipcMain.handle('get-editor-selection', () => null)
@@ -65,7 +63,6 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   let restoring = true
   const manager = host.getTabManager()
   const sessionState = new WorkspaceSessionState(storage, root, options.serverUrl, options.token)
-  const drafts = new WorkspaceDrafts(storage, root, options.serverUrl, options.token)
   function persistSessions(): void {
     if (disposed || restoring) return
     try { sessionState.save(manager.listTabs(), manager.getActiveTabId()) }
@@ -78,26 +75,14 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     priorPermissionHook?.(tabId, mode)
     persistSessions()
   }
-  // A refused message goes back into its tab's stored draft here, whether or
-  // not the page that sent it still exists.
-  const refusals = new WorkspaceRefusalRestores(drafts,
-    (tabId, id) => manager.getConnection(tabId)?.claimRestores([id])[0]?.draft,
-    (tabId, state) => host.broadcast('workspace:draft:state', tabId, state))
   const attachments = new Set<HostAttachment>()
-  const presentation = new WorkspacePresentation((channel, ...args) => host.broadcast(channel, ...args),
-    tabId => host.getTabManager().getConnection(tabId)?.getViewSnapshot().entries ?? [], submissionState)
-  // This observer belongs to the process, not to a browser socket. Keep prompt,
-  // activity and receipt state while no browser exists. Large history stays in
-  // the shared connection caches and disk mirror.
+  // This observer belongs to the process, not to a browser socket: the open
+  // set is saved while no browser exists. A tab's draft lives as long as the
+  // tab is in the list (the host prunes the rest).
   const observer = {
     postMessage(frame: HostFrame) {
-      presentation.observe(frame)
-      refusals.observe(frame)
       if (frame.channel === 'tab:list-changed' || frame.channel === 'tab:switched') persistSessions()
-      if (frame.channel === 'tab:list-changed' && !restoring) {
-        try { drafts.prune(manager.listTabs().map(tab => tab.id)) }
-        catch { console.warn('Could not prune closed workspace drafts') }
-      }
+      if (frame.channel === 'tab:list-changed' && !restoring) host.getDrafts()?.prune()
       return Promise.resolve(true)
     },
     onDidReceiveMessage() { return { dispose() {} } },
@@ -122,7 +107,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       sessionState.recordSkippedSession(tab.id, error instanceof Error ? error.message : String(error))
     }
   }
-  presentation.restore(new Set(manager.listTabs().map(tab => tab.id)))
+  host.restoreDelivery(new Set(manager.listTabs().map(tab => tab.id)))
   const active = saved.active && manager.getTab(saved.active) ? saved.active : manager.listTabs()[0]?.id
   if (active) manager.switchTab(active)
   restoring = false
@@ -172,7 +157,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       // Capture everything now (no await): later live events queue behind this
       // snapshot and cannot overtake it. Frames are built as the view takes them.
       const state = id ? manager.getConnection(id)?.getViewSnapshot() : undefined
-      const presented = full ? presentation.snapshot() : []
+      const presented = full ? host.deliverySnapshot() : []
       const event = (channel: string, ...args: unknown[]): HostFrame => ({ kind: 'event', channel, args })
       outbox.stream((function* () {
         if (full) {
@@ -201,30 +186,18 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
         if (frame.kind === 'invoke-diagnostic' || frame.kind === 'invoke-release' || frame.kind === 'invoke-human-wait') { await listener?.(frame); return }
         try {
           if (frame.kind === 'send' && frame.channel === 'workspace:sync') { snapshot(undefined, true); return }
-          if (frame.kind === 'invoke' && (frame.channel === 'workspace:draft:get' || frame.channel === 'workspace:draft:update')) {
-            const id = frame.args[0]
-            if (typeof id !== 'string' || !manager.getTab(id)) throw new Error('Unknown draft session')
-            const result = frame.channel === 'workspace:draft:get' ? drafts.get(id) : drafts.update(id, frame.args[1], frame.args[2])
-            if ('accepted' in result && result.accepted) host.broadcast('workspace:draft:state', id, result.state)
-            await webview.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: true, result })
-            return
-          }
+          // A network client names only drafts of the tabs this workspace has.
+          if (frame.kind === 'invoke' && (frame.channel === 'workspace:draft:get' || frame.channel === 'workspace:draft:update') &&
+              (typeof frame.args[0] !== 'string' || !manager.getTab(frame.args[0]))) throw new Error('Unknown draft session')
           if (frame.kind === 'send' && frame.channel === 'jsonl:request-replay') { snapshot(typeof frame.args[0] === 'string' ? frame.args[0] : undefined); return }
-          if (frame.kind === 'invoke' && frame.channel === 'workspace:queue-dismiss') {
-            if (typeof frame.args[0] !== 'string' || !manager.getConnection(frame.args[0])) throw new Error('Unknown queue session')
-            presentation.accept(frame)
-            await webview.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: true })
-            return
-          }
           if (blocked.has(frame.channel)) throw new Error(`Browser adapter is pending for ${frame.channel}`)
           if (frame.kind === 'invoke' && !ipcMain.hasHandler(frame.channel)) throw Object.assign(new Error(`Unsupported workspace invoke: ${frame.channel}`), { code: 'UNSUPPORTED_CHANNEL' })
           if (frame.kind === 'send' && ipcMain.listenerCount(frame.channel) === 0) throw new Error(`Unsupported workspace send: ${frame.channel}`)
           const args = [...frame.args]
           if (['set-config', 'connect', 'tab:create', 'session:resume'].includes(frame.channel)) args[0] = pinned(args[0])
           if (frame.channel === 'pty-submit-text' && !host.getTabManager().getConnection(String(args[0]))) throw new Error('Unknown submission session')
-          if (!presentation.accept(frame)) return
           await withEnvironment(options.environment, () => listener?.({ ...frame, args }))
-          if (frame.channel === 'disconnect') { presentation.forgetSessions(); persistSessions() }
+          if (frame.channel === 'disconnect') { host.forgetDeliverySessions(); persistSessions() }
         } catch (error) {
           if (frame.kind !== 'invoke') throw error
           await webview.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation,
@@ -252,7 +225,6 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       for (const attachment of [...attachments]) attachment.dispose()
       observation.dispose()
       host.dispose()
-      presentation.flush()
     },
   }
 }

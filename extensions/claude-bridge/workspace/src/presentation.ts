@@ -325,6 +325,11 @@ export class WorkspacePresentation {
     this.persist()
   }
 
+  /** The question cards still waiting for an answer, oldest first. */
+  openQuestions(): HostFrame[] {
+    return this.questions.open()
+  }
+
   snapshot(): HostFrame[] {
     const receipts: HostFrame[] = [...this.submissions.all()].map(held =>
       ({ kind: 'event', channel: 'session:submission', args: [held.tabId, held.receipt] }))

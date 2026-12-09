@@ -34,6 +34,12 @@ export interface NativeSubmissionsContext {
   entries: (tabId: string) => readonly QueueEntry[]
   /** The chat a tab shows now (the drafts' key). */
   chat: (tabId: string) => string
+  /** The scope the state is filed under besides server and token. */
+  root?: string
+  /** Storage the embedder keeps by tab and restores at once (`restore`): the
+   *  browser host, whose tab ids outlive a restart. Without it the state is
+   *  filed by chat and a chat's comes back when a tab is bound to it. */
+  storage?: SubmissionStorage
 }
 
 const empty = (): SubmissionState => ({ submissions: [], consumedRows: [] })
@@ -53,7 +59,7 @@ class ChatFiledStorage implements SubmissionStorage {
     const scope = JSON.stringify([serverUrl, token])
     if (!this.store || scope !== this.scope) {
       this.scope = scope
-      this.store = new WorkspaceSubmissionState(this.ctx.storageDir(), NATIVE_ROOT, serverUrl, token)
+      this.store = new WorkspaceSubmissionState(this.ctx.storageDir(), this.ctx.root ?? NATIVE_ROOT, serverUrl, token)
       this.dormant = undefined
     }
     return this.store
@@ -129,14 +135,32 @@ class ChatFiledStorage implements SubmissionStorage {
   }
 }
 
+/** The host's one ledger of what views are shown besides transcripts, for
+ *  every embedder: message receipts, the duplicate barrier, the terminal queue
+ *  and the question cards still waiting for an answer. */
 export class NativeSubmissions {
-  private readonly storage: ChatFiledStorage
+  private readonly storage: ChatFiledStorage | undefined
   private readonly presentation: WorkspacePresentation
   private readonly restored = new Set<string>()
 
   constructor(private readonly ctx: NativeSubmissionsContext) {
-    this.storage = new ChatFiledStorage(ctx)
-    this.presentation = new WorkspacePresentation(ctx.publish, ctx.entries, this.storage)
+    this.storage = ctx.storage ? undefined : new ChatFiledStorage(ctx)
+    this.presentation = new WorkspacePresentation(ctx.publish, ctx.entries, ctx.storage ?? this.storage)
+  }
+
+  /** The embedder's tabs are back (its own storage): their state comes back. */
+  restore(tabIds: Set<string>): void {
+    this.presentation.restore(tabIds)
+  }
+
+  /** The question cards still waiting for an answer, oldest first. */
+  openQuestions(): HostFrame[] {
+    return this.presentation.openQuestions()
+  }
+
+  /** Every session ended at once (disconnect): nothing of them stays. */
+  forgetSessions(): void {
+    this.presentation.forgetSessions()
   }
 
   /** Every frame the host sends its views. */
@@ -151,7 +175,7 @@ export class NativeSubmissions {
   }
 
   /** The terminal-queue items a view removed (workspace:queue-dismiss). */
-  dismissQueue(tabId: string, ids: unknown[]): void {
+  dismissQueue(tabId: string, ids: unknown): void {
     this.presentation.accept({
       kind: 'invoke',
       channel: 'workspace:queue-dismiss',
@@ -162,7 +186,7 @@ export class NativeSubmissions {
   /** A tab now shows its chat: what that chat had on its way comes back. */
   bound(tabId: string): void {
     const chat = this.ctx.chat(tabId)
-    if (this.restored.has(chat)) return
+    if (!this.storage || this.restored.has(chat)) return
     this.restored.add(chat)
     this.storage.restoring = new Map([[chat, tabId]])
     try {

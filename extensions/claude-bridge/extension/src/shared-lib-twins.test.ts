@@ -1,0 +1,50 @@
+// The browser host and the KaminIDE extension run one client-server library:
+// BridgeHost and the state it composes. A state module that gets a second
+// owner (constructed, redefined or switched off by an embedder) is a twin that
+// has to be changed in two places again. This scan names each module's one
+// owner file and fails on any other.
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { expect, it } from 'vitest'
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url))
+const SOURCES = ['extension/src', 'workspace/src', 'webview/src', 'webview/shared', 'browser-client/src']
+
+/** What may appear only in its owner file. */
+const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[] }> = [
+  { what: 'the delivery ledger', pattern: /\bnew WorkspacePresentation\(|\bclass WorkspacePresentation\b/,
+    owners: ['extension/src/main/native-submissions.ts', 'workspace/src/presentation.ts'] },
+  { what: 'the host ledger of every embedder', pattern: /\bnew NativeSubmissions\(|\bregisterDraftsIPC\(/,
+    owners: ['extension/src/bridge-host.ts', 'extension/src/main/ipc/drafts.ts'] },
+  { what: 'the question ledger', pattern: /\bnew QuestionLedger\(|\bclass QuestionLedger\b/,
+    owners: ['workspace/src/presentation.ts', 'webview/shared/question-ledger.ts'] },
+  { what: 'the draft store', pattern: /\bnew WorkspaceDrafts\(|\bclass WorkspaceDrafts\b/,
+    owners: ['extension/src/main/ipc/drafts.ts', 'workspace/src/draft-state.ts'] },
+  { what: 'refusal to draft', pattern: /\bnew WorkspaceRefusalRestores\(|\bclass WorkspaceRefusalRestores\b/,
+    owners: ['extension/src/main/ipc/drafts.ts', 'workspace/src/refusal-restores.ts'] },
+  { what: 'the submission window', pattern: /\bnew SubmissionWindow\(|\bclass SubmissionWindow\b/,
+    owners: ['workspace/src/presentation.ts', 'workspace/src/submission-window.ts'] },
+  { what: 'an embedder switching a host ledger off', pattern: /\bembedder(Drafts|Presentation)\b/, owners: [] },
+]
+
+function sources(dir: string): string[] {
+  const out: string[] = []
+  for (const entry of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+    const rel = `${dir}/${entry.name}`
+    if (entry.isDirectory()) { if (entry.name !== 'node_modules') out.push(...sources(rel)) }
+    else if (/\.tsx?$/.test(entry.name) && !/\.(test|spec)\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts')) out.push(rel)
+  }
+  return out
+}
+
+it('every library state module has one owner on both hosts', () => {
+  const files = SOURCES.filter(dir => fs.existsSync(path.join(ROOT, dir))).flatMap(sources)
+  expect(files.length).toBeGreaterThan(100)
+  const twins: string[] = []
+  for (const file of files) {
+    const text = fs.readFileSync(path.join(ROOT, file), 'utf8')
+    for (const rule of OWNERS) if (rule.pattern.test(text) && !rule.owners.includes(file)) twins.push(`${rule.what}: ${file}`)
+  }
+  expect(twins).toEqual([])
+})
