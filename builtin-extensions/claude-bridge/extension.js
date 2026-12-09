@@ -46463,7 +46463,12 @@ var CODEX_CHAT_COMMANDS = withBridgePrompts([
   { name: "/review", description: "Review uncommitted changes; with instructions, review by them" },
   { name: "/mcp", description: "List MCP servers and their status" },
   { name: "/skills", description: "List available skills" },
-  { name: "/cost", description: "Show the estimated cost of this conversation" }
+  { name: "/cost", description: "Show the estimated cost of this conversation" },
+  { name: "/branch", description: "Branch this conversation here and continue on the branch" },
+  { name: "/hooks", description: "List the hooks of this chat" },
+  { name: "/goal", description: "Not available: codex goals are off in Bridge" },
+  { name: "/memory", description: "Not available: codex memories are off in Bridge" },
+  { name: "/plugin", description: "Not available here: use Customize \u2192 Plugins" }
 ]);
 
 // src/shared/types.ts
