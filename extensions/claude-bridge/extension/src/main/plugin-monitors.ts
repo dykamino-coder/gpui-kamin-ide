@@ -23,6 +23,7 @@ import os from 'os'
 import path from 'path'
 import { spawn, type ChildProcess } from 'child_process'
 import { resolveWorkingDirectory } from './utils/working-directory'
+import { endProcessTree } from '../../../server/src/shared/process-tree'
 import { assertCmdLineFits } from './utils/script-file'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import {
@@ -386,16 +387,12 @@ async function terminate(child: ChildProcess): Promise<boolean> {
   const pid = child.pid
   if (!pid || exited(child)) return exited(child) || !pid
   if (process.platform === 'win32') {
-    // taskkill /T ends the shell and everything it started; wait for its
-    // verdict. Killing only the shell would orphan the program and then claim
-    // it stopped, so a failed or hung tree kill is reported as not stopped.
-    const killed = await new Promise<boolean>(resolve => {
-      const timer = setTimeout(() => resolve(false), TREE_KILL_MS)
-      const killer = spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
-      killer.once('error', () => { clearTimeout(timer); resolve(false) })
-      killer.once('exit', code => { clearTimeout(timer); resolve(code === 0) })
-    })
-    return killed && waitForExit(child, STOP_FORCE_MS)
+    // The shared tree end (server/src/shared/process-tree.ts) ends the shell
+    // and everything it started. Only a confirmed tree counts as stopped: when
+    // it could end only the shell, the program may live on, so that is
+    // reported as not stopped.
+    const end = await endProcessTree(child, { deadlineMs: TREE_KILL_MS })
+    return end.tree && waitForExit(child, STOP_FORCE_MS)
   }
   const signal = (name: NodeJS.Signals) => {
     try { process.kill(-pid, name) } catch { try { child.kill(name) } catch { /* already gone */ } }

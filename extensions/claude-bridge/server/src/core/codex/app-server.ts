@@ -13,6 +13,7 @@ import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:ch
 import type { CodexCommand } from './binary'
 import { JsonRpcClosedError, JsonRpcConnection } from './jsonrpc'
 import type { ClientInfo, InitializeParams, InitializeResponse } from './protocol'
+import { endProcessTree } from '../../shared/process-tree'
 
 export interface CodexExit {
   code: number | null
@@ -46,22 +47,11 @@ export const BRIDGE_CLIENT_INFO: ClientInfo = { name: 'kamin_bridge', title: 'Ka
 
 /** Kills the app-server and everything it started (the npm launcher, the native
  *  binary and its children). Field lesson: terminating only the launcher left
- *  the native app-server holding the thread store. */
+ *  the native app-server holding the thread store. The launcher's native codex
+ *  sits in its libuv job object, so it also ends when only the root can be
+ *  terminated (shared/process-tree.ts). */
 export function killProcessTree(child: ChildProcessWithoutNullStreams): void {
-  if (child.pid === undefined) return
-  if (process.platform === 'win32') {
-    // TerminateProcess on the Node launcher would orphan the native codex.
-    nodeSpawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on(
-      'error',
-      () => child.kill(),
-    )
-    return
-  }
-  try {
-    process.kill(-child.pid, 'SIGKILL') // detached → own process group
-  } catch {
-    child.kill('SIGKILL')
-  }
+  void endProcessTree(child)
 }
 
 export class CodexAppServer {

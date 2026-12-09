@@ -110,6 +110,28 @@ it('coalesces refused state delivery into one resync and never replays a one-sho
   expect(view.postMessage).toHaveBeenCalledTimes(4)
 })
 
+// Live 1.0.165 restart: the chat view refused the tab lists sent while it was
+// starting, kept a one-tab list, and showed a restored chat as "Disconnected"
+// forever. The tab list is state: a view that missed it, refused or hidden, is
+// caught up (the catch-up sends the current list first).
+it('a refused or hidden tab list makes the view stale and is caught up', async () => {
+  const f = fanOut()
+  const resync = vi.fn()
+  const stale = vi.fn()
+  const view = { postMessage: vi.fn(async () => false) }
+  let hidden = false
+  Object.assign(f.host, { webviews: new Set([view]), webviewRoles: new Map([[view, 'chat']]),
+    resync: { isHidden: () => hidden, markStale: stale, setVisible: () => true } })
+  f.host.setResyncHandler(resync)
+  f.host.broadcast('tab:list-changed', [{ id: 'restored' }])
+  await new Promise(resolve => setImmediate(resolve))
+  expect(resync).toHaveBeenCalledTimes(1)
+  stale.mockClear()
+  hidden = true
+  f.host.broadcast('tab:list-changed', [{ id: 'restored' }, { id: 'warm' }])
+  expect(stale).toHaveBeenCalledWith(view)
+})
+
 it('does not feed delivery failures back into the captured console transport', async () => {
   const f = fanOut()
   const view = { postMessage: vi.fn(async () => false) }

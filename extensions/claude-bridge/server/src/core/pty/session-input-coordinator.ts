@@ -133,6 +133,40 @@ export function reconcileSessionInputSurface(session: PtySession, surface: Input
     state.rawEscapeNavigating = false
   }
   if (surface.kind === 'panel' || surface.kind === 'busy') setSessionPromptReady(session, false)
+  settleShownDraft(session, state)
+}
+
+/** A key reaches the CLI's screen a moment after it was written: a frame
+ *  painted in between still shows the composer before that key. Only frames
+ *  painted after the key count, and the empty one must still be the latest
+ *  this long after the key. */
+const DRAFT_ECHO_SETTLE_MS = 150
+
+function showsEmptyComposer(surface: InputSurface | undefined): boolean {
+  return (surface?.kind === 'composer' || surface?.kind === 'busy') && surface.complete === true && surface.draft === ''
+}
+
+/** The console has a draft when the CLI's composer shows one. Key bookkeeping
+ *  can only guess (a digit may answer a dialog, a backspace may erase the
+ *  whole text); a freshly painted, empty composer is the fact that settles it.
+ *  A frame painted right after a key may predate its echo, so the empty
+ *  composer must still be on screen once the echo had time to arrive. */
+function settleShownDraft(session: PtySession, state: SessionInputState): void {
+  if (!state.rawInputDirty || state.active || state.rawPasteMode) return
+  if (!showsEmptyComposer(inputSurfaces.get(session))) return
+  const keysAt = state.lastRawInputAt
+  const wait = keysAt + DRAFT_ECHO_SETTLE_MS - Date.now()
+  const settle = () => {
+    if (state.lastRawInputAt !== keysAt || state.active || state.rawPasteMode) return
+    if (!showsEmptyComposer(inputSurfaces.get(session))) return
+    if (!state.rawInputDirty) return
+    state.rawInputDirty = false
+    state.rawEscape = ''
+    state.rawEscapeNavigating = false
+    schedulePendingMaintenance(session, state, 'raw-input-cleared')
+  }
+  if (wait <= 0) settle()
+  else setTimeout(settle, wait).unref?.()
 }
 
 export interface SessionInputContext {
@@ -363,8 +397,13 @@ function writeRawNow(session: PtySession, state: SessionInputState, data: string
   cancelMaintenanceTimer(state)
   session.pty.write(data)
   // Up recalls history into the prompt only when the prompt has the keys.
+  // Keys that answer an open panel edit no draft; the one beneath it stays.
+  const draftBefore = state.rawInputDirty
   updateRawInputState(state, data, session.arrowsNavigate?.())
+  if (sessionInputPanelOpen(session)) state.rawInputDirty = draftBefore
   state.lastRawInputAt = Date.now()
+  // A console that keeps no typed text (ChatGPT's thread log) has no draft.
+  if ((session.pty as { holdsTypedInput?: boolean }).holdsTypedInput === false) state.rawInputDirty = false
   schedulePendingMaintenance(session, state, 'raw-input-cleared')
 }
 

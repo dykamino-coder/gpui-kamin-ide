@@ -165,6 +165,12 @@ export function normalizeItem(
     }
     case 'agentMessage':
       return completed ? [{ ...b, kind: 'message.assistant', id, turnId, text: String(item.text ?? '') }] : []
+    // The plan a Plan-mode turn proposes: shown in the chat as the answer it
+    // is, and offered for approval when the turn ends (session-codex.ts).
+    case 'plan':
+      return completed && typeof item.text === 'string' && item.text.trim()
+        ? [{ ...b, kind: 'message.assistant', id, turnId, text: item.text, plan: true }]
+        : []
     case 'reasoning': {
       if (!completed) {
         if (id && typeof n.startedAtMs === 'number') {
