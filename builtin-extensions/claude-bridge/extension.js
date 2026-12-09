@@ -46321,9 +46321,28 @@ var CODEX_CHAT_COMMANDS = [
 ];
 
 // src/shared/types.ts
-var AGENT_ENGINES = ["claude", "codex", "antigravity"];
+var ENGINE_ID = /^[a-z][a-z0-9_-]{0,63}$/;
 function isAgentEngine(value) {
-  return AGENT_ENGINES.includes(value);
+  return typeof value === "string" && ENGINE_ID.test(value);
+}
+function undescribedEngine(id) {
+  return {
+    id,
+    name: id,
+    icon: "fa-robot",
+    newChats: `New chats run ${id}`,
+    cliName: id,
+    modes: "session",
+    reportsEffort: false,
+    hasConsole: false,
+    chatCommands: [],
+    supportsUserCommands: false,
+    consoleModeHint: null,
+    consoleWaitsForOutput: false,
+    saysNoPlanLimits: false,
+    pricing: "unpriced",
+    slashCommands: []
+  };
 }
 var LEGACY_ENGINE = "claude";
 var KNOWN_ENGINES = [
@@ -46558,6 +46577,7 @@ var JsonlBatcher = class {
   // cache on demand when the tab is first shown (JsonlViewer's empty-store
   // replay request), so nothing is lost — only the unwatched firehose.
   muted = false;
+  withheld = false;
   mainBatch = [];
   // Two distinct timers, and `drainTimer !== null` IS "a drain is in flight" —
   // an explicit `draining` flag drifted out of sync with the timer it described.
@@ -46576,9 +46596,19 @@ var JsonlBatcher = class {
   setMuted(muted) {
     this.muted = muted;
   }
+  /** Entries were withheld while muted (since the last call): a view that had
+   *  this tab's transcript is now behind. */
+  takeWithheld() {
+    const withheld = this.withheld;
+    this.withheld = false;
+    return withheld;
+  }
   queueMain(entries2) {
-    if (this.muted) return;
     if (entries2.length === 0) return;
+    if (this.muted) {
+      this.withheld = true;
+      return;
+    }
     this.mainBatch.push(...entries2);
     if (this.mainTimer === null && this.drainTimer === null) {
       this.mainTimer = setTimeout(() => this.drainMain(), BATCH_MS);
@@ -46659,8 +46689,11 @@ var JsonlBatcher = class {
     step();
   }
   queueSubagent(cacheKey, agentName, agentId, entries2) {
-    if (this.muted) return;
     if (entries2.length === 0) return;
+    if (this.muted) {
+      this.withheld = true;
+      return;
+    }
     const slot = this.subagentBatch.get(cacheKey) ?? { agentName, agentId, entries: [] };
     slot.entries.push(...entries2);
     this.subagentBatch.set(cacheKey, slot);
@@ -48717,9 +48750,12 @@ function handleServerMessage(msg, ctx) {
       ctx.notifyAuthenticated();
       break;
     }
-    case "session:output":
-      ctx.window.webContents.send("pty-output", ctx.tabId, msg.data);
+    case "session:output": {
+      const mark = ctx.markConsoleFrame?.(msg.total);
+      if (mark === void 0) ctx.window.webContents.send("pty-output", ctx.tabId, msg.data);
+      else ctx.window.webContents.send("pty-output", ctx.tabId, msg.data, mark);
       break;
+    }
     // Engine-level replies (not bound to the transcript): the user's main
     // agent, the GPT model list and the ChatGPT sign-in gate of a codex chat.
     case "agent:preferences": {
@@ -49243,10 +49279,61 @@ var SubagentCache = class {
   }
 };
 
+// src/main/ws/terminal-drawn-relay.ts
+var DRAWN_REPORT_STEP = 32 * 1024;
+var TerminalDrawnRelay = class {
+  constructor(report) {
+    this.report = report;
+  }
+  report;
+  nextMark = 0;
+  /** Frames sent and not yet drawn by every counted view. */
+  pending = [];
+  /** Last mark each counted view has drawn. */
+  views = /* @__PURE__ */ new Map();
+  reported = 0;
+  /** A stamped frame (server count `total` at its end) goes to the views. */
+  sent(total) {
+    const mark = ++this.nextMark;
+    this.pending.push({ mark, total });
+    this.settle();
+    return mark;
+  }
+  /** `view` has drawn every frame up to `mark`. */
+  drawn(view, mark) {
+    if (typeof mark !== "number" || !Number.isSafeInteger(mark) || mark < 0 || mark > this.nextMark) return;
+    const previous = this.views.get(view);
+    if (previous !== void 0 && mark <= previous) return;
+    this.views.set(view, mark);
+    this.settle();
+  }
+  /** `view` no longer draws this console. */
+  forget(view) {
+    if (this.views.delete(view)) this.settle();
+  }
+  /** A new connection: the server counts from zero again. Marks keep growing,
+   *  so a view's report about an earlier connection's frame settles nothing. */
+  reset() {
+    this.pending = [];
+    this.reported = 0;
+  }
+  settle() {
+    let floor = this.nextMark;
+    for (const mark of this.views.values()) if (mark < floor) floor = mark;
+    let total;
+    while (this.pending.length && this.pending[0].mark <= floor) total = this.pending.shift().total;
+    if (total === void 0) return;
+    if (total >= this.reported && total - this.reported < DRAWN_REPORT_STEP) return;
+    this.reported = total;
+    this.report(total);
+  }
+};
+
 // src/main/ws/connection-manager.ts
 var RETURNED_BY_ESCAPE = "Returned to your input: Escape stopped the turn before this message was sent.";
 var MIRROR_PAINT_RECORDS = 200;
 var REPLAY_TAIL_MAX = 4500;
+var REPLAY_FRAME_ENTRIES = 150;
 var CLIENT_STREAM_PROTOCOL = 1;
 var SESSION_LIMIT_CLOSE_CODE = 4002;
 var INVALID_TOKEN_CLOSE_CODE = 4001;
@@ -49281,6 +49368,9 @@ var ConnectionManager = class _ConnectionManager {
     (held) => this.returnToComposer(held.id, held.text, EXPIRED_WARNING, held.original)
   );
   restores = new RefusalRestores();
+  // The server holds this chat's CLI while its console output is not drawn;
+  // the views report what they drew, the server hears the slowest view.
+  drawnRelay = new TerminalDrawnRelay((total) => this.send({ type: "session:drawn", total }));
   handoffWait;
   reconnectAfterHandoff = false;
   // Shared cache of the last tree update (all connections share one tree per token)
@@ -49518,9 +49608,18 @@ var ConnectionManager = class _ConnectionManager {
   // Background (warm-pool) tab: live transcript/streaming forwarding to the
   // webview is off until the tab is first shown (see JsonlBatcher.muted).
   rendererMuted = false;
+  /** Shown in a view at least once: unmuting it is a return, not a first reveal. */
+  rendererShown = false;
+  /** Muted while it is not the shown tab. Coming back after transcript
+   *  entries were withheld replays the cache, because the view still holds the
+   *  older transcript and would not ask for it (a first reveal finds its store
+   *  empty and asks itself). */
   setRendererMuted(muted) {
+    const behind = !muted && this.rendererMuted && this.rendererShown && this.batcher.takeWithheld();
     this.rendererMuted = muted;
     this.batcher.setMuted(muted);
+    if (!muted) this.rendererShown = true;
+    if (behind) this.replayJsonlToRenderer();
   }
   getLastModel() {
     return this.lastModel;
@@ -49692,6 +49791,7 @@ var ConnectionManager = class _ConnectionManager {
       return;
     }
     this.ws.on("open", () => {
+      this.drawnRelay.reset();
       this.setState({ status: "connected" });
       this.startHeartbeat();
       this.idleTracker.armSettle();
@@ -50352,6 +50452,11 @@ var ConnectionManager = class _ConnectionManager {
   resize(cols, rows) {
     this.send({ type: "session:resize", cols, rows });
   }
+  /** `view` has drawn this console up to `mark`; null: it no longer draws it. */
+  terminalDrawn(view, mark) {
+    if (mark === null) this.drawnRelay.forget(view);
+    else this.drawnRelay.drawn(view, mark);
+  }
   /** Respond to a permission request from the renderer. */
   respondPermission(requestId, decision) {
     const resolve = this.pendingPermissions.get(requestId);
@@ -50494,26 +50599,27 @@ var ConnectionManager = class _ConnectionManager {
   /** `mirrorPainted`: the caller has just painted this tab from its local
    *  mirror, so the renderer already shows the chat's history. */
   replayJsonlToRenderer(opts = {}) {
+    const send = opts.to ?? ((channel, ...args) => this.window.webContents.send(channel, ...args));
     this.submissions.replay();
     this.requestedSegment = null;
     this.batcher.flushMain();
     this.batcher.flushSubagent();
     if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) {
       if (!this.conversationId && this.state.status !== "authenticated") {
-        this.window.webContents.send("jsonl-status", this.tabId, { status: "watching", replayComplete: true });
+        send("jsonl-status", this.tabId, { status: "watching", replayComplete: true });
       } else if (this.conversationId && this.state.status === "disconnected" && !opts.mirrorPainted) {
-        this.window.webContents.send("jsonl-status", this.tabId, { status: "offline", historyOffline: true });
+        send("jsonl-status", this.tabId, { status: "offline", historyOffline: true });
       }
       return;
     }
-    this.window.webContents.send("jsonl-status", this.tabId, {
+    send("jsonl-status", this.tabId, {
       status: "watching",
       replayComplete: false
     });
     const tail = () => {
       for (const [cacheKey, slot] of this.cachedSubagentEntries) {
         if (slot.entries.length > 0) {
-          this.window.webContents.send(
+          send(
             "jsonl-subagent-entries",
             this.tabId,
             slot.agentName,
@@ -50523,22 +50629,25 @@ var ConnectionManager = class _ConnectionManager {
         }
       }
       if (this.cachedJsonlStatus) {
-        this.window.webContents.send("jsonl-status", this.tabId, this.cachedJsonlStatus);
+        send("jsonl-status", this.tabId, this.cachedJsonlStatus);
       } else if (this.state.status !== "authenticated") {
-        this.window.webContents.send("jsonl-status", this.tabId, {
+        send("jsonl-status", this.tabId, {
           status: "watching",
           replayComplete: true
         });
       }
       if (_ConnectionManager.lastTree) {
-        this.window.webContents.send("tree-update", _ConnectionManager.lastTree);
+        send("tree-update", _ConnectionManager.lastTree);
       }
       if (this.cachedStreamingEntry) {
-        this.window.webContents.send("streaming-entry", this.tabId, this.cachedStreamingEntry);
+        send("streaming-entry", this.tabId, this.cachedStreamingEntry);
       }
     };
     const toReplay = [...chatReplayTail(this.cachedJsonlEntries, REPLAY_TAIL_MAX), ...this.permissionNotice()];
-    if (toReplay.length > 0) this.batcher.drainMainThen([...toReplay], tail);
+    if (opts.to) {
+      for (let at = 0; at < toReplay.length; at += REPLAY_FRAME_ENTRIES) send("jsonl-entries", this.tabId, toReplay.slice(at, at + REPLAY_FRAME_ENTRIES));
+      tail();
+    } else if (toReplay.length > 0) this.batcher.drainMainThen([...toReplay], tail);
     else tail();
   }
   /** Применения одного тула из полного кэша хоста — для инлайн-просмотра в
@@ -50817,7 +50926,7 @@ var ConnectionManager = class _ConnectionManager {
     if (msg.type === "session:submission" && msg.localResponseKind === "session-help" && msg.state === "read" && !msg.localResponseTitle) {
       const receipt = msg;
       const engine = receipt.localResponseEngine ?? this.engine ?? LEGACY_ENGINE;
-      const info = _ConnectionManager.engines.find((info2) => info2.id === engine) ?? KNOWN_ENGINES.find((info2) => info2.id === engine) ?? KNOWN_ENGINES[0];
+      const info = _ConnectionManager.engines.find((info2) => info2.id === engine) ?? KNOWN_ENGINES.find((info2) => info2.id === engine) ?? undescribedEngine(engine);
       void this.helpSnapshots.resolve(
         receipt,
         info,
@@ -50965,6 +51074,7 @@ var ConnectionManager = class _ConnectionManager {
       window: this.window,
       tabId: this.tabId,
       batcher: this.batcher,
+      markConsoleFrame: (total) => typeof total === "number" && Number.isSafeInteger(total) && total >= 0 ? this.drawnRelay.sent(total) : void 0,
       setState: (s) => this.setState(s),
       terminateSessionWithError: (error, awaitClosed) => this.terminateSessionWithError(error, awaitClosed),
       holdRefusal: (error) => {
@@ -51400,6 +51510,11 @@ var TabManager = class {
   }
   /** Emit `tab:switched` with the next sequence number. The single choke point
    *  for every switch so none can slip out unsequenced. */
+  /** The last switch every view has been told, to repeat it to a view that
+   *  missed it (same sequence number: nothing switches again). */
+  activeSwitch() {
+    return { tabId: this.activeTabId, seq: this.switchSeq, generation: this.generation };
+  }
   emitSwitched(tabId) {
     this.window.webContents.send("tab:switched", tabId, ++this.switchSeq, this.generation);
     this.publishState();
@@ -51562,6 +51677,8 @@ var TabManager = class {
     const tab = this.tabs.get(tabId);
     if (!tab) return;
     tabLog(`switchTab: tabId=${tabId.slice(0, 8)} seq=${this.switchSeq + 1}`);
+    const previous = this.activeTabId;
+    if (previous && previous !== tabId) this.tabs.get(previous)?.connection.setRendererMuted(true);
     tab.connection.setRendererMuted(false);
     if (!this.pendingConnect.has(tabId) && !this.dormant.has(tabId) && tab.connection.getExtendedState().status === "disconnected") {
       tab.connection.connect();
@@ -51668,6 +51785,14 @@ var TabManager = class {
    */
   resize(tabId, cols, rows) {
     this.tabs.get(tabId)?.connection.resize(cols, rows);
+  }
+  /** `view` has drawn the tab's console up to `mark` (null: it stopped drawing it). */
+  terminalDrawn(tabId, view, mark) {
+    this.tabs.get(tabId)?.connection.terminalDrawn(view, mark);
+  }
+  /** `view` draws no console any more (gone, hidden or refusing delivery). */
+  forgetTerminalView(view) {
+    for (const tab of this.tabs.values()) tab.connection.terminalDrawn(view, null);
   }
   /**
    * Respond to permission request (routed to correct tab's connection).
@@ -52023,7 +52148,7 @@ var ConfigStore = class {
   /** The user's main agent for new chats under the current token. */
   getDefaultEngine() {
     const value = (this.data.defaultEngineByToken ?? {})[this.currentKey()];
-    return isAgentEngine(value) ? value : "claude";
+    return isAgentEngine(value) ? value : LEGACY_ENGINE;
   }
   setDefaultEngine(engine) {
     if (this.getDefaultEngine() === engine) return;
@@ -52327,6 +52452,10 @@ function registerSessionsIPC(ctx) {
   );
   ipcMain.on("pty-resize", (_event, tabId, cols, rows) => {
     tm()?.resize(tabId, cols, rows);
+  });
+  ipcMain.on("pty-drawn", (event, tabId, mark) => {
+    if (typeof tabId !== "string") return;
+    tm()?.terminalDrawn(tabId, event.view ?? event.sender, mark);
   });
   ipcMain.on("permission-response", (_event, requestId, decision, tabId) => {
     tm()?.respondPermission(requestId, decision, typeof tabId === "string" ? tabId : void 0);
@@ -60307,6 +60436,7 @@ var BridgeHost = class {
         this.invokeDiagnostics.detach(webview);
         this.resync.forget(webview);
         this.deferredReplies.forget(webview);
+        this.tabManager.forgetTerminalView(webview);
         if (this.webviewRoles.get(webview) === "chat") clearDisplayedTab();
         this.webviewRoles.delete(webview);
       }
@@ -60317,13 +60447,40 @@ var BridgeHost = class {
   setResyncHandler(fn) {
     this.onResyncNeeded = fn;
   }
+  /** A sender that reaches only `views` (each still attached, shown and of a
+   *  role that renders the channel), in order, one frame per event-loop turn.
+   *  The catch-up of a revealed view goes here instead of to every view. */
+  catchUpSink(views) {
+    let chain = Promise.resolve();
+    return (channel, ...args) => {
+      const msg = { kind: "event", channel, args };
+      chain = chain.then(() => new Promise((resolve) => setImmediate(resolve))).then(() => {
+        for (const wv of views) {
+          if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue;
+          if (this.resync.isHidden(wv)) {
+            this.resync.markStale(wv);
+            continue;
+          }
+          try {
+            void Promise.resolve(wv.postMessage(msg)).then(
+              (accepted) => this.deliveryResult(wv, true, accepted),
+              () => this.deliveryResult(wv, true, false)
+            );
+          } catch {
+            this.deliveryResult(wv, true, false);
+          }
+        }
+      });
+    };
+  }
   /** A tracked webview view's visibility changed; resync if this reveal has a
    *  recorded gap (see ResyncTracker.setVisible). */
   setWebviewVisible(webview, visible) {
     this.deliveryFailures?.delete(webview);
     this.invokeDiagnostics.setHidden(webview, !visible);
+    if (!visible) this.tabManager.forgetTerminalView(webview);
     if (visible) void this.flushDeferredReplies(webview);
-    if (this.resync.setVisible(webview, visible)) this.onResyncNeeded?.();
+    if (this.resync.setVisible(webview, visible)) this.onResyncNeeded?.([webview]);
   }
   /** Send the invoke replies this view refused while it was hidden, oldest
    *  first. A reply the view still refuses stays held for the next reveal. */
@@ -60415,31 +60572,33 @@ var BridgeHost = class {
       return;
     }
     this.resync.markStale(view);
+    this.tabManager.forgetTerminalView(view);
     if (failed.has(view)) return;
     failed.add(view);
     if (this.resyncScheduled) return;
     this.resyncScheduled = true;
     queueMicrotask(() => {
       this.resyncScheduled = false;
-      let needed = false;
+      const revealed = [];
       for (const candidate of failed) {
-        if (this.webviews.has(candidate) && !this.resync.isHidden(candidate))
-          needed = this.resync.setVisible(candidate, true) || needed;
+        if (this.webviews.has(candidate) && !this.resync.isHidden(candidate) && this.resync.setVisible(candidate, true))
+          revealed.push(candidate);
       }
-      if (needed) this.onResyncNeeded?.();
+      if (revealed.length) this.onResyncNeeded?.(revealed);
     });
+  }
+  /** Whether a view of this role renders the channel at all. */
+  renders(wv, channel) {
+    const role = this.webviewRoles.get(wv);
+    if (role === "customize" && (HEAVY_SESSION_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel))) return false;
+    if (role === "tools" && (STREAMING_ONLY_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel) || NOT_TOOLS_CHANNELS.has(channel))) return false;
+    return true;
   }
   post(msg) {
     const channel = typeof msg.channel === "string" ? msg.channel : "";
-    const heavy = HEAVY_SESSION_CHANNELS.has(channel);
-    const streamOnly = STREAMING_ONLY_CHANNELS.has(channel);
-    const chatOnly = CHAT_ONLY_CHANNELS.has(channel);
-    const notTools = NOT_TOOLS_CHANNELS.has(channel);
-    const resyncable = heavy || RESYNC_ON_REVEAL_CHANNELS.has(channel);
+    const resyncable = HEAVY_SESSION_CHANNELS.has(channel) || RESYNC_ON_REVEAL_CHANNELS.has(channel);
     for (const wv of this.webviews) {
-      const role = this.webviewRoles.get(wv);
-      if (role === "customize" && (heavy || chatOnly)) continue;
-      if (role === "tools" && (streamOnly || chatOnly || notTools)) continue;
+      if (!this.renders(wv, channel)) continue;
       if (this.resync.isHidden(wv)) {
         if (resyncable) this.resync.markStale(wv);
         continue;
@@ -60478,7 +60637,8 @@ var BridgeHost = class {
     if (!msg || typeof msg.channel !== "string") return;
     const args = Array.isArray(msg.args) ? msg.args : [];
     if (msg.kind === "send") {
-      ipcMain.emit(msg.channel, this.event, ...args);
+      if (msg.channel === "pty-drawn" && args[1] !== null && (this.resync.isHidden(source) || this.deliveryFailures?.has(source))) return;
+      ipcMain.emit(msg.channel, { ...this.event, view: source }, ...args);
       return;
     }
     if (msg.kind === "invoke") {
@@ -60964,26 +61124,32 @@ var SessionsBridge = class {
   regenerateTitleByTab(tabId) {
     this.regen(tabId, this.tabToKamin.get(tabId));
   }
-  /** Re-assert the active session's tab + re-push its cached JSONL. Per VS Code a
-   *  hidden webview view drops postMessage (its iframe stays mounted but the host
-   *  suspends delivery), so a session switch or live entries behind a collapsed
-   *  panel are missed. Runs only when the revealed view actually has a recorded
-   *  gap — BridgeHost tracks that per view at the dropped send itself. Broadcasts
-   *  (so every currently-visible panel is caught up at once); the webview dedups
-   *  on `_ord`, so a resync never duplicates or reorders entries. */
-  resyncActive() {
+  /** Catch up the revealed views that missed session frames while hidden: the
+   *  tab list, the active switch and its cached JSONL. Per VS Code a hidden
+   *  webview view drops postMessage, so a session switch or live entries behind
+   *  a collapsed panel are missed; BridgeHost records that gap per view at the
+   *  dropped send. Only those views get the catch-up, and nothing switches:
+   *  the last switch is repeated with its own sequence number, so views that
+   *  saw it ignore nothing new and no connection is touched. The webview dedups
+   *  on `_ord`, so a catch-up never duplicates or reorders entries. */
+  resyncActive(views) {
+    for (const view of views) this.resyncViews.add(view);
     if (this.resyncTimer) return;
     this.resyncTimer = setTimeout(() => {
       this.resyncTimer = null;
+      const targets = [...this.resyncViews];
+      this.resyncViews.clear();
+      if (!targets.length) return;
       const tm = this.host.getTabManager();
-      tm.notifyTabListChangedPublic();
-      const active = tm.getActiveTabId();
-      if (!active) return;
-      tm.switchTab(active);
-      tm.getActiveConnection()?.replayJsonlToRenderer();
+      const send = this.host.catchUpSink(targets);
+      send("tab:list-changed", tm.listTabs());
+      const { tabId, seq, generation } = tm.activeSwitch();
+      send("tab:switched", tabId, seq, generation);
+      if (tabId) tm.getConnection(tabId)?.replayJsonlToRenderer({ to: send });
     }, 300);
   }
   resyncTimer = null;
+  resyncViews = /* @__PURE__ */ new Set();
   /** Drop the kamin↔tab mapping (+ hook-driven flag) for a tab we just tore
    *  down. Reactivation goes back through `onActive`, which — finding no live
    *  tab — resumes the conversation fresh from the session's stored metadata. */
@@ -61139,7 +61305,7 @@ var SessionsBridge = class {
    *  session before its metadata is written. */
   pendingChoice = null;
   async openAgentChat(engine, model) {
-    if (!isAgentEngine(engine)) return;
+    if (!isAgentEngine(engine) || !ConnectionManager.engines.some((info) => info.id === engine)) return;
     const choice = { engine, ...typeof model === "string" && model ? { model } : {} };
     this.pendingChoice = choice;
     const projectId = kaminide.sessions.active?.projectId;
@@ -61297,7 +61463,7 @@ function activate(context) {
       vscode8.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } })
     );
   };
-  host.setResyncHandler(() => sessionsBridge.resyncActive());
+  host.setResyncHandler((views) => sessionsBridge.resyncActive(views));
   registerView(CHAT_VIEW_ID, "chat.html", "chat", true);
   for (const id of TOOLS_VIEW_IDS) registerView(id, "tools.html", "tools", true);
   for (const id of CUSTOMIZE_VIEW_IDS) registerView(id, "customize.html", "customize");

@@ -1,6 +1,6 @@
 import type { EngineAccountSnapshot } from '../../shared/engine-account-snapshot'
 import type { EngineRateLimits } from '../../shared/engine-rate-limits'
-import { codexLimitWindows } from '../../shared/engine-rate-limits'
+import { codexLimitView } from '../../shared/engine-rate-limits'
 import type { PlanUsageData } from '../../shared/plan-usage'
 import type { AgyBucket } from '../pty/antigravity-usage'
 
@@ -49,7 +49,8 @@ export function codexSnapshot(
 ): EngineAccountSnapshot {
   const snapshot = emptyAccountSnapshot(error)
   snapshot.email = account.email ?? null
-  snapshot.plan = account.planType ?? limits?.planType ?? null
+  const view = limits ? codexLimitView(limits) : null
+  snapshot.plan = account.planType ?? view?.plan ?? null
   snapshot.observedAt = limits ? new Date(limits.readAt).toISOString() : null
   snapshot.usageAllowed = limits?.usageAllowed ?? null
   snapshot.credits = limits?.credits ?? null
@@ -64,7 +65,7 @@ export function codexSnapshot(
           ]
         : [],
     ) ?? []
-  snapshot.windows = limits ? codexLimitWindows(limits).map(({ chatId: _chatId, ...window }) => window) : []
+  snapshot.windows = view ? view.windows.map(({ chatId: _chatId, ...window }) => window) : []
   if (
     limits?.buckets.length &&
     !limits.buckets.some((bucket) => [bucket.primary, bucket.secondary].some((window) => window?.windowMinutes === 300))

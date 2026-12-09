@@ -483,18 +483,19 @@ export class CodexRuntime {
     await this.host()
     assertBridgeOwnedHome(this.home, os.homedir(), this.env)
     if (this.consoles++ === 0) {
-      this.identity = codexAuthIdentity(this.home)
-      fs.watchFile(this.authFile(), { interval: this.options.authWatchMs ?? 1_000 }, this.onAuthFile)
+      // Still watching for the read a closed console was left without.
+      if (this.unwatchWhenRead) this.unwatchWhenRead = false
+      else {
+        this.identity = codexAuthIdentity(this.home)
+        fs.watchFile(this.authFile(), { interval: this.options.authWatchMs ?? 1_000 }, this.onAuthFile)
+      }
     }
     let released = false
     return async () => {
       if (released) return
       released = true
       this.signInChanged()
-      if (--this.consoles === 0) {
-        fs.unwatchFile(this.authFile(), this.onAuthFile)
-        this.identity = undefined
-      }
+      if (--this.consoles === 0) this.stopWatchingAuth()
       this.account = undefined
       this.limits = undefined
       this.readingLimits = undefined
@@ -507,8 +508,23 @@ export class CodexRuntime {
     return path.join(this.home, 'auth.json')
   }
 
+  /** The last console closed: stop watching auth.json once it reads whole. A
+   *  read mid-write would otherwise end the watch on a sign-in not yet seen. */
+  private unwatchWhenRead = false
+  private stopWatchingAuth(): void {
+    if (codexAuthIdentity(this.home) === 'unreadable') {
+      this.unwatchWhenRead = true
+      return
+    }
+    this.unwatchWhenRead = false
+    fs.unwatchFile(this.authFile(), this.onAuthFile)
+    this.identity = undefined
+  }
+
   private readonly onAuthFile = (): void => {
-    if (!this.signInChanged()) return
+    const changed = this.signInChanged()
+    if (this.unwatchWhenRead && this.consoles === 0) this.stopWatchingAuth()
+    if (!changed) return
     void this.accountStatus({ fresh: true })
       .then((status) => {
         for (const listener of this.accountListeners) listener(status)
@@ -523,6 +539,12 @@ export class CodexRuntime {
     const now = codexAuthIdentity(this.home)
     // Read while codex rewrites the file: the next check reads it whole.
     if (now === this.identity || now === 'unreadable') return false
+    // Opened while the file was being rewritten: the first whole read is the
+    // sign-in the console started with, not a change.
+    if (this.identity === 'unreadable') {
+      this.identity = now
+      return false
+    }
     this.identity = now
     infoLog('codex sign-in changed in the terminal; new chats get a new app-server', { home: this.home })
     this.registry.replace(

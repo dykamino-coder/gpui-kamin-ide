@@ -174,9 +174,23 @@ export async function receiveMcpReceipt(
   if (accepted && changed) notifyMcpTask(session.id, changed)
 }
 let drainRequested = false
+// A task whose delivery keeps failing is retried after 1 s, doubling up to a
+// minute, instead of on every tick; success forgets the failure.
+const RETRY_FIRST_MS = 1000
+const RETRY_MAX_MS = 60_000
+const failures = new Map<string, { count: number; retryAt: number }>()
+let scanFailures = 0
+/** Delivery state for the service health: tasks in back-off and consecutive
+ *  failed scans of the task store. */
+export function mcpTaskDeliveryHealth(): { failingTasks: number; scanFailures: number } {
+  return { failingTasks: failures.size, scanFailures }
+}
 /** Runs the drain now; a request that arrives during a drain runs it once more
  *  right after, so a new task is dispatched at once rather than on the next
  *  1 s tick. */
+export async function drainMcpTasks(): Promise<void> {
+  return drainTasks()
+}
 async function drainTasks(): Promise<void> {
   if (draining) {
     drainRequested = true
@@ -193,30 +207,48 @@ async function drainTasks(): Promise<void> {
   }
 }
 async function drainOnce(): Promise<void> {
+  let working: TaskRecord[]
   try {
-    for (let task of await mcpTasks.working()) {
-      try {
-        const legacyUnresolved = task.delivered && !task.delivery && task.status === 'working'
-        if (Date.now() >= taskDeadline(task) && (!task.cancelRequested || legacyUnresolved)) {
-          task = (await mcpTasks.update(task.owner, task.taskId, (record) => {
-            record.cancelRequested = true
-            if (!record.delivered) {
-              record.status = 'cancelled'
-              record.input = {}
-            } else if (legacyUnresolved) record.status = 'indeterminate'
-          }))!
-          const session = resolveMcpEndpoint(task.owner)
-          if (session) notifyMcpTask(session.id, task)
-        }
-        if (!taskPending(task)) continue
-        const session = resolveMcpEndpoint(task.owner)
-        if (session) await dispatch(task, session)
-      } catch (error) {
-        errorLog('Task delivery failed; will retry', { taskId: task.taskId, error: String(error) })
-      }
-    }
+    working = await mcpTasks.working()
+    scanFailures = 0
   } catch (error) {
-    errorLog('Task delivery scan failed; will retry', { error: String(error) })
+    scanFailures++
+    errorLog('Task delivery scan failed; will retry', { failures: scanFailures, error: String(error) })
+    return
+  }
+  const present = new Set(working.map((task) => task.taskId))
+  for (const id of failures.keys()) if (!present.has(id)) failures.delete(id)
+  for (let task of working) {
+    const failure = failures.get(task.taskId)
+    if (failure && Date.now() < failure.retryAt) continue
+    try {
+      const legacyUnresolved = task.delivered && !task.delivery && task.status === 'working'
+      if (Date.now() >= taskDeadline(task) && (!task.cancelRequested || legacyUnresolved)) {
+        task = (await mcpTasks.update(task.owner, task.taskId, (record) => {
+          record.cancelRequested = true
+          if (!record.delivered) {
+            record.status = 'cancelled'
+            record.input = {}
+          } else if (legacyUnresolved) record.status = 'indeterminate'
+        }))!
+        const session = resolveMcpEndpoint(task.owner)
+        if (session) notifyMcpTask(session.id, task)
+      }
+      if (!taskPending(task)) continue
+      const session = resolveMcpEndpoint(task.owner)
+      if (session) await dispatch(task, session)
+      failures.delete(task.taskId)
+    } catch (error) {
+      const count = (failure?.count ?? 0) + 1
+      const delay = Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** (count - 1))
+      failures.set(task.taskId, { count, retryAt: Date.now() + delay })
+      errorLog('Task delivery failed; will retry', {
+        taskId: task.taskId,
+        failures: count,
+        retryInMs: delay,
+        error: String(error),
+      })
+    }
   }
 }
 export async function createMcpTask(

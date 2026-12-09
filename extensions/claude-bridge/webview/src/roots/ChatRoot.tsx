@@ -4,7 +4,7 @@ import { useRef, useEffect } from 'preact/hooks'
 import { useSignal } from '@preact/signals'
 
 import { activeTabId } from '../signals/tabs'
-import { initializing } from '../signals/ui'
+import { initFailure, initializing } from '../signals/ui'
 
 import { useBridge } from '../hooks/useBridge'
 import { useInit } from '../hooks/useInit'
@@ -18,7 +18,7 @@ import { useDragDrop } from '../hooks/useDragDrop'
 import { ContentArea } from '../components/layout/ContentArea'
 import { ChatHeaderStrip } from '../components/chat-header/ChatHeaderStrip'
 import { ConversationSegmentTabs } from '../components/jsonl-viewer/ConversationSegmentTabs'
-import { NoSessionEmptyContent, RestoringContent } from '../components/layout/EmptyState'
+import { NoSessionEmptyContent, RestoringContent, StartupFailure } from '../components/layout/EmptyState'
 import { JsonlViewer } from '../components/jsonl-viewer/JsonlViewer'
 import { ToolCounterToast } from '../components/chat-header/ToolCounterToast'
 import { LiveLoopWarning } from '../components/chat-header/LoopWarning'
@@ -78,7 +78,15 @@ export function ChatRoot(): JSX.Element {
     // ONLY once restore finished and there is genuinely no session.
     return (
       <Fragment>
-        <div style={COLUMN}>{initializing.value ? <RestoringContent /> : <NoSessionEmptyContent />}</div>
+        <div style={COLUMN}>
+          {initializing.value ? (
+            <RestoringContent />
+          ) : initFailure.value ? (
+            <StartupFailure stage={initFailure.value.stage} reason={initFailure.value.reason} onRetry={initFailure.value.retry} />
+          ) : (
+            <NoSessionEmptyContent />
+          )}
+        </div>
         {overlays}
       </Fragment>
     )

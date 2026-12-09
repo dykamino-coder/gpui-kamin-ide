@@ -15,6 +15,11 @@ interface Options {
   onProfile(shellId: string): void
 }
 
+/** Output waiting for xterm above this is dropped and the screen is re-synced
+ *  from the host's bounded snapshot (which carries the cursor), instead of
+ *  holding every byte while the projection falls behind. */
+export const PENDING_OUTPUT_LIMIT = 8 * 1024 * 1024
+
 /** Disposable projection of the host's terminal. Only explicit UI actions mutate it. */
 export function attachWorkspaceTerminal(options: Options): { selectShell(shellId: string): void; dispose(): void } {
   const { api, bridge, terminal, tabId } = options
@@ -29,6 +34,38 @@ export function attachWorkspaceTerminal(options: Options): { selectShell(shellId
     })
   }
   const report = (message: string) => render(() => write(`\r\n[${message}]\r\n`))
+  // Deltas wait here, not as one promise closure per frame: a single drain in
+  // the render chain writes them coalesced, each after xterm parsed the last.
+  let pending: string[] = []
+  let pendingChars = 0
+  let draining = false
+  let resyncing = false
+  function drain(): void {
+    if (draining) return
+    draining = true
+    render(async () => {
+      try {
+        while (pending.length && !disposed) {
+          const batch = pending.join('')
+          pending = []
+          pendingChars = 0
+          await write(batch)
+        }
+      } finally { draining = false }
+    })
+  }
+  function queueOutput(data: string): void {
+    pending.push(data)
+    pendingChars += data.length
+    if (pendingChars > PENDING_OUTPUT_LIMIT) {
+      // Too far behind: what waits is superseded by a fresh host snapshot.
+      pending = []
+      pendingChars = 0
+      if (!resyncing) { resyncing = true; sync() }
+      return
+    }
+    drain()
+  }
   function sync(): void {
     try { api.postMessage({ kind: 'send', channel: 'workspace:terminal-sync', args: [tabId] }) }
     catch (error) { report(String(error)) }
@@ -62,6 +99,10 @@ export function attachWorkspaceTerminal(options: Options): { selectShell(shellId
       descriptor = snapshot.ptyId
       sequence = snapshot.sequence
       ready = snapshot.exitCode === undefined && !snapshot.outputError
+      // Deltas queued before this snapshot are part of its screen.
+      pending = []
+      pendingChars = 0
+      resyncing = false
       render(async () => {
         // xterm.reset does not flush pending writes. Apply the snapshot only
         // after prior parser callbacks, then queue later deltas behind it.
@@ -81,7 +122,7 @@ export function attachWorkspaceTerminal(options: Options): { selectShell(shellId
       const event = f.args?.[0] as { ptyId: string; data?: string; sequence: number; exitCode?: number; outputError?: string } | undefined
       if (!ready || offline || !event || event.ptyId !== descriptor || event.sequence <= sequence) return
       sequence = event.sequence
-      if (f.channel === 'pty:data') render(() => write(event.data!))
+      if (f.channel === 'pty:data') { if (!resyncing) queueOutput(event.data!) }
       else {
         ready = false; options.onIdentity(null)
         if (event.outputError) report(event.outputError)

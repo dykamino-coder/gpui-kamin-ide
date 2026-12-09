@@ -94,6 +94,21 @@ function observation(id: DashboardEngine['id'], reads: number[]): DashboardEngin
   }
 }
 
+const references = new Map<string, DashboardEngine>()
+/** What read number `read` of every source of engine `id` returned. */
+function referenceRead(id: DashboardEngine['id'], read: number): DashboardEngine {
+  const key = `${id}/${read}`
+  if (!references.has(key))
+    references.set(
+      key,
+      observation(
+        id,
+        groups.map(() => read),
+      ),
+    )
+  return references.get(key)!
+}
+
 it('matches latest actual source reads across 2400 seeded response interleavings', () => {
   let seed = 0x1392ad02
   const random = (limit: number) => {
@@ -103,43 +118,50 @@ it('matches latest actual source reads across 2400 seeded response interleavings
   const coverage = new Set<string>()
   for (let sequence = 0; sequence < 2400; sequence++) {
     dashboardEngines.value = []
-    const expected = new Map<string, { at: string; data: unknown }>()
+    // Reference: the newest actual read of each source so far, by read number;
+    // its content is that read's own, never taken from a response label.
+    const latest = new Map<string, number>()
     // Request starts and completions have no relation to the source read clocks.
+    // Each source of one response is independently a cache hit (an earlier
+    // read) or a fresh read: a stale model next to fresh settings and version.
     const requests = Array.from({ length: 24 }, (_, start) => {
       const addressed = random(2) ? ADMIN_ENGINES[random(ADMIN_ENGINES.length)]!.id : undefined
-      const cached = random(2) === 0
-      const engines = ADMIN_ENGINES.map(({ id }) =>
-        observation(
-          id,
-          groups.map(() => (cached ? random(8) : 8 + random(8))),
-        ),
-      )
-      coverage.add(`${addressed ? 'addressed' : 'general'}/${cached ? 'cache' : 'fresh'}`)
-      return { start, addressed, engines }
+      const reads = ADMIN_ENGINES.map(() => groups.map(() => (random(2) ? random(8) : 8 + random(8))))
+      const engines = ADMIN_ENGINES.map(({ id }, e) => observation(id, reads[e]!))
+      for (const read of reads.flat())
+        coverage.add(`${addressed ? 'addressed' : 'general'}/${read < 8 ? 'cache' : 'fresh'}`)
+      if (reads.some((group) => group.some((read) => read < 8) && group.some((read) => read >= 8)))
+        coverage.add('mixed response')
+      return { start, addressed, engines, reads }
     })
     for (let i = requests.length - 1; i > 0; i--) {
       const j = random(i + 1)
       ;[requests[i], requests[j]] = [requests[j]!, requests[i]!]
     }
-    for (const request of requests) {
+    for (const [step, request] of requests.entries()) {
       mergeEngineSnapshots(request.engines, request.addressed)
-      for (const engine of request.engines) {
-        if (request.addressed && request.addressed !== engine.id) continue
-        for (const group of groups) {
+      request.engines.forEach((engine, e) => {
+        if (request.addressed && request.addressed !== engine.id) return
+        groups.forEach((group, g) => {
           const key = `${engine.id}/${group}`
-          const at = engine.observedAt![group]!
-          if (!expected.has(key) || at > expected.get(key)!.at) expected.set(key, { at, data: payload(engine, group) })
+          latest.set(key, Math.max(latest.get(key) ?? -1, request.reads[e]![g]!))
+        })
+      })
+      // After every response, not only at the end: a step back that a later
+      // response hides is still a regression the user saw.
+      for (const engine of dashboardEngines.value) {
+        for (const group of groups) {
+          const read = latest.get(`${engine.id}/${group}`)!
+          const reference = referenceRead(engine.id, read)
+          const shown = { at: engine.observedAt![group], data: JSON.stringify(payload(engine, group) ?? null) }
+          const wanted = { at: reference.observedAt![group], data: JSON.stringify(payload(reference, group) ?? null) }
+          // Plain comparison first: toEqual on every step of 2400 sequences is slow.
+          if (shown.at !== wanted.at || shown.data !== wanted.data)
+            expect(shown, `sequence ${sequence}, step ${step}, ${engine.id}/${group}`).toEqual(wanted)
         }
       }
     }
     for (const engine of dashboardEngines.value) {
-      for (const group of groups) {
-        const reference = expected.get(`${engine.id}/${group}`)!
-        expect(
-          { at: engine.observedAt![group], data: payload(engine, group) },
-          `sequence ${sequence}, ${engine.id}/${group}`,
-        ).toEqual(reference)
-      }
       // Projection must also clear omitted quota metadata, not inherit a former presentation.
       const snapshot = engine.details!.accountSnapshot!
       if (engine.account.loggedIn === true && engine.cli.available) {
@@ -150,5 +172,5 @@ it('matches latest actual source reads across 2400 seeded response interleavings
     }
     expect(dashboardEngines.value).toHaveLength(ADMIN_ENGINES.length)
   }
-  expect(coverage.size).toBe(4)
+  expect(coverage.size).toBe(5)
 }, 30_000)

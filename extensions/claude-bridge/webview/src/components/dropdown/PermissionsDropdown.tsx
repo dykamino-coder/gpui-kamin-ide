@@ -1,16 +1,19 @@
-import type { JSX } from 'preact'
-import { useState } from 'preact/hooks'
-import styles from './ModelDropdown.module.css'
-import { Dropdown } from './Dropdown'
-import { DropdownTrigger } from './DropdownTrigger'
-import { DropdownOption } from './DropdownOption'
-import { MenuKeys } from './MenuKeys'
-import { submenuInline } from './SubmenuPanel'
-import { PermissionGroupRow } from './PermissionGroupRow'
-import { useBridge } from '../../hooks/useBridge'
-import { activeTabId, tabs } from '../../signals/tabs'
-import { engineInfo } from '../../signals/agent'
+import type { JSX } from "preact";
+import { useState } from "preact/hooks";
+import styles from "./ModelDropdown.module.css";
+import { Dropdown } from "./Dropdown";
+import { DropdownTrigger } from "./DropdownTrigger";
+import { DropdownOption } from "./DropdownOption";
+import { MenuKeys } from "./MenuKeys";
+import { submenuInline } from "./SubmenuPanel";
+import { PermissionGroupRow } from "./PermissionGroupRow";
+import { useBridge } from "../../hooks/useBridge";
+import { activeTabId, tabs } from "../../signals/tabs";
+import { engineInfo } from "../../signals/agent";
+import { PERMISSION_OPTIONS } from "../../../../server/src/shared/permission-policy";
 import {
+  BRIDGE_TOOLS_DESCRIPTIONS,
+  bridgeToolsHint,
   bridgeToolsTabPermission,
   consoleTabPermission,
   effectiveTabPermission,
@@ -18,65 +21,78 @@ import {
   permissionOptions,
   permissionShortName,
   permissionTriggerLabel,
-} from './permission-state'
+} from "./permission-state";
 
-type PermissionGroup = 'console' | 'bridge-tools'
+type PermissionGroup = "console" | "bridge-tools";
 
 /** Unified two-level permissions selector (analogous to ModelDropdown):
  *  level 1 lists Console (CLI) and Bridge tools with their current values;
  *  level 2 lists each group's options and engine-specific controls. */
 export function PermissionsDropdown(): JSX.Element {
-  const [openedFor, setOpenedFor] = useState<string | null>(null)
-  const [expanded, setExpanded] = useState<PermissionGroup | null>(null)
-  const bridge = useBridge()
-  const tab = tabs.value.find((t) => t.id === activeTabId.value)
-  const info = engineInfo(tab?.engine)
-  const target = tab ? JSON.stringify([tab.id, tab.engine, tab.sessionId]) : null
-  const open = target !== null && openedFor === target
-  const native = info.modes === 'session' ? tab?.claudePermissions : undefined
-  const consolePolicy = consoleTabPermission(tab)
-  const toolsPolicy = bridgeToolsTabPermission(tab)
-  const effectivePolicy = effectiveTabPermission(tab)
-  const toolsOption = permissionOptionFor(toolsPolicy)
-  const triggerIcon = permissionOptionFor(effectivePolicy).icon
-  const triggerLabel = permissionTriggerLabel(consolePolicy, toolsPolicy)
-  const collaboration = info.modes === 'collaboration' ? tab?.codexCollaboration : undefined
-  const inline = submenuInline()
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<PermissionGroup | null>(null);
+  const bridge = useBridge();
+  const tab = tabs.value.find((t) => t.id === activeTabId.value);
+  const info = engineInfo(tab?.engine);
+  const target = tab
+    ? JSON.stringify([tab.id, tab.engine, tab.sessionId])
+    : null;
+  const open = target !== null && openedFor === target;
+  const native = info.modes === "session" ? tab?.claudePermissions : undefined;
+  const consolePolicy = consoleTabPermission(tab);
+  const toolsPolicy = bridgeToolsTabPermission(tab);
+  const effectivePolicy = effectiveTabPermission(tab);
+  const toolsOption = permissionOptionFor(toolsPolicy);
+  const triggerIcon = permissionOptionFor(effectivePolicy).icon;
+  const triggerLabel = permissionTriggerLabel(consolePolicy, toolsPolicy);
+  const collaboration =
+    info.modes === "collaboration" ? tab?.codexCollaboration : undefined;
+  const inline = submenuInline();
 
   const close = (): void => {
-    setOpenedFor(null)
-    setExpanded(null)
-  }
+    setOpenedFor(null);
+    setExpanded(null);
+  };
   const toggle = (): void => {
-    setOpenedFor(open ? null : target)
-    setExpanded(null)
-  }
+    setOpenedFor(open ? null : target);
+    setExpanded(null);
+  };
   const toggleRow = (group: PermissionGroup): void => {
-    setExpanded((prev) => (prev === group ? null : group))
-  }
+    setExpanded((prev) => (prev === group ? null : group));
+  };
 
   return (
     <Dropdown
       open={open}
       onToggle={toggle}
       align="left"
-      trigger={<DropdownTrigger icon={triggerIcon} label={triggerLabel} open={open} />}
+      trigger={
+        <DropdownTrigger icon={triggerIcon} label={triggerLabel} open={open} />
+      }
     >
-      <MenuKeys open={open} expanded={expanded !== null} onExpand={(key) => setExpanded(key as PermissionGroup | null)}>
+      <MenuKeys
+        open={open}
+        expanded={expanded !== null}
+        onExpand={(key) => setExpanded(key as PermissionGroup | null)}
+      >
         <div class={styles.groupLabel}>Permissions</div>
         <PermissionGroupRow
           id="console"
           icon="fa-terminal"
           name="Console (CLI)"
           current={permissionShortName(consolePolicy)}
-          expanded={expanded === 'console'}
+          expanded={expanded === "console"}
           inline={inline}
-          onExpand={() => setExpanded('console')}
-          onToggle={() => toggleRow('console')}
+          onExpand={() => setExpanded("console")}
+          onToggle={() => toggleRow("console")}
         >
-          <div class={styles.groupLabel}>Console (CLI) · engine and Bridge tools</div>
+          <div class={styles.groupLabel}>
+            Console (CLI) · engine and Bridge tools
+          </div>
           {permissionOptions
-            .filter((option) => option.value !== 'auto' || consolePolicy === 'auto')
+            .filter(
+              (option) => option.value !== "auto" || consolePolicy === "auto",
+            )
             .map((option) => (
               <DropdownOption
                 key={option.value}
@@ -84,16 +100,22 @@ export function PermissionsDropdown(): JSX.Element {
                 name={option.name}
                 description={option.description}
                 selected={consolePolicy === option.value}
-                disabled={!tab || option.value === 'auto'}
+                disabled={!tab || option.value === "auto"}
                 onClick={() => {
-                  close()
-                  if (tab) bridge.changePermissionMode(tab.id, option.value, tab.sessionId)
+                  close();
+                  if (tab)
+                    bridge.changePermissionMode(
+                      tab.id,
+                      option.value,
+                      tab.sessionId,
+                    );
                 }}
               />
             ))}
           {native?.requested && native.requested !== native.selected && (
             <div class={styles.notice}>
-              Engine permission change pending. The current mode stays selected until applied.
+              Engine permission change pending. The current mode stays selected
+              until applied.
             </div>
           )}
           {native?.reason && (
@@ -104,11 +126,18 @@ export function PermissionsDropdown(): JSX.Element {
                 name="Retry engine permission change"
                 description="Retry the saved request. The current mode stays selected until the engine confirms it."
                 selected={false}
-                disabled={!tab?.permissionSelection?.engine || tab.status !== 'connected'}
+                disabled={
+                  !tab?.permissionSelection?.engine ||
+                  tab.status !== "connected"
+                }
                 onClick={() => {
-                  close()
+                  close();
                   if (tab?.permissionSelection?.engine) {
-                    bridge.changePermissionMode(tab.id, tab.permissionSelection.engine, tab.sessionId)
+                    bridge.changePermissionMode(
+                      tab.id,
+                      tab.permissionSelection.engine,
+                      tab.sessionId,
+                    );
                   }
                 }}
               />
@@ -120,42 +149,54 @@ export function PermissionsDropdown(): JSX.Element {
               name="Change mode in Console"
               description={info.consoleModeHint}
               selected={false}
-              disabled={!tab || tab.status !== 'connected'}
+              disabled={!tab || tab.status !== "connected"}
               onClick={() => {
-                close()
-                if (tab) bridge.openPermissionConsole(tab.id)
+                close();
+                if (tab) bridge.openPermissionConsole(tab.id);
               }}
             />
           )}
-          {info.modes === 'collaboration' && (
+          {info.modes === "collaboration" && (
             <>
               <div class={styles.groupLabel}>Task mode</div>
-              {(['default', 'plan'] as const)
+              {(["default", "plan"] as const)
                 .filter(
                   (mode) =>
-                    mode === 'default' ||
+                    mode === "default" ||
                     collaboration?.available.includes(mode) ||
-                    (collaboration?.selected ?? 'default') === mode,
+                    (collaboration?.selected ?? "default") === mode,
                 )
                 .map((mode) => (
                   <DropdownOption
                     key={mode}
-                    icon={mode === 'plan' ? 'fa-clipboard-list' : 'fa-comment'}
-                    name={mode === 'plan' ? 'Plan next turn' : 'Work on task'}
+                    icon={mode === "plan" ? "fa-clipboard-list" : "fa-comment"}
+                    name={mode === "plan" ? "Plan next turn" : "Work on task"}
                     description={
-                      mode === 'plan' ? 'Plan the task on the next turn.' : 'Work on the task on the next turn.'
+                      mode === "plan"
+                        ? "Plan the task on the next turn."
+                        : "Work on the task on the next turn."
                     }
-                    selected={(collaboration?.selected ?? 'default') === mode}
-                    disabled={!tab?.sessionId || tab.status !== 'connected' || !collaboration?.available.includes(mode)}
+                    selected={(collaboration?.selected ?? "default") === mode}
+                    disabled={
+                      !tab?.sessionId ||
+                      tab.status !== "connected" ||
+                      !collaboration?.available.includes(mode)
+                    }
                     onClick={() => {
-                      close()
-                      if (tab?.sessionId) bridge.changeCodexCollaboration(tab.id, tab.sessionId, mode)
+                      close();
+                      if (tab?.sessionId)
+                        bridge.changeCodexCollaboration(
+                          tab.id,
+                          tab.sessionId,
+                          mode,
+                        );
                     }}
                   />
                 ))}
               {!collaboration?.available.length && (
                 <div class={styles.notice}>
-                  The engine has not offered other task modes. Permissions remain selectable above.
+                  The engine has not offered other task modes. Permissions
+                  remain selectable above.
                 </div>
               )}
             </>
@@ -167,34 +208,37 @@ export function PermissionsDropdown(): JSX.Element {
           icon="fa-shield-halved"
           name="Bridge tools"
           current={permissionShortName(toolsPolicy)}
-          expanded={expanded === 'bridge-tools'}
+          expanded={expanded === "bridge-tools"}
           inline={inline}
-          onExpand={() => setExpanded('bridge-tools')}
-          onToggle={() => toggleRow('bridge-tools')}
+          onExpand={() => setExpanded("bridge-tools")}
+          onToggle={() => toggleRow("bridge-tools")}
         >
           <div class={styles.groupLabel}>Workspace tool approvals</div>
           <div class={styles.notice}>
-            Bridge policy: {toolsOption.name}. These choices change Bridge approvals only; engine restrictions still
-            apply.
+            {bridgeToolsHint(toolsOption.name, info)}
           </div>
-          {permissionOptions
-            .filter((option) => option.value !== 'auto')
-            .map((option) => (
-              <DropdownOption
-                key={option.value}
-                icon={option.icon}
-                name={option.name}
-                description={option.description}
-                selected={toolsPolicy === option.value}
-                disabled={!tab}
-                onClick={() => {
-                  close()
-                  if (tab) bridge.changePermissionMode(tab.id, option.value, tab.sessionId, true)
-                }}
-              />
-            ))}
+          {PERMISSION_OPTIONS.map((option) => (
+            <DropdownOption
+              key={option.value}
+              icon={option.icon}
+              name={option.name}
+              description={BRIDGE_TOOLS_DESCRIPTIONS[option.value]}
+              selected={toolsPolicy === option.value}
+              disabled={!tab}
+              onClick={() => {
+                close();
+                if (tab)
+                  bridge.changePermissionMode(
+                    tab.id,
+                    option.value,
+                    tab.sessionId,
+                    true,
+                  );
+              }}
+            />
+          ))}
         </PermissionGroupRow>
       </MenuKeys>
     </Dropdown>
-  )
+  );
 }

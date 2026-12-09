@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { permissionSelection, type PermissionSelection } from '../../server/src/shared/permission-policy.js'
 
 export interface OpenSession {
   id: string
@@ -8,6 +9,9 @@ export interface OpenSession {
   conversationId?: string
   sessionTitle?: string
   workspacePermission?: string
+  /** The saved choice with its origin, as the desktop keeps it: without it a
+   *  chosen Antigravity 'ask' reads as the old automatic one and is reset. */
+  permissionSelection?: PermissionSelection
   engine?: string
   model?: string
   effort?: string
@@ -39,6 +43,9 @@ function project(tab: OpenSession): OpenSession {
   for (const key of ['conversationId', 'sessionTitle', 'workspacePermission', 'engine', 'model', 'effort'] as const) {
     if (tab[key] !== undefined) result[key] = tab[key]
   }
+  // Only a well-formed choice is kept; anything else restores as before.
+  const selection = permissionSelection(tab.permissionSelection)
+  if (selection) result.permissionSelection = selection
   return result
 }
 

@@ -59,6 +59,8 @@ describe('codex plan windows for the chat status row', () => {
       effort: 'high',
       observedAt: '2026-11-19T20:00:00.000Z',
       limitsObservedAt: '2026-11-19T20:00:00.000Z',
+      // The plan the account card shows comes with the same windows to the chat.
+      plan: 'plus',
       engine: 'codex',
     })
   })

@@ -70,7 +70,8 @@ function child(generation: number, token = cfg.token) {
   vi.stubEnv('KAMIN_EXTHOST_GENERATION', String(generation))
   const send = vi.fn()
   const tm = new TabManager({ isDestroyed: () => false, webContents: { send } } as any)
-  const host = { getTabManager: () => tm, getConfigStore: () => ({ get: () => ({ ...cfg, token }) }) }
+  const host = { getTabManager: () => tm, getConfigStore: () => ({ get: () => ({ ...cfg, token }) }),
+    catchUpSink: () => (channel: string, ...args: unknown[]) => send(channel, ...args) }
   const bridge = new SessionsBridge(host as unknown as BridgeHost, vi.fn(), '/synthetic-storage')
   bridge.install()
   bridges.push(bridge)
@@ -120,9 +121,12 @@ describe('BR-04 native child respawn', () => {
     expect(syncUserData).not.toHaveBeenCalled()
     expect(second.tm.getTab(selected)?.conversationId).toBe('conversation-b')
     expect(second.tm.getConnection(selected)?.getEngine()).toBe('codex')
-    // Resolving Chat and Agents after the respawn explicitly rebinds and replays.
-    second.bridge.resyncActive()
+    // Revealing Chat after the respawn catches that view up: list, switch, replay.
+    const switches = second.tm.getConnection(selected)!.connect
+    second.bridge.resyncActive([{} as never])
     vi.advanceTimersByTime(300)
+    expect(second.send).toHaveBeenCalledWith('tab:switched', selected, expect.any(Number), expect.anything())
+    expect(switches).toHaveBeenCalledTimes(1) // nothing switched or reconnected again
     expect(second.send).toHaveBeenCalledWith(
       'tab:list-changed',
       expect.arrayContaining([expect.objectContaining({ id: selected, status: 'connecting' })]),

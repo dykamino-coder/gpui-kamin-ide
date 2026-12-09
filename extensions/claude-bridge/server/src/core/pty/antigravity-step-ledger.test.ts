@@ -1,0 +1,110 @@
+// A long Antigravity history: its projected steps stay on disk and are read in
+// pages; only a bounded window of them is kept in memory, on first projection,
+// on resume, after a repeated old line, a /rewind far back and a rewritten file.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AntigravityTranscript } from './antigravity-transcript'
+
+const STEPS = 6000
+/** Records the projection may keep in memory, whatever the history length. */
+const RESIDENT_LIMIT = 4096
+
+let root: string
+let input: string
+let output: string
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-ledger-'))
+  input = path.join(root, 'transcript.jsonl')
+  output = path.join(root, 'projected.jsonl')
+})
+afterEach(() => fs.rmSync(root, { recursive: true, force: true }))
+
+const line = (index: number, type: string, content: string, at = '2026-12-01T00:00:00Z') =>
+  JSON.stringify({ step_index: index, source: 'MODEL', type, status: 'DONE', created_at: at, content }) + '\n'
+const turn = (index: number) =>
+  index % 2 === 0 ? line(index, 'USER_INPUT', `question ${index}`) : line(index, 'PLANNER_RESPONSE', `answer ${index}`)
+const history = (count: number) => Array.from({ length: count }, (_, i) => turn(i)).join('')
+
+type Row = { type: string; uuid: string; parentUuid: string | null; message?: { content: { text?: string }[] } }
+const rows = (): Row[] =>
+  fs
+    .readFileSync(output, 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((text) => JSON.parse(text) as Row)
+    .filter((row) => row.type === 'user' || row.type === 'assistant')
+const text = (row: Row) => row.message?.content[0]?.text
+
+function project(): AntigravityTranscript {
+  const mapper = new AntigravityTranscript(input, output, 'native', () => {})
+  for (let before = -1; before !== mapper.bytesRead;) {
+    before = mapper.bytesRead
+    mapper.drain()
+  }
+  return mapper
+}
+
+describe('Antigravity step ledger of a long history', () => {
+  it('keeps a bounded window of steps in memory while projecting and after resume', () => {
+    fs.writeFileSync(input, history(STEPS))
+    const first = project()
+    expect(rows()).toHaveLength(STEPS)
+    expect(first.residentSteps).toBeLessThanOrEqual(RESIDENT_LIMIT)
+    const resumed = new AntigravityTranscript(input, output, 'native', () => {})
+    expect(resumed.residentSteps).toBeLessThanOrEqual(RESIDENT_LIMIT)
+    resumed.drain()
+    expect(rows()).toHaveLength(STEPS)
+  })
+
+  it('still recognises an old step written again, and follows a /rewind far back', () => {
+    fs.writeFileSync(input, history(STEPS))
+    project()
+    const before = rows()
+    // A repeated old line is not a new step.
+    fs.appendFileSync(input, turn(5))
+    expect(project().residentSteps).toBeLessThanOrEqual(RESIDENT_LIMIT)
+    expect(rows()).toHaveLength(STEPS)
+    // /rewind to the message at step 10: agy appends the new one at that index.
+    fs.appendFileSync(
+      input,
+      line(10, 'USER_INPUT', 'again', '2026-12-02T00:00:00Z') + line(11, 'PLANNER_RESPONSE', 'again answer'),
+    )
+    const rewound = vi.fn()
+    const mapper = new AntigravityTranscript(input, output, 'native', () => {})
+    mapper.rewound = rewound
+    mapper.drain()
+    expect(rewound).toHaveBeenCalled()
+    expect(mapper.residentSteps).toBeLessThanOrEqual(RESIDENT_LIMIT)
+    const after = rows()
+    const again = after.find((row) => text(row) === 'again')!
+    expect(again.parentUuid).toBe(before.find((row) => text(row) === 'question 10')!.parentUuid)
+    expect(after.find((row) => text(row) === 'again answer')!.parentUuid).toBe(again.uuid)
+    // The steps from 10 on belong to the branch left behind: step 12 is new again.
+    fs.appendFileSync(input, line(12, 'USER_INPUT', 'next'))
+    project()
+    expect(rows().filter((row) => text(row) === 'next')).toHaveLength(1)
+  })
+
+  it('reads a rewritten long file again and projects only the steps after the rewind point', () => {
+    fs.writeFileSync(input, history(STEPS))
+    const mapper = project()
+    const kept = STEPS - 1000
+    fs.writeFileSync(input, history(kept))
+    for (let before = -1; before !== mapper.bytesRead;) {
+      before = mapper.bytesRead
+      mapper.drain()
+      expect(mapper.residentSteps).toBeLessThanOrEqual(RESIDENT_LIMIT)
+    }
+    fs.appendFileSync(input, line(kept, 'USER_INPUT', 'after rewrite'))
+    mapper.drain()
+    const out = rows()
+    expect(out).toHaveLength(STEPS + 1)
+    expect(text(out.at(-1)!)).toBe('after rewrite')
+    // And a later resume still knows every kept step.
+    fs.appendFileSync(input, turn(3))
+    project()
+    expect(rows()).toHaveLength(STEPS + 1)
+  })
+})

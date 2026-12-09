@@ -11,6 +11,7 @@ import type { ContentBlock } from '../../shared/jsonl-types'
 import { mediaData } from '../conversation/media'
 import { FINISHED_STATUSES, HIDDEN_STATUSES, UNFINISHED_STATUSES } from './antigravity-steps'
 import { AntigravityStepStream } from './antigravity-step-stream'
+import { StepLedger, stepRecordLine } from './antigravity-step-ledger'
 import {
   projectStep,
   stepMedia,
@@ -55,18 +56,14 @@ export class AntigravityTranscript {
   private position = 0
   private pending: Buffer[] = []
   private readonly media = new Map<string, { blocks?: ContentBlock[]; retryAt: number }>()
-  /** Projected steps: step_index → digest of its line, kept in `${output}.steps`. */
-  private steps = new Map<number, string>()
-  /** step_index → the chat's last entry before the step (its parent; null: the
-   *  root), kept with it: where a /rewind to that step continues from. */
-  private before = new Map<number, string | null>()
-  /** `${output}.steps` lines not yet written: "<step_index> <digest> <parent|->". */
-  private stepLog: string[] = []
-  /** A rewritten file read again: the steps projected before, up to the first
-   *  changed one or the input offset rewindUntil. */
-  private previous: Map<number, string> | null = null
+  /** Projected steps on disk in `${output}.steps`, read in pages: step_index →
+   *  digest of its line and the chat's last entry before it (its parent; null:
+   *  the root), where a /rewind to that step continues from. */
+  private ledger: StepLedger
+  /** A rewritten file read again: the steps projected before (moved to
+   *  `${output}.steps.prev`), up to the first changed one or rewindUntil. */
+  private previous: StepLedger | null = null
   private rewindUntil = 0
-  private rewriteSteps = false
   private readonly stream = new AntigravityStepStream()
   streaming?: (entry: AntigravityEntry & { __streaming: true; __streamingActiveBlock: number }) => void
   thinking?: (index: number) => { thinkingDurationMs?: number; thinkingExpanded?: boolean }
@@ -88,6 +85,15 @@ export class AntigravityTranscript {
     private readonly replay?: { legacyOffsets?: boolean; origins: Map<string, string> },
   ) {
     fs.mkdirSync(path.dirname(output), { recursive: true })
+    const steps = `${output}.steps`
+    // A rewritten file moved the ledger aside and the process stopped before
+    // the new one was written: the old one still matches the saved cursor.
+    if (fs.existsSync(`${steps}.prev`)) {
+      if (fs.existsSync(steps)) fs.rmSync(`${steps}.prev`, { force: true })
+      else fs.renameSync(`${steps}.prev`, steps)
+    }
+    fs.rmSync(`${steps}.next`, { force: true })
+    this.ledger = StepLedger.fresh(steps)
     try {
       const saved: unknown = JSON.parse(fs.readFileSync(`${output}.cursor`, 'utf8'))
       if (
@@ -109,14 +115,8 @@ export class AntigravityTranscript {
         if (fs.statSync(output).size < Number(saved.output)) throw new Error('Projection is truncated')
         fs.truncateSync(output, this.cursor.output)
       }
-      if (!this.sourceChanged() && fs.existsSync(`${output}.steps`))
-        for (const line of fs.readFileSync(`${output}.steps`, 'utf8').split('\n')) {
-          const [index, digest, parent] = line.split(' ')
-          if (!index || !digest) continue
-          this.steps.set(Number(index), digest)
-          // A projection written before rewinds were followed has no parent field.
-          if (parent) this.before.set(Number(index), parent === '-' ? null : parent)
-        }
+      // Read in pages: only a window of the newest steps stays in memory.
+      if (!this.sourceChanged() && fs.existsSync(steps)) this.ledger = StepLedger.load(steps)
     } catch (error) {
       // Older empty projections have no cursor until their first committed step.
       // Only that empty state is recoverable; never reset uncommitted history.
@@ -128,7 +128,8 @@ export class AntigravityTranscript {
       )
         throw error
       fs.writeFileSync(output, '', { mode: 0o600 })
-      fs.writeFileSync(`${output}.steps`, '', { mode: 0o600 })
+      fs.writeFileSync(steps, '', { mode: 0o600 })
+      this.ledger = StepLedger.load(steps)
       this.saveCursor()
     }
     // Offsets and step digests belong to one representation of native history.
@@ -159,7 +160,14 @@ export class AntigravityTranscript {
     const temporary: string[] = []
     const project = (source: string, suffix: string, legacyOffsets = false) => {
       const output = `${this.output}.migrate-${suffix}`
-      for (const file of [output, `${output}.cursor`, `${output}.cursor.tmp`, `${output}.steps`]) {
+      for (const file of [
+        output,
+        `${output}.cursor`,
+        `${output}.cursor.tmp`,
+        `${output}.steps`,
+        `${output}.steps.prev`,
+        `${output}.steps.next`,
+      ]) {
         temporary.push(file)
         if (fs.existsSync(file)) fs.unlinkSync(file)
       }
@@ -256,13 +264,20 @@ export class AntigravityTranscript {
         title: previous.title,
         thinkingExpanded: previous.thinkingExpanded,
       }
-      this.steps = full.mapper.steps
-      this.before = new Map([...full.mapper.before].map(([index, uuid]) => [index, parent(uuid)]))
-      // Persist remapped parents as well as the native duplicate ledger.
-      fs.writeFileSync(
-        `${this.output}.steps`,
-        [...this.steps].map(([index, digest]) => this.stepRecord(index, digest)).join(''),
-      )
+      // Persist remapped parents as well as the native duplicate ledger, page by page.
+      const steps = `${this.output}.steps`
+      const fd = fs.openSync(`${steps}.next`, 'w', 0o600)
+      try {
+        for (const [index, record] of full.mapper.ledger.records())
+          fs.writeSync(
+            fd,
+            stepRecordLine(index, record.parent === undefined ? record : { ...record, parent: parent(record.parent) }),
+          )
+      } finally {
+        fs.closeSync(fd)
+      }
+      fs.renameSync(`${steps}.next`, steps)
+      this.ledger = StepLedger.load(steps)
       this.saveCursor()
     } finally {
       for (const file of temporary) if (fs.existsSync(file)) fs.unlinkSync(file)
@@ -277,6 +292,11 @@ export class AntigravityTranscript {
     } catch {
       return 'missing'
     }
+  }
+
+  /** Step records this projection keeps in memory (the rest stay on disk). */
+  get residentSteps(): number {
+    return this.ledger.resident + (this.previous?.resident ?? 0)
   }
 
   get caughtUp(): boolean {
@@ -341,12 +361,8 @@ export class AntigravityTranscript {
       flush()
       this.saveCursor()
       // After the cursor: a crash before this line loses only the duplicate guard.
-      const steps = `${this.output}.steps`
-      if (this.rewriteSteps) {
-        fs.writeFileSync(steps, [...this.steps].map(([index, digest]) => this.stepRecord(index, digest)).join(''))
-        this.rewriteSteps = false
-      } else if (this.stepLog.length) fs.appendFileSync(steps, this.stepLog.join(''))
-      this.stepLog = []
+      this.ledger.flush()
+      if (!this.previous) fs.rmSync(`${this.output}.steps.prev`, { force: true })
     } finally {
       if (output !== undefined) fs.closeSync(output)
       fs.closeSync(fd)
@@ -520,19 +536,16 @@ export class AntigravityTranscript {
   private restart(size: number): void {
     this.diagnostic('native transcript rewritten')
     this.rewindUntil = size
-    // Only the steps the rewritten file still holds stay projected.
-    this.previous = this.steps
-    this.steps = new Map()
-    this.rewriteSteps = true
+    // Only the steps the rewritten file still holds stay projected. The old
+    // ledger stays readable aside until the new one replaces it.
+    const steps = `${this.output}.steps`
+    this.previous = this.ledger
+    if (this.ledger.file === steps && fs.existsSync(steps)) this.ledger.moveTo(`${steps}.prev`)
+    this.ledger = StepLedger.fresh(steps)
     this.position = 0
     this.cursor.input = 0
     this.cursor.ordinal = 0
     this.pending = []
-  }
-
-  private stepRecord(index: number, digest: string): string {
-    const parent = this.before.get(index)
-    return parent === undefined ? `${index} ${digest}\n` : `${index} ${digest} ${parent ?? '-'}\n`
   }
 
   /** agy rewound the conversation to the message at `index`: the new message
@@ -542,15 +555,10 @@ export class AntigravityTranscript {
   private fork(index: number): void {
     this.stream.clear()
     this.diagnostic('native conversation rewound')
-    const parent = this.before.get(index)
+    const parent = this.ledger.get(index)?.parent
     // An older projection without parents: the chat keeps both branches.
     if (parent !== undefined) this.cursor.parent = parent
-    for (const step of [...this.steps.keys()])
-      if (step >= index) {
-        this.steps.delete(step)
-        this.before.delete(step)
-      }
-    this.rewriteSteps = true
+    this.ledger.dropFrom(index)
     this.cursor.calls = []
     this.cursor.gaps = []
     this.cursor.branch = (this.cursor.branch ?? 0) + 1
@@ -567,8 +575,10 @@ export class AntigravityTranscript {
    *  where the conversation was rewound to: it and the later steps are new. */
   private seen(index: number, digest: string, offset: number): boolean {
     if (this.previous && offset <= this.rewindUntil) {
-      if (this.previous.get(index) === digest) {
-        this.steps.set(index, digest)
+      const old = this.previous.get(index)
+      if (old?.digest === digest) {
+        // Kept with the parent it had.
+        this.ledger.set(index, old)
         return true
       }
       this.previous = null
@@ -576,7 +586,7 @@ export class AntigravityTranscript {
       this.cursor.gaps = []
     }
     this.previous = null
-    return this.steps.has(index)
+    return this.ledger.has(index)
   }
 
   /** Native DB snapshots use the same identities/projection as journal steps,
@@ -654,12 +664,10 @@ export class AntigravityTranscript {
       // from there. A user message at a projected index with other content is
       // that fork; any other repeated index stays a repeated line.
       const rewritten = !!this.previous && offset <= this.rewindUntil
-      const known = this.steps.get(index)
+      const known = this.ledger.get(index)?.digest
       if (!rewritten && known !== undefined && known !== digest && row.type === 'USER_INPUT') this.fork(index)
       else if (this.seen(index, digest, offset)) return
-      this.before.set(index, this.cursor.parent)
-      this.steps.set(index, digest)
-      this.stepLog.push(this.stepRecord(index, digest))
+      this.ledger.set(index, { digest, parent: this.cursor.parent })
     }
     // Entries of a step written again after a fork get their own uuids.
     const branch = this.cursor.branch ? `:b${this.cursor.branch}` : ''
@@ -700,7 +708,8 @@ export class AntigravityTranscript {
       media: (step) => antigravityMedia(this.input, step, this.diagnostic),
     } satisfies import('./antigravity-step-entries').StepContext
     if (unfinished) {
-      if (index !== null && !this.steps.has(index) && this.streaming) this.stream.project(step, context, this.streaming)
+      if (index !== null && !this.ledger.has(index) && this.streaming)
+        this.stream.project(step, context, this.streaming)
     } else projectStep(step, context)
   }
 }
