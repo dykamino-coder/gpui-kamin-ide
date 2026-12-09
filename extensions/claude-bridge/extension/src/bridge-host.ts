@@ -21,6 +21,8 @@ import { ConfigStore } from "./main/config/store"
 import { registerSessionsIPC } from "./main/ipc/sessions"
 import { registerConfigIPC } from "./main/ipc/config"
 import { registerTabsIPC } from "./main/ipc/tabs"
+import { registerDraftsIPC } from "./main/ipc/drafts"
+import { bridgeStatePath } from "./main/bridge-state"
 import { registerSkillsAgentsIPC } from "./main/ipc/skills-agents"
 import { registerHooksIPC } from "./main/ipc/hooks"
 import { registerLogsIPC } from "./main/ipc/logs"
@@ -275,6 +277,12 @@ export class BridgeHost {
     registerSessionsIPC(ctx)
     registerConfigIPC(ctx)
     registerTabsIPC({ configStore: this.configStore })
+    const drafts = registerDraftsIPC({
+      storageDir: () => bridgeStatePath(),
+      config: () => this.configStore.get(),
+      published: (id, state) => this.broadcast('workspace:draft:state', id, state),
+      tabIds: () => this.tabManager.listTabs().map(tab => tab.id),
+    })
     registerSkillsAgentsIPC({ getTabManager: () => this.tabManager, getUserCwd })
     registerHooksIPC({ configStore: this.configStore })
     registerMcpIPC({
@@ -306,6 +314,8 @@ export class BridgeHost {
       // Its pending questions have no one left to answer them.
       cancelTabQuestions(tab.id)
       void pluginLspManager.stopTab(tab.id)
+      // A closed chat's draft goes with it, once the chat has left the list.
+      queueMicrotask(() => drafts.prune())
     }
     const reloadPluginRuntime = async (): Promise<void> => {
       if (this.disposed) return

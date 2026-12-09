@@ -1,0 +1,60 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+// A draft typed in the KaminIDE chat panel lived only in the panel's document
+// state: closing the panel lost it. The host keeps it, as the browser
+// workspace host does, so a panel opened again (or another view) gets it back.
+
+const ipc = vi.hoisted(() => ({ handlers: new Map<string, (...args: unknown[]) => unknown>() }))
+vi.mock('@kaminide/host-compat', () => ({
+  ipcMain: { handle: (channel: string, fn: (...args: unknown[]) => unknown) => ipc.handlers.set(channel, fn) },
+}))
+
+import { registerDraftsIPC } from './drafts'
+
+let dir: string
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-drafts-'))
+  ipc.handlers.clear()
+})
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+const config = { serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }
+const call = (channel: string, ...args: unknown[]) => ipc.handlers.get(channel)!({}, ...args)
+
+function register(broadcast = vi.fn(), tabIds = ['tab-1']) {
+  const drafts = registerDraftsIPC({ storageDir: () => dir, config: () => config, published: broadcast, tabIds: () => tabIds })
+  return { broadcast, drafts }
+}
+
+it('a draft typed in a panel is there for the next panel, and after the host restarts', () => {
+  const { broadcast } = register()
+  const empty = call('workspace:draft:get', 'tab-1') as { revision: number }
+  const reply = call('workspace:draft:update', 'tab-1', empty.revision, { text: 'half a thought', attachments: [] }) as {
+    accepted: boolean
+    state: unknown
+  }
+  expect(reply.accepted).toBe(true)
+  expect(broadcast).toHaveBeenCalledWith('tab-1', reply.state)
+  // The panel is closed and opened again: a new document asks the host.
+  expect(call('workspace:draft:get', 'tab-1')).toMatchObject({ value: { text: 'half a thought' } })
+  // The extension host restarts with the same storage.
+  register()
+  expect(call('workspace:draft:get', 'tab-1')).toMatchObject({ value: { text: 'half a thought' } })
+})
+
+it('a stale revision is refused, and a closed chat takes its draft with it', () => {
+  const ids = ['tab-1', 'tab-2']
+  const { drafts } = register(vi.fn(), ids)
+  call('workspace:draft:update', 'tab-1', 0, { text: 'one', attachments: [] })
+  call('workspace:draft:update', 'tab-2', 0, { text: 'two', attachments: [] })
+  expect(call('workspace:draft:update', 'tab-1', 0, { text: 'other view', attachments: [] })).toMatchObject({
+    accepted: false,
+  })
+  ids.splice(1, 1)
+  drafts.prune()
+  expect(call('workspace:draft:get', 'tab-2')).toMatchObject({ revision: 0, value: { text: '' } })
+  expect(call('workspace:draft:get', 'tab-1')).toMatchObject({ value: { text: 'one' } })
+})
