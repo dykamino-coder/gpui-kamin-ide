@@ -243,6 +243,9 @@ export async function initSchema(db: DuckDBConnection): Promise<void> {
   await tryExec(db, 'ALTER TABLE jsonl_offsets ADD COLUMN file_identity TEXT')
   await tryExec(db, 'ALTER TABLE jsonl_offsets ADD COLUMN projection_version INTEGER DEFAULT 0')
   await tryExec(db, 'ALTER TABLE jsonl_offsets ADD COLUMN projection_state TEXT')
+  // Hash of the bytes just before last_offset: a journal rewritten in place and
+  // grown again keeps its identity and outgrows the old size, but not this.
+  await tryExec(db, 'ALTER TABLE jsonl_offsets ADD COLUMN offset_anchor TEXT')
 
   // Drop legacy tables that aren't used in PTY mode.
   await tryExec(db, 'DROP TABLE IF EXISTS sessions') // old SDK session table
