@@ -6,6 +6,13 @@ import { submitTextToSession, writeInputToSession } from './session-io'
 import { applyDeterministicStatus } from '../hooks/bridge-status-hooks'
 import { TerminalInputScreen } from './terminal-input-screen'
 import { claudeInputGrammar } from './claude-input-grammar'
+import { antigravityInputGrammar } from './antigravity-permission-mode'
+
+// The Antigravity footer names its model; the panel case reads a known one.
+vi.mock('./antigravity-catalog', async (original) => ({
+  ...(await original<typeof import('./antigravity-catalog')>()),
+  lastAntigravityModels: () => [{ id: 'model-low', name: 'model (Low)' }],
+}))
 import { engineDrivers } from './engine-drivers'
 import { replaySubmissionReceipts } from './submission-receipts'
 import startup from './__fixtures__/claude-w19-startup.json'
@@ -123,6 +130,58 @@ describe('interactive CLI control', () => {
     } finally {
       control.close()
       screen.dispose()
+      vi.useRealTimers()
+    }
+  })
+  const panelScreens = {
+    claude: {
+      grammar: claudeInputGrammar,
+      panel: '▔▔▔▔▔▔▔▔\r\nRewind\r\n❯ [BUG] (current)\r\nEnter to continue · Esc to cancel',
+      composer: 'history\r\n────────\r\n❯ \r\n────────\r\n? for shortcuts',
+    },
+    antigravity: {
+      grammar: antigravityInputGrammar,
+      panel: '> first question\r\nKeyboard: ↑↓ Navigate enter Select esc Cancel',
+      composer: 'history\r\n────────\r\n> \r\n────────\r\n? for shortcuts model · low',
+    },
+  }
+  it.each([
+    ['mod', 'claude'],
+    ['queue', 'claude'],
+    ['queue', 'antigravity'],
+  ] as const)('offers a close action for a panel seen only on the screen (%s, %s grammar)', async (path, cli) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    const f = fixture()
+    f.control.close()
+    const screen = new TerminalInputScreen(panelScreens[cli].grammar)
+    const control =
+      path === 'mod'
+        ? new SessionCliControl(f.session, f.mod, undefined, { inputScreen: screen })
+        : new SessionCliControl(f.session, undefined, undefined, { inputScreen: screen, holdQueue: true })
+    const flush = () => new Promise<void>((resolve) => screen.flush(resolve))
+    try {
+      screen.output('\x1b[H\x1b[2J' + panelScreens[cli].panel)
+      await flush()
+      if (path === 'mod') f.mod.onTurn(null)
+      control.submit('behind the panel', 'panel-id')
+      vi.advanceTimersByTime(1000)
+      const receipt = f.frames.findLast((frame) => frame.id === 'panel-id')
+      // The panel holds the question: the chat can offer to close it.
+      expect(receipt).toMatchObject({ state: 'queued', dialogEpoch: expect.any(String) })
+      expect(f.write).not.toHaveBeenCalled()
+      control.action('panel-id', 'close-dialog', receipt.dialogEpoch)
+      expect(f.write).toHaveBeenCalledExactlyOnceWith('\x1b')
+      control.action('panel-id', 'close-dialog', receipt.dialogEpoch) // a second click or client
+      expect(f.write).toHaveBeenCalledOnce()
+      // The panel is gone: the epoch goes with it.
+      screen.output('\x1b[H\x1b[2J' + panelScreens[cli].composer)
+      await flush()
+      vi.advanceTimersByTime(1000)
+      expect(f.frames.findLast((frame) => frame.id === 'panel-id').dialogEpoch).toBeUndefined()
+    } finally {
+      control.close()
+      screen.dispose()
+      vi.clearAllTimers()
       vi.useRealTimers()
     }
   })
