@@ -59,6 +59,7 @@ import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { declareConversationIdentity } from './session-conversation-identity'
 import { askPlanApproval } from './plan-approval'
 import { CODEX_CHAT_COMMANDS } from '../../shared/codex-chat-commands'
+import { codexModelCommand } from './codex-model-command'
 import { copyChoiceRecord, copyThreadTranscript } from './codex-thread-branch'
 import { describeSessionHooks } from '../hooks/session-hooks-list'
 import type { SessionUsage, SessionUsageWindow } from './session-statusline'
@@ -357,6 +358,7 @@ type CodexCommandRun = (
 /** What each declared ChatGPT chat command does (CODEX_CHAT_COMMANDS names
  *  them; a returned text is the command's answer in the chat). */
 const CODEX_COMMAND_RUNS: Readonly<Record<string, CodexCommandRun>> = {
+  model: (binding, args) => binding.modelCommand(args),
   compact: (binding) => binding.compactCommand(),
   rename: (binding, args) => binding.renameCommand(`/rename ${args}`),
   clear: (binding) => binding.clearCommand(),
@@ -380,8 +382,12 @@ const CODEX_COMMAND_RUNS: Readonly<Record<string, CodexCommandRun>> = {
 
 /** Declared commands without a run, or runs without a declaration (tests). */
 export function undeclaredCodexCommands(): { declared: string[]; runs: string[] } {
-  // Bridge's prompt commands are messages to the model (user-components.ts).
-  const declared = CODEX_CHAT_COMMANDS.filter((command) => !command.prompt).map((command) => command.name.slice(1))
+  // Bridge's prompt commands are messages to the model (user-components.ts);
+  // Bridge answers /help (the driver's session menu, codex-launch.ts) and
+  // /status (session-io.ts showStatus) before a chat command runs.
+  const declared = CODEX_CHAT_COMMANDS.filter(
+    (command) => !command.prompt && command.name !== '/help' && command.name !== '/status',
+  ).map((command) => command.name.slice(1))
   return {
     declared: declared.filter((name) => !CODEX_COMMAND_RUNS[name]),
     runs: Object.keys(CODEX_COMMAND_RUNS).filter((name) => !declared.includes(name)),
@@ -1326,6 +1332,11 @@ export class CodexSessionBinding {
     copyChoiceRecord((id) => choiceFile(this.session.settingsDir, id), threadId, thread.id)
     await this.replaceThread(thread.id)
     return `Branched: this chat now continues on a copy of the conversation. /resume ${threadId} returns to the original.`
+  }
+
+  /** `/model [id]` (codex-model-command.ts). */
+  async modelCommand(args: string): Promise<string> {
+    return codexModelCommand(this.session, args, await this.runtime.models())
   }
 
   /** `/hooks`: the hooks Bridge runs for this ChatGPT chat. */

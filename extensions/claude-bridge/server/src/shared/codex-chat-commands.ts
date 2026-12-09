@@ -4,6 +4,9 @@ import { withBridgePrompts, type ChatCommandEntry } from './bridge-prompt-comman
  * sent to the model as prompts. Each one runs through app-server as the Claude
  * CLI runs its own. Bridge's prompt commands follow (`prompt: true`). */
 export const CODEX_CHAT_COMMANDS: readonly ChatCommandEntry[] = withBridgePrompts([
+  { name: '/help', description: 'Show the commands of this chat' },
+  { name: '/model', description: 'Show the model, or set it for the next turns: /model <id>' },
+  { name: '/status', description: 'Show the account, model and effort of this chat' },
   { name: '/compact', description: 'Compact conversation context' },
   { name: '/rename', description: 'Rename the conversation' },
   { name: '/clear', description: 'Start a new conversation in this chat' },
