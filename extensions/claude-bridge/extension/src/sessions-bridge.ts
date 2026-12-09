@@ -327,7 +327,8 @@ export class SessionsBridge {
       if (!targets.length) return
       const tm = this.host.getTabManager()
       const send = this.host.catchUpSink(targets)
-      send('tab:list-changed', tm.listTabs()) // initial connection events may precede view attachment
+      const list = tm.tabListSnapshot()
+      send('tab:list-changed', list.tabs, list.revision) // initial connection events may precede view attachment
       const { tabId, seq, generation } = tm.activeSwitch()
       send('tab:switched', tabId, seq, generation)
       if (tabId) tm.getConnection(tabId)?.replayJsonlToRenderer({ to: send })
