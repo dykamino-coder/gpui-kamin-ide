@@ -19,7 +19,7 @@ import type { ExtensionFacade } from "./api/types.js"
 import { createKaminideApi, type KaminideApi } from "./api-kaminide.js"
 import { createVscodeApi } from "./api.js"
 import type { VscodeApi } from "./api.js"
-import { installEsmVscodeHook, loadExtensionModule } from "./esm-vscode-hook.js"
+import { forgetEsmApi, installEsmVscodeHook, loadExtensionModule } from "./esm-vscode-hook.js"
 import { installationIdentity } from "./installation-identity.js"
 import {
   makeContext, makeFacade, facadeSetActive, facadeSetExports,
@@ -35,6 +35,7 @@ import {
   DEACTIVATE_TIMEOUT_MS, deactivateWithin, disposeQuietly, isRetired, recordActivationFailure, settleWithin, type ExtModule,
 } from "./loader-lifetime.js"
 import type { LoaderOptions } from "./loader-options.js"
+import { evictCommonJs, nextLoad } from "./module-generation.js"
 
 export interface LoadedExtension {
   descriptor: ExtensionDescriptor
@@ -201,7 +202,9 @@ export class ExtensionLoader {
       let identity: Promise<string | undefined> | undefined
       this.opts.webviews.setInstallation(id, () => identity ??= installationIdentity(extPath))
       // ESM extensions load via import(); CJS via require — see loadExtensionModule.
-      const ext = await loadExtensionModule(mainPath, manifest, (p) => this.requireFromHere(p)) as ExtModule
+      // This load runs the files on disk now, not a previous load's modules.
+      evictCommonJs(this.requireFromHere.cache, extPath)
+      const ext = await loadExtensionModule(mainPath, manifest, (p) => this.requireFromHere(p), nextLoad()) as ExtModule
       entry.module = ext
       const context = makeContext(extPath, entry.subscriptions, entry.facade, this.opts.storage, this.opts.env, id)
       if (typeof ext.activate === "function") exports = await Promise.resolve(ext.activate(context))
@@ -279,6 +282,7 @@ export class ExtensionLoader {
     }
     ext.retired = true
     this.loaded.delete(id)
+    forgetEsmApi(this.vscodeCache.get(id))
     this.vscodeCache.delete(id)
     for (const [path, owner] of this.ownerCache) if (owner === id) this.ownerCache.delete(path)
     this.activation.unregister(id)
@@ -296,7 +300,9 @@ export class ExtensionLoader {
     if (ext.activation) await settleWithin(ext.activation, (this.opts.deactivateTimeoutMs ?? DEACTIVATE_TIMEOUT_MS))
     await this.release(ext)
     disposeQuietly(id, ext.contributions)
+    // The next load of this root requires its files afresh (H29).
     this.opts.registry.disposeCommandsFrom(id)
+    evictCommonJs(this.requireFromHere.cache, ext.descriptor.extensionPath)
     this.opts.webviews.disposeForExtension(id, ext.descriptor.extensionPath, this.contributedWebviews(id))
   }
   private persistDisabled(): void {
@@ -349,13 +355,9 @@ export class ExtensionLoader {
   /** Activate any extension waiting on `onLanguage:<id>` — fired when a document
    *  of that language opens (many language extensions — redhat.java, angular,
    *  fwcd.kotlin — activate on their language, not workspaceContains). */
-  async activateByLanguage(languageId: string): Promise<void> {
-    await this.activation.fireEvent(`onLanguage:${languageId}`)
-  }
+  activateByLanguage(languageId: string): Promise<void> { return this.activation.fireEvent(`onLanguage:${languageId}`) }
 
-  async activateByWebviewPanel(viewType: string): Promise<void> {
-    await this.activation.fireEvent(`onWebviewPanel:${viewType}`)
-  }
+  activateByWebviewPanel(viewType: string): Promise<void> { return this.activation.fireEvent(`onWebviewPanel:${viewType}`) }
 
   /** Run the activation pass. `*` and `onStartupFinished` fire IMMEDIATELY and
    *  do NOT wait for the workspace listing: extensions that activate on those

@@ -99,16 +99,26 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     }
     current.onmessage = event => {
       if (!active()) return
+      // Only a broken frame is a protocol fault (4002 ends reconnecting); a
+      // listener's own exception is reported and the others still get the frame.
+      let frame: unknown
       try {
         if (typeof event.data !== 'string' || new TextEncoder().encode(event.data).length > MAX_FRAME) throw new Error('Frame size')
-        const frame: unknown = JSON.parse(event.data)
+        frame = JSON.parse(event.data)
         if (!hostFrame(frame)) throw new Error('Frame shape')
-        const f = frame as { kind: string; channel?: string; args?: { id?: unknown }[] }
-        if (f.kind === 'event' && f.channel === 'workspace:files-state' && typeof f.args?.[0]?.id === 'string') {
-          options.fileViewIdentity?.set(f.args[0].id)
+      } catch {
+        current.close(4002, 'Invalid host frame')
+        return
+      }
+      const f = frame as { kind: string; channel?: string; args?: { id?: unknown }[] }
+      if (f.kind === 'event' && f.channel === 'workspace:files-state' && typeof f.args?.[0]?.id === 'string') {
+        options.fileViewIdentity?.set(f.args[0].id)
+      }
+      for (const receive of messages) {
+        try { receive(frame) } catch (error) {
+          console.error(`[bridge] host frame listener failed (${f.kind}${f.channel ? ` ${f.channel}` : ''}):`, error)
         }
-        for (const receive of messages) receive(frame)
-      } catch { current.close(4002, 'Invalid host frame') }
+      }
     }
     current.onerror = () => { /* close or connection deadline owns retry */ }
     current.onclose = event => {

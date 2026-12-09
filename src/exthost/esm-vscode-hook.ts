@@ -6,8 +6,9 @@
 // resolves "vscode" to a virtual module that re-exports the live API from a
 // global map keyed by the importing extension API identity.
 import { registerHooks } from "node:module"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { fileURLToPath } from "node:url"
 import type { VscodeApi } from "./api.js"
+import { esmMainUrl, urlForLoad } from "./module-generation.js"
 
 const VIRTUAL_URL = "kaminvscode:"
 const GLOBAL_KEY = "__KAMIN_VSCODE_APIS__"
@@ -23,7 +24,12 @@ export function installEsmVscodeHook(resolveApi: (parent: string) => VscodeApi):
   installed = true
   registerHooks({
     resolve(specifier, context, nextResolve) {
-      if (specifier !== "vscode") return nextResolve(specifier, context)
+      if (specifier !== "vscode") {
+        // A file imported from a load's graph belongs to that load (H29).
+        const resolved = nextResolve(specifier, context)
+        const url = urlForLoad(resolved.url, context.parentURL)
+        return url === resolved.url ? resolved : { ...resolved, url }
+      }
       const parent = context.parentURL?.startsWith("file:") ? fileURLToPath(context.parentURL) : ""
       const api = resolver(parent)
       let key = [...apis].find(([, value]) => value === api)?.[0]
@@ -43,10 +49,17 @@ export function installEsmVscodeHook(resolveApi: (parent: string) => VscodeApi):
   })
 }
 
-/** Load an extension's main module: ESM (`type:module` manifest or `.mjs` main)
- *  via dynamic import (its `import "vscode"` hits the hook above); everything
- *  else via the CJS `require` path. */
-export function loadExtensionModule(mainPath: string, manifest: Record<string, unknown>, requireFrom: (p: string) => unknown): unknown {
+/** The `vscode` API of an unloaded extension: its virtual module has already
+ *  read it, so the entry only keeps the old API alive. */
+export function forgetEsmApi(api: VscodeApi | undefined): void {
+  if (!api) return
+  for (const [key, value] of apis) if (value === api) apis.delete(key)
+}
+
+/** Load an extension's main module for `load`: ESM (`type:module` manifest or
+ *  `.mjs` main) via dynamic import under the load's URL (its `import "vscode"`
+ *  hits the hook above); everything else via the CJS `require` path. */
+export function loadExtensionModule(mainPath: string, manifest: Record<string, unknown>, requireFrom: (p: string) => unknown, load: number): unknown {
   const isEsm = manifest.type === "module" || mainPath.toLowerCase().endsWith(".mjs")
-  return isEsm ? import(/* @vite-ignore */ pathToFileURL(mainPath).href) : requireFrom(mainPath)
+  return isEsm ? import(/* @vite-ignore */ esmMainUrl(mainPath, load)) : requireFrom(mainPath)
 }
