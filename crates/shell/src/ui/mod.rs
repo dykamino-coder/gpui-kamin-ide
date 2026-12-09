@@ -32,6 +32,7 @@ pub mod logs;
 pub mod minimap_geom;
 pub mod modal_model;
 pub mod modal_parts;
+pub(crate) mod overlay_cover;
 pub mod palette_filter;
 pub mod palette_row;
 pub mod picker_parts;

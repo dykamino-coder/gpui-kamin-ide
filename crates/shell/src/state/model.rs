@@ -119,7 +119,7 @@ pub struct RootView {
     pub fs_undo: Vec<crate::host_link::FsUndo>,
     /// Сессия в процессе открытия (спиннер на чипе до open в снапшоте).
     pub switching_to: Option<String>,
-    /// Шторка переключения чата: (когда поднята, когда начала гаснуть).
+    /// Шторка переключения чата: (когда поднята, когда чат подтвердил показ).
     pub chat_cover: Option<(std::time::Instant, Option<std::time::Instant>)>,
     /// Один отложенный тик для retry/deadline видимых лоадеров.
     pub(crate) loader_tick: Option<gpui::Task<()>>,

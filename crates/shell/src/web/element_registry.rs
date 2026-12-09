@@ -37,30 +37,77 @@ pub(super) fn p_bg() -> gpui::Rgba {
     crate::colors::rgba(kamin_theme::current_palette().editor_bg)
 }
 
-type ViewRect = (f32, f32, f32, f32);
+/// Где вью на экране и как показанный кадр лёг в эти границы (H37).
+///
+/// Геометрия и преобразование ввода пишутся одной записью в отрисовке кадра:
+/// клик переводится в координаты страницы по тому кадру, который сейчас
+/// видит пользователь. Растянутый на новые границы старый кадр (resize, новый
+/// ещё не пришёл) — это страница прежнего размера: точка на нём делится на
+/// растяжение, иначе нажатие попадало в другой элемент.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ViewRect {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    /// Единиц страницы на логический пиксель окна по осям.
+    page_per_px: (f32, f32),
+}
+
+impl ViewRect {
+    fn new(bounds: &Bounds<Pixels>) -> Self {
+        Self {
+            x: f32::from(bounds.origin.x),
+            y: f32::from(bounds.origin.y),
+            w: f32::from(bounds.size.width),
+            h: f32::from(bounds.size.height),
+            page_per_px: (1.0, 1.0),
+        }
+    }
+
+    fn contains(&self, x: f32, y: f32) -> bool {
+        x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h
+    }
+
+    /// Точка окна → точка страницы показанного кадра.
+    fn to_page(self, x: f32, y: f32) -> (f32, f32) {
+        let (sx, sy) = self.page_per_px;
+        ((x - self.x) * sx, (y - self.y) * sy)
+    }
+
+    /// Точка страницы → точка окна там, где её показывает кадр.
+    fn to_window(self, vx: f32, vy: f32) -> (f32, f32) {
+        let (sx, sy) = self.page_per_px;
+        (self.x + vx / sx, self.y + vy / sy)
+    }
+}
 
 static ORIGINS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, ViewRect>>> =
     std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
 
+/// Границы вью в этом кадре; кадр показан один к одному.
 pub(super) fn remember_origin(id: &str, bounds: &Bounds<Pixels>) {
     if let Ok(mut map) = ORIGINS.lock() {
-        map.insert(
-            id.to_owned(),
-            (
-                f32::from(bounds.origin.x),
-                f32::from(bounds.origin.y),
-                f32::from(bounds.size.width),
-                f32::from(bounds.size.height),
-            ),
-        );
+        map.insert(id.to_owned(), ViewRect::new(bounds));
+    }
+}
+
+/// Кадр страницы размером `frame` (логические px) растянут на границы вью.
+pub(super) fn remember_stretched(id: &str, frame: (f32, f32)) {
+    if let Ok(mut map) = ORIGINS.lock()
+        && let Some(rect) = map.get_mut(id)
+        && rect.w > 0.0
+        && rect.h > 0.0
+    {
+        rect.page_per_px = (frame.0 / rect.w, frame.1 / rect.h);
     }
 }
 
 pub(crate) fn screen_point(id: &str, vx: i32, vy: i32) -> Option<(i32, i32)> {
-    let (ox, oy, _, _) = ORIGINS.lock().ok()?.get(id).copied()?;
+    let (wx, wy) = window_point(id, vx, vy)?;
     let scale = super::browsers::scale_of(id);
-    let cx = ((ox + vx as f32) * scale).round() as i32;
-    let cy = ((oy + vy as f32) * scale).round() as i32;
+    let cx = (wx * scale).round() as i32;
+    let cy = (wy * scale).round() as i32;
     #[cfg(windows)]
     unsafe {
         use windows::Win32::Foundation::{HWND, POINT};
@@ -105,22 +152,24 @@ pub(super) fn mismatch_ms(id: &str) -> u128 {
 }
 
 pub(crate) fn last_size(id: &str) -> Option<(f32, f32)> {
-    let (_, _, w, h) = ORIGINS.lock().ok()?.get(id).copied()?;
+    let ViewRect { w, h, .. } = ORIGINS.lock().ok()?.get(id).copied()?;
     (w > 1.0 && h > 1.0).then_some((w, h))
 }
 
 pub(crate) fn window_point(id: &str, vx: i32, vy: i32) -> Option<(f32, f32)> {
-    let (ox, oy, _, _) = ORIGINS.lock().ok()?.get(id).copied()?;
-    Some((ox + vx as f32, oy + vy as f32))
+    let rect = ORIGINS.lock().ok()?.get(id).copied()?;
+    Some(rect.to_window(vx as f32, vy as f32))
 }
 
 /// Попал ли клик в вью, которое сейчас на экране. Прямоугольник скрытого вью
 /// остаётся в ORIGINS на его старом месте; клик по нашему интерфейсу там не
-/// должен считаться кликом по странице (H35).
+/// должен считаться кликом по странице (H35). Оверлей над вью тоже наш
+/// интерфейс: клик по нему страница не получает (`ui::overlay_cover`).
 pub(crate) fn hit_any_view(x: f32, y: f32) -> bool {
-    ORIGINS
-        .lock()
-        .is_ok_and(|m| hit_live(&m, x, y, super::visibility::is_awake))
+    !super::occlusion::covered(x, y)
+        && ORIGINS
+            .lock()
+            .is_ok_and(|m| hit_live(&m, x, y, super::visibility::is_awake))
 }
 
 fn hit_live(
@@ -131,20 +180,20 @@ fn hit_live(
 ) -> bool {
     rects
         .iter()
-        .any(|(id, (ox, oy, w, h))| x >= *ox && y >= *oy && x < ox + w && y < oy + h && live(id))
+        .any(|(id, rect)| rect.contains(x, y) && live(id))
 }
 
 pub(crate) fn view_point(id: &str, pos: gpui::Point<Pixels>) -> (f32, f32) {
     local(pos, id)
 }
 
+/// Точка окна → точка страницы по показанному сейчас кадру (H37).
 pub(super) fn local(pos: gpui::Point<Pixels>, id: &str) -> (f32, f32) {
-    let (ox, oy, _, _) = ORIGINS
-        .lock()
-        .ok()
-        .and_then(|m| m.get(id).copied())
-        .unwrap_or((0.0, 0.0, 0.0, 0.0));
-    (f32::from(pos.x) - ox, f32::from(pos.y) - oy)
+    let (x, y) = (f32::from(pos.x), f32::from(pos.y));
+    match ORIGINS.lock().ok().and_then(|m| m.get(id).copied()) {
+        Some(rect) => rect.to_page(x, y),
+        None => (x, y),
+    }
 }
 pub(crate) fn forget(id: &str) {
     FOCUS_HANDLES.lock().unwrap().remove(id);
@@ -152,32 +201,6 @@ pub(crate) fn forget(id: &str) {
     MISMATCH_SINCE.lock().unwrap().remove(id);
 }
 
-#[gpui::test]
-fn host_audit_h38_dispose_releases_geometry_focus_and_drag(cx: &mut gpui::TestAppContext) {
-    let id = "host-audit-disposed-geometry";
-    remember_origin(
-        id,
-        &gpui::Bounds::new(
-            gpui::point(gpui::px(0.), gpui::px(0.)),
-            gpui::size(gpui::px(10.), gpui::px(20.)),
-        ),
-    );
-    cx.update(|cx| ensure_focus_handles(cx));
-    note_mismatch(id);
-    assert!(focus_handle_of(id).is_some());
-    super::browsers::dispose(id);
-    assert!(focus_handle_of(id).is_none());
-    assert!(last_size(id).is_none());
-    assert!(!MISMATCH_SINCE.lock().unwrap().contains_key(id));
-}
-
-#[test]
-fn host_audit_h35_a_hidden_view_does_not_catch_clicks_at_its_old_place() {
-    let rects = std::collections::HashMap::from([
-        ("shown".to_string(), (0.0, 0.0, 100.0, 100.0)),
-        ("hidden".to_string(), (200.0, 0.0, 100.0, 100.0)),
-    ]);
-    let live = |id: &str| id == "shown";
-    assert!(hit_live(&rects, 50.0, 50.0, live));
-    assert!(!hit_live(&rects, 250.0, 50.0, live));
-}
+#[cfg(test)]
+#[path = "element_registry_tests.rs"]
+mod tests;

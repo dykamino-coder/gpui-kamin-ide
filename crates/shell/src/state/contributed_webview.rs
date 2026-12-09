@@ -3,7 +3,7 @@
 //!
 //! Вынесено из `root.rs` без изменения поведения.
 
-use super::loader_cover::cover_step;
+use super::loader_cover::{CoverFrame, cover_step};
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, div, px};
 use kamin_theme::Palette;
@@ -59,15 +59,16 @@ impl RootView {
             Some((secs, tries, tries >= 45))
         };
         // Шторка переключения чата: грейс → 1.0 → фейд 140 мс → снята.
-        // Форс-снятие по `COVER_TIMEOUT_MS = 2500`, как в оригинале.
+        // Срок `COVER_TIMEOUT_MS = 2500`, как в оригинале; по сроку без
+        // подтверждения — ошибка с повтором, а не снятие над неготовым чатом.
         // Грейс: ТЁПЛАЯ сессия подтверждается (bridgeShowing false→true)
         // за доли секунды — шторка не показывается вовсе, переключение
         // выглядит мгновенным. Холодная не успевает — шторка как раньше.
         const COVER_TIMEOUT_MS: u128 = 2500;
         const COVER_FADE_MS: f32 = 140.0;
         const COVER_GRACE_MS: u128 = 250;
-        let chat_cover_opacity = cover_step(
-            &mut self.chat_cover,
+        let chat_cover = cover_step(
+            self.chat_cover,
             COVER_TIMEOUT_MS,
             COVER_GRACE_MS,
             COVER_FADE_MS,
@@ -168,14 +169,11 @@ impl RootView {
                                 )),
                         )
                     })
-                    // Шторка переключения скрывает прежнее содержимое чата.
-                    .when_some(
-                        if covers_chat {
-                            chat_cover_opacity
-                        } else {
-                            None
-                        },
-                        |c, opacity| {
+                    // Шторка переключения скрывает прежнее содержимое чата;
+                    // по сроку без подтверждения — ошибка с повтором (H06).
+                    .when(covers_chat, |c| match chat_cover {
+                        CoverFrame::Hidden => c,
+                        CoverFrame::Shown(opacity) => {
                             c.child(
                                 // Отступы как у готового вью (webview_body p(8)):
                                 // шторка — карточка, а не заливка до краёв панели.
@@ -183,8 +181,15 @@ impl RootView {
                                     crate::ui::chat_switch_skeleton::chat_switch_skeleton(p),
                                 ),
                             )
-                        },
-                    ),
+                        }
+                        CoverFrame::Failed => c.child(crate::ui::webview_skeleton::error_card(
+                            "This chat didn't open",
+                            "The session did not answer in time.",
+                            host_link::ShellEvent::RetryChatSwitch,
+                            &self.tx,
+                            p,
+                        )),
+                    }),
             )
             .into_any_element()
     }

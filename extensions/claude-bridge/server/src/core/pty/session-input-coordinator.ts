@@ -589,11 +589,17 @@ function cancelActiveSubmission(state: SessionInputState): boolean {
   return false
 }
 
+/** Typed keys are held (and take budget) behind a submission being typed or a
+ *  cancelled preparation that runs before the user's next input. */
+function holdsTypedInput(state: SessionInputState): boolean {
+  return Boolean(state.active || (state.preparation && state.preparationOnMessage))
+}
+
 /** The reason typed input would be refused now, before anything sees it:
  *  only keys held behind a submission being typed take budget. */
 export function rawInputRefusal(session: PtySession, data: string): string | undefined {
   const state = sessionInputStates.get(session)
-  if (!state?.active || data.includes('\x03')) return undefined
+  if (!state || !holdsTypedInput(state) || data.includes('\x03')) return undefined
   const reserved = inputBudget(session).reserve(Buffer.byteLength(data))
   if (typeof reserved === 'string') return reserved
   reserved.release()
@@ -607,11 +613,15 @@ export function writeCoordinatedInput(session: PtySession, data: string): string
   const state = inputState(session)
   if (data.includes('\x03')) {
     if (!cancelActiveSubmission(state)) writeRawNow(session, state, data)
-  } else if (state.active) {
+  } else if (holdsTypedInput(state)) {
+    // Keys typed while a cancelled preparation waits for the user's next input
+    // are that input: they are held and the preparation runs before them, so a
+    // message typed into the console reaches the CLI with the driver's work done.
     const reserved = inputBudget(session).reserve(Buffer.byteLength(data))
     if (typeof reserved === 'string') return reserved
     state.bufferedRawInput.push(data)
     state.bufferedRawRelease.push(reserved.release)
+    if (!state.active && state.promptReady) startPreparation(session, state)
   } else {
     writeRawNow(session, state, data)
   }
@@ -658,7 +668,12 @@ export function prepareAtFirstPrompt(session: PtySession, run: Preparation): voi
 function startPreparation(session: PtySession, state: SessionInputState): void {
   const run = state.preparation
   if (!run || session.state !== 'running') return
-  if (state.preparationOnMessage && !state.queue.some((queued) => queued.kind === 'user')) return
+  if (
+    state.preparationOnMessage &&
+    !state.queue.some((queued) => queued.kind === 'user') &&
+    state.bufferedRawInput.length === 0
+  )
+    return
   state.preparation = null
   state.preparationOnMessage = false
   cancelMaintenanceTimer(state)
@@ -690,15 +705,13 @@ function startPreparation(session: PtySession, state: SessionInputState): void {
         dropQueue(state)
         takeBufferedRaw(state)
       } else if (outcome === 'again') {
-        // The messages wait for the preparation: it starts again at once when
-        // one is held (it keeps the typed keys held too), else at the next one.
+        // The messages and typed keys wait for the preparation: it starts again
+        // at once when either is held, else at the user's next input.
         state.preparation = run
         state.preparationOnMessage = true
         disposeActiveTimers(active)
         state.active = null
         if (state.promptReady) startPreparation(session, state)
-        if (state.active) return
-        for (const data of takeBufferedRaw(state)) writeRawNow(session, state, data)
         return
       }
       // A returned prompt may still be settling according to the driver's

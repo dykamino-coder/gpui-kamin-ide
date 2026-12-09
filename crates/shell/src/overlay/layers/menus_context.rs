@@ -5,19 +5,18 @@
 use crate::host_link::ShellEvent;
 use crate::overlay::tool_menu::tool_tab_menu;
 use crate::root::RootView;
-use gpui::prelude::*;
 
-use gpui::Div;
+use crate::ui::overlay_cover::OverlayLayer;
 
 pub(crate) fn add_menus_context(
-    mut layer: Div,
+    mut layer: OverlayLayer,
     r: &RootView,
     p: &'static kamin_theme::Palette,
     tx: &smol::channel::Sender<ShellEvent>,
     vw: f32,
     vh: f32,
     window: &mut gpui::Window,
-) -> Div {
+) -> OverlayLayer {
     if let Some(menu) = r.web_menu.as_ref() {
         layer = layer.child(crate::ui::web_menu::web_menu(menu, tx, vw, vh, p));
     }
