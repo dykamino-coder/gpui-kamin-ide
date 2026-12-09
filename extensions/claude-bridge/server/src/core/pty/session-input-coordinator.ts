@@ -365,6 +365,8 @@ function writeRawNow(session: PtySession, state: SessionInputState, data: string
   // Up recalls history into the prompt only when the prompt has the keys.
   updateRawInputState(state, data, session.arrowsNavigate?.())
   state.lastRawInputAt = Date.now()
+  // A console that keeps no typed text (ChatGPT's thread log) has no draft.
+  if ((session.pty as { holdsTypedInput?: boolean }).holdsTypedInput === false) state.rawInputDirty = false
   schedulePendingMaintenance(session, state, 'raw-input-cleared')
 }
 
