@@ -695,7 +695,12 @@ export class TabManager {
     const connectIfAlive = () => {
       if (this.pendingConnect.delete(tab.id) && this.tabs.get(tab.id) === tab) tab.connection.connect()
     }
-    this.triggerSync(tab.config).then(connectIfAlive, connectIfAlive)
+    const sync = this.triggerSync(tab.config)
+    // A reopened chat shows its history at once: its resume says the upload is
+    // still running and the CLI starts after it (ConnectionManager.startSession).
+    // A new chat's CLI starts with the create, so it waits for the upload.
+    if (tab.conversationId) connectIfAlive()
+    else sync.then(connectIfAlive, connectIfAlive)
   }
 
   /**
