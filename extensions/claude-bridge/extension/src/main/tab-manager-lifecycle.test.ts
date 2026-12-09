@@ -74,6 +74,22 @@ describe('createTab: the caller names the tab', () => {
   })
 })
 
+describe('every tab list a view gets is numbered', () => {
+  it('the snapshot a view asks for carries the revision of the last list sent', () => {
+    const { tabs, send } = manager()
+    const a = tabs.createTab(config)
+    const b = tabs.createTab(config)
+    const lists = send.mock.calls.filter(([channel]) => channel === 'tab:list-changed')
+    const revisions = lists.map(([, , revision]) => revision)
+    expect(revisions.every((r, i) => typeof r === 'number' && (i === 0 || r > revisions[i - 1]))).toBe(true)
+    const snapshot = tabs.tabListSnapshot()
+    expect(snapshot.revision).toBe(revisions.at(-1))
+    expect(snapshot.tabs.map((t) => t.id)).toEqual([a, b])
+    tabs.closeTab(a)
+    expect(tabs.tabListSnapshot().revision).toBeGreaterThan(snapshot.revision)
+  })
+})
+
 describe('closeTab works for any tab', () => {
   it('removes an inactive tab and reports the close', () => {
     const { tabs, send } = manager()

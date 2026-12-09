@@ -119,9 +119,7 @@ export function localCommandResponse(session: PtySession, text: string, id: stri
 
 /** Every command some engine's chat declares (engines.ts chat.slashCommands). */
 const KNOWN_COMMANDS = new Set(
-  ADMIN_ENGINES.flatMap((engine) => [...engine.chat.slashCommands.map((c) => c.name), ...engine.chat.chatCommands]).map(
-    (name) => name.replace(/^\//, ''),
-  ),
+  ADMIN_ENGINES.flatMap((engine) => engine.chat.slashCommands.map((c) => c.name.replace(/^\//, ''))),
 )
 
 /** A chat command the session's engine cannot run, answered here instead of
@@ -132,7 +130,7 @@ const KNOWN_COMMANDS = new Set(
 function unavailableCommand(session: PtySession, name: string, text: string): string | undefined {
   if (!session.engine || engineDriver(session.engine).inputGrammar || !KNOWN_COMMANDS.has(name)) return
   const chat = engineDescriptor(session.engine).chat
-  const own = [...chat.slashCommands.map((c) => c.name), ...chat.chatCommands].map((c) => c.replace(/^\//, ''))
+  const own = chat.slashCommands.map((c) => c.name.replace(/^\//, ''))
   if (own.includes(name) || componentInvocation(session, text)) return
   return `/${name} is not available in ${engineDescriptor(session.engine).displayName} chats. It was not sent to the model.`
 }
