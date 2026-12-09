@@ -94,7 +94,7 @@ pub fn term_toolbar(
     if menu_open {
         let menu =
             crate::ui::term_shell_menu::shell_menu(default_shell, viewport_w, viewport_h, p, tx);
-        add = add.child(gpui::deferred(menu).with_priority(60));
+        add = add.child(crate::ui::overlay_cover::overlay(menu, 60));
     }
 
     // .bar: align-end, gap space-1, px 25, min-height 30 — активный таб

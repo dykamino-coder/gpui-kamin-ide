@@ -4,14 +4,13 @@
 
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
-use gpui::prelude::*;
 
-use gpui::Div;
+use crate::ui::overlay_cover::OverlayLayer;
 
 // Компонент дизайн-системы: аргументы — его пропсы.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn add_pickers(
-    mut layer: Div,
+    mut layer: OverlayLayer,
     r: &RootView,
     p: &'static kamin_theme::Palette,
     tx: &smol::channel::Sender<ShellEvent>,
@@ -19,7 +18,7 @@ pub(crate) fn add_pickers(
     vh: f32,
     window: &mut gpui::Window,
     cx: &gpui::App,
-) -> Div {
+) -> OverlayLayer {
     if let Some(qp) = r.quick_pick.as_ref() {
         let filter = r
             .qp_input

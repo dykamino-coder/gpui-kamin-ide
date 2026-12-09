@@ -78,3 +78,26 @@ fn host_audit_cold_inventory_excludes_disabled_and_ambiguous_owners() {
         );
     }
 }
+
+#[test]
+fn host_audit_r7_7_b4_a_manifest_of_the_wrong_shape_keeps_the_legacy_inventory_open() {
+    let root = std::env::temp_dir().join(format!("kamin-r77-manifest-{}", std::process::id()));
+    let extension = root.join("extensions/owner");
+    std::fs::create_dir_all(&extension).unwrap();
+    for manifest in [
+        serde_json::json!([]),
+        serde_json::json!("owner"),
+        serde_json::json!({
+            "publisher":"r77","name":"owner",
+            "contributes":{"views":{"tools":[{"type":5,"id":"form"}]}}
+        }),
+        serde_json::json!({"publisher":"r77","name":"owner","contributes":[]}),
+    ] {
+        std::fs::write(extension.join("package.json"), manifest.to_string()).unwrap();
+        assert!(
+            owners(&[root.join("extensions")], &root).1.is_none(),
+            "a broken manifest pinned an inventory without its views: {manifest}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

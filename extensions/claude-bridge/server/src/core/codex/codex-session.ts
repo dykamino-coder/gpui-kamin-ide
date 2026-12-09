@@ -180,6 +180,11 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     return this.options.host.replacedBecause
   }
 
+  /** The app-server this thread runs on. */
+  get host(): CodexHost {
+    return this.options.host
+  }
+
   get running(): boolean {
     return this.activeTurnId !== null
   }

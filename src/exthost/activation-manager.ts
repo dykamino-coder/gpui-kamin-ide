@@ -9,12 +9,15 @@
 // `onLanguage` / `onView` / `onUri` / `onWebviewPanel` / … are matched by the
 // same `fireEvent` path the moment their subsystems (B5–B7) start firing them.
 import { minimatch } from "minimatch"
+import { slowActivationStatus, type SlowActivationReport } from "./activation-status.js"
+import type { StatusBar } from "./api/status-bar.js"
 
 const STAR = "*"
 const WORKSPACE_CONTAINS = "workspaceContains:"
 const GLOB_CHARS = ["*", "?", "[", "]", "{", "}"]
 // VS Code caps a single activate() at 10s then proceeds; we mirror that so one
-// hanging extension can't block startup against the cold-start budget.
+// hanging extension can't block startup against the cold-start budget. The
+// activation itself is never stopped; past the limit it is reported (H23).
 const ACTIVATION_TIMEOUT_MS = 10_000
 
 export interface ActivatableExtension {
@@ -44,6 +47,14 @@ export class ActivationManager {
   private readonly retired = new Map<string, Promise<void>>()
   /** Which dependencies each activation is waiting on right now. */
   private readonly waitsFor = new Map<string, Set<string>>()
+
+  /** Shows an activation that outlives the limit until it settles. */
+  private readonly reportSlow?: SlowActivationReport
+
+  /** `statusBar`: where a slow activation is shown (none — only logged). */
+  constructor(statusBar?: StatusBar) {
+    if (statusBar) this.reportSlow = slowActivationStatus(statusBar)
+  }
 
   register(ext: ActivatableExtension): void {
     this.retire(ext.id)
@@ -127,8 +138,12 @@ export class ActivationManager {
       if (this.waitsFor.get(ext.id) === waits) this.waitsFor.delete(ext.id)
     }
     if (this.slots.get(ext.id) !== slot) return
-    await withTimeout(ext.activate(), ACTIVATION_TIMEOUT_MS, () => {
+    const startedAt = Date.now()
+    const running = ext.activate()
+    await withTimeout(running, ACTIVATION_TIMEOUT_MS, () => {
       console.warn(`activation of ${ext.id} exceeded ${String(ACTIVATION_TIMEOUT_MS)}ms — continuing`)
+      const settled = this.reportSlow?.(ext.id, startedAt)
+      if (settled) void running.then(settled, settled)
     })
   }
 }

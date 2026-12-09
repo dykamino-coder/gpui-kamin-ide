@@ -34,7 +34,13 @@ fn json(path: &Path) -> Result<Option<Value>, String> {
 }
 
 type Owners = HashMap<String, (String, String)>;
+/// Webview ids of a manifest; `None` when its shape is wrong anywhere on the
+/// way, so the inventory stays incomplete and the next start reads it again.
+/// A manifest that is not an object, or a view whose `type` is not a string,
+/// used to look like "no webviews" and pinned the legacy inventory without
+/// them (panel privacy recheck 7, Б4).
 fn view_ids(manifest: &Value) -> Option<Vec<&str>> {
+    let manifest = manifest.as_object()?;
     let Some(contributes) = manifest.get("contributes") else {
         return Some(Vec::new());
     };
@@ -46,7 +52,11 @@ fn view_ids(manifest: &Value) -> Option<Vec<&str>> {
     for container in views.as_object()?.values() {
         for view in container.as_array()? {
             let view = view.as_object()?;
-            if view.get("type").and_then(Value::as_str) == Some("webview") {
+            let kind = match view.get("type") {
+                None => None,
+                Some(kind) => Some(kind.as_str()?),
+            };
+            if kind == Some("webview") {
                 ids.push(view.get("id")?.as_str()?);
             }
         }

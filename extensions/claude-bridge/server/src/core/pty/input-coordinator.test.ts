@@ -634,11 +634,55 @@ describe('PTY input coordinator', () => {
     await vi.waitFor(() => expect(getSessionInputSnapshot(g.session).activeKind).toBeNull())
     setSessionPromptReady(g.session, true)
     expect(runs).toBe(1)
-    writeInputToSession(g.session, 'k')
-    expect(g.writes).toEqual(['k'])
     submitTextToSession(g.session, 'next')
     expect(runs).toBe(2)
     expect(getSessionInputSnapshot(g.session)).toMatchObject({ activeKind: 'preparation', queuedSubmissions: 1 })
+  })
+
+  it('runs a cancelled preparation before a message typed into the terminal, which follows it', async () => {
+    const f = fakePty()
+    setSessionPromptReady(f.session, true)
+    let runs = 0
+    const settle: Array<(outcome: PreparationOutcome) => void> = []
+    prepareAtFirstPrompt(f.session, () => {
+      runs++
+      return new Promise<PreparationOutcome>((resolve) => settle.push(resolve))
+    })
+    writeInputToSession(f.session, '\x03')
+    settle[0]!('again')
+    await vi.waitFor(() => expect(getSessionInputSnapshot(f.session).activeKind).toBeNull())
+    // The user types a message straight into the CLI's console: it must not reach
+    // the CLI before the driver's work (its tools) is done.
+    writeInputToSession(f.session, 'typed question')
+    expect(runs).toBe(2)
+    writeInputToSession(f.session, '\r')
+    expect(f.writes).toEqual([])
+    expect(getSessionInputSnapshot(f.session)).toMatchObject({ activeKind: 'preparation' })
+    settle[1]!('done')
+    await vi.waitFor(() => expect(f.writes).toEqual(['typed question', '\r']))
+    expect(getSessionInputSnapshot(f.session).activeKind).toBeNull()
+  })
+
+  it('holds keys typed before the prompt returns after a cancelled preparation until it runs again', async () => {
+    const f = fakePty()
+    setSessionPromptReady(f.session, true)
+    let runs = 0
+    const settle: Array<(outcome: PreparationOutcome) => void> = []
+    prepareAtFirstPrompt(f.session, () => {
+      runs++
+      return new Promise<PreparationOutcome>((resolve) => settle.push(resolve))
+    })
+    writeInputToSession(f.session, '\x03')
+    setSessionPromptReady(f.session, false)
+    settle[0]!('again')
+    await vi.waitFor(() => expect(getSessionInputSnapshot(f.session).activeKind).toBeNull())
+    writeInputToSession(f.session, 'k')
+    expect(f.writes).toEqual([])
+    expect(runs).toBe(1)
+    setSessionPromptReady(f.session, true)
+    expect(runs).toBe(2)
+    settle[1]!('done')
+    await vi.waitFor(() => expect(f.writes).toEqual(['k']))
   })
 
   it('ends a preparation on teardown and drops what it held when it reports no prompt', async () => {

@@ -7,17 +7,17 @@ use crate::overlay::dropdown_shadow;
 use crate::root::RootView;
 use gpui::prelude::*;
 
-use gpui::Div;
+use crate::ui::overlay_cover::OverlayLayer;
 
 pub(crate) fn add_menus_session(
-    mut layer: Div,
+    mut layer: OverlayLayer,
     r: &RootView,
     p: &'static kamin_theme::Palette,
     tx: &smol::channel::Sender<ShellEvent>,
     vw: f32,
     _vh: f32,
     _window: &mut gpui::Window,
-) -> Div {
+) -> OverlayLayer {
     if let Some((nx, ny)) = r.new_session_menu {
         // «+»-меню (.picker 1:1): иконка 14 + gap 8, item 6/8, hover 10%
         let item = |id: &'static str,
