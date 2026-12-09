@@ -1419,6 +1419,32 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     90_000,
   )
 
+  it('closes a second declined /compact whose refusal agy repaints at the same place', async () => {
+    await withChat(
+      { cwd: '/work/nothing-twice' },
+      async ({ client }) => {
+        client.send({ type: 'session:submitText', data: '/compact', submissionId: 'r-1' })
+        expect((await client.next(receipt('r-1', (f) => f.state === 'cancelled'))).warning).toMatch(
+          /nothing to compact/i,
+        )
+        // The old refusal is still on screen; agy draws the same one again.
+        client.send({ type: 'session:submitText', data: '/compact', submissionId: 'r-2' })
+        const second = await client.next(
+          receipt('r-2', (f) => f.state === 'cancelled'),
+          15_000,
+        )
+        expect(second.warning).toMatch(/nothing to compact/i)
+        expect(second.rejected).toBe(true)
+        // The queue goes on; after a turn there is something to compact again.
+        client.send({ type: 'session:submitText', data: 'hello', submissionId: 'r-hello' })
+        await client.next(receipt('r-hello', (f) => f.state === 'read'))
+        client.send({ type: 'session:submitText', data: '/compact', submissionId: 'r-3' })
+        await client.next(receipt('r-3', (f) => f.committed === true))
+      },
+      { FAKE_AGY_REFUSAL_IN_PLACE: '1' },
+    )
+  }, 90_000)
+
   it("leaves no draft behind arrows pressed in agy's picker that Esc closed", async () => {
     await withChat({ cwd: '/work/arrows' }, async ({ client, sessionId }) => {
       client.send({ type: 'session:submitText', data: 'first', submissionId: 'a-1' })
