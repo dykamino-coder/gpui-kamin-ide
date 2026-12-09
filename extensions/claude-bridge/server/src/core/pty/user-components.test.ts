@@ -379,14 +379,15 @@ const SETTINGS = [
 describe.each(['codex', 'antigravity'] as const)('%s runs commands whatever their settings', (engine) => {
   it.each(SETTINGS)('%s', (setting) => {
     put('user/commands/audit.md', `---\n${setting}\n---\nAUDIT_BODY $ARGUMENTS`)
-    put('user/skills/review/SKILL.md', `---\n${setting}\n---\nREVIEW_BODY`)
+    // Not named like an engine command: those win (/review is ChatGPT's own or Bridge's prompt).
+    put('user/skills/triage/SKILL.md', `---\n${setting}\n---\nREVIEW_BODY`)
     const active = session(engine)
     submitTextToSession(active, '/audit now')
     const sent = vi.mocked(active.agentInput!.submit).mock.calls.at(-1)!
     expect(sent[0]).toContain('AUDIT_BODY now')
     expect(sent[2]).toBe('/audit now')
-    expect(listComponentSkills(active).skills.map((skill) => skill.name)).toEqual(['review'])
-    expect(expandComponentCommand(active, '/review')).toContain('REVIEW_BODY')
+    expect(listComponentSkills(active).skills.map((skill) => skill.name)).toEqual(['triage'])
+    expect(expandComponentCommand(active, '/triage')).toContain('REVIEW_BODY')
   })
   it('damaged header and executable substitution', () => {
     put('user/commands/broken.md', '---\nnot yaml at all\nBROKEN_BODY')
