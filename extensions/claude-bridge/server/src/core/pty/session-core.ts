@@ -1836,6 +1836,8 @@ export function handleElicitationResponse(
   const session = sessions.get(sessionId)
   if (!session) return
 
+  // The answer belongs to the request waiting for it. A late or repeated one
+  // finds none and is dropped: it never becomes a user message of its own.
   const pending = session.pendingElicitations.get(requestId)
   if (!pending) {
     warnLog('Elicitation response for unknown requestId', { sessionId, requestId })
@@ -1843,37 +1845,6 @@ export function handleElicitationResponse(
   }
 
   session.pendingElicitations.delete(requestId)
-
-  if (pending.deferred) {
-    // HTTP already answered; inject the user's real reply as a normal follow-up
-    // through the same serialized clear/paste/Enter path as every other submit.
-    if (session.pty) {
-      let text: string
-      if (action === 'accept' && content) {
-        const parts = Object.values(content).filter((v) => typeof v === 'string' && v.trim().length > 0) as string[]
-        text = parts.length > 0 ? parts.join(' ') : JSON.stringify(content)
-      } else if (action === 'dismiss' || action === 'deny') {
-        text = `[User dismissed the question]`
-      } else {
-        text = '(User accepted without details)'
-      }
-      // The PTY may have exited between the guard and here (session died while
-      // the user was answering) — a write to a dead pty can throw synchronously.
-      try {
-        submitTextToSession(session, text)
-      } catch (err) {
-        warnLog('Elicitation PTY write failed (session likely exited)', {
-          sessionId,
-          requestId,
-          error: err instanceof Error ? err.message : String(err),
-        })
-      }
-    }
-    eventBus.emit('elicitation:resolved', { sessionId, requestId, action })
-    debugLog('Elicitation deferred→PTY delivery', { sessionId, requestId, action })
-    return
-  }
-
   pending.resolve({ action, content })
   eventBus.emit('elicitation:resolved', { sessionId, requestId, action })
   debugLog('Elicitation resolved', { sessionId, requestId, action })
