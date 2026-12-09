@@ -101,6 +101,7 @@ import { holdSessionPublication } from './session-publication'
 import {
   abandonHookSummary,
   clearHookNotices,
+  continueHookNotices,
   flushHookNotices,
   holdHookSummary,
   releaseHookSummary,
@@ -233,6 +234,8 @@ async function createAdmittedSession(
   signal?: AbortSignal,
 ): Promise<PtySession> {
   const sessionId = randomUUID()
+  // The joining engine's start set waits with the chat's held summary.
+  if (config.replaces) continueHookNotices(sessionId, config.replaces.id)
   // INC-2026-0070: the identity the client asked for, before chain-following
   // or a not-found fallback rewrites config.resumeConversationId.
   const requestedResumeId = config.resumeConversationId

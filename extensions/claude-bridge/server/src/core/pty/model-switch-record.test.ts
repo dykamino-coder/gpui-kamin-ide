@@ -17,13 +17,19 @@ vi.mock('./conversation-sync', () => ({
   scheduleConversationSync: (ref: { id: string }) => holder.scheduled.push(ref.id),
 }))
 vi.mock('./session-codex', () => ({ codexBinding: () => holder.codexBinding }))
-vi.mock('./engine-drivers', () => ({
-  engineDriver: (id: 'claude' | 'codex' | 'antigravity') => {
-    if (id === 'codex') return { continuation: { syncOpen: holder.syncOpen } }
-    if (id === 'antigravity') return { continuation: antigravityContinuation }
-    return { continuation: claudeContinuation }
-  },
-}))
+vi.mock('./engine-drivers', async () => {
+  // Each engine's own recording, with the continuation under test.
+  const { claudeModelSwitch } = await import('./claude-model-switch')
+  const { codexModelSwitch } = await import('./codex-model-switch')
+  const { antigravityModelSwitch } = await import('./antigravity-model-switch')
+  return {
+    engineDriver: (id: 'claude' | 'codex' | 'antigravity') => {
+      if (id === 'codex') return { continuation: { syncOpen: holder.syncOpen }, modelSwitch: codexModelSwitch }
+      if (id === 'antigravity') return { continuation: antigravityContinuation, modelSwitch: antigravityModelSwitch }
+      return { continuation: claudeContinuation, modelSwitch: claudeModelSwitch }
+    },
+  }
+})
 
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import { wire } from '../native-format-map/protobuf'

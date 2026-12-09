@@ -8,6 +8,7 @@ import type { PtySession } from './types'
 import type { ElicitationResult } from '../types/elicitation'
 import { sendToClient } from './session-io'
 import { eventBus } from '../events/bus'
+import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
 
 const PLAN_TOOL = 'ExitPlanMode'
 const beforePlan = new WeakMap<PtySession, string>()
@@ -77,6 +78,12 @@ export function askPlanApproval(session: PtySession, plan: string, signal: Abort
     signal.addEventListener('abort', abort, { once: true })
     sendToClient(session.ws, { type: 'elicitation:request', requestId, toolName: PLAN_TOOL, message: plan })
     eventBus.emit('elicitation:pending', { sessionId: session.id, requestId, message: plan })
+    // The engine waits for the user's permission: Notification (permission_prompt).
+    void runObservedLifecycle(session, {
+      event: 'Notification',
+      notificationType: 'permission_prompt',
+      message: 'A plan is waiting for your approval',
+    })
   })
 }
 

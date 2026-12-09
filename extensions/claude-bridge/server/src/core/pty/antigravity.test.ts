@@ -1263,10 +1263,13 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     // The shared home is prepared once: hooks, statuses, a resume and another
     // launch never rewrite the files that running agy processes read.
     const home = path.join(root, 'antigravity-home')
+    // agy's own conversation data (brain/, conversations/<id>.db) changes with every turn.
+    const own = (file: string) =>
+      [`${path.sep}brain${path.sep}`, `${path.sep}conversations${path.sep}`].some((dir) => file.includes(dir))
     const shared = () =>
       Object.fromEntries(
         files(home)
-          .filter((file) => !file.includes(`${path.sep}brain${path.sep}`) && !file.endsWith('.lock'))
+          .filter((file) => !own(file) && !file.endsWith('.lock'))
           .map((file) => [file, fs.statSync(file).mtimeMs]),
       )
     const before = shared()

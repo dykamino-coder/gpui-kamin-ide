@@ -146,7 +146,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
       try {
         const persisted = await readWithRetry('tabs:restore-state', () => bridge.restoreTabsState())
         if (Array.isArray(persisted) && persisted.length > 0) {
-          applyRestoredState(persisted, initialTabs)
+          applyRestoredState(persisted)
         }
       } catch (error) {
         // The sessions still open; what could not be read is the saved pins and

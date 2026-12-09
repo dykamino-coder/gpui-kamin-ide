@@ -2,6 +2,16 @@ import { createHash } from 'node:crypto'
 
 export const engines = ['claude', 'codex', 'antigravity'] as const
 export type Engine = (typeof engines)[number]
+/** The enum naming each native step of an engine whose journal is protobuf
+ *  (hex `payload` per step); null: the engine's native format is not protobuf. */
+export const protobufStepEnum: Readonly<Record<Engine, string | null>> = {
+  claude: null,
+  codex: null,
+  antigravity: 'exa.cortex_pb.CortexStepType',
+}
+export function isProtobufEngine(engine: string): boolean {
+  return (engines as readonly string[]).includes(engine) && protobufStepEnum[engine as Engine] !== null
+}
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 export interface Field {
   signature: string

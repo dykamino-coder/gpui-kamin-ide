@@ -35,6 +35,7 @@ import {
 } from '../conversation/conversation'
 import type { PrepareSubmission } from './cli-submissions'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
+import { capabilitiesOf } from '../../shared/engine-capabilities'
 import { withContextBlock, withLeadingContextBlock } from '../engine/handoff'
 import { peekEffortNote } from './effort-note'
 import { peekModelSwitchNote } from './model-switch-note'
@@ -409,7 +410,7 @@ export function submitTextToSession(session: PtySession, text: string, submissio
   // name for the conversation."). Derive a title from the conversation and
   // forward `/rename <title>` so the magic-wand button and bare `/rename` work
   // like Claude without surfacing a CLI error.
-  if (session.engine === 'antigravity' && !invocation) {
+  if (capabilitiesOf(session.engine)?.bareRenameRejected === true && !invocation) {
     const rename = parseRenameCommand(deliveryText)
     if (rename) {
       const explicit = Boolean(rename.name)
