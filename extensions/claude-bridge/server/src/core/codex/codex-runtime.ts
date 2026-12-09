@@ -414,7 +414,9 @@ export class CodexRuntime {
 
   /** Starts the ChatGPT device-code login; the admin opens the URL and enters the code. */
   async startDeviceLogin(): Promise<CodexDeviceLogin> {
-    this.refuseWhileConsoleOpen('sign in')
+    // Allowed while a console is open (its own Login button is this action):
+    // the app-server's sign-in reaches auth.json, which the console lease
+    // watches, so new chats and the card follow it (signInChanged).
     const host = await this.host()
     if (this.pending) {
       await host.rpc.request('account/login/cancel', { loginId: this.pending.loginId }).catch(() => undefined)
@@ -446,6 +448,8 @@ export class CodexRuntime {
   }
 
   async logout(): Promise<void> {
+    // A running console keeps the tokens it loaded and would write them back
+    // at its next refresh: sign out only with no console open.
     this.refuseWhileConsoleOpen('sign out')
     const host = await this.host()
     await host.rpc.request('account/logout')

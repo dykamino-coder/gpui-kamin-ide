@@ -25,16 +25,42 @@ export interface BridgeState {
   /** The view is mid-rebuild: history streaming, tab not yet bound, or MCP still
    *  connecting. Reads of `entries()`/`segments()` are NOT trustworthy here. */
   settling: boolean
-  /** Nothing can be sent right now: settling, mid-turn, or no prompt. */
+  /** The "Compacting conversation…" state is on screen. */
+  compacting: boolean
+  /** Nothing can be sent right now: settling, mid-turn, compacting, or no prompt. */
   busy: boolean
-  /** Messages shown as pending in the queue widget. */
+  /** Messages shown as waiting: the queue widget plus every "Queued" card. */
   queued: number
+}
+
+/** Nothing can be sent while the view rebuilds, a turn runs, the CLI compacts
+ *  (its spinner is not the turn's), or the prompt is not up. */
+export function busyOf(s: Pick<BridgeState, 'settling' | 'working' | 'compacting' | 'promptReady'>): boolean {
+  return s.settling || s.working || s.compacting || !s.promptReady
+}
+
+/** A submission state the chat captions "Queued" (SubmissionBadge): the engine
+ *  does not have the message yet and nothing is sending it right now. */
+const WAITING_STATES = new Set(['queued', 'native'])
+
+/** What the page shows as waiting. The queue widget lists unsent local items;
+ *  a message the server holds during a turn is a "Queued" card in the
+ *  transcript instead. Reading only the widget reported 0 while a card was up.
+ *  An item shown in both places counts once. */
+export function waitingCount(
+  local: ReadonlyArray<{ id: string }>,
+  held: ReadonlyArray<{ id: string; state?: string; rejected?: boolean; localResponse?: unknown }>,
+): number {
+  const ids = new Set(local.map((item) => item.id))
+  for (const item of held)
+    if (!item.rejected && item.localResponse === undefined && WAITING_STATES.has(item.state ?? '')) ids.add(item.id)
+  return ids.size
 }
 
 /** The fields that must hold still for the view to count as settled. Excludes
  *  `replayPct` (it ticks by design) — its `null`ness is already in `settling`. */
 export function quiescenceKey(s: BridgeState): string {
-  return [s.activeTabId, s.boundTabId, s.entryCount, s.segmentCount, s.activeSegment, s.archived, s.working, s.settling, s.queued].join('|')
+  return [s.activeTabId, s.boundTabId, s.entryCount, s.segmentCount, s.activeSegment, s.archived, s.working, s.compacting, s.settling, s.queued].join('|')
 }
 
 export interface EntryPreview {

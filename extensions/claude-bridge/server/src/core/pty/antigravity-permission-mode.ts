@@ -53,6 +53,26 @@ function navigationPanel(lines: readonly string[]): { top: number; bottom: numbe
   }
 }
 
+/** agy's own key-control row at the bottom of a panel that has no selected
+ *  row: /mcp shows "Keyboard: esc Exit" under its server list, a scrolled view
+ *  "↑/↓ Scroll … esc Close" (live 02.12, engines.ts). Like the selection
+ *  panels, the row names the Escape that closes it ("esc Exit", "esc Close");
+ *  the busy hint ("esc to cancel") names no such key and stays a turn.
+ *  A picker's row ("enter Select … esc Cancel") is the selection rule's: a
+ *  picker is a panel only with its selected row, so one a navigation drives
+ *  (rewind, resume, model) while its list is still painting stays the
+ *  navigation's, never a screen the chat offers to close. */
+const keyControlRow = /^\s*(?:Keyboard:|↑\/?↓)\s.*\besc\s+(?:Exit|Close)\s*$/i
+
+function keyControlPanel(lines: readonly string[]): { top: number; bottom: number } | undefined {
+  let bottom = lines.length - 1
+  while (bottom >= 0 && !lines[bottom]!.trim()) bottom--
+  if (bottom < 0 || !keyControlRow.test(lines[bottom]!) || /\benter\s+Select\b/i.test(lines[bottom]!)) return undefined
+  let top = bottom
+  while (top > 0 && lines[top - 1]!.trim()) top--
+  return { top, bottom }
+}
+
 /** Inline single-key choice dialogs (e.g. CLI experience survey:
  *  `How's the CLI experience so far? [1] Good [2] Fine [3] Bad [0] Skip`)
  *  own terminal input until answered, even without a bordered composer or
@@ -82,12 +102,16 @@ export const antigravityInputGrammar: TerminalInputGrammar = {
   prompt: /^\s*>\s?/,
   footer(lines) {
     const nonempty = lines.filter((line) => line.trim())
-    if (navigationPanel(lines) || inlineChoicePanel(lines)) return 'panel'
+    if (antigravityPanel(lines)) return 'panel'
     if (nonempty.length !== 1) return undefined
     if (/^\s*esc to cancel\b/.test(nonempty[0]!) && modelFooter(nonempty[0]!)) return 'busy'
     return modelFooter(nonempty[0]!) ? 'composer' : undefined
   },
-  panel: (lines) => navigationPanel(lines) ?? inlineChoicePanel(lines),
+  panel: (lines) => antigravityPanel(lines),
+}
+
+function antigravityPanel(lines: readonly string[]): { top: number; bottom: number } | undefined {
+  return navigationPanel(lines) ?? keyControlPanel(lines) ?? inlineChoicePanel(lines)
 }
 
 export function antigravityPermissionMode(lines: readonly string[]): string | undefined {

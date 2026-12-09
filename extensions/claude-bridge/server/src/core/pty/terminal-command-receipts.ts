@@ -9,6 +9,7 @@ import { publishSubmission } from './submission-receipts'
 import { parseTerminalCommand } from '../../shared/terminal-command'
 import { engineDriver } from './engine-drivers'
 import type { InputSurface } from './terminal-input-screen'
+import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
 
 /** `rewind`: only a driver that declares it settles it (driverSettles). */
 type SessionStartSource = 'resume' | 'clear' | 'compact' | 'rewind'
@@ -115,6 +116,9 @@ export function trackTerminalCommand(
   if (list.length > MAX_PENDING) list.shift()
   pending.set(session, list)
   delivered.get(session)?.(list[list.length - 1]!)
+  // The chat's /compact reached the CLI: PreCompact (manual), before the CLI
+  // compacts. A CLI with its own PreCompact runs it itself (no Bridge hook).
+  if (command.source === 'compact') void runObservedLifecycle(session, { event: 'PreCompact', trigger: 'manual' })
 }
 
 /** The command never reached the CLI (its delivery was dropped). */
