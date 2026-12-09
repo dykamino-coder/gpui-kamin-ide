@@ -325,10 +325,18 @@ describe('CodexEventNormalizer edge cases', () => {
   })
 
   it('reports unknown item types instead of dropping them', () => {
-    expect(n().normalize(...item(true, { type: 'plan', id: 'p', text: 'x' }))).toEqual([
-      expect.objectContaining({ kind: 'item.unsupported', itemType: 'plan', id: 'p' }),
+    expect(n().normalize(...item(true, { type: 'hookPrompt', id: 'h', text: 'x' }))).toEqual([
+      expect.objectContaining({ kind: 'item.unsupported', itemType: 'hookPrompt', id: 'h' }),
     ])
-    expect(n().normalize(...item(false, { type: 'plan', id: 'p' }))).toEqual([])
+    expect(n().normalize(...item(false, { type: 'hookPrompt', id: 'h' }))).toEqual([])
+  })
+
+  it('shows a proposed plan as the answer it is, marked for approval', () => {
+    expect(n().normalize(...item(true, { type: 'plan', id: 'p', text: '# Plan\n1. x' }))).toEqual([
+      expect.objectContaining({ kind: 'message.assistant', id: 'p', text: '# Plan\n1. x', plan: true }),
+    ])
+    expect(n().normalize(...item(false, { type: 'plan', id: 'p', text: '' }))).toEqual([])
+    expect(n().normalize(...item(true, { type: 'plan', id: 'p', text: '  ' }))).toEqual([])
   })
 
   it('preserves userMessage image/localImage/mention inputs and computes reasoning durationMs', () => {

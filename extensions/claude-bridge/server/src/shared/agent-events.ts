@@ -63,7 +63,14 @@ export type AgentEvent = Base &
       }
     | { kind: 'message.user'; id: string; turnId: string; text: string; media?: Array<{ type: 'image'; url: string }> }
     | { kind: 'message.assistant.delta'; id: string; turnId: string; delta: string }
-    | { kind: 'message.assistant'; id: string; turnId: string; text: string }
+    | {
+        kind: 'message.assistant'
+        id: string
+        turnId: string
+        text: string
+        /** The plan a Plan-mode turn proposes for approval (codex `plan` item). */
+        plan?: true
+      }
     | {
         kind: 'reasoning.delta'
         id: string

@@ -4,6 +4,7 @@ import { StringDecoder } from 'node:string_decoder'
 import type { McpResult } from './shell'
 import { windowsJobRunner } from './windows-job-runner'
 import { StreamCapture } from './shell-output'
+import { endProcessTree } from '../../../../../server/src/shared/process-tree'
 
 const TERMINATION_GRACE_MS = 1000
 /** A tree kill that never reports back still ends the root at this point. */
@@ -53,8 +54,6 @@ export function runForegroundCommand(
     let forceTimer: ReturnType<typeof setTimeout> | undefined
     /** `taskkill /T` is still enumerating the tree from its live root. */
     let treeKilling = false
-    let treeCeiling: ReturnType<typeof setTimeout> | undefined
-    let rootExited = false
 
     const finish = (code: number | null, failure?: string): void => {
       if (settled) return
@@ -139,37 +138,15 @@ export function runForegroundCommand(
         return
       }
       if (process.platform === 'win32' && child.pid) {
-        try {
-          const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
-            windowsHide: true,
-            stdio: 'ignore',
-          })
-          treeKilling = true
-          // Only a live root is worth ending later; a gone one needs no timer.
-          if (!rootExited) {
-            treeCeiling = setTimeout(() => {
-              treeKilling = false
-              signalTree('SIGKILL')
-            }, TREE_KILL_CEILING_MS)
-            treeCeiling.unref?.()
-          }
-          const ceiling = treeCeiling
-          killer.on('error', () => {
-            treeKilling = false
-            clearTimeout(ceiling)
-            signalTree('SIGKILL')
-          })
-          killer.on('exit', (code) => {
-            treeKilling = false
-            clearTimeout(ceiling)
-            if (code !== 0) signalTree('SIGKILL')
-          })
-          // Let taskkill enumerate the live parent before terminating it.
-          // Killing the shell first can orphan its descendants on Windows.
-          return
-        } catch {
-          /* bounded settlement still runs */
-        }
+        // The shared tree end lets the tree killer enumerate the live parent
+        // before it ends anything (killing the shell first can orphan its
+        // descendants), and ends the root itself when the tree killer fails or
+        // outlives the ceiling (server/src/shared/process-tree.ts).
+        treeKilling = true
+        void endProcessTree(child, { deadlineMs: TREE_KILL_CEILING_MS }).finally(() => {
+          treeKilling = false
+        })
+        return
       }
       signalTree('SIGTERM')
     }
@@ -205,10 +182,6 @@ export function runForegroundCommand(
       stderrCapture.push(chunk)
     })
 
-    child.on('exit', () => {
-      rootExited = true
-      clearTimeout(treeCeiling)
-    })
     child.on('error', (err) => finish(null, `Failed to execute command: ${err.message}`))
     child.on('close', (code) => finish(code))
   })

@@ -1,8 +1,8 @@
 // Shared PTY ownership for the native host and the browser workspace host.
-import { execFile } from "node:child_process"
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
 import * as pty from "@homebridge/node-pty-prebuilt-multiarch"
+import { endProcessTree } from "../../../extensions/claude-bridge/server/src/shared/process-tree.js"
 import { discoverShells, type ShellProfile } from "./shells.js"
 
 const DEFAULT_COLS = 80
@@ -80,12 +80,22 @@ export class PtySessions {
     if (!proc) return
     this.handles.delete(id)
     // Terminate the owned process tree before releasing its ConPTY parent.
-    // Otherwise taskkill may enumerate after the shell PID has disappeared.
+    // Otherwise the tree killer may enumerate after the shell PID has
+    // disappeared. When it cannot end the tree, the root is ended by node-pty
+    // itself, which ends every process attached to the console (a raw
+    // TerminateProcess of the shell would orphan them); its kill() also
+    // releases the ConPTY after a successful tree end.
     if (process.platform === "win32") {
-      execFile("taskkill", ["/F", "/T", "/PID", String(proc.pid)],
-        { windowsHide: true, timeout: TASKKILL_TIMEOUT_MS }, () => {
-          try { proc.kill() } catch { /* already exited */ }
-        })
+      let released = false
+      const release = (): boolean => {
+        if (released) return true
+        released = true
+        try { proc.kill() } catch { /* already exited */ }
+        return true
+      }
+      // Released in every outcome: node-pty's output worker needs it even
+      // when the shell had already exited.
+      void endProcessTree({ pid: proc.pid, kill: release }, { deadlineMs: TASKKILL_TIMEOUT_MS }).finally(release)
     } else {
       // Interactive/startup shells can ignore TERM and HUP. Retain ownership
       // until exit or bounded escalation; onExit cancels the pending signal.

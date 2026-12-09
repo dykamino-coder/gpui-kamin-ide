@@ -3,7 +3,8 @@
 // host-service RPC the child needs, and pushes mirror deltas. Exposes `invoke`
 // so the renderer-facing method table routes calls into the child, plus a
 // `ready` promise the boot sequence waits on.
-import { type ChildProcess, execFile, fork } from "node:child_process"
+import { type ChildProcess, fork } from "node:child_process"
+import { endProcessTree } from "../../../extensions/claude-bridge/server/src/shared/process-tree.js"
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { EnvCollectionSnapshot, HostFs, IndexedFileRef, WatchEvent } from "../../exthost/host-services.js"
 import { createHostIncidentLogs } from "../incident-log.js"
@@ -32,14 +33,10 @@ const RESPAWN_GIVE_UP = 6
  *  fork — gopls, rust-analyzer, volar…). Without this, a crash-respawn stacks a
  *  fresh generation of LS processes on top of the orphaned old ones (up to
  *  RESPAWN_GIVE_UP generations, each hundreds of MB); the app-level Job Object
- *  only reaps them on full exit. Best-effort + fire-and-forget. */
+ *  only reaps them on full exit. Fire-and-forget through the shared tree end,
+ *  bounded even when the host's WMI does not answer. */
 function killProcessTree(pid: number | undefined): void {
-  if (!pid) return
-  if (process.platform === "win32") {
-    try { execFile("taskkill", ["/F", "/T", "/PID", String(pid)], { windowsHide: true }, () => { /* ignore */ }) } catch { /* ignore */ }
-  } else {
-    try { process.kill(-pid, "SIGKILL") } catch { try { process.kill(pid, "SIGKILL") } catch { /* gone */ } }
-  }
+  void endProcessTree({ pid })
 }
 
 export interface ParentDeps {

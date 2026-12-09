@@ -1,6 +1,7 @@
 import { sendToClient } from './session-io'
 import type { PtySession } from './types'
 import { rememberSubmissionIdentity } from './submission-receipts'
+import { fileConversationTitle } from './session-title'
 
 interface ConversationIdentity {
   conversationId: string
@@ -75,6 +76,7 @@ export function declareConversationIdentity(
       : { conversationId, revision: (current?.revision ?? 0) + 1, acknowledged: false }
   identities.set(session, identity)
   session.cliConversationId = conversationId
+  fileConversationTitle(session)
   identity.acknowledged = false
   announce(session, identity)
 }

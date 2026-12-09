@@ -632,6 +632,183 @@ describe('codex chat over the Bridge session WebSocket', () => {
     client.close()
   })
 
+  describe('chat commands do what they do in a Claude chat, through app-server', () => {
+    const rpcCalls = (method: string) =>
+      fs
+        .readFileSync(path.join(state.home, 'codex-home', 'fake-state', 'rpc.jsonl'), 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as Record<string, any>)
+        .filter((record) => record.method === method)
+    const after = (client: Client, from: number) => (e: Record<string, any>) =>
+      client.frames.findIndex((f) => f.type === 'jsonl:entries' && f.entries.includes(e)) >= from
+
+    it('/clear starts a new thread in the same chat; /resume lists and returns to the one left', async () => {
+      const client = await Client.open(port)
+      const created = await createChat(client, { engine: 'codex' })
+      await say(client, 'remember CLEAR-A7', 'c1')
+      await client.entry((e) => text(e).startsWith('echo: remember CLEAR-A7'), 15_000)
+      const { getSession } = await import('./session-core')
+      const { codexBinding } = await import('./session-codex')
+      const session = getSession(created.sessionId)!
+      const first = codexBinding(session)!.agent.conversationId()!
+      const starts = rpcCalls('thread/start').length
+      const turns = rpcCalls('turn/start').length
+
+      let from = client.frames.length
+      expect(await say(client, '/clear', 'c2')).toMatchObject({ state: 'read' })
+      const second = codexBinding(session)!.agent.conversationId()!
+      expect(second).not.toBe(first)
+      expect(rpcCalls('thread/start')).toHaveLength(starts + 1)
+      expect(rpcCalls('turn/start')).toHaveLength(turns)
+      await client.next((f) => f.type === 'session:conversation-id' && f.conversationId === second, 10_000, from)
+      await client.next((f) => f.type === 'jsonl:status' && f.compacted === true, 10_000, from)
+
+      from = client.frames.length
+      await say(client, '/fake-recall CLEAR-A7', 'c3')
+      const forgotten = await client.entry((e) => e.type === 'assistant' && after(client, from)(e), 15_000)
+      expect(text(forgotten)).toBe('recall: nothing about CLEAR-A7')
+      expect(forgotten.sessionId).toBe(second)
+
+      // Without an id: the chat's own saved conversations, newest first, no model turn.
+      const listed = await say(client, '/resume', 'c4')
+      await vi.waitFor(() =>
+        expect(client.frames.findLast((f) => f.type === 'session:submission' && f.id === 'c4')).toMatchObject({
+          state: 'read',
+          committed: true,
+        }),
+      )
+      const panel = client.frames.findLast((f) => f.type === 'session:submission' && f.id === 'c4')!.localResponse
+      expect(listed.id).toBe('c4')
+      expect(panel).toContain(`/resume ${first}`)
+      expect(panel).toContain('remember CLEAR-A7')
+      expect(panel).not.toContain(`/resume ${second}`)
+
+      from = client.frames.length
+      expect(await say(client, `/resume ${first}`, 'c5')).toMatchObject({ state: 'read' })
+      expect(codexBinding(session)!.agent.conversationId()).toBe(first)
+      expect(rpcCalls('thread/resume').at(-1)).toBeTruthy()
+      await client.next((f) => f.type === 'session:conversation-id' && f.conversationId === first, 10_000, from)
+      await say(client, '/fake-recall CLEAR-A7', 'c6')
+      const recalled = await client.entry(
+        (e) => e.type === 'assistant' && text(e).startsWith('recall: remember CLEAR-A7') && after(client, from)(e),
+        15_000,
+      )
+      expect(recalled.sessionId).toBe(first)
+      expect(rpcCalls('turn/start')).toHaveLength(turns + 2)
+
+      // An id that is not one of this chat's conversations is refused, nothing changes.
+      await say(client, '/resume 11111111-2222-4333-8444-555555555555', 'c7')
+      await vi.waitFor(() =>
+        expect(
+          client.frames.findLast((f) => f.type === 'session:submission' && f.id === 'c7')?.localResponse,
+        ).toContain('not one of the conversations of this chat'),
+      )
+      expect(codexBinding(session)!.agent.conversationId()).toBe(first)
+      client.send({ type: 'session:end' })
+      client.close()
+    }, 60_000)
+
+    it('/plan switches the chat to Plan mode; with a request, sends it in Plan mode', async () => {
+      const client = await Client.open(port)
+      await createChat(client, { engine: 'codex' })
+      const turns = rpcCalls('turn/start').length
+      let from = client.frames.length
+      expect(await say(client, '/plan', 'p1')).toMatchObject({ state: 'read' })
+      expect(await client.next((f) => f.type === 'session:codex-collaboration', 10_000, from)).toMatchObject({
+        codexCollaboration: { selected: 'plan' },
+      })
+      expect(rpcCalls('turn/start')).toHaveLength(turns)
+
+      from = client.frames.length
+      expect(await say(client, '/plan design PLAN-Q2', 'p2')).toMatchObject({ state: 'read' })
+      const answer = await client.entry(
+        (e) => e.type === 'assistant' && text(e).startsWith('echo: design PLAN-Q2') && after(client, from)(e),
+        15_000,
+      )
+      expect(answer).toBeTruthy()
+      expect(rpcCalls('turn/start').at(-1)!.collaborationMode).toMatchObject({ mode: 'plan' })
+      client.send({ type: 'session:end' })
+      client.close()
+    }, 30_000)
+
+    const planCard = (client: Client, from: number) =>
+      client.next((f) => f.type === 'elicitation:request' && f.toolName === 'ExitPlanMode', 15_000, from)
+
+    it('shows a proposed plan on the plan card; approving leaves Plan and implements it', async () => {
+      const client = await Client.open(port)
+      await createChat(client, { engine: 'codex' })
+      const from = client.frames.length
+      await say(client, '/plan design PLAN-R1', 'a1')
+      const card = await planCard(client, from)
+      expect(card.message).toContain('1. design PLAN-R1')
+      const mark = client.frames.length
+      client.send({ type: 'elicitation:response', requestId: card.requestId, action: 'accept', content: {} })
+      expect(
+        await client.next(
+          (f) => f.type === 'session:codex-collaboration' && f.codexCollaboration.selected === 'default',
+          10_000,
+          mark,
+        ),
+      ).toBeTruthy()
+      await client.entry((e) => e.type === 'assistant' && text(e).startsWith('echo: Implement the plan.'), 15_000)
+      expect(rpcCalls('turn/start').at(-1)!.collaborationMode).toMatchObject({ mode: 'default' })
+      await client.next((f) => f.type === 'elicitation:resolved' && f.requestId === card.requestId, 10_000, mark)
+      client.send({ type: 'session:end' })
+      client.close()
+    }, 30_000)
+
+    it('a mode picked while the plan waits approves it; a message sent instead withdraws the card', async () => {
+      const client = await Client.open(port)
+      const created = await createChat(client, { engine: 'codex' })
+      let from = client.frames.length
+      await say(client, '/plan first PLAN-S1', 's1')
+      let card = await planCard(client, from)
+      let mark = client.frames.length
+      client.send({ type: 'session:codex-collaboration', sessionId: created.sessionId, mode: 'default' })
+      await client.next((f) => f.type === 'elicitation:resolved' && f.requestId === card.requestId, 10_000, mark)
+      await client.entry((e) => e.type === 'assistant' && text(e).startsWith('echo: Implement the plan.'), 15_000)
+      expect(rpcCalls('turn/start').at(-1)!.collaborationMode).toMatchObject({ mode: 'default' })
+
+      from = client.frames.length
+      await say(client, '/plan second PLAN-S2', 's2')
+      card = await planCard(client, from)
+      mark = client.frames.length
+      const turns = rpcCalls('turn/start').length
+      await say(client, 'change step 1 instead', 's3')
+      await client.next((f) => f.type === 'elicitation:resolved' && f.requestId === card.requestId, 10_000, mark)
+      await client.entry(
+        (e) => e.type === 'assistant' && text(e).startsWith('echo: change step 1 instead') && after(client, mark)(e),
+        15_000,
+      )
+      // The answer went to the thread as a message, still in Plan; nothing was implemented.
+      expect(rpcCalls('turn/start')).toHaveLength(turns + 1)
+      expect(rpcCalls('turn/start').at(-1)!.collaborationMode).toMatchObject({ mode: 'plan' })
+      client.send({ type: 'session:end' })
+      client.close()
+    }, 30_000)
+
+    it('rejecting the plan stays in Plan mode and starts no turn', async () => {
+      const client = await Client.open(port)
+      await createChat(client, { engine: 'codex' })
+      const from = client.frames.length
+      await say(client, '/plan only PLAN-T1', 't1')
+      const card = await planCard(client, from)
+      const turns = rpcCalls('turn/start').length
+      const mark = client.frames.length
+      client.send({ type: 'elicitation:response', requestId: card.requestId, action: 'deny' })
+      await client.next((f) => f.type === 'elicitation:resolved' && f.requestId === card.requestId, 10_000, mark)
+      await new Promise((r) => setTimeout(r, 300))
+      expect(rpcCalls('turn/start')).toHaveLength(turns)
+      const { getSession } = await import('./session-core')
+      const { codexBinding } = await import('./session-codex')
+      const created = client.frames.find((f) => f.type === 'session:created')!
+      expect(codexBinding(getSession(created.sessionId)!)!.agent.collaboration.selected).toBe('plan')
+      client.send({ type: 'session:end' })
+      client.close()
+    }, 30_000)
+  })
+
   it.each([false, true])(
     'shows /status before the first Codex turn with rounded mtimes (sibling=%s)',
     async (sibling) => {
@@ -991,6 +1168,9 @@ describe('codex chat over the Bridge session WebSocket', () => {
     await again.next((f) => f.type === 'session:model-changed' && f.effort === 'xhigh')
     again.send({ type: 'session:codex-collaboration', sessionId: resumed.sessionId, mode: 'default' })
     await again.next((f) => f.type === 'session:codex-collaboration' && f.codexCollaboration.selected === 'default')
+    // The Plan turn proposed a plan: picking Default approved it, and the
+    // approval ran codex's own implementation turn.
+    await again.entry((e) => text(e) === 'echo: Implement the plan. [model=gpt-fake-mini effort=xhigh]')
     await say(again, 'next turn', 'k3')
     const second = await again.entry((e) => e.subtype === 'codex_turn_request' && e.requestedEffort === 'xhigh')
     expect(second.turnId).not.toBe(first.turnId)
@@ -1004,20 +1184,22 @@ describe('codex chat over the Bridge session WebSocket', () => {
     expect(
       requests
         .filter((r) => r.method === 'turn/start')
-        .slice(-2)
+        .slice(-3)
         .map((r) => r.effort),
-    ).toEqual([first.requestedEffort, second.requestedEffort])
+    ).toEqual([first.requestedEffort, second.requestedEffort, second.requestedEffort])
+    const defaultMode = {
+      mode: 'default',
+      settings: { model: 'gpt-fake-mini', reasoning_effort: 'xhigh', developer_instructions: null },
+    }
     expect(
       requests
         .filter((r) => r.method === 'turn/start')
-        .slice(-2)
+        .slice(-3)
         .map((r) => r.collaborationMode),
     ).toEqual([
       { mode: 'plan', settings: { model: 'gpt-fake-mini', reasoning_effort: 'low', developer_instructions: null } },
-      {
-        mode: 'default',
-        settings: { model: 'gpt-fake-mini', reasoning_effort: 'xhigh', developer_instructions: null },
-      },
+      defaultMode,
+      defaultMode,
     ])
     again.send({ type: 'session:end' })
     again.close()
