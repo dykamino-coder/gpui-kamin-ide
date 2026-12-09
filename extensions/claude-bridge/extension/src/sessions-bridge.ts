@@ -17,6 +17,8 @@ import { isAgentEngine } from './shared/types'
 import { NativeRespawnState } from './native-respawn-state'
 import { sessionDraftChats } from './native-draft-chats'
 import type { NativeDrafts } from './main/ipc/drafts'
+import { openSessionRecord, sessionChoice, type SessionRecord } from './session-record'
+import { catchUp } from './catch-up'
 
 // Warm pool: how long after install/config the OTHER open sessions are resumed
 // in the background, and how many at most. The delay keeps the boot bandwidth
@@ -38,6 +40,7 @@ export class SessionsBridge {
   // Последние опубликованные значения — дедуп широковещательных апдейтов.
   private readonly lastStatus = new Map<string, string>()
   private readonly lastWorking = new Map<string, boolean>()
+  private readonly lastChoice = new Map<string, string>()
   // Tabs whose working-state is now driven by the CLI's lifecycle hooks; once a
   // tab is in here the flappy OSC fallback is ignored for its bridgeWorking dot.
   private readonly hookDrivenTabs = new Set<string>()
@@ -75,6 +78,13 @@ export class SessionsBridge {
           },
         })
       this.recovery?.save()
+    }
+    // The model and effort a chat runs with are kept on its session, as the
+    // browser keeps them in its open set, so a reopened chat runs on them again.
+    const prevInfo = ConnectionManager.onSessionInfo
+    ConnectionManager.onSessionInfo = (tabId, effort, model) => {
+      prevInfo?.(tabId, effort, model)
+      this.rememberChoice(tabId)
     }
     const prevTitle = ConnectionManager.onSessionTitle
     ConnectionManager.onSessionTitle = (tabId, title) => {
@@ -242,23 +252,10 @@ export class SessionsBridge {
       .slice(0, WARM_POOL_MAX)
     // Создание фоновых табов дёшево (без connect) — все сразу.
     for (const s of candidates) {
-      const meta = readBridgeMeta(s.metadata)!
-      const tabId = tm.resumeSession(
-        {
-          serverUrl: cfg.serverUrl,
-          token: cfg.token,
-          cwd: this.projectFolder(s),
-          conversationId: meta.conversationId!,
-          sessionLabel: s.name,
-          ...(meta.engine ? { engine: meta.engine } : {}),
-        },
-        {
-          background: true,
-          dormant: true,
-          workspacePermission: s.metadata?.bridgeWorkspacePermission,
-          permissionSelection: s.metadata?.bridgePermissionSelection,
-        },
-      )
+      const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, this.record(s), {
+        background: true,
+        dormant: true,
+      })
       if (tabId) this.bind(s.id, tabId)
     }
     // Staggered webview pre-fill from the disk mirror (see PREFILL_*). If the
@@ -325,17 +322,12 @@ export class SessionsBridge {
       const targets = [...this.resyncViews]
       this.resyncViews.clear()
       if (!targets.length) return
-      const tm = this.host.getTabManager()
-      const send = this.host.catchUpSink(targets)
-      const list = tm.tabListSnapshot()
-      send('tab:list-changed', list.tabs, list.revision) // initial connection events may precede view attachment
-      const { tabId, seq, generation } = tm.activeSwitch()
-      send('tab:switched', tabId, seq, generation)
-      if (tabId) tm.getConnection(tabId)?.replayJsonlToRenderer({ to: send })
-      // A question card a hidden view missed still waits for its answer, and
-      // every message still has its delivery state.
-      const frames = this.host.catchUpFrames?.() ?? this.host.openQuestions?.() ?? []
-      for (const frame of frames) send(frame.channel, ...frame.args)
+      // The tab list (initial connection events may precede view attachment),
+      // the last switch, its chat's replay, and what still waits for an answer
+      // or has a delivery state.
+      const tabId = this.host.getTabManager().activeSwitch().tabId
+      catchUp(this.host, targets, { list: true, switched: true, delivery: true,
+        ...(tabId ? { transcript: { tabId, source: 'replay' as const } } : {}) })
     }, 300)
   }
   private resyncTimer: ReturnType<typeof setTimeout> | null = null
@@ -349,6 +341,7 @@ export class SessionsBridge {
     this.tabToKamin.delete(tabId)
     if (kid !== undefined) this.kaminToTab.delete(kid)
     this.hookDrivenTabs.delete(tabId)
+    this.lastChoice.delete(tabId)
   }
 
   /** Explicit user-confirmed deletion of a KaminIDE session: deletes the
@@ -418,6 +411,20 @@ export class SessionsBridge {
 
   private projectFolder(s: KaminSession): string | undefined {
     return kaminide.sessions.projects.find((p) => p.id === s.projectId)?.folderPath ?? undefined
+  }
+
+  /** A native session as the chat it reopens (the IDE keeps the open set). */
+  private record(s: KaminSession): SessionRecord {
+    const meta = readBridgeMeta(s.metadata)
+    return {
+      cwd: this.projectFolder(s),
+      ...(meta?.conversationId ? { conversationId: meta.conversationId } : {}),
+      title: s.name,
+      ...(meta?.engine ? { engine: meta.engine } : {}),
+      ...sessionChoice({ model: s.metadata?.bridgeModel, effort: s.metadata?.bridgeEffort }),
+      workspacePermission: s.metadata?.bridgeWorkspacePermission,
+      permissionSelection: s.metadata?.bridgePermissionSelection,
+    }
   }
 
   /** Mark the ACTIVE session as showing-or-not. Only the active one can be in
@@ -508,6 +515,19 @@ export class SessionsBridge {
     this.tabToKamin.set(tabId, kaminId)
     this.recovery?.save()
     this.drafts()?.bound(tabId)
+    this.rememberChoice(tabId)
+  }
+
+  /** Keep the chat's model and effort on its session when they change. */
+  private rememberChoice(tabId: string): void {
+    const kid = this.tabToKamin.get(tabId)
+    const choice = sessionChoice(this.host.getTabManager().getTab(tabId))
+    const key = `${kid}:${JSON.stringify(choice)}`
+    if (!kid || !Object.keys(choice).length || this.lastChoice.get(tabId) === key) return
+    this.lastChoice.set(tabId, key)
+    void kaminide.sessions.updateSession(kid, {
+      metadata: { ...(choice.model ? { bridgeModel: choice.model } : {}), ...(choice.effort ? { bridgeEffort: choice.effort } : {}) },
+    })
   }
 
   private drafts(): NativeDrafts | undefined {
@@ -542,37 +562,20 @@ export class SessionsBridge {
       return
     }
 
-    const cwd = this.projectFolder(s)
     const meta = readBridgeMeta(s.metadata)
-    let tabId: string | null
-    if (meta?.conversationId) {
-      tabId = tm.resumeSession(
-        {
-          serverUrl: cfg.serverUrl,
-          token: cfg.token,
-          cwd,
-          conversationId: meta.conversationId,
-          sessionLabel: s.name,
-          ...(meta.engine ? { engine: meta.engine } : {}),
-        },
-        {
-          ...(restoring ? { dormant: true } : {}),
-          workspacePermission: s.metadata?.bridgeWorkspacePermission,
-          permissionSelection: s.metadata?.bridgePermissionSelection,
-        },
-      )
-    } else {
+    let record = this.record(s)
+    if (!meta?.conversationId) {
+      // A new chat starts on the engine the user chose for it.
       const choice = agentForNewChat(meta, this.pendingChoice, this.host.getConfigStore().getDefaultEngine())
       if (!meta?.engine) this.pendingChoice = null
-      tabId = tm.createTab(
-        { serverUrl: cfg.serverUrl, token: cfg.token, cwd, ...choice },
-        {
-          ...(restoring ? { dormant: true } : {}),
-          workspacePermission: s.metadata?.bridgeWorkspacePermission,
-          permissionSelection: s.metadata?.bridgePermissionSelection,
-        },
-      )
+      record = { ...record, ...choice }
     }
+    const tabId: string | null = openSessionRecord(
+      tm,
+      { serverUrl: cfg.serverUrl, token: cfg.token },
+      record,
+      restoring ? { dormant: true } : {},
+    )
     if (tabId) this.bind(s.id, tabId)
     this.openChat()
   }

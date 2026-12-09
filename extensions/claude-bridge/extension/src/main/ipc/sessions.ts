@@ -16,6 +16,8 @@ export interface SessionsIpcContext {
   getTabManager: () => TabManager | null
   getMainWindow: () => BrowserWindow | null
   getUserCwd: () => string | null
+  /** Every session ended at once: the host's receipts, queues and cards of them go. */
+  forgetDeliverySessions?: () => void
 }
 
 /** Why `config` cannot open a tab (and become the global config), or null. */
@@ -134,6 +136,7 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
 
   ipcMain.on('disconnect', (_event: IpcMainEvent) => {
     tm()?.disconnectAll()
+    ctx.forgetDeliverySessions?.()
   })
 
   ipcMain.on('tab:disconnect', (_event: IpcMainEvent, tabId: string) => {

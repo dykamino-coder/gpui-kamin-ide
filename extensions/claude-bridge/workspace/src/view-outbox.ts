@@ -1,5 +1,7 @@
-// Ordered, paced delivery to one browser view: a snapshot is produced frame by
-// frame as the socket takes it, and live events queue behind it in order.
+// Ordered, paced delivery to one view of the host (a browser socket or a
+// KaminIDE webview; BridgeHost keeps one per attached view): a snapshot or
+// catch-up is produced frame by frame as the transport takes it, and live
+// events queue behind it in order.
 // Only snapshot frames are paced: a live frame's delivery may legitimately wait
 // on the page (an invoke reply held for a human), so it never holds the window.
 import type { HostFrame } from './protocol.js'
@@ -13,7 +15,8 @@ export const MAX_WAITING = 4096
 export const FRAME_BUDGET = 4 * 1024 * 1024
 export const FRAME_ENTRIES = 100
 
-type Waiting = { frame: HostFrame; done: (ok: boolean) => void } | { frames: Iterator<HostFrame> }
+type Waiting = { frame: HostFrame; done: (ok: boolean) => void } | { frames: Iterator<HostFrame>; each?: (ok: boolean) => void }
+type Item = { frame: HostFrame; done?: (ok: boolean) => void; each?: (ok: boolean) => void }
 
 export class ViewOutbox {
   private waiting: Waiting[] = []
@@ -34,10 +37,11 @@ export class ViewOutbox {
     })
   }
 
-  /** A lazily produced sequence (a snapshot); later posts wait behind it. */
-  stream(frames: Iterable<HostFrame>): void {
+  /** A lazily produced sequence (a snapshot); later posts wait behind it.
+   *  `each` hears whether the transport took each of its frames. */
+  stream(frames: Iterable<HostFrame>, each?: (ok: boolean) => void): void {
     if (this.closed) return
-    this.waiting.push({ frames: frames[Symbol.iterator]() })
+    this.waiting.push({ frames: frames[Symbol.iterator](), each })
     this.pump()
   }
 
@@ -47,23 +51,24 @@ export class ViewOutbox {
     this.live = 0
   }
 
-  private next(): { frame: HostFrame; done?: (ok: boolean) => void } | undefined {
+  private next(): Item | undefined {
     while (this.waiting.length) {
       const head = this.waiting[0]
       if ('frame' in head) { this.waiting.shift(); this.live--; return head }
       const step = head.frames.next()
-      if (!step.done) return { frame: step.value }
+      if (!step.done) return { frame: step.value, each: head.each }
       this.waiting.shift()
     }
     return undefined
   }
 
-  private send(item: { frame: HostFrame; done?: (ok: boolean) => void }): void {
+  private send(item: Item): void {
     const delivered = this.deliver(item.frame).catch(() => false)
     if (item.done) { void delivered.then(item.done); return }
     this.inFlight++
-    void delivered.then(() => {
+    void delivered.then(ok => {
       this.inFlight--
+      item.each?.(ok)
       this.pump()
     })
   }

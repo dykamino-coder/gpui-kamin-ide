@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
-import { emptyDraft, type WorkspaceDraft, type WorkspaceDraftState, type WorkspaceDraftWireState } from '../../webview/shared/workspace-draft.js'
+import { emptyDraft, validAttachment, type WorkspaceDraft, type WorkspaceDraftState, type WorkspaceDraftWireState } from '../../webview/shared/workspace-draft.js'
 
 const MAX_DRAFT = 8 * 1024 * 1024
 const MAX_STORE = 32 * 1024 * 1024
@@ -15,8 +15,8 @@ function value(input: unknown): WorkspaceDraft {
       !Array.isArray(input.attachments) || input.attachments.length > 32 ||
       Object.keys(input).some(key => !['text', 'attachments'].includes(key))) throw new Error('Invalid workspace draft')
   const attachments = input.attachments.map(item => {
-    if (!object(item) || !['path', 'name', 'ext'].every(key => typeof item[key] === 'string' && item[key].length <= 4096) ||
-        !item.path || (item.dataUri !== undefined && (typeof item.dataUri !== 'string' || !item.dataUri.startsWith('data:image/'))) ||
+    // The library's attachment contract, plus what the store bounds.
+    if (!object(item) || !validAttachment(item) || ![item.path, item.name, item.ext].every(field => field.length <= 4096) ||
         Object.keys(item).some(key => !['path', 'name', 'ext', 'dataUri'].includes(key))) throw new Error('Invalid draft attachment')
     return { path: item.path, name: item.name, ext: item.ext, ...(item.dataUri === undefined ? {} : { dataUri: item.dataUri }) }
   }) as WorkspaceDraft['attachments']

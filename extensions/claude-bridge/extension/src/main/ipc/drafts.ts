@@ -6,17 +6,21 @@ import { ipcMain } from '@kaminide/host-compat'
 import { WorkspaceDrafts } from '../../../../workspace/src/draft-state'
 import { WorkspaceRefusalRestores } from '../../../../workspace/src/refusal-restores'
 import type { HostFrame } from '../../../../workspace/src/protocol'
-import type { WorkspaceDraft } from '../../../../webview/shared/workspace-draft'
+import type { CheckedDraft } from '../../../../webview/shared/workspace-draft'
 
 export interface DraftsIpcContext {
   storageDir: () => string
   config: () => { serverUrl?: string; token?: string }
   /** The draft a tab's connection kept for a refused message (taken once). */
-  claimRestore?: (tabId: string, id: string) => WorkspaceDraft | undefined
+  claimRestore?: (tabId: string, id: string) => CheckedDraft | undefined
   /** Every view hears an accepted draft (workspace:draft:state). */
   published: (id: string, state: unknown) => void
+  /** Every view hears the tab's draft notice (workspace:draft:notice). */
+  notice?: (tabId: string, text: string) => void
   /** The chats that are open: a draft of any other is gone with its chat. */
   tabIds: () => string[]
+  /** The scope drafts are filed under besides server and token. */
+  root?: string
 }
 
 /** Which chat a tab shows. A tab id lives only as long as the process; the
@@ -52,7 +56,7 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
   const drafts = (): WorkspaceDrafts => {
     const { serverUrl = '', token = '' } = ctx.config()
     const key = JSON.stringify([serverUrl, token])
-    if (current?.key !== key) current = { key, drafts: new WorkspaceDrafts(ctx.storageDir(), NATIVE_ROOT, serverUrl, token) }
+    if (current?.key !== key) current = { key, drafts: new WorkspaceDrafts(ctx.storageDir(), ctx.root ?? NATIVE_ROOT, serverUrl, token) }
     return current.drafts
   }
   let chats: DraftChats = { key: (id) => id, live: () => ctx.tabIds() }
@@ -71,6 +75,7 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     byTab,
     (tabId, id) => ctx.claimRestore?.(tabId, id),
     (tabId, state) => ctx.published(tabId, state),
+    (tabId, text) => ctx.notice?.(tabId, text),
   )
   const boundListeners: Array<(tabId: string) => void> = []
   const guard = (what: string, run: () => void): void => {

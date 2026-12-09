@@ -1,0 +1,86 @@
+// The browser host and the KaminIDE extension run one client-server library:
+// BridgeHost and the state it composes. A state module that gets a second
+// owner (constructed, redefined or switched off by an embedder) is a twin that
+// has to be changed in two places again. This scan names each module's one
+// owner file and fails on any other.
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { expect, it } from 'vitest'
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url))
+const SOURCES = ['extension/src', 'workspace/src', 'webview/src', 'webview/shared', 'browser-client/src']
+
+/** What may appear only in its owner file. */
+const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly?: boolean }> = [
+  { what: 'the delivery ledger', pattern: /\bnew WorkspacePresentation\(|\bclass WorkspacePresentation\b/,
+    owners: ['extension/src/main/native-submissions.ts', 'workspace/src/presentation.ts'] },
+  { what: 'the host ledger of every embedder', pattern: /\bnew NativeSubmissions\(|\bregisterDraftsIPC\(/,
+    owners: ['extension/src/bridge-host.ts', 'extension/src/main/ipc/drafts.ts'] },
+  { what: 'the question ledger', pattern: /\bnew QuestionLedger\(|\bclass QuestionLedger\b/,
+    owners: ['workspace/src/presentation.ts', 'webview/shared/question-ledger.ts'] },
+  { what: 'the draft store', pattern: /\bnew WorkspaceDrafts\(|\bclass WorkspaceDrafts\b/,
+    owners: ['extension/src/main/ipc/drafts.ts', 'workspace/src/draft-state.ts'] },
+  { what: 'refusal to draft', pattern: /\bnew WorkspaceRefusalRestores\(|\bclass WorkspaceRefusalRestores\b/,
+    owners: ['extension/src/main/ipc/drafts.ts', 'workspace/src/refusal-restores.ts'] },
+  { what: 'the submission window', pattern: /\bnew SubmissionWindow\(|\bclass SubmissionWindow\b/,
+    owners: ['workspace/src/presentation.ts', 'workspace/src/submission-window.ts'] },
+  { what: 'the per-view delivery queue', pattern: /\bnew ViewOutbox\(|\bclass ViewOutbox\b/,
+    owners: ['extension/src/bridge-host.ts', 'workspace/src/view-outbox.ts'] },
+  { what: 'resync after a refused delivery', pattern: /\bnew ResyncTracker\b|\bclass ResyncTracker\b/,
+    owners: ['extension/src/bridge-host.ts', 'extension/src/resync-tracker.ts'] },
+  { what: 'invoke replies held for a hidden view', pattern: /\bnew DeferredReplies\b|\bclass DeferredReplies\b/,
+    owners: ['extension/src/bridge-host.ts', 'extension/src/deferred-replies.ts'] },
+  { what: 'a catch-up chain of its own beside the view queue', pattern: /setImmediate\(resolve\)\)\.then/,
+    owners: [] },
+  // Page-driven channels (tab:create, session:resume) open what a page asks
+  // for; everything a host remembered reopens through one opener.
+  // (The page's own bridge API has methods of the same names; hosts only.)
+  { what: 'a remembered chat reopened beside the session opener', pattern: /\.(resumeSession|createTab)\(/,
+    owners: ['extension/src/session-record.ts', 'extension/src/main/ipc/sessions.ts'], hostsOnly: true },
+  { what: 'a composer draft check beside the library one', pattern: /\b(function|const) draftOf\b/,
+    owners: ['webview/shared/workspace-draft.ts'] },
+  // An image preview check is the draft contract's; the two renderers of tool
+  // results decide what they draw, not what a draft keeps.
+  { what: 'an attachment preview check beside the draft contract', pattern: /startsWith\(['"]data:image\//,
+    owners: ['webview/shared/workspace-draft.ts', 'webview/src/lib/legacy-drafts.ts',
+      'webview/src/components/jsonl-viewer/ToolResultBlock.tsx', 'webview/src/signals/heavy-tool-result.ts'] },
+  // A view that missed frames is caught up by one composer, whatever the host.
+  { what: 'a catch-up composed beside the library one',
+    pattern: /\bcatchUpSink\(|\bsend\(['"]workspace:snapshot-(start|end)['"]|\bentryFrames\(|replayJsonlToRenderer\(\{\s*to\b/,
+    owners: ['extension/src/catch-up.ts', 'extension/src/bridge-host.ts', 'workspace/src/view-outbox.ts'] },
+  // A reopened chat runs on its remembered model and effort, read one way.
+  { what: 'a remembered model or effort read beside the session record',
+    pattern: /\bbridge(Model|Effort)\b|\?\s*\{\s*(model|effort):\s*tab\.(model|effort)\s*\}/,
+    owners: ['extension/src/sessions-bridge.ts'] },
+  // Disconnect resets every session's receipts in the library, on both hosts.
+  { what: 'a delivery reset beside the library disconnect', pattern: /\.forgetSessions\(|forgetDeliverySessions(\?\.)?\(/,
+    owners: ['extension/src/bridge-host.ts', 'extension/src/main/ipc/sessions.ts', 'extension/src/main/native-submissions.ts',
+      'workspace/src/presentation.ts'] },
+  { what: 'an embedder switching a host ledger off', pattern: /\bembedder(Drafts|Presentation)\b/, owners: [] },
+]
+
+function sources(dir: string): string[] {
+  const out: string[] = []
+  for (const entry of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+    const rel = `${dir}/${entry.name}`
+    if (entry.isDirectory()) { if (entry.name !== 'node_modules') out.push(...sources(rel)) }
+    else if (/\.tsx?$/.test(entry.name) && !/\.(test|spec)\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts')) out.push(rel)
+  }
+  return out
+}
+
+it('every library state module has one owner on both hosts', () => {
+  const files = SOURCES.filter(dir => fs.existsSync(path.join(ROOT, dir))).flatMap(sources)
+  expect(files.length).toBeGreaterThan(100)
+  const twins: string[] = []
+  for (const file of files) {
+    const text = fs.readFileSync(path.join(ROOT, file), 'utf8')
+    const host = file.startsWith('extension/src/') || file.startsWith('workspace/src/')
+    for (const rule of OWNERS) {
+      if (rule.hostsOnly && !host) continue
+      if (rule.pattern.test(text) && !rule.owners.includes(file)) twins.push(`${rule.what}: ${file}`)
+    }
+  }
+  expect(twins).toEqual([])
+})

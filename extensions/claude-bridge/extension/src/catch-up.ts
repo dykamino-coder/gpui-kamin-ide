@@ -1,0 +1,72 @@
+// What a view that missed frames gets back, composed once for both hosts. The
+// browser host's page asks for it (workspace:sync, a tab's refill); KaminIDE
+// sends it when a hidden webview is shown again or a panel reloads. The parts
+// differ by trigger, their order and their frames do not. Everything goes
+// through the host's per-view queue, so live frames wait behind it.
+import { entryFrames } from '../../workspace/src/view-outbox'
+import type { HostFrame } from '../../workspace/src/protocol'
+import type { TabManager } from './main/tab-manager'
+
+type Send = (channel: string, ...args: unknown[]) => void
+type Event = { kind: 'event'; channel: string; args: unknown[] }
+
+export interface CatchUpHost {
+  getTabManager(): Pick<TabManager, 'tabListSnapshot' | 'activeSwitch' | 'getConnection'>
+  catchUpSink(views: never[]): Send
+  catchUpFrames?(): Array<{ channel: string; args: unknown[] }>
+  openQuestions?(): Array<{ channel: string; args: unknown[] }>
+}
+
+export interface CatchUpParts {
+  /** The browser's whole-page sync: bracketed by snapshot-start/end, which
+   *  carry the active tab and the open set's recovery report. */
+  bracket?: { recovery: unknown }
+  /** The tab list with its revision. */
+  list?: boolean
+  /** The last tab switch again, with its own sequence number. */
+  switched?: boolean
+  /** One tab's transcript: the view's window of the latest records (a page
+   *  that keeps only what it shows), or the connection's full replay (a view
+   *  that kept its history and missed only the tail). */
+  transcript?: { tabId: string; source: 'window' | 'replay' }
+  /** Every message's delivery state, the latest chat state and the open
+   *  question cards. */
+  delivery?: boolean
+}
+
+export function catchUp(host: CatchUpHost, views: readonly unknown[], parts: CatchUpParts): void {
+  const tabs = host.getTabManager()
+  const send = host.catchUpSink(views as never[])
+  const list = parts.list || parts.bracket ? tabs.tabListSnapshot() : undefined
+  if (parts.bracket) send('workspace:snapshot-start', list!.tabs, tabs.activeSwitch().tabId, parts.bracket.recovery)
+  if (list) send('tab:list-changed', list.tabs, list.revision)
+  if (parts.switched) {
+    const { tabId, seq, generation } = tabs.activeSwitch()
+    send('tab:switched', tabId, seq, generation)
+  }
+  const transcript = parts.transcript
+  if (transcript?.source === 'replay') tabs.getConnection(transcript.tabId)?.replayJsonlToRenderer({ to: send })
+  else if (transcript) for (const frame of windowFrames(tabs, transcript.tabId)) send(frame.channel, ...frame.args)
+  if (parts.delivery) {
+    const frames = host.catchUpFrames?.() ?? host.openQuestions?.() ?? []
+    for (const frame of frames) send(frame.channel, ...frame.args)
+  }
+  if (parts.bracket) send('workspace:snapshot-end')
+}
+
+/** A tab's latest records as the connection holds them, captured now. */
+function* windowFrames(tabs: Pick<TabManager, 'getConnection'>, id: string): Generator<Event> {
+  const state = tabs.getConnection(id)?.getViewSnapshot()
+  const event = (channel: string, ...args: unknown[]): Event => ({ kind: 'event', channel, args })
+  yield event('jsonl-status', id, { status: 'watching', replayComplete: false })
+  // Sliced by count and serialized size, as every snapshot is.
+  const slices = (entries: readonly unknown[], frame: (slice: unknown[]) => Event) =>
+    entryFrames(entries, frame as (slice: unknown[]) => HostFrame) as Generator<Event>
+  yield* slices(state?.entries ?? [], slice => event('jsonl-entries', id, slice))
+  for (const slot of state?.subagents ?? []) {
+    yield* slices(slot.entries, slice => event('jsonl-subagent-entries', id, slot.agentName, slice, slot.agentId))
+  }
+  if (state?.boundaries) yield event('jsonl:boundaries-result', id, state.boundaries)
+  yield event('jsonl-status', id, state?.status ?? { status: 'watching', replayComplete: true, unknownTab: true })
+  if (state?.streaming) yield event('streaming-entry', id, state.streaming)
+}

@@ -1,27 +1,14 @@
-// The browser host owns each tab's draft, so it is the one that puts a refused
+// The host owns each tab's draft, so it is the one that puts a refused
 // message back into it. No page has to be open or to survive until the refusal
 // arrives: every page sees the result as an ordinary draft change.
 import { withReturned, type ReturnedBlock } from '../../webview/shared/draft-return.js'
 import { withoutBridgeContext } from '../../webview/shared/bridge-context.js'
-import type { WorkspaceDraft, WorkspaceDraftWireState } from '../../webview/shared/workspace-draft.js'
+import { draftOf, unrestoredNotice, type CheckedDraft, type WorkspaceDraftWireState } from '../../webview/shared/workspace-draft.js'
 import type { WorkspaceDrafts } from './draft-state.js'
 import type { HostFrame } from './protocol.js'
 
 /** Refusal ids already put back, per process (a repeated frame changes nothing). */
 const MAX_APPLIED = 4096
-
-function draftOf(value: unknown): WorkspaceDraft | undefined {
-  if (!value || typeof value !== 'object') return undefined
-  const { text, attachments } = value as { text?: unknown; attachments?: unknown }
-  if (typeof text !== 'string') return undefined
-  const items = (Array.isArray(attachments) ? attachments : []).flatMap((item: unknown) => {
-    if (!item || typeof item !== 'object') return []
-    const { path, name, ext, dataUri } = item as Record<string, unknown>
-    if (typeof path !== 'string' || !path || typeof name !== 'string' || typeof ext !== 'string') return []
-    return [{ path, name, ext, ...(typeof dataUri === 'string' && dataUri.startsWith('data:image/') ? { dataUri } : {}) }]
-  })
-  return { text, attachments: items }
-}
 
 export class WorkspaceRefusalRestores {
   private readonly applied = new Set<string>()
@@ -31,9 +18,11 @@ export class WorkspaceRefusalRestores {
   constructor(
     /** A tab's draft (the KaminIDE host files it under the tab's chat). */
     private readonly drafts: Pick<WorkspaceDrafts, 'get' | 'update'>,
-    private readonly claim: (tabId: string, id: string) => WorkspaceDraft | undefined,
+    private readonly claim: (tabId: string, id: string) => CheckedDraft | undefined,
     /** Tells every page the tab's new draft state. */
     private readonly announce: (tabId: string, state: WorkspaceDraftWireState) => void,
+    /** Tells every page the tab's draft notice: what could not be returned. */
+    private readonly notice: (tabId: string, text: string) => void = () => {},
   ) {}
 
   observe(frame: HostFrame): void {
@@ -45,9 +34,10 @@ export class WorkspaceRefusalRestores {
     if (this.applied.has(key)) return
     this.applied.add(key)
     if (this.applied.size > MAX_APPLIED) this.applied.delete(this.applied.values().next().value!)
-    const draft = draftOf(this.claim(tabId, update.id)) ?? draftOf(update.restore) ??
-      { text: typeof update.text === 'string' ? update.text : '', attachments: [] }
-    const value = { text: withoutBridgeContext(draft.text), attachments: draft.attachments }
+    const checked = this.claim(tabId, update.id) ?? draftOf(update.restore) ??
+      { draft: { text: typeof update.text === 'string' ? update.text : '', attachments: [] }, unrestored: [] }
+    if (checked.unrestored.length) this.notice(tabId, unrestoredNotice(checked.unrestored))
+    const value = { text: withoutBridgeContext(checked.draft.text), attachments: checked.draft.attachments }
     if (!value.text && !value.attachments.length) return
     try {
       const state = this.drafts.get(tabId)

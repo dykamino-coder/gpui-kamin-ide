@@ -32,18 +32,29 @@ function setup() {
     listTabs: () => [{ id: 'tab-open' }, { id: 'tab-other' }],
     getTab: (id: string) => ({ conversationId: id === 'tab-open' ? 'conv-1' : 'conv-2' }),
     closeTab: vi.fn(),
+    disconnectAll: vi.fn(),
     getFirstConnection: () => null,
   }
+  const forgetDeliverySessions = vi.fn()
   registerSessionsIPC({
     configStore: configStore as never,
     getTabManager: () => tabs as never,
     getMainWindow: () => null,
     getUserCwd: () => null,
+    forgetDeliverySessions,
   })
   const create = (config: unknown) => ipc.handlers.get('tab:create')!({}, config)
   const call = (channel: string, config: unknown) => ipc.handlers.get(channel)!({}, config)
-  return { create, call, configStore, tabs, stored: () => stored }
+  return { create, call, configStore, tabs, forgetDeliverySessions, stored: () => stored }
 }
+
+it('disconnect ends every session and then resets their delivery state', () => {
+  const { call, tabs, forgetDeliverySessions } = setup()
+  call('disconnect', undefined)
+  expect(tabs.disconnectAll).toHaveBeenCalledTimes(1)
+  expect(forgetDeliverySessions).toHaveBeenCalledTimes(1)
+  expect(tabs.disconnectAll.mock.invocationCallOrder[0]).toBeLessThan(forgetDeliverySessions.mock.invocationCallOrder[0])
+})
 
 describe('tab:create', () => {
   it.each([

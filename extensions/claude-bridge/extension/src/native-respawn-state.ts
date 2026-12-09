@@ -4,6 +4,7 @@ import { createHash } from 'crypto'
 import type { KaminSession } from 'kaminide'
 import type { TabManager } from './main/tab-manager'
 import { hostGeneration } from './main/host-generation'
+import { openSessionRecord, sessionChoice } from './session-record'
 import type { ConnectionConfig, TabInfo } from './shared/types'
 
 type RestoredTab = Pick<
@@ -16,6 +17,7 @@ type RestoredTab = Pick<
   | 'sessionTitle'
   | 'engine'
   | 'model'
+  | 'effort'
   | 'workspacePermission'
   | 'permissionSelection'
   | 'dormant'
@@ -77,21 +79,28 @@ export class NativeRespawnState {
     for (const tab of saved.tabs) {
       // A native disconnect/delete during the outage takes precedence.
       if (tab.nativeId && !nativeSessions.get(tab.nativeId)?.open) continue
-      const config = { ...cfg, cwd: tab.cwd, engine: tab.engine, model: tab.model }
+      // The journal's engine and model replace the profile's even when unset.
       // A dormant tab stays dormant across a child respawn: it attaches only
       // when the user acts in it, not because the child was replaced.
-      const opts = {
-        background: true,
-        dormant: tab.dormant === true,
-        workspacePermission: tab.workspacePermission,
-        permissionSelection: tab.permissionSelection,
-        restored: { id: tab.id, label: tab.label, createdAt: tab.createdAt },
-      }
-      if (tab.conversationId) {
-        this.tm.resumeSession({ ...config, conversationId: tab.conversationId, sessionLabel: tab.sessionTitle }, opts)
-      } else {
-        this.tm.createTab(config, opts)
-      }
+      openSessionRecord(
+        this.tm,
+        cfg,
+        {
+          cwd: tab.cwd,
+          conversationId: tab.conversationId ?? undefined,
+          title: tab.sessionTitle,
+          engine: tab.engine,
+          model: tab.model,
+          ...sessionChoice({ effort: tab.effort }),
+          workspacePermission: tab.workspacePermission,
+          permissionSelection: tab.permissionSelection,
+        },
+        {
+          background: true,
+          dormant: tab.dormant === true,
+          restored: { id: tab.id, label: tab.label, createdAt: tab.createdAt },
+        },
+      )
       if (tab.nativeId) {
         this.tabToNative.set(tab.id, tab.nativeId)
         this.nativeToTab.set(tab.nativeId, tab.id)
@@ -122,10 +131,12 @@ export class NativeRespawnState {
             sessionTitle,
             engine,
             model,
+            effort,
             workspacePermission,
             permissionSelection,
             dormant,
           }) => ({
+            effort,
             id,
             label,
             createdAt,

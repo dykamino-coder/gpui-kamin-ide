@@ -13,7 +13,7 @@ import { Console } from "node:console"
 import { ResyncTracker } from "./resync-tracker"
 import { DeferredReplies, type InvokeTicket } from "./deferred-replies"
 import { withHumanWait } from './human-interaction'
-import { QUESTION_CHANNELS, QuestionLedger, type QuestionFrame } from '../../webview/shared/question-ledger'
+import { QUESTION_CHANNELS, type QuestionFrame } from '../../webview/shared/question-ledger'
 import type { BrowserWindow, WebContents } from "@kaminide/host-compat"
 import { ipcMain } from "@kaminide/host-compat"
 import { TabManager } from "./main/tab-manager"
@@ -23,7 +23,10 @@ import { registerConfigIPC } from "./main/ipc/config"
 import { registerTabsIPC } from "./main/ipc/tabs"
 import { registerDraftsIPC, type NativeDrafts } from "./main/ipc/drafts"
 import { NativeSubmissions } from "./main/native-submissions"
+import type { SubmissionStorage } from "../../workspace/src/submission-state"
 import type { HostFrame } from "../../workspace/src/protocol"
+import { ViewOutbox } from "../../workspace/src/view-outbox"
+import { catchUp } from "./catch-up"
 import { bridgeStatePath } from "./main/bridge-state"
 import { registerSkillsAgentsIPC } from "./main/ipc/skills-agents"
 import { registerHooksIPC } from "./main/ipc/hooks"
@@ -105,8 +108,6 @@ const STREAMING_ONLY_CHANNELS = new Set<string>([
 // The tab list is state too: a view that missed one keeps a stale list and
 // cannot reach a chat it does not know (restart 1.0.165). The catch-up sends it.
 const RESYNC_ON_REVEAL_CHANNELS = new Set<string>(["tab:switched", "tab:list-changed"])
-/** Sends the message ledger files before they are handled (presentation.ts). */
-const SUBMISSION_CHANNELS = new Set<string>(["pty-submit-text", "session:interrupt", "session:escape"])
 
 /** Channels only the chat header renders (the commands popover and badge).
  *  The tools and customize panels never show it, and in an idle KaminIDE the
@@ -137,14 +138,17 @@ export class BridgeHost {
   // Invoke replies a hidden view refused, sent when it is shown (INC-2026-0065):
   // a request's reply is not an event resync can regenerate.
   private readonly deferredReplies = new DeferredReplies<vscode.Webview>()
-  // The question cards still waiting for an answer. The page only draws them:
-  // one that reloads, or was hidden when a card came, gets them back from here.
-  private questionLedger: QuestionLedger | undefined
-  private get questions(): QuestionLedger { return this.questionLedger ??= new QuestionLedger() }
+  // One ordered queue per attached view, for both embedders: live events,
+  // invoke replies and a catch-up reach a view in the order they were sent,
+  // and a catch-up is produced as the transport takes it.
+  private outboxes?: Map<vscode.Webview, { box: ViewOutbox; failed: WeakSet<object> }>
   private onResyncNeeded: ((views: vscode.Webview[]) => void) | undefined
+  /** Each chat's draft and the way a refused message goes back into it. */
   private drafts: NativeDrafts | undefined
-  /** The delivery state of every message (receipts, the duplicate barrier, the
-   *  terminal queue), kept here as the browser host keeps it (presentation.ts). */
+  /** What views show besides transcripts, for every embedder: the delivery
+   *  state of every message (receipts, the duplicate barrier, the terminal
+   *  queue) and the question cards still waiting for an answer. The page only
+   *  draws them; one that reloads, or was hidden, gets them back from here. */
   private submissions?: NativeSubmissions
   private disposed = false
   private readonly mcpStartup: ReturnType<typeof mcpStartup>
@@ -226,12 +230,11 @@ export class BridgeHost {
     sessionInstructions?: (cwd?: string) => string
     /** What the embedding host is and has; defaults to the user's machine (KaminIDE). */
     hostTraits?: HostTraits
-    /** The embedder keeps the drafts itself (the browser workspace runtime):
-     *  this host serves no draft channels and returns no refused message. */
-    embedderDrafts?: boolean
-    /** The embedder keeps the delivery state of messages itself (the browser
-     *  workspace runtime, presentation.ts): this host keeps none. */
-    embedderPresentation?: boolean
+    /** Where the embedder files drafts and delivery state. Default (KaminIDE):
+     *  by chat, since a tab gets a new id at every start. The browser host
+     *  names its workspace and keeps the delivery state by tab in its own
+     *  storage, restored at once (`restoreDelivery`). */
+    ledgers?: { root: string; submissions: SubmissionStorage }
   }) {
     const isDefaultProfile = (context as vscode.ExtensionContext & { kaminProfile?: { isDefault: boolean } }).kaminProfile?.isDefault ?? false
     initBridgeState(context.globalStorageUri.fsPath, { isDefaultProfile })
@@ -274,6 +277,7 @@ export class BridgeHost {
       getTabManager: () => this.tabManager,
       getMainWindow: () => this.sink as unknown as BrowserWindow,
       getUserCwd,
+      forgetDeliverySessions: () => this.forgetDeliverySessions(),
     }
 
     // External MCP servers (Connectors panel): the manager owns discovery +
@@ -291,28 +295,29 @@ export class BridgeHost {
     registerSessionsIPC(ctx)
     registerConfigIPC(ctx)
     registerTabsIPC({ configStore: this.configStore })
-    const drafts = this.drafts = opts?.embedderDrafts ? undefined : registerDraftsIPC({
+    const drafts = this.drafts = registerDraftsIPC({
       storageDir: () => bridgeStatePath(),
       config: () => this.configStore.get(),
       published: (id, state) => this.broadcast('workspace:draft:state', id, state),
       tabIds: () => this.tabManager.listTabs().map(tab => tab.id),
-      claimRestore: (tabId, id) => this.tabManager.claimRestores(tabId, [id])[0]?.draft,
+      claimRestore: (tabId, id) => this.tabManager.claimRestores(tabId, [id])[0],
+      notice: (tabId, text) => this.broadcast('workspace:draft:notice', tabId, text),
+      root: opts?.ledgers?.root,
     })
-    if (drafts && !opts?.embedderPresentation) {
-      // Filed by chat (the drafts' key): a tab gets a new id at every start.
-      const submissions = this.submissions = new NativeSubmissions({
-        storageDir: () => bridgeStatePath(),
-        config: () => this.configStore.get(),
-        publish: (channel, ...args) => this.broadcast(channel, ...args),
-        entries: (tabId) => this.tabManager.getConnection(tabId)?.getViewSnapshot().entries ?? [],
-        chat: (tabId) => drafts.chat(tabId),
-      })
-      drafts.onBound((tabId) => submissions.bound(tabId))
-      ipcMain.handle('workspace:queue-dismiss', (_event: unknown, tabId: unknown, ids: unknown) => {
-        if (typeof tabId !== 'string' || !this.tabManager.getConnection(tabId)) throw new Error('Unknown queue session')
-        submissions.dismissQueue(tabId, Array.isArray(ids) ? ids : [])
-      })
-    }
+    const submissions = this.submissions = new NativeSubmissions({
+      storageDir: () => bridgeStatePath(),
+      config: () => this.configStore.get(),
+      publish: (channel, ...args) => this.broadcast(channel, ...args),
+      entries: (tabId) => this.tabManager.getConnection(tabId)?.getViewSnapshot().entries ?? [],
+      chat: (tabId) => drafts.chat(tabId),
+      root: opts?.ledgers?.root,
+      storage: opts?.ledgers?.submissions,
+    })
+    drafts.onBound((tabId) => submissions.bound(tabId))
+    ipcMain.handle('workspace:queue-dismiss', (_event: unknown, tabId: unknown, ids: unknown) => {
+      if (typeof tabId !== 'string' || !this.tabManager.getConnection(tabId)) throw new Error('Unknown queue session')
+      submissions.dismissQueue(tabId, ids)
+    })
     registerSkillsAgentsIPC({ getTabManager: () => this.tabManager, getUserCwd })
     registerHooksIPC({ configStore: this.configStore })
     registerMcpIPC({
@@ -345,7 +350,7 @@ export class BridgeHost {
       cancelTabQuestions(tab.id)
       void pluginLspManager.stopTab(tab.id)
       // A closed chat's draft goes with it, once the chat has left the list.
-      queueMicrotask(() => drafts?.prune())
+      queueMicrotask(() => drafts.prune())
     }
     const reloadPluginRuntime = async (): Promise<void> => {
       if (this.disposed) return
@@ -488,6 +493,8 @@ export class BridgeHost {
         // behind as "hidden" would otherwise keep accruing staleness forever.
         this.resync.forget(webview)
         this.deferredReplies.forget(webview)
+        this.outboxes?.get(webview)?.box.close()
+        this.outboxes?.delete(webview)
         // A chat's CLI no longer waits for this view to draw its console.
         this.tabManager.forgetTerminalView(webview)
         // The chat is the only view that reports which transcript is on screen.
@@ -507,41 +514,77 @@ export class BridgeHost {
 
   /** The question cards still waiting for an answer, for a view's catch-up. */
   openQuestions(): QuestionFrame[] {
-    return this.questions.open()
+    return (this.submissions?.openQuestions() ?? []) as QuestionFrame[]
   }
 
   /** What a view that lost everything gets back besides its transcript: the
    *  questions still waiting, every message's delivery state and the latest
    *  state of each chat (activity, usage, title, MCP calls still waiting). */
   catchUpFrames(): Array<{ channel: string; args: unknown[] }> {
-    const latest = (this.submissions?.snapshot() ?? []).flatMap((frame) =>
+    const latest = this.deliverySnapshot().flatMap((frame) =>
       typeof frame.channel === 'string' && !QUESTION_CHANNELS.has(frame.channel)
         ? [{ channel: frame.channel, args: Array.isArray(frame.args) ? frame.args : [] }]
         : [],
     )
-    return [...this.questions.open(), ...latest]
+    return [...this.openQuestions(), ...latest]
+  }
+
+  /** Every message's delivery state, the latest state of each chat and the
+   *  questions still waiting, as frames for a view that lost everything. */
+  deliverySnapshot(): HostFrame[] {
+    return this.submissions?.snapshot() ?? []
+  }
+
+  /** The embedder's own delivery storage (`ledgers.submissions`): its restored
+   *  tabs get back what they had on its way. */
+  restoreDelivery(tabIds: Set<string>): void {
+    this.submissions?.restore(tabIds)
+  }
+
+  /** Every session ended at once: no receipt, queue or card of them stays. */
+  forgetDeliverySessions(): void {
+    this.submissions?.forgetSessions()
   }
 
   /** A sender that reaches only `views` (each still attached, shown and of a
-   *  role that renders the channel), in order, one frame per event-loop turn.
-   *  The catch-up of a revealed view goes here instead of to every view. */
+   *  role that renders the channel), in order, paced by what each view takes.
+   *  The catch-up of a revealed view goes here instead of to every view; live
+   *  events sent after it wait behind it in the view's queue. */
   catchUpSink(views: vscode.Webview[]): (channel: string, ...args: unknown[]) => void {
-    let chain = Promise.resolve()
     return (channel, ...args) => {
-      const msg = { kind: "event", channel, args }
-      chain = chain.then(() => new Promise<void>(resolve => setImmediate(resolve))).then(() => {
-        for (const wv of views) {
-          if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue
-          if (this.resync.isHidden(wv)) { this.resync.markStale(wv); continue }
-          try {
-            void Promise.resolve(wv.postMessage(msg)).then(
-              accepted => this.deliveryResult(wv, true, accepted),
-              () => this.deliveryResult(wv, true, false),
-            )
-          } catch { this.deliveryResult(wv, true, false) }
-        }
-      })
+      const msg = { kind: "event", channel, args } as HostFrame
+      for (const wv of views) {
+        if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue
+        if (this.resync.isHidden(wv)) { this.resync.markStale(wv); continue }
+        this.outbox(wv).box.stream([msg], accepted => this.deliveryResult(wv, true, accepted))
+      }
     }
+  }
+
+  /** One frame to one view, behind everything sent to it before. Resolves
+   *  with whether the view took it (false: refused, a hidden view); rejects
+   *  when its transport failed. */
+  async sendTo(view: vscode.Webview, frame: Record<string, unknown>): Promise<boolean> {
+    const { box, failed } = this.outbox(view)
+    const accepted = await box.post(frame as HostFrame)
+    if (!accepted && failed.delete(frame)) throw new Error('View delivery failed')
+    return accepted
+  }
+
+  private outbox(view: vscode.Webview): { box: ViewOutbox; failed: WeakSet<object> } {
+    const all = this.outboxes ??= new Map()
+    let queue = all.get(view)
+    if (!queue) {
+      const failed = new WeakSet<object>()
+      const fail = (frame: object): false => { failed.add(frame); return false }
+      const box = new ViewOutbox(frame => {
+        try { return Promise.resolve(view.postMessage(frame)).catch(() => fail(frame)) } catch { return Promise.resolve(fail(frame)) }
+      })
+      queue = { box, failed }
+      // A view that is gone (a late reply) gets no queue kept for it.
+      if (this.webviews?.has(view)) all.set(view, queue)
+    }
+    return queue
   }
 
   /** A tracked webview view's visibility changed; resync if this reveal has a
@@ -563,7 +606,7 @@ export class BridgeHost {
     for (let i = 0; i < pending.length; i++) {
       if (!this.deferredReplies.isCurrent(webview, pending[i].ticket)) continue
       let accepted = false
-      try { accepted = await webview.postMessage(pending[i].frame) } catch { /* view gone: nothing to keep */ }
+      try { accepted = await this.sendTo(webview, pending[i].frame) } catch { /* view gone: nothing to keep */ }
       pending[i].flushed(accepted)
       if (!this.deferredReplies.isCurrent(webview, pending[i].ticket)) continue
       if (!accepted) {
@@ -581,7 +624,7 @@ export class BridgeHost {
       while (ticket.phase && this.deferredReplies.isCurrent(view, ticket)) {
         const phase = ticket.phase
         let accepted = false
-        try { accepted = await view.postMessage(phase) } catch { /* retain until the next delivery */ }
+        try { accepted = await this.sendTo(view, phase) } catch { /* retain until the next delivery */ }
         if (!accepted) return
         if (ticket.phase === phase) ticket.phase = undefined
       }
@@ -610,6 +653,8 @@ export class BridgeHost {
       this.invokeDiagnostics.detach(view)
       this.deferredReplies.forget(view)
     }
+    for (const { box } of this.outboxes?.values() ?? []) box.close()
+    this.outboxes?.clear()
     this.webviews.clear()
     this.deliveryFailures?.clear()
     this.submissions?.flush()
@@ -664,15 +709,14 @@ export class BridgeHost {
   }
 
   private replayQuestions(view: vscode.Webview): void {
-    const send = this.catchUpSink([view])
-    for (const frame of this.catchUpFrames()) send(frame.channel, ...frame.args)
+    catchUp(this, [view], { delivery: true })
   }
 
-  /** A send that delivers a message (or interrupts) is filed before it goes
-   *  on; false when it must not: the same message again, or one refused with
-   *  its text given back (presentation.ts, as the browser host does). */
+  /** Every send passes here before it is handled. A message (or interrupt) is
+   *  filed first; false when it must not go on: the same message again, one
+   *  refused with its text given back, or a second answer to a question. */
   private acceptSubmission(channel: string, args: unknown[]): boolean {
-    if (!this.submissions || !SUBMISSION_CHANNELS.has(channel)) return true
+    if (!this.submissions) return true
     if (channel === 'pty-submit-text' && (typeof args[0] !== 'string' || !this.tabManager.getConnection(args[0]))) return true
     try {
       return this.submissions.accept({ kind: 'send', channel, args })
@@ -685,7 +729,6 @@ export class BridgeHost {
   private post(msg: Record<string, unknown>): void {
     const channel = typeof msg.channel === "string" ? msg.channel : ""
     if (msg.kind === "event") {
-      this.questions.observe(channel, Array.isArray(msg.args) ? msg.args : [])
       // A refused message goes back into its chat's stored draft, here and not
       // in a panel that may be closed (the browser host does the same).
       this.drafts?.observe(msg as unknown as HostFrame)
@@ -704,12 +747,10 @@ export class BridgeHost {
         if (resyncable) this.resync.markStale(wv)
         continue
       }
-      try {
-        void Promise.resolve(wv.postMessage(msg)).then(
-          accepted => this.deliveryResult(wv, resyncable, accepted),
-          () => this.deliveryResult(wv, resyncable, false),
-        )
-      } catch { this.deliveryResult(wv, resyncable, false) }
+      void this.sendTo(wv, msg).then(
+        accepted => this.deliveryResult(wv, resyncable, accepted),
+        () => this.deliveryResult(wv, resyncable, false),
+      )
     }
   }
 
@@ -742,9 +783,8 @@ export class BridgeHost {
       // late report from its terminal must not make a CLI wait for it again.
       if (msg.channel === "pty-drawn" && args[1] !== null
         && (this.resync.isHidden(source) || this.deliveryFailures?.has(source))) return
+      // An answer on its way also keeps its card out of the next catch-up.
       if (!this.acceptSubmission(msg.channel, args)) return
-      // An answer on its way keeps its card out of the next catch-up.
-      this.questions.answer(msg.channel, args)
       // `view` names the sender for handlers that track views (console flow).
       ipcMain.emit(msg.channel, { ...this.event, view: source }, ...args)
       // A replay of everything is a page that lost everything (a reload): it
@@ -757,14 +797,14 @@ export class BridgeHost {
       const trace = this.invokeDiagnostics.begin(source, msg.id, msg.channel, msg.generation)
       const ticket = this.deferredReplies.reserve(source, msg.generation, msg.id)
       if (!ticket) {
-        await trace.reply(() => source.postMessage({ kind: 'invoke-reply', id: msg.id, generation: msg.generation,
+        await trace.reply(() => this.sendTo(source, { kind: 'invoke-reply', id: msg.id, generation: msg.generation,
           ok: false, errorCode: 'INVOKE_CAPACITY', error: 'Invoke rejected before execution: document, request ID or capacity unavailable' }))
         return
       }
       const reply = async (frame: Record<string, unknown>): Promise<void> => {
         if (!this.deferredReplies.isCurrent(source, ticket)) return
         const full = { kind: "invoke-reply", id: msg.id, generation: msg.generation, ...frame }
-        const outcome = await trace.reply(() => source.postMessage(full))
+        const outcome = await trace.reply(() => this.sendTo(source, full))
         // Refused by a hidden view: the requesting page is alive and waits for
         // this answer, so hold it until the view is shown (see DeferredReplies).
         if (outcome === "refused") this.deferredReplies.defer(source, { ticket, frame: full, flushed: trace.deferred() })

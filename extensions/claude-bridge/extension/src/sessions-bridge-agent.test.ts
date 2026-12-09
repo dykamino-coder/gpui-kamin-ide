@@ -98,6 +98,35 @@ describe('sessions bridge: chat engine per KaminIDE session', () => {
     expect(f.tm.resumeSession).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'conv-1', engine: 'codex' }), { workspacePermission: undefined, permissionSelection: undefined })
     expect(f.tm.createTab).not.toHaveBeenCalled()
   })
+
+  it('reopens a chat on its remembered model and effort, as the browser host does', () => {
+    const f = fixture('claude')
+    f.onActive({ id: 's3', projectId: 'p1', name: 'Chat', metadata: { bridge: { conversationId: 'conv-3', engine: 'claude' },
+      bridgeModel: 'claude-opus-4-7', bridgeEffort: 'high' } })
+    expect(f.tm.resumeSession).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'conv-3', model: 'claude-opus-4-7', effort: 'high' }), expect.anything())
+  })
+
+  it('ignores a malformed remembered model or effort', () => {
+    const f = fixture('claude')
+    f.onActive({ id: 's4', projectId: 'p1', metadata: { bridge: { conversationId: 'conv-4' }, bridgeModel: 5, bridgeEffort: 'x'.repeat(300) } })
+    const config = (f.tm.resumeSession.mock.calls[0] as unknown[])[0] as Record<string, unknown>
+    expect('model' in config || 'effort' in config).toBe(false)
+  })
+
+  it('keeps the model and effort a chat runs with on its session, once per change', () => {
+    const f = fixture('claude')
+    const tab = { model: 'claude-sonnet-4-6', effort: 'medium' }
+    f.tm.getTab.mockImplementation(((id: string) => (id === 'tab-resumed' ? tab : undefined)) as never)
+    f.onActive({ id: 's5', projectId: 'p1', metadata: { bridge: { conversationId: 'conv-5' } } })
+    expect(k.updateSession).toHaveBeenLastCalledWith('s5', { metadata: { bridgeModel: 'claude-sonnet-4-6', bridgeEffort: 'medium' } })
+    const remember = (id: string) => (f.bridge as unknown as { rememberChoice: (id: string) => void }).rememberChoice(id)
+    k.updateSession.mockClear()
+    remember('tab-resumed')
+    expect(k.updateSession).not.toHaveBeenCalled()
+    tab.effort = 'high'
+    remember('tab-resumed')
+    expect(k.updateSession).toHaveBeenCalledWith('s5', { metadata: { bridgeModel: 'claude-sonnet-4-6', bridgeEffort: 'high' } })
+  })
 })
 
 describe('agent-session metadata helpers', () => {

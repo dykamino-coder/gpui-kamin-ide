@@ -159,6 +159,28 @@ it('a catch-up reaches only the views it is for, in order, and only what their r
   expect(f.got.get('tools')).toEqual(['tab:switched', 'jsonl-entries'])
   expect(f.got.get('customize')).toEqual([])
 })
+it('a live event sent during a catch-up reaches the view after the catch-up, as in the browser host', async () => {
+  const seen: string[] = []
+  let release: () => void = () => {}
+  // The first delivery stalls (a slow view): the catch-up is still on its way.
+  let first = true
+  const view = { postMessage: (frame: { channel: string }) => {
+    seen.push(frame.channel)
+    if (!first) return Promise.resolve(true)
+    first = false
+    return new Promise<boolean>(resolve => { release = () => resolve(true) })
+  } }
+  const host = Object.assign(Object.create(BridgeHost.prototype), {
+    webviews: new Set([view]), webviewRoles: new Map([[view, 'chat']]),
+    resync: { isHidden: () => false, markStale: () => {} }, tabManager: { forgetTerminalView: vi.fn() },
+  }) as BridgeHost
+  const send = host.catchUpSink([view] as never)
+  for (let i = 0; i < 12; i++) send('jsonl-entries', 'a', [i])
+  host.broadcast('session:activity', 'a', 'busy')
+  release()
+  for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve))
+  expect(seen).toEqual([...Array(12).fill('jsonl-entries'), 'session:activity'])
+})
 it('files a message before it goes on: the same one sent again reaches no handler, and a reloaded view gets its receipt', async () => {
   const { NativeSubmissions } = await import('./main/native-submissions')
   const fs = await import('node:fs')

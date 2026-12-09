@@ -176,7 +176,9 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
         if (ts.isPropertyAccessExpression(node.expression) &&
           ((node.expression.name.text === 'send' && /(?:\.webContents|\.sender)$/.test(node.expression.expression.getText())) ||
            ['broadcast', 'publish'].includes(node.expression.name.text)) ||
-          expression === 'broadcast' || file.replaceAll('\\', '/').endsWith('workspace/src/runtime.ts') && ['send', 'event'].includes(expression) ||
+          expression === 'broadcast' ||
+          // The library composes a view's catch-up through local `send` and `event`.
+          file.replaceAll('\\', '/').endsWith('extension/src/catch-up.ts') && ['send', 'event'].includes(expression) ||
           // The transcript replay sends through a local `send` that targets one view or the window.
           file.replaceAll('\\', '/').endsWith('extension/src/main/ws/connection-manager.ts') && expression === 'send') {
           outbound('event', file, node.arguments[0], node)
