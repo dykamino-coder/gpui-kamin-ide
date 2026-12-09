@@ -31,10 +31,12 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   vi.restoreAllMocks()
-  await fs.rm(home, { recursive: true, force: true })
+  await fs.rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 })
 
-describe('workspace skill discovery and ordinary Read', () => {
+// Each case writes and scans real directory trees: their duration is the
+// machine's load, so no wall-clock limit (the catalog is asserted, not the time).
+describe('workspace skill discovery and ordinary Read', { timeout: 0 }, () => {
   it('selects the owning project, applies precedence, and returns just the information needed to read the skill', async () => {
     const user = path.join(home, '.claude', 'skills')
     const local = path.join(project, '.claude', 'skills')

@@ -284,6 +284,27 @@ describe('process-journal navigation lifecycle', () => {
       nav.dispose()
     }
   })
+  // One late read of the process log carries both the root exit and the new
+  // root's proof; the composer between them was never parsed on its own.
+  it.each(['exit first', 'proof first'])('settles a new root read late in one poll (%s)', async (order) => {
+    const finish = vi.fn()
+    const nav = new AntigravityNavigation('rewind', vi.fn(), finish)
+    try {
+      nav.delivered('late', old)
+      nav.output(picker())
+      await tick()
+      nav.output(composer + '\x1b[J\r\nesc to cancel\r\n')
+      await tick()
+      const proof = () => nav.confirm({ requestId: 'late', from: old, to: next })
+      if (order === 'proof first') proof()
+      nav.rootExited()
+      if (order === 'exit first') proof()
+      nav.poll('late', Date.now() + 100)
+      expect(finish).toHaveBeenCalledExactlyOnceWith('late', 'new-conversation', old, next, true)
+    } finally {
+      nav.dispose()
+    }
+  })
   it.each(['pointer', 'receipt', 'delivery'])('latches outcome before a failed %s publication', async () => {
     const published: unknown[][] = []
     let fail = true
