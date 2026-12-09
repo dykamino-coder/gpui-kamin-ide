@@ -128,7 +128,12 @@ describe('segment pump unreadable lines (audit A6)', () => {
     new SegmentPump({ dir: root, log, from: { file: null, pos: 0 }, since: 0, onCorruptLine: corrupt }).flush()
     expect(uuids(log.file)).toEqual(['a1', 'a2'])
     const from = Buffer.byteLength(line('a1'))
-    expect(corrupt).toHaveBeenCalledWith({ file: a, from, to: from + Buffer.byteLength(bad) })
+    expect(corrupt).toHaveBeenCalledWith({
+      file: a,
+      from,
+      to: from + Buffer.byteLength(bad),
+      reason: expect.any(String),
+    })
     expect(vi.mocked(logging.warnLog).mock.calls.some(([m]) => String(m).includes('unreadable'))).toBe(true)
   })
 })

@@ -53,7 +53,7 @@ import {
   type ConversationManifest,
   type ConversationSegment,
 } from './manifest'
-import { SegmentPump } from './segment-pump'
+import { SegmentPump, skippedLinesPath } from './segment-pump'
 import { legacyContextReceipts } from './legacy-context'
 import {
   UnifiedLog,
@@ -807,6 +807,7 @@ export function deleteConversationFiles(dir: string, owned: (settingsDir: string
       fs.rmSync(segment.settingsDir, { recursive: true, force: true })
   }
   fs.rmSync(unifiedLogPath(manifest), { force: true })
+  fs.rmSync(skippedLinesPath(unifiedLogPath(manifest)), { force: true })
   UnifiedLog.invalidate(unifiedLogPath(manifest))
   forgetDigest(unifiedLogPath(manifest))
   dropArchivedTranscript(manifest.id)
