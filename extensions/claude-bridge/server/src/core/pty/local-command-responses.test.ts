@@ -85,6 +85,39 @@ describe('driver-declared information commands from chat', () => {
     expect(localCommandResponse(f.session, '/rewind', 'native-rewind')).toBe(false)
     expect(f.frames).toHaveLength(0)
   })
+  it.each(['/clear', '/resume', '/plan the refactor'])(
+    'answers %j in a chat whose engine has no command line instead of sending it to the model',
+    (text) => {
+      const f = fixture('codex')
+      vi.restoreAllMocks()
+      const submit = vi.fn()
+      f.session.agentInput = { submit } as unknown as NonNullable<PtySession['agentInput']>
+      submitTextToSession(f.session, text, 'command-id')
+      expect(submit).not.toHaveBeenCalled()
+      expect(f.frames.at(-1)).toMatchObject({
+        id: 'command-id',
+        state: 'read',
+        committed: true,
+        localResponse: expect.stringContaining('not available in ChatGPT chats'),
+      })
+    },
+  )
+  it.each(['/compact', '/rename Release notes', '/usr/bin is missing on the server'])(
+    'still delivers %j that ChatGPT handles or that names no command',
+    (text) => {
+      const f = fixture('codex')
+      vi.restoreAllMocks()
+      const submit = vi.fn()
+      f.session.agentInput = { submit } as unknown as NonNullable<PtySession['agentInput']>
+      submitTextToSession(f.session, text, 'message-id')
+      expect(submit).toHaveBeenCalledOnce()
+    },
+  )
+  it.each(['claude', 'antigravity'] as const)('leaves an undeclared command to the %s command line', (engine) => {
+    const f = fixture(engine)
+    vi.restoreAllMocks()
+    expect(localCommandResponse(f.session, '/goal', 'cli-command')).toBe(false)
+  })
   it('publishes each of 33 help cards once when reattaching', () => {
     const f = fixture()
     vi.restoreAllMocks()
