@@ -11,14 +11,14 @@ import { runObservedLifecycle } from './bridge-lifecycle'
 /** codex's role for a subagent spawned without one. */
 const DEFAULT_ROLE = 'default'
 
+/** `role`: the subagent's role as CodexSubagents heard it from its start. */
 export function codexSubagentHooks(
   session: PtySession,
-  roleOf: (agentId: string) => string | undefined,
-): (agentId: string, event: AgentEvent) => void {
+): (agentId: string, event: AgentEvent, role?: string | null) => void {
   // Subagents in a turn, with the last message each said in it.
   const working = new Map<string, string>()
-  return (agentId, event) => {
-    const agentType = roleOf(agentId) ?? DEFAULT_ROLE
+  return (agentId, event, role) => {
+    const agentType = role || DEFAULT_ROLE
     if (event.kind === 'turn.started' && !working.has(agentId)) {
       working.set(agentId, '')
       void runObservedLifecycle(session, { event: 'SubagentStart', agentId, agentType })

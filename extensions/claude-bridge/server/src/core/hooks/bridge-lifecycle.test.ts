@@ -77,14 +77,13 @@ describe('lifecycle events Bridge observes for an engine without the callback', 
   it("ChatGPT: a subagent thread's turn starts and stops it, matched by its role, with its last message", async () => {
     register('codex')
     state.dispatch.mockResolvedValue(ok)
-    const roles: Record<string, string> = { c1: 'reviewer' }
-    const hear = codexSubagentHooks(session, (agentId) => roles[agentId])
+    const hear = codexSubagentHooks(session)
     const at = { threadId: 'x', at: 0 }
-    hear('c1', { ...at, kind: 'turn.started', turnId: 't' } as AgentEvent)
-    hear('c1', { ...at, kind: 'message.assistant', id: 'm', turnId: 't', text: 'all good' } as AgentEvent)
-    hear('c1', { ...at, kind: 'turn.completed', turnId: 't' } as AgentEvent)
+    hear('c1', { ...at, kind: 'turn.started', turnId: 't' } as AgentEvent, 'reviewer')
+    hear('c1', { ...at, kind: 'message.assistant', id: 'm', turnId: 't', text: 'all good' } as AgentEvent, 'reviewer')
+    hear('c1', { ...at, kind: 'turn.completed', turnId: 't' } as AgentEvent, 'reviewer')
     // A subagent without a role is codex's `default`: the `reviewer` matcher skips its start.
-    hear('c2', { ...at, kind: 'turn.started', turnId: 'u' } as AgentEvent)
+    hear('c2', { ...at, kind: 'turn.started', turnId: 'u' } as AgentEvent, null)
     hear('c2', { ...at, kind: 'session.exited', code: null, signal: null } as AgentEvent)
     // An event of a subagent not in a turn starts and stops nothing.
     hear('c2', { ...at, kind: 'turn.completed', turnId: 'u' } as AgentEvent)

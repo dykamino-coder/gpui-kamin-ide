@@ -9,7 +9,8 @@ import type { CodexHost, ThreadSink } from './codex-host'
 import { CodexEventNormalizer } from './normalize'
 import { warnLog } from '../logging'
 
-export type SubagentListener = (agentId: string, event: AgentEvent) => void
+/** `role`: the agent role (codex agent_type) the subagent was spawned with. */
+export type SubagentListener = (agentId: string, event: AgentEvent, role?: string | null) => void
 
 /** Live subagents one session holds; the model's own limits are lower. */
 export const MAX_SUBAGENTS = 64
@@ -17,8 +18,7 @@ export const MAX_SUBAGENTS = 64
 interface Child {
   readonly normalizer: CodexEventNormalizer
   activeTurnId: string | null
-  /** Its role (v2 Thread.agentRole: default, explorer, worker or a user's). */
-  role?: string
+  role?: string | null
   detach?: () => void
 }
 
@@ -37,11 +37,6 @@ export class CodexSubagents {
   /** The subagents this session holds now. */
   get ids(): string[] {
     return [...this.children.keys()]
-  }
-
-  /** The role its thread started with, once its start was heard. */
-  roleOf(threadId: string): string | undefined {
-    return this.children.get(threadId)?.role
   }
 
   /** Claims a thread the session's thread spawned: from the child's own start
@@ -72,10 +67,12 @@ export class CodexSubagents {
 
   private onChild(threadId: string, child: Child, method: string, params: unknown, at: unknown): void {
     const turnId = (params as { turn?: { id?: string } } | undefined)?.turn?.id
-    const role = (params as { thread?: { agentRole?: unknown } } | undefined)?.thread?.agentRole
-    if (method === 'thread/started' && typeof role === 'string') child.role = role
     if (method === 'turn/started' && turnId) child.activeTurnId = turnId
-    for (const event of child.normalizer.normalize(method, params, at)) this.emit(threadId, event)
+    if (method === 'thread/started') {
+      const role = (params as { thread?: { agentRole?: unknown } } | undefined)?.thread?.agentRole
+      if (typeof role === 'string' && role) child.role = role
+    }
+    for (const event of child.normalizer.normalize(method, params, at)) this.emit(threadId, event, child.role)
     if (method === 'turn/completed' && turnId === child.activeTurnId) child.activeTurnId = null
     // codex closed the subagent (closeAgent, or its parent ended it).
     if (method === 'thread/closed') this.release(threadId, child, 'closed')
@@ -119,10 +116,14 @@ export class CodexSubagents {
     this.children.delete(threadId)
     child.detach?.()
     child.activeTurnId = null
-    this.emit(threadId, { kind: 'session.exited', threadId, at: Date.now(), code, signal, reason } as AgentEvent)
+    this.emit(
+      threadId,
+      { kind: 'session.exited', threadId, at: Date.now(), code, signal, reason } as AgentEvent,
+      child.role,
+    )
   }
 
-  private emit(agentId: string, event: AgentEvent): void {
-    for (const listener of this.listeners) listener(agentId, event)
+  private emit(agentId: string, event: AgentEvent, role?: string | null): void {
+    for (const listener of this.listeners) listener(agentId, event, role)
   }
 }
