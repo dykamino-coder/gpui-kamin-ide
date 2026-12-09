@@ -19,6 +19,9 @@ export class VirtualPty {
   readonly pid = 0
   readonly process = 'codex'
   readonly handleFlowControl = false
+  /** A log, not an editor: no typed text is ever held here, so the console
+   *  has no draft (session-input-coordinator). */
+  readonly holdsTypedInput = false
   cols: number
   rows: number
   private exitCode: number | undefined
