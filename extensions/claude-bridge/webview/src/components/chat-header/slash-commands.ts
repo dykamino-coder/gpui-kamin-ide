@@ -1,1 +1,1 @@
-export { SLASH_COMMANDS, type SlashCommand } from '../../../shared/session-commands'
+export { type SlashCommand } from '../../../shared/session-commands'

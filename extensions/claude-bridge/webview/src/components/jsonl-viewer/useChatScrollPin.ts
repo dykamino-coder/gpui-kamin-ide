@@ -20,7 +20,7 @@
 import { useEffect, useRef } from 'preact/hooks'
 import { activeTabId } from '../../signals/tabs'
 import { chatAtBottom } from '../../signals/ui'
-import { tabScrollMemory } from '../../signals/scroll-memory'
+import { rememberScroll, tabScrollMemory } from '../../signals/scroll-memory'
 import { captureAnchor, restoreAnchor } from './scroll-anchor'
 
 // Distance (px) from the bottom still counted as "at bottom".
@@ -97,11 +97,16 @@ export function useChatScrollPin(
   }
 
   // Tab switch — restore saved offset, then derive `stick` from where we
-  // actually landed (not from the stale saved flag).
+  // actually landed (not from the stale saved flag). A chat switch replaces
+  // the whole document, which mounts before the chat's rows replay: a place
+  // above the end waits for the rows, or it would land on an empty chat, count
+  // as "at the bottom" and follow the end once the rows came in.
+  const hasEntries = entriesLength > 0
   useEffect(() => {
     if (!currentTabId) return
     let cancelled = false
     const saved = tabScrollMemory.get(currentTabId)
+    if (saved && !saved.atBottom && !hasEntries) return
     restoringRef.current = true
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
@@ -127,7 +132,7 @@ export function useChatScrollPin(
       })
     })
     return () => { cancelled = true }
-  }, [currentTabId])
+  }, [currentTabId, hasEntries])
 
   // Another conversation segment of the SAME tab was opened: it starts at its
   // end and follows it, whatever the reader did in the segment they left. The
@@ -196,7 +201,7 @@ export function useChatScrollPin(
       if (id) {
         const rows = containerRef.current
         const anchor = !stickRef.current && rows ? captureAnchor(h, rows) : null
-        tabScrollMemory.set(id, { scrollTop: top, atBottom: stickRef.current, anchor })
+        rememberScroll(id, { scrollTop: top, atBottom: stickRef.current, anchor })
       }
     }
     h.addEventListener('scroll', onScroll, { passive: true })
@@ -239,7 +244,7 @@ export function useChatScrollPin(
       chatAtBottom.value = true
       prevTopRef.current = el.scrollTop
       const id = tabRef.current
-      if (id) tabScrollMemory.set(id, { scrollTop: el.scrollTop, atBottom: true })
+      if (id) rememberScroll(id, { scrollTop: el.scrollTop, atBottom: true })
     }
     return () => {
       h.removeEventListener('scroll', onScroll)
@@ -251,7 +256,7 @@ export function useChatScrollPin(
       doc?.removeEventListener('pointercancel', onPointerUp)
       mo?.disconnect()
     }
-  }, [currentTabId, entriesLength > 0])
+  }, [currentTabId, hasEntries])
 
   // Mirror the active tab onto the ref each render.
   useEffect(() => { tabRef.current = activeTabId.value ?? null })
