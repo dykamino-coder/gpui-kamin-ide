@@ -15,6 +15,8 @@ import { getDisplayedTab, onDisplayedTabChange } from './displayed-tab'
 import { agentForNewChat, bridgeMetaFor, readBridgeMeta, type AgentChoice, type BridgeMeta } from './agent-session'
 import { isAgentEngine } from './shared/types'
 import { NativeRespawnState } from './native-respawn-state'
+import { sessionDraftChats } from './native-draft-chats'
+import type { NativeDrafts } from './main/ipc/drafts'
 
 // Warm pool: how long after install/config the OTHER open sessions are resumed
 // in the background, and how many at most. The delay keeps the boot bandwidth
@@ -155,6 +157,8 @@ export class SessionsBridge {
     // session), its native mapping goes with it, so nothing can resolve to a
     // dead tab id or resurrect it under the old mapping.
     const tm0 = this.host.getTabManager()
+    // A draft belongs to the chat (its session), which outlives the tab ids.
+    this.drafts()?.useChats(sessionDraftChats(this.tabToKamin, tm0))
     const prevClosing = tm0.onTabClosing
     tm0.onTabClosing = (tab) => {
       prevClosing?.(tab)
@@ -255,11 +259,7 @@ export class SessionsBridge {
           permissionSelection: s.metadata?.bridgePermissionSelection,
         },
       )
-      if (tabId) {
-        this.kaminToTab.set(s.id, tabId)
-        this.tabToKamin.set(tabId, s.id)
-        this.recovery?.save()
-      }
+      if (tabId) this.bind(s.id, tabId)
     }
     // Staggered webview pre-fill from the disk mirror (see PREFILL_*). If the
     // user switched to a tab meanwhile, the replay dedups in the store.
@@ -396,6 +396,8 @@ export class SessionsBridge {
         this.forgetTab(tabId)
       }
     }
+    // A deleted chat takes its draft with it, open in a tab or not.
+    if (e.removed.length) this.drafts()?.prune()
     for (const s of e.changed) {
       if (s.open !== false) continue // only the deactivate transition frees the tab
       const tabId = this.kaminToTab.get(s.id)
@@ -502,6 +504,11 @@ export class SessionsBridge {
     this.kaminToTab.set(kaminId, tabId)
     this.tabToKamin.set(tabId, kaminId)
     this.recovery?.save()
+    this.drafts()?.bound(tabId)
+  }
+
+  private drafts(): NativeDrafts | undefined {
+    return (this.host as Partial<Pick<BridgeHost, 'getDrafts'>>).getDrafts?.()
   }
 
   private onActive(s: KaminSession | undefined, restoring = false, userOpened = false): void {
@@ -563,11 +570,7 @@ export class SessionsBridge {
         },
       )
     }
-    if (tabId) {
-      this.kaminToTab.set(s.id, tabId)
-      this.tabToKamin.set(tabId, s.id)
-      this.recovery?.save()
-    }
+    if (tabId) this.bind(s.id, tabId)
     this.openChat()
   }
 

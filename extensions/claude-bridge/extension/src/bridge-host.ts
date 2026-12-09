@@ -21,7 +21,7 @@ import { ConfigStore } from "./main/config/store"
 import { registerSessionsIPC } from "./main/ipc/sessions"
 import { registerConfigIPC } from "./main/ipc/config"
 import { registerTabsIPC } from "./main/ipc/tabs"
-import { registerDraftsIPC } from "./main/ipc/drafts"
+import { registerDraftsIPC, type NativeDrafts } from "./main/ipc/drafts"
 import { bridgeStatePath } from "./main/bridge-state"
 import { registerSkillsAgentsIPC } from "./main/ipc/skills-agents"
 import { registerHooksIPC } from "./main/ipc/hooks"
@@ -138,6 +138,7 @@ export class BridgeHost {
   private questionLedger: QuestionLedger | undefined
   private get questions(): QuestionLedger { return this.questionLedger ??= new QuestionLedger() }
   private onResyncNeeded: ((views: vscode.Webview[]) => void) | undefined
+  private drafts: NativeDrafts | undefined
   private disposed = false
   private readonly mcpStartup: ReturnType<typeof mcpStartup>
   private cancelMarketplaceStartup: (() => void) | undefined
@@ -277,7 +278,7 @@ export class BridgeHost {
     registerSessionsIPC(ctx)
     registerConfigIPC(ctx)
     registerTabsIPC({ configStore: this.configStore })
-    const drafts = registerDraftsIPC({
+    const drafts = this.drafts = registerDraftsIPC({
       storageDir: () => bridgeStatePath(),
       config: () => this.configStore.get(),
       published: (id, state) => this.broadcast('workspace:draft:state', id, state),
@@ -430,6 +431,7 @@ export class BridgeHost {
 
   getTabManager(): TabManager { return this.tabManager }
   getConfigStore(): ConfigStore { return this.configStore }
+  getDrafts(): NativeDrafts | undefined { return this.drafts }
 
   /** Attach a webview (sidebar view or chat panel). Each gets its own
    *  message listener; events broadcast to all, invoke replies target the

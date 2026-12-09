@@ -148,12 +148,31 @@ export class WorkspaceDrafts {
     const gone = Object.keys(this.states).filter(id => !keep.has(id))
     if (!gone.length) return
     this.migrate()
-    for (const id of gone) {
-      fs.rmSync(path.join(this.directory, this.fileName(id)), { force: true })
-      delete this.states[id]
-      this.sizes.delete(id)
-    }
+    for (const id of gone) this.drop(id)
     this.syncDirectory(this.directory)
+  }
+  /** Files `from`'s draft under `to`, a lasting name of the same chat, and
+   *  forgets `from`. With nothing under `to` the revision is kept, so a client
+   *  holding it saves on. When both exist the typed text wins (else the kept
+   *  one) under a revision newer than both: the returned state tells clients. */
+  move(from: string, to: string): WorkspaceDraftWireState | undefined {
+    if (!idValid(from) || !idValid(to)) throw new Error('Invalid draft session')
+    const source = this.states[from]
+    if (from === to || !source) return undefined
+    const target = this.states[to]
+    const typed = source.value.text !== '' || source.value.attachments.length > 0
+    const state = target
+      ? { revision: Math.max(source.revision, target.revision) + 1, value: typed ? source.value : target.value }
+      : source
+    this.save(to, state)
+    this.drop(from)
+    this.syncDirectory(this.directory)
+    return target ? this.wire(state, true) : undefined
+  }
+  private drop(id: string): void {
+    fs.rmSync(path.join(this.directory, this.fileName(id)), { force: true })
+    delete this.states[id]
+    this.sizes.delete(id)
   }
   /** Writes one chat's draft; nothing else is rewritten. */
   private save(id: string, state: WorkspaceDraftState): void {
