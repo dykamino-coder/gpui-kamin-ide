@@ -46408,7 +46408,11 @@ var SLASH_COMMANDS = [
 // ../server/src/shared/codex-chat-commands.ts
 var CODEX_CHAT_COMMANDS = [
   { name: "/compact", description: "Compact conversation context" },
-  { name: "/rename", description: "Rename the conversation" }
+  { name: "/rename", description: "Rename the conversation" },
+  { name: "/clear", description: "Start a new conversation in this chat" },
+  { name: "/new", description: "Start a new conversation in this chat" },
+  { name: "/resume", description: "Resume another conversation of this chat" },
+  { name: "/plan", description: "Switch to Plan mode; with a request, plan it" }
 ];
 
 // src/shared/types.ts

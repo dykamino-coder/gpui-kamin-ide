@@ -178,6 +178,66 @@ describe('PTY input coordinator', () => {
     clearSessionInputState(f.session)
   })
 
+  // Live 1.0.165: answering Claude's "Exit plan mode?" with a digit, or typing
+  // and erasing, left the console "dirty" with an empty composer on screen; the
+  // queue and mode changes waited for Ctrl+U. The draft is what the CLI shows.
+  describe.each(['claude', 'antigravity'] as const)('%s: the console draft is what its composer shows', (engine) => {
+    const composer = (draft: string, revision: number) =>
+      ({ kind: 'composer', revision, panel: 0, returned: 0, draft, complete: true }) as const
+
+    it('a digit answering a CLI dialog leaves no draft once the empty composer is back', () => {
+      const f = fakePty()
+      f.session.engine = engine
+      reconcileSessionInputSurface(f.session, composer('', 1))
+      // The dialog is not one the grammar knows as a panel: the screen is unknown.
+      reconcileSessionInputSurface(f.session, { kind: 'unknown', revision: 2, panel: 0, returned: 0, complete: false })
+      writeInputToSession(f.session, '2')
+      vi.advanceTimersByTime(20)
+      reconcileSessionInputSurface(f.session, composer('', 3))
+      vi.advanceTimersByTime(200)
+      expect(getSessionInputSnapshot(f.session).rawInputDirty).toBe(false)
+      requestMaintenanceSubmission(f.session, 'reload-skills', '/reload-skills')
+      vi.advanceTimersByTime(MAINTENANCE_QUIET_MS + CLEAR_SETTLE_MS)
+      expect(f.pastes()).toEqual(['\x1b[200~/reload-skills\x1b[201~'])
+      clearSessionInputState(f.session)
+    })
+
+    it('text typed and erased leaves no draft', () => {
+      const f = fakePty()
+      f.session.engine = engine
+      reconcileSessionInputSurface(f.session, composer('', 1))
+      writeInputToSession(f.session, 'abc')
+      reconcileSessionInputSurface(f.session, composer('abc', 2))
+      vi.advanceTimersByTime(200)
+      expect(getSessionInputSnapshot(f.session).rawInputDirty).toBe(true)
+      writeInputToSession(f.session, '\x7f\x7f\x7f')
+      reconcileSessionInputSurface(f.session, composer('', 3))
+      vi.advanceTimersByTime(200)
+      expect(getSessionInputSnapshot(f.session).rawInputDirty).toBe(false)
+      clearSessionInputState(f.session)
+    })
+
+    it('an empty frame painted before the echo of a key does not erase the draft', () => {
+      const f = fakePty()
+      f.session.engine = engine
+      writeInputToSession(f.session, 'x')
+      reconcileSessionInputSurface(f.session, composer('', 1))
+      reconcileSessionInputSurface(f.session, composer('x', 2))
+      vi.advanceTimersByTime(200)
+      expect(getSessionInputSnapshot(f.session).rawInputDirty).toBe(true)
+      clearSessionInputState(f.session)
+    })
+
+    it('keys that answer an open panel are not a draft', () => {
+      const f = fakePty()
+      f.session.engine = engine
+      reconcileSessionInputSurface(f.session, { kind: 'panel', revision: 1, panel: 1, returned: 0, complete: true })
+      writeInputToSession(f.session, '2')
+      expect(getSessionInputSnapshot(f.session).rawInputDirty).toBe(false)
+      clearSessionInputState(f.session)
+    })
+  })
+
   it('a returned nonempty native draft remains owned by the user', () => {
     const f = fakePty()
     writeInputToSession(f.session, 'draft')
