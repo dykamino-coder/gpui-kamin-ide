@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 import { useComputed } from '@preact/signals'
 import { activeTabId } from '../../signals/tabs'
+import { tabWorking } from '../../signals/ui'
 import { jsonlEntriesByTab, getJsonlStructureVersion } from '../../signals/jsonl'
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
 
@@ -63,7 +64,11 @@ export function ToolCounterToast(): JSX.Element | null {
   const { pending, done, total } = stats.value
   // Show the toast only while the current turn has tools in flight.
   // Once pending drops to zero, hide immediately — the final turn state is
-  // represented by the assistant message itself.
+  // represented by the assistant message itself. A turn that ended has no
+  // tool in flight: a call left without a paired result (an interrupt, a
+  // native id the transcript did not pair) must not keep the toast up.
+  const tabId = activeTabId.value
+  if (!tabId || !tabWorking.value.get(tabId)) return null
   if (pending <= 0 || total <= 1) return null
 
   return (
