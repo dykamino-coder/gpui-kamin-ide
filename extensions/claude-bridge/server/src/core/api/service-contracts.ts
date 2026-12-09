@@ -9,6 +9,7 @@ const health = z.object({
   mode: s.str,
   sessions: s.sessionCounts,
   statsWrite: z.object({ depth: s.num, oldestWaitMs: s.num, headRunningMs: s.num }),
+  taskDelivery: z.object({ failingTasks: s.num, scanFailures: s.num }),
   codexNetwork: z
     .object({
       checkedAt: s.num,
