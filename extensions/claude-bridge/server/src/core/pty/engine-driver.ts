@@ -85,7 +85,7 @@ export interface EngineDriver {
   }
   readonly inputGrammar?: TerminalInputGrammar
   /** Gateway-owned plan approval, for engines without a native plan review tool. */
-  planModeGateway?(session: PtySession, mode: 'plan' | 'acceptEdits', signal: AbortSignal): Promise<void>
+  planModeGateway?(session: PtySession, mode: string, signal: AbortSignal): Promise<void>
   /** Only commands with a driver-owned completion signal may wait for it. */
   readonly terminalCommands?: Readonly<Record<string, 'resume' | 'clear' | 'compact' | 'rewind'>>
   /** With no argument these commands open a picker, without a completion event. */

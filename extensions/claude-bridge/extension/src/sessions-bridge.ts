@@ -318,6 +318,8 @@ export class SessionsBridge {
       const { tabId, seq, generation } = tm.activeSwitch()
       send('tab:switched', tabId, seq, generation)
       if (tabId) tm.getConnection(tabId)?.replayJsonlToRenderer({ to: send })
+      // A question card a hidden view missed still waits for its answer.
+      for (const frame of this.host.openQuestions?.() ?? []) send(frame.channel, ...frame.args)
     }, 300)
   }
   private resyncTimer: ReturnType<typeof setTimeout> | null = null

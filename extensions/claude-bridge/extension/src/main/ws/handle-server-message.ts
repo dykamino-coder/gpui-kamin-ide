@@ -67,6 +67,8 @@ export interface HandlerCtx {
   isRendererMuted?: () => boolean
   notifyAuthenticated: () => void
   notifyElicitationRequest: (payload: { requestId: string; toolName: string; message: string }) => void
+  /** The server no longer asks this (answered in the Console or the menu, or ended). */
+  settleElicitation: (requestId: string) => void
   notifySessionTitle: (title: string) => void
   notifyConversationId: (id: string) => void
   notifySessionInfo: (effort?: string, model?: string) => void
@@ -429,6 +431,12 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
         requestedSchema: (msg as any).requestedSchema,
       })
       ctx.notifyElicitationRequest({ requestId, toolName, message })
+      break
+    }
+
+    case 'elicitation:resolved': {
+      const requestId = (msg as any).requestId
+      if (typeof requestId === 'string') ctx.settleElicitation(requestId)
       break
     }
 

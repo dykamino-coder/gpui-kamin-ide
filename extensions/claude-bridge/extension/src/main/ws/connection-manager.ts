@@ -2503,6 +2503,16 @@ export class ConnectionManager {
         this.pendingElicitations.add(p.requestId)
         ConnectionManager.onElicitationRequest?.(this.tabId, p)
       },
+      settleElicitation: (requestId) => {
+        // An answer from this chat settled it already.
+        if (!this.pendingElicitations.delete(requestId)) return
+        ConnectionManager.onElicitationResolved?.(this.tabId, requestId)
+        try {
+          this.window.webContents.send('elicitation-resolved', this.tabId, { requestId })
+        } catch {
+          // A detached view drops the card on its next catch-up.
+        }
+      },
       notifySessionTitle: (t) => ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id) => ConnectionManager.onConversationId?.(this.tabId, id),
       noteClaudePermissions: (value, id) => {
