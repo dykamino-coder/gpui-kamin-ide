@@ -152,6 +152,7 @@ export const SEND: Record<string, string> = {
   warmSession: 'session:warm',
   submitText: 'pty-submit-text',
   resize: 'pty-resize',
+  reportTerminalDrawn: 'pty-drawn',
   respondPermission: 'permission-response',
   requestJsonlReplay: 'jsonl:request-replay',
   loadOlderPage: 'jsonl:load-older',

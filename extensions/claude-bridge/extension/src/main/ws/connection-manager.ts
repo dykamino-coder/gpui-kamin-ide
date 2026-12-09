@@ -16,7 +16,7 @@ import type {
   PermissionDecision,
   SubmissionUpdate,
 } from '../../shared/types'
-import { KNOWN_ENGINES, LEGACY_ENGINE } from '../../shared/types'
+import { KNOWN_ENGINES, LEGACY_ENGINE, undescribedEngine } from '../../shared/types'
 import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
 import { PermissionManager } from '../mcp/permission-manager'
 import type { HostDeclaration } from '../mcp/host-declaration'
@@ -46,6 +46,8 @@ const MIRROR_PAINT_RECORDS = 200
 // mirror on scroll-up. Kept a touch above the renderer window so the tail is
 // fully covered after dedup.
 const REPLAY_TAIL_MAX = 4500
+/** Entries per jsonl-entries frame of a catch-up replay (the batcher's chunk size). */
+const REPLAY_FRAME_ENTRIES = 150
 import fs from 'fs'
 import path from 'path'
 import { SessionIdleTracker } from './session-idle-tracker'
@@ -62,6 +64,7 @@ import { waitForSessionClosed } from './session-close'
 import { TranscriptDownload, type DownloadResult } from './transcript-download'
 import { EntryKeyIndex } from './entry-key-index'
 import { SubagentCache } from './subagent-cache'
+import { TerminalDrawnRelay } from './terminal-drawn-relay'
 
 import type { TabInfo, WorkspacePermissionMode } from '../../shared/types'
 export type PermissionMode = WorkspacePermissionMode
@@ -192,6 +195,9 @@ export class ConnectionManager {
     (held) => this.returnToComposer(held.id, held.text, EXPIRED_WARNING, held.original),
   )
   private restores = new RefusalRestores()
+  // The server holds this chat's CLI while its console output is not drawn;
+  // the views report what they drew, the server hears the slowest view.
+  private drawnRelay = new TerminalDrawnRelay<unknown>((total) => this.send({ type: 'session:drawn', total }))
   private handoffWait?: {
     sessionId?: string
     finish: (transferable?: string[]) => void
@@ -474,9 +480,19 @@ export class ConnectionManager {
   // webview is off until the tab is first shown (see JsonlBatcher.muted).
   private rendererMuted = false
 
+  /** Shown in a view at least once: unmuting it is a return, not a first reveal. */
+  private rendererShown = false
+
+  /** Muted while it is not the shown tab. Coming back after transcript
+   *  entries were withheld replays the cache, because the view still holds the
+   *  older transcript and would not ask for it (a first reveal finds its store
+   *  empty and asks itself). */
   setRendererMuted(muted: boolean): void {
+    const behind = !muted && this.rendererMuted && this.rendererShown && this.batcher.takeWithheld()
     this.rendererMuted = muted
     this.batcher.setMuted(muted)
+    if (!muted) this.rendererShown = true
+    if (behind) this.replayJsonlToRenderer()
   }
 
   getLastModel(): string | null {
@@ -688,6 +704,8 @@ export class ConnectionManager {
     }
 
     this.ws.on('open', () => {
+      // The server counts console output per connection.
+      this.drawnRelay.reset()
       this.setState({ status: 'connected' })
       this.startHeartbeat()
       // Suppress the "Session finished" toast for the attach-replay window: the
@@ -1511,6 +1529,12 @@ export class ConnectionManager {
     this.send({ type: 'session:resize', cols, rows })
   }
 
+  /** `view` has drawn this console up to `mark`; null: it no longer draws it. */
+  terminalDrawn(view: unknown, mark: unknown): void {
+    if (mark === null) this.drawnRelay.forget(view)
+    else this.drawnRelay.drawn(view, mark)
+  }
+
   /** Respond to a permission request from the renderer. */
   respondPermission(requestId: string, decision: PermissionDecision): void {
     const resolve = this.pendingPermissions.get(requestId)
@@ -1680,7 +1704,10 @@ export class ConnectionManager {
 
   /** `mirrorPainted`: the caller has just painted this tab from its local
    *  mirror, so the renderer already shows the chat's history. */
-  replayJsonlToRenderer(opts: { mirrorPainted?: boolean } = {}): void {
+  replayJsonlToRenderer(opts: { mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void {
+    // `to`: one view catching up after it was hidden (BridgeHost.catchUp);
+    // without it the replay goes to every view.
+    const send = opts.to ?? ((channel: string, ...args: unknown[]) => this.window.webContents.send(channel, ...args))
     this.submissions.replay()
     this.requestedSegment = null
     // Flush any in-flight IPC batches FIRST. Otherwise the renderer sees the
@@ -1696,7 +1723,7 @@ export class ConnectionManager {
       // replay, and staying silent let the viewer's give-up watchdog declare
       // "History not loaded" over what is simply an empty chat.
       if (!this.conversationId && this.state.status !== 'authenticated') {
-        this.window.webContents.send('jsonl-status', this.tabId, { status: 'watching', replayComplete: true })
+        send('jsonl-status', this.tabId, { status: 'watching', replayComplete: true })
       } else if (this.conversationId && this.state.status === 'disconnected' && !opts.mirrorPainted) {
         // The history exists, but only on the server, and this tab is offline
         // on purpose (a restored chat connects when the user acts). Nothing will
@@ -1704,7 +1731,7 @@ export class ConnectionManager {
         // that loads it, instead of timing out into a Retry that cannot work.
         // Not a completion: the real replay still comes when the tab connects,
         // and a completion here would let its history read as live.
-        this.window.webContents.send('jsonl-status', this.tabId, { status: 'offline', historyOffline: true })
+        send('jsonl-status', this.tabId, { status: 'offline', historyOffline: true })
       }
       // A replacement child has not received authoritative history yet. Closing
       // an empty synthetic replay here would erase the retained Agents snapshot.
@@ -1717,7 +1744,7 @@ export class ConnectionManager {
     // in the sidebar. The cached replayComplete is re-sent at the end, so
     // the renderer transitions back to live after all replay entries are
     // parsed.
-    this.window.webContents.send('jsonl-status', this.tabId, {
+    send('jsonl-status', this.tabId, {
       status: 'watching',
       replayComplete: false,
     })
@@ -1729,7 +1756,7 @@ export class ConnectionManager {
     const tail = (): void => {
       for (const [cacheKey, slot] of this.cachedSubagentEntries) {
         if (slot.entries.length > 0) {
-          this.window.webContents.send(
+          send(
             'jsonl-subagent-entries',
             this.tabId,
             slot.agentName,
@@ -1741,7 +1768,7 @@ export class ConnectionManager {
       // Replay actual cached status LAST so replayComplete transition happens
       // after all historical entries have been processed.
       if (this.cachedJsonlStatus) {
-        this.window.webContents.send('jsonl-status', this.tabId, this.cachedJsonlStatus)
+        send('jsonl-status', this.tabId, this.cachedJsonlStatus)
       } else if (this.state.status !== 'authenticated') {
         // Warm-prefill без единого серверного replayComplete (аудит #70 C12):
         // кэша статуса нет, и рендерер застревал в replay-mode (флаг live
@@ -1750,13 +1777,13 @@ export class ConnectionManager {
         // цикл false→true заново. У АУТЕНТИФИЦИРОВАННОГО соединения статуса
         // может не быть лишь при реплее В ПОЛЁТЕ — там закрывать нельзя
         // (исторические записи прочитались бы как live).
-        this.window.webContents.send('jsonl-status', this.tabId, {
+        send('jsonl-status', this.tabId, {
           status: 'watching',
           replayComplete: true,
         })
       }
       if (ConnectionManager.lastTree) {
-        this.window.webContents.send('tree-update', ConnectionManager.lastTree)
+        send('tree-update', ConnectionManager.lastTree)
       }
       // Re-emit the in-flight streaming stub LAST (after historical entries +
       // replayComplete), so a webview that reloaded mid-turn re-shows the partial
@@ -1764,7 +1791,7 @@ export class ConnectionManager {
       // Harmless if the turn already finalized: the client drops it once the
       // canonical entry with the same message.id is present.
       if (this.cachedStreamingEntry) {
-        this.window.webContents.send('streaming-entry', this.tabId, this.cachedStreamingEntry)
+        send('streaming-entry', this.tabId, this.cachedStreamingEntry)
       }
     }
 
@@ -1792,7 +1819,11 @@ export class ConnectionManager {
     // of bookkeeping rows (cost-state, telemetry) at the end of the transcript
     // used to fill all REPLAY_TAIL_MAX slots, and a reload showed an empty chat.
     const toReplay = [...chatReplayTail(this.cachedJsonlEntries, REPLAY_TAIL_MAX), ...this.permissionNotice()]
-    if (toReplay.length > 0) this.batcher.drainMainThen([...toReplay], tail)
+    if (opts.to) {
+      // The catch-up sink paces its own frames; the live batch is not involved.
+      for (let at = 0; at < toReplay.length; at += REPLAY_FRAME_ENTRIES) send('jsonl-entries', this.tabId, toReplay.slice(at, at + REPLAY_FRAME_ENTRIES))
+      tail()
+    } else if (toReplay.length > 0) this.batcher.drainMainThen([...toReplay], tail)
     else tail()
   }
 
@@ -2149,7 +2180,7 @@ export class ConnectionManager {
       const info =
         ConnectionManager.engines.find((info) => info.id === engine) ??
         KNOWN_ENGINES.find((info) => info.id === engine) ??
-        KNOWN_ENGINES[0]
+        undescribedEngine(engine)
       void this.helpSnapshots
         .resolve(
           receipt,
@@ -2331,6 +2362,8 @@ export class ConnectionManager {
       window: this.window,
       tabId: this.tabId,
       batcher: this.batcher,
+      markConsoleFrame: (total) =>
+        typeof total === 'number' && Number.isSafeInteger(total) && total >= 0 ? this.drawnRelay.sent(total) : undefined,
       setState: (s) => this.setState(s),
       terminateSessionWithError: (error, awaitClosed) => this.terminateSessionWithError(error, awaitClosed),
       holdRefusal: (error) => {

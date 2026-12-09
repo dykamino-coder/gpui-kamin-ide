@@ -42,6 +42,12 @@ export function limitWindowLabel(minutes: number | null, fallback: string): stri
   return `${minutes}-minute limit`
 }
 
+/** One reading of an app-server answer for both account cards and chats: the
+ *  plan it reports with its windows. */
+export function codexLimitView(limits: EngineRateLimits) {
+  return { plan: limits.planType, windows: codexLimitWindows(limits) }
+}
+
 /** One interpretation of app-server windows for both account cards and chats. */
 export function codexLimitWindows(limits: EngineRateLimits) {
   return limits.buckets.flatMap((bucket, b) =>

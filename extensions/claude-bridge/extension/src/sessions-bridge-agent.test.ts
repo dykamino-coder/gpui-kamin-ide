@@ -21,8 +21,10 @@ vi.mock('kaminide', () => ({
   },
 }))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: {} }))
-vi.mock('./main/ws/connection-manager', () => ({ ConnectionManager: {} }))
+// The server's registry as the connection last heard it (agent:preferences).
+vi.mock('./main/ws/connection-manager', () => ({ ConnectionManager: { engines: [{ id: 'claude' }, { id: 'codex' }, { id: 'antigravity' }] } }))
 import { SessionsBridge } from './sessions-bridge'
+import { ConnectionManager } from './main/ws/connection-manager'
 import { agentForNewChat, bridgeMetaFor, readBridgeMeta } from './agent-session'
 
 function fixture(defaultEngine: 'claude' | 'codex' = 'claude') {
@@ -64,9 +66,23 @@ describe('sessions bridge: chat engine per KaminIDE session', () => {
     expect(k.setActiveSession).toHaveBeenCalledWith('fresh')
   })
 
-  it('ignores an unknown engine', async () => {
+  it('W36: opens a chat on an engine the server registers even when this build never knew it', async () => {
+    const registry = ConnectionManager.engines
+    ;(ConnectionManager as { engines: unknown }).engines = [...registry, { id: 'nova' }]
+    try {
+      k.createSession.mockResolvedValueOnce({ id: 's-nova' })
+      const f = fixture()
+      await f.bridge.openAgentChat('nova', '')
+      expect(k.updateSession).toHaveBeenCalledWith('s-nova', { metadata: { bridge: { conversationId: null, cwd: null, engine: 'nova' } } })
+    } finally {
+      ;(ConnectionManager as { engines: unknown }).engines = registry
+    }
+  })
+
+  it('ignores an engine the server does not register', async () => {
     const f = fixture()
     await f.bridge.openAgentChat('gemini', 'x')
+    await f.bridge.openAgentChat('Not an engine', 'x')
     expect(k.createSession).not.toHaveBeenCalled()
   })
 
@@ -88,7 +104,9 @@ describe('agent-session metadata helpers', () => {
   it('reads only well-formed fields', () => {
     expect(readBridgeMeta({ bridge: { conversationId: 'c', engine: 'codex', model: 'gpt-5.5' } }))
       .toEqual({ conversationId: 'c', cwd: null, engine: 'codex', model: 'gpt-5.5' })
-    expect(readBridgeMeta({ bridge: { engine: 'gemini', model: 5 } })).toEqual({ conversationId: null, cwd: null })
+    expect(readBridgeMeta({ bridge: { engine: 'Not an engine', model: 5 } })).toEqual({ conversationId: null, cwd: null })
+    // An engine newer than this build is kept as the hint; the server decides (W36).
+    expect(readBridgeMeta({ bridge: { engine: 'gemini' } })).toEqual({ conversationId: null, cwd: null, engine: 'gemini' })
     expect(readBridgeMeta({})).toBeNull()
   })
 

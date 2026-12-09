@@ -201,6 +201,8 @@ export class CodexTranscriptProjector {
           return [e]
         }
         if (event.status === 'failed') {
+          // The same error already shows as this turn's error notice.
+          if (event.errorReported) return []
           const msg = event.error?.message ?? 'Turn failed'
           const detail = event.error?.details?.trim()
           return [this.system(event, detail ? `${msg}\n${detail}` : msg, 'error')]

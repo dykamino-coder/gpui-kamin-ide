@@ -170,7 +170,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   const { shutdownAll } = await import('./session-core')
-  shutdownAll()
+  await shutdownAll()
   await new Promise((r) => server.close(r))
   vi.unstubAllEnvs()
   try {

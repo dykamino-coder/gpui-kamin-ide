@@ -44,6 +44,11 @@ export class OutputFlow {
     return this.paused
   }
 
+  /** Characters sent so far: the count a client's report is measured against. */
+  get sentTotal(): number {
+    return this.sent
+  }
+
   dispose(): void {
     if (this.timer) clearInterval(this.timer)
     this.timer = null

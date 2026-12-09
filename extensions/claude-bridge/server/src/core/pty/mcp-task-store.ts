@@ -45,6 +45,8 @@ export interface TaskRecord {
   hiddenFromCommands?: boolean
   cancelRequested?: boolean
   delivered?: boolean
+  /** A legacy host's command is being sent: set before the send, cleared after it. */
+  legacySending?: boolean
   delivery?: { executorId: string; accepted?: boolean; uncertain?: boolean; outcomeAcknowledged?: boolean }
   resultIssuedAt?: string
   resultFetchedAt?: string
@@ -57,6 +59,7 @@ export function taskView(task: TaskRecord): Record<string, unknown> {
     input: _input,
     toolName: _tool,
     delivered: _delivered,
+    legacySending: _sending,
     delivery: _delivery,
     resultIssuedAt: _issued,
     resultFetchedAt: _fetched,
@@ -229,6 +232,13 @@ export class McpTaskStore {
         }
         continue
       }
+      if (task.legacySending) {
+        // Stopped between recording a legacy delivery and its send: whether
+        // the host received the command is unknowable and it cannot be
+        // replayed, so the outcome is unresolved now, not at the deadline.
+        delete task.legacySending
+        if (task.status === 'working') task.status = 'indeterminate'
+      }
       if (task.status !== 'working' && this.now() >= Date.parse(task.lastUpdatedAt) + task.ttlMs) {
         this.retiring.set(task.taskId, task)
         this.pendingDeletion.add(task.taskId)
@@ -386,9 +396,14 @@ export class McpTaskStore {
     return this.run(async () => {
       const previous = this.records.get(id)
       if (!previous || previous.owner !== owner || !taskPending(previous) || previous.delivered) return
-      const task = { ...previous, delivered: true }
-      await this.store(task)
-      if (!send(structuredClone(task))) await this.store({ ...task, delivered: false })
+      // A legacy host cannot deduplicate a replay, so the command is recorded
+      // as delivered before the send. The marker tells a restart that the
+      // process stopped around the send, where only the host knows the outcome.
+      const sending = { ...previous, delivered: true, legacySending: true }
+      await this.store(sending)
+      const sent = send(structuredClone(sending))
+      const { legacySending: _sending, ...task } = sending
+      await this.store(sent ? task : { ...task, delivered: false })
     })
   }
   private metadata(task: TaskRecord): TaskRecord {

@@ -27,6 +27,13 @@ describe('usage-format', () => {
     expect(items[0]!.percent).toBe(12)
     expect(items[0]!.reset).not.toBe('')
   })
+  it('names the plan the windows belong to, when the engine reports it', () => {
+    const withPlan = usageItems({ ...USAGE, plan: 'plus', engine: 'codex' }, NOW)
+    expect(withPlan.slice(0, 2).every(item => item.title.startsWith('Plan plus · '))).toBe(true)
+    // Context is not a plan limit.
+    expect(withPlan[2]!.title).not.toContain('Plan')
+    expect(usageItems(USAGE, NOW)[0]!.title).not.toContain('Plan')
+  })
   it('formats percent and relative resets', () => {
     expect(formatPercent(7.4)).toBe('7%')
     expect(formatReset(iso(42 * 60_000), NOW)).toBe('in 42m')

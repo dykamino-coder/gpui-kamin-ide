@@ -11,6 +11,10 @@ export type CustomizePanel = 'landing' | 'settings' | 'skills' | 'agents' | 'mcp
 // still loading doesn't think it's gone (and doesn't click New session by
 // mistake). Flipped false in useInit's finally.
 export const initializing = signal<boolean>(true)
+// A start-up that FAILED, as opposed to one that found no sessions: the stage
+// that failed, why, and the retry (which keeps what was already read). Shown by
+// the roots in place of the empty surface while there is no bound tab.
+export const initFailure = signal<{ stage: string; reason: string; retry: () => void } | null>(null)
 export const sidebarMode = signal<SidebarMode>('sessions')
 export const activeCustomizePanel = signal<CustomizePanel>(null)
 export const currentEffort = signal('high')

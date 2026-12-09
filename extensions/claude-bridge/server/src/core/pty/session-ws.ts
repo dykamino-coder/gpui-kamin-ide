@@ -4,7 +4,6 @@ import {
   registerSubmission,
   submissionContext,
 } from './submission-receipts'
-import { HOOK_SYNC_ERROR, refreshCodexToolHooks } from '../hooks/codex-tool-hooks'
 import {
   acknowledgeConversationIdentity,
   conversationIdentityStamp,
@@ -274,6 +273,7 @@ export function sleepAction(type: string): 'wake' | 'warm' | 'pass' | 'ignore' |
     case 'mcp:register-external-tools':
     case 'mcp:register-external-content':
     case 'session:update-base-prompt':
+    case 'session:drawn':
       return 'ignore'
     case 'hook:response':
     case 'agent:set-default-engine':
@@ -678,15 +678,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         const id = authenticatedSessionId
         if (!id || msg.sessionId !== id) return
         const session = getSession(id)
-        if (
-          !session ||
-          session.engine === 'codex' ||
-          session.ws !== ws ||
-          sessionWsMap.get(id) !== ws ||
-          asleep ||
-          startup ||
-          engineSwitch
-        ) {
+        if (!session || session.ws !== ws || sessionWsMap.get(id) !== ws || asleep || startup || engineSwitch) {
           sendToClient(ws, {
             type: 'session:claude-permissions',
             sessionId: id,
@@ -695,9 +687,22 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           })
           return
         }
-        // An engine whose driver declares its modes: a launch setting, applied
-        // by restarting it on its conversation (permission-modes.ts).
-        if (session.permissionModes) {
+        // The driver declares how its engine changes modes; an engine without
+        // a declared change, or launch modes it never received, is answered
+        // explicitly instead of falling into another engine's rules.
+        const change = engineDriver(engineOrLegacy(session.engine)).permissionModeChange
+        if (change === 'launch' ? !session.permissionModes : change !== 'native') {
+          sendToClient(ws, {
+            type: 'session:claude-permissions',
+            sessionId: id,
+            available: [],
+            reason: 'This engine has no permission modes to change from the chat.',
+          })
+          return
+        }
+        // Launch modes: a launch setting, applied by restarting the engine on
+        // its conversation (permission-modes.ts).
+        if (change === 'launch' && session.permissionModes) {
           const mode = typeof msg.mode === 'string' ? msg.mode : ''
           const reason = engineModeChangeBlocker(session, mode)
           if (reason) {
@@ -1054,6 +1059,13 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           break
         }
 
+        case 'session:drawn': {
+          // The client's console has drawn output up to `total` (see attachOutputDebounce).
+          if (!authenticatedSessionId || sessionWsMap.get(authenticatedSessionId) !== ws) return
+          getSession(authenticatedSessionId)?.outputDebounce?.taken(msg.total)
+          break
+        }
+
         case 'commands:clear':
         case 'commands:list':
         case 'commands:report':
@@ -1206,12 +1218,15 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 return
               }
               if (!ownsStartup(operation)) return
-              if (live.engine === 'codex') {
+              const reattach = engineDriver(live.engine ?? 'claude').reattach
+              if (reattach) {
                 try {
-                  if (msg.hookSyncFailed) throw new Error(HOOK_SYNC_ERROR)
-                  await refreshCodexToolHooks(live, undefined, msg.codexHookProtocol)
-                } catch {
-                  if (ownsStartup(operation)) sendError(ws, HOOK_SYNC_ERROR)
+                  await reattach(live, {
+                    hookSyncFailed: msg.hookSyncFailed === true,
+                    codexHookProtocol: msg.codexHookProtocol === 1 ? 1 : undefined,
+                  })
+                } catch (error) {
+                  if (ownsStartup(operation)) sendError(ws, error instanceof Error ? error.message : String(error))
                   return
                 }
                 if (!ownsStartup(operation)) return

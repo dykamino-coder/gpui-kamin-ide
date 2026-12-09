@@ -1,33 +1,16 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import crypto from 'node:crypto'
 import { engineDrivers } from '../pty/engine-drivers'
 import { engineEnabled } from '../engine/engine-enablement'
 import { getProjectSyncDir, getUserSyncDir, publishedProjects } from './storage'
 import { warnLog } from '../logging'
+import { forget, treeFingerprint as fingerprint } from './content-identity'
 
 export interface ConfigurationRejection {
   engine: string
   projectPath: string
   error: string
-}
-
-async function fingerprint(root: string): Promise<string> {
-  const hash = crypto.createHash('sha256')
-  async function walk(dir: string, prefix: string): Promise<void> {
-    if (!fs.existsSync(dir)) return
-    for (const entry of (await fsp.readdir(dir, { withFileTypes: true })).sort((a, b) =>
-      a.name.localeCompare(b.name),
-    )) {
-      const relative = `${prefix}/${entry.name}`
-      const file = path.join(dir, entry.name)
-      if (entry.isDirectory()) await walk(file, relative)
-      else if (entry.isFile()) hash.update(JSON.stringify([relative, (await fsp.readFile(file)).toString('base64')]))
-    }
-  }
-  await walk(root, '')
-  return hash.digest('hex')
 }
 
 // An engine's verdict depends only on the token, the project path and the
@@ -36,25 +19,38 @@ async function fingerprint(root: string): Promise<string> {
 // for seconds per upload (32 projects x ~0.4 s on the acceptance stand).
 const verdicts = new Map<string, { content: string; error?: string }>()
 
-/** The caller owns the per-user snapshot lock throughout this transaction. */
-export async function configurationTransaction(tokenHash: string, cwd?: string) {
+// The upload each published tree was last built from, and that tree's content.
+const published = new Map<string, { upload: string; tree: string }>()
+
+/** The caller owns the per-user snapshot lock throughout this transaction.
+ *  `upload` identifies the request content: the same upload onto the tree it
+ *  built last is `unchanged`, needs no copy and no writes (the caller skips
+ *  them), and only has its verdicts reported. */
+export async function configurationTransaction(tokenHash: string, cwd?: string, upload?: string) {
   const destination = cwd ? getProjectSyncDir(tokenHash, cwd) : getUserSyncDir(tokenHash)
   await fsp.mkdir(path.dirname(destination), { recursive: true })
-  const candidate = await fsp.mkdtemp(`${destination}.candidate-`)
-  try {
-    if (fs.existsSync(destination)) await fsp.cp(destination, candidate, { recursive: true })
-  } catch (error) {
-    await fsp.rm(candidate, { recursive: true, force: true })
-    throw error
+  const last = upload === undefined ? undefined : published.get(destination)
+  const unchanged =
+    !!last && last.upload === upload && fs.existsSync(destination) && (await fingerprint(destination)) === last.tree
+  let candidate = destination
+  if (!unchanged) {
+    candidate = await fsp.mkdtemp(`${destination}.candidate-`)
+    try {
+      if (fs.existsSync(destination)) await fsp.cp(destination, candidate, { recursive: true })
+    } catch (error) {
+      await fsp.rm(candidate, { recursive: true, force: true })
+      throw error
+    }
   }
-  let committed = false
+  let committed = unchanged
   const configurationErrors: ConfigurationRejection[] = []
   return {
     directory: candidate,
+    unchanged,
     configurationErrors,
     async commit() {
       const candidateContent = await fingerprint(candidate)
-      const changed = (await fingerprint(destination)) !== candidateContent
+      const changed = !unchanged && (await fingerprint(destination)) !== candidateContent
       const projects = new Set<string>(cwd ? [cwd] : [''])
       if (!cwd) {
         for (const project of publishedProjects(tokenHash)) projects.add(project.projectPath)
@@ -86,7 +82,10 @@ export async function configurationTransaction(tokenHash: string, cwd?: string) 
       }
       // Source files are shared. Conversion rejection belongs to the engine's
       // transaction and must not prevent another engine from accepting them.
-      if (!changed) return false
+      if (!changed) {
+        if (upload !== undefined) published.set(destination, { upload, tree: candidateContent })
+        return false
+      }
       const backup = `${destination}.previous`
       // A failed cleanup must not let the next publication overwrite a backup.
       if (fs.existsSync(backup)) fs.rmSync(backup, { recursive: true })
@@ -104,10 +103,17 @@ export async function configurationTransaction(tokenHash: string, cwd?: string) 
       } catch (error) {
         warnLog('Configuration published; previous snapshot cleanup deferred', { destination, error: String(error) })
       }
+      forget(candidate)
+      // Read once now, under its published name: a repeat is then stat only.
+      const tree = await fingerprint(destination)
+      if (upload !== undefined) published.set(destination, { upload, tree })
+      else published.delete(destination)
       return true
     },
     dispose() {
-      if (!committed) fs.rmSync(candidate, { recursive: true, force: true })
+      if (committed) return
+      forget(candidate)
+      fs.rmSync(candidate, { recursive: true, force: true })
     },
   }
 }

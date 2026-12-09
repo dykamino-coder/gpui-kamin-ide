@@ -8,7 +8,7 @@ import { useEffect, useRef } from 'preact/hooks'
 
 import type { KaminBridgeApi } from '../../shared/types'
 import { installWorkspaceFilePanel } from '../signals/workspace-file-panel'
-import type { TabInfo, TreeNode } from '../../shared/types'
+import { LEGACY_ENGINE, type TabInfo, type TreeNode } from '../../shared/types'
 import type { ElicitationRequest, PermissionRequest } from '../../shared/types'
 
 // Signals
@@ -30,7 +30,14 @@ import { tabAgentTrees, tabJsonlLive, ingestAgentEntries, clearAgentTabState } f
 
 // Terminal registry for bridge.onOutput routing
 import { terminalSnapshots } from '../signals/terminal-snapshots'
-import { terminalRegistry, resetConsoleForReconnect, queueTerminalOutput, cancelTerminalOutput } from '../signals/terminal-registry'
+import {
+  terminalRegistry,
+  resetConsoleForReconnect,
+  queueTerminalOutput,
+  cancelTerminalOutput,
+  setTerminalDocumentHidden,
+  setTerminalDrawnReporter,
+} from '../signals/terminal-registry'
 
 // Agent tree helpers
 import { parseAgentEntries, markAllAgentsExited, scheduleCleanup, mergeAgentTree, touchAgentAlive } from './useAgentTree'
@@ -42,6 +49,7 @@ import { setSegmentIndex, dropSegmentIndex, type SegmentIndex } from '../signals
 import { setReplayProgress } from '../signals/replay-progress'
 import { touchTab, sweepTabMemory, forgetTabRecency } from '../signals/jsonl-eviction'
 import { tabScrollMemory } from '../signals/scroll-memory'
+import { settleSegmentNav } from '../signals/segment-nav'
 import { projectPlanTodoEntries } from '../signals/jsonl-project'
 import { recordToolUsage, resetToolUsage } from '../signals/tool-usage'
 import { vscodeApi } from '../lib/webview-api'
@@ -172,6 +180,7 @@ export function useBridgeListeners(
       // reachable forever. Only the SESSION that was closed is dropped.
       forgetJsonlTab(tabId)
       tabScrollMemory.delete(tabId)
+      settleSegmentNav(tabId)
       clearAgentTabState(tabId)
       cancelReplayCompletion(tabId)
       replayEpochs.delete(tabId)
@@ -279,8 +288,15 @@ export function useBridgeListeners(
       tabPromptReady.value = reconcilePromptReadiness(tabPromptReady.value, [{ id: tabId, status: state.status }])
     })
 
+    // The server holds a chat's CLI until its console output is drawn: this
+    // view reports what its consoles parsed, and stops counting while hidden.
+    setTerminalDrawnReporter((tabId, mark) => bridge.reportTerminalDrawn?.(tabId, mark))
+    const page = typeof document === 'undefined' ? undefined : document
+    const onVisibility = () => setTerminalDocumentHidden(page?.visibilityState === 'hidden')
+    onVisibility()
+    page?.addEventListener('visibilitychange', onVisibility)
     // Batch PTY writes while ensuring hidden documents also advance the parser.
-    const unsubOutput = bridge.onOutput((tabId: string, data: string) => {
+    const unsubOutput = bridge.onOutput((tabId: string, data: string, mark?: number) => {
       const entry = terminalRegistry.get(tabId)
       if (entry) {
         if (entry.needsClear) {
@@ -290,7 +306,7 @@ export function useBridgeListeners(
           entry.needsClear = false
           cancelTerminalOutput(entry)
         }
-        queueTerminalOutput(tabId, entry, data)
+        queueTerminalOutput(tabId, entry, data, typeof mark === 'number' ? mark : undefined)
       }
       // Detect CLI prompt readiness (debounced, per-tab lastSendAt).
       // Skip entirely once the tab is hook-driven: the Stop hook owns
@@ -348,7 +364,7 @@ export function useBridgeListeners(
         const nextModel = data.model ?? cur?.model
         const nextEngine = data.engine ?? cur?.engine
         // An engine switch: receipts follow the new engine's own announcement.
-        if (cur && data.engine && (cur.engine ?? 'claude') !== data.engine) {
+        if (cur && data.engine && (cur.engine ?? LEGACY_ENGINE) !== data.engine) {
           forgetModCapability(tabId)
           dropQueueOnEngineSwitch(tabId)
         }
@@ -536,6 +552,8 @@ export function useBridgeListeners(
     // live entries are held off and the view resolves to this segment.
     const unsubSegmentPage = role === 'customize' ? (() => {}) : bridge.onSegmentPage?.((tabId: string, p: { records: any[]; fromTs?: string }) => {
       if (archivedViewTs(tabId) !== p.fromTs) return
+      // The answer to the pending transition (signals/segment-nav).
+      settleSegmentNav(tabId, p.fromTs)
       // An empty segment (all-system rows, or ts-less) must NOT leave the tab
       // stuck in archived mode with live updates gated off and the old window
       // still showing — revert to Current instead of silently no-op'ing.
@@ -875,6 +893,8 @@ export function useBridgeListeners(
       refusalRestores?.dispose()
       unsubConnectionState()
       unsubOutput()
+      page?.removeEventListener('visibilitychange', onVisibility)
+      setTerminalDrawnReporter(null)
       unsubExit()
       unsubSessionRestarted()
       unsubAgentPreferences()

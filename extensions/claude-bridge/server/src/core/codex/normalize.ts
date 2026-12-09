@@ -34,6 +34,9 @@ function turnStatus(turn: Turn): 'completed' | 'interrupted' | 'failed' {
 
 export class CodexEventNormalizer {
   private readonly reasoningStarts = new Map<string, number>()
+  /** The last final error notice of each open turn. codex reports a turn-failing
+   *  error as an `error` notification and again as the failed turn's error. */
+  private readonly turnErrors = new Map<string, string>()
 
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -58,11 +61,14 @@ export class CodexEventNormalizer {
       case 'turn/completed': {
         const turn = p.turn as Turn
         const ev: Ev = { ...base, kind: 'turn.completed', turnId: turn.id, status: turnStatus(turn) }
+        const reported = this.turnErrors.get(turn.id)
+        this.turnErrors.delete(turn.id)
         if (turn.error) {
           ev.error = {
             message: turn.error.message,
             ...(turn.error.additionalDetails ? { details: turn.error.additionalDetails } : {}),
           }
+          if (reported === turn.error.message && !turn.error.additionalDetails) ev.errorReported = true
         }
         if (typeof turn.durationMs === 'number') ev.durationMs = turn.durationMs
         return [ev]
@@ -122,6 +128,8 @@ export class CodexEventNormalizer {
           },
         ]
       case 'error':
+        if (!p.willRetry && typeof p.turnId === 'string' && p.turnId)
+          this.turnErrors.set(p.turnId, p.error?.message ?? 'codex error')
         return [
           {
             ...base,

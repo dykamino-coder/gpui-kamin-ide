@@ -208,6 +208,13 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     tm()?.resize(tabId, cols, rows)
   })
 
+  // A view's console has drawn the tab's output up to a mark (null: it no
+  // longer draws it). The server holds the CLI for the slowest view.
+  ipcMain.on('pty-drawn', (event: IpcMainEvent, tabId: unknown, mark: unknown) => {
+    if (typeof tabId !== 'string') return
+    tm()?.terminalDrawn(tabId, event.view ?? event.sender, mark)
+  })
+
   // ─── MCP permissions / responses ────────────────────
   ipcMain.on('permission-response', (_event: IpcMainEvent, requestId: string, decision: PermissionDecision, tabId?: unknown) => {
     tm()?.respondPermission(requestId, decision, typeof tabId === 'string' ? tabId : undefined)

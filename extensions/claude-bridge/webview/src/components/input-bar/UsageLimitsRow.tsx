@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { usageByTab, usageForEngine } from '../../signals/session-usage'
 import { engineInfo } from '../../signals/agent'
+import { LEGACY_ENGINE } from '../../../shared/types'
 import { formatPercent, usageItems } from '../../lib/usage-format'
 import type { UsageLevel } from '../../lib/usage-format'
 import { SessionStats } from '../chat-header/SessionStats'
@@ -36,7 +37,7 @@ const VALUE: Record<UsageLevel, string> = {
  *  show only the session pills. */
 export function UsageLimitsRow(): JSX.Element | null {
   const tabId = activeTabId.value
-  const engine = tabId ? (tabs.value.find(t => t.id === tabId)?.engine ?? 'claude') : 'claude'
+  const engine = tabId ? (tabs.value.find(t => t.id === tabId)?.engine ?? LEGACY_ENGINE) : LEGACY_ENGINE
   // Only the snapshot of the agent the chat runs now: after a switch to
   // ChatGPT the Claude plan windows are not this chat's limits.
   const usage = tabId ? usageForEngine(usageByTab.value.get(tabId), engine) : undefined

@@ -32,7 +32,7 @@ import { useAutoFocusOnTabSwitch } from './useAutoFocusOnTabSwitch'
 import { useAppendToInputBridge } from './useAppendToInputBridge'
 import { useInputDraft } from './useInputDraft'
 import { engineInfo } from '../../signals/agent'
-import { captureDraftOwner, draftOperations, ownsDraft } from '../../lib/draft-owner'
+import { captureDraftOwner, draftOperations, draftSaveFailures, ownsDraft, retryDraftSave } from '../../lib/draft-owner'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
 /** Dormant tabs this view already asked to attach. */
@@ -97,6 +97,8 @@ export function InputBar(): JSX.Element {
   useAutoFocusOnTabSwitch(tabId ?? undefined, textareaRef)
 
   const operations = draftOperations.value.filter((op) => op.owner.tabId === tabId && ownsDraft(op.owner))
+  // A draft this view could not save (or read back) — said, with the act that resolves it.
+  const saveFailure = tabId ? draftSaveFailures.value.get(tabId) : undefined
   const currentOwner = tabId ? captureDraftOwner() : undefined
   const currentOperations = operations.filter((op) => op.owner === currentOwner)
   const sendMode: SendMode = isBusy && !hasText ? 'stop' : 'send'
@@ -293,6 +295,14 @@ export function InputBar(): JSX.Element {
       <ActiveFileStatusBar />
       <div class="input-wrapper">
         <AttachmentsArea />
+        {saveFailure && tabId && (
+          <div role="alert" class="draft-operations">
+            <span>{saveFailure.reason}</span>
+            <button type="button" onClick={() => retryDraftSave(tabId)}>
+              {saveFailure.kind === 'save' ? 'Retry' : 'Dismiss'}
+            </button>
+          </div>
+        )}
         {operations.length > 0 && (
           <div role="status" class="draft-operations">
             <span>{preparationReason}</span>

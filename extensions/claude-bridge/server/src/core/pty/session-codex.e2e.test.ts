@@ -245,7 +245,7 @@ afterEach(() => Client.closeAll())
 afterAll(async () => {
   await Client.closeAll()
   const { shutdownAll } = await import('./session-core')
-  shutdownAll()
+  await shutdownAll()
   await runtimeMod.shutdownCodexRuntime()
   await new Promise((r) => server.close(r))
   // Windows: a just-stopped CLI (fake Claude under ConPTY, the app-server) can
@@ -1872,6 +1872,8 @@ describe('engine switch inside one chat', () => {
     const toGpt = await switchTo(client, 'codex', 'gpt-fake')
     expect(toGpt.restarted).toMatchObject({ type: 'session:restarted', engine: 'codex', model: 'gpt-fake' })
     expect(toGpt.restarted.engineSwitch.prepareMs).toBeLessThan(200)
+    // The joining ChatGPT offers its task modes as a new ChatGPT chat does.
+    expect(toGpt.restarted.codexCollaboration).toEqual({ selected: 'default', available: ['default', 'plan'] })
     expect(client.frames.slice(toGpt.from).some((f) => f.type === 'jsonl:status' && f.compacted)).toBe(true)
     const id = (
       await client.next((f) => f.type === 'session:conversation-id' && f.conversationId !== first, 15_000, toGpt.from)

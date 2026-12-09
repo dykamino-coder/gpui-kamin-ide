@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import { useEffect } from 'preact/hooks'
+import { useEffect, useRef } from 'preact/hooks'
 import { useTerminal } from '../../hooks/useTerminal'
 import { useTerminalResize } from '../../hooks/useTerminalResize'
 import styles from './TerminalPanel.module.css'
@@ -48,9 +48,16 @@ export function TerminalContainer({ tabId, active, fill = false }: TerminalConta
   // display:none, xterm skips rendering and its size is stale; without this the
   // terminal shows blank/old until the resize-observer's 150ms debounce catches
   // up — the "console doesn't show right away on switch-back" lag. Fit + refresh
-  // + scroll-to-bottom on the next frame paints the current screen at once.
+  // on the next frame paints the current screen at once. The viewport goes to the
+  // end only if it was following the output when the terminal was hidden; a user
+  // reading scrollback comes back to the same place (xterm keeps that line).
+  const followsOutput = useRef(true)
   useEffect(() => {
     if (!active) return
+    const hide = () => {
+      const buffer = terminalRef.current?.buffer?.active
+      if (buffer) followsOutput.current = buffer.viewportY >= buffer.baseY
+    }
     const raf = requestAnimationFrame(() => {
       const term = terminalRef.current
       const fit = fitAddonRef.current
@@ -58,10 +65,10 @@ export function TerminalContainer({ tabId, active, fill = false }: TerminalConta
       try {
         fit.fit()
         term.refresh(0, term.rows - 1)
-        term.scrollToBottom()
+        if (followsOutput.current) term.scrollToBottom()
       } catch { /* terminal disposed mid-switch */ }
     })
-    return () => cancelAnimationFrame(raf)
+    return () => { cancelAnimationFrame(raf); hide() }
   }, [active])
 
   return (

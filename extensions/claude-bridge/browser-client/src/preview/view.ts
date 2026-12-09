@@ -32,7 +32,7 @@ export function createPreviewView(options: PreviewViewOptions): PreviewView {
   const element = options.element ?? document.createElement('div')
   const rebuildDelay = options.rebuildDelayMs ?? 5000
   const listeners = new Set<() => void>()
-  let disposed = false, epoch = 0, key = '', props = '', fingerprint = '', latestBuild = ''
+  let disposed = false, available = false, epoch = 0, key = '', props = '', fingerprint = '', latestBuild = ''
   let mounted: MountedPreview | undefined
   let descriptor: PreviewDescriptor | null = null
   let status: PreviewStatus = 'empty'
@@ -74,7 +74,17 @@ export function createPreviewView(options: PreviewViewOptions): PreviewView {
       set('empty')
       return
     }
-    if (!state.available || !state.build) { set('unavailable'); return }
+    if (!state.available || !state.build) {
+      // Nothing may load from a server that is gone: the pending rebuild stops
+      // and a mount in flight is abandoned (its late result is unmounted). A
+      // mounted remote stays on screen until the server is back.
+      available = false
+      cancelRebuild()
+      if (status === 'mounting') ++epoch
+      set('unavailable')
+      return
+    }
+    available = true
     latestBuild = state.build
     const nextKey = `${descriptor.name}:${descriptor.revision}`
     const nextProps = JSON.stringify(descriptor.props)
@@ -89,7 +99,11 @@ export function createPreviewView(options: PreviewViewOptions): PreviewView {
       if (mounted?.update) { try { mounted.update(descriptor.props) } catch (failure) { fail(failure) } }
       else void mount(descriptor, state.build)
     }
-    if (status === 'unavailable' && mounted) set('ready')
+    if (status === 'unavailable') {
+      // Back: what was mounted is still valid; a mount that was abandoned runs now.
+      if (mounted) set('ready')
+      else { fingerprint = state.build; cancelRebuild(); void mount(descriptor, state.build); return }
+    }
     // A native HMR runtime owns its updates and reports invalidation directly.
     // Only servers without HMR use the stable-entry rebuild fallback.
     if (fingerprint === state.build) { cancelRebuild(); return }
@@ -109,7 +123,7 @@ export function createPreviewView(options: PreviewViewOptions): PreviewView {
     get status() { return status },
     get error() { return error },
     onChange(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
-    reload() { if (descriptor && !disposed) void mount(descriptor, fingerprint) },
+    reload() { if (descriptor && available && !disposed) void mount(descriptor, fingerprint) },
     dispose() {
       if (disposed) return
       disposed = true

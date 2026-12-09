@@ -225,6 +225,29 @@ async function asleepChat(extra: Record<string, unknown> = {}) {
 }
 
 describe('idle hibernation on the session socket', () => {
+  // Codex declares no chat-side mode change; Antigravity declares launch modes,
+  // but this session never received them.
+  it.each(['codex', 'antigravity'] as const)(
+    'answers a %s chat without a declared mode change as unavailable, never by Claude rules',
+    async (engine) => {
+      const session = makeSession('s-engine', socket, { engine })
+      h.sessions.set(session.id, session)
+      h.create.mockResolvedValueOnce(session)
+      await socket.message({ type: 'session:create', token: 'synthetic' })
+      vi.mocked(sendToClient).mockClear()
+      await socket.message({ type: 'session:change-claude-permission-mode', sessionId: session.id, mode: 'plan' })
+      expect(h.hibernate).not.toHaveBeenCalled()
+      expect(vi.mocked(sendToClient).mock.calls.map(([, m]) => m)).toEqual([
+        {
+          type: 'session:claude-permissions',
+          sessionId: session.id,
+          available: [],
+          reason: 'This engine has no permission modes to change from the chat.',
+        },
+      ])
+    },
+  )
+
   it('changes mode on the bound idle transcript exactly once and resumes without terminal input', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mode-ws-'))
     const store = vi.spyOn(dbLifecycle, 'getDataDir').mockReturnValue(dir)

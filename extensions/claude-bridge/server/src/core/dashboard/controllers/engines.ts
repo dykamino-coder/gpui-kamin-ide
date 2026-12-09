@@ -13,6 +13,9 @@ import { projectAccountSnapshot } from '../../../shared/engine-observations'
 import { observationTime } from '../../engine/observation'
 import type { EngineAuthObservation } from '../../engine/admin-driver'
 
+/** The time of a group that was not read: older than any reading. */
+const NOT_READ_AT = new Date(0).toISOString()
+
 export const engineAdminDeps = {
   cli: engineCliStatus,
   enabled: engineEnabled,
@@ -84,8 +87,11 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
           let statisticsError: string | undefined
           let quotasAt = authAt
           let statisticsAt = authAt
-          let modelsAt = observationTime()
-          const absentAt = modelsAt
+          // A group nobody read now (details skipped while the CLI check
+          // fails, or a source the driver does not have) is no newer than any
+          // real reading: it must not displace one the cache returns later.
+          let modelsAt = NOT_READ_AT
+          const absentAt = NOT_READ_AT
           const [details, usage, models] = await Promise.all([
             cli.available
               ? deps
