@@ -1,5 +1,6 @@
+import { endProcessTreeSync } from '../../../server/src/shared/process-tree.js'
 import assert from 'node:assert/strict'
-import { fork, spawnSync } from 'node:child_process'
+import { fork } from 'node:child_process'
 import { once } from 'node:events'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,7 +20,7 @@ export async function startRuntimeProcess(root: string, tmp: string, home: strin
   child.stderr!.on('data', chunk => { output += chunk.toString() })
   cleanup.push(async () => {
     if (child.exitCode === null && child.signalCode === null) {
-      if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+      if (process.platform === 'win32') endProcessTreeSync(child.pid)
       else child.kill()
       await once(child, 'exit', { signal: AbortSignal.timeout(5000) })
     }

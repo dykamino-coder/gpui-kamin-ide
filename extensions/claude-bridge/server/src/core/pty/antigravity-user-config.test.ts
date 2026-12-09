@@ -434,8 +434,20 @@ describe('Antigravity user configuration capability', () => {
     expect(agent).toContain('enabledTools:')
     expect(agent).toContain('  - Read')
     expect(agent).toContain('inheritMcp: false')
-    expect(configuredAntigravityAgentTool(dir, { name: 'invoke_subagent', args: { TypeName: 'reviewer' } })).toBe(true)
-    expect(configuredAntigravityAgentTool(dir, { name: 'invoke_subagent', args: { TypeName: 'unknown' } })).toBe(false)
+    // agy's invoke_subagent declares {Subagents: [{TypeName, Role, Prompt}]}
+    // (jsonschema tags of the agy 1.5 binary): every entry must be configured.
+    const invoke = (...types: string[]) => ({
+      name: 'invoke_subagent',
+      args: { Subagents: types.map((TypeName) => ({ TypeName, Role: 'Code Reviewer', Prompt: 'Review' })) },
+    })
+    expect(configuredAntigravityAgentTool(dir, invoke('reviewer'))).toBe(true)
+    expect(configuredAntigravityAgentTool(dir, invoke('reviewer', 'reviewer'))).toBe(true)
+    expect(configuredAntigravityAgentTool(dir, invoke('unknown'))).toBe(false)
+    expect(configuredAntigravityAgentTool(dir, invoke('reviewer', 'unknown'))).toBe(false)
+    expect(configuredAntigravityAgentTool(dir, invoke())).toBe(false)
+    // The transcript form: each argument value JSON-encoded.
+    const encoded = { name: 'invoke_subagent', args: { Subagents: JSON.stringify(invoke('reviewer').args.Subagents) } }
+    expect(configuredAntigravityAgentTool(dir, encoded)).toBe(true)
     expect(configuredAntigravityAgentTool(dir, { name: 'run_command', args: { CommandLine: 'ls' } })).toBe(false)
     const rule = fs.readFileSync(path.join(dir, '.agents/rules/style.md'), 'utf8')
     expect(rule).toContain('trigger: glob')

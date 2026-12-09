@@ -15,6 +15,7 @@ import type { CodexExit } from './app-server'
 import type { TomlTable } from './config-toml'
 import type { CodexHost, RetireReason, ThreadSink } from './codex-host'
 import type { CollaborationMode } from './collaboration-modes'
+import { CodexSubagents } from './codex-subagents'
 import { JsonRpcError } from './jsonrpc'
 import { CodexEventNormalizer } from './normalize'
 import type {
@@ -100,10 +101,14 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
    *  turn/start is in flight must steer that turn, not race a second turn. */
   private sending: Promise<void> = Promise.resolve()
 
+  /** The subagents this thread spawned; they live and stop with the session. */
+  readonly subagents: CodexSubagents
+
   private constructor(
     readonly id: string,
     private readonly options: CodexSessionOptions,
   ) {
+    this.subagents = new CodexSubagents(options.host)
     this.effort = options.effort
     this.collaborationMode =
       options.collaborationMode === 'default' && !options.availableModes?.includes('default')
@@ -216,6 +221,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
         )
       }
     }
+    this.claimSubagents(method, params)
     for (const event of this.normalizer.normalize(method, params, emittedAtMs)) this.events.emit(event)
     if (method === 'turn/completed' && turnId) {
       this.completed.delete(turnId)
@@ -226,6 +232,21 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
         this.releaseIdle()
       }
     }
+  }
+
+  /** A subagent thread of this one started (host routing by parentThreadId). */
+  onChildThread(threadId: string): void {
+    if (!this.stopped) this.subagents.adopt(threadId)
+  }
+
+  /** The parent's spawn call or a subagent's activity names the child threads. */
+  private claimSubagents(method: string, params: unknown): void {
+    if (this.stopped || (method !== 'item/started' && method !== 'item/completed')) return
+    const item = (params as { item?: Record<string, unknown> } | undefined)?.item
+    if (item?.type === 'collabAgentToolCall' && Array.isArray(item.receiverThreadIds))
+      for (const id of item.receiverThreadIds) if (typeof id === 'string') this.subagents.adopt(id)
+    if (item?.type === 'subAgentActivity' && typeof item.agentThreadId === 'string' && item.kind === 'started')
+      this.subagents.adopt(item.agentThreadId)
   }
 
   onGap(droppedEvents: number): void {
@@ -420,10 +441,13 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     return next
   }
 
+  /** Stop: the running turn and every running subagent it started. */
   async interrupt(): Promise<void> {
     const turnId = this.activeTurnId
-    if (!turnId || this.stopped || !this.threadId || !this.options.host.alive) return
-    await this.options.host.rpc.request('turn/interrupt', { threadId: this.threadId, turnId })
+    if (this.stopped || !this.threadId || !this.options.host.alive) return
+    const children = this.subagents.interrupt()
+    if (turnId) await this.options.host.rpc.request('turn/interrupt', { threadId: this.threadId, turnId })
+    await children
   }
 
   /** Best-effort native thread rename; older app-servers without thread/name/set ignore it. */
@@ -492,6 +516,8 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     this.compaction?.finish(new Error('codex compaction cancelled: session stopped'))
     const host = this.options.host
     const threadId = this.threadId
+    // Subagents end with the session, before its own thread is let go.
+    await this.subagents.close()
     if (threadId && host.alive) {
       if (this.activeTurnId) {
         await host.rpc.request('turn/interrupt', { threadId, turnId: this.activeTurnId }).catch(() => undefined)

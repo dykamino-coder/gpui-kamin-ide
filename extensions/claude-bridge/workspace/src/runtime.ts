@@ -164,7 +164,8 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     host.setWebviewVisible(webview, true)
     function snapshot(tabId?: string, full = false): void {
       const manager = host.getTabManager()
-      const tabs = manager.listTabs()
+      const list = manager.tabListSnapshot()
+      const tabs = list.tabs
       const active = manager.getActiveTabId()
       const id = tabId || active
       // Capture everything now (no await): later live events queue behind this
@@ -175,7 +176,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       outbox.stream((function* () {
         if (full) {
           yield event('workspace:snapshot-start', tabs, active, sessionState.recovery)
-          yield event('tab:list-changed', tabs)
+          yield event('tab:list-changed', tabs, list.revision)
         }
         if (id) {
           yield event('jsonl-status', id, { status: 'watching', replayComplete: false })
