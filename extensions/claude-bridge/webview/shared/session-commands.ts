@@ -3,6 +3,8 @@ import type { AgentEngineInfo } from './types'
 export interface SlashCommand {
   name: string
   description: string
+  /** A user command the engine's own command of that name hides: why. */
+  shadowed?: string
 }
 
 // Full set mirrored from claude-code-src/src/commands — user-facing REPL
@@ -134,13 +136,23 @@ export function skillCommands(list: SkillRow[]): SlashCommand[] {
   })
 }
 
-/** This is also the conversation menu's allowlist; server administration stays out. */
+/** This is also the conversation menu's allowlist; server administration stays out.
+ *  A user command named like one of the engine's own commands is not run (the
+ *  engine's command wins, as in Claude Code): it stays listed, last and marked,
+ *  so the user sees why, but it is not offered for insertion. */
 export function chatCommands(info: AgentEngineInfo, skills: SlashCommand[] = []): SlashCommand[] {
   const allowed = new Set(info.chatCommands ?? [])
-  const builtIns = new Set(SLASH_COMMANDS.map((command) => command.name))
+  const engineOwn = new Set([...(info.slashCommands ?? []).map((command) => command.name), ...allowed])
+  const user = info.supportsUserCommands ? skills : []
   return [
     ...SLASH_COMMANDS.filter((command) => allowed.has(command.name)),
-    ...(info.supportsUserCommands ? skills.filter((command) => !builtIns.has(command.name)) : []),
+    ...user.filter((command) => !engineOwn.has(command.name)),
+    ...user
+      .filter((command) => engineOwn.has(command.name))
+      .map((command) => ({
+        ...command,
+        shadowed: `Your command is not run: ${info.name} runs its own ${command.name}`,
+      })),
   ]
 }
 
@@ -148,7 +160,9 @@ export function chatCommands(info: AgentEngineInfo, skills: SlashCommand[] = [])
 export function sessionHelp(commands: SlashCommand[]): string {
   return [
     'Conversation commands',
-    ...commands.map((command) => `${command.name} — ${command.description}`),
+    ...commands.map(
+      (command) => `${command.name} — ${command.description}${command.shadowed ? ` (${command.shadowed})` : ''}`,
+    ),
     '',
     'Chat keys',
     'Enter — send; Shift+Enter — new line',
