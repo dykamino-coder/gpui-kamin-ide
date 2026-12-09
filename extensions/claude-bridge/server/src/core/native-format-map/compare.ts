@@ -4,6 +4,7 @@ import {
   dependencyHash,
   decisionHashes,
   engines,
+  isProtobufEngine,
   structuralDefinition,
   type Mapping,
   type Snapshot,
@@ -264,7 +265,7 @@ export function compare(before: Snapshot, after: Snapshot, mapping: Mapping): Re
             ]),
         )
       const status = (json: boolean) =>
-        engine !== 'antigravity'
+        !isProtobufEngine(engine)
           ? 'not a protobuf format; replay unverified'
           : canonical(numbered(a, json)) === canonical(numbered(b, json))
             ? 'no detected field-level change; descriptor options and replay still require review'

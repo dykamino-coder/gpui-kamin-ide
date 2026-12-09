@@ -2,7 +2,7 @@ import { createReadStream } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { dirname, resolve } from 'node:path'
-import { engines, hash, scenarios, type Engine, type Snapshot } from './model.js'
+import { engines, hash, isProtobufEngine, scenarios, type Engine, type Snapshot } from './model.js'
 import { wire } from './protobuf.js'
 
 export interface CorpusFile {
@@ -197,7 +197,7 @@ export async function addCorpus(snapshot: Snapshot, manifestPath: string): Promi
         value && typeof value === 'object' && !Array.isArray(value)
           ? (value as Record<string, unknown>)['payload']
           : undefined
-      if (file.engine !== 'antigravity' || typeof payload !== 'string' || !/^(?:[\da-f]{2})+$/i.test(payload)) {
+      if (!isProtobufEngine(file.engine) || typeof payload !== 'string' || !/^(?:[\da-f]{2})+$/i.test(payload)) {
         reject('invalid native step hex')
         rejected++
         return

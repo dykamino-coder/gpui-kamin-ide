@@ -12,6 +12,7 @@ import { codexContinuation } from './codex-continuation'
 import { forgetCodexThread } from './codex-forget'
 import { classifyCodexError } from '../codex/codex-errors'
 import type { EngineDriver, EngineModelCatalog } from './engine-driver'
+import { codexModelSwitch } from './codex-model-switch'
 
 /** The GPT list and whether this server's codex can run chats (installed,
  *  started, its ChatGPT account signed in). */
@@ -42,6 +43,7 @@ import {
 
 export const codexDriver: EngineDriver = {
   id: 'codex',
+  modelSwitch: codexModelSwitch,
   informationCommands: {
     help: { opensPanel: true, source: 'session-menu' },
   },

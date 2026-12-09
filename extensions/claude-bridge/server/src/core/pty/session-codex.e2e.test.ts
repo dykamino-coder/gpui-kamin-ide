@@ -835,6 +835,70 @@ describe('codex chat over the Bridge session WebSocket', () => {
       client.close()
     }, 30_000)
 
+    it("runs the chat's UserPromptSubmit, PreCompact and PostCompact hooks from Bridge's own facts", async () => {
+      const dispatcher = await import('../hooks/dispatcher')
+      const { registerSessionHooks } = await import('../hooks/registry')
+      const calls: Record<string, any>[] = []
+      const answers: Record<string, Record<string, unknown>> = {}
+      const spy = vi.spyOn(dispatcher, 'dispatchHook').mockImplementation(async (_session, _hook, payload) => {
+        calls.push(payload)
+        return {
+          stdout: '',
+          stderr: '',
+          exitCode: 0,
+          outcome: 'success' as const,
+          durationMs: 1,
+          ...answers[String(payload.hook_event_name)],
+        }
+      })
+      const client = await Client.open(port)
+      try {
+        const created = await createChat(client, { engine: 'codex' })
+        const registered = registerSessionHooks(
+          created.sessionId,
+          {
+            UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'prompt-check' }] }],
+            PreCompact: [{ hooks: [{ type: 'command', command: 'before' }] }],
+            PostCompact: [{ hooks: [{ type: 'command', command: 'after' }] }],
+          },
+          { kind: 'user', client: true },
+        )
+        for (const hook of registered.values()) hook.bridgeHook = true
+        const turns = rpcCalls('turn/start').length
+        answers.UserPromptSubmit = {
+          stdout: JSON.stringify({ hookSpecificOutput: { additionalContext: 'HOOK-CTX-7' } }),
+        }
+        await say(client, 'with hook context', 'h1')
+        const echoed = await client.entry((e) => text(e).startsWith('echo:') && text(e).includes('with hook context'))
+        // The model got the hook's context with the prompt.
+        expect(text(echoed)).toContain('HOOK-CTX-7')
+        expect(calls[0]).toMatchObject({ hook_event_name: 'UserPromptSubmit', prompt: 'with hook context' })
+
+        answers.UserPromptSubmit = { exitCode: 2, stderr: 'NO-SEND-3' }
+        await say(client, 'blocked prompt', 'h2')
+        await vi.waitFor(() => {
+          const receipt = client.frames.findLast((f) => f.type === 'session:submission' && f.id === 'h2')
+          expect(receipt).toMatchObject({ state: 'read', committed: true })
+          expect(receipt!.localResponse).toContain('NO-SEND-3')
+        })
+        expect(rpcCalls('turn/start')).toHaveLength(turns + 1)
+
+        await say(client, '/compact', 'h3')
+        await vi.waitFor(() =>
+          expect(
+            calls.filter((c) => c.hook_event_name !== 'UserPromptSubmit').map((c) => [c.hook_event_name, c.trigger]),
+          ).toEqual([
+            ['PreCompact', 'manual'],
+            ['PostCompact', 'manual'],
+          ]),
+        )
+      } finally {
+        spy.mockRestore()
+        client.send({ type: 'session:end' })
+        client.close()
+      }
+    }, 30_000)
+
     it('/model names the model and switches the next turn as the model selector does, without a model turn', async () => {
       const client = await Client.open(port)
       await createChat(client, { engine: 'codex' })
@@ -1742,11 +1806,20 @@ describe('codex chat survives the app-server and reports a stalled turn', () => 
     await say(client, '/fake-crash', 'q1')
     await client.entry(notice('Restarting it and resuming this conversation'))
     // Sent during the restart: waits for the resume instead of failing.
+    const from = client.frames.length
     client.send({ type: 'session:submitText', data: 'queued', submissionId: 'q2' })
-    expect(await client.next((f) => f.type === 'session:submission' && f.id === 'q2', 15_000)).toMatchObject({
-      state: 'read',
-    })
+    await client.next((f) => f.type === 'session:submission' && f.id === 'q2' && f.state === 'read', 15_000)
+    // Whether the crashed turn still counted as running when it arrived is
+    // timing: it may first be held ('queued'), never refused or returned.
+    const states = client.frames
+      .slice(from)
+      .filter((f) => f.type === 'session:submission' && f.id === 'q2')
+      .map((f) => f.state)
+    expect(states.at(-1)).toBe('read')
+    expect(states.slice(0, -1).every((state) => state === 'queued')).toBe(true)
     await client.entry((e) => text(e).startsWith('echo: queued'))
+    // Delivered once, to the resumed thread.
+    expect(client.entries().filter((e) => text(e).startsWith('echo: queued'))).toHaveLength(1)
     client.send({ type: 'session:end' })
     client.close()
   }, 30_000)
