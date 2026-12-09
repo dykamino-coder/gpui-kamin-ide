@@ -30,18 +30,41 @@ export interface ActivatableExtension {
   activate: () => Promise<void>
 }
 
+/** One registration of an extension and its single activation result. */
+interface Slot {
+  ext: ActivatableExtension
+  /** Set once the activation starts; every later trigger gets the same one. */
+  ready?: Promise<void>
+}
+
 export class ActivationManager {
-  private readonly pending = new Map<string, ActivatableExtension>()
-  private readonly activating = new Set<string>()
+  private readonly slots = new Map<string, Slot>()
+  /** Activations of unregistered (retired) registrations still running: the
+   *  next registration of the same id starts only after its one settles. */
+  private readonly retired = new Map<string, Promise<void>>()
+  /** Which dependencies each activation is waiting on right now. */
+  private readonly waitsFor = new Map<string, Set<string>>()
 
   register(ext: ActivatableExtension): void {
-    this.pending.set(ext.id, ext)
+    this.retire(ext.id)
+    this.slots.set(ext.id, { ext })
   }
 
-  /** Drop a still-pending registration (an extension disabled before it ever
-   *  activated) so its events can't trigger it later. */
+  /** Drop a registration (an extension disabled or uninstalled) so its events
+   *  can't trigger it later. An activation already running keeps running; the
+   *  loader releases what it produces. */
   unregister(id: string): void {
-    this.pending.delete(id)
+    this.retire(id)
+  }
+
+  private retire(id: string): void {
+    const slot = this.slots.get(id)
+    this.slots.delete(id)
+    const ready = slot?.ready
+    if (!ready) return
+    const settled = ready.catch(() => undefined)
+    this.retired.set(id, settled)
+    void settled.then(() => { if (this.retired.get(id) === settled) this.retired.delete(id) })
   }
 
   /** Activate `*` extensions and any `workspaceContains:<glob|path>` matched
@@ -49,43 +72,66 @@ export class ActivationManager {
    *  `onStartupFinished` is intentionally NOT handled here — the loader fires
    *  it separately AFTER this settles, matching VS Code's ordering. */
   async activateStartup(workspaceFiles: readonly string[]): Promise<void> {
-    const ready = [...this.pending.values()].filter((e) => matchesStartup(e.events, workspaceFiles))
-    // Parallel (like VS Code) — a slow/hanging activate must not block the
-    // others. `run` removes from `pending` before awaiting, so the snapshot
-    // can't double-activate.
-    await Promise.all(ready.map((ext) => this.run(ext)))
+    const ready = this.waiting().filter((e) => matchesStartup(e.events, workspaceFiles))
+    // Parallel (like VS Code) — a slow/hanging activate must not block the others.
+    await Promise.all(ready.map((ext) => this.run(ext.id)))
   }
 
   /** Fire a discrete activation event (`onCommand:x`, `onLanguage:js`, …).
-   *  Activates every still-pending extension that declared it. */
+   *  Activates every still-waiting extension that declared it. */
   async fireEvent(event: string): Promise<void> {
-    const ready = [...this.pending.values()].filter((e) => e.events.includes(event))
-    await Promise.all(ready.map((ext) => this.run(ext)))
+    const ready = this.waiting().filter((e) => e.events.includes(event))
+    await Promise.all(ready.map((ext) => this.run(ext.id)))
   }
 
-  private async run(ext: ActivatableExtension): Promise<void> {
-    if (!this.pending.has(ext.id)) return // already activated by a dep chain
-    // Remove before awaiting so a re-entrant fire (e.g. the extension running
-    // its own command during activate) can't double-activate it.
-    this.pending.delete(ext.id)
-    this.activating.add(ext.id)
-    // Activate dependencies first (force-activate if still pending) so this
-    // extension can read their exports. `pending.delete` + `activating` break
-    // dependency cycles naturally.
+  private waiting(): ActivatableExtension[] {
+    return [...this.slots.values()].filter((s) => !s.ready).map((s) => s.ext)
+  }
+
+  /** The activation of the current registration of `id`, started once. */
+  private run(id: string): Promise<void> {
+    const slot = this.slots.get(id)
+    if (!slot) return Promise.resolve()
+    slot.ready ??= this.activate(slot)
+    return slot.ready
+  }
+
+  /** Whether the activation of `from` is (transitively) waiting on `to`. */
+  private waitsOn(from: string, to: string, seen = new Set<string>()): boolean {
+    if (from === to) return true
+    if (seen.has(from)) return false
+    seen.add(from)
+    for (const next of this.waitsFor.get(from) ?? []) if (this.waitsOn(next, to, seen)) return true
+    return false
+  }
+
+  private async activate(slot: Slot): Promise<void> {
+    const { ext } = slot
+    await this.retired.get(ext.id)
+    // Dependencies first, so this extension can read their exports — including
+    // one another trigger is already activating. A dependency that waits on
+    // this extension (a cycle) is not waited for; one that hangs past the
+    // activation limit stops blocking, as an activation of its own does.
+    const waits = new Set<string>()
+    this.waitsFor.set(ext.id, waits)
     try {
       for (const depId of ext.deps) {
-        const dep = this.pending.get(depId)
-        if (dep && !this.activating.has(depId)) await this.run(dep)
+        if (this.waitsOn(depId, ext.id)) continue
+        waits.add(depId)
+        await withTimeout(this.run(depId), ACTIVATION_TIMEOUT_MS, () => {
+          console.warn(`dependency ${depId} of ${ext.id} exceeded ${String(ACTIVATION_TIMEOUT_MS)}ms — continuing`)
+        })
+        waits.delete(depId)
       }
-      await withTimeout(ext.activate(), ACTIVATION_TIMEOUT_MS, () => {
-        console.warn(`activation of ${ext.id} exceeded ${String(ACTIVATION_TIMEOUT_MS)}ms — continuing`)
-      })
     } finally {
-      this.activating.delete(ext.id)
+      if (this.waitsFor.get(ext.id) === waits) this.waitsFor.delete(ext.id)
     }
+    if (this.slots.get(ext.id) !== slot) return
+    await withTimeout(ext.activate(), ACTIVATION_TIMEOUT_MS, () => {
+      console.warn(`activation of ${ext.id} exceeded ${String(ACTIVATION_TIMEOUT_MS)}ms — continuing`)
+    })
   }
 }
-
 /** Race a promise against a timeout; on timeout, log and resolve (the original
  *  keeps running in the background — we just stop blocking startup on it). */
 function withTimeout(p: Promise<void>, ms: number, onTimeout: () => void): Promise<void> {

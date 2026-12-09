@@ -157,6 +157,7 @@ export class Webviews {
     this.activeViews.set(viewId, stateKey)
     const { resolvedHtml } = this
     let disposed = false
+    let cancelResolve = (): void => { /* set once the provider is called */ }
     const isCurrent = (): boolean => !disposed && this.workspace.active() && this.workspace.project() === identity.project && this.viewProviders.get(viewId) === registration && this.activeViews.get(viewId) === stateKey && this.resolvedViews.has(stateKey)
     const broadcast = this.posts.broadcastAfterPosts.bind(this.posts) // ordered vs queued posts
     const enqueuePost = this.posts.enqueue.bind(this.posts)
@@ -213,6 +214,7 @@ export class Webviews {
       },
       fireDispose: () => {
         disposed = true
+        cancelResolve()
         this.posts.purge(stateKey) // renderer already dropped this owner's iframe
         this.panels.delete(stateKey)
         this.resolvedViews.delete(stateKey)
@@ -221,7 +223,7 @@ export class Webviews {
         onDispose.fire()
       },
     })
-    resolveMountedProvider(registration.provider, view, this.viewStates.get(stateKey), () => { if (isCurrent()) this.panels.get(stateKey)?.fireDispose() })
+    cancelResolve = resolveMountedProvider(registration.provider, view, this.viewStates.get(stateKey), () => { if (isCurrent()) this.panels.get(stateKey)?.fireDispose() })
     // Legacy renderer messages before registration have no owner. They may be
     // adopted only inside this project; the workspace barrier clears them.
     for (const msg of [...this.early.take(viewId), ...this.early.take(stateKey)]) recv.fire(msg)

@@ -93,8 +93,9 @@ function stubSessionsHost(): SessionsHost {
   }
 }
 
-export function makeLoader(registry: Registry, webviews = new Webviews(() => { /* no-op */ })): ExtensionLoader {
+export function makeLoader(registry: Registry, webviews = new Webviews(() => { /* no-op */ }), deactivateTimeoutMs?: number): ExtensionLoader {
   return new ExtensionLoader({
+    deactivateTimeoutMs,
     builtinDir,
     // No sideloaded extensions in the unit harness — a non-existent dir scans empty.
     userExtDir: `${builtinDir}__no_user_ext__`,

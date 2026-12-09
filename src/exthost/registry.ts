@@ -68,15 +68,28 @@ export class Registry {
     if (this.commands.has(id)) {
       throw new Error(`KaminIDE: command "${id}" already registered`)
     }
-    this.commands.set(id, {
+    const command: RegisteredCommand = {
       id,
       title: meta?.title ?? id,
       category: meta?.category ?? undefined,
       source: meta?.source ?? "host",
       handler,
-    })
+    }
+    this.commands.set(id, command)
     this.notify()
-    return { dispose: () => { this.commands.delete(id); this.notify() } }
+    // A late dispose must not remove a newer registration of the same id.
+    return { dispose: () => { if (this.commands.get(id) === command) { this.commands.delete(id); this.notify() } } }
+  }
+
+  /** Remove every command an extension registered, whether or not it kept the
+   *  disposable — what an unloaded or failed extension leaves must not block
+   *  its next activation with "already registered". */
+  disposeCommandsFrom(source: string): void {
+    let removed = false
+    for (const [id, command] of this.commands) {
+      if (command.source === source) { this.commands.delete(id); removed = true }
+    }
+    if (removed) this.notify()
   }
 
   setCommandTitle(id: string, title: string, category?: string): void {
