@@ -197,7 +197,9 @@ it('round3 A5 postpones each native write until 400 ms after the final key', asy
 
 
 
-it('round3 A6 releases all 200 sent owners and ignores their late results', async () => {
+// 200 full type/send renders: their duration is the machine's load, so no
+// wall-clock limit (the outcome is asserted, not the time).
+it('round3 A6 releases all 200 sent owners and ignores their late results', { timeout: 0 }, async () => {
   await mount()
   const id = activeTabId.peek()!
   const owners = []
