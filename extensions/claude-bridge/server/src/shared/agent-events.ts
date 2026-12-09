@@ -56,6 +56,9 @@ export type AgentEvent = Base &
         turnId: string
         status: 'completed' | 'interrupted' | 'failed'
         error?: AgentErrorInfo
+        /** The engine already reported this error for the turn (a final `notice`):
+         *  a turn's error is shown and counted once. */
+        errorReported?: boolean
         durationMs?: number
       }
     | { kind: 'message.user'; id: string; turnId: string; text: string; media?: Array<{ type: 'image'; url: string }> }
