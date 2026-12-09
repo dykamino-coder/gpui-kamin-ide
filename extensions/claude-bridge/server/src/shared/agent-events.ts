@@ -92,6 +92,8 @@ export type AgentEvent = Base &
         error?: string
         durationMs?: number
       }
+    /** The engine began compacting the context (the compaction item started). */
+    | { kind: 'context.compacting'; turnId: string; id?: string }
     | { kind: 'context.compaction'; turnId: string; id?: string }
     | {
         kind: 'usage'

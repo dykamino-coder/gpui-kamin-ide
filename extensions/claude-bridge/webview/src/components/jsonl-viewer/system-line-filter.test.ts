@@ -104,6 +104,30 @@ describe('isHideableSystemLine', () => {
       sys('s-init', { subtype: 'init', mcp_server_errors: [{ name: 'db', error: 'ENOENT' }] }),
     ],
     ['system level=error', sys('s-err', { level: 'error', content: 'RESOURCE_EXHAUSTED (429): quota exceeded' })],
+    [
+      'system/hook_summary of a refused project hook',
+      sys('s-refused', {
+        subtype: 'hook_summary',
+        engine: 'claude',
+        hookSummary: [
+          {
+            kind: 'hook',
+            event: 'PreCompact',
+            source: 'project',
+            reason: 'project commands require a reviewed user or plugin declaration',
+          },
+        ],
+        content: '1 hook will not run on claude. Chat remains available.',
+      }),
+    ],
+    [
+      'system/hook_summary of a skipped configuration component',
+      sys('s-skipped', {
+        subtype: 'hook_summary',
+        hookSummary: [{ kind: 'component', source: 'commands/broken.md', reason: 'unreadable' }],
+        content: '1 configuration component skipped. Chat remains available.',
+      }),
+    ],
   ])('keeps %s visible', (_label, row) => {
     expect(isHideableSystemLine(row)).toBe(false)
     expect(JsonlEntry({ entry: row })).not.toBeNull()

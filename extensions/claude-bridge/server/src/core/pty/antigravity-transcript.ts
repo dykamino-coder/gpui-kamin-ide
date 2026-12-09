@@ -43,7 +43,13 @@ type Cursor = {
   /** How many times agy's /rewind forked the conversation: the entries of a
    *  step index written again get new uuids. */
   branch?: number
+  /** The last bytes read before `input` (base64): a rewritten file of any
+   *  length no longer has them there. */
+  seal?: string
 }
+/** Enough of the last consumed line (its timestamp and content end) that a
+ *  rewritten file cannot repeat it at the same offset by chance. */
+const SEAL_BYTES = 64
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const isCall = (c: unknown): c is PendingCall =>
   object(c) &&
@@ -105,7 +111,8 @@ export class AntigravityTranscript {
         !(saved.parent === null || typeof saved.parent === 'string') ||
         !(saved.calls === undefined || (Array.isArray(saved.calls) && saved.calls.every(isCall))) ||
         !(saved.gaps === undefined || (Array.isArray(saved.gaps) && saved.gaps.every(Number.isSafeInteger))) ||
-        !(saved.branch === undefined || Number.isSafeInteger(saved.branch))
+        !(saved.branch === undefined || Number.isSafeInteger(saved.branch)) ||
+        !(saved.seal === undefined || typeof saved.seal === 'string')
       )
         throw new Error('Invalid cursor')
       this.cursor = saved as Cursor
@@ -313,9 +320,11 @@ export class AntigravityTranscript {
     let output: number | undefined
     try {
       // agy rewrote the file (a rewind): read it again from the start; steps
-      // already projected are recognised by step_index and content.
+      // already projected are recognised by step_index and content. A
+      // rewritten file is not always shorter: the new message can make it as
+      // long as before, and reading on from the old offset lost that message.
       const size = fs.fstatSync(fd).size
-      if (size < this.position) this.restart(size)
+      if (size < this.position || !this.sealHolds(fd)) this.restart(size)
       if (size === this.position) return
       output = fs.openSync(this.output, 'a')
       let chunks: string[] = []
@@ -359,6 +368,7 @@ export class AntigravityTranscript {
         this.position += n
       }
       flush()
+      this.cursor.seal = this.sealAt(fd, this.cursor.input)
       this.saveCursor()
       // After the cursor: a crash before this line loses only the duplicate guard.
       this.ledger.flush()
@@ -533,8 +543,22 @@ export class AntigravityTranscript {
     } satisfies AntigravityEntry
   }
 
+  private sealAt(fd: number, end: number): string | undefined {
+    const length = Math.min(end, SEAL_BYTES)
+    if (!length) return undefined
+    const bytes = Buffer.alloc(length)
+    return fs.readSync(fd, bytes, 0, length, end - length) === length ? bytes.toString('base64') : undefined
+  }
+
+  /** The bytes last acknowledged are still where they were read. A cursor
+   *  without a seal (an older projection) is taken as it is. */
+  private sealHolds(fd: number): boolean {
+    return this.cursor.seal === undefined || this.sealAt(fd, this.cursor.input) === this.cursor.seal
+  }
+
   private restart(size: number): void {
     this.diagnostic('native transcript rewritten')
+    this.cursor.seal = undefined
     this.rewindUntil = size
     // Only the steps the rewritten file still holds stay projected. The old
     // ledger stays readable aside until the new one replaces it.
@@ -552,10 +576,9 @@ export class AntigravityTranscript {
    *  continues from that message's parent, as a Claude rewind writes a second
    *  prompt under the same parent (the chat then shows only the new branch).
    *  The steps from `index` on belong to the branch left behind. */
-  private fork(index: number): void {
+  private fork(index: number, parent = this.ledger.get(index)?.parent): void {
     this.stream.clear()
     this.diagnostic('native conversation rewound')
-    const parent = this.ledger.get(index)?.parent
     // An older projection without parents: the chat keeps both branches.
     if (parent !== undefined) this.cursor.parent = parent
     this.ledger.dropFrom(index)
@@ -573,19 +596,27 @@ export class AntigravityTranscript {
   /** Whether the step at `index` was projected already: a repeated line, or a
    *  rewritten file read again. In a rewritten file the first changed step is
    *  where the conversation was rewound to: it and the later steps are new. */
-  private seen(index: number, digest: string, offset: number): boolean {
-    if (this.previous && offset <= this.rewindUntil) {
-      const old = this.previous.get(index)
+  private seen(index: number, digest: string): boolean {
+    const previous = this.previous
+    if (previous) {
+      const old = previous.get(index)
+      // Kept with the parent it had, also when agy writes the kept steps after
+      // its first (shorter) write.
       if (old?.digest === digest) {
-        // Kept with the parent it had.
         this.ledger.set(index, old)
         return true
       }
       this.previous = null
-      this.cursor.calls = []
-      this.cursor.gaps = []
+      // The first step the chat showed with other content, in the rewritten
+      // part or written after it: the conversation was rewound to it. The
+      // new branch continues from the parent that step had, the last step
+      // left unchanged, as the append-mode fork and a Claude rewind do.
+      if (old) this.fork(index, old.parent)
+      else {
+        this.cursor.calls = []
+        this.cursor.gaps = []
+      }
     }
-    this.previous = null
     return this.ledger.has(index)
   }
 
@@ -666,7 +697,7 @@ export class AntigravityTranscript {
       const rewritten = !!this.previous && offset <= this.rewindUntil
       const known = this.ledger.get(index)?.digest
       if (!rewritten && known !== undefined && known !== digest && row.type === 'USER_INPUT') this.fork(index)
-      else if (this.seen(index, digest, offset)) return
+      else if (this.seen(index, digest)) return
       this.ledger.set(index, { digest, parent: this.cursor.parent })
     }
     // Entries of a step written again after a fork get their own uuids.

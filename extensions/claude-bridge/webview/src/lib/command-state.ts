@@ -17,7 +17,9 @@ import { replayProgressByTab } from '../signals/replay-progress'
 import { jsonlEntriesByTab, archivedViewTs } from '../signals/jsonl'
 import { compactSegments, activeSegmentIdx } from '../signals/compact-segments'
 import { localQueue } from '../signals/queue'
-import type { BridgeState } from './command-model'
+import { submissions } from '../signals/submissions'
+import { compactingTabs } from '../signals/compaction'
+import { busyOf, waitingCount, type BridgeState } from './command-model'
 
 export function snapshot(): BridgeState {
   const id = activeTabId.value
@@ -25,6 +27,9 @@ export function snapshot(): BridgeState {
   const working = id ? (tabActivity.value.get(id)?.isWorking ?? false) : false
   const promptReady = id ? (tabPromptReady.value.get(id) ?? false) : false
   const settling = id === null || boundTabId.value !== id || replayPct !== null || mcpLoading.value
+  // The compaction state is its own signal: the turn spinner is off while the
+  // CLI compacts, so `working` alone read a compacting chat as idle.
+  const compacting = id ? compactingTabs.value.has(id) : false
   return {
     activeTabId: id,
     boundTabId: boundTabId.value,
@@ -37,7 +42,8 @@ export function snapshot(): BridgeState {
     activeSegment: activeSegmentIdx.value,
     archived: id ? archivedViewTs(id) !== undefined : false,
     settling,
-    busy: settling || working || !promptReady,
-    queued: id ? (localQueue.value.get(id)?.length ?? 0) : 0,
+    compacting,
+    busy: busyOf({ settling, working, compacting, promptReady }),
+    queued: id ? waitingCount(localQueue.value.get(id) ?? [], submissions.value.get(id) ?? []) : 0,
   }
 }
