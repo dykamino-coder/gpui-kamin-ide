@@ -13,7 +13,6 @@ import { archiveTranscript, readArchiveMeta, restoreArchivedTranscript } from '.
 import { NO_REPAIR, repairJsonlTail, type JsonlRepairStats } from './jsonl-repair'
 import { transcriptEngine } from './transcript-engine'
 import { MANIFEST_FILE } from '../conversation/manifest'
-import { readJsonlLines } from './jsonl-lines'
 import {
   computeProjectSlug,
   projectsDir as cliProjectsDir,
@@ -295,8 +294,14 @@ const ANCESTRY_WINDOW_BYTES = 4 * 1024 * 1024
 const ANCESTRY_REORDER_ROWS = 256
 /** A candidate read this far back without a proof is not taken as a continuation. */
 const ANCESTRY_MAX_BYTES = 512 * 1024 * 1024
+/** Proofs remembered per (file, size, mtime, tip): a resume asks again soon. */
+const ANCESTRY_PROOFS_KEPT = 64
+
+/** What the ancestry proof read and parsed (tests and diagnostics). */
+export const ancestryProofCounters = { bytesRead: 0, rowsParsed: 0 }
 
 function ancestryRow(text: string): AncestryRow | null {
+  ancestryProofCounters.rowsParsed++
   try {
     const row = JSON.parse(text)
     const compact = row.type === 'system' && row.subtype === 'compact_boundary'
@@ -309,30 +314,69 @@ function ancestryRow(text: string): AncestryRow | null {
   }
 }
 
+/** Whether `file` holds the bytes of `text` anywhere, read in bounded windows
+ *  without parsing a record. Every link the proof follows is a UUID value the
+ *  CLI wrote into the file (JSON.stringify keeps it verbatim), so a file that
+ *  never names the requested tip cannot descend from it. */
+async function mentions(file: string, text: string): Promise<boolean> {
+  const needle = Buffer.from(text)
+  const fd = await fsp.open(file, 'r')
+  try {
+    const size = (await fd.stat()).size
+    const buf = Buffer.allocUnsafe(Math.max(needle.length, Math.min(ANCESTRY_WINDOW_BYTES, size)))
+    let end = size
+    while (end > 0 && size - end < ANCESTRY_MAX_BYTES) {
+      const start = Math.max(0, end - buf.length)
+      const { bytesRead } = await fd.read(buf, 0, end - start, start)
+      ancestryProofCounters.bytesRead += bytesRead
+      if (buf.subarray(0, bytesRead).includes(needle)) return true
+      if (start === 0 || bytesRead < end - start) return false
+      // Windows overlap by the needle so a match across their edge is seen.
+      end = start + needle.length - 1
+    }
+    return false
+  } finally {
+    await fd.close()
+  }
+}
+
 /** The transcript's ancestry rows from its end towards its start, one bounded
  *  window at a time: memory is one window, however long the transcript. */
 async function* ancestryFromEnd(file: string): AsyncGenerator<AncestryRow> {
-  const size = (await fsp.stat(file)).size
-  let end = size
-  while (end > 0 && size - end < ANCESTRY_MAX_BYTES) {
-    const start = Math.max(0, end - ANCESTRY_WINDOW_BYTES)
-    const rows: AncestryRow[] = []
-    let next = start
-    let first = start > 0
-    for await (const line of readJsonlLines(file, { start, end })) {
-      if (first) {
-        // The window can start inside a record: the next window ends after it.
-        first = false
-        next = line.end
+  const fd = await fsp.open(file, 'r')
+  try {
+    const size = (await fd.stat()).size
+    const buf = Buffer.allocUnsafe(Math.max(1, Math.min(ANCESTRY_WINDOW_BYTES, size)))
+    let end = size
+    while (end > 0 && size - end < ANCESTRY_MAX_BYTES) {
+      const start = Math.max(0, end - ANCESTRY_WINDOW_BYTES)
+      const { bytesRead } = await fd.read(buf, 0, end - start, start)
+      ancestryProofCounters.bytesRead += bytesRead
+      if (bytesRead < end - start) return
+      const win = buf.subarray(0, bytesRead)
+      // The window can start inside a record: the next window ends after it.
+      const cut = start > 0 ? win.indexOf(0x0a) + 1 : 0
+      if (start > 0 && cut === 0) {
+        end = start // A record longer than a window proves nothing and is stepped over.
         continue
       }
-      if (!line.terminated) continue
-      const row = ancestryRow(line.text)
-      if (row) rows.push(row)
+      // A last line without its LF (end of file) is torn: it proves nothing.
+      let next = win[bytesRead - 1] === 0x0a ? bytesRead : win.lastIndexOf(0x0a, bytesRead - 1) + 1
+      const rows: AncestryRow[] = []
+      while (next > cut) {
+        const lf = next - 1
+        const lineStart = lf > cut ? Math.max(cut, win.lastIndexOf(0x0a, lf - 1) + 1) : cut
+        if (lineStart < lf) {
+          const row = ancestryRow(win.toString('utf8', lineStart, lf))
+          if (row) rows.push(row)
+        }
+        next = lineStart
+      }
+      for (const row of rows) yield row
+      end = start > 0 ? start + cut : 0
     }
-    for (let i = rows.length - 1; i >= 0; i--) yield rows[i]!
-    // A record longer than a window proves nothing and is stepped over.
-    end = start > 0 && next < end ? next : start
+  } finally {
+    await fd.close()
   }
 }
 
@@ -342,12 +386,27 @@ async function lastAncestryRow(file: string): Promise<AncestryRow | null> {
   return null
 }
 
+const proofs = new Map<string, boolean>()
+
 /** Whether the active branch of `file` (from its last row back through its
  *  parents and compact boundaries) passes through `tip`. Parents precede their
  *  children in the file, so one pass from the end follows the branch; a parent
  *  written shortly after its child is kept from the rows already passed. The
- *  read stops at the proof, at the branch's root, or after ANCESTRY_MAX_BYTES. */
-async function descendsFrom(file: string, tip: string): Promise<boolean> {
+ *  read stops at the proof, at the branch's root, or after ANCESTRY_MAX_BYTES.
+ *  A file that never names the tip is refused after a byte search, without
+ *  parsing; an unchanged file (size, mtime) is not read again for the same tip. */
+export async function descendsFrom(file: string, tip: string): Promise<boolean> {
+  const stat = await fsp.stat(file)
+  const key = `${file}\0${stat.size}\0${stat.mtimeMs}\0${tip}`
+  const known = proofs.get(key)
+  if (known !== undefined) return known
+  const proven = (await mentions(file, tip)) && (await walkAncestry(file, tip))
+  proofs.set(key, proven)
+  if (proofs.size > ANCESTRY_PROOFS_KEPT) proofs.delete(proofs.keys().next().value!)
+  return proven
+}
+
+async function walkAncestry(file: string, tip: string): Promise<boolean> {
   const passed = new Map<string, string | null>()
   const seen = new Set<string>()
   let want: string | null | undefined
