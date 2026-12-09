@@ -32,6 +32,8 @@ pub(super) fn paint(id: &str, radius: f32, bounds: Bounds<Pixels>, window: &mut 
         let stale = big_mismatch && mismatch_ms(id) > STRETCH_AFTER_MS;
         if stale {
             super::diag::stretched();
+            // Ввод — по этому кадру: страница всё ещё его размера (H37).
+            remember_stretched(id, (tw as f32 / scale, th as f32 / scale));
             window.paint_external_texture(
                 gpui::Bounds {
                     origin: bounds.origin,

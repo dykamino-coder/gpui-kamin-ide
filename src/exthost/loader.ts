@@ -17,8 +17,7 @@ import type { Disposable, ExtensionDescriptor } from "../api/types.js"
 import { ActivationManager } from "./activation-manager.js"
 import type { ExtensionFacade } from "./api/types.js"
 import { createKaminideApi, type KaminideApi } from "./api-kaminide.js"
-import { createVscodeApi } from "./api.js"
-import type { VscodeApi } from "./api.js"
+import { createVscodeApi, type VscodeApi } from "./api.js"
 import { forgetEsmApi, installEsmVscodeHook, loadExtensionModule } from "./esm-vscode-hook.js"
 import { installationIdentity } from "./installation-identity.js"
 import {
@@ -63,7 +62,7 @@ export class ExtensionLoader {
   // differs, so one extension cannot close another's notices.
   private readonly kaminideCache = new Map<string, KaminideApi>()
   private readonly ownerCache = new Map<string, string>()
-  private readonly activation = new ActivationManager()
+  private readonly activation: ActivationManager
   private hookInstalled = false
   // Every discovered extension's manifest+path+origin, so a disabled one can be
   // re-prepared on enable without re-scanning disk, and the UI knows whether it's
@@ -80,6 +79,7 @@ export class ExtensionLoader {
   private static readonly DISABLED_KEY = "disabledExtensions"
 
   constructor(private readonly opts: LoaderOptions) {
+    this.activation = new ActivationManager(opts.statusBar)
     // B3: a contributed command invoked before its extension is active fires
     // `onCommand:<id>`, which activates the owning extension (whose activate()
     // then registers the real handler the registry retries against).

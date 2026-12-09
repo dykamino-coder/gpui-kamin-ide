@@ -88,6 +88,29 @@ mod tests {
     }
 
     #[gpui::test]
+    fn host_audit_h06_retry_reselects_the_chat_with_a_new_deadline(cx: &mut TestAppContext) {
+        use crate::host_link::ShellEvent;
+        let (tx, _rx) = smol::channel::unbounded();
+        let (fixture, visual) =
+            cx.add_window_view(|_, cx| Fixture(cx.new(|cx| RootView::initial_state(tx, cx))));
+        visual.update(|_, cx| {
+            let root = fixture.read(cx).0.clone();
+            root.update(cx, |root, cx| {
+                root.apply(ShellEvent::ActivateSession("retry-B".into()), cx);
+                let expired = std::time::Instant::now() - std::time::Duration::from_secs(3);
+                root.chat_cover = Some((expired, None));
+                root.cover_expect_fresh = false;
+                root.apply(ShellEvent::RetryChatSwitch, cx);
+                let (started, cleared) = root.chat_cover.expect("retry keeps the cover");
+                assert!(started > expired, "retry starts a new deadline");
+                assert!(cleared.is_none());
+                assert!(root.cover_expect_fresh, "only a fresh confirmation reveals");
+                assert_eq!(root.cover_target.as_deref(), Some("retry-B"));
+            });
+        });
+    }
+
+    #[gpui::test]
     fn host_audit_bound_recipient_survives_page_to_state_routing(cx: &mut TestAppContext) {
         use crate::host_link::ShellEvent;
         let (tx, _rx) = smol::channel::unbounded();
