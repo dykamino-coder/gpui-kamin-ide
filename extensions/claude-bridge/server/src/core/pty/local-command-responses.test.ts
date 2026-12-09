@@ -85,7 +85,7 @@ describe('driver-declared information commands from chat', () => {
     expect(localCommandResponse(f.session, '/rewind', 'native-rewind')).toBe(false)
     expect(f.frames).toHaveLength(0)
   })
-  it.each(['/clear', '/resume', '/plan the refactor'])(
+  it.each(['/vim', '/terminal-setup', '/think-back 2025'])(
     'answers %j in a chat whose engine has no command line instead of sending it to the model',
     (text) => {
       const f = fixture('codex')
@@ -102,17 +102,22 @@ describe('driver-declared information commands from chat', () => {
       })
     },
   )
-  it.each(['/compact', '/rename Release notes', '/usr/bin is missing on the server'])(
-    'still delivers %j that ChatGPT handles or that names no command',
-    (text) => {
-      const f = fixture('codex')
-      vi.restoreAllMocks()
-      const submit = vi.fn()
-      f.session.agentInput = { submit } as unknown as NonNullable<PtySession['agentInput']>
-      submitTextToSession(f.session, text, 'message-id')
-      expect(submit).toHaveBeenCalledOnce()
-    },
-  )
+  it.each([
+    '/compact',
+    '/rename Release notes',
+    '/clear',
+    '/new',
+    '/resume',
+    '/plan the refactor',
+    '/usr/bin is missing on the server',
+  ])('still delivers %j that ChatGPT handles or that names no command', (text) => {
+    const f = fixture('codex')
+    vi.restoreAllMocks()
+    const submit = vi.fn()
+    f.session.agentInput = { submit } as unknown as NonNullable<PtySession['agentInput']>
+    submitTextToSession(f.session, text, 'message-id')
+    expect(submit).toHaveBeenCalledOnce()
+  })
   it.each(['claude', 'antigravity'] as const)('leaves an undeclared command to the %s command line', (engine) => {
     const f = fixture(engine)
     vi.restoreAllMocks()
