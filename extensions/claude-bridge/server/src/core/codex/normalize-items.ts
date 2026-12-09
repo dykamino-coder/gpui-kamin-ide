@@ -204,7 +204,39 @@ export function normalizeItem(
       if (!completed) return [{ ...b, kind: 'tool.started', id, turnId, tool, input }]
       return [toolCompleted(item, tool, input, id, turnId, b)]
     }
-    // Other items (plan, hookPrompt, collab agents, image views, …) are not
+    case 'collabAgentToolCall': {
+      // A subagent call (spawn, message, wait, close…) is a tool call in the
+      // chat, as Claude's Agent tool is; its result is what the agents report.
+      const tool: AgentToolRef = { source: 'builtin', name: `agent:${String(item.tool)}` }
+      const input = {
+        ...(typeof item.prompt === 'string' ? { prompt: item.prompt } : {}),
+        ...(typeof item.model === 'string' ? { model: item.model } : {}),
+        agents: Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds.map(String) : [],
+      }
+      if (!completed) return [{ ...b, kind: 'tool.started', id, turnId, tool, input }]
+      const states = (item.agentsStates ?? {}) as Record<string, { status?: string; message?: string | null }>
+      const output: AgentToolOutput[] = Object.entries(states).map(([agent, state]) => ({
+        type: 'text',
+        text: `${agent} (${String(state.status)})${state.message ? `: ${state.message}` : ''}`,
+      }))
+      const status = item.status === 'completed' ? 'completed' : 'failed'
+      return [{ ...b, kind: 'tool.completed', id, turnId, tool, input, status, output }]
+    }
+    case 'subAgentActivity': {
+      if (!completed) return []
+      const kind = String(item.kind)
+      const who = String(item.agentPath || item.agentThreadId || 'subagent')
+      return [
+        {
+          ...b,
+          kind: 'notice',
+          level: kind === 'interrupted' ? 'warning' : 'info',
+          message: `Subagent ${who} ${kind}`,
+          turnId,
+        },
+      ]
+    }
+    // Other items (plan, hookPrompt, image views, …) are not
     // reachable with Bridge's lockdown but must stay visible if they appear.
     default:
       return completed ? [{ ...b, kind: 'item.unsupported', turnId, itemType: item.type, ...(id ? { id } : {}) }] : []
