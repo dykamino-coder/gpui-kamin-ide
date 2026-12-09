@@ -18,6 +18,7 @@ import fs from 'fs'
 import path from 'path'
 import { getDb, closeDb, getDbForMaintenance, withExclusiveDb, getDataDir, getDuckDbPath } from './lifecycle'
 import { infoLog, warnLog, errorLog } from '../../logging'
+import { pruneRequestsDedupeBackup } from './requests-dedupe'
 
 // Retention windows. Only tables whose old rows are provably never re-read are
 // aged out (see the DB audit): otel_events (dashboard reads only the most
@@ -250,8 +251,20 @@ export async function compactDatabase(): Promise<CompactResult> {
       const esc = (s: string) => s.replace(/'/g, "''")
       const cat = (await conn.runAndReadAll(`SELECT current_catalog() AS c`)).getRowObjects()[0] as { c: unknown }
       await conn.run(`ATTACH '${esc(p.tmp)}' AS clean`)
-      await conn.run(`COPY FROM DATABASE "${String(cat.c)}" TO clean`)
-      await conn.run(`DETACH clean`)
+      let detachFailure: { error: unknown } | undefined
+      try {
+        await conn.run(`COPY FROM DATABASE "${String(cat.c)}" TO clean`)
+      } finally {
+        // Unlinking the scratch file does not release DuckDB's attachment.
+        // Release it before the failure handler removes the file.
+        try {
+          await conn.run('DETACH clean')
+        } catch (error) {
+          await closeDb()
+          detachFailure = { error }
+        }
+      }
+      if (detachFailure) throw detachFailure.error
 
       // 2. Close the pool → releases the OS lock on proxy.duckdb. Lease handles
       //    held by other modules resolve to the reopened pool afterwards.
@@ -333,6 +346,7 @@ async function maintenanceTick(): Promise<void> {
     const today = new Date().toISOString().slice(0, 10)
     if (today !== lastRetentionDay) {
       lastRetentionDay = today
+      await pruneRequestsDedupeBackup().catch(() => errorLog('[db-maint] requests dedupe backup cleanup failed'))
       await runRetention()
     }
 
