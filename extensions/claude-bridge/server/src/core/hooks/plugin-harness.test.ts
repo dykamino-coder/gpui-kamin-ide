@@ -69,7 +69,7 @@ describe('plugin hook proxy', () => {
     process.env.KAMIN_HOOK_HTTP = '0'
     try {
       const hooks: HookSettings = { PostToolUse: [{ hooks: [{ type: 'command', command: 'fmt' }] }] }
-      const rewritten = rewriteHooksForCli('plugin-sync-test', hooks, { kind: 'user' })
+      const rewritten = rewriteHooksForCli('plugin-sync-test', hooks, { kind: 'user', client: true })
       expect((rewritten.PostToolUse?.[0]?.hooks[0] as any).command).toBe('node')
     } finally {
       delete process.env.KAMIN_HOOK_HTTP
@@ -193,8 +193,8 @@ describe('plugin hook proxy', () => {
 
   it('cancels only hooks owned by the closing session', async () => {
     const hooks: HookSettings = { PreToolUse: [{ hooks: [{ type: 'command', command: 'guard' }] }] }
-    registerSessionHooks('cancel-a', hooks, { kind: 'user' })
-    registerSessionHooks('cancel-b', hooks, { kind: 'user' })
+    registerSessionHooks('cancel-a', hooks, { kind: 'user', client: true })
+    registerSessionHooks('cancel-b', hooks, { kind: 'user', client: true })
     const first = listSession('cancel-a')[0]!
     const second = listSession('cancel-b')[0]!
     let secondRequestId = ''
