@@ -75,6 +75,8 @@ export function runBoundedCommand(
     let settled = false
     const timers: NodeJS.Timeout[] = []
     const after = (ms: number, run: () => void) => {
+      // An exit reported after the deadline settled the command needs nothing.
+      if (settled) return
       const timer = setTimeout(run, ms)
       timer.unref()
       timers.push(timer)

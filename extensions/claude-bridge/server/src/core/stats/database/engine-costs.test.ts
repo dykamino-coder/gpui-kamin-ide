@@ -313,6 +313,34 @@ it('rev59-6 replay equals a fresh projection for every journal truncation, inclu
   }
 }, 30_000)
 
+it('rev59-B5 rescans a journal rewritten in place and grown between scans', async () => {
+  const { sweepOneByPath } = await import('../jsonl-sweeper')
+  const cost = (uuid: string, costUsd: number) => ({
+    uuid,
+    type: 'system',
+    subtype: 'engine_cost',
+    engine: 'antigravity',
+    costUsd,
+  })
+  const path = transcript('rewritten', [...agyTurn('rewritten'), cost('cost-old', 0.25)])
+  await sweepOneByPath(path)
+  // Same file, same length up to the old end, different content; then it grows.
+  const replaced = [...agyTurn('rewritten'), cost('cost-new', 0.75)]
+  const before = statSync(path)
+  writeFileSync(
+    path,
+    replaced.map((l) => JSON.stringify({ sessionId: 'rewritten', timestamp, ...l })).join('\n') + '\n',
+  )
+  expect(statSync(path).size).toBe(before.size)
+  expect(statSync(path).ino).toBe(before.ino)
+  appendFileSync(path, JSON.stringify({ sessionId: 'rewritten', timestamp, ...cost('cost-more', 0.5) }) + '\n')
+  await sweepOneByPath(path)
+  const rows = (
+    await db.runAndReadAll('SELECT uuid FROM engine_costs WHERE session_id = ? ORDER BY uuid', ['rewritten'])
+  ).getRowObjects()
+  expect(rows.map((r) => r.uuid)).toEqual(['cost-more', 'cost-new'])
+})
+
 it('rev59-7 allocates a native increase across a temporary zero on the usage day', async () => {
   const { sweepOneByPath } = await import('../jsonl-sweeper')
   const own = (uuid: string, costUsd: number, timestamp: string) => ({
