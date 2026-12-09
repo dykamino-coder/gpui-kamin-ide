@@ -101,3 +101,22 @@ fn host_audit_r7_7_b4_a_manifest_of_the_wrong_shape_keeps_the_legacy_inventory_o
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn window_scope_is_read_from_the_owner_manifest_only_for_declared_views() {
+    let root = std::env::temp_dir().join(format!("kamin-window-scope-{}", std::process::id()));
+    let extension = root.join("extensions/owner");
+    std::fs::create_dir_all(&extension).unwrap();
+    std::fs::write(
+        extension.join("package.json"),
+        serde_json::json!({"publisher":"w","name":"owner","contributes":{"views":{
+            "a":[{"id":"chat","type":"webview","kaminScope":"window"}],
+            "b":[{"id":"form","type":"webview"},{"id":"odd","type":"webview","kaminScope":"folder"}]
+        }}})
+        .to_string(),
+    )
+    .unwrap();
+    let (active, _) = owners(&[root.join("extensions")], &root);
+    assert_eq!(window_scoped(&active), HashSet::from(["chat".to_owned()]));
+    let _ = std::fs::remove_dir_all(&root);
+}

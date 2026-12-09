@@ -973,6 +973,9 @@ export interface KaminBridgeApi {
     callback: (tabId: string, data: { requestId: string; kind: 'askUser' | 'elicitation'; reason: string }) => void,
   ): () => void
 
+  /** The open folder changed while this page was kept: re-read what came from it. */
+  onWorkspaceFolderChanged?(callback: (epoch: number) => void): () => void
+
   // ─── Session Title ─────────────────────────────────
   onSessionTitle(callback: (tabId: string, title: string) => void): () => void
 

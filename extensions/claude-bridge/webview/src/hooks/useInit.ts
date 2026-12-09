@@ -88,14 +88,17 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
     // which `findCommand` also accepts — so picking the "right" row routes to
     // the right plugin instead of silently hitting whichever one CLI loaded
     // first.
-    bridge
-      .listSkills()
-      .then((list) => {
-        installedSkills.value = skillCommands(list)
-      })
-      .catch(() => {
-        /* skills dir may not exist yet */
-      })
+    const loadSkills = (): void => {
+      bridge
+        .listSkills()
+        .then((list) => {
+          installedSkills.value = skillCommands(list)
+        })
+        .catch(() => {
+          /* skills dir may not exist yet */
+        })
+    }
+    loadSkills()
 
     // Hydrate persisted file-panel visibility + split. The width itself
     // is hydrated inside FilePanel.tsx so it can compute the intended
@@ -177,18 +180,32 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
       // so we leave navigation on the default sessions view — after the user
       // creates a token the gate drops and they land in the chat immediately.
     }
-    const run = (): void => {
+    // `shown`: the page already shows sessions, so a re-read keeps them on screen
+    // instead of the start-up loader.
+    const run = (shown = false): void => {
       initFailure.value = null
-      initializing.value = true
+      if (!shown) initializing.value = true
       init()
         .catch((error: unknown) => {
           console.error(error)
-          initFailure.value = { stage, reason: error instanceof Error ? error.message : String(error), retry: run }
+          initFailure.value = { stage, reason: error instanceof Error ? error.message : String(error), retry: () => run() }
         })
         .finally(() => {
           initializing.value = false
         })
     }
     run()
+
+    // The page is kept across a switch of the open folder (window-scoped view).
+    // What came from the previous folder is dropped and read again by the same
+    // reads a cold start makes; tab content follows the switch to the new chat.
+    const unsubFolder = bridge.onWorkspaceFolderChanged?.(() => {
+      installedSkills.value = []
+      config = undefined
+      existingTabs = undefined
+      loadSkills()
+      run(true)
+    })
+    return () => unsubFolder?.()
   }, [])
 }
