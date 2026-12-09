@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { toolNamesInEntry, prettyToolName } from './utils'
 import { JsonlEntry } from './JsonlEntry'
-import { ToolGroupSummary } from './ToolGroupSummary'
+import { failedCalls, ToolGroupSummary } from './ToolGroupSummary'
 import { getAgentColor } from '../../utils/agent-color'
 import { activeTabId, tabs } from '../../signals/tabs'
 
@@ -35,9 +35,12 @@ export function ToolGroupEntry({ entry, toolResults }: ToolGroupEntryProps): JSX
   const counts = new Map<string, number>()
   let totalTools = 0
   let assistantTurns = 0
+  const ids: string[] = []
   for (const e of groupEntries) {
     if (e.type !== 'assistant') continue
     assistantTurns++
+    const content = e.message?.content
+    if (Array.isArray(content)) for (const b of content as Array<{ type?: string; id?: string }>) if (b?.type === 'tool_use' && b.id) ids.push(b.id)
     for (const name of toolNamesInEntry(e)) {
       const pretty = prettyToolName(name)
       counts.set(pretty, (counts.get(pretty) ?? 0) + 1)
@@ -57,6 +60,7 @@ export function ToolGroupEntry({ entry, toolResults }: ToolGroupEntryProps): JSX
       <ToolGroupSummary
         ranked={ranked}
         totalCalls={totalTools}
+        failed={failedCalls(ids, toolResults)}
         turns={assistantTurns}
         expanded={expanded}
         onToggle={() => { setExpanded(!expanded) }}

@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const cliInterrupt = vi.fn<() => boolean>()
+const closeIdleDialog = vi.fn<() => boolean>()
 const interruptToolCalls = vi.fn()
 const armSwitchConfirm = vi.fn()
 const rememberModelSelection = vi.fn()
 
 vi.mock('./session-cli-control', () => ({
-  sessionCliControl: (s: { cli?: boolean }) => (s.cli ? { interrupt: cliInterrupt } : undefined),
+  sessionCliControl: (s: { cli?: boolean }) => (s.cli ? { interrupt: cliInterrupt, closeIdleDialog } : undefined),
 }))
 vi.mock('./mcp-foreground-calls', () => ({ interruptSessionToolCalls: interruptToolCalls }))
 vi.mock('./live-switch', () => ({ armSwitchConfirm, modelCommand: (m: string) => `\x15/model ${m}\r` }))
@@ -34,6 +35,16 @@ describe('interruptClaudeTurn', () => {
     expect(session.streamingProxy.interrupt).toHaveBeenCalled()
     expect(write).toHaveBeenCalledWith('s', '\x03')
     expect(interruptToolCalls).toHaveBeenCalledWith(session)
+  })
+
+  it('closes a dialog the CLI holds between turns with Escape instead of Ctrl+C', () => {
+    closeIdleDialog.mockReturnValue(true)
+    const session = { cli: true, streamingProxy: { interrupt: vi.fn() } } as any
+    const write = vi.fn(() => true)
+    interruptClaudeTurn('s', () => session, write)
+    expect(cliInterrupt).not.toHaveBeenCalled()
+    expect(write).not.toHaveBeenCalled()
+    expect(session.streamingProxy.interrupt).not.toHaveBeenCalled()
   })
 
   it('still sends Ctrl+C for an unknown session', () => {

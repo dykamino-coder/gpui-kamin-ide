@@ -108,6 +108,7 @@ import {
 } from './antigravity-user-config'
 import { recordInitialSyncedInstructions, syncedInstructionsBaseline } from './instruction-note'
 import { withAntigravityUserHooks, invalidateAntigravityHookPolicy } from '../hooks/antigravity-hooks'
+import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
 import { withSyncSnapshotLock } from '../sync/lock'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
 import { antigravityModelSwitch } from './antigravity-model-switch'
@@ -532,7 +533,12 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // agy's /compact keeps the conversation and writes a compaction step
     // (live 1.5.20, 02.12): that step is the receipt of the chat's /compact,
     // and the boundary says it was asked for, as Claude's manual compaction.
-    nextTranscript.compactTrigger = () => (session && settleTerminalCommand(session, 'compact', id) ? 'manual' : 'auto')
+    // Projecting the step is Bridge's fact of the compaction: PostCompact.
+    nextTranscript.compactTrigger = () => {
+      const trigger = session && settleTerminalCommand(session, 'compact', id) ? 'manual' : 'auto'
+      if (session) void runObservedLifecycle(session, { event: 'PostCompact', trigger })
+      return trigger
+    }
     if (!session) throw new Error('Session not registered')
     // /clear starts an independent history; resuming the old one must not
     // follow a compaction link to this new conversation.

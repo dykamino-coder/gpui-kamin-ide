@@ -46215,6 +46215,68 @@ function nativePermission(policy, gateway) {
   return policy;
 }
 
+// ../server/src/shared/engine-capabilities.ts
+var CLAUDE = {
+  usageLines: "assistant",
+  transcript: "native",
+  transcriptSuccessors: true,
+  switchMarkers: "sidecar",
+  hookMark: null,
+  bareRenameRejected: false,
+  autoAskStoredWithoutOrigin: false,
+  network: {
+    trust: "node",
+    caEnv: ["NODE_EXTRA_CA_CERTS"],
+    proxyEnv: ["https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY"],
+    loopbackNoProxy: false,
+    interception: true
+  }
+};
+var CODEX = {
+  usageLines: "api-usage",
+  transcript: "projection",
+  transcriptSuccessors: "unverified",
+  switchMarkers: "transcript",
+  hookMark: "codexToolHook",
+  bareRenameRejected: "unverified",
+  autoAskStoredWithoutOrigin: false,
+  network: {
+    trust: "native",
+    caEnv: ["CODEX_CA_CERTIFICATE", "SSL_CERT_FILE"],
+    proxyEnv: ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"],
+    loopbackNoProxy: true,
+    interception: false
+  }
+};
+var ANTIGRAVITY = {
+  usageLines: "api-usage",
+  transcript: "projection",
+  // agy `/clear` starts an independent chat in the same settings directory.
+  transcriptSuccessors: false,
+  switchMarkers: "transcript",
+  hookMark: "antigravityHook",
+  // "Please provide a new name for the conversation."
+  bareRenameRejected: true,
+  // PR 1397 wrote Antigravity's automatic 'ask' without recording its origin.
+  autoAskStoredWithoutOrigin: true,
+  network: {
+    trust: "native",
+    caEnv: ["AGY_CA_CERT"],
+    proxyEnv: ["HTTPS_PROXY", "https_proxy"],
+    loopbackNoProxy: false,
+    interception: false
+  }
+};
+var ENGINE_CAPABILITIES = {
+  claude: CLAUDE,
+  codex: CODEX,
+  antigravity: ANTIGRAVITY
+};
+function capabilitiesOf(engine) {
+  if (engine === void 0 || engine === null) return CLAUDE;
+  return typeof engine === "string" && Object.prototype.hasOwnProperty.call(ENGINE_CAPABILITIES, engine) ? ENGINE_CAPABILITIES[engine] : null;
+}
+
 // src/main/ws/connection-manager.ts
 init_toast_window();
 var import_node_crypto7 = require("node:crypto");
@@ -49735,7 +49797,7 @@ var ConnectionManager = class _ConnectionManager {
       this.permissionMode = workspacePermission(restoredPermission) ?? "ask";
     }
     this.permissionChoice = permissionSelection(restoredSelection);
-    if (!this.permissionChoice && config.engine === "antigravity" && (restoredPermission === "ask" || restoredPermission === DEFAULT_WORKSPACE_PERMISSION)) {
+    if (!this.permissionChoice && capabilitiesOf(config.engine)?.autoAskStoredWithoutOrigin === true && (restoredPermission === "ask" || restoredPermission === DEFAULT_WORKSPACE_PERMISSION)) {
       const effectiveBeforeReset = this.permissionMode;
       this.permissionChoice = { workspace: DEFAULT_WORKSPACE_PERMISSION, engine: DEFAULT_WORKSPACE_PERMISSION, origin: "default" };
       this.permissionResetNotice = effectiveBeforeReset !== DEFAULT_WORKSPACE_PERMISSION;

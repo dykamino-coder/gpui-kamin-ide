@@ -5,7 +5,7 @@ const state = {
   activeTabId: 't1' as string | null, boundTabId: 't1' as string | null,
   mcpLoading: false, promptReady: true, working: false,
   replayPct: null as number | null, entryCount: 10, segmentCount: 1,
-  activeSegment: 0, archived: false, settling: false, busy: false, queued: 0,
+  activeSegment: 0, archived: false, settling: false, compacting: false, busy: false, queued: 0,
 }
 // Replace the module WITHOUT loading the real one: it reads live signals, whose
 // tree pulls `@bridge/storage` — unaliased in the repo-wide vitest config, so
@@ -18,7 +18,7 @@ function reset(): void {
   Object.assign(state, {
     activeTabId: 't1', boundTabId: 't1', mcpLoading: false, promptReady: true,
     working: false, replayPct: null, entryCount: 10, segmentCount: 1,
-    activeSegment: 0, archived: false, settling: false, busy: false, queued: 0,
+    activeSegment: 0, archived: false, settling: false, compacting: false, busy: false, queued: 0,
   })
 }
 
