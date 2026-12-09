@@ -22,7 +22,7 @@ test('production browser uploads actual bytes, downloads exports and mediates cl
   const config = { serverUrl: 'ws://fixture.invalid', token: '[workspace credential]', cwd: root }
   const replies = new Map([
     ['get-version', 'fixture'], ['get-config', config], ['layout:get', {}],
-    ['skills:list', []], ['session:get-saved', []], ['tab:list', []], ['tabs:restore-state', []],
+    ['skills:list', []], ['session:get-saved', []], ['tab:list', []], ['tab:list-snapshot', { revision: 1, tabs: [] }], ['tabs:restore-state', []],
     ['vscode:is-available', false], ['mcp:status', []], ['mic-connected', false],
     ['get-editor-selection', null], ['bridge:server-version', null],
     ['get-machine-id', 'browser-fixture'], ['hooks:list-pending-plugin-approvals', []],
