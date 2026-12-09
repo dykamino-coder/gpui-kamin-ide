@@ -146,6 +146,42 @@ it('takes a half-written auth.json for no change, and tells a terminal logout fr
   }
 })
 
+it('sees a sign-in change written whole only after the terminal closed on a half-written auth.json', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-terminal-'))
+  signIn(home, 'account-a')
+  const { runtime } = fakeRuntime(home, () => ({ type: 'chatgpt', email: 'b@example.test' }))
+  try {
+    const host = await runtime.host()
+    const release = await runtime.acquireTerminal()
+    fs.writeFileSync(path.join(home, 'auth.json'), '{"auth_mode":"chat')
+    await release()
+    signIn(home, 'account-b')
+    await vi.waitFor(() => expect(host.replacedBecause).toBe('account-changed'), { timeout: 5000 })
+  } finally {
+    await runtime.close()
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+it('takes no change from a terminal opened while auth.json was half-written', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-terminal-'))
+  signIn(home, 'account-a')
+  const { runtime, processes } = fakeRuntime(home, () => ({ type: 'chatgpt', email: 'a@example.test' }))
+  try {
+    const host = await runtime.host()
+    fs.writeFileSync(path.join(home, 'auth.json'), '{"auth_mode":"chat')
+    const release = await runtime.acquireTerminal()
+    signIn(home, 'account-a')
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    await release()
+    expect(host.replaced).toBe(false)
+    expect(processes).toHaveLength(1)
+  } finally {
+    await runtime.close()
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
 it('identifies the sign-in by mode and account id only', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-terminal-id-'))
   try {

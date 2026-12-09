@@ -1,27 +1,48 @@
-import { statSync, watch, type FSWatcher } from 'node:fs'
+import { statSync } from 'node:fs'
 import { basename, dirname, resolve } from 'node:path'
 import { fileText, readContainerFile } from './file-operations.js'
 import type { ClientView } from './protocol.js'
+import type { SharedWatches } from './shared-watches.js'
 
 export const FILE_SENDS = Object.freeze([
   'file-viewer:watch', 'file-viewer:unwatch', 'file-tree:watch', 'file-tree:unwatch',
 ] as const)
 
 interface Subscription {
-  watcher: FSWatcher
+  path: string
+  tree: boolean
+  /** Releases the shared native watch; absent while nobody looks. */
+  release?: () => void
   timer?: ReturnType<typeof setTimeout>
   active: boolean
   reading: boolean
   dirty: boolean
 }
 
-/** Host-owned logical-view subscriptions, independent of socket lifetime. */
+/** Host-owned logical-view subscriptions, independent of socket lifetime.
+ *  While the view has no page the subscriptions are kept as a description
+ *  only: no native watch, no reads. A returning page gets fresh snapshots. */
 export class FileWatches {
   private files = new Map<string, Subscription>()
   private trees = new Map<string, Subscription>()
   private disposed = false
+  private suspended = true
 
-  constructor(private view: ClientView, private onError: (error: Error) => void) {}
+  constructor(private view: ClientView, private onError: (error: Error) => void, private shared: SharedWatches) {}
+
+  /** No page looks at this view: close its native watches, keep the paths. */
+  suspend(): void {
+    if (this.suspended || this.disposed) return
+    this.suspended = true
+    for (const subscription of [...this.files.values(), ...this.trees.values()]) this.unwatch(subscription)
+  }
+
+  /** A page looks again: watch every remembered path. */
+  resume(): void {
+    if (!this.suspended || this.disposed) return
+    this.suspended = false
+    for (const subscription of [...this.files.values(), ...this.trees.values()]) this.watch(subscription)
+  }
 
   paths(): { files: string[]; trees: string[] } {
     return { files: [...this.files.keys()], trees: [...this.trees.keys()] }
@@ -54,10 +75,19 @@ export class FileWatches {
     if (subscriptions.has(path)) return
     if (subscriptions.size >= (tree ? 8 : 64)) throw new Error('File watch subscription limit')
     if (tree && !statSync(path).isDirectory()) throw new Error('File tree watch requires a directory')
+    const subscription: Subscription = { path, tree, active: true, reading: false, dirty: false }
+    if (!this.suspended) this.watch(subscription)
+    subscriptions.set(path, subscription)
+  }
+
+  private watch(subscription: Subscription): void {
+    const { path, tree } = subscription
+    const subscriptions = tree ? this.trees : this.files
     // Watching the parent keeps a file subscription alive across atomic saves.
-    const watcher = watch(tree ? path : dirname(path), { recursive: tree, persistent: false }, (_event, name) => {
-      if (this.disposed || !subscription.active) return
-      const changed = name === null ? undefined : resolve(tree ? path : dirname(path), name)
+    const dir = tree ? path : dirname(path)
+    subscription.release = this.shared.acquire(dir, tree, name => {
+      if (this.disposed || !subscription.active || !subscription.release) return
+      const changed = name === null ? undefined : resolve(dir, name)
       if (!tree && changed && basename(changed) !== basename(path)) return
       if (tree) {
         this.post(subscription, 'file-tree:change', { root: path, changedDir: changed ? dirname(changed) : path, changedPath: changed })
@@ -70,14 +100,20 @@ export class FileWatches {
         }, 40)
         subscription.timer.unref()
       }
-    })
-    const subscription: Subscription = { watcher, active: true, reading: false, dirty: false }
-    watcher.on('error', error => {
+    }, error => {
       if (!subscription.active || this.disposed) return
+      subscription.release = undefined
       this.remove(subscriptions, path)
       this.onError(error)
     })
-    subscriptions.set(path, subscription)
+  }
+
+  private unwatch(subscription: Subscription): void {
+    subscription.release?.()
+    subscription.release = undefined
+    if (subscription.timer) clearTimeout(subscription.timer)
+    subscription.timer = undefined
+    subscription.dirty = false
   }
 
   dispose(): void {
@@ -91,8 +127,7 @@ export class FileWatches {
     const subscription = subscriptions.get(path)
     if (!subscription) return
     subscription.active = false
-    if (subscription.timer) clearTimeout(subscription.timer)
-    subscription.watcher.close()
+    this.unwatch(subscription)
     subscriptions.delete(path)
   }
 
@@ -104,10 +139,10 @@ export class FileWatches {
   }
 
   private async refresh(subscription: Subscription, path: string): Promise<void> {
-    if (subscription.reading || !subscription.active || this.disposed) return
+    if (subscription.reading || !subscription.active || !subscription.release || this.disposed) return
     subscription.reading = true
     try {
-      while (subscription.dirty && subscription.active && !this.disposed) {
+      while (subscription.dirty && subscription.active && subscription.release !== undefined && !this.disposed) {
         subscription.dirty = false
         try {
           const { bytes, mtimeMs } = await readContainerFile(path)

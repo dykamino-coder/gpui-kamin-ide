@@ -62,7 +62,7 @@ export class WorkspaceFiles implements WorkspaceBackend {
         if (disposed) return
         disposed = true
         this.views.delete(attachment)
-        logical?.sockets.delete(view)
+        if (logical) this.fileViews.detach(logical, view)
         child.dispose()
       },
     }
