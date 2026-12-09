@@ -33,6 +33,7 @@ import { isTranscriptRecord } from '../../shared/jsonl-record'
 //    ON CONFLICT only covers rows already committed, and a duplicate inside
 //    one transaction surfaces at COMMIT — the same fatal path.
 
+import { createHash } from 'crypto'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
@@ -118,14 +119,14 @@ const deletePhantomItemsSql = (rows: number): string => `
 `
 
 const SQL_GET_OFFSET = `
-  SELECT last_offset, last_size, last_mtime, file_identity, projection_version, projection_state
+  SELECT last_offset, last_size, last_mtime, file_identity, projection_version, projection_state, offset_anchor
   FROM jsonl_offsets WHERE file_path = ?
 `
 
 const SQL_UPSERT_OFFSET = `
   INSERT INTO jsonl_offsets (file_path, last_offset, last_size, last_scanned_at, last_mtime, file_identity,
-    projection_version, projection_state)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    projection_version, projection_state, offset_anchor)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT (file_path) DO UPDATE SET
     last_offset = excluded.last_offset,
     last_size = excluded.last_size,
@@ -133,7 +134,8 @@ const SQL_UPSERT_OFFSET = `
     last_mtime = excluded.last_mtime,
     file_identity = excluded.file_identity,
     projection_version = excluded.projection_version,
-    projection_state = excluded.projection_state
+    projection_state = excluded.projection_state,
+    offset_anchor = excluded.offset_anchor
 `
 
 // Backfill model for user rows from the next assistant in the same session.
@@ -323,6 +325,26 @@ interface SweepResult {
 }
 const inFlight = new Map<string, Promise<SweepResult>>()
 
+const ANCHOR_BYTES = 4096
+/** Hash of the bytes just before `offset`: the cursor resumes only where the
+ *  same content still ends. Null for an offset at the start or a read failure. */
+async function offsetAnchor(filePath: string, offset: number): Promise<string | null> {
+  if (offset <= 0) return null
+  try {
+    const fh = await fsp.open(filePath, 'r')
+    try {
+      const start = Math.max(0, offset - ANCHOR_BYTES)
+      const bytes = Buffer.alloc(offset - start)
+      const { bytesRead } = await fh.read(bytes, 0, bytes.length, start)
+      return createHash('sha256').update(bytes.subarray(0, bytesRead)).digest('base64')
+    } finally {
+      await fh.close()
+    }
+  } catch {
+    return null
+  }
+}
+
 async function processOneFile(info: JsonlFileInfo, maxBytes = Infinity): Promise<SweepResult> {
   const active = inFlight.get(info.path)
   if (active) return active
@@ -371,7 +393,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
         throw err
       }
     })
-  const saveOffset = (offset: number) =>
+  const saveOffset = async (offset: number) =>
     db.run(SQL_UPSERT_OFFSET, [
       filePath,
       offset,
@@ -381,6 +403,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
       identity,
       PROJECTION_VERSION,
       JSON.stringify(projection.state),
+      await offsetAnchor(filePath, offset),
     ])
   const remember = () => {
     unchanged.delete(filePath)
@@ -395,6 +418,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
     file_identity: string | null
     projection_version: number | null
     projection_state: string | null
+    offset_anchor: string | null
   }>
   const offsetRow = offsetRows[0]
   let startByte = offsetRow ? Number(offsetRow.last_offset ?? 0) : 0
@@ -405,7 +429,14 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
       (offsetRow.last_mtime != null &&
         Number(offsetRow.last_mtime) !== stat.mtimeMs &&
         Number(offsetRow.last_size) === size))
-  if (rewritten || Number(offsetRow?.projection_version) !== PROJECTION_VERSION) {
+  // Rewritten in place and grown past the old size: the same file and a
+  // larger size, but the bytes before the cursor are no longer those read.
+  const moved =
+    !rewritten &&
+    startByte > 0 &&
+    offsetRow?.offset_anchor != null &&
+    offsetRow.offset_anchor !== (await offsetAnchor(filePath, startByte))
+  if (rewritten || moved || Number(offsetRow?.projection_version) !== PROJECTION_VERSION) {
     // File shrank — most likely truncate / external rewrite. Re-scan.
     startByte = 0
   }
