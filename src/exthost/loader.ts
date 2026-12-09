@@ -17,14 +17,9 @@ import type { Disposable, ExtensionDescriptor } from "../api/types.js"
 import { ActivationManager } from "./activation-manager.js"
 import type { ExtensionFacade } from "./api/types.js"
 import { createKaminideApi, type KaminideApi } from "./api-kaminide.js"
-<<<<<<< origin/main
 import { createVscodeApi } from "./api.js"
 import type { VscodeApi } from "./api.js"
 import { forgetEsmApi, installEsmVscodeHook, loadExtensionModule } from "./esm-vscode-hook.js"
-=======
-import { createVscodeApi, type VscodeApi } from "./api.js"
-import { installEsmVscodeHook, loadExtensionModule } from "./esm-vscode-hook.js"
->>>>>>> dc5133f79
 import { installationIdentity } from "./installation-identity.js"
 import {
   makeContext, makeFacade, facadeSetActive, facadeSetExports,
