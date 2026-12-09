@@ -3,23 +3,34 @@
 // quotes the block verbatim (a model asked to repeat its prompt does).
 import type { JsonlEntryData } from '../types/jsonl'
 import { hasBridgeContext, withoutBridgeContext, withoutBridgeContextWhileStreaming } from '../../shared/bridge-context'
+import { withoutPasteWrapper } from '../../shared/pasted-content'
 
 export { withoutBridgeContext }
 
-/** Remove the hidden block from a user or assistant row, in place (rows come fresh from IPC). */
+/** The text a user row shows: no hidden block, no CLI paste wrapper. */
+function shownUserText(text: string): string {
+  return withoutPasteWrapper(hasBridgeContext(text) ? withoutBridgeContext(text) : text)
+}
+
+/** Remove the hidden block from a user or assistant row, in place (rows come fresh from IPC).
+ *  A user row also loses the CLI's paste wrapper (shared/pasted-content.ts). */
 export function stripBridgeContext(entry: JsonlEntryData): void {
   if (entry.type !== 'user' && entry.type !== 'assistant') return
   const message = entry.message as { content?: unknown } | undefined
   if (!message) return
   const content = message.content
+  const shown = entry.type === 'user' ? shownUserText : (text: string) => (hasBridgeContext(text) ? withoutBridgeContext(text) : text)
   if (typeof content === 'string') {
-    if (hasBridgeContext(content)) message.content = withoutBridgeContext(content)
+    const next = shown(content)
+    if (next !== content) message.content = next
     return
   }
   if (!Array.isArray(content)) return
   for (const block of content as Array<{ type?: string; text?: unknown }>) {
-    if (block?.type === 'text' && typeof block.text === 'string' && hasBridgeContext(block.text))
-      block.text = withoutBridgeContext(block.text)
+    if (block?.type === 'text' && typeof block.text === 'string') {
+      const next = shown(block.text)
+      if (next !== block.text) block.text = next
+    }
   }
 }
 

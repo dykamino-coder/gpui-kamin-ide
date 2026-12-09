@@ -25,6 +25,7 @@
 // (`conversation.json`), on the same persistent volume as the sessions.
 // ============================================================================
 
+import type { PumpPosition } from './segment-pump'
 import fs from 'node:fs'
 import path from 'node:path'
 import { SharedWhileHeld } from './shared-while-held'
@@ -47,7 +48,7 @@ export interface ConversationSegment {
   model: string | null
   startedAt: string
   /** Copy position in the native transcript (segment-pump.ts). */
-  pump: { file: string | null; pos: number }
+  pump: PumpPosition
   /** Byte offset in the unified log where the segment begins (its switch
    *  marker; 0 for the chat's first segment). */
   logStart?: number
