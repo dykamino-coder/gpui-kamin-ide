@@ -201,6 +201,71 @@ describe('resume by id stays within the caller token', () => {
     expect(await helpers.resolveNewestInChain(settingsDir, 'base')).toBe('continued')
   })
 
+  const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+
+  async function chain(files: Record<string, object[]>): Promise<string | null> {
+    const helpers = await freshHelpers()
+    const settingsDir = path.join(home, 'settings')
+    const dir = path.join(home, '.claude', 'projects', slugOf(settingsDir))
+    fs.mkdirSync(dir, { recursive: true })
+    for (const [i, [name, records]] of Object.entries(files).entries()) {
+      const file = path.join(dir, `${name}.jsonl`)
+      fs.writeFileSync(file, records.map((row) => JSON.stringify(row)).join('\n') + '\n')
+      fs.utimesSync(file, 100 + i, 100 + i)
+    }
+    return helpers.resolveNewestInChain(settingsDir, 'base')
+  }
+
+  it('follows a long continuation whose start is far from its end', async () => {
+    const root = { type: 'user', uuid: CONV, parentUuid: null }
+    const tip = { type: 'assistant', uuid: SESSION, parentUuid: CONV }
+    // A continuation copies the history and grows: thousands of turns and
+    // several compactions after the requested tip, tens of megabytes of text.
+    const rows: object[] = [root, tip]
+    let parent = SESSION
+    const pad = 'x'.repeat(8 * 1024)
+    for (let n = 100; n < 3_100; n++) {
+      if (n % 600 === 0) {
+        rows.push({
+          type: 'system',
+          subtype: 'compact_boundary',
+          uuid: id(n),
+          parentUuid: null,
+          logicalParentUuid: parent,
+        })
+      } else
+        rows.push({ type: n % 2 ? 'assistant' : 'user', uuid: id(n), parentUuid: parent, message: { content: pad } })
+      parent = id(n)
+    }
+    expect(await chain({ base: [root, tip], continued: rows })).toBe('continued')
+  })
+
+  it('finds a parent the CLI wrote after its child', async () => {
+    const root = { type: 'user', uuid: CONV, parentUuid: null }
+    const tip = { type: 'assistant', uuid: SESSION, parentUuid: CONV }
+    const continued = [
+      root,
+      tip,
+      { type: 'assistant', uuid: id(3), parentUuid: id(2) },
+      { type: 'user', uuid: id(2), parentUuid: SESSION },
+    ]
+    expect(await chain({ base: [root, tip], continued })).toBe('continued')
+  })
+
+  it('does not take a branch rewound past the requested tip for its continuation', async () => {
+    const root = { type: 'user', uuid: CONV, parentUuid: null }
+    const tip = { type: 'assistant', uuid: SESSION, parentUuid: CONV }
+    // The continuation was rewound to before the requested tip and went on from there.
+    const rewound = [
+      root,
+      tip,
+      { type: 'user', uuid: id(2), parentUuid: SESSION },
+      { type: 'user', uuid: id(3), parentUuid: CONV },
+      { type: 'assistant', uuid: id(4), parentUuid: id(3) },
+    ]
+    expect(await chain({ base: [root, tip], rewound })).toBeNull()
+  })
+
   it('cannot prove ancestry from identical invalid or empty UUIDs', async () => {
     const helpers = await freshHelpers()
     const settingsDir = path.join(home, 'settings')
