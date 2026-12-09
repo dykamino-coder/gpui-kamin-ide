@@ -8,4 +8,9 @@ export const CODEX_CHAT_COMMANDS: readonly { name: string; description: string }
   { name: '/new', description: 'Start a new conversation in this chat' },
   { name: '/resume', description: 'Resume another conversation of this chat' },
   { name: '/plan', description: 'Switch to Plan mode; with a request, plan it' },
+  { name: '/branch', description: 'Branch this conversation here and continue on the branch' },
+  { name: '/hooks', description: 'List the hooks of this chat' },
+  { name: '/goal', description: 'Not available: codex goals are off in Bridge' },
+  { name: '/memory', description: 'Not available: codex memories are off in Bridge' },
+  { name: '/plugin', description: 'Not available here: use Customize → Plugins' },
 ]
