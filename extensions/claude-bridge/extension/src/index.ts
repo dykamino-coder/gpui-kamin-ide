@@ -79,6 +79,8 @@ export function activate(context: vscode.ExtensionContext): void {
     },
     () => { void vscode.commands.executeCommand('workbench.view.extension.claudeBridgeConsole') },
     () => { void vscode.commands.executeCommand('claudeBridgeConsoleView.focus', { keyboardFocus: true }) },
+    // A failed transport drops the request; the next reveal offers it again.
+    (view, frame) => host.sendTo(view, frame).catch(() => false),
   )
   const sessionsBridge = new SessionsBridge(host, openChat, context.globalStorageUri.fsPath)
   sessionsBridge.install()
