@@ -24,7 +24,11 @@ export function interruptClaudeTurn(
   writeInput: WriteInput,
 ): void {
   const session = getSession(sessionId)
-  if (!(session && sessionCliControl(session)?.interrupt())) {
+  const control = session && sessionCliControl(session)
+  // No turn, but a CLI dialog holds the chat (Claude's /mcp, agy's panels):
+  // it takes Escape, as from the console, for every engine with a CLI screen.
+  if (control?.closeIdleDialog()) return
+  if (!control?.interrupt()) {
     try {
       getSession(sessionId)?.streamingProxy?.interrupt()
     } catch {

@@ -42,6 +42,11 @@ export function isHideableSystemLine(entry: JsonlEntryData): boolean {
   if (sub === 'api_error' || sub === 'init') return false
   // Error-level notices (quota/429, auth/sign-in, turn failure, missing tools) stay visible.
   if (entry.level === 'error') return false
+  // Declarations this start refused (a hook that will not run, a skipped
+  // configuration component) are the user's to fix, like a failed MCP start.
+  // A chat with other rows shows no trace of a hidden line, so hiding this
+  // left a refused project hook invisible. SessionEnd outcomes stay status.
+  if (sub === 'hook_summary' && refusedDeclarations(entry)) return false
   // Codex model-reroute notice is a model transition, so keep it visible.
   if (typeof entry.content === 'string' && entry.content.trim().startsWith('Model rerouted from ')) {
     return false
@@ -50,6 +55,17 @@ export function isHideableSystemLine(entry: JsonlEntryData): boolean {
   // Remaining drawable system rows: hook_summary, compact_boundary, away_summary,
   // history_boundary, informational, reconnect/stall/status/hook notices.
   return true
+}
+
+function refusedDeclarations(entry: JsonlEntryData): boolean {
+  const items = (entry as { hookSummary?: unknown }).hookSummary
+  return (
+    Array.isArray(items) &&
+    items.some((item) => {
+      const kind = (item as { kind?: unknown } | null)?.kind
+      return kind === 'hook' || kind === 'component'
+    })
+  )
 }
 
 /** Count drawable system/status lines in an already visibility-filtered list. */

@@ -72,7 +72,9 @@ import type { SessionUsage, SessionUsageWindow } from './session-statusline'
 import { engineContextUsage } from './session-statusline-snapshot'
 import { sessionInstructions } from './session-instructions'
 import { HOOK_SYNC_ERROR, refreshCodexToolHooks } from '../hooks/codex-tool-hooks'
-import { runObservedLifecycle, turnEndHook } from '../hooks/bridge-lifecycle'
+import { runObservedLifecycle, runPromptSubmit, turnEndHook } from '../hooks/bridge-lifecycle'
+import { codexSubagentHooks } from '../hooks/codex-subagent-hooks'
+import { withLeadingContextBlock } from '../engine/handoff'
 import { clearSession as clearHooks } from '../hooks/registry'
 import type { PtySession, SessionConfig } from './types'
 
@@ -898,7 +900,11 @@ export class CodexSessionBinding {
   private follow(agent: CodexAgentSession): () => void {
     const transcripts = this.subagentTranscripts
     const offEvents = agent.events.subscribe((event) => this.onEvent(event))
-    const offSubagents = agent.subagents.subscribe((agentId, event, role) => transcripts.write(agentId, event, role))
+    const hooks = codexSubagentHooks(this.session)
+    const offSubagents = agent.subagents.subscribe((agentId, event, role) => {
+      transcripts.write(agentId, event, role)
+      hooks(agentId, event, role)
+    })
     return () => {
       offEvents()
       offSubagents()
@@ -1322,9 +1328,24 @@ export class CodexSessionBinding {
       // as the Claude CLI runs its own; sent as text it was a paid model turn
       // that did nothing the user asked for.
       const command = codexChatCommand(text)
+      // A prompt for the model passes the chat's UserPromptSubmit hooks first,
+      // as Claude Code runs them before the model sees it.
+      const hooks = command ? null : await runPromptSubmit(this.session, userText)
+      if (hooks?.blocked) {
+        accepted?.()
+        this.receipt(
+          userText,
+          submissionId,
+          'read',
+          undefined,
+          `Not sent: a UserPromptSubmit hook blocked it. ${hooks.blocked}`,
+        )
+        return
+      }
+      const prompt = hooks?.context.length ? withLeadingContextBlock(text, hooks.context.join('\n\n')) : text
       const answer = command
         ? await command.run(this, command.args, submissionId)
-        : await this.agent.send(text, submissionId, () => this.turnContext())
+        : await this.agent.send(prompt, submissionId, () => this.turnContext())
       accepted?.()
       this.receipt(userText, submissionId, 'read', undefined, typeof answer === 'string' ? answer : undefined)
     } catch (error) {
@@ -1385,8 +1406,19 @@ export class CodexSessionBinding {
   /** `/compact [instructions]` (typed, or the Compact button). Codex
    *  compaction takes no instructions. */
   async compactCommand(): Promise<void> {
-    await this.agent.compact()
+    // PreCompact before Bridge asks for it, as Claude runs it before /compact.
+    void runObservedLifecycle(this.session, { event: 'PreCompact', trigger: 'manual' })
+    this.manualCompactions++
+    try {
+      await this.agent.compact()
+    } finally {
+      this.manualCompactions--
+    }
   }
+
+  /** Compactions the chat asked for that have not ended: codex's compaction
+   *  items meanwhile are theirs, not codex's own (auto). */
+  private manualCompactions = 0
 
   async renameCommand(text: string): Promise<void> {
     const rename = parseRenameCommand(text)
@@ -1583,6 +1615,17 @@ export class CodexSessionBinding {
       }
       case 'tool.started':
         this.session.mcpCallCount++
+        break
+      // codex compacting on its own (auto); the chat's /compact ran its
+      // PreCompact when it was asked for (compactCommand).
+      case 'context.compacting':
+        if (!this.manualCompactions) void runObservedLifecycle(this.session, { event: 'PreCompact', trigger: 'auto' })
+        break
+      case 'context.compaction':
+        void runObservedLifecycle(this.session, {
+          event: 'PostCompact',
+          trigger: this.manualCompactions ? 'manual' : 'auto',
+        })
         break
     }
     this.inOrder(() =>

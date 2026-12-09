@@ -35,6 +35,9 @@ export { BRIDGE_DEFAULT_CLAUDE_MD } from './bridge-default-claude-md'
 
 export const SESSIONS_BASE = path.join(os.homedir(), '.claude', 'bridge-sessions')
 
+/** The session's .mcp.json server that carries the Bridge tools. */
+export const USER_TOOLS_SERVER = 'user-tools'
+
 /**
  * Convert a user path like "C:\Users\alice\Projects\my-app" into a safe dir name suffix.
  * Result: "C_Users_alice_Projects_my-app" (truncated to 80 chars max).
@@ -112,8 +115,8 @@ export function ensureTrustFlags(settingsDir: string): void {
     projects[normalizedDir]!.mcpServerApprovals = {}
   }
   const approvals = projects[normalizedDir]!.mcpServerApprovals as Record<string, string>
-  if (approvals['user-tools'] !== 'approved') {
-    approvals['user-tools'] = 'approved'
+  if (approvals[USER_TOOLS_SERVER] !== 'approved') {
+    approvals[USER_TOOLS_SERVER] = 'approved'
     changed = true
   }
 
@@ -150,7 +153,7 @@ export function writeSessionSettings(
   // ─── 1. MCP server config → .mcp.json (project root) ───
   const mcpConfig = {
     mcpServers: {
-      'user-tools': {
+      [USER_TOOLS_SERVER]: {
         type: 'http',
         url: mcpUrl,
         headers: { Authorization: `Bearer ${mcpEndpoint?.token ?? mcpToken}` },
@@ -273,6 +276,12 @@ export function writeSessionSettings(
   // outranks the process env, so a stale value in a profile cannot win.
   return JSON.stringify({
     hooks: cliHooks,
+    // The CLI asks before it connects a project .mcp.json server and keeps the
+    // answer in .claude/settings.local.json, which every launch above rewrites.
+    // Only the bypass launch had the startup responder confirm that dialog, so
+    // a chat relaunched in another permission mode lost every Bridge tool.
+    // Flag settings are honored in any folder and in every mode.
+    enabledMcpjsonServers: [USER_TOOLS_SERVER],
     env: {
       ...autoCompactEnv(),
       ...(hasCliHandlerConditions(sessionId) ? { [HOOK_CONDITION_SESSION]: sessionId } : {}),

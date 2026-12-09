@@ -7,6 +7,8 @@ import { stripMcpPrefix } from '../lib/mcp-tool-name'
 export interface ToolUsage {
   name: string
   count: number
+  /** Calls whose result came back as an error (`tool_result.is_error`). */
+  failed: number
   lastTs: string
 }
 
@@ -15,7 +17,10 @@ const countsByTab = new Map<string, Map<string, ToolUsage>>()
 // order). Repeats come from a reconnect re-sending the recent tail; a replay
 // from the start resets the tab first, so older ids never come back.
 export const TOOL_USAGE_SEEN_MAX = 20_000
-const seenByTab = new Map<string, Set<string>>()
+// Per counted id: the tool it called and whether its failure was counted. A
+// result can come in another batch than its call, even before it on a replay.
+interface Seen { name?: string; failed?: boolean; failedFirst?: boolean }
+const seenByTab = new Map<string, Map<string, Seen>>()
 
 /** Ids remembered for a tab (diagnostics and tests). */
 export function toolUsageSeenCount(tabId: string): number {
@@ -43,29 +48,52 @@ export function recordToolUsage(tabId: string, entries: unknown[]): void {
   let changed = false
   let counts = countsByTab.get(tabId)
   let seen = seenByTab.get(tabId)
+  const remember = (key: string): Seen => {
+    seen ??= new Map<string, Seen>(); if (!seenByTab.has(tabId)) seenByTab.set(tabId, seen)
+    let s = seen.get(key)
+    if (!s) {
+      s = {}
+      seen.set(key, s)
+      if (seen.size > TOOL_USAGE_SEEN_MAX) seen.delete(seen.keys().next().value as string)
+    }
+    return s
+  }
+  const fail = (name: string): void => {
+    const cur = counts?.get(name)
+    if (cur) { cur.failed += 1; changed = true }
+  }
   for (const raw of entries) {
     const e = raw as { type?: string; uuid?: string; timestamp?: string; message?: { content?: unknown } }
-    if (e.type !== 'assistant') continue
     const content = e.message?.content
     if (!Array.isArray(content)) continue
+    if (e.type === 'user') {
+      for (const b of content as Array<{ type?: string; tool_use_id?: string; is_error?: unknown }>) {
+        if (b?.type !== 'tool_result' || b.is_error !== true || !b.tool_use_id) continue
+        const s = remember(b.tool_use_id)
+        if (s.failed || s.failedFirst) continue
+        if (s.name) { s.failed = true; fail(s.name) } else s.failedFirst = true
+      }
+      continue
+    }
+    if (e.type !== 'assistant') continue
     for (const b of content as Array<{ type?: string; id?: string; name?: unknown }>) {
       if (b?.type !== 'tool_use' || typeof b.name !== 'string') continue
       // Дедуп по id tool_use-блока (уникален), фолбэк на uuid записи.
       const key = b.id || e.uuid
       if (!key) continue
-      seen ??= new Set<string>(); if (!seenByTab.has(tabId)) seenByTab.set(tabId, seen)
-      if (seen.has(key)) continue
-      seen.add(key)
-      if (seen.size > TOOL_USAGE_SEEN_MAX) seen.delete(seen.values().next().value as string)
+      const s = remember(key)
+      if (s.name) continue
       counts ??= new Map<string, ToolUsage>(); if (!countsByTab.has(tabId)) countsByTab.set(tabId, counts)
       const name = stripMcpPrefix(b.name)
+      s.name = name
       const cur = counts.get(name)
       // lastTs — монотонный максимум: батчи приходят НЕ хронологично (реплей
       // сабагент-файлов и ренжей идёт после живого хвоста), перезапись «последним
       // пришедшим» откатывала дату к старой и панель казалась замороженной.
       const ts = e.timestamp ?? ''
       if (cur) { cur.count += 1; if (ts > cur.lastTs) cur.lastTs = ts }
-      else counts.set(name, { name, count: 1, lastTs: ts })
+      else counts.set(name, { name, count: 1, failed: 0, lastTs: ts })
+      if (s.failedFirst) { s.failedFirst = false; s.failed = true; fail(name) }
       changed = true
     }
   }
