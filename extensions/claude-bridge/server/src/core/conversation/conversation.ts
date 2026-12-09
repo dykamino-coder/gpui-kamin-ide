@@ -1083,15 +1083,28 @@ export function peekTurnContext(ref: ConversationRef, submissionId?: string): st
   const segment = activeSegment(manifest)
   const text = segment.pendingContext ?? null
   if (!text) return null
-  if (submissionId && !segment.pendingContextSubmissionId) {
-    segment.pendingContextSubmissionId = submissionId
-    saveManifest(manifest)
+  if (submissionId) {
+    const key = path.resolve(ref.dir)
+    const bound = segment.pendingContextSubmissionId
+    // One message carries the history at a time: another one prepared before
+    // it is accepted or released goes without. A binding from before a
+    // restart has no live message here, so a new one takes it over.
+    if (bound && bound !== submissionId && carriers.get(key) === bound) return null
+    carriers.set(key, submissionId)
+    if (bound !== submissionId) {
+      segment.pendingContextSubmissionId = submissionId
+      saveManifest(manifest)
+    }
   }
   return text
 }
+/** The message carrying each conversation's pending history in this process. */
+const carriers = new Map<string, string>()
 
 /** Unbind a cancelled/dropped submission without discarding the pending context. */
 export function releaseTurnContext(ref: ConversationRef, submissionId: string): void {
+  const key = path.resolve(ref.dir)
+  if (carriers.get(key) === submissionId) carriers.delete(key)
   const manifest = loadManifest(ref.dir)
   if (!manifest) return
   const segment = activeSegment(manifest)
@@ -1108,6 +1121,7 @@ export function acknowledgeTurnContext(ref: ConversationRef, text: string, _subm
   if (!manifest) return
   const segment = activeSegment(manifest)
   if (segment.pendingContext !== text) return
+  carriers.delete(path.resolve(ref.dir))
   segment.pendingContext = null
   segment.pendingContextSubmissionId = null
   if (segment.syncDelivery) segment.syncedTo = segment.syncDelivery.to

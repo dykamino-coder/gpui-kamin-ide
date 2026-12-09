@@ -844,20 +844,30 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
                 interrupted.abort(new McpCallInterrupted())
               })
               try {
-                let task = await awaitMcpTask(
-                  owner,
-                  taskId,
-                  TASK_LIMITS.foregroundGraceMs,
-                  requestSignal ? AbortSignal.any([requestSignal, interrupted.signal]) : interrupted.signal,
-                )
-                // Cancellation and promotion can both race an executor's result.
-                // Finish those writes, then inspect their actual committed state.
-                if (task?.status === 'working')
-                  task = await mcpTasks.persist(owner, taskId, (record) => {
-                    record.background = true
-                  })
-                const cancellation = stopping ? await stopping : undefined
-                if (cancellation) task = await mcpTasks.get(owner, taskId)
+                let task: TaskRecord | undefined
+                let cancellation: Awaited<NonNullable<typeof stopping>> | undefined
+                try {
+                  task = await awaitMcpTask(
+                    owner,
+                    taskId,
+                    TASK_LIMITS.foregroundGraceMs,
+                    requestSignal ? AbortSignal.any([requestSignal, interrupted.signal]) : interrupted.signal,
+                  )
+                  // Cancellation and promotion can both race an executor's result.
+                  // Finish those writes, then inspect their actual committed state.
+                  if (task?.status === 'working')
+                    task = await mcpTasks.persist(owner, taskId, (record) => {
+                      record.background = true
+                    })
+                  cancellation = stopping ? await stopping : undefined
+                  if (cancellation) task = await mcpTasks.get(owner, taskId)
+                } catch (error) {
+                  // A Stop is answered by its own outcome, tied to the task, even
+                  // when the store refuses to show the record (an overloaded queue).
+                  if (!stopping) throw error
+                  cancellation = await stopping
+                  task = undefined
+                }
                 if (task?.status === 'completed' && task.result) {
                   const result = truncateMcpResult(task.result, toolName)
                   const response = await finish(result, () => {

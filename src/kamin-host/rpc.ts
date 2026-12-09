@@ -45,8 +45,19 @@ export class RpcEndpoint {
     const id = this.nextId++
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve: (v) => { resolve(v as T) }, reject })
-      this.port.post({ kind: "req", id, method, params })
+      try {
+        this.port.post({ kind: "req", id, method, params })
+      } catch (err) {
+        // Never sent: nobody will answer this ID.
+        this.pending.delete(id)
+        reject(err instanceof Error ? err : new Error(String(err)))
+      }
     })
+  }
+
+  /** Calls still waiting for an answer. */
+  get pendingCount(): number {
+    return this.pending.size
   }
 
   handle(method: string, fn: Handler): void {

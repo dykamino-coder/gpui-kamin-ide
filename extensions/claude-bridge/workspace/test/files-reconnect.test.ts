@@ -20,7 +20,9 @@ async function externalAtomicReplace(source: string, destination: string) {
   }
 }
 
-test('host file watches survive zero sockets; re-attach refreshes snapshots without replaying mutations', async t => {
+const nativeWatches = (files: unknown) => (files as { fileViews: { watches: { size: number } } }).fileViews.watches.size
+
+test('a file view with zero sockets keeps its subscriptions but reads nothing; re-attach refreshes snapshots without replaying mutations', async t => {
   const f = await fileFixture(t)
   const first = f.client()
   const path = join(f.root, 'draft.txt')
@@ -33,13 +35,15 @@ test('host file watches survive zero sockets; re-attach refreshes snapshots with
   const state = (first.frames.find(frame => frame.channel === 'workspace:files-state')!.args as any[])[0]
   assert.deepEqual(state.files, [renamed])
   assert.deepEqual(state.trees, [f.root])
+  assert.equal(nativeWatches(f.files), 2)
   first.attachment.dispose()
   const detachedCount = first.frames.length
-  // A read error with zero sockets proves the host still executes its watcher,
-  // rather than reinstalling it only when another page arrives.
-  const offlineError = f.nextError()
+  // Nobody looks: the native watches are closed and a change reads nothing
+  // (an oversized file would report a read error if it were read).
+  assert.equal(nativeWatches(f.files), 0)
   await truncate(renamed, MAX_FILE_BYTES + 1)
-  assert.match((await offlineError).message, /8 MiB/)
+  await sleep(300)
+  assert.deepEqual(f.errors, [])
   await writeFile(renamed, 'agent changed while offline')
   await mkdir(join(f.root, 'created-offline'))
   const reopened = f.client()
@@ -85,11 +89,38 @@ test('two pages get independent host file views even when a new tab copied sessi
   const state = (second.frames.find(frame => frame.channel === 'workspace:files-state')!.args as any[])[0]
   assert.notEqual(state.id, id)
   assert.deepEqual(state.files, [path])
+  // Both pages watch the file through one native watch of its folder.
+  assert.equal(nativeWatches(f.files), 1)
   await second.send('file-viewer:unwatch', path)
+  assert.equal(nativeWatches(f.files), 1)
   const secondCount = second.frames.length
   const changed = first.next('file-viewer:external-change', value => value.content === 'still watching')
   await writeFile(path, 'still watching')
   await changed
   assert.equal(second.frames.length, secondCount)
+  assert.deepEqual(f.errors, [])
+})
+
+test('the last page leaving closes the shared native watch, and a returning page installs it again', async t => {
+  const f = await fileFixture(t)
+  const path = join(f.root, 'shared.txt')
+  await writeFile(path, 'initial')
+  const first = f.client()
+  await first.send('file-viewer:watch', path)
+  await first.send('workspace:sync')
+  const second = f.client()
+  await second.send('file-viewer:watch', path)
+  await second.send('workspace:sync')
+  assert.equal(nativeWatches(f.files), 1)
+  first.attachment.dispose()
+  assert.equal(nativeWatches(f.files), 1)
+  second.attachment.dispose()
+  assert.equal(nativeWatches(f.files), 0)
+  const third = f.client()
+  await third.send('workspace:sync')
+  assert.equal(nativeWatches(f.files), 1)
+  const changed = third.next('file-viewer:external-change', value => value.content === 'back')
+  await writeFile(path, 'back')
+  await changed
   assert.deepEqual(f.errors, [])
 })

@@ -118,7 +118,7 @@ it.each(["startup", "webview", "legacy"])("delivers snapshot and restores throug
     expect(loadViewState(root, key)).toBeUndefined()
     await host.setExtensionEnabled("audit.restoration", false)
     expect(publications.filter(p => (p as { id?: string }).id === "audit.cold")).toEqual([{ id: "audit.cold", provider: extensionRoot, extensionId: "audit.restoration" }])
-    host.uninstallExtension("audit.restoration")
+    await host.uninstallExtension("audit.restoration")
     expect(publications.filter(p => (p as { id?: string }).id === "audit.cold")).toHaveLength(2)
   } finally {
     host.dispose()

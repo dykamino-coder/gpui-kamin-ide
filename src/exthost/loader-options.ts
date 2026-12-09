@@ -60,4 +60,6 @@ export interface LoaderOptions {
   statusBar: StatusBar
   /** Projects + Sessions registry backing `require('kaminide')` (Phase 3). */
   sessionsApi: SessionsApi
+  /** How long a disable or uninstall waits for `deactivate()`; 5 s by default. */
+  deactivateTimeoutMs?: number | undefined
 }

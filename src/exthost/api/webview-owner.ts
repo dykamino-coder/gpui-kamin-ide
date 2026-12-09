@@ -15,9 +15,32 @@ interface MessageOwner {
   early: EarlyViewMessages
 }
 
-/** A failed resolve releases only this attempt, leaving registration retryable. */
-export function resolveMountedProvider(provider: WebviewViewProvider, view: unknown, state: unknown, rollback: () => void): void {
-  const token = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose: () => { /* never fires */ } }) }
+/** The cancellation token a provider's resolve gets: cancelled when the view
+ *  it is resolving ends (closed, provider disposed, extension disabled). */
+function cancellation() {
+  const listeners = new Set<() => void>()
+  const token = {
+    isCancellationRequested: false,
+    onCancellationRequested: (fn: () => void) => {
+      listeners.add(fn)
+      return { dispose: () => { listeners.delete(fn) } }
+    },
+  }
+  const cancel = (): void => {
+    if (token.isCancellationRequested) return
+    token.isCancellationRequested = true
+    for (const fn of [...listeners]) {
+      try { fn() } catch (error) { console.warn("[webview] cancellation listener failed", error) }
+    }
+    listeners.clear()
+  }
+  return { token, cancel }
+}
+
+/** A failed resolve releases only this attempt, leaving registration retryable.
+ *  Returns the cancel of the attempt's token, for the view's end. */
+export function resolveMountedProvider(provider: WebviewViewProvider, view: unknown, state: unknown, rollback: () => void): () => void {
+  const { token, cancel } = cancellation()
   try {
     void Promise.resolve(provider.resolveWebviewView(view, { state }, token))
       .catch((error: unknown) => { rollback(); console.warn("[webview] provider resolve failed", error) })
@@ -25,6 +48,7 @@ export function resolveMountedProvider(provider: WebviewViewProvider, view: unkn
     rollback()
     throw error
   }
+  return cancel
 }
 
 /** Provider replacement preserves the renderer's mounted lifetime. */

@@ -65,7 +65,7 @@ export interface ExtHost extends Disposable {
    *  live. Returns its descriptor. */
   installExtension(extDir: string): Promise<ExtensionDescriptor>
   /** Uninstall a sideloaded extension live; returns its on-disk dir to delete. */
-  uninstallExtension(id: string): string
+  uninstallExtension(id: string): Promise<string>
   /** B6: language-feature queries from all matching providers (renderer Monaco
    *  calls these over the WS). languageId is resolved from the doc mirror. */
   provideCompletionItems(uri: string, line: number, character: number, triggerKind?: number, triggerCharacter?: string): Promise<CompletionResultDto>

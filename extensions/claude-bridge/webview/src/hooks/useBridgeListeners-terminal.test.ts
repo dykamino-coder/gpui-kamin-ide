@@ -83,3 +83,17 @@ it('reports stamped console output to the host once xterm has parsed it', async 
   await vi.advanceTimersByTimeAsync(1000)
   expect(drawn()).toEqual([['a', 7]])
 })
+it('holds the output of a console with no live terminal while this view hosts consoles', async () => {
+  const { hostConsoles, takeColdOutput, dropColdOutput } = await import('../signals/terminal-cold')
+  listeners.get('onOutput')!('cold', 'ignored: no console here')
+  expect(takeColdOutput('cold')).toBeUndefined()
+  const release = hostConsoles()
+  try {
+    listeners.get('onOutput')!('cold', 'kept', 3)
+    listeners.get('onExit')!('cold', 1)
+    const held = takeColdOutput('cold')!
+    expect(held.chunks[0]).toEqual({ data: 'kept', mark: 3 })
+    expect(held.chunks.map((c) => c.data).join('')).toContain('Session exited with code 1')
+    expect(held.needsClear).toBe(true)
+  } finally { release(); dropColdOutput('cold') }
+})

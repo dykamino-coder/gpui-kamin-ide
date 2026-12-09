@@ -25,7 +25,7 @@ describe("installation identity for cached HTML", () => {
     try {
       expect((await loader.installFromDir(root)).activationError).toBeUndefined()
       expect(digest).not.toHaveBeenCalled()
-    } finally { loader.unloadAll(); webviews.dispose(); digest.mockRestore() }
+    } finally { await loader.unloadAll(); webviews.dispose(); digest.mockRestore() }
   })
   it("publishes the installed content identity through the real loader", async () => {
     const root = mkdtempSync(join(tmpdir(), "kamin-html-identity-"))
@@ -57,7 +57,7 @@ describe("installation identity for cached HTML", () => {
       expect(second.installation).toBe(await installationIdentity(second.provider as string))
       expect(second.installation).not.toBe(first.installation)
       expect(publications.filter(p => p.channel === "kamin:webviewView:identity").at(-1)?.value.installation).toBe(second.installation)
-    } finally { loader.unloadAll(); webviews.dispose() }
+    } finally { await loader.unloadAll(); webviews.dispose() }
   })
 
   it("uses the native worker's canonical content digest", async () => {
