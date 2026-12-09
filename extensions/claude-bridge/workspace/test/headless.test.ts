@@ -1,3 +1,4 @@
+import { endProcessTreeSync } from '../../server/src/shared/process-tree.js'
 import assert from 'node:assert/strict'
 import { fork, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { EventEmitter, once } from 'node:events'
@@ -50,7 +51,7 @@ async function sandbox(t: TestContext) {
     KAMIN_CACHE_DIR: path.join(root, 'cache'), KAMIN_DISABLE_EXTERNAL_MCP: '1' }
   const stop = (child: ChildProcess) => cleanup.push(async () => {
     if (child.exitCode === null && child.signalCode === null) {
-      if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+      if (process.platform === 'win32') endProcessTreeSync(child.pid)
       else child.kill()
       await once(child, 'exit', { signal: AbortSignal.timeout(5000) })
     }

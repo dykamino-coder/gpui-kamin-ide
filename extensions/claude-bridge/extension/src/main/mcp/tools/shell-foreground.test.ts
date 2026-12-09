@@ -36,6 +36,8 @@ describe('foreground shell deadline', () => {
     spawn.mockReturnValue(proc)
     const pending = runForegroundCommand('synthetic', 'synthetic-shell', 100, [], {})
     proc.stdout.write('synthetic output')
+    // As a real ChildProcess: the exit code is set before 'exit' is emitted.
+    Object.assign(proc, { exitCode: 0 })
     proc.emit('exit', 0, null)
     let settled = false
     void pending.then(() => {

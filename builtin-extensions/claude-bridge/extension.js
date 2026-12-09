@@ -8035,6 +8035,101 @@ var init_working_directory = __esm({
   }
 });
 
+// ../server/src/shared/process-tree.ts
+function alive(root) {
+  if (root.exitCode != null || root.signalCode != null) return false;
+  if (root.exitCode === null || root.signalCode === null) return true;
+  try {
+    process.kill(root.pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+function terminateRoot(root, signal = "SIGKILL") {
+  if (!root.pid || !alive(root)) return;
+  try {
+    if (root.kill) root.kill(signal);
+    else process.kill(root.pid, signal);
+  } catch {
+  }
+}
+function endProcessTree(root, options = {}) {
+  const pid = root.pid;
+  if (!pid) return Promise.resolve({ tree: false, via: "gone", reason: "the process has no pid" });
+  const deadlineMs = options.deadlineMs ?? TREE_KILL_DEADLINE_MS;
+  if ((options.platform ?? process.platform) !== "win32") return endGroup(root, pid, deadlineMs);
+  if (root.exitCode != null || root.signalCode != null)
+    return Promise.resolve({ tree: false, via: "gone", reason: "the process had already exited" });
+  const spawn15 = options.spawn ?? import_node_child_process.spawn;
+  return new Promise((resolve) => {
+    let settled = false;
+    let deadline;
+    const settle = (end) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      resolve(end);
+    };
+    const fallback = (reason) => {
+      terminateRoot(root);
+      settle({ tree: false, via: "root", reason });
+    };
+    let killer;
+    try {
+      killer = spawn15("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+    } catch (error) {
+      fallback(`taskkill could not start: ${String(error)}`);
+      return;
+    }
+    deadline = setTimeout(() => {
+      try {
+        killer.kill();
+      } catch {
+      }
+      fallback(`taskkill did not finish in ${deadlineMs} ms`);
+    }, deadlineMs);
+    deadline.unref?.();
+    killer.once("error", (error) => fallback(`taskkill could not start: ${error.message}`));
+    killer.once("exit", (code) => {
+      if (code === 0) settle({ tree: true, via: "tree" });
+      else fallback(`taskkill exited with ${code}`);
+    });
+  });
+}
+function groupEmpty(pid) {
+  try {
+    process.kill(-pid, 0);
+    return false;
+  } catch (error) {
+    return error.code === "ESRCH";
+  }
+}
+async function endGroup(root, pid, deadlineMs) {
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    const wasAlive = alive(root);
+    terminateRoot(root);
+    return wasAlive ? { tree: false, via: "root", reason: "the process does not lead its own group" } : { tree: false, via: "gone" };
+  }
+  const until = Date.now() + deadlineMs;
+  while (!groupEmpty(pid)) {
+    if (Date.now() >= until) return { tree: false, via: "tree", reason: `the group outlived ${deadlineMs} ms` };
+    await new Promise((resolve) => setTimeout(resolve, GROUP_POLL_MS));
+  }
+  return { tree: true, via: "tree" };
+}
+var import_node_child_process, TREE_KILL_DEADLINE_MS, GROUP_POLL_MS;
+var init_process_tree = __esm({
+  "../server/src/shared/process-tree.ts"() {
+    "use strict";
+    import_node_child_process = require("node:child_process");
+    TREE_KILL_DEADLINE_MS = 3e3;
+    GROUP_POLL_MS = 25;
+  }
+});
+
 // src/main/utils/command-runtime.ts
 async function whereOnPath(command, env4 = process.env, list = listFiles, cwd = process.cwd()) {
   if (!command || /[\\/:*?"<>|]/.test(command)) return null;
@@ -8065,7 +8160,7 @@ function whichExecutable(command, platform = process.platform, timeoutMs = 5e3) 
   if (platform === "win32" && process.platform === "win32") return whereOnPath(command);
   return new Promise((resolve) => {
     const finder = platform === "win32" ? "where" : "which";
-    const child = (0, import_node_child_process.spawn)(finder, [command], {
+    const child = (0, import_node_child_process2.spawn)(finder, [command], {
       stdio: ["ignore", "pipe", "ignore"],
       windowsHide: true
     });
@@ -8217,11 +8312,11 @@ function shellSingleQuote(value2) {
 function powerShellSingleQuote(value2) {
   return `'${value2.replace(/'/g, "''")}'`;
 }
-var import_node_child_process, import_node_fs3, import_node_path3, defaultLookups;
+var import_node_child_process2, import_node_fs3, import_node_path3, defaultLookups;
 var init_command_runtime = __esm({
   "src/main/utils/command-runtime.ts"() {
     "use strict";
-    import_node_child_process = require("node:child_process");
+    import_node_child_process2 = require("node:child_process");
     import_node_fs3 = __toESM(require("node:fs"), 1);
     import_node_path3 = __toESM(require("node:path"), 1);
     defaultLookups = /* @__PURE__ */ new Map();
@@ -8656,19 +8751,8 @@ async function terminate(child) {
   const pid = child.pid;
   if (!pid || exited(child)) return exited(child) || !pid;
   if (process.platform === "win32") {
-    const killed = await new Promise((resolve) => {
-      const timer = setTimeout(() => resolve(false), TREE_KILL_MS);
-      const killer = (0, import_child_process.spawn)("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-      killer.once("error", () => {
-        clearTimeout(timer);
-        resolve(false);
-      });
-      killer.once("exit", (code) => {
-        clearTimeout(timer);
-        resolve(code === 0);
-      });
-    });
-    return killed && waitForExit(child, STOP_FORCE_MS);
+    const end = await endProcessTree(child, { deadlineMs: TREE_KILL_MS });
+    return end.tree && waitForExit(child, STOP_FORCE_MS);
   }
   const signal = (name) => {
     try {
@@ -8841,6 +8925,7 @@ var init_plugin_monitors = __esm({
     import_path2 = __toESM(require("path"), 1);
     import_child_process = require("child_process");
     init_working_directory();
+    init_process_tree();
     init_script_file();
     init_plugin_helpers();
     init_circular_buffer();
@@ -13324,7 +13409,7 @@ function findWindowsJobRunner(probe) {
 }
 function works(runner) {
   try {
-    return (0, import_node_child_process2.spawnSync)(runner, ["--probe"], { windowsHide: true, timeout: 5e3 }).status === 0;
+    return (0, import_node_child_process3.spawnSync)(runner, ["--probe"], { windowsHide: true, timeout: 5e3 }).status === 0;
   } catch {
     return false;
   }
@@ -13339,11 +13424,11 @@ function windowsJobRunner() {
   });
   return cached;
 }
-var import_node_child_process2, import_node_fs7, import_node_path7, RUNNER, cached;
+var import_node_child_process3, import_node_fs7, import_node_path7, RUNNER, cached;
 var init_windows_job_runner = __esm({
   "src/main/mcp/tools/windows-job-runner.ts"() {
     "use strict";
-    import_node_child_process2 = require("node:child_process");
+    import_node_child_process3 = require("node:child_process");
     import_node_fs7 = require("node:fs");
     import_node_path7 = require("node:path");
     RUNNER = "kamin-jobrun.exe";
@@ -13530,8 +13615,6 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
     let settled = false;
     let forceTimer;
     let treeKilling = false;
-    let treeCeiling;
-    let rootExited = false;
     const finish = (code, failure) => {
       if (settled) return;
       settled = true;
@@ -13562,7 +13645,7 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
     };
     const runner = windowsJobRunner();
     const argv = [...shellFlags, command];
-    const child = prestarted?.() ?? (0, import_node_child_process3.spawn)(runner ?? shell2, runner ? [shell2, ...argv] : argv, {
+    const child = prestarted?.() ?? (0, import_node_child_process4.spawn)(runner ?? shell2, runner ? [shell2, ...argv] : argv, {
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
       detached: process.platform !== "win32",
@@ -13599,33 +13682,11 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
         return;
       }
       if (process.platform === "win32" && child.pid) {
-        try {
-          const killer = (0, import_node_child_process3.spawn)("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
-            windowsHide: true,
-            stdio: "ignore"
-          });
-          treeKilling = true;
-          if (!rootExited) {
-            treeCeiling = setTimeout(() => {
-              treeKilling = false;
-              signalTree("SIGKILL");
-            }, TREE_KILL_CEILING_MS);
-            treeCeiling.unref?.();
-          }
-          const ceiling = treeCeiling;
-          killer.on("error", () => {
-            treeKilling = false;
-            clearTimeout(ceiling);
-            signalTree("SIGKILL");
-          });
-          killer.on("exit", (code) => {
-            treeKilling = false;
-            clearTimeout(ceiling);
-            if (code !== 0) signalTree("SIGKILL");
-          });
-          return;
-        } catch {
-        }
+        treeKilling = true;
+        void endProcessTree(child, { deadlineMs: TREE_KILL_CEILING_MS }).finally(() => {
+          treeKilling = false;
+        });
+        return;
       }
       signalTree("SIGTERM");
     };
@@ -13655,22 +13716,19 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
       }
       stderrCapture.push(chunk);
     });
-    child.on("exit", () => {
-      rootExited = true;
-      clearTimeout(treeCeiling);
-    });
     child.on("error", (err) => finish(null, `Failed to execute command: ${err.message}`));
     child.on("close", (code) => finish(code));
   });
 }
-var import_node_child_process3, import_node_string_decoder2, TERMINATION_GRACE_MS, TREE_KILL_CEILING_MS, textResult, errorResult;
+var import_node_child_process4, import_node_string_decoder2, TERMINATION_GRACE_MS, TREE_KILL_CEILING_MS, textResult, errorResult;
 var init_shell_foreground = __esm({
   "src/main/mcp/tools/shell-foreground.ts"() {
     "use strict";
-    import_node_child_process3 = require("node:child_process");
+    import_node_child_process4 = require("node:child_process");
     import_node_string_decoder2 = require("node:string_decoder");
     init_windows_job_runner();
     init_shell_output();
+    init_process_tree();
     TERMINATION_GRACE_MS = 1e3;
     TREE_KILL_CEILING_MS = 15e3;
     textResult = (text) => ({
@@ -13884,7 +13942,7 @@ function warmKey(shell2, flags, env4) {
 function startWaiting(shell2, flags, kind, env4) {
   const runner = windowsJobRunner();
   const argv = [...flags, acceptorCommand(kind)];
-  const child = (0, import_node_child_process4.spawn)(runner ?? shell2, runner ? [shell2, ...argv] : argv, {
+  const child = (0, import_node_child_process5.spawn)(runner ?? shell2, runner ? [shell2, ...argv] : argv, {
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true,
     detached: process.platform !== "win32",
@@ -13915,8 +13973,8 @@ function takeWarmShell(key2, shell2, flags, kind, env4) {
     }
     clearTimeout(entry2.timer);
     waiting.delete(key2);
-    const alive = entry2.child.exitCode === null && entry2.child.signalCode === null && entry2.child.pid !== void 0;
-    if (alive && entry2.child.stdin?.writable) taken = entry2.child;
+    const alive2 = entry2.child.exitCode === null && entry2.child.signalCode === null && entry2.child.pid !== void 0;
+    if (alive2 && entry2.child.stdin?.writable) taken = entry2.child;
     else discard(entry2);
   }
   const child = startWaiting(shell2, flags, kind, env4);
@@ -13945,11 +14003,11 @@ ${scriptPath}
   else child.stdin?.end(start);
   return child;
 }
-var import_node_child_process4, import_node_os6, IDLE_MS, MAX_WAITING_HOOKS, waiting;
+var import_node_child_process5, import_node_os6, IDLE_MS, MAX_WAITING_HOOKS, waiting;
 var init_warm_shell = __esm({
   "src/main/mcp/tools/warm-shell.ts"() {
     "use strict";
-    import_node_child_process4 = require("node:child_process");
+    import_node_child_process5 = require("node:child_process");
     import_node_os6 = __toESM(require("node:os"), 1);
     init_windows_job_runner();
     init_powershell_output();
@@ -14181,7 +14239,7 @@ function runBackgroundCommand(command, shell2, description, shellFlags = ["-c"],
   return registerBackground(child, bgId, description, context, tool, displayCommand);
 }
 function spawnBackground(shell2, argv, tool, env4, context) {
-  return (0, import_node_child_process5.spawn)(shell2, argv, {
+  return (0, import_node_child_process6.spawn)(shell2, argv, {
     stdio: ["ignore", "pipe", "pipe"],
     // Windows PowerShell exits without executing -Command when started with
     // DETACHED_PROCESS. Keep its console hidden without detaching it.
@@ -14307,7 +14365,7 @@ async function killBackgroundShell(input) {
         child.kill("SIGTERM");
       }
     } else {
-      child.kill();
+      void endProcessTree(child);
     }
   } catch (e) {
     return errorResult2(`Failed to kill shell ${bgId}: ${e instanceof Error ? e.message : String(e)}`);
@@ -14362,21 +14420,7 @@ function disposeBackgroundShells(tabId) {
     const child = backgroundProcesses.get(id);
     if (!child?.pid) continue;
     out.stopped = true;
-    if (process.platform === "win32") {
-      const killer = (0, import_node_child_process5.spawn)("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
-        windowsHide: true,
-        stdio: "ignore"
-      });
-      killer.on("error", () => {
-        child.kill("SIGKILL");
-      });
-    } else {
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch {
-        child.kill("SIGKILL");
-      }
-    }
+    void endProcessTree(child);
   }
 }
 async function stopBackgroundShellForOwner(tabId, owner, id) {
@@ -14385,11 +14429,11 @@ async function stopBackgroundShellForOwner(tabId, owner, id) {
   if (out?.tabId !== tabId || out.owner !== owner) return;
   await stopLocalBackgroundShell(tabId, id);
 }
-var import_node_child_process5, import_node_path9, WINDOWS_MODAL_SHIM, backgroundProcesses, backgroundOutput, nextBgId, MAX_BG_RETAINED, MAX_BG_RUNNING, BG_FINISHED_RETAIN_MS, cachedBash, bashLookupInFlight, BG_OUTPUT_CAP, BASH_ID_REQUIRED, cachedPwsh, pwshLookupInFlight;
+var import_node_child_process6, import_node_path9, WINDOWS_MODAL_SHIM, backgroundProcesses, backgroundOutput, nextBgId, MAX_BG_RETAINED, MAX_BG_RUNNING, BG_FINISHED_RETAIN_MS, cachedBash, bashLookupInFlight, BG_OUTPUT_CAP, BASH_ID_REQUIRED, cachedPwsh, pwshLookupInFlight;
 var init_shell = __esm({
   "src/main/mcp/tools/shell.ts"() {
     "use strict";
-    import_node_child_process5 = require("node:child_process");
+    import_node_child_process6 = require("node:child_process");
     init_shell_foreground();
     import_node_path9 = __toESM(require("node:path"), 1);
     init_shell_snapshot();
@@ -14400,6 +14444,7 @@ var init_shell = __esm({
     init_warm_shell();
     init_powershell_output();
     init_tool_result();
+    init_process_tree();
     WINDOWS_MODAL_SHIM = process.platform === "win32" ? `nvm() { echo "[bridge] nvm-windows blocked: shows a modal GUI prompt in non-interactive shells \u2014 use fnm, volta, or a direct Node installer" >&2; return 127; }
 ` : "";
     backgroundProcesses = /* @__PURE__ */ new Map();
@@ -15660,26 +15705,7 @@ function powerShellEnvPlaceholders(command) {
   return command.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, "${env:CLAUDE_PLUGIN_ROOT}").replace(/\$\{CLAUDE_PLUGIN_DATA\}/g, "${env:CLAUDE_PLUGIN_DATA}").replace(/\$\{CLAUDE_PROJECT_DIR\}/g, "${env:CLAUDE_PROJECT_DIR}");
 }
 async function killProcessTree(proc) {
-  if (!proc.pid) return;
-  if (process.platform === "win32") {
-    await new Promise((resolve) => {
-      const killer = (0, import_node_child_process6.spawn)("taskkill", ["/pid", String(proc.pid), "/T", "/F"], {
-        windowsHide: true,
-        stdio: "ignore"
-      });
-      killer.on("error", () => resolve());
-      killer.on("close", () => resolve());
-    });
-    return;
-  }
-  try {
-    process.kill(-proc.pid, "SIGKILL");
-  } catch {
-    try {
-      proc.kill("SIGKILL");
-    } catch {
-    }
-  }
+  await endProcessTree(proc);
 }
 function warmHookShell(shell2, scriptPath, cwd, env4) {
   if (shell2.kind !== "bash" || process.env.KAMIN_WARM_SHELL === "0") return null;
@@ -15787,7 +15813,7 @@ async function executeHook(req, fallbackCwd, execution = {}) {
         stdio: ["pipe", "pipe", "pipe"],
         detached: process.platform !== "win32"
       });
-      proc = direct ? (0, import_node_child_process6.spawn)(process.execPath, direct.args, spawnOptions(direct.env)) : execForm ? (0, import_node_child_process6.spawn)(command, args ?? [], spawnOptions(hookEnv)) : warmHookShell(shell2, script.file.path, cwd, hookEnv) ?? (0, import_node_child_process6.spawn)(shell2.bin, script.args, spawnOptions(hookEnv));
+      proc = direct ? (0, import_node_child_process7.spawn)(process.execPath, direct.args, spawnOptions(direct.env)) : execForm ? (0, import_node_child_process7.spawn)(command, args ?? [], spawnOptions(hookEnv)) : warmHookShell(shell2, script.file.path, cwd, hookEnv) ?? (0, import_node_child_process7.spawn)(shell2.bin, script.args, spawnOptions(hookEnv));
     } catch (err) {
       script?.file.dispose();
       finish({
@@ -15880,11 +15906,11 @@ spawn error: ${err.message}`,
     }
   });
 }
-var import_node_child_process6, import_node_os10, import_node_fs11, import_node_path13, DEFAULT_TIMEOUT_MS, HOOK_OUTPUT_CAP, HOOK_OUTPUT_DRAIN_MS;
+var import_node_child_process7, import_node_os10, import_node_fs11, import_node_path13, DEFAULT_TIMEOUT_MS, HOOK_OUTPUT_CAP, HOOK_OUTPUT_DRAIN_MS;
 var init_executor = __esm({
   "src/main/hooks/executor.ts"() {
     "use strict";
-    import_node_child_process6 = require("node:child_process");
+    import_node_child_process7 = require("node:child_process");
     import_node_os10 = __toESM(require("node:os"), 1);
     import_node_fs11 = __toESM(require("node:fs"), 1);
     import_node_path13 = __toESM(require("node:path"), 1);
@@ -15894,6 +15920,7 @@ var init_executor = __esm({
     init_script_file();
     init_warm_shell();
     init_direct_node();
+    init_process_tree();
     DEFAULT_TIMEOUT_MS = 10 * 60 * 1e3;
     HOOK_OUTPUT_CAP = 1024 * 1024;
     HOOK_OUTPUT_DRAIN_MS = 1e3;
@@ -22549,11 +22576,11 @@ function warmSearch() {
   shared ??= new WarmSearch(findWarmSearch());
   return shared;
 }
-var import_node_child_process7, import_node_fs16, import_node_path18, DEATHS_ALLOWED, DEATH_WINDOW_MS, WarmSearch, shared;
+var import_node_child_process8, import_node_fs16, import_node_path18, DEATHS_ALLOWED, DEATH_WINDOW_MS, WarmSearch, shared;
 var init_warm_search = __esm({
   "src/main/mcp/tools/warm-search.ts"() {
     "use strict";
-    import_node_child_process7 = require("node:child_process");
+    import_node_child_process8 = require("node:child_process");
     import_node_fs16 = require("node:fs");
     import_node_path18 = require("node:path");
     DEATHS_ALLOWED = 3;
@@ -22582,7 +22609,7 @@ var init_warm_search = __esm({
         return this.binary !== null && this.deaths.length < DEATHS_ALLOWED;
       }
       start() {
-        const child = (0, import_node_child_process7.spawn)(this.binary, this.args, { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+        const child = (0, import_node_child_process8.spawn)(this.binary, this.args, { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
         child.stdout.on("data", (d) => this.onData(d));
         child.stdin.on("error", () => {
         });
@@ -22713,7 +22740,7 @@ function ripgrepListArgs(q) {
 }
 function listWithRipgrep(rg, q, limit, signal) {
   return new Promise((resolve, reject) => {
-    const child = (0, import_node_child_process8.spawn)(rg, ripgrepListArgs(q), { cwd: q.base, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, signal });
+    const child = (0, import_node_child_process9.spawn)(rg, ripgrepListArgs(q), { cwd: q.base, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, signal });
     const files = [];
     let capped = false;
     let remainder = Buffer.alloc(0);
@@ -22805,11 +22832,11 @@ async function newestFirst(files) {
   order.sort((a, b) => mtimes[b] - mtimes[a] || (files[a] < files[b] ? -1 : files[a] > files[b] ? 1 : 0));
   return order.map((i) => files[i]);
 }
-var import_node_child_process8, import_node_fs17, import_promises5, import_node_path19, import_fast_glob, MAX_GLOB_LISTED, SKIPPED_DIRECTORIES, GLOB_CHARS2;
+var import_node_child_process9, import_node_fs17, import_promises5, import_node_path19, import_fast_glob, MAX_GLOB_LISTED, SKIPPED_DIRECTORIES, GLOB_CHARS2;
 var init_glob_tool = __esm({
   "src/main/mcp/tools/glob-tool.ts"() {
     "use strict";
-    import_node_child_process8 = require("node:child_process");
+    import_node_child_process9 = require("node:child_process");
     import_node_fs17 = __toESM(require("node:fs"), 1);
     import_promises5 = __toESM(require("node:fs/promises"), 1);
     import_node_path19 = __toESM(require("node:path"), 1);
@@ -23088,7 +23115,7 @@ async function ripgrepStream(args, target, signal, onLines) {
   const rg = await rgBinary();
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(new Error("aborted"));
-    const child = (0, import_node_child_process9.spawn)(rg, [...args, target], {
+    const child = (0, import_node_child_process10.spawn)(rg, [...args, target], {
       stdio: ["ignore", "pipe", "ignore"],
       windowsHide: true,
       signal
@@ -23130,7 +23157,7 @@ async function spawnRipgrep(args, timeoutMs, singleThread = false) {
   const rg = await rgBinary();
   return new Promise((resolve, reject) => {
     const extraArgs = singleThread ? ["-j", "1"] : [];
-    const child = (0, import_node_child_process9.spawn)(rg, [...extraArgs, ...args], {
+    const child = (0, import_node_child_process10.spawn)(rg, [...extraArgs, ...args], {
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true
     });
@@ -23528,14 +23555,14 @@ function fallbackResult(results, offset, headLimit, timedOut, timeoutMs, notice 
 [Search timed out after ${seconds}s \u2014 partial results above; try a narrower path or pattern]` : "");
   return textResult2((output || "No matches found.") + suffix + notice);
 }
-var import_node_fs19, import_promises6, import_node_path21, import_node_child_process9, import_fast_glob2, VCS_DIRECTORIES, MAX_COLUMNS, RIPGREP_TIMEOUT_MS, FALLBACK_TIMEOUT_MS, FALLBACK_NOTICE;
+var import_node_fs19, import_promises6, import_node_path21, import_node_child_process10, import_fast_glob2, VCS_DIRECTORIES, MAX_COLUMNS, RIPGREP_TIMEOUT_MS, FALLBACK_TIMEOUT_MS, FALLBACK_NOTICE;
 var init_grep_tool = __esm({
   "src/main/mcp/tools/grep-tool.ts"() {
     "use strict";
     import_node_fs19 = __toESM(require("node:fs"), 1);
     import_promises6 = __toESM(require("node:fs/promises"), 1);
     import_node_path21 = __toESM(require("node:path"), 1);
-    import_node_child_process9 = require("node:child_process");
+    import_node_child_process10 = require("node:child_process");
     import_fast_glob2 = __toESM(require_out4(), 1);
     init_working_directory();
     init_fs_shared();
@@ -41461,7 +41488,7 @@ function textResult6(text) {
 }
 function runGitLocal(args, opts = {}) {
   return new Promise((resolve, reject) => {
-    const proc = (0, import_node_child_process10.spawn)("git", args, { cwd: opts.cwd, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    const proc = (0, import_node_child_process11.spawn)("git", args, { cwd: opts.cwd, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "", stderr = "";
     const timer = opts.timeoutMs ? setTimeout(() => {
       try {
@@ -41546,11 +41573,11 @@ Based on: HEAD`
     return errorResult2(`Failed to create worktree: ${msg}`);
   }
 }
-var import_node_child_process10, import_node_path23, import_node_fs20, import_node_crypto3;
+var import_node_child_process11, import_node_path23, import_node_fs20, import_node_crypto3;
 var init_git = __esm({
   "src/main/mcp/tools/git.ts"() {
     "use strict";
-    import_node_child_process10 = require("node:child_process");
+    import_node_child_process11 = require("node:child_process");
     import_node_path23 = __toESM(require("node:path"), 1);
     import_node_fs20 = __toESM(require("node:fs"), 1);
     import_node_crypto3 = __toESM(require("node:crypto"), 1);
@@ -42018,11 +42045,11 @@ function matchLspLanguage(extensionToLanguage, file) {
   }
   return null;
 }
-var import_node_child_process11, import_node_fs21, import_node_os13, import_node_path25, import_node_url, LSP_MAX_HEADER_BYTES, LSP_MAX_CONTENT_BYTES, LSP_MAX_STDOUT_BUFFER_BYTES, LspFrameDecoder, resolveProject, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments, LspProcess, PluginLspManager, pluginLspManager;
+var import_node_child_process12, import_node_fs21, import_node_os13, import_node_path25, import_node_url, LSP_MAX_HEADER_BYTES, LSP_MAX_CONTENT_BYTES, LSP_MAX_STDOUT_BUFFER_BYTES, LspFrameDecoder, resolveProject, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments, LspProcess, PluginLspManager, pluginLspManager;
 var init_plugin_lsp = __esm({
   "src/main/plugin-lsp.ts"() {
     "use strict";
-    import_node_child_process11 = require("node:child_process");
+    import_node_child_process12 = require("node:child_process");
     import_node_fs21 = __toESM(require("node:fs"), 1);
     import_node_os13 = __toESM(require("node:os"), 1);
     import_node_path25 = __toESM(require("node:path"), 1);
@@ -42236,7 +42263,7 @@ var init_plugin_lsp = __esm({
           PATH: [import_node_fs21.default.existsSync(pluginBin) ? pluginBin : "", process.env.PATH ?? ""].filter(Boolean).join(import_node_path25.default.delimiter)
         };
         this.error = void 0;
-        this.child = (0, import_node_child_process11.spawn)(this.substitute(this.config.command), this.config.args.map((arg) => this.substitute(arg)), {
+        this.child = (0, import_node_child_process12.spawn)(this.substitute(this.config.command), this.config.args.map((arg) => this.substitute(arg)), {
           cwd,
           env: env4,
           stdio: ["pipe", "pipe", "pipe"],
@@ -46412,7 +46439,11 @@ var CODEX_CHAT_COMMANDS = [
   { name: "/clear", description: "Start a new conversation in this chat" },
   { name: "/new", description: "Start a new conversation in this chat" },
   { name: "/resume", description: "Resume another conversation of this chat" },
-  { name: "/plan", description: "Switch to Plan mode; with a request, plan it" }
+  { name: "/plan", description: "Switch to Plan mode; with a request, plan it" },
+  { name: "/review", description: "Review uncommitted changes; with instructions, review by them" },
+  { name: "/mcp", description: "List MCP servers and their status" },
+  { name: "/skills", description: "List available skills" },
+  { name: "/cost", description: "Show the estimated cost of this conversation" }
 ];
 
 // src/shared/types.ts
@@ -50090,8 +50121,8 @@ var ConnectionManager = class _ConnectionManager {
    *  conversation and starting a new one — never drop the id silently
    *  (INC-2026-0070). A session that lived longer resets the counter. */
   noteSessionExit() {
-    const alive = this.lastSessionCreatedAt > 0 ? Date.now() - this.lastSessionCreatedAt : Infinity;
-    if (this.conversationId && alive < RESUME_LOOP_ALIVE_MS) {
+    const alive2 = this.lastSessionCreatedAt > 0 ? Date.now() - this.lastSessionCreatedAt : Infinity;
+    if (this.conversationId && alive2 < RESUME_LOOP_ALIVE_MS) {
       this.rapidResumeExits += 1;
       this.logIdentity("rapid-exit", { count: this.rapidResumeExits });
       if (this.rapidResumeExits >= MAX_RESUME_FAILURES_BEFORE_FRESH) {
