@@ -197,6 +197,14 @@ export function normalizeItem(
         },
       ]
     }
+    // A review turn (review/start, /review): its result is the turn's answer;
+    // the entered item only names what is reviewed.
+    case 'enteredReviewMode':
+      return []
+    case 'exitedReviewMode':
+      return completed && typeof item.review === 'string' && item.review.trim()
+        ? [{ ...b, kind: 'message.assistant', id, turnId, text: item.review }]
+        : []
     case 'contextCompaction':
       return completed ? [{ ...b, kind: 'context.compaction', turnId, id }] : []
     case 'mcpToolCall':
