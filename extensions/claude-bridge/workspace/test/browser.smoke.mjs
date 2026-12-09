@@ -36,7 +36,7 @@ test('browser signs in, mounts current tools, rejects forged replies and resyncs
   const replies = new Map([
     ['get-version', 'fixture'], ['get-config', config],
     ['layout:get', { filePanelVisible: true, filePanelBottomVisible: false }],
-    ['skills:list', []], ['session:get-saved', []], ['tab:list', []], ['tabs:restore-state', []],
+    ['skills:list', []], ['session:get-saved', []], ['tab:list', []], ['tab:list-snapshot', { revision: 1, tabs: [] }], ['tabs:restore-state', []],
     ['vscode:is-available', false], ['mcp:status', []],
     ['get-editor-selection', null], ['bridge:server-version', null],
     ['get-machine-id', 'browser-fixture-machine'], ['hooks:list-pending-plugin-approvals', []],
@@ -135,7 +135,7 @@ test('browser signs in, mounts current tools, rejects forged replies and resyncs
   await page.evaluate(frame => window.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: true, result: 'forged' }, '*'), held)
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   assert.equal(await page.evaluate(() => window.__probe), 'pending')
-  const listsBefore = calls.filter(frame => frame.channel === 'tab:list').length
+  const listsBefore = calls.filter(frame => frame.channel === 'tab:list-snapshot').length
   const closeError = await page.evaluate(() => window.kaminBridge.clearLogs().then(() => '', error => error.message))
   assert.match(closeError, /outcome may be unknown/)
   await page.waitForFunction(() => document.querySelector('#workspace-gate')?.hidden === true && /outcome may be unknown/.test(window.__probe))
@@ -146,7 +146,7 @@ test('browser signs in, mounts current tools, rejects forged replies and resyncs
   assert.equal(calls.filter(frame => frame.channel === 'read-clipboard').length, 1)
   assert.equal(calls.filter(frame => frame.channel === 'set-config').length, 0)
   await page.getByText('Settings could not be confirmed. Check the connection and try again.', { exact: true }).waitFor()
-  assert.ok(calls.filter(frame => frame.channel === 'tab:list').length > listsBefore)
+  assert.ok(calls.filter(frame => frame.channel === 'tab:list-snapshot').length > listsBefore)
   await reportHeap('after-socket-reattach')
 
   valid = false
