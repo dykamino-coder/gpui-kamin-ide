@@ -21,6 +21,9 @@ import { sendToClient } from '../pty/session-io'
 import { setSessionPromptReady } from '../pty/session-input-coordinator'
 import type { PtySession } from '../types/pty'
 import { sessionCliControl } from '../pty/session-cli-control'
+import { PLAN_APPROVAL_TOOL } from '../pty/claude-plan-approval'
+
+const PLAN_APPROVAL_TIMEOUT_S = 24 * 60 * 60
 
 export const BRIDGE_STATUS_EVENTS = [
   'UserPromptSubmit',
@@ -43,11 +46,23 @@ export function isBridgeStatusEvent(event: string): boolean {
  *  rewriteHooksForCli tags the registered hook `bridge`). host:'local' forces
  *  the command relay rewrite even for SERVER_PREFERRED events. */
 export function bridgeStatusHookMatchers(): Array<{ event: string; matcher: HookMatcher; source: HookSource }> {
-  return BRIDGE_STATUS_EVENTS.map((event) => ({
-    event,
-    matcher: { hooks: [{ type: 'command' as const, command: ':', host: 'local' as const }] },
-    source: { kind: 'bridge' as const },
-  }))
+  return [
+    ...BRIDGE_STATUS_EVENTS.map((event) => ({
+      event,
+      matcher: { hooks: [{ type: 'command' as const, command: ':', host: 'local' as const }] },
+      source: { kind: 'bridge' as const },
+    })),
+    // The plan card in the chat (claude-plan-approval.ts). It waits for the
+    // person, not for a command: its time limit is the person's, a day.
+    {
+      event: 'PermissionRequest',
+      matcher: {
+        matcher: PLAN_APPROVAL_TOOL,
+        hooks: [{ type: 'command' as const, command: ':', host: 'local' as const, timeout: PLAN_APPROVAL_TIMEOUT_S }],
+      },
+      source: { kind: 'bridge' as const },
+    },
+  ]
 }
 
 /** Map a fired status event → an authoritative `session:activity` push. Called

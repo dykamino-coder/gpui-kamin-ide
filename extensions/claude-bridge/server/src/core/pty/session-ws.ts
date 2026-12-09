@@ -120,6 +120,7 @@ import { notifyToolListChanged, replaceRegisteredTools } from './mcp-tool-notify
 import { normalizeHostDeclaration, sameHostDeclaration } from './host-declaration'
 import { noteSegmentModel } from '../conversation/conversation'
 import { recordInPlaceModelSwitch } from './model-switch-record'
+import { settlePlanApproval } from './plan-approval'
 
 /**
  * Map: sessionId → WS client.
@@ -698,6 +699,17 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             available: [],
             reason: 'This engine has no permission modes to change from the chat.',
           })
+          return
+        }
+        // A mode picked while a plan waits for approval approves it, leaving
+        // Plan for that mode (plan-approval.ts): the engine is busy with the
+        // plan and could not change its mode otherwise.
+        if (
+          typeof msg.mode === 'string' &&
+          msg.mode !== 'plan' &&
+          settlePlanApproval(session, { action: 'accept', content: { mode: msg.mode } })
+        ) {
+          publishClaudePermissions(session)
           return
         }
         // Launch modes: a launch setting, applied by restarting the engine on

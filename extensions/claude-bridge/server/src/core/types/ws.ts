@@ -436,6 +436,13 @@ export interface WsMsgElicitationRequest {
   requestedSchema?: Record<string, unknown>
 }
 
+/** The request ended without the client's answer (answered elsewhere, or no
+ *  longer asked): the client withdraws its card. */
+export interface WsMsgElicitationResolved {
+  type: 'elicitation:resolved'
+  requestId: string
+}
+
 /** Server notifies the client about agent spawn */
 export interface WsMsgAgentSpawned {
   type: 'session:agent-spawned'
@@ -523,6 +530,7 @@ export type ServerToClientMsg =
   | WsMsgJsonlEntries
   | WsMsgJsonlStatus
   | WsMsgElicitationRequest
+  | WsMsgElicitationResolved
   | WsMsgAgentSpawned
   | WsMsgTreeUpdate
   | WsMsgSessionRestarted

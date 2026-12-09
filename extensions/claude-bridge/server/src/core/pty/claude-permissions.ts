@@ -21,6 +21,7 @@ import type { HookInputPayload } from '../hooks/types'
 import { publishEngineModes } from './permission-modes'
 import { engineDriver } from './engine-drivers'
 import { engineOrLegacy } from '../engine/engines'
+import { notePlanMode } from './plan-approval'
 
 const observed = new WeakMap<PtySession, { mode: string; id: string }>()
 // Capture actual launch arguments once; launchConfig later holds pending requests.
@@ -39,6 +40,10 @@ export function noteLaunchedClaudeMode(session: PtySession, args?: readonly stri
     })
   }
   launched.set(session, mode)
+}
+/** The mode Claude was started with (its launch arguments). */
+export function launchedClaudeMode(session: PtySession): string | undefined {
+  return launched.get(session)
 }
 // SessionStart is the native CLI's prompt-ready signal before a transcript exists.
 const pristineIds = new WeakMap<PtySession, string>()
@@ -97,7 +102,9 @@ export function observeClaudePermission(session: PtySession, payload: HookInputP
     return
   const nativeId = session.conversation ? currentSegment(session)?.nativeId : session.cliConversationId
   if (!payload.session_id || (nativeId && payload.session_id !== nativeId)) return
+  const previous = observed.get(session)?.mode ?? launched.get(session)
   observed.set(session, { mode, id: payload.session_id })
+  notePlanMode(session, previous, mode)
   publishClaudePermissions(session)
 }
 export function retainClaudeMode(session: PtySession, mode: ClaudeMode, alias?: string): void {
