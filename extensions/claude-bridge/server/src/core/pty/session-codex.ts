@@ -57,6 +57,7 @@ import { attachOutputDebounce, publishSessionTitle, sendToClient } from './sessi
 import { deriveSessionTitleAsync, parseRenameCommand } from './session-rename'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { declareConversationIdentity } from './session-conversation-identity'
+import { askPlanApproval } from './plan-approval'
 import { CODEX_CHAT_COMMANDS } from '../../shared/codex-chat-commands'
 import type { SessionUsage, SessionUsageWindow } from './session-statusline'
 import { engineContextUsage } from './session-statusline-snapshot'
@@ -340,6 +341,10 @@ export function codexPlanUsage(
     engine: 'codex',
   }
 }
+
+/** What codex's own TUI sends in Default mode when its plan is approved
+ *  (codex-rs tui chatwidget/plan_implementation.rs). */
+export const PLAN_IMPLEMENTATION_MESSAGE = 'Implement the plan.'
 
 type CodexCommandRun = (
   binding: CodexSessionBinding,
@@ -868,6 +873,7 @@ export class CodexSessionBinding {
 
   dispose(): void {
     this.disposed = true
+    this.withdrawPlan()
     clearTimeout(this.stream?.timer)
     this.disarmStall()
     this.offEvents()
@@ -1110,6 +1116,8 @@ export class CodexSessionBinding {
   // ── Input ──────────────────────────────────────────────────────────────
 
   submit(text: string, submissionId?: string, userText = text, accepted?: () => void): void {
+    // An answer sent instead of the plan card is the answer to it.
+    this.withdrawPlan()
     this.delivering++
     void this.deliver(text, submissionId, userText, accepted).finally(() => this.delivering--)
   }
@@ -1332,6 +1340,59 @@ export class CodexSessionBinding {
     if (request) await this.agent.send(request, submissionId, () => this.turnContext())
   }
 
+  // ── Plan approval (plan-approval.ts, one card for every engine) ─────────
+  // codex ends a Plan-mode turn with its `plan` item and its own TUI then asks
+  // "Implement this plan?". Bridge asks it on the common plan card: approval
+  // leaves Plan and sends codex's own implementation message; a rejection
+  // stays in Plan; a message, a command or Stop sent instead withdraws it.
+
+  private proposedPlan: { turnId: string; text: string } | undefined
+  private planAsk: AbortController | undefined
+
+  private offerPlan(turnId: string, status: 'completed' | 'interrupted' | 'failed'): void {
+    const plan = this.proposedPlan
+    this.proposedPlan = undefined
+    // A message sent during the turn was steered into it, so the plan already
+    // answers it; one sent after the card appears withdraws it (submit).
+    if (!plan || plan.turnId !== turnId || status !== 'completed') return
+    if (this.agent.collaboration.selected !== 'plan') return
+    this.withdrawPlan()
+    const ask = new AbortController()
+    this.planAsk = ask
+    askPlanApproval(this.session, plan.text, ask.signal).then(
+      (answer) => {
+        if (this.planAsk === ask) this.planAsk = undefined
+        if (answer.action === 'accept' && !this.disposed) this.implementPlan()
+      },
+      () => {
+        if (this.planAsk === ask) this.planAsk = undefined
+      },
+    )
+  }
+
+  /** A plan card still on screen is withdrawn (its question no longer stands). */
+  private withdrawPlan(): void {
+    this.planAsk?.abort(new Error('plan withdrawn'))
+    this.planAsk = undefined
+  }
+
+  private implementPlan(): void {
+    if (!this.agent.chooseCollaboration('default')) {
+      this.appendSystem(
+        'The plan was approved, but this ChatGPT server offers no Default mode to implement it in.',
+        'warning',
+      )
+      return
+    }
+    saveCodexChoice(this.session, { collaborationMode: 'default' })
+    sendToClient(this.session.ws, {
+      type: 'session:codex-collaboration',
+      sessionId: this.session.id,
+      codexCollaboration: this.agent.collaboration,
+    })
+    this.submit(PLAN_IMPLEMENTATION_MESSAGE)
+  }
+
   // ── Output ─────────────────────────────────────────────────────────────
 
   private onEvent(raw: AgentEvent): void {
@@ -1353,6 +1414,7 @@ export class CodexSessionBinding {
         break
       case 'turn.completed':
         this.flushStream()
+        this.offerPlan(event.turnId, event.status)
         this.activity(false)
         void runObservedLifecycle(this.session, { event: 'Stop' })
         // A turn error codex already reported as a notice is counted there.
@@ -1369,6 +1431,7 @@ export class CodexSessionBinding {
         break
       case 'message.assistant':
         this.endStream(event.id)
+        if (event.plan) this.proposedPlan = { turnId: event.turnId, text: event.text }
         break
       case 'model.rerouted':
         this.session.model = event.to

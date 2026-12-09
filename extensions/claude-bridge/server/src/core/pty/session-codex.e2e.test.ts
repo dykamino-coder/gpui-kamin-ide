@@ -731,6 +731,82 @@ describe('codex chat over the Bridge session WebSocket', () => {
       client.send({ type: 'session:end' })
       client.close()
     }, 30_000)
+
+    const planCard = (client: Client, from: number) =>
+      client.next((f) => f.type === 'elicitation:request' && f.toolName === 'ExitPlanMode', 15_000, from)
+
+    it('shows a proposed plan on the plan card; approving leaves Plan and implements it', async () => {
+      const client = await Client.open(port)
+      await createChat(client, { engine: 'codex' })
+      const from = client.frames.length
+      await say(client, '/plan design PLAN-R1', 'a1')
+      const card = await planCard(client, from)
+      expect(card.message).toContain('1. design PLAN-R1')
+      const mark = client.frames.length
+      client.send({ type: 'elicitation:response', requestId: card.requestId, action: 'accept', content: {} })
+      expect(
+        await client.next(
+          (f) => f.type === 'session:codex-collaboration' && f.codexCollaboration.selected === 'default',
+          10_000,
+          mark,
+        ),
+      ).toBeTruthy()
+      await client.entry((e) => e.type === 'assistant' && text(e).startsWith('echo: Implement the plan.'), 15_000)
+      expect(rpcCalls('turn/start').at(-1)!.collaborationMode).toMatchObject({ mode: 'default' })
+      await client.next((f) => f.type === 'elicitation:resolved' && f.requestId === card.requestId, 10_000, mark)
+      client.send({ type: 'session:end' })
+      client.close()
+    }, 30_000)
+
+    it('a mode picked while the plan waits approves it; a message sent instead withdraws the card', async () => {
+      const client = await Client.open(port)
+      const created = await createChat(client, { engine: 'codex' })
+      let from = client.frames.length
+      await say(client, '/plan first PLAN-S1', 's1')
+      let card = await planCard(client, from)
+      let mark = client.frames.length
+      client.send({ type: 'session:codex-collaboration', sessionId: created.sessionId, mode: 'default' })
+      await client.next((f) => f.type === 'elicitation:resolved' && f.requestId === card.requestId, 10_000, mark)
+      await client.entry((e) => e.type === 'assistant' && text(e).startsWith('echo: Implement the plan.'), 15_000)
+      expect(rpcCalls('turn/start').at(-1)!.collaborationMode).toMatchObject({ mode: 'default' })
+
+      from = client.frames.length
+      await say(client, '/plan second PLAN-S2', 's2')
+      card = await planCard(client, from)
+      mark = client.frames.length
+      const turns = rpcCalls('turn/start').length
+      await say(client, 'change step 1 instead', 's3')
+      await client.next((f) => f.type === 'elicitation:resolved' && f.requestId === card.requestId, 10_000, mark)
+      await client.entry(
+        (e) => e.type === 'assistant' && text(e).startsWith('echo: change step 1 instead') && after(client, mark)(e),
+        15_000,
+      )
+      // The answer went to the thread as a message, still in Plan; nothing was implemented.
+      expect(rpcCalls('turn/start')).toHaveLength(turns + 1)
+      expect(rpcCalls('turn/start').at(-1)!.collaborationMode).toMatchObject({ mode: 'plan' })
+      client.send({ type: 'session:end' })
+      client.close()
+    }, 30_000)
+
+    it('rejecting the plan stays in Plan mode and starts no turn', async () => {
+      const client = await Client.open(port)
+      await createChat(client, { engine: 'codex' })
+      const from = client.frames.length
+      await say(client, '/plan only PLAN-T1', 't1')
+      const card = await planCard(client, from)
+      const turns = rpcCalls('turn/start').length
+      const mark = client.frames.length
+      client.send({ type: 'elicitation:response', requestId: card.requestId, action: 'deny' })
+      await client.next((f) => f.type === 'elicitation:resolved' && f.requestId === card.requestId, 10_000, mark)
+      await new Promise((r) => setTimeout(r, 300))
+      expect(rpcCalls('turn/start')).toHaveLength(turns)
+      const { getSession } = await import('./session-core')
+      const { codexBinding } = await import('./session-codex')
+      const created = client.frames.find((f) => f.type === 'session:created')!
+      expect(codexBinding(getSession(created.sessionId)!)!.agent.collaboration.selected).toBe('plan')
+      client.send({ type: 'session:end' })
+      client.close()
+    }, 30_000)
   })
 
   it.each([false, true])(
@@ -1092,6 +1168,9 @@ describe('codex chat over the Bridge session WebSocket', () => {
     await again.next((f) => f.type === 'session:model-changed' && f.effort === 'xhigh')
     again.send({ type: 'session:codex-collaboration', sessionId: resumed.sessionId, mode: 'default' })
     await again.next((f) => f.type === 'session:codex-collaboration' && f.codexCollaboration.selected === 'default')
+    // The Plan turn proposed a plan: picking Default approved it, and the
+    // approval ran codex's own implementation turn.
+    await again.entry((e) => text(e) === 'echo: Implement the plan. [model=gpt-fake-mini effort=xhigh]')
     await say(again, 'next turn', 'k3')
     const second = await again.entry((e) => e.subtype === 'codex_turn_request' && e.requestedEffort === 'xhigh')
     expect(second.turnId).not.toBe(first.turnId)
@@ -1105,20 +1184,22 @@ describe('codex chat over the Bridge session WebSocket', () => {
     expect(
       requests
         .filter((r) => r.method === 'turn/start')
-        .slice(-2)
+        .slice(-3)
         .map((r) => r.effort),
-    ).toEqual([first.requestedEffort, second.requestedEffort])
+    ).toEqual([first.requestedEffort, second.requestedEffort, second.requestedEffort])
+    const defaultMode = {
+      mode: 'default',
+      settings: { model: 'gpt-fake-mini', reasoning_effort: 'xhigh', developer_instructions: null },
+    }
     expect(
       requests
         .filter((r) => r.method === 'turn/start')
-        .slice(-2)
+        .slice(-3)
         .map((r) => r.collaborationMode),
     ).toEqual([
       { mode: 'plan', settings: { model: 'gpt-fake-mini', reasoning_effort: 'low', developer_instructions: null } },
-      {
-        mode: 'default',
-        settings: { model: 'gpt-fake-mini', reasoning_effort: 'xhigh', developer_instructions: null },
-      },
+      defaultMode,
+      defaultMode,
     ])
     again.send({ type: 'session:end' })
     again.close()
