@@ -64,6 +64,7 @@ import { waitForSessionClosed } from './session-close'
 import { TranscriptDownload, type DownloadResult } from './transcript-download'
 import { EntryKeyIndex } from './entry-key-index'
 import { SubagentCache } from './subagent-cache'
+import { TerminalDrawnRelay } from './terminal-drawn-relay'
 
 import type { TabInfo, WorkspacePermissionMode } from '../../shared/types'
 export type PermissionMode = WorkspacePermissionMode
@@ -194,6 +195,9 @@ export class ConnectionManager {
     (held) => this.returnToComposer(held.id, held.text, EXPIRED_WARNING, held.original),
   )
   private restores = new RefusalRestores()
+  // The server holds this chat's CLI while its console output is not drawn;
+  // the views report what they drew, the server hears the slowest view.
+  private drawnRelay = new TerminalDrawnRelay<unknown>((total) => this.send({ type: 'session:drawn', total }))
   private handoffWait?: {
     sessionId?: string
     finish: (transferable?: string[]) => void
@@ -700,6 +704,8 @@ export class ConnectionManager {
     }
 
     this.ws.on('open', () => {
+      // The server counts console output per connection.
+      this.drawnRelay.reset()
       this.setState({ status: 'connected' })
       this.startHeartbeat()
       // Suppress the "Session finished" toast for the attach-replay window: the
@@ -1521,6 +1527,12 @@ export class ConnectionManager {
 
   resize(cols: number, rows: number): void {
     this.send({ type: 'session:resize', cols, rows })
+  }
+
+  /** `view` has drawn this console up to `mark`; null: it no longer draws it. */
+  terminalDrawn(view: unknown, mark: unknown): void {
+    if (mark === null) this.drawnRelay.forget(view)
+    else this.drawnRelay.drawn(view, mark)
   }
 
   /** Respond to a permission request from the renderer. */
@@ -2350,6 +2362,8 @@ export class ConnectionManager {
       window: this.window,
       tabId: this.tabId,
       batcher: this.batcher,
+      markConsoleFrame: (total) =>
+        typeof total === 'number' && Number.isSafeInteger(total) && total >= 0 ? this.drawnRelay.sent(total) : undefined,
       setState: (s) => this.setState(s),
       terminateSessionWithError: (error, awaitClosed) => this.terminateSessionWithError(error, awaitClosed),
       holdRefusal: (error) => {

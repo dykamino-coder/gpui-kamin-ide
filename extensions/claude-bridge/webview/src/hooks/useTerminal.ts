@@ -9,7 +9,7 @@ import '../../../server/src/ui/src/lib/terminal-console/console.css'
 import { buildTerminalTheme } from '../theme/terminal-theme'
 import { resolvedTheme, themeNonce } from '../theme/apply-theme'
 import { useBridge } from './useBridge'
-import { terminalRegistry, cancelTerminalOutput } from '../signals/terminal-registry'
+import { terminalRegistry, createTerminalEntry, releaseTerminalEntry } from '../signals/terminal-registry'
 import { terminalSnapshots } from '../signals/terminal-snapshots'
 import { terminalAtBottom } from '../signals/ui'
 import { activeTabId } from '../signals/tabs'
@@ -188,7 +188,7 @@ export function useTerminal(tabId: string): TerminalRefs {
     fitAddonRef.current = fitAddon
 
     // Register in global registry for bridge.onOutput routing
-    terminalRegistry.set(tabId, { terminal, fitAddon, needsClear: false, pendingOutput: [], rafHandle: null, flushTimer: null, pendingBytes: 0, writing: false, writeId: 0, skipped: 0 })
+    terminalRegistry.set(tabId, createTerminalEntry(terminal, fitAddon))
 
     // Send initial size
     bridge.resize(tabId, terminal.cols, terminal.rows)
@@ -198,9 +198,9 @@ export function useTerminal(tabId: string): TerminalRefs {
       snapshot.detach() // close invalidates the owner before this cleanup
 
       try { firstOutput.dispose() } catch { /* already disposed */ }
+      // This view no longer draws the console: no CLI waits for it.
       const entry = terminalRegistry.get(tabId)
-      if (entry) cancelTerminalOutput(entry)
-      terminalRegistry.delete(tabId)
+      if (entry) releaseTerminalEntry(tabId, entry)
       if (promptVisibleTimer) clearTimeout(promptVisibleTimer)
       const next = new Map(tabPromptVisible.value)
       if (next.delete(tabId)) tabPromptVisible.value = next

@@ -77,6 +77,13 @@ export interface WsMsgSessionResize {
   rows: number
 }
 
+/** The client's console has drawn the session's output up to `total`, the
+ *  running count the server stamps on each `session:output` of this connection. */
+export interface WsMsgSessionDrawn {
+  type: 'session:drawn'
+  total: number
+}
+
 export interface WsMsgMcpResponse {
   type: 'mcp:response'
   taskOwner?: string
@@ -274,6 +281,7 @@ export type ClientToServerMsg =
   | { type: 'session:conversation-id-ack'; sessionId: string; conversationId: string; revision: number }
   | WsMsgSessionSubmitText
   | WsMsgSessionResize
+  | WsMsgSessionDrawn
   | WsMsgMcpResponse
   | WsMsgMcpDenied
   | { type: 'mcp:executor-ready'; executorId: string }
@@ -354,6 +362,10 @@ export interface WsMsgSessionCreated {
 export interface WsMsgSessionOutput {
   type: 'session:output'
   data: string
+  /** Console output only: the running count of characters sent on this
+   *  connection, up to the end of this frame. The client reports what it drew
+   *  against it (session:drawn); other notices written into the console have none. */
+  total?: number
 }
 
 export interface WsMsgSessionExit {

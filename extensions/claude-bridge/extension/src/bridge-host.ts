@@ -440,6 +440,8 @@ export class BridgeHost {
         // behind as "hidden" would otherwise keep accruing staleness forever.
         this.resync.forget(webview)
         this.deferredReplies.forget(webview)
+        // A chat's CLI no longer waits for this view to draw its console.
+        this.tabManager.forgetTerminalView(webview)
         // The chat is the only view that reports which transcript is on screen.
         // If it goes away, no session is "showing" — clear the record so the
         // host's gap check can't report a divergence against a view that is gone.
@@ -482,6 +484,8 @@ export class BridgeHost {
   setWebviewVisible(webview: vscode.Webview, visible: boolean): void {
     this.deliveryFailures?.delete(webview)
     this.invokeDiagnostics.setHidden(webview, !visible)
+    // A hidden view is sent no console output: no CLI waits for it to draw.
+    if (!visible) this.tabManager.forgetTerminalView(webview)
     if (visible) void this.flushDeferredReplies(webview)
     if (this.resync.setVisible(webview, visible)) this.onResyncNeeded?.([webview])
   }
@@ -567,6 +571,9 @@ export class BridgeHost {
     if (accepted) { failed.delete(view); return }
     if (!resyncable) { transportLog.warn('[bridge] one-shot webview delivery refused'); return }
     this.resync.markStale(view)
+    // The view missed output: it draws nothing a CLI could wait for until it
+    // reports again.
+    this.tabManager.forgetTerminalView(view)
     if (failed.has(view)) return
     failed.add(view)
     if (this.resyncScheduled) return
@@ -637,7 +644,12 @@ export class BridgeHost {
     const args = Array.isArray(msg.args) ? msg.args : []
 
     if (msg.kind === "send") {
-      ipcMain.emit(msg.channel, this.event, ...args)
+      // A hidden view, or one refusing delivery, is sent no console output; a
+      // late report from its terminal must not make a CLI wait for it again.
+      if (msg.channel === "pty-drawn" && args[1] !== null
+        && (this.resync.isHidden(source) || this.deliveryFailures?.has(source))) return
+      // `view` names the sender for handlers that track views (console flow).
+      ipcMain.emit(msg.channel, { ...this.event, view: source }, ...args)
       return
     }
 
