@@ -58,6 +58,25 @@ export function setActiveSelection(tabId: string, info: SelectionInfo | null): v
  *  text editor is active. */
 export const hostEditorSelection = signal<SelectionInfo | null>(null)
 
+// The host's selection events and the initial read share one sequence: a read
+// answers only for the moment it was asked, so an event after it wins.
+let editorSelectionSeq = 0
+
+/** A selection event from the host editor. */
+export function applyEditorSelection(selection: SelectionInfo | null): void {
+  editorSelectionSeq++
+  hostEditorSelection.value = selection
+}
+
+/** Read the host editor's current selection; kept only if no event came meanwhile. */
+export async function seedEditorSelection(read: () => Promise<SelectionInfo | null>): Promise<void> {
+  const asked = ++editorSelectionSeq
+  try {
+    const selection = await read()
+    if (editorSelectionSeq === asked) hostEditorSelection.value = selection
+  } catch { /* no editor answer: the next event sets it */ }
+}
+
 export const activeSelection = computed<SelectionInfo | null>(() => {
   if (hostEditorSelection.value) return hostEditorSelection.value
   // Fallback: the legacy per-tab CodeMirror selection (setActiveSelection). Only
