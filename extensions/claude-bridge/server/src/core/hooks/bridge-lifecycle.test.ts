@@ -4,7 +4,8 @@ import type { AgentEngineId } from '../../shared/agent-events'
 import { clearSession, registerSessionHooks } from './registry'
 import { hookCapability, selectEngineHooks } from './hook-capabilities'
 import { clearHookNotices, hookNoticeEntries } from './hook-notices'
-import { runObservedLifecycle } from './bridge-lifecycle'
+import { runObservedLifecycle, runPromptSubmit } from './bridge-lifecycle'
+import { observeAntigravitySubagents } from './antigravity-subagent-hooks'
 import type { HookSettings } from './types'
 
 const state = vi.hoisted(() => ({ dispatch: vi.fn() }))
@@ -16,6 +17,12 @@ const command = (name: string) => ({ type: 'command' as const, command: name })
 const settings: HookSettings = {
   SessionStart: [{ hooks: [command('any-start')] }, { matcher: 'resume', hooks: [command('resume-only')] }],
   Stop: [{ hooks: [command('on-stop')] }],
+  PreCompact: [{ matcher: 'manual', hooks: [command('before-manual')] }],
+  PostCompact: [{ hooks: [command('after-any')] }],
+  SubagentStart: [{ matcher: 'reviewer', hooks: [command('reviewer-start')] }],
+  SubagentStop: [{ hooks: [command('any-stop')] }],
+  Notification: [{ matcher: 'permission_prompt', hooks: [command('permission')] }],
+  UserPromptSubmit: [{ hooks: [command('prompt')] }],
 }
 
 /** Registration as every driver does it: the map marks Bridge-run hooks. */
@@ -58,9 +65,12 @@ describe('lifecycle events Bridge observes for an engine without the callback', 
     },
   )
 
-  it('no engine reports SessionStart or Stop as unavailable', () => {
+  it('every engine runs these events, but ChatGPT subagents (no session-owned subagent threads yet)', () => {
     for (const engine of ['claude', 'codex', 'antigravity'] as AgentEngineId[])
-      expect(selectEngineHooks(engine, settings, { kind: 'user', client: true }).notices).toEqual([])
+      expect(
+        selectEngineHooks(engine, settings, { kind: 'user', client: true }).notices.map((notice) => notice.event),
+        engine,
+      ).toEqual(engine === 'codex' ? ['SubagentStart', 'SubagentStop'] : [])
   })
 
   it('a failing hook gives one notice however many turns it fails', async () => {
@@ -77,5 +87,94 @@ describe('lifecycle events Bridge observes for an engine without the callback', 
     state.dispatch.mockRejectedValue(new Error('socket gone'))
     await expect(runObservedLifecycle(session, { event: 'Stop' })).resolves.toBeUndefined()
     expect(hookNoticeEntries(session.id)).toHaveLength(1)
+  })
+
+  it('ChatGPT: compaction, notification and prompt hooks run from Bridge facts, matched as Claude matches them', async () => {
+    register('codex')
+    state.dispatch.mockResolvedValue(ok)
+    await runObservedLifecycle(session, { event: 'PreCompact', trigger: 'auto' })
+    await runObservedLifecycle(session, { event: 'PreCompact', trigger: 'manual' })
+    await runObservedLifecycle(session, { event: 'PostCompact', trigger: 'auto' })
+    await runObservedLifecycle(session, { event: 'Notification', notificationType: 'elicitation_dialog', message: 'q' })
+    await runObservedLifecycle(session, { event: 'Notification', notificationType: 'permission_prompt', message: 'p' })
+    expect(ran()).toEqual([
+      {
+        hook_event_name: 'PreCompact',
+        session_id: 'lifecycle',
+        cwd: '/work',
+        trigger: 'manual',
+        custom_instructions: '',
+      },
+      { hook_event_name: 'PostCompact', session_id: 'lifecycle', cwd: '/work', trigger: 'auto' },
+      {
+        hook_event_name: 'Notification',
+        session_id: 'lifecycle',
+        cwd: '/work',
+        message: 'p',
+        notification_type: 'permission_prompt',
+      },
+    ])
+  })
+
+  it('ChatGPT: UserPromptSubmit blocks the prompt or adds its context, as in Claude Code', async () => {
+    register('codex')
+    state.dispatch.mockResolvedValueOnce({ ...ok, stdout: 'plain context' })
+    expect(await runPromptSubmit(session, 'hello')).toEqual({ context: ['plain context'] })
+    expect(ran()[0]).toEqual({
+      hook_event_name: 'UserPromptSubmit',
+      session_id: 'lifecycle',
+      cwd: '/work',
+      prompt: 'hello',
+    })
+    state.dispatch.mockResolvedValueOnce({
+      ...ok,
+      stdout: JSON.stringify({ hookSpecificOutput: { additionalContext: 'json context' } }),
+    })
+    expect(await runPromptSubmit(session, 'hello')).toEqual({ context: ['json context'] })
+    state.dispatch.mockResolvedValueOnce({ ...ok, exitCode: 2, stderr: 'no secrets' })
+    expect(await runPromptSubmit(session, 'hello')).toMatchObject({ blocked: 'no secrets' })
+    state.dispatch.mockResolvedValueOnce({ ...ok, stdout: JSON.stringify({ decision: 'block', reason: 'policy' }) })
+    expect(await runPromptSubmit(session, 'hello')).toMatchObject({ blocked: 'policy' })
+  })
+
+  it("Antigravity: its invoke_subagent call starts and stops each subagent, matched by the subagent's type", async () => {
+    register('antigravity')
+    state.dispatch.mockResolvedValue(ok)
+    const toolCall = {
+      id: 'call-1',
+      name: 'invoke_subagent',
+      args: {
+        Subagents: [
+          { TypeName: 'reviewer', Role: 'Review', Prompt: 'a' },
+          { TypeName: 'researcher', Prompt: 'b' },
+        ],
+      },
+    }
+    observeAntigravitySubagents(session, 'PreToolUse', { toolCall }, { decision: 'deny' })
+    expect(state.dispatch).not.toHaveBeenCalled()
+    observeAntigravitySubagents(session, 'PreToolUse', { toolCall }, {})
+    observeAntigravitySubagents(session, 'PostToolUse', { toolCall }, {})
+    observeAntigravitySubagents(session, 'PreToolUse', { toolCall: { id: 'x', name: 'view_file', args: {} } }, {})
+    await vi.waitFor(() => expect(state.dispatch).toHaveBeenCalledTimes(3))
+    expect(ran()).toEqual([
+      {
+        hook_event_name: 'SubagentStart',
+        session_id: 'lifecycle',
+        cwd: '/work',
+        agent_id: 'call-1:0',
+        agent_type: 'reviewer',
+      },
+      expect.objectContaining({ hook_event_name: 'SubagentStop', agent_id: 'call-1:0', agent_type: 'reviewer' }),
+      expect.objectContaining({ hook_event_name: 'SubagentStop', agent_id: 'call-1:1', agent_type: 'researcher' }),
+    ])
+  })
+
+  it('Claude: its own callbacks run these events, never Bridge', async () => {
+    register('claude')
+    await runObservedLifecycle(session, { event: 'PreCompact', trigger: 'manual' })
+    await runObservedLifecycle(session, { event: 'Notification', notificationType: 'permission_prompt', message: 'p' })
+    await runObservedLifecycle(session, { event: 'SubagentStart', agentId: 'a', agentType: 'reviewer' })
+    expect(await runPromptSubmit(session, 'hello')).toEqual({ context: [] })
+    expect(state.dispatch).not.toHaveBeenCalled()
   })
 })

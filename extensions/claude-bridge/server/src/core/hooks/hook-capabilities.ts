@@ -39,10 +39,22 @@ const profiles = {
   codex: {
     source: 'Codex 0.174.0 HookEventName; Bridge MCP tool boundary',
     native: [] as readonly string[],
-    // Bridge starts the thread (SessionStart), sees turn/completed (Stop, or
-    // StopFailure for a failed turn: turn-end.ts) and ends the instance
-    // (SessionEnd): bridge-lifecycle.ts runs these.
-    bridge: [...TOOL_HOOK_EVENTS, 'SessionStart', 'Stop', 'StopFailure', 'SessionEnd'] as readonly string[],
+    // Bridge starts the thread (SessionStart), hands it the prompt
+    // (UserPromptSubmit), sees turn/completed (Stop, or StopFailure for a failed
+    // turn: turn-end.ts), runs /compact and sees codex's own compaction start
+    // and end (PreCompact/PostCompact), asks the user (Notification) and ends
+    // the instance (SessionEnd): bridge-lifecycle.ts runs these.
+    bridge: [
+      ...TOOL_HOOK_EVENTS,
+      'SessionStart',
+      'UserPromptSubmit',
+      'Stop',
+      'StopFailure',
+      'PreCompact',
+      'PostCompact',
+      'Notification',
+      'SessionEnd',
+    ] as readonly string[],
     relay: true,
     nativeAsync: false,
     input: 'MCP name/arguments/result→tool_name/tool_input/tool_response; Bridge session identity',
@@ -51,7 +63,18 @@ const profiles = {
   antigravity: {
     source: 'agy 1.5.24 embedded hooks schema; antigravity-user-config relay',
     native: ['SessionStart', 'UserPromptSubmit', ...TOOL_HOOK_EVENTS, 'Stop', 'StopFailure'] as readonly string[],
-    bridge: ['SessionEnd'] as readonly string[],
+    // Bridge delivers the chat's /compact and projects agy's compaction step
+    // (PreCompact/PostCompact), sees invoke_subagent in agy's own tool hooks
+    // (SubagentStart/SubagentStop), asks the user (Notification) and ends the
+    // instance (SessionEnd).
+    bridge: [
+      'PreCompact',
+      'PostCompact',
+      'SubagentStart',
+      'SubagentStop',
+      'Notification',
+      'SessionEnd',
+    ] as readonly string[],
     relay: true,
     nativeAsync: false,
     input: 'conversationId→session_id; toolCall.{id,name,args}→tool_use_id,tool_name,tool_input; lastUserInput→prompt',

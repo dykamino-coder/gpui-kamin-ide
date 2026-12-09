@@ -206,7 +206,7 @@ export function normalizeItem(
         ? [{ ...b, kind: 'message.assistant', id, turnId, text: item.review }]
         : []
     case 'contextCompaction':
-      return completed ? [{ ...b, kind: 'context.compaction', turnId, id }] : []
+      return [{ ...b, kind: completed ? 'context.compaction' : 'context.compacting', turnId, id }]
     case 'mcpToolCall':
     case 'dynamicToolCall':
     case 'commandExecution':

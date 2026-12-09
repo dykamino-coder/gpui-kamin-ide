@@ -791,6 +791,70 @@ describe('codex chat over the Bridge session WebSocket', () => {
       client.close()
     }, 30_000)
 
+    it("runs the chat's UserPromptSubmit, PreCompact and PostCompact hooks from Bridge's own facts", async () => {
+      const dispatcher = await import('../hooks/dispatcher')
+      const { registerSessionHooks } = await import('../hooks/registry')
+      const calls: Record<string, any>[] = []
+      const answers: Record<string, Record<string, unknown>> = {}
+      const spy = vi.spyOn(dispatcher, 'dispatchHook').mockImplementation(async (_session, _hook, payload) => {
+        calls.push(payload)
+        return {
+          stdout: '',
+          stderr: '',
+          exitCode: 0,
+          outcome: 'success' as const,
+          durationMs: 1,
+          ...answers[String(payload.hook_event_name)],
+        }
+      })
+      const client = await Client.open(port)
+      try {
+        const created = await createChat(client, { engine: 'codex' })
+        const registered = registerSessionHooks(
+          created.sessionId,
+          {
+            UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'prompt-check' }] }],
+            PreCompact: [{ hooks: [{ type: 'command', command: 'before' }] }],
+            PostCompact: [{ hooks: [{ type: 'command', command: 'after' }] }],
+          },
+          { kind: 'user', client: true },
+        )
+        for (const hook of registered.values()) hook.bridgeHook = true
+        const turns = rpcCalls('turn/start').length
+        answers.UserPromptSubmit = {
+          stdout: JSON.stringify({ hookSpecificOutput: { additionalContext: 'HOOK-CTX-7' } }),
+        }
+        await say(client, 'with hook context', 'h1')
+        const echoed = await client.entry((e) => text(e).startsWith('echo:') && text(e).includes('with hook context'))
+        // The model got the hook's context with the prompt.
+        expect(text(echoed)).toContain('HOOK-CTX-7')
+        expect(calls[0]).toMatchObject({ hook_event_name: 'UserPromptSubmit', prompt: 'with hook context' })
+
+        answers.UserPromptSubmit = { exitCode: 2, stderr: 'NO-SEND-3' }
+        await say(client, 'blocked prompt', 'h2')
+        await vi.waitFor(() => {
+          const receipt = client.frames.findLast((f) => f.type === 'session:submission' && f.id === 'h2')
+          expect(receipt).toMatchObject({ state: 'read', committed: true })
+          expect(receipt!.localResponse).toContain('NO-SEND-3')
+        })
+        expect(rpcCalls('turn/start')).toHaveLength(turns + 1)
+
+        await say(client, '/compact', 'h3')
+        await vi.waitFor(() =>
+          expect(
+            calls.filter((c) => c.hook_event_name !== 'UserPromptSubmit').map((c) => [c.hook_event_name, c.trigger]),
+          ).toEqual([
+            ['PreCompact', 'manual'],
+            ['PostCompact', 'manual'],
+          ]),
+        )
+      } finally {
+        spy.mockRestore()
+        client.send({ type: 'session:end' })
+        client.close()
+      }
+    }, 30_000)
+
     it('/model names the model and switches the next turn as the model selector does, without a model turn', async () => {
       const client = await Client.open(port)
       await createChat(client, { engine: 'codex' })

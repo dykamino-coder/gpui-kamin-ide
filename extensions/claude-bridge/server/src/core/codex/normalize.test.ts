@@ -137,7 +137,10 @@ describe('CodexEventNormalizer edge cases', () => {
     expect(n().normalize(...item(true, { type: 'contextCompaction', id: 'c1' }))).toEqual([
       expect.objectContaining({ kind: 'context.compaction', id: 'c1', turnId: 'u' }),
     ])
-    expect(n().normalize(...item(false, { type: 'contextCompaction', id: 'c1' }))).toEqual([])
+    // Its start is the compaction's own start (PreCompact of an auto compaction).
+    expect(n().normalize(...item(false, { type: 'contextCompaction', id: 'c1' }))).toEqual([
+      expect.objectContaining({ kind: 'context.compacting', id: 'c1', turnId: 'u' }),
+    ])
     expect(n().normalize('thread/compacted', { threadId: 't', turnId: 'u' })).toEqual([])
   })
 
