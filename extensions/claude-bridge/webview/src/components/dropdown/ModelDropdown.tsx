@@ -36,6 +36,7 @@ import {
 import {
   DEFAULT_MODEL_ID,
   entryOf,
+  historyModel,
   modelOptions,
   modelsOf,
   pickedModel,
@@ -71,11 +72,13 @@ export function ModelDropdown(): JSX.Element {
   const noEngine = engines.length > 0 && engines.every(info => blocked(info.id) !== null)
 
   // Per-tab model wins — the session's own history (JSONL → lastModel →
-  // tab.model) is authoritative. A fresh chat without one shows its engine's
+  // tab.model) is authoritative. A dormant chat reports none: its history's
+  // last answer names it. A fresh chat without either shows its engine's
   // default; `currentModel` is only consulted when there is no active tab.
   const shownModels = models(shownEngine)
   const model = activeTab
-    ? (activeTab.model || shownModels.find(m => m.isDefault)?.model || (shownEngine === LEGACY_ENGINE ? DEFAULT_MODEL_ID : ''))
+    ? (activeTab.model || historyModel(jsonlEntriesByTab.value.get(activeTab.id)) ||
+      shownModels.find(m => m.isDefault)?.model || (shownEngine === LEGACY_ENGINE ? DEFAULT_MODEL_ID : ''))
     : currentModel.value
   const shownEngineInfo = engineInfo(shownEngine, engines)
   // Named by the engine's list, or its last one while the list is not here

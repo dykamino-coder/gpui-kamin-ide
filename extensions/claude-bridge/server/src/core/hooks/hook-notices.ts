@@ -47,8 +47,30 @@ interface SessionNotices {
 }
 
 const sessions = new Map<string, SessionNotices>()
+/** The session an engine switch started (its own id) → the notices of the
+ *  chat it continues. Without it the joining engine's start set lived apart
+ *  from the hold below and was written before the switch marker. */
+const continuing = new Map<string, string>()
+/** The sessions that use one chat's notices, its first session included. */
+const holders = new Map<string, Set<string>>()
+
+function keyOf(sessionId: string): string {
+  return continuing.get(sessionId) ?? sessionId
+}
+
+/** A session started by an engine switch takes over the notices of the chat
+ *  it replaces, before its engine queues anything: one summary per switch,
+ *  held until the leaving engine settles, whatever the session ids. */
+export function continueHookNotices(sessionId: string, replacedId: string): void {
+  const key = keyOf(replacedId)
+  continuing.set(sessionId, key)
+  const users = holders.get(key) ?? new Set([key])
+  users.add(sessionId)
+  holders.set(key, users)
+}
 
 function notices(sessionId: string): SessionNotices {
+  sessionId = keyOf(sessionId)
   let state = sessions.get(sessionId)
   if (!state)
     sessions.set(
@@ -94,7 +116,7 @@ export function holdHookSummary(sessionId: string): void {
 /** The leaving instance settled (or the switch was abandoned): the summary of
  * this switch is due now, dated after the switch marker. */
 export function releaseHookSummary(sessionId: string): void {
-  const state = sessions.get(sessionId)
+  const state = sessions.get(keyOf(sessionId))
   if (!state?.held) return
   state.held = false
   state.timestamp = new Date().toISOString()
@@ -103,7 +125,7 @@ export function releaseHookSummary(sessionId: string): void {
 /** The switch was abandoned before the leaving engine stopped: what the
  * joining engine queued is not this chat's state; nothing is written. */
 export function abandonHookSummary(sessionId: string): void {
-  const state = sessions.get(sessionId)
+  const state = sessions.get(keyOf(sessionId))
   if (!state?.held) return
   state.held = false
   state.items.clear()
@@ -230,7 +252,7 @@ function withSummary(state: SessionNotices, scope: string): { entries: JsonlEntr
 }
 
 export function flushHookNotices(session: PtySession): void {
-  const state = sessions.get(session.id)
+  const state = sessions.get(keyOf(session.id))
   if (!state) return
   state.scope = session.conversation?.id ?? session.id
   const { entries, summary } = withSummary(state, state.scope)
@@ -271,11 +293,20 @@ export function flushHookNotices(session: PtySession): void {
 // a failed write) are replayed with stable UUIDs, never imported into a native
 // model's conversation. A fresh chat need not have a file yet.
 export function hookNoticeEntries(sessionId: string): JsonlEntry[] {
-  const state = sessions.get(sessionId)
+  const key = keyOf(sessionId)
+  const state = sessions.get(key)
   if (!state) return []
-  return entriesOf(state, state.scope ?? sessionId).filter((entry) => !state.persisted.has(entry.uuid as string))
+  return entriesOf(state, state.scope ?? key).filter((entry) => !state.persisted.has(entry.uuid as string))
 }
 
+/** A session ends. The chat's notices go only with its last session: a
+ *  replaced one leaves them to the session that continues the chat. */
 export function clearHookNotices(sessionId: string): void {
-  sessions.delete(sessionId)
+  const key = keyOf(sessionId)
+  continuing.delete(sessionId)
+  const users = holders.get(key)
+  users?.delete(sessionId)
+  if (users?.size) return
+  holders.delete(key)
+  sessions.delete(key)
 }
