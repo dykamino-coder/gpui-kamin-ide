@@ -1,37 +1,42 @@
-// A command that settled on its deadline leaves no timer behind when its
-// process reports the exit afterwards. Synthetic child process, logical time.
-import { EventEmitter } from 'node:events'
-import { afterEach, expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
+import { runBoundedCommand } from './antigravity-catalog'
 
-const child = vi.hoisted(() => ({ current: null as null | EventEmitter }))
-vi.mock('node:child_process', async (original) => ({
-  ...(await original<typeof import('node:child_process')>()),
-  execFile: () => {
-    const fake = Object.assign(new EventEmitter(), {
-      exitCode: null,
-      signalCode: null,
-      kill: vi.fn(),
-      stdout: { destroy: vi.fn() },
-      stderr: { destroy: vi.fn() },
-    })
-    child.current = fake
-    return fake
-  },
-}))
+// Real processes: a command that exits while a descendant it started still
+// holds the inherited stdout open. execFile alone settles only when that
+// descendant closes the pipe, and the queue of agy commands would wait with it.
+const LEFT_RUNNING_MS = 8_000
+const script = [
+  "const { spawn } = require('node:child_process')",
+  // Detached and unref'd: the command itself exits at once, the descendant stays.
+  `spawn(process.execPath, ['-e', 'setTimeout(() => {}, ${LEFT_RUNNING_MS})'], { stdio: 'inherit', detached: true, windowsHide: true }).unref()`,
+  "process.stdout.write('answer\\n')",
+].join(';')
 
-afterEach(() => {
-  vi.clearAllTimers()
-  vi.useRealTimers()
-})
+it('settles when the command exits although a descendant keeps its stdout open', async () => {
+  const started = Date.now()
+  const stdout = await runBoundedCommand(
+    process.execPath,
+    ['-e', script],
+    { ...process.env } as Record<string, string>,
+    {
+      limitMs: 20_000,
+      killGraceMs: 1_000,
+      closeGraceMs: 300,
+    },
+  )
+  expect(stdout).toBe('answer\n')
+  expect(Date.now() - started).toBeLessThan(LEFT_RUNNING_MS / 2)
+}, 20_000)
 
-it('leaves no pipe-closing timer when the exit arrives after the deadline settled the command', async () => {
-  vi.useFakeTimers()
-  const { runBoundedCommand } = await import('./antigravity-catalog')
-  const limits = { limitMs: 100, killGraceMs: 10, closeGraceMs: 10 }
-  const outcome = runBoundedCommand('agy', [], {}, limits).catch((error: Error) => error.message)
-  vi.advanceTimersByTime(limits.limitMs + limits.killGraceMs + limits.closeGraceMs)
-  expect(await outcome).toContain('did not finish')
-  expect(vi.getTimerCount()).toBe(0)
-  child.current!.emit('exit', null, 'SIGKILL')
-  expect(vi.getTimerCount()).toBe(0)
-})
+it('settles at its deadline when the command never exits', async () => {
+  const started = Date.now()
+  await expect(
+    runBoundedCommand(
+      process.execPath,
+      ['-e', 'setInterval(() => {}, 1000)'],
+      { ...process.env } as Record<string, string>,
+      { limitMs: 300, killGraceMs: 300, closeGraceMs: 300 },
+    ),
+  ).rejects.toThrow()
+  expect(Date.now() - started).toBeLessThan(5_000)
+}, 20_000)
