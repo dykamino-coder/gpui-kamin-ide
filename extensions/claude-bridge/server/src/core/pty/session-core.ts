@@ -946,7 +946,10 @@ export async function restartWithSettings(
       ...engineSwitchLaunchContext(session.launchConfig),
       ...(session.launchConfig?.permissionMode ? { permissionMode: session.launchConfig.permissionMode } : {}),
       ...(session.launchConfig?.claudePermissionMode
-        ? { claudePermissionMode: session.launchConfig.claudePermissionMode }
+        ? {
+            claudePermissionMode: session.launchConfig.claudePermissionMode,
+            claudeBypassBeforePlan: session.launchConfig.claudeBypassBeforePlan,
+          }
         : {}),
       engine: session.engine,
       cwd: session.cwd,

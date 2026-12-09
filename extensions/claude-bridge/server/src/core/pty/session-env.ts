@@ -247,9 +247,13 @@ export function buildClaudeArgs(sessionConfig: SessionConfig, pluginDirs: readon
     ...(sessionConfig.claudePermissionMode
       ? ['--permission-mode', sessionConfig.claudePermissionMode]
       : ['--dangerously-skip-permissions']),
-    // An approved plan returns to the mode before Plan (plan-approval.ts), Bypass
-    // included; the CLI refuses to enter Bypass unless its launch allows it.
-    ...(sessionConfig.claudePermissionMode === 'plan' ? ['--allow-dangerously-skip-permissions'] : []),
+    // An approved plan returns to the mode before Plan (plan-approval.ts). The
+    // CLI enters Bypass only when its launch allows it, and that flag also lets
+    // the person pick Bypass in the Console (its plan dialog, Shift+Tab): it is
+    // given only to a chat that already ran in Bypass before Plan.
+    ...(sessionConfig.claudePermissionMode === 'plan' && sessionConfig.claudeBypassBeforePlan
+      ? ['--allow-dangerously-skip-permissions']
+      : []),
     '--effort',
     sessionConfig.effort || 'high',
   ]

@@ -133,12 +133,17 @@ it('starts a retained native permission mode directly and rejects ambiguous laun
 // Live 1.0.170 candidate: a Bypass chat relaunched in Plan (`--permission-mode
 // plan` alone) approved its plan with setMode bypassPermissions and the CLI
 // stayed in Default, its Bridge tools waiting for permission in the Console.
-it('a Plan launch keeps Bypass available for the approved plan; other modes do not add it', () => {
-  const plan = buildClaudeArgs({ ...session(), claudePermissionMode: 'plan' })
-  expect(plan).toContain('--allow-dangerously-skip-permissions')
-  expect(plan).not.toContain('--dangerously-skip-permissions')
+it('only a chat that ran in Bypass before Plan keeps Bypass available in its Plan launch', () => {
+  const fromBypass = buildClaudeArgs({ ...session(), claudePermissionMode: 'plan', claudeBypassBeforePlan: true })
+  expect(fromBypass).toContain('--allow-dangerously-skip-permissions')
+  expect(fromBypass).not.toContain('--dangerously-skip-permissions')
+  // A Manual/Default/AcceptEdits chat in Plan, or one resumed in Plan without
+  // knowing its earlier mode, can not reach Bypass through its launch.
+  expect(buildClaudeArgs({ ...session(), claudePermissionMode: 'plan' })).not.toContain(
+    '--allow-dangerously-skip-permissions',
+  )
   for (const mode of ['default', 'acceptEdits', 'dontAsk'] as const)
-    expect(buildClaudeArgs({ ...session(), claudePermissionMode: mode })).not.toContain(
+    expect(buildClaudeArgs({ ...session(), claudePermissionMode: mode, claudeBypassBeforePlan: true })).not.toContain(
       '--allow-dangerously-skip-permissions',
     )
 })

@@ -62,6 +62,12 @@ export function observedClaudeMode(session: PtySession): string | undefined {
   const id = session.conversation ? currentSegment(session)?.nativeId : session.cliConversationId
   return receipt && (!id || receipt.id === id) ? receipt.mode : undefined
 }
+/** A switch to `mode` keeps Bypass available only for a chat going from Bypass
+ *  to Plan: the approved plan returns there, and a chat that never ran in
+ *  Bypass can not reach it through the Plan launch (session-env.ts). */
+export function bypassBeforePlan(session: PtySession, mode: string): boolean {
+  return mode === 'plan' && (observedClaudeMode(session) ?? launched.get(session)) === 'bypassPermissions'
+}
 export function publishClaudePermissions(session: PtySession, reason?: string) {
   // The driver declares how its engine changes modes (engine-driver.ts).
   const change = engineDriver(engineOrLegacy(session.engine)).permissionModeChange
