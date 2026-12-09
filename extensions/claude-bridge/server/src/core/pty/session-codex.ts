@@ -24,6 +24,7 @@ import type { WebSocket as WS } from 'ws'
 import type { AgentEvent } from '../../shared/agent-events'
 import { config as bridgeConfig } from '../config'
 import { CodexAgentSession, type TurnContext } from '../codex/codex-session'
+import type { CodexHost } from '../codex/codex-host'
 import { collaborationModes, isCollaborationMode, type CollaborationMode } from '../codex/collaboration-modes'
 import { SESSION_CONTEXT_OPEN } from '../codex/normalize'
 import {
@@ -81,8 +82,8 @@ const DEFAULT_STALL_MS = 5 * 60_000
 const DEAD_NOTICE_GRACE_MS = 1_500
 
 export interface CodexBindingHooks {
-  /** Resume the thread on the runtime's current app-server. */
-  reopen(threadId: string, model: string | null): Promise<CodexAgentSession>
+  /** Resume the thread on `host`, by default the runtime's current app-server. */
+  reopen(threadId: string, model: string | null, host?: CodexHost): Promise<CodexAgentSession>
   /** The thread cannot continue: end the Bridge session with this code. */
   onDead(code: number): void
   /** Bridge Console text (the virtual PTY's output). */
@@ -577,8 +578,8 @@ export async function createCodexSession(
   binding = new CodexSessionBinding(session, agent, deps.runtime, transcript, config.cwd, {
     // Same thread, same MCP endpoint and Bearer, on whichever app-server the
     // runtime has now (a crashed one is restarted within its restart limits).
-    reopen: async (threadId, model) => {
-      const host = await deps.runtime.host()
+    reopen: async (threadId, model, on) => {
+      const host = on ?? (await deps.runtime.host())
       return CodexAgentSession.start({
         ...startOptions,
         host,
@@ -809,6 +810,54 @@ export class CodexSessionBinding {
     })()
   }
 
+  /** The app-server of this thread was replaced (the sign-in changed in the
+   *  Codex terminal): between turns the thread moves to the runtime's current
+   *  app-server, as a restart resumes it. codex lets one process write a
+   *  thread, so the old one lets go of it first; if the new one still cannot
+   *  take it, the chat stays where it was and moves at a later message. */
+  private leaveReplacedHost(): Promise<void> | undefined {
+    if (this.recovering || this.stopping || this.disposed || !this.hooks) return this.recovering
+    const old = this.current
+    const threadId = old.conversationId()
+    if (!threadId || !old.hostRetired || this.turnOpen || old.running) return undefined
+    const oldHost = old.host
+    lifecycleLog('codex_move_start', { sessionId: this.session.id, threadId, reason: old.hostRetired })
+    this.recovering = (async () => {
+      try {
+        this.offEvents()
+        await old.stop('moved to the current app-server')
+        await oldHost.closeIfReplacedAndUnused().catch(() => undefined)
+        let next: CodexAgentSession
+        try {
+          next = await this.hooks!.reopen(threadId, old.model)
+        } catch (error) {
+          if (!oldHost.alive) throw error
+          next = await this.hooks!.reopen(threadId, old.model, oldHost)
+          lifecycleLog('codex_move_deferred', { sessionId: this.session.id, threadId, reason: String(error) })
+        }
+        if (this.stopping || this.disposed) {
+          await next.stop('session destroyed')
+          return
+        }
+        this.current = next
+        this.offEvents = next.events.subscribe((event) => this.onEvent(event))
+        if (next.host !== oldHost) {
+          this.appendSystem("Continued this conversation on the server's current ChatGPT sign-in.", 'warning')
+          lifecycleLog('codex_move_done', { sessionId: this.session.id, threadId })
+        }
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error)
+        this.appendSystem(`ChatGPT could not continue on the server's current sign-in: ${reason}`, 'error')
+        lifecycleLog('codex_move_failed', { sessionId: this.session.id, threadId, reason })
+        await new Promise((resolve) => setTimeout(resolve, DEAD_NOTICE_GRACE_MS))
+        this.markDead(null)
+      } finally {
+        this.recovering = undefined
+      }
+    })()
+    return this.recovering
+  }
+
   private markDead(code: number | null): void {
     this.hooks?.onDead(code ?? 1)
   }
@@ -955,6 +1004,8 @@ export class CodexSessionBinding {
       }
       // Queued behind an app-server restart, then sent to the resumed thread.
       if (this.recovering) await this.recovering
+      // The server's sign-in changed: the next turn runs on the current one.
+      await this.leaveReplacedHost()
       const account = await this.runtime.accountStatus()
       if (!account.loggedIn) {
         // A failed account read (proxy 407, untrusted CA, no route) is shown as
@@ -1143,7 +1194,7 @@ export class CodexSessionBinding {
   }
 
   /** A sign-in failure on an app-server the Codex terminal replaced is that
-   *  replacement, not an expired sign-in: the chat continues on reopening. */
+   *  replacement, not an expired sign-in: the next message moves the chat. */
   private describe(text: string): string {
     return describeCodexErrorOnHost(text, this.agent.hostRetired)
   }

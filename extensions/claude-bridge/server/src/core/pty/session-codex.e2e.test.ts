@@ -863,6 +863,41 @@ describe('codex chat over the Bridge session WebSocket', () => {
     30_000,
   )
 
+  it('moves an open chat to the app-server of a new sign-in at its next message', async () => {
+    const client = await Client.open(port)
+    const created = await createChat(client, { engine: 'codex' })
+    await say(client, 'before the sign-in change', 'si1')
+    const first = await client.entry((e) => text(e).startsWith('echo: before the sign-in change'))
+    const runtime = runtimeMod.codexRuntime()
+    const old = await runtime.host()
+    const auth = path.join(state.home, 'codex-home', 'auth.json')
+    try {
+      // The Codex terminal signs another account in: new chats go to a new app-server.
+      const release = await runtime.acquireTerminal()
+      fs.writeFileSync(
+        auth,
+        JSON.stringify({ auth_mode: 'chatgpt', tokens: { account_id: 'account-new', access_token: 'fixture' } }),
+      )
+      await release()
+      expect(old.replacedBecause).toBe('account-changed')
+      // The open chat continues on the server's current sign-in, not the old one.
+      expect(await say(client, 'after the sign-in change', 'si2')).toMatchObject({ state: 'read' })
+      const next = await client.entry((e) => text(e).startsWith('echo: after the sign-in change'))
+      expect(next.sessionId).toBe(first.sessionId)
+      const notice = await client.entry(
+        (e) => e.type === 'system' && String(e.content).includes("server's current ChatGPT sign-in"),
+      )
+      expect(notice.level).toBe('warning')
+      expect(old.alive).toBe(false)
+      expect(old.threadCount).toBe(0)
+      expect(await runtime.host()).not.toBe(old)
+    } finally {
+      fs.rmSync(auth, { force: true })
+      await client.end(created.sessionId)
+      client.close()
+    }
+  }, 30_000)
+
   it('lets an idle ChatGPT chat sleep instead of ending it, and wakes it with the next message', async () => {
     const { sweepIdleSessions } = await import('./session-hibernation')
     const client = await Client.open(port)
