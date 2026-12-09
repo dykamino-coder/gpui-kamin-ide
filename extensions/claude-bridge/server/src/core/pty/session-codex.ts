@@ -59,6 +59,7 @@ import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { declareConversationIdentity } from './session-conversation-identity'
 import { askPlanApproval } from './plan-approval'
 import { CODEX_CHAT_COMMANDS } from '../../shared/codex-chat-commands'
+import { costCommand, mcpCommand, reviewCommand, skillsCommand, type CommandTarget } from '../codex/app-server-commands'
 import { codexModelCommand } from './codex-model-command'
 import { copyChoiceRecord, copyThreadTranscript } from './codex-thread-branch'
 import { describeSessionHooks } from '../hooks/session-hooks-list'
@@ -66,7 +67,7 @@ import type { SessionUsage, SessionUsageWindow } from './session-statusline'
 import { engineContextUsage } from './session-statusline-snapshot'
 import { sessionInstructions } from './session-instructions'
 import { HOOK_SYNC_ERROR, refreshCodexToolHooks } from '../hooks/codex-tool-hooks'
-import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
+import { runObservedLifecycle, turnEndHook } from '../hooks/bridge-lifecycle'
 import { clearSession as clearHooks } from '../hooks/registry'
 import type { PtySession, SessionConfig } from './types'
 
@@ -365,6 +366,10 @@ const CODEX_COMMAND_RUNS: Readonly<Record<string, CodexCommandRun>> = {
   new: (binding) => binding.clearCommand(),
   resume: (binding, args) => binding.resumeCommand(args),
   plan: (binding, args, id) => binding.planCommand(args, id),
+  review: (binding, args) => reviewCommand(binding.commandTarget(), args),
+  mcp: (binding) => mcpCommand(binding.commandTarget()),
+  skills: (binding) => skillsCommand(binding.commandTarget()),
+  cost: (binding) => costCommand(binding.commandTarget()),
   branch: (binding) => binding.branchCommand(),
   hooks: (binding) => Promise.resolve(binding.hooksCommand()),
   // Bridge runs codex with these features off (config-toml.ts
@@ -1321,6 +1326,11 @@ export class CodexSessionBinding {
     this.inOrder(() => this.write({ kind: 'session.title', threadId, at, title: targetTitle, source: 'custom' }))
   }
 
+  /** The chat's thread and folder on its app-server (app-server-commands.ts). */
+  commandTarget(): CommandTarget {
+    return { rpc: this.agent.host.rpc, threadId: this.agent.conversationId(), cwd: this.session.cwd }
+  }
+
   /** `/branch`: codex copies the thread here (thread/fork) and the chat goes
    *  on with the copy; the original stays a conversation of this chat. */
   async branchCommand(): Promise<string | void> {
@@ -1461,7 +1471,7 @@ export class CodexSessionBinding {
         this.flushStream()
         this.offerPlan(event.turnId, event.status)
         this.activity(false)
-        void runObservedLifecycle(this.session, { event: 'Stop' })
+        void runObservedLifecycle(this.session, turnEndHook(event.status, event.error?.message))
         // A turn error codex already reported as a notice is counted there.
         if (event.status === 'failed' && event.error && !event.errorReported)
           this.recordError(raw.kind, event.error.message)

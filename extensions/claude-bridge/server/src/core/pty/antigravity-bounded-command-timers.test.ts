@@ -2,6 +2,8 @@
 // process reports the exit afterwards. Synthetic child process, logical time.
 import { EventEmitter } from 'node:events'
 import { afterEach, expect, it, vi } from 'vitest'
+// Imported at collection: the module graph's load time is not the test's.
+import { runBoundedCommand } from './antigravity-catalog'
 
 const child = vi.hoisted(() => ({ current: null as null | EventEmitter }))
 vi.mock('node:child_process', async (original) => ({
@@ -26,7 +28,6 @@ afterEach(() => {
 
 it('leaves no pipe-closing timer when the exit arrives after the deadline settled the command', async () => {
   vi.useFakeTimers()
-  const { runBoundedCommand } = await import('./antigravity-catalog')
   const limits = { limitMs: 100, killGraceMs: 10, closeGraceMs: 10 }
   const outcome = runBoundedCommand('agy', [], {}, limits).catch((error: Error) => error.message)
   vi.advanceTimersByTime(limits.limitMs + limits.killGraceMs + limits.closeGraceMs)

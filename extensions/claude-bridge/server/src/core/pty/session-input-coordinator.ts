@@ -402,6 +402,8 @@ function writeRawNow(session: PtySession, state: SessionInputState, data: string
   updateRawInputState(state, data, session.arrowsNavigate?.())
   if (sessionInputPanelOpen(session)) state.rawInputDirty = draftBefore
   state.lastRawInputAt = Date.now()
+  // A console that keeps no typed text (ChatGPT's thread log) has no draft.
+  if ((session.pty as { holdsTypedInput?: boolean }).holdsTypedInput === false) state.rawInputDirty = false
   schedulePendingMaintenance(session, state, 'raw-input-cleared')
 }
 
