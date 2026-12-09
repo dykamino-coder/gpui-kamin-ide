@@ -1,7 +1,9 @@
+import { withBridgePrompts, type ChatCommandEntry } from './bridge-prompt-commands'
+
 /** Commands handled by the Codex chat driver (session-codex.ts), rather than
  * sent to the model as prompts. Each one runs through app-server as the Claude
- * CLI runs its own. */
-export const CODEX_CHAT_COMMANDS: readonly { name: string; description: string }[] = [
+ * CLI runs its own. Bridge's prompt commands follow (`prompt: true`). */
+export const CODEX_CHAT_COMMANDS: readonly ChatCommandEntry[] = withBridgePrompts([
   { name: '/compact', description: 'Compact conversation context' },
   { name: '/rename', description: 'Rename the conversation' },
   { name: '/clear', description: 'Start a new conversation in this chat' },
@@ -12,4 +14,4 @@ export const CODEX_CHAT_COMMANDS: readonly { name: string; description: string }
   { name: '/mcp', description: 'List MCP servers and their status' },
   { name: '/skills', description: 'List available skills' },
   { name: '/cost', description: 'Show the estimated cost of this conversation' },
-]
+])

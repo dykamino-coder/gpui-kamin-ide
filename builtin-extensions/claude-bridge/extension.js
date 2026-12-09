@@ -46260,6 +46260,24 @@ var ENGINE_ICONS = {
   }
 };
 
+// ../server/src/shared/bridge-prompt-commands.ts
+var BRIDGE_PROMPT_COMMANDS = [
+  { name: "/init", description: "Create an AGENTS.md with documentation of this codebase", prompt: true },
+  { name: "/review", description: "Review a pull request", prompt: true },
+  {
+    name: "/security-review",
+    description: "Security review of the pending changes on the current branch",
+    prompt: true
+  },
+  { name: "/pr-comments", description: "Get comments from a GitHub pull request", prompt: true },
+  { name: "/commit", description: "Create a git commit", prompt: true },
+  { name: "/commit-push-pr", description: "Commit, push, and open a pull request", prompt: true }
+];
+function withBridgePrompts(own) {
+  const names = new Set(own.map((entry) => entry.name));
+  return [...own, ...BRIDGE_PROMPT_COMMANDS.filter((entry) => !names.has(entry.name))];
+}
+
 // ../server/src/shared/antigravity-chat-commands.ts
 var commands2 = [
   ["add-dir", "Add a directory to the workspace"],
@@ -46336,8 +46354,10 @@ var ANTIGRAVITY_TERMINAL_COMMANDS = Object.fromEntries(
     (operation) => operation.completion ? operation.spellings.map((name) => [name, operation.completion]) : []
   )
 );
-var ANTIGRAVITY_CHAT_COMMANDS = ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
-  (operation) => operation.spellings.filter((name) => name !== "reset").map((name) => ({ name: `/${name}`, description: operation.description }))
+var ANTIGRAVITY_CHAT_COMMANDS = withBridgePrompts(
+  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
+    (operation) => operation.spellings.filter((name) => name !== "reset").map((name) => ({ name: `/${name}`, description: operation.description }))
+  )
 );
 
 // ../server/src/shared/claude-chat-commands.ts
@@ -46433,7 +46453,7 @@ var SLASH_COMMANDS = [
 ];
 
 // ../server/src/shared/codex-chat-commands.ts
-var CODEX_CHAT_COMMANDS = [
+var CODEX_CHAT_COMMANDS = withBridgePrompts([
   { name: "/compact", description: "Compact conversation context" },
   { name: "/rename", description: "Rename the conversation" },
   { name: "/clear", description: "Start a new conversation in this chat" },
@@ -46444,7 +46464,7 @@ var CODEX_CHAT_COMMANDS = [
   { name: "/mcp", description: "List MCP servers and their status" },
   { name: "/skills", description: "List available skills" },
   { name: "/cost", description: "Show the estimated cost of this conversation" }
-];
+]);
 
 // src/shared/types.ts
 var ENGINE_ID = /^[a-z][a-z0-9_-]{0,63}$/;
