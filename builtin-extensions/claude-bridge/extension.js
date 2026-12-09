@@ -49279,6 +49279,38 @@ var SubagentCache = class {
   }
 };
 
+// src/main/ws/inbound-frames.ts
+function readFrame(raw, dispatch) {
+  const text = raw.toString();
+  let msg;
+  try {
+    msg = JSON.parse(text);
+  } catch (error) {
+    return { kind: "malformed", bytes: text.length, error: error instanceof Error ? error.name : "Error" };
+  }
+  if (!msg || typeof msg !== "object" || Array.isArray(msg) || typeof msg.type !== "string") {
+    return { kind: "malformed", bytes: text.length, error: "Not a message" };
+  }
+  try {
+    dispatch(msg);
+    return { kind: "ok" };
+  } catch (error) {
+    return { kind: "failed", type: msg.type, bytes: text.length, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+function describeLostFrame(outcome) {
+  return outcome.kind === "malformed" ? `unreadable server frame (${outcome.bytes} chars, ${outcome.error})` : `server event ${outcome.type} (${outcome.bytes} chars) failed: ${outcome.error}`;
+}
+var LOST_FRAME_RESYNC_MS = 6e4;
+var LostFrames = class {
+  lastResync = -Infinity;
+  shouldResync(now) {
+    if (now - this.lastResync < LOST_FRAME_RESYNC_MS) return false;
+    this.lastResync = now;
+    return true;
+  }
+};
+
 // src/main/ws/terminal-drawn-relay.ts
 var DRAWN_REPORT_STEP = 32 * 1024;
 var TerminalDrawnRelay = class {
@@ -49368,6 +49400,7 @@ var ConnectionManager = class _ConnectionManager {
     (held) => this.returnToComposer(held.id, held.text, EXPIRED_WARNING, held.original)
   );
   restores = new RefusalRestores();
+  lostFrames = new LostFrames();
   // The server holds this chat's CLI while its console output is not drawn;
   // the views report what they drew, the server hears the slowest view.
   drawnRelay = new TerminalDrawnRelay((total) => this.send({ type: "session:drawn", total }));
@@ -49812,14 +49845,7 @@ var ConnectionManager = class _ConnectionManager {
       void Promise.resolve().then(() => (init_shell_prewarm(), shell_prewarm_exports)).then((m) => m.prewarmShellTools()).catch(() => {
       });
     });
-    this.ws.on("message", (raw) => {
-      this.lastHeartbeatAt = Date.now();
-      try {
-        const msg = JSON.parse(raw.toString());
-        this.dispatchMessage(msg);
-      } catch {
-      }
-    });
+    this.ws.on("message", (raw) => this.receiveFrame(raw));
     this.ws.on("pong", () => {
       this.lastHeartbeatAt = Date.now();
     });
@@ -51384,6 +51410,22 @@ var ConnectionManager = class _ConnectionManager {
     const rendererState = this.getState();
     this.window.webContents.send("connection-state-changed", this.tabId, rendererState);
     _ConnectionManager.onStatus?.(this.tabId, rendererState.status);
+  }
+  /** One frame of the session socket. Any message the server sent counts as
+   *  proof of life (a busy stream must not look dead between pings); a frame
+   *  that cannot be read does not. A lost event leaves this chat on a state
+   *  the server already left: it is reported without its content and the
+   *  socket is closed, so the reattach restores the session from the server. */
+  receiveFrame(raw) {
+    const outcome = readFrame(raw, (msg) => this.dispatchMessage(msg));
+    if (outcome.kind !== "malformed") this.lastHeartbeatAt = Date.now();
+    if (outcome.kind === "ok") return;
+    const lost = describeLostFrame(outcome);
+    const resync = this.lostFrames.shouldResync(Date.now());
+    console.error(`[Bridge] tab ${this.tabId}: lost ${lost}${resync ? "; reattaching to restore the session" : ""}`);
+    if (!resync || this.ws?.readyState !== wrapper_default.OPEN) return;
+    const what = outcome.kind === "failed" ? outcome.type : "unreadable frame";
+    this.ws.close(1011, `Lost server event: ${what}`.slice(0, 120));
   }
   /** `session:error` is a fatal lifecycle/protocol failure. Close our socket as
    * a safeguard even when connected to an older server that only sent the
