@@ -12,24 +12,16 @@ cef::wrap_render_handler! {
         incarnation: u64,
     }
     impl RenderHandler {
-        /// Размер вью в логических px. Берём тот, что запросил элемент
-        /// интерфейса; пока не запросил — минимальный ненулевой (CEF не
-        /// принимает нулевой прямоугольник).
+        /// Размер вью в логических px. Всегда ненулевой — даже у браузера,
+        /// которого уже заменили (`browser_size::view_rect`).
         fn view_rect(&self, _browser: Option<&mut Browser>, rect: Option<&mut Rect>) {
-            if super::browsers::token(&self.id) != Some(self.incarnation) { return; }
             if let Some(rect) = rect {
-                let (w, h) = super::browsers::wanted_size(&self.id).unwrap_or((1, 1));
-                // «Танец на 1px»: разово отдаём высоту меньше — сбрасывает
-                // залипший hold_resize CEF (см. `browsers::nudge`).
-                let h = if super::browsers::take_dance(&self.id) {
-                    (h - 1).max(1)
-                } else {
-                    h
-                };
+                let current = super::browsers::token(&self.id) == Some(self.incarnation);
+                let (w, h) = super::browser_size::view_rect(&self.id, current);
                 rect.x = 0;
                 rect.y = 0;
-                rect.width = w.max(1);
-                rect.height = h.max(1);
+                rect.width = w;
+                rect.height = h;
             }
         }
 
