@@ -24,6 +24,7 @@ import type { SessionConfig } from '../types/pty'
 import { getProjectSyncDir } from '../sync/storage'
 import { EngineConfigurationError } from './engine-driver'
 import { queueConfigurationNotice } from '../hooks/hook-notices'
+import { antigravitySubagents } from './antigravity-steps'
 
 /** A failed upload is not permission to launch against an older user's data. */
 export function assertAntigravitySnapshot(config: SessionConfig): void {
@@ -95,8 +96,8 @@ function walk(dir: string, visit: (file: string, relative: string) => void, pref
 
 /** Orchestration stays native; every child tool still passes the shared relay. */
 export function configuredAntigravityAgentTool(settingsDir: string, call: unknown): boolean {
-  if (!record(call)) return false
-  if (call.name !== 'invoke_subagent' || !record(call.args)) return false
+  const subagents = antigravitySubagents(call)
+  if (!subagents) return false
   const names = new Set<unknown>()
   const visit = (file: string) => {
     if (file.endsWith('.md')) names.add(markdown(fs.readFileSync(file, 'utf8'), file).meta.name)
@@ -106,7 +107,7 @@ export function configuredAntigravityAgentTool(settingsDir: string, call: unknow
   if (fs.existsSync(plugins))
     for (const entry of fs.readdirSync(plugins, { withFileTypes: true }))
       if (entry.isDirectory()) walk(path.join(plugins, entry.name, 'agents'), visit)
-  return names.has(call.args.TypeName)
+  return subagents.every((subagent) => names.has(subagent.typeName))
 }
 
 function nameOf(relative: string): string {

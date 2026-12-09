@@ -131,16 +131,20 @@
       }
     },
     "app-server::CollabAgentState": {
-      "action": "skip",
-      "reason": "Codex app-server protocol sub-type not consumed by CodexEventNormalizer",
+      "action": "show",
+      "reason": "Each agent's status and message form the subagent tool card result",
+      "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem",
+      "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse",
       "fields": {
         "message": null,
         "status": null
       }
     },
     "app-server::CollabAgentStatus": {
-      "action": "skip",
-      "reason": "Codex app-server protocol sub-type not consumed by CodexEventNormalizer",
+      "action": "show",
+      "reason": "Each agent's status in the subagent tool card result",
+      "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem",
+      "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse",
       "fields": {
         "completed": null,
         "errored": null,
@@ -152,8 +156,10 @@
       }
     },
     "app-server::CollabAgentTool": {
-      "action": "skip",
-      "reason": "Codex app-server protocol sub-type not consumed by CodexEventNormalizer",
+      "action": "show",
+      "reason": "Names the subagent tool card (spawnAgent as Agent)",
+      "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
+      "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse",
       "fields": {
         "closeAgent": null,
         "followupTask": null,
@@ -167,8 +173,10 @@
       }
     },
     "app-server::CollabAgentToolCallStatus": {
-      "action": "skip",
-      "reason": "Codex app-server protocol sub-type not consumed by CodexEventNormalizer",
+      "action": "show",
+      "reason": "Drives completed/failed state on subagent tool cards",
+      "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem",
+      "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse",
       "fields": {
         "completed": null,
         "failed": null,
@@ -601,8 +609,10 @@
       "fields": {}
     },
     "app-server::SubAgentActivityKind": {
-      "action": "skip",
-      "reason": "Codex app-server protocol sub-type not consumed by CodexEventNormalizer",
+      "action": "show",
+      "reason": "Text and level of the subagent notice",
+      "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem",
+      "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
       "fields": {
         "completed": null,
         "interacted": null,
@@ -686,46 +696,53 @@
     },
     "app-server::ThreadItem::collabAgentToolCall": {
       "action": "show",
-      "reason": "Unmapped ThreadItem surfaced as visible item.unsupported warning system entry",
+      "reason": "Subagent call projected to a tool card (spawnAgent as Agent) with the agents' reported states as its result",
       "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
-      "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
+      "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse",
       "fields": {
         "agentsStates": {
-          "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
+          "action": "process",
+          "reason": "Projected into the subagent tool card input or result",
+          "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
         },
         "id": {
           "action": "process",
-          "reason": "Attached to item.unsupported event",
+          "reason": "Pairs tool_use and tool_result entries",
           "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
         },
         "model": {
-          "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
+          "action": "process",
+          "reason": "Projected into the subagent tool card input or result",
+          "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
         },
         "prompt": {
-          "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
+          "action": "process",
+          "reason": "Projected into the subagent tool card input or result",
+          "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
         },
         "reasoningEffort": {
           "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
+          "reason": "Not shown on the subagent tool card"
         },
         "receiverThreadIds": {
-          "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
+          "action": "process",
+          "reason": "Projected into the subagent tool card input or result",
+          "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
         },
         "senderThreadId": {
-          "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
+          "action": "process",
+          "reason": "Projected into the subagent tool card input or result",
+          "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
         },
         "status": {
-          "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
+          "action": "process",
+          "reason": "Projected into the subagent tool card input or result",
+          "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
         },
         "tool": {
-          "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
+          "action": "process",
+          "reason": "Projected into the subagent tool card input or result",
+          "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
         },
         "type": null
       }
@@ -1110,34 +1127,36 @@
     },
     "app-server::ThreadItem::subAgentActivity": {
       "action": "show",
-      "reason": "Unmapped ThreadItem surfaced as visible item.unsupported warning system entry",
+      "reason": "Subagent start/interaction/end projected to a notice system entry",
       "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
       "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
       "fields": {
         "agentPath": {
-          "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
-        },
-        "agentThreadId": {
-          "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
-        },
-        "id": {
           "action": "process",
-          "reason": "Attached to item.unsupported event",
+          "reason": "Names the subagent in the notice",
           "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
         },
-        "kind": {
+        "agentThreadId": {
+          "action": "process",
+          "reason": "Names the subagent when it has no path",
+          "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+        },
+        "id": {
           "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
+          "reason": "Not shown in the subagent notice"
+        },
+        "kind": {
+          "action": "process",
+          "reason": "Notice text and level (interrupted is a warning)",
+          "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
         },
         "model": {
           "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
+          "reason": "Not shown in the subagent notice"
         },
         "reasoningEffort": {
           "action": "skip",
-          "reason": "Unprojected inner field on item.unsupported fallback"
+          "reason": "Not shown in the subagent notice"
         },
         "type": null
       }

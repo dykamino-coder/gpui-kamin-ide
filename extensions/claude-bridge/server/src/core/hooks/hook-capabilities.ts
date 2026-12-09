@@ -39,9 +39,10 @@ const profiles = {
   codex: {
     source: 'Codex 0.174.0 HookEventName; Bridge MCP tool boundary',
     native: [] as readonly string[],
-    // Bridge starts the thread (SessionStart), sees turn/completed (Stop) and
-    // ends the instance (SessionEnd): bridge-lifecycle.ts runs these.
-    bridge: [...TOOL_HOOK_EVENTS, 'SessionStart', 'Stop', 'SessionEnd'] as readonly string[],
+    // Bridge starts the thread (SessionStart), sees turn/completed (Stop, or
+    // StopFailure for a failed turn: turn-end.ts) and ends the instance
+    // (SessionEnd): bridge-lifecycle.ts runs these.
+    bridge: [...TOOL_HOOK_EVENTS, 'SessionStart', 'Stop', 'StopFailure', 'SessionEnd'] as readonly string[],
     relay: true,
     nativeAsync: false,
     input: 'MCP name/arguments/result→tool_name/tool_input/tool_response; Bridge session identity',
@@ -49,7 +50,7 @@ const profiles = {
   },
   antigravity: {
     source: 'agy 1.5.24 embedded hooks schema; antigravity-user-config relay',
-    native: ['SessionStart', 'UserPromptSubmit', ...TOOL_HOOK_EVENTS, 'Stop'] as readonly string[],
+    native: ['SessionStart', 'UserPromptSubmit', ...TOOL_HOOK_EVENTS, 'Stop', 'StopFailure'] as readonly string[],
     bridge: ['SessionEnd'] as readonly string[],
     relay: true,
     nativeAsync: false,
@@ -73,7 +74,11 @@ const nativeNames: Partial<Record<AgentEngineId, Partial<Record<HookEvent, strin
       'SubagentStop',
     ].map((event) => [event, event]),
   ),
-  antigravity: { UserPromptSubmit: 'PreInvocation', PostToolUseFailure: 'PostToolUse' },
+  antigravity: {
+    UserPromptSubmit: 'PreInvocation',
+    PostToolUseFailure: 'PostToolUse',
+    StopFailure: 'Stop (terminationReason ERROR)',
+  },
 }
 
 export function hookCapability(engine: AgentEngineId, event: HookEvent): HookCapability {

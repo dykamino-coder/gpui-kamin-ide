@@ -106,4 +106,79 @@ describe('projectStep chat parity', () => {
       { name: 'run_command', input: { CommandLine: 'echo hi' } },
     ])
   })
+
+  it('shows each subagent of an invoke_subagent call as the shared Agent card and settles every card', () => {
+    const written: AntigravityEntry[] = []
+    const ctx = (key: string, index: number): StepContext => ({
+      nativeId: '00000000-0000-4000-8000-000000000001',
+      key,
+      index,
+      calls,
+      gaps,
+      parent: () => null,
+      write: (entry) => written.push(entry),
+      turnNote() {},
+      turnStarted() {},
+      diagnostic() {},
+    })
+    const calls: StepContext['calls'] = []
+    const gaps: number[] = []
+    const subagents = [
+      { TypeName: 'reviewer', Role: 'Code Reviewer', Prompt: 'Review a.ts' },
+      { TypeName: 'researcher', Role: 'Codebase Researcher', Prompt: 'Find callers' },
+    ]
+    projectStep(
+      {
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        tool_calls: [{ name: 'invoke_subagent', args: { Subagents: JSON.stringify(subagents) } }],
+      },
+      ctx('step:1', 1),
+    )
+    projectStep({ type: 'INVOKE_SUBAGENT', status: 'DONE', content: 'Both reports' }, ctx('step:2', 2))
+    const uses = written.flatMap((e) =>
+      ((e.message?.content ?? []) as Array<{ type: string; id?: string; name?: string; input?: unknown }>).filter(
+        (b) => b.type === 'tool_use',
+      ),
+    )
+    expect(uses.map((b) => ({ name: b.name, input: b.input }))).toEqual([
+      {
+        name: 'Agent',
+        input: { description: 'Code Reviewer', subagent_type: 'reviewer', prompt: 'Review a.ts' },
+      },
+      {
+        name: 'Agent',
+        input: { description: 'Codebase Researcher', subagent_type: 'researcher', prompt: 'Find callers' },
+      },
+    ])
+    expect(new Set(uses.map((b) => b.id)).size).toBe(2)
+    const results = written.flatMap((e) =>
+      ((e.message?.content ?? []) as Array<{ type: string; tool_use_id?: string; content?: unknown }>).filter(
+        (b) => b.type === 'tool_result',
+      ),
+    )
+    expect(results.map((b) => [b.tool_use_id, b.content])).toEqual(uses.map((b) => [b.id, 'Both reports']))
+    expect(calls).toEqual([])
+
+    // A call that never gets its step closes every one of its cards.
+    written.splice(0)
+    projectStep(
+      {
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        tool_calls: [{ name: 'invoke_subagent', args: { Subagents: JSON.stringify(subagents) } }],
+      },
+      ctx('step:3', 3),
+    )
+    projectStep({ type: 'USER_INPUT', status: 'DONE', content: 'next' }, ctx('step:4', 4))
+    const open = written.flatMap((e) =>
+      ((e.message?.content ?? []) as Array<{ type: string; id?: string }>).filter((b) => b.type === 'tool_use'),
+    )
+    const closed = written.flatMap((e) =>
+      ((e.message?.content ?? []) as Array<{ type: string; tool_use_id?: string }>).filter(
+        (b) => b.type === 'tool_result',
+      ),
+    )
+    expect(closed.map((b) => b.tool_use_id)).toEqual(open.map((b) => b.id))
+  })
 })

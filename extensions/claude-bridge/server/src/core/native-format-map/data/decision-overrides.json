@@ -759,14 +759,19 @@
         },
         "app-server::ThreadItem::collabAgentToolCall": {
           "action": "show",
-          "reason": "Unmapped ThreadItem surfaced as visible item.unsupported warning system entry",
+          "reason": "Subagent call projected to a tool card (spawnAgent as Agent) with the agents' reported states as its result",
           "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
-          "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
-          "defaultField": { "action": "skip", "reason": "Unprojected inner field on item.unsupported fallback" },
+          "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse",
+          "defaultField": {
+            "action": "process",
+            "reason": "Projected into the subagent tool card input or result",
+            "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+          },
           "fields": {
+            "reasoningEffort": { "action": "skip", "reason": "Not shown on the subagent tool card" },
             "id": {
               "action": "process",
-              "reason": "Attached to item.unsupported event",
+              "reason": "Pairs tool_use and tool_result entries",
               "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
             },
             "type": null
@@ -774,14 +779,24 @@
         },
         "app-server::ThreadItem::subAgentActivity": {
           "action": "show",
-          "reason": "Unmapped ThreadItem surfaced as visible item.unsupported warning system entry",
+          "reason": "Subagent start/interaction/end projected to a notice system entry",
           "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
           "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry",
-          "defaultField": { "action": "skip", "reason": "Unprojected inner field on item.unsupported fallback" },
+          "defaultField": { "action": "skip", "reason": "Not shown in the subagent notice" },
           "fields": {
-            "id": {
+            "kind": {
               "action": "process",
-              "reason": "Attached to item.unsupported event",
+              "reason": "Notice text and level (interrupted is a warning)",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "agentPath": {
+              "action": "process",
+              "reason": "Names the subagent in the notice",
+              "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
+            },
+            "agentThreadId": {
+              "action": "process",
+              "reason": "Names the subagent when it has no path",
               "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem"
             },
             "type": null
@@ -961,6 +976,36 @@
           "reason": "MCP tool error message projected onto failed tool_result",
           "codeRef": "server/src/core/codex/normalize-items.ts:toolCompleted",
           "chatRef": "webview/src/components/jsonl-viewer/ToolResultBlock.tsx:ToolResultBlock"
+        },
+        "app-server::CollabAgentToolCallStatus": {
+          "action": "show",
+          "reason": "Drives completed/failed state on subagent tool cards",
+          "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem",
+          "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse"
+        },
+        "app-server::CollabAgentTool": {
+          "action": "show",
+          "reason": "Names the subagent tool card (spawnAgent as Agent)",
+          "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem, server/src/core/codex/transcript.ts:CodexTranscriptProjector",
+          "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse"
+        },
+        "app-server::CollabAgentState": {
+          "action": "show",
+          "reason": "Each agent's status and message form the subagent tool card result",
+          "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem",
+          "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse"
+        },
+        "app-server::CollabAgentStatus": {
+          "action": "show",
+          "reason": "Each agent's status in the subagent tool card result",
+          "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem",
+          "chatRef": "webview/src/components/jsonl-viewer/JsonlToolUse.tsx:JsonlToolUse"
+        },
+        "app-server::SubAgentActivityKind": {
+          "action": "show",
+          "reason": "Text and level of the subagent notice",
+          "codeRef": "server/src/core/codex/normalize-items.ts:normalizeItem",
+          "chatRef": "webview/src/components/jsonl-viewer/SystemEntry.tsx:SystemEntry"
         },
         "app-server::McpToolCallStatus": {
           "action": "show",
