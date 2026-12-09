@@ -186,3 +186,23 @@ test('a draft store of the earlier single-file format moves into chat files on t
   assertState(store().get('first'), { revision: 3, value: { text: 'kept', attachments: [] } })
   assertState(store().get('second'), { revision: 1, value: { text: 'new', attachments: [] } })
 })
+
+test('a draft moves to the lasting name of its chat, on disk too', t => {
+  const { store, chat } = fixture(t)
+  const host = store()
+  host.update('tab-1', 0, draft)
+  host.update('tab-1', 1, draft)
+  // Nothing under the lasting name: the revision is kept for the client holding it.
+  assert.equal(host.move('tab-1', 'session-a'), undefined)
+  assertState(store().get('session-a'), { revision: 2, value: draft })
+  assertState(store().get('tab-1'), { revision: 0, value: empty })
+  assert.equal(fs.existsSync(chat('tab-1')), false)
+  // Both exist: the typed text wins under a revision newer than both, and clients hear it.
+  host.update('tab-2', 0, { text: 'typed', attachments: [] })
+  assert.deepEqual(host.move('tab-2', 'session-a')?.revision, 3)
+  assertState(store().get('session-a'), { revision: 3, value: { text: 'typed', attachments: [] } })
+  // An empty tab draft never replaces the chat's own.
+  host.update('tab-3', 0, empty)
+  host.move('tab-3', 'session-a')
+  assertState(store().get('session-a'), { revision: 4, value: { text: 'typed', attachments: [] } })
+})
