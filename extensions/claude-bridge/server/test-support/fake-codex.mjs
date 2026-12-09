@@ -307,7 +307,14 @@ const handlers = {
     // Real codex turn ids are UUIDs, unique across threads (usage rows key on them).
     t.turns++
     const turnId = randomUUID()
-    t.active = { id: turnId, interrupted: false, effort: t.effort ?? DEFAULT_EFFORT, model: t.model }
+    t.active = {
+      id: turnId,
+      interrupted: false,
+      effort: t.effort ?? DEFAULT_EFFORT,
+      model: t.model,
+      // Like codex in Plan mode: the turn proposes its plan as a `plan` item.
+      plan: p.collaborationMode?.mode === 'plan',
+    }
     saveThread(t)
     // Bridge's session context travels as its own input item in front of the message.
     const parts = (p.input ?? []).map((i) => i.text ?? '')
@@ -521,6 +528,7 @@ async function runTurn(t, turnId, text, context = []) {
         turnId,
         `echo: ${text} [model=${t.active?.model ?? t.model} effort=${t.active?.effort ?? 'default'}]`,
       )
+      if (t.active?.plan) item(t, turnId, { type: 'plan', id: randomUUID(), text: `# Plan\n1. ${text}` })
     }
   } catch (e) {
     status = 'failed'
