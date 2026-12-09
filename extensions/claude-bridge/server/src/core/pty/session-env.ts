@@ -247,6 +247,9 @@ export function buildClaudeArgs(sessionConfig: SessionConfig, pluginDirs: readon
     ...(sessionConfig.claudePermissionMode
       ? ['--permission-mode', sessionConfig.claudePermissionMode]
       : ['--dangerously-skip-permissions']),
+    // An approved plan returns to the mode before Plan (plan-approval.ts), Bypass
+    // included; the CLI refuses to enter Bypass unless its launch allows it.
+    ...(sessionConfig.claudePermissionMode === 'plan' ? ['--allow-dangerously-skip-permissions'] : []),
     '--effort',
     sessionConfig.effort || 'high',
   ]

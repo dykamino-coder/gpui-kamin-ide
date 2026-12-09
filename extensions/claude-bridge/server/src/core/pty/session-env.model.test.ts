@@ -130,6 +130,19 @@ it('starts a retained native permission mode directly and rejects ambiguous laun
     expect(() => buildClaudeArgs({ ...retained, extraArgs: [flag] })).toThrow('Conflicting')
 })
 
+// Live 1.0.170 candidate: a Bypass chat relaunched in Plan (`--permission-mode
+// plan` alone) approved its plan with setMode bypassPermissions and the CLI
+// stayed in Default, its Bridge tools waiting for permission in the Console.
+it('a Plan launch keeps Bypass available for the approved plan; other modes do not add it', () => {
+  const plan = buildClaudeArgs({ ...session(), claudePermissionMode: 'plan' })
+  expect(plan).toContain('--allow-dangerously-skip-permissions')
+  expect(plan).not.toContain('--dangerously-skip-permissions')
+  for (const mode of ['default', 'acceptEdits', 'dontAsk'] as const)
+    expect(buildClaudeArgs({ ...session(), claudePermissionMode: mode })).not.toContain(
+      '--allow-dangerously-skip-permissions',
+    )
+})
+
 it.each(['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'] as const)(
   'launches the explicitly retained %s permission mode after resume',
   (mode) => {

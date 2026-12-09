@@ -14,6 +14,7 @@ import {
 } from './claude-permissions'
 import { SessionCliControl } from './session-cli-control'
 import { answerNativePlanApproval } from './claude-plan-approval'
+import { notePlanTranscript } from './plan-transcript'
 import type { PtySession } from './types'
 import type { HookInputPayload } from '../hooks/types'
 import * as conversations from '../conversation/conversation'
@@ -197,5 +198,31 @@ describe('native Claude permission selection', () => {
       },
     })
     expect(a.frames.filter((f) => f.type === 'session:claude-permissions').at(-1).selected).toBe('bypassPermissions')
+  })
+  // Live 1.0.170 candidate: the plan approved in the Console left its card in the
+  // chat and the footer on Plan; only the transcript recorded the decision.
+  it('a plan decided in the Console withdraws its card and shows the mode the CLI recorded', async () => {
+    const a = fixture()
+    a.session.launchConfig = { claudePermissionMode: 'plan' }
+    noteLaunchedClaudeMode(a.session)
+    const payload = { hook_event_name: 'PermissionRequest', tool_name: 'ExitPlanMode', tool_input: { plan: 'Write.' } }
+    const answer = answerNativePlanApproval(
+      a.session,
+      { ...payload, session_id: a.session.id } as unknown as HookInputPayload,
+      new AbortController().signal,
+    )
+    const { requestId } = a.frames.find((f) => f.type === 'elicitation:request')
+    notePlanTranscript(a.session, [
+      {
+        type: 'assistant',
+        message: { content: [{ type: 'tool_use', id: 'plan-1', name: 'ExitPlanMode', input: {} }] },
+      },
+      { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'plan-1', content: 'approved' }] } },
+      { type: 'permission-mode', permissionMode: 'default', sessionId: a.session.id },
+    ])
+    expect(await answer).toBeDefined()
+    expect(a.session.pendingElicitations.size).toBe(0)
+    expect(a.frames).toContainEqual({ type: 'elicitation:resolved', requestId })
+    expect(a.frames.filter((f) => f.type === 'session:claude-permissions').at(-1).selected).toBe('default')
   })
 })
