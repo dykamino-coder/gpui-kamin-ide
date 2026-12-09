@@ -22,6 +22,7 @@ import { registerSessionsIPC } from "./main/ipc/sessions"
 import { registerConfigIPC } from "./main/ipc/config"
 import { registerTabsIPC } from "./main/ipc/tabs"
 import { registerDraftsIPC, type NativeDrafts } from "./main/ipc/drafts"
+import type { HostFrame } from "../../workspace/src/protocol"
 import { bridgeStatePath } from "./main/bridge-state"
 import { registerSkillsAgentsIPC } from "./main/ipc/skills-agents"
 import { registerHooksIPC } from "./main/ipc/hooks"
@@ -219,6 +220,9 @@ export class BridgeHost {
     sessionInstructions?: (cwd?: string) => string
     /** What the embedding host is and has; defaults to the user's machine (KaminIDE). */
     hostTraits?: HostTraits
+    /** The embedder keeps the drafts itself (the browser workspace runtime):
+     *  this host serves no draft channels and returns no refused message. */
+    embedderDrafts?: boolean
   }) {
     const isDefaultProfile = (context as vscode.ExtensionContext & { kaminProfile?: { isDefault: boolean } }).kaminProfile?.isDefault ?? false
     initBridgeState(context.globalStorageUri.fsPath, { isDefaultProfile })
@@ -278,11 +282,12 @@ export class BridgeHost {
     registerSessionsIPC(ctx)
     registerConfigIPC(ctx)
     registerTabsIPC({ configStore: this.configStore })
-    const drafts = this.drafts = registerDraftsIPC({
+    const drafts = this.drafts = opts?.embedderDrafts ? undefined : registerDraftsIPC({
       storageDir: () => bridgeStatePath(),
       config: () => this.configStore.get(),
       published: (id, state) => this.broadcast('workspace:draft:state', id, state),
       tabIds: () => this.tabManager.listTabs().map(tab => tab.id),
+      claimRestore: (tabId, id) => this.tabManager.claimRestores(tabId, [id])[0]?.draft,
     })
     registerSkillsAgentsIPC({ getTabManager: () => this.tabManager, getUserCwd })
     registerHooksIPC({ configStore: this.configStore })
@@ -316,7 +321,7 @@ export class BridgeHost {
       cancelTabQuestions(tab.id)
       void pluginLspManager.stopTab(tab.id)
       // A closed chat's draft goes with it, once the chat has left the list.
-      queueMicrotask(() => drafts.prune())
+      queueMicrotask(() => drafts?.prune())
     }
     const reloadPluginRuntime = async (): Promise<void> => {
       if (this.disposed) return
@@ -628,7 +633,12 @@ export class BridgeHost {
 
   private post(msg: Record<string, unknown>): void {
     const channel = typeof msg.channel === "string" ? msg.channel : ""
-    if (msg.kind === "event") this.questions.observe(channel, Array.isArray(msg.args) ? msg.args : [])
+    if (msg.kind === "event") {
+      this.questions.observe(channel, Array.isArray(msg.args) ? msg.args : [])
+      // A refused message goes back into its chat's stored draft, here and not
+      // in a panel that may be closed (the browser host does the same).
+      this.drafts?.observe(msg as unknown as HostFrame)
+    }
     // A card a hidden view missed is caught up from the open questions.
     const resyncable = HEAVY_SESSION_CHANNELS.has(channel) || RESYNC_ON_REVEAL_CHANNELS.has(channel)
       || QUESTION_CHANNELS.has(channel)

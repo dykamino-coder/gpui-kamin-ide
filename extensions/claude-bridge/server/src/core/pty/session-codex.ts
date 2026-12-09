@@ -36,12 +36,16 @@ import {
 } from '../codex/codex-errors'
 import { codexUnavailableReason, type CodexRuntime } from '../codex/codex-runtime'
 import { codexLimitView, type EngineRateLimits } from '../../shared/engine-rate-limits'
-import { bridgeMcpThreadConfig } from '../codex/config-toml'
+import { bridgeMcpThreadConfig, mergeTables } from '../codex/config-toml'
+import { codexAgentRoles } from '../codex/agent-roles'
+import { queueConfigurationNotice } from '../hooks/hook-notices'
 import { JsonRpcError } from '../codex/jsonrpc'
 import { CodexConsoleRenderer, consoleBanner } from '../codex/console-render'
 import { recentConsoleMessages } from '../codex/console-history'
 import { unifiedLogPath } from '../conversation/conversation'
 import { CodexTranscriptProjector, codexContextFact, type CodexTranscriptEntry } from '../codex/transcript'
+import { CodexSubagentTranscripts } from '../codex/subagent-transcripts'
+import { restoreSubagentHistory } from '../codex/subagent-history'
 import { hasRemoteImages, InOrder, inlineRemoteImages } from '../codex/codex-media'
 import { VirtualPty } from '../codex/virtual-pty'
 import { eventBus } from '../events/bus'
@@ -462,10 +466,16 @@ export async function createCodexSession(
     throw new Error(`ChatGPT is unavailable: ${codexUnavailableReason(error)}`, { cause: error })
   })
   signal?.throwIfAborted()
-  const threadConfig = bridgeMcpThreadConfig({
-    url: `http://127.0.0.1:${bridgeConfig.port}/mcp/${mcpEndpoint.id}`,
-    token: mcpEndpoint.token,
-  })
+  const threadConfig = mergeTables(
+    bridgeMcpThreadConfig({
+      url: `http://127.0.0.1:${bridgeConfig.port}/mcp/${mcpEndpoint.id}`,
+      token: mcpEndpoint.token,
+    }),
+    // The user's agents, as roles of the thread's subagents (agent-roles.ts).
+    codexAgentRoles({ bearerHash: config.bearerHash, cwd: config.cwd || '', settingsDir }, (source, error) =>
+      queueConfigurationNotice({ id: sessionId }, source, error),
+    ),
+  )
   // A resumed thread continues on the model and effort last chosen in it —
   // unless an engine switch brings the chat back to it on a model and effort
   // picked now (config.segmentStart): that choice wins and is kept.
@@ -833,13 +843,44 @@ export class CodexSessionBinding {
     this.current = agent
     this.stallMs = hooks?.stallMs ?? (Number(process.env.BRIDGE_CODEX_STALL_MS) || DEFAULT_STALL_MS)
     this.transcript = transcriptPath
-    this.projector = new CodexTranscriptProjector(cwd || undefined, lastUuid(transcriptPath))
+    const last = lastUuid(transcriptPath)
+    this.projector = new CodexTranscriptProjector(cwd || undefined, last)
     this.bindNavigation()
-    this.offEvents = agent.events.subscribe((event) => this.onEvent(event))
+    this.subagentCwd = cwd || undefined
+    this.subagentTranscripts = new CodexSubagentTranscripts(() => this.transcript, this.subagentCwd)
+    this.offEvents = this.follow(agent)
+    // Only a thread with history can have spawned subagents before.
+    if (last) this.restoreSubagents(agent)
+  }
+
+  private readonly subagentCwd: string | undefined
+
+  /** The subagents the thread spawned in earlier runs show as finished agents,
+   *  beside the transcript the thread has now (a later /clear keeps them there). */
+  private restoreSubagents(agent: CodexAgentSession): void {
+    const threadId = agent.conversationId()
+    if (!threadId) return
+    const transcript = this.transcript
+    const transcripts = new CodexSubagentTranscripts(() => transcript, this.subagentCwd)
+    void restoreSubagentHistory(agent.host, threadId, transcripts, agent.subagents.ids)
   }
 
   get transcriptPath(): string {
     return this.transcript
+  }
+
+  /** The thread's subagents write their own transcripts beside the thread's. */
+  private readonly subagentTranscripts: CodexSubagentTranscripts
+
+  /** Hears the thread and the subagents it spawned. */
+  private follow(agent: CodexAgentSession): () => void {
+    const transcripts = this.subagentTranscripts
+    const offEvents = agent.events.subscribe((event) => this.onEvent(event))
+    const offSubagents = agent.subagents.subscribe((agentId, event, role) => transcripts.write(agentId, event, role))
+    return () => {
+      offEvents()
+      offSubagents()
+    }
   }
 
   /** /rewind of the current thread. */
@@ -919,7 +960,7 @@ export class CodexSessionBinding {
         }
         this.offEvents()
         this.current = next
-        this.offEvents = next.events.subscribe((event) => this.onEvent(event))
+        this.offEvents = this.follow(next)
         this.appendSystem(
           'Resumed the conversation on a restarted ChatGPT app-server. A reply that was in progress was cut off; send the message again if it is missing.',
           'warning',
@@ -968,7 +1009,7 @@ export class CodexSessionBinding {
           return
         }
         this.current = next
-        this.offEvents = next.events.subscribe((event) => this.onEvent(event))
+        this.offEvents = this.follow(next)
         if (next.host !== oldHost) {
           this.appendSystem("Continued this conversation on the server's current ChatGPT sign-in.", 'warning')
           lifecycleLog('codex_move_done', { sessionId: this.session.id, threadId })
@@ -1005,7 +1046,7 @@ export class CodexSessionBinding {
     this.flushStream()
     await old.stop(resumeThreadId ? 'resumed another conversation' : 'cleared')
     this.current = next
-    this.offEvents = next.events.subscribe((event) => this.onEvent(event))
+    this.offEvents = this.follow(next)
     this.context = null
     // Every thread of the chat is projected into the same directory.
     const transcript = path.join(path.dirname(this.transcript), `${threadId}.jsonl`)
@@ -1018,6 +1059,7 @@ export class CodexSessionBinding {
     this.transcript = transcript
     this.projector.resetParent(lastUuid(transcript))
     this.bindNavigation()
+    if (resumeThreadId) this.restoreSubagents(next)
     this.session.model = next.model ?? this.session.model
     // The thread left must not lead a later resume to this one (no successor
     // link): the two are independent conversations, as after Claude's /clear.

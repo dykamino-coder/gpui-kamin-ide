@@ -97,6 +97,12 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     return tm()?.listTabs() ?? []
   })
 
+  // The whole list with its revision: a view takes it when it starts listening
+  // and when it is shown a tab it does not know (tab-list-sync.ts).
+  ipcMain.handle('tab:list-snapshot', () => {
+    return tm()?.tabListSnapshot() ?? { revision: 0, tabs: [] }
+  })
+
   ipcMain.handle('tab:get-active', () => {
     return tm()?.getActiveTabId() ?? null
   })

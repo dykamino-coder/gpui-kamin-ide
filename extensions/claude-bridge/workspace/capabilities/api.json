@@ -90,6 +90,7 @@
   {"id":"api:listOutputStyles","status":"supported-in-browser-host","provider":"routes","routes":["invoke:output-styles:list"],"sources":{"extension/src/shared/types.ts":1,"webview/shared/types.ts":1}},
   {"id":"api:listSkills","status":"supported-in-browser-host","provider":"routes","routes":["invoke:skills:list"],"sources":{"extension/src/shared/types.ts":1,"webview/shared/types.ts":1}},
   {"id":"api:listTabs","status":"supported-in-browser-host","provider":"routes","routes":["invoke:tab:list"],"sources":{"extension/src/shared/types.ts":1,"webview/shared/types.ts":1}},
+  {"id":"api:listTabSnapshot","status":"supported-in-browser-host","provider":"routes","routes":["invoke:tab:list-snapshot"],"sources":{"extension/src/shared/types.ts":1,"webview/shared/types.ts":1}},
   {"id":"api:loadOlderPage","status":"supported-in-browser-host","provider":"routes","routes":["send:jsonl:load-older"],"sources":{"webview/shared/types.ts":1}},
   {"id":"api:loadSegment","status":"supported-in-browser-host","provider":"routes","routes":["send:jsonl:load-segment"],"sources":{"webview/shared/types.ts":1}},
   {"id":"api:nativeMicStart","status":"explicitly-not-applicable-with-reason","reason":"Removed native/PWA microphone transport; browser getUserMedia and shared whisper:transcribe provide Bridge voice input.","evidence":"webview/src/hooks/useVoiceInput.ts","routes":["invoke:native-mic:start"],"sources":{"extension/src/shared/types.ts":1,"webview/shared/types.ts":1}},

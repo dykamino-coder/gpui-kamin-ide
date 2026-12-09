@@ -556,11 +556,14 @@ export interface KaminBridgeApi {
   retryStoredConversation(tabId: string): void
   switchTab(tabId: string): void
   listTabs(): Promise<TabInfo[]>
+  /** The host's whole tab list with its revision (absent on an older host). */
+  listTabSnapshot?(): Promise<{ revision: number; tabs: TabInfo[] }>
   getActiveTab(): Promise<string | null>
   onTabCreated(callback: (tab: TabInfo) => void): () => void
   onTabClosed(callback: (tabId: string) => void): () => void
   onTabSwitched(callback: (tabId: string | null, sequence?: number, generation?: number) => void): () => void
-  onTabListChanged(callback: (tabs: TabInfo[]) => void): () => void
+  /** `revision`: the host's list revision (tab:list-snapshot numbers the same list). */
+  onTabListChanged(callback: (tabs: TabInfo[], revision?: number) => void): () => void
   saveTabsState(tabs: PersistedTabState[]): Promise<{ ok: boolean; error?: string }>
   restoreTabsState(): Promise<PersistedTabState[]>
 
