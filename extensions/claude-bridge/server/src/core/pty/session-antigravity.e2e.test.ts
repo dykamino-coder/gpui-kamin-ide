@@ -1229,9 +1229,15 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     })
   }, 90_000)
 
-  it.each([false, true])(
-    "confirms agy's rewind from history, including a filled prompt without the shortcut hint (%s)",
-    async (filledPrompt) => {
+  it.each([
+    [false, false],
+    [true, false],
+    // agy rewriting its transcript in place, not shorter than before (ag-rewind-transcript).
+    [false, true],
+  ])(
+    "confirms agy's rewind from history, including a filled prompt without the shortcut hint (%s, rewritten %s)",
+    async (filledPrompt, rewrite) => {
+      const third = rewrite ? `third ${'x'.repeat(600)}` : 'third'
       await withChat(
         { cwd: '/work/rewind' },
         async ({ client, dir }) => {
@@ -1258,23 +1264,23 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
           if (filledPrompt) {
             // The native console has put the selected message in its editor.
             // Editing and submitting it must confirm rewind without an empty footer.
-            client.send({ type: 'session:input', data: '\x15third\r' })
+            client.send({ type: 'session:input', data: `\x15${third}\r` })
           } else {
-            client.send({ type: 'session:submitText', data: 'third', submissionId: 'r-3' })
+            client.send({ type: 'session:submitText', data: third, submissionId: 'r-3' })
             await client.next(
               receipt('r-3', (f) => f.state === 'read'),
               20_000,
             )
           }
-          await expect.poll(() => JSON.stringify(entries()), { timeout: 20_000 }).toContain('Fake response: third')
+          await expect.poll(() => JSON.stringify(entries()), { timeout: 20_000 }).toContain(`Fake response: ${third}`)
           await client.next(receipt('r-rewind', (f) => f.committed === true))
           const [second] = prompt('second')
-          const [third] = prompt('third')
+          const [again] = prompt(third)
           // A sibling of the message rewound to: the chat drops the branch left behind.
-          expect(third.parentUuid).toBe(second.parentUuid)
-          expect(third.uuid).not.toBe(second.uuid)
+          expect(again.parentUuid).toBe(second.parentUuid)
+          expect(again.uuid).not.toBe(second.uuid)
         },
-        { FAKE_AGY_FILLED_PROMPT: filledPrompt ? '1' : '' },
+        { FAKE_AGY_FILLED_PROMPT: filledPrompt ? '1' : '', FAKE_AGY_REWIND_REWRITE: rewrite ? '1' : '' },
       )
     },
     90_000,
