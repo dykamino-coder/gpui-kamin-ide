@@ -211,8 +211,8 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
       opts.broadcast("kamin:extensions:changed", { id: descriptor.id, enabled: true })
       return descriptor
     },
-    uninstallExtension: (id) => {
-      const dir = loader.uninstall(id)
+    uninstallExtension: async (id) => {
+      const dir = await loader.uninstall(id)
       opts.broadcast("kamin:extensions:changed", { id, enabled: false })
       return dir
     },
@@ -272,7 +272,7 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
       webviews.dispose()
       subUpdate.dispose()
       sessionsApi.dispose()
-      loader.unloadAll()
+      void loader.unloadAll()
     },
   }
 }
