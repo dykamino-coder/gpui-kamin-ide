@@ -72,6 +72,7 @@ import { registerWsRoute } from '../server/ws'
 import { resolveToken } from '../auth/tokens'
 import { debugLog, warnLog, errorLog, infoLog } from '../logging'
 import type { ClientToServerMsg, PtySession } from './types'
+import { ConfigMailbox, configPendingOpening } from './session-ws-opening'
 import {
   createSession,
   destroySession,
@@ -323,6 +324,28 @@ export function attachSessionWebSocket(_server: HttpServer): void {
     // (a prompt typed right after the pick) wait for the new one instead of
     // failing with 'Not authenticated' and dropping the socket.
     let engineSwitch: Promise<unknown> | null = null
+    // A `configPending` resume shows its chat before the CLI starts: the
+    // session id the client was given while the start runs, and the client's
+    // hook upload result the start waits for (session-ws-opening.ts).
+    let cliPending: string | null = null
+    let startLost: string | null = null
+    /** Messages that wait for that start, by submission id: a failed start
+     *  gives each its text back before the socket is closed. */
+    const heldForStart = new Map<string, string>()
+    const returnHeldForStart = (warning: string) => {
+      for (const [id, text] of heldForStart)
+        sendToClient(ws, {
+          type: 'session:submission',
+          id,
+          text,
+          state: 'cancelled',
+          rejected: true,
+          cancelable: false,
+          warning,
+          createdAt: Date.now(),
+        })
+    }
+    const configMailbox = new ConfigMailbox()
     // Why the chat has no session after a restart that could start neither the
     // new nor the previous settings: messages that waited for it are refused
     // with this text, not with a fatal 'Not authenticated'.
@@ -629,6 +652,17 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         sendError(ws, 'Invalid JSON')
         return
       }
+      // Never waits behind the start: the start waits for it.
+      if (msg.type === 'session:config-ready') {
+        configMailbox.deliver({
+          hookSyncFailed: msg.hookSyncFailed === true,
+          codexHookProtocol: msg.codexHookProtocol === 1 ? 1 : undefined,
+        })
+        return
+      }
+      // In arrival order: an answer meant for an earlier resume is void, one
+      // that comes while this resume awaits its token is kept.
+      if (msg.type === 'session:resume' && msg.configPending === true) configMailbox.reset()
       const waited = holdWhileWaiting(msg)
       if (waited === false) return
       try {
@@ -794,11 +828,30 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           return
         }
       }
+      // A message for a chat whose CLI is starting is confirmed at once: it
+      // waits in order and goes to the CLI once it takes input.
+      if (cliPending && msg.type === 'session:submitText' && msg.submissionId) {
+        heldForStart.set(msg.submissionId, msg.data)
+        sendToClient(ws, {
+          type: 'session:submission',
+          sessionId: cliPending,
+          id: msg.submissionId,
+          text: msg.data,
+          state: 'queued',
+          cancelable: false,
+          createdAt: Date.now(),
+        })
+      }
       if (engineSwitch && !SWITCH_COMPLETIONS.has(msg.type)) {
         await engineSwitch.catch(() => {})
         if (socketGone || ws.readyState !== WS.OPEN) return
         if (restartLost && !authenticatedSessionId && !STARTS.has(msg.type)) {
           sendActionError(ws, restartLost)
+          return
+        }
+        if (startLost && !authenticatedSessionId && !STARTS.has(msg.type)) {
+          // A held message already got its text back (returnHeldForStart).
+          if (msg.type !== 'session:submitText' || !msg.submissionId) sendActionError(ws, startLost)
           return
         }
       }
@@ -1335,7 +1388,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               // engine it does not run is refused, not resumed as Claude.
               const resumeEngine = requestedEngine(msg.engine)
               const bearerHash = crypto.createHash('sha256').update(msg.token).digest('hex').slice(0, 16)
-              const session = await createSession(ws, resolved.userName, resolved.tokenId, {
+              const sessionConfig: SessionConfig = {
                 cwd: msg.cwd,
                 cols: msg.cols,
                 rows: msg.rows,
@@ -1358,9 +1411,53 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 carryRegistrations: Array.isArray(msg.externalTools)
                   ? { registeredTools: msg.externalTools }
                   : undefined,
-              })
+              }
+              // A client still uploading its hooks sees the chat now; the
+              // engine starts after its `session:config-ready`.
+              let openGate: (() => void) | undefined
+              const opening =
+                msg.configPending === true
+                  ? configPendingOpening({
+                      ws,
+                      config: sessionConfig,
+                      configReady: configMailbox.next(),
+                      onPlaced: (placement) => {
+                        cliPending = placement.sessionId
+                        startLost = null
+                        const gate = new Promise<void>((resolve) => (openGate = resolve))
+                        engineSwitch = gate
+                        void gate.then(() => {
+                          if (engineSwitch === gate) engineSwitch = null
+                          if (cliPending === placement.sessionId) cliPending = null
+                          heldForStart.clear()
+                        })
+                      },
+                    })
+                  : undefined
+              let session: PtySession
+              try {
+                session = await createSession(
+                  ws,
+                  resolved.userName,
+                  resolved.tokenId,
+                  sessionConfig,
+                  undefined,
+                  opening,
+                )
+              } catch (error) {
+                opening?.stop()
+                if (openGate) {
+                  // What waited for this start is answered, not left hanging.
+                  startLost = `The chat could not start: ${error instanceof Error ? error.message : String(error)}`
+                  returnHeldForStart(startLost)
+                  heldForStart.clear()
+                  openGate()
+                }
+                throw error
+              }
 
               if (!ownsStartup(operation)) {
+                openGate?.()
                 releaseLateSession(session, operation)
                 return
               }
@@ -1376,7 +1473,8 @@ export function attachSessionWebSocket(_server: HttpServer): void {
 
               ws.send(
                 JSON.stringify({
-                  type: 'session:created',
+                  // The opening already said session:created: now its CLI runs.
+                  type: opening ? 'session:started' : 'session:created',
                   sessionEndProtocol: 1,
                   sessionId: session.id,
                   mcpTaskOwner: session.mcpEndpoint?.id,
@@ -1388,6 +1486,8 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                   engine: session.engine ?? 'claude',
                 }),
               )
+              // Messages that waited for the start go once the CLI takes input.
+              if (openGate) void untilInputReady(session, WAKE_INPUT_READY_MS).finally(openGate)
 
               publishClaudePermissions(session)
               resendSessionTitle(session)
