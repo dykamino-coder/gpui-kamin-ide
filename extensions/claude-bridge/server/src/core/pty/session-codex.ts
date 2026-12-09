@@ -42,6 +42,7 @@ import { CodexConsoleRenderer, consoleBanner } from '../codex/console-render'
 import { recentConsoleMessages } from '../codex/console-history'
 import { unifiedLogPath } from '../conversation/conversation'
 import { CodexTranscriptProjector, codexContextFact, type CodexTranscriptEntry } from '../codex/transcript'
+import { CodexSubagentTranscripts } from '../codex/subagent-transcripts'
 import { hasRemoteImages, InOrder, inlineRemoteImages } from '../codex/codex-media'
 import { VirtualPty } from '../codex/virtual-pty'
 import { eventBus } from '../events/bus'
@@ -857,11 +858,26 @@ export class CodexSessionBinding {
     this.transcript = transcriptPath
     this.projector = new CodexTranscriptProjector(cwd || undefined, lastUuid(transcriptPath))
     this.bindNavigation()
-    this.offEvents = agent.events.subscribe((event) => this.onEvent(event))
+    this.subagentTranscripts = new CodexSubagentTranscripts(() => this.transcript, cwd || undefined)
+    this.offEvents = this.follow(agent)
   }
 
   get transcriptPath(): string {
     return this.transcript
+  }
+
+  /** The thread's subagents write their own transcripts beside the thread's. */
+  private readonly subagentTranscripts: CodexSubagentTranscripts
+
+  /** Hears the thread and the subagents it spawned. */
+  private follow(agent: CodexAgentSession): () => void {
+    const transcripts = this.subagentTranscripts
+    const offEvents = agent.events.subscribe((event) => this.onEvent(event))
+    const offSubagents = agent.subagents.subscribe((agentId, event) => transcripts.write(agentId, event))
+    return () => {
+      offEvents()
+      offSubagents()
+    }
   }
 
   /** /rewind of the current thread. */
@@ -941,7 +957,7 @@ export class CodexSessionBinding {
         }
         this.offEvents()
         this.current = next
-        this.offEvents = next.events.subscribe((event) => this.onEvent(event))
+        this.offEvents = this.follow(next)
         this.appendSystem(
           'Resumed the conversation on a restarted ChatGPT app-server. A reply that was in progress was cut off; send the message again if it is missing.',
           'warning',
@@ -990,7 +1006,7 @@ export class CodexSessionBinding {
           return
         }
         this.current = next
-        this.offEvents = next.events.subscribe((event) => this.onEvent(event))
+        this.offEvents = this.follow(next)
         if (next.host !== oldHost) {
           this.appendSystem("Continued this conversation on the server's current ChatGPT sign-in.", 'warning')
           lifecycleLog('codex_move_done', { sessionId: this.session.id, threadId })
@@ -1027,7 +1043,7 @@ export class CodexSessionBinding {
     this.flushStream()
     await old.stop(resumeThreadId ? 'resumed another conversation' : 'cleared')
     this.current = next
-    this.offEvents = next.events.subscribe((event) => this.onEvent(event))
+    this.offEvents = this.follow(next)
     this.context = null
     // Every thread of the chat is projected into the same directory.
     const transcript = path.join(path.dirname(this.transcript), `${threadId}.jsonl`)
