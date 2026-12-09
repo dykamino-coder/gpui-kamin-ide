@@ -42,6 +42,7 @@ import { CodexConsoleRenderer, consoleBanner } from '../codex/console-render'
 import { recentConsoleMessages } from '../codex/console-history'
 import { unifiedLogPath } from '../conversation/conversation'
 import { CodexTranscriptProjector, codexContextFact, type CodexTranscriptEntry } from '../codex/transcript'
+import { CodexSubagentTranscripts } from '../codex/subagent-transcripts'
 import { hasRemoteImages, InOrder, inlineRemoteImages } from '../codex/codex-media'
 import { VirtualPty } from '../codex/virtual-pty'
 import { eventBus } from '../events/bus'
@@ -59,11 +60,12 @@ import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { declareConversationIdentity } from './session-conversation-identity'
 import { askPlanApproval } from './plan-approval'
 import { CODEX_CHAT_COMMANDS } from '../../shared/codex-chat-commands'
+import { costCommand, mcpCommand, reviewCommand, skillsCommand, type CommandTarget } from '../codex/app-server-commands'
 import type { SessionUsage, SessionUsageWindow } from './session-statusline'
 import { engineContextUsage } from './session-statusline-snapshot'
 import { sessionInstructions } from './session-instructions'
 import { HOOK_SYNC_ERROR, refreshCodexToolHooks } from '../hooks/codex-tool-hooks'
-import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
+import { runObservedLifecycle, turnEndHook } from '../hooks/bridge-lifecycle'
 import { clearSession as clearHooks } from '../hooks/registry'
 import type { PtySession, SessionConfig } from './types'
 
@@ -361,6 +363,10 @@ const CODEX_COMMAND_RUNS: Readonly<Record<string, CodexCommandRun>> = {
   new: (binding) => binding.clearCommand(),
   resume: (binding, args) => binding.resumeCommand(args),
   plan: (binding, args, id) => binding.planCommand(args, id),
+  review: (binding, args) => reviewCommand(binding.commandTarget(), args),
+  mcp: (binding) => mcpCommand(binding.commandTarget()),
+  skills: (binding) => skillsCommand(binding.commandTarget()),
+  cost: (binding) => costCommand(binding.commandTarget()),
 }
 
 /** Declared commands without a run, or runs without a declaration (tests). */
@@ -829,11 +835,26 @@ export class CodexSessionBinding {
     this.transcript = transcriptPath
     this.projector = new CodexTranscriptProjector(cwd || undefined, lastUuid(transcriptPath))
     this.bindNavigation()
-    this.offEvents = agent.events.subscribe((event) => this.onEvent(event))
+    this.subagentTranscripts = new CodexSubagentTranscripts(() => this.transcript, cwd || undefined)
+    this.offEvents = this.follow(agent)
   }
 
   get transcriptPath(): string {
     return this.transcript
+  }
+
+  /** The thread's subagents write their own transcripts beside the thread's. */
+  private readonly subagentTranscripts: CodexSubagentTranscripts
+
+  /** Hears the thread and the subagents it spawned. */
+  private follow(agent: CodexAgentSession): () => void {
+    const transcripts = this.subagentTranscripts
+    const offEvents = agent.events.subscribe((event) => this.onEvent(event))
+    const offSubagents = agent.subagents.subscribe((agentId, event) => transcripts.write(agentId, event))
+    return () => {
+      offEvents()
+      offSubagents()
+    }
   }
 
   /** /rewind of the current thread. */
@@ -913,7 +934,7 @@ export class CodexSessionBinding {
         }
         this.offEvents()
         this.current = next
-        this.offEvents = next.events.subscribe((event) => this.onEvent(event))
+        this.offEvents = this.follow(next)
         this.appendSystem(
           'Resumed the conversation on a restarted ChatGPT app-server. A reply that was in progress was cut off; send the message again if it is missing.',
           'warning',
@@ -962,7 +983,7 @@ export class CodexSessionBinding {
           return
         }
         this.current = next
-        this.offEvents = next.events.subscribe((event) => this.onEvent(event))
+        this.offEvents = this.follow(next)
         if (next.host !== oldHost) {
           this.appendSystem("Continued this conversation on the server's current ChatGPT sign-in.", 'warning')
           lifecycleLog('codex_move_done', { sessionId: this.session.id, threadId })
@@ -999,7 +1020,7 @@ export class CodexSessionBinding {
     this.flushStream()
     await old.stop(resumeThreadId ? 'resumed another conversation' : 'cleared')
     this.current = next
-    this.offEvents = next.events.subscribe((event) => this.onEvent(event))
+    this.offEvents = this.follow(next)
     this.context = null
     // Every thread of the chat is projected into the same directory.
     const transcript = path.join(path.dirname(this.transcript), `${threadId}.jsonl`)
@@ -1299,6 +1320,11 @@ export class CodexSessionBinding {
     this.inOrder(() => this.write({ kind: 'session.title', threadId, at, title: targetTitle, source: 'custom' }))
   }
 
+  /** The chat's thread and folder on its app-server (app-server-commands.ts). */
+  commandTarget(): CommandTarget {
+    return { rpc: this.agent.host.rpc, threadId: this.agent.conversationId(), cwd: this.session.cwd }
+  }
+
   /** `/clear`: a new thread in this chat (thread/start). */
   clearCommand(): Promise<void> {
     return this.replaceThread(undefined)
@@ -1416,7 +1442,7 @@ export class CodexSessionBinding {
         this.flushStream()
         this.offerPlan(event.turnId, event.status)
         this.activity(false)
-        void runObservedLifecycle(this.session, { event: 'Stop' })
+        void runObservedLifecycle(this.session, turnEndHook(event.status, event.error?.message))
         // A turn error codex already reported as a notice is counted there.
         if (event.status === 'failed' && event.error && !event.errorReported)
           this.recordError(raw.kind, event.error.message)

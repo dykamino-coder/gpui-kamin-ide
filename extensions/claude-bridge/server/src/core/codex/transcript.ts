@@ -61,6 +61,8 @@ export type CodexTranscriptEntry = JsonlEntry & {
 const BUILTIN_TOOL_NAMES: Record<string, string> = {
   web_search: 'WebSearch',
   command: 'Bash',
+  // A subagent spawn reads like Claude's Agent tool in the chat.
+  'agent:spawnAgent': 'Agent',
 }
 
 function toolName(tool: AgentToolRef): string {

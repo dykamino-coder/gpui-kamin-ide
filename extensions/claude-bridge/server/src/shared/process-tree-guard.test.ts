@@ -19,24 +19,43 @@ const MECHANISM = 'extensions/claude-bridge/server/src/shared/process-tree.ts'
 // Running the tool (test doubles and assertions only name it).
 const RUNS_TASKKILL = /\b(spawn|spawnSync|execFile|execFileSync|exec|execSync|run)\(\s*['"`]taskkill\b/
 
+// Installed and built trees are not sources: the walk never enters them (a
+// local server/src holds tens of thousands of dependency files).
+const NOT_SOURCES = new Set(['node_modules', 'dist', 'build', 'coverage'])
+
+/** Source files under `dir`, relative to the repository, in one pruned walk. */
 function sources(dir: string): string[] {
-  const full = path.join(repo, dir)
-  if (!fs.existsSync(full)) return []
-  return fs.readdirSync(full, { withFileTypes: true, recursive: true }).flatMap((entry) => {
-    if (!entry.isFile() || !/\.(ts|tsx|mjs|cjs|js)$/.test(entry.name)) return []
-    const file = path.join(entry.parentPath, entry.name)
-    if (file.includes(`${path.sep}node_modules${path.sep}`)) return []
-    return [path.relative(repo, file).split(path.sep).join('/')]
-  })
+  const found: string[] = []
+  const walk = (full: string) => {
+    let entries: fs.Dirent[]
+    try {
+      entries = fs.readdirSync(full, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      const file = path.join(full, entry.name)
+      if (entry.isDirectory()) {
+        if (!NOT_SOURCES.has(entry.name) && !entry.name.startsWith('.')) walk(file)
+      } else if (entry.isFile() && /\.(ts|tsx|mjs|cjs|js)$/.test(entry.name))
+        found.push(path.relative(repo, file).split(path.sep).join('/'))
+    }
+  }
+  walk(path.join(repo, dir))
+  return found
 }
+
+// Read at collection: walking several thousand files is the setup, not the
+// rule under test, and must not spend the test's own time budget on a loaded
+// machine.
+const runsTaskkillDirectly = roots
+  .flatMap(sources)
+  .filter((file) => file !== MECHANISM)
+  .filter((file) => RUNS_TASKKILL.test(fs.readFileSync(path.join(repo, file), 'utf8')))
 
 describe('stopping a process tree', () => {
   it('runs the Windows tree killer only in the shared mechanism', () => {
-    const direct = roots
-      .flatMap(sources)
-      .filter((file) => file !== MECHANISM)
-      .filter((file) => RUNS_TASKKILL.test(fs.readFileSync(path.join(repo, file), 'utf8')))
-    expect(direct).toEqual([])
+    expect(runsTaskkillDirectly).toEqual([])
   })
 
   it.each([
