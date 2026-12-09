@@ -188,6 +188,7 @@
   {"id":"api:removeMcpServer","status":"supported-in-browser-host","provider":"routes","routes":["invoke:mcp:remove-server"],"sources":{"extension/src/shared/types.ts":1,"webview/shared/types.ts":1}},
   {"id":"api:removeSavedSession","status":"supported-in-browser-host","provider":"routes","routes":["invoke:session:remove-saved"],"sources":{"extension/src/shared/types.ts":1,"webview/shared/types.ts":1}},
   {"id":"api:reportBoundTab","status":"supported-in-browser-host","provider":"routes","routes":["send:chat:bound"],"sources":{"webview/shared/types.ts":1}},
+  {"id":"api:reportTerminalDrawn","status":"supported-in-browser-host","provider":"routes","routes":["send:pty-drawn"],"sources":{"extension/src/shared/types.ts":1,"webview/shared/types.ts":1}},
   {"id":"api:requestBoundaries","status":"supported-in-browser-host","provider":"routes","routes":["send:jsonl:boundaries"],"sources":{"webview/shared/types.ts":1}},
   {"id":"api:requestCodexModels","status":"supported-in-browser-host","provider":"routes","routes":["send:codex:models"],"sources":{"extension/src/shared/types.ts":1,"webview/shared/types.ts":1}},
   {"id":"api:requestEngineModels","status":"supported-in-browser-host","provider":"routes","routes":["send:engine:models"],"sources":{"extension/src/shared/types.ts":1,"webview/shared/types.ts":1}},

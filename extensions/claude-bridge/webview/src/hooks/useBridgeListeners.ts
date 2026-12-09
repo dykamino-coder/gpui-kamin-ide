@@ -18,7 +18,7 @@ import { scheduleSaveTabsState, ghostifyClosedPinned, reclaimGhostIfMatch } from
 import { mcpLoading, tabPromptReady, lastSendAt, reconnectNonce } from '../signals/connection'
 import { mcpServers } from '../signals/customize'
 import { tabActivity, tabWaiting, sidebarMode, activeCustomizePanel, setTabHibernation } from '../signals/ui'
-import { hostEditorSelection } from '../signals/file-viewer'
+import { applyEditorSelection, seedEditorSelection } from '../signals/file-viewer'
 import { showToast } from '../signals/toasts'
 import { activeWidgets, forgetTabQuestions, reopenQuestion, settleQuestion, showQuestion, type WidgetType } from '../signals/widgets'
 
@@ -30,7 +30,15 @@ import { tabAgentTrees, tabJsonlLive, ingestAgentEntries, clearAgentTabState } f
 
 // Terminal registry for bridge.onOutput routing
 import { terminalSnapshots } from '../signals/terminal-snapshots'
-import { terminalRegistry, resetConsoleForReconnect, queueTerminalOutput, cancelTerminalOutput } from '../signals/terminal-registry'
+import {
+  terminalRegistry,
+  resetConsoleForReconnect,
+  queueTerminalOutput,
+  cancelTerminalOutput,
+  setTerminalDocumentHidden,
+  setTerminalDrawnReporter,
+} from '../signals/terminal-registry'
+import { consolesHosted, dropColdOutput, holdColdOutput, restartColdOutput } from '../signals/terminal-cold'
 
 // Agent tree helpers
 import { parseAgentEntries, markAllAgentsExited, scheduleCleanup, mergeAgentTree, touchAgentAlive } from './useAgentTree'
@@ -136,7 +144,7 @@ export function useBridgeListeners(
     // Seed the composer's "attach file" context with the host editor's CURRENT
     // selection (live updates arrive via onEditorSelection below; this covers
     // the window before the first change fires + after a reconnect-reload).
-    bridge.getEditorSelection().then((sel) => { hostEditorSelection.value = sel })
+    void seedEditorSelection(() => bridge.getEditorSelection())
 
     // Tab lifecycle
     const unsubTabCreated = bridge.onTabCreated((tab: TabInfo) => {
@@ -163,6 +171,7 @@ export function useBridgeListeners(
     const releaseTab = (tabId: string, closedTab: TabInfo | undefined, remaining: TabInfo[]): void => {
       forgetActivitySource(tabId)
       terminalSnapshots.close(tabId)
+      dropColdOutput(tabId)
       forgetTabConnection(tabId)
       forgetSubmissions(tabId)
       forgetCompaction(tabId)
@@ -279,8 +288,15 @@ export function useBridgeListeners(
       tabPromptReady.value = reconcilePromptReadiness(tabPromptReady.value, [{ id: tabId, status: state.status }])
     })
 
+    // The server holds a chat's CLI until its console output is drawn: this
+    // view reports what its consoles parsed, and stops counting while hidden.
+    setTerminalDrawnReporter((tabId, mark) => bridge.reportTerminalDrawn?.(tabId, mark))
+    const page = typeof document === 'undefined' ? undefined : document
+    const onVisibility = () => setTerminalDocumentHidden(page?.visibilityState === 'hidden')
+    onVisibility()
+    page?.addEventListener('visibilitychange', onVisibility)
     // Batch PTY writes while ensuring hidden documents also advance the parser.
-    const unsubOutput = bridge.onOutput((tabId: string, data: string) => {
+    const unsubOutput = bridge.onOutput((tabId: string, data: string, mark?: number) => {
       const entry = terminalRegistry.get(tabId)
       if (entry) {
         if (entry.needsClear) {
@@ -290,7 +306,10 @@ export function useBridgeListeners(
           entry.needsClear = false
           cancelTerminalOutput(entry)
         }
-        queueTerminalOutput(tabId, entry, data)
+        queueTerminalOutput(tabId, entry, data, typeof mark === 'number' ? mark : undefined)
+      } else if (consolesHosted()) {
+        // No live terminal for this tab here: its output waits for the console.
+        holdColdOutput(tabId, data, typeof mark === 'number' ? mark : undefined)
       }
       // Detect CLI prompt readiness (debounced, per-tab lastSendAt).
       // Skip entirely once the tab is hook-driven: the Stop hook owns
@@ -324,6 +343,8 @@ export function useBridgeListeners(
         entry.terminal.writeln(`\x1b[33mSession exited with code ${code}\x1b[0m`)
         entry.terminal.writeln(`\x1b[90mReconnecting...\x1b[0m`)
         entry.needsClear = true
+      } else if (consolesHosted()) {
+        restartColdOutput(tabId, `\r\n\x1b[33mSession exited with code ${code}\x1b[0m\r\n\x1b[90mReconnecting...\x1b[0m\r\n`)
       }
       const next = new Map(tabPromptReady.value)
       next.set(tabId, false)
@@ -338,6 +359,7 @@ export function useBridgeListeners(
       // прокрутку консоли ни за что (INC-2026-0053). Отсутствие признака —
       // отправитель старого образца, то есть настоящий перезапуск.
       if (entry && data?.inPlace !== true) entry.needsClear = true
+      else if (!entry && data?.inPlace !== true && consolesHosted()) restartColdOutput(tabId)
       if (data?.inPlace !== true) forgetActivitySource(tabId)
       // The main agent is signed out: this chat opened on the other engine.
       // Every panel hears this; only the chat panel tells the user once.
@@ -763,7 +785,7 @@ export function useBridgeListeners(
 
     // KaminIDE's host Monaco editor active file + selection → drives the
     // composer's "attach file" toggle (editor-context appended on send).
-    const unsubEditorSel = bridge.onEditorSelection((sel) => { hostEditorSelection.value = sel })
+    const unsubEditorSel = bridge.onEditorSelection(applyEditorSelection)
 
     // Клик в панели Tools (другой iframe) → чат раскрывает применения тула.
     // toolusage-open теперь потребляет сама панель Tools (инлайн-просмотр);
@@ -875,6 +897,8 @@ export function useBridgeListeners(
       refusalRestores?.dispose()
       unsubConnectionState()
       unsubOutput()
+      page?.removeEventListener('visibilitychange', onVisibility)
+      setTerminalDrawnReporter(null)
       unsubExit()
       unsubSessionRestarted()
       unsubAgentPreferences()

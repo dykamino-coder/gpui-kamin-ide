@@ -437,6 +437,16 @@ export class TabManager {
     this.tabs.get(tabId)?.connection.resize(cols, rows)
   }
 
+  /** `view` has drawn the tab's console up to `mark` (null: it stopped drawing it). */
+  terminalDrawn(tabId: string, view: unknown, mark: unknown): void {
+    this.tabs.get(tabId)?.connection.terminalDrawn(view, mark)
+  }
+
+  /** `view` draws no console any more (gone, hidden or refusing delivery). */
+  forgetTerminalView(view: unknown): void {
+    for (const tab of this.tabs.values()) tab.connection.terminalDrawn(view, null)
+  }
+
   /**
    * Respond to permission request (routed to correct tab's connection).
    */

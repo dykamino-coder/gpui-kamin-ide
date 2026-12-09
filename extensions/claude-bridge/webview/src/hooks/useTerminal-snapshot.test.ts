@@ -5,6 +5,8 @@ const h = vi.hoisted(() => ({
   serialize: vi.fn(() => 'screen'),
   terminals: [] as any[],
   writes: vi.fn(),
+  written: [] as string[],
+  resized: [] as Array<[number, number]>,
   container: {
     dataset: {},
     classList: { add: () => {}, remove: () => {} },
@@ -29,7 +31,7 @@ vi.mock('@bridge/storage', () => ({
   storage: { getItem: () => null, setItem: h.writes, removeItem: () => {} },
 }))
 vi.mock('./useBridge', () => ({
-  useBridge: () => ({ resize: () => {}, sendInput: () => {} }),
+  useBridge: () => ({ resize: (_tab: string, cols: number, rows: number) => h.resized.push([cols, rows]), sendInput: () => {} }),
 }))
 vi.mock('../theme/terminal-theme', () => ({ buildTerminalTheme: () => ({}) }))
 vi.mock('../theme/apply-theme', () => ({
@@ -75,8 +77,10 @@ vi.mock('@xterm/xterm', () => ({
       this.callbacks.add(callback)
       return { dispose: () => this.callbacks.delete(callback) }
     }
-    write() {
+    write(data?: string, done?: () => void) {
+      if (typeof data === 'string') h.written.push(data)
       for (const callback of [...this.callbacks]) callback()
+      done?.()
     }
   },
 }))
@@ -114,10 +118,13 @@ beforeEach(() => {
   h.ref = 0
   h.serialize.mockClear()
   h.writes.mockClear()
+  h.written = []
+  h.resized = []
   h.terminals = []
   vi.stubGlobal('document', { documentElement: {} })
   vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: () => '' }))
   vi.stubGlobal('requestAnimationFrame', () => 0)
+  vi.stubGlobal('cancelAnimationFrame', () => {})
 })
 afterEach(() => {
   activeTabId.value = null
@@ -185,5 +192,31 @@ describe('INC-2026-0010 terminal snapshot integration', () => {
     for (const end of h.effects.splice(0)) end()
     expect(terminalSnapshots.get('reset')).toBeUndefined()
     expect(h.serialize).not.toHaveBeenCalled()
+  })
+})
+
+describe('W12 console mounted again', () => {
+  it('draws the output that waited while it had no live terminal, over its snapshot', async () => {
+    const { holdColdOutput } = await import('../signals/terminal-cold')
+    const writer = terminalSnapshots.attach('warmed', () => 'old screen')
+    writer.markDirty()
+    writer.detach()
+    holdColdOutput('warmed', 'while hidden')
+    useTerminal('warmed')
+    vi.advanceTimersByTime(200)
+    expect(h.written).toEqual(['old screen', 'while hidden'])
+  })
+
+  it('after too much output it shows no stale screen, says so and asks the CLI to redraw', async () => {
+    const { holdColdOutput, COLD_OUTPUT_LIMIT } = await import('../signals/terminal-cold')
+    const writer = terminalSnapshots.attach('flooded', () => 'old screen')
+    writer.markDirty()
+    writer.detach()
+    holdColdOutput('flooded', 'x'.repeat(COLD_OUTPUT_LIMIT + 1))
+    useTerminal('flooded')
+    vi.advanceTimersByTime(200)
+    expect(h.written.join('')).not.toContain('old screen')
+    expect(h.written.join('')).toContain('redraw')
+    expect(h.resized).toEqual([[80, 24], [79, 24], [80, 24]])
   })
 })

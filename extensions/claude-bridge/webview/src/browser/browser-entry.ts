@@ -133,7 +133,18 @@ logout.addEventListener('click', () => {
     locked('Sign-out failed. Reload to try again.')
   })
 })
-window.addEventListener('pagehide', () => { disposePreview?.(); transport?.dispose() })
+// A page going into the back/forward cache is hidden, not ended: suspend the one
+// transport (its subscriptions and the preview stay) and resume it when the
+// browser shows the page again; the renderer reconciles on bridge:reconnected.
+// Only a page that is really unloading disposes.
+window.addEventListener('pagehide', event => {
+  if (event.persisted) { transport?.suspend(); return }
+  disposePreview?.()
+  transport?.dispose()
+})
+window.addEventListener('pageshow', event => {
+  if (event.persisted) transport?.resume()
+})
 locked('Checking workspace session…')
 void session().then(valid => {
   if (valid) start()
