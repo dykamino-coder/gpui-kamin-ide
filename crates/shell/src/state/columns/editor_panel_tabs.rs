@@ -130,7 +130,7 @@ impl RootView {
                         ),
                     );
                 }
-                button = button.child(gpui::deferred(menu).with_priority(60));
+                button = button.child(crate::ui::overlay_cover::overlay(menu, 60));
             }
             bar = bar.child(button);
         }

@@ -2,6 +2,8 @@
 // EventBus - Real-time event system for dashboard updates
 // ============================================================================
 
+import { warnLog } from '../logging'
+
 export type BridgeEventType =
   | 'health:updated'
   | 'account:updated'
@@ -33,45 +35,29 @@ class EventBus {
 
   /**
    * Emit an event to all matching listeners and the broadcast function.
-   * Errors in individual listeners are caught so they never break other listeners.
+   * A failing listener never stops the others; its failure is reported with
+   * the event type, so a stale consumer is not mistaken for "no change".
    */
   emit(type: BridgeEventType, data: unknown): void {
     const event: BridgeEvent = { type, data, timestamp: Date.now() }
-
-    // Send to listeners subscribed to this specific event type
-    const typeListeners = this.listeners.get(type)
-    if (typeListeners) {
-      for (const handler of typeListeners) {
+    for (const key of [type, '*']) {
+      for (const handler of this.listeners.get(key) ?? []) {
         try {
           handler(event)
-        } catch (_err) {
-          // Swallow listener errors to avoid breaking other listeners
+        } catch (error) {
+          warnLog('event bus: listener failed', { type, error: String(error) })
         }
       }
     }
-
-    // Send to wildcard '*' listeners
-    const wildcardListeners = this.listeners.get('*')
-    if (wildcardListeners) {
-      for (const handler of wildcardListeners) {
-        try {
-          handler(event)
-        } catch (_err) {
-          // Swallow listener errors
-        }
-      }
-    }
-
     // Forward to broadcast function (set by WebSocket server)
     if (this.broadcastFn) {
       try {
         this.broadcastFn(event)
-      } catch (_err) {
-        // Swallow broadcast errors
+      } catch (error) {
+        warnLog('event bus: broadcast failed', { type, error: String(error) })
       }
     }
   }
-
   /**
    * Subscribe to events of a specific type, or '*' for all events.
    * Returns an unsubscribe function.

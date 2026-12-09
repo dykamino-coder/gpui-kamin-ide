@@ -27,7 +27,7 @@ impl RootView {
                 // Клик по скриму закрывает инпут-оверлеи: «тёмная зона» =
                 // main-окно (overlay физически вырезан регионом до бокса)
                 let tx = self.tx.clone();
-                root.child(gpui::deferred(
+                root.child(crate::ui::overlay_cover::overlay(
                     div()
                         .id("main-scrim")
                         .absolute()
@@ -50,6 +50,7 @@ impl RootView {
                         .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
                             let _ = tx.try_send(ShellEvent::CloseInputOverlays);
                         }),
+                    0,
                 ))
             },
         )

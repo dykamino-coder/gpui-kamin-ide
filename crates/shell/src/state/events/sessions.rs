@@ -220,6 +220,19 @@ impl RootView {
                     self.pending_view_resolve = false;
                 }
             }
+            // Повтор из ошибки шторки: тот же выбор новым поколением и новый
+            // срок; подтверждение снимает шторку как обычно (H06).
+            ShellEvent::RetryChatSwitch => {
+                let Some(target) = self.cover_target.clone() else {
+                    return;
+                };
+                self.chat_cover = Some((std::time::Instant::now(), None));
+                self.cover_expect_fresh = true;
+                self.pending_view_resolve = true;
+                self.schedule_loader_tick(cx);
+                let generation = self.session_select.begin(&target);
+                crate::host::session_select::select(generation, target);
+            }
             // Чат нарисовал свой активный таб — шторку можно снимать сразу.
             // IPC может задержаться за следующим выбором: чужой tab не
             // подтверждает текущий переход даже при том же владельце webview.
