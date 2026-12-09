@@ -5,6 +5,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { exec, spawn } from 'node:child_process'
 import { parse } from 'yaml'
+import Database from 'better-sqlite3'
 
 const home = process.env.HOME
 const isolated = process.env.BRIDGE_FAKE_CLI_HOME
@@ -268,12 +269,25 @@ fs.writeFileSync(state('fake-auto-compact.txt'), process.env.AGY_CLI_AUTO_COMPAC
 const transcriptOf = (conversation) =>
   path.join(app, 'brain', conversation, '.system_generated', 'logs', 'transcript_full.jsonl')
 let transcript = transcriptOf(id)
-if (args.includes('--conversation') && !fs.existsSync(transcript)) throw new Error('No conversation found')
+// agy keeps each conversation's steps in conversations/<id>.db (clean deletes
+// it); --conversation opens that database, also one Bridge seeded itself.
+const databaseOf = (conversation) => path.join(app, 'conversations', `${conversation}.db`)
+if (args.includes('--conversation') && !fs.existsSync(transcript) && !fs.existsSync(databaseOf(id)))
+  throw new Error('No conversation found')
 const createConversation = () => {
   fs.mkdirSync(path.dirname(transcript), { recursive: true })
-  // agy keeps each conversation's database beside brain/ (clean deletes it).
   fs.mkdirSync(path.join(app, 'conversations'), { recursive: true })
-  fs.writeFileSync(path.join(app, 'conversations', `${id}.db`), '', { flag: 'a' })
+  const db = new Database(databaseOf(id))
+  try {
+    // The tables of agy's own store that its steps go to (antigravity-journal.ts).
+    db.exec(`CREATE TABLE IF NOT EXISTS steps (idx integer PRIMARY KEY,step_type integer NOT NULL DEFAULT 0,
+      status integer NOT NULL DEFAULT 0,has_subtrajectory numeric NOT NULL DEFAULT false,metadata blob,
+      error_details blob,permissions blob,task_details blob,render_info blob,step_payload blob,
+      step_format integer NOT NULL DEFAULT 0)`)
+    if (!db.pragma('user_version', { simple: true })) db.pragma('user_version = 1')
+  } finally {
+    db.close()
+  }
 }
 createConversation()
 // The transcript path the hooks and the status line report (test option). agy
@@ -359,13 +373,61 @@ const status = (agent_state) =>
           fake_pool_off: { remaining_fraction: 1, disabled: true },
         },
       })
-let stepIndex = fs.existsSync(transcript) ? fs.readFileSync(transcript, 'utf8').split('\n').filter(Boolean).length : 0
+/** The database's next step index: agy numbers on after the steps it holds. */
+const storedSteps = () => {
+  const db = new Database(databaseOf(id), { readonly: true })
+  try {
+    return db.prepare('SELECT COALESCE(MAX(idx),-1)+1 AS n FROM steps').get().n
+  } finally {
+    db.close()
+  }
+}
+let stepIndex = Math.max(
+  fs.existsSync(transcript) ? fs.readFileSync(transcript, 'utf8').split('\n').filter(Boolean).length : 0,
+  storedSteps(),
+)
+// Minimal protobuf for the stored step: its type and text where agy keeps them
+// (USER_INPUT 19 → user_response 2, PLANNER_RESPONSE 20 → response 1).
+const varint = (n) => {
+  const out = []
+  do {
+    out.push((n & 127) | (n > 127 ? 128 : 0))
+    n >>>= 7
+  } while (n)
+  return Buffer.from(out)
+}
+const field = (n, value) => Buffer.concat([varint(n * 8 + 2), varint(Buffer.byteLength(value)), Buffer.from(value)])
+const STORED = { USER_INPUT: [14, 19, 2], PLANNER_RESPONSE: [15, 20, 1] }
 // Одна строка — один завершённый шаг: {step_index, source, type, status, created_at, ...}.
-const step = (type, source, extra = {}) =>
-  fs.appendFileSync(
-    transcript,
-    `${JSON.stringify({ step_index: stepIndex++, source, type, status: 'DONE', created_at: new Date().toISOString(), ...extra })}\n`,
-  )
+// FAKE_AGY_REWIND_REWRITE: a rewind rewrites the file in place with the new
+// message (the steps from the rewound one replaced), not shorter than before
+// when the message is long, instead of appending as agy 1.5.20 does live.
+let rewriteFrom = null
+const step = (type, source, extra = {}) => {
+  const stored = STORED[type]
+  if (stored) {
+    const [stepType, body, text] = stored
+    const payload = Buffer.concat([varint(8), varint(stepType), field(body, field(text, extra.content ?? ''))])
+    const db = new Database(databaseOf(id))
+    try {
+      db.prepare('INSERT OR REPLACE INTO steps (idx,step_type,status,step_payload) VALUES (?,?,3,?)').run(
+        stepIndex,
+        stepType,
+        payload,
+      )
+    } finally {
+      db.close()
+    }
+  }
+  const record = `${JSON.stringify({ step_index: stepIndex++, source, type, status: 'DONE', created_at: new Date().toISOString(), ...extra })}\n`
+  if (rewriteFrom === null) return fs.appendFileSync(transcript, record)
+  const kept = fs
+    .readFileSync(transcript, 'utf8')
+    .split('\n')
+    .filter((row) => row && JSON.parse(row).step_index < rewriteFrom)
+  rewriteFrom = null
+  fs.writeFileSync(transcript, kept.map((row) => `${row}\n`).join('') + record)
+}
 const respond = (extra) =>
   step('PLANNER_RESPONSE', 'MODEL', { model, input_tokens: 120, cache_read_tokens: 30, output_tokens: 15, ...extra })
 let rpcId = 0
@@ -788,6 +850,7 @@ process.stdin.on('data', (chunk) => {
       userSteps.splice(picker.choice)
       stepIndex = chosen.index
       forkAfterRewind = !!process.env.FAKE_AGY_REWIND_FORK && chosen.index === 0
+      if (process.env.FAKE_AGY_REWIND_REWRITE) rewriteFrom = chosen.index
       nativeLog(
         forkAfterRewind
           ? `Stopping conversation stream\nStream goroutine exited for ${id}, sending completion signal\n`

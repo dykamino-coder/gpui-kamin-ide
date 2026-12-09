@@ -50,6 +50,19 @@ export function modelsOf(engine: AgentEngine, listed: readonly CodexModelInfo[] 
   return listed ?? (engine === LEGACY_ENGINE ? FALLBACK_MODELS : [])
 }
 
+/** The model the chat's own history last answered on. A dormant chat (its CLI
+ *  not started) has no connection to report its model, and showing the
+ *  engine's default for it named a model the chat never used. */
+export function historyModel(entries: readonly { type?: string; message?: { model?: string } }[] | undefined): string | undefined {
+  if (!entries) return undefined
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i]!
+    const model = entry.type === 'assistant' ? entry.message?.model : undefined
+    if (model && model !== '<synthetic>') return model
+  }
+  return undefined
+}
+
 /** The entry `modelId` belongs to: the entry itself or one of its variants. */
 export function entryOf(modelId: string, models: readonly CodexModelInfo[]): CodexModelInfo | undefined {
   return models.find(m => m.model === modelId || m.id === modelId) ??

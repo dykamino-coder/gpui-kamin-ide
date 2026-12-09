@@ -118,8 +118,12 @@ export function scheduleSaveTabsState(): void {
 
 /** Apply a restored snapshot to the signals. Matches tabs by conversationId
  *  first, then falls back to (cwd + title). Unknown persisted entries are
- *  silently dropped — the tab is gone, its pin goes with it. */
-export function applyRestoredState(persisted: PersistedTabState[], tabList: TabInfo[]): void {
+ *  silently dropped — the tab is gone, its pin goes with it.
+ *  The tab list is the host's (tab-list-sync.ts): the saved state decorates
+ *  the list the page holds when the read finishes, never a copy taken before
+ *  it. Tabs the host restored meanwhile keep their row and get their pin. */
+export function applyRestoredState(persisted: PersistedTabState[]): void {
+  const tabList = tabs.peek()
   const pinned = new Set<string>()
   const byConv = new Map<string, TabInfo>()
   const byFallback = new Map<string, TabInfo>()

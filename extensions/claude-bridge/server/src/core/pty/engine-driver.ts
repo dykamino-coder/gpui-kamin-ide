@@ -160,6 +160,9 @@ export interface EngineDriver {
    *  the unified log (conversation/continuation.ts). Absent: what it missed
    *  reaches it as a hidden block with the next user turn. */
   readonly continuation?: ConversationContinuation
+  /** Where the engine keeps the marker of an in-engine model switch and how it
+   *  is undone (model-switch-record.ts). Absent: nothing beyond the log. */
+  readonly modelSwitch?: import('./model-switch-native').ModelSwitchRecording
   /** Capacity of the exact selected model, from the native catalog/status. */
   nativeCapacity?(model: string | null): Promise<NativeCapacity>
   /** The native session a started session has open (its own new one

@@ -5,8 +5,10 @@ import path from 'node:path'
 import tls from 'node:tls'
 import { mergeLoopbackNoProxy } from '../config/no-proxy'
 import { buildCliCaBundle, readCaFile } from '../proxy/outbound-tls'
+import { ENGINE_CAPABILITIES } from '../../shared/engine-capabilities'
+import type { DashboardEngineId } from '../../shared/dashboard-engines'
 
-export type NetworkEngine = 'claude' | 'codex' | 'antigravity'
+export type NetworkEngine = DashboardEngineId
 type Environment = Record<string, string | undefined>
 export interface Interception {
   port: number
@@ -21,13 +23,15 @@ export function engineNetworkEnvironment(
   env: Environment,
   interception?: Interception,
 ): Environment {
-  if (kind === 'codex') {
-    if (['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy'].some((key) => env[key]))
-      mergeLoopbackNoProxy(env as Record<string, string>)
-    if (env.NODE_EXTRA_CA_CERTS && !env.CODEX_CA_CERTIFICATE) env.CODEX_CA_CERTIFICATE = env.NODE_EXTRA_CA_CERTS
-  }
-  if (kind === 'antigravity' && env.NODE_EXTRA_CA_CERTS && !env.AGY_CA_CERT) env.AGY_CA_CERT = env.NODE_EXTRA_CA_CERTS
-  if (kind === 'claude' && interception) {
+  const net = ENGINE_CAPABILITIES[kind].network
+  if (
+    net.loopbackNoProxy &&
+    ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy'].some((key) => env[key])
+  )
+    mergeLoopbackNoProxy(env as Record<string, string>)
+  const caEnv = net.caEnv[0]
+  if (net.trust === 'native' && caEnv && env.NODE_EXTRA_CA_CERTS && !env[caEnv]) env[caEnv] = env.NODE_EXTRA_CA_CERTS
+  if (net.interception && interception) {
     const caBundle = buildCliCaBundle(interception.caCertPath, env.NODE_EXTRA_CA_CERTS)
     env.HTTPS_PROXY = env.HTTP_PROXY = env.https_proxy = env.http_proxy = `http://127.0.0.1:${interception.port}`
     env.NODE_EXTRA_CA_CERTS = caBundle
@@ -62,7 +66,8 @@ function nativeRoots(env: Environment): string[] {
 }
 
 export function engineTlsOptions(kind: NetworkEngine, env: Environment): tls.ConnectionOptions {
-  if (kind === 'claude')
+  const net = ENGINE_CAPABILITIES[kind].network
+  if (net.trust === 'node')
     return {
       rejectUnauthorized: env.NODE_TLS_REJECT_UNAUTHORIZED !== '0',
       ca: [
@@ -70,11 +75,21 @@ export function engineTlsOptions(kind: NetworkEngine, env: Environment): tls.Con
         ...(env.NODE_EXTRA_CA_CERTS ? readCaFile(env.NODE_EXTRA_CA_CERTS) : []),
       ],
     }
-  const extra = kind === 'codex' ? env.CODEX_CA_CERTIFICATE || env.SSL_CERT_FILE : env.AGY_CA_CERT
+  const extra = firstSet(env, net.caEnv)
   return { rejectUnauthorized: true, ca: [...nativeRoots(env), ...(extra ? readCaFile(extra) : [])] }
 }
 
 export function engineProxy(kind: NetworkEngine, env: Environment): string | undefined {
-  if (kind === 'claude') return env.https_proxy || env.HTTPS_PROXY || env.http_proxy || env.HTTP_PROXY
-  return env.HTTPS_PROXY || env.https_proxy || (kind === 'codex' ? env.ALL_PROXY || env.all_proxy : undefined)
+  return firstSet(env, ENGINE_CAPABILITIES[kind].network.proxyEnv)
+}
+
+/** The CLI verifies upstream TLS: Node's NODE_TLS_REJECT_UNAUTHORIZED=0 turns
+ *  it off only for a CLI on Node's trust. */
+export function engineTlsVerify(kind: NetworkEngine, env: Environment): boolean {
+  return ENGINE_CAPABILITIES[kind].network.trust !== 'node' || env.NODE_TLS_REJECT_UNAUTHORIZED !== '0'
+}
+
+function firstSet(env: Environment, keys: readonly string[]): string | undefined {
+  for (const key of keys) if (env[key]) return env[key]
+  return undefined
 }

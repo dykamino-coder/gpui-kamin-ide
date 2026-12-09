@@ -9,6 +9,7 @@ import type { AgentEngineId } from '../../shared/agent-events'
 import { CLI_HOOK_EVENTS } from './types'
 import {
   clearHookNotices,
+  continueHookNotices,
   flushHookNotices,
   hookNoticeEntries,
   HOOK_SUMMARY_SUBTYPE,
@@ -220,6 +221,39 @@ describe('SessionEnd outcome', () => {
         expect(stored[2]).toMatchObject({ engine })
         expect(stored[2].hookSummary.map((item: { kind: string }) => item.kind).sort()).toEqual(['hook', 'session-end'])
         expect(stored.filter((row) => row.type === 'system' && !row.subtype)).toEqual([])
+      }),
+  )
+
+  it.each([
+    ['claude', 'codex'],
+    ['codex', 'antigravity'],
+    ['antigravity', 'claude'],
+  ] as [AgentEngineId, AgentEngineId][])(
+    'a switch from %s to %s: the joining session (its own id) reports below the switch marker',
+    (from, to) =>
+      withLog((dir, file) => {
+        const conversationRef = { id: 'conversation', dir }
+        const old = { id, conversation: conversationRef } as PtySession
+        const joining = { id: 'second', conversation: conversationRef } as PtySession
+        holdHookSummary(old.id)
+        // createSession of the joining engine, before its engine queues anything.
+        continueHookNotices(joining.id, old.id)
+        queueHookNotices(joining.id, to, [{ ...notice, event: 'TeammateIdle' as const }])
+        flushHookNotices(joining)
+        expect(rows(file)).toEqual([])
+        UnifiedLog.of(file).append([{ type: 'system', subtype: 'engine_switch', uuid: 'marker' } as never])
+        queueSessionEndItem(old.id, from, endHook, 'did not run')
+        releaseHookSummary(old.id)
+        flushHookNotices(old)
+        clearHookNotices(old.id)
+        flushHookNotices(joining)
+        const stored = rows(file)
+        expect(stored.map((row) => row.uuid === 'marker' || row.subtype)).toEqual([true, HOOK_SUMMARY_SUBTYPE])
+        expect(stored[1]).toMatchObject({ engine: to })
+        expect(stored[1].hookSummary.map((item: { kind: string }) => item.kind).sort()).toEqual(['hook', 'session-end'])
+        // The chat keeps its notices with the session that continues it.
+        queueHookNotices(joining.id, to, [{ ...notice, event: 'TeammateIdle' as const }])
+        expect(hookNoticeEntries(joining.id)).toEqual([])
       }),
   )
 })
