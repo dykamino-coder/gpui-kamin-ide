@@ -5,8 +5,8 @@ import { useSlashAutocomplete } from '../../hooks/useSlashAutocomplete'
 import { useInputHistory } from '../../hooks/useInputHistory'
 import { useClipboardPaste } from '../../hooks/useClipboardPaste'
 import { useVoiceInput } from '../../hooks/useVoiceInput'
-import { tabPromptReady } from '../../signals/connection'
-import { tabWorking, tabHibernation, setTabHibernation } from '../../signals/ui'
+import { tabHibernation, setTabHibernation } from '../../signals/ui'
+import { turnBusy } from '../../lib/turn-busy'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { sessionBindingPending } from '../../signals/session-binding'
 import { replayProgressByTab } from '../../signals/replay-progress'
@@ -62,20 +62,12 @@ export function InputBar(): JSX.Element {
   }, [])
 
   const tabId = activeTabId.value
-  // Server's promptReady flag is authoritative — the xterm AND-gate experiment
-  // produced false negatives (Stop button stuck on idle sessions). Kept the
-  // signal for potential future use, but don't block Send on it.
-  const isPromptReady = tabId ? (tabPromptReady.value.get(tabId) ?? false) : false
   const tab = tabs.value.find((t) => t.id === tabId)
   const atSessionLimit = waitingForSessionSlot(tab)
   const connStatus = tab?.status ?? 'disconnected'
-  const isDisconnected = connStatus === 'disconnected' || connStatus === 'error' || connStatus === 'connecting'
-  // CLI sometimes flips promptReady back to true between turns while the
-  // activity indicator (Seasoning/Thinking) is still spinning. Treat an
-  // active activity spinner as "busy" too — otherwise the send-arrow returns
-  // and the user has no way to interrupt a long think.
-  const isActivityWorking = tabId ? (tabWorking.value.get(tabId) ?? false) : false
-  const isBusy = !isDisconnected && (!isPromptReady || isActivityWorking)
+  // The same answer the Escape key uses (lib/turn-busy): a prompt not known to
+  // be ready or an engine still reporting work keeps Stop in place.
+  const isBusy = turnBusy(tabId)
   const canSteer = isBusy && !!engineInfo(tab?.engine).immediateClarification
   // The chat still shows the PREVIOUS session while a big one replays, but
   // `activeTabId` already points at the new one. Sending in that window delivers

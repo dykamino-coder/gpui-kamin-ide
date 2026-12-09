@@ -98,6 +98,58 @@ describe('exclusive DB maintenance window', () => {
     expect(rows.map((x) => Number((x as { id: number }).id))).toEqual([20, 21])
   })
 
+  it.each(['COPY FROM DATABASE', 'DETACH clean'])('releases the temporary database when %s fails', async (step) => {
+    const handle = await lc.getDb()
+    const id = step === 'DETACH clean' ? 31 : 30
+    await handle.run("INSERT INTO t_probe VALUES (?, 'retain')", [id])
+    const raw = await lc.getDbForMaintenance()
+    const run = raw.run.bind(raw)
+    const error = 'IO Error: synthetic failure'
+    const spy = vi.spyOn(raw, 'run').mockImplementation(async (sql, ...args) => {
+      if (sql.startsWith(step)) throw new Error(error)
+      return run(sql, ...args)
+    })
+    try {
+      expect(await maint.compactDatabase()).toMatchObject({ ok: false, error })
+    } finally {
+      spy.mockRestore()
+    }
+
+    const retried = await maint.compactDatabase()
+    expect(retried.ok, retried.error).toBe(true)
+    const rows = (await handle.runAndReadAll('SELECT id FROM t_probe WHERE id = ?', [id])).getRowObjects()
+    expect(rows).toHaveLength(1)
+  })
+
+  it('can compact again after DuckDB runs out of memory while copying', async () => {
+    const raw = await lc.getDbForMaintenance()
+    const limits = (
+      await raw.runAndReadAll("SELECT current_setting('memory_limit') AS memory, current_setting('threads') AS threads")
+    ).getRowObjects()[0] as { memory: string; threads: bigint }
+    await raw.run('SET threads = 1')
+    await raw.run('CREATE TABLE oom_probe AS SELECT i, sha256(i::VARCHAR) AS key FROM range(350000) AS t(i)')
+    await raw.run('CREATE UNIQUE INDEX oom_probe_key ON oom_probe(key)')
+    await raw.run('CHECKPOINT')
+    await raw.run("SET max_temp_directory_size = '0B'")
+    await raw.run("SET memory_limit = '12MB'")
+    try {
+      const failed = await maint.compactDatabase()
+      expect(failed.ok).toBe(false)
+      expect(failed.error).toMatch(/out of memory/i)
+    } finally {
+      await raw.run(`SET memory_limit = '${limits.memory}'`)
+      await raw.run('RESET max_temp_directory_size')
+      await raw.run(`SET threads = ${limits.threads}`)
+    }
+
+    const retried = await maint.compactDatabase()
+    expect(retried.ok, retried.error).toBe(true)
+    const db = await lc.getDb()
+    const n = (await db.runAndReadAll('SELECT count(*) AS n FROM oom_probe')).getRowObjects()[0]?.n
+    expect(Number(n)).toBe(350000)
+    await db.run('DROP TABLE oom_probe')
+  })
+
   it('abandons maintenance instead of forcing it when a call never drains', async () => {
     const h = await lc.getDbByIndex(4)
     const slow = h.runAndReadAll(`SELECT count(*) FROM range(400000000)`)

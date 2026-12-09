@@ -4,7 +4,7 @@ import { dropQueueOnEngineSwitch } from '../signals/queue'
 import { forgetCompaction, noteCompactionRows } from '../signals/compaction'
 import { forgetOtherEngineUsage, setTabUsage } from '../signals/session-usage'
 import { receiveAgentPreferences, receiveEngineAccount, receiveEngineModels, receiveLegacyModels } from '../signals/agent'
-import { useEffect, useRef } from 'preact/hooks'
+import { useEffect } from 'preact/hooks'
 
 import type { KaminBridgeApi } from '../../shared/types'
 import { installWorkspaceFilePanel } from '../signals/workspace-file-panel'
@@ -56,13 +56,12 @@ import { recordToolUsage, resetToolUsage } from '../signals/tool-usage'
 import { vscodeApi } from '../lib/webview-api'
 import {
   applyConnectionEvent,
-  ConnectionSnapshotRequestGate,
   forgetTabConnection,
-  mergeReconnectTabSnapshot,
   reconcilePromptReadiness,
   reconcileCreatedTab,
   reconcileTabSnapshot,
 } from '../signals/tab-connection-reconcile'
+import { TabListSync } from '../signals/tab-list-sync'
 
 /**
  * Sets up ALL bridge.onXxx event listeners and their cleanup.
@@ -118,8 +117,6 @@ export function useBridgeListeners(
   // Defaults to the chat panel.
   agentData: boolean = role === 'chat',
 ): void {
-  const reconnectSnapshotRequests = useRef(new ConnectionSnapshotRequestGate())
-
     // Replay generation per tab (BR-26): the value handed to publishAgentReplay.
   const replayGeneration = new Map<string, number>()
   useEffect(() => {
@@ -132,7 +129,6 @@ export function useBridgeListeners(
       if (timer !== undefined) clearTimeout(timer)
       replayCompletions.delete(tabId)
     }
-    let reconnectSnapshotRequest: number | undefined
     // hookDrivenTabs / stuckIdleTimers живут на уровне модуля (см. выше):
     // Set табов с детерминированными lifecycle-хуками CLI (OSC-эвристика для
     // них лишь косметика) и дебаунс-страховка от потерянного Stop-хука.
@@ -216,6 +212,23 @@ export function useBridgeListeners(
       }
     }
 
+    // The host's whole list, from a change event or a snapshot (tab-list-sync.ts).
+    const applyTabList = (newTabs: TabInfo[]): void => {
+      const pinSet = pinnedTabs.value
+      const reconciled = reconcileTabSnapshot(newTabs)
+      const held = new Set(reconciled.map(t => t.id))
+      const dropped = tabs.value.filter(t => !held.has(t.id))
+      tabs.value = reconciled.map(t => ({ ...t, pinned: pinSet.has(t.id) }))
+      for (const gone of dropped) releaseTab(gone.id, gone, tabs.value)
+      tabPromptReady.value = reconcilePromptReadiness(tabPromptReady.value, reconciled)
+    }
+    const tabList = new TabListSync({
+      snapshot: () => typeof bridge.listTabSnapshot === 'function' ? bridge.listTabSnapshot() : bridge.listTabs(),
+      current: () => tabs.peek(),
+      apply: applyTabList,
+      warn: (message, error) => console.warn(message, error),
+    })
+
     const unsubTabClosed = bridge.onTabClosed((tabId: string) => {
       const closedTab = tabs.value.find(t => t.id === tabId)
       const remaining = tabs.value.filter(t => t.id !== tabId)
@@ -228,6 +241,8 @@ export function useBridgeListeners(
       // A stale one must not touch recency or trigger an eviction sweep either.
       if (!applyTabSwitch(tabId, seq, generation)) return
       if (tabId === null) return // the host has no tab: nothing to reveal
+      // The tab shown must be in the page's list (its title, state, commands).
+      tabList.ensure(tabId)
       // A tab becoming ACTIVE while the user sits in Customize pulls them back
       // to the chat — covers renderer paths and OS-level entry points (Explorer
       // "Open Claude Bridge" calls createTab in the main process directly).
@@ -245,22 +260,8 @@ export function useBridgeListeners(
       if (evicted.length > 0) console.info('[bridge] released background transcripts', evicted)
     })
 
-    const unsubTabListChanged = bridge.onTabListChanged((newTabs: TabInfo[]) => {
-      const pinSet = pinnedTabs.value
-      const reconciled = reconcileTabSnapshot(newTabs)
-      const held = new Set(reconciled.map(t => t.id))
-      const dropped = tabs.value.filter(t => !held.has(t.id))
-      tabs.value = reconciled.map(t => ({ ...t, pinned: pinSet.has(t.id) }))
-      for (const gone of dropped) releaseTab(gone.id, gone, tabs.value)
-      tabPromptReady.value = reconcilePromptReadiness(tabPromptReady.value, reconciled)
-      // Sync model/effort for active tab
-      const tid = activeTabId.value
-      if (tid) {
-        const active = newTabs.find(t => t.id === tid)
-        if (active?.model) {
-          // Signals for model/effort are managed in InputControls dropdowns
-        }
-      }
+    const unsubTabListChanged = bridge.onTabListChanged((newTabs: TabInfo[], revision?: number) => {
+      if (tabList.accept(revision)) applyTabList(newTabs)
     })
 
     // Connection state
@@ -859,36 +860,20 @@ export function useBridgeListeners(
       }
     }
 
-    // Re-subscription closes the event gap but cannot replay a state frame that
-    // was already missed. Pull one atomic, versioned snapshot after reconnect;
-    // reconciliation prevents this async response from rolling newer events
-    // back while refreshing every tab, including the active composer state.
-    if (reconnectNonce.peek() > 0) {
-      reconnectSnapshotRequest = reconnectSnapshotRequests.current.begin()
-      const reconnectSnapshotBaseline = new Set(tabs.peek().map(tab => tab.id))
-      bridge.listTabs().then((snapshot) => {
-        if (!reconnectSnapshotRequests.current.isCurrent(reconnectSnapshotRequest!)) return
-        const pinSet = pinnedTabs.peek()
-        // Preserve tabs/events created while listTabs was in flight and let the
-        // per-tab authority/revision reconciler reject stale connection slices.
-        const reconciled = mergeReconnectTabSnapshot(tabs.peek(), snapshot, reconnectSnapshotBaseline)
-        tabs.value = reconciled.map(tab => ({ ...tab, pinned: pinSet.has(tab.id) }))
-        tabPromptReady.value = reconcilePromptReadiness(tabPromptReady.value, reconciled)
-      }).catch((err) => {
-        console.warn('[bridge] reconnect state snapshot failed', err)
-      })
-    }
+    // Subscribing closes the event gap but cannot replay a list change already
+    // missed (before this page listened, while it reloaded or was hidden, or
+    // across a reconnect). Pull the host's numbered list now, every time; the
+    // revision keeps this reply from rolling newer events back.
+    tabList.pull()
 
     return () => {
       disposed = true
+      tabList.dispose()
       replayCompletions.forEach(clearTimeout)
       replayCompletions.clear()
       replayEpochs.clear()
       for (const [tabId, generation] of replayGeneration) abandonAgentReplay(tabId, generation)
       replayGeneration.clear()
-      if (reconnectSnapshotRequest !== undefined) {
-        reconnectSnapshotRequests.current.invalidate(reconnectSnapshotRequest)
-      }
       unsubEditorSel()
       unsubWorkspaceSnapshot()
       unsubWorkspaceQuestion()

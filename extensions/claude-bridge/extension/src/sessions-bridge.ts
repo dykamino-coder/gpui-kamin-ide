@@ -327,12 +327,15 @@ export class SessionsBridge {
       if (!targets.length) return
       const tm = this.host.getTabManager()
       const send = this.host.catchUpSink(targets)
-      send('tab:list-changed', tm.listTabs()) // initial connection events may precede view attachment
+      const list = tm.tabListSnapshot()
+      send('tab:list-changed', list.tabs, list.revision) // initial connection events may precede view attachment
       const { tabId, seq, generation } = tm.activeSwitch()
       send('tab:switched', tabId, seq, generation)
       if (tabId) tm.getConnection(tabId)?.replayJsonlToRenderer({ to: send })
-      // A question card a hidden view missed still waits for its answer.
-      for (const frame of this.host.openQuestions?.() ?? []) send(frame.channel, ...frame.args)
+      // A question card a hidden view missed still waits for its answer, and
+      // every message still has its delivery state.
+      const frames = this.host.catchUpFrames?.() ?? this.host.openQuestions?.() ?? []
+      for (const frame of frames) send(frame.channel, ...frame.args)
     }, 300)
   }
   private resyncTimer: ReturnType<typeof setTimeout> | null = null

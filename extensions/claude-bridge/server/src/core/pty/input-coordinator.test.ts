@@ -15,6 +15,8 @@ import { submitTextToSession, writeInputToSession } from './session-io'
 import type { PtySession } from './types'
 import { SessionCliControl } from './session-cli-control'
 import { PromptFooter } from './prompt-footer'
+import { TerminalInputScreen } from './terminal-input-screen'
+import { claudeInputGrammar } from './claude-input-grammar'
 import { antigravityInputGrammar } from './antigravity-permission-mode'
 import redraw from './__fixtures__/antigravity-r29-composer-redraw.json'
 import { VirtualPty } from '../codex/virtual-pty'
@@ -190,6 +192,34 @@ describe('PTY input coordinator', () => {
     writeInputToSession(f.session, 'typed into the log')
     writeInputToSession(f.session, '\x1b[A')
     expect(getSessionInputSnapshot(f.session).rawInputDirty).toBe(false)
+    clearSessionInputState(f.session)
+  })
+
+  // Live 1.0.167: the case above with Claude's real screen. Its renderer
+  // rewrote only the prompt row (bytes recorded from the console), the screen
+  // never saw the editor as fresh again, and a message waited behind "The
+  // terminal composer has a draft" with an empty composer on screen.
+  it('claude: typed and erased on the real screen, the console holds no draft', async () => {
+    const f = fakePty()
+    f.session.engine = 'claude'
+    const screen = new TerminalInputScreen(claudeInputGrammar)
+    const control = new SessionCliControl(f.session, undefined, undefined, { inputScreen: screen })
+    const shown = async (bytes: string) => {
+      screen.output(bytes)
+      await vi.advanceTimersByTimeAsync(20)
+    }
+    const history = Array.from({ length: 15 }, (_, i) => `history ${i}`)
+    await shown('\x1b[H\x1b[2J' + [...history, '────────', '❯ ', '────────', '? for shortcuts'].join('\r\n'))
+    writeInputToSession(f.session, 'xyz')
+    await shown('\x1b[H\r\x1b[2C\x1b[16Bxyz\x1b[7m \x1b[27m\x1b[20;1H\x1b[17;6H')
+    await vi.advanceTimersByTimeAsync(200)
+    expect(getSessionInputSnapshot(f.session).rawInputDirty).toBe(true)
+    writeInputToSession(f.session, '\x7f\x7f\x7f')
+    await shown('\x1b[H\r\x1b[2C\x1b[16B\x1b[7m \x1b[27m\x1b[K\x1b[20;1H\x1b[17;3H')
+    await vi.advanceTimersByTimeAsync(200)
+    expect(getSessionInputSnapshot(f.session).rawInputDirty).toBe(false)
+    control.close()
+    screen.dispose()
     clearSessionInputState(f.session)
   })
 
