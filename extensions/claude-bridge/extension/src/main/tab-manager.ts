@@ -411,6 +411,10 @@ export class TabManager {
     return this.tabs.get(tabId)?.connection.claimRestores(ids) ?? []
   }
 
+  keepRestore(tabId: string, id: string, draft: Parameters<ConnectionManager['keepRestore']>[1]): void {
+    this.tabs.get(tabId)?.connection.keepRestore(id, draft)
+  }
+
   escapeSession(tabId: string): void {
     this.tabs.get(tabId)?.connection.escapeSession()
   }
@@ -696,7 +700,12 @@ export class TabManager {
     const connectIfAlive = () => {
       if (this.pendingConnect.delete(tab.id) && this.tabs.get(tab.id) === tab) tab.connection.connect()
     }
-    this.triggerSync(tab.config).then(connectIfAlive, connectIfAlive)
+    const sync = this.triggerSync(tab.config)
+    // A reopened chat shows its history at once: its resume says the upload is
+    // still running and the CLI starts after it (ConnectionManager.startSession).
+    // A new chat's CLI starts with the create, so it waits for the upload.
+    if (tab.conversationId) connectIfAlive()
+    else sync.then(connectIfAlive, connectIfAlive)
   }
 
   /**
@@ -770,6 +779,7 @@ export class TabManager {
       connectionAuthorityGeneration: connection.authorityGeneration,
       connectionAuthoritySequence: connection.authoritySequence,
       connectionRevision: connection.revision,
+      inputBytes: connection.inputBytes,
       error: connection.error,
       resumeNotFound: connection.resumeNotFound,
       nextRetryAt: connection.nextRetryAt,

@@ -32,6 +32,28 @@ export interface JsonlWiringHooks {
   fixedTranscript?: string
 }
 
+/** The client frame for transcript records, one projection for a session's
+ *  watcher and an opening's history preview (session-history-preview.ts).
+ *  `replay: true` marks history/preview batches outside file order: the client
+ *  must not move its mirror cursor by them (records went missing otherwise). */
+export function transcriptFrames(engine: AgentEngineId | undefined, conversation: boolean, sessionId: string) {
+  const switchMerger = createSingleEngineSwitchMerger()
+  return {
+    reset: () => switchMerger.reset(),
+    entries(entries: JsonlEntry[], replay: boolean | undefined, currentFile: string | null) {
+      const withSwitches: JsonlEntry[] =
+        replay && !conversation && capabilitiesOf(engine)?.switchMarkers === 'sidecar' && currentFile
+          ? switchMerger.merge(currentFile, entries)
+          : entries
+      return {
+        type: 'jsonl:entries' as const,
+        entries: leanEntries(replay ? [...withSwitches, ...hookNoticeEntries(sessionId)] : withSwitches),
+        ...(replay ? { replay: true } : {}),
+      }
+    },
+  }
+}
+
 export function attachSessionJsonlWatcher(
   session: PtySession,
   config: SessionConfig,
@@ -81,25 +103,16 @@ function startJsonlWatcher(
     startTime = 0
     session.segmentPump = startSegmentPump(conversation, () => scheduleConversationSync(conversation)) ?? undefined
   }
-  const switchMerger = createSingleEngineSwitchMerger()
+  const frames = transcriptFrames(hooks.engine, !!conversation, sessionId)
   // All watcher callbacks send via session.ws (not the captured ws) so a
   // reattached client keeps receiving entries.
   const jsonlWatcher: JsonlWatcher = new JsonlWatcher(
     startTime,
-    // `replay: true` — батч истории/превью вне файла-порядка: клиент не должен
-    // двигать по нему курсор зеркала (прод-дыра «сообщение не отрисовалось»).
     (entries, replay) => {
       if (!replay) noteScheduledWakeups(session, entries)
-      const currentFile = jsonlWatcher.getFilePath()
-      const withSwitches: JsonlEntry[] =
-        replay && !conversation && capabilitiesOf(hooks.engine)?.switchMarkers === 'sidecar' && currentFile
-          ? switchMerger.merge(currentFile, entries)
-          : entries
       return trySendToClient(session.ws, {
-        type: 'jsonl:entries',
+        ...frames.entries(entries, replay, jsonlWatcher.getFilePath()),
         ...identityStamp,
-        entries: leanEntries(replay ? [...withSwitches, ...hookNoticeEntries(session.id)] : withSwitches),
-        ...(replay ? { replay: true } : {}),
       })
     },
     (status) => sendToClient(session.ws, { type: 'jsonl:status', ...status, ...identityStamp }),
@@ -174,7 +187,7 @@ function startJsonlWatcher(
     },
     captureSubagentSender(),
     () => {
-      switchMerger.reset()
+      frames.reset()
       resetJsonlStats(session)
     },
     (entry) => {

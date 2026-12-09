@@ -6,13 +6,17 @@ import { ipcMain } from '@kaminide/host-compat'
 import { WorkspaceDrafts } from '../../../../workspace/src/draft-state'
 import { WorkspaceRefusalRestores } from '../../../../workspace/src/refusal-restores'
 import type { HostFrame } from '../../../../workspace/src/protocol'
-import type { CheckedDraft } from '../../../../webview/shared/workspace-draft'
+import type { CheckedDraft, WorkspaceDraft } from '../../../../webview/shared/workspace-draft'
 
 export interface DraftsIpcContext {
   storageDir: () => string
   config: () => { serverUrl?: string; token?: string }
   /** The draft a tab's connection kept for a refused message (taken once). */
   claimRestore?: (tabId: string, id: string) => CheckedDraft | undefined
+  /** A refused draft the input could not take: kept by the tab, and its
+   *  receipt (kept, with the reason) told to every view. */
+  keepRestore?: (tabId: string, id: string, draft: WorkspaceDraft) => void
+  keptNotice?: (tabId: string, update: Record<string, unknown>) => void
   /** Every view hears an accepted draft (workspace:draft:state). */
   published: (id: string, state: unknown) => void
   /** Every view hears the tab's draft notice (workspace:draft:notice). */
@@ -76,6 +80,10 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     (tabId, id) => ctx.claimRestore?.(tabId, id),
     (tabId, state) => ctx.published(tabId, state),
     (tabId, text) => ctx.notice?.(tabId, text),
+    {
+      keep: (tabId, id, draft) => ctx.keepRestore?.(tabId, id, draft),
+      notice: (tabId, update) => ctx.keptNotice?.(tabId, update),
+    },
   )
   const boundListeners: Array<(tabId: string) => void> = []
   const guard = (what: string, run: () => void): void => {
