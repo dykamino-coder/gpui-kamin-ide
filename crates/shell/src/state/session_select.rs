@@ -1,7 +1,9 @@
 //! Which chat the shell shows while the host has not yet confirmed the last
 //! click. Every click is a new selection generation; a host snapshot that
-//! still names an earlier choice does not move the shell back to it, and a
-//! refusal of the latest generation restores what the host last confirmed.
+//! still names an earlier choice does not move the shell back to it. The
+//! host's answer to the latest click ends the wait: from then on the host's
+//! selection is shown, whether it took the click or not (a session deleted
+//! meanwhile is answered without an error and without a change).
 
 #[derive(Debug, Default)]
 pub(crate) struct SessionSelection {
@@ -33,14 +35,22 @@ impl SessionSelection {
         }
     }
 
-    /// The host refused `generation`. When it is the latest click, the
-    /// selection falls back to the host's: `Some(session to show)`.
-    pub(crate) fn failed(&mut self, generation: u64) -> Option<Option<String>> {
-        if self.intent.as_ref().is_some_and(|(g, _)| *g == generation) {
-            self.intent = None;
-            return Some(self.host_active.clone());
+    /// The host answered `generation` with its active session, or refused
+    /// (`None`: what it last confirmed stands). When it is the latest click
+    /// and the host is not on the clicked session, the selection falls back
+    /// to the host's: `Some(session to show)`.
+    pub(crate) fn settled(
+        &mut self,
+        generation: u64,
+        answer: Option<Option<String>>,
+    ) -> Option<Option<String>> {
+        let (_, want) = self.intent.as_ref().filter(|(g, _)| *g == generation)?;
+        let want = want.clone();
+        self.intent = None;
+        if let Some(active) = answer {
+            self.host_active = active;
         }
-        None
+        (self.host_active.as_deref() != Some(want.as_str())).then(|| self.host_active.clone())
     }
 }
 
@@ -72,11 +82,32 @@ mod tests {
         let b = selection.begin("b");
         let c = selection.begin("c");
         assert_eq!(
-            selection.failed(b),
+            selection.settled(b, None),
             None,
             "an older refusal changes nothing"
         );
-        assert_eq!(selection.failed(c), Some(some("a")));
+        assert_eq!(selection.settled(c, None), Some(some("a")));
         assert_eq!(selection.reconcile(some("a")), some("a"));
+    }
+
+    #[test]
+    fn an_answer_that_did_not_take_the_click_ends_the_wait() {
+        let mut selection = SessionSelection::default();
+        selection.reconcile(some("a"));
+        // The clicked session was deleted meanwhile: the host answers with
+        // its unchanged selection and sends no snapshot.
+        let gone = selection.begin("gone");
+        assert_eq!(selection.settled(gone, Some(some("a"))), Some(some("a")));
+        assert_eq!(selection.reconcile(some("a")), some("a"));
+    }
+
+    #[test]
+    fn an_answer_that_took_the_click_keeps_the_selection() {
+        let mut selection = SessionSelection::default();
+        selection.reconcile(some("a"));
+        let b = selection.begin("b");
+        assert_eq!(selection.settled(b, Some(some("b"))), None);
+        // The host moved on by itself later: the shell follows it.
+        assert_eq!(selection.reconcile(some("d")), some("d"));
     }
 }

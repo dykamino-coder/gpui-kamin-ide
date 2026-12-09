@@ -38,8 +38,9 @@ static QUEUE: Mutex<Queue> = Mutex::new(Queue {
     sending: false,
 });
 
-/// Ask the host to make `id` active for selection `generation`. A refusal,
-/// or no host to ask, comes back as `ShellEvent::SessionSelectFailed`.
+/// Ask the host to make `id` active for selection `generation`. The host's
+/// answer (its active session after the request), a refusal, or no host to
+/// ask comes back as `ShellEvent::SessionSelectSettled`.
 pub(crate) fn select(generation: u64, id: String) {
     let start = QUEUE
         .lock()
@@ -57,23 +58,37 @@ fn send_all() {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .next();
         let Some((generation, id)) = next else { return };
-        let sent = match crate::host_link::client() {
+        let answer = match crate::host_link::client() {
             Some(client) => client
                 .request("kamin:sessions:setActive", vec![json!(id)])
-                .map(|_| ()),
+                .map(|snapshot| active_of(&snapshot)),
             None => Err("kamin-host is not connected".to_string()),
         };
-        if let Err(error) = sent
-            && let Some(tx) = crate::host_link::event_tx()
-        {
-            let _ = tx.try_send(ShellEvent::SessionSelectFailed(generation, error));
+        if let Some(tx) = crate::host_link::event_tx() {
+            let _ = tx.try_send(ShellEvent::SessionSelectSettled(generation, answer));
         }
     }
+}
+
+/// The active session named by the host's answer to `setActive`.
+fn active_of(snapshot: &serde_json::Value) -> Option<String> {
+    snapshot
+        .get("activeSessionId")
+        .and_then(|id| id.as_str())
+        .map(str::to_string)
 }
 
 #[cfg(test)]
 mod tests {
     use super::Queue;
+
+    #[test]
+    fn the_answer_names_the_hosts_active_session() {
+        let answer = serde_json::json!({ "activeSessionId": "a", "sessions": [] });
+        assert_eq!(super::active_of(&answer), Some("a".to_string()));
+        let none = serde_json::json!({ "activeSessionId": null });
+        assert_eq!(super::active_of(&none), None);
+    }
 
     #[test]
     fn clicks_made_while_one_is_sent_collapse_into_the_latest() {

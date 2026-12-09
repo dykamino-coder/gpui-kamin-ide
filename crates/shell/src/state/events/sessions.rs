@@ -203,11 +203,14 @@ impl RootView {
                 let generation = self.session_select.begin(&id);
                 crate::host::session_select::select(generation, id);
             }
-            // Хост отказал последнему выбору: вернуть подтверждённую им сессию
-            // и снять шторку, ждать подтверждения больше нечего.
-            ShellEvent::SessionSelectFailed(generation, error) => {
-                eprintln!("setActive failed: {error}");
-                if let Some(active) = self.session_select.failed(generation) {
+            // Хост ответил на последний выбор и не стоит на выбранной сессии
+            // (отказ, либо её уже нет): вернуть его сессию и снять шторку,
+            // ждать подтверждения больше нечего.
+            ShellEvent::SessionSelectSettled(generation, answer) => {
+                if let Err(error) = &answer {
+                    eprintln!("setActive failed: {error}");
+                }
+                if let Some(active) = self.session_select.settled(generation, answer.ok()) {
                     if let Some(snap) = self.sessions.as_mut() {
                         snap.active_session_id = active;
                     }
