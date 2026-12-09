@@ -98,7 +98,9 @@ const STREAMING_ONLY_CHANNELS = new Set<string>([
  *  (re-send tab:switched + replay the cached JSONL). Missing one of these marks
  *  the view stale so its reveal catches it up. HEAVY_SESSION_CHANNELS are
  *  implicitly included — this set is the non-heavy remainder. */
-const RESYNC_ON_REVEAL_CHANNELS = new Set<string>(["tab:switched"])
+// The tab list is state too: a view that missed one keeps a stale list and
+// cannot reach a chat it does not know (restart 1.0.165). The catch-up sends it.
+const RESYNC_ON_REVEAL_CHANNELS = new Set<string>(["tab:switched", "tab:list-changed"])
 
 /** Channels only the chat header renders (the commands popover and badge).
  *  The tools and customize panels never show it, and in an idle KaminIDE the

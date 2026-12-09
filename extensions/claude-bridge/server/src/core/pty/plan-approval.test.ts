@@ -44,11 +44,32 @@ it("puts Claude's native plan approval into the chat and returns to the mode bef
       hookEventName: 'PermissionRequest',
       decision: {
         behavior: 'allow',
+        updatedInput: { plan: 'Write the agreed file.' },
         updatedPermissions: [{ type: 'setMode', mode: 'bypassPermissions', destination: 'session' }],
       },
     },
   })
   expect(session.pendingElicitations.size).toBe(0)
+})
+
+// Claude Code ignores a hook's allow for a tool that needs the person (ExitPlanMode)
+// unless the answer carries the tool input: its own dialog then stays open and the
+// chat's approval changes nothing (live 1.0.165). The input goes back unchanged,
+// also when the model sent none (the plan lives in a file).
+it('a chat approval answers the CLI with the tool input, even an empty one', async () => {
+  const session = claude()
+  const payload = { hook_event_name: 'PermissionRequest', tool_name: 'ExitPlanMode', tool_input: {} }
+  const answer = answerNativePlanApproval(session, payload as unknown as HookInputPayload, new AbortController().signal)
+  card(session).resolve({ action: 'accept' })
+  expect(await answer).toMatchObject({
+    hookSpecificOutput: { decision: { behavior: 'allow', updatedInput: {} } },
+  })
+  const missing = { hook_event_name: 'PermissionRequest', tool_name: 'ExitPlanMode' }
+  const second = answerNativePlanApproval(session, missing as unknown as HookInputPayload, new AbortController().signal)
+  expect(settlePlanApproval(session, { action: 'accept', content: { mode: 'acceptEdits' } })).toBe(true)
+  expect(await second).toMatchObject({
+    hookSpecificOutput: { decision: { behavior: 'allow', updatedInput: {} } },
+  })
 })
 
 it('a rejected plan keeps Claude in Plan', async () => {

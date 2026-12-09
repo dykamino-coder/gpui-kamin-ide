@@ -455,9 +455,23 @@ export class SessionsBridge {
     const tab = tm.getTab(tabId)
     if (!tab || this.tabToKamin.has(tabId)) return
     const conversationId = tab.conversationId ?? null
+    // One conversation, one row: KaminIDE keeps one session per conversation
+    // at its next start and drops the others with their chats. The row that
+    // carries this conversation is this chat's, even when it is still bound
+    // to a tab that has moved on to another conversation (one tab per
+    // conversation, so its tab cannot hold this one); that tab gets its own row.
     let owner = conversationId
-      ? kaminide.sessions.all.find((s) => readBridgeMeta(s.metadata)?.conversationId === conversationId && !this.kaminToTab.has(s.id))
+      ? kaminide.sessions.all.find((s) => readBridgeMeta(s.metadata)?.conversationId === conversationId)
       : undefined
+    let displaced: string | undefined
+    if (owner) {
+      const previous = this.kaminToTab.get(owner.id)
+      if (previous && previous !== tabId && tm.getTab(previous)?.conversationId === conversationId) return
+      if (previous && previous !== tabId) {
+        this.forgetTab(previous)
+        if (tm.getTab(previous)) displaced = previous
+      }
+    }
     if (!owner) {
       const cwd = tab.config.cwd
       const project = cwd ? kaminide.sessions.projects.find((p) => p.folderPath === cwd) : undefined
@@ -471,6 +485,11 @@ export class SessionsBridge {
         metadata: { bridge: bridgeMetaFor(conversationId, tab.config.cwd ?? null, tab.connection.getEngine()) },
         ...(tab.sessionTitle ? { name: tab.sessionTitle } : {}),
       })
+    }
+    if (displaced) {
+      const other = displaced
+      this.adoptions = this.adoptions.then(() => this.adoptTab(other)).catch((error) =>
+        console.warn('[sessions] Could not give a chat its KaminIDE session', error))
     }
     if (!tm.getTab(tabId)) return
     if (!this.tabToKamin.has(tabId)) this.bind(owner.id, tabId)
