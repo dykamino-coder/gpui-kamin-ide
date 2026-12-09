@@ -780,7 +780,12 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         else if (typeof state === 'string' && state) started()
         if (state === 'error') control?.nativeStatus('error')
         else if (!inTurn && state === 'idle') control?.nativeStatus('idle')
-        else if (state === 'working' || state === 'tool_use' || state === 'reviewing') control?.nativeStatus('working')
+        // A turn begins only with its PreInvocation hook. agy writes its status
+        // line after the hooks, so a "working" outside a turn is the last frame
+        // of one that already ended (live: after a quota error's Stop ERROR the
+        // chat stayed "running" for an hour).
+        else if (inTurn && (state === 'working' || state === 'tool_use' || state === 'reviewing'))
+          control?.nativeStatus('working')
         drain()
         if (interruptSent && state === 'idle') interrupted()
         return undefined

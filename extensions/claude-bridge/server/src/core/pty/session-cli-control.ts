@@ -80,8 +80,13 @@ export class SessionCliControl {
         // ownership transition; first paint is not a native turn boundary.
         const changed = previous !== facts.kind
         const owned = previous === 'panel' || previous === 'busy' || facts.kind === 'panel' || facts.kind === 'busy'
+        const panel = previous === 'panel' || facts.kind === 'panel'
         previous = facts.kind
+        if (changed && panel) this.dialogRevision++
         if (changed && owned) this.snapshot()
+        // A panel the CLI shows only on its screen holds the queue like a
+        // reported dialog: the waiting question gets (or loses) its close action.
+        if (changed && panel) this.submissions?.refreshDialog()
       })
     }
     setSessionInputGuard(
@@ -373,8 +378,12 @@ export class SessionCliControl {
    * invalidate buttons; the CLI does not expose an invisible dialog identity. */
   output(): void {}
 
+  /** A dialog the CLI reported (OSC blocked) or a panel its screen shows while
+   *  nothing of Bridge's is typing: a menu its own paste opened (completion of
+   *  a command) or its own preparation's panel is not the user's to close. */
   private dialogEpoch(): string | undefined {
-    return this.osc === 'blocked' ? `${this.dialogSession}:${this.dialogRevision}` : undefined
+    const panel = this.inputScreen?.current.kind === 'panel' && !getSessionInputSnapshot(this.session).activeKind
+    return this.osc === 'blocked' || panel ? `${this.dialogSession}:${this.dialogRevision}` : undefined
   }
 
   action(id: string, action: string, epoch?: string, origin = this.session.ws): void {
