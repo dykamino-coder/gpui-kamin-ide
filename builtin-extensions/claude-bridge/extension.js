@@ -46407,7 +46407,8 @@ var SLASH_COMMANDS = [
 
 // ../server/src/shared/codex-chat-commands.ts
 var CODEX_CHAT_COMMANDS = [
-  { name: "/compact", description: "Compact conversation context" }
+  { name: "/compact", description: "Compact conversation context" },
+  { name: "/rename", description: "Rename the conversation" }
 ];
 
 // src/shared/types.ts
