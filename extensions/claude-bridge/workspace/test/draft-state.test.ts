@@ -6,7 +6,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import { WorkspaceDrafts } from '../src/draft-state.js'
-import type { WorkspaceDraft } from '../../webview/shared/workspace-draft.js'
+import { MAX_DRAFT_BYTES, type WorkspaceDraft } from '../../webview/shared/workspace-draft.js'
 
 function fixture(t: TestContext) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-drafts-'))
@@ -102,6 +102,16 @@ test('acknowledged drafts survive restart, stale clears cannot overwrite, and em
   assertState(store().get('first'), { revision: 0, value: empty })
 })
 
+test('a draft holds the largest message the server takes, and keeps it across a restart', t => {
+  const { store } = fixture(t)
+  // A refused message goes back to its draft: the store must hold whatever the
+  // server could have taken (its input budget, 4 MiB; the server's own test
+  // checks the budget fits a draft), so nothing refused is dropped.
+  const text = 'я'.repeat(2 * 1024 * 1024)
+  assert.equal(store().update('big', 0, { text, attachments: [] }).accepted, true)
+  assert.equal(store().get('big').value.text, text)
+})
+
 test('invalid and oversized drafts reject before changing accepted memory or disk; failed replacement leaves no temp file', t => {
   const { store, chat, directory } = fixture(t)
   const file = chat('first')
@@ -109,7 +119,7 @@ test('invalid and oversized drafts reject before changing accepted memory or dis
   host.update('first', 0, draft)
   const before = fs.readFileSync(file, 'utf8')
   for (const input of [null, { text: 42, attachments: [] }, { ...empty, extra: true },
-    { text: 'x'.repeat(256 * 1024 + 1), attachments: [] }, { ...empty, attachments: Array(33).fill(draft.attachments[0]) },
+    { text: 'x'.repeat(MAX_DRAFT_BYTES + 1), attachments: [] }, { ...empty, attachments: Array(33).fill(draft.attachments[0]) },
     { ...empty, attachments: [{ path: '/proof', name: 'proof', ext: '', dataUri: 'http://remote' }] },
     { ...empty, attachments: [{ path: '/proof', name: 'proof', ext: '', dataUri: 'data:image/png;base64,' + 'a'.repeat(8 * 1024 * 1024) }] }]) {
     assert.throws(() => host.update('first', 1, input), /Invalid|exceeds/)

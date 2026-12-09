@@ -284,6 +284,8 @@ export interface ConnectionState {
   refusal?: ConnectionRefusal
   /** Allowlisted diagnostic only; the server-provided close reason is excluded. */
   closeCode?: number
+  /** The server's input budget for this chat: the largest message it takes. */
+  inputBytes?: number
 }
 
 /** A refusal the client can name without trusting server text. `session-limit`:
@@ -324,6 +326,8 @@ export interface TabInfo {
   connectionAuthorityGeneration: number
   connectionAuthoritySequence: number
   connectionRevision: number
+  /** The server's input budget for this chat (ConnectionState.inputBytes). */
+  inputBytes?: number
   error?: string
   resumeNotFound?: boolean
   /** Mirrored from the tab's ConnectionState so the header can count down to a

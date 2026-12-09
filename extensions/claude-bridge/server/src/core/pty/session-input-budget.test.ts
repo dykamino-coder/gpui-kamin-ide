@@ -71,6 +71,13 @@ describe('session input budget', () => {
     expect(String(f.receipt('small')?.warning)).toMatch(/^Not sent: .*MiB/)
   })
 
+  it('takes no message a draft could not hold, so a refused one always goes back to its draft', async () => {
+    // Read at run time: the draft module belongs to the page, not to this build.
+    const draftModule: string = new URL('../../../../webview/shared/workspace-draft.ts', import.meta.url).href
+    const { MAX_DRAFT_BYTES } = await import(/* @vite-ignore */ draftModule) as { MAX_DRAFT_BYTES: number }
+    expect(MAX_DRAFT_BYTES).toBeGreaterThanOrEqual(INPUT_BUDGET.bytes)
+  })
+
   it('refuses typed input beyond the byte budget while a message is being typed, and says so', () => {
     const f = fakeSession(true)
     sessions.push(f.session)

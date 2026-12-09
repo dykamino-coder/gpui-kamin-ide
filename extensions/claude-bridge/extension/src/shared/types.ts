@@ -283,6 +283,8 @@ export interface ConnectionState {
   refusal?: ConnectionRefusal
   /** Allowlisted diagnostic only; the server-provided close reason is excluded. */
   closeCode?: number
+  /** The server's input budget for this chat: the largest message it takes. */
+  inputBytes?: number
 }
 
 /** A refusal the client can name without trusting server text. `session-limit`:
@@ -320,6 +322,8 @@ export interface TabInfo {
   connectionAuthorityGeneration: number
   connectionAuthoritySequence: number
   connectionRevision: number
+  /** The server's input budget for this chat (ConnectionState.inputBytes). */
+  inputBytes?: number
   /** Latest connection/session failure surfaced in the status tooltip. */
   error?: string
   resumeNotFound?: boolean
@@ -1232,6 +1236,11 @@ export interface SubmissionContext {
   original?: import('../../../server/src/shared/navigation').NavigationDraft
 }
 export interface SubmissionUpdate {
+  /** A refusal its chat's input could not take back: the host keeps it whole
+   *  (claimed through claimRefusalRestores) and views offer it back. */
+  kept?: { bytes: number }
+  /** Receipts to views carry no text (the sender has it): at most a preview. */
+  preview?: string
   navigation?: import('../../../server/src/shared/navigation').NavigationPanel
   /** Addressed action refusal; never changes the delivery outcome. */
   actionRejected?: boolean

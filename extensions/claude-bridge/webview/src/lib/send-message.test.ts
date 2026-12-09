@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi, TabInfo } from '../../shared/types'
 import { vscodeApi } from './webview-api'
 
 const mocked = vi.hoisted(() => ({
@@ -19,7 +19,8 @@ vi.mock('../signals/queue', () => ({
   removeLocalQueueItem: mocked.removeLocalQueueItem,
 }))
 
-const { receiveSubmission, forgetSubmissions } = await import('../signals/submissions')
+const { receiveSubmission, forgetSubmissions, submissions } = await import('../signals/submissions')
+const { tabs } = await import('../signals/tabs')
 
 const { sendMessageToTab, rememberOriginal } = await import('./send-message')
 
@@ -83,6 +84,25 @@ describe('sendMessageToTab', () => {
     expect(calls[0][2]).toBeTypeOf('string')
     expect(calls[1][2]).not.toBe(calls[0][2])
     expect(mocked.enqueueLocal).not.toHaveBeenCalled()
+  })
+  it('refuses a message over the input budget its server reported, before anything is sent or shown', () => {
+    const budget = 4 * 1024 * 1024
+    tabs.value = [{ id: 'tab-1', inputBytes: budget } as TabInfo]
+    const bridge = fakeBridge()
+    expect(() => sendMessageToTab(bridge, 'tab-1', 'я'.repeat(budget / 2 + 300_000))).toThrow(
+      /^Not sent: 4\.6 MB, the limit is 4\.0 MB\. Your text is still in the input/,
+    )
+    expect(bridge.submitText).not.toHaveBeenCalled()
+    expect(submissions.value.get('tab-1') ?? []).toEqual([])
+    expect(mocked.tabPromptReady.value.get('tab-1')).toBe(true)
+    // Up to the budget a message goes, whatever its size (1-4 MiB pastes worked before).
+    sendMessageToTab(bridge, 'tab-1', 'x'.repeat(budget))
+    expect(bridge.submitText).toHaveBeenCalledTimes(1)
+    // A server that has not reported a budget decides alone.
+    tabs.value = [{ id: 'tab-1' } as TabInfo]
+    sendMessageToTab(bridge, 'tab-1', 'x'.repeat(budget + 1))
+    expect(bridge.submitText).toHaveBeenCalledTimes(2)
+    tabs.value = []
   })
   it('sends one semantic submit frame and leaves Ctrl+U to the server', () => {
     const bridge = fakeBridge()

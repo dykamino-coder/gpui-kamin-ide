@@ -65,6 +65,13 @@ it('keeps a draft the server refused, with the attachments the tab sent it with'
   expect(f.manager.claimRestores()).toEqual([{ id: 'b', draft: draft('from server', '/w/s.png'), unrestored: [] }])
 })
 
+it('keeps a refusal its input could not take until a view puts it back', () => {
+  const f = fixture()
+  f.manager.keepRestore('big', draft('refused text', '/w/a.png'))
+  expect(f.manager.claimRestores(['big'])).toEqual([{ id: 'big', draft: draft('refused text', '/w/a.png'), unrestored: [] }])
+  expect(f.manager.claimRestores(['big'])).toEqual([])
+})
+
 it('keeps a bounded number of unclaimed drafts, dropping the oldest', () => {
   const f = fixture()
   f.internal.identityHold = { pendingId: null }
