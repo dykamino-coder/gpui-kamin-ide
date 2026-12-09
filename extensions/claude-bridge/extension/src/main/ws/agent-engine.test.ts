@@ -128,6 +128,19 @@ describe('agent engine on the client connection', () => {
     expect(frames.filter((f) => f.type === 'session:change-model')).toHaveLength(2)
   })
 
+  // Live 1.0.170 candidate: a model picked while the chat restarted into Plan
+  // (no open socket) was lost without a word; the chat stayed on Opus.
+  it('keeps a model picked while the chat restarts and applies it when the chat is back', () => {
+    const { m, internal, frames, socket } = manager({ engine: 'claude' }, '00000000-0000-4000-8000-000000000001')
+    internal.dispatchMessage({ type: 'session:created', sessionId: 's1', model: 'claude-opus-5-5', engine: 'claude' })
+    socket.readyState = 3
+    m.changeModel('haiku')
+    expect(frames.some((f) => f.type === 'session:change-model')).toBe(false)
+    socket.readyState = 1
+    internal.dispatchMessage({ type: 'session:created', sessionId: 's2', model: 'claude-opus-5-5', engine: 'claude' })
+    expect(frames.filter((f) => f.type === 'session:change-model').map((f) => f.model)).toEqual(['haiku'])
+  })
+
   it('continues the chat on the other engine when a model of that engine is picked', async () => {
     const { m, internal, frames, sent, socket } = manager({ engine: 'claude' }, '00000000-0000-4000-8000-000000000001')
     internal.dispatchMessage({ type: 'session:created', sessionId: 's1', model: 'claude-opus-5-5', engine: 'claude' })
