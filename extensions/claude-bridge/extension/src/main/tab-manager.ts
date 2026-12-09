@@ -86,8 +86,22 @@ export class TabManager {
   }
   private window: BrowserWindow
 
-  // Per-folder session counter: folderName → next number
-  private folderCounters = new Map<string, number>()
+  // The highest "#n" label given or restored. Labels count across folders: the
+  // native session strip lists every open chat, and per-folder numbers showed
+  // two "#1".
+  private labelCounter = 0
+
+  /** A label no open tab has: the restored one while free, else the next "#n". */
+  private labelFor(restored?: string): string {
+    const taken = new Set([...this.tabs.values()].map((tab) => tab.label))
+    const numbered = restored?.match(/^#(\d+)$/)
+    if (numbered) this.labelCounter = Math.max(this.labelCounter, Number(numbered[1]))
+    if (restored && !taken.has(restored)) return restored
+    let label: string
+    do label = `#${++this.labelCounter}`
+    while (taken.has(label))
+    return label
+  }
 
   /** Invoked when a tab's cwd becomes active (tab created with cwd). */
   onProjectOpened: ((cwd: string) => void) | null = null
@@ -138,12 +152,7 @@ export class TabManager {
         .join(' | ')}`,
     )
 
-    // Increment per-folder counter
-    const counter = opts.restored
-      ? Math.max(this.folderCounters.get(folderName) ?? 0, Number(opts.restored.label.slice(1)))
-      : (this.folderCounters.get(folderName) ?? 0) + 1
-    this.folderCounters.set(folderName, counter)
-    const label = opts.restored?.label ?? `#${counter}`
+    const label = this.labelFor(opts.restored?.label)
 
     const connection = new ConnectionManager(
       config,
@@ -574,11 +583,7 @@ export class TabManager {
       `resumeSession: tabId=${tabId.slice(0, 8)} convId=${config.conversationId.slice(0, 8)} folder=${folderName} label=${config.sessionLabel || 'none'} bg=${opts.background ? 1 : 0} total=${this.tabs.size + 1}`,
     )
 
-    const counter = opts.restored
-      ? Math.max(this.folderCounters.get(folderName) ?? 0, Number(opts.restored.label.slice(1)))
-      : (this.folderCounters.get(folderName) ?? 0) + 1
-    this.folderCounters.set(folderName, counter)
-    const label = opts.restored?.label ?? `#${counter}`
+    const label = this.labelFor(opts.restored?.label)
 
     const connection = new ConnectionManager(
       config,

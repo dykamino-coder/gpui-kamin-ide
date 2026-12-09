@@ -51887,8 +51887,22 @@ var TabManager = class {
     this.publishState();
   }
   window;
-  // Per-folder session counter: folderName → next number
-  folderCounters = /* @__PURE__ */ new Map();
+  // The highest "#n" label given or restored. Labels count across folders: the
+  // native session strip lists every open chat, and per-folder numbers showed
+  // two "#1".
+  labelCounter = 0;
+  /** A label no open tab has: the restored one while free, else the next "#n". */
+  labelFor(restored) {
+    const taken = new Set([...this.tabs.values()].map((tab) => tab.label));
+    const numbered = restored?.match(/^#(\d+)$/);
+    if (numbered) this.labelCounter = Math.max(this.labelCounter, Number(numbered[1]));
+    if (restored && !taken.has(restored)) return restored;
+    let label;
+    do
+      label = `#${++this.labelCounter}`;
+    while (taken.has(label));
+    return label;
+  }
   /** Invoked when a tab's cwd becomes active (tab created with cwd). */
   onProjectOpened = null;
   /** Invoked when a tab with a cwd is closed and no other tab references that cwd. */
@@ -51928,9 +51942,7 @@ var TabManager = class {
     tabLog(
       `createTab: tabId=${tabId.slice(0, 8)} folder=${folderName} cwd=${config.cwd || "none"} total=${this.tabs.size + 1} stack=${new Error().stack?.split("\n").slice(1, 4).map((l) => l.trim()).join(" | ")}`
     );
-    const counter = opts.restored ? Math.max(this.folderCounters.get(folderName) ?? 0, Number(opts.restored.label.slice(1))) : (this.folderCounters.get(folderName) ?? 0) + 1;
-    this.folderCounters.set(folderName, counter);
-    const label = opts.restored?.label ?? `#${counter}`;
+    const label = this.labelFor(opts.restored?.label);
     const connection = new ConnectionManager(
       config,
       this.window,
@@ -52250,9 +52262,7 @@ var TabManager = class {
     tabLog(
       `resumeSession: tabId=${tabId.slice(0, 8)} convId=${config.conversationId.slice(0, 8)} folder=${folderName} label=${config.sessionLabel || "none"} bg=${opts.background ? 1 : 0} total=${this.tabs.size + 1}`
     );
-    const counter = opts.restored ? Math.max(this.folderCounters.get(folderName) ?? 0, Number(opts.restored.label.slice(1))) : (this.folderCounters.get(folderName) ?? 0) + 1;
-    this.folderCounters.set(folderName, counter);
-    const label = opts.restored?.label ?? `#${counter}`;
+    const label = this.labelFor(opts.restored?.label);
     const connection = new ConnectionManager(
       config,
       this.window,
