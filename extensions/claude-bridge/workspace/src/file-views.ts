@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { FileWatches } from './file-watches.js'
+import { SharedWatches } from './shared-watches.js'
 import type { ClientView } from './protocol.js'
 import type { FilePanelState } from '../../webview/shared/file-panel-state.js'
 
@@ -13,6 +14,8 @@ interface FileView {
 /** Logical views survive detach; pages retain only an opaque re-attachment ID. */
 export class FileViews {
   private views = new Map<string, FileView>()
+  /** Native watches, shared by every view that looks at the same folder. */
+  readonly watches = new SharedWatches()
   constructor(private onError: (error: Error) => void) {}
 
   create(): FileView {
@@ -22,7 +25,7 @@ export class FileViews {
       watches: new FileWatches({ async postMessage(frame) {
         await Promise.all([...sockets].map(socket => socket.postMessage(frame)))
         return sockets.size > 0
-      } }, this.onError) }
+      } }, this.onError, this.watches) }
     this.views.set(view.id, view)
     return view
   }
@@ -47,11 +50,19 @@ export class FileViews {
       } catch (error) { view.watches.dispose(); this.views.delete(view.id); throw error }
     }
     view.sockets.add(socket)
+    view.watches.resume()
     return view
+  }
+
+  /** A page leaves its view; with no page left the view stops watching. */
+  detach(view: FileView, socket: ClientView): void {
+    view.sockets.delete(socket)
+    if (view.sockets.size === 0) view.watches.suspend()
   }
 
   clear(): void {
     for (const view of this.views.values()) view.watches.dispose()
     this.views.clear()
+    this.watches.clear()
   }
 }
