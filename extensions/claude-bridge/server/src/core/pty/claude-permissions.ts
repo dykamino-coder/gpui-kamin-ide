@@ -27,6 +27,7 @@ const observed = new WeakMap<PtySession, { mode: string; id: string }>()
 // Capture actual launch arguments once; launchConfig later holds pending requests.
 const launched = new WeakMap<PtySession, string>()
 export function noteLaunchedClaudeMode(session: PtySession, args?: readonly string[]): void {
+  const previous = observed.get(session)?.mode ?? launched.get(session)
   let mode = session.launchConfig?.claudePermissionMode ?? 'bypassPermissions'
   if (args) {
     // The effective mode is the last permission flag the CLI receives, including
@@ -40,6 +41,15 @@ export function noteLaunchedClaudeMode(session: PtySession, args?: readonly stri
     })
   }
   launched.set(session, mode)
+  // The mode menu enters Plan by relaunching the CLI in it: the mode it left
+  // is the one an approved plan returns to, as when the CLI reports the change.
+  notePlanMode(session, previous, mode)
+}
+
+/** Bridge answered a plan approval with this mode: the chat shows it at once,
+ *  not only after the CLI's next hook reports it. */
+export function noteClaudeModeSet(session: PtySession, payload: HookInputPayload, mode: string): void {
+  observeClaudePermission(session, { ...payload, permission_mode: mode })
 }
 /** The mode Claude was started with (its launch arguments). */
 export function launchedClaudeMode(session: PtySession): string | undefined {

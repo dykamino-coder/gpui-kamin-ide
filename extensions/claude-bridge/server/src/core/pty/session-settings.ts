@@ -157,6 +157,13 @@ export function writeSessionSettings(
         type: 'http',
         url: mcpUrl,
         headers: { Authorization: `Bearer ${mcpEndpoint?.token ?? mcpToken}` },
+        // The CLI aborts a call that sends "no response or progress" for its
+        // idle limit (300 s for an http server in 2.1.336) and takes the larger
+        // of that limit and this per-server timeout. A question or a plan waits
+        // for the person, silently, for as long as they take; Bridge bounds its
+        // own calls (mcp-call-timeout.ts), so the server gets the same ceiling
+        // as MCP_TOOL_TIMEOUT below.
+        timeout: MCP_TOOL_TIMEOUT_MS,
       },
     },
   }

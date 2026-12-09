@@ -13,9 +13,13 @@ import {
   retainClaudeMode,
 } from './claude-permissions'
 import { SessionCliControl } from './session-cli-control'
+import { answerNativePlanApproval } from './claude-plan-approval'
 import type { PtySession } from './types'
+import type { HookInputPayload } from '../hooks/types'
 import * as conversations from '../conversation/conversation'
 import * as database from '../stats/database/lifecycle'
+
+vi.mock('../hooks/bridge-lifecycle', () => ({ runObservedLifecycle: vi.fn(async () => undefined) }))
 
 let dir: string
 beforeEach(() => {
@@ -169,5 +173,29 @@ describe('native Claude permission selection', () => {
     const store = path.join(dir, 'claude-permission-selections')
     fs.writeFileSync(path.join(store, fs.readdirSync(store)[0]!), '{')
     expect(() => restoredClaudeMode(a.session.tokenId, 'first', a.session.settingsDir, canonical)).toThrow()
+  })
+  // Live 1.0.170 candidate: a chat in Bypass switched to Plan from the mode menu
+  // (a relaunch with --permission-mode plan) approved its plan into Default; the
+  // next Bridge tool then waited for a permission in the Console, and the chat
+  // still showed Plan.
+  it('an approved plan entered by relaunch returns to the mode before it and shows that mode', async () => {
+    const a = fixture()
+    a.session.launchConfig = { claudePermissionMode: 'bypassPermissions' }
+    noteLaunchedClaudeMode(a.session)
+    a.session.launchConfig.claudePermissionMode = 'plan'
+    noteLaunchedClaudeMode(a.session)
+    const payload = { hook_event_name: 'PermissionRequest', tool_name: 'ExitPlanMode', tool_input: { plan: 'Write.' } }
+    const answer = answerNativePlanApproval(
+      a.session,
+      { ...payload, session_id: a.session.id } as unknown as HookInputPayload,
+      new AbortController().signal,
+    )
+    a.session.pendingElicitations.values().next().value!.resolve({ action: 'accept' })
+    expect(await answer).toMatchObject({
+      hookSpecificOutput: {
+        decision: { updatedPermissions: [{ type: 'setMode', mode: 'bypassPermissions', destination: 'session' }] },
+      },
+    })
+    expect(a.frames.filter((f) => f.type === 'session:claude-permissions').at(-1).selected).toBe('bypassPermissions')
   })
 })
