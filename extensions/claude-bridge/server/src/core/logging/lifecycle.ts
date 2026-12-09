@@ -15,6 +15,7 @@ let lastWarning = -Infinity
 const EVENTS = new Set([
   'server_start',
   'server_shutdown',
+  'db_requests_dedupe',
   'session_create',
   'session_detach',
   'session_reattach',
@@ -60,6 +61,16 @@ const ACCESS_TOOLS = new Set([
   'project_session_brief',
 ])
 const ACCESS_OUTCOMES = new Set(['ok', 'not_found', 'invalid', 'error'])
+const DEDUPE_STATUSES = new Set([
+  'backup-started',
+  'delete-started',
+  'done',
+  'already-done',
+  'skipped-no-space',
+  'blocked-backup',
+  'attempt-limit',
+  'failed',
+])
 const REASONS = new Set([
   'unspecified',
   'explicit_end',
@@ -175,6 +186,9 @@ export function lifecycleLog(event: string, fields: Record<string, unknown> = {}
   if (typeof fields.idSource === 'string' && ID_SOURCES.has(fields.idSource)) record.idSource = fields.idSource
   if (typeof fields.tool === 'string' && ACCESS_TOOLS.has(fields.tool)) record.tool = fields.tool
   if (typeof fields.outcome === 'string' && ACCESS_OUTCOMES.has(fields.outcome)) record.outcome = fields.outcome
+  if (event === 'db_requests_dedupe' && typeof fields.status === 'string' && DEDUPE_STATUSES.has(fields.status)) {
+    record.status = fields.status
+  }
   if (typeof fields.engine === 'string' && ENGINE_ID.test(fields.engine)) record.engine = fields.engine
   if (typeof fields.continuation === 'string' && CONTINUATIONS.has(fields.continuation))
     record.continuation = fields.continuation

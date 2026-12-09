@@ -331,6 +331,15 @@ export class TabManager {
     return Array.from(this.tabs.values()).map((tab) => this.getTabInfo(tab))
   }
 
+  /** Numbers every list a view is sent: a view takes the newest one, whether
+   *  it came as a change event or as the snapshot it asked for. */
+  private listRevision = 0
+
+  /** The whole list with its revision (tab:list-snapshot). */
+  tabListSnapshot(): { revision: number; tabs: TabInfo[] } {
+    return { revision: this.listRevision, tabs: this.listTabs() }
+  }
+
   /**
    * Find an existing tab with the given cwd (case-insensitive on Windows).
    */
@@ -778,8 +787,9 @@ export class TabManager {
 
   private notifyTabListChanged(): void {
     this.publishState()
+    this.listRevision++
     if (this.window.isDestroyed()) return
-    this.window.webContents.send('tab:list-changed', this.listTabs())
+    this.window.webContents.send('tab:list-changed', this.listTabs(), this.listRevision)
   }
 
   /** Public version for external callers (e.g. onConversationId, onSessionInfo) */

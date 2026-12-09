@@ -233,6 +233,10 @@ export function normalizeItem(
         type: 'text',
         text: `${agent} (${String(state.status)})${state.message ? `: ${state.message}` : ''}`,
       }))
+      // The spawned thread is the subagent's transcript (subagents/agent-<id>),
+      // named the way Claude's Agent result names its agent.
+      if (item.tool === 'spawnAgent' && input.agents[0])
+        output.push({ type: 'text', text: `agent_id: ${input.agents[0]}` })
       const status = item.status === 'completed' ? 'completed' : 'failed'
       return [{ ...b, kind: 'tool.completed', id, turnId, tool, input, status, output }]
     }
