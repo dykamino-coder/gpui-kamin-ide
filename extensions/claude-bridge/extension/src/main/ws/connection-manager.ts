@@ -198,6 +198,8 @@ export class ConnectionManager {
     (held) => this.returnToComposer(held.id, held.text, EXPIRED_WARNING, held.original),
   )
   private restores = new RefusalRestores()
+  /** The server session the last authenticated socket belonged to. */
+  private authenticatedSessionId: string | undefined
   private lostFrames = new LostFrames()
   // The server holds this chat's CLI while its console output is not drawn;
   // the views report what they drew, the server hears the slowest view.
@@ -2513,6 +2515,12 @@ export class ConnectionManager {
       notifyAuthenticated: () => {
         if (this.permissionChoice) ConnectionManager.onWorkspacePermission?.(this.tabId, this.permissionMode)
         this.applyPermissionChoice()
+        const sessionId = this.state.sessionId
+        this.submissions.reattached(
+          sessionId !== undefined && sessionId === this.authenticatedSessionId,
+          (text, id, original) => this.submitText(text, id, original),
+        )
+        this.authenticatedSessionId = sessionId
         this.submissions.resume((text, id, original) => this.submitText(text, id, original))
         this.flushOutbox()
         ConnectionManager.onAuthenticated?.(this)

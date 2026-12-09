@@ -1,0 +1,77 @@
+import { afterEach, expect, it, vi } from 'vitest'
+vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
+vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
+vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
+import { ConnectionManager } from './connection-manager'
+
+// A message written while the socket is already dead on the server side but
+// still OPEN here (the server closed it after missed pings; this side has not
+// read the close yet) leaves this host and never reaches the server. Without
+// a receipt nothing sent it again, and the reattach snapshot, which does not
+// list it, turned it into "no longer tracked after a restart" for good.
+
+const managers: ConnectionManager[] = []
+afterEach(() => { managers.splice(0).forEach(m => m.dispose()); vi.useRealTimers() })
+
+function fixture() {
+  vi.useFakeTimers()
+  const publish = vi.fn()
+  const manager = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic' } as any,
+    { webContents: { send: publish } } as any, 'tab')
+  managers.push(manager)
+  const internal = manager as any
+  const socket = () => {
+    const frames: any[] = []
+    return { frames, readyState: 1, send: (frame: string) => frames.push(JSON.parse(frame)), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
+  }
+  const first = socket()
+  internal.ws = first
+  internal.dispatchMessage({ type: 'session:created', sessionId: 'live' })
+  internal.conversationId = 'conv-1'
+  const rows = () => publish.mock.calls.filter(c => c[0] === 'session:submission').map(c => c[2])
+  // The socket is gone: its frames went nowhere, the tab reconnects.
+  const drop = () => { internal.ws = null; internal.state = { status: 'connecting' } }
+  const back = (sessionId: string) => {
+    const next = socket()
+    internal.ws = next
+    internal.dispatchMessage({ type: 'session:created', sessionId, ...(sessionId === 'live' ? { reattached: true } : {}) })
+    return next
+  }
+  const submits = (s: { frames: any[] }) => s.frames.filter(f => f.type === 'session:submitText')
+  return { manager, internal, first, rows, drop, back, submits }
+}
+
+it('sends a message the dead socket swallowed again, under its id, when the same session is back', () => {
+  const f = fixture()
+  f.manager.submitText('swallowed', 'lost')
+  expect(f.submits(f.first)).toHaveLength(1)
+  f.drop()
+  const next = f.back('live')
+  expect(f.submits(next)).toEqual([{ type: 'session:submitText', data: 'swallowed', submissionId: 'lost' }])
+  // The reattach snapshot was taken before the server read it: it stays tracked.
+  f.internal.dispatchMessage({ type: 'session:submission', sessionId: 'live', id: '', known: [] })
+  expect(f.rows().at(-1).known).toContain('lost')
+  // Once only.
+  f.drop()
+  f.internal.dispatchMessage({ type: 'session:submission', sessionId: 'live', id: 'lost', state: 'read' })
+  expect(f.submits(f.back('live'))).toEqual([])
+})
+
+it('does not send again what the server already confirmed', () => {
+  const f = fixture()
+  f.manager.submitText('confirmed', 'ok')
+  f.internal.dispatchMessage({ type: 'session:submission', sessionId: 'live', id: 'ok', text: 'confirmed', state: 'queued' })
+  f.drop()
+  expect(f.submits(f.back('live'))).toEqual([])
+})
+
+it('asks the user to check and retry when another session answers: it may have run in the old one', () => {
+  const f = fixture()
+  f.manager.submitText('maybe ran', 'unsure')
+  f.drop()
+  const next = f.back('restarted')
+  expect(f.submits(next)).toEqual([])
+  expect(f.rows().at(-1)).toMatchObject({ id: 'unsure', text: 'maybe ran', state: 'uncertain', retryable: true })
+  f.manager.submissionAction('unsure', 'push')
+  expect(f.submits(next)).toEqual([{ type: 'session:submitText', data: 'maybe ran', submissionId: 'unsure' }])
+})

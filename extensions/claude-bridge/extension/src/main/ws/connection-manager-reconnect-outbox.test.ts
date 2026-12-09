@@ -27,7 +27,10 @@ function fixture() {
   // Server gone: the socket closed and the tab is reconnecting.
   const drop = () => { internal.ws = { ...socket, readyState: 3 }; internal.state.status = 'connecting' }
   const back = () => { internal.ws = socket; internal.dispatchMessage({ type: 'session:created', sessionId: 'new' }) }
-  return { manager, internal, rows, sent, frames, drop, back }
+  // The server's receipt: a later reattach has nothing left to send again.
+  const confirm = (...ids: string[]) =>
+    ids.forEach(id => internal.dispatchMessage({ type: 'session:submission', sessionId: 'new', id, state: 'queued' }))
+  return { manager, internal, rows, sent, frames, drop, back, confirm }
 }
 
 it('holds messages written during the reconnect, shows it, and sends them in order once the chat is back', () => {
@@ -48,8 +51,19 @@ it('holds messages written during the reconnect, shows it, and sends them in ord
     { type: 'session:submitText', data: 'second', submissionId: 'two' },
   ])
   // Once only: a later reconnect does not send them again.
+  f.confirm('one', 'two')
   f.back()
   expect(f.sent()).toHaveLength(2)
+})
+
+it('a held message the reattach snapshot does not list yet stays tracked', () => {
+  const f = fixture()
+  f.drop()
+  f.manager.submitText('held', 'h')
+  f.back()
+  // The server lists its receipts before it reads the frame sent after session:created.
+  f.internal.dispatchMessage({ type: 'session:submission', sessionId: 'new', id: '', known: [] })
+  expect(f.rows().at(-1).known).toContain('h')
 })
 
 it.each([false, true])('preserves the Bridge original with attachments, reconnect=%s', reconnect => {
@@ -59,6 +73,7 @@ it.each([false, true])('preserves the Bridge original with attachments, reconnec
   f.manager.submitText('original with injected context', 'source', original)
   if (reconnect) f.back()
   expect(f.sent()).toEqual([{ type: 'session:submitText', data: 'original with injected context', submissionId: 'source', submissionContext: { original } }])
+  f.confirm('source')
   f.back()
   expect(f.sent()).toHaveLength(1)
 })
