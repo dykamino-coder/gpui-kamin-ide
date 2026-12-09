@@ -27,11 +27,13 @@ export function connectDrafts(): void {
   vscodeApi.onDisconnect?.(() => client.disconnected())
 }
 
-export function DraftNotice() {
+/** `problemsOnly`: the KaminIDE panel shows only a conflict or a failed save. */
+export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean } = {}) {
   revision.value
   const id = activeTabId.value
   if (!id) return null
   const status = client.status(id)
+  if (problemsOnly && status !== 'conflict' && status !== 'unsaved') return null
   const text = { loading: 'Loading draft…', saved: 'Draft saved', saving: 'Saving draft…',
     conflict: 'Draft changed in another page. Your local text is still here.',
     unsaved: 'Draft could not be saved. Keep this page open.' }[status]

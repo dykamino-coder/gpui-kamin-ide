@@ -16,7 +16,10 @@ import { notifyHostReady } from './lib/host-ready'
 import { installExternalLinkHandler } from './lib/external-links'
 import { ChatRoot } from './roots/ChatRoot'
 import { installCommandApi } from './lib/command-api'
+import { connectDrafts, DraftNotice } from './browser/drafts'
 
+// Drafts live on the host, not in this document: closing the panel keeps them.
+connectDrafts()
 applyInitialTheme()
 installHljsThemeSwapper()
 installExternalLinkHandler()
@@ -29,5 +32,6 @@ const root = document.getElementById('root') ?? (() => {
 })()
 // Chat = MainPanel (grows) + optional plan/todos aside, laid out in a row.
 root.style.cssText = 'display:flex;flex-direction:row;height:100vh;width:100%;overflow:hidden'
-render(<ChatRoot />, root)
+// The panel has no shell around the chat: a draft problem is shown above the input.
+render(<ChatRoot aboveInput={<DraftNotice problemsOnly />} />, root)
 notifyHostReady()
