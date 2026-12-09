@@ -891,12 +891,12 @@ export function attachOutputDebounce(session: PtySession): void {
     // (a `cat` of a large file, a base64 blob) into call args throws
     // `RangeError: Maximum call stack size exceeded` past ~100k args, which would
     // escape the pty.onData callback to uncaughtException.
-    // A codex console log arrives in arbitrary chunks (a reply streams
-    // mid-line), and the reattach replay joins entries with '\n': its first
-    // piece continues the previous entry, so the replay equals the stream.
-    // CLI sessions keep their chunk-per-entry buffer unchanged.
+    // Every console arrives in arbitrary chunks (a TUI repaint, a reply that
+    // streams mid-line), and the reattach replay joins entries with '\n': the
+    // first piece of a chunk continues the previous entry, so the replay
+    // equals the stream for every engine.
     let first = 0
-    if (session.engine === 'codex' && session.outputBuffer.length > 0) {
+    if (session.outputBuffer.length > 0) {
       session.outputBuffer[session.outputBuffer.length - 1] += lines[0]!
       session.outputBufferBytes += lines[0]!.length
       first = 1
@@ -923,6 +923,14 @@ export function attachOutputDebounce(session: PtySession): void {
         drop++
       }
       if (drop > 0) session.outputBuffer.splice(0, drop)
+      // A console that writes no line break keeps growing its last entry:
+      // the ring keeps only that entry's newest bytes, as it keeps the newest lines.
+      const last = session.outputBuffer.length - 1
+      const tail = session.outputBuffer[last]!
+      if (session.outputBufferBytes > OUTPUT_BUFFER_MAX_BYTES && tail.length > OUTPUT_BUFFER_MAX_BYTES) {
+        session.outputBuffer[last] = tail.slice(tail.length - OUTPUT_BUFFER_MAX_BYTES)
+        session.outputBufferBytes -= tail.length - OUTPUT_BUFFER_MAX_BYTES
+      }
     }
 
     // Detached output is recovered only through the bounded ring and the

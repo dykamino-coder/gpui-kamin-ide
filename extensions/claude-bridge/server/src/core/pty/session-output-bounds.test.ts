@@ -85,7 +85,7 @@ it('clears pending debounce on detach and uses ring replay plus resize on reatta
   reattachSession(session, fresh as never)
   vi.advanceTimersByTime(32)
   const output = fresh.send.mock.calls.map(([raw]) => JSON.parse(raw)).filter((m) => m.type === 'session:output')
-  expect(output).toEqual([{ type: 'session:output', data: 'before detach\nwhile detached' }])
+  expect(output).toEqual([{ type: 'session:output', data: 'before detachwhile detached' }])
   expect(session.pty.resize).toHaveBeenCalledWith(119, 40)
 })
 it('cancels output timers and callbacks on teardown', () => {
@@ -113,4 +113,23 @@ it('stops output immediately when the teardown grace window opens', () => {
   emit('late output during CLI exit')
   vi.advanceTimersByTime(32)
   expect(ws.send).not.toHaveBeenCalled()
+})
+
+it('replays the console exactly as the CLI wrote it, whatever its chunk boundaries', () => {
+  // A TUI writes mid-line chunks; the reattach replay must not add a line break
+  // between them (ChatGPT's console already joined them; Claude and Antigravity
+  // consoles got a newline at every boundary).
+  for (const chunk of ['\x1b[2J\x1b[Hab', 'cd\r\nef', '', 'gh\n', 'ij']) emit(chunk)
+  const fresh = { ...ws, send: vi.fn() }
+  detachSession(session.id)
+  reattachSession(session, fresh as never)
+  const output = fresh.send.mock.calls.map(([raw]) => JSON.parse(raw)).filter((m) => m.type === 'session:output')
+  expect(output).toEqual([{ type: 'session:output', data: '\x1b[2J\x1b[Habcd\r\nefgh\nij' }])
+})
+
+it('bounds a console that writes without line breaks', () => {
+  const chunk = '\x1b[H' + 'x'.repeat(4093)
+  for (let i = 0; i < 512; i++) emit(chunk)
+  expect(session.outputBufferBytes).toBeLessThan(650_000)
+  expect(session.outputBuffer.join('\n').endsWith(chunk)).toBe(true)
 })
