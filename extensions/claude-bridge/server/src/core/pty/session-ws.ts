@@ -1465,6 +1465,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           if (!session || session.id !== msg.sessionId) return
           const binding = codexBinding(session)
           if (!binding) return
+          // A mode picked while a plan waits approves it with that mode, as
+          // for every engine (plan-approval.ts); the approval switches it.
+          if (msg.mode === 'default' && settlePlanApproval(session, { action: 'accept', content: { mode: msg.mode } }))
+            return
           if ((msg.mode === 'default' || msg.mode === 'plan') && binding.agent.chooseCollaboration(msg.mode)) {
             saveCodexChoice(session, { collaborationMode: msg.mode })
           } else {
