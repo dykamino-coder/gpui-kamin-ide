@@ -1,0 +1,83 @@
+// A CLI slash command is stored as several rows: the echo (`<command-name>`)
+// and, for a local command, its output (`<local-command-stdout>` or stderr).
+// The chat shows them as one block.
+//
+// Only the command's own output rows join the block. They share the echo's
+// `promptId`. Rows without prompt ids (older CLIs) join only when they are
+// output tags. A message the user sends right after a command used to be
+// swallowed too: the block draws only the command tags, so the message
+// disappeared (live 1.0.164, a message right after Bridge's `/model`).
+//
+// A local command never reaches the model (the CLI says so in its caveat).
+// Its block is therefore a system line, not a user message.
+import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
+
+const COMMAND = /<command-name>/i
+const OUTPUT_ONLY = /^\s*(?:<(local-command-stdout|local-command-stderr)>[\s\S]*?<\/\1>\s*)+$/i
+const LOCAL_OUTPUT = /<local-command-(?:stdout|stderr)>/i
+const WINDOW_MS = 2000
+
+function entryText(entry: JsonlEntryData): string {
+  // System entries store content directly, user/assistant in message.content
+  if (entry.type === 'system' && typeof entry.content === 'string') return entry.content
+  const content = entry.message?.content
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) {
+    return (content as ContentBlock[])
+      .filter((b) => b.type === 'text')
+      .map((b) => b.text || '')
+      .join('\n')
+  }
+  return ''
+}
+
+const promptIdOf = (entry: JsonlEntryData): string | undefined => {
+  const id = (entry as { promptId?: unknown }).promptId
+  return typeof id === 'string' && id ? id : undefined
+}
+
+/** Whether `next` is output of the command row `head`. */
+function isOutputOf(head: JsonlEntryData, next: JsonlEntryData, nextText: string): boolean {
+  if (next.type !== head.type || !nextText || COMMAND.test(nextText)) return false
+  if (head.timestamp && next.timestamp) {
+    const diff = Math.abs(new Date(head.timestamp).getTime() - new Date(next.timestamp).getTime())
+    if (diff > WINDOW_MS) return false
+  }
+  const a = promptIdOf(head)
+  const b = promptIdOf(next)
+  if (a && b) return a === b
+  return OUTPUT_ONLY.test(nextText)
+}
+
+/** Merge each command row with its output rows into a single entry. */
+export function mergeConsecutiveCliEntries(entries: JsonlEntryData[]): JsonlEntryData[] {
+  if (entries.length === 0) return entries
+  const result: JsonlEntryData[] = []
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!
+    const text = entryText(entry)
+    if ((entry.type !== 'user' && entry.type !== 'system') || !text || !COMMAND.test(text)) {
+      result.push(entry)
+      continue
+    }
+    let merged = text
+    while (i + 1 < entries.length) {
+      const next = entries[i + 1]!
+      const nextText = entryText(next)
+      if (!isOutputOf(entry, next, nextText)) break
+      merged += '\n' + nextText
+      i++
+    }
+    if (entry.type === 'user' && LOCAL_OUTPUT.test(merged)) {
+      const { message: _message, ...rest } = entry as JsonlEntryData & { message?: unknown }
+      result.push({ ...rest, type: 'system', subtype: 'local_command', content: merged, _merged: true } as unknown as JsonlEntryData)
+    } else if (merged !== text) {
+      result.push(
+        entry.type === 'system'
+          ? ({ ...entry, content: merged, _merged: true } as unknown as JsonlEntryData)
+          : ({ ...entry, message: { ...entry.message, content: merged }, _merged: true } as unknown as JsonlEntryData),
+      )
+    } else result.push(entry)
+  }
+  return result
+}

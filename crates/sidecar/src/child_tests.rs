@@ -1,0 +1,151 @@
+//! The real process path, with this test binary re-run as a fake host.
+
+use super::*;
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+
+const FAKE_HOST: &str = "KAMIN_SIDECAR_FAKE_HOST";
+
+/// Not a test of its own: the body of the fake host when re-run with
+/// `KAMIN_SIDECAR_FAKE_HOST` set. `silent` never reports READY,
+/// `ready-exit` reports READY and exits, `marker:<path>` writes the file and
+/// waits.
+#[test]
+#[allow(
+    clippy::print_stdout,
+    clippy::disallowed_methods,
+    reason = "the fake host speaks on stdout and reads its mode from the environment, like kamin-host"
+)]
+fn fake_host() {
+    let Ok(mode) = std::env::var(FAKE_HOST) else {
+        return;
+    };
+    if mode == "ready-exit" {
+        // The harness has printed "test … ... " without a line break.
+        println!();
+        println!(
+            r#"{{"kind":"evt","channel":"kamin-host:ready","payload":{{"wsPort":4100,"wsToken":"t"}}}}"#
+        );
+        return;
+    }
+    if let Some(path) = mode.strip_prefix("marker:") {
+        std::fs::write(path, "ran").unwrap();
+    }
+    std::thread::sleep(Duration::from_secs(30));
+}
+
+fn fake(mode: &str) -> Command {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
+        .args([
+            "--exact",
+            "child::tests::fake_host",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(FAKE_HOST, mode)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    command
+}
+
+/// Run `supervise` on its own thread so a hang fails the test instead of the suite.
+fn supervise_within(
+    child: Child,
+    handshake: Duration,
+    limit: Duration,
+) -> (Outcome, Vec<HostEndpoint>) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (tx, rx) = channel();
+    let record = seen.clone();
+    std::thread::spawn(move || {
+        let outcome = supervise(child, handshake, &move |endpoint| {
+            record.lock().unwrap().push(endpoint);
+        });
+        let _ = tx.send(outcome);
+    });
+    let outcome = rx.recv_timeout(limit).expect("supervise did not return");
+    let seen = seen.lock().unwrap().clone();
+    (outcome, seen)
+}
+
+#[test]
+fn a_live_host_without_ready_is_stopped_at_the_handshake_deadline() {
+    let child = start_owned(&mut fake("silent"), |_| Ok(())).unwrap();
+    let pid = child.id();
+    let (outcome, seen) =
+        supervise_within(child, Duration::from_millis(500), Duration::from_secs(10));
+    assert!(
+        outcome.reason.contains("did not report READY"),
+        "{}",
+        outcome.reason
+    );
+    assert!(outcome.ready_for.is_none());
+    assert!(seen.is_empty());
+    assert!(!process_alive(pid), "the silent host was not stopped");
+}
+
+#[test]
+fn a_host_that_reports_ready_and_exits_is_reported_with_its_uptime() {
+    let child = start_owned(&mut fake("ready-exit"), |_| Ok(())).unwrap();
+    let (outcome, seen) = supervise_within(child, Duration::from_secs(30), Duration::from_secs(30));
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].port, 4100);
+    assert!(
+        outcome
+            .ready_for
+            .is_some_and(|up| up < Duration::from_secs(30))
+    );
+    assert!(outcome.reason.contains("exited"), "{}", outcome.reason);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_refused_attach_stops_the_host_before_it_runs() {
+    let marker = std::env::temp_dir().join(format!("kamin-sidecar-marker-{}", std::process::id()));
+    let _ = std::fs::remove_file(&marker);
+    let started = start_owned(&mut fake(&format!("marker:{}", marker.display())), |_| {
+        Err("job refused".into())
+    });
+    let error = started.err().expect("the start must fail");
+    assert!(error.contains("job refused"), "{error}");
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(
+        !marker.exists(),
+        "the host ran although it was not in the job"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn an_accepted_attach_lets_the_host_run() {
+    let marker = std::env::temp_dir().join(format!("kamin-sidecar-run-{}", std::process::id()));
+    let _ = std::fs::remove_file(&marker);
+    let mut child = start_owned(&mut fake(&format!("marker:{}", marker.display())), |_| {
+        Ok(())
+    })
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !marker.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(marker.exists(), "the resumed host never ran");
+    let _ = std::fs::remove_file(&marker);
+}
+
+#[cfg(windows)]
+fn process_alive(pid: u32) -> bool {
+    let out = Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).contains(&pid.to_string())
+}
+
+#[cfg(not(windows))]
+fn process_alive(pid: u32) -> bool {
+    std::path::Path::new(&format!("/proc/{pid}")).exists()
+}
