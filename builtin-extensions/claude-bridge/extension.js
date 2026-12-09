@@ -47885,6 +47885,8 @@ function attachmentLabel(item) {
 function unrestoredNotice(unrestored) {
   return `Not returned to the draft: ${unrestored.join(", ")} (incomplete file reference; attach it again).`;
 }
+var MAX_DRAFT_BYTES = 8 * 1024 * 1024;
+var formatBytes = (bytes) => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${(bytes / 1024).toFixed(1)} KB`;
 
 // ../server/src/shared/chat-menu.ts
 var TERMINAL_ONLY = /* @__PURE__ */ new Set([
@@ -48459,7 +48461,8 @@ function toRendererConnectionState(state, authority, authorityGeneration, author
     // Diagnostics classify a disconnect by this number when the server closed
     // without a reason text — dropping it here turned every such close into an
     // unknown cause downstream (INC-2026-0027).
-    closeCode: state.closeCode
+    closeCode: state.closeCode,
+    inputBytes: state.inputBytes
   };
 }
 
@@ -48950,7 +48953,12 @@ function handleServerMessage(msg, ctx) {
       ctx.noteSessionCreated();
       ctx.window.webContents.send("jsonl-status", ctx.tabId, { status: "searching" });
       ctx.noteIdentityConfirmed();
-      ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
+      const inputBytes = msg.inputBytes;
+      ctx.setState({
+        status: "authenticated",
+        sessionId: msg.sessionId,
+        ...Number.isSafeInteger(inputBytes) && inputBytes > 0 ? { inputBytes } : {}
+      });
       const settingsDir = msg.settingsDir;
       if (settingsDir) ctx.setSettingsDir(settingsDir);
       const engine = isAgentEngine(msg.engine) ? msg.engine : void 0;
@@ -50593,6 +50601,11 @@ var ConnectionManager = class _ConnectionManager {
   claimRestores(ids) {
     return this.restores.claim(ids);
   }
+  /** A refused draft its chat's input could not take back: kept here whole
+   *  until a view claims it (the Put back of the notice). */
+  keepRestore(id, draft) {
+    this.restores.note(id, { draft, unrestored: [] });
+  }
   /** Stop: abort the in-flight upstream stream on the server AND SIGINT the CLI. */
   interruptSession() {
     this.send({ type: "session:interrupt" });
@@ -51646,6 +51659,7 @@ var ConnectionManager = class _ConnectionManager {
     if (this.identityHold && state.status !== "authenticated") state = { ...state, resumeNotFound: true };
     const refusal = stickyRefusal(this.state.refusal, state, this.intentionalDisconnect);
     if (refusal !== state.refusal) state = { ...state, refusal };
+    if (state.inputBytes === void 0 && this.state.inputBytes !== void 0) state = { ...state, inputBytes: this.state.inputBytes };
     this.state = state;
     this.stateRevision++;
     if (state.status === "authenticated") {
@@ -52056,6 +52070,9 @@ var TabManager = class {
   claimRestores(tabId, ids) {
     return this.tabs.get(tabId)?.connection.claimRestores(ids) ?? [];
   }
+  keepRestore(tabId, id, draft) {
+    this.tabs.get(tabId)?.connection.keepRestore(id, draft);
+  }
   escapeSession(tabId) {
     this.tabs.get(tabId)?.connection.escapeSession();
   }
@@ -52338,6 +52355,7 @@ var TabManager = class {
       connectionAuthorityGeneration: connection.authorityGeneration,
       connectionAuthoritySequence: connection.authoritySequence,
       connectionRevision: connection.revision,
+      inputBytes: connection.inputBytes,
       error: connection.error,
       resumeNotFound: connection.resumeNotFound,
       nextRetryAt: connection.nextRetryAt,
@@ -53265,12 +53283,12 @@ init_host_compat();
 var import_node_fs25 = __toESM(require("node:fs"), 1);
 var import_node_path28 = __toESM(require("node:path"), 1);
 var import_node_crypto8 = require("node:crypto");
-var MAX_DRAFT = 8 * 1024 * 1024;
+var MAX_DRAFT = MAX_DRAFT_BYTES;
 var MAX_STORE = 32 * 1024 * 1024;
 var object = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 var idValid = (id) => /^[\w-]{1,128}$/.test(id) && !["__proto__", "constructor", "prototype"].includes(id);
 function value(input) {
-  if (!object(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > 256 * 1024 || !Array.isArray(input.attachments) || input.attachments.length > 32 || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
+  if (!object(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || !Array.isArray(input.attachments) || input.attachments.length > 32 || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
   const attachments = input.attachments.map((item) => {
     if (!object(item) || !validAttachment(item) || ![item.path, item.name, item.ext].every((field) => field.length <= 4096) || Object.keys(item).some((key2) => !["path", "name", "ext", "dataUri"].includes(key2))) throw new Error("Invalid draft attachment");
     return { path: item.path, name: item.name, ext: item.ext, ...item.dataUri === void 0 ? {} : { dataUri: item.dataUri } };
@@ -53319,7 +53337,7 @@ var WorkspaceDrafts = class {
       if (version === 1) draft = value(state.value);
       else {
         const attachments = readManifest(state.manifest);
-        if (typeof state.text !== "string" || Buffer.byteLength(state.text) > 256 * 1024) throw new Error("Invalid workspace draft");
+        if (typeof state.text !== "string" || Buffer.byteLength(state.text) > MAX_DRAFT_BYTES) throw new Error("Invalid workspace draft");
         draft = { text: state.text, attachments };
       }
       const size = this.bytes(draft);
@@ -53368,7 +53386,7 @@ var WorkspaceDrafts = class {
     if (!idValid(id)) throw new Error("Invalid draft session");
     const before = this.states[id] ?? { revision: 0, value: emptyDraft() };
     if (!Number.isSafeInteger(revision) || revision < 0) throw new Error("Invalid draft revision");
-    if (!object(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > 256 * 1024 || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
+    if (!object(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
     const next = {
       text: input.text,
       attachments: "attachments" in input ? value({ text: "", attachments: input.attachments }).attachments : before.value.attachments
@@ -53539,16 +53557,18 @@ var MAX_APPLIED = 4096;
 var WorkspaceRefusalRestores = class {
   /** `claim` takes the draft the tab's connection kept for this refusal. */
   constructor(drafts, claim, announce, notice = () => {
-  }) {
+  }, kept) {
     this.drafts = drafts;
     this.claim = claim;
     this.announce = announce;
     this.notice = notice;
+    this.kept = kept;
   }
   drafts;
   claim;
   announce;
   notice;
+  kept;
   applied = /* @__PURE__ */ new Set();
   blocks = /* @__PURE__ */ new Map();
   observe(frame) {
@@ -53564,16 +53584,29 @@ var WorkspaceRefusalRestores = class {
     if (checked.unrestored.length) this.notice(tabId, unrestoredNotice(checked.unrestored));
     const value2 = { text: withoutBridgeContext(checked.draft.text), attachments: checked.draft.attachments };
     if (!value2.text && !value2.attachments.length) return;
+    let reason;
     try {
       const state = this.drafts.get(tabId);
       const next = withReturned(state.value, value2, this.blocks.get(tabId));
       const result = this.drafts.update(tabId, state.revision, next.draft);
-      if (!result.accepted) return;
-      this.blocks.set(tabId, next.block);
-      this.announce(tabId, result.state);
+      if (result.accepted) {
+        this.blocks.set(tabId, next.block);
+        this.announce(tabId, result.state);
+        return;
+      }
+      reason = "the input changed meanwhile";
     } catch (error) {
-      console.warn("Could not return a refused message to its draft:", error instanceof Error ? error.message : String(error));
+      reason = error instanceof Error ? error.message : String(error);
     }
+    this.kept?.keep(tabId, update.id, checked.draft);
+    this.kept?.notice(tabId, {
+      id: update.id,
+      state: "cancelled",
+      rejected: true,
+      cancelable: false,
+      kept: { bytes: Buffer.byteLength(value2.text) },
+      warning: `The refused message (${formatBytes(Buffer.byteLength(value2.text))}) was not put back into the input, which already holds text (${reason}). It is kept: clear or shorten the input, then press Put back.`
+    });
   }
 };
 
@@ -53602,7 +53635,11 @@ function registerDraftsIPC(ctx) {
     byTab,
     (tabId, id) => ctx.claimRestore?.(tabId, id),
     (tabId, state) => ctx.published(tabId, state),
-    (tabId, text2) => ctx.notice?.(tabId, text2)
+    (tabId, text2) => ctx.notice?.(tabId, text2),
+    {
+      keep: (tabId, id, draft) => ctx.keepRestore?.(tabId, id, draft),
+      notice: (tabId, update) => ctx.keptNotice?.(tabId, update)
+    }
   );
   const boundListeners = [];
   const guard = (what, run2) => {
@@ -53878,6 +53915,18 @@ function matchSubmissionQueue(items, entries2, consumed = /* @__PURE__ */ new Se
   return matches;
 }
 var SERVER_OWNED = /* @__PURE__ */ new Set(["queued", "sending", "native"]);
+var RECEIPT_PREVIEW_CHARS = 4096;
+function receiptForView(update) {
+  if (typeof update.text !== "string" && update.restore === void 0) return update;
+  const { text: text2, restore: _restore, ...rest } = update;
+  if (typeof text2 !== "string") return rest;
+  const shown = withoutBridgeContext(text2);
+  return { ...rest, preview: shown.length > RECEIPT_PREVIEW_CHARS ? shown.slice(0, RECEIPT_PREVIEW_CHARS) : shown };
+}
+function eventForView(channel, args) {
+  if (channel !== "session:submission" || !args[1] || typeof args[1] !== "object") return args;
+  return [args[0], receiptForView(args[1]), ...args.slice(2)];
+}
 var LOST_RECEIPT_WARNING = "Bridge server no longer tracks this message after a restart. Check the transcript before resending.";
 function unresolvedReceipt(receipt) {
   return !receipt.committed && !receipt.uuid && receipt.state === "uncertain" && !!receipt.text;
@@ -61792,6 +61841,23 @@ var InvokeDiagnostics = class {
 
 // src/bridge-host.ts
 init_bridge_state();
+
+// src/webview-parts.ts
+var PART_CHARS = 256 * 1024;
+var serial = 0;
+function postsFor(msg, partChars = PART_CHARS) {
+  const json = JSON.stringify(msg);
+  if (json === void 0 || json.length <= partChars) return [msg];
+  const key2 = `${Date.now().toString(36)}-${++serial}`;
+  const count = Math.ceil(json.length / partChars);
+  const parts = [];
+  for (let index = 0; index < count; index++)
+    parts.push({ kind: "part", key: key2, index, count, data: json.slice(index * partChars, (index + 1) * partChars) });
+  return parts;
+}
+
+// src/bridge-host.ts
+var PARTED_CHANNELS = /* @__PURE__ */ new Set(["workspace:draft:state"]);
 var transportLog = new import_node_console.Console({ stdout: process.stderr, stderr: process.stderr });
 var HEAVY_SESSION_CHANNELS = /* @__PURE__ */ new Set([
   "jsonl-entries",
@@ -61815,6 +61881,7 @@ var BridgeHost = class {
   // customize sections). Events fan out to all — except the per-session heavy
   // channels, withheld by role (see post()); invoke replies target the origin.
   webviews = /* @__PURE__ */ new Set();
+  partedPosts = false;
   invokeDiagnostics = new InvokeDiagnostics(recordInvokeBoundary);
   // Each webview's role, so the fan-out can skip the heavy per-session streams
   // (jsonl / streaming / pty) for panels that render none of it. The customize
@@ -61907,6 +61974,7 @@ var BridgeHost = class {
   configStore;
   mcpManager;
   constructor(context, opts) {
+    this.partedPosts = !!opts?.partedPosts;
     const isDefaultProfile = context.kaminProfile?.isDefault ?? false;
     initBridgeState(context.globalStorageUri.fsPath, { isDefaultProfile });
     const webContents = {
@@ -61956,6 +62024,8 @@ var BridgeHost = class {
       tabIds: () => this.tabManager.listTabs().map((tab) => tab.id),
       claimRestore: (tabId, id) => this.tabManager.claimRestores(tabId, [id])[0],
       notice: (tabId, text2) => this.broadcast("workspace:draft:notice", tabId, text2),
+      keepRestore: (tabId, id, draft) => this.tabManager.keepRestore(tabId, id, draft),
+      keptNotice: (tabId, update) => this.broadcast("session:submission", tabId, update),
       root: opts?.ledgers?.root
     });
     const submissions = this.submissions = new NativeSubmissions({
@@ -62206,7 +62276,7 @@ var BridgeHost = class {
       };
       const box = new ViewOutbox((frame) => {
         try {
-          return Promise.resolve(view.postMessage(frame)).catch(() => fail(frame));
+          return this.deliver(view, frame).catch(() => fail(frame));
         } catch {
           return Promise.resolve(fail(frame));
         }
@@ -62334,6 +62404,16 @@ var BridgeHost = class {
     });
   }
   /** Whether a view of this role renders the channel at all. */
+  /** What a page gets of a frame: receipts without the message text (the host
+   *  ledgers keep it; a status change must not cost the size of the message),
+   *  and on a host that bounds posts a larger frame in parts, in order, each
+   *  after the one before was taken. */
+  async deliver(view, frame) {
+    const shown = frame.kind === "event" && typeof frame.channel === "string" && Array.isArray(frame.args) ? { ...frame, args: eventForView(frame.channel, frame.args) } : frame;
+    const large = frame.kind === "invoke-reply" || frame.kind === "event" && PARTED_CHANNELS.has(String(frame.channel));
+    for (const post of this.partedPosts && large ? postsFor(shown) : [shown]) if (!await view.postMessage(post)) return false;
+    return true;
+  }
   renders(wv, channel) {
     const role = this.webviewRoles.get(wv);
     if (role === "customize" && (HEAVY_SESSION_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel))) return false;
@@ -63288,6 +63368,8 @@ function activate(context) {
     void vscode8.commands.executeCommand(`${TOOLS_VIEW_IDS[0]}.focus`);
   };
   const host = new BridgeHost(context, {
+    // A KaminIDE page takes at most 1 MiB in one post.
+    partedPosts: true,
     onOpenChat: openChat,
     onOpenPermissionConsole: (id) => permissionConsole.request(id),
     onRegenerateTitle: (tabId) => sessionsBridge.regenerateTitleByTab(tabId)
