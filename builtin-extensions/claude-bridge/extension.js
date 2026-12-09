@@ -47887,16 +47887,23 @@ function skillCommands(list) {
 }
 function chatCommands(info, skills = []) {
   const allowed = new Set(info.chatCommands ?? []);
-  const builtIns = new Set(SLASH_COMMANDS2.map((command) => command.name));
+  const engineOwn = /* @__PURE__ */ new Set([...(info.slashCommands ?? []).map((command) => command.name), ...allowed]);
+  const user = info.supportsUserCommands ? skills : [];
   return [
     ...SLASH_COMMANDS2.filter((command) => allowed.has(command.name)),
-    ...info.supportsUserCommands ? skills.filter((command) => !builtIns.has(command.name)) : []
+    ...user.filter((command) => !engineOwn.has(command.name)),
+    ...user.filter((command) => engineOwn.has(command.name)).map((command) => ({
+      ...command,
+      shadowed: `Your command is not run: ${info.name} runs its own ${command.name}`
+    }))
   ];
 }
 function sessionHelp(commands8) {
   return [
     "Conversation commands",
-    ...commands8.map((command) => `${command.name} \u2014 ${command.description}`),
+    ...commands8.map(
+      (command) => `${command.name} \u2014 ${command.description}${command.shadowed ? ` (${command.shadowed})` : ""}`
+    ),
     "",
     "Chat keys",
     "Enter \u2014 send; Shift+Enter \u2014 new line",
