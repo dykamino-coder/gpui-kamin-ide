@@ -77,6 +77,13 @@ pub(crate) fn visible_set() -> HashSet<String> {
     VIEWS.lock().map(|v| v.visible.clone()).unwrap_or_default()
 }
 
+/// Не усыплено ли вью: на экране оно или ещё не успело уйти с него (усыпление
+/// отложено на тик, см. «про асимметрию»). Для попадания клика это устойчивее
+/// состава видимых, который дребезжит между кадрами.
+pub(crate) fn is_awake(id: &str) -> bool {
+    VIEWS.lock().is_ok_and(|v| !v.asleep.contains(id))
+}
+
 /// На экране ли вью прямо сейчас.
 pub(crate) fn is_visible(id: &str) -> bool {
     VIEWS.lock().is_ok_and(|v| v.visible.contains(id))
@@ -130,22 +137,35 @@ pub(crate) fn sleep_hidden() {
     // Список браузеров берём ДО своего замка: два чужих замка разом — верный
     // способ однажды получить взаимную блокировку.
     let ids = super::browsers::ids();
-    let Ok(mut views) = VIEWS.lock() else {
-        return;
-    };
-    for id in ids {
-        // `insert` вернёт false, если это вью уже усыплено: повторять нечего,
-        // а канал exthost не должен получать одно и то же каждую секунду, пока
-        // панель закрыта.
-        if views.visible.contains(&id) || !views.asleep.insert(id.clone()) {
-            continue;
+    let mut fell_asleep = Vec::new();
+    {
+        let Ok(mut views) = VIEWS.lock() else {
+            return;
+        };
+        for id in ids {
+            // `insert` вернёт false, если это вью уже усыплено: повторять
+            // нечего, а канал exthost не должен получать одно и то же каждую
+            // секунду, пока панель закрыта.
+            if views.visible.contains(&id) || !views.asleep.insert(id.clone()) {
+                continue;
+            }
+            put_to_sleep(&id);
+            fell_asleep.push(id);
         }
-        if !crate::host::webview_page::retained(&id) {
-            set_hidden(&id, true);
-        }
-        if crate::host::webview_page::editor_owner(&id).is_none() {
-            notify_view_state(&id, false);
-        }
+    }
+    // Фокус — после замка: у него свой замок, два разом не берём.
+    for id in fell_asleep {
+        super::focus::release_hidden(&id);
+    }
+}
+
+/// Сказать уснувшему вью и exthost, что оно скрыто.
+fn put_to_sleep(id: &str) {
+    if !crate::host::webview_page::retained(id) {
+        set_hidden(id, true);
+    }
+    if crate::host::webview_page::editor_owner(id).is_none() {
+        notify_view_state(id, false);
     }
 }
 

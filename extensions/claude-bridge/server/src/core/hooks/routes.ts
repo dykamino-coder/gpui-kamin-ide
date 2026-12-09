@@ -36,6 +36,7 @@ import { resolveToken } from '../auth/tokens'
 import type { ResolvedToken } from '../auth/tokens'
 import { getAllSessions } from '../pty/session-core'
 import { BASH_HOME_HEADER } from './hook-environment'
+import { answerNativePlanApproval, endNativePlanApproval } from '../pty/claude-plan-approval'
 
 async function resolveCaller(c: import('hono').Context): Promise<ResolvedToken | null> {
   const auth = c.req.header('Authorization') || ''
@@ -161,6 +162,27 @@ export function createHooksRoutes(): Hono {
       if (commandRelay && Number.isFinite(emittedAt) && emittedAt > 0 && emittedAt <= Date.now())
         settleTerminalCommand(session, payload.source, payload.session_id, emittedAt)
     }
+    // Bridge's own plan approval: the plan card in the chat answers Claude's
+    // native ExitPlanMode permission (claude-plan-approval.ts).
+    if (
+      event === 'PermissionRequest' &&
+      commandRelay &&
+      listSession(sessionId).find((h) => h.id === hookId)?.source.kind === 'bridge'
+    ) {
+      const answer = await answerNativePlanApproval(session, payload, c.req.raw.signal)
+      return c.json(
+        {
+          result: {
+            stdout: answer ? JSON.stringify(answer) : '',
+            stderr: '',
+            exitCode: 0,
+            outcome: 'success',
+            durationMs: 0,
+          },
+        },
+        200,
+      )
+    }
     if (isBridgeStatusEvent(event)) {
       applyDeterministicStatus(session, event, payload)
       // Our own no-op status hook has nothing to run — skip the dispatch (and
@@ -170,6 +192,8 @@ export function createHooksRoutes(): Hono {
         // The CLI runs every SessionEnd matcher together: this call proves the
         // user's SessionEnd hooks were started (session-end.ts).
         if (event === 'SessionEnd') observeSessionEndFired(session, payload.reason)
+        // A finished turn waits for no plan approval any more.
+        if (event === 'Stop' && reg.event === event && !payload.agent_id) endNativePlanApproval(session)
         if (reg.event === event && payload.hook_event_name === event && (commandRelay || httpRelay))
           observeClaudePermission(session, payload)
         // Bridge's own prompt hook carries what this turn owes the model from

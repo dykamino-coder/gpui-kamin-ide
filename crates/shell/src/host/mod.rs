@@ -30,6 +30,7 @@ pub mod prefs;
 pub(crate) mod rebind;
 pub mod requests_search;
 pub mod requests_tree;
+pub(crate) mod session_select;
 pub mod show_message;
 pub mod status;
 pub(crate) mod view_resolution;

@@ -67,6 +67,10 @@ export interface HandlerCtx {
   isRendererMuted?: () => boolean
   notifyAuthenticated: () => void
   notifyElicitationRequest: (payload: { requestId: string; toolName: string; message: string }) => void
+  /** The server no longer asks this (answered in the Console or the menu, or ended). */
+  settleElicitation: (requestId: string) => void
+  /** The last usage snapshot (limits, context), given back to a reloaded page. */
+  noteUsage: (usage: object) => void
   notifySessionTitle: (title: string) => void
   notifyConversationId: (id: string) => void
   notifySessionInfo: (effort?: string, model?: string) => void
@@ -432,6 +436,12 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       break
     }
 
+    case 'elicitation:resolved': {
+      const requestId = (msg as any).requestId
+      if (typeof requestId === 'string') ctx.settleElicitation(requestId)
+      break
+    }
+
     case 'session:agent-spawned':
       ctx.window.webContents.send('agent-spawned', ctx.tabId, {
         parentSessionId: (msg as any).parentSessionId,
@@ -445,7 +455,10 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       // Live limits / context fill parsed server-side from the CLI status
       // line (session-statusline.ts). Forwarded as-is to the chat webview.
       const usage = (msg as any).usage
-      if (usage && typeof usage === 'object') ctx.window.webContents.send('session:usage', ctx.tabId, usage)
+      if (usage && typeof usage === 'object') {
+        ctx.noteUsage(usage)
+        ctx.window.webContents.send('session:usage', ctx.tabId, usage)
+      }
       break
     }
 

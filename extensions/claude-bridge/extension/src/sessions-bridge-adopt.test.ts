@@ -1,0 +1,138 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { BridgeHost } from './bridge-host'
+
+// The KaminIDE session strip is the one list of chats: a chat opened from the
+// chat view itself (createTab, a resumed saved conversation) gets its session
+// there, and becomes the active one when it is the chat on screen.
+
+const k = vi.hoisted(() => ({
+  sessions: [] as any[],
+  active: undefined as any,
+  activeListener: undefined as undefined | ((s: any) => void),
+  created: 0,
+  activateOnCreate: false,
+}))
+vi.mock('kaminide', () => {
+  const sessions = {
+    get active() {
+      return k.active
+    },
+    get all() {
+      return k.sessions
+    },
+    projects: [
+      { id: 'none', folderPath: null },
+      { id: 'work', folderPath: '/work' },
+    ],
+    updateSession: vi.fn(async (id: string, patch: { name?: string; metadata?: Record<string, unknown> }) => {
+      const s = k.sessions.find((x) => x.id === id)
+      if (s) Object.assign(s, { ...(patch.name ? { name: patch.name } : {}), metadata: { ...s.metadata, ...patch.metadata } })
+      return s
+    }),
+    setActiveSession: vi.fn((id: string) => {
+      k.active = k.sessions.find((x) => x.id === id)
+      k.activeListener?.(k.active)
+    }),
+    createSession: vi.fn(async (opts: { projectId?: string } = {}) => {
+      const s = { id: `native-${++k.created}`, name: 'New', projectId: opts.projectId ?? 'none', open: true, lastOpened: 0, createdAt: 0, metadata: {} }
+      k.sessions.push(s)
+      // The host may activate a session it creates before the caller hears back.
+      if (k.activateOnCreate) sessions.setActiveSession(s.id)
+      return s
+    }),
+    onDidChangeActiveSession: (fn: (s: any) => void) => {
+      k.activeListener = fn
+      return { dispose() {} }
+    },
+    onDidChangeSessions: () => ({ dispose() {} }),
+  }
+  return { sessions }
+})
+vi.mock('@kaminide/host-compat', () => ({ ipcMain: { on: vi.fn() } }))
+vi.mock('./main/ws/connection-manager', () => ({
+  ConnectionManager: class {
+    status = 'disconnected'
+    constructor(private config: { engine?: string }) {}
+    connect = vi.fn()
+    disconnect = vi.fn()
+    dispose = vi.fn()
+    setRendererMuted = vi.fn()
+    getState = () => ({ status: this.status, authority: 'synthetic', revision: 1 })
+    getExtendedState = () => ({ status: this.status })
+    getWorkspacePermission = () => 'bypassPermissions' as const
+    getPermissionSelection = () => undefined
+    getEngine = () => this.config.engine ?? 'claude'
+    replayJsonlToRenderer = vi.fn()
+  },
+}))
+vi.mock('./main/sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
+import * as kaminide from 'kaminide'
+import { TabManager } from './main/tab-manager'
+import { SessionsBridge } from './sessions-bridge'
+
+const cfg = { serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }
+let bridge: SessionsBridge
+function host() {
+  const tm = new TabManager({ isDestroyed: () => false, webContents: { send: vi.fn() } } as any)
+  const h = { getTabManager: () => tm, getConfigStore: () => ({ get: () => cfg, getDefaultEngine: () => 'claude' }) }
+  bridge = new SessionsBridge(h as unknown as BridgeHost, vi.fn())
+  bridge.install()
+  return tm
+}
+const settle = async () => {
+  for (let i = 0; i < 5; i++) await Promise.resolve()
+}
+
+beforeEach(() => {
+  k.sessions = [{ id: 'native-a', name: 'A', projectId: 'none', open: true, lastOpened: 1, createdAt: 0, metadata: {} }]
+  k.active = k.sessions[0]
+  k.created = 0
+  k.activateOnCreate = false
+  vi.mocked(kaminide.sessions.setActiveSession).mockClear()
+})
+afterEach(() => bridge.dispose())
+
+it('a chat created in the chat view gets its KaminIDE session and becomes the active one', async () => {
+  const tm = host()
+  const a = tm.getActiveTabId()!
+  const created = tm.createTab({ ...cfg, cwd: '/work' })
+  await settle()
+  const owner = k.sessions.find((s) => s.id !== 'native-a')
+  expect(owner, 'the strip shows the new chat').toMatchObject({ projectId: 'work' })
+  expect(k.active.id, 'the strip highlights the chat on screen').toBe(owner.id)
+  expect(tm.getActiveTabId()).toBe(created)
+  expect(tm.listTabs().map((t) => t.id).sort()).toEqual([a, created].sort())
+  // Switching back in the strip shows the first chat again, not a third one.
+  kaminide.sessions.setActiveSession('native-a')
+  expect(tm.getActiveTabId()).toBe(a)
+  expect(tm.size).toBe(2)
+})
+
+it('a session the host activates while it is being created is bound to that chat, not given another', async () => {
+  const tm = host()
+  k.activateOnCreate = true
+  const created = tm.createTab({ ...cfg })
+  await settle()
+  expect(tm.size).toBe(2)
+  expect(tm.getActiveTabId()).toBe(created)
+  expect(k.sessions).toHaveLength(2)
+})
+
+it('a resumed conversation that a session already shows is bound to that session', async () => {
+  k.sessions.push({ id: 'native-b', name: 'B', projectId: 'none', open: true, lastOpened: 0, createdAt: 0,
+    metadata: { bridge: { conversationId: 'conversation-b' } } })
+  const tm = host()
+  const resumed = tm.resumeSession({ ...cfg, conversationId: 'conversation-b' })!
+  await settle()
+  expect(k.sessions).toHaveLength(2)
+  expect(k.active.id).toBe('native-b')
+  expect(tm.getActiveTabId()).toBe(resumed)
+})
+
+it('a chat opened in the background joins the strip without taking the highlight', async () => {
+  const tm = host()
+  tm.createTab({ ...cfg }, { background: true })
+  await settle()
+  expect(k.sessions).toHaveLength(2)
+  expect(k.active.id).toBe('native-a')
+})
