@@ -74,7 +74,7 @@ describe('session input budget', () => {
   it('takes no message a draft could not hold, so a refused one always goes back to its draft', async () => {
     // Read at run time: the draft module belongs to the page, not to this build.
     const draftModule: string = new URL('../../../../webview/shared/workspace-draft.ts', import.meta.url).href
-    const { MAX_DRAFT_BYTES } = await import(/* @vite-ignore */ draftModule) as { MAX_DRAFT_BYTES: number }
+    const { MAX_DRAFT_BYTES } = (await import(/* @vite-ignore */ draftModule)) as { MAX_DRAFT_BYTES: number }
     expect(MAX_DRAFT_BYTES).toBeGreaterThanOrEqual(INPUT_BUDGET.bytes)
   })
 

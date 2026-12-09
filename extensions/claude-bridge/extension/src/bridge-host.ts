@@ -331,6 +331,10 @@ export class BridgeHost {
       if (typeof tabId !== 'string' || !this.tabManager.getConnection(tabId)) throw new Error('Unknown queue session')
       submissions.dismissQueue(tabId, ids)
     })
+    // A view holds only a preview of a long message: the whole when the user
+    // edits it or takes it back.
+    ipcMain.handle('submission:draft', (_event: unknown, tabId: unknown, id: unknown) =>
+      typeof tabId === 'string' && typeof id === 'string' ? submissions.submissionDraft(tabId, id) ?? null : null)
     registerSkillsAgentsIPC({ getTabManager: () => this.tabManager, getUserCwd })
     registerHooksIPC({ configStore: this.configStore })
     registerMcpIPC({

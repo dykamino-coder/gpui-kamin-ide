@@ -53921,7 +53921,7 @@ function receiptForView(update) {
   const { text: text2, restore: _restore, ...rest } = update;
   if (typeof text2 !== "string") return rest;
   const shown = withoutBridgeContext(text2);
-  return { ...rest, preview: shown.length > RECEIPT_PREVIEW_CHARS ? shown.slice(0, RECEIPT_PREVIEW_CHARS) : shown };
+  return shown.length > RECEIPT_PREVIEW_CHARS ? { ...rest, preview: shown.slice(0, RECEIPT_PREVIEW_CHARS), truncated: true } : { ...rest, preview: shown };
 }
 function eventForView(channel, args) {
   if (channel !== "session:submission" || !args[1] || typeof args[1] !== "object") return args;
@@ -54263,6 +54263,15 @@ var WorkspacePresentation = class {
   openQuestions() {
     return this.questions.open();
   }
+  /** A message's whole draft by id: views get only a preview of a long one
+   *  and ask for the rest when the user edits or takes it back. */
+  submissionDraft(tabId, id) {
+    const receipt = this.submissions.get(tabId, id)?.receipt;
+    if (!receipt) return void 0;
+    const restored = draftOf(receipt.restore);
+    if (restored && !restored.unrestored.length) return restored.draft;
+    return typeof receipt.text === "string" ? { text: withoutBridgeContext(receipt.text), attachments: [] } : void 0;
+  }
   snapshot() {
     const receipts = [...this.submissions.all()].map((held) => ({ kind: "event", channel: "session:submission", args: [held.tabId, held.receipt] }));
     const open = this.questions.open();
@@ -54503,6 +54512,10 @@ var NativeSubmissions = class {
     }
   }
   /** What a view that lost everything (opened, reloaded) gets back. */
+  /** A message's whole draft by id (views hold only a preview of a long one). */
+  submissionDraft(tabId, id) {
+    return this.presentation.submissionDraft(tabId, id);
+  }
   snapshot() {
     return this.presentation.snapshot();
   }
@@ -62042,6 +62055,7 @@ var BridgeHost = class {
       if (typeof tabId !== "string" || !this.tabManager.getConnection(tabId)) throw new Error("Unknown queue session");
       submissions.dismissQueue(tabId, ids);
     });
+    ipcMain.handle("submission:draft", (_event, tabId, id) => typeof tabId === "string" && typeof id === "string" ? submissions.submissionDraft(tabId, id) ?? null : null);
     registerSkillsAgentsIPC({ getTabManager: () => this.tabManager, getUserCwd });
     registerHooksIPC({ configStore: this.configStore });
     registerMcpIPC({

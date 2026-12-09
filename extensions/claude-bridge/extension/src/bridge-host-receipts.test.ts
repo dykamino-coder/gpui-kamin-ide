@@ -86,7 +86,11 @@ it('pages get receipts of any size without the text; the host ledger keeps it wh
   expect(receipt.text).toBeUndefined()
   expect(receipt.restore).toBeUndefined()
   expect((receipt.preview as string).length).toBe(4096)
+  expect(receipt.truncated).toBe(true)
   expect(JSON.stringify(shown).length).toBeLessThan(16 * 1024)
+  // The whole stays with the host: a view asks for it to edit or take it back.
+  expect(f.bridge.submissions.submissionDraft('tab', 'big')).toEqual({ text, attachments: [] })
+  expect(f.bridge.submissions.submissionDraft('tab', 'unknown')).toBeUndefined()
   const ledger = f.bridge.catchUpFrames().filter((frame) => frame.channel === 'session:submission')
   expect(ledger.some((frame) => (frame.args[1] as { text?: string }).text === text)).toBe(true)
   // A reloaded page's catch-up carries no text either.

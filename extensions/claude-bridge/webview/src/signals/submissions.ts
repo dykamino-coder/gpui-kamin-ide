@@ -105,8 +105,9 @@ function updateSubmission(
   // A host sends a view no text (receiptForView): the sender keeps its own; a
   // view that never had the message shows the preview.
   if (typeof data.preview === 'string') {
-    const { preview, ...rest } = data
-    data = existing?.text || typeof rest.text === 'string' ? rest : { ...rest, text: preview }
+    // A truncated preview marks the row: its edit asks the host for the whole.
+    const { preview, truncated, ...rest } = data
+    data = existing?.text || typeof rest.text === 'string' ? rest : { ...rest, text: preview, ...(truncated ? { truncated } : {}) }
   }
   if (!existing && settledIds.get(tabId)?.has(data.id)) return
   if (data.actionRejected) {
@@ -137,7 +138,8 @@ function updateSubmission(
       : undefined
     if (restorer) {
       if (!data.snapshot) restorer(tabId, data.id, own)
-    } else if (isLiveDeliveryOutcome(data, existing))
+    } else if (isLiveDeliveryOutcome(data, existing) && (existing?.draft || !existing?.truncated))
+      // A truncated preview is never put back in place of the whole.
       returnToDraft(
         tabId,
         `submission:${data.id}:restore`,

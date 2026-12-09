@@ -11,6 +11,8 @@ export interface SubmissionUpdate {
   kept?: { bytes: number }
   /** Receipts to views carry no text (the sender has it): at most a preview. */
   preview?: string
+  /** The preview is the start of a longer text: the host gives the whole by id (submission:draft). */
+  truncated?: boolean
   navigation?: import('./navigation.js').NavigationPanel
   /** Local CLI output, without a model turn or terminal panel. */
   actionRejected?: boolean
@@ -259,7 +261,9 @@ export function receiptForView(update: SubmissionUpdate & { restore?: unknown })
   const { text, restore: _restore, ...rest } = update
   if (typeof text !== 'string') return rest
   const shown = withoutBridgeContext(text)
-  return { ...rest, preview: shown.length > RECEIPT_PREVIEW_CHARS ? shown.slice(0, RECEIPT_PREVIEW_CHARS) : shown }
+  return shown.length > RECEIPT_PREVIEW_CHARS
+    ? { ...rest, preview: shown.slice(0, RECEIPT_PREVIEW_CHARS), truncated: true }
+    : { ...rest, preview: shown }
 }
 
 /** The frame a view gets for a host event: receipts lose their text. */

@@ -1241,6 +1241,8 @@ export interface SubmissionUpdate {
   kept?: { bytes: number }
   /** Receipts to views carry no text (the sender has it): at most a preview. */
   preview?: string
+  /** The preview is the start of a longer text: the host gives the whole by id (submission:draft). */
+  truncated?: boolean
   navigation?: import('../../../server/src/shared/navigation').NavigationPanel
   /** Addressed action refusal; never changes the delivery outcome. */
   actionRejected?: boolean

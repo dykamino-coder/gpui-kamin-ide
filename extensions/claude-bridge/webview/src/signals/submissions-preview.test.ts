@@ -20,4 +20,15 @@ it('keeps the sender its full text when a receipt carries only a preview', () =>
 it('shows the preview in a page that never had the message', () => {
   receiveSubmission('tab', { id: 'other', preview: 'first part', state: 'queued' })
   expect(item('other')?.text).toBe('first part')
+  expect(item('other')?.truncated).toBeUndefined()
+})
+
+it('marks a row whose preview is only the start, so its edit asks the host for the whole', () => {
+  receiveSubmission('tab', { id: 'long', preview: 'x'.repeat(4096), truncated: true, state: 'queued' })
+  expect(item('long')?.truncated).toBe(true)
+  const text = 'mine\n'.repeat(10_000)
+  const id = optimisticSubmission('tab', text)
+  receiveSubmission('tab', { id, preview: text.slice(0, 4096), truncated: true, state: 'queued' })
+  expect(item(id)?.text).toBe(text)
+  expect(item(id)?.truncated).toBeUndefined()
 })

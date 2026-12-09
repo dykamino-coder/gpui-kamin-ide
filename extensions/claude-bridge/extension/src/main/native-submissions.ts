@@ -197,6 +197,11 @@ export class NativeSubmissions {
   }
 
   /** What a view that lost everything (opened, reloaded) gets back. */
+  /** A message's whole draft by id (views hold only a preview of a long one). */
+  submissionDraft(tabId: string, id: string): ReturnType<WorkspacePresentation['submissionDraft']> {
+    return this.presentation.submissionDraft(tabId, id)
+  }
+
   snapshot(): HostFrame[] {
     return this.presentation.snapshot()
   }

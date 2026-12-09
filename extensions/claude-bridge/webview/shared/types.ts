@@ -654,6 +654,8 @@ export interface KaminBridgeApi {
     tabId: string,
     ids?: string[],
   ): Promise<Array<{ id: string; draft: import('./workspace-draft').WorkspaceDraft }>>
+  /** A message's whole draft by id: a view gets only a preview of a long one. */
+  submissionDraft(tabId: string, id: string): Promise<import('./workspace-draft').WorkspaceDraft | null>
   /** The user is typing in a chat its server put to sleep: start the CLI now. */
   warmSession(tabId: string): void
   /** Submit a full user message via server-side paste + quiet-window Enter gate. */
