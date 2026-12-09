@@ -2,10 +2,11 @@
 // every refused draft (text and attachments) until a composer claims it, and a
 // claim takes it. So the draft comes back once, also into a view that was
 // reloaded while the message was in flight and never saw it sent.
-//   native window: this view claims from the extension and writes its draft;
-//   browser page:  the workspace host writes the tab's stored draft itself
-//                  (every page sees it through the draft port), the page does
-//                  nothing, so no page reload can lose or repeat it.
+//   host with a draft store (the browser workspace and the KaminIDE panel):
+//                  the host writes the tab's stored draft itself (every view
+//                  sees it through the draft port), the view does nothing, so
+//                  no reload or closed panel can lose or repeat it;
+//   host without:  this view claims from the host and writes its draft.
 import type { KaminBridgeApi } from '../../shared/types'
 import type { WorkspaceDraft } from '../../shared/workspace-draft'
 import { withoutBridgeContext } from '../utils/bridge-context'

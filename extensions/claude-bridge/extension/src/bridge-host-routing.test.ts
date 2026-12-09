@@ -1,297 +1,197 @@
-import { expect, it, vi } from "vitest";
-const ipc = vi.hoisted(() => ({ emit: (..._args: unknown[]) => {} }));
-vi.mock("vscode", () => ({}));
-vi.mock("@kaminide/host-compat", () => ({ ipcMain: ipc }));
-vi.mock("./main/tab-manager", () => ({}));
-vi.mock("./main/config/store", () => ({}));
-vi.mock("./main/ipc/sessions", () => ({}));
-vi.mock("./main/ipc/config", () => ({}));
-vi.mock("./main/ipc/tabs", () => ({}));
-vi.mock("./main/ipc/skills-agents", () => ({}));
-vi.mock("./main/ipc/hooks", () => ({}));
-vi.mock("./main/ipc/logs", () => ({}));
-vi.mock("./main/ipc/mcp", () => ({}));
-vi.mock("./main/ipc/plugins", () => ({}));
-vi.mock("./main/ipc/marketplaces", () => ({}));
-vi.mock("./main/ipc/monitors", () => ({}));
-vi.mock("./main/plugin-monitors", () => ({}));
-vi.mock("./main/plugin-lsp", () => ({}));
-vi.mock("./main/sync/sync-client", () => ({}));
-vi.mock("./main/error-log", () => ({}));
-vi.mock("./main/mcp/tools/ui-tools", () => ({}));
-vi.mock("./main/notifications/toast-window", () => ({}));
-vi.mock("./main/mcp/permission-manager", () => ({}));
-vi.mock("./main/mcp/manager", () => ({}));
-vi.mock("./main/mcp/executor", () => ({}));
-vi.mock("./main/hooks/emit-bridge-event", () => ({}));
-vi.mock("./main/ws/connection-manager", () => ({}));
-vi.mock("./core-ipc", () => ({}));
-vi.mock("./main/ipc/sync", () => ({}));
-vi.mock("./incident-diagnostics", () => ({}));
+import { expect, it, vi } from 'vitest'
+const ipc = vi.hoisted(() => ({ emit: (..._args: unknown[]) => {} }))
+vi.mock('vscode', () => ({}))
+vi.mock('@kaminide/host-compat', () => ({ ipcMain: ipc }))
+vi.mock('./main/tab-manager', () => ({}))
+vi.mock('./main/config/store', () => ({}))
+vi.mock('./main/ipc/sessions', () => ({}))
+vi.mock('./main/ipc/config', () => ({}))
+vi.mock('./main/ipc/tabs', () => ({}))
+vi.mock('./main/ipc/skills-agents', () => ({}))
+vi.mock('./main/ipc/hooks', () => ({}))
+vi.mock('./main/ipc/logs', () => ({}))
+vi.mock('./main/ipc/mcp', () => ({}))
+vi.mock('./main/ipc/plugins', () => ({}))
+vi.mock('./main/ipc/marketplaces', () => ({}))
+vi.mock('./main/ipc/monitors', () => ({}))
+vi.mock('./main/plugin-monitors', () => ({}))
+vi.mock('./main/plugin-lsp', () => ({}))
+vi.mock('./main/sync/sync-client', () => ({}))
+vi.mock('./main/error-log', () => ({}))
+vi.mock('./main/mcp/tools/ui-tools', () => ({}))
+vi.mock('./main/notifications/toast-window', () => ({}))
+vi.mock('./main/mcp/permission-manager', () => ({}))
+vi.mock('./main/mcp/manager', () => ({}))
+vi.mock('./main/mcp/executor', () => ({}))
+vi.mock('./main/hooks/emit-bridge-event', () => ({}))
+vi.mock('./main/ws/connection-manager', () => ({}))
+vi.mock('./core-ipc', () => ({}))
+vi.mock('./main/ipc/sync', () => ({}))
+vi.mock('./incident-diagnostics', () => ({}))
 
-import { BridgeHost } from "./bridge-host";
+import { BridgeHost } from './bridge-host'
 
 // Exercise the actual fan-out with inert views; the constructor's startup stays out.
 function fanOut() {
-  const got = new Map<string, string[]>();
-  const views = (["chat", "tools", "customize"] as const).map((role) => {
-    const seen: string[] = [];
-    got.set(role, seen);
-    return {
-      role,
-      view: {
-        postMessage: async (frame: { channel: string }) => {
-          seen.push(frame.channel);
-          return true;
-        },
-      },
-    };
-  });
+  const got = new Map<string, string[]>()
+  const views = (['chat', 'tools', 'customize'] as const).map((role) => {
+    const seen: string[] = []
+    got.set(role, seen)
+    return { role, view: { postMessage: async (frame: { channel: string }) => { seen.push(frame.channel); return true } } }
+  })
   const host = Object.assign(Object.create(BridgeHost.prototype), {
     webviews: new Set(views.map((v) => v.view)),
     webviewRoles: new Map(views.map((v) => [v.view, v.role])),
     resync: { isHidden: () => false, markStale: () => {} },
     tabManager: { forgetTerminalView: vi.fn() },
-  }) as BridgeHost;
-  return { host, got };
+  }) as BridgeHost
+  return { host, got }
 }
 
-it("names the view a console report came from and ignores one from a view that is sent no output", async () => {
-  const f = fanOut();
-  const emit = vi.spyOn(ipc, "emit");
-  const host = f.host as unknown as {
-    onMessage(msg: unknown, source: unknown): Promise<void>;
-    event: unknown;
-    resync: unknown;
-  };
-  host.event = { sender: "sink" };
-  const view = {};
-  await host.onMessage(
-    { kind: "send", channel: "pty-drawn", args: ["tab", 3] },
-    view,
-  );
-  expect(emit).toHaveBeenLastCalledWith(
-    "pty-drawn",
-    { sender: "sink", view },
-    "tab",
-    3,
-  );
-  emit.mockClear();
-  host.resync = {
-    isHidden: () => true,
-    markStale: () => {},
-    setVisible: () => false,
-  };
-  await host.onMessage(
-    { kind: "send", channel: "pty-drawn", args: ["tab", 4] },
-    view,
-  );
-  expect(emit, "a late report from a hidden view").not.toHaveBeenCalled();
-  await host.onMessage(
-    { kind: "send", channel: "pty-drawn", args: ["tab", null] },
-    view,
-  );
-  expect(emit, "withdrawing always goes through").toHaveBeenCalledOnce();
-});
+it('names the view a console report came from and ignores one from a view that is sent no output', async () => {
+  const f = fanOut()
+  const emit = vi.spyOn(ipc, 'emit')
+  const host = f.host as unknown as { onMessage(msg: unknown, source: unknown): Promise<void>; event: unknown; resync: unknown }
+  host.event = { sender: 'sink' }
+  const view = {}
+  await host.onMessage({ kind: 'send', channel: 'pty-drawn', args: ['tab', 3] }, view)
+  expect(emit).toHaveBeenLastCalledWith('pty-drawn', { sender: 'sink', view }, 'tab', 3)
+  emit.mockClear()
+  host.resync = { isHidden: () => true, markStale: () => {}, setVisible: () => false }
+  await host.onMessage({ kind: 'send', channel: 'pty-drawn', args: ['tab', 4] }, view)
+  expect(emit, 'a late report from a hidden view').not.toHaveBeenCalled()
+  await host.onMessage({ kind: 'send', channel: 'pty-drawn', args: ['tab', null] }, view)
+  expect(emit, 'withdrawing always goes through').toHaveBeenCalledOnce()
+})
 
-it("stops counting a view for console flow when it is hidden or refuses delivery", async () => {
-  const f = fanOut();
-  const forget = (
-    f.host as unknown as {
-      tabManager: { forgetTerminalView: ReturnType<typeof vi.fn> };
-    }
-  ).tabManager.forgetTerminalView;
-  const view = { postMessage: vi.fn(async () => false) };
-  Object.assign(f.host, {
-    webviews: new Set([view]),
-    webviewRoles: new Map([[view, "tools"]]),
+it('stops counting a view for console flow when it is hidden or refuses delivery', async () => {
+  const f = fanOut()
+  const forget = (f.host as unknown as { tabManager: { forgetTerminalView: ReturnType<typeof vi.fn> } }).tabManager.forgetTerminalView
+  const view = { postMessage: vi.fn(async () => false) }
+  Object.assign(f.host, { webviews: new Set([view]), webviewRoles: new Map([[view, 'tools']]),
     invokeDiagnostics: { setHidden: () => {} },
-    resync: {
-      isHidden: () => false,
-      markStale: () => {},
-      setVisible: () => false,
-    },
-  });
-  f.host.setWebviewVisible(view as never, false);
-  expect(forget).toHaveBeenCalledWith(view);
-  forget.mockClear();
-  f.host.broadcast("pty-output", "tab", "data", 1);
-  await new Promise((resolve) => setImmediate(resolve));
-  expect(forget).toHaveBeenCalledWith(view);
-});
+    resync: { isHidden: () => false, markStale: () => {}, setVisible: () => false } })
+  f.host.setWebviewVisible(view as never, false)
+  expect(forget).toHaveBeenCalledWith(view)
+  forget.mockClear()
+  f.host.broadcast('pty-output', 'tab', 'data', 1)
+  await new Promise(resolve => setImmediate(resolve))
+  expect(forget).toHaveBeenCalledWith(view)
+})
 
-it("sends the commands snapshot only to chat views and the diagnostic logs to no tools view", () => {
-  const f = fanOut();
-  for (const channel of [
-    "commands:snapshot",
-    "commands:output",
-    "mcp:test-log",
-    "mcp:test-log-cleared",
-    "logs:entry",
-    "mcp-servers-changed",
-  ])
-    f.host.broadcast(channel, "tab", {});
-  expect(f.got.get("chat")).toEqual([
-    "commands:snapshot",
-    "commands:output",
-    "mcp:test-log",
-    "mcp:test-log-cleared",
-    "logs:entry",
-    "mcp-servers-changed",
-  ]);
-  expect(f.got.get("tools")).toEqual(["mcp-servers-changed"]);
-  expect(f.got.get("customize")).toEqual([
-    "mcp:test-log",
-    "mcp:test-log-cleared",
-    "logs:entry",
-    "mcp-servers-changed",
-  ]);
-});
+it('sends the commands snapshot only to chat views and the diagnostic logs to no tools view', () => {
+  const f = fanOut()
+  for (const channel of ['commands:snapshot', 'commands:output', 'mcp:test-log', 'mcp:test-log-cleared', 'logs:entry', 'mcp-servers-changed'])
+    f.host.broadcast(channel, 'tab', {})
+  expect(f.got.get('chat')).toEqual(['commands:snapshot', 'commands:output', 'mcp:test-log', 'mcp:test-log-cleared', 'logs:entry', 'mcp-servers-changed'])
+  expect(f.got.get('tools')).toEqual(['mcp-servers-changed'])
+  expect(f.got.get('customize')).toEqual(['mcp:test-log', 'mcp:test-log-cleared', 'logs:entry', 'mcp-servers-changed'])
+})
 
-it("coalesces refused state delivery into one resync and never replays a one-shot", async () => {
-  const f = fanOut();
-  const resync = vi.fn();
-  const stale = vi.fn();
-  const view = { postMessage: vi.fn(async () => false) };
-  Object.assign(f.host, {
-    webviews: new Set([view]),
-    webviewRoles: new Map([[view, "chat"]]),
-    resync: { isHidden: () => false, markStale: stale, setVisible: () => true },
-  });
-  f.host.setResyncHandler(resync);
-  f.host.broadcast("toast:show", "once");
-  await new Promise((resolve) => setImmediate(resolve));
-  expect(resync).not.toHaveBeenCalled();
-  f.host.broadcast("tab:switched", "a");
-  f.host.broadcast("tab:switched", "b");
-  await new Promise((resolve) => setImmediate(resolve));
-  expect(stale).toHaveBeenCalled();
-  expect(resync).toHaveBeenCalledTimes(1);
-  f.host.broadcast("tab:switched", "still refused");
-  await new Promise((resolve) => setImmediate(resolve));
-  expect(resync).toHaveBeenCalledTimes(1);
-  expect(view.postMessage).toHaveBeenCalledTimes(4);
-});
+it('coalesces refused state delivery into one resync and never replays a one-shot', async () => {
+  const f = fanOut()
+  const resync = vi.fn()
+  const stale = vi.fn()
+  const view = { postMessage: vi.fn(async () => false) }
+  Object.assign(f.host, { webviews: new Set([view]), webviewRoles: new Map([[view, 'chat']]),
+    resync: { isHidden: () => false, markStale: stale, setVisible: () => true } })
+  f.host.setResyncHandler(resync)
+  f.host.broadcast('toast:show', 'once')
+  await new Promise(resolve => setImmediate(resolve))
+  expect(resync).not.toHaveBeenCalled()
+  f.host.broadcast('tab:switched', 'a')
+  f.host.broadcast('tab:switched', 'b')
+  await new Promise(resolve => setImmediate(resolve))
+  expect(stale).toHaveBeenCalled()
+  expect(resync).toHaveBeenCalledTimes(1)
+  f.host.broadcast('tab:switched', 'still refused')
+  await new Promise(resolve => setImmediate(resolve))
+  expect(resync).toHaveBeenCalledTimes(1)
+  expect(view.postMessage).toHaveBeenCalledTimes(4)
+})
 
 // Live 1.0.165 restart: the chat view refused the tab lists sent while it was
 // starting, kept a one-tab list, and showed a restored chat as "Disconnected"
 // forever. The tab list is state: a view that missed it, refused or hidden, is
 // caught up (the catch-up sends the current list first).
-it("a refused or hidden tab list makes the view stale and is caught up", async () => {
-  const f = fanOut();
-  const resync = vi.fn();
-  const stale = vi.fn();
-  const view = { postMessage: vi.fn(async () => false) };
-  let hidden = false;
-  Object.assign(f.host, {
-    webviews: new Set([view]),
-    webviewRoles: new Map([[view, "chat"]]),
-    resync: {
-      isHidden: () => hidden,
-      markStale: stale,
-      setVisible: () => true,
-    },
-  });
-  f.host.setResyncHandler(resync);
-  f.host.broadcast("tab:list-changed", [{ id: "restored" }]);
-  await new Promise((resolve) => setImmediate(resolve));
-  expect(resync).toHaveBeenCalledTimes(1);
-  stale.mockClear();
-  hidden = true;
-  f.host.broadcast("tab:list-changed", [{ id: "restored" }, { id: "warm" }]);
-  expect(stale).toHaveBeenCalledWith(view);
-});
+it('a refused or hidden tab list makes the view stale and is caught up', async () => {
+  const f = fanOut()
+  const resync = vi.fn()
+  const stale = vi.fn()
+  const view = { postMessage: vi.fn(async () => false) }
+  let hidden = false
+  Object.assign(f.host, { webviews: new Set([view]), webviewRoles: new Map([[view, 'chat']]),
+    resync: { isHidden: () => hidden, markStale: stale, setVisible: () => true } })
+  f.host.setResyncHandler(resync)
+  f.host.broadcast('tab:list-changed', [{ id: 'restored' }])
+  await new Promise(resolve => setImmediate(resolve))
+  expect(resync).toHaveBeenCalledTimes(1)
+  stale.mockClear()
+  hidden = true
+  f.host.broadcast('tab:list-changed', [{ id: 'restored' }, { id: 'warm' }])
+  expect(stale).toHaveBeenCalledWith(view)
+})
 
-it("does not feed delivery failures back into the captured console transport", async () => {
-  const f = fanOut();
-  const view = { postMessage: vi.fn(async () => false) };
-  Object.assign(f.host, {
-    webviews: new Set([view]),
-    webviewRoles: new Map([[view, "chat"]]),
-  });
-  const captured = vi.spyOn(console, "warn").mockImplementation(() => {
-    if (view.postMessage.mock.calls.length < 8)
-      f.host.broadcast("logs:entry", "delivery warning");
-  });
+it('does not feed delivery failures back into the captured console transport', async () => {
+  const f = fanOut()
+  const view = { postMessage: vi.fn(async () => false) }
+  Object.assign(f.host, { webviews: new Set([view]), webviewRoles: new Map([[view, 'chat']]) })
+  const captured = vi.spyOn(console, 'warn').mockImplementation(() => {
+    if (view.postMessage.mock.calls.length < 8) f.host.broadcast('logs:entry', 'delivery warning')
+  })
   try {
-    f.host.broadcast("toast:show", "one-shot");
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(captured).not.toHaveBeenCalled();
-    expect(view.postMessage).toHaveBeenCalledTimes(1);
-  } finally {
-    captured.mockRestore();
-  }
-});
+    f.host.broadcast('toast:show', 'one-shot')
+    await new Promise(resolve => setImmediate(resolve))
+    expect(captured).not.toHaveBeenCalled()
+    expect(view.postMessage).toHaveBeenCalledTimes(1)
+  } finally { captured.mockRestore() }
+})
 
-it("a catch-up reaches only the views it is for, in order, and only what their role renders", async () => {
-  const f = fanOut();
-  const [chat, tools] = [...(f.host as any).webviews] as Array<{
-    postMessage: unknown;
-  }>;
-  const send = f.host.catchUpSink([chat, tools] as never);
-  send("tab:switched", "a", 3, "g");
-  send("jsonl-entries", "a", [1]);
-  send("streaming-entry", "a", {});
-  for (let i = 0; i < 5; i++)
-    await new Promise((resolve) => setImmediate(resolve));
-  expect(f.got.get("chat")).toEqual([
-    "tab:switched",
-    "jsonl-entries",
-    "streaming-entry",
-  ]);
-  expect(f.got.get("tools")).toEqual(["tab:switched", "jsonl-entries"]);
-  expect(f.got.get("customize")).toEqual([]);
-});
-it("files a message before it goes on: the same one sent again reaches no handler, and a reloaded view gets its receipt", async () => {
-  const { NativeSubmissions } = await import("./main/native-submissions");
-  const fs = await import("node:fs");
-  const os = await import("node:os");
-  const path = await import("node:path");
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "host-submissions-"));
+it('a catch-up reaches only the views it is for, in order, and only what their role renders', async () => {
+  const f = fanOut()
+  const [chat, tools] = [...(f.host as any).webviews] as Array<{ postMessage: unknown }>
+  const send = f.host.catchUpSink([chat, tools] as never)
+  send('tab:switched', 'a', 3, 'g')
+  send('jsonl-entries', 'a', [1])
+  send('streaming-entry', 'a', {})
+  for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve))
+  expect(f.got.get('chat')).toEqual(['tab:switched', 'jsonl-entries', 'streaming-entry'])
+  expect(f.got.get('tools')).toEqual(['tab:switched', 'jsonl-entries'])
+  expect(f.got.get('customize')).toEqual([])
+})
+it('files a message before it goes on: the same one sent again reaches no handler, and a reloaded view gets its receipt', async () => {
+  const { NativeSubmissions } = await import('./main/native-submissions')
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-submissions-'))
   try {
-    const f = fanOut();
-    const emit = vi.spyOn(ipc, "emit");
+    const f = fanOut()
+    const emit = vi.spyOn(ipc, 'emit')
     const host = f.host as unknown as {
-      onMessage(msg: unknown, source: unknown): Promise<void>;
-      event: unknown;
-      submissions: unknown;
-      questionLedger: unknown;
-      tabManager: Record<string, unknown>;
-      catchUpFrames(): Array<{ channel: string; args: unknown[] }>;
-    };
-    host.event = { sender: "sink" };
-    Object.assign(host.tabManager, {
-      getConnection: (id: string) => (id === "tab-1" ? {} : undefined),
-    });
+      onMessage(msg: unknown, source: unknown): Promise<void>
+      event: unknown
+      submissions: unknown
+      tabManager: Record<string, unknown>
+      catchUpFrames(): Array<{ channel: string; args: unknown[] }>
+    }
+    host.event = { sender: 'sink' }
+    Object.assign(host.tabManager, { getConnection: (id: string) => (id === 'tab-1' ? {} : undefined) })
     host.submissions = new NativeSubmissions({
       storageDir: () => dir,
-      config: () => ({
-        serverUrl: "ws://synthetic.invalid",
-        token: "synthetic-not-a-credential",
-      }),
+      config: () => ({ serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }),
       publish: (channel, ...args) => f.host.broadcast(channel, ...args),
       entries: () => [],
       chat: (id) => id,
-    });
-    const message = {
-      kind: "send",
-      channel: "pty-submit-text",
-      args: ["tab-1", "run the tests", "m1"],
-    };
-    await host.onMessage(message, {});
-    await host.onMessage(message, {});
-    expect(
-      emit.mock.calls.filter(([channel]) => channel === "pty-submit-text"),
-    ).toHaveLength(1);
-    const receipt = host
-      .catchUpFrames()
-      .find((frame) => frame.channel === "session:submission");
-    expect(receipt?.args).toEqual([
-      "tab-1",
-      expect.objectContaining({ id: "m1", state: "queued", snapshot: true }),
-    ]);
-    emit.mockRestore();
+    })
+    const message = { kind: 'send', channel: 'pty-submit-text', args: ['tab-1', 'run the tests', 'm1'] }
+    await host.onMessage(message, {})
+    await host.onMessage(message, {})
+    expect(emit.mock.calls.filter(([channel]) => channel === 'pty-submit-text')).toHaveLength(1)
+    const receipt = host.catchUpFrames().find((frame) => frame.channel === 'session:submission')
+    expect(receipt?.args).toEqual(['tab-1', expect.objectContaining({ id: 'm1', state: 'queued', snapshot: true })])
+    emit.mockRestore()
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true })
   }
-});
+})

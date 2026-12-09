@@ -1,5 +1,7 @@
 // Shared registry and offline client catalog from interactive /help in Antigravity CLI 1.5.20.
 // Aliases shown by that panel remain discoverable in the chat composer too.
+import { withBridgePrompts } from './bridge-prompt-commands'
+
 const commands: readonly [string, string][] = [
   ['add-dir', 'Add a directory to the workspace'],
   ['agents', 'List available custom agents'],
@@ -84,8 +86,11 @@ export const ANTIGRAVITY_TERMINAL_COMMANDS = Object.fromEntries(
   ),
 )
 
-export const ANTIGRAVITY_CHAT_COMMANDS = ANTIGRAVITY_COMMAND_OPERATIONS.flatMap((operation) =>
-  operation.spellings
-    .filter((name) => name !== 'reset')
-    .map((name) => ({ name: `/${name}`, description: operation.description })),
+/** agy's own commands, then Bridge's prompt commands it does not have. */
+export const ANTIGRAVITY_CHAT_COMMANDS = withBridgePrompts(
+  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap((operation) =>
+    operation.spellings
+      .filter((name) => name !== 'reset')
+      .map((name) => ({ name: `/${name}`, description: operation.description })),
+  ),
 )

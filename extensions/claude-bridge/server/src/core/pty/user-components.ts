@@ -4,6 +4,8 @@ import type { PtySession } from './types'
 import { logger } from '../logger'
 import { CONTEXT_TAG, withLeadingContextBlock } from '../engine/handoff'
 import { substituteArguments } from './component-arguments'
+import { bridgePromptText } from './bridge-prompts'
+import type { ChatCommandEntry } from '../../shared/bridge-prompt-commands'
 
 export { COMPONENT_URI }
 function usesCatalog(session: PtySession): boolean {
@@ -42,14 +44,19 @@ export interface ComponentInvocation {
  *  command is delivered as typed. */
 export function componentInvocation(session: PtySession, text: string): ComponentInvocation | undefined {
   const command = /^\s*\/([\w:/-]+)(?:\s+([\s\S]*))?$/.exec(text)
-  if (!command || !usesCatalog(session)) return undefined
-  const name = command[1]
-  if (engineDescriptor(session.engine!).chat.slashCommands.some((entry) => entry.name.replace(/^\//, '') === name))
-    return undefined
+  if (!command || !isAgentEngineId(session.engine)) return undefined
+  const name = command[1]!
+  const args = (command[2] ?? '').trim()
+  // An engine command wins over a user command of the same name; one the
+  // engine declares as Bridge's prompt command runs Bridge's instructions.
+  const declared = (engineDescriptor(session.engine).chat.slashCommands as readonly ChatCommandEntry[]).find(
+    (entry) => entry.name.replace(/^\//, '') === name,
+  )
+  if (declared) return declared.prompt ? promptInvocation(text, name, args) : undefined
+  if (!usesCatalog(session)) return undefined
   // The catalog is ordered by source precedence, across both component kinds.
   const component = currentCatalog(session)?.components.find((entry) => entry.name === name)
   if (!component || !component.userInvocable) return undefined
-  const args = (command[2] ?? '').trim()
   const notice = component.unsupported
     ? `/${name}: this engine does not enforce ${component.unsupported}; the command ran without them.`
     : undefined
@@ -65,6 +72,23 @@ export function componentInvocation(session: PtySession, text: string): Componen
     `</${CONTEXT_TAG}>`,
   ].join('\n')
   return { input: withLeadingContextBlock(text, block), block, ...(notice ? { notice } : {}) }
+}
+
+/** A Bridge prompt command (bridge-prompts.ts), delivered as a user command is:
+ *  the instructions as hidden context, the typed line as the user's message. */
+function promptInvocation(text: string, name: string, args: string): ComponentInvocation | undefined {
+  const body = bridgePromptText(name)
+  if (body === undefined) return undefined
+  const block = [
+    `<${CONTEXT_TAG}>`,
+    `Bridge note, not written by the user: the user's message below runs the command /${name}.`,
+    'Its instructions follow with the arguments filled in; carry them out as the answer to that message.',
+    `<bridge-command name="${name}">`,
+    substituteArguments(body, args, []),
+    '</bridge-command>',
+    `</${CONTEXT_TAG}>`,
+  ].join('\n')
+  return { input: withLeadingContextBlock(text, block), block }
 }
 
 /** The engine's input for a typed user command; undefined when it is not one. */

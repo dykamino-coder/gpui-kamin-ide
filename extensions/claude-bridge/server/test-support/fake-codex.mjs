@@ -38,6 +38,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { randomUUID } from 'node:crypto'
 import { commandHandlers } from './fake-codex-commands.mjs'
+import { forkHandlers } from './fake-codex-fork.mjs'
 
 const args = process.argv.slice(2)
 // `codex --version` (the server's availability probe) needs no CODEX_HOME.
@@ -366,6 +367,7 @@ const handlers = {
 }
 
 Object.assign(handlers, commandHandlers({ threads, notify, item, saveThread, RpcError, stateDir }))
+Object.assign(handlers, forkHandlers({ threads, loadThread, saveThread, RpcError }))
 
 function item(t, turnId, it, started = true) {
   if (started) notify('item/started', { threadId: t.id, turnId, item: it, startedAtMs: Date.now() })
