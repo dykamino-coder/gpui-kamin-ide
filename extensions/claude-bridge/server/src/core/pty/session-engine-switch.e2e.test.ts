@@ -260,7 +260,9 @@ describe('every engine switch gets an answer', () => {
     await new Promise((resolve, reject) => ws.once('open', resolve).once('error', reject))
     const client = new Client(ws)
     client.send({ type: 'session:create', token: 'tok-a', protocolVersion: 1, engine, cwd: '/work/project' })
-    expect(await client.next((f) => f.type === 'session:created' || f.type === 'session:error')).toMatchObject({ engine })
+    expect(await client.next((f) => f.type === 'session:created' || f.type === 'session:error')).toMatchObject({
+      engine,
+    })
     return client
   }
   const answer = (client: Client, from: number) =>
@@ -268,11 +270,18 @@ describe('every engine switch gets an answer', () => {
 
   it('when the sign-in check of the joining engine breaks', async () => {
     const client = await chat('codex')
-    engineAuth.setClaudeAuthForTests({ loggedInWithin: async () => { throw new Error('sign-in probe broke') } } as never)
+    engineAuth.setClaudeAuthForTests({
+      loggedInWithin: async () => {
+        throw new Error('sign-in probe broke')
+      },
+    } as never)
     try {
       const from = client.frames.length
       client.send({ type: 'session:switch-engine', engine: 'claude', model: MODEL.claude })
-      expect(await answer(client, from)).toMatchObject({ type: 'session:engine-switch-failed', error: expect.stringContaining('sign-in probe broke') })
+      expect(await answer(client, from)).toMatchObject({
+        type: 'session:engine-switch-failed',
+        error: expect.stringContaining('sign-in probe broke'),
+      })
     } finally {
       engineAuth.setClaudeAuthForTests(claudeSignedIn)
       client.send({ type: 'session:end' })
