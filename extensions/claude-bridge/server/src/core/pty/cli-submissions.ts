@@ -114,7 +114,7 @@ const PROMPT_NOTICE_MS = 1500
 const STUCK_TURN_MS = 30_000
 /** A slash command, not a path line such as `/home/me/shot.png`. */
 const SLASH_COMMAND = TERMINAL_COMMAND
-const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
+export const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
 
 export class CliSubmissions {
   capable = true

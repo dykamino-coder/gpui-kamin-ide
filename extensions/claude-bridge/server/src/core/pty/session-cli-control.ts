@@ -483,8 +483,10 @@ export function sessionCliControl(session: PtySession): SessionCliControl | unde
   return controls.get(session)
 }
 
-/** Escape for a session: see SessionCliControl.returnQueue. Codex steers every
- *  message into its turn at once, so it holds no queue to return. */
+/** Escape for a session: see SessionCliControl.returnQueue; a ChatGPT chat
+ *  returns the messages that wait for its turn's end (codex-held-submissions.ts). */
 export function returnSessionQueue(session: PtySession | undefined, fromConsole: boolean): string[] {
-  return (session && sessionCliControl(session)?.returnQueue(fromConsole)) || []
+  if (!session) return []
+  const control = sessionCliControl(session)
+  return (control ? control.returnQueue(fromConsole) : session.agentInput?.returnQueue?.()) ?? []
 }

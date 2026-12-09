@@ -159,6 +159,7 @@ export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
     newChats: 'New chats run ChatGPT through Codex',
     cliName: 'Codex',
     modes: 'collaboration',
+    immediateClarification: true,
     reportsEffort: true,
     consoleModeHint: null,
     consoleWaitsForOutput: true,
