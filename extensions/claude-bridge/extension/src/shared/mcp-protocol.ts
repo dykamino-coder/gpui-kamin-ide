@@ -93,7 +93,12 @@ export type ClientMessage =
       protocolVersion?: number
       history?: { mode: 'paged' }
       engine?: import('./types').AgentEngine
+      /** The hook upload is still running: history now, the CLI after
+       *  `session:config-ready`. */
+      configPending?: true
     }
+  /** The hook upload of a `configPending` resume finished. */
+  | { type: 'session:config-ready'; hookSyncFailed: boolean; codexHookProtocol: 1 }
   | {
       type: 'session:change-claude-permission-mode'
       sessionId: string
@@ -219,6 +224,22 @@ export type ServerMessage =
       engine?: import('./types').AgentEngine
       /** The requested engine is signed out; this chat runs the other one. */
       engineNotice?: string
+      /** A `configPending` resume: the history comes now, the CLI starts after
+       *  `session:config-ready` and `session:started` says it runs. */
+      cliPending?: boolean
+    }
+  /** The CLI of a `cliPending` session runs (same session, same transcript). */
+  | {
+      type: 'session:started'
+      sessionEndProtocol?: 1
+      codexCollaboration?: import('./types').TabInfo['codexCollaboration']
+      mcpTaskOwner?: string
+      resumeNotFound?: boolean
+      sessionId: string
+      effort?: string
+      model?: string
+      settingsDir?: string
+      engine?: import('./types').AgentEngine
     }
   | ({ type: 'agent:preferences' } & import('./types').AgentPreferencesPayload)
   | ({ type: 'codex:models' } & import('./types').CodexModelsPayload)

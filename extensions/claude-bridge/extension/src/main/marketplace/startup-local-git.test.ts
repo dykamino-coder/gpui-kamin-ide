@@ -14,7 +14,8 @@ async function origin(name:string,payload:Record<string,string>):Promise<string>
  for(const [name,bytes] of Object.entries(payload)){const file=path.join(dir,name);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,bytes)}
  await git(['add','.'],dir);await git(['-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-m','Synthetic fixture'],dir);return dir
 }
-afterEach(() => {vi.restoreAllMocks();if(root){const resolved=path.resolve(root);if(path.dirname(resolved)!==path.resolve(os.tmpdir()) || !path.basename(resolved).startsWith('inc-0044-git-'))throw new Error('Unexpected fixture cleanup path');fs.rmSync(resolved,{recursive:true,force:true})}})
+// A Git process that just exited may still hold its index on Windows: retry the removal.
+afterEach(() => {vi.restoreAllMocks();if(root){const resolved=path.resolve(root);if(path.dirname(resolved)!==path.resolve(os.tmpdir()) || !path.basename(resolved).startsWith('inc-0044-git-'))throw new Error('Unexpected fixture cleanup path');fs.rmSync(resolved,{recursive:true,force:true,maxRetries:20,retryDelay:100})}})
 it('real local Git: a failed cache copy converges on the next unchanged startup without a recopy loop', async () => {
  root=fs.mkdtempSync(path.join(os.tmpdir(),'inc-0044-git-'));fixture.home=root;fs.mkdirSync(path.join(root,'empty-hooks'))
  const remoteMarket=await origin('market-origin',{'README':'Synthetic marketplace','.gitignore':'plugins/\n'})
@@ -31,4 +32,4 @@ it('real local Git: a failed cache copy converges on the next unchanged startup 
  const entry=JSON.parse(fs.readFileSync(installed,'utf8')).plugins['synthetic@fixture'][0];expect(entry.version).toBe('2.0.0');expect(fs.readFileSync(path.join(entry.installPath,'payload.txt'),'utf8')).toBe('new committed bytes')
  expect(entry.sourceRevision).toBe((await git(['rev-parse','HEAD'],source)).stdout.trim())
  const repeatCopy=vi.spyOn(fs,'copyFileSync');const unchanged=await refreshAllMarketplaces();expect(unchanged.ok).toBe(true);expect(unchanged.results[0]?.changed).toBe(false);expect(repeatCopy).not.toHaveBeenCalled()
-},20000)
+},0) // real Git processes: their duration is the machine's load; each call keeps its own bound

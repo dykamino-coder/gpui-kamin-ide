@@ -151,6 +151,18 @@ export interface WsMsgSessionResume {
   /** Agent engine for a NEW chat (absent → Claude). Ignored on a live reattach;
    *  a cold resume trusts the transcript's own engine over this hint. */
   engine?: 'claude' | 'codex'
+  /** The client has not finished its hook upload: the server answers with
+   *  history at once (`session:created` with `cliPending`), and starts the CLI
+   *  after `session:config-ready`, then says `session:started`. Absent → the
+   *  resume runs as before (older clients, the browser client). */
+  configPending?: true
+}
+
+/** The client's hook upload for a `configPending` resume finished. */
+export interface WsMsgSessionConfigReady {
+  type: 'session:config-ready'
+  hookSyncFailed?: boolean
+  codexHookProtocol?: 1
 }
 
 /** Client requests effort level change (live `/effort`; PTY restart only as fallback) */
@@ -295,6 +307,7 @@ export type ClientToServerMsg =
     }
   | WsMsgElicitationResponse
   | WsMsgSessionResume
+  | WsMsgSessionConfigReady
   | { type: 'session:change-claude-permission-mode'; sessionId: string; mode: string }
   | { type: 'session:codex-collaboration'; sessionId: string; mode: 'default' | 'plan' }
   | WsMsgSessionChangeEffort
@@ -357,6 +370,9 @@ export interface WsMsgSessionCreated {
   engine?: 'claude' | 'codex'
   /** The requested engine is signed out: why this chat runs the other one. */
   engineNotice?: string
+  /** The most UTF-8 bytes of input this session holds before the CLI takes
+   *  it (its input budget): no single message can be larger. */
+  inputBytes?: number
 }
 
 export interface WsMsgSessionOutput {

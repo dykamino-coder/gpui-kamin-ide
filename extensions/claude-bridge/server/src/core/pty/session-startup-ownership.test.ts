@@ -1,4 +1,5 @@
 import { ResumeNotFoundError } from './session-resume-not-found'
+import { INPUT_BUDGET } from './session-input-budget'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
@@ -252,6 +253,12 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
     await socket.message({ type: 'session:create', token: 'synthetic' })
     expect(getSessionWs('chosen')).toBe(socket)
     expect(socket.send.mock.calls.some(([raw]) => JSON.parse(raw).type === 'session:created')).toBe(true)
+  })
+  it.each(['session:create', 'session:resume'])('tells the client its input budget on %s', async (type) => {
+    h.create.mockResolvedValueOnce(makeSession('budget', socket))
+    await socket.message({ type, token: 'synthetic', conversationId: 'budget-conversation' })
+    const created = socket.send.mock.calls.map(([raw]) => JSON.parse(raw)).find((m) => m.type === 'session:created')
+    expect(created?.inputBytes).toBe(INPUT_BUDGET.bytes)
   })
   it.each(['session:create', 'session:resume'])('preserves admission error handling for %s', async (type) => {
     h.create.mockRejectedValue(new SessionAdmissionError('token', 10))

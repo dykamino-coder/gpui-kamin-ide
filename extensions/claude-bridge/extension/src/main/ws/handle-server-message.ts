@@ -139,7 +139,12 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       // ConnectionManager intercepts both no-session and legacy not-found
       // replies before this successful-session path.
       ctx.noteIdentityConfirmed()
-      ctx.setState({ status: 'authenticated', sessionId: msg.sessionId })
+      const inputBytes = (msg as { inputBytes?: unknown }).inputBytes
+      ctx.setState({
+        status: 'authenticated',
+        sessionId: msg.sessionId,
+        ...(Number.isSafeInteger(inputBytes) && (inputBytes as number) > 0 ? { inputBytes: inputBytes as number } : {}),
+      })
       const settingsDir = (msg as any).settingsDir
       if (settingsDir) ctx.setSettingsDir(settingsDir)
       const engine = isAgentEngine(msg.engine) ? msg.engine : undefined
@@ -160,6 +165,26 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       ctx.noteCollaboration?.(msg.codexCollaboration)
       ctx.notifySessionInfo(msg.effort, msg.model)
       ctx.notifyAuthenticated()
+      break
+    }
+
+    // The CLI of a chat shown before it ran (session:created + cliPending)
+    // started: its settings, engine and owner arrive now. The transcript the
+    // chat already shows goes on; nothing is searched again.
+    case 'session:started': {
+      ctx.setState({ status: 'authenticated', sessionId: msg.sessionId })
+      if (msg.settingsDir) ctx.setSettingsDir(msg.settingsDir)
+      const engine = isAgentEngine(msg.engine) ? msg.engine : undefined
+      ctx.window.webContents.send('session-restarted', ctx.tabId, {
+        sessionId: msg.sessionId,
+        effort: msg.effort,
+        model: msg.model,
+        ...(engine ? { engine } : {}),
+      })
+      ctx.noteSessionEngine?.(engine, msg.model)
+      ctx.noteClaudePermissions?.(undefined)
+      ctx.noteCollaboration?.(msg.codexCollaboration)
+      ctx.notifySessionInfo(msg.effort, msg.model)
       break
     }
 

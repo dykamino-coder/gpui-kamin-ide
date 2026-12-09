@@ -263,7 +263,11 @@ export class JsonlWatcher {
     onReplayReset?: () => void,
     onStatsEntry?: (entry: JsonlEntry) => void,
     writable?: () => boolean,
-    private history?: { mode?: 'paged'; cursor?: { head: string; pos: number; lastPos?: number; lastUuid?: string } },
+    private history?: {
+      mode?: 'paged'
+      cursor?: { head: string; pos: number; lastPos?: number; lastUuid?: string }
+      continued?: true
+    },
     private captureSubagentSender?: () => SubagentSender,
   ) {
     this.writable = writable
@@ -294,9 +298,17 @@ export class JsonlWatcher {
     this.fixedTranscript = fixedTranscript
     this.startedAt = Date.now()
     this.timing('watcher.start')
-    this.sendStatus({ status: 'searching' })
+    // Continuing an opening's preview: the client shows that history already.
+    if (!this.history?.continued) this.sendStatus({ status: 'searching' })
     this.startDiscovery()
   }
+
+  /** Where the delivered paged history ends: a later watcher of the same file
+   *  continues from here (session-history-preview.ts). Null before it is done. */
+  historyEnd(): { head: string; pos: number } | null {
+    return this.pagedEnd
+  }
+  private pagedEnd: { head: string; pos: number } | null = null
 
   /** Milestones of the open path, stamped from `start()`.
    *
@@ -1171,6 +1183,7 @@ export class JsonlWatcher {
         }
         if (!live()) return
         this.timing('page.delivered')
+        this.pagedEnd = fp ? { head: fp.head, pos: this.lastOffset } : null
         this.sendStatus({
           status: 'watching',
           filePath,

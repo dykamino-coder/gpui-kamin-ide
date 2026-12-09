@@ -7,6 +7,7 @@ import { JsonlTimestamp } from './JsonlTimestamp'
 import { MessageActions } from './MessageActions'
 import { GoalResultBlock, parseGoalResult } from './GoalResultBlock'
 import { ToolResultBlock } from './ToolResultBlock'
+import { BoundedUserText, USER_TEXT_PREVIEW_CHARS } from './BoundedUserText'
 
 interface EditorContext {
   openedFile?: string
@@ -127,9 +128,9 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
         )}
         <MessageActions text={displayText || rawText} defaultName={`user-${entry.timestamp ?? Date.now()}.md`} />
       </div>
-      {displayText && (hasCliXmlTags(displayText)
+      {displayText && (displayText.length <= USER_TEXT_PREVIEW_CHARS && hasCliXmlTags(displayText)
         ? <CliXmlContent text={displayText} />
-        : <div class="entry-text">{displayText}</div>
+        : <BoundedUserText text={displayText} />
       )}
       {mediaBlocks.length > 0 && (
         <div class="user-media-blocks" style="margin-top:4px">
