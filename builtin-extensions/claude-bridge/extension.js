@@ -46454,6 +46454,9 @@ var SLASH_COMMANDS = [
 
 // ../server/src/shared/codex-chat-commands.ts
 var CODEX_CHAT_COMMANDS = withBridgePrompts([
+  { name: "/help", description: "Show the commands of this chat" },
+  { name: "/model", description: "Show the model, or set it for the next turns: /model <id>" },
+  { name: "/status", description: "Show the account, model and effort of this chat" },
   { name: "/compact", description: "Compact conversation context" },
   { name: "/rename", description: "Rename the conversation" },
   { name: "/clear", description: "Start a new conversation in this chat" },
@@ -46486,7 +46489,6 @@ function undescribedEngine(id) {
     modes: "session",
     reportsEffort: false,
     hasConsole: false,
-    chatCommands: [],
     supportsUserCommands: false,
     consoleModeHint: null,
     consoleWaitsForOutput: false,
@@ -46499,7 +46501,6 @@ var LEGACY_ENGINE = "claude";
 var KNOWN_ENGINES = [
   {
     hasConsole: true,
-    chatCommands: ["/help", "/compact", "/clear", "/model"],
     supportsUserCommands: true,
     brandIcon: ENGINE_ICONS.claude,
     id: "claude",
@@ -46517,7 +46518,6 @@ var KNOWN_ENGINES = [
   },
   {
     hasConsole: true,
-    chatCommands: ["/help", "/model", "/status", "/compact"],
     supportsUserCommands: true,
     brandIcon: ENGINE_ICONS.codex,
     id: "codex",
@@ -46535,7 +46535,6 @@ var KNOWN_ENGINES = [
   },
   {
     hasConsole: true,
-    chatCommands: ["/help", "/model"],
     supportsUserCommands: true,
     brandIcon: ENGINE_ICONS.antigravity,
     id: "antigravity",
@@ -47782,97 +47781,56 @@ var RefusalRestores = class {
   }
 };
 
+// ../server/src/shared/chat-menu.ts
+var TERMINAL_ONLY = /* @__PURE__ */ new Set([
+  // The account and the installation.
+  "login",
+  "logout",
+  "upgrade",
+  "passes",
+  "privacy-settings",
+  "rate-limit-options",
+  "usage-credits",
+  "install-github-app",
+  "install-slack-app",
+  "web-setup",
+  "doctor",
+  "feedback",
+  "bug",
+  "think-back",
+  // The CLI's settings and the terminal it draws in.
+  "config",
+  "settings",
+  "output-style",
+  "keybindings",
+  "statusline",
+  "terminal-setup",
+  "theme",
+  "color",
+  "title",
+  "vim",
+  "exit",
+  "quit",
+  // Other apps and devices.
+  "ide",
+  "chrome",
+  "desktop",
+  "mobile",
+  "voice",
+  "record",
+  "remote-control",
+  "remote-env",
+  "teleport",
+  "session"
+]);
+function chatMenuCommand(name) {
+  return !TERMINAL_ONLY.has(name.replace(/^\//, "").toLowerCase());
+}
+function chatMenu(table) {
+  return table.filter((command) => chatMenuCommand(command.name));
+}
+
 // ../webview/shared/session-commands.ts
-var SLASH_COMMANDS2 = [
-  { name: "/add-dir", description: "Add a new working directory" },
-  { name: "/advisor", description: "Configure the advisor model" },
-  { name: "/agents", description: "Manage agent configurations" },
-  { name: "/branch", description: "Create a branch of the current conversation at this point" },
-  { name: "/brief", description: "Toggle brief-only mode" },
-  { name: "/btw", description: "Ask a quick side question without interrupting the main conversation" },
-  { name: "/bug", description: "Report a bug" },
-  { name: "/chrome", description: "Claude in Chrome (Beta) settings" },
-  { name: "/clear", description: "Clear conversation history and free up context" },
-  { name: "/color", description: "Set the prompt bar color for this session" },
-  { name: "/commit", description: "Create a git commit" },
-  { name: "/commit-push-pr", description: "Commit, push, and open a PR" },
-  {
-    name: "/compact",
-    description: "Clear conversation history but keep a summary in context. Optional: /compact [instructions]"
-  },
-  { name: "/config", description: "Open config panel" },
-  { name: "/context", description: "Visualize current context usage as a colored grid" },
-  { name: "/copy", description: "Copy Claude's last response to clipboard (or /copy N for the Nth-latest)" },
-  { name: "/cost", description: "Show the total cost and duration of the current session" },
-  { name: "/desktop", description: "Continue the current session in Claude Desktop" },
-  { name: "/diff", description: "View uncommitted changes and per-turn diffs" },
-  { name: "/doctor", description: "Diagnose and verify your Claude Code installation and settings" },
-  { name: "/effort", description: "Set effort level for model usage" },
-  { name: "/exit", description: "Exit the REPL" },
-  { name: "/export", description: "Export the current conversation to a file or clipboard" },
-  { name: "/cd", description: "Change the working directory" },
-  { name: "/fast", description: "Toggle fast mode (Opus with faster output)" },
-  { name: "/feedback", description: "Submit feedback about Claude Code" },
-  { name: "/files", description: "List all files currently in context" },
-  { name: "/help", description: "Show help and available commands" },
-  { name: "/hooks", description: "View hook configurations for tool events" },
-  { name: "/ide", description: "Manage IDE integrations and show status" },
-  { name: "/init", description: "Initialize a new CLAUDE.md file with codebase documentation" },
-  { name: "/insights", description: "Generate a report analyzing your Claude Code sessions" },
-  { name: "/install-github-app", description: "Set up Claude GitHub Actions for a repository" },
-  { name: "/install-slack-app", description: "Install the Claude Slack app" },
-  { name: "/keybindings", description: "Open or create your keybindings configuration file" },
-  { name: "/login", description: "Sign in to your Anthropic account" },
-  { name: "/logout", description: "Sign out from your Anthropic account" },
-  { name: "/mcp", description: "Manage MCP servers" },
-  { name: "/memory", description: "Edit Claude's memory files (CLAUDE.md)" },
-  { name: "/mobile", description: "Show QR code to download the Claude mobile app" },
-  { name: "/model", description: "Set the AI model for this conversation" },
-  { name: "/output-style", description: "Deprecated: use /config to change output style" },
-  { name: "/passes", description: "Show available referrer-reward passes" },
-  { name: "/permissions", description: "Manage allow & deny tool permission rules" },
-  { name: "/plan", description: "Enable plan mode or view the current session plan" },
-  { name: "/plugin", description: "Manage Claude Code plugins" },
-  { name: "/pr-comments", description: "Get comments from a GitHub pull request" },
-  { name: "/privacy-settings", description: "View and update your privacy settings" },
-  { name: "/quit", description: "Exit Claude Code" },
-  { name: "/rate-limit-options", description: "Show options when rate limit is reached" },
-  { name: "/release-notes", description: "View release notes" },
-  { name: "/reload-plugins", description: "Activate pending plugin changes in the current session" },
-  { name: "/remote-control", description: "Remote-control (bridge) settings" },
-  { name: "/remote-env", description: "Configure the default remote environment for teleport sessions" },
-  { name: "/recap", description: "Show a recap of recent work in this session" },
-  { name: "/reload-skills", description: "Reload skills from disk into the current session" },
-  { name: "/rename", description: "Rename the current conversation" },
-  { name: "/resume", description: "Resume a previous conversation" },
-  { name: "/review", description: "Review a pull request" },
-  { name: "/goal", description: "Set a goal the session keeps working toward" },
-  { name: "/sandbox", description: "Toggle sandboxed command execution" },
-  { name: "/security-review", description: "Complete a security review of the pending changes on the current branch" },
-  { name: "/session", description: "Show remote session URL and QR code" },
-  { name: "/skills", description: "List available skills" },
-  { name: "/stats", description: "Show your Claude Code usage statistics and activity" },
-  { name: "/status", description: "Show session status for the current engine" },
-  { name: "/statusline", description: "Set up Claude Code's status line UI" },
-  { name: "/tag", description: "Toggle a searchable tag on the current session" },
-  { name: "/teleport", description: "Continue the current session on a remote environment" },
-  { name: "/usage-credits", description: "Configure extra usage to keep working when limits are hit" },
-  { name: "/terminal-setup", description: "Configure the terminal for Claude Code's best experience" },
-  { name: "/theme", description: "Change the theme" },
-  { name: "/think", description: "Enable extended thinking" },
-  { name: "/think-back", description: "Your 2025 Claude Code Year in Review" },
-  { name: "/ultrareview", description: "~10\u201320 min \xB7 Finds and verifies bugs in your branch (runs on the web)" },
-  {
-    name: "/ultraplan",
-    description: "~10\u201330 min \xB7 Drafts an advanced plan you can edit and approve (runs on the web)"
-  },
-  { name: "/upgrade", description: "Upgrade to Max for higher rate limits and more Opus" },
-  { name: "/usage", description: "Show plan usage limits" },
-  { name: "/version", description: "Print the version this session is running (not what autoupdate downloaded)" },
-  { name: "/vim", description: "Toggle between Vim and Normal editing modes" },
-  { name: "/voice", description: "Toggle voice mode" },
-  { name: "/web-setup", description: "Setup Claude Code on the web (requires connecting your GitHub account)" }
-];
 function skillCommands(list) {
   const raws = list.map((s) => ({
     name: String(s.name),
@@ -47891,11 +47849,11 @@ function skillCommands(list) {
   });
 }
 function chatCommands(info, skills = []) {
-  const allowed = new Set(info.chatCommands ?? []);
-  const engineOwn = /* @__PURE__ */ new Set([...(info.slashCommands ?? []).map((command) => command.name), ...allowed]);
+  const table = info.slashCommands ?? [];
+  const engineOwn = new Set(table.map((command) => command.name));
   const user = info.supportsUserCommands ? skills : [];
   return [
-    ...SLASH_COMMANDS2.filter((command) => allowed.has(command.name)),
+    ...chatMenu(table).map(({ name, description }) => ({ name, description })),
     ...user.filter((command) => !engineOwn.has(command.name)),
     ...user.filter((command) => engineOwn.has(command.name)).map((command) => ({
       ...command,

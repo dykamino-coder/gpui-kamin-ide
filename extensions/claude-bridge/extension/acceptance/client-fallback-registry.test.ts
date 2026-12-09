@@ -19,7 +19,8 @@ describe('client fallback copies of the engine registry', () => {
     expect(agentEngineInfos().find(e => e.id === info.id)?.brandIcon).toEqual({ paths: engine.icon.paths, color: engine.color })
   })
   it('KNOWN_ENGINES of the extension and the webview equal the registry the server sends', async () => {
-    const server = agentEngineInfos()
+    // chatCommands is only for clients before the menu read slashCommands.
+    const server = agentEngineInfos().map(({ chatCommands: _legacy, ...info }) => info)
     expect(KNOWN_ENGINES).toEqual(server)
     expect(LEGACY_ENGINE).toBe(LEGACY_AGENT_ENGINE)
     const types = await webview('shared/types.ts')
