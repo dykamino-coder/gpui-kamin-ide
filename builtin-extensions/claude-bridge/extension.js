@@ -46501,6 +46501,7 @@ var KNOWN_ENGINES = [
     newChats: "New chats run ChatGPT through Codex",
     cliName: "Codex",
     modes: "collaboration",
+    immediateClarification: true,
     reportsEffort: true,
     consoleModeHint: null,
     consoleWaitsForOutput: true,
