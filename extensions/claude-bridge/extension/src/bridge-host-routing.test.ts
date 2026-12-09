@@ -159,3 +159,39 @@ it('a catch-up reaches only the views it is for, in order, and only what their r
   expect(f.got.get('tools')).toEqual(['tab:switched', 'jsonl-entries'])
   expect(f.got.get('customize')).toEqual([])
 })
+it('files a message before it goes on: the same one sent again reaches no handler, and a reloaded view gets its receipt', async () => {
+  const { NativeSubmissions } = await import('./main/native-submissions')
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-submissions-'))
+  try {
+    const f = fanOut()
+    const emit = vi.spyOn(ipc, 'emit')
+    const host = f.host as unknown as {
+      onMessage(msg: unknown, source: unknown): Promise<void>
+      event: unknown
+      submissions: unknown
+      tabManager: Record<string, unknown>
+      catchUpFrames(): Array<{ channel: string; args: unknown[] }>
+    }
+    host.event = { sender: 'sink' }
+    Object.assign(host.tabManager, { getConnection: (id: string) => (id === 'tab-1' ? {} : undefined) })
+    host.submissions = new NativeSubmissions({
+      storageDir: () => dir,
+      config: () => ({ serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }),
+      publish: (channel, ...args) => f.host.broadcast(channel, ...args),
+      entries: () => [],
+      chat: (id) => id,
+    })
+    const message = { kind: 'send', channel: 'pty-submit-text', args: ['tab-1', 'run the tests', 'm1'] }
+    await host.onMessage(message, {})
+    await host.onMessage(message, {})
+    expect(emit.mock.calls.filter(([channel]) => channel === 'pty-submit-text')).toHaveLength(1)
+    const receipt = host.catchUpFrames().find((frame) => frame.channel === 'session:submission')
+    expect(receipt?.args).toEqual(['tab-1', expect.objectContaining({ id: 'm1', state: 'queued', snapshot: true })])
+    emit.mockRestore()
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

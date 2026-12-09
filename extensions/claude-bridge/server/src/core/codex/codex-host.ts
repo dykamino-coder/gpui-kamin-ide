@@ -30,6 +30,8 @@ export interface ThreadSink {
   onNotification(method: string, params: unknown, emittedAtMs: unknown): void
   onGap(dropped: number): void
   onExit(exit: CodexExit): void
+  /** A thread this one spawned (a subagent) started; the owner may attach it. */
+  onChildThread?(threadId: string): void
 }
 
 type Frame = { method: string; params: unknown; emittedAtMs: unknown; order: number }
@@ -253,6 +255,11 @@ export class CodexHost {
       if (pending[boundary]) pending.dropped++
       pending[boundary] = frame
     } else pending.dropped++
+    // A subagent's thread names its parent (v2 Thread.parentThreadId): the
+    // session that owns the parent owns the child, and attaching it replays
+    // what was buffered, this start included.
+    const parent = method === 'thread/started' ? (params as any)?.thread?.parentThreadId : undefined
+    if (typeof parent === 'string') this.sinks.get(parent)?.onChildThread?.(id)
   }
 
   /** Routes the thread's notifications to `sink`, replaying any that arrived first. */

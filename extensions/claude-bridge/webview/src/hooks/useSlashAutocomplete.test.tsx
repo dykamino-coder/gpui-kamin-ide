@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { chatMenu } from "../../../server/src/shared/chat-menu";
 import { KNOWN_ENGINES } from "../../shared/types";
 import { engines } from "../signals/agent";
 import { useSlashAutocomplete } from "./useSlashAutocomplete";
@@ -46,10 +47,9 @@ it.each(KNOWN_ENGINES)(
     }));
     await act(async () => render(<Probe />, root));
     await act(async () => hook[1].onInput("/"));
-    expect(hook[0].matches.map((command) => command.name).sort()).toEqual(
-      [...engine.chatCommands!].sort(),
-    );
-    for (const name of engine.chatCommands!) {
+    const menu = chatMenu(engine.slashCommands).map((command) => command.name);
+    expect(hook[0].matches.map((command) => command.name)).toEqual(menu);
+    for (const name of menu) {
       act(() => hook[1].onInput(name.slice(0, -1)));
       expect(hook[0].matches.map((command) => command.name)).toContain(name);
     }
@@ -70,7 +70,7 @@ it.each([
     state.active.value = "chat";
     engines.value = KNOWN_ENGINES.map((info) => ({
       ...info,
-      chatCommands: catalog,
+      slashCommands: catalog.map((name) => ({ name, description: name })),
       // Only the registry's catalog: user commands are covered below.
       supportsUserCommands: false,
     }));
@@ -106,8 +106,9 @@ it("switches catalogs and fetches user commands for the active tab only", async 
   await act(async () => hook[1].onInput("/"));
   // Antigravity takes user commands too; they are fetched for this tab only.
   expect(hook[0].matches.map((command) => command.name)).toEqual([
-    "/help",
-    "/model",
+    ...chatMenu(
+      KNOWN_ENGINES.find((info) => info.id === "antigravity")!.slashCommands,
+    ).map((command) => command.name),
     "/native",
   ]);
   expect(state.bridge.listSkills).toHaveBeenCalledWith("two");

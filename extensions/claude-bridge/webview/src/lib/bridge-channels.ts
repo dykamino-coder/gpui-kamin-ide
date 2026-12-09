@@ -8,6 +8,7 @@ export const INVOKE: Record<string, string> = {
   getToolUsageEntries: 'toolusage:entries',
   createTab: 'tab:create',
   listTabs: 'tab:list',
+  listTabSnapshot: 'tab:list-snapshot',
   getActiveTab: 'tab:get-active',
   claimRefusalRestores: 'submission:claim-restores',
   saveTabsState: 'tabs:save-state',

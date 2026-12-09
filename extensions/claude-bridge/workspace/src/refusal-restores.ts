@@ -29,7 +29,8 @@ export class WorkspaceRefusalRestores {
 
   /** `claim` takes the draft the tab's connection kept for this refusal. */
   constructor(
-    private readonly drafts: WorkspaceDrafts,
+    /** A tab's draft (the KaminIDE host files it under the tab's chat). */
+    private readonly drafts: Pick<WorkspaceDrafts, 'get' | 'update'>,
     private readonly claim: (tabId: string, id: string) => WorkspaceDraft | undefined,
     /** Tells every page the tab's new draft state. */
     private readonly announce: (tabId: string, state: WorkspaceDraftWireState) => void,
