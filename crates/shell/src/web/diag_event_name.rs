@@ -15,6 +15,7 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::BeginRename(..) => "host/BeginRename",
         ShellEvent::CancelRename => "host/CancelRename",
         ShellEvent::ChatBound(_) => "host/ChatBound",
+        ShellEvent::SessionSelectSettled(..) => "host/SessionSelectSettled",
         ShellEvent::ChipDragOver(..) => "host/ChipDragOver",
         ShellEvent::ChipPress(..) => "host/ChipPress",
         ShellEvent::ChipRelease => "host/ChipRelease",

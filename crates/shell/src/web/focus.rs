@@ -51,8 +51,16 @@ pub(crate) fn blur_if_outside(x: f32, y: f32) {
 /// с рождения считает себя в фокусе, и до первого клика по вью владельца нет,
 /// а каретка в поле чата уже мигает.
 pub(crate) fn window_active(active: bool) {
-    let owner = FOCUSED.lock().ok().and_then(|f| f.clone());
     if active {
+        // Владелец, ушедший с экрана по раскладке, фокус обратно не получает
+        // (H35); свёрнутость окна тут ни при чём — она не меняет раскладку.
+        let owner = FOCUSED.lock().ok().and_then(|mut f| {
+            let owner = restorable(f.take(), |id| {
+                super::visibility::is_visible(id) && super::browsers::exists(id)
+            });
+            f.clone_from(&owner);
+            owner
+        });
         if let Some(id) = owner {
             super::input::set_focus(&id, true);
         }
@@ -60,5 +68,38 @@ pub(crate) fn window_active(active: bool) {
     }
     for id in super::browsers::ids() {
         super::input::set_focus(&id, false);
+    }
+}
+
+/// Вью уснуло (ушло с экрана): если фокус был у него — забрать, иначе
+/// каретка невидимой страницы продолжает ловить ввод (H35).
+pub(crate) fn release_hidden(id: &str) {
+    let released = FOCUSED
+        .lock()
+        .map(|mut f| {
+            let owned = f.as_deref() == Some(id);
+            if owned {
+                *f = None;
+            }
+            owned
+        })
+        .unwrap_or(false);
+    if released {
+        super::input::set_focus(id, false);
+    }
+}
+
+/// Владелец фокуса, которому его можно вернуть: только живое вью на экране.
+fn restorable(owner: Option<String>, live: impl Fn(&str) -> bool) -> Option<String> {
+    owner.filter(|id| live(id))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn host_audit_h35_focus_returns_only_to_a_view_still_on_screen() {
+        let owner = Some("chat".to_string());
+        assert_eq!(super::restorable(owner.clone(), |_| true), owner);
+        assert_eq!(super::restorable(owner, |_| false), None);
     }
 }

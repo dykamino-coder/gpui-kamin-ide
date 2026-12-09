@@ -176,6 +176,9 @@ pub enum ShellEvent {
     /// Чат отчитался `chat:bound` — реально показывает свой активный таб.
     /// Быстрый локальный сигнал снятия шторки (см. chat_webview::handle_inbound).
     ChatBound(String),
+    /// Хост ответил на выбор сессии этого поколения: его активная сессия
+    /// после запроса либо отказ (или хоста нет).
+    SessionSelectSettled(u64, Result<Option<String>, String>),
     /// Открыть контекст-меню сессии в точке (x, y).
     OpenSessionMenu(crate::ui::context_menu::SessionMenuData, f32, f32),
     /// Закрыть контекст-меню сессии.

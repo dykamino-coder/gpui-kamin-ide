@@ -169,6 +169,9 @@ pub struct RootView {
     /// залежавшийся true с прошлого показа сессии снимать шторку не должен.
     pub cover_expect_fresh: bool,
     pub cover_target: Option<String>,
+    /// Выбор чата по поколениям: поздний снапшот прежнего клика не
+    /// возвращает к нему (`state/session_select.rs`).
+    pub(crate) session_select: super::session_select::SessionSelection,
     /// Output-каналы (VS Code Output) + system-лог.
     pub output: crate::output_log::OutputChannels,
     /// Id сессии в inline-переименовании (None = никто).

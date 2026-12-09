@@ -174,6 +174,7 @@ impl RootView {
             pending_view_resolve: false,
             cover_expect_fresh: false,
             cover_target: None,
+            session_select: Default::default(),
             output: crate::output_log::OutputChannels::default(),
             renaming_session: None,
             rename_input: None,

@@ -8,7 +8,7 @@
 //! Hover-поповеры (deferred pill): сессия=rename/disconnect/delete (+ pin инлайн),
 //! группа=add/delete. RMB=полное контекст-меню. time/drag — след. итерация.
 
-pub use crate::ui::sessions::actions::{activate_session, menu_data};
+pub use crate::ui::sessions::actions::menu_data;
 pub use crate::ui::sessions::pill::{anchor_for, overlay_pill};
 pub use crate::ui::sessions::pill_menu::{
     project_actions_pill, project_actions_pill_width, session_actions_pill,
