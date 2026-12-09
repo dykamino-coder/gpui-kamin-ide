@@ -159,3 +159,22 @@ describe('only the shown tab forwards its live transcript', () => {
     expect(send.mock.calls.length).toBe(before)
   })
 })
+// The native session strip lists every open chat by title or, while it has
+// none, by label: two chats of different folders were both "#1".
+describe('tab labels', () => {
+  it('are unique among open tabs, across folders and restored tabs', () => {
+    const tabs = manager()
+    const restore = (id: string, label: string, cwd: string) =>
+      tabs.resumeSession({ cwd, conversationId: id } as never, { background: true, restored: { id, label, createdAt: '2026-12-10T00:00:00Z' } })
+    restore('r1', '#1', '/project-a')
+    restore('r2', '#1', '/project-b')
+    restore('r3', 'Named', '/project-b')
+    tabs.createTab({ cwd: '/project-a' } as ConnectionConfig)
+    tabs.createTab({ cwd: '/project-c' } as ConnectionConfig)
+    const labels = tabs.listTabs().map((tab) => tab.label)
+    expect(labels).toHaveLength(5)
+    expect(new Set(labels).size).toBe(5)
+    expect(labels[0]).toBe('#1')
+    expect(labels[2]).toBe('Named')
+  })
+})
