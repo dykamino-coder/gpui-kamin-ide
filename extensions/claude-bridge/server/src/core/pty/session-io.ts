@@ -11,6 +11,7 @@ import {
 
 import type { WebSocket as WS } from 'ws'
 import type { PtySession } from './types'
+import { OutputFlow } from '../server/terminal-output-flow'
 import { eventBus } from '../events/bus'
 import { debugLog } from '../logging'
 import {
@@ -678,6 +679,37 @@ export function attachOutputDebounce(session: PtySession): void {
   let outputBuffer = ''
   let trailTimer: ReturnType<typeof setTimeout> | null = null
   let maxTimer: ReturnType<typeof setTimeout> | null = null
+  // The CLI waits while the client has not drawn what was sent to it (the same
+  // flow as the admin console). One count per connection: a new client starts
+  // from zero, and a CLI paused for the old one runs again.
+  const pty = session.pty
+  let flow: OutputFlow | null = null
+  let flowWs: WS | null = null
+  function endFlow() {
+    const paused = flow?.isPaused
+    flow?.dispose()
+    flow = null
+    flowWs = null
+    if (!paused) return
+    try {
+      pty.resume()
+    } catch {
+      /* exited */
+    }
+  }
+  function flowFor(ws: WS): OutputFlow {
+    if (flow && flowWs === ws) return flow
+    endFlow()
+    flowWs = ws
+    flow = new OutputFlow({
+      buffered: () => ws.bufferedAmount ?? 0,
+      pause: () => pty.pause(),
+      resume: () => {
+        if (!disposed) pty.resume()
+      },
+    })
+    return flow
+  }
 
   function flush() {
     if (trailTimer) {
@@ -691,17 +723,25 @@ export function attachOutputDebounce(session: PtySession): void {
     const batch = outputBuffer
     outputBuffer = ''
     if (batch && !session.detachedAt && !disposed) {
-      sendToClient(session.ws, { type: 'session:output', data: batch })
+      const current = flowFor(session.ws)
+      // `total` names the end of this frame in the connection's count; the
+      // client reports the end of what it has drawn (session:drawn).
+      if (sendToClient(session.ws, { type: 'session:output', data: batch, total: current.sentTotal + batch.length }))
+        current.noteSent(batch.length)
     }
   }
 
   function reset() {
     outputBuffer = ''
     flush()
+    endFlow()
   }
 
   session.outputDebounce = {
     reset,
+    taken(total: unknown) {
+      if (!disposed && flowWs === session.ws) flow?.noteTaken(total)
+    },
     dispose() {
       if (disposed) return
       disposed = true

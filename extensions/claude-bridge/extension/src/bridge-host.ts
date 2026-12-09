@@ -128,7 +128,7 @@ export class BridgeHost {
   // Invoke replies a hidden view refused, sent when it is shown (INC-2026-0065):
   // a request's reply is not an event resync can regenerate.
   private readonly deferredReplies = new DeferredReplies<vscode.Webview>()
-  private onResyncNeeded: (() => void) | undefined
+  private onResyncNeeded: ((views: vscode.Webview[]) => void) | undefined
   private disposed = false
   private readonly mcpStartup: ReturnType<typeof mcpStartup>
   private cancelMarketplaceStartup: (() => void) | undefined
@@ -440,6 +440,8 @@ export class BridgeHost {
         // behind as "hidden" would otherwise keep accruing staleness forever.
         this.resync.forget(webview)
         this.deferredReplies.forget(webview)
+        // A chat's CLI no longer waits for this view to draw its console.
+        this.tabManager.forgetTerminalView(webview)
         // The chat is the only view that reports which transcript is on screen.
         // If it goes away, no session is "showing" — clear the record so the
         // host's gap check can't report a divergence against a view that is gone.
@@ -451,8 +453,30 @@ export class BridgeHost {
 
   /** Wire the resync a revealed-but-stale view needs (SessionsBridge owns what
    *  "re-push the active session" means). Set once at wiring time. */
-  setResyncHandler(fn: () => void): void {
+  setResyncHandler(fn: (views: vscode.Webview[]) => void): void {
     this.onResyncNeeded = fn
+  }
+
+  /** A sender that reaches only `views` (each still attached, shown and of a
+   *  role that renders the channel), in order, one frame per event-loop turn.
+   *  The catch-up of a revealed view goes here instead of to every view. */
+  catchUpSink(views: vscode.Webview[]): (channel: string, ...args: unknown[]) => void {
+    let chain = Promise.resolve()
+    return (channel, ...args) => {
+      const msg = { kind: "event", channel, args }
+      chain = chain.then(() => new Promise<void>(resolve => setImmediate(resolve))).then(() => {
+        for (const wv of views) {
+          if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue
+          if (this.resync.isHidden(wv)) { this.resync.markStale(wv); continue }
+          try {
+            void Promise.resolve(wv.postMessage(msg)).then(
+              accepted => this.deliveryResult(wv, true, accepted),
+              () => this.deliveryResult(wv, true, false),
+            )
+          } catch { this.deliveryResult(wv, true, false) }
+        }
+      })
+    }
   }
 
   /** A tracked webview view's visibility changed; resync if this reveal has a
@@ -460,8 +484,10 @@ export class BridgeHost {
   setWebviewVisible(webview: vscode.Webview, visible: boolean): void {
     this.deliveryFailures?.delete(webview)
     this.invokeDiagnostics.setHidden(webview, !visible)
+    // A hidden view is sent no console output: no CLI waits for it to draw.
+    if (!visible) this.tabManager.forgetTerminalView(webview)
     if (visible) void this.flushDeferredReplies(webview)
-    if (this.resync.setVisible(webview, visible)) this.onResyncNeeded?.()
+    if (this.resync.setVisible(webview, visible)) this.onResyncNeeded?.([webview])
   }
 
   /** Send the invoke replies this view refused while it was hidden, oldest
@@ -545,32 +571,37 @@ export class BridgeHost {
     if (accepted) { failed.delete(view); return }
     if (!resyncable) { transportLog.warn('[bridge] one-shot webview delivery refused'); return }
     this.resync.markStale(view)
+    // The view missed output: it draws nothing a CLI could wait for until it
+    // reports again.
+    this.tabManager.forgetTerminalView(view)
     if (failed.has(view)) return
     failed.add(view)
     if (this.resyncScheduled) return
     this.resyncScheduled = true
     queueMicrotask(() => {
       this.resyncScheduled = false
-      let needed = false
+      const revealed: vscode.Webview[] = []
       for (const candidate of failed) {
-        if (this.webviews.has(candidate) && !this.resync.isHidden(candidate))
-          needed = this.resync.setVisible(candidate, true) || needed
+        if (this.webviews.has(candidate) && !this.resync.isHidden(candidate) && this.resync.setVisible(candidate, true))
+          revealed.push(candidate)
       }
-      if (needed) this.onResyncNeeded?.()
+      if (revealed.length) this.onResyncNeeded?.(revealed)
     })
+  }
+
+  /** Whether a view of this role renders the channel at all. */
+  private renders(wv: vscode.Webview, channel: string): boolean {
+    const role = this.webviewRoles.get(wv)
+    if (role === "customize" && (HEAVY_SESSION_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel))) return false
+    if (role === "tools" && (STREAMING_ONLY_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel) || NOT_TOOLS_CHANNELS.has(channel))) return false
+    return true
   }
 
   private post(msg: Record<string, unknown>): void {
     const channel = typeof msg.channel === "string" ? msg.channel : ""
-    const heavy = HEAVY_SESSION_CHANNELS.has(channel)
-    const streamOnly = STREAMING_ONLY_CHANNELS.has(channel)
-    const chatOnly = CHAT_ONLY_CHANNELS.has(channel)
-    const notTools = NOT_TOOLS_CHANNELS.has(channel)
-    const resyncable = heavy || RESYNC_ON_REVEAL_CHANNELS.has(channel)
+    const resyncable = HEAVY_SESSION_CHANNELS.has(channel) || RESYNC_ON_REVEAL_CHANNELS.has(channel)
     for (const wv of this.webviews) {
-      const role = this.webviewRoles.get(wv)
-      if (role === "customize" && (heavy || chatOnly)) continue
-      if (role === "tools" && (streamOnly || chatOnly || notTools)) continue
+      if (!this.renders(wv, channel)) continue
       // Hidden view: the host would refuse this send anyway, so skip the clone
       // and remember the gap. Only channels a reveal can actually replay count
       // as stale-making — a dropped one-shot (toast, dialog) isn't recoverable
@@ -613,7 +644,12 @@ export class BridgeHost {
     const args = Array.isArray(msg.args) ? msg.args : []
 
     if (msg.kind === "send") {
-      ipcMain.emit(msg.channel, this.event, ...args)
+      // A hidden view, or one refusing delivery, is sent no console output; a
+      // late report from its terminal must not make a CLI wait for it again.
+      if (msg.channel === "pty-drawn" && args[1] !== null
+        && (this.resync.isHidden(source) || this.deliveryFailures?.has(source))) return
+      // `view` names the sender for handlers that track views (console flow).
+      ipcMain.emit(msg.channel, { ...this.event, view: source }, ...args)
       return
     }
 

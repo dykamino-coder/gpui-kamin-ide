@@ -157,3 +157,23 @@ it('retains only an opaque host file-view identity and adds it to read-only sync
   expect(sockets[0].sent.filter(text => text.includes('file-viewer:write'))).toHaveLength(1)
   api.dispose()
 })
+
+it('a page kept in the back/forward cache suspends the same transport and resumes it on return (W31)', () => {
+  const { api, sockets, states, received, disconnected } = fixture()
+  sockets[0].open()
+  api.suspend()
+  expect(sockets[0].close).toHaveBeenCalled()
+  expect(disconnected).toHaveBeenCalledTimes(1)
+  // A hidden page does not reconnect behind the user's back.
+  vi.advanceTimersByTime(60_000)
+  expect(sockets).toHaveLength(1)
+  api.resume()
+  expect(sockets).toHaveLength(2)
+  sockets[1].open()
+  expect(states.at(-1)).toBe('connected')
+  // The same subscriptions are told to reconcile what changed while away.
+  expect(received).toContainEqual({ kind: 'event', channel: 'bridge:reconnected', args: [] })
+  api.postMessage({ kind: 'send', channel: 'test', args: [] })
+  expect(sockets[1].sent).toHaveLength(1)
+  api.dispose()
+})

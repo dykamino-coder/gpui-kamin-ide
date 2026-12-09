@@ -10,6 +10,7 @@ import {
   KNOWN_ENGINES,
   LEGACY_ENGINE,
   LEGACY_MODEL_REQUESTS,
+  undescribedEngine,
   type AgentEngine,
   type AgentEngineInfo,
   type DescribedEngineInfo,
@@ -27,21 +28,16 @@ export const defaultEngine = signal<AgentEngine>(LEGACY_ENGINE)
 /** The registered engines, in the server's order. */
 export const engines = signal<readonly AgentEngineInfo[]>(KNOWN_ENGINES)
 
-/** The description of `engine`; an unknown or missing one is the legacy engine's. */
+/** The description of `engine`: the server's, over what an older server left
+ *  out of a known engine's. Data that names no engine is the legacy engine's;
+ *  an engine nobody described yet has its id and no traits — never another's. */
 export function engineInfo(engine: unknown, list: readonly AgentEngineInfo[] = engines.value): DescribedEngineInfo {
-  const current = list.find((info) => info.id === engine)
-  const id = current?.id ?? (isAgentEngine(engine) ? engine : LEGACY_ENGINE)
-  if (current && !KNOWN_ENGINES.some((info) => info.id === id)) {
-    return { ...current, slashCommands: current.slashCommands ?? [] }
-  }
-  const fallback = KNOWN_ENGINES.find((info) => info.id === id) ?? KNOWN_ENGINES[0]!
-  return current
-    ? {
-        ...fallback,
-        ...current,
-        slashCommands: current.slashCommands ?? fallback.slashCommands,
-      }
-    : fallback
+  const id = isAgentEngine(engine) ? engine : LEGACY_ENGINE
+  const current = list.find((info) => info.id === id)
+  const known = KNOWN_ENGINES.find((info) => info.id === id)
+  if (!current) return known ?? undescribedEngine(id)
+  if (!known) return { ...current, slashCommands: current.slashCommands ?? [] }
+  return { ...known, ...current, slashCommands: current.slashCommands ?? known.slashCommands }
 }
 
 /** Last engine:models reply per engine; absent until the selector first asks. */

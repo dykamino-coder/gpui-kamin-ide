@@ -1,7 +1,7 @@
 import { skillCommands } from '../lib/session-commands'
 import { useEffect } from 'preact/hooks'
 
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi, TabInfo } from '../../shared/types'
 
 // Signals
 import { activeTabId, tabs, applyTabSwitch } from '../signals/tabs'
@@ -14,10 +14,11 @@ import {
   filePanelBottomVisible,
   filePanelSplit,
   initializing,
+  initFailure,
 } from '../signals/ui'
 import { hydrateHideSystemLines } from '../signals/system-lines'
 import { keepModelNames } from '../signals/agent'
-import { applyRestoredState } from '../lib/tabs-persist'
+import { applyRestoredState, failTabsRestore } from '../lib/tabs-persist'
 import type { WebviewRole } from './useBridgeListeners'
 import { setFrameRetentionProvider } from '../lib/host-ready'
 import { jsonlEntriesByTab } from '../signals/jsonl'
@@ -115,6 +116,12 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
         keepModelNames(undefined, (names) => bridge.setLayout({ engineModelNames: names }))
       })
 
+    // What start-up already read survives a retry; `stage` names the step that
+    // failed. A failure is shown as such (initFailure), never as "no sessions".
+    let config: Awaited<ReturnType<KaminBridgeApi['getConfig']>> | undefined
+    let existingTabs: TabInfo[] | undefined
+    let stage = 'get-config'
+
     async function init(): Promise<void> {
       // Start-up reads are re-asked when a reply is lost (INC-2026-0065): a lost
       // reply used to keep `initializing` true — the loader — forever.
@@ -122,10 +129,12 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
       // before any tab/jsonl work. If there's no token, the gate appears
       // immediately on top of everything; the rest of init still runs so
       // saved tabs are ready to display once the user unblocks.
-      const config = await readWithRetry('get-config', () => bridge.getConfig())
+      stage = 'get-config'
+      config ??= await readWithRetry('get-config', () => bridge.getConfig())
       hasToken.value = !!(config.serverUrl && config.token)
 
-      const existingTabs = await readWithRetry('tab:list', () => bridge.listTabs())
+      stage = 'tab:list'
+      existingTabs ??= await readWithRetry('tab:list', () => bridge.listTabs())
       const initialTabs = mergeInitialTabSnapshot(tabs.value, existingTabs)
       if (existingTabs.length > 0) {
         tabs.value = initialTabs
@@ -139,10 +148,13 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
         if (Array.isArray(persisted) && persisted.length > 0) {
           applyRestoredState(persisted, initialTabs)
         }
-      } catch {
-        /* restore is best-effort */
+      } catch (error) {
+        // The sessions still open; what could not be read is the saved pins and
+        // order — said so, not passed off as "nothing was pinned".
+        failTabsRestore(error instanceof Error ? error.message : String(error))
       }
       if (existingTabs.length > 0) {
+        stage = 'tab:get-active'
         const activeId = await readWithRetry('tab:get-active', () => bridge.getActiveTab())
         // Через seq-guard (seq=0 проигрывает ЛЮБОМУ реальному switch): между
         // await'ами init мог прилететь tab:switched, и прямая запись затирала
@@ -165,10 +177,18 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
       // so we leave navigation on the default sessions view — after the user
       // creates a token the gate drops and they land in the chat immediately.
     }
-    init()
-      .catch(console.error)
-      .finally(() => {
-        initializing.value = false
-      })
+    const run = (): void => {
+      initFailure.value = null
+      initializing.value = true
+      init()
+        .catch((error: unknown) => {
+          console.error(error)
+          initFailure.value = { stage, reason: error instanceof Error ? error.message : String(error), retry: run }
+        })
+        .finally(() => {
+          initializing.value = false
+        })
+    }
+    run()
   }, [])
 }

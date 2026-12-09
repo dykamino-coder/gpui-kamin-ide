@@ -29,6 +29,9 @@ export interface SessionUsage {
   /** When the shown 5h/7d windows were reported by a CLI: this snapshot, or
    *  the account's last report while this CLI has none (account-limits.ts). */
   limitsObservedAt?: string | null
+  /** The account plan the windows belong to, as the engine reports it (the
+   *  dashboard card shows the same value); absent when unknown. */
+  plan?: string | null
   /** The agent the snapshot describes. The Claude status line leaves it out
    *  (clients read untagged as Claude); codex plan windows say `codex`. */
   engine?: 'claude' | 'codex' | 'antigravity'

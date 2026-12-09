@@ -2,7 +2,7 @@ import { signal, computed } from '@preact/signals'
 import { noteCompactionStream } from './compaction'
 import { activeTabId } from './tabs'
 import type { JsonlEntryData } from '../types/jsonl'
-import { orderEntries } from './order-entries'
+import { appendInOrder, carryOrder, orderEntries } from './order-entries'
 import { mergeAssistantEntry, foldAssistantEntries } from './merge-assistant'
 import { setReplayProgress } from './replay-progress'
 import { dropRenderModelCache } from '../components/jsonl-viewer/derived-cache'
@@ -214,6 +214,33 @@ export function abortStreamingForTab(tabId: string): void {
 /** Поиск записи по message.id С ХВОСТА: цель стрима (стаб/свежий ход) живёт
  *  у конца стора, а findIndex с фронта на 16k-сторе сканировал почти всё
  *  30 раз в секунду (аудит #70 B3/B5). Корректность та же — id уникален. */
+// Assistant message.id → its (last) position, kept with the exact window array
+// it indexes. A batch of new answers looks each id up in O(1) instead of
+// scanning the window per id; the index moves to the next window when the rows
+// keep their positions, and is rebuilt once otherwise.
+const assistantIndex = new WeakMap<readonly JsonlEntryData[], Map<string, number>>()
+function assistantIdsOf(entries: readonly JsonlEntryData[]): Map<string, number> {
+  let index = assistantIndex.get(entries)
+  if (!index) {
+    index = new Map()
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i]!
+      const id = e.message?.id
+      if (e.type === 'assistant' && id) index.set(id, i)
+    }
+    assistantIndex.set(entries, index)
+  }
+  return index
+}
+/** `to` keeps every row of `from` at its position: hand over what is known about it. */
+function carryWindow(from: readonly JsonlEntryData[], to: readonly JsonlEntryData[]): void {
+  carryOrder(from, to)
+  const index = assistantIndex.get(from)
+  if (!index) return
+  assistantIndex.delete(from) // one window owns an index: it is updated in place
+  assistantIndex.set(to, index)
+}
+
 function findByMsgIdFromTail(entries: JsonlEntryData[], msgId: string): number {
   for (let i = entries.length - 1; i >= 0; i--) {
     if (entries[i]!.message?.id === msgId) return i
@@ -288,7 +315,8 @@ export function applyStreamingEntry(tabId: string, entry: JsonlEntryData): void 
 // O(N) merge/group/chainUuids memos + a reconcile per delta. Now the block text
 // is mutated in place immediately (cheap) and a single new-ref snapshot is
 // flushed per frame, so a burst of deltas costs one re-render instead of N.
-const dirtyStreamTabs = new Set<string>()
+// Tab → the stubs (message ids) whose text grew since the last flush.
+const dirtyStreamTabs = new Map<string, Set<string>>()
 let streamFlushHandle: ReturnType<typeof setTimeout> | null = null
 let streamFrameHandle: ReturnType<typeof requestAnimationFrame> | null = null
 const rafAvailable = typeof requestAnimationFrame === 'function'
@@ -303,26 +331,25 @@ function scheduleStreamFlush(): void {
     if (dirtyStreamTabs.size === 0) return
     const nextMap = new Map(jsonlEntriesByTab.value)
     let changed = false
-    for (const tabId of dirtyStreamTabs) {
+    for (const [tabId, msgIds] of dirtyStreamTabs) {
       const entries = nextMap.get(tabId)
       if (!entries) continue
-      // Fresh refs ONLY for the in-place-mutated streaming stubs so Preact
-      // re-renders them; canonicalized entries (no __streaming) are left alone.
-      // Сначала дешёвый скан индексов (без аллокаций): клон всего стора через
-      // map на каждый rAF давал 16k-массив + 16k вызовов замыкания + МБ/с GC
-      // ради 1-2 стабов (аудит #70 B4).
-      const stubIdx: number[] = []
-      for (let i = entries.length - 1; i >= 0; i--) {
+      // Fresh refs ONLY for the stubs whose text grew, so Preact re-renders
+      // them; every other row — canonical or a stub that did not change — keeps
+      // its object. Each is found from the tail (a live stub sorts last), so
+      // the frame costs the changed stubs, not a scan of the window.
+      let cloned: JsonlEntryData[] | null = null
+      for (const msgId of msgIds) {
+        const i = findByMsgIdFromTail(entries, msgId)
+        if (i < 0) continue
         const e = entries[i]!
-        if (e.__streaming !== undefined && e.message) stubIdx.push(i)
+        if (e.__streaming === undefined || !e.message) continue
+        cloned ??= entries.slice()
+        const content = Array.isArray(e.message.content) ? e.message.content.slice() : e.message.content
+        cloned[i] = { ...e, message: { ...e.message, content }, __streamStartedAt: Date.now() }
       }
-      if (stubIdx.length === 0) continue
-      const cloned = entries.slice()
-      for (const i of stubIdx) {
-        const e = cloned[i]!
-        const content = Array.isArray(e.message!.content) ? e.message!.content.slice() : e.message!.content
-        cloned[i] = { ...e, message: { ...e.message!, content }, __streamStartedAt: Date.now() }
-      }
+      if (!cloned) continue
+      carryWindow(entries, cloned) // same rows, same positions, same keys
       nextMap.set(tabId, cloned)
       changed = true
     }
@@ -363,7 +390,9 @@ export function applyStreamingDelta(
   if (!appendStreamingText(stub, d)) return
   // Block mutated IN PLACE above; defer the ref-snapshot + signal write to a
   // coalesced rAF flush (was a per-delta reassign → per-delta O(N) memo+reconcile).
-  dirtyStreamTabs.add(tabId)
+  let dirty = dirtyStreamTabs.get(tabId)
+  if (!dirty) dirtyStreamTabs.set(tabId, (dirty = new Set()))
+  dirty.add(d.msgId)
   scheduleStreamFlush()
 }
 
@@ -574,6 +603,9 @@ function ingestEntries(tabId: string, entries: JsonlEntryData[], ofShownWindow: 
   // (CLI's per-content-block split) merge into one entry instead of
   // racing each other into the same `replacements[]` slot.
   let mutated = false
+  // A batch that only adds rows after the window keeps the window's order
+  // proof and answer index; one that folds into a held row is ordered whole.
+  let foldedIntoHeld = false
   let nextEntries: JsonlEntryData[] = existing
   const msgIdToIdx = new Map<string, number>()
   for (const e of ordered) {
@@ -594,16 +626,12 @@ function ingestEntries(tabId: string, entries: JsonlEntryData[], ofShownWindow: 
     if (incomingMsgId && e.type === 'assistant') {
       let targetIdx = msgIdToIdx.get(incomingMsgId) ?? -1
       if (targetIdx < 0) {
-        // Bridge from existing list: look for a streaming stub OR an
-        // already-stored real entry that we should fold into. С ХВОСТА:
-        // цель — стаб/свежий ход у конца, скан с фронта на реплее давал
-        // миллионы сравнений суммарно (аудит #70 B3).
-        for (let i = existing.length - 1; i >= 0; i--) {
-          const x = existing[i]!
-          if (x.type === 'assistant' && x.message?.id === incomingMsgId) { targetIdx = i; break }
-        }
+        // A streaming stub or an already-stored answer to fold into, by the
+        // window's answer index (one lookup, not a scan of the window per id).
+        targetIdx = assistantIdsOf(existing).get(incomingMsgId) ?? -1
       }
       if (targetIdx >= 0) {
+        if (targetIdx < existing.length) foldedIntoHeld = true
         if (!mutated) { nextEntries = existing.slice(); mutated = true }
         const target = nextEntries[targetIdx]!
         nextEntries[targetIdx] = holdStreamedProse(target, mergeAssistantEntry(target, e))
@@ -620,8 +648,23 @@ function ingestEntries(tabId: string, entries: JsonlEntryData[], ofShownWindow: 
   if (!mutated) return false
 
   // Batch-only ordering preserves file positions when complete, timestamp
-  // chronology for mixed legacy history, and parent-before-child edges.
-  nextEntries = orderEntries(nextEntries)
+  // chronology for mixed legacy history, and parent-before-child edges. A
+  // continuation is checked against the window's order proof (suffix only);
+  // a late row, a missing parent's arrival or a fold orders the window whole.
+  const seenUuids = seen
+  if (!foldedIntoHeld && appendInOrder(existing, nextEntries, (u) => seenUuids.has(u))) {
+    const index = assistantIndex.get(existing)
+    if (index) {
+      for (const [id, i] of msgIdToIdx) index.set(id, i)
+      assistantIndex.delete(existing)
+      assistantIndex.set(nextEntries, index)
+    }
+  } else {
+    nextEntries = orderEntries(nextEntries)
+    // This batch already paid a pass over the window; index it now so the next
+    // continuation does not.
+    assistantIdsOf(nextEntries)
+  }
 
   const nextMap = new Map(jsonlEntriesByTab.value)
   nextMap.set(tabId, nextEntries)

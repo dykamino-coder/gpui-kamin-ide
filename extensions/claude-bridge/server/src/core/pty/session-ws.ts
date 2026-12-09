@@ -273,6 +273,7 @@ export function sleepAction(type: string): 'wake' | 'warm' | 'pass' | 'ignore' |
     case 'mcp:register-external-tools':
     case 'mcp:register-external-content':
     case 'session:update-base-prompt':
+    case 'session:drawn':
       return 'ignore'
     case 'hook:response':
     case 'agent:set-default-engine':
@@ -1055,6 +1056,13 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         case 'session:resize': {
           if (!authenticatedSessionId) return
           resizeTerminal(authenticatedSessionId, msg.cols, msg.rows)
+          break
+        }
+
+        case 'session:drawn': {
+          // The client's console has drawn output up to `total` (see attachOutputDebounce).
+          if (!authenticatedSessionId || sessionWsMap.get(authenticatedSessionId) !== ws) return
+          getSession(authenticatedSessionId)?.outputDebounce?.taken(msg.total)
           break
         }
 

@@ -260,11 +260,11 @@ describe('engine replies relayed to the webview', () => {
     ])
   })
 
-  it('forwards an engine model list and drops an unknown engine name', () => {
+  it('forwards an engine model list and drops what is not an engine id', () => {
     const { ctx: c, sent } = ctx()
     const model = { id: 'fake-pro', model: 'fake-pro-medium', displayName: 'Fake Pro', description: '', isDefault: false, defaultReasoningEffort: 'medium', reasoningEfforts: ['low', 'medium'] }
     handleServerMessage({ type: 'engine:models', engine: 'antigravity', models: [model] }, c)
-    handleServerMessage({ type: 'engine:models', engine: 'nope', error: 'Unknown engine' } as never, c)
+    handleServerMessage({ type: 'engine:models', engine: 'Not an engine', error: 'Unknown engine' } as never, c)
     expect(sent.map((e) => [e.channel, e.args[0], e.args[1]])).toEqual([
       ['engine-models', 'tab-1', { engine: 'antigravity', models: [model] }],
       ['engine-models', 'tab-1', { engine: null, models: [], error: 'Unknown engine' }],
@@ -285,6 +285,19 @@ describe('engine replies relayed to the webview', () => {
     handleServerMessage({ type: 'agent:preferences', defaultEngine: 'claude', auth }, c)
     expect(sent).toEqual([{ channel: 'agent-preferences', args: ['tab-1', { defaultEngine: 'claude', auth }] }])
     expect(notified).toEqual(['claude'])
+  })
+
+  it('W36: an engine the server registers is kept even when this client has never heard of it', () => {
+    const { ctx: c } = ctx()
+    const notified: string[] = []
+    const noted: string[][] = []
+    c.notifyAgentPreferences = (engine) => notified.push(engine)
+    c.noteEngines = (list) => noted.push(list.map((info) => info.id))
+    const nova = { id: 'nova', name: 'Nova', icon: 'fa-star', newChats: 'New chats run Nova', cliName: 'Nova CLI',
+      modes: 'session' as const, reportsEffort: false, consoleModeHint: null, consoleWaitsForOutput: false, saysNoPlanLimits: false }
+    handleServerMessage({ type: 'agent:preferences', defaultEngine: 'nova', engines: [nova, { ...nova, id: 'Bad Id' }] }, c)
+    expect(notified).toEqual(['nova'])
+    expect(noted).toEqual([['nova']])
   })
 
   it('tells the webview why a new chat runs on the other engine', () => {

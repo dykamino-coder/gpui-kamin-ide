@@ -84,20 +84,22 @@ describe('agent engine signals', () => {
     expect(engineBlock('codex', null, engineCatalogs.value.codex)).toMatch(/not signed in.*dashboard/)
   })
 
-  it('takes only a known main agent', () => {
+  it('takes the main agent the server names, and nothing that is not an engine id (W36)', () => {
     receiveAgentPreferences({ defaultEngine: 'codex' })
     expect(defaultEngine.value).toBe('codex')
-    receiveAgentPreferences({ defaultEngine: 'gemini' as never })
+    receiveAgentPreferences({ defaultEngine: 'Not an engine' as never })
     receiveAgentPreferences({})
     expect(defaultEngine.value).toBe('codex')
+    receiveAgentPreferences({ defaultEngine: 'gemini' })
+    expect(defaultEngine.value).toBe('gemini')
   })
 
-  it('takes the engine registry the server sends, and nothing it does not know', () => {
+  it('takes the engine registry the server sends, including engines this client never knew (W36)', () => {
     const renamed: AgentEngineInfo = { ...KNOWN_ENGINES[1]!, name: 'GPT' }
     receiveAgentPreferences({
-      engines: [renamed, { ...renamed, id: 'gemini' as never }],
+      engines: [renamed, { ...renamed, id: 'gemini' }, { ...renamed, id: '' }],
     })
-    expect(engines.value.map((info) => info.id)).toEqual(['codex'])
+    expect(engines.value.map((info) => info.id)).toEqual(['codex', 'gemini'])
     expect(engineInfo('codex').name).toBe('GPT')
     // Not in the server's list: the stand-in description, never a crash.
     expect(engineInfo('claude').name).toBe('Claude')

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-const ipc = vi.hoisted(() => ({}))
+const ipc = vi.hoisted(() => ({ emit: (..._args: unknown[]) => {} }))
 vi.mock('vscode', () => ({}))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: ipc }))
 vi.mock('./main/tab-manager', () => ({}))
@@ -43,9 +43,41 @@ function fanOut() {
     webviews: new Set(views.map((v) => v.view)),
     webviewRoles: new Map(views.map((v) => [v.view, v.role])),
     resync: { isHidden: () => false, markStale: () => {} },
+    tabManager: { forgetTerminalView: vi.fn() },
   }) as BridgeHost
   return { host, got }
 }
+
+it('names the view a console report came from and ignores one from a view that is sent no output', async () => {
+  const f = fanOut()
+  const emit = vi.spyOn(ipc, 'emit')
+  const host = f.host as unknown as { onMessage(msg: unknown, source: unknown): Promise<void>; event: unknown; resync: unknown }
+  host.event = { sender: 'sink' }
+  const view = {}
+  await host.onMessage({ kind: 'send', channel: 'pty-drawn', args: ['tab', 3] }, view)
+  expect(emit).toHaveBeenLastCalledWith('pty-drawn', { sender: 'sink', view }, 'tab', 3)
+  emit.mockClear()
+  host.resync = { isHidden: () => true, markStale: () => {}, setVisible: () => false }
+  await host.onMessage({ kind: 'send', channel: 'pty-drawn', args: ['tab', 4] }, view)
+  expect(emit, 'a late report from a hidden view').not.toHaveBeenCalled()
+  await host.onMessage({ kind: 'send', channel: 'pty-drawn', args: ['tab', null] }, view)
+  expect(emit, 'withdrawing always goes through').toHaveBeenCalledOnce()
+})
+
+it('stops counting a view for console flow when it is hidden or refuses delivery', async () => {
+  const f = fanOut()
+  const forget = (f.host as unknown as { tabManager: { forgetTerminalView: ReturnType<typeof vi.fn> } }).tabManager.forgetTerminalView
+  const view = { postMessage: vi.fn(async () => false) }
+  Object.assign(f.host, { webviews: new Set([view]), webviewRoles: new Map([[view, 'tools']]),
+    invokeDiagnostics: { setHidden: () => {} },
+    resync: { isHidden: () => false, markStale: () => {}, setVisible: () => false } })
+  f.host.setWebviewVisible(view as never, false)
+  expect(forget).toHaveBeenCalledWith(view)
+  forget.mockClear()
+  f.host.broadcast('pty-output', 'tab', 'data', 1)
+  await new Promise(resolve => setImmediate(resolve))
+  expect(forget).toHaveBeenCalledWith(view)
+})
 
 it('sends the commands snapshot only to chat views and the diagnostic logs to no tools view', () => {
   const f = fanOut()
@@ -91,4 +123,17 @@ it('does not feed delivery failures back into the captured console transport', a
     expect(captured).not.toHaveBeenCalled()
     expect(view.postMessage).toHaveBeenCalledTimes(1)
   } finally { captured.mockRestore() }
+})
+
+it('a catch-up reaches only the views it is for, in order, and only what their role renders', async () => {
+  const f = fanOut()
+  const [chat, tools] = [...(f.host as any).webviews] as Array<{ postMessage: unknown }>
+  const send = f.host.catchUpSink([chat, tools] as never)
+  send('tab:switched', 'a', 3, 'g')
+  send('jsonl-entries', 'a', [1])
+  send('streaming-entry', 'a', {})
+  for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve))
+  expect(f.got.get('chat')).toEqual(['tab:switched', 'jsonl-entries', 'streaming-entry'])
+  expect(f.got.get('tools')).toEqual(['tab:switched', 'jsonl-entries'])
+  expect(f.got.get('customize')).toEqual([])
 })
