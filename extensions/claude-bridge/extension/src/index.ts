@@ -66,6 +66,8 @@ export function activate(context: vscode.ExtensionContext): void {
   const openTools = (): void => { void vscode.commands.executeCommand(`${TOOLS_VIEW_IDS[0]}.focus`) }
 
   const host = new BridgeHost(context, {
+    // A KaminIDE page takes at most 1 MiB in one post.
+    partedPosts: true,
     onOpenChat: openChat,
     onOpenPermissionConsole: id => permissionConsole.request(id),
     onRegenerateTitle: tabId => sessionsBridge.regenerateTitleByTab(tabId),

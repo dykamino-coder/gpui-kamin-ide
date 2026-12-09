@@ -139,7 +139,12 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       // ConnectionManager intercepts both no-session and legacy not-found
       // replies before this successful-session path.
       ctx.noteIdentityConfirmed()
-      ctx.setState({ status: 'authenticated', sessionId: msg.sessionId })
+      const inputBytes = (msg as { inputBytes?: unknown }).inputBytes
+      ctx.setState({
+        status: 'authenticated',
+        sessionId: msg.sessionId,
+        ...(Number.isSafeInteger(inputBytes) && (inputBytes as number) > 0 ? { inputBytes: inputBytes as number } : {}),
+      })
       const settingsDir = (msg as any).settingsDir
       if (settingsDir) ctx.setSettingsDir(settingsDir)
       const engine = isAgentEngine(msg.engine) ? msg.engine : undefined

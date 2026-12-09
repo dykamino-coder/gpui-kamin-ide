@@ -64,3 +64,26 @@ export function unrestoredNotice(unrestored: readonly string[]): string {
 export function sentAttachment(item: { path: string; name: string; ext: string }): WorkspaceDraft['attachments'][number] {
   return { path: item.path, name: item.name, ext: item.ext }
 }
+
+/** The most UTF-8 bytes a stored draft holds (text and attachment list). A
+ *  refused message goes back to its draft, so this is never below the largest
+ *  message a server takes (its input budget, see draft-state tests). */
+export const MAX_DRAFT_BYTES = 8 * 1024 * 1024
+
+export const utf8Bytes = (text: string): number => new TextEncoder().encode(text).length
+
+export const formatBytes = (bytes: number): string =>
+  bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${(bytes / 1024).toFixed(1)} KB`
+
+/** Why a message cannot be sent because of its size, or nothing. `limit` is
+ *  the server's own input budget, which it reports for each session; without
+ *  it the server alone decides. Said before anything leaves the composer, so
+ *  the text stays where it was typed. */
+export function messageTooLarge(text: string, limit: number | undefined): string | undefined {
+  // Each UTF-16 unit is at most 3 UTF-8 bytes: shorter text needs no count.
+  if (limit === undefined || text.length * 3 <= limit) return undefined
+  const bytes = utf8Bytes(text)
+  if (bytes <= limit) return undefined
+  return `Not sent: ${formatBytes(bytes)}, the limit is ${formatBytes(limit)}. ` +
+    'Your text is still in the input: shorten it, or save it to a file and give the agent its path.'
+}

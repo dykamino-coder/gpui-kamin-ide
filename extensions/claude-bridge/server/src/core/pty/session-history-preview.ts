@@ -1,0 +1,77 @@
+// History of a resumed chat before its CLI runs. Opening a chat used to show
+// its transcript only after the engine's CLI had started (and, for agy, after
+// the token's sync lock and the CLI's first report): an Antigravity chat of 140
+// entries opened in about 50 s. The opening now places the session, reads the
+// transcript the session's watcher will tail, through the same JsonlWatcher
+// and the same frame projection, and sends it at once. The session's own
+// watcher continues from where this one ended (`history.continued`), so the
+// client gets every record once.
+import type WS from 'ws'
+import type { AgentEngineId } from '../../shared/agent-events'
+import { JsonlWatcher } from './jsonl-watcher'
+import { sendToClient, socketWritable, trySendToClient } from './session-io'
+import { transcriptFrames } from './session-jsonl-wiring'
+import type { SessionConfig } from './types'
+
+type History = NonNullable<SessionConfig['history']>
+
+export interface HistoryPreview {
+  /** Settles when the history page is out (or there is none); never rejects. */
+  done: Promise<void>
+  /** The history the session's watcher continues from, once `done`. */
+  continuation(): History | undefined
+  stop(): void
+}
+
+/** Send the paged history of `transcript` to `ws` now. */
+export function previewHistory(options: {
+  ws: WS
+  sessionId: string
+  engine: AgentEngineId | undefined
+  conversation: boolean
+  transcript: string | null
+  history: History | undefined
+}): HistoryPreview {
+  const { ws, sessionId, transcript } = options
+  let settle!: () => void
+  const done = new Promise<void>((resolve) => (settle = resolve))
+  if (!transcript) {
+    settle()
+    return { done, continuation: () => undefined, stop: () => {} }
+  }
+  const frames = transcriptFrames(options.engine, options.conversation, sessionId)
+  let finished = false
+  const finish = () => {
+    if (finished) return
+    finished = true
+    // Only the first page was the point; the session's watcher tails the file.
+    watcher.stop()
+    settle()
+  }
+  const watcher: JsonlWatcher = new JsonlWatcher(
+    0,
+    (entries, replay) => trySendToClient(ws, frames.entries(entries, replay, watcher.getFilePath())),
+    (status) => {
+      if (finished) return
+      sendToClient(ws, { type: 'jsonl:status', ...status })
+      if (status.replayComplete) finish()
+    },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    () => frames.reset(),
+    undefined,
+    () => socketWritable(ws),
+    { mode: 'paged', ...(options.history?.cursor ? { cursor: options.history.cursor } : {}) },
+  )
+  watcher.start(transcript)
+  return {
+    done,
+    continuation: () => {
+      const end = watcher.historyEnd()
+      return end ? { mode: 'paged', cursor: end, continued: true } : undefined
+    },
+    stop: finish,
+  }
+}

@@ -21,6 +21,7 @@ import { jsonlEntriesByTab } from './jsonl'
 import { withoutBridgeContext } from '../utils/bridge-context'
 import { returnToDraft } from '../lib/draft-owner'
 import type { WorkspaceDraft } from '../../shared/workspace-draft'
+import { noteKept } from './kept-refusals'
 
 // A submission's states and who moves them:
 //   draft -> queued        the composer (optimisticSubmission), which keeps the
@@ -101,6 +102,13 @@ function updateSubmission(
   if (typeof data.text === 'string') data = { ...data, text: withoutBridgeContext(data.text) }
   const current = submissions.value.get(tabId) ?? []
   const existing = current.find((item) => item.id === data.id)
+  // A host sends a view no text (receiptForView): the sender keeps its own; a
+  // view that never had the message shows the preview.
+  if (typeof data.preview === 'string') {
+    // A truncated preview marks the row: its edit asks the host for the whole.
+    const { preview, truncated, ...rest } = data
+    data = existing?.text || typeof rest.text === 'string' ? rest : { ...rest, text: preview, ...(truncated ? { truncated } : {}) }
+  }
   if (!existing && settledIds.get(tabId)?.has(data.id)) return
   if (data.actionRejected) {
     if (existing)
@@ -110,6 +118,12 @@ function updateSubmission(
           item.id === data.id ? { ...item, warning: data.warning, dialogEpoch: data.dialogEpoch } : item,
         ),
       )
+    return
+  }
+  // The input could not take this refusal back: the host keeps it, the
+  // composer offers it (KeptRefusalNotice). Nothing else changes.
+  if (data.kept) {
+    noteKept(tabId, { id: data.id, bytes: data.kept.bytes, warning: data.warning ?? '' })
     return
   }
   // A final refusal cannot be undone by an older queued receipt arriving late.
@@ -124,7 +138,8 @@ function updateSubmission(
       : undefined
     if (restorer) {
       if (!data.snapshot) restorer(tabId, data.id, own)
-    } else if (isLiveDeliveryOutcome(data, existing))
+    } else if (isLiveDeliveryOutcome(data, existing) && (existing?.draft || !existing?.truncated))
+      // A truncated preview is never put back in place of the whole.
       returnToDraft(
         tabId,
         `submission:${data.id}:restore`,

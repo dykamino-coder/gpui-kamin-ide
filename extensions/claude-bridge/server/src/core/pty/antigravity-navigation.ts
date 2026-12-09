@@ -132,7 +132,13 @@ export class AntigravityNavigation {
     if (this.kind === 'resume' && (request.target ? proof.to !== request.target : proof.to === request.from)) return
     // A root proof includes the CLI's own message-delivery record. Its editor
     // can contain prefilled text which never passed through our input shadow.
-    if (this.kind === 'rewind' && proof.to !== proof.from) this.textDelivered()
+    // The journal writes that record only after the old root's exit, so the
+    // proof establishes the exit too: one late read of both must not wait for
+    // the exit's own signal (nor for a composer frame a fast turn may hide).
+    if (this.kind === 'rewind' && proof.to !== proof.from) {
+      request.root = true
+      this.textDelivered()
+    }
     request.proof = proof
   }
 

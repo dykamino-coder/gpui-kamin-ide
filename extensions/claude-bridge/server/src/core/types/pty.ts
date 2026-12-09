@@ -340,7 +340,14 @@ export interface SessionConfig {
   bearerHash?: string
   /** Client streaming-protocol version negotiated at connect (>=1 → deltas). */
   protocolVersion?: number
-  history?: { mode?: 'paged'; cursor?: { head: string; pos: number; lastPos?: number; lastUuid?: string } }
+  /** `continued`: the client already got this history from the opening's
+   *  preview (session-history-preview.ts); the watcher goes on from `cursor`
+   *  without announcing a new search. */
+  history?: {
+    mode?: 'paged'
+    cursor?: { head: string; pos: number; lastPos?: number; lastUuid?: string }
+    continued?: true
+  }
   /** Absolute dir on the CLIENT machine where the full transcript is mirrored.
    *  Surfaced in the system prompt so Claude can read its own history (the
    *  user-tools file MCP runs on that same machine). */

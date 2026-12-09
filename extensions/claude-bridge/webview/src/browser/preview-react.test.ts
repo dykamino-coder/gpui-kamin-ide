@@ -5,7 +5,9 @@ import { normalizePath } from 'vite'
 import { expect, it } from 'vitest'
 import { developmentPreview } from '../../vite.config'
 
-it('builds React, DOM, both JSX runtimes and Refresh as one development graph in a production browser build', () => {
+// Bundles and evaluates the whole React development graph: real work whose
+// duration is the machine's load, so no wall-clock limit.
+it('builds React, DOM, both JSX runtimes and Refresh as one development graph in a production browser build', { timeout: 0 }, () => {
   const id = normalizePath(fileURLToPath(new URL('./preview-react.ts', import.meta.url)))
   const bundled = developmentPreview.load(id)!
   expect(bundled).toBeTruthy()

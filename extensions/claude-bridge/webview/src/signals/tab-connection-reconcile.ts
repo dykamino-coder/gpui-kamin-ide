@@ -48,6 +48,7 @@ function fromTab(tab: TabInfo): ConnectionState {
     nextRetryAt: tab.nextRetryAt,
     retryAttempt: tab.retryAttempt,
     refusal: tab.refusal,
+    inputBytes: tab.inputBytes,
   }
 }
 
@@ -65,6 +66,7 @@ function withState(tab: TabInfo, state: ConnectionState): TabInfo {
     nextRetryAt: state.nextRetryAt,
     retryAttempt: state.retryAttempt,
     refusal: state.refusal,
+    inputBytes: state.inputBytes,
   }
 }
 
@@ -80,6 +82,7 @@ function sameState(tab: TabInfo, state: ConnectionState): boolean {
     && tab.nextRetryAt === state.nextRetryAt
     && tab.retryAttempt === state.retryAttempt
     && tab.refusal === state.refusal
+    && tab.inputBytes === state.inputBytes
 }
 
 function remember(tabId: string, candidate: ConnectionState): { state: ConnectionState; accepted: boolean } {
