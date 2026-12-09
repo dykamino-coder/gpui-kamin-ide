@@ -5,18 +5,7 @@
 use crate::host_link::{self};
 use kamin_metrics as m;
 use kamin_model::Session;
-use serde_json::json;
 
-/// Активация сессии (общая для сайдбара и табов титлбара).
-pub fn activate_session(id: String) {
-    std::thread::spawn(move || {
-        if let Some(client) = host_link::client()
-            && let Err(e) = client.request("kamin:sessions:setActive", vec![json!(id)])
-        {
-            eprintln!("setActive failed: {e}");
-        }
-    });
-}
 pub(crate) fn new_no_folder_session() {
     std::thread::spawn(|| {
         if let Some(client) = host_link::client() {

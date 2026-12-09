@@ -114,11 +114,24 @@ pub(crate) fn window_point(id: &str, vx: i32, vy: i32) -> Option<(f32, f32)> {
     Some((ox + vx as f32, oy + vy as f32))
 }
 
+/// Попал ли клик в вью, которое сейчас на экране. Прямоугольник скрытого вью
+/// остаётся в ORIGINS на его старом месте; клик по нашему интерфейсу там не
+/// должен считаться кликом по странице (H35).
 pub(crate) fn hit_any_view(x: f32, y: f32) -> bool {
-    ORIGINS.lock().is_ok_and(|m| {
-        m.values()
-            .any(|(ox, oy, w, h)| x >= *ox && y >= *oy && x < ox + w && y < oy + h)
-    })
+    ORIGINS
+        .lock()
+        .is_ok_and(|m| hit_live(&m, x, y, super::visibility::is_awake))
+}
+
+fn hit_live(
+    rects: &std::collections::HashMap<String, ViewRect>,
+    x: f32,
+    y: f32,
+    live: impl Fn(&str) -> bool,
+) -> bool {
+    rects
+        .iter()
+        .any(|(id, (ox, oy, w, h))| x >= *ox && y >= *oy && x < ox + w && y < oy + h && live(id))
 }
 
 pub(crate) fn view_point(id: &str, pos: gpui::Point<Pixels>) -> (f32, f32) {
@@ -156,4 +169,15 @@ fn host_audit_h38_dispose_releases_geometry_focus_and_drag(cx: &mut gpui::TestAp
     assert!(focus_handle_of(id).is_none());
     assert!(last_size(id).is_none());
     assert!(!MISMATCH_SINCE.lock().unwrap().contains_key(id));
+}
+
+#[test]
+fn host_audit_h35_a_hidden_view_does_not_catch_clicks_at_its_old_place() {
+    let rects = std::collections::HashMap::from([
+        ("shown".to_string(), (0.0, 0.0, 100.0, 100.0)),
+        ("hidden".to_string(), (200.0, 0.0, 100.0, 100.0)),
+    ]);
+    let live = |id: &str| id == "shown";
+    assert!(hit_live(&rects, 50.0, 50.0, live));
+    assert!(!hit_live(&rects, 250.0, 50.0, live));
 }

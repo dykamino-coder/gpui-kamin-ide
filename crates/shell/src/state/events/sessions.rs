@@ -32,7 +32,11 @@ impl RootView {
             }
             ShellEvent::Sessions(value) => {
                 match serde_json::from_value::<SessionsSnapshot>(value) {
-                    Ok(snap) => {
+                    Ok(mut snap) => {
+                        // Снапшот прежнего клика не возвращает к нему, пока
+                        // хост не подтвердил последний (`session_select`).
+                        snap.active_session_id =
+                            self.session_select.reconcile(snap.active_session_id.take());
                         // Сессия поднялась → гасим switching-спиннер чипа
                         if let Some(id) = self.switching_to.as_deref()
                             && snap.sessions.iter().any(|s| s.id == id && s.open)
@@ -196,7 +200,22 @@ impl RootView {
                 // Один тик принадлежит окну; видимый лоадер перевзводит его
                 // при отрисовке. Быстрые переключения не создают работников.
                 self.schedule_loader_tick(cx);
-                crate::ui::sessions_list::activate_session(id);
+                let generation = self.session_select.begin(&id);
+                crate::host::session_select::select(generation, id);
+            }
+            // Хост отказал последнему выбору: вернуть подтверждённую им сессию
+            // и снять шторку, ждать подтверждения больше нечего.
+            ShellEvent::SessionSelectFailed(generation, error) => {
+                eprintln!("setActive failed: {error}");
+                if let Some(active) = self.session_select.failed(generation) {
+                    if let Some(snap) = self.sessions.as_mut() {
+                        snap.active_session_id = active;
+                    }
+                    self.switching_to = None;
+                    self.chat_cover = None;
+                    self.cover_target = None;
+                    self.pending_view_resolve = false;
+                }
             }
             // Чат нарисовал свой активный таб — шторку можно снимать сразу.
             // IPC может задержаться за следующим выбором: чужой tab не
