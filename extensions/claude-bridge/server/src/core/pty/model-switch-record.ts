@@ -3,106 +3,37 @@
 // Writes one canonical `system/engine_switch` record for every model change
 // inside an engine, delivers the synthetic notice to the active engine's native
 // context (or next turn for live in-place switches), and syncs idle engines.
+// Where an engine keeps that record and how it is undone is the engine
+// driver's (`modelSwitch`, model-switch-native.ts); nothing here names one.
 
-import fs from 'node:fs'
 import type { AgentEngineId } from '../../shared/agent-events'
 import type { PtySession } from './types'
+import type { EngineDriver } from './engine-driver'
 import { engineOrLegacy } from '../engine/engines'
 import { forgetDigest } from '../engine/transcript-digest'
-import {
-  nativeSerialized,
-  syncNative,
-  type ConversationContinuation,
-  type NativeSession,
-} from '../conversation/continuation'
 import { activeSegment, loadManifest, saveManifest } from '../conversation/manifest'
-import { engineLabel, nativeTranscriptPath, noteSegmentModel, unifiedLogPath } from '../conversation/conversation'
-import {
-  appendSingleEngineSwitch,
-  buildSwitchEntry,
-  formatSwitchNotice,
-  singleEngineSwitchesPath,
-  type SwitchMarkerEntry,
-} from '../conversation/switch-record'
-import { UnifiedLog, lastUuidIn, wholeLinesEnd, type LogItem } from '../conversation/unified-log'
-import { appendAntigravityTranscriptMarker } from './antigravity-transcript'
-import { rollbackAntigravityImport } from './antigravity-journal'
+import { engineLabel, noteSegmentModel, unifiedLogPath } from '../conversation/conversation'
+import { formatSwitchNotice, type SwitchMarkerEntry } from '../conversation/switch-record'
+import { UnifiedLog } from '../conversation/unified-log'
 import { scheduleConversationSync } from './conversation-sync'
 import { noteLiveModelSwitch } from './model-switch-note'
-import { codexBinding } from './session-codex'
-import { conversationIdentityStamp } from './session-conversation-identity'
-import { trySendToClient } from './session-io'
+import { deliverSwitchNative, type SwitchContext } from './model-switch-native'
 
 export { forgetLiveModelSwitch, noteLiveModelSwitch, peekModelSwitchNote } from './model-switch-note'
 
-function fileSize(file: string | null): number {
-  if (!file) return 0
-  try {
-    return fs.statSync(file).size
-  } catch {
-    return 0
-  }
-}
-
-async function driverContinuation(engine: AgentEngineId): Promise<ConversationContinuation | undefined> {
+async function driverOf(engine: AgentEngineId): Promise<EngineDriver> {
   // Loaded on use: engine-drivers pulls every engine launcher.
   const { engineDriver } = await import('./engine-drivers')
-  return engineDriver(engine).continuation
+  return engineDriver(engine)
 }
 
-async function deliverSwitchNative(
-  continuation: ConversationContinuation | undefined,
-  target: NativeSession,
-  item: LogItem,
-  context: { conversationId: string; conversationDir?: string; log: string },
-  op: 'sync' | 'syncOpen',
-): Promise<boolean> {
-  if (!continuation?.[op]) return false
-  const outcome = await nativeSerialized(target, () => syncNative(continuation, target, [item], context, op))
-  return outcome.kind === 'delivered'
-}
-
-function makeSwitch(
+async function switchContext(
   engine: AgentEngineId,
   fromModel: string | null,
   toModel: string,
-  sessionId: string,
-  parentUuid?: string | null,
-): SwitchMarkerEntry {
-  return buildSwitchEntry({
-    from: { engine, model: fromModel },
-    to: { engine, model: toModel, label: engineLabel(engine, toModel) },
-    sessionId,
-    ...(parentUuid !== undefined ? { parentUuid } : {}),
-  })
-}
-
-function snapshotClaudeFile(
-  nativeFile: string | null,
-): { size: number; cursorFile: string; cursorRaw: Buffer | null } | null {
-  if (!nativeFile || !fs.existsSync(nativeFile)) return null
-  const cursorFile = `${nativeFile}.bridge-sync.json`
-  let cursorRaw: Buffer | null = null
-  try {
-    if (fs.existsSync(cursorFile)) cursorRaw = fs.readFileSync(cursorFile)
-  } catch {
-    cursorRaw = null
-  }
-  return { size: fileSize(nativeFile), cursorFile, cursorRaw }
-}
-
-function restoreClaudeFile(
-  nativeFile: string | null,
-  snap: { size: number; cursorFile: string; cursorRaw: Buffer | null } | null,
-): void {
-  if (!nativeFile || !snap) return
-  try {
-    if (fs.existsSync(nativeFile)) fs.truncateSync(nativeFile, snap.size)
-    if (snap.cursorRaw !== null) fs.writeFileSync(snap.cursorFile, snap.cursorRaw, { mode: 0o600 })
-    else fs.rmSync(snap.cursorFile, { force: true })
-  } catch {
-    /* best effort */
-  }
+): Promise<{ driver: EngineDriver; switched: SwitchContext }> {
+  const driver = await driverOf(engine)
+  return { driver, switched: { engine, fromModel, toModel, continuation: driver.continuation } }
 }
 
 function addOwnRange(
@@ -140,12 +71,11 @@ export async function appendMultiEngineSwitch(
   const prevSyncedTo = seg?.syncedTo
   const prevOwnRanges = seg?.ownRanges ? seg.ownRanges.map((r) => ({ ...r })) : undefined
   const prevPump = seg?.pump ? { ...seg.pump } : undefined
-  const nativeFile = seg && engine === 'claude' ? (seg.pump.file ?? nativeTranscriptPath(seg)) : null
-  const claudeSnap = op === 'sync' && engine === 'claude' ? snapshotClaudeFile(nativeFile) : null
-  const continuation = await driverContinuation(engine)
+  const { driver, switched } = await switchContext(engine, fromModel, toModel)
+  const step = seg ? driver.modelSwitch?.conversation?.(seg, op, marker) : undefined
   const delivered = seg?.nativeId
     ? await deliverSwitchNative(
-        continuation,
+        switched.continuation,
         {
           engine,
           nativeId: seg.nativeId,
@@ -164,9 +94,7 @@ export async function appendMultiEngineSwitch(
     // re-injects the same notice.
     seg.ownRanges = addOwnRange(seg.ownRanges, before, after)
     if (seg.syncedTo === undefined || seg.syncedTo >= before) seg.syncedTo = after
-    if (op === 'sync' && engine === 'claude' && nativeFile) {
-      seg.pump = { file: nativeFile, pos: fileSize(nativeFile) }
-    }
+    step?.delivered?.(seg)
     saveManifest(manifest)
   }
   scheduleConversationSync(conv)
@@ -189,14 +117,7 @@ export async function appendMultiEngineSwitch(
         } catch {
           /* best effort */
         }
-        if (op === 'sync' && engine === 'claude') restoreClaudeFile(nativeFile, claudeSnap)
-        if (op === 'sync' && engine === 'antigravity' && seg.nativeId) {
-          try {
-            rollbackAntigravityImport(seg.nativeId, marker.uuid)
-          } catch {
-            /* best effort */
-          }
-        }
+        step?.undo?.()
       }
     },
   }
@@ -218,26 +139,8 @@ export async function recordInPlaceModelSwitch(
   }
   const nativeId = session.cliConversationId
   if (!nativeId) return
-  if (engine === 'codex') {
-    const binding = codexBinding(session)
-    const marker = makeSwitch(engine, fromModel, toModel, nativeId)
-    binding?.appendSwitchMarker(marker)
-    const delivered = await deliverSwitchNative(
-      await driverContinuation(engine),
-      { engine, nativeId, settingsDir: session.settingsDir, model: toModel },
-      { entry: marker, offset: 0, end: 0 },
-      { conversationId: nativeId, log: binding?.transcriptPath ?? '' },
-      'syncOpen',
-    )
-    if (!delivered) noteLiveModelSwitch(session, formatSwitchNotice(marker))
-  } else if (engine === 'claude') {
-    const nativeFile = nativeTranscriptPath({ settingsDir: session.settingsDir, nativeId })
-    if (!nativeFile || !fs.existsSync(nativeFile)) return
-    const marker = makeSwitch(engine, fromModel, toModel, nativeId, lastUuidIn(nativeFile))
-    appendSingleEngineSwitch(nativeFile, wholeLinesEnd(nativeFile), marker)
-    trySendToClient(session.ws, { type: 'jsonl:entries', ...conversationIdentityStamp(session), entries: [marker] })
-    noteLiveModelSwitch(session, formatSwitchNotice(marker))
-  }
+  const { driver, switched } = await switchContext(engine, fromModel, toModel)
+  await driver.modelSwitch?.inPlace?.(session, nativeId, switched)
 }
 
 /** Record a restart-based model change (Antigravity `--model`, Claude restart)
@@ -254,51 +157,6 @@ export async function recordRestartModelSwitch(
   }
   const nativeId = session.cliConversationId
   if (!nativeId) return () => {}
-  const nativeFile = nativeTranscriptPath({ settingsDir: session.settingsDir, nativeId })
-  const continuation = await driverContinuation(engine)
-  if (engine === 'antigravity') {
-    const marker = makeSwitch(engine, fromModel, toModel, nativeId)
-    const undoTranscript = nativeFile ? appendAntigravityTranscriptMarker(nativeFile, marker) : () => {}
-    const delivered = await deliverSwitchNative(
-      continuation,
-      { engine, nativeId, settingsDir: session.settingsDir, model: toModel },
-      { entry: marker, offset: 0, end: 0 },
-      { conversationId: nativeId, log: nativeFile ?? '' },
-      'sync',
-    )
-    return () => {
-      undoTranscript()
-      if (delivered) {
-        try {
-          rollbackAntigravityImport(nativeId, marker.uuid)
-        } catch {
-          /* best effort */
-        }
-      }
-    }
-  }
-  if (engine === 'claude' && nativeFile && fs.existsSync(nativeFile)) {
-    const afterByte = wholeLinesEnd(nativeFile)
-    const marker = makeSwitch(engine, fromModel, toModel, nativeId, lastUuidIn(nativeFile))
-    const sidecarPath = singleEngineSwitchesPath(nativeFile)
-    const sidecarBefore = fileSize(sidecarPath)
-    const claudeSnap = snapshotClaudeFile(nativeFile)
-    appendSingleEngineSwitch(nativeFile, afterByte, marker)
-    const delivered = await deliverSwitchNative(
-      continuation,
-      { engine, nativeId, settingsDir: session.settingsDir, model: toModel },
-      { entry: marker, offset: afterByte, end: afterByte },
-      { conversationId: nativeId, log: nativeFile },
-      'sync',
-    )
-    return () => {
-      try {
-        if (fs.existsSync(sidecarPath)) fs.truncateSync(sidecarPath, sidecarBefore)
-      } catch {
-        /* best effort */
-      }
-      if (delivered) restoreClaudeFile(nativeFile, claudeSnap)
-    }
-  }
-  return () => {}
+  const { driver, switched } = await switchContext(engine, fromModel, toModel)
+  return (await driver.modelSwitch?.restart?.(session, nativeId, switched)) ?? (() => {})
 }

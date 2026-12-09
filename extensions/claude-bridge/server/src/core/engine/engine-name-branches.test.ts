@@ -20,11 +20,8 @@ const HELPER = /\bis(?:Claude|Codex|Antigravity|Agy)(?:Engine|Session|Chat|Tab)?
  *  antigravity-*.ts, agy-*.ts): it may know its own name. */
 const DRIVER = /(?:^|[/._-])(?:claude|codex|antigravity|agy)(?:[/._-]|$)/i
 
-/** TRANSITIONAL: only shrinks. Switch-marker recording moves into each engine's
- *  continuation driver next. */
-const ALLOWED: Record<string, number> = {
-  'server/src/core/pty/model-switch-record.ts': 9,
-}
+/** TRANSITIONAL: only shrinks; empty now. */
+const ALLOWED: Record<string, number> = {}
 
 /** Name branches on one source line; comments do not count. */
 function nameBranches(line: string): number {
