@@ -306,10 +306,10 @@ it('renders every registry engine with the same rows, icon button and accessible
   expect(nodes(tree).filter((n) => n.type === 'input' && n.props.type === 'checkbox')).toHaveLength(0)
 })
 
-it('omits unknown values and uses the same data rows for every engine, including zero usage', () => {
+it('says a value the CLI did not give is not known, in the same data rows for every engine, including zero usage', () => {
   for (const engine of engines) {
     expect(engineDetailItems({ ...engine, details: {} })).toEqual(
-      ['Models', 'Default model', 'Usage', 'Network'].map((label) => ({ label, value: '—' })),
+      ['Models', 'Default model', 'Usage', 'Network'].map((label) => ({ label, value: 'Not known' })),
     )
     const rows = engineDetailItems({
       ...engine,
@@ -321,9 +321,9 @@ it('omits unknown values and uses the same data rows for every engine, including
     })
     expect(rows).toEqual([
       { label: 'Models', value: '0' },
-      { label: 'Default model', value: '—' },
+      { label: 'Default model', value: 'Not known' },
       { label: 'Usage', value: '0 tokens today' },
-      { label: 'Network', value: '—' },
+      { label: 'Network', value: 'Not known' },
     ])
   }
 })
