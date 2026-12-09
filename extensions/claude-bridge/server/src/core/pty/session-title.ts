@@ -68,7 +68,40 @@ export function acceptSessionTitle(session: PtySession, rawTitle: unknown, sourc
   const changed = session.sessionTitle !== title
   titleStates.set(session, { title, source, rank })
   session.sessionTitle = title
+  rememberConversationTitle(session, { title, source })
   return changed ? title : null
+}
+
+// The last title of each conversation. A chat whose CLI was killed comes back
+// as a new session of the same conversation; the new CLI does not repeat the
+// title (terminal title, ai-title) until its next turn.
+const MAX_REMEMBERED = 1000
+const conversationTitles = new Map<string, { title: string; source: TitleSource }>()
+
+function conversationKeys(session: PtySession): string[] {
+  return [session.conversation?.id, session.cliConversationId].filter(
+    (id): id is string => typeof id === 'string' && !!id,
+  )
+}
+
+function rememberConversationTitle(session: PtySession, state: { title: string; source: TitleSource }): void {
+  for (const id of conversationKeys(session)) {
+    conversationTitles.delete(id)
+    conversationTitles.set(id, state)
+  }
+  while (conversationTitles.size > MAX_REMEMBERED) conversationTitles.delete(conversationTitles.keys().next().value!)
+}
+
+/** The title a conversation last had in this server, for a new session of it. */
+export function recallConversationTitle(
+  session: PtySession,
+  conversationIds: readonly (string | null | undefined)[],
+): { title: string; source: TitleSource } | null {
+  for (const id of [...conversationKeys(session), ...conversationIds]) {
+    const state = id ? conversationTitles.get(id) : undefined
+    if (state) return state
+  }
+  return null
 }
 
 /** Current title state of a session (for carry-over across switches/wakes). */

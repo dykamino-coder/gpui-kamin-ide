@@ -2,26 +2,11 @@ import type { ClientFrame, HostFrame } from './protocol.js'
 import { createHash } from 'node:crypto'
 import type { SubmissionStorage } from './submission-state.js'
 import { DEFAULT_WINDOW_LIMITS, SubmissionWindow, type Held, type Receipt, type WindowLimits } from './submission-window.js'
+import { QuestionLedger } from '../../webview/shared/question-ledger.js'
 import { LOST_RECEIPT_WARNING, lostAfterSnapshot, matchReceiptsToTranscript, matchSubmissionQueue, mergeFallbackQueue, queueRowIdentity, queueWatermark, type QueueEntry, type SubmissionUpdate } from '../../webview/shared/submission-queue.js'
 
 const TAB_EVENTS = new Set(['session:activity', 'session:usage', 'session:title', 'connection-state-changed'])
 const GLOBAL_EVENTS = new Set(['tree-update', 'mcp-servers-changed', 'mcp-loading', 'mcp-ready', 'config-ready'])
-const QUESTIONS = new Set(['permission-request', 'elicitation-request', 'ask-user-question', 'mcp-elicitation-request'])
-/** Each answer channel names the question kind it answers and where its tab is. */
-const ANSWERS: Record<string, { question: string; tabArg: number }> = {
-  'permission-response': { question: 'permission-request', tabArg: 2 },
-  'elicitation-response': { question: 'elicitation-request', tabArg: 3 },
-  'ask-user-response': { question: 'ask-user-question', tabArg: 2 },
-}
-/** Receipts of the recipient: the question left it (answered, cancelled, unknown). */
-const RECEIPTS: Record<string, string> = {
-  'permission-resolved': 'permission-request',
-  'elicitation-resolved': 'elicitation-request',
-  'ask-user-resolved': 'ask-user-question',
-}
-/** An answer its chat did not take reopens the question of this kind. */
-const UNDELIVERED: Record<string, string> = { askUser: 'ask-user-question', elicitation: 'elicitation-request' }
-type Question = { frame: HostFrame; kind: string; tabId: string | null; requestId: string; answered: boolean }
 /** Receipt status changes are written together: one write per burst. */
 export const PERSIST_DELAY_MS = 200
 export const STORAGE_REFUSED_WARNING = 'Not sent: the workspace could not save this message first (check its disk space and permissions). ' +
@@ -33,9 +18,9 @@ export const WINDOW_FULL_WARNING = 'Not sent: too many messages are still on the
  * shared ConnectionManager; this index never implements an agent handler. */
 export class WorkspacePresentation {
   private latest = new Map<string, HostFrame>()
-  /** Pending question cards, keyed by kind, tab and request id: ids of
-   *  different sessions can repeat. Kept until the recipient's receipt. */
-  private questions = new Map<string, Question>()
+  /** Pending question cards, kept until the recipient's receipt (the same
+   *  ledger the KaminIDE host keeps). */
+  private questions: QuestionLedger
   /** Submissions by tab and id; its accept budget counts unfinished ones only. */
   private submissions: SubmissionWindow
   private persistTimer: ReturnType<typeof setTimeout> | undefined
@@ -48,6 +33,7 @@ export class WorkspacePresentation {
     private storage?: SubmissionStorage,
     limits: WindowLimits = DEFAULT_WINDOW_LIMITS) {
     this.submissions = new SubmissionWindow(limits)
+    this.questions = new QuestionLedger((requestId, tabId, kind) => this.publish('workspace:question-resolved', requestId, tabId, kind))
   }
 
   restore(tabIds: Set<string>): void {
@@ -107,20 +93,7 @@ export class WorkspacePresentation {
     const { channel, args } = frame
     if (GLOBAL_EVENTS.has(channel)) this.latest.set(channel, frame)
     if (TAB_EVENTS.has(channel)) this.latest.set(`${channel}:${args[0]}`, frame)
-    if (QUESTIONS.has(channel)) {
-      const global = channel === 'mcp-elicitation-request'
-      const request = global ? args[0] : args[1]
-      const tabId = global ? null : typeof args[0] === 'string' ? args[0] : null
-      if (request && typeof request.requestId === 'string')
-        this.questions.set(questionKey(channel, tabId, request.requestId),
-          { frame, kind: channel, tabId, requestId: request.requestId, answered: false })
-    }
-    if (RECEIPTS[channel] && typeof args[1]?.requestId === 'string')
-      this.resolve(questionKey(RECEIPTS[channel], typeof args[0] === 'string' ? args[0] : null, args[1].requestId))
-    if (channel === 'question-undelivered' && typeof args[1]?.requestId === 'string' && UNDELIVERED[args[1].kind]) {
-      const question = this.questions.get(questionKey(UNDELIVERED[args[1].kind], typeof args[0] === 'string' ? args[0] : null, args[1].requestId))
-      if (question) question.answered = false
-    }
+    this.questions.observe(channel, args)
     if (channel === 'session:submission' && args[1]?.id) {
       const held = this.submissions.get(args[0], args[1].id)
       const previous = held?.receipt
@@ -172,14 +145,9 @@ export class WorkspacePresentation {
     if (channel === 'mcp-activity' && args[1]?.requestId) {
       const key = `mcp:${args[0]}:${args[1].requestId}`
       if (args[1].status === 'pending') this.latest.set(key, frame)
-      else {
-        this.latest.delete(key)
-        if (['completed', 'denied'].includes(args[1].status))
-          this.resolve(questionKey('permission-request', args[0], args[1].requestId))
-      }
+      else this.latest.delete(key)
     }
     if (channel === 'tab:closed') this.forgetTab(args[0])
-    if (channel === 'mcp-elicitation-resolved') this.resolve(questionKey('mcp-elicitation-request', null, args[0]))
   }
 
   private reconcileCommitted(tabId: string, entries: readonly QueueEntry[]): void {
@@ -293,13 +261,7 @@ export class WorkspacePresentation {
       }
       this.publish('session:submission', args[0], receipt)
     }
-    if (ANSWERS[channel]) {
-      const { question, tabArg } = ANSWERS[channel]
-      return this.answer(question, typeof args[tabArg] === 'string' ? args[tabArg] : undefined, args[0])
-    }
-    if (channel.startsWith('mcp-elicitation-response:'))
-      return this.answer('mcp-elicitation-request', null, channel.slice('mcp-elicitation-response:'.length))
-    return true
+    return this.questions.answer(channel, args)
   }
 
   private dismissQueue(tabId: string, ids: string[]): void {
@@ -346,38 +308,17 @@ export class WorkspacePresentation {
     }
   }
 
-  /** The first answer to a pending question goes to its recipient; the card
-   *  stays (out of new snapshots) until the recipient's receipt. A repeated
-   *  answer, from this page or another, is not forwarded. Without a tab (an
-   *  older client) the answer belongs to the one question of that id. */
-  private answer(kind: string, tabId: string | null | undefined, requestId: unknown): boolean {
-    if (typeof requestId !== 'string') return false
-    const question = tabId !== undefined ? this.questions.get(questionKey(kind, tabId, requestId))
-      : [...this.questions.values()].find(q => q.kind === kind && q.requestId === requestId)
-    if (!question || question.answered) return false
-    question.answered = true
-    return true
-  }
-
-  private resolve(key: string): boolean {
-    const question = this.questions.get(key)
-    if (!question) return false
-    this.questions.delete(key)
-    this.publish('workspace:question-resolved', question.requestId, question.tabId, question.kind)
-    return true
-  }
-
   private forgetTab(tabId: unknown): void {
     this.consumedQueueRows.delete(String(tabId))
     this.engines.delete(String(tabId))
     for (const [key, frame] of this.latest) if ((frame.args as unknown[])?.[0] === tabId && !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
-    for (const [key, question] of this.questions) if (question.tabId === tabId) this.resolve(key)
+    this.questions.forgetTab(tabId)
     this.submissions.forgetTab(String(tabId))
     this.persist()
   }
 
   forgetSessions(): void {
-    for (const id of [...this.questions.keys()]) this.resolve(id)
+    this.questions.forgetAll()
     for (const [key, frame] of this.latest) if (!GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
     this.submissions.clear()
     this.consumedQueueRows.clear()
@@ -387,14 +328,10 @@ export class WorkspacePresentation {
   snapshot(): HostFrame[] {
     const receipts: HostFrame[] = [...this.submissions.all()].map(held =>
       ({ kind: 'event', channel: 'session:submission', args: [held.tabId, held.receipt] }))
-    const open = [...this.questions.values()].filter(question => !question.answered).map(question => question.frame)
+    const open: HostFrame[] = this.questions.open()
     return [...this.latest.values(), ...receipts, ...open].map(frame =>
       frame.channel === 'session:submission' && Array.isArray(frame.args)
         ? { ...frame, args: [frame.args[0], { ...frame.args[1], snapshot: true }] }
         : frame)
   }
-}
-
-function questionKey(channel: string, tabId: unknown, requestId: string): string {
-  return JSON.stringify([channel, typeof tabId === 'string' ? tabId : null, requestId])
 }

@@ -291,6 +291,10 @@ export type ServerMessage =
       toolName: string
       message: string
       requestedSchema?: Record<string, unknown>
+    }  | {
+      /** The server no longer asks this request: the client withdraws its card. */
+      type: 'elicitation:resolved'
+      requestId: string
     }
   | {
       type: 'session:agent-spawned'

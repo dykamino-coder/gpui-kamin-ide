@@ -361,6 +361,9 @@ export class ConnectionManager {
   private pendingPermissions = new Map<string, (decision: PendingPermissionDecision) => void>()
   /** Elicitations this session asked and the person has not answered yet. */
   private pendingElicitations = new Set<string>()
+  /** The server's last usage snapshot: it comes only when the CLI's status
+   *  line changes, so a page that reloads gets it from here. */
+  private lastUsage: object | undefined
 
   private idleTracker: SessionIdleTracker
 
@@ -1858,6 +1861,16 @@ export class ConnectionManager {
     return out.slice(-max * 2)
   }
 
+  /** Give the last usage snapshot to the pages again (after a reload). */
+  resendUsage(): void {
+    if (!this.lastUsage) return
+    try {
+      this.window.webContents.send('session:usage', this.tabId, this.lastUsage)
+    } catch {
+      // No page to show it: the next replay brings it.
+    }
+  }
+
   /** Send an elicitation response back to the server — only for a request
    *  this session asked ('unknown' otherwise). An answer the socket cannot
    *  carry now keeps the request open and offers its card again. */
@@ -2499,9 +2512,22 @@ export class ConnectionManager {
         this.flushOutbox()
         ConnectionManager.onAuthenticated?.(this)
       },
+      noteUsage: (usage) => {
+        this.lastUsage = usage
+      },
       notifyElicitationRequest: (p) => {
         this.pendingElicitations.add(p.requestId)
         ConnectionManager.onElicitationRequest?.(this.tabId, p)
+      },
+      settleElicitation: (requestId) => {
+        // An answer from this chat settled it already.
+        if (!this.pendingElicitations.delete(requestId)) return
+        ConnectionManager.onElicitationResolved?.(this.tabId, requestId)
+        try {
+          this.window.webContents.send('elicitation-resolved', this.tabId, { requestId })
+        } catch {
+          // A detached view drops the card on its next catch-up.
+        }
       },
       notifySessionTitle: (t) => ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id) => ConnectionManager.onConversationId?.(this.tabId, id),

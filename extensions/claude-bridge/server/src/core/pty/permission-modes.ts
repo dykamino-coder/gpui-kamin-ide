@@ -9,6 +9,7 @@ import { getSessionInputSnapshot } from './session-input-coordinator'
 import { sessionCliControl } from './session-cli-control'
 import { hibernationBlocker } from './session-hibernation'
 import { retainModeSelection } from './permission-selections'
+import { notePlanMode } from './plan-approval'
 
 /** The mode a chat of such an engine runs: its pick, else the engine's default. */
 export function selectedEngineMode(session: PtySession): string {
@@ -33,7 +34,9 @@ export function observeEngineMode(session: PtySession, mode: string): void {
   // for its successor. The native process owns observations only while live.
   if (session.state !== 'running' || session.hibernating || session.isRestarting || session.teardown) return
   if (!session.launchConfig || !session.permissionModes?.includes(mode) || selectedEngineMode(session) === mode) return
+  const previous = selectedEngineMode(session)
   session.launchConfig.permissionMode = mode
+  notePlanMode(session, previous, mode)
   publishEngineModes(session, session.permissionModes)
   retainEngineMode(session, mode)
 }

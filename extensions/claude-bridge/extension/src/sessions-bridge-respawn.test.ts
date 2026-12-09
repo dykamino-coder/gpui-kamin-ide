@@ -71,7 +71,8 @@ function child(generation: number, token = cfg.token) {
   const send = vi.fn()
   const tm = new TabManager({ isDestroyed: () => false, webContents: { send } } as any)
   const host = { getTabManager: () => tm, getConfigStore: () => ({ get: () => ({ ...cfg, token }) }),
-    catchUpSink: () => (channel: string, ...args: unknown[]) => send(channel, ...args) }
+    catchUpSink: () => (channel: string, ...args: unknown[]) => send(channel, ...args),
+    openQuestions: () => [{ kind: 'event', channel: 'ask-user-question', args: ['waiting-tab', { requestId: 'q' }] }] }
   const bridge = new SessionsBridge(host as unknown as BridgeHost, vi.fn(), '/synthetic-storage')
   bridge.install()
   bridges.push(bridge)
@@ -132,6 +133,8 @@ describe('BR-04 native child respawn', () => {
       expect.arrayContaining([expect.objectContaining({ id: selected, status: 'connecting' })]),
     )
     expect(second.tm.getConnection(selected)!.replayJsonlToRenderer).toHaveBeenCalledTimes(1)
+    // ...and the question cards still waiting for an answer.
+    expect(second.send).toHaveBeenCalledWith('ask-user-question', 'waiting-tab', { requestId: 'q' })
     // A second death must preserve the same identity again.
     second.bridge.dispose()
     const third = child(3)

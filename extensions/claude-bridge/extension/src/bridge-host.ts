@@ -13,6 +13,7 @@ import { Console } from "node:console"
 import { ResyncTracker } from "./resync-tracker"
 import { DeferredReplies, type InvokeTicket } from "./deferred-replies"
 import { withHumanWait } from './human-interaction'
+import { QUESTION_CHANNELS, QuestionLedger, type QuestionFrame } from '../../webview/shared/question-ledger'
 import type { BrowserWindow, WebContents } from "@kaminide/host-compat"
 import { ipcMain } from "@kaminide/host-compat"
 import { TabManager } from "./main/tab-manager"
@@ -128,6 +129,10 @@ export class BridgeHost {
   // Invoke replies a hidden view refused, sent when it is shown (INC-2026-0065):
   // a request's reply is not an event resync can regenerate.
   private readonly deferredReplies = new DeferredReplies<vscode.Webview>()
+  // The question cards still waiting for an answer. The page only draws them:
+  // one that reloads, or was hidden when a card came, gets them back from here.
+  private questionLedger: QuestionLedger | undefined
+  private get questions(): QuestionLedger { return this.questionLedger ??= new QuestionLedger() }
   private onResyncNeeded: ((views: vscode.Webview[]) => void) | undefined
   private disposed = false
   private readonly mcpStartup: ReturnType<typeof mcpStartup>
@@ -457,6 +462,11 @@ export class BridgeHost {
     this.onResyncNeeded = fn
   }
 
+  /** The question cards still waiting for an answer, for a view's catch-up. */
+  openQuestions(): QuestionFrame[] {
+    return this.questions.open()
+  }
+
   /** A sender that reaches only `views` (each still attached, shown and of a
    *  role that renders the channel), in order, one frame per event-loop turn.
    *  The catch-up of a revealed view goes here instead of to every view. */
@@ -597,9 +607,17 @@ export class BridgeHost {
     return true
   }
 
+  private replayQuestions(view: vscode.Webview): void {
+    const send = this.catchUpSink([view])
+    for (const frame of this.questions.open()) send(frame.channel, ...frame.args)
+  }
+
   private post(msg: Record<string, unknown>): void {
     const channel = typeof msg.channel === "string" ? msg.channel : ""
+    if (msg.kind === "event") this.questions.observe(channel, Array.isArray(msg.args) ? msg.args : [])
+    // A card a hidden view missed is caught up from the open questions.
     const resyncable = HEAVY_SESSION_CHANNELS.has(channel) || RESYNC_ON_REVEAL_CHANNELS.has(channel)
+      || QUESTION_CHANNELS.has(channel)
     for (const wv of this.webviews) {
       if (!this.renders(wv, channel)) continue
       // Hidden view: the host would refuse this send anyway, so skip the clone
@@ -648,8 +666,13 @@ export class BridgeHost {
       // late report from its terminal must not make a CLI wait for it again.
       if (msg.channel === "pty-drawn" && args[1] !== null
         && (this.resync.isHidden(source) || this.deliveryFailures?.has(source))) return
+      // An answer on its way keeps its card out of the next catch-up.
+      this.questions.answer(msg.channel, args)
       // `view` names the sender for handlers that track views (console flow).
       ipcMain.emit(msg.channel, { ...this.event, view: source }, ...args)
+      // A replay of everything is a page that lost everything (a reload): it
+      // also gets back the questions still waiting for an answer.
+      if (msg.channel === "jsonl:request-replay" && typeof args[0] !== "string") this.replayQuestions(source)
       return
     }
 

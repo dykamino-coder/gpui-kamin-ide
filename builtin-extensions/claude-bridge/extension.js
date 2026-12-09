@@ -45709,6 +45709,96 @@ var DeferredReplies = class {
 
 // src/bridge-host.ts
 init_human_interaction();
+
+// ../webview/shared/question-ledger.ts
+var QUESTIONS = /* @__PURE__ */ new Set(["permission-request", "elicitation-request", "ask-user-question", "mcp-elicitation-request"]);
+var ANSWERS = {
+  "permission-response": { question: "permission-request", tabArg: 2 },
+  "elicitation-response": { question: "elicitation-request", tabArg: 3 },
+  "ask-user-response": { question: "ask-user-question", tabArg: 2 }
+};
+var RECEIPTS = {
+  "permission-resolved": "permission-request",
+  "elicitation-resolved": "elicitation-request",
+  "ask-user-resolved": "ask-user-question"
+};
+var UNDELIVERED = { askUser: "ask-user-question", elicitation: "elicitation-request" };
+var QUESTION_CHANNELS = QUESTIONS;
+var QuestionLedger = class {
+  /** `resolved`: a card left the ledger (its receipt, its tab closed). */
+  constructor(resolved = () => {
+  }) {
+    this.resolved = resolved;
+  }
+  resolved;
+  questions = /* @__PURE__ */ new Map();
+  /** Every host→page event passes here. */
+  observe(channel, args) {
+    if (QUESTIONS.has(channel)) {
+      const global2 = channel === "mcp-elicitation-request";
+      const request = global2 ? args[0] : args[1];
+      const tabId = global2 ? null : typeof args[0] === "string" ? args[0] : null;
+      if (request && typeof request.requestId === "string")
+        this.questions.set(
+          questionKey(channel, tabId, request.requestId),
+          { frame: { kind: "event", channel, args: [...args] }, kind: channel, tabId, requestId: request.requestId, answered: false }
+        );
+    }
+    const data = args[1];
+    const tab = typeof args[0] === "string" ? args[0] : null;
+    if (RECEIPTS[channel] && typeof data?.requestId === "string") this.resolve(questionKey(RECEIPTS[channel], tab, data.requestId));
+    if (channel === "question-undelivered" && typeof data?.requestId === "string" && typeof data.kind === "string" && UNDELIVERED[data.kind]) {
+      const question = this.questions.get(questionKey(UNDELIVERED[data.kind], tab, data.requestId));
+      if (question) question.answered = false;
+    }
+    if (channel === "mcp-activity" && typeof data?.requestId === "string" && data.status !== "pending" && (data.status === "completed" || data.status === "denied"))
+      this.resolve(questionKey("permission-request", args[0], data.requestId));
+    if (channel === "tab:closed") this.forgetTab(args[0]);
+    if (channel === "mcp-elicitation-resolved" && typeof args[0] === "string") this.resolve(questionKey("mcp-elicitation-request", null, args[0]));
+  }
+  /** A page answered. The first answer to a pending question goes to its
+   *  recipient and keeps the card out of later replays until the receipt; a
+   *  repeated answer, from this page or another, returns false. Without a tab
+   *  (an older client) the answer belongs to the one question of that id.
+   *  Channels that answer nothing return true. */
+  answer(channel, args) {
+    if (ANSWERS[channel]) {
+      const { question, tabArg } = ANSWERS[channel];
+      return this.mark(question, typeof args[tabArg] === "string" ? args[tabArg] : void 0, args[0]);
+    }
+    if (channel.startsWith("mcp-elicitation-response:"))
+      return this.mark("mcp-elicitation-request", null, channel.slice("mcp-elicitation-response:".length));
+    return true;
+  }
+  /** The cards still waiting for an answer, oldest first. */
+  open() {
+    return [...this.questions.values()].filter((question) => !question.answered).map((question) => question.frame);
+  }
+  forgetTab(tabId) {
+    for (const [key2, question] of this.questions) if (question.tabId === tabId) this.resolve(key2);
+  }
+  forgetAll() {
+    for (const key2 of [...this.questions.keys()]) this.resolve(key2);
+  }
+  mark(kind, tabId, requestId) {
+    if (typeof requestId !== "string") return false;
+    const question = tabId !== void 0 ? this.questions.get(questionKey(kind, tabId, requestId)) : [...this.questions.values()].find((q) => q.kind === kind && q.requestId === requestId);
+    if (!question || question.answered) return false;
+    question.answered = true;
+    return true;
+  }
+  resolve(key2) {
+    const question = this.questions.get(key2);
+    if (!question) return;
+    this.questions.delete(key2);
+    this.resolved(question.requestId, question.tabId, question.kind);
+  }
+};
+function questionKey(channel, tabId, requestId) {
+  return JSON.stringify([channel, typeof tabId === "string" ? tabId : null, requestId]);
+}
+
+// src/bridge-host.ts
 init_host_compat();
 
 // src/main/tab-manager.ts
@@ -48939,6 +49029,11 @@ function handleServerMessage(msg, ctx) {
       ctx.notifyElicitationRequest({ requestId, toolName, message });
       break;
     }
+    case "elicitation:resolved": {
+      const requestId = msg.requestId;
+      if (typeof requestId === "string") ctx.settleElicitation(requestId);
+      break;
+    }
     case "session:agent-spawned":
       ctx.window.webContents.send("agent-spawned", ctx.tabId, {
         parentSessionId: msg.parentSessionId,
@@ -48949,7 +49044,10 @@ function handleServerMessage(msg, ctx) {
       break;
     case "session:usage": {
       const usage = msg.usage;
-      if (usage && typeof usage === "object") ctx.window.webContents.send("session:usage", ctx.tabId, usage);
+      if (usage && typeof usage === "object") {
+        ctx.noteUsage(usage);
+        ctx.window.webContents.send("session:usage", ctx.tabId, usage);
+      }
       break;
     }
     case "session:title": {
@@ -49547,6 +49645,9 @@ var ConnectionManager = class _ConnectionManager {
   pendingPermissions = /* @__PURE__ */ new Map();
   /** Elicitations this session asked and the person has not answered yet. */
   pendingElicitations = /* @__PURE__ */ new Set();
+  /** The server's last usage snapshot: it comes only when the CLI's status
+   *  line changes, so a page that reloads gets it from here. */
+  lastUsage;
   idleTracker;
   // Cached JSONL data for replay after renderer reload
   cachedJsonlEntries = [];
@@ -50708,6 +50809,14 @@ var ConnectionManager = class _ConnectionManager {
     }
     return out.slice(-max * 2);
   }
+  /** Give the last usage snapshot to the pages again (after a reload). */
+  resendUsage() {
+    if (!this.lastUsage) return;
+    try {
+      this.window.webContents.send("session:usage", this.tabId, this.lastUsage);
+    } catch {
+    }
+  }
   /** Send an elicitation response back to the server — only for a request
    *  this session asked ('unknown' otherwise). An answer the socket cannot
    *  carry now keeps the request open and offers its card again. */
@@ -51215,9 +51324,20 @@ var ConnectionManager = class _ConnectionManager {
         this.flushOutbox();
         _ConnectionManager.onAuthenticated?.(this);
       },
+      noteUsage: (usage) => {
+        this.lastUsage = usage;
+      },
       notifyElicitationRequest: (p) => {
         this.pendingElicitations.add(p.requestId);
         _ConnectionManager.onElicitationRequest?.(this.tabId, p);
+      },
+      settleElicitation: (requestId) => {
+        if (!this.pendingElicitations.delete(requestId)) return;
+        _ConnectionManager.onElicitationResolved?.(this.tabId, requestId);
+        try {
+          this.window.webContents.send("elicitation-resolved", this.tabId, { requestId });
+        } catch {
+        }
       },
       notifySessionTitle: (t) => _ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id) => _ConnectionManager.onConversationId?.(this.tabId, id),
@@ -51946,6 +52066,11 @@ var TabManager = class {
     this.window.webContents.send("tab:created", this.getTabInfo(tab));
     if (!opts.background) this.emitSwitched(tabId);
     this.notifyTabListChanged();
+    try {
+      this.onTabCreated?.(tab);
+    } catch (err) {
+      tabLog(`onTabCreated threw: ${err}`);
+    }
     if (opts.dormant && !opts.background) return tabId;
     if (opts.background) {
       connection.setRendererMuted(true);
@@ -52634,6 +52759,7 @@ function registerSessionsIPC(ctx) {
         }
         continue;
       }
+      conn.resendUsage();
       void conn.replayFromMirror().then((painted) => {
         conn.replayJsonlToRenderer({ mirrorPainted: painted > 0 });
       }).catch(() => {
@@ -60216,6 +60342,12 @@ var BridgeHost = class {
   // Invoke replies a hidden view refused, sent when it is shown (INC-2026-0065):
   // a request's reply is not an event resync can regenerate.
   deferredReplies = new DeferredReplies();
+  // The question cards still waiting for an answer. The page only draws them:
+  // one that reloads, or was hidden when a card came, gets them back from here.
+  questionLedger;
+  get questions() {
+    return this.questionLedger ??= new QuestionLedger();
+  }
   onResyncNeeded;
   disposed = false;
   mcpStartup;
@@ -60489,6 +60621,10 @@ var BridgeHost = class {
   setResyncHandler(fn) {
     this.onResyncNeeded = fn;
   }
+  /** The question cards still waiting for an answer, for a view's catch-up. */
+  openQuestions() {
+    return this.questions.open();
+  }
   /** A sender that reaches only `views` (each still attached, shown and of a
    *  role that renders the channel), in order, one frame per event-loop turn.
    *  The catch-up of a revealed view goes here instead of to every view. */
@@ -60636,9 +60772,14 @@ var BridgeHost = class {
     if (role === "tools" && (STREAMING_ONLY_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel) || NOT_TOOLS_CHANNELS.has(channel))) return false;
     return true;
   }
+  replayQuestions(view) {
+    const send = this.catchUpSink([view]);
+    for (const frame of this.questions.open()) send(frame.channel, ...frame.args);
+  }
   post(msg) {
     const channel = typeof msg.channel === "string" ? msg.channel : "";
-    const resyncable = HEAVY_SESSION_CHANNELS.has(channel) || RESYNC_ON_REVEAL_CHANNELS.has(channel);
+    if (msg.kind === "event") this.questions.observe(channel, Array.isArray(msg.args) ? msg.args : []);
+    const resyncable = HEAVY_SESSION_CHANNELS.has(channel) || RESYNC_ON_REVEAL_CHANNELS.has(channel) || QUESTION_CHANNELS.has(channel);
     for (const wv of this.webviews) {
       if (!this.renders(wv, channel)) continue;
       if (this.resync.isHidden(wv)) {
@@ -60680,7 +60821,9 @@ var BridgeHost = class {
     const args = Array.isArray(msg.args) ? msg.args : [];
     if (msg.kind === "send") {
       if (msg.channel === "pty-drawn" && args[1] !== null && (this.resync.isHidden(source) || this.deliveryFailures?.has(source))) return;
+      this.questions.answer(msg.channel, args);
       ipcMain.emit(msg.channel, { ...this.event, view: source }, ...args);
+      if (msg.channel === "jsonl:request-replay" && typeof args[0] !== "string") this.replayQuestions(source);
       return;
     }
     if (msg.kind === "invoke") {
@@ -61060,6 +61203,14 @@ var SessionsBridge = class {
       prevClosing?.(tab);
       this.noteTabClosed(tab.id);
     };
+    const prevCreated = tm0.onTabCreated;
+    tm0.onTabCreated = (tab) => {
+      prevCreated?.(tab);
+      queueMicrotask(() => {
+        if (this.tabToKamin.has(tab.id)) return;
+        this.adoptions = this.adoptions.then(() => this.adoptTab(tab.id)).catch((error) => console.warn("[sessions] Could not give a chat its KaminIDE session", error));
+      });
+    };
     let respawned = false;
     if (this.storageDir) {
       const tm = this.host.getTabManager();
@@ -61188,6 +61339,7 @@ var SessionsBridge = class {
       const { tabId, seq, generation } = tm.activeSwitch();
       send("tab:switched", tabId, seq, generation);
       if (tabId) tm.getConnection(tabId)?.replayJsonlToRenderer({ to: send });
+      for (const frame of this.host.openQuestions?.() ?? []) send(frame.channel, ...frame.args);
     }, 300);
   }
   resyncTimer = null;
@@ -61284,8 +61436,51 @@ var SessionsBridge = class {
     if (kid !== void 0) this.closedSessions.add(kid);
     this.forgetTab(tabId);
   }
+  adoptions = Promise.resolve();
+  /** The chat whose session is being created: the host may activate that
+   *  session before createSession returns it. */
+  adopting = null;
+  /** Gives a tab no session owns its session in the strip: the one already
+   *  showing its conversation, else a new one in its folder's project. */
+  async adoptTab(tabId) {
+    const tm = this.host.getTabManager();
+    const tab = tm.getTab(tabId);
+    if (!tab || this.tabToKamin.has(tabId)) return;
+    const conversationId = tab.conversationId ?? null;
+    let owner = conversationId ? kaminide.sessions.all.find((s) => readBridgeMeta(s.metadata)?.conversationId === conversationId && !this.kaminToTab.has(s.id)) : void 0;
+    if (!owner) {
+      const cwd = tab.config.cwd;
+      const project = cwd ? kaminide.sessions.projects.find((p) => p.folderPath === cwd) : void 0;
+      this.adopting = tabId;
+      try {
+        owner = await kaminide.sessions.createSession(project ? { projectId: project.id } : {});
+      } finally {
+        this.adopting = null;
+      }
+      await kaminide.sessions.updateSession(owner.id, {
+        metadata: { bridge: bridgeMetaFor(conversationId, tab.config.cwd ?? null, tab.connection.getEngine()) },
+        ...tab.sessionTitle ? { name: tab.sessionTitle } : {}
+      });
+    }
+    if (!tm.getTab(tabId)) return;
+    if (!this.tabToKamin.has(tabId)) this.bind(owner.id, tabId);
+    if (tm.getActiveTabId() === tabId && kaminide.sessions.active?.id !== owner.id)
+      kaminide.sessions.setActiveSession(owner.id);
+  }
+  bind(kaminId, tabId) {
+    this.kaminToTab.set(kaminId, tabId);
+    this.tabToKamin.set(tabId, kaminId);
+    this.recovery?.save();
+  }
   onActive(s, restoring = false, userOpened = false) {
     if (!s) return;
+    const tm0 = this.host.getTabManager();
+    if (this.adopting && !this.kaminToTab.has(s.id) && tm0.getTab(this.adopting)) {
+      this.bind(s.id, this.adopting);
+      tm0.switchTab(this.adopting);
+      this.openChat();
+      return;
+    }
     if (userOpened) this.closedSessions.delete(s.id);
     else if (this.closedSessions.has(s.id)) {
       this.openChat();
