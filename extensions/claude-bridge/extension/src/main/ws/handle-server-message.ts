@@ -55,6 +55,8 @@ export interface HandlerCtx {
    *  round-trip; cleared on compaction (the file changed). */
   setSegmentIndex: (index: { boundaries: { ts: string }[]; counts: number[] } | null) => void
   isIntentionallyDisconnected: () => boolean
+  /** A console frame stamped with the server's count: the mark the views report it by. */
+  markConsoleFrame?: (total: unknown) => number | undefined
   /** Fatal protocol/lifecycle failure: close the socket and reattach rather
    *  than inventing an authenticated state locally. */
   terminateSessionWithError: (error: string, awaitClosed?: boolean) => void
@@ -157,9 +159,12 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       break
     }
 
-    case 'session:output':
-      ctx.window.webContents.send('pty-output', ctx.tabId, msg.data)
+    case 'session:output': {
+      const mark = ctx.markConsoleFrame?.(msg.total)
+      if (mark === undefined) ctx.window.webContents.send('pty-output', ctx.tabId, msg.data)
+      else ctx.window.webContents.send('pty-output', ctx.tabId, msg.data, mark)
       break
+    }
 
     // Engine-level replies (not bound to the transcript): the user's main
     // agent, the GPT model list and the ChatGPT sign-in gate of a codex chat.

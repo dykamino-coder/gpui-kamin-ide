@@ -19,21 +19,70 @@ export interface TerminalEntry {
   writeId: number
   /** Characters dropped because the console fell too far behind. */
   skipped: number
+  /** Characters queued and characters xterm has parsed, since the entry began. */
+  queued: number
+  parsed: number
+  /** Stamped frames not parsed yet: the server's mark and where the frame ends in `queued`. */
+  marks: Array<{ mark: number; end: number }>
+  /** The server stamps this console's output: it waits for what we report. */
+  flowControlled: boolean
+}
+
+export function createTerminalEntry(terminal: Terminal, fitAddon: FitAddon): TerminalEntry {
+  return { terminal, fitAddon, needsClear: false, pendingOutput: [], rafHandle: null, flushTimer: null,
+    pendingBytes: 0, writing: false, writeId: 0, skipped: 0, queued: 0, parsed: 0, marks: [], flowControlled: false }
 }
 
 /** Most characters handed to xterm in one write. */
 const WRITE_CHUNK = 256 * 1024
-/** Waiting output above this is shed down to OUTPUT_LOW_WATER (oldest first):
- *  the PTY has no flow control back from this view, so a console that cannot
- *  keep up (a stalled renderer, a hidden document) must not hold every byte. */
+/** Output waiting above this is shed down to OUTPUT_LOW_WATER, oldest first,
+ *  but only where no CLI waits for this view: output of a server without
+ *  console flow control, or any output while the document is hidden (a
+ *  background page parses slowly and withdraws from the count). Output the
+ *  server holds its CLI for is never shed: it cannot pile up this far. */
 export const OUTPUT_HIGH_WATER = 8 * 1024 * 1024
 const OUTPUT_LOW_WATER = 2 * 1024 * 1024
+
+type DrawnReporter = (tabId: string, mark: number | null) => void
+let reportDrawn: DrawnReporter | null = null
+/** Where this view reports drawn console output (null: nowhere). */
+export function setTerminalDrawnReporter(reporter: DrawnReporter | null): void {
+  reportDrawn = reporter
+}
+
+let documentHidden = false
+/** A hidden document stops counting for the server: its CLIs run on without
+ *  waiting for it, and it reports again once shown and drawing. */
+export function setTerminalDocumentHidden(hidden: boolean): void {
+  if (documentHidden === hidden) return
+  documentHidden = hidden
+  if (!hidden) return
+  for (const [tabId, entry] of terminalRegistry) if (entry.flowControlled) reportDrawn?.(tabId, null)
+}
+
+function waitedFor(entry: TerminalEntry): boolean {
+  return entry.flowControlled && !documentHidden
+}
+
+/** Report the last stamped frame that ends at or before `upTo`. */
+function settleMarks(tabId: string, entry: TerminalEntry, upTo: number): void {
+  let last: number | undefined
+  while (entry.marks.length && entry.marks[0]!.end <= upTo) last = entry.marks.shift()!.mark
+  if (last !== undefined && !documentHidden) reportDrawn?.(tabId, last)
+}
+
+function tabOf(entry: TerminalEntry): string | undefined {
+  for (const [tabId, candidate] of terminalRegistry) if (candidate === entry) return tabId
+  return undefined
+}
 
 function shed(entry: TerminalEntry): void {
   while (entry.pendingBytes > OUTPUT_LOW_WATER && entry.pendingOutput.length > 1) {
     const dropped = entry.pendingOutput.shift()!
     entry.pendingBytes -= dropped.length
     entry.skipped += dropped.length
+    // Skipped output is consumed: its frames are done with.
+    entry.parsed += dropped.length
   }
 }
 
@@ -73,6 +122,20 @@ export function cancelTerminalOutput(entry: TerminalEntry): void {
   entry.skipped = 0
   entry.writing = false
   entry.writeId++
+  // Discarded output waits nowhere: it counts as drawn for the server's flow.
+  const tabId = entry.marks.length ? tabOf(entry) : undefined
+  if (tabId !== undefined) settleMarks(tabId, entry, Infinity)
+  entry.marks.length = 0
+  entry.parsed = entry.queued
+}
+
+/** The console of `tabId` goes away: it no longer counts as drawing output. */
+export function releaseTerminalEntry(tabId: string, entry: TerminalEntry): void {
+  if (terminalRegistry.get(tabId) !== entry) return
+  entry.marks.length = 0
+  cancelTerminalOutput(entry)
+  terminalRegistry.delete(tabId)
+  if (entry.flowControlled) reportDrawn?.(tabId, null)
 }
 
 /** Hand the next chunk to xterm; the next one goes when xterm has parsed it. */
@@ -88,15 +151,23 @@ function writeNext(tabId: string, entry: TerminalEntry): void {
   entry.terminal.write(notice + out, () => {
     if (terminalRegistry.get(tabId) !== entry || entry.writeId !== id) return
     entry.writing = false
+    entry.parsed += out.length
+    settleMarks(tabId, entry, entry.parsed)
     // A backlog goes on at parse speed; new output after it waits for a frame.
     if (entry.pendingOutput.length) writeNext(tabId, entry)
   })
 }
 
-export function queueTerminalOutput(tabId: string, entry: TerminalEntry, data: string): void {
+/** `mark` is the server's stamp on a flow-controlled frame (absent: unstamped). */
+export function queueTerminalOutput(tabId: string, entry: TerminalEntry, data: string, mark?: number): void {
   entry.pendingOutput.push(data)
   entry.pendingBytes += data.length
-  if (entry.pendingBytes > OUTPUT_HIGH_WATER) shed(entry)
+  entry.queued += data.length
+  if (mark !== undefined) {
+    entry.flowControlled = true
+    entry.marks.push({ mark, end: entry.queued })
+  }
+  if (!waitedFor(entry) && entry.pendingBytes > OUTPUT_HIGH_WATER) shed(entry)
   if (entry.rafHandle !== null || entry.writing) return
   const flush = () => {
     if (terminalRegistry.get(tabId) !== entry || entry.rafHandle !== frame) return

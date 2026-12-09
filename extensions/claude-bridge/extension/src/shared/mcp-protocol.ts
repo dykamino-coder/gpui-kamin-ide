@@ -55,6 +55,7 @@ export type ClientMessage =
       dialogEpoch?: string
     }
   | { type: 'session:resize'; cols: number; rows: number }
+  | { type: 'session:drawn'; total: number }
   | {
       type: 'mcp:response'
       executorId?: string
@@ -226,7 +227,7 @@ export type ServerMessage =
       type: 'codex:auth'
       sessionId?: string
     } & import('./types').CodexAccountInfo)
-  | { type: 'session:output'; data: string }
+  | { type: 'session:output'; data: string; total?: number }
   | { type: 'session:closing'; sessionId: string }
   | { type: 'session:closed'; sessionId: string; outcome: 'success' | 'error' | 'unacknowledged' }
   | { type: 'session:exit'; code: number; sessionId: string }

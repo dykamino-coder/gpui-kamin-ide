@@ -583,7 +583,12 @@ export interface KaminBridgeApi {
 
   onSubmission(callback: (tabId: string, data: SubmissionUpdate) => void): () => void
   resize(tabId: string, cols: number, rows: number): void
-  onOutput(callback: (tabId: string, data: string) => void): () => void
+  /** `mark` names a console frame the server holds its CLI for until a view
+   *  reports it drawn (reportTerminalDrawn); absent on unstamped output. */
+  onOutput(callback: (tabId: string, data: string, mark?: number) => void): () => void
+  /** This view's console of `tabId` has parsed every frame up to `mark`;
+   *  null: it no longer draws that console. */
+  reportTerminalDrawn(tabId: string, mark: number | null): void
   onExit(callback: (tabId: string, code: number) => void): () => void
 
   // ─── MCP permissions ──────────────────────────────────

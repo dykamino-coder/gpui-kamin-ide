@@ -30,7 +30,14 @@ import { tabAgentTrees, tabJsonlLive, ingestAgentEntries, clearAgentTabState } f
 
 // Terminal registry for bridge.onOutput routing
 import { terminalSnapshots } from '../signals/terminal-snapshots'
-import { terminalRegistry, resetConsoleForReconnect, queueTerminalOutput, cancelTerminalOutput } from '../signals/terminal-registry'
+import {
+  terminalRegistry,
+  resetConsoleForReconnect,
+  queueTerminalOutput,
+  cancelTerminalOutput,
+  setTerminalDocumentHidden,
+  setTerminalDrawnReporter,
+} from '../signals/terminal-registry'
 
 // Agent tree helpers
 import { parseAgentEntries, markAllAgentsExited, scheduleCleanup, mergeAgentTree, touchAgentAlive } from './useAgentTree'
@@ -279,8 +286,15 @@ export function useBridgeListeners(
       tabPromptReady.value = reconcilePromptReadiness(tabPromptReady.value, [{ id: tabId, status: state.status }])
     })
 
+    // The server holds a chat's CLI until its console output is drawn: this
+    // view reports what its consoles parsed, and stops counting while hidden.
+    setTerminalDrawnReporter((tabId, mark) => bridge.reportTerminalDrawn?.(tabId, mark))
+    const page = typeof document === 'undefined' ? undefined : document
+    const onVisibility = () => setTerminalDocumentHidden(page?.visibilityState === 'hidden')
+    onVisibility()
+    page?.addEventListener('visibilitychange', onVisibility)
     // Batch PTY writes while ensuring hidden documents also advance the parser.
-    const unsubOutput = bridge.onOutput((tabId: string, data: string) => {
+    const unsubOutput = bridge.onOutput((tabId: string, data: string, mark?: number) => {
       const entry = terminalRegistry.get(tabId)
       if (entry) {
         if (entry.needsClear) {
@@ -290,7 +304,7 @@ export function useBridgeListeners(
           entry.needsClear = false
           cancelTerminalOutput(entry)
         }
-        queueTerminalOutput(tabId, entry, data)
+        queueTerminalOutput(tabId, entry, data, typeof mark === 'number' ? mark : undefined)
       }
       // Detect CLI prompt readiness (debounced, per-tab lastSendAt).
       // Skip entirely once the tab is hook-driven: the Stop hook owns
@@ -875,6 +889,8 @@ export function useBridgeListeners(
       refusalRestores?.dispose()
       unsubConnectionState()
       unsubOutput()
+      page?.removeEventListener('visibilitychange', onVisibility)
+      setTerminalDrawnReporter(null)
       unsubExit()
       unsubSessionRestarted()
       unsubAgentPreferences()
