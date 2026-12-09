@@ -38,6 +38,13 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
   // (The page's own bridge API has methods of the same names; hosts only.)
   { what: 'a remembered chat reopened beside the session opener', pattern: /\.(resumeSession|createTab)\(/,
     owners: ['extension/src/session-record.ts', 'extension/src/main/ipc/sessions.ts'], hostsOnly: true },
+  { what: 'a composer draft check beside the library one', pattern: /\b(function|const) draftOf\b/,
+    owners: ['webview/shared/workspace-draft.ts'] },
+  // An image preview check is the draft contract's; the two renderers of tool
+  // results decide what they draw, not what a draft keeps.
+  { what: 'an attachment preview check beside the draft contract', pattern: /startsWith\(['"]data:image\//,
+    owners: ['webview/shared/workspace-draft.ts', 'webview/src/lib/legacy-drafts.ts',
+      'webview/src/components/jsonl-viewer/ToolResultBlock.tsx', 'webview/src/signals/heavy-tool-result.ts'] },
   { what: 'an embedder switching a host ledger off', pattern: /\bembedder(Drafts|Presentation)\b/, owners: [] },
 ]
 

@@ -4,7 +4,8 @@ import { activeTabId } from '../signals/tabs'
 import type { FileAttachment } from '../signals/ui'
 import { storage } from './storage'
 import { inputDraftPort } from './input-draft-port'
-import type { WorkspaceDraft } from '../../shared/workspace-draft'
+import { draftOf, unrestoredNotice, type WorkspaceDraft } from '../../shared/workspace-draft'
+import { withStoredPreview } from './legacy-drafts'
 import { withReturned, type ReturnedBlock } from '../../shared/draft-return'
 
 export interface DraftOwner { readonly tabId: string; readonly generation: number }
@@ -93,14 +94,12 @@ function storedPreviews(tabId: string): Record<string, string> {
 function storedAttachments(tabId: string): FileAttachment[] {
   try {
     const saved: unknown = JSON.parse(storage.getItem(ATTACHMENTS + tabId) ?? '[]')
-    if (!Array.isArray(saved) || saved.some(item => !item ||
-        !['path', 'name', 'ext'].every(key => typeof item[key] === 'string') ||
-        (item.dataUri !== undefined && typeof item.dataUri !== 'string'))) throw new Error('Invalid saved attachments')
+    if (!Array.isArray(saved)) throw new Error('Invalid saved attachments')
     const previews = storedPreviews(tabId)
-    return (saved as FileAttachment[]).map(item => {
-      const dataUri = item.dataUri ?? (typeof previews[item.path] === 'string' ? previews[item.path] : undefined)
-      return dataUri ? { path: item.path, name: item.name, ext: item.ext, dataUri } : { path: item.path, name: item.name, ext: item.ext }
-    })
+    // The library's one draft check; what fails it is named, the rest kept.
+    const checked = draftOf({ text: '', attachments: saved.map(item => withStoredPreview(item, previews)) })!
+    if (checked.unrestored.length) noteFailure(tabId, { kind: 'read', reason: unrestoredNotice(checked.unrestored) })
+    return checked.draft.attachments as FileAttachment[]
   } catch (error) {
     console.warn('Could not restore draft attachments', error)
     noteFailure(tabId, { kind: 'read', reason: `Saved attachments could not be read: ${reasonOf(error)}` })

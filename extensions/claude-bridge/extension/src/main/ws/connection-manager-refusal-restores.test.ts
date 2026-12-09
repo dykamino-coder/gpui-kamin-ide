@@ -39,9 +39,9 @@ it('keeps a draft refused by the tab itself until a composer claims it, once', (
   f.internal.identityHold = { pendingId: null }
   f.manager.submitText('plain', 'plain')
   expect(f.manager.claimRestores()).toEqual([
-    { id: 'expired', draft: draft('expired text', '/w/a.png') },
-    { id: 'escaped', draft: draft('escaped', '/w/b.png') },
-    { id: 'plain', draft: draft('plain') },
+    { id: 'expired', draft: draft('expired text', '/w/a.png'), unrestored: [] },
+    { id: 'escaped', draft: draft('escaped', '/w/b.png'), unrestored: [] },
+    { id: 'plain', draft: draft('plain'), unrestored: [] },
   ])
   expect(f.manager.claimRestores()).toEqual([])
 })
@@ -59,10 +59,10 @@ it('keeps a draft the server refused, with the attachments the tab sent it with'
   // A replayed refusal is history: it was kept (or claimed) when it happened.
   f.internal.dispatchMessage({ type: 'session:submission', id: 'e', state: 'cancelled', rejected: true, snapshot: true, text: 'old' })
   expect(f.manager.claimRestores(['c', 'a'])).toEqual([
-    { id: 'a', draft: draft('typed', '/w/a.png') },
-    { id: 'c', draft: draft('text only') },
+    { id: 'a', draft: draft('typed', '/w/a.png'), unrestored: [] },
+    { id: 'c', draft: draft('text only'), unrestored: [] },
   ])
-  expect(f.manager.claimRestores()).toEqual([{ id: 'b', draft: draft('from server', '/w/s.png') }])
+  expect(f.manager.claimRestores()).toEqual([{ id: 'b', draft: draft('from server', '/w/s.png'), unrestored: [] }])
 })
 
 it('keeps a bounded number of unclaimed drafts, dropping the oldest', () => {

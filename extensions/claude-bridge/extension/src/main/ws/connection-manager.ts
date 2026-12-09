@@ -28,7 +28,8 @@ import { McpTaskExecutor } from './mcp-task-executor'
 import { mcpExecutorJournal } from './mcp-executor-journal'
 import { ClientCommands } from './client-commands'
 import { SubmissionHandoff } from './submission-handoff'
-import { draftOf, RefusalRestores, type RefusalRestore } from './refusal-restores'
+import { RefusalRestores, type RefusalRestore } from './refusal-restores'
+import { draftOf } from '../../../../webview/shared/workspace-draft'
 import { SessionHelpSnapshots } from './session-help-snapshots'
 import { CHANGED_WARNING, EXPIRED_WARNING, ReconnectOutbox } from './reconnect-outbox'
 
@@ -1461,7 +1462,7 @@ export class ConnectionManager {
   /** Refuse a prompt: its draft waits for a composer to claim it, and the
    *  webview says why. */
   private returnToComposer(id: string, text: string, warning: string, original?: unknown): void {
-    this.restores.note(id, draftOf(original) ?? { text, attachments: [] })
+    this.restores.note(id, draftOf(original) ?? { draft: { text, attachments: [] }, unrestored: [] })
     const update: SubmissionUpdate = {
       id,
       text,
@@ -2213,7 +2214,10 @@ export class ConnectionManager {
         this.restores.note(
           msg.id,
           draftOf(msg.restore) ??
-            draftOf(this.submissions.original(msg.id)) ?? { text: String(msg.text ?? ''), attachments: [] },
+            draftOf(this.submissions.original(msg.id)) ?? {
+              draft: { text: String(msg.text ?? ''), attachments: [] },
+              unrestored: [],
+            },
         )
       if (!msg.actionRejected) this.submissions.receive(msg)
       msg = { ...msg, retryable: false }

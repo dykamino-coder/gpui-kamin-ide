@@ -56,7 +56,10 @@ it("a refused message goes back into its chat's draft on the host, with no panel
     config: () => config,
     published: broadcast,
     tabIds: () => ['tab-1'],
-    claimRestore: (tabId, id) => (tabId === 'tab-1' ? kept.get(id) : undefined),
+    claimRestore: (tabId, id) => {
+      const draft = tabId === 'tab-1' ? kept.get(id) : undefined
+      return draft && { draft, unrestored: [] }
+    },
   })
   drafts.useChats({ key: (id) => `chat-of-${id}`, live: () => ['chat-of-tab-1'] })
   call('workspace:draft:update', 'tab-1', 0, { text: 'typed meanwhile', attachments: [] })

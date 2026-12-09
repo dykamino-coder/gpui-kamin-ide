@@ -298,7 +298,8 @@ export class BridgeHost {
       config: () => this.configStore.get(),
       published: (id, state) => this.broadcast('workspace:draft:state', id, state),
       tabIds: () => this.tabManager.listTabs().map(tab => tab.id),
-      claimRestore: (tabId, id) => this.tabManager.claimRestores(tabId, [id])[0]?.draft,
+      claimRestore: (tabId, id) => this.tabManager.claimRestores(tabId, [id])[0],
+      notice: (tabId, text) => this.broadcast('workspace:draft:notice', tabId, text),
       root: opts?.ledgers?.root,
     })
     const submissions = this.submissions = new NativeSubmissions({

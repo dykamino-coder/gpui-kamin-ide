@@ -8,7 +8,7 @@ import path from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { WorkspaceDrafts } from '../src/draft-state.js'
 import { WorkspaceRefusalRestores } from '../src/refusal-restores.js'
-import type { WorkspaceDraft } from '../../webview/shared/workspace-draft.js'
+import { draftOf, type WorkspaceDraft } from '../../webview/shared/workspace-draft.js'
 
 function fixture(t: TestContext, held: Record<string, WorkspaceDraft> = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-restores-'))
@@ -20,8 +20,9 @@ function fixture(t: TestContext, held: Record<string, WorkspaceDraft> = {}) {
     claimed.push(id)
     const draft = held[id]
     delete held[id]
-    return draft
-  }, (...args) => { broadcasts.push(['workspace:draft:state', ...args]) })
+    return draft && draftOf(draft)
+  }, (...args) => { broadcasts.push(['workspace:draft:state', ...args]) },
+  (...args) => { broadcasts.push(['workspace:draft:notice', ...args]) })
   const refusal = (id: string, extra: object = {}) => ({ kind: 'event', channel: 'session:submission',
     args: ['tab', { id, text: 'wire text', state: 'cancelled', rejected: true, ...extra }] })
   return { drafts, restores, broadcasts, claimed, refusal }
@@ -49,6 +50,15 @@ test('a draft the host did not keep comes from the refusal itself, else its text
   f.restores.observe(f.refusal('carried', { restore: { text: 'carried', attachments: [file('c.png')] } }))
   f.restores.observe(f.refusal('bare', { text: 'bare text\n<bridge-context>history</bridge-context>' }))
   assert.deepEqual(f.drafts.get('tab').value, { text: 'carried\nbare text', attachments: [file('c.png')] })
+})
+
+test('an attachment that fails the draft contract is named in the draft notice; the text and the rest come back', t => {
+  const f = fixture(t)
+  f.restores.observe(f.refusal('soft', { restore: { text: 'keep every word',
+    attachments: [file('ok.png'), { path: '/workspace/no-name.pdf' }, { path: '/workspace/x.txt', name: 'x.txt', ext: 'txt', dataUri: 'data:text/plain,x' }] } }))
+  assert.deepEqual(f.drafts.get('tab').value, { text: 'keep every word', attachments: [file('ok.png')] })
+  assert.deepEqual(f.broadcasts.filter(args => args[0] === 'workspace:draft:notice'), [['workspace:draft:notice', 'tab',
+    'Not returned to the draft: no-name.pdf, x.txt (incomplete file reference; attach it again).']])
 })
 
 test('history and outcomes that are not refusals change nothing', t => {

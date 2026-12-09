@@ -5,11 +5,13 @@
 import type { KaminBridgeApi } from '../../shared/types'
 import { tabPromptReady, lastSendAt } from '../signals/connection'
 import { optimisticSubmission } from '../signals/submissions'
-import type { WorkspaceDraft } from '../../shared/workspace-draft'
+import { sentAttachment, type WorkspaceDraft } from '../../shared/workspace-draft'
 
 const originals = new Map<string, { message: string; draft: WorkspaceDraft }>()
+/** The draft a message is sent from, complete by the draft contract, so a
+ *  refusal returns it whole in every host. */
 export function rememberOriginal(tabId: string, message: string, draft: WorkspaceDraft): void {
-  originals.set(tabId, { message, draft: { text: draft.text, attachments: draft.attachments.map(({ path, name, ext }) => ({ path, name, ext })) } })
+  originals.set(tabId, { message, draft: { text: draft.text, attachments: draft.attachments.map(sentAttachment) } })
 }
 
 /** Ship `message` to `tabId`'s PTY.
