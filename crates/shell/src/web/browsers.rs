@@ -1,7 +1,5 @@
 //! Реестр экземпляров CEF. Вызовы CEF всегда вне блокировки автомата.
-pub(crate) use super::browser_size::{
-    nudge, resize, resize_pending, scale_of, take_dance, wanted_size,
-};
+pub(crate) use super::browser_size::{nudge, resize, resize_pending, scale_of, wanted_size};
 use super::runtime::{Phase, Runtime};
 use cef::*;
 use std::sync::{LazyLock, Mutex};
