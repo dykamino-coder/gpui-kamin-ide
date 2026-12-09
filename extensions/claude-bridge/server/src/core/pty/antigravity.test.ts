@@ -1618,6 +1618,36 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(diagnostic).toContainEqual(expect.objectContaining({ reason: 'native conversation changed' }))
   }, 60000)
 
+  it('keeps a turn ended by a quota error ended when a late status line still says working', async () => {
+    const cli = await start()
+    const { sessionCliControl } = await import('./session-cli-control')
+    cli.session.pty.write('first text\r')
+    await expect
+      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message?.content?.[0]?.text, {
+        timeout: 15000,
+      })
+      .toBe('Fake response: first text')
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
+    const conversationId = cli.session.cliConversationId
+    await cli.session.nativeHooks?.('PreInvocation', { conversationId })
+    expect(sessionCliControl(cli.session)?.liveWork()).toBe('turn')
+    await cli.session.nativeHooks?.('Stop', {
+      conversationId,
+      terminationReason: 'ERROR',
+      error: 'HTTP 429 RESOURCE_EXHAUSTED',
+    })
+    expect(sessionCliControl(cli.session)?.liveWork()).toBeNull()
+    // agy's status line is written after the hook: its last frame of the failed turn.
+    await cli.session.nativeHooks?.('Status', { conversationId, agent_state: 'working' })
+    expect(sessionCliControl(cli.session)?.liveWork()).toBeNull()
+    // Inside the next turn the status line is authoritative again.
+    await cli.session.nativeHooks?.('PreInvocation', { conversationId })
+    await cli.session.nativeHooks?.('Status', { conversationId, agent_state: 'tool_use' })
+    expect(sessionCliControl(cli.session)?.liveWork()).toBe('turn')
+    await cli.session.nativeHooks?.('Stop', { conversationId, fullyIdle: true })
+    expect(sessionCliControl(cli.session)?.liveWork()).toBeNull()
+  }, 60000)
+
   it('does not authorize a conversation change when writing Enter to the PTY fails', async () => {
     const cli = await start()
     const { sessionCliControl } = await import('./session-cli-control')
