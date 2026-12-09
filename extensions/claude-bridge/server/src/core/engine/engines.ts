@@ -103,7 +103,8 @@ export interface EngineChatTraits {
   readonly slashCommands: readonly { name: string; description: string }[]
   /** The native CLI delegates permission enforcement to the client gateway. */
   readonly workspacePermissionsFollowMode?: boolean
-  /** The native CLI accepts an immediate clarification during a running turn. */
+  /** The engine accepts an immediate clarification during a running turn; any
+   *  other message sent then waits for the turn's end, on every engine. */
   readonly immediateClarification?: boolean
 }
 
@@ -275,6 +276,8 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       cliName: 'Codex',
       slashCommands: CODEX_CHAT_COMMANDS,
       modes: 'collaboration',
+      // codex's turn/steer (pty/codex-held-submissions.ts).
+      immediateClarification: true,
       reportsEffort: true,
       consoleModeHint: null,
       // The chat runs on codex's app-server: its console shows output only

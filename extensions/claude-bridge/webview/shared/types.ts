@@ -168,6 +168,7 @@ export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
     cliName: 'Codex',
     slashCommands: CODEX_CHAT_COMMANDS,
     modes: 'collaboration',
+    immediateClarification: true,
     reportsEffort: true,
     consoleModeHint: null,
     consoleWaitsForOutput: true,
