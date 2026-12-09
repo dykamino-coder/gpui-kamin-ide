@@ -10,7 +10,7 @@ import { WORKSPACE_HOST_PLACE, projectDirectory, workspaceSessionInstructions } 
 import { WorkspaceSessionState } from './session-state.js'
 import { WorkspaceSubmissionState } from './submission-state.js'
 import { isAgentEngine } from '../../extension/src/shared/types.js'
-import { openSessionRecord } from '../../extension/src/session-record'
+import { openSessionRecord, sessionChoice } from '../../extension/src/session-record'
 import { catchUp } from '../../extension/src/catch-up'
 
 export interface SharedBackendOptions {
@@ -98,8 +98,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       openSessionRecord(manager, config.get(), { cwd: projectDirectory(root, tab.cwd),
         conversationId: tab.conversationId, title: tab.sessionTitle,
         ...(engine ? { engine } : {}),
-        ...(tab.model ? { model: tab.model } : {}),
-        ...(tab.effort ? { effort: tab.effort } : {}),
+        ...sessionChoice(tab),
         workspacePermission: tab.workspacePermission, permissionSelection: tab.permissionSelection },
       { background: true, restored: tab })
     } catch (error) {

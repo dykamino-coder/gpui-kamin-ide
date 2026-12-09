@@ -4,7 +4,7 @@ import { createHash } from 'crypto'
 import type { KaminSession } from 'kaminide'
 import type { TabManager } from './main/tab-manager'
 import { hostGeneration } from './main/host-generation'
-import { openSessionRecord } from './session-record'
+import { openSessionRecord, sessionChoice } from './session-record'
 import type { ConnectionConfig, TabInfo } from './shared/types'
 
 type RestoredTab = Pick<
@@ -17,6 +17,7 @@ type RestoredTab = Pick<
   | 'sessionTitle'
   | 'engine'
   | 'model'
+  | 'effort'
   | 'workspacePermission'
   | 'permissionSelection'
   | 'dormant'
@@ -90,6 +91,7 @@ export class NativeRespawnState {
           title: tab.sessionTitle,
           engine: tab.engine,
           model: tab.model,
+          ...sessionChoice({ effort: tab.effort }),
           workspacePermission: tab.workspacePermission,
           permissionSelection: tab.permissionSelection,
         },
@@ -129,10 +131,12 @@ export class NativeRespawnState {
             sessionTitle,
             engine,
             model,
+            effort,
             workspacePermission,
             permissionSelection,
             dormant,
           }) => ({
+            effort,
             id,
             label,
             createdAt,

@@ -17,7 +17,7 @@ import { isAgentEngine } from './shared/types'
 import { NativeRespawnState } from './native-respawn-state'
 import { sessionDraftChats } from './native-draft-chats'
 import type { NativeDrafts } from './main/ipc/drafts'
-import { openSessionRecord, type SessionRecord } from './session-record'
+import { openSessionRecord, sessionChoice, type SessionRecord } from './session-record'
 import { catchUp } from './catch-up'
 
 // Warm pool: how long after install/config the OTHER open sessions are resumed
@@ -40,6 +40,7 @@ export class SessionsBridge {
   // Последние опубликованные значения — дедуп широковещательных апдейтов.
   private readonly lastStatus = new Map<string, string>()
   private readonly lastWorking = new Map<string, boolean>()
+  private readonly lastChoice = new Map<string, string>()
   // Tabs whose working-state is now driven by the CLI's lifecycle hooks; once a
   // tab is in here the flappy OSC fallback is ignored for its bridgeWorking dot.
   private readonly hookDrivenTabs = new Set<string>()
@@ -77,6 +78,13 @@ export class SessionsBridge {
           },
         })
       this.recovery?.save()
+    }
+    // The model and effort a chat runs with are kept on its session, as the
+    // browser keeps them in its open set, so a reopened chat runs on them again.
+    const prevInfo = ConnectionManager.onSessionInfo
+    ConnectionManager.onSessionInfo = (tabId, effort, model) => {
+      prevInfo?.(tabId, effort, model)
+      this.rememberChoice(tabId)
     }
     const prevTitle = ConnectionManager.onSessionTitle
     ConnectionManager.onSessionTitle = (tabId, title) => {
@@ -333,6 +341,7 @@ export class SessionsBridge {
     this.tabToKamin.delete(tabId)
     if (kid !== undefined) this.kaminToTab.delete(kid)
     this.hookDrivenTabs.delete(tabId)
+    this.lastChoice.delete(tabId)
   }
 
   /** Explicit user-confirmed deletion of a KaminIDE session: deletes the
@@ -412,6 +421,7 @@ export class SessionsBridge {
       ...(meta?.conversationId ? { conversationId: meta.conversationId } : {}),
       title: s.name,
       ...(meta?.engine ? { engine: meta.engine } : {}),
+      ...sessionChoice({ model: s.metadata?.bridgeModel, effort: s.metadata?.bridgeEffort }),
       workspacePermission: s.metadata?.bridgeWorkspacePermission,
       permissionSelection: s.metadata?.bridgePermissionSelection,
     }
@@ -505,6 +515,19 @@ export class SessionsBridge {
     this.tabToKamin.set(tabId, kaminId)
     this.recovery?.save()
     this.drafts()?.bound(tabId)
+    this.rememberChoice(tabId)
+  }
+
+  /** Keep the chat's model and effort on its session when they change. */
+  private rememberChoice(tabId: string): void {
+    const kid = this.tabToKamin.get(tabId)
+    const choice = sessionChoice(this.host.getTabManager().getTab(tabId))
+    const key = `${kid}:${JSON.stringify(choice)}`
+    if (!kid || !Object.keys(choice).length || this.lastChoice.get(tabId) === key) return
+    this.lastChoice.set(tabId, key)
+    void kaminide.sessions.updateSession(kid, {
+      metadata: { ...(choice.model ? { bridgeModel: choice.model } : {}), ...(choice.effort ? { bridgeEffort: choice.effort } : {}) },
+    })
   }
 
   private drafts(): NativeDrafts | undefined {

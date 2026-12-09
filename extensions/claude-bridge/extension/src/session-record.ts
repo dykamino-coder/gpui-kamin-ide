@@ -25,6 +25,18 @@ export interface SessionRecord {
   permissionSelection?: unknown
 }
 
+/** The model and effort a chat runs with, as a host remembers them: the
+ *  browser in its open set, KaminIDE in the native session's metadata. Only a
+ *  short non-empty name is kept; anything else reopens on the profile's. */
+export function sessionChoice(tab: { model?: unknown; effort?: unknown } | undefined): Pick<SessionRecord, 'model' | 'effort'> {
+  const choice: Pick<SessionRecord, 'model' | 'effort'> = {}
+  for (const key of ['model', 'effort'] as const) {
+    const value = tab?.[key]
+    if (typeof value === 'string' && value && value.length <= 256) choice[key] = value
+  }
+  return choice
+}
+
 /** The tab a remembered chat reopens as: its conversation resumed, or a new
  *  chat in its folder when it never had one. */
 export function openSessionRecord(
