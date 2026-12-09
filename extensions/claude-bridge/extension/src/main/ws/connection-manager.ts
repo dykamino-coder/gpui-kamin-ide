@@ -2,6 +2,7 @@ import { refreshComponents } from '../sync/sync-client'
 import { publishQuestionUndelivered } from '../question-undelivered'
 import WebSocket from 'ws'
 import { DEFAULT_WORKSPACE_PERMISSION, PERMISSION_RESET_NOTICE, nativePermission, permissionSelection, type PermissionSelection, workspacePermission as workspaceMode } from '../../../../server/src/shared/permission-policy'
+import { capabilitiesOf } from '../../../../server/src/shared/engine-capabilities'
 import * as vscode from 'vscode'
 import { closeOwnedNotices, showOwnedNotice, tabConditionOwner } from '../notifications/toast-window'
 import { randomUUID } from 'node:crypto'
@@ -446,7 +447,7 @@ export class ConnectionManager {
     // policy, and emit the reset notice only when the effective mode changes.
     if (
       !this.permissionChoice &&
-      config.engine === 'antigravity' &&
+      capabilitiesOf(config.engine)?.autoAskStoredWithoutOrigin === true &&
       (restoredPermission === 'ask' || restoredPermission === DEFAULT_WORKSPACE_PERMISSION)
     ) {
       const effectiveBeforeReset = this.permissionMode

@@ -12,6 +12,7 @@ import { SESSIONS_BASE } from './session-settings'
 import { archiveTranscript, readArchiveMeta, restoreArchivedTranscript } from './transcript-archive'
 import { NO_REPAIR, repairJsonlTail, type JsonlRepairStats } from './jsonl-repair'
 import { transcriptEngine } from './transcript-engine'
+import { capabilitiesOf } from '../../shared/engine-capabilities'
 import { MANIFEST_FILE } from '../conversation/manifest'
 import {
   computeProjectSlug,
@@ -221,9 +222,14 @@ export async function repairJsonl(jsonlPath: string): Promise<JsonlRepairStats> 
   // projection (codex: its assistant ids are codex item ids and it has no
   // stop_reason, which the Claude repair would read as synthetic/broken entries
   // and cut); that engine resumes from its own store anyway.
-  const engine = transcriptEngine(jsonlPath)
-  if (engine !== null && engine !== 'claude') return NO_REPAIR
+  if (capabilitiesOf(transcriptEngine(jsonlPath))?.transcript !== 'native') return NO_REPAIR
   return repairJsonlTail(jsonlPath)
+}
+
+/** Only an engine known not to chain its transcripts is excluded; an unverified
+ *  or unknown one keeps the descent probe below. */
+function mayHaveSuccessors(file: string): boolean {
+  return capabilitiesOf(transcriptEngine(file))?.transcriptSuccessors !== false
 }
 
 /**
@@ -264,13 +270,13 @@ export async function resolveNewestInChain(settingsDir: string, conversationId: 
     if (!fs.existsSync(basePath)) return null // базы нет — не с чем сверять
     // Antigravity /clear creates independent chats in the same settings dir.
     // Touching an older projection on resume must never make it a successor.
-    if (transcriptEngine(basePath) === 'antigravity') return null
+    if (!mayHaveSuccessors(basePath)) return null
     const baseTip = await lastAncestryRow(basePath)
     if (!baseTip) return null
     for (const candidate of files) {
       if (candidate.id === conversationId || candidate.mtime < base.mtime) continue
       const candidatePath = path.join(dir, `${candidate.id}.jsonl`)
-      if (transcriptEngine(candidatePath) === 'antigravity') continue
+      if (!mayHaveSuccessors(candidatePath)) continue
       if (await descendsFrom(candidatePath, baseTip.uuid)) return candidate.id
     }
     return null
