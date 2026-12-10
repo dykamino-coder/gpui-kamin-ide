@@ -2,6 +2,7 @@ import hljs from 'highlight.js/lib/common'
 import '../theme/components/markdown.css'
 import { isBrowserHost } from '../lib/webview-api'
 import { extractBlockquotes } from './render-markdown-quotes'
+import { timedMarkdown } from '../lib/chat-perf'
 
 // Bounded LRU cache so repeatedly re-rendering the same message text
 // (Preact re-renders the JSONL viewer on every scroll/reflow) doesn't keep
@@ -159,7 +160,7 @@ export function renderMarkdown(md: string, options?: { workspaceLinks?: boolean 
   // Strip YAML frontmatter
   text = text.replace(/^---\s*\n[\s\S]*?\n---\s*\n?/, '')
 
-  const rendered = renderBlocks(text, 0, workspaceLinks)
+  const rendered = timedMarkdown(() => renderBlocks(text, 0, workspaceLinks))
   cacheSet(key, rendered)
   return rendered
 }

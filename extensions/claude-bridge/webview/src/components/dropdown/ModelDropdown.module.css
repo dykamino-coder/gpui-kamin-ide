@@ -117,10 +117,16 @@
   cursor: pointer;
 }
 
+/* The app's action button: its accent in each theme and in the IDE host. */
 .switchPrimary {
-  border: 1px solid var(--accent-blue);
-  background: var(--accent-blue);
-  color: var(--bg-base);
+  border: 1px solid var(--accent-action);
+  background: var(--accent-action);
+  color: var(--accent-action-fg);
+}
+
+.switchPrimary:hover {
+  border-color: var(--accent-action-hover);
+  background: var(--accent-action-hover);
 }
 
 .switchCancel {
@@ -131,6 +137,6 @@
 
 .switchPrimary:focus-visible,
 .switchCancel:focus-visible {
-  outline: 1px solid var(--accent-blue);
+  outline: 1px solid var(--accent-primary);
   outline-offset: 1px;
 }

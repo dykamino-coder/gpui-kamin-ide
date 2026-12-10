@@ -174,6 +174,11 @@ export class NativeSubmissions {
     return this.presentation.accept(frame as ClientFrame)
   }
 
+  /** A message for a chat this host does not have: its text goes back. */
+  refuseForMissingChat(args: unknown[]): void {
+    this.presentation.refuseForMissingChat(args)
+  }
+
   /** The terminal-queue items a view removed (workspace:queue-dismiss). */
   dismissQueue(tabId: string, ids: unknown): void {
     this.presentation.accept({

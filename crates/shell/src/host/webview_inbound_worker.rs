@@ -1,98 +1,103 @@
-//! Poll all admitted reverse RPCs without blocking another document on one response.
-use super::{Address, Job, QUEUE};
+//! Deliver journaled frames to the host: per document in order, one RPC in
+//! flight each, without one document waiting for another's answer.
+use super::{Address, Job, QUEUE, REPLAY};
 use serde_json::{Value, json};
-use std::time::Duration;
 
+/// `Some(answer)` once the host answered the job; `None` while it waits.
 fn progress(address: &Address, job: &mut Job) -> Option<&'static str> {
-    if !crate::host::webview_owner::active(&address.0)
-        || !crate::host::webview_state::accepts_document(&address.0, address.1)
+    // A notice belongs to its document; a journaled frame is the user's and
+    // goes to the owner whatever became of the page that sent it.
+    if job.notice
+        && (!crate::host::webview_owner::active(&address.0)
+            || !crate::host::webview_state::accepts_document(&address.0, address.1))
     {
         return Some("cancelled");
     }
-    // Only an item DISPATCHED to a live host can expire: its outcome is then
-    // unknown, so it is never redispatched and its sender is told. An item that
-    // never reached a host stays queued until one is there. `started` is the
-    // dispatch time.
-    // A connection replacement drops the request held by the dead host: that
-    // host is gone, so the item is dispatched again on the new link
-    // (at-least-once; the webview's sequence and the server's submission id
-    // deduplicate a retry).
+    // A connection replacement drops the request held by the dead host: the
+    // frame goes again on the new link (the host and the extension
+    // deduplicate a repeat by the frame's own ids).
     let link = crate::host_link::current_link();
     if job.request.is_some() && link.as_ref().map(|(generation, _)| *generation) != job.link {
         job.request = None;
     }
-    if !job.notice && job.request.is_some() && job.started.elapsed() >= Duration::from_secs(25) {
-        return Some("expired");
-    }
     if let Some(request) = &job.request {
-        if let Some(result) = request.poll() {
-            job.request = None;
-            if result.is_ok_and(|value| value == true) {
-                return Some("ok");
+        let result = request.poll()?;
+        job.request = None;
+        return match result {
+            Ok(value) if value == true => Some("ok"),
+            // A refused notice waits for the next host; it is never repeated on one link.
+            Ok(_) => (!job.notice).then_some("rejected"),
+            // No answer (the link went down, e.g. while KaminIDE closes): the host
+            // may never have seen the frame. It stays in the journal and goes again
+            // on the next link, or after a restart.
+            Err(error) => {
+                crate::web::startup_log(format!(
+                    "[wv:reverse-unanswered] view={:?} document={} sequence={}: {error}",
+                    job.id, address.1, job.sequence
+                ));
+                None
             }
-            if !job.notice {
-                return Some("rejected");
-            }
-        }
+        };
+    }
+    let (generation, client) = link?;
+    // Sent once per link.
+    if job.link == Some(generation) {
         return None;
     }
-    if let Some((generation, client)) = link {
-        // A failed notice is retried on reconnect, never in a hot loop on one connection.
-        if job.link == Some(generation) {
-            return None;
-        }
-        job.link = Some(generation);
-        job.started = std::time::Instant::now();
-        let msg = job.value.get("msg").cloned().unwrap_or(Value::Null);
-        crate::ui::chat_webview::inbound_activity(&address.0, &job.id, &msg);
-        job.request = Some(client.request_pending(
-            "kamin:webview:inbound",
-            vec![json!(job.id), msg, json!(address.0)],
-        ));
-    }
+    job.link = Some(generation);
+    let msg = job.value.get("msg").cloned().unwrap_or(Value::Null);
+    crate::ui::chat_webview::inbound_activity(&address.0, &job.id, &msg);
+    job.request = Some(client.request_pending(
+        "kamin:webview:inbound",
+        vec![json!(job.id), msg, json!(address.0)],
+    ));
     None
 }
 
 pub(crate) fn tick() {
+    // A document whose frame was answered sends its next one in the same tick.
+    while step() {}
+}
+
+/// Progress each document's first frame; true when any frame was answered.
+fn step() -> bool {
+    let mut answered = false;
+    // Take each document's first job out, progress it without the lock, put it back.
     let jobs: Vec<_> = QUEUE
         .lock()
         .unwrap()
         .entries
         .iter_mut()
-        .filter_map(|(key, entry)| {
-            entry
-                .job
-                .take()
-                .map(|job| (key.clone(), entry.sequence, job))
-        })
+        .filter_map(|(key, entry)| entry.jobs.pop_front().map(|job| (key.clone(), job)))
         .collect();
-    for (address, sequence, mut job) in jobs {
+    for (address, mut job) in jobs {
         let result = progress(&address, &mut job);
-        let mut completed = false;
         let mut queue = QUEUE.lock().unwrap();
-        if let Some(entry) = queue.entries.get_mut(&address)
-            && entry.sequence == sequence
-            && entry.notice == job.notice
-            && entry.result == "pending"
-        {
-            if let Some(result) = result {
-                completed = !job.notice;
-                entry.result = result;
-                entry.bytes = 0;
-                if result != "ok" {
-                    crate::web::startup_log(format!(
-                        "[wv:reverse-{result}] view={:?} document={} sequence={sequence}",
-                        job.id, address.1
-                    ));
-                }
-            } else {
-                entry.job = Some(job);
-                continue;
+        let Some(entry) = queue.entries.get_mut(&address) else {
+            continue; // the owner was forgotten: the journal keeps the frame
+        };
+        let Some(result) = result else {
+            entry.jobs.push_front(job);
+            continue;
+        };
+        drop(queue);
+        answered = true;
+        if job.notice {
+            continue;
+        }
+        if address.1 != REPLAY {
+            crate::host::webview_journal::done(&address.0, address.1, job.sequence);
+        }
+        if result != "ok" {
+            crate::web::startup_log(format!(
+                "[wv:reverse-{result}] view={:?} document={} sequence={}",
+                job.id, address.1, job.sequence
+            ));
+            // The page already moved on; a refusal ends its document visibly.
+            if address.1 != REPLAY {
+                crate::web::reverse_complete(&job.id, &address.0, address.1, job.sequence, result);
             }
         }
-        drop(queue);
-        if completed {
-            crate::web::reverse_complete(&job.id, &address.0, address.1, sequence, result.unwrap());
-        }
     }
+    answered
 }

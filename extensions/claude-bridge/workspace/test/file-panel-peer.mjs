@@ -24,10 +24,11 @@ export function filePanelPeer(root) {
       async receive(frame) {
         calls.push(frame)
         if (frame.kind === 'invoke') {
-          const known = replies.has(frame.channel) || ['tab:get-active', 'fs:path-exists'].includes(frame.channel)
+          const known = replies.has(frame.channel) || ['tab:get-active', 'view:start', 'fs:path-exists'].includes(frame.channel)
           if (!known) unexpected.add(frame.channel)
           await view.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation,
             ok: known, ...(known ? { result: frame.channel === 'tab:get-active' ? active
+              : frame.channel === 'view:start' ? { config: replies.get('get-config'), tabs, persisted: [], activeTabId: active }
               : frame.channel === 'fs:path-exists' ? existsSync(frame.args[0]) : replies.get(frame.channel) }
               : { error: 'Unsupported fixture channel' }) })
         } else if (frame.channel === 'workspace:sync') {

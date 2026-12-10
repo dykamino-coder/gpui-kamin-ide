@@ -1,0 +1,113 @@
+// @vitest-environment jsdom
+// A chat learns everything its first screen needs from ONE reply asked when the
+// page loads (view:start), instead of four reads asked one after another behind
+// the page's other start requests (~2 s on a cold open). It asks only its own
+// tab's history first; the other open chats come after that first screen.
+import { render } from 'preact'
+import { act } from 'preact/test-utils'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { KaminBridgeApi, StartState } from '../../shared/types'
+
+vi.mock('../lib/bridge-transport', () => ({ snd() {}, sub: () => () => {} }))
+import { useInit } from './useInit'
+import { askStartState, takeStartReplay } from '../lib/start-state'
+import { initFailure, initializing, hasToken } from '../signals/ui'
+import { tabs, activeTabId } from '../signals/tabs'
+import { boundTabId } from '../signals/session-binding'
+
+const flush = async () => { for (let i = 0; i < 30; i++) await act(() => Promise.resolve()) }
+const tab = (id: string) => ({ id, label: id, status: 'connected', createdAt: '2026-12-01' })
+const start: StartState = {
+  config: { serverUrl: 'http://x', token: 't' } as StartState['config'],
+  tabs: [tab('a'), tab('b'), tab('c')] as StartState['tabs'],
+  persisted: [],
+  activeTabId: 'b',
+}
+
+function bridge(over: Partial<Record<string, unknown>> = {}) {
+  return {
+    listSkills: vi.fn(async () => []),
+    getLayout: vi.fn(async () => ({})),
+    setLayout: vi.fn(),
+    getStartState: vi.fn(async () => start),
+    getConfig: vi.fn(async () => start.config),
+    listTabs: vi.fn(async () => start.tabs),
+    restoreTabsState: vi.fn(async () => []),
+    getActiveTab: vi.fn(async () => 'b'),
+    requestTreeUpdate: vi.fn(),
+    requestJsonlReplay: vi.fn(),
+    showNotification: vi.fn(),
+    ...over,
+  }
+}
+function Probe({ api }: { api: ReturnType<typeof bridge> }) {
+  useInit(api as unknown as KaminBridgeApi, 'chat')
+  return null
+}
+
+let root: HTMLDivElement
+beforeEach(() => {
+  root = document.createElement('div')
+  document.body.append(root)
+  initializing.value = true
+  initFailure.value = null
+  tabs.value = []
+  activeTabId.value = null
+  boundTabId.value = null
+})
+afterEach(() => {
+  act(() => render(null, root))
+  root.remove()
+})
+
+it('the start reply asked at load is the only start read, and the chat asks only its own tab first', async () => {
+  const api = bridge()
+  askStartState(api.getStartState)
+  act(() => render(<Probe api={api} />, root))
+  await flush()
+
+  expect(activeTabId.value).toBe('b')
+  expect(hasToken.value).toBe(true)
+  expect(tabs.value.map((t) => t.id)).toEqual(['a', 'b', 'c'])
+  expect(api.getStartState, 'asked once, at load').toHaveBeenCalledTimes(1)
+  for (const read of [api.getConfig, api.listTabs, api.restoreTabsState, api.getActiveTab]) expect(read).not.toHaveBeenCalled()
+  // No replay of every open chat ahead of the first screen.
+  expect(api.requestJsonlReplay).not.toHaveBeenCalled()
+
+  act(() => { boundTabId.value = 'b' })
+  expect(api.requestJsonlReplay.mock.calls).toEqual([['a'], ['c']])
+  act(() => { boundTabId.value = 'a' })
+  expect(api.requestJsonlReplay, 'the others are asked once').toHaveBeenCalledTimes(2)
+})
+
+it('a host without the start reply is read the old way', async () => {
+  const api = bridge({ getStartState: vi.fn(async () => { throw new Error('Unsupported invoke channel: view:start') }) })
+  askStartState(api.getStartState)
+  act(() => render(<Probe api={api} />, root))
+  await flush()
+  expect(initFailure.value).toBeNull()
+  expect(api.getConfig).toHaveBeenCalledTimes(1)
+  expect(api.listTabs).toHaveBeenCalledTimes(1)
+  expect(api.getActiveTab).toHaveBeenCalledTimes(1)
+})
+
+it('saved pins the host could not read are reported, not taken as none', async () => {
+  const api = bridge({ getStartState: vi.fn(async () => ({ ...start, persisted: null })) })
+  ;(window as { kaminBridge?: unknown }).kaminBridge = api
+  askStartState(api.getStartState)
+  act(() => render(<Probe api={api} />, root))
+  await flush()
+  expect(api.showNotification).toHaveBeenCalled()
+  expect(initFailure.value).toBeNull()
+  delete (window as { kaminBridge?: unknown }).kaminBridge
+})
+
+it('the tab whose history the host already sends is not asked for a second time', async () => {
+  const api = bridge({ getStartState: vi.fn(async () => ({ ...start, replayingTabId: 'b' })) })
+  askStartState(api.getStartState)
+  act(() => render(<Probe api={api} />, root))
+  await flush()
+  expect(takeStartReplay('a')).toBe(false)
+  expect(takeStartReplay('b')).toBe(true)
+  expect(takeStartReplay('b'), 'only once: a later refill asks again').toBe(false)
+})

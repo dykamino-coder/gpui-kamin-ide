@@ -300,6 +300,7 @@ pub(super) fn close_if(id: &str, eligible: impl FnOnce() -> bool + Send + 'stati
     });
 }
 fn close_now(id: &str) {
+    crate::host::webview_page::closing(id);
     let browser = {
         let mut r = RUNTIME.lock().unwrap();
         let browser = r.suspend(id);
@@ -314,6 +315,7 @@ pub(crate) fn dispose(id: &str) {
     super::handoff::before(&id.clone(), move || dispose_now(&id));
 }
 fn dispose_now(id: &str) {
+    crate::host::webview_page::closing(id);
     let browser = {
         let mut r = RUNTIME.lock().unwrap();
         super::element_registry::forget(id);

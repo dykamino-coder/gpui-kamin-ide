@@ -13,6 +13,8 @@ const GLOBAL_EVENTS = new Set(['tree-update', 'mcp-servers-changed', 'mcp-loadin
 export const PERSIST_DELAY_MS = 200
 export const STORAGE_REFUSED_WARNING = 'Not sent: the workspace could not save this message first (check its disk space and permissions). ' +
   'Your text is back in the input; send it again once storage works.'
+export const CHAT_MISSING_WARNING = 'Not sent: this chat is not open in Bridge right now. ' +
+  'Your text is back in the input; send it again once the chat is back.'
 export const WINDOW_FULL_WARNING = 'Not sent: too many messages are still on their way in this workspace. ' +
   'Your text is back in the input; send it again once some of them are answered.'
 
@@ -43,6 +45,9 @@ export class WorkspacePresentation {
     for (const item of state?.submissions ?? []) {
       if (!tabIds.has(item.tabId)) continue
       const receipt = { ...item.receipt, cancelable: false }
+      // Its own time, so the restored row stays where it was sent (a record
+      // from before receipts carried one: the time it was queued).
+      receipt.createdAt ??= receipt.fallbackQueue?.enqueuedAt
       if (!receipt.committed && receipt.state !== 'cancelled' && !receipt.fallbackQueue?.consumed) {
         receipt.state = 'uncertain'
         receipt.warning = 'Workspace host restarted; delivery is uncertain. This message will not be sent again automatically.'
@@ -212,6 +217,25 @@ export class WorkspacePresentation {
     }
     if (this.reconcileTranscript(tabId, this.entries(tabId)) || lost.length) this.persist()
   }
+  /** A message refused before it goes anywhere: its text (and the composer
+   *  draft it was sent from) goes back to the sender's input, and nothing of it
+   *  stays here. */
+  private refuse(args: unknown[], warning: string): void {
+    this.publish('session:submission', args[0], { id: args[2], text: args[1],
+      state: 'cancelled', rejected: true, cancelable: false, warning,
+      ...(args[3] && typeof args[3] === 'object' ? { restore: args[3] } : {}) })
+    const echoed = this.submissions.get(args[0] as string, args[2] as string)
+    if (echoed) this.submissions.remove(echoed) // nothing of a refused send stays in memory
+  }
+
+  /** A message for a chat this host does not have (closed, or not restored
+   *  yet): it cannot be filed or delivered, so it is refused with its text
+   *  given back rather than dropped. */
+  refuseForMissingChat(args: unknown[]): void {
+    if (typeof args[0] !== 'string' || typeof args[1] !== 'string' || typeof args[2] !== 'string') return
+    this.refuse(args, CHAT_MISSING_WARNING)
+  }
+
   /** Called once at host ingress. Never re-send accepted submissions on attach. */
   accept(frame: ClientFrame): boolean {
     if (frame.kind === 'invoke' && frame.channel === 'workspace:queue-dismiss') {
@@ -238,20 +262,14 @@ export class WorkspacePresentation {
       // full the send is refused before it goes anywhere: the text returns
       // to the sender's input, and nothing of it stays here.
       const bytes = Buffer.byteLength(args[1])
-      const refuse = (warning: string) => {
-        this.publish('session:submission', args[0], { id: args[2], text: args[1],
-          state: 'cancelled', rejected: true, cancelable: false, warning,
-          // The composer draft it was sent from goes back with the refusal.
-          ...(args[3] && typeof args[3] === 'object' ? { restore: args[3] } : {}) })
-        const echoed = this.submissions.get(args[0] as string, args[2] as string)
-        if (echoed) this.submissions.remove(echoed) // nothing of a refused send stays in memory
-      }
+      const refuse = (warning: string) => { this.refuse(args, warning) }
       if (!this.submissions.hasRoom(bytes)) {
         refuse(WINDOW_FULL_WARNING)
         return false
       }
-      const receipt: SubmissionUpdate = { id: args[2], text: args[1], state: 'queued', cancelable: true,
-        fallbackQueue: { afterOrd: queueWatermark(this.entries(args[0])), enqueuedAt: Date.now() } }
+      const now = Date.now()
+      const receipt: SubmissionUpdate = { id: args[2], text: args[1], state: 'queued', cancelable: true, createdAt: now,
+        fallbackQueue: { afterOrd: queueWatermark(this.entries(args[0])), enqueuedAt: now } }
       const held = this.submissions.add(args[0], args[2], receipt, digest, bytes)
       // The duplicate barrier must reach disk BEFORE handler dispatch. Without
       // it the message is not sent: the user sees why, gets the text back in

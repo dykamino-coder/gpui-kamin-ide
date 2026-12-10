@@ -2,6 +2,7 @@
 // messages between extension APIs and sandboxed renderer documents.
 import { randomUUID } from "node:crypto"
 import { EventEmitter } from "./shared.js"
+import { deliverControlFrame } from "./webview-control-frames.js"
 import { EarlyViewMessages } from "./webview-early.js"
 import { ViewOwnerKey } from "./webview-key.js"
 import { acceptSnapshot, deliverOwnedMessage, disposeMountedMessage, forgetExtensionViews, registerMountedProvider, resolveMountedProvider } from "./webview-owner.js"
@@ -244,26 +245,19 @@ export class Webviews {
       persist: () => { this.persist() } }, id, owner, viewType, title, showOptions, options, extensionRoot, restoreState, ownerExtId)
   }
 
+  /** Extensions whose package.json declares `kaminWebviewReplay`: frames their
+   *  pages sent before a restart and the host never answered reach them again. */
+  private readonly replayExtensions = new Set<string>()
+  setReplay(extensionId: string, replay: boolean): void {
+    if (replay) this.replayExtensions.add(extensionId)
+    else this.replayExtensions.delete(extensionId)
+  }
+
   /** A message the renderer relayed from the iframe → the panel's emitter. */
   deliverMessage(id: string, msg: unknown, owner?: string): boolean {
-    if (msg && typeof msg === "object" && "__kaminAck" in msg && msg.__kaminAck === true) {
-      const ack = msg as unknown as { owner: string; document: string; sequence: number; accepted: unknown }
-      if (owner !== ack.owner || typeof ack.document !== "string" || !Number.isSafeInteger(ack.sequence)) return false
-      this.posts.acknowledge(id, ack, ack.accepted === true)
-      return true
-    }
-    if (msg && typeof msg === "object" && "__kaminTransportFailed" in msg && msg.__kaminTransportFailed === true) {
-      const failure = msg as { document?: unknown }
-      if (!owner || typeof failure.document !== "string") return false
-      // Failure is a document-scoped control, never an early user message.
-      // Validate before mutating the queue: a late old notice must neither
-      // fail the replacement nor clear its already terminal failure marker.
-      const editor = this.panels.get(id)
-      const current = editor?.owner === owner ? editor :
-        this.activeViews.get(id) === owner ? this.panels.get(owner) : undefined
-      if (!current || current.document?.() !== failure.document) return false
-      if (!this.posts.failDocument(owner, failure.document)) return true
-    }
+    const control = deliverControlFrame({ panels: this.panels, activeViews: this.activeViews, posts: this.posts,
+      replayExtensions: this.replayExtensions }, id, msg, owner)
+    if (control !== undefined) return control
     return deliverOwnedMessage(this.messageOwner(), id, msg, owner)
   }
   private messageOwner() { return { workspace: this.workspace, active: this.activeViews, views: this.viewProviders, panels: this.panels, early: this.early } }

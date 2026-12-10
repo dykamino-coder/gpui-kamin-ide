@@ -14,6 +14,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
  */
 
 let dir = ''
+/** Rows that make the compaction copy exceed a 12 MB memory limit. */
+const OOM_ROWS = 350_000
 type Lifecycle = typeof import('./lifecycle')
 type Maintenance = typeof import('./maintenance')
 type WriteLock = typeof import('./write-lock')
@@ -121,34 +123,43 @@ describe('exclusive DB maintenance window', () => {
     expect(rows).toHaveLength(1)
   })
 
-  it('can compact again after DuckDB runs out of memory while copying', async () => {
-    const raw = await lc.getDbForMaintenance()
-    const limits = (
-      await raw.runAndReadAll("SELECT current_setting('memory_limit') AS memory, current_setting('threads') AS threads")
-    ).getRowObjects()[0] as { memory: string; threads: bigint }
-    await raw.run('SET threads = 1')
-    await raw.run('CREATE TABLE oom_probe AS SELECT i, sha256(i::VARCHAR) AS key FROM range(350000) AS t(i)')
-    await raw.run('CREATE UNIQUE INDEX oom_probe_key ON oom_probe(key)')
-    await raw.run('CHECKPOINT')
-    await raw.run("SET max_temp_directory_size = '0B'")
-    await raw.run("SET memory_limit = '12MB'")
-    try {
-      const failed = await maint.compactDatabase()
-      expect(failed.ok).toBe(false)
-      expect(failed.error).toMatch(/out of memory/i)
-    } finally {
-      await raw.run(`SET memory_limit = '${limits.memory}'`)
-      await raw.run('RESET max_temp_directory_size')
-      await raw.run(`SET threads = ${limits.threads}`)
-    }
+  // Three full copies of OOM_ROWS on one DuckDB thread (fill, failed copy,
+  // retried copy): 4.5 s on an idle machine, past the default 5 s on a loaded
+  // machine. The budget follows the work, not the default.
+  it(
+    'can compact again after DuckDB runs out of memory while copying',
+    { timeout: 10_000 + OOM_ROWS / 10 },
+    async () => {
+      const raw = await lc.getDbForMaintenance()
+      const limits = (
+        await raw.runAndReadAll(
+          "SELECT current_setting('memory_limit') AS memory, current_setting('threads') AS threads",
+        )
+      ).getRowObjects()[0] as { memory: string; threads: bigint }
+      await raw.run('SET threads = 1')
+      await raw.run(`CREATE TABLE oom_probe AS SELECT i, sha256(i::VARCHAR) AS key FROM range(${OOM_ROWS}) AS t(i)`)
+      await raw.run('CREATE UNIQUE INDEX oom_probe_key ON oom_probe(key)')
+      await raw.run('CHECKPOINT')
+      await raw.run("SET max_temp_directory_size = '0B'")
+      await raw.run("SET memory_limit = '12MB'")
+      try {
+        const failed = await maint.compactDatabase()
+        expect(failed.ok).toBe(false)
+        expect(failed.error).toMatch(/out of memory/i)
+      } finally {
+        await raw.run(`SET memory_limit = '${limits.memory}'`)
+        await raw.run('RESET max_temp_directory_size')
+        await raw.run(`SET threads = ${limits.threads}`)
+      }
 
-    const retried = await maint.compactDatabase()
-    expect(retried.ok, retried.error).toBe(true)
-    const db = await lc.getDb()
-    const n = (await db.runAndReadAll('SELECT count(*) AS n FROM oom_probe')).getRowObjects()[0]?.n
-    expect(Number(n)).toBe(350000)
-    await db.run('DROP TABLE oom_probe')
-  })
+      const retried = await maint.compactDatabase()
+      expect(retried.ok, retried.error).toBe(true)
+      const db = await lc.getDb()
+      const n = (await db.runAndReadAll('SELECT count(*) AS n FROM oom_probe')).getRowObjects()[0]?.n
+      expect(Number(n)).toBe(OOM_ROWS)
+      await db.run('DROP TABLE oom_probe')
+    },
+  )
 
   it('abandons maintenance instead of forcing it when a call never drains', async () => {
     const h = await lc.getDbByIndex(4)

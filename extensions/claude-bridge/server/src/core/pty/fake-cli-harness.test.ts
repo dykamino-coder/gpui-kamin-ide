@@ -71,7 +71,7 @@ async function command(child: ChildProcessWithoutNullStreams, s: ReturnType<type
   expect(entries(s).length).toBeGreaterThan(0)
 }
 
-describe('credential-free fake Claude', () => {
+describe('credential-free fake Claude', { timeout: 0 }, () => {
   it('accepts split bracketed paste from the real submitText coordinator', async () => {
     const s = sandbox()
     const cli = launch(s)

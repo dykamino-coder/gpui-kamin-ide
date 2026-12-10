@@ -132,7 +132,20 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
   assert.equal((await invoke('tab:create', [{ cwd: path.join(root, 'missing-project') }])).ok, false)
   assert.equal((await invoke('tab:create', [{ cwd: 42 }])).ok, false)
   await assertTitleRegeneration(a, invoke, upstreamFrames, upstreamEvents)
-  const file = path.join(root, 'proof.txt')
+  // The page's one start reply comes from the shared host, followed by the
+  // window of the chat it shows (the page asks no replay of its own for it).
+  const start = await invoke('view:start')
+  const shown = (await invoke('tab:get-active')).result
+  assert.equal(start.ok, true)
+  assert.equal(start.result.config.token, '[workspace credential]')
+  assert.equal(start.result.activeTabId, shown)
+  assert.equal(start.result.replayingTabId, shown)
+  assert.ok(start.result.tabs.some((tab: any) => tab.id === shown))
+  // The window is bracketed by two statuses and is queued at once, right
+  // behind the reply: ahead of the reply to the page's next request.
+  const between = framesA.slice(framesA.indexOf(start), framesA.lastIndexOf(await invoke('get-version')))
+  assert.equal(between.filter(frame => frame.channel === 'jsonl-status' && frame.args[0] === shown).length, 2)
+  const file =path.join(root, 'proof.txt')
   async function tool(toolName: string, input: Record<string, unknown>) {
     const requestId = `tool-${++id}`
     peer!.send(JSON.stringify({ type: 'mcp:call', requestId, toolName, input }))
