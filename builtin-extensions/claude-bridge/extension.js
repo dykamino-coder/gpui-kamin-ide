@@ -62036,6 +62036,7 @@ var BridgeHost = class {
   outboxes;
   /** Pages still loading (attach `untilReady`): whether one missed a frame a
    *  catch-up repeats. Lazy, as the other per-view maps. */
+  agentPanels;
   loadingViews;
   get loading() {
     return this.loadingViews ??= /* @__PURE__ */ new Map();
@@ -62359,6 +62360,7 @@ var BridgeHost = class {
     this.webviews.add(webview);
     this.invokeDiagnostics.attach(webview);
     this.webviewRoles.set(webview, role);
+    if (role === "tools" && opts?.agents) (this.agentPanels ??= /* @__PURE__ */ new WeakSet()).add(webview);
     if (opts?.untilReady) this.loading.set(webview, false);
     if (role !== "customize" && !opts?.untilReady) this.resync.markStale(webview);
     updateUiToolsWindow(this.sink);
@@ -62592,6 +62594,7 @@ var BridgeHost = class {
     const role = this.webviewRoles.get(wv);
     if (role === "customize" && (HEAVY_SESSION_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel))) return false;
     if (role === "tools" && (STREAMING_ONLY_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel) || NOT_TOOLS_CHANNELS.has(channel))) return false;
+    if (role === "tools" && channel === "jsonl-subagent-entries") return this.agentPanels?.has(wv) === true;
     return true;
   }
   replayQuestions(view) {
@@ -63585,7 +63588,7 @@ function activate(context) {
         const pages = vscode8.Uri.joinPath(context.extensionUri, PAGES_DIR);
         view.webview.options = { enableScripts: true, localResourceRoots: [pages] };
         view.webview.html = loadWebviewHtml(context.extensionPath, htmlFile, view.webview.asWebviewUri(pages).toString());
-        const attached = host.attach(view.webview, role, { untilReady: true });
+        const attached = host.attach(view.webview, role, { untilReady: true, agents: viewId === "claudeBridgeAgentsView" });
         if (viewId === "claudeBridgeConsoleView") permissionConsole.attach(view);
         const owned = [attached];
         if (trackVisibility) {

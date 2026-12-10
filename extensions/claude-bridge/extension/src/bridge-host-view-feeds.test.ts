@@ -108,6 +108,18 @@ it('tools panels get the projection of a transcript batch, computed once; the ch
   expect(JSON.stringify(got('plan')).length).toBeLessThan(1024)
 })
 
+it('subagent transcripts go to the chat and the Agents panel only', async () => {
+  const f = host()
+  const chat = f.view('chat'), agents = f.view('agents'), plan = f.view('plan')
+  f.bridge.attach(chat as never, 'chat')
+  f.bridge.attach(agents as never, 'tools', { agents: true })
+  f.bridge.attach(plan as never, 'tools')
+  f.bridge.broadcast('jsonl-subagent-entries', 'tab', 'worker', transcript, 'agent-1')
+  await settle()
+  const count = (name: string) => f.seen.get(name)!.filter((m) => m.channel === 'jsonl-subagent-entries').length
+  expect([count('chat'), count('agents'), count('plan')]).toEqual([1, 1, 0])
+})
+
 it('a page still loading is sent nothing; its first message gets it one catch-up', async () => {
   const f = host()
   const tools = f.view('tools')
