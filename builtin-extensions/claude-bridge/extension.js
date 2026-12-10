@@ -62909,7 +62909,8 @@ var BridgeHost = class {
   }
   /** A chat that starts is told the tab it shows is already on its way: its
    *  history follows the start reply at once, ahead of everything the page asks
-   *  next (each request of a page waits for the one before it). */
+   *  next (each request of a page waits for the one before it), or comes with
+   *  the browser page's own mount snapshot. */
   startOf(view, start) {
     const tabId = this.webviewRoles.get(view) === "chat" ? start?.activeTabId : null;
     return tabId ? { ...start, replayingTabId: tabId } : start;
@@ -62921,10 +62922,7 @@ var BridgeHost = class {
   afterStart(view, start) {
     const tabId = start?.replayingTabId;
     const shown = this.webviewRoles.get(view) === "chat" ? tabId ?? "" : void 0;
-    if (tabId && this.windowedViews?.has(view)) {
-      catchUp(this, [view], { transcript: { tabId, source: "window" }, delivery: { shown: tabId } });
-      return;
-    }
+    if (this.windowedViews?.has(view)) return;
     if (!tabId || !this.tabManager.getConnection(tabId)) {
       if (tabId) ipcMain.emit("jsonl:request-replay", this.viewEvent(view), tabId);
       this.replayQuestions(view, shown);

@@ -875,7 +875,8 @@ export class BridgeHost {
 
   /** A chat that starts is told the tab it shows is already on its way: its
    *  history follows the start reply at once, ahead of everything the page asks
-   *  next (each request of a page waits for the one before it). */
+   *  next (each request of a page waits for the one before it), or comes with
+   *  the browser page's own mount snapshot. */
   private startOf(view: vscode.Webview, start: StartState): StartState {
     const tabId = this.webviewRoles.get(view) === 'chat' ? start?.activeTabId : null
     return tabId ? { ...start, replayingTabId: tabId } : start
@@ -888,12 +889,12 @@ export class BridgeHost {
   private afterStart(view: vscode.Webview, start: StartState): void {
     const tabId = start?.replayingTabId
     const shown = this.webviewRoles.get(view) === 'chat' ? tabId ?? '' : undefined
-    // A page that keeps a window gets the latest records the connection holds,
-    // then the receipts and questions, in one catch-up.
-    if (tabId && this.windowedViews?.has(view)) {
-      catchUp(this, [view], { transcript: { tabId, source: 'window' }, delivery: { shown: tabId } })
-      return
-    }
+    // A page that keeps a window (the browser page) asks for its whole-page
+    // snapshot as it mounts, and that snapshot carries the shown chat's window,
+    // receipts and questions. Sending the window here as well delivered it
+    // twice; the snapshot cleared the first copy, so the rows vanished and came
+    // back, and the scroll jump grew the drawn window past its cap.
+    if (this.windowedViews?.has(view)) return
     // The history is read from disk first; the receipts wait until it is
     // queued, or they would go out ahead of it.
     if (!tabId || !this.tabManager.getConnection(tabId)) {
