@@ -51101,7 +51101,12 @@ var ConnectionManager = class _ConnectionManager {
     }
     this.chosenModel = model;
     const basePrompt = _ConnectionManager.getBasePrompt?.(this.config.cwd);
-    this.send({ type: "session:change-model", model, ...basePrompt !== void 0 ? { basePrompt } : {} });
+    const sent = this.trySend({
+      type: "session:change-model",
+      model,
+      ...basePrompt !== void 0 ? { basePrompt } : {}
+    });
+    this.pendingModel = sent ? null : model;
   }
   /** Push updated standing instructions (Base Prompt) to a live session. */
   updateBasePrompt() {
