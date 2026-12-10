@@ -82,14 +82,25 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
   let prompt: JsonlEntryData | undefined
   let promptIndex = -1
   let turnEnd = 0
-  while (turnEnd < rows.length && !isPromptRow(rows[turnEnd]!)) turnEnd++
+  let lastTool = -1
+  // One pass per turn: where it ends and its last tool row (the answer comes
+  // after it). A turn without any tool call has no steps to fold.
+  const bounds = (from: number) => {
+    turnEnd = from
+    lastTool = -1
+    while (turnEnd < rows.length && !isPromptRow(rows[turnEnd]!)) {
+      const row = rows[turnEnd]!
+      if (row.type === 'tool_group' || (row.type === 'user' && isToolResultEntry(row))) lastTool = turnEnd
+      turnEnd++
+    }
+  }
+  bounds(0)
   while (i < rows.length) {
     const row = rows[i]!
     if (isPromptRow(row)) {
       prompt = row
       promptIndex = i
-      turnEnd = i + 1
-      while (turnEnd < rows.length && !isPromptRow(rows[turnEnd]!)) turnEnd++
+      bounds(i + 1)
       out.push(row)
       i++
       continue
@@ -104,18 +115,14 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
     // runs there is no answer yet: a note after the latest call is a step too,
     // so the row does not split and rejoin as the model goes on.
     const running = options.working && promptIndex === lastPrompt
-    let lastTool = running ? turnEnd - 1 : -1
-    for (let k = turnEnd - 1; k > promptIndex && !running; k--) {
-      const candidate = rows[k]!
-      if (candidate.type === 'tool_group' || (candidate.type === 'user' && isToolResultEntry(candidate))) { lastTool = k; break }
-    }
-    if (i > lastTool) {
+    const foldEnd = lastTool < 0 ? -1 : running ? turnEnd - 1 : lastTool
+    if (i > foldEnd) {
       out.push(row)
       i++
       continue
     }
     let j = i
-    while (j <= lastTool && isStep(rows[j]!)) j++
+    while (j <= foldEnd && isStep(rows[j]!)) j++
     const steps = rows.slice(i, j)
     const calls = steps.flatMap(toolUses)
     const turn = prompt ? String(prompt.uuid ?? promptIndex) : 'continued'

@@ -90,6 +90,12 @@ describe('turn steps fold', () => {
     expect(fold._turnSteps.endMs).toBe(Date.parse(at(36)))
   })
 
+  it('leaves a running turn of prose alone: only a turn with tool calls has steps', () => {
+    const rows = [prompt('p', 0), ...Array.from({ length: 50 }, (_, k) => say(`r${k}`, k + 1, `Record ${k}`))]
+    expect(foldTurnSteps(rows, { working: true }).rows).toBe(rows)
+    expect(foldTurnSteps(rows.slice(1), { working: true }).rows).toEqual(rows.slice(1))
+  })
+
   it('gives no time when the prompt has no timestamp', () => {
     const p = prompt('p', 0)
     delete p.timestamp
