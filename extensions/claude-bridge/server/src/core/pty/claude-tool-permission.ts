@@ -1,12 +1,15 @@
-// Claude asks for a tool's permission (a command in Accept edits, any tool in
-// Manual) in its terminal dialog, where a chat user never sees it. Bridge's own
-// PermissionRequest hook puts the request on a permission card in the chat as
-// well; the CLI keeps its dialog, so the request can be answered in either
-// place, as the plan card is (claude-plan-approval.ts).
+// Claude asks for a tool's permission (in Accept edits or Manual) in its
+// terminal dialog, where a chat user never sees it. Bridge's own
+// PermissionRequest hook hears every such request. Bridge's own tools are
+// decided by the host's gate; any other tool (another MCP server's, a native
+// one Bridge does not replace) goes on a permission card in the chat. The CLI
+// keeps its dialog, so the request can be answered in either place, as the
+// plan card is (claude-plan-approval.ts).
 import type { PtySession } from './types'
 import type { HookInputPayload } from '../hooks/types'
 import { askInChat } from './chat-elicitation'
 import { answerNativePlanApproval, PLAN_APPROVAL_TOOL } from './claude-plan-approval'
+import { BRIDGE_TOOL_PREFIX } from '../hooks/tool-names'
 
 const DENIED = 'The user denied this tool call in the chat.'
 
@@ -35,6 +38,11 @@ export async function answerNativePermission(
   if (tool === PLAN_APPROVAL_TOOL) return answerNativePlanApproval(session, payload, signal)
   const raw = payload.tool_input
   const input = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  // Bridge's own tools (the shell, file edits) run in the host behind the
+  // chat's permission policy, which asks on its own card when the policy says
+  // so (mcp-call-pipeline.ts). The CLI's question would be a second one for
+  // the same call, asked only in the terminal: it is answered here.
+  if (tool.startsWith(BRIDGE_TOOL_PREFIX)) return permissionDecision({ behavior: 'allow', updatedInput: input })
   // The CLI's own "don't ask again" choice, offered on the card as Always.
   const suggestions = Array.isArray(payload.permission_suggestions) ? payload.permission_suggestions : []
   let answer

@@ -22,15 +22,13 @@ type Frame = { type: string; requestId?: string; toolName?: string; message?: st
 const sent = () => vi.mocked(sendToClient).mock.calls.map(([, msg]) => msg as Frame)
 const claude = () => ({ id: 's', ws: {}, pendingElicitations: new Map() }) as unknown as PtySession
 const card = (session: PtySession) => session.pendingElicitations.values().next().value!
-const rule = [
-  { type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'echo:*' }], behavior: 'allow', destination: 'session' },
-]
-const bash = (suggestions?: unknown[]) =>
+const rule = [{ type: 'addRules', rules: [{ toolName: 'WebSearch' }], behavior: 'allow', destination: 'session' }]
+const search = (suggestions?: unknown[]) =>
   ({
     hook_event_name: 'PermissionRequest',
     session_id: 'n',
-    tool_name: 'Bash',
-    tool_input: { command: 'echo perm-check', description: 'Print a marker' },
+    tool_name: 'WebSearch',
+    tool_input: { query: 'perm check' },
     ...(suggestions ? { permission_suggestions: suggestions } : {}),
   }) as HookInputPayload
 const decision = (behavior: string, extra: object) => ({
@@ -45,32 +43,30 @@ it("Bridge's PermissionRequest hook hears every tool, not only the plan", () => 
   expect(permission[0]!.matcher.matcher ?? '*').toBe('*')
 })
 
-it("puts Claude's tool permission on a permission card in the chat; Allow runs the tool", async () => {
+it('puts a tool Bridge does not gate on a permission card in the chat; Allow runs the tool', async () => {
   const session = claude()
-  const answer = answerNativePermission(session, bash(), new AbortController().signal)
+  const answer = answerNativePermission(session, search(), new AbortController().signal)
   expect(sent()).toContainEqual(
     expect.objectContaining({
       type: 'elicitation:request',
-      toolName: 'Bash',
-      message: 'echo perm-check',
-      permission: { input: { command: 'echo perm-check', description: 'Print a marker' }, always: false },
+      toolName: 'WebSearch',
+      message: 'perm check',
+      permission: { input: { query: 'perm check' }, always: false },
     }),
   )
   card(session).resolve({ action: 'accept' })
-  expect(await answer).toEqual(
-    decision('allow', { updatedInput: { command: 'echo perm-check', description: 'Print a marker' } }),
-  )
+  expect(await answer).toEqual(decision('allow', { updatedInput: { query: 'perm check' } }))
   expect(session.pendingElicitations.size).toBe(0)
 })
 
 it("'Always' applies the CLI's own suggested rule for the session", async () => {
   const session = claude()
-  const answer = answerNativePermission(session, bash(rule), new AbortController().signal)
+  const answer = answerNativePermission(session, search(rule), new AbortController().signal)
   expect(card(session).permission).toEqual(expect.objectContaining({ always: true }))
   card(session).resolve({ action: 'accept', content: { always: true } })
   expect(await answer).toEqual(
     decision('allow', {
-      updatedInput: { command: 'echo perm-check', description: 'Print a marker' },
+      updatedInput: { query: 'perm check' },
       updatedPermissions: rule,
     }),
   )
@@ -79,7 +75,7 @@ it("'Always' applies the CLI's own suggested rule for the session", async () => 
 it('Deny and Dismiss refuse the tool', async () => {
   for (const action of ['deny', 'dismiss'] as const) {
     const session = claude()
-    const answer = answerNativePermission(session, bash(), new AbortController().signal)
+    const answer = answerNativePermission(session, search(), new AbortController().signal)
     card(session).resolve({ action })
     expect(await answer).toEqual(decision('deny', { message: expect.stringContaining('denied') }))
   }
@@ -88,7 +84,7 @@ it('Deny and Dismiss refuse the tool', async () => {
 it('an answer in the terminal first withdraws the card and leaves the decision to the CLI', async () => {
   const session = claude()
   const abort = new AbortController()
-  const answer = answerNativePermission(session, bash(), abort.signal)
+  const answer = answerNativePermission(session, search(), abort.signal)
   const { requestId } = sent().find((m) => m.type === 'elicitation:request')!
   abort.abort(new Error('answered in the terminal'))
   expect(await answer).toBeUndefined()
@@ -98,8 +94,24 @@ it('an answer in the terminal first withdraws the card and leaves the decision t
 
 it('the plan still goes to the plan card', async () => {
   const session = claude()
-  const plan = { ...bash(), tool_name: 'ExitPlanMode', tool_input: { plan: 'Do it.' } } as HookInputPayload
+  const plan = { ...search(), tool_name: 'ExitPlanMode', tool_input: { plan: 'Do it.' } } as HookInputPayload
   void answerNativePermission(session, plan, new AbortController().signal)
   expect(sent()).toContainEqual(expect.objectContaining({ type: 'elicitation:request', toolName: 'ExitPlanMode' }))
   expect(card(session).permission).toBeUndefined()
+})
+
+// Bridge's own tools run behind the host's gate, which asks on its own card
+// (Manual, or a command in Accept edits): the CLI's ask for the same call is
+// answered at once, so one call never asks twice nor only in the terminal.
+it("Bridge's own tool is left to the host's gate: allowed at once, no second card", async () => {
+  const session = claude()
+  const shell = {
+    ...search(),
+    tool_name: 'mcp__user-tools__Bash',
+    tool_input: { command: 'echo x' },
+  } as HookInputPayload
+  expect(await answerNativePermission(session, shell, new AbortController().signal)).toEqual(
+    decision('allow', { updatedInput: { command: 'echo x' } }),
+  )
+  expect(sent()).toEqual([])
 })
