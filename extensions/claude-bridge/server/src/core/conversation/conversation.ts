@@ -97,6 +97,9 @@ export interface SwitchFrom {
   nativeId: string | null
   settingsDir: string
   model: string | null
+  /** The effort the leaving engine runs on: its segment keeps it, so a later
+   *  switch back to that engine starts on it again. */
+  effort?: string | null
   cwd?: string
   /** First switch only: a snapshot with Bridge-preserved interrupted text.
    * The native pump still starts at nativeEnd in the original file. */
@@ -667,6 +670,7 @@ export function commitSwitch(plan: SwitchPlan): ConversationManifest {
           nativeId: plan.from.nativeId,
           settingsDir: plan.from.settingsDir,
           model: plan.from.model,
+          ...(plan.from.effort ? { effort: plan.from.effort } : {}),
           startedAt: new Date().toISOString(),
           pump: { file: source, pos: nativeEnd },
           logStart: 0,
@@ -724,7 +728,12 @@ export function commitSwitch(plan: SwitchPlan): ConversationManifest {
     }
     replaceManifest(manifest, {
       ...manifest,
-      segments: [...manifest.segments, segment],
+      segments: [
+        ...manifest.segments.map((s, i) =>
+          i === manifest!.active && plan.from.effort ? { ...s, effort: plan.from.effort } : s,
+        ),
+        segment,
+      ],
       active: manifest.segments.length,
     })
   } catch (error) {
@@ -1199,4 +1208,15 @@ export function noteSegmentModel(ref: ConversationRef, model: string): void {
   if (!manifest) return
   activeSegment(manifest).model = model
   saveManifest(manifest)
+}
+
+/** The effort an engine last ran on in this conversation (its latest segment
+ *  that recorded one); null when it has not run here. */
+export function engineEffortIn(manifest: ConversationManifest | null, engine: AgentEngineId): string | null {
+  const segments = manifest?.segments ?? []
+  for (let i = segments.length - 1; i >= 0; i--) {
+    const segment = segments[i]!
+    if (segment.engine === engine && segment.effort) return segment.effort
+  }
+  return null
 }

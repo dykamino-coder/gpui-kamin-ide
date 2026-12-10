@@ -207,6 +207,21 @@
 .perm-trigger > .perm-trigger-secondary { color: var(--text-disabled); flex-shrink: 0; font-weight: 400; }
 .perm-trigger:hover { background: var(--bg-overlay); color: var(--text-primary); }
 .perm-trigger .perm-chevron { font-size: var(--fs-xxs); margin-left: 2px; }
+/* ─── Menu rows ────────────────────────────────
+   A menu row's secondary text (a model's description, the chat's model on an
+   engine row, a command's summary) has its own colour for each row state, not
+   one dim colour for all: the row's text blended into the row's background of
+   that state. So it stays readable (>= 4.5:1, menu-row-contrast.test.ts) on a
+   highlighted row as on a resting one, in the built-in themes, the IDE's and a
+   contributed one alike. A menu names its two row backgrounds; the colours
+   follow. A row sets --menu-row-secondary for its state; its secondary text
+   uses it. */
+:where(.perm-menu, .slash-autocomplete, .workspace-palette) {
+  --menu-row-bg: var(--bg-primary);
+  --menu-row-bg-highlight: var(--bg-surface);
+  --menu-row-desc: color-mix(in srgb, var(--text-primary) 84%, var(--menu-row-bg));
+  --menu-row-desc-highlight: color-mix(in srgb, var(--text-primary) 84%, var(--menu-row-bg-highlight));
+}
 .perm-menu {
   display: none; position: fixed;
   background: var(--bg-primary); border: 1px solid var(--bg-overlay); border-radius: var(--radius-sm);
@@ -221,13 +236,17 @@
   display: flex; align-items: flex-start; gap: 10px;
   padding: 8px 12px; cursor: pointer;
   transition: background 0.1s; border-bottom: 1px solid var(--bg-mantle);
+  --menu-row-secondary: var(--menu-row-desc);
 }
 .perm-option:last-child { border-bottom: none; }
-.perm-option:hover { background: var(--bg-surface); }
+/* Highlighted: hovered, keyboard-focused, or the row whose submenu is open. */
+.perm-option:hover,
+.perm-option:focus-visible,
+.perm-option[aria-expanded="true"] { background: var(--menu-row-bg-highlight); --menu-row-secondary: var(--menu-row-desc-highlight); }
 .perm-option:focus { outline: none; }
-.perm-option:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; background: var(--bg-surface); }
+.perm-option:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
 .perm-option-disabled { cursor: default; opacity: 0.5; }
-.perm-option-disabled:hover { background: transparent; }
+.perm-option-disabled:hover { background: transparent; --menu-row-secondary: var(--menu-row-desc); }
 .perm-option-icon { width: 20px; text-align: center; color: var(--text-muted); padding-top: 2px; font-size: var(--fs-md); }
 .perm-option-info { flex: 1; }
 .perm-option-name { font-size: var(--fs-base); color: var(--text-primary); font-weight: 500; }
@@ -236,7 +255,7 @@
   font-size: var(--fs-xxs); font-weight: 500; color: var(--accent-primary);
   background: color-mix(in srgb, var(--accent-primary) 12%, transparent);
 }
-.perm-option-desc { font-size: var(--fs-10); color: var(--text-disabled); margin-top: 1px; }
+.perm-option-desc { font-size: var(--fs-10); color: var(--menu-row-secondary); margin-top: 1px; }
 .perm-option-check { width: 16px; text-align: center; color: var(--accent-primary); padding-top: 2px; font-size: var(--fs-base); }
 
 .send-btn {
@@ -298,10 +317,11 @@
   gap: var(--space-3);
   border-bottom: 1px solid var(--bg-mantle);
   transition: background 0.1s;
+  --menu-row-secondary: var(--menu-row-desc);
 }
 .slash-item:last-child { border-bottom: none; }
 .slash-item:hover,
-.slash-item.selected { background: var(--bg-surface); }
+.slash-item.selected { background: var(--menu-row-bg-highlight); --menu-row-secondary: var(--menu-row-desc-highlight); }
 .slash-item-cmd {
   color: var(--accent-primary);
   font-weight: 600;
@@ -312,7 +332,7 @@
   max-width: 40ch;
 }
 .slash-item-desc {
-  color: var(--text-secondary);
+  color: var(--menu-row-secondary);
   font-size: var(--fs-base);
   word-break: break-word;
   overflow-wrap: anywhere;

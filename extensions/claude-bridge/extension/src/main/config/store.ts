@@ -20,6 +20,9 @@ export interface LayoutState {
   filePanelWidthRatio?: number
   filePanelBottomVisible?: boolean
   filePanelSplit?: number
+  hideSystemLines?: boolean
+  /** How a chat turn's intermediate steps show (webview signals/turn-steps.ts). */
+  turnSteps?: 'folded' | 'expanded'
 }
 
 export interface NotificationsConfig {

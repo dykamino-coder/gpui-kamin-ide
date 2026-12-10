@@ -56,7 +56,7 @@ export function deliverControlFrame(ctx: ControlFrameContext, id: string, msg: u
     // HTML), and it does not say again that the view is visible.
     const shown = current.viewState?.() ?? { active: false, visible: false }
     ctx.closed.set(owner, { document: closing.document, ...shown })
-    ctx.posts.failDocument(owner, closing.document)
+    ctx.posts.failDocument(owner, closing.document, "page closing")
     current.setViewState(false, false)
     return true
   }
@@ -73,7 +73,7 @@ export function deliverControlFrame(ctx: ControlFrameContext, id: string, msg: u
     // Validate before mutating the queue: a late old notice must neither
     // fail the replacement nor clear its already terminal failure marker.
     if (currentPage(ctx, id, owner)?.document?.() !== failure.document) return false
-    if (!ctx.posts.failDocument(owner, failure.document)) return true
+    if (!ctx.posts.failDocument(owner, failure.document, "transport failed")) return true
   }
   return undefined
 }

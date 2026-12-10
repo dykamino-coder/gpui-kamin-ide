@@ -93,6 +93,11 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
     html,body { background-color:var(--vscode-editor-background); color:var(--vscode-foreground); }` })
   const measurements = []
   for (const [name, page] of [['ide-chat-html', ide], ['browser-shell', web]]) {
+    // A finished turn's steps are one folded row in both hosts; unfold to compare the bursts.
+    const steps = page.locator('.turn-steps-summary')
+    await steps.waitFor()
+    assert.match(await steps.innerText(), /^\d+ steps? · worked /)
+    await steps.click()
     await page.waitForFunction(() => document.querySelectorAll('.tool-group-title').length === 1 &&
       document.querySelector('.tool-group-title').textContent.includes('3 tool calls'))
     await page.getByText('All three tools completed.', { exact: false }).waitFor()

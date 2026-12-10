@@ -33,7 +33,10 @@ import { shouldShrinkWindow } from './shrink-window'
 import { selectDrawableWindow } from './render-window'
 import { noteChatWindow } from './chat-window-diag'
 import { DeliveryAnnouncer } from './DeliveryAnnouncer'
-import { chatAtBottom } from '../../signals/ui'
+import { chatAtBottom, tabWorking } from '../../signals/ui'
+import { foldHolding, foldTurnSteps, type TurnStepsEntry } from './turn-steps'
+import { turnBoundaryContext } from './turn-boundary-context'
+import { setShownFolds } from '../../signals/turn-steps'
 import { hideSystemLines, setHideSystemLines } from '../../signals/system-lines'
 import { isHideableSystemLine } from './system-line-filter'
 import { FilteredEmptyState } from './FilteredEmptyState'
@@ -112,6 +115,18 @@ export function JsonlViewer(): JSX.Element {
   // A cached `null` remembers that a committed row draws nothing, so the
   // drawable window (render-window.ts) can skip it without re-rendering.
   const vnodeCacheRef = useRef(new Map<string, { entry: JsonlEntryData; vnode: JSX.Element | null; ver: string }>())
+  // The step folds of the last render, reused while their steps are unchanged.
+  const foldsRef = useRef<{
+    visible?: JsonlEntryData[]
+    hideSys?: boolean
+    working?: boolean
+    toolResults?: unknown
+    seen?: Set<string>
+    index?: unknown
+    shown: JsonlEntryData[]
+    rows: JsonlEntryData[]
+    folds: Map<string, TurnStepsEntry>
+  }>({ shown: [], rows: [], folds: new Map() })
   // Tab whose JSONL is still replaying (no entries yet). Lets us show a
   // "Loading conversation…" cue instead of the "empty session" placeholder —
   // a large session's replay otherwise looks identical to a brand-new session.
@@ -467,7 +482,27 @@ export function JsonlViewer(): JSX.Element {
   const visibleMerged = mergeSubmissionRows(committedVisible, pendingRows)
   const hideSys = hideSystemLines.value
   // Display-only filter: store, counters, exports, and history stay untouched.
-  const displayedEntries = hideSys ? visibleMerged.filter((e) => !isHideableSystemLine(e)) : visibleMerged
+  // A turn's intermediate steps take one foldable row (turn-steps.ts). Both
+  // passes rerun only when their inputs change, not on every stream frame.
+  const working = currentTabId ? (tabWorking.value.get(currentTabId) ?? false) : false
+  const memo = foldsRef.current
+  const boundary = turnBoundaryContext(currentTabId)
+  if (
+    memo.visible !== visibleMerged || memo.hideSys !== hideSys || memo.working !== working ||
+    memo.toolResults !== toolResults || memo.seen !== boundary.seen || memo.index !== boundary.index
+  ) {
+    const shown = hideSys ? visibleMerged.filter((e) => !isHideableSystemLine(e)) : visibleMerged
+    const folded = foldTurnSteps(shown, {
+      working, toolResults, previous: memo.folds, known: boundary.known, turnStartAt: boundary.turnStartAt,
+    })
+    foldsRef.current = {
+      visible: visibleMerged, hideSys, working, toolResults, seen: boundary.seen, index: boundary.index,
+      shown, rows: folded.rows, folds: folded.folds,
+    }
+    setShownFolds((uuid) => foldHolding(folded.folds, uuid))
+  }
+  const shownEntries = foldsRef.current.shown
+  const displayedEntries = foldsRef.current.rows
   const ver = `${committedVer}:${pending.map((item) => `${item.id}:${item.state}:${item.uuid ?? ''}`).join(',')}`
 
   const replayPct = currentTabId ? replayProgressByTab.value.get(currentTabId) : undefined
@@ -784,7 +819,7 @@ export function JsonlViewer(): JSX.Element {
             // counts it as an episode only when the projection had rows to draw;
             // a housekeeping-only store is a placeholder render.
             if (prepared.length === 0) {
-              const hiddenSystemCount = hideSys ? visibleMerged.length - displayedEntries.length : 0
+              const hiddenSystemCount = hideSys ? visibleMerged.length - shownEntries.length : 0
               return (
                 <FilteredEmptyState hiddenCount={hiddenSystemCount} onShow={() => setHideSystemLines(false, bridge)} />
               )
