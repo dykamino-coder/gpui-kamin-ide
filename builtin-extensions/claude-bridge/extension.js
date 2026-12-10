@@ -51115,6 +51115,10 @@ var ConnectionManager = class _ConnectionManager {
    *  conversation): the server stops this engine and starts the other one
    *  with the conversation so far. */
   changeModel(model, picked, shownTurn) {
+    if (!this.canSend()) {
+      this.unsentPick = { model, ...picked ? { picked } : {}, ...shownTurn === void 0 ? {} : { shownTurn } };
+      return;
+    }
     const engine = picked ?? this.getEngine();
     if (engine !== this.getEngine()) {
       this.switchEngine(engine, model, shownTurn);
@@ -51127,10 +51131,11 @@ var ConnectionManager = class _ConnectionManager {
       model,
       ...basePrompt !== void 0 ? { basePrompt } : {}
     });
-    this.unsentPick = sent ? null : model;
+    this.unsentPick = sent ? null : { model };
   }
-  /** The user's own model pick that found no open socket. Unlike the tab's
-   *  stored model, it is the user's act: it is applied once the chat is back. */
+  /** The user's own model or engine pick that found no open socket (a dormant
+   *  chat waking up, a restart). Unlike the tab's stored model, it is the
+   *  user's act: it is applied once the chat is back. */
   unsentPick = null;
   /** Push updated standing instructions (Base Prompt) to a live session. */
   updateBasePrompt() {
@@ -51184,9 +51189,10 @@ var ConnectionManager = class _ConnectionManager {
   requestCodexModels() {
     this.send({ type: "codex:models" });
   }
-  /** An engine's model list from its server driver (reply: engine:models). */
+  /** An engine's model list from its server driver (reply: engine:models).
+   *  False when this chat has no socket to ask on (a dormant chat). */
   requestEngineModels(engine, preferences = false) {
-    this.send({
+    return this.trySend({
       type: "engine:models",
       engine,
       ...preferences ? { preferences: true } : {}
@@ -51215,7 +51221,9 @@ var ConnectionManager = class _ConnectionManager {
     this.pendingModel = null;
     const pick = this.unsentPick;
     this.unsentPick = null;
-    if (pick && sameEngine && model !== pick) this.changeModel(pick);
+    if (!pick) return;
+    const otherEngine = !!pick.picked && pick.picked !== this.getEngine();
+    if (otherEngine || sameEngine && model !== pick.model) this.changeModel(pick.model, pick.picked, pick.shownTurn);
   }
   /** Resume a previous session by conversationId. */
   resume(conversationId) {
@@ -51746,6 +51754,10 @@ var ConnectionManager = class _ConnectionManager {
   send(msg) {
     this.trySend(msg);
   }
+  /** Whether a message (other than a resume) would reach the server now. */
+  canSend() {
+    return !this.identityHold && this.ws?.readyState === wrapper_default.OPEN;
+  }
   /** Whether the message was handed to an open socket of this session. */
   trySend(msg) {
     if (this.identityHold && msg.type !== "session:resume") return false;
@@ -52247,6 +52259,14 @@ var TabManager = class {
   }
   isDormant(tabId) {
     return this.dormant.has(tabId);
+  }
+  /** A model or engine pick is a user act too: a dormant tab attaches, and its
+   *  connection sends the pick once the session is back. */
+  changeModel(tabId, model, engine, shownTurn) {
+    const connection = this.tabs.get(tabId)?.connection;
+    if (!connection) return;
+    this.wake(tabId);
+    connection.changeModel(model, engine, shownTurn);
   }
   /** First user act in a dormant tab: attach it to its conversation. */
   wake(tabId) {
@@ -52997,13 +53017,19 @@ function registerSessionsIPC(ctx) {
   ipcMain.on(
     "change-model",
     (_event, tabId, model, engine, shownTurn) => {
-      const conn = tm()?.getConnection(tabId);
-      if (conn) conn.changeModel(model, isAgentEngine(engine) ? engine : void 0, shownTurn);
+      tm()?.changeModel(tabId, model, isAgentEngine(engine) ? engine : void 0, shownTurn);
     }
   );
   ipcMain.on("engine:models", (_event, tabId, engine, preferences) => {
-    if (isAgentEngine(engine))
-      tm()?.getConnection(tabId)?.requestEngineModels(engine, preferences === true);
+    if (!isAgentEngine(engine)) return;
+    const manager = tm();
+    const asked = manager?.getConnection(tabId)?.requestEngineModels(engine, preferences === true) || manager?.getFirstConnection()?.requestEngineModels(engine, preferences === true);
+    if (!asked)
+      ctx.getMainWindow()?.webContents.send("engine-models", tabId, {
+        engine,
+        models: [],
+        error: "Bridge is not connected yet. Open this menu again in a moment."
+      });
   });
   const prevAgentPreferences = ConnectionManager.onAgentPreferences;
   ConnectionManager.onAgentPreferences = (tabId, engine) => {

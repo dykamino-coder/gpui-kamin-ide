@@ -8,7 +8,7 @@ import { closeSessionEndTransports } from './ws/session-close'
 import { closeOwnedNotices, tabNoticeOwner } from './notifications/owned-notices'
 import { syncUserData, syncProjectData, resetSyncTimers } from './sync/sync-client'
 import { hostGeneration } from './host-generation'
-import type { ConnectionConfig, ConnectionState, TabInfo, PermissionDecision } from '../shared/types'
+import type { AgentEngine, ConnectionConfig, ConnectionState, TabInfo, PermissionDecision } from '../shared/types'
 
 const _tabLogPath = path.join(os.tmpdir(), 'ocb-tab-debug.log')
 function tabLog(msg: string) {
@@ -440,6 +440,15 @@ export class TabManager {
 
   isDormant(tabId: string): boolean {
     return this.dormant.has(tabId)
+  }
+
+  /** A model or engine pick is a user act too: a dormant tab attaches, and its
+   *  connection sends the pick once the session is back. */
+  changeModel(tabId: string, model: string, engine?: AgentEngine, shownTurn?: unknown): void {
+    const connection = this.tabs.get(tabId)?.connection
+    if (!connection) return
+    this.wake(tabId)
+    connection.changeModel(model, engine, shownTurn)
   }
 
   /** First user act in a dormant tab: attach it to its conversation. */

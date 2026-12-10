@@ -1966,6 +1966,12 @@ export class ConnectionManager {
    *  conversation): the server stops this engine and starts the other one
    *  with the conversation so far. */
   changeModel(model: string, picked?: AgentEngine, shownTurn?: unknown): void {
+    // Without a socket the request would be lost, and an engine switch would
+    // change this tab's engine alone. Keep the last pick for the session.
+    if (!this.canSend()) {
+      this.unsentPick = { model, ...(picked ? { picked } : {}), ...(shownTurn === undefined ? {} : { shownTurn }) }
+      return
+    }
     // The selector names the engine of the model it lists: one id can be
     // offered by two engines (Antigravity lists Claude models too). Without
     // it, the model stays on the chat's own engine.
@@ -1984,12 +1990,13 @@ export class ConnectionManager {
       model,
       ...(basePrompt !== undefined ? { basePrompt } : {}),
     })
-    this.unsentPick = sent ? null : model
+    this.unsentPick = sent ? null : { model }
   }
 
-  /** The user's own model pick that found no open socket. Unlike the tab's
-   *  stored model, it is the user's act: it is applied once the chat is back. */
-  private unsentPick: string | null = null
+  /** The user's own model or engine pick that found no open socket (a dormant
+   *  chat waking up, a restart). Unlike the tab's stored model, it is the
+   *  user's act: it is applied once the chat is back. */
+  private unsentPick: { model: string; picked?: AgentEngine; shownTurn?: unknown } | null = null
 
   /** Push updated standing instructions (Base Prompt) to a live session. */
   updateBasePrompt(): void {
@@ -2063,9 +2070,10 @@ export class ConnectionManager {
     this.send({ type: 'codex:models' })
   }
 
-  /** An engine's model list from its server driver (reply: engine:models). */
-  requestEngineModels(engine: AgentEngine, preferences = false): void {
-    this.send({
+  /** An engine's model list from its server driver (reply: engine:models).
+   *  False when this chat has no socket to ask on (a dormant chat). */
+  requestEngineModels(engine: AgentEngine, preferences = false): boolean {
+    return this.trySend({
       type: 'engine:models',
       engine,
       ...(preferences ? { preferences: true } : {}),
@@ -2098,7 +2106,11 @@ export class ConnectionManager {
     this.pendingModel = null
     const pick = this.unsentPick
     this.unsentPick = null
-    if (pick && sameEngine && model !== pick) this.changeModel(pick)
+    if (!pick) return
+    // A pick of the other engine continues the chat there; a pick of this
+    // engine is sent only if the chat did not start on it already.
+    const otherEngine = !!pick.picked && pick.picked !== this.getEngine()
+    if (otherEngine || (sameEngine && model !== pick.model)) this.changeModel(pick.model, pick.picked, pick.shownTurn)
   }
 
   /** Resume a previous session by conversationId. */
@@ -2748,6 +2760,11 @@ export class ConnectionManager {
    *  connection is open. */
   private send(msg: ClientMessage): void {
     this.trySend(msg)
+  }
+
+  /** Whether a message (other than a resume) would reach the server now. */
+  private canSend(): boolean {
+    return !this.identityHold && this.ws?.readyState === WebSocket.OPEN
   }
 
   /** Whether the message was handed to an open socket of this session. */

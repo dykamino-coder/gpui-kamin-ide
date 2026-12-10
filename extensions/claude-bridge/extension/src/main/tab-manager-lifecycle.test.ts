@@ -14,6 +14,7 @@ vi.mock('./ws/connection-manager', () => ({
     disconnectForRebind = vi.fn()
     dispose = vi.fn()
     submitText = vi.fn()
+    changeModel = vi.fn()
     sendInput = vi.fn()
     warmSession = vi.fn()
     getState = () => ({ status: this.status, authority: 'session', revision: 1 })
@@ -170,6 +171,17 @@ describe('restored tabs are dormant until the user acts', () => {
     const connection = tabs.getConnection(id)!
     expect(connection.connect).toHaveBeenCalledTimes(1)
     expect(connection.submitText).toHaveBeenCalledExactlyOnceWith('continue', 'sub-3', undefined)
+    expect(tabs.listTabs()[0].dormant).toBeUndefined()
+  })
+
+  it('a model or engine pick attaches it too, and the connection gets the pick', async () => {
+    const { tabs } = manager()
+    const id = tabs.resumeSession({ ...config, conversationId: 'stored' }, { dormant: true })
+    tabs.changeModel(id, 'gpt-6.2-sol', 'codex', 'turn-1')
+    await flush()
+    const connection = tabs.getConnection(id)!
+    expect(connection.connect).toHaveBeenCalledTimes(1)
+    expect(connection.changeModel).toHaveBeenCalledExactlyOnceWith('gpt-6.2-sol', 'codex', 'turn-1')
     expect(tabs.listTabs()[0].dormant).toBeUndefined()
   })
 })

@@ -26,27 +26,59 @@ function setup() {
     getDefaultEngine: () => 'claude',
     getSavedSessions: () => [],
   }
-  const connection = { changeClaudePermissionMode: vi.fn(), selectPermissionMode: vi.fn(), changeCodexCollaboration: vi.fn(), getSessionId: () => 'live' }
+  const connection = {
+    changeClaudePermissionMode: vi.fn(), selectPermissionMode: vi.fn(), changeCodexCollaboration: vi.fn(), getSessionId: () => 'live',
+    requestEngineModels: vi.fn(() => false),
+  }
   const tabs = {
     createTab: vi.fn(() => 'tab-1'), resumeSession: vi.fn(() => 'tab-2'), getActiveTabId: () => 'active', getConnection: vi.fn(() => connection),
     listTabs: () => [{ id: 'tab-open' }, { id: 'tab-other' }],
     getTab: (id: string) => ({ conversationId: id === 'tab-open' ? 'conv-1' : 'conv-2' }),
     closeTab: vi.fn(),
     disconnectAll: vi.fn(),
-    getFirstConnection: () => null,
+    changeModel: vi.fn(),
+    getFirstConnection: vi.fn((): { requestEngineModels: (...args: unknown[]) => boolean } | null => null),
   }
+  const window = { webContents: { send: vi.fn() } }
   const forgetDeliverySessions = vi.fn()
   registerSessionsIPC({
     configStore: configStore as never,
     getTabManager: () => tabs as never,
-    getMainWindow: () => null,
+    getMainWindow: () => window as never,
     getUserCwd: () => null,
     forgetDeliverySessions,
   })
   const create = (config: unknown) => ipc.handlers.get('tab:create')!({}, config)
   const call = (channel: string, config: unknown) => ipc.handlers.get(channel)!({}, config)
-  return { create, call, configStore, tabs, forgetDeliverySessions, stored: () => stored }
+  return { create, call, configStore, tabs, connection, window, forgetDeliverySessions, stored: () => stored }
 }
+
+// A dormant chat (restored, not attached) has no socket: what its model menu
+// asks for used to be dropped, and the menu said "Loading…" for good.
+describe('the model menu of a chat without a socket', () => {
+  it('asks for the model list over another open chat, or hears at once that there is none', () => {
+    const { tabs, connection, window } = setup()
+    const other = { requestEngineModels: vi.fn(() => true) }
+    tabs.getFirstConnection.mockReturnValueOnce(other)
+    ipc.handlers.get('engine:models')!({}, 'dormant', 'codex', true)
+    expect(connection.requestEngineModels).toHaveBeenCalledExactlyOnceWith('codex', true)
+    expect(other.requestEngineModels).toHaveBeenCalledExactlyOnceWith('codex', true)
+    expect(window.webContents.send).not.toHaveBeenCalled()
+
+    ipc.handlers.get('engine:models')!({}, 'dormant', 'codex', false)
+    expect(window.webContents.send).toHaveBeenCalledExactlyOnceWith('engine-models', 'dormant', {
+      engine: 'codex',
+      models: [],
+      error: 'Bridge is not connected yet. Open this menu again in a moment.',
+    })
+  })
+
+  it('hands a model or engine pick to the tab manager, which wakes the chat', () => {
+    const { tabs } = setup()
+    ipc.handlers.get('change-model')!({}, 'dormant', 'gpt-6.2-sol', 'codex', 'turn-1')
+    expect(tabs.changeModel).toHaveBeenCalledExactlyOnceWith('dormant', 'gpt-6.2-sol', 'codex', 'turn-1')
+  })
+})
 
 it('disconnect ends every session and then resets their delivery state', () => {
   const { call, tabs, forgetDeliverySessions } = setup()
