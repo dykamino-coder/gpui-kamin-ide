@@ -37,6 +37,22 @@ browser workspace entry. The browser uses the same current roots as KaminIDE.
 Do not infer Electron from structural names such as `BrowserWindow`, `ipcMain`,
 or `webContents`: those interfaces are implemented locally by the host facade.
 
+## Chat library display options
+
+The chat library (`webview/src`) reads its display preferences through the
+host's `getLayout()` / `setLayout(patch)` (the `layout:get` / `layout:set`
+channels), the same path in KaminIDE, the browser workspace and any embedder:
+
+- `hideSystemLines: boolean` — hide status/system lines (default `true`);
+- `turnSteps: 'folded' | 'expanded'` — a turn's intermediate steps (tool calls,
+  their results, notes between them) show as one row "N steps · worked T", or
+  as every row. Default `'folded'`. Questions, plan approvals, widgets, errors
+  that ended the turn, compactions, visible attachments and the answer are
+  never folded. The time comes from record timestamps, so reload and replay
+  show the same value. Each row folds/unfolds on its own; the header button or
+  Ctrl+Shift+E expands or collapses all and stores the choice. A host that
+  omits the field gets the default; the page also keeps it in its storage.
+
 ## Related operational documents
 
 - `TESTING.md` — постоянный контур проверок и классы приёмки;

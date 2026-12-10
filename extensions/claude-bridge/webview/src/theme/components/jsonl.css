@@ -329,6 +329,31 @@
 .block-thinking .thinking-note {
   font-size: var(--fs-sm); color: var(--text-muted); font-style: italic;
 }
+/* A turn's steps folded into one quiet row ("12 steps · worked 3 min 12 s"),
+ * the same look as the thinking fold. Hover/focus never dims the text: the
+ * row gets a surface tint and the note moves UP to text-secondary. */
+.turn-steps { margin: 4px 0; }
+.turn-steps-summary {
+  display: flex; align-items: center; gap: 8px;
+  min-height: calc(var(--fs-md) * var(--lh-relaxed));
+  max-width: 100%; padding: 2px 8px 2px 0; border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.turn-steps-summary:hover { background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
+.turn-steps-summary:hover .turn-steps-note,
+.turn-steps-summary:focus-visible .turn-steps-note { color: var(--text-primary); }
+.turn-steps-summary:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+.turn-steps-mark { flex: none; font-size: var(--fs-sm); color: var(--text-secondary); }
+.turn-steps-note {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--fs-sm); color: var(--text-secondary);
+}
+.turn-steps-time, .turn-steps-count { font-variant-numeric: tabular-nums; }
+.turn-steps-failed { color: var(--accent-red); }
+.turn-steps-chevron { flex: none; font-size: 10px; color: var(--text-muted); transition: transform 0.12s ease; }
+.turn-steps-open .turn-steps-chevron { transform: rotate(90deg); }
+.turn-steps-body { padding-top: 2px; }
+.turn-steps-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .block-tool-use {
   margin: var(--space-2) 0; border: 1px solid var(--bg-surface);
   border-radius: var(--radius-sm); overflow: hidden;

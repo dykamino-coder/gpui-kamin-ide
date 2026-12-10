@@ -7,6 +7,8 @@ import { AssistantEntry, ToolResultUserEntry } from './AssistantEntry'
 import { TeammateEntry } from './TeammateEntry'
 import { CompactSummaryEntry } from './CompactSummaryEntry'
 import { ToolGroupEntry } from './ToolGroupEntry'
+import { TurnStepsEntry } from './TurnStepsEntry'
+import { isTurnSteps } from './turn-steps'
 import { taskNotificationText } from './task-notification'
 import { TaskNotificationEntry } from './TaskNotificationEntry'
 import { assistantHasVisibleContent, compactSummaryText, systemEntryDraws, toolGroupDraws } from './entry-draws'
@@ -27,6 +29,7 @@ export function JsonlEntry({ entry, toolResults }: JsonlEntryProps): JSX.Element
   // honest if one ever slips through.
   if (NON_RENDERING_ENTRY_TYPES.has(entry.type)) return null
   if (entry.type === 'tool_group') return toolGroupDraws(entry) ? <ToolGroupEntry entry={entry} toolResults={toolResults} /> : null
+  if (isTurnSteps(entry)) return <TurnStepsEntry entry={entry} toolResults={toolResults} />
   const taskNotification = taskNotificationText(entry)
   if (taskNotification !== null) return <TaskNotificationEntry text={taskNotification} />
 
