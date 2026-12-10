@@ -50266,6 +50266,7 @@ var ConnectionManager = class _ConnectionManager {
       });
     } else {
       const model = this.chosenModel ?? this.pendingModel;
+      this.unsentPick = null;
       this.sendRaw({
         type: "session:create",
         ...model ? { model } : {},
@@ -51126,8 +51127,11 @@ var ConnectionManager = class _ConnectionManager {
       model,
       ...basePrompt !== void 0 ? { basePrompt } : {}
     });
-    this.pendingModel = sent ? null : model;
+    this.unsentPick = sent ? null : model;
   }
+  /** The user's own model pick that found no open socket. Unlike the tab's
+   *  stored model, it is the user's act: it is applied once the chat is back. */
+  unsentPick = null;
   /** Push updated standing instructions (Base Prompt) to a live session. */
   updateBasePrompt() {
     const basePrompt = _ConnectionManager.getBasePrompt?.(this.config.cwd);
@@ -51196,9 +51200,12 @@ var ConnectionManager = class _ConnectionManager {
    *  session:create as a launch argument; a resume launches with the model the
    *  server keeps for the conversation. Nothing is re-applied here: a live
    *  `/model` after the start saved the pick as the CLI's default model.
+   *  Only the user's own pick that found the chat restarting is applied now.
    *  When the server opened the chat on the other engine (the requested one is
    *  signed out), the pick belonged to the requested engine and is dropped. */
-  noteSessionEngine(engine) {
+  noteSessionEngine(engine, model) {
+    const requested = this.config.engine;
+    const sameEngine = !engine || !requested || engine === requested;
     if (engine && engine !== this.engine) {
       this.claudePermissions = void 0;
       this.codexCollaboration = void 0;
@@ -51206,6 +51213,9 @@ var ConnectionManager = class _ConnectionManager {
     }
     if (engine) this.engine = engine;
     this.pendingModel = null;
+    const pick = this.unsentPick;
+    this.unsentPick = null;
+    if (pick && sameEngine && model !== pick) this.changeModel(pick);
   }
   /** Resume a previous session by conversationId. */
   resume(conversationId) {
@@ -51673,7 +51683,7 @@ var ConnectionManager = class _ConnectionManager {
           }
         );
       },
-      noteSessionEngine: (engine) => this.noteSessionEngine(engine),
+      noteSessionEngine: (engine, model) => this.noteSessionEngine(engine, model),
       settleEngineSwitch: (ok) => this.settleEngineSwitch(ok),
       notifyAgentPreferences: (engine) => _ConnectionManager.onAgentPreferences?.(this.tabId, engine),
       notifySessionInfo: (effort, model) => {
