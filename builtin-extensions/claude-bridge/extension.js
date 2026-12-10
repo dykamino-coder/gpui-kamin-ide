@@ -47969,11 +47969,11 @@ function skillCommands(list) {
 function chatCommands(info, skills = []) {
   const table = info.slashCommands ?? [];
   const engineOwn = new Set(table.map((command) => command.name));
-  const user2 = info.supportsUserCommands ? skills : [];
+  const user = info.supportsUserCommands ? skills : [];
   return [
     ...chatMenu(table).map(({ name, description }) => ({ name, description })),
-    ...user2.filter((command) => !engineOwn.has(command.name)),
-    ...user2.filter((command) => engineOwn.has(command.name)).map((command) => ({
+    ...user.filter((command) => !engineOwn.has(command.name)),
+    ...user.filter((command) => engineOwn.has(command.name)).map((command) => ({
       ...command,
       shadowed: `Your command is not run: ${info.name} runs its own ${command.name}`
     }))
@@ -50896,14 +50896,13 @@ var ConnectionManager = class _ConnectionManager {
    *  still owes the renderer a full replay. Zero means the mirror was empty,
    *  unreadable, or belongs to a file the server has since rewritten — every
    *  one of which falls back to the network path unchanged. */
-  async replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS, to) {
+  async replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS) {
     if (this.cachedJsonlEntries.length > 0) return 0;
     const conversationId = this.conversationId;
     const records = await this.readMirrorTail(maxRecords);
     if (conversationId !== this.conversationId || this.cachedJsonlEntries.length > 0) return 0;
     if (records.length === 0) return 0;
-    if (to) to("jsonl-entries", this.tabId, records);
-    else this.window.webContents.send("jsonl-entries", this.tabId, records);
+    this.window.webContents.send("jsonl-entries", this.tabId, records);
     return records.length;
   }
   /** Read the authoritative cache without broadcasting a replay to other views.
@@ -51012,11 +51011,10 @@ var ConnectionManager = class _ConnectionManager {
     return out.slice(-max * 2);
   }
   /** Give the last usage snapshot to the pages again (after a reload). */
-  resendUsage(to) {
+  resendUsage() {
     if (!this.lastUsage) return;
     try {
-      if (to) to("session:usage", this.tabId, this.lastUsage);
-      else this.window.webContents.send("session:usage", this.tabId, this.lastUsage);
+      this.window.webContents.send("session:usage", this.tabId, this.lastUsage);
     } catch {
     }
   }
@@ -52379,12 +52377,12 @@ var TabManager = class {
     if (!config.serverUrl || !config.token) return false;
     try {
       if (fresh) resetSyncTimers();
-      const user2 = await syncUserData(config.serverUrl, config.token);
+      const user = await syncUserData(config.serverUrl, config.token);
       if (config.cwd) {
         const project = await syncProjectData(config.serverUrl, config.token, config.cwd);
-        return user2.ok && project.ok;
+        return user.ok && project.ok;
       }
-      return user2.ok;
+      return user.ok;
     } catch (err) {
       tabLog(`triggerSync error: ${err instanceof Error ? err.message : String(err)}`);
       return false;
@@ -52989,32 +52987,28 @@ function registerSessionsIPC(ctx) {
       event.sender.send("tree-update", ConnectionManager.lastTree);
     }
   });
-  ipcMain.on("jsonl:request-replay", (event, tabId) => {
+  ipcMain.on("jsonl:request-replay", (_event, tabId) => {
     const mgr = tm();
     if (!mgr) return;
-    const { to, replay } = event ?? {};
     const ids = typeof tabId === "string" && tabId ? [tabId] : mgr.listTabs().map((t) => t.id);
     for (const id of ids) {
       const conn = mgr.getConnection(id);
       if (!conn) {
-        const status = { status: "watching", replayComplete: true, unknownTab: true };
-        if (to) {
-          to("jsonl-status", id, status);
-          continue;
-        }
         const win = ctx.getMainWindow();
         if (win && !win.isDestroyed()) {
-          win.webContents.send("jsonl-status", id, status);
+          win.webContents.send("jsonl-status", id, {
+            status: "watching",
+            replayComplete: true,
+            unknownTab: true
+          });
         }
         continue;
       }
-      conn.resendUsage(to);
-      void conn.replayFromMirror(void 0, to).then((painted) => {
-        if (replay) replay(id, painted > 0);
-        else conn.replayJsonlToRenderer({ mirrorPainted: painted > 0 });
+      conn.resendUsage();
+      void conn.replayFromMirror().then((painted) => {
+        conn.replayJsonlToRenderer({ mirrorPainted: painted > 0 });
       }).catch(() => {
-        if (replay) replay(id, false);
-        else conn.replayJsonlToRenderer();
+        conn.replayJsonlToRenderer();
       });
     }
   });
@@ -53233,9 +53227,9 @@ function registerConfigIPC(ctx) {
   ipcMain.handle("get-cwd", () => ctx.getUserCwd());
   ipcMain.handle("get-machine-id", () => {
     const env4 = process.env;
-    const user2 = env4.USER || env4.USERNAME || import_os7.default.userInfo().username || "user";
+    const user = env4.USER || env4.USERNAME || import_os7.default.userInfo().username || "user";
     const domain = env4.USERDOMAIN || env4.COMPUTERNAME || import_os7.default.hostname() || "local";
-    return `${domain}\\${user2}`.replace(/[^A-Za-z0-9._\-\\]/g, "-");
+    return `${domain}\\${user}`.replace(/[^A-Za-z0-9._\-\\]/g, "-");
   });
 }
 
@@ -54706,9 +54700,8 @@ function catchUp(host, views, parts) {
     send("tab:switched", tabId, seq, generation);
   }
   const transcript = parts.transcript;
-  if (transcript?.source === "replay") {
-    tabs.getConnection(transcript.tabId)?.replayJsonlToRenderer({ to: send, mirrorPainted: transcript.mirrorPainted });
-  } else if (transcript) for (const frame of windowFrames(tabs, transcript.tabId)) send(frame.channel, ...frame.args);
+  if (transcript?.source === "replay") tabs.getConnection(transcript.tabId)?.replayJsonlToRenderer({ to: send });
+  else if (transcript) for (const frame of windowFrames(tabs, transcript.tabId)) send(frame.channel, ...frame.args);
   if (parts.delivery) {
     const frames = host.catchUpFrames?.() ?? host.openQuestions?.() ?? [];
     for (const frame of frames) send(frame.channel, ...frame.args);
@@ -54727,48 +54720,6 @@ function* windowFrames(tabs, id) {
   if (state?.boundaries) yield event("jsonl:boundaries-result", id, state.boundaries);
   yield event("jsonl-status", id, state?.status ?? { status: "watching", replayComplete: true, unknownTab: true });
   if (state?.streaming) yield event("streaming-entry", id, state.streaming);
-}
-
-// ../webview/shared/tools-projection.ts
-var INPUT_TOOLS = /* @__PURE__ */ new Set(["Agent", "Task", "TaskCreate", "TaskUpdate", "TodoWrite", "TeamCreate", "TeamDelete", "SendMessage"]);
-var MARKERS = /Task #|\bname:|\bagent_id:|\bagentId:|Async agent launched|receive instructions via mailbox|<task-notification>|<teammate-message/;
-var bareName = (name) => String(name ?? "").replace(/^mcp__.+?__/, "");
-function textOf(content) {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content.map((b) => typeof b?.text === "string" ? b.text : "").join("\n");
-}
-function assistant(entry, content) {
-  const calls = content.filter((b) => b?.type === "tool_use");
-  if (!calls.length) return void 0;
-  const slim = calls.map((b) => INPUT_TOOLS.has(bareName(b.name)) ? b : { ...b, input: {} });
-  return { ...entry, message: { ...entry.message, content: slim } };
-}
-function user(entry, content) {
-  if (typeof content === "string") return MARKERS.test(content) ? entry : void 0;
-  if (!Array.isArray(content)) return void 0;
-  const kept = [];
-  for (const b of content) {
-    if (b?.type === "tool_result") {
-      const { content: result2, ...rest } = b;
-      kept.push(MARKERS.test(textOf(result2)) ? b : rest);
-    } else if (b?.type === "text" && typeof b.text === "string" && MARKERS.test(b.text)) kept.push(b);
-  }
-  if (!kept.length) return void 0;
-  const result = entry.toolUseResult;
-  const stats = result && typeof result === "object" ? Object.fromEntries(["status", "agentType", "totalTokens", "totalToolUseCount", "totalDurationMs"].filter((key2) => key2 in result).map((key2) => [key2, result[key2]])) : void 0;
-  const { toolUseResult: _drop, ...base } = entry;
-  return { ...base, ...stats ? { toolUseResult: stats } : {}, message: { ...entry.message, content: kept } };
-}
-function projectForTools(entries2) {
-  const out = [];
-  for (const raw of entries2) {
-    const entry = raw;
-    const content = entry?.message?.content;
-    const kept = entry?.type === "assistant" ? Array.isArray(content) ? assistant(entry, content) : void 0 : entry?.type === "user" ? user(entry, content) : entry;
-    if (kept) out.push(kept);
-  }
-  return out;
 }
 
 // src/bridge-host.ts
@@ -55125,8 +55076,8 @@ function registerSkillsAgentsIPC(ctx) {
       );
       return perPlugin.flat();
     })();
-    const [project, user2, plugins] = await Promise.all([projectPromise, userPromise, pluginsPromise]);
-    return [...project, ...user2, ...plugins];
+    const [project, user, plugins] = await Promise.all([projectPromise, userPromise, pluginsPromise]);
+    return [...project, ...user, ...plugins];
   }
   ipcMain.handle("agents:list", async () => {
     async function parseAgent(filePath, source, overrideName, contentOverride) {
@@ -55290,8 +55241,8 @@ function registerSkillsAgentsIPC(ctx) {
       );
       return perPlugin.flat();
     })();
-    const [project, user2, plugins] = await Promise.all([projectPromise, userPromise, pluginsPromise]);
-    return [...project, ...user2, ...plugins];
+    const [project, user, plugins] = await Promise.all([projectPromise, userPromise, pluginsPromise]);
+    return [...project, ...user, ...plugins];
   });
   ipcMain.handle("output-styles:list", async () => {
     const rows = [];
@@ -61847,8 +61798,8 @@ async function forceSync(ctx) {
     return { ok: false, error: "Server URL or token not configured" };
   }
   resetSyncTimers();
-  const user2 = await syncUserData(cfg.serverUrl, cfg.token);
-  if (!user2.ok) return { ok: false, error: user2.error ?? "User sync failed" };
+  const user = await syncUserData(cfg.serverUrl, cfg.token);
+  if (!user.ok) return { ok: false, error: user.error ?? "User sync failed" };
   const projectPaths = [...new Set(ctx.getProjectPaths().filter(Boolean))];
   for (const projectPath of projectPaths) {
     const project = await syncProjectData(cfg.serverUrl, cfg.token, projectPath);
@@ -62034,41 +61985,6 @@ var BridgeHost = class {
   // invoke replies and a catch-up reach a view in the order they were sent,
   // and a catch-up is produced as the transport takes it.
   outboxes;
-  /** Pages still loading (attach `untilReady`): whether one missed a frame a
-   *  catch-up repeats. Lazy, as the other per-view maps. */
-  loadingViews;
-  get loading() {
-    return this.loadingViews ??= /* @__PURE__ */ new Map();
-  }
-  /** Withheld from a page still loading: true. Remembers a catch-up-able miss. */
-  withheldWhileLoading(view, resyncable) {
-    const missed = this.loadingViews?.get(view);
-    if (missed === void 0) return false;
-    if (resyncable && !missed) this.loading.set(view, true);
-    return true;
-  }
-  /** The frame as a view of its role reads it: a tools panel gets the part of a
-   *  transcript batch it reads, projected once per frame for all of them. */
-  toolsFrames;
-  forView(view, frame) {
-    if (frame.channel !== "jsonl-entries" || this.webviewRoles.get(view) !== "tools" || !Array.isArray(frame.args)) return frame;
-    const cache2 = this.toolsFrames ??= /* @__PURE__ */ new WeakMap();
-    let shown = cache2.get(frame);
-    if (!shown) {
-      const [tabId, entries2, ...rest] = frame.args;
-      shown = { ...frame, args: [tabId, Array.isArray(entries2) ? projectForTools(entries2) : entries2, ...rest] };
-      cache2.set(frame, shown);
-    }
-    return shown;
-  }
-  /** A page's first message: it listens now. What it missed while loading and
-   *  does not ask for itself (it asks for its transcripts) is caught up once. */
-  pageReady(view) {
-    const missed = this.loadingViews?.get(view);
-    if (missed === void 0) return;
-    this.loading.delete(view);
-    if (missed) catchUp(this, [view], { list: true, switched: true, delivery: true });
-  }
   onResyncNeeded;
   /** Each chat's draft and the way a refused message goes back into it. */
   drafts;
@@ -62354,13 +62270,12 @@ var BridgeHost = class {
   /** Attach a webview (sidebar view or chat panel). Each gets its own
    *  message listener; events broadcast to all, invoke replies target the
    *  originating webview. */
-  attach(webview, role = "chat", opts) {
+  attach(webview, role = "chat") {
     if (this.disposed) throw new Error("Bridge host is disposed");
     this.webviews.add(webview);
     this.invokeDiagnostics.attach(webview);
     this.webviewRoles.set(webview, role);
-    if (opts?.untilReady) this.loading.set(webview, false);
-    if (role !== "customize" && !opts?.untilReady) this.resync.markStale(webview);
+    if (role !== "customize") this.resync.markStale(webview);
     updateUiToolsWindow(this.sink);
     const sub = webview.onDidReceiveMessage((raw) => this.onMessage(raw, webview));
     return {
@@ -62370,7 +62285,6 @@ var BridgeHost = class {
         this.deliveryFailures?.delete(webview);
         this.invokeDiagnostics.detach(webview);
         this.resync.forget(webview);
-        this.loading.delete(webview);
         this.deferredReplies.forget(webview);
         this.outboxes?.get(webview)?.box.close();
         this.outboxes?.delete(webview);
@@ -62421,12 +62335,11 @@ var BridgeHost = class {
       const msg = { kind: "event", channel, args };
       for (const wv of views) {
         if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue;
-        if (this.withheldWhileLoading(wv, true)) continue;
         if (this.resync.isHidden(wv)) {
           this.resync.markStale(wv);
           continue;
         }
-        this.outbox(wv).box.stream([this.forView(wv, msg)], (accepted) => this.deliveryResult(wv, true, accepted));
+        this.outbox(wv).box.stream([msg], (accepted) => this.deliveryResult(wv, true, accepted));
       }
     };
   }
@@ -62619,19 +62532,17 @@ var BridgeHost = class {
     const resyncable = HEAVY_SESSION_CHANNELS.has(channel) || RESYNC_ON_REVEAL_CHANNELS.has(channel) || QUESTION_CHANNELS.has(channel);
     for (const wv of this.webviews) {
       if (!this.renders(wv, channel)) continue;
-      if (this.withheldWhileLoading(wv, resyncable)) continue;
       if (this.resync.isHidden(wv)) {
         if (resyncable) this.resync.markStale(wv);
         continue;
       }
-      void this.sendTo(wv, this.forView(wv, msg)).then(
+      void this.sendTo(wv, msg).then(
         (accepted) => this.deliveryResult(wv, resyncable, accepted),
         () => this.deliveryResult(wv, resyncable, false)
       );
     }
   }
   async onMessage(msg, source) {
-    this.pageReady(source);
     if (msg?.kind === "invoke-human-wait") {
       const ticket = this.deferredReplies.request(source, msg.generation, msg.id);
       if (ticket && typeof msg.waiting === "boolean") {
@@ -62657,12 +62568,7 @@ var BridgeHost = class {
     if (msg.kind === "send") {
       if (msg.channel === "pty-drawn" && args[1] !== null && (this.resync.isHidden(source) || this.deliveryFailures?.has(source))) return;
       if (!this.acceptSubmission(msg.channel, args)) return;
-      ipcMain.emit(msg.channel, {
-        ...this.event,
-        view: source,
-        to: this.catchUpSink([source]),
-        replay: (tabId, mirrorPainted) => catchUp(this, [source], { transcript: { tabId, source: "replay", mirrorPainted } })
-      }, ...args);
+      ipcMain.emit(msg.channel, { ...this.event, view: source }, ...args);
       if (msg.channel === "jsonl:request-replay" && typeof args[0] !== "string") this.replayQuestions(source);
       return;
     }
@@ -63585,7 +63491,7 @@ function activate(context) {
         const pages = vscode8.Uri.joinPath(context.extensionUri, PAGES_DIR);
         view.webview.options = { enableScripts: true, localResourceRoots: [pages] };
         view.webview.html = loadWebviewHtml(context.extensionPath, htmlFile, view.webview.asWebviewUri(pages).toString());
-        const attached = host.attach(view.webview, role, { untilReady: true });
+        const attached = host.attach(view.webview, role);
         if (viewId === "claudeBridgeConsoleView") permissionConsole.attach(view);
         const owned = [attached];
         if (trackVisibility) {
