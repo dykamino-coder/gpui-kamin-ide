@@ -10,6 +10,7 @@ import { createEditorPanel } from "./webview-panel.js"
 import { WebviewPostQueue } from "./webview-post-queue.js"
 import { WebviewRestoration, type ChooseLegacyOwner } from "./webview-restoration.js"
 import { WebviewStateCache } from "./webview-state-cache.js"
+import { refusedLog, transportLog } from "./webview-transport-log.js"
 import type { Broadcast, CreateWebviewOptions, PanelControls, PersistedPanel, ViewRegistration, WebviewOptions, WebviewPanelSerializerLike, WebviewStore, WebviewViewProvider, WorkspaceRootsHost } from "./webview-types.js"
 export type { CreateWebviewOptions, PersistedPanel, WebviewOptions, WebviewPanelOptions, WebviewStore } from "./webview-types.js"
 import { asWebviewUriFor, resolveRoots, WEBVIEW_CSP_SOURCE } from "./webview-uris.js"
@@ -175,7 +176,7 @@ export class Webviews {
     const recv = new EventEmitter<unknown>()
     const onDispose = new EventEmitter<void>()
     const onVisibility = new EventEmitter<void>()
-    const state = { html: "", visible: this.mountedViews.get(viewId) ?? true, revision: 0 }
+    const state = { html: "", visible: this.mountedViews.get(viewId) ?? true, revision: 0, refused: 0 }
     const thisWorkspaceRoots = (): readonly string[] => this.workspace.roots(viewId)
     let viewOptions: WebviewOptions = { localResourceRoots: roots.uris }
     const webview = {
@@ -197,8 +198,16 @@ export class Webviews {
       },
       // d.ts (twice): "You cannot send messages to a hidden webview, even with
       // retainContextWhenHidden enabled" — so a hidden VIEW always refuses.
-      postMessage: (msg: unknown): Promise<boolean> =>
-        isCurrent() && state.visible ? enqueuePost(viewId, msg, stateKey, `${identity.generation}:${state.revision}`) : Promise.resolve(false),
+      // Said in the log like the queue's refusals: the first, then at 10, 100...
+      postMessage: (msg: unknown): Promise<boolean> => {
+        const document = `${identity.generation}:${state.revision}`
+        if (isCurrent() && state.visible) return enqueuePost(viewId, msg, stateKey, document)
+        const refused = ++state.refused
+        if (/^10*$/.test(String(refused))) {
+          refusedLog(viewId, stateKey, document, isCurrent() ? "view hidden" : "view not current", refused > 1 ? { refused } : {})
+        }
+        return Promise.resolve(false)
+      },
       onDidReceiveMessage: recv.event,
       asWebviewUri: asWebviewUriFor(viewId),
       cspSource: WEBVIEW_CSP_SOURCE,
@@ -221,6 +230,8 @@ export class Webviews {
         this.mountedViews.set(viewId, visible)
         if (visible === state.visible) return
         state.visible = visible
+        state.refused = 0
+        transportLog.warn("[webview] view visibility", JSON.stringify({ view: viewId, document: `${identity.generation}:${state.revision}`, visible }))
         onVisibility.fire()
       },
       fireDispose: () => {
@@ -282,9 +293,13 @@ export class Webviews {
   /** The renderer reported the panel's active/visible state changed. */
   updateViewState(id: string, active: boolean, visible: boolean, column?: number): void {
     const key = this.activeViews.get(id) ?? id
-    // The shell's word replaces what a closing notice kept.
-    this.closedPages.delete(key)
-    this.closedPages.delete(this.panels.get(key)?.owner ?? key)
+    // The shell's word replaces the state a closing notice kept, not the notice:
+    // the page of that document may still be the one that speaks next, and only
+    // that revives its refused posts. Dropping the notice here left every reply
+    // to the reopened page refused (1.0.174 smoke, a cold start's chat).
+    for (const closed of [this.closedPages.get(key), this.closedPages.get(this.panels.get(key)?.owner ?? key)]) {
+      if (closed) Object.assign(closed, { active, visible })
+    }
     this.panels.get(key)?.setViewState(active, visible, column)
   }
   /** The user closed the panel's tab in the renderer. */

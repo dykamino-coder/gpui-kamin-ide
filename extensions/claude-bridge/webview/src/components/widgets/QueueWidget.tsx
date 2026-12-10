@@ -4,6 +4,9 @@ import { showToast } from '../../signals/toasts'
 import { activeTabId } from '../../signals/tabs'
 import { tabWorking } from '../../signals/ui'
 import { useBridge } from '../../hooks/useBridge'
+import { submissions } from '../../signals/submissions'
+import { OpenTerminalButton } from '../ui/OpenTerminalButton'
+import { Button } from '../ui/Button'
 
 function hasAttachment(msg: string): boolean {
   return /\.(png|jpg|jpeg|gif|webp|svg|pdf)$/im.test(msg)
@@ -13,6 +16,29 @@ function truncateMsg(msg: string): string {
   const lines = msg.split('\n').filter(l => !/^\/.+\.(png|jpg|jpeg|gif|webp)$/i.test(l) && !/^[A-Z]:\\.+\.(png|jpg|jpeg|gif|webp)$/i.test(l))
   const text = lines.join('\n').trim() || '(image attachment)'
   return text.length > 200 ? text.slice(0, 200) + '...' : text
+}
+
+/** What the host says about a message it holds: a command's own panel open in
+ *  the terminal (a picker the CLI drew) is reached and closed from here. */
+function HostReceipt({ tabId, id }: { tabId: string; id: string }): JSX.Element | null {
+  const bridge = useBridge()
+  const receipt = submissions.value.get(tabId)?.find((item) => item.id === id)
+  if (!receipt?.warning && !receipt?.dialogEpoch) return null
+  return (
+    <span style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
+      {receipt.warning && (
+        <span role="status" style="font-size:var(--fs-xs);color:var(--text-secondary)">
+          {receipt.warning}
+        </span>
+      )}
+      {receipt.dialogEpoch && <OpenTerminalButton primary />}
+      {receipt.dialogEpoch && (
+        <Button variant="ghost" onClick={() => bridge.submissionAction(tabId, id, 'close-dialog', receipt.dialogEpoch)}>
+          Close panel in terminal (Esc)
+        </Button>
+      )}
+    </span>
+  )
 }
 
 export function QueueWidget(): JSX.Element | null {
@@ -71,9 +97,12 @@ export function QueueWidget(): JSX.Element | null {
             style="display:flex;align-items:flex-start;gap:8px;padding:6px 10px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm)"
           >
             <span style="color:var(--text-disabled);font-size:var(--fs-xs);flex-shrink:0;margin-top:2px">#{i + 1}</span>
-            <span style="flex:1;font-size:var(--fs-sm);color:var(--text-primary);white-space:pre-wrap;word-break:break-word;max-height:60px;overflow:hidden">
-              {hasAttachment(item.content) && <i class="fas fa-paperclip" style="color:var(--text-disabled);margin-right:4px;font-size:10px" />}
-              {truncateMsg(item.content)}
+            <span style="flex:1;display:flex;flex-direction:column;gap:4px;min-width:0">
+              <span style="font-size:var(--fs-sm);color:var(--text-primary);white-space:pre-wrap;word-break:break-word;max-height:60px;overflow:hidden">
+                {hasAttachment(item.content) && <i class="fas fa-paperclip" style="color:var(--text-disabled);margin-right:4px;font-size:10px" />}
+                {truncateMsg(item.content)}
+              </span>
+              {item.hostOwned && tabId && <HostReceipt tabId={tabId} id={item.id} />}
             </span>
             <button
               style="background:none;border:none;color:var(--text-disabled);cursor:pointer;font-size:var(--fs-xs);flex-shrink:0;padding:2px 4px"

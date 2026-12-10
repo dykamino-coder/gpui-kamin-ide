@@ -72,6 +72,40 @@ it("a page the shell hid while it was closed stays hidden when it speaks", () =>
   } finally { f.views.dispose() }
 })
 
+it("a page the shell shows again after its closing notice is answered when it speaks", async () => {
+  // 1.0.174 smoke: on a cold start the shell closed a view's first browser and
+  // reported the view state before the reopened page of the same document spoke.
+  // The state report dropped the closing notice, so the page never revived and
+  // all its view:start replies were refused.
+  vi.useFakeTimers()
+  const f = sidebar()
+  try {
+    f.views.updateViewState(f.id, true, true)
+    expect(f.views.deliverMessage(f.id, { __kaminClosing: true, document: f.page.document }, f.page.owner)).toBe(true)
+    f.views.updateViewState(f.id, true, true)
+    expect(f.views.deliverMessage(f.id, { kind: "invoke", channel: "view:start", id: 1 }, f.page.owner)).toBe(true)
+    expect(f.view().visible).toBe(true)
+    const reply = f.webview.postMessage("the reply")
+    await vi.advanceTimersByTimeAsync(1)
+    expect(f.views.deliverMessage(f.id, { __kaminAck: true, owner: f.page.owner, document: f.page.document, sequence: 1, accepted: true }, f.page.owner)).toBe(true)
+    await expect(reply).resolves.toBe(true)
+  } finally { f.views.dispose(); vi.useRealTimers() }
+})
+it("a hidden view's refused posts are said in the host log, with its visibility changes", async () => {
+  const lines: string[] = []
+  const write = vi.spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array) => { lines.push(String(chunk)); return true })
+  const f = sidebar()
+  try {
+    f.views.updateViewState(f.id, false, false)
+    for (let n = 0; n < 10; n++) await expect(f.webview.postMessage(n)).resolves.toBe(false)
+    const said = (prefix: string) => lines.filter(line => line.startsWith(prefix)).map(line => JSON.parse(line.slice(prefix.length)) as Record<string, unknown>)
+    expect(said("[webview] view visibility ")).toEqual([{ view: f.id, document: f.page.document, visible: false }])
+    expect(said("[webview] post refused ")).toEqual([
+      { view: f.id, owner: f.page.owner, document: f.page.document, reason: "view hidden" },
+      { view: f.id, owner: f.page.owner, document: f.page.document, reason: "view hidden", refused: 10 },
+    ])
+  } finally { write.mockRestore(); f.views.dispose() }
+})
 it("a frame replayed after a restart reaches only an extension that declares kaminWebviewReplay", () => {
   const replayed = { kind: "send", channel: "submit", args: ["typed before the restart"], __kaminReplayed: true }
   const plain = sidebar()
