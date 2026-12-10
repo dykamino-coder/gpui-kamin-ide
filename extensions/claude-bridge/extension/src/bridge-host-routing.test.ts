@@ -80,11 +80,11 @@ it('stops counting a view for console flow when it is hidden or refuses delivery
   expect(forget).toHaveBeenCalledWith(view)
 })
 
-it('sends the commands snapshot only to chat views and the diagnostic logs to no tools view', () => {
+it('sends the commands snapshot only to chat views and the diagnostic logs only to customize', () => {
   const f = fanOut()
   for (const channel of ['commands:snapshot', 'commands:output', 'mcp:test-log', 'mcp:test-log-cleared', 'logs:entry', 'mcp-servers-changed'])
     f.host.broadcast(channel, 'tab', {})
-  expect(f.got.get('chat')).toEqual(['commands:snapshot', 'commands:output', 'mcp:test-log', 'mcp:test-log-cleared', 'logs:entry', 'mcp-servers-changed'])
+  expect(f.got.get('chat')).toEqual(['commands:snapshot', 'commands:output', 'mcp-servers-changed'])
   expect(f.got.get('tools')).toEqual(['mcp-servers-changed'])
   expect(f.got.get('customize')).toEqual(['mcp:test-log', 'mcp:test-log-cleared', 'logs:entry', 'mcp-servers-changed'])
 })

@@ -50994,14 +50994,23 @@ var ConnectionManager = class _ConnectionManager {
    *  unreadable, or belongs to a file the server has since rewritten — every
    *  one of which falls back to the network path unchanged. */
   async replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS, to) {
-    if (this.cachedJsonlEntries.length > 0) return 0;
     const conversationId = this.conversationId;
+    const cursor = await this.getMirrorCursor();
+    if (!cursor || this.memoryReaches(cursor.pos)) return 0;
     const records = await this.readMirrorTail(maxRecords);
-    if (conversationId !== this.conversationId || this.cachedJsonlEntries.length > 0) return 0;
+    if (conversationId !== this.conversationId || this.memoryReaches(cursor.pos)) return 0;
     if (records.length === 0) return 0;
     if (to) to("jsonl-entries", this.tabId, records);
     else this.window.webContents.send("jsonl-entries", this.tabId, records);
     return records.length;
+  }
+  /** Memory replaces the local copy only when it holds chat rows from inside
+   *  it (a full page: the copy adds nothing). A resume from the copy brings
+   *  only what came after it, often just bookkeeping rows a resumed CLI wrote
+   *  (another window opened the chat); taking that for the chat painted it
+   *  empty. Rows without a position are live, newer than any copy. */
+  memoryReaches(copyEnd) {
+    return this.cachedJsonlEntries.some((entry) => isChatStoredEntry(entry) && typeof entry._pos === "number" && entry._pos < copyEnd);
   }
   /** Read the authoritative cache without broadcasting a replay to other views.
    * Serialization by the caller detaches the disposable renderer projection. */
@@ -55087,6 +55096,10 @@ function* entryFrames(entries2, frame) {
 }
 
 // src/catch-up.ts
+function receiptChat(frame) {
+  const receipt = frame.args[1];
+  return frame.channel === "session:submission" && typeof receipt?.id === "string" ? frame.args[0] : void 0;
+}
 function catchUp(host, views, parts) {
   const tabs = host.getTabManager();
   const send = host.catchUpSink(views);
@@ -55101,9 +55114,14 @@ function catchUp(host, views, parts) {
   if (transcript?.source === "replay") {
     tabs.getConnection(transcript.tabId)?.replayJsonlToRenderer({ to: send, mirrorPainted: transcript.mirrorPainted });
   } else if (transcript) for (const frame of windowFrames(tabs, transcript.tabId)) send(frame.channel, ...frame.args);
-  if (parts.delivery) {
+  if (parts.delivery || parts.receipts) {
+    const shown = typeof parts.delivery === "object" ? parts.delivery.shown : void 0;
     const frames = host.catchUpFrames?.() ?? host.openQuestions?.() ?? [];
-    for (const frame of frames) send(frame.channel, ...frame.args);
+    for (const frame of frames) {
+      const chat = receiptChat(frame);
+      if (parts.delivery ? chat === void 0 || shown === void 0 || chat === shown : chat === parts.receipts)
+        send(frame.channel, ...frame.args);
+    }
   }
   if (parts.bracket) send("workspace:snapshot-end");
 }
@@ -62404,7 +62422,7 @@ var STREAMING_ONLY_CHANNELS = /* @__PURE__ */ new Set([
 ]);
 var RESYNC_ON_REVEAL_CHANNELS = /* @__PURE__ */ new Set(["tab:switched", "tab:list-changed"]);
 var CHAT_ONLY_CHANNELS = /* @__PURE__ */ new Set(["commands:snapshot", "commands:output"]);
-var NOT_TOOLS_CHANNELS = /* @__PURE__ */ new Set(["mcp:test-log", "mcp:test-log-cleared", "logs:entry"]);
+var CUSTOMIZE_ONLY_CHANNELS = /* @__PURE__ */ new Set(["mcp:test-log", "mcp:test-log-cleared", "logs:entry"]);
 var REPLAYABLE_CHANNELS = /* @__PURE__ */ new Set(["pty-submit-text", "workspace:draft:update"]);
 var BridgeHost = class {
   // Every Bridge webview view attaches here (chat, the 4 tools panels, the 10
@@ -62439,6 +62457,8 @@ var BridgeHost = class {
   /** Pages that keep only the window of a chat they show (the browser host's):
    *  what follows their start reply is that window, not the full replay. */
   windowedViews;
+  /** Chat pages that also show the customize sections (the browser shell). */
+  shellViews;
   loadingViews;
   get loading() {
     return this.loadingViews ??= /* @__PURE__ */ new Map();
@@ -62772,6 +62792,7 @@ var BridgeHost = class {
     this.webviewRoles.set(webview, role);
     if (role === "tools" && opts?.agents) (this.agentPanels ??= /* @__PURE__ */ new WeakSet()).add(webview);
     if (opts?.windowed) (this.windowedViews ??= /* @__PURE__ */ new WeakSet()).add(webview);
+    if (opts?.shell) (this.shellViews ??= /* @__PURE__ */ new WeakSet()).add(webview);
     if (opts?.untilReady) this.loading.set(webview, false);
     if (role !== "customize" && !opts?.untilReady) this.resync.markStale(webview);
     updateUiToolsWindow(this.sink);
@@ -63010,12 +63031,16 @@ var BridgeHost = class {
   renders(wv, channel) {
     const role = this.webviewRoles.get(wv);
     if (role === "customize" && (HEAVY_SESSION_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel))) return false;
-    if (role === "tools" && (STREAMING_ONLY_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel) || NOT_TOOLS_CHANNELS.has(channel))) return false;
+    if (role === "tools" && (STREAMING_ONLY_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel))) return false;
     if (role === "tools" && channel === "jsonl-subagent-entries") return this.agentPanels?.has(wv) === true;
+    if (role !== "customize" && CUSTOMIZE_ONLY_CHANNELS.has(channel)) return this.shellViews?.has(wv) === true;
     return true;
   }
-  replayQuestions(view) {
-    catchUp(this, [view], { delivery: true });
+  /** The questions, receipts and latest chat states a page lost. A chat page
+   *  that shows `shown` gets only that chat's receipts now; another chat's come
+   *  when it is shown (its replay request, onMessage). */
+  replayQuestions(view, shown) {
+    catchUp(this, [view], { delivery: shown === void 0 ? true : { shown } });
   }
   /** A tab of this run for a tab id of the previous run; null when that tab's
    *  chat is not open now, undefined when the value names no earlier tab. */
@@ -63063,23 +63088,23 @@ var BridgeHost = class {
   }
   /** A chat that starts is told the tab it shows is already on its way: its
    *  history follows the start reply at once, ahead of everything the page asks
-   *  next (each request of a page waits for the one before it). */
+   *  next (each request of a page waits for the one before it), or comes with
+   *  the browser page's own mount snapshot. */
   startOf(view, start) {
     const tabId = this.webviewRoles.get(view) === "chat" ? start?.activeTabId : null;
     return tabId ? { ...start, replayingTabId: tabId } : start;
   }
-  /** Right behind a start reply: the shown chat's history, then the receipts
+  /** Right behind a start reply: the shown chat's history, then its receipts
    *  and the questions still waiting for an answer (a page that starts has
-   *  lost everything; its chat no longer asks for a replay of every tab). */
+   *  lost everything; its chat no longer asks for a replay of every tab). The
+   *  other chats' receipts come with their history when they are shown. */
   afterStart(view, start) {
     const tabId = start?.replayingTabId;
-    if (tabId && this.windowedViews?.has(view)) {
-      catchUp(this, [view], { transcript: { tabId, source: "window" }, delivery: true });
-      return;
-    }
+    const shown = this.webviewRoles.get(view) === "chat" ? tabId ?? "" : void 0;
+    if (this.windowedViews?.has(view)) return;
     if (!tabId || !this.tabManager.getConnection(tabId)) {
       if (tabId) ipcMain.emit("jsonl:request-replay", this.viewEvent(view), tabId);
-      this.replayQuestions(view);
+      this.replayQuestions(view, shown);
       return;
     }
     const event = this.viewEvent(view);
@@ -63088,7 +63113,7 @@ var BridgeHost = class {
     ipcMain.emit("jsonl:request-replay", { ...event, replay: (id, mirrorPainted) => {
       if (!caughtUp) {
         caughtUp = true;
-        this.replayQuestions(view);
+        this.replayQuestions(view, shown);
       }
       replay(id, mirrorPainted);
     } }, tabId);
@@ -63162,7 +63187,10 @@ var BridgeHost = class {
       if (msg.channel === "pty-drawn" && args[1] !== null && (this.resync.isHidden(source) || this.deliveryFailures?.has(source))) return;
       if (!this.acceptSubmission(msg.channel, args)) return;
       ipcMain.emit(msg.channel, this.viewEvent(source), ...args);
-      if (msg.channel === "jsonl:request-replay" && typeof args[0] !== "string") this.replayQuestions(source);
+      if (msg.channel === "jsonl:request-replay") {
+        if (typeof args[0] !== "string") this.replayQuestions(source);
+        else if (this.webviewRoles.get(source) === "chat") catchUp(this, [source], { receipts: args[0] });
+      }
       return;
     }
     if (msg.kind === "invoke") {

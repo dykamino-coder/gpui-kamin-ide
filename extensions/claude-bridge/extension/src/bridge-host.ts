@@ -125,11 +125,12 @@ const RESYNC_ON_REVEAL_CHANNELS = new Set<string>(["tab:switched", "tab:list-cha
  *  snapshot reached all four open views twice a second. */
 const CHAT_ONLY_CHANNELS = new Set<string>(["commands:snapshot", "commands:output"])
 
-/** Diagnostic streams the tools panels never render: the connector test log
- *  and the Logs section live in customize (and in the browser shell, which
- *  attaches as chat). An MCP server writing to stderr kept them flowing to the
- *  console, plan and agents panels while nothing was on screen. */
-const NOT_TOOLS_CHANNELS = new Set<string>(["mcp:test-log", "mcp:test-log-cleared", "logs:entry"])
+/** Diagnostic streams only the customize sections render: the connector test
+ *  log and the Logs section (in KaminIDE their own views; the browser shell
+ *  shows them inside its chat page, attached as `shell`). An MCP server writing
+ *  to stderr kept them flowing to the chat and tools panels, ahead of a chat's
+ *  history, while nothing showed them. */
+const CUSTOMIZE_ONLY_CHANNELS = new Set<string>(["mcp:test-log", "mcp:test-log-cleared", "logs:entry"])
 /** Frames from before a restart that a repeat cannot change (see replayed()). */
 const REPLAYABLE_CHANNELS = new Set<string>(["pty-submit-text", "workspace:draft:update"])
 
@@ -166,6 +167,8 @@ export class BridgeHost {
   /** Pages that keep only the window of a chat they show (the browser host's):
    *  what follows their start reply is that window, not the full replay. */
   private windowedViews?: WeakSet<vscode.Webview>
+  /** Chat pages that also show the customize sections (the browser shell). */
+  private shellViews?: WeakSet<vscode.Webview>
   private loadingViews?: Map<vscode.Webview, boolean>
   private get loading(): Map<vscode.Webview, boolean> { return this.loadingViews ??= new Map() }
 
@@ -548,7 +551,7 @@ export class BridgeHost {
   /** Attach a webview (sidebar view or chat panel). Each gets its own
    *  message listener; events broadcast to all, invoke replies target the
    *  originating webview. */
-  attach(webview: vscode.Webview, role: WebviewRole = "chat", opts?: { untilReady?: boolean; agents?: boolean; windowed?: boolean }): vscode.Disposable {
+  attach(webview: vscode.Webview, role: WebviewRole = "chat", opts?: { untilReady?: boolean; agents?: boolean; windowed?: boolean; shell?: boolean }): vscode.Disposable {
     if (this.disposed) throw new Error("Bridge host is disposed")
     this.webviews.add(webview)
     this.folderChanges.attach(webview)
@@ -557,6 +560,7 @@ export class BridgeHost {
     // Of the tools panels only Agents renders subagent transcripts.
     if (role === "tools" && opts?.agents) (this.agentPanels ??= new WeakSet()).add(webview)
     if (opts?.windowed) (this.windowedViews ??= new WeakSet()).add(webview)
+    if (opts?.shell) (this.shellViews ??= new WeakSet()).add(webview)
     // A page still loading takes nothing (KaminIDE holds such posts unacknowledged
     // against the panel's quota, and at start that refused everything after);
     // its first message says it listens (see onMessage).
@@ -813,13 +817,17 @@ export class BridgeHost {
   private renders(wv: vscode.Webview, channel: string): boolean {
     const role = this.webviewRoles.get(wv)
     if (role === "customize" && (HEAVY_SESSION_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel))) return false
-    if (role === "tools" && (STREAMING_ONLY_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel) || NOT_TOOLS_CHANNELS.has(channel))) return false
+    if (role === "tools" && (STREAMING_ONLY_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel))) return false
     if (role === "tools" && channel === "jsonl-subagent-entries") return this.agentPanels?.has(wv) === true
+    if (role !== "customize" && CUSTOMIZE_ONLY_CHANNELS.has(channel)) return this.shellViews?.has(wv) === true
     return true
   }
 
-  private replayQuestions(view: vscode.Webview): void {
-    catchUp(this, [view], { delivery: true })
+  /** The questions, receipts and latest chat states a page lost. A chat page
+   *  that shows `shown` gets only that chat's receipts now; another chat's come
+   *  when it is shown (its replay request, onMessage). */
+  private replayQuestions(view: vscode.Webview, shown?: string): void {
+    catchUp(this, [view], { delivery: shown === undefined ? true : { shown } })
   }
 
 
@@ -869,28 +877,31 @@ export class BridgeHost {
 
   /** A chat that starts is told the tab it shows is already on its way: its
    *  history follows the start reply at once, ahead of everything the page asks
-   *  next (each request of a page waits for the one before it). */
+   *  next (each request of a page waits for the one before it), or comes with
+   *  the browser page's own mount snapshot. */
   private startOf(view: vscode.Webview, start: StartState): StartState {
     const tabId = this.webviewRoles.get(view) === 'chat' ? start?.activeTabId : null
     return tabId ? { ...start, replayingTabId: tabId } : start
   }
 
-  /** Right behind a start reply: the shown chat's history, then the receipts
+  /** Right behind a start reply: the shown chat's history, then its receipts
    *  and the questions still waiting for an answer (a page that starts has
-   *  lost everything; its chat no longer asks for a replay of every tab). */
+   *  lost everything; its chat no longer asks for a replay of every tab). The
+   *  other chats' receipts come with their history when they are shown. */
   private afterStart(view: vscode.Webview, start: StartState): void {
     const tabId = start?.replayingTabId
-    // A page that keeps a window gets the latest records the connection holds,
-    // then the receipts and questions, in one catch-up.
-    if (tabId && this.windowedViews?.has(view)) {
-      catchUp(this, [view], { transcript: { tabId, source: 'window' }, delivery: true })
-      return
-    }
-    // The history is read from disk first; the receipts of every chat (dozens
-    // of frames) wait until it is queued, or they would go out ahead of it.
+    const shown = this.webviewRoles.get(view) === 'chat' ? tabId ?? '' : undefined
+    // A page that keeps a window (the browser page) asks for its whole-page
+    // snapshot as it mounts, and that snapshot carries the shown chat's window,
+    // receipts and questions. Sending the window here as well delivered it
+    // twice; the snapshot cleared the first copy, so the rows vanished and came
+    // back, and the scroll jump grew the drawn window past its cap.
+    if (this.windowedViews?.has(view)) return
+    // The history is read from disk first; the receipts wait until it is
+    // queued, or they would go out ahead of it.
     if (!tabId || !this.tabManager.getConnection(tabId)) {
       if (tabId) ipcMain.emit('jsonl:request-replay', this.viewEvent(view), tabId)
-      this.replayQuestions(view)
+      this.replayQuestions(view, shown)
       return
     }
     const event = this.viewEvent(view)
@@ -901,7 +912,7 @@ export class BridgeHost {
     ipcMain.emit('jsonl:request-replay', { ...event, replay: (id: string, mirrorPainted: boolean) => {
       if (!caughtUp) {
         caughtUp = true
-        this.replayQuestions(view)
+        this.replayQuestions(view, shown)
       }
       replay(id, mirrorPainted)
     } }, tabId)
@@ -998,9 +1009,14 @@ export class BridgeHost {
       // `to` answers that view alone, behind what it was sent before; `replay`
       // gives it one chat's transcript through the catch-up.
       ipcMain.emit(msg.channel, this.viewEvent(source), ...args)
-      // A replay of everything is a page that lost everything (a reload): it
-      // also gets back the questions still waiting for an answer.
-      if (msg.channel === "jsonl:request-replay" && typeof args[0] !== "string") this.replayQuestions(source)
+      if (msg.channel === "jsonl:request-replay") {
+        // A replay of everything is a page that lost everything (a reload): it
+        // also gets back the questions still waiting for an answer.
+        if (typeof args[0] !== "string") this.replayQuestions(source)
+        // A chat page shown one chat now gets that chat's receipts with its
+        // history; it was sent only the shown chat's at start.
+        else if (this.webviewRoles.get(source) === "chat") catchUp(this, [source], { receipts: args[0] })
+      }
       return
     }
 

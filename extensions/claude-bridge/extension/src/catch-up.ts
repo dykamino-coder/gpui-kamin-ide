@@ -30,8 +30,17 @@ export interface CatchUpParts {
    *  that kept its history and missed only the tail). */
   transcript?: { tabId: string; source: 'window' | 'replay'; mirrorPainted?: boolean }
   /** Every message's delivery state, the latest chat state and the open
-   *  question cards. */
-  delivery?: boolean
+   *  question cards. With `shown`, a page that shows one chat: the receipts of
+   *  the other chats come when they are shown (`receipts`). */
+  delivery?: boolean | { shown: string }
+  /** One chat's receipts, for a page that shows that chat now. */
+  receipts?: string
+}
+
+/** A message's receipt and the chat it belongs to; undefined for any other frame. */
+function receiptChat(frame: { channel: string; args: unknown[] }): unknown {
+  const receipt = frame.args[1] as { id?: unknown } | null | undefined
+  return frame.channel === 'session:submission' && typeof receipt?.id === 'string' ? frame.args[0] : undefined
 }
 
 export function catchUp(host: CatchUpHost, views: readonly unknown[], parts: CatchUpParts): void {
@@ -49,9 +58,14 @@ export function catchUp(host: CatchUpHost, views: readonly unknown[], parts: Cat
     tabs.getConnection(transcript.tabId)?.replayJsonlToRenderer({ to: send, mirrorPainted: transcript.mirrorPainted })
   }
   else if (transcript) for (const frame of windowFrames(tabs, transcript.tabId)) send(frame.channel, ...frame.args)
-  if (parts.delivery) {
+  if (parts.delivery || parts.receipts) {
+    const shown = typeof parts.delivery === 'object' ? parts.delivery.shown : undefined
     const frames = host.catchUpFrames?.() ?? host.openQuestions?.() ?? []
-    for (const frame of frames) send(frame.channel, ...frame.args)
+    for (const frame of frames) {
+      const chat = receiptChat(frame)
+      if (parts.delivery ? chat === undefined || shown === undefined || chat === shown : chat === parts.receipts)
+        send(frame.channel, ...frame.args)
+    }
   }
   if (parts.bracket) send('workspace:snapshot-end')
 }
