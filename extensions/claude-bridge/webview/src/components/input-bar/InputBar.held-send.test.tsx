@@ -32,7 +32,7 @@ vi.mock('./ScrollDownPill', () => ({ ScrollDownPill: () => null }))
 vi.mock('./ActiveFileStatusBar', () => ({ ActiveFileStatusBar: () => null }))
 
 import { InputBar } from './InputBar'
-import { HELD_SEND_NOTICE } from './send-gate'
+import { HELD_SEND_LIMIT_MS, HELD_SEND_NOTICE } from './send-gate'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
@@ -105,6 +105,45 @@ describe('Enter while the chat still loads', () => {
     expect(f.sent).toHaveBeenCalledOnce()
     expect(JSON.stringify(f.sent.mock.calls[0])).toContain('hello after restart')
     expect(notice()).toBeNull()
+  })
+
+  // Live after a restart: Enter came before the wake had connected the
+  // restored chat; it read as disconnected and the message was refused.
+  it('holds Enter on a restored chat that is not connected yet and sends it once it connects', async () => {
+    tabs.value = [{ id, status: 'disconnected', engine: 'claude', dormant: true } as TabInfo]
+    await tick()
+    await type('typed right after the restart')
+    await enter()
+    expect(f.sent).not.toHaveBeenCalled()
+    expect(notice()?.textContent).toContain(HELD_SEND_NOTICE)
+    expect(f.warm).toHaveBeenCalledOnce()
+
+    await act(() => {
+      tabs.value = [{ id, status: 'connecting', engine: 'claude' } as TabInfo]
+    })
+    await tick()
+    expect(f.sent).toHaveBeenCalledOnce()
+    expect(JSON.stringify(f.sent.mock.calls[0])).toContain('typed right after the restart')
+  })
+
+  it('gives the text back with the reason when the chat never connects', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      tabs.value = [{ id, status: 'disconnected', engine: 'claude', dormant: true } as TabInfo]
+      await tick()
+      await type('never connects')
+      await enter()
+      expect(notice()).not.toBeNull()
+      await act(() => {
+        vi.advanceTimersByTime(HELD_SEND_LIMIT_MS + 1)
+      })
+      await tick()
+      expect(notice()).toBeNull()
+      expect(f.sent).not.toHaveBeenCalled()
+      expect(field().value).toBe('never connects')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('Cancel keeps the text in the composer and sends nothing', async () => {
