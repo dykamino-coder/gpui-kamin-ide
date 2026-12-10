@@ -57,6 +57,22 @@ export class NativeRespawnState {
       .digest('hex')
   }
 
+  /** The tab ids of the previous run and the native sessions they showed, read
+   *  before this run writes its own: a frame a page sent before KaminIDE closed
+   *  names a tab of that run (tab ids are new at every cold start). */
+  previousTabs(): Map<string, string> {
+    try {
+      const saved = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Partial<Snapshot>
+      return new Map(
+        (Array.isArray(saved.tabs) ? saved.tabs : [])
+          .filter((tab): tab is RestoredTab & { nativeId: string } => typeof tab?.id === 'string' && typeof tab.nativeId === 'string')
+          .map((tab) => [tab.id, tab.nativeId]),
+      )
+    } catch {
+      return new Map()
+    }
+  }
+
   /** True when a previous child's journal was consumed (this is a respawn). */
   restore(sessions: readonly KaminSession[], active: KaminSession | undefined): boolean {
     if (this.generation <= 1 || !this.config().token) return false

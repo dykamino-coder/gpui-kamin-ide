@@ -7,12 +7,15 @@ import { withoutBridgeContext } from '../../webview/shared/bridge-context.js'
 import { draftOf, type WorkspaceDraft } from '../../webview/shared/workspace-draft.js'
 import { LOST_RECEIPT_WARNING, lostAfterSnapshot, matchReceiptsToTranscript, matchSubmissionQueue, mergeFallbackQueue, queueRowIdentity, queueWatermark, type QueueEntry, type SubmissionUpdate } from '../../webview/shared/submission-queue.js'
 
+const awaitKey = (tabId: string, id: string): string => `${tabId}\u0000${id}`
 const TAB_EVENTS = new Set(['session:activity', 'session:usage', 'session:title', 'connection-state-changed'])
 const GLOBAL_EVENTS = new Set(['tree-update', 'mcp-servers-changed', 'mcp-loading', 'mcp-ready', 'config-ready'])
 /** Receipt status changes are written together: one write per burst. */
 export const PERSIST_DELAY_MS = 200
 export const STORAGE_REFUSED_WARNING = 'Not sent: the workspace could not save this message first (check its disk space and permissions). ' +
   'Your text is back in the input; send it again once storage works.'
+export const CHAT_MISSING_WARNING = 'Not sent: this chat is not open in Bridge right now. ' +
+  'Your text is back in the input; send it again once the chat is back.'
 export const WINDOW_FULL_WARNING = 'Not sent: too many messages are still on their way in this workspace. ' +
   'Your text is back in the input; send it again once some of them are answered.'
 
@@ -29,6 +32,8 @@ export class WorkspacePresentation {
   private consumedQueueRows = new Map<string, Set<string>>()
   private engines = new Map<string, string>()
   private storageFailed = false
+  /** Restored receipts not yet checked against the transcript on disk. */
+  private awaitingDisk = new Set<string>()
 
   constructor(private publish: (channel: string, ...args: unknown[]) => void,
     private entries: (tabId: string) => readonly QueueEntry[] = () => [],
@@ -38,7 +43,10 @@ export class WorkspacePresentation {
     this.questions = new QuestionLedger((requestId, tabId, kind) => this.publish('workspace:question-resolved', requestId, tabId, kind))
   }
 
-  restore(tabIds: Set<string>): void {
+  /** `awaitDisk`: the embedder will settle these tabs against the transcript it
+   *  keeps on disk (`settleRestored`); until then their uncertain receipts are
+   *  shown to no view. They still bar a second delivery. */
+  restore(tabIds: Set<string>, options?: { awaitDisk?: boolean }): void {
     const state = this.storage?.load()
     for (const item of state?.submissions ?? []) {
       if (!tabIds.has(item.tabId)) continue
@@ -46,15 +54,34 @@ export class WorkspacePresentation {
       // Its own time, so the restored row stays where it was sent (a record
       // from before receipts carried one: the time it was queued).
       receipt.createdAt ??= receipt.fallbackQueue?.enqueuedAt
-      if (!receipt.committed && receipt.state !== 'cancelled' && !receipt.fallbackQueue?.consumed) {
+      const uncertain = !receipt.committed && receipt.state !== 'cancelled' && !receipt.fallbackQueue?.consumed
+      if (uncertain) {
         receipt.state = 'uncertain'
         receipt.warning = 'Workspace host restarted; delivery is uncertain. This message will not be sent again automatically.'
       }
       this.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes)
+      if (uncertain && options?.awaitDisk) this.awaitingDisk.add(awaitKey(item.tabId, receipt.id))
     }
     for (const [tabId, rows] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.consumedQueueRows.set(tabId, new Set(rows))
     // Finished messages whose receipts were dropped still block a replay.
     this.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId)))
+  }
+
+  /** The restored receipts of a tab meet the transcript the embedder keeps on
+   *  disk: what it shows is settled as it would be by a replay, and only what
+   *  it does not show is then shown as uncertain. */
+  settleRestored(tabId: string, entries: readonly QueueEntry[]): void {
+    const ids = [...this.awaitingDisk].filter(key => key.startsWith(awaitKey(tabId, ''))).map(key => key.slice(awaitKey(tabId, '').length))
+    if (!ids.length) return
+    for (const id of ids) this.awaitingDisk.delete(awaitKey(tabId, id))
+    this.reconcileCommitted(tabId, entries)
+    this.reconcileFallback(tabId, entries)
+    this.reconcileTranscript(tabId, entries)
+    for (const id of ids) {
+      const held = this.submissions.get(tabId, id)
+      if (held && !held.receipt.committed) this.changed(held)
+    }
+    this.persist()
   }
 
   /** A status change: written with the others of its burst. A crash before
@@ -100,6 +127,8 @@ export class WorkspacePresentation {
     if (TAB_EVENTS.has(channel)) this.latest.set(`${channel}:${args[0]}`, frame)
     this.questions.observe(channel, args)
     if (channel === 'session:submission' && args[1]?.id) {
+      // Views have now been told about it: it is no longer kept from them.
+      this.awaitingDisk.delete(awaitKey(String(args[0]), String(args[1].id)))
       const held = this.submissions.get(args[0], args[1].id)
       const previous = held?.receipt
       const receipt: Receipt = { ...previous, ...args[1] }
@@ -215,6 +244,25 @@ export class WorkspacePresentation {
     }
     if (this.reconcileTranscript(tabId, this.entries(tabId)) || lost.length) this.persist()
   }
+  /** A message refused before it goes anywhere: its text (and the composer
+   *  draft it was sent from) goes back to the sender's input, and nothing of it
+   *  stays here. */
+  private refuse(args: unknown[], warning: string): void {
+    this.publish('session:submission', args[0], { id: args[2], text: args[1],
+      state: 'cancelled', rejected: true, cancelable: false, warning,
+      ...(args[3] && typeof args[3] === 'object' ? { restore: args[3] } : {}) })
+    const echoed = this.submissions.get(args[0] as string, args[2] as string)
+    if (echoed) this.submissions.remove(echoed) // nothing of a refused send stays in memory
+  }
+
+  /** A message for a chat this host does not have (closed, or not restored
+   *  yet): it cannot be filed or delivered, so it is refused with its text
+   *  given back rather than dropped. */
+  refuseForMissingChat(args: unknown[]): void {
+    if (typeof args[0] !== 'string' || typeof args[1] !== 'string' || typeof args[2] !== 'string') return
+    this.refuse(args, CHAT_MISSING_WARNING)
+  }
+
   /** Called once at host ingress. Never re-send accepted submissions on attach. */
   accept(frame: ClientFrame): boolean {
     if (frame.kind === 'invoke' && frame.channel === 'workspace:queue-dismiss') {
@@ -241,14 +289,7 @@ export class WorkspacePresentation {
       // full the send is refused before it goes anywhere: the text returns
       // to the sender's input, and nothing of it stays here.
       const bytes = Buffer.byteLength(args[1])
-      const refuse = (warning: string) => {
-        this.publish('session:submission', args[0], { id: args[2], text: args[1],
-          state: 'cancelled', rejected: true, cancelable: false, warning,
-          // The composer draft it was sent from goes back with the refusal.
-          ...(args[3] && typeof args[3] === 'object' ? { restore: args[3] } : {}) })
-        const echoed = this.submissions.get(args[0] as string, args[2] as string)
-        if (echoed) this.submissions.remove(echoed) // nothing of a refused send stays in memory
-      }
+      const refuse = (warning: string) => { this.refuse(args, warning) }
       if (!this.submissions.hasRoom(bytes)) {
         refuse(WINDOW_FULL_WARNING)
         return false
@@ -317,6 +358,7 @@ export class WorkspacePresentation {
   private forgetTab(tabId: unknown): void {
     this.consumedQueueRows.delete(String(tabId))
     this.engines.delete(String(tabId))
+    for (const key of this.awaitingDisk) if (key.startsWith(awaitKey(String(tabId), ''))) this.awaitingDisk.delete(key)
     for (const [key, frame] of this.latest) if ((frame.args as unknown[])?.[0] === tabId && !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
     this.questions.forgetTab(tabId)
     this.submissions.forgetTab(String(tabId))
@@ -327,6 +369,7 @@ export class WorkspacePresentation {
     this.questions.forgetAll()
     for (const [key, frame] of this.latest) if (!GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
     this.submissions.clear()
+    this.awaitingDisk.clear()
     this.consumedQueueRows.clear()
     this.persist()
   }
@@ -347,8 +390,9 @@ export class WorkspacePresentation {
   }
 
   snapshot(): HostFrame[] {
-    const receipts: HostFrame[] = [...this.submissions.all()].map(held =>
-      ({ kind: 'event', channel: 'session:submission', args: [held.tabId, held.receipt] }))
+    const receipts: HostFrame[] = [...this.submissions.all()]
+      .filter(held => !this.awaitingDisk.has(awaitKey(held.tabId, held.receipt.id)))
+      .map(held => ({ kind: 'event', channel: 'session:submission', args: [held.tabId, held.receipt] }))
     const open: HostFrame[] = this.questions.open()
     return [...this.latest.values(), ...receipts, ...open].map(frame =>
       frame.channel === 'session:submission' && Array.isArray(frame.args)

@@ -43,47 +43,43 @@
     report();
   }
   window.__kaminReverseComplete=function(document,sequence,result){
-    var item=out[0];
-    if(document===d&&item&&item.sequence===sequence&&item.complete)item.complete(result,true);
+    if(document!==d)return;
+    // Every item was answered `ok` (durable) before; the host later refused one:
+    // this document's FIFO is no longer what the host has, so it ends visibly.
+    if(result==='rejected'||result==='cancelled')fail({sequence:sequence,deadline:null},'delivery refused');
   };
 
   function send(){
     if(failed||sending||!out.length)return;
     sending=true;
     var item=out[0],finished=false,controller=new AbortController();
-    // A late delivery is transient: native dedups by sequence, so retrying the same
-    // item is safe. Report it instead of failing the document. 20 s: the banner is
-    // up before native can expire a dispatched item (25 s after dispatch).
+    // `ok` means the shell has the frames on disk. One request carries every
+    // frame queued while the previous one was being written (one disk write for
+    // a burst of keys), all or none. A hung or failed POST is transient: the
+    // shell skips frames it already has, so the same request is retried, and a
+    // banner says so while it lasts.
+    var head='{"__view":'+JSON.stringify(V)+',"document":'+JSON.stringify(d)+',"__kaminFrames":[',
+      count=1,total=size(head)+2+item.bytes;
+    while(count<out.length&&total+out[count].bytes+1<=LIMIT){total+=out[count].bytes+1;count++}
     if(!item.deadline)item.deadline=setTimeout(function(){
       console.error('KaminIDE transport delayed',V,item.sequence,'delivery deadline');
       banner('Chat view is not reaching KaminIDE (delivery deadline); retrying',false);
     },20000);
     var timer=setTimeout(function(){complete('timeout');controller.abort()},2000),request;
-    function complete(status,native){
-      if((finished&&!native)||failed||out[0]!==item)return;finished=true;clearTimeout(timer);sending=false;
-      if(status==='ok'||status==='expired'){
-        // expired: the host gave up waiting for this item's outcome. It is not
-        // redelivered (it may have run); later items still go out, in order.
-        // The page owns the caller (invoke, submission): it must fail visibly.
-        if(status==='expired'){
-          console.error('KaminIDE transport expired',V,item.sequence,'outcome unknown');
-          try{var sent=JSON.parse(item.body);if(window.__kaminDeliveryExpired)window.__kaminDeliveryExpired(sent.msg)}
-          catch(e){console.error('KaminIDE expiry report failed',e)}
-        }
+    function complete(status){
+      if(finished||failed||out[0]!==item)return;finished=true;clearTimeout(timer);sending=false;
+      if(status==='ok'){
         if(window.__kaminTransportBanner)banner(null);
-        clearTimeout(item.deadline);out.shift();outBytes-=item.bytes;send();return;
+        clearTimeout(item.deadline);
+        out.splice(0,count).forEach(function(sent){outBytes-=sent.bytes});send();return;
       }
       if(status==='cancelled'){fail(item,'document cancelled');return}
-      // Capacity belongs to the shared receiver, not to this document's fault budget.
-      // Native does not return busy after accepting this serial.
-      if(status==='pending')item.poll=true;
-      // Only an explicit refusal is terminal; a hung or failed POST (timeout, error)
-      // is transient and retried under the same sequence.
+      // busy: shared capacity is full; it is not this document's fault budget.
+      // Only an explicit refusal is terminal.
       if(status==='rejected'&&++item.attempts>=8){fail(item,'delivery refused');return}
       setTimeout(send,250);
     }
-    item.complete=complete;
-    var body=item.poll?JSON.stringify({__kaminStatus:true,__view:V,document:d,transportSequence:item.sequence}):item.body;
+    var body=count===1?item.body:head+out.slice(0,count).map(function(sent){return sent.body}).join(',')+']}';
     try{request=fetch('/__ipc',{method:'POST',body:body,signal:controller.signal})}catch(error){request=Promise.reject(error)}
     Promise.resolve(request)
       .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})
@@ -136,9 +132,22 @@
     }};
   window.acquireVsCodeApi=function(){return api};
   var q=[],qBytes=0,ready=document.readyState!=='loading';
+  // ACKs have their own lane: they never wait behind this page's frames, and one
+  // request carries every ACK gathered while the previous one was in flight.
+  // A lost ACK batch is not retried: the host's deadline for those posts decides.
+  var acks=[],acking=false,delivered=0;
   function ack(e,accepted){
-    try{P({__kaminWebview:true,msg:{__kaminAck:true,owner:e.owner,document:e.document,sequence:e.sequence,accepted:accepted}})}
-    catch(error){console.warn('KaminIDE ACK capacity exceeded; sender will not receive success',error)}
+    acks.push({owner:e.owner,document:e.document,sequence:e.sequence,accepted:accepted});
+    flushAcks();
+  }
+  function flushAcks(){
+    if(acking||!acks.length)return;
+    acking=true;var batch=acks;acks=[];
+    fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminAcks:batch,__view:V,document:d})})
+      .then(function(r){return r.text()}).then(function(status){
+        if(status!=='ok')console.warn('KaminIDE ACK batch',status,batch.length);
+      },function(e){console.warn('KaminIDE ACK batch failed',batch.length,e)})
+      .then(function(){acking=false;flushAcks()});
   }
   function matches(e){return target&&e.owner===target.owner&&e.document===target.document}
   function D(e){
@@ -146,6 +155,10 @@
     // An action dispatched before failure may have an uncertain ACK; it is never replayed here.
     if(failed)return;
     if(!matches(e)){ack(e,false);return}
+    // An envelope is dispatched at most once per document; a repeat is only
+    // confirmed. The host numbers its posts increasingly for a document's life.
+    if(e.sequence<=delivered){ack(e,true);return}
+    delivered=e.sequence;
     window.dispatchEvent(new MessageEvent('message',{data:e.msg}));ack(e,true);
   }
   if(!ready){document.addEventListener('DOMContentLoaded',function(){

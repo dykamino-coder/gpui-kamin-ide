@@ -14,6 +14,7 @@ export const INVOKE: Record<string, string> = {
   submissionDraft: 'submission:draft',
   saveTabsState: 'tabs:save-state',
   restoreTabsState: 'tabs:restore-state',
+  getStartState: 'view:start',
   refreshPluginSource: 'plugins:refresh-plugin-source',
   retryPluginSource: 'plugins:retry-plugin-source',
   listLogs: 'logs:list',

@@ -2,10 +2,10 @@ import { useBridge } from '../../hooks/useBridge'
 import { DownloadJsonlButton } from '../chat-header/DownloadJsonlButton'
 import type { JSX } from 'preact'
 import { useState, useEffect, useRef } from 'preact/hooks'
-import { tabAgentTrees, tabAgentHistory, agentIdentity, agentSelectionKey, agentEntriesWithLive, agentTranscriptDownloadId, type AgentInfo } from '../../signals/agents'
+import { tabAgentTrees, tabAgentHistory, agentIdentity, agentSelectionKey, agentEntriesWithLive, agentTranscriptDownloadId, agentTranscriptSelection, type AgentInfo } from '../../signals/agents'
 import { partitionAgents, type PartitionSide, type TeamView } from '../../signals/agent-partition'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
-import { activeTabId } from '../../signals/tabs'
+import { activeTabId, tabs } from '../../signals/tabs'
 import { JsonlEntry } from '../jsonl-viewer/JsonlEntry'
 import { PanelTabs } from '../ui/PanelTabs'
 import type { JsonlEntryData } from '../../types/jsonl'
@@ -126,14 +126,20 @@ function AgentReader({ info, onBack }: { info: AgentInfo; onBack: () => void }):
   const tabId = activeTabId.value
   // Subscribe to the main store so the live streaming stub repaints as it flushes.
   void (tabId ? jsonlEntriesByTab.value.get(tabId)?.length : 0)
-  const entries = agentEntriesWithLive(tabId, name, info.agentType, info.agentId, info.teamName) as JsonlEntryData[]
+  const entries = agentEntriesWithLive(tabId, name, info.agentType, info.agentId, info.teamName, info.id) as JsonlEntryData[]
   const bridge = useBridge()
   const downloadId = agentTranscriptDownloadId(tabId, name, info.agentType, info.agentId)
+  // The server streams a subagent's file only to a reader that names it.
+  const selection = agentTranscriptSelection(tabId, info)
   useEffect(() => {
-    if (!tabId || !downloadId) return
-    bridge.selectSubagent?.(tabId, downloadId)
+    if (!tabId || !selection) return
+    bridge.selectSubagent?.(tabId, selection)
+    // The agent's chat lives on the server: a chat restored after a restart
+    // (not attached yet) attaches now, as typing in it does; the host sends
+    // the selection again once it is connected.
+    if (tabs.peek().find((t) => t.id === tabId)?.dormant) bridge.warmSession(tabId)
     return () => bridge.selectSubagent?.(tabId, null)
-  }, [bridge, tabId, downloadId])
+  }, [bridge, tabId, selection])
 
   const bodyRef = useRef<HTMLDivElement | null>(null)
   const prevLenRef = useRef(0)

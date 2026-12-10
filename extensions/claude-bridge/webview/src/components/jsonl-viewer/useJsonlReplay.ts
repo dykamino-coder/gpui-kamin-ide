@@ -6,6 +6,8 @@ import { clearRefillDebt, jsonlEntriesByTab, tabNeedsRefill } from '../../signal
 import { setReplayProgress } from '../../signals/replay-progress'
 import { markOpen } from '../../signals/open-timeline'
 import { clearTabLoad, failTabLoad, OFFLINE_HISTORY_REASON, UNKNOWN_TAB_REASON } from '../../signals/tab-load'
+import { takeStartReplay } from '../../lib/start-state'
+import { firstScreenShown } from '../../lib/first-screen'
 
 export function useJsonlReplay(
   bridge: ReturnType<typeof useBridge>,
@@ -34,6 +36,7 @@ export function useJsonlReplay(
           if (tabId === activeTabId.value) {
             boundTabId.value = tabId
             markOpen(tabId, 'bound')
+            firstScreenShown()
           }
           return
         }
@@ -50,6 +53,8 @@ export function useJsonlReplay(
         if (tabId !== activeTabId.value) return
         boundTabId.value = tabId
         markOpen(tabId, 'bound')
+        // An empty chat has no rows to draw: its screen is up now.
+        firstScreenShown()
         ;(window as any).__scrollChatToBottom?.({ onlyIfPinned: true })
       }),
     [],
@@ -61,7 +66,8 @@ export function useJsonlReplay(
     setReplayingTab(empty ? currentTabId : null)
     if (empty || tabNeedsRefill(currentTabId)) {
       clearTabLoad(currentTabId)
-      bridge.requestJsonlReplay(currentTabId)
+      // The host already sends it, right behind the page's start reply.
+      if (!takeStartReplay(currentTabId)) bridge.requestJsonlReplay(currentTabId)
     }
   }, [currentTabId])
   return done

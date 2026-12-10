@@ -72,6 +72,26 @@ pub(crate) fn roots(owner: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The extension's address of the owner's published document.
+pub(crate) fn document_of(owner: &str) -> Option<String> {
+    PAGES.lock().unwrap().get(owner).map(|p| p.document.clone())
+}
+
+/// The view's page is about to close: the host hears it first, on the same
+/// ordered link, so it stops posting to that document instead of learning
+/// from refused deliveries.
+pub(crate) fn closing(id: &str) {
+    let owner = super::webview_owner::key(id);
+    let (Some(client), Some(document)) = (crate::host_link::client(), document_of(&owner)) else {
+        return;
+    };
+    let notice = json!({"__kaminClosing":true,"document":document});
+    client.send(
+        "kamin:webview:inbound",
+        vec![json!(id), notice, json!(owner)],
+    );
+}
+
 pub(crate) fn accepts(owner: &str, document: &str) -> bool {
     super::webview_owner::active(owner)
         && PAGES

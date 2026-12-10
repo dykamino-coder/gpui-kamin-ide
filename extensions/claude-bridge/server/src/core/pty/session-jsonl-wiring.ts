@@ -210,5 +210,7 @@ function startJsonlWatcher(
   jsonlWatcher.onEntries = (entries) => sessionCliControl(session)?.transcript(entries)
   session.jsonlWatcher = jsonlWatcher
   jsonlWatcher.start(conversation ? undefined : hooks.fixedTranscript)
+  // The Agents reader may have opened a subagent before this watcher existed.
+  if (session.subagentSelection) jsonlWatcher.selectSubagent(session.subagentSelection)
   return jsonlWatcher
 }

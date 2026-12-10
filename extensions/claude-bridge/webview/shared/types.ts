@@ -306,6 +306,8 @@ export interface TabInfo {
     engine?: WorkspacePermissionMode
     origin: 'manual' | 'default'
   }
+  /** A Console choice the engine has not run yet: neither layer has changed. */
+  permissionPending?: boolean
   claudePermissions?: {
     available: string[]
     selected?: string
@@ -357,6 +359,18 @@ export interface PersistedTabState {
   /** Position in the top TabsBar strip (linear, ignores folder grouping).
    *  -1 = not placed in strip order yet (fresh tab, falls to the end). */
   topOrder?: number
+}
+
+/** A page's start in one reply: the reads that gate its first screen. */
+export interface StartState {
+  config: ConnectionConfig
+  tabs: TabInfo[]
+  /** Saved pins and order; null when they could not be read. */
+  persisted: PersistedTabState[] | null
+  activeTabId: string | null
+  /** The chat's tab whose history the host sends right behind this reply:
+   *  the page does not ask for it again. */
+  replayingTabId?: string | null
 }
 
 // MCP tool call from server
@@ -567,6 +581,8 @@ export interface KaminBridgeApi {
   onTabListChanged(callback: (tabs: TabInfo[], revision?: number) => void): () => void
   saveTabsState(tabs: PersistedTabState[]): Promise<{ ok: boolean; error?: string }>
   restoreTabsState(): Promise<PersistedTabState[]>
+  /** What a page needs to draw its first screen, in one reply (absent on an older host). */
+  getStartState?(): Promise<StartState>
 
   // ─── Connection (legacy, for settings panel) ──────────
   connect(config: ConnectionConfig): void
