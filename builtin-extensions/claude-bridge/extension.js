@@ -46243,6 +46243,7 @@ var CLAUDE = {
   switchMarkers: "sidecar",
   hookMark: null,
   bareRenameRejected: false,
+  planDecisionsInTranscript: true,
   autoAskStoredWithoutOrigin: false,
   network: {
     trust: "node",
@@ -46259,6 +46260,7 @@ var CODEX = {
   switchMarkers: "transcript",
   hookMark: "codexToolHook",
   bareRenameRejected: "unverified",
+  planDecisionsInTranscript: "unverified",
   autoAskStoredWithoutOrigin: false,
   network: {
     trust: "native",
@@ -46277,6 +46279,7 @@ var ANTIGRAVITY = {
   hookMark: "antigravityHook",
   // "Please provide a new name for the conversation."
   bareRenameRejected: true,
+  planDecisionsInTranscript: "unverified",
   // PR 1397 wrote Antigravity's automatic 'ask' without recording its origin.
   autoAskStoredWithoutOrigin: true,
   network: {
