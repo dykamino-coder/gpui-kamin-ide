@@ -122,6 +122,17 @@ fn an_unanswered_frame_goes_again_to_the_next_host_and_never_twice_to_one() {
             "nothing again on the same link"
         );
     }
+    // The link went down with the request open (as when KaminIDE closes): that
+    // is no answer, so the frame stays queued and journaled.
+    for _ in 0..5 {
+        tick();
+    }
+    assert_eq!(
+        QUEUE.lock().unwrap().entries[&(doc.owner.clone(), doc.document)]
+            .jobs
+            .len(),
+        1
+    );
     let receiver = Receiver::with_reply(u64::MAX - 2, true);
     tick();
     assert_eq!(

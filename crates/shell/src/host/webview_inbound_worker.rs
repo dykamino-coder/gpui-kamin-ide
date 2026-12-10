@@ -23,11 +23,21 @@ fn progress(address: &Address, job: &mut Job) -> Option<&'static str> {
     if let Some(request) = &job.request {
         let result = request.poll()?;
         job.request = None;
-        if result.is_ok_and(|value| value == true) {
-            return Some("ok");
-        }
-        // A refused notice waits for the next host; it is never repeated on one link.
-        return (!job.notice).then_some("rejected");
+        return match result {
+            Ok(value) if value == true => Some("ok"),
+            // A refused notice waits for the next host; it is never repeated on one link.
+            Ok(_) => (!job.notice).then_some("rejected"),
+            // No answer (the link went down, e.g. while KaminIDE closes): the host
+            // may never have seen the frame. It stays in the journal and goes again
+            // on the next link, or after a restart.
+            Err(error) => {
+                crate::web::startup_log(format!(
+                    "[wv:reverse-unanswered] view={:?} document={} sequence={}: {error}",
+                    job.id, address.1, job.sequence
+                ));
+                None
+            }
+        };
     }
     let (generation, client) = link?;
     // Sent once per link.
