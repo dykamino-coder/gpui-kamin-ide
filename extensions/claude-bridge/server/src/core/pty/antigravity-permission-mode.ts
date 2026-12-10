@@ -40,12 +40,17 @@ const surveySkipOption = /\[\s*0\s*\]\s+Skip\b/i
 
 /** A selected row and a native navigation control form a panel in either
  * terminal buffer. Labels are user data; a clipped panel uses its item range
- * instead of the keyboard footer. */
+ * instead of the keyboard footer. Below the control row agy may keep one
+ * status line: the busy hint, or the mode and model footer (a picker opened
+ * under the composer, live 10.12), with blank lines between. */
 function navigationPanel(lines: readonly string[]): { top: number; bottom: number } | undefined {
   let end = lines.length - 1
   while (end >= 0 && !lines[end]!.trim()) end--
-  for (let bottom = end; bottom >= Math.max(0, end - 1); bottom--) {
-    if (bottom < end && !/^\s*esc to cancel\s*$/i.test(lines[end]!)) continue
+  let above = end - 1
+  while (above >= 0 && !lines[above]!.trim()) above--
+  const status = end >= 0 && (/^\s*esc to cancel\s*$/i.test(lines[end]!) || modelFooter(lines[end]!))
+  for (const bottom of status ? [end, above] : [end]) {
+    if (bottom < 0) continue
     if (!navigationFooter.test(lines[bottom]!) && !/^\s*\[\d+-\d+ of \d+ items\]\s*$/.test(lines[bottom]!)) continue
     for (let top = bottom - 1; top >= 0; top--) {
       if (/^\s*>\s+\S/.test(lines[top]!)) return { top, bottom: end }
