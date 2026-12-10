@@ -116,7 +116,9 @@ describe('sessions bridge: chat engine per KaminIDE session', () => {
   it('reopens a chat without a remembered folder in its IDE project', () => {
     const f = fixture('claude')
     f.onActive({ id: 's7', projectId: 'p1', metadata: { bridge: { conversationId: 'conv-7', cwd: null } } })
+    f.onActive({ id: 's8', projectId: 'p1', metadata: { bridge: { conversationId: 'conv-8', cwd: '' } } })
     expect(f.tm.resumeSession).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'conv-7', cwd: 'C:/work' }), expect.anything())
+    expect(f.tm.resumeSession).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'conv-8', cwd: 'C:/work' }), expect.anything())
   })
 
   it('ignores a malformed remembered model or effort', () => {
