@@ -55,7 +55,8 @@ it('names the view a console report came from and ignores one from a view that i
   host.event = { sender: 'sink' }
   const view = {}
   await host.onMessage({ kind: 'send', channel: 'pty-drawn', args: ['tab', 3] }, view)
-  expect(emit).toHaveBeenLastCalledWith('pty-drawn', { sender: 'sink', view }, 'tab', 3)
+  expect(emit).toHaveBeenLastCalledWith('pty-drawn',
+    { sender: 'sink', view, to: expect.any(Function), replay: expect.any(Function) }, 'tab', 3)
   emit.mockClear()
   host.resync = { isHidden: () => true, markStale: () => {}, setVisible: () => false }
   await host.onMessage({ kind: 'send', channel: 'pty-drawn', args: ['tab', 4] }, view)
