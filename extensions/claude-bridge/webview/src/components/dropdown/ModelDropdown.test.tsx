@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VNode } from 'preact'
+import fs from 'node:fs'
+import path from 'node:path'
 
 const f = vi.hoisted(() => ({
   state: [] as unknown[],
@@ -489,11 +491,23 @@ describe('another engine\'s model is an explicit switch, for every engine', () =
       const node = render()
       expect(node.props.trigger.props.owner).toBe({ claude: 'Claude', codex: 'ChatGPT', antigravity: 'Antigravity' }[engine])
       const other = rows(node).find(r => r.id !== engine && r.id !== 'main-agent' && r.id !== 'effort-level' && submenu(node, r.name).length > 0)!
-      submenu(node, other.name)[0]!.onClick()
+      node.props.onToggle()
+      submenu(render(), other.name)[0]!.onClick()
       expect(f.bridge.changeModel).not.toHaveBeenCalled()
-      // Cancel leaves the chat where it is; the question goes away.
+      expect(render().props.open).toBe(true)
+      // Cancel leaves the chat where it is and closes the menu, like any
+      // other choice in it.
       confirmIn(render(), other.name)!.onCancel()
-      expect(confirmIn(render(), other.name)).toBeUndefined()
+      const after = render()
+      expect(after.props.open).toBe(false)
+      expect(confirmIn(after, other.name)).toBeUndefined()
       expect(f.bridge.changeModel).not.toHaveBeenCalled()
     })
+})
+it('the switch button is the app\'s action button, in its own colours', () => {
+  const css = fs.readFileSync(path.join(__dirname, 'ModelDropdown.module.css'), 'utf8')
+  const rule = (selector: string) => css.match(new RegExp(`\\n${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
+  expect(rule('.switchPrimary')).toMatch(/background:\s*var\(--accent-action\)/)
+  expect(rule('.switchPrimary')).toMatch(/color:\s*var\(--accent-action-fg\)/)
+  expect(rule('.switchPrimary:hover')).toMatch(/background:\s*var\(--accent-action-hover\)/)
 })
