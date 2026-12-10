@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 // A chat learns everything its first screen needs from ONE reply asked when the
 // page loads (view:start), instead of four reads asked one after another behind
-// the page's other start requests (~2 s on a cold open). It asks only its own
-// tab's history first; the other open chats come after that first screen.
+// the page's other start requests (~2 s on a cold open). It asks no replay
+// itself: the shown chat's history follows the start reply, and each other
+// chat's is asked by its viewer when it is shown.
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -74,10 +75,10 @@ it('the start reply asked at load is the only start read, and the chat asks only
   // No replay of every open chat ahead of the first screen.
   expect(api.requestJsonlReplay).not.toHaveBeenCalled()
 
+  // Nor after it: each other chat is asked by its viewer when it is shown.
   act(() => { boundTabId.value = 'b' })
-  expect(api.requestJsonlReplay.mock.calls).toEqual([['a'], ['c']])
   act(() => { boundTabId.value = 'a' })
-  expect(api.requestJsonlReplay, 'the others are asked once').toHaveBeenCalledTimes(2)
+  expect(api.requestJsonlReplay).not.toHaveBeenCalled()
 })
 
 it('a host without the start reply is read the old way', async () => {

@@ -132,8 +132,10 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
   assert.equal((await invoke('tab:create', [{ cwd: path.join(root, 'missing-project') }])).ok, false)
   assert.equal((await invoke('tab:create', [{ cwd: 42 }])).ok, false)
   await assertTitleRegeneration(a, invoke, upstreamFrames, upstreamEvents)
-  // The page's one start reply comes from the shared host, followed by the
-  // window of the chat it shows (the page asks no replay of its own for it).
+  // The page's one start reply comes from the shared host. The window of the
+  // chat it shows comes once, with the snapshot the page asks for as it mounts
+  // (the page asks no replay of its own for it); twice, the snapshot's copy
+  // cleared the first one and the rows vanished and came back.
   const start = await invoke('view:start')
   const shown = (await invoke('tab:get-active')).result
   assert.equal(start.ok, true)
@@ -141,10 +143,11 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
   assert.equal(start.result.activeTabId, shown)
   assert.equal(start.result.replayingTabId, shown)
   assert.ok(start.result.tabs.some((tab: any) => tab.id === shown))
-  // The window is bracketed by two statuses and is queued at once, right
-  // behind the reply: ahead of the reply to the page's next request.
-  const between = framesA.slice(framesA.indexOf(start), framesA.lastIndexOf(await invoke('get-version')))
-  assert.equal(between.filter(frame => frame.channel === 'jsonl-status' && frame.args[0] === shown).length, 2)
+  a.send(JSON.stringify({ kind: 'send', channel: 'workspace:sync', args: [] }))
+  const after = framesA.slice(framesA.indexOf(start), framesA.lastIndexOf(await invoke('get-version')))
+  const windows = after.filter(frame => frame.channel === 'jsonl-status' && frame.args[0] === shown)
+  assert.equal(windows.length, 2, 'one window: opened and closed by a status')
+  assert.ok(after.findIndex(frame => frame.channel === 'workspace:snapshot-start') < after.indexOf(windows[0]))
   const file =path.join(root, 'proof.txt')
   async function tool(toolName: string, input: Record<string, unknown>) {
     const requestId = `tool-${++id}`
