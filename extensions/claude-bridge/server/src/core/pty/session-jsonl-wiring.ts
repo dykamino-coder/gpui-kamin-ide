@@ -111,7 +111,8 @@ function startJsonlWatcher(
     startTime,
     (entries, replay) => {
       if (!replay) noteScheduledWakeups(session, entries)
-      if (!replay && (hooks.engine ?? 'claude') === 'claude') notePlanTranscript(session, entries)
+      if (!replay && capabilitiesOf(hooks.engine)?.planDecisionsInTranscript === true)
+        notePlanTranscript(session, entries)
       return trySendToClient(session.ws, {
         ...frames.entries(entries, replay, jsonlWatcher.getFilePath()),
         ...identityStamp,
