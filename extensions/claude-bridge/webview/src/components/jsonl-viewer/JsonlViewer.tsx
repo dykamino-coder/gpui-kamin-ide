@@ -2,6 +2,7 @@ import { submissions, pendingSubmissionRows, mergeSubmissionRows } from '../../s
 import type { JSX } from 'preact'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { chatOpened, renderCommitted } from '../../lib/chat-perf'
+import { firstScreenShown } from '../../lib/first-screen'
 import { compactSegments, activeSegmentIdx, activeSegmentTsByTab } from '../../signals/compact-segments'
 import { activeTabId, tabs } from '../../signals/tabs'
 import {
@@ -288,6 +289,7 @@ export function JsonlViewer(): JSX.Element {
   // The page's own timeline of this render: build + commit, markdown, layout.
   useLayoutEffect(() => {
     renderCommitted(renderStart, () => void containerRef.current?.scrollHeight, drawnRowsRef.current)
+    if (drawnRowsRef.current > 0) firstScreenShown()
   })
 
   // Give the window back once the reader is at the bottom again. See

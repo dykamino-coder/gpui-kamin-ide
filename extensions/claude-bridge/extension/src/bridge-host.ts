@@ -62,7 +62,7 @@ import { postsFor } from './webview-parts'
 /** Frames that may exceed one post: a draft (and so its reply) holds what the
  *  server takes, megabytes. Only these are measured; the rest go as they are. */
 const PARTED_CHANNELS = new Set(['workspace:draft:state'])
-import type { AgentEngine } from './shared/types'
+import type { AgentEngine, StartState } from './shared/types'
 
 // The global console is captured into logs:entry. Reporting a failed delivery
 // there would send another failing delivery, including asynchronous refusals.
@@ -808,6 +808,49 @@ export class BridgeHost {
     catchUp(this, [view], { delivery: true })
   }
 
+  /** What a handler of a view's send gets: `view` names the sender (console
+   *  flow), `to` answers that view alone, behind what it was sent before, and
+   *  `replay` gives it one chat's transcript through the catch-up. */
+  private viewEvent(view: vscode.Webview): Record<string, unknown> {
+    return { ...this.event, view, to: this.catchUpSink([view]),
+      replay: (tabId: string, mirrorPainted: boolean) =>
+        catchUp(this, [view], { transcript: { tabId, source: 'replay', mirrorPainted } }) }
+  }
+
+  /** A chat that starts is told the tab it shows is already on its way: its
+   *  history follows the start reply at once, ahead of everything the page asks
+   *  next (each request of a page waits for the one before it). */
+  private startOf(view: vscode.Webview, start: StartState): StartState {
+    const tabId = this.webviewRoles.get(view) === 'chat' ? start?.activeTabId : null
+    return tabId ? { ...start, replayingTabId: tabId } : start
+  }
+
+  /** Right behind a start reply: the shown chat's history, then the receipts
+   *  and the questions still waiting for an answer (a page that starts has
+   *  lost everything; its chat no longer asks for a replay of every tab). */
+  private afterStart(view: vscode.Webview, start: StartState): void {
+    const tabId = start?.replayingTabId
+    // The history is read from disk first; the receipts of every chat (dozens
+    // of frames) wait until it is queued, or they would go out ahead of it.
+    if (!tabId || !this.tabManager.getConnection(tabId)) {
+      if (tabId) ipcMain.emit('jsonl:request-replay', this.viewEvent(view), tabId)
+      this.replayQuestions(view)
+      return
+    }
+    const event = this.viewEvent(view)
+    const replay = event.replay as (tabId: string, mirrorPainted: boolean) => void
+    let caughtUp = false
+    // Called once its local copy is painted: then the receipts and questions,
+    // then the rest of the history.
+    ipcMain.emit('jsonl:request-replay', { ...event, replay: (id: string, mirrorPainted: boolean) => {
+      if (!caughtUp) {
+        caughtUp = true
+        this.replayQuestions(view)
+      }
+      replay(id, mirrorPainted)
+    } }, tabId)
+  }
+
   /** Every send passes here before it is handled. A message (or interrupt) is
    *  filed first; false when it must not go on: the same message again, one
    *  refused with its text given back, or a second answer to a question. */
@@ -886,9 +929,7 @@ export class BridgeHost {
       // `view` names the sender for handlers that track views (console flow);
       // `to` answers that view alone, behind what it was sent before; `replay`
       // gives it one chat's transcript through the catch-up.
-      ipcMain.emit(msg.channel, { ...this.event, view: source, to: this.catchUpSink([source]),
-        replay: (tabId: string, mirrorPainted: boolean) =>
-          catchUp(this, [source], { transcript: { tabId, source: 'replay', mirrorPainted } }) }, ...args)
+      ipcMain.emit(msg.channel, this.viewEvent(source), ...args)
       // A replay of everything is a page that lost everything (a reload): it
       // also gets back the questions still waiting for an answer.
       if (msg.channel === "jsonl:request-replay" && typeof args[0] !== "string") this.replayQuestions(source)
@@ -923,9 +964,12 @@ export class BridgeHost {
           void this.onMessage({ ...msg, kind: 'invoke-human-wait', waiting }, source)
             .catch(error => console.error('[BridgeHost] Could not deliver human-wait state', error))
         }, async () => {
-          const result = await ipcMain.invokeHandler(msg.channel, this.event, ...args)
+          const handled = await ipcMain.invokeHandler(msg.channel, this.event, ...args)
           trace.handler('resolved')
+          const start = msg.channel === 'view:start'
+          const result = start ? this.startOf(source, handled as StartState) : handled
           await reply({ ok: true, result })
+          if (start) this.afterStart(source, result as StartState)
         })
       } catch (err) {
         trace.handler('rejected')

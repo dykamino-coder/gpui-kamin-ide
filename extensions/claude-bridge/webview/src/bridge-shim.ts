@@ -4,7 +4,8 @@ import { INVOKE, SEND, EVENT } from './lib/bridge-channels.js'
 import { reconnectNonce } from './signals/connection.js'
 import { createTabExplicit, resumeTabExplicit } from './lib/tab-create.js'
 import { onUndelivered } from './lib/undelivered.js'
-import type { ConnectionConfig } from '../shared/types'
+import { askStartState } from './lib/start-state.js'
+import type { ConnectionConfig, StartState } from '../shared/types'
 
 type AnyFn = (...args: unknown[]) => unknown
 const bridge: Record<string, AnyFn> = {}
@@ -32,6 +33,9 @@ bridge.resumeSession = (config) => resumeTabExplicit(inv, snd, config as Connect
 bridge.respondMcpElicitation = (requestId, payload) => snd(`mcp-elicitation-response:${requestId as string}`, payload)
 // Retained legacy generic invoke; the host enforces its registered channel set.
 bridge.invoke = (channel, ...args) => inv(String(channel), ...args)
+
+// The first request of the page: what its first screen needs (lib/start-state.ts).
+askStartState(() => inv(INVOKE.getStartState) as Promise<StartState>)
 
 // getVersion() is synchronous in preload (sendSync). Prefetch once and serve
 // from cache; the version string is only shown in the About/header.
