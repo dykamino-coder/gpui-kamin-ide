@@ -198,6 +198,14 @@ export class SessionsBridge {
         this.kaminToTab,
         () => kaminide.sessions.active,
       )
+      // A frame replayed after a restart names a tab of the previous run: it
+      // goes to the tab that shows the same KaminIDE session now.
+      const previous = this.recovery.previousTabs()
+      this.host.setReplayedTabResolver((tabId) => {
+        const native = previous.get(tabId)
+        if (tm.getTab(tabId) || !native) return undefined
+        return this.kaminToTab.get(native) ?? null
+      })
       respawned = this.recovery.restore(kaminide.sessions.all, kaminide.sessions.active)
       this.subs.push({ dispose: tm.onDidChangeTabs(() => this.recovery?.save()) })
     }

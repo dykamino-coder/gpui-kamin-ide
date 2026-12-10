@@ -361,6 +361,18 @@ export interface PersistedTabState {
   topOrder?: number
 }
 
+/** A page's start in one reply: the reads that gate its first screen. */
+export interface StartState {
+  config: ConnectionConfig
+  tabs: TabInfo[]
+  /** Saved pins and order; null when they could not be read. */
+  persisted: PersistedTabState[] | null
+  activeTabId: string | null
+  /** The chat's tab whose history the host sends right behind this reply:
+   *  the page does not ask for it again. */
+  replayingTabId?: string | null
+}
+
 // MCP tool call from server
 export interface McpToolCall {
   requestId: string
@@ -569,6 +581,8 @@ export interface KaminBridgeApi {
   onTabListChanged(callback: (tabs: TabInfo[], revision?: number) => void): () => void
   saveTabsState(tabs: PersistedTabState[]): Promise<{ ok: boolean; error?: string }>
   restoreTabsState(): Promise<PersistedTabState[]>
+  /** What a page needs to draw its first screen, in one reply (absent on an older host). */
+  getStartState?(): Promise<StartState>
 
   // ─── Connection (legacy, for settings panel) ──────────
   connect(config: ConnectionConfig): void
@@ -980,6 +994,9 @@ export interface KaminBridgeApi {
   onQuestionUndelivered(
     callback: (tabId: string, data: { requestId: string; kind: 'askUser' | 'elicitation'; reason: string }) => void,
   ): () => void
+
+  /** The open folder changed while this page was kept: re-read what came from it. */
+  onWorkspaceFolderChanged?(callback: (epoch: number) => void): () => void
 
   // ─── Session Title ─────────────────────────────────
   onSessionTitle(callback: (tabId: string, title: string) => void): () => void

@@ -902,10 +902,15 @@ export class ConnectionManager {
         ...(this.engine ? { engine: this.engine } : {}),
       })
     } else {
-      // A fresh session starts on the server default: bring back this chat's choice.
-      if (this.chosenModel) this.pendingModel = this.chosenModel
+      // A fresh session starts on the server default: bring back this chat's
+      // choice as a launch argument. Never a live `/model` afterwards: the CLI
+      // saves that as the user's default model.
+      const model = this.chosenModel ?? this.pendingModel
+      // A pick that found no socket rides this launch (it is chosenModel).
+      this.unsentPick = null
       this.sendRaw({
         type: 'session:create',
+        ...(model ? { model } : {}),
         ...(this.lastEffort || this.config.effort ? { effort: this.lastEffort || this.config.effort } : {}),
         ...(this.prepareHookSnapshot
           ? {
@@ -2005,8 +2010,20 @@ export class ConnectionManager {
     }
     this.chosenModel = model
     const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd)
-    this.send({ type: 'session:change-model', model, ...(basePrompt !== undefined ? { basePrompt } : {}) })
+    // A choice made while the chat restarts (a permission mode change) found no
+    // open socket and was lost without a word: it now waits and is applied
+    // when the server reports the chat again (noteSessionEngine).
+    const sent = this.trySend({
+      type: 'session:change-model',
+      model,
+      ...(basePrompt !== undefined ? { basePrompt } : {}),
+    })
+    this.unsentPick = sent ? null : model
   }
+
+  /** The user's own model pick that found no open socket. Unlike the tab's
+   *  stored model, it is the user's act: it is applied once the chat is back. */
+  private unsentPick: string | null = null
 
   /** Push updated standing instructions (Base Prompt) to a live session. */
   updateBasePrompt(): void {
@@ -2094,27 +2111,28 @@ export class ConnectionManager {
     this.send({ type: 'agent:set-default-engine', engine })
   }
 
-  /** session:created reports the chat's engine. A new chat asked for a model the
-   *  server did not start on (the create message carries no model) gets it now,
-   *  once, on either engine: codex applies it from the next turn, Claude through
-   *  the usual in-place model switch (a Claude model picked in a GPT chat).
+  /** session:created reports the chat's engine. The chat's model went with
+   *  session:create as a launch argument; a resume launches with the model the
+   *  server keeps for the conversation. Nothing is re-applied here: a live
+   *  `/model` after the start saved the pick as the CLI's default model.
+   *  Only the user's own pick that found the chat restarting is applied now.
    *  When the server opened the chat on the other engine (the requested one is
-   *  signed out), the pick belongs to the requested engine and is dropped: a
-   *  GPT model id must never reach a Claude session, nor the reverse. */
+   *  signed out), the pick belonged to the requested engine and is dropped. */
   private noteSessionEngine(engine: AgentEngine | undefined, model: string | undefined): void {
     // Modes belong to the engine that published them: another engine
     // publishes its own (or none).
+    const requested = this.config.engine
+    const sameEngine = !engine || !requested || engine === requested
     if (engine && engine !== this.engine) {
       this.claudePermissions = undefined
       this.codexCollaboration = undefined
       this.appliedPermissionChoice = undefined
     }
     if (engine) this.engine = engine
-    const wanted = this.pendingModel
     this.pendingModel = null
-    const requested = this.config.engine
-    const sameEngine = !engine || !requested || engine === requested
-    if (wanted && sameEngine && model !== wanted) this.changeModel(wanted)
+    const pick = this.unsentPick
+    this.unsentPick = null
+    if (pick && sameEngine && model !== pick) this.changeModel(pick)
   }
 
   /** Resume a previous session by conversationId. */
@@ -2231,7 +2249,12 @@ export class ConnectionManager {
     this.sendRaw({ type: 'jsonl:segment-request', fromTs, toTs, paged: true })
   }
 
+  /** The subagent the Agents reader has open. A dormant chat has no socket when
+   *  the reader opens; the selection is sent again once the session is up. */
+  private selectedSubagent: string | null = null
+
   selectSubagent(agentId: string | null): void {
+    this.selectedSubagent = agentId
     this.sendRaw({ type: 'jsonl:subagent-select', agentId })
   }
 
@@ -2615,6 +2638,7 @@ export class ConnectionManager {
         )
         this.authenticatedSessionId = sessionId
         this.submissions.resume((text, id, original) => this.submitText(text, id, original))
+        if (this.selectedSubagent) this.sendRaw({ type: 'jsonl:subagent-select', agentId: this.selectedSubagent })
         this.flushOutbox()
         ConnectionManager.onAuthenticated?.(this)
       },

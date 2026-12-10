@@ -16,6 +16,7 @@ for (const engine of ['claude', 'codex', 'antigravity']) {
       'layout:get': {}, 'skills:list': [], 'vscode:is-available': false, 'mcp:status': [],
       'get-editor-selection': null, 'bridge:server-version': null, 'get-machine-id': 'preparation-fixture',
       'hooks:list-pending-plugin-approvals': [], 'base-prompt:get': '', 'notifications:get': {}, 'terminal:get-prefs': {},
+      'view:start': { config: { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace', whisperUrl: 'http://fixture.invalid' }, tabs: [tab], persisted: [], activeTabId: tab.id },
       'bridge:server-fetch': { ok: false, status: 404, data: null },
     }
     let view, picker, transcription, droppedFile

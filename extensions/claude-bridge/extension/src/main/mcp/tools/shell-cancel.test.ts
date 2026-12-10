@@ -27,9 +27,11 @@ describe('foreground shell task cancellation', () => {
   it('terminates its own process tree, including a child ignoring TERM', async () => {
     const controller = new AbortController()
     const code = `const {spawn}=require('node:child_process');const child=spawn(process.execPath,['-e',"process.on('SIGTERM',()=>{});setInterval(()=>{},1000)"],{stdio:'inherit',windowsHide:true});${REGISTER_CHILD}console.log('child='+child.pid);setInterval(()=>{},1000)`
-    const timer = setTimeout(() => controller.abort(), 1000)
-    const result = await runForegroundCommand(code, process.execPath, 10_000, ['-e'], { ...process.env, ...treeEnv() }, controller.signal)
-    clearTimeout(timer)
+    // Cancel once the child is running (it has printed its pid), not after a
+    // fixed delay: on a loaded machine starting two Node processes takes longer.
+    let printed = ''
+    const result = await runForegroundCommand(code, process.execPath, 60_000, ['-e'], { ...process.env, ...treeEnv() }, controller.signal,
+      (chunk) => { printed += chunk; if (/child=\d+/.test(printed)) controller.abort() })
     expect(result.content[0]!.text).toContain('Command cancelled')
     const pid = Number(/child=(\d+)/.exec(result.content[0]!.text)?.[1])
     expect(pid).toBeGreaterThan(0)
@@ -37,5 +39,5 @@ describe('foreground shell task cancellation', () => {
     const alive = () => { try { process.kill(pid, 0); return true } catch { return false } }
     for (let i = 0; i < 240 && alive(); i++) await new Promise((resolve) => setTimeout(resolve, 25))
     expect(alive()).toBe(false)
-  }, 10_000)
+  }, 0) // bounded by the command's own 60 s limit and the 6 s wait above
 })

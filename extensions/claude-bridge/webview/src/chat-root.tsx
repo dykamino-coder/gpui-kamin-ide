@@ -17,6 +17,14 @@ import { installExternalLinkHandler } from './lib/external-links'
 import { ChatRoot } from './roots/ChatRoot'
 import { installCommandApi } from './lib/command-api'
 import { connectDrafts, DraftNotice } from './browser/drafts'
+import { holdUntilFirstScreen } from './lib/first-screen'
+
+// Reads the chat's first screen does not need wait until it is drawn
+// (lib/first-screen.ts): its own history is asked first.
+holdUntilFirstScreen(window.kaminBridge as unknown as Record<string, unknown>, [
+  'getConfig', 'getMachineId', 'hooksListPendingPluginApprovals', 'isVscodeAvailable',
+  'getEditorSelection', 'getMcpStatus', 'listTabSnapshot', 'listSkills',
+])
 
 // Drafts live on the host, not in this document: closing the panel keeps them.
 connectDrafts()

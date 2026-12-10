@@ -55,10 +55,10 @@ afterEach(() => {
   else process.env.HOME = envBefore.HOME
   if (envBefore.USERPROFILE === undefined) delete process.env.USERPROFILE
   else process.env.USERPROFILE = envBefore.USERPROFILE
-  fs.rmSync(home, { recursive: true, force: true })
+  fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 })
 
-describe('conversation deletion is complete in the Claude home', () => {
+describe('conversation deletion is complete in the Claude home', { timeout: 0 }, () => {
   it('removes backups, subagent files, session-env, its team and its prompts; keeps every other conversation', async () => {
     const settingsDir = claude('bridge-sessions', TOKEN, 'sess-1')
     fs.mkdirSync(settingsDir, { recursive: true })

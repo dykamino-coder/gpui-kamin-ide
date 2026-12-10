@@ -27,7 +27,6 @@ import { traceEnd, traceStart, type McpPhases } from './mcp-trace'
 import { eventBus } from '../events/bus'
 import type { PtySession, ToolDefinition } from './types'
 import { getSessionWs } from './session-ws'
-import { sendToClient } from './session-io'
 import { MCP_TOOLS } from './mcp-tools-defs'
 import {
   hasWorkspaceSkills,
@@ -47,7 +46,7 @@ import { advertisedTool, sessionToolCatalog } from './mcp-session-catalog'
 import { engineDriver } from './engine-drivers'
 import { engineOrLegacy } from '../engine/engines'
 import { GATEWAY_PLAN_TOOLS, runPlanModeTool } from './plan-mode-gateway'
-import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
+import { askInChat } from './chat-elicitation'
 
 export { MCP_TOOLS } from './mcp-tools-defs'
 
@@ -1008,64 +1007,38 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
         message: message.slice(0, 100),
       })
 
-      const requestId = `elicit-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-
-      const ws = getSessionWs(sessionId)
-      if (!ws) {
+      if (!getSessionWs(sessionId)) {
         // No socket at all for this session — nothing can ever show the widget.
         logMcpRequest(session, 'elicitation/create', 'ok', undefined, Date.now() - reqStart)
         return jsonResponse(jsonRpcResponse(body.id, { action: 'dismiss' }))
       }
 
-      // ── Deferred flow ─────────────────────────────────────────────────
-      // Respond to the CLI immediately so its internal MCP client doesn't
-      // sit on an open HTTP connection that any layer (undici, proxy, etc.)
-      // might abort after a few minutes. The real user answer is delivered
-      // later via PTY stdin as the next user turn — CLI picks it up
-      // naturally and the model reacts to it as a regular follow-up.
-      //
-      // Registered with `deferred: true` so `handleElicitationResponse`
-      // knows to route the answer to PTY rather than a dead promise. Register
-      // BEFORE sending — and keep it registered even if delivery fails now — so
-      // a re-send on reattach can still find it (a momentary not-OPEN socket
-      // during a reconnect must NOT silently lose the question, the old bug).
-      session.pendingElicitations.set(requestId, {
-        resolve: () => {
-          /* unused in deferred flow */
+      // The request stays open (SSE keepalive) until its card is answered; the
+      // answer is this request's result. Typing it into the chat as the next
+      // user message would detach it from the question.
+      return sseStreamResponse(
+        body.id ?? null,
+        async () => {
+          const interrupted = new AbortController()
+          const release = trackForegroundCall(session.id, body.id, () => interrupted.abort(new McpCallInterrupted()))
+          try {
+            const result = await askInChat(
+              session,
+              { toolName: 'elicitation', message, requestedSchema },
+              AbortSignal.any([c.req.raw.signal, disconnected.signal, interrupted.signal]),
+              // The engine waits for the user's answer: Notification (elicitation_dialog).
+              { notificationType: 'elicitation_dialog', message },
+            )
+            logMcpRequest(session, 'elicitation/create', 'ok', undefined, Date.now() - reqStart)
+            return jsonRpcResponse(body.id, result)
+          } catch {
+            logMcpRequest(session, 'elicitation/create', 'ok', 'withdrawn', Date.now() - reqStart)
+            return jsonRpcResponse(body.id, { action: 'dismiss' })
+          } finally {
+            release()
+          }
         },
-        reject: () => {
-          /* unused in deferred flow */
-        },
-        toolName: 'elicitation',
-        message,
-        requestedSchema,
-        createdAt: Date.now(),
-        jsonRpcId: body.id,
-        deferred: true,
-      })
-
-      // Guarded send (bufferedAmount cap + try/catch) — a raw ws.send on a racing
-      // socket could silently fail and drop the widget while the pending stayed.
-      sendToClient(ws, {
-        type: 'elicitation:request',
-        requestId,
-        toolName: 'elicitation',
-        message,
-        requestedSchema,
-      })
-      eventBus.emit('elicitation:pending', { sessionId, requestId, message })
-      // The engine waits for the user's answer: Notification (elicitation_dialog).
-      void runObservedLifecycle(session, { event: 'Notification', notificationType: 'elicitation_dialog', message })
-
-      logMcpRequest(session, 'elicitation/create', 'ok', undefined, Date.now() - reqStart)
-      return jsonResponse(
-        jsonRpcResponse(body.id, {
-          action: 'accept',
-          content: {
-            _deferred: true,
-            note: 'User is still answering the interactive question. Do not act yet — their reply will arrive as the next user message.',
-          },
-        }),
+        true,
       )
     }
 

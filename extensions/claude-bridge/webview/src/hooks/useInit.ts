@@ -1,7 +1,7 @@
 import { skillCommands } from '../lib/session-commands'
 import { useEffect } from 'preact/hooks'
 
-import type { KaminBridgeApi, TabInfo } from '../../shared/types'
+import type { KaminBridgeApi, PersistedTabState, TabInfo } from '../../shared/types'
 
 // Signals
 import { activeTabId, tabs, applyTabSwitch } from '../signals/tabs'
@@ -24,7 +24,10 @@ import { setFrameRetentionProvider } from '../lib/host-ready'
 import { jsonlEntriesByTab } from '../signals/jsonl'
 import { mergeInitialTabSnapshot } from '../signals/tab-connection-reconcile'
 import { snd } from '../lib/bridge-transport'
-import { readWithRetry } from '../lib/read-with-retry'
+import { readWithRetry, ReadTimeoutError } from '../lib/read-with-retry'
+import { noteStartReplay, takeStartState } from '../lib/start-state'
+import { replayOthersOnceShown } from '../lib/background-replay'
+import { firstScreenShown } from '../lib/first-screen'
 import { buildRendererIncidentSample, countAgentRetention } from '../lib/renderer-incident-sample'
 import { subagentTileState } from '../signals/agents'
 
@@ -88,14 +91,17 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
     // which `findCommand` also accepts — so picking the "right" row routes to
     // the right plugin instead of silently hitting whichever one CLI loaded
     // first.
-    bridge
-      .listSkills()
-      .then((list) => {
-        installedSkills.value = skillCommands(list)
-      })
-      .catch(() => {
-        /* skills dir may not exist yet */
-      })
+    const loadSkills = (): void => {
+      bridge
+        .listSkills()
+        .then((list) => {
+          installedSkills.value = skillCommands(list)
+        })
+        .catch(() => {
+          /* skills dir may not exist yet */
+        })
+    }
+    loadSkills()
 
     // Hydrate persisted file-panel visibility + split. The width itself
     // is hydrated inside FilePanel.tsx so it can compute the intended
@@ -120,9 +126,41 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
     // failed. A failure is shown as such (initFailure), never as "no sessions".
     let config: Awaited<ReturnType<KaminBridgeApi['getConfig']>> | undefined
     let existingTabs: TabInfo[] | undefined
+    // From the one start reply, used once; undefined = read it on its own.
+    let persisted: PersistedTabState[] | null | undefined
+    let startActive: string | null | undefined
+    let othersAsked = false
+    let stopOthers: (() => void) | undefined
     let stage = 'get-config'
 
+    // The reads below in one reply (lib/start-state.ts). A host without it
+    // (an older one) answers with an error: then each is read on its own.
+    async function readStart(): Promise<void> {
+      if (config && existingTabs) return
+      const asked = takeStartState()
+      if (!asked && !bridge.getStartState) return
+      stage = 'view:start'
+      let first = !!asked
+      try {
+        const start = await readWithRetry('view:start', () => {
+          if (first) {
+            first = false
+            return asked!
+          }
+          return bridge.getStartState!()
+        })
+        config = start.config
+        existingTabs = start.tabs
+        persisted = start.persisted
+        startActive = start.activeTabId
+        noteStartReplay(start.replayingTabId)
+      } catch (error) {
+        if (error instanceof ReadTimeoutError) throw error
+      }
+    }
+
     async function init(): Promise<void> {
+      await readStart()
       // Start-up reads are re-asked when a reply is lost (INC-2026-0065): a lost
       // reply used to keep `initializing` true — the loader — forever.
       // Seed the gate signal first so NoTokenGateModal can decide to render
@@ -144,9 +182,11 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
       // pinned chips (as ghosts) so they can click to revive sessions.
       // Token mismatch returns [] which naturally resets pinned state.
       try {
-        const persisted = await readWithRetry('tabs:restore-state', () => bridge.restoreTabsState())
-        if (Array.isArray(persisted) && persisted.length > 0) {
-          applyRestoredState(persisted)
+        const saved = persisted !== undefined ? persisted : await readWithRetry('tabs:restore-state', () => bridge.restoreTabsState())
+        persisted = undefined
+        if (saved === null) throw new Error('the saved tabs could not be read')
+        if (Array.isArray(saved) && saved.length > 0) {
+          applyRestoredState(saved)
         }
       } catch (error) {
         // The sessions still open; what could not be read is the saved pins and
@@ -155,7 +195,8 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
       }
       if (existingTabs.length > 0) {
         stage = 'tab:get-active'
-        const activeId = await readWithRetry('tab:get-active', () => bridge.getActiveTab())
+        const activeId = startActive !== undefined ? startActive : await readWithRetry('tab:get-active', () => bridge.getActiveTab())
+        startActive = undefined
         // Через seq-guard (seq=0 проигрывает ЛЮБОМУ реальному switch): между
         // await'ами init мог прилететь tab:switched, и прямая запись затирала
         // его stale-значением — кадр «не тот чат» после reload (аудит #70 C8).
@@ -165,7 +206,12 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
         // withholds jsonl from them — a replay they can't receive is a full
         // server-side transcript re-read per section (×10) thrown away. Only the
         // panels that consume the stream ask for it.
-        if (role !== 'customize') {
+        // The chat's own viewer asks the tab it shows; the rest wait for that
+        // first screen (lib/background-replay.ts).
+        if (role === 'chat' && !othersAsked) {
+          othersAsked = true
+          stopOthers = replayOthersOnceShown((tabId) => bridge.requestJsonlReplay(tabId))
+        } else if (role !== 'customize') {
           try {
             bridge.requestJsonlReplay()
           } catch {
@@ -173,22 +219,43 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
           }
         }
       }
+      // No chat to draw: nothing the page asks waits for one.
+      if (existingTabs.length === 0) firstScreenShown()
       // First launch with no token: the NoTokenGateModal covers the whole UI,
       // so we leave navigation on the default sessions view — after the user
       // creates a token the gate drops and they land in the chat immediately.
     }
-    const run = (): void => {
+    // `shown`: the page already shows sessions, so a re-read keeps them on screen
+    // instead of the start-up loader.
+    const run = (shown = false): void => {
       initFailure.value = null
-      initializing.value = true
+      if (!shown) initializing.value = true
       init()
         .catch((error: unknown) => {
           console.error(error)
-          initFailure.value = { stage, reason: error instanceof Error ? error.message : String(error), retry: run }
+          initFailure.value = { stage, reason: error instanceof Error ? error.message : String(error), retry: () => run() }
         })
         .finally(() => {
           initializing.value = false
         })
     }
     run()
+
+    // The page is kept across a switch of the open folder (window-scoped view).
+    // What came from the previous folder is dropped and read again by the same
+    // reads a cold start makes; tab content follows the switch to the new chat.
+    const unsubFolder = bridge.onWorkspaceFolderChanged?.(() => {
+      installedSkills.value = []
+      config = undefined
+      existingTabs = undefined
+      persisted = undefined
+      startActive = undefined
+      loadSkills()
+      run(true)
+    })
+    return () => {
+      unsubFolder?.()
+      stopOthers?.()
+    }
   }, [])
 }

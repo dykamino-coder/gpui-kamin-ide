@@ -29,6 +29,7 @@ test('a compaction stream shows the Compacting indicator and no answer in IDE ch
     'layout:get': {}, 'skills:list': [], 'vscode:is-available': false, 'mcp:status': [],
     'get-editor-selection': null, 'bridge:server-version': null, 'get-machine-id': 'compact-fixture',
     'hooks:list-pending-plugin-approvals': [], 'base-prompt:get': '', 'notifications:get': {}, 'terminal:get-prefs': {},
+    'view:start': { config: { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace' }, tabs: [tab], persisted: [], activeTabId: tab.id },
     'bridge:server-fetch': { ok: false, status: 404, data: null },
   }
   const replay = { kind: 'event', channel: 'jsonl-entries', args: [tab.id, rows] }

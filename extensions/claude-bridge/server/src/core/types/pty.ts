@@ -178,6 +178,9 @@ export interface PtySession {
     /** The CLI signalled activity (a hook); look at the transcript now. */
     poke?(): void
   }
+  /** The subagent the client's Agents reader has open; a watcher started
+   *  later (a chat woken from its history) streams it too. */
+  subagentSelection?: string | null
   /** What the client host declared it can execute; absent for older clients. */
   host?: HostDeclaration
   /** Tool definitions registered for this session (dynamic list) */
@@ -305,6 +308,9 @@ export interface SessionConfig {
   pristineClaudeId?: string
   /** Explicit, per-conversation selection accepted by Bridge for the native CLI launch. */
   claudePermissionMode?: import('../pty/claude-permissions').ClaudeMode
+  /** The chat ran in Bypass when it was switched to Plan: only then may the
+   *  Plan launch keep Bypass available for the approved plan to return to. */
+  claudeBypassBeforePlan?: boolean
   /** The chat's permission mode for an engine whose driver declares its modes
    *  (PtySession.permissionModes); the driver turns it into launch flags. */
   permissionMode?: string

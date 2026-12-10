@@ -1,6 +1,8 @@
 import { submissions, pendingSubmissionRows, mergeSubmissionRows } from '../../signals/submissions'
 import type { JSX } from 'preact'
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { chatOpened, renderCommitted } from '../../lib/chat-perf'
+import { firstScreenShown } from '../../lib/first-screen'
 import { compactSegments, activeSegmentIdx, activeSegmentTsByTab } from '../../signals/compact-segments'
 import { activeTabId, tabs } from '../../signals/tabs'
 import {
@@ -92,6 +94,8 @@ const REPLAY_WATCHDOG_MS = 20_000
 const OLDER_PAGE_TIMEOUT_MS = 15_000
 
 export function JsonlViewer(): JSX.Element {
+  const renderStart = performance.now()
+  const drawnRowsRef = useRef(0)
   const bridge = useBridge()
   const currentTabId = activeTabId.value
   const [renderCap, setRenderCap] = useState(INITIAL_RENDER_CAP)
@@ -282,6 +286,11 @@ export function JsonlViewer(): JSX.Element {
     '|' +
     ((currentTabId && activeSegmentTsByTab.value.get(currentTabId)) || '')
   const { containerRef } = useChatScrollPin(currentTabId ?? undefined, currentEntries, onNearTop, shownSegment)
+  // The page's own timeline of this render: build + commit, markdown, layout.
+  useLayoutEffect(() => {
+    renderCommitted(renderStart, () => void containerRef.current?.scrollHeight, drawnRowsRef.current)
+    if (drawnRowsRef.current > 0) firstScreenShown()
+  })
 
   // Give the window back once the reader is at the bottom again. See
   // CAP_SHRINK_DELAY_MS for why this is the only safe moment and why it waits.
@@ -322,6 +331,7 @@ export function JsonlViewer(): JSX.Element {
 
   useEffect(() => {
     if (!currentTabId) return
+    chatOpened()
     // Fresh window when switching sessions — one that reaches back to the row
     // the reader left this tab on, so the scroll pin can put it back in place.
     const saved = tabScrollMemory.get(currentTabId)
@@ -654,6 +664,7 @@ export function JsonlViewer(): JSX.Element {
             const win = selectDrawableWindow(displayedEntries, renderCap, renderRow)
             const hiddenCount = win.start
             hiddenCountRef.current = hiddenCount // for the scroll-up auto-loader
+            drawnRowsRef.current = win.drawn.length
             const prepared: Prepared[] = win.drawn.map(({ index, value }) => {
               const e = displayedEntries[index]!
               // tool_group renders as an assistant-styled card, so treat it the

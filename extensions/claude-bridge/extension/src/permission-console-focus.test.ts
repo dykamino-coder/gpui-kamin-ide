@@ -1,6 +1,9 @@
 import { expect, it, vi } from 'vitest'
-import type { WebviewView } from 'vscode'
+import type { Webview, WebviewView } from 'vscode'
 import { PermissionConsoleFocus } from './permission-console-focus'
+
+// The host's per-view queue, reduced to its transport.
+const send = (view: Webview, frame: Record<string, unknown>) => view.postMessage(frame)
 
 function viewFixture() {
   let message: (message: unknown) => void = () => {}
@@ -27,7 +30,7 @@ it('hands focus to the requested mounted conversation terminal once, including a
   let active = 'a'
   const reveal = vi.fn()
   const focus = vi.fn()
-  const action = new PermissionConsoleFocus(id => id === active ? 'first' : undefined, reveal, focus)
+  const action = new PermissionConsoleFocus(id => id === active ? 'first' : undefined, reveal, focus, send)
   const console = viewFixture()
   action.request('a')
   expect(reveal).toHaveBeenCalledTimes(1)
@@ -57,7 +60,7 @@ it('hands focus to the requested mounted conversation terminal once, including a
 it('discards a late terminal acknowledgement after the terminal runtime is replaced in one tab', () => {
   let runtime: string | undefined = 'original'
   const focus = vi.fn()
-  const action = new PermissionConsoleFocus(() => runtime, vi.fn(), focus)
+  const action = new PermissionConsoleFocus(() => runtime, vi.fn(), focus, send)
   const console = viewFixture()
   action.attach(console.view)
   action.request('same-tab')
