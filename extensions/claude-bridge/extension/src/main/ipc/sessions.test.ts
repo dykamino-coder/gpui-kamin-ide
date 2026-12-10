@@ -26,13 +26,18 @@ function setup() {
     getDefaultEngine: () => 'claude',
     getSavedSessions: () => [],
   }
-  const connection = { changeClaudePermissionMode: vi.fn(), selectPermissionMode: vi.fn(), changeCodexCollaboration: vi.fn(), getSessionId: () => 'live' }
+  const connection = {
+    changeClaudePermissionMode: vi.fn(), selectPermissionMode: vi.fn(), changeCodexCollaboration: vi.fn(), getSessionId: () => 'live',
+    requestEngineModels: vi.fn(() => false),
+  }
   const tabs = {
     createTab: vi.fn(() => 'tab-1'), resumeSession: vi.fn(() => 'tab-2'), getActiveTabId: () => 'active', getConnection: vi.fn(() => connection),
     listTabs: () => [{ id: 'tab-open' }, { id: 'tab-other' }],
     getTab: (id: string) => ({ conversationId: id === 'tab-open' ? 'conv-1' : 'conv-2' }),
     closeTab: vi.fn(),
     disconnectAll: vi.fn(),
+    changeModel: vi.fn(),
+    requestEngineModels: vi.fn(),
     getFirstConnection: () => null,
   }
   const forgetDeliverySessions = vi.fn()
@@ -45,8 +50,26 @@ function setup() {
   })
   const create = (config: unknown) => ipc.handlers.get('tab:create')!({}, config)
   const call = (channel: string, config: unknown) => ipc.handlers.get(channel)!({}, config)
-  return { create, call, configStore, tabs, forgetDeliverySessions, stored: () => stored }
+  return { create, call, configStore, tabs, connection, forgetDeliverySessions, stored: () => stored }
 }
+
+// A dormant chat (restored, not attached) has no socket: what its model menu
+// asked for used to be dropped, and the menu said "Loading…" for good.
+describe('the model menu of a chat without a socket', () => {
+  it('hands the model list request to the tab manager, which routes it', () => {
+    const { tabs, connection } = setup()
+    ipc.handlers.get('engine:models')!({}, 'dormant', 'codex', true)
+    ipc.handlers.get('engine:models')!({}, 'dormant', 'Not an engine', true)
+    expect(tabs.requestEngineModels).toHaveBeenCalledExactlyOnceWith('dormant', 'codex', true)
+    expect(connection.requestEngineModels).not.toHaveBeenCalled()
+  })
+
+  it('hands a model or engine pick to the tab manager, which wakes the chat', () => {
+    const { tabs } = setup()
+    ipc.handlers.get('change-model')!({}, 'dormant', 'gpt-6.2-sol', 'codex', 'turn-1')
+    expect(tabs.changeModel).toHaveBeenCalledExactlyOnceWith('dormant', 'gpt-6.2-sol', 'codex', 'turn-1')
+  })
+})
 
 it('disconnect ends every session and then resets their delivery state', () => {
   const { call, tabs, forgetDeliverySessions } = setup()

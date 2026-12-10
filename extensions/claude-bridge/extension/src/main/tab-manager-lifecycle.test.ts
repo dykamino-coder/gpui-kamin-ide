@@ -14,6 +14,9 @@ vi.mock('./ws/connection-manager', () => ({
     disconnectForRebind = vi.fn()
     dispose = vi.fn()
     submitText = vi.fn()
+    changeModel = vi.fn()
+    // A socket carries it once the tab is attached (not dormant).
+    requestEngineModels = vi.fn(() => this.status !== 'disconnected')
     sendInput = vi.fn()
     warmSession = vi.fn()
     getState = () => ({ status: this.status, authority: 'session', revision: 1 })
@@ -171,6 +174,39 @@ describe('restored tabs are dormant until the user acts', () => {
     expect(connection.connect).toHaveBeenCalledTimes(1)
     expect(connection.submitText).toHaveBeenCalledExactlyOnceWith('continue', 'sub-3', undefined)
     expect(tabs.listTabs()[0].dormant).toBeUndefined()
+  })
+
+  it('a model or engine pick attaches it too, and the connection gets the pick', async () => {
+    const { tabs } = manager()
+    const id = tabs.resumeSession({ ...config, conversationId: 'stored' }, { dormant: true })
+    tabs.changeModel(id, 'gpt-6.2-sol', 'codex', 'turn-1')
+    await flush()
+    const connection = tabs.getConnection(id)!
+    expect(connection.connect).toHaveBeenCalledTimes(1)
+    expect(connection.changeModel).toHaveBeenCalledExactlyOnceWith('gpt-6.2-sol', 'codex', 'turn-1')
+    expect(tabs.listTabs()[0].dormant).toBeUndefined()
+  })
+
+  it('its model menu asks over another attached chat and stays dormant', async () => {
+    const { tabs } = manager()
+    const live = tabs.createTab(config)
+    await flush()
+    const id = tabs.resumeSession({ ...config, conversationId: 'stored' }, { dormant: true })
+    tabs.requestEngineModels(id, 'codex', true)
+    expect(tabs.getConnection(live)!.requestEngineModels).toHaveBeenCalledExactlyOnceWith('codex', true)
+    expect(tabs.getConnection(id)!.connect).not.toHaveBeenCalled()
+    expect(tabs.isDormant(id)).toBe(true)
+  })
+
+  it('with no chat attached, its model menu attaches it and the request waits for it', async () => {
+    const { tabs } = manager()
+    const id = tabs.resumeSession({ ...config, conversationId: 'stored' }, { dormant: true })
+    tabs.requestEngineModels(id, 'codex', false)
+    await flush()
+    const connection = tabs.getConnection(id)!
+    expect(connection.requestEngineModels).toHaveBeenLastCalledWith('codex', false, true)
+    expect(connection.connect).toHaveBeenCalledTimes(1)
+    expect(tabs.isDormant(id)).toBe(false)
   })
 })
 
