@@ -50265,9 +50265,11 @@ var ConnectionManager = class _ConnectionManager {
         ...this.engine ? { engine: this.engine } : {}
       });
     } else {
-      if (this.chosenModel) this.pendingModel = this.chosenModel;
+      const model = this.chosenModel ?? this.pendingModel;
+      this.unsentPick = null;
       this.sendRaw({
         type: "session:create",
+        ...model ? { model } : {},
         ...this.lastEffort || this.config.effort ? { effort: this.lastEffort || this.config.effort } : {},
         ...this.prepareHookSnapshot ? {
           codexHookProtocol: 1,
@@ -51125,8 +51127,11 @@ var ConnectionManager = class _ConnectionManager {
       model,
       ...basePrompt !== void 0 ? { basePrompt } : {}
     });
-    this.pendingModel = sent ? null : model;
+    this.unsentPick = sent ? null : model;
   }
+  /** The user's own model pick that found no open socket. Unlike the tab's
+   *  stored model, it is the user's act: it is applied once the chat is back. */
+  unsentPick = null;
   /** Push updated standing instructions (Base Prompt) to a live session. */
   updateBasePrompt() {
     const basePrompt = _ConnectionManager.getBasePrompt?.(this.config.cwd);
@@ -51191,25 +51196,26 @@ var ConnectionManager = class _ConnectionManager {
   setDefaultEngine(engine) {
     this.send({ type: "agent:set-default-engine", engine });
   }
-  /** session:created reports the chat's engine. A new chat asked for a model the
-   *  server did not start on (the create message carries no model) gets it now,
-   *  once, on either engine: codex applies it from the next turn, Claude through
-   *  the usual in-place model switch (a Claude model picked in a GPT chat).
+  /** session:created reports the chat's engine. The chat's model went with
+   *  session:create as a launch argument; a resume launches with the model the
+   *  server keeps for the conversation. Nothing is re-applied here: a live
+   *  `/model` after the start saved the pick as the CLI's default model.
+   *  Only the user's own pick that found the chat restarting is applied now.
    *  When the server opened the chat on the other engine (the requested one is
-   *  signed out), the pick belongs to the requested engine and is dropped: a
-   *  GPT model id must never reach a Claude session, nor the reverse. */
+   *  signed out), the pick belonged to the requested engine and is dropped. */
   noteSessionEngine(engine, model) {
+    const requested = this.config.engine;
+    const sameEngine = !engine || !requested || engine === requested;
     if (engine && engine !== this.engine) {
       this.claudePermissions = void 0;
       this.codexCollaboration = void 0;
       this.appliedPermissionChoice = void 0;
     }
     if (engine) this.engine = engine;
-    const wanted = this.pendingModel;
     this.pendingModel = null;
-    const requested = this.config.engine;
-    const sameEngine = !engine || !requested || engine === requested;
-    if (wanted && sameEngine && model !== wanted) this.changeModel(wanted);
+    const pick = this.unsentPick;
+    this.unsentPick = null;
+    if (pick && sameEngine && model !== pick) this.changeModel(pick);
   }
   /** Resume a previous session by conversationId. */
   resume(conversationId) {
