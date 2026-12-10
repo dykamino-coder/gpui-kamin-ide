@@ -49,4 +49,15 @@ describe('Bridge tools approval', () => {
     expect(JSON.parse(fs.readFileSync(localFile(), 'utf8'))).not.toHaveProperty('enabledMcpjsonServers')
     expect(relaunch.enabledMcpjsonServers).toEqual(projectServers())
   })
+
+  it('a question waiting for the person is not cut off by the CLI idle limit for silent calls', () => {
+    // Claude CLI 2.1.336 aborted AskUserQuestion after "no response or progress
+    // for 300s" (live, on the stand); its idle limit is the larger of 300 s and
+    // the server's own `timeout`.
+    writeSessionSettings('idle', settingsDir, 'synthetic-mcp-token')
+    const server = JSON.parse(fs.readFileSync(path.join(settingsDir, '.mcp.json'), 'utf8')).mcpServers['user-tools']
+    const env = JSON.parse(fs.readFileSync(localFile(), 'utf8')).env
+    expect(server.timeout).toBe(Number(env.MCP_TOOL_TIMEOUT))
+    expect(server.timeout).toBeGreaterThan(24 * 3_600_000)
+  })
 })

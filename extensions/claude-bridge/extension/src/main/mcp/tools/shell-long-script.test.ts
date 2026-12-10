@@ -3,7 +3,7 @@
 // it after about 8 K characters.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { findBashExecutable, findPowerShellExecutable } from '../../utils/command-runtime'
 import { scriptDirectory } from '../../utils/script-file'
 
@@ -31,6 +31,16 @@ const ownScripts = (): string[] => {
     return []
   }
 }
+// Each case checks only the scripts it created: a file an earlier case left (its
+// removal retries while a dying shell still holds it) is not this case's.
+let before = new Set<string>()
+beforeEach(() => {
+  before = new Set(ownScripts())
+})
+const leftover = (): string[] => ownScripts().filter((name) => !before.has(name))
+// Windows refuses to delete a script a dying shell still holds: its removal
+// retries after 2 s, so the check waits past that instead of asserting at once.
+const removed = () => vi.waitFor(() => expect(leftover()).toEqual([]), { timeout: 10_000 })
 const text = (result: { content: Array<{ text: string }> }): string => result.content.map((c) => c.text).join('')
 
 // 70 000 Cyrillic characters: ~137 KB of UTF-8, beyond every argv limit.
@@ -61,7 +71,7 @@ describe.skipIf(!bash)('Bash: long scripts', () => {
     expect(out).toMatch(/chars=\s*140001/)
     expect(out).toContain(TAIL)
     expect(result.exitCode).toBe(3)
-    expect(ownScripts()).toEqual([])
+    await removed()
   }, 90_000)
 
   it('keeps -c semantics: $0, no positional arguments, set -e, stdin', async () => {
@@ -95,14 +105,14 @@ describe.skipIf(!bash)('Bash: long scripts', () => {
     const status = text(await readBackgroundOutput({ bash_id: shell.id.slice(6) }))
     expect(status).toContain('exited (code 0)')
     expect(status).toContain(TAIL)
-    await vi.waitFor(() => expect(ownScripts()).toEqual([]), { timeout: 5_000 })
+    await removed()
   }, 60_000)
 
   it('removes the script file when the command times out', async () => {
     const result = await bashExecute({ command: `: '${BODY}'\nsleep 30\necho ${TAIL}`, timeout: 1500 })
     expect(text(result)).toContain('timed out')
     expect(text(result)).not.toContain(TAIL)
-    await vi.waitFor(() => expect(ownScripts()).toEqual([]), { timeout: 5_000 })
+    await removed()
   }, 60_000)
 })
 
@@ -113,7 +123,7 @@ describe.skipIf(!pwsh)('PowerShell: long scripts', () => {
     expect(text(result)).toContain('chars=70000')
     expect(text(result)).toContain(TAIL)
     expect(result.exitCode).toBe(4)
-    expect(ownScripts()).toEqual([])
+    await removed()
   }, 90_000)
 
   it('reports a failed last statement as exit code 1, as -Command does', async () => {

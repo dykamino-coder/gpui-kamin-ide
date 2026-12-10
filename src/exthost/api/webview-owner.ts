@@ -79,7 +79,7 @@ export function deliverOwnedMessage(route: MessageOwner, id: string, msg: unknow
   let key = route.active.get(id) ?? (registration ? route.workspace.key(registration.extensionRoot, id, registration.extensionId) : id)
   if (!registration && owner !== undefined) {
     const pending = ViewOwnerKey.parse(owner)
-    if (pending?.viewId !== id || pending.projectRoot !== route.workspace.project() || !route.workspace.active()) return false
+    if (pending?.viewId !== id || pending.projectRoot !== route.workspace.projectOf(id) || !route.workspace.active()) return false
     key = owner
   }
   if (owner !== undefined && owner !== key) return false
@@ -97,7 +97,7 @@ export function disposeOwnedMessage(route: MessageOwner, id: string): void {
 export function disposeMountedMessage(route: MessageOwner, mounted: Map<string, boolean>, id: string): void {
   const owner = ViewOwnerKey.parse(id)
   const active = owner && route.active.get(owner.viewId)
-  if (!owner || active === id || (!active && owner.projectRoot === route.workspace.project())) mounted.delete(owner?.viewId ?? id)
+  if (!owner || active === id || (!active && owner.projectRoot === route.workspace.projectOf(owner.viewId))) mounted.delete(owner?.viewId ?? id)
   disposeOwnedMessage(route, id)
 }
 
@@ -113,7 +113,7 @@ interface SnapshotOwner {
 /** An ACK means this project and owner actually accepted the snapshot. */
 export function acceptSnapshot(owner: SnapshotOwner, id: string, state: unknown, provider: string | undefined, hasState: boolean, project: string | null | undefined, key?: string): boolean {
   const { workspace, panels, providers, views, states, persist } = owner
-  if (!workspace.active() || (project !== undefined && project !== workspace.project())) return false
+  if (!workspace.active() || (project !== undefined && project !== workspace.projectOf(id))) return false
   if (!hasState) state = undefined
   const meta = panels.get(id)
   if (!meta) {
