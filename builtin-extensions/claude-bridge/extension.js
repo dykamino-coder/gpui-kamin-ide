@@ -51287,7 +51287,11 @@ var ConnectionManager = class _ConnectionManager {
     this.requestedSegment = { fromTs, toTs };
     this.sendRaw({ type: "jsonl:segment-request", fromTs, toTs, paged: true });
   }
+  /** The subagent the Agents reader has open. A dormant chat has no socket when
+   *  the reader opens; the selection is sent again once the session is up. */
+  selectedSubagent = null;
   selectSubagent(agentId) {
+    this.selectedSubagent = agentId;
     this.sendRaw({ type: "jsonl:subagent-select", agentId });
   }
   requestJsonlDownload(agentId) {
@@ -51590,6 +51594,7 @@ var ConnectionManager = class _ConnectionManager {
         );
         this.authenticatedSessionId = sessionId;
         this.submissions.resume((text2, id, original) => this.submitText(text2, id, original));
+        if (this.selectedSubagent) this.sendRaw({ type: "jsonl:subagent-select", agentId: this.selectedSubagent });
         this.flushOutbox();
         _ConnectionManager.onAuthenticated?.(this);
       },
