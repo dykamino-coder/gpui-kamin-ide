@@ -401,6 +401,9 @@ export interface ElicitationRequest {
   toolName: string
   message: string
   requestedSchema?: Record<string, unknown>
+  /** A tool waits for the person's permission: its input, and whether the
+   *  engine offers to allow it for the rest of the session (Always). */
+  permission?: { input: Record<string, unknown>; always: boolean }
 }
 
 export interface ElicitationResponse {

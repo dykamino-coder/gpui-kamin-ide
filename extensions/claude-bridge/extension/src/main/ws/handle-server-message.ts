@@ -456,6 +456,7 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       ctx.window.webContents.send('elicitation-request', ctx.tabId, {
         requestId, toolName, message,
         requestedSchema: (msg as any).requestedSchema,
+        ...((msg as any).permission ? { permission: (msg as any).permission } : {}),
       })
       ctx.notifyElicitationRequest({ requestId, toolName, message })
       break
