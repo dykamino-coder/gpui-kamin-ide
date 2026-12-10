@@ -119,7 +119,9 @@ server with the packaged client:
   `submitPrompt(tab, '/compact')`.
 - Subagent transcripts are not pushed by default. The parent transcript carries
   the `Agent` tool result with `agentId: <id>`; `selectSubagent(tab, id)`
-  streams that subagent's entries until `selectSubagent(tab, null)`.
+  streams that subagent's entries until `selectSubagent(tab, null)`. A running
+  subagent has no result yet: select it by its `Agent` call id (`toolu_…`).
+  Each entry carries `_toolUseId`, the `Agent` call that spawned it.
 - Plugin monitors run in the workspace host while a session is open, are
   listed by `monitors.list()` and stopped when the session closes.
 - Hooks run where the Bridge server routes them: `command` hooks of prompt,
