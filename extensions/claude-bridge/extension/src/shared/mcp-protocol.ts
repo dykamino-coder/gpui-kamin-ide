@@ -296,7 +296,7 @@ export type ServerMessage =
       fileHead?: string
       fileSize?: number
       replayProgress?: { sent: number; total: number }
-      segmentIndex?: { boundaries: { ts: string }[]; counts: number[] }
+      segmentIndex?: { boundaries: { ts: string; turnStart?: string }[]; counts: number[] }
     }
   | {
       type: 'jsonl:segment-response'

@@ -173,7 +173,9 @@ export class CodexNavigation {
       title,
       detail: choices.length
         ? 'Choose the first prompt of a completed turn. Steered messages are part of that turn.'
-        : 'No eligible Bridge originals on this page. Older or legacy prompts cannot be reconstructed safely.',
+        : !cursor && !page.data.length
+          ? 'This chat has no turns yet: send a message first.'
+          : 'No eligible Bridge originals on this page. Older or legacy prompts cannot be reconstructed safely.',
       choices,
     }
   }
