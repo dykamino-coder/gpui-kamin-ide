@@ -2,11 +2,17 @@ import assert from 'node:assert/strict'
 import { once, type EventEmitter } from 'node:events'
 import type { WebSocket } from 'ws'
 
-/** The first frame matching `predicate`, waiting up to 5 s. A timeout names
- *  `label` and the time waited, so a CI failure says which step stalled. */
+/** How long one step may wait for its frame. A step takes well under 0.2 s on
+ *  an idle machine; a loaded CI runner (Windows, runtime child processes
+ *  starting) has taken over 5 s for a tab's session:create, so the budget is
+ *  about load, not speed. The test's own --test-timeout still bounds the run. */
+export const FRAME_WAIT_MS = 20_000
+
+/** The first frame matching `predicate`, waiting up to FRAME_WAIT_MS. A timeout
+ *  names `label` and the time waited, so a CI failure says which step stalled. */
 export async function waitFrame(frames: any[], events: EventEmitter, predicate: (value: any) => boolean, label = 'frame') {
   const started = Date.now()
-  const signal = AbortSignal.timeout(5000)
+  const signal = AbortSignal.timeout(FRAME_WAIT_MS)
   while (true) {
     const result = frames.find(predicate)
     if (result) return result
