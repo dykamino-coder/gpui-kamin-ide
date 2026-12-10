@@ -2197,7 +2197,12 @@ export class ConnectionManager {
     this.sendRaw({ type: 'jsonl:segment-request', fromTs, toTs, paged: true })
   }
 
+  /** The subagent the Agents reader has open. A dormant chat has no socket when
+   *  the reader opens; the selection is sent again once the session is up. */
+  private selectedSubagent: string | null = null
+
   selectSubagent(agentId: string | null): void {
+    this.selectedSubagent = agentId
     this.sendRaw({ type: 'jsonl:subagent-select', agentId })
   }
 
@@ -2581,6 +2586,7 @@ export class ConnectionManager {
         )
         this.authenticatedSessionId = sessionId
         this.submissions.resume((text, id, original) => this.submitText(text, id, original))
+        if (this.selectedSubagent) this.sendRaw({ type: 'jsonl:subagent-select', agentId: this.selectedSubagent })
         this.flushOutbox()
         ConnectionManager.onAuthenticated?.(this)
       },

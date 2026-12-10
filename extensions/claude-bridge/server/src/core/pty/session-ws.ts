@@ -2110,7 +2110,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
 
         case 'jsonl:subagent-select': {
           if (!authenticatedSessionId) return
-          getSession(authenticatedSessionId)?.jsonlWatcher?.selectSubagent?.(msg.agentId)
+          const selecting = getSession(authenticatedSessionId)
+          if (!selecting) return
+          selecting.subagentSelection = msg.agentId
+          selecting.jsonlWatcher?.selectSubagent?.(msg.agentId)
           break
         }
 
