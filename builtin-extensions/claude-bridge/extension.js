@@ -53939,7 +53939,11 @@ function registerDraftsIPC(ctx) {
       });
       for (const listener of boundListeners) guard("bind a chat", () => listener(tabId));
     },
-    observe: (frame) => refusals.observe(frame),
+    observe: (frame) => {
+      const [tabId, update] = frame.kind === "event" && frame.channel === "session:submission" && Array.isArray(frame.args) ? frame.args : [];
+      if (typeof tabId === "string" && update?.rejected) inFlight.delete(tabId);
+      refusals.observe(frame);
+    },
     chat: (tabId) => chats.key(tabId),
     onBound: (listener) => {
       boundListeners.push(listener);
@@ -53956,6 +53960,9 @@ function registerDraftsIPC(ctx) {
         inFlight.set(tabId, { revision: byTab.get(tabId).revision, digest: draftDigest(source), until: Date.now() + IN_FLIGHT_MS });
       });
     },
+    forgetSent: (tabId) => {
+      inFlight.delete(tabId);
+    },
     clearSent: (tabId, sent) => {
       guard("clear the draft of a sent message", () => {
         const state = byTab.get(tabId);
@@ -53970,6 +53977,7 @@ function registerDraftsIPC(ctx) {
 // src/main/sent-draft.ts
 function acceptSent(submissions, drafts, channel, args) {
   const tabId = args[0];
+  if (channel === "session:escape" && typeof tabId === "string") drafts?.forgetSent?.(tabId);
   const source = channel === "pty-submit-text" && typeof tabId === "string" && typeof args[1] === "string" ? sentSource(args[1], args[3]) : void 0;
   const draft = source && drafts?.sentFrom(tabId, source);
   const accepted = submissions.accept({ kind: "send", channel, args }, draft);
@@ -62637,6 +62645,7 @@ var BridgeHost = class {
     bindSentDrafts(submissions, drafts);
     ipcMain.handle("workspace:queue-dismiss", (_event, tabId, ids) => {
       if (typeof tabId !== "string" || !this.tabManager.getConnection(tabId)) throw new Error("Unknown queue session");
+      drafts.forgetSent(tabId);
       submissions.dismissQueue(tabId, ids);
     });
     ipcMain.handle("submission:draft", (_event, tabId, id) => typeof tabId === "string" && typeof id === "string" ? submissions.submissionDraft(tabId, id) ?? null : null);
