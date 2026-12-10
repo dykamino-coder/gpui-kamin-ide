@@ -1753,16 +1753,27 @@ export class ConnectionManager {
     maxRecords = MIRROR_PAINT_RECORDS,
     to?: (channel: string, ...args: unknown[]) => void,
   ): Promise<number> {
-    if (this.cachedJsonlEntries.length > 0) return 0 // memory is newer than the disk snapshot
     const conversationId = this.conversationId
+    const cursor = await this.getMirrorCursor()
+    if (!cursor || this.memoryReaches(cursor.pos)) return 0
     const records = await this.readMirrorTail(maxRecords)
-    if (conversationId !== this.conversationId || this.cachedJsonlEntries.length > 0) return 0
+    if (conversationId !== this.conversationId || this.memoryReaches(cursor.pos)) return 0
     if (records.length === 0) return 0
     // Straight to the renderer, not through the batcher: these are already
     // ordered and bounded, and the point is to be on screen immediately.
     if (to) to('jsonl-entries', this.tabId, records)
     else this.window.webContents.send('jsonl-entries', this.tabId, records)
     return records.length
+  }
+
+  /** Memory replaces the local copy only when it holds chat rows from inside
+   *  it (a full page: the copy adds nothing). A resume from the copy brings
+   *  only what came after it, often just bookkeeping rows a resumed CLI wrote
+   *  (another window opened the chat); taking that for the chat painted it
+   *  empty. Rows without a position are live, newer than any copy. */
+  private memoryReaches(copyEnd: number): boolean {
+    return this.cachedJsonlEntries.some((entry: { _pos?: unknown }) =>
+      isChatStoredEntry(entry as { type?: unknown }) && typeof entry._pos === 'number' && entry._pos < copyEnd)
   }
 
   /** Read the authoritative cache without broadcasting a replay to other views.
