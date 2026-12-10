@@ -10,13 +10,13 @@ import { act } from 'preact/test-utils'
 // The panel here is fed as the KaminIDE host feeds it: the main transcript
 // through the tools projection, the subagent batches as the server sends them.
 
-const bridge = vi.hoisted(() => ({ selectSubagent: vi.fn(), downloadJsonl: vi.fn(), onJsonlDownloadProgress: () => () => {} }))
+const bridge = vi.hoisted(() => ({ selectSubagent: vi.fn(), warmSession: vi.fn(), downloadJsonl: vi.fn(), onJsonlDownloadProgress: () => () => {} }))
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridge }))
 
 import { AgentsToolPanel } from './AgentsToolPanel'
 import { parseAgentEntries } from '../../hooks/useAgentTree'
 import { ingestAgentEntries, subagentTileState, tabAgentHistory, tabAgentTrees } from '../../signals/agents'
-import { activeTabId } from '../../signals/tabs'
+import { activeTabId, tabs } from '../../signals/tabs'
 import { projectForTools } from '../../../shared/tools-projection'
 import { ALPHA, BETA, result, spawn, transcript } from './agents-panel-fixture'
 
@@ -29,6 +29,8 @@ beforeEach(() => {
   subagentTileState.value = new Map()
   activeTabId.value = TAB
   bridge.selectSubagent.mockClear()
+  bridge.warmSession.mockClear()
+  tabs.value = []
   root = document.createElement('div')
   document.body.appendChild(root)
 })
@@ -78,4 +80,23 @@ it('a running subagent is opened by its Agent call and shows what it wrote so fa
   // Its result arrives: the file id takes over, the transcript stays.
   main(result(ALPHA))
   expect(root.textContent).toContain(ALPHA.word)
+})
+
+it('a running subagent of a chat restored after a restart attaches that chat when it is opened', () => {
+  // A restored chat has no connection until the user acts: the server, which
+  // holds the agent's file, cannot send it, and the reader stayed empty.
+  tabs.value = [{ id: TAB, label: 'chat', status: 'disconnected', createdAt: '2026-12-10', dormant: true }] as typeof tabs.value
+  main(spawn)
+  draw()
+  click('Sleep then reply ALPHA')
+  expect(bridge.selectSubagent).toHaveBeenLastCalledWith(TAB, ALPHA.call)
+  expect(bridge.warmSession).toHaveBeenCalledWith(TAB)
+})
+
+it('opening an agent of a connected chat does not reconnect it', () => {
+  tabs.value = [{ id: TAB, label: 'chat', status: 'connected', createdAt: '2026-12-10' }] as typeof tabs.value
+  main(spawn)
+  draw()
+  click('Sleep then reply ALPHA')
+  expect(bridge.warmSession).not.toHaveBeenCalled()
 })

@@ -5,7 +5,7 @@ import { useState, useEffect, useRef } from 'preact/hooks'
 import { tabAgentTrees, tabAgentHistory, agentIdentity, agentSelectionKey, agentEntriesWithLive, agentTranscriptDownloadId, agentTranscriptSelection, type AgentInfo } from '../../signals/agents'
 import { partitionAgents, type PartitionSide, type TeamView } from '../../signals/agent-partition'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
-import { activeTabId } from '../../signals/tabs'
+import { activeTabId, tabs } from '../../signals/tabs'
 import { JsonlEntry } from '../jsonl-viewer/JsonlEntry'
 import { PanelTabs } from '../ui/PanelTabs'
 import type { JsonlEntryData } from '../../types/jsonl'
@@ -134,6 +134,10 @@ function AgentReader({ info, onBack }: { info: AgentInfo; onBack: () => void }):
   useEffect(() => {
     if (!tabId || !selection) return
     bridge.selectSubagent?.(tabId, selection)
+    // The agent's chat lives on the server: a chat restored after a restart
+    // (not attached yet) attaches now, as typing in it does; the host sends
+    // the selection again once it is connected.
+    if (tabs.peek().find((t) => t.id === tabId)?.dormant) bridge.warmSession(tabId)
     return () => bridge.selectSubagent?.(tabId, null)
   }, [bridge, tabId, selection])
 
