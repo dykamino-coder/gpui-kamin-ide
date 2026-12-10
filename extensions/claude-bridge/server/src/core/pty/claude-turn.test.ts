@@ -9,7 +9,10 @@ vi.mock('./session-cli-control', () => ({
   sessionCliControl: (s: { cli?: boolean }) => (s.cli ? { interrupt: cliInterrupt, closeIdleDialog } : undefined),
 }))
 vi.mock('./mcp-foreground-calls', () => ({ interruptSessionToolCalls: interruptToolCalls }))
-vi.mock('./live-switch', () => ({ armSwitchConfirm, isEffortLevel: (v: unknown) => ['low', 'medium', 'high', 'xhigh', 'max'].includes(v as string) }))
+vi.mock('./live-switch', () => ({
+  armSwitchConfirm,
+  isEffortLevel: (v: unknown) => ['low', 'medium', 'high', 'xhigh', 'max'].includes(v as string),
+}))
 vi.mock('./effort-note', () => ({ noteEffortChanged: vi.fn() }))
 
 const { interruptClaudeTurn, changeClaudeSettings } = await import('./claude-turn')
@@ -62,14 +65,22 @@ describe('changeClaudeSettings', () => {
   it('applies a picked model by a restart with --model and types nothing into the CLI', async () => {
     const write = vi.fn(() => true)
     const session = live()
-    expect(await changeClaudeSettings(session, { model: 'opus' }, write)).toEqual({ kind: 'restart', model: 'opus', effort: 'high' })
+    expect(await changeClaudeSettings(session, { model: 'opus' }, write)).toEqual({
+      kind: 'restart',
+      model: 'opus',
+      effort: 'high',
+    })
     expect(write).not.toHaveBeenCalled()
     expect(session.model).toBe('old')
   })
 
   it('applies a picked effort by a restart with --effort and types nothing into the CLI', async () => {
     const write = vi.fn(() => true)
-    expect(await changeClaudeSettings(live(), { effort: 'low' }, write)).toEqual({ kind: 'restart', model: 'old', effort: 'low' })
+    expect(await changeClaudeSettings(live(), { effort: 'low' }, write)).toEqual({
+      kind: 'restart',
+      model: 'old',
+      effort: 'low',
+    })
     expect(write).not.toHaveBeenCalled()
   })
 
