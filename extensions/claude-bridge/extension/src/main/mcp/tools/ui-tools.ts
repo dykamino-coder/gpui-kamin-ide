@@ -7,32 +7,32 @@ import type { McpResult } from '../tool-registry'
 import { errorResult, textResult } from '../tool-result'
 import { randomUUID } from 'crypto'
 import { PLAN_APPROVED, PLAN_REJECTED } from '../../../../../webview/shared/plan-approval'
-import { publishQuestionUndelivered } from '../../question-undelivered'
 
 // ─── Pending question bookkeeping ───────────────────────
-// We run everything in "deferred" mode: the MCP call returns immediately with
-// a placeholder so the CLI's built-in elicitation/tool-timeout clocks never
-// fire. The user's real answer is later injected as a normal user turn via
-// PTY (that's what the CLI would see if the user just typed it).
+// A question is the tool call itself: the call stays open until its card is
+// answered, and the answer is the call's result, keyed by the card's request
+// id. Every engine reaches these tools through the same Bridge MCP call, whose
+// deadline is unbounded for interactive tools (server `interactive-tools.ts`),
+// so the answer can never arrive as a free-standing user message, in another
+// chat, or after the question ended.
 type PendingQuestion = {
   /** The asking tab: its answer can reach no other chat. */
   tabId: string
   question: string
   isPlanApproval: boolean
+  /** Ends the waiting tool call with the user's answer; `null`: withdrawn. */
+  settle: (answer: string | null) => void
 }
 const pendingQuestions = new Map<string, PendingQuestion>()
 
 let mainWindow: BrowserWindow | null = null
 let activeTabId: string | null = null
-/** Types into the tab's session; false when the session could not take it now. */
-let sendToPty: ((tabId: string, text: string) => boolean) | null = null
 let approvePlan: ((tabId: string) => void) | undefined
 let enterPlan: ((tabId: string) => boolean) | undefined
 
 export function setupUiTools(
   win: BrowserWindow,
   _getActiveTabId: () => string | null,
-  ptySender?: (tabId: string, text: string) => boolean,
   planApprover?: (tabId: string) => void,
   planEnterer?: (tabId: string) => boolean,
 ): void {
@@ -40,30 +40,17 @@ export function setupUiTools(
   activeTabId = null
   approvePlan = planApprover
   enterPlan = planEnterer
-  if (ptySender) sendToPty = ptySender
 
   ipcMain.on('ask-user-response', (_event: IpcMainEvent, requestId: string, answer: string, tabId?: string) => {
     const pending = pendingQuestions.get(requestId)
     // A card names its tab; an answer from another tab's card is not this one.
     if (pending && typeof tabId === 'string' && pending.tabId !== tabId) return
-    // Unknown (answered elsewhere, cancelled with its tab): still settle the card.
+    // Unknown (answered already, stopped, cancelled with its tab): only settle
+    // the card. A late or repeated answer never becomes a message of its own.
     if (!pending) return publishResolved(typeof tabId === 'string' ? tabId : null, requestId)
-
-    // The answer goes into the asking tab as if the user typed it. The question
-    // is settled only once its chat took the answer; otherwise it stays open
-    // and the card is offered again, so an answer is never lost behind a
-    // card that looks answered.
-    const clean = (answer ?? '').trim()
-    const text = clean.length > 0 ? clean : '[User dismissed the question]'
-    // Short answers: plain type + CR. Long/multiline: bracketed paste.
-    const typed = text.length < 400 && !text.includes('\n') ? text : `\x1b[200~${text}\x1b[201~`
-    if (!sendToPty?.(pending.tabId, typed) || !sendToPty(pending.tabId, '\r')) {
-      publishQuestionUndelivered(mainWindow, pending.tabId, requestId, 'askUser')
-      return
-    }
     pendingQuestions.delete(requestId)
     publishResolved(pending.tabId, requestId)
-    if (pending.isPlanApproval && clean === PLAN_APPROVED) approvePlan?.(pending.tabId)
+    pending.settle(typeof answer === 'string' ? answer.trim() : '')
   })
 }
 
@@ -83,6 +70,7 @@ export function cancelTabQuestions(tabId: string): void {
     if (pending.tabId !== tabId) continue
     pendingQuestions.delete(requestId)
     publishResolved(tabId, requestId)
+    pending.settle(null)
   }
 }
 
@@ -94,14 +82,45 @@ export function updateUiToolsActiveTab(tabId: string | null): void {
   activeTabId = tabId
 }
 
-export function updateUiToolsPtySender(fn: (tabId: string, text: string) => boolean): void {
-  sendToPty = fn
+type QuestionContext = { tabId?: string | null; signal?: AbortSignal }
+
+/** Shows the card in the asking tab and waits for its answer. `null` when the
+ *  call was stopped first: the card is withdrawn and no answer is taken. */
+function askInTab(
+  tabId: string,
+  card: Record<string, unknown>,
+  question: string,
+  isPlanApproval: boolean,
+  signal: AbortSignal | undefined,
+): Promise<string | null> {
+  if (signal?.aborted) return Promise.resolve(null)
+  const requestId = randomUUID()
+  return new Promise<string | null>((resolve) => {
+    const stop = (): void => {
+      if (pendingQuestions.get(requestId) !== entry) return
+      pendingQuestions.delete(requestId)
+      publishResolved(tabId, requestId)
+      resolve(null)
+    }
+    const entry: PendingQuestion = {
+      tabId,
+      question,
+      isPlanApproval,
+      settle: (answer) => {
+        signal?.removeEventListener('abort', stop)
+        resolve(answer)
+      },
+    }
+    // Register first: publication can synchronously answer.
+    pendingQuestions.set(requestId, entry)
+    signal?.addEventListener('abort', stop, { once: true })
+    mainWindow!.webContents.send('ask-user-question', tabId, { requestId, ...card })
+  })
 }
 
-const DEFERRED_RESULT_TEXT =
-  'The user is still answering this question in the UI. Their reply will arrive as the next user message — do not act yet, wait for it.'
+const STOPPED = 'The question was withdrawn before the user answered it.'
 
-export async function askUserQuestion(input: Record<string, unknown>, context?: { tabId?: string | null }): Promise<McpResult> {
+export async function askUserQuestion(input: Record<string, unknown>, context?: QuestionContext): Promise<McpResult> {
   // Normalize both formats into a `questions[]` array of {header, question, options[]}.
   type RawQuestion = {
     question: string
@@ -145,22 +164,18 @@ export async function askUserQuestion(input: Record<string, unknown>, context?: 
     }
   }
 
-  const requestId = randomUUID()
   const firstQuestion = questionsList[0]?.question ?? ''
-
-  pendingQuestions.set(requestId, { tabId: targetTabId, question: firstQuestion, isPlanApproval: false })
-
   // Back-compat payload:
   //   `question`/`options` hold the first question (old widgets fall back to this)
   //   `questions` carries the full list so the new widget can render tabs.
-  mainWindow.webContents.send('ask-user-question', targetTabId, {
-    requestId,
+  const answer = await askInTab(targetTabId, {
     question: questionsList[0]?.header ? `${questionsList[0]!.header}\n\n${questionsList[0]!.question}` : firstQuestion,
     options: questionsList[0]?.options,
     questions: questionsList,
-  })
-
-  return { content: [{ type: 'text', text: DEFERRED_RESULT_TEXT }] }
+  }, firstQuestion, false, context?.signal)
+  if (answer === null) return errorResult(STOPPED)
+  if (!answer) return textResult('The user dismissed the question without answering.')
+  return textResult(`The user answered: ${answer}`)
 }
 
 /** Switches the calling chat to plan mode (read-only until the plan is
@@ -172,7 +187,7 @@ export async function enterPlanMode(_input: Record<string, unknown>, context?: {
   return textResult('Entered plan mode. Changes will be planned but not executed until approved.')
 }
 
-export async function exitPlanMode(input: Record<string, unknown>, context?: { tabId?: string | null }): Promise<McpResult> {
+export async function exitPlanMode(input: Record<string, unknown>, context?: QuestionContext): Promise<McpResult> {
   const plan = (input.plan as string) || ''
   const targetTabId = context?.tabId ?? activeTabId
 
@@ -185,17 +200,17 @@ export async function exitPlanMode(input: Record<string, unknown>, context?: { t
     }
   }
 
-  const requestId = randomUUID()
-
-  pendingQuestions.set(requestId, { tabId: targetTabId, question: 'Approve plan', isPlanApproval: true })
-
-  mainWindow.webContents.send('ask-user-question', targetTabId, {
-    requestId,
+  const answer = await askInTab(targetTabId, {
     question: 'Approve this plan?',
     options: [PLAN_APPROVED, PLAN_REJECTED, 'Edit'],
     plan,
     isPlanApproval: true,
-  })
-
-  return { content: [{ type: 'text', text: DEFERRED_RESULT_TEXT }] }
+  }, 'Approve plan', true, context?.signal)
+  if (answer === null) return errorResult(STOPPED)
+  if (answer === PLAN_APPROVED) {
+    approvePlan?.(targetTabId)
+    return textResult('The user approved the plan. You may execute it.')
+  }
+  if (answer === PLAN_REJECTED || !answer) return textResult('The user did not approve the plan. Remain in plan mode; writing is prohibited.')
+  return textResult(`The user did not approve the plan and replied: ${answer}\nRemain in plan mode and revise the plan.`)
 }

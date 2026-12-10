@@ -14,6 +14,7 @@ import {
 // ============================================================================
 
 import {
+  bypassBeforePlan,
   flushedPristineTranscript,
   isClaudeMode,
   observedClaudeMode,
@@ -792,6 +793,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           session.launchConfig = {
             ...session.launchConfig,
             claudePermissionMode: msg.mode,
+            claudeBypassBeforePlan: bypassBeforePlan(session, msg.mode),
             pristineClaudeId: pristineId,
           }
           publishClaudePermissions(session)

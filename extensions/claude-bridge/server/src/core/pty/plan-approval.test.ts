@@ -13,6 +13,7 @@ vi.mock('./claude-permissions', () => ({
   isClaudeMode: (mode: unknown) =>
     ['default', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions'].includes(mode as string),
   launchedClaudeMode: () => undefined,
+  noteClaudeModeSet: vi.fn(),
 }))
 
 const sent = () => vi.mocked(sendToClient).mock.calls.map(([, msg]) => msg as { type: string; requestId?: string })

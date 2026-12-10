@@ -28,8 +28,8 @@ export interface StreamingDelta { msgId: string; blockIdx: number; appendText: s
 /** Busy/idle of a session (`session:activity`): `isWorking` is true while a turn runs. */
 export interface SessionActivity { rawTitle: string; isWorking: boolean; promptReady?: boolean; waiting?: boolean; hookDriven?: boolean }
 
-/** A question from the agent's AskUserQuestion tool (`ask-user-question`). The tool returns at once;
- * the answer reaches the agent as the user's next message. */
+/** A question from the agent's AskUserQuestion tool (`ask-user-question`). The tool waits for it:
+ * the answer, keyed by `requestId`, is that tool call's result. */
 export interface UserQuestion {
   requestId: string
   question: string

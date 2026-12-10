@@ -3,12 +3,9 @@
 // PermissionRequest hook (claude-plan-approval.ts), the gateway engines through
 // their ExitPlanMode tool (plan-mode-gateway.ts). An approval returns the chat
 // to the mode it had before Plan, or to the mode the user picked instead.
-import { randomUUID } from 'node:crypto'
 import type { PtySession } from './types'
 import type { ElicitationResult } from '../types/elicitation'
-import { sendToClient } from './session-io'
-import { eventBus } from '../events/bus'
-import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
+import { askInChat } from './chat-elicitation'
 
 const PLAN_TOOL = 'ExitPlanMode'
 const beforePlan = new WeakMap<PtySession, string>()
@@ -48,42 +45,10 @@ export function planAwaitingApproval(session: PtySession): boolean {
  *  re-sent on reattach (pendingElicitations) and withdrawn from the chat when
  *  the question ends without an answer from it. */
 export function askPlanApproval(session: PtySession, plan: string, signal: AbortSignal): Promise<ElicitationResult> {
-  const requestId = randomUUID()
-  return new Promise<ElicitationResult>((resolve, reject) => {
-    const cleanup = () => {
-      session.pendingElicitations.delete(requestId)
-      signal.removeEventListener('abort', abort)
-      // An answer from the chat settled its card already; any other end
-      // (aborted, approved in the Console or the menu) withdraws it there.
-      sendToClient(session.ws, { type: 'elicitation:resolved', requestId })
-    }
-    const abort = () => {
-      cleanup()
-      reject(signal.reason)
-    }
-    if (signal.aborted) return reject(signal.reason)
-    session.pendingElicitations.set(requestId, {
-      toolName: PLAN_TOOL,
-      message: plan,
-      createdAt: Date.now(),
-      resolve: (result) => {
-        cleanup()
-        resolve(result)
-      },
-      reject: (error) => {
-        cleanup()
-        reject(error)
-      },
-    })
-    signal.addEventListener('abort', abort, { once: true })
-    sendToClient(session.ws, { type: 'elicitation:request', requestId, toolName: PLAN_TOOL, message: plan })
-    eventBus.emit('elicitation:pending', { sessionId: session.id, requestId, message: plan })
-    // The engine waits for the user's permission: Notification (permission_prompt).
-    void runObservedLifecycle(session, {
-      event: 'Notification',
-      notificationType: 'permission_prompt',
-      message: 'A plan is waiting for your approval',
-    })
+  // The engine waits for the user's permission: Notification (permission_prompt).
+  return askInChat(session, { toolName: PLAN_TOOL, message: plan }, signal, {
+    notificationType: 'permission_prompt',
+    message: 'A plan is waiting for your approval',
   })
 }
 

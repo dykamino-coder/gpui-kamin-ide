@@ -46,6 +46,9 @@ export interface EngineCapabilities {
   readonly hookMark: 'codexToolHook' | 'antigravityHook' | null
   /** The CLI rejects a bare `/rename`, so Bridge supplies the title. */
   readonly bareRenameRejected: Fact
+  /** The transcript records each plan decision and each permission mode the CLI
+   *  runs in, wherever the person answered (chat card or the CLI's own dialog). */
+  readonly planDecisionsInTranscript: Fact
   /** An older Bridge stored its automatic 'ask' permission without an origin. */
   readonly autoAskStoredWithoutOrigin: boolean
   readonly network: EngineNetworkFacts
@@ -58,6 +61,7 @@ const CLAUDE: EngineCapabilities = {
   switchMarkers: 'sidecar',
   hookMark: null,
   bareRenameRejected: false,
+  planDecisionsInTranscript: true,
   autoAskStoredWithoutOrigin: false,
   network: {
     trust: 'node',
@@ -75,6 +79,7 @@ const CODEX: EngineCapabilities = {
   switchMarkers: 'transcript',
   hookMark: 'codexToolHook',
   bareRenameRejected: 'unverified',
+  planDecisionsInTranscript: 'unverified',
   autoAskStoredWithoutOrigin: false,
   network: {
     trust: 'native',
@@ -94,6 +99,7 @@ const ANTIGRAVITY: EngineCapabilities = {
   hookMark: 'antigravityHook',
   // "Please provide a new name for the conversation."
   bareRenameRejected: true,
+  planDecisionsInTranscript: 'unverified',
   // PR 1397 wrote Antigravity's automatic 'ask' without recording its origin.
   autoAskStoredWithoutOrigin: true,
   network: {

@@ -504,9 +504,9 @@ export class BridgeHost {
       else this.cmdRegenerateTitle(tabId)
     })
 
-    // ui-tools delivers AskUserQuestion/ExitPlanMode answers back through the PTY.
-    setupUiTools(this.sink, () => this.tabManager.getActiveTabId(), (tabId, text) => this.tabManager.sendInput(tabId, text),
-      tabId => this.tabManager.getConnection(tabId)?.finishPlanMode(),
+    // AskUserQuestion/ExitPlanMode wait for their card; the answer is the tool result.
+    setupUiTools(this.sink, () => this.tabManager.getActiveTabId(),
+      tabId =>this.tabManager.getConnection(tabId)?.finishPlanMode(),
       tabId => this.tabManager.getConnection(tabId)?.selectPermissionMode('readOnly') ?? false)
 
     // The sidebar asks to reveal the center chat panel when a session activates.
