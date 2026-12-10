@@ -27,7 +27,7 @@
 // instead of joining the turn of whatever prompt row happens to sit above it.
 
 import type { JsonlEntryData } from '../../types/jsonl'
-import { earliestTime, isPromptRow, isStep, latestTime, members, stepLabel, timeOf, toolUses } from './turn-step-rows'
+import { earliestTime, isPromptRow, isStep, latestTime, members, stepLabel, timeOf, toolUses, userWait } from './turn-step-rows'
 import { isToolResultEntry } from './utils'
 
 export { isPromptRow, stepLabel, workedText } from './turn-step-rows'
@@ -44,10 +44,22 @@ export interface TurnSteps {
   /** Prompt timestamp (ms) and the latest stamped row of the turn (ms). */
   startMs?: number
   endMs?: number
+  /** Time the turn waited on the person (a question, a plan approval) until
+   *  its result was stamped, and the start of a wait still open (ms). */
+  waitMs?: number
+  waitingSince?: number
   /** The turn is the last one and the chat is working on it. */
   running: boolean
   /** One-line label of the latest step ("Read src/a.ts", "thinking"). */
   current: string
+}
+
+/** How long the turn worked: its span less the waits on the person. A running
+ *  turn counts to `now`, or to the start of the wait it is in. */
+export function workedMs(info: TurnSteps, now: number): number | undefined {
+  if (info.startMs === undefined) return undefined
+  const end = info.running ? (info.waitingSince ?? Math.max(now, info.endMs ?? now)) : info.endMs
+  return end === undefined ? undefined : Math.max(0, end - info.startMs - (info.waitMs ?? 0))
 }
 
 export type TurnStepsEntry = JsonlEntryData & { _stepEntries: JsonlEntryData[]; _turnSteps: TurnSteps }
@@ -186,6 +198,7 @@ export function foldTurnSteps(rows: readonly JsonlEntryData[], options: FoldOpti
           ? earliestTime(rows.slice(promptIndex, turnEnd))
           : continuedStart(rows, turnEnd, options),
       endMs: latestTime(rows.slice(Math.max(0, promptIndex), turnEnd)),
+      ...userWait(rows.slice(Math.max(0, promptIndex), turnEnd)),
       running,
       current: stepLabel(steps),
     }

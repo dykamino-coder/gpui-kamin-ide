@@ -1,20 +1,19 @@
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { isTurnStepsOpen, toggleTurnSteps } from '../../signals/turn-steps'
-import { workedText, type TurnStepsEntry as Fold } from './turn-steps'
+import { workedMs, workedText, type TurnStepsEntry as Fold } from './turn-steps'
 import { JsonlEntry } from './JsonlEntry'
 
 /** How long the turn has worked: from its records, live while it runs. */
-function useWorkedMs(startMs: number | undefined, endMs: number | undefined, running: boolean): number | undefined {
+function useWorkedMs(info: Fold['_turnSteps']): number | undefined {
   const [now, setNow] = useState(() => Date.now())
+  const ticking = info.running && info.waitingSince === undefined
   useEffect(() => {
-    if (!running) return
+    if (!ticking) return
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
-  }, [running])
-  if (startMs === undefined) return undefined
-  const end = running ? Math.max(now, endMs ?? now) : endMs
-  return end === undefined ? undefined : end - startMs
+  }, [ticking])
+  return workedMs(info, now)
 }
 
 /** The steps of one turn as a quiet foldable row: "12 steps · worked 3 min 12 s".
@@ -30,7 +29,7 @@ export function TurnStepsEntry({
   const info = entry._turnSteps
   const key = String(entry.uuid)
   const open = isTurnStepsOpen(key)
-  const worked = useWorkedMs(info.startMs, info.endMs, info.running)
+  const worked = useWorkedMs(info)
   const time = worked === undefined ? '' : info.running ? workedText(worked) : `worked ${workedText(worked)}`
   const count = `${info.steps} step${info.steps === 1 ? '' : 's'}`
   const bodyId = `steps-body-${key}`
