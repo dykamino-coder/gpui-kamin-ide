@@ -124,6 +124,13 @@ export class WorkspacePresentation {
     if (refused) this.save()
   }
 
+  /** Restored messages of this tab wait for the server's list (its chat has
+   *  not attached since the restart): the embedder attaches it to settle them. */
+  awaitsServer(tabId: string): boolean {
+    const prefix = awaitKey(tabId, '')
+    return !this.serverKnown.has(tabId) && [...this.unsettled].some(key => key.startsWith(prefix))
+  }
+
   /** The restored receipts of a tab meet the transcript the embedder keeps on
    *  disk: what it shows is settled as it would be by a replay, and only what
    *  it does not show is then shown as uncertain. */

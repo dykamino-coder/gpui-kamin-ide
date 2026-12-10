@@ -44,6 +44,9 @@ export interface NativeSubmissionsContext {
   /** The transcript the host already keeps on disk for a tab (its mirror):
    *  restored receipts are settled against it before any view is shown them. */
   transcriptOnDisk?: (tabId: string) => Promise<readonly QueueEntry[]>
+  /** Attaches a dormant tab to its conversation, as the user's first act in
+   *  it does: restored unconfirmed messages are settled by the server's list. */
+  attach?: (tabId: string) => void
 }
 
 const empty = (): SubmissionState => ({ submissions: [], consumedRows: [] })
@@ -162,7 +165,12 @@ export class NativeSubmissions {
   private settleFromDisk(tabId: string): void {
     const read = this.ctx.transcriptOnDisk
     if (!read) return
-    const settle = (entries: readonly QueueEntry[]) => this.presentation.settleRestored(tabId, entries)
+    const settle = (entries: readonly QueueEntry[]) => {
+      this.presentation.settleRestored(tabId, entries)
+      // What the transcript does not show is settled by the server's list:
+      // a chat left dormant by the restart attaches for it (no resend).
+      if (this.presentation.awaitsServer(tabId)) this.ctx.attach?.(tabId)
+    }
     let pending: Promise<readonly QueueEntry[]>
     try {
       pending = read(tabId)

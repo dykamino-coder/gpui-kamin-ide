@@ -32,6 +32,7 @@ afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
 /** One KaminIDE start over the same disk. Every frame goes to the drafts and
  *  the ledger as the host's broadcast sends it (bridge-host.ts). */
 function start(disk: readonly QueueEntry[] = []) {
+  const attached: string[] = []
   const views: Array<Record<string, unknown>> = []
   let submissions!: NativeSubmissions
   let drafts!: NativeDrafts
@@ -49,9 +50,10 @@ function start(disk: readonly QueueEntry[] = []) {
     entries: () => [],
     chat: (tabId) => drafts.chat(tabId),
     transcriptOnDisk: async () => disk,
+    attach: (tabId) => attached.push(tabId),
   })
   bindSentDrafts(submissions, drafts)
-  return { drafts, submissions, deliver, views }
+  return { drafts, submissions, deliver, views, attached }
 }
 type Run = ReturnType<typeof start>
 const draft = () => (handlers.get('workspace:draft:get')!({}, TAB) as { value: { text: string } }).value.text
@@ -77,8 +79,10 @@ it('a stop between the ledger write and the send: after the restart the text is 
 
   const second = start()
   await bind(second)
-  // Before the server answers the row stays, unconfirmed, and nothing is sent.
+  // Before the server answers the row stays, unconfirmed, and nothing is sent;
+  // the chat, dormant since the restart, is attached to get the server's list.
   expect(rows(second, 'm1')).toMatchObject([{ state: 'uncertain' }])
+  expect(second.attached).toEqual([TAB])
   expect(draft()).toBe('')
   attach(second, [])
   expect(draft()).toBe('never left the host')
@@ -117,6 +121,7 @@ it('a stop after the server accepted it: delivered, the input stays empty', asyn
 
   const second = start()
   await bind(second)
+  expect(second.attached).toEqual([TAB])
   attach(second, ['m3'])
   // The server's receipt for that id settles the row; nothing comes back.
   second.deliver('session:submission', TAB, { id: 'm3', state: 'read', uuid: 'u-3', cancelable: false })
