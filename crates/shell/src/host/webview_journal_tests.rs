@@ -1,7 +1,7 @@
 use super::*;
 
 fn fresh(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kamin-journal-{name}-{}", std::process::id()));
+    let dir = crate::test_temp::dir(&format!("kamin-journal-{name}"));
     let _ = fs::remove_dir_all(&dir);
     use_dir_for_tests(&dir);
     dir

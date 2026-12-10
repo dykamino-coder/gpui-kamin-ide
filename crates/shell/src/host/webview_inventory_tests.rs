@@ -3,7 +3,7 @@ use super::*;
 
 #[test]
 fn host_audit_r8_b2_malformed_view_containers_do_not_freeze_legacy_inventory() {
-    let root = std::env::temp_dir().join(format!("kamin-r8-manifest-{}", std::process::id()));
+    let root = crate::test_temp::dir("kamin-r8-manifest");
     let extension = root.join("extensions/owner");
     std::fs::create_dir_all(&extension).unwrap();
     for views in [
@@ -34,7 +34,7 @@ fn host_audit_r8_b2_malformed_view_containers_do_not_freeze_legacy_inventory() {
 
 #[test]
 fn host_audit_cold_inventory_excludes_disabled_and_ambiguous_owners() {
-    let root = std::env::temp_dir().join(format!("kamin-inventory-{}", std::process::id()));
+    let root = crate::test_temp::dir("kamin-inventory");
     for (dir, name, view) in [
         ("a", "enabled", "form"),
         ("b", "disabled", "disabled"),
@@ -81,7 +81,7 @@ fn host_audit_cold_inventory_excludes_disabled_and_ambiguous_owners() {
 
 #[test]
 fn host_audit_r7_7_b4_a_manifest_of_the_wrong_shape_keeps_the_legacy_inventory_open() {
-    let root = std::env::temp_dir().join(format!("kamin-r77-manifest-{}", std::process::id()));
+    let root = crate::test_temp::dir("kamin-r77-manifest");
     let extension = root.join("extensions/owner");
     std::fs::create_dir_all(&extension).unwrap();
     for manifest in [
@@ -104,7 +104,7 @@ fn host_audit_r7_7_b4_a_manifest_of_the_wrong_shape_keeps_the_legacy_inventory_o
 
 #[test]
 fn window_scope_is_read_from_the_owner_manifest_only_for_declared_views() {
-    let root = std::env::temp_dir().join(format!("kamin-window-scope-{}", std::process::id()));
+    let root = crate::test_temp::dir("kamin-window-scope");
     let extension = root.join("extensions/owner");
     std::fs::create_dir_all(&extension).unwrap();
     std::fs::write(
