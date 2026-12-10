@@ -37,6 +37,60 @@ it("a closing page settles its pending posts at once and its extension sees it h
   } finally { f.views.dispose(); vi.useRealTimers() }
 })
 
+it("a page that speaks after its closing notice is answered again (the shell reopened the same document)", async () => {
+  // 1.0.172: the shell reloads a page with unchanged HTML; the old page's
+  // closing notice named the same document, the view stayed hidden and every
+  // reply to the reloaded page was refused, so it never left its loader.
+  vi.useFakeTimers()
+  const f = sidebar()
+  try {
+    f.views.updateViewState(f.id, true, true)
+    let changes = 0
+    ;(f.view() as unknown as { onDidChangeVisibility: (fn: () => void) => unknown }).onDidChangeVisibility(() => { changes++ })
+    expect(f.views.deliverMessage(f.id, { __kaminClosing: true, document: f.page.document }, f.page.owner)).toBe(true)
+    expect(f.view().visible).toBe(false)
+    // The reloaded page of the same document asks for its start.
+    expect(f.views.deliverMessage(f.id, { kind: "invoke", channel: "view:start", id: 1 }, f.page.owner)).toBe(true)
+    expect(f.messages).toEqual([{ kind: "invoke", channel: "view:start", id: 1 }])
+    expect(f.view().visible).toBe(true)
+    expect(changes).toBe(2)
+    const reply = f.webview.postMessage("the reply")
+    await vi.advanceTimersByTimeAsync(1)
+    expect(f.views.deliverMessage(f.id, { __kaminAck: true, owner: f.page.owner, document: f.page.document, sequence: 1, accepted: true }, f.page.owner)).toBe(true)
+    await expect(reply).resolves.toBe(true)
+  } finally { f.views.dispose(); vi.useRealTimers() }
+})
+
+it("a page the shell hid while it was closed stays hidden when it speaks", () => {
+  const f = sidebar()
+  try {
+    f.views.updateViewState(f.id, true, true)
+    f.views.deliverMessage(f.id, { __kaminClosing: true, document: f.page.document }, f.page.owner)
+    f.views.updateViewState(f.id, false, false)
+    f.views.deliverMessage(f.id, { kind: "send", channel: "late" }, f.page.owner)
+    expect(f.view().visible).toBe(false)
+  } finally { f.views.dispose() }
+})
+
+it("a page the shell shows again after its closing notice is answered when it speaks", async () => {
+  // 1.0.174 smoke: on a cold start the shell closed a view's first browser and
+  // reported the view state before the reopened page of the same document spoke.
+  // The state report dropped the closing notice, so the page never revived and
+  // all its view:start replies were refused.
+  vi.useFakeTimers()
+  const f = sidebar()
+  try {
+    f.views.updateViewState(f.id, true, true)
+    expect(f.views.deliverMessage(f.id, { __kaminClosing: true, document: f.page.document }, f.page.owner)).toBe(true)
+    f.views.updateViewState(f.id, true, true)
+    expect(f.views.deliverMessage(f.id, { kind: "invoke", channel: "view:start", id: 1 }, f.page.owner)).toBe(true)
+    expect(f.view().visible).toBe(true)
+    const reply = f.webview.postMessage("the reply")
+    await vi.advanceTimersByTimeAsync(1)
+    expect(f.views.deliverMessage(f.id, { __kaminAck: true, owner: f.page.owner, document: f.page.document, sequence: 1, accepted: true }, f.page.owner)).toBe(true)
+    await expect(reply).resolves.toBe(true)
+  } finally { f.views.dispose(); vi.useRealTimers() }
+})
 it("a frame replayed after a restart reaches only an extension that declares kaminWebviewReplay", () => {
   const replayed = { kind: "send", channel: "submit", args: ["typed before the restart"], __kaminReplayed: true }
   const plain = sidebar()
