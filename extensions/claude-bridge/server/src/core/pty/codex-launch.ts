@@ -27,7 +27,10 @@ async function codexModelCatalog(): Promise<EngineModelCatalog> {
       : (account.error?.message ?? 'ChatGPT is not signed in. An administrator signs in from the Bridge dashboard.')
     return { models, signedOut }
   } catch (error) {
-    return { models: [], error: classifyCodexError((error as Error).message).message }
+    // Thrown, not answered with an empty list: the selector path then sends the
+    // last list the server read with the error (model-names.ts), so a failed
+    // read does not empty the ChatGPT menu.
+    throw new Error(classifyCodexError((error as Error).message).message, { cause: error })
   }
 }
 import {

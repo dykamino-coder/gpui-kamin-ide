@@ -53284,7 +53284,7 @@ function registerSessionsIPC(ctx) {
     "change-permission-mode",
     (_event, tabId, mode, sessionId, workspaceOnly) => {
       const conn = activeMenuConnection(tabId);
-      if (conn && (sessionId === void 0 || sessionId === conn.getSessionId()))
+      if (conn && (sessionId == null || sessionId === conn.getSessionId()))
         conn.selectPermissionMode(mode, workspaceOnly);
     }
   );
