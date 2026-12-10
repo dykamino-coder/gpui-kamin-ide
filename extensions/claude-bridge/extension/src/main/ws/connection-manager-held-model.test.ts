@@ -76,4 +76,16 @@ describe('a model pick made while the chat has no socket', () => {
     expect(m.requestEngineModels('codex', true)).toBe(true)
     expect(frames).toEqual([{ type: 'engine:models', engine: 'codex', preferences: true }])
   })
+
+  it('asks for a held model list once the session is back', () => {
+    const { m, internal, frames, socket } = manager({ engine: 'claude' })
+    expect(m.requestEngineModels('codex', false, true)).toBe(false)
+    expect(m.requestEngineModels('codex', true, true)).toBe(false)
+    expect(m.requestEngineModels('antigravity')).toBe(false)
+    internal.ws = socket
+    internal.dispatchMessage({ type: 'session:created', sessionId: 's1', model: 'claude-opus-5-5', engine: 'claude' })
+    expect(frames.filter((f) => f.type === 'engine:models')).toEqual([
+      { type: 'engine:models', engine: 'codex', preferences: true },
+    ])
+  })
 })

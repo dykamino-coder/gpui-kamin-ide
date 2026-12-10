@@ -37,40 +37,31 @@ function setup() {
     closeTab: vi.fn(),
     disconnectAll: vi.fn(),
     changeModel: vi.fn(),
-    getFirstConnection: vi.fn((): { requestEngineModels: (...args: unknown[]) => boolean } | null => null),
+    requestEngineModels: vi.fn(),
+    getFirstConnection: () => null,
   }
-  const window = { webContents: { send: vi.fn() } }
   const forgetDeliverySessions = vi.fn()
   registerSessionsIPC({
     configStore: configStore as never,
     getTabManager: () => tabs as never,
-    getMainWindow: () => window as never,
+    getMainWindow: () => null,
     getUserCwd: () => null,
     forgetDeliverySessions,
   })
   const create = (config: unknown) => ipc.handlers.get('tab:create')!({}, config)
   const call = (channel: string, config: unknown) => ipc.handlers.get(channel)!({}, config)
-  return { create, call, configStore, tabs, connection, window, forgetDeliverySessions, stored: () => stored }
+  return { create, call, configStore, tabs, connection, forgetDeliverySessions, stored: () => stored }
 }
 
 // A dormant chat (restored, not attached) has no socket: what its model menu
-// asks for used to be dropped, and the menu said "Loading…" for good.
+// asked for used to be dropped, and the menu said "Loading…" for good.
 describe('the model menu of a chat without a socket', () => {
-  it('asks for the model list over another open chat, or hears at once that there is none', () => {
-    const { tabs, connection, window } = setup()
-    const other = { requestEngineModels: vi.fn(() => true) }
-    tabs.getFirstConnection.mockReturnValueOnce(other)
+  it('hands the model list request to the tab manager, which routes it', () => {
+    const { tabs, connection } = setup()
     ipc.handlers.get('engine:models')!({}, 'dormant', 'codex', true)
-    expect(connection.requestEngineModels).toHaveBeenCalledExactlyOnceWith('codex', true)
-    expect(other.requestEngineModels).toHaveBeenCalledExactlyOnceWith('codex', true)
-    expect(window.webContents.send).not.toHaveBeenCalled()
-
-    ipc.handlers.get('engine:models')!({}, 'dormant', 'codex', false)
-    expect(window.webContents.send).toHaveBeenCalledExactlyOnceWith('engine-models', 'dormant', {
-      engine: 'codex',
-      models: [],
-      error: 'Bridge is not connected yet. Open this menu again in a moment.',
-    })
+    ipc.handlers.get('engine:models')!({}, 'dormant', 'Not an engine', true)
+    expect(tabs.requestEngineModels).toHaveBeenCalledExactlyOnceWith('dormant', 'codex', true)
+    expect(connection.requestEngineModels).not.toHaveBeenCalled()
   })
 
   it('hands a model or engine pick to the tab manager, which wakes the chat', () => {

@@ -285,20 +285,8 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   )
 
   // The model list of an engine without its own selector request (reply: engine:models).
-  // The list is the account's, not the chat's: a dormant chat (no socket yet)
-  // asks over another open chat; with none, the menu hears why at once.
   ipcMain.on('engine:models', (_event: IpcMainEvent, tabId: string, engine: unknown, preferences?: unknown) => {
-    if (!isAgentEngine(engine)) return
-    const manager = tm()
-    const asked =
-      manager?.getConnection(tabId)?.requestEngineModels(engine, preferences === true) ||
-      manager?.getFirstConnection()?.requestEngineModels(engine, preferences === true)
-    if (!asked)
-      ctx.getMainWindow()?.webContents.send('engine-models', tabId, {
-        engine,
-        models: [],
-        error: 'Bridge is not connected yet. Open this menu again in a moment.',
-      })
+    if (isAgentEngine(engine)) tm()?.requestEngineModels(tabId, engine, preferences === true)
   })
 
   // ─── Agent engine (Claude / ChatGPT via codex) ─────

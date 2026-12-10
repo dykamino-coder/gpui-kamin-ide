@@ -2071,14 +2071,20 @@ export class ConnectionManager {
   }
 
   /** An engine's model list from its server driver (reply: engine:models).
-   *  False when this chat has no socket to ask on (a dormant chat). */
-  requestEngineModels(engine: AgentEngine, preferences = false): boolean {
-    return this.trySend({
+   *  False when this chat has no socket to ask on (a dormant chat); `hold`
+   *  then keeps the request for the session this chat is attaching to. */
+  requestEngineModels(engine: AgentEngine, preferences = false, hold = false): boolean {
+    const sent = this.trySend({
       type: 'engine:models',
       engine,
       ...(preferences ? { preferences: true } : {}),
     })
+    if (!sent && hold) this.heldModelLists.set(engine, preferences || this.heldModelLists.get(engine) === true)
+    return sent
   }
+
+  /** Model lists asked for while this chat had no socket (engine → preferences). */
+  private heldModelLists = new Map<AgentEngine, boolean>()
 
   /** The user's main agent for new chats; the server stores it per token. */
   setDefaultEngine(engine: AgentEngine): void {
@@ -2103,6 +2109,9 @@ export class ConnectionManager {
       this.appliedPermissionChoice = undefined
     }
     if (engine) this.engine = engine
+    const lists = [...this.heldModelLists]
+    this.heldModelLists.clear()
+    for (const [id, preferences] of lists) this.requestEngineModels(id, preferences)
     this.pendingModel = null
     const pick = this.unsentPick
     this.unsentPick = null
