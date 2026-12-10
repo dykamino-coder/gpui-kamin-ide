@@ -3,7 +3,7 @@ use super::*;
 
 #[test]
 fn host_audit_h44_same_path_replacement_never_executes_old_html() {
-    let root = std::env::temp_dir().join(format!("kamin-h44-{}", std::process::id()));
+    let root = crate::test_temp::dir("kamin-h44");
     let install = root.join("extension");
     std::fs::create_dir_all(install.join("node_modules/shared")).unwrap();
     std::fs::write(install.join("package.json"), "{}").unwrap();
@@ -62,7 +62,7 @@ fn host_audit_h44_same_path_replacement_never_executes_old_html() {
 
 #[test]
 fn host_audit_h44_incomplete_snapshot_never_borrows_unverified_legacy_html() {
-    let root = std::env::temp_dir().join(format!("kamin-h44-incomplete-{}", std::process::id()));
+    let root = crate::test_temp::dir("kamin-h44-incomplete");
     let install = root.join("extension");
     std::fs::create_dir_all(&install).unwrap();
     std::fs::write(install.join("package.json"), "{}").unwrap();
@@ -97,7 +97,7 @@ fn host_audit_h44_incomplete_snapshot_never_borrows_unverified_legacy_html() {
 
 #[test]
 fn host_audit_h44_cold_cache_miss_never_inventories_absent_provider() {
-    let root = std::env::temp_dir().join(format!("kamin-h44-miss-{}", std::process::id()));
+    let root = crate::test_temp::dir("kamin-h44-miss");
     let cache = HtmlCache {
         current: Mutex::default(),
         latest: Mutex::default(),

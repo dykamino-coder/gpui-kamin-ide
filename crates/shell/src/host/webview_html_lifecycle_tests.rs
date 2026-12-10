@@ -7,7 +7,7 @@ fn cache(label: &str) -> Arc<HtmlCache> {
         current: Mutex::default(),
         latest: Mutex::default(),
         recent: Mutex::default(),
-        root: std::env::temp_dir().join(format!("kamin-{label}-{}", std::process::id())),
+        root: crate::test_temp::dir(&format!("kamin-{label}")),
     })
 }
 
