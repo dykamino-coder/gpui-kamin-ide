@@ -81,31 +81,59 @@ export function latestTime(rows: readonly JsonlEntryData[]): number | undefined 
  *  or until an Escape or the next message cancels it and stamps its result. */
 const WAITING_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode'])
 
-/** The turn's waits on the person: closed ones summed, and the start of one
- *  still open. */
+/** How long a Bridge tool waited for the person's permission before it ran:
+ *  its MCP result's `_meta`, which the CLI keeps on the result row. */
+const PERMISSION_WAIT = 'bridge/userWaitMs'
+
+function permissionWait(row: JsonlEntryData): number | undefined {
+  const meta = (row as { mcpMeta?: { _meta?: Record<string, unknown> } }).mcpMeta?._meta
+  const ms = meta?.[PERMISSION_WAIT]
+  return typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? ms : undefined
+}
+
+/** Total length of the intervals, overlaps counted once. */
+function covered(spans: Array<[number, number]>): number {
+  let total = 0
+  let end = -Infinity
+  for (const [from, to] of spans.sort((a, b) => a[0] - b[0])) {
+    if (to <= end) continue
+    total += to - Math.max(from, end)
+    end = to
+  }
+  return total
+}
+
+/** The turn's waits on the person: closed ones summed (a question or a plan
+ *  open until answered, a permission a tool waited for; overlaps once), and
+ *  the start of one still open. */
 export function userWait(rows: readonly JsonlEntryData[]): { waitMs?: number; waitingSince?: number } {
-  const calls = new Map<string, number | undefined>()
-  const results = new Map<string, number | undefined>()
+  const calls = new Map<string, { at?: number; waiting: boolean }>()
+  const results = new Map<string, { at?: number; permission?: number }>()
   for (const row of rows) {
     for (const member of members(row)) {
       for (const block of blocks(member)) {
-        if (block.type === 'tool_use' && block.id && WAITING_TOOLS.has(prettyToolName(block.name ?? '')))
-          calls.set(block.id, timeOf(member))
-        else if (block.type === 'tool_result' && block.tool_use_id) results.set(block.tool_use_id, timeOf(member))
+        if (block.type === 'tool_use' && block.id)
+          calls.set(block.id, { at: timeOf(member), waiting: WAITING_TOOLS.has(prettyToolName(block.name ?? '')) })
+        else if (block.type === 'tool_result' && block.tool_use_id)
+          results.set(block.tool_use_id, { at: timeOf(member), permission: permissionWait(member) })
       }
     }
   }
-  let waitMs = 0
+  const spans: Array<[number, number]> = []
   let waitingSince: number | undefined
-  for (const [id, called] of calls) {
-    if (called === undefined) continue
-    if (!results.has(id)) {
-      waitingSince = Math.min(waitingSince ?? called, called)
+  for (const [id, call] of calls) {
+    if (call.at === undefined) continue
+    const result = results.get(id)
+    if (!result) {
+      if (call.waiting) waitingSince = Math.min(waitingSince ?? call.at, call.at)
       continue
     }
-    const answered = results.get(id)
-    if (answered !== undefined && answered > called) waitMs += answered - called
+    if (result.at === undefined || result.at <= call.at) continue
+    // The person is asked as the call starts; the tool runs after the answer.
+    if (call.waiting) spans.push([call.at, result.at])
+    else if (result.permission) spans.push([call.at, Math.min(result.at, call.at + result.permission)])
   }
+  const waitMs = covered(spans)
   return { ...(waitMs ? { waitMs } : {}), ...(waitingSince !== undefined ? { waitingSince } : {}) }
 }
 
