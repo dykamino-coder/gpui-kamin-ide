@@ -26,6 +26,8 @@ const EVENTS = new Set([
   'resume_wait',
   // INC-2026-0070: what the client asked for and which identity it received.
   'session_request',
+  // How a request ended when it did not start or reuse a session (or did).
+  'session_request_end',
   'conversation_id',
   // INC-2026-0072: a session read another conversation of its project.
   'project_session_access',
@@ -53,6 +55,34 @@ const FALLBACKS = CONTINUATION_FALLBACKS
 /** An engine registry id (engine/engines.ts): a short lowercase name. */
 const ENGINE_ID = /^[a-z][a-z0-9-]{0,31}$/
 const REQUEST_KINDS = new Set(['create', 'resume'])
+/** How a session:resume request ended: a session started or 
+eused, or why
+ *  it ended without one. superseded = a newer start of this socket took over. */
+export type ResumeEnd =
+  | 'started'
+  | 'reused'
+  | 'superseded'
+  | 'invalid_token'
+  | 'attach_refused'
+  | 'reattach_failed'
+  | 'configuration_error'
+  | 'not_found'
+  | 'engine_disabled'
+  | 'failed'
+  | 'auth_failed'
+const REQUEST_ENDS = new Set<string>([
+  'started',
+  'reused',
+  'superseded',
+  'invalid_token',
+  'attach_refused',
+  'reattach_failed',
+  'configuration_error',
+  'not_found',
+  'engine_disabled',
+  'failed',
+  'auth_failed',
+] satisfies ResumeEnd[])
 // How createSession chose the settings directory: `found` = lookup located the
 // requested transcript, `fresh` = no resume requested, `fresh_not_found` =
 // resume requested but the transcript exists nowhere, `reuse` = restart.
@@ -191,6 +221,8 @@ export function lifecycleLog(event: string, fields: Record<string, unknown> = {}
   if (typeof fields.requestKind === 'string' && REQUEST_KINDS.has(fields.requestKind)) {
     record.requestKind = fields.requestKind
   }
+  if (typeof fields.requestEnd === 'string' && REQUEST_ENDS.has(fields.requestEnd))
+    record.requestEnd = fields.requestEnd
   if (typeof fields.settingsDirSource === 'string' && SETTINGS_DIR_SOURCES.has(fields.settingsDirSource)) {
     record.settingsDirSource = fields.settingsDirSource
   }
