@@ -8,7 +8,7 @@ import { closeSessionEndTransports } from './ws/session-close'
 import { closeOwnedNotices, tabNoticeOwner } from './notifications/owned-notices'
 import { syncUserData, syncProjectData, resetSyncTimers } from './sync/sync-client'
 import { hostGeneration } from './host-generation'
-import type { ConnectionConfig, ConnectionState, TabInfo, PermissionDecision } from '../shared/types'
+import type { AgentEngine, ConnectionConfig, ConnectionState, TabInfo, PermissionDecision } from '../shared/types'
 
 const _tabLogPath = path.join(os.tmpdir(), 'ocb-tab-debug.log')
 function tabLog(msg: string) {
@@ -442,6 +442,28 @@ export class TabManager {
     return this.dormant.has(tabId)
   }
 
+  /** An engine's model list belongs to the account, not to a chat: a chat
+   *  without a socket (dormant) asks over another open chat. With none open,
+   *  opening its menu is an act in it: it attaches and asks once it is back. */
+  requestEngineModels(tabId: string, engine: AgentEngine, preferences: boolean): void {
+    const own = this.tabs.get(tabId)?.connection
+    if (!own) return
+    if (own.requestEngineModels(engine, preferences)) return
+    for (const tab of this.tabs.values())
+      if (tab.connection !== own && tab.connection.requestEngineModels(engine, preferences)) return
+    own.requestEngineModels(engine, preferences, true)
+    this.wake(tabId)
+  }
+
+  /** A model or engine pick is a user act too: a dormant tab attaches, and its
+   *  connection sends the pick once the session is back. */
+  changeModel(tabId: string, model: string, engine?: AgentEngine, shownTurn?: unknown): void {
+    const connection = this.tabs.get(tabId)?.connection
+    if (!connection) return
+    this.wake(tabId)
+    connection.changeModel(model, engine, shownTurn)
+  }
+
   /** First user act in a dormant tab: attach it to its conversation. */
   private wake(tabId: string): boolean {
     const tab = this.tabs.get(tabId)
@@ -791,6 +813,7 @@ export class TabManager {
       engine: tab.connection.getEngine(),
       workspacePermission: tab.connection.getWorkspacePermission(),
       permissionSelection: tab.connection.getPermissionSelection(),
+      permissionPending: tab.connection.permissionPending?.() || undefined,
       claudePermissions: tab.connection.claudePermissions,
       codexCollaboration: tab.connection.codexCollaboration,
       sessionTitle: tab.sessionTitle,

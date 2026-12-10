@@ -219,6 +219,24 @@ fn a_restart_replays_what_the_host_never_answered_once_the_page_is_ready() {
 }
 
 #[test]
+fn a_replayed_frame_is_named_in_the_journal_without_its_arguments() {
+    let line = replay_line(
+        "view-1",
+        &json!({"kind":"send","channel":"pty-submit-text","id":7,
+            "args":["tab-1","private message text"]}),
+    );
+    assert_eq!(
+        line,
+        "[wv:replay] view=\"view-1\" kind=send channel=pty-submit-text id=7"
+    );
+    let hostile = replay_line("v", &json!({"channel":"a b\n[wv:fake] /x","id":null}));
+    assert_eq!(
+        hostile,
+        "[wv:replay] view=\"v\" kind=- channel=abwv:fakex id=-"
+    );
+}
+
+#[test]
 fn the_host_hears_that_a_page_closes_before_it_closes() {
     let _serial = view_resolution::serial_test();
     let doc = Document::new("inbound-closing");

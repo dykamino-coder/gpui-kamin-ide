@@ -117,6 +117,8 @@ describe('native Claude permission selection', () => {
     a.status('done')
     a.control.rawInput('\r')
     expect(permissionChangeBlocker(a.session)).toContain('idle')
+    // The line started a turn: its reply must be saved, not an older one.
+    a.status('working')
     a.status('idle')
     a.record('assistant', new Date(0).toISOString())
     expect(permissionChangeBlocker(a.session)).toContain('saved')

@@ -394,10 +394,15 @@ describe('one permission selection for engine and Bridge', () => {
       const f = fixture('choice', { engine, fresh: true })
       report(f, engine, engine === 'claude' ? 'bypassPermissions' : 'default')
       f.manager.selectPermissionMode(policy)
+      if (engine !== 'codex' && nativeMode(engine, policy) !== (engine === 'claude' ? 'bypassPermissions' : 'default')) {
+        expect(f.frames.at(-1)).toMatchObject({ type: 'session:change-claude-permission-mode', mode: nativeMode(engine, policy) })
+        // Both layers change together, when the engine runs the new mode.
+        expect(f.manager.permissionPending()).toBe(true)
+        report(f, engine, nativeMode(engine, policy))
+      }
+      expect(f.manager.permissionPending()).toBe(false)
       expect(saved).toHaveBeenLastCalledWith('choice', policy)
       expect(f.manager.getWorkspacePermission()).toBe(policy)
-      if (engine !== 'codex' && nativeMode(engine, policy) !== (engine === 'claude' ? 'bypassPermissions' : 'default'))
-        expect(f.frames.at(-1)).toMatchObject({ type: 'session:change-claude-permission-mode', mode: nativeMode(engine, policy) })
       const restored = fixture('restored', { engine, restored: policy, selection: policy, fresh: true })
       report(restored, engine, 'default')
       expect(restored.manager.getWorkspacePermission()).toBe(policy)
@@ -409,6 +414,7 @@ describe('one permission selection for engine and Bridge', () => {
           expect(restored.frames.at(-1)).toMatchObject({ sessionId: next, mode: nativeMode(next, policy) })
       }
       restored.manager.selectPermissionMode('bypassPermissions')
+      report(restored, engine, nativeMode(engine, 'bypassPermissions'))
       expect(restored.manager.getWorkspacePermission()).toBe('bypassPermissions')
       expect(saved).toHaveBeenLastCalledWith('restored', 'bypassPermissions')
     }
@@ -503,6 +509,42 @@ describe('one effective permission state across engines (review 1440)', () => {
     expect(f.manager.claudePermissions?.reason).toBeUndefined()
     f.internal.retryPermissionChoice()
     expect(changes(f)).toHaveLength(3)
+  })
+
+  it.each(engines)('%s: a Console choice the engine refuses changes nothing alone and stays pending', engine => {
+    const f = fixture('refused', { engine, fresh: true })
+    const start = idle(engine)
+    report(f, engine, start)
+    const before = f.manager.getWorkspacePermission()
+    const choice = engine === 'claude' ? 'acceptEdits' : 'readOnly'
+    f.manager.selectPermissionMode(choice)
+    if (engine === 'codex') {
+      // No session modes to restart for: the choice is Bridge's at once.
+      expect(f.manager.getWorkspacePermission()).toBe(choice)
+      expect(f.manager.permissionPending()).toBe(false)
+      return
+    }
+    const target = engine === 'claude' ? 'acceptEdits' : 'plan'
+    expect(f.manager.getWorkspacePermission()).toBe(before)
+    expect(f.manager.permissionPending()).toBe(true)
+    report(f, engine, start, 'Claude must be idle at an empty prompt.')
+    expect(f.manager.getWorkspacePermission()).toBe(before)
+    expect(f.manager.permissionPending()).toBe(true)
+    f.internal.retryPermissionChoice()
+    expect(changes(f).at(-1)).toMatchObject({ mode: target })
+    report(f, engine, target)
+    expect(f.manager.getWorkspacePermission()).toBe(choice)
+    expect(f.manager.permissionPending()).toBe(false)
+  })
+
+  // Nothing will confirm a mode the engine never offered: the choice would stay
+  // pending for good and Bridge's tools would never take it.
+  it.each(['claude', 'antigravity'] as const)('%s: a Console choice before the engine reported its modes applies to Bridge tools at once', engine => {
+    const f = fixture('unreported', { engine, fresh: true })
+    const choice = engine === 'claude' ? 'acceptEdits' : 'readOnly'
+    f.manager.selectPermissionMode(choice)
+    expect(f.manager.getWorkspacePermission()).toBe(choice)
+    expect(f.manager.permissionPending()).toBe(false)
   })
 
   it.each(['claude', 'antigravity'] as const)('%s: a Console Auto receipt is kept and not overridden', engine => {

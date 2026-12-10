@@ -95,6 +95,39 @@ describe("permissionTriggerLabel", () => {
   });
 });
 
+describe("a Console choice the engine has not run yet", () => {
+  it("keeps what runs on the trigger and names the choice as pending", async () => {
+    mount({
+      workspacePermission: "ask",
+      permissionSelection: {
+        workspace: "bypassPermissions",
+        engine: "bypassPermissions",
+        origin: "manual",
+      },
+      permissionPending: true,
+      claudePermissions: {
+        available: ["default", "bypassPermissions"],
+        selected: "default",
+        requested: "default",
+        reason: "Claude must be idle at an empty prompt.",
+      },
+    });
+    expect(root.querySelector(".perm-trigger")!.textContent).toBe(
+      "Manual · Bypass pending",
+    );
+    await openMenu();
+    await act(() => {
+      root
+        .querySelector<HTMLElement>('[data-menu-row="console"]')!
+        .click();
+    });
+    await settle();
+    const text = submenu("console").textContent!;
+    expect(text).toContain("Engine permission change pending");
+    expect(text).toContain("Claude must be idle at an empty prompt.");
+  });
+});
+
 describe("PermissionsDropdown two-level menu", () => {
   it("opens level 1 with Console (CLI) and Bridge tools, opens level 2 via mouse, and updates each group independently", async () => {
     mount({

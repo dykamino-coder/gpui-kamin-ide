@@ -293,17 +293,13 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   ipcMain.on(
     'change-model',
     (_event: IpcMainEvent, tabId: string, model: string, engine?: unknown, shownTurn?: unknown) => {
-      const conn = tm()?.getConnection(tabId)
-      if (conn) conn.changeModel(model, isAgentEngine(engine) ? engine : undefined, shownTurn)
+      tm()?.changeModel(tabId, model, isAgentEngine(engine) ? engine : undefined, shownTurn)
     },
   )
 
   // The model list of an engine without its own selector request (reply: engine:models).
   ipcMain.on('engine:models', (_event: IpcMainEvent, tabId: string, engine: unknown, preferences?: unknown) => {
-    if (isAgentEngine(engine))
-      tm()
-        ?.getConnection(tabId)
-        ?.requestEngineModels(engine, preferences === true)
+    if (isAgentEngine(engine)) tm()?.requestEngineModels(tabId, engine, preferences === true)
   })
 
   // ─── Agent engine (Claude / ChatGPT via codex) ─────
