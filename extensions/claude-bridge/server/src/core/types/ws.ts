@@ -10,6 +10,10 @@ import type { ToolDefinition, TreeNode } from './pty'
 export interface WsMsgSessionCreate {
   type: 'session:create'
   effort?: string
+  /** The chat's model, started with as a launch argument (`--model`), which
+   *  never touches the CLI's saved default — unlike a live `/model`. Dropped
+   *  when the chat opens on another engine than the one asked for. */
+  model?: string
   hookSyncFailed?: boolean
   codexHookProtocol?: 1
   token: string
