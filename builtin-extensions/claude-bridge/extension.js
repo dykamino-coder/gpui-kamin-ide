@@ -50994,14 +50994,23 @@ var ConnectionManager = class _ConnectionManager {
    *  unreadable, or belongs to a file the server has since rewritten — every
    *  one of which falls back to the network path unchanged. */
   async replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS, to) {
-    if (this.cachedJsonlEntries.length > 0) return 0;
     const conversationId = this.conversationId;
+    const cursor = await this.getMirrorCursor();
+    if (!cursor || this.memoryReaches(cursor.pos)) return 0;
     const records = await this.readMirrorTail(maxRecords);
-    if (conversationId !== this.conversationId || this.cachedJsonlEntries.length > 0) return 0;
+    if (conversationId !== this.conversationId || this.memoryReaches(cursor.pos)) return 0;
     if (records.length === 0) return 0;
     if (to) to("jsonl-entries", this.tabId, records);
     else this.window.webContents.send("jsonl-entries", this.tabId, records);
     return records.length;
+  }
+  /** Memory replaces the local copy only when it holds chat rows from inside
+   *  it (a full page: the copy adds nothing). A resume from the copy brings
+   *  only what came after it, often just bookkeeping rows a resumed CLI wrote
+   *  (another window opened the chat); taking that for the chat painted it
+   *  empty. Rows without a position are live, newer than any copy. */
+  memoryReaches(copyEnd) {
+    return this.cachedJsonlEntries.some((entry) => isChatStoredEntry(entry) && typeof entry._pos === "number" && entry._pos < copyEnd);
   }
   /** Read the authoritative cache without broadcasting a replay to other views.
    * Serialization by the caller detaches the disposable renderer projection. */
