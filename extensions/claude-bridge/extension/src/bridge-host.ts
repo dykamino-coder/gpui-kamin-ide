@@ -11,6 +11,7 @@ import * as vscode from "vscode"
 import path from "node:path"
 import { Console } from "node:console"
 import { ResyncTracker } from "./resync-tracker"
+import { ViewResyncs } from "./view-resyncs"
 import { FolderChanges } from "./folder-change"
 import { DeferredReplies, type InvokeTicket } from "./deferred-replies"
 import { withHumanWait } from './human-interaction'
@@ -23,6 +24,7 @@ import { registerSessionsIPC } from "./main/ipc/sessions"
 import { registerConfigIPC } from "./main/ipc/config"
 import { registerTabsIPC } from "./main/ipc/tabs"
 import { registerDraftsIPC, type NativeDrafts } from "./main/ipc/drafts"
+import { acceptSent, bindSentDrafts } from "./main/sent-draft"
 import { NativeSubmissions } from "./main/native-submissions"
 import type { SubmissionStorage } from "../../workspace/src/submission-state"
 import type { HostFrame } from "../../workspace/src/protocol"
@@ -59,9 +61,6 @@ import { initBridgeState } from './main/bridge-state'
 import { eventForView, type QueueEntry } from '../../webview/shared/submission-queue'
 import { postsFor } from './webview-parts'
 
-/** Frames that may exceed one post: a draft (and so its reply) holds what the
- *  server takes, megabytes. Only these are measured; the rest go as they are. */
-const PARTED_CHANNELS = new Set(['workspace:draft:state'])
 /** How much of a chat's mirror a restored receipt is settled against. */
 const RESTORE_SETTLE_RECORDS = 200
 import type { AgentEngine, StartState } from './shared/types'
@@ -140,6 +139,9 @@ export class BridgeHost {
   private readonly webviews = new Set<vscode.Webview>()
   private partedPosts = false
   private readonly invokeDiagnostics = new InvokeDiagnostics<vscode.Webview>(recordInvokeBoundary)
+  /** Per view, the frame still going out in parts: what comes after it waits,
+   *  so the page sees frames in the order they were sent. */
+  private partedTails?: WeakMap<vscode.Webview, Promise<void>>
   // Each webview's role, so the fan-out can skip the heavy per-session streams
   // (jsonl / streaming / pty) for panels that render none of it. The customize
   // sections don't touch the conversation at all — sending them the jsonl
@@ -380,12 +382,14 @@ export class BridgeHost {
       // settled before any view reads "delivery is uncertain".
       transcriptOnDisk: async (tabId) =>
         ((await this.tabManager.getConnection(tabId)?.readMirrorTail(RESTORE_SETTLE_RECORDS)) ?? []) as QueueEntry[],
+      attach: (tabId) => this.tabManager.attachDormant(tabId),
       root: opts?.ledgers?.root,
       storage: opts?.ledgers?.submissions,
     })
-    drafts.onBound((tabId) => submissions.bound(tabId))
+    bindSentDrafts(submissions, drafts)
     ipcMain.handle('workspace:queue-dismiss', (_event: unknown, tabId: unknown, ids: unknown) => {
       if (typeof tabId !== 'string' || !this.tabManager.getConnection(tabId)) throw new Error('Unknown queue session')
+      drafts.forgetSent(tabId)
       submissions.dismissQueue(tabId, ids)
     })
     // A view holds only a preview of a long message: the whole when the user
@@ -581,6 +585,7 @@ export class BridgeHost {
         // Drop the visibility/stale bookkeeping too: a torn-down view left
         // behind as "hidden" would otherwise keep accruing staleness forever.
         this.resync.forget(webview)
+        this.resyncRuns?.forget(webview)
         this.loading.delete(webview)
         this.deferredReplies.forget(webview)
         this.outboxes?.get(webview)?.box.close()
@@ -628,7 +633,7 @@ export class BridgeHost {
   /** The embedder's own delivery storage (`ledgers.submissions`): its restored
    *  tabs get back what they had on its way. */
   restoreDelivery(tabIds: Set<string>): void {
-    this.submissions?.restore(tabIds)
+    for (const { tabId, draft } of this.submissions?.restore(tabIds) ?? []) this.drafts?.clearSent(tabId, draft)
   }
 
   /** Every session ended at once: no receipt, queue or card of them stays. */
@@ -686,7 +691,10 @@ export class BridgeHost {
     // A hidden view is sent no console output: no CLI waits for it to draw.
     if (!visible) this.tabManager.forgetTerminalView(webview)
     if (visible) void this.flushDeferredReplies(webview)
-    if (this.resync.setVisible(webview, visible)) this.onResyncNeeded?.([webview])
+    // Showing or hiding a view starts its resync bookkeeping over: a panel
+    // reported as not responding is tried again when the user shows it.
+    if (this.resync.isHidden(webview) !== !visible) this.resyncRuns?.reset(webview)
+    if (this.resync.setVisible(webview, visible)) this.resyncs.need(webview)
     if (visible) this.tellFolderChange(webview)
   }
 
@@ -751,6 +759,7 @@ export class BridgeHost {
     for (const view of this.webviews) {
       this.invokeDiagnostics.detach(view)
       this.deferredReplies.forget(view)
+      this.resyncRuns?.forget(view)
     }
     for (const { box } of this.outboxes?.values() ?? []) box.close()
     this.outboxes?.clear()
@@ -770,46 +779,95 @@ export class BridgeHost {
    *  of the conversation (the customize sections). Skipping the send avoids the
    *  per-panel structured-clone on the host thread; the webview side (role-gated
    *  useBridgeListeners) is the belt to this suspenders. */
-  // A refusal latches until successful delivery or a visibility transition. A failed
-  // resync must not recursively schedule another snapshot forever.
+  // Views whose last delivery was refused: they are sent no console output.
   private deliveryFailures?: Set<vscode.Webview>
-  private resyncScheduled = false
+  // One resync per view at a time, judged as a whole (view-resyncs.ts): the
+  // refused frames of a resync never start the next one, a single delivered
+  // frame re-arms nothing, and a view that keeps refusing is reported.
+  private resyncRuns?: ViewResyncs<vscode.Webview>
+  private onResyncStalled: ((view: vscode.Webview) => void) | undefined
+  private get resyncs(): ViewResyncs<vscode.Webview> {
+    return this.resyncRuns ??= new ViewResyncs<vscode.Webview>(
+      views => {
+        if (this.onResyncNeeded) this.onResyncNeeded(views)
+        else for (const view of views) this.resyncs.begin(view).produced()
+      },
+      view => {
+        transportLog.warn('[bridge] a panel refused its catch-up repeatedly; it is reported as not responding')
+        this.onResyncStalled?.(view)
+      },
+    )
+  }
+
+  /** What to do with a view that refused its catch-up MAX_FAILURES times. */
+  setResyncStalledHandler(fn: (view: vscode.Webview) => void): void {
+    this.onResyncStalled = fn
+  }
 
   private deliveryResult(view: vscode.Webview, resyncable: boolean, accepted: boolean): void {
     if (!this.webviews.has(view)) return
-    const failed = this.deliveryFailures ??= new Set()
-    if (accepted) { failed.delete(view); return }
+    if (accepted) { this.deliveryFailures?.delete(view); return }
     if (!resyncable) { transportLog.warn('[bridge] one-shot webview delivery refused'); return }
+    (this.deliveryFailures ??= new Set()).add(view)
     this.resync.markStale(view)
     // The view missed output: it draws nothing a CLI could wait for until it
     // reports again.
     this.tabManager.forgetTerminalView(view)
-    if (failed.has(view)) return
-    failed.add(view)
-    if (this.resyncScheduled) return
-    this.resyncScheduled = true
-    queueMicrotask(() => {
-      this.resyncScheduled = false
-      const revealed: vscode.Webview[] = []
-      for (const candidate of failed) {
-        if (this.webviews.has(candidate) && !this.resync.isHidden(candidate) && this.resync.setVisible(candidate, true))
-          revealed.push(candidate)
-      }
-      if (revealed.length) this.onResyncNeeded?.(revealed)
-    })
+    // A panel reported as not responding keeps the mark for its next reveal.
+    if (this.resync.isHidden(view) || this.resyncs.stalled(view)) return
+    // The stale mark is consumed by this resync (or by the one under way, which
+    // is told that the view missed more).
+    this.resync.setVisible(view, true)
+    this.resyncs.need(view)
+  }
+
+  /** One resync of `views`: `produce` sends its frames through the given sink
+   *  (synchronously, as catchUp does). Each view's frames are judged together. */
+  runResync(views: vscode.Webview[], produce: (send: (channel: string, ...args: unknown[]) => void) => void): void {
+    const runs = new Map(views.map(view => [view, this.resyncs.begin(view)] as const))
+    try {
+      produce((channel, ...args) => {
+        const msg = { kind: "event", channel, args } as HostFrame
+        for (const [wv, run] of runs) {
+          if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue
+          if (this.withheldWhileLoading(wv, true)) continue
+          if (this.resync.isHidden(wv)) { this.resync.markStale(wv); continue }
+          run.sent()
+          this.outbox(wv).box.stream([this.forView(wv, msg)], accepted => {
+            if (!accepted) this.tabManager.forgetTerminalView(wv)
+            run.settled(accepted)
+          })
+        }
+      })
+    } finally {
+      for (const run of runs.values()) run.produced()
+    }
   }
 
   /** Whether a view of this role renders the channel at all. */
   /** What a page gets of a frame: receipts without the message text (the host
    *  ledgers keep it; a status change must not cost the size of the message),
-   *  and on a host that bounds posts a larger frame in parts, in order, each
-   *  after the one before was taken. */
+   *  and on a host that bounds posts any frame over one post in parts, in
+   *  order, each after the one before was taken. The rule is the size, never
+   *  the channel: KaminIDE refuses a post over 1 MiB at once, and a frame it
+   *  refuses is refused again on every catch-up (one turn of 11 parallel 92 KB
+   *  reads made 1.05-1.45 MB transcript frames, live 10.12). */
   private async deliver(view: vscode.Webview, frame: HostFrame): Promise<boolean> {
     const shown = frame.kind === 'event' && typeof frame.channel === 'string' && Array.isArray(frame.args)
       ? { ...frame, args: eventForView(frame.channel, frame.args) } : frame
-    const large = frame.kind === 'invoke-reply' || (frame.kind === 'event' && PARTED_CHANNELS.has(String(frame.channel)))
-    for (const post of this.partedPosts && large ? postsFor(shown) : [shown]) if (!(await view.postMessage(post))) return false
-    return true
+    const posts = this.partedPosts ? postsFor(shown) : [shown]
+    const tails = (this.partedTails ??= new WeakMap())
+    const before = tails.get(view)
+    if (!before && posts.length === 1) return view.postMessage(posts[0])
+    const run = (async () => {
+      await before
+      for (const post of posts) if (!(await view.postMessage(post))) return false
+      return true
+    })()
+    const tail = run.then(() => {}, () => {})
+    tails.set(view, tail)
+    void tail.then(() => { if (tails.get(view) === tail) tails.delete(view) })
+    return run
   }
 
   private renders(wv: vscode.Webview, channel: string): boolean {
@@ -929,7 +987,8 @@ export class BridgeHost {
       return false
     }
     try {
-      return this.submissions.accept({ kind: 'send', channel, args })
+      // The draft it was sent from is cleared with it (main/sent-draft.ts).
+      return acceptSent(this.submissions, this.drafts, channel, args)
     } catch (error) {
       console.warn('[bridge] message refused before delivery:', error instanceof Error ? error.message : error)
       return false
@@ -1048,6 +1107,9 @@ export class BridgeHost {
           const handled = await ipcMain.invokeHandler(msg.channel, this.event, ...args)
           trace.handler('resolved')
           const start = msg.channel === 'view:start'
+          // A page that starts (a reload) gets everything from its start reply:
+          // the resyncs of its previous document are over.
+          if (start) this.resyncRuns?.reset(source)
           const result = start ? this.startOf(source, handled as StartState) : handled
           await reply({ ok: true, result })
           if (start) this.afterStart(source, result as StartState)

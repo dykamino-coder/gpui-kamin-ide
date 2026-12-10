@@ -46,7 +46,7 @@ fn host_audit_r9_a2_disk_page_returns_without_waiting_for_worker() {
 #[test]
 fn host_audit_r9_b2_clean_worker_shutdown_persists_accepted_clear() {
     let _serial = crate::host::view_resolution::serial_test();
-    let root = std::env::temp_dir().join(format!("kamin-r9-state-{}", std::process::id()));
+    let root = crate::test_temp::dir("kamin-r9-state");
     let cache = Arc::new(HtmlCache {
         current: Mutex::default(),
         latest: Mutex::default(),

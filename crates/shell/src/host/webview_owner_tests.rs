@@ -105,7 +105,7 @@ fn host_audit_r6_a4_cold_inventory_document_survives_provider_identity() {
     let (tx, _rx) = smol::channel::unbounded();
     let id = "r6-cold";
     super::connect::register_dynamic_webview(id);
-    let root = std::env::temp_dir().join(format!("kamin-r6-cold-{}", std::process::id()));
+    let root = crate::test_temp::dir("kamin-r6-cold");
     let provider = root.join("builtin-extensions").join("owner");
     std::fs::create_dir_all(&provider).unwrap();
     std::fs::write(

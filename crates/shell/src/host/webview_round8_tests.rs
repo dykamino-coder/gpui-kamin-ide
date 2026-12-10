@@ -134,7 +134,7 @@ fn host_audit_r8_b1_late_inventory_cannot_revoke_runtime_registration() {
 
 #[test]
 fn host_audit_r8_b3_baked_theme_is_not_migrated_or_removed() {
-    let root = std::env::temp_dir().join(format!("kamin-r8-theme-{}", std::process::id()));
+    let root = crate::test_temp::dir("kamin-r8-theme");
     let cache = HtmlCache {
         current: Mutex::default(),
         latest: Mutex::default(),

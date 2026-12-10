@@ -1691,6 +1691,30 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     expect(sessionCliControl(cli.session)?.liveWork()).toBeNull()
   }, 60000)
 
+  it('notes a quota error in the chat with its sentence once', async () => {
+    const cli = await start()
+    cli.session.pty.write('first text\r')
+    await expect
+      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message?.content?.[0]?.text, {
+        timeout: 15000,
+      })
+      .toBe('Fake response: first text')
+    const conversationId = cli.session.cliConversationId
+    const quota =
+      'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 58h29m20s.'
+    await cli.session.nativeHooks?.('PreInvocation', { conversationId })
+    await cli.session.nativeHooks?.('Stop', {
+      conversationId,
+      terminationReason: 'ERROR',
+      error: `generating and executing: transport error (ResourceExhausted, HTTP 429): ${quota}: RESOURCE_EXHAUSTED (code 429): ${quota}`,
+    })
+    await expect
+      .poll(() => rows(cli.projection()).find((row) => row.type === 'system' && row.level === 'error')?.content, {
+        timeout: 15000,
+      })
+      .toBe(`generating and executing: transport error (ResourceExhausted, HTTP 429): ${quota}`)
+  }, 60000)
+
   it('does not authorize a conversation change when writing Enter to the PTY fails', async () => {
     const cli = await start()
     const { sessionCliControl } = await import('./session-cli-control')

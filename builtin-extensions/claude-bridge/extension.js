@@ -11803,7 +11803,7 @@ var require_websocket = __commonJS({
     var net2 = require("net");
     var querystring = require("querystring");
     var tls = require("tls");
-    var { randomBytes: randomBytes6, createHash: createHash10 } = require("crypto");
+    var { randomBytes: randomBytes6, createHash: createHash11 } = require("crypto");
     var { Duplex, Readable } = require("stream");
     var { URL: URL3 } = require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -12494,7 +12494,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash10("sha1").update(key2 + GUID).digest("base64");
+        const digest = createHash11("sha1").update(key2 + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -12879,7 +12879,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter2 = require("events");
     var http = require("http");
     var { Duplex } = require("stream");
-    var { createHash: createHash10 } = require("crypto");
+    var { createHash: createHash11 } = require("crypto");
     var extension2 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -13189,7 +13189,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash10("sha1").update(key2 + GUID).digest("base64");
+        const digest = createHash11("sha1").update(key2 + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -45601,6 +45601,105 @@ var ResyncTracker = class {
   }
 };
 
+// src/view-resyncs.ts
+var MAX_FAILURES = 6;
+var FIRST_PAUSE_MS = 2e3;
+var ViewResyncs = class {
+  constructor(start, onStalled, timers = { set: setTimeout, clear: clearTimeout }) {
+    this.start = start;
+    this.onStalled = onStalled;
+    this.timers = timers;
+  }
+  start;
+  onStalled;
+  timers;
+  states = /* @__PURE__ */ new Map();
+  state(view) {
+    let state = this.states.get(view);
+    if (!state) this.states.set(view, state = { running: false, dirty: false, failures: 0, stalled: false });
+    return state;
+  }
+  /** The view missed a frame a catch-up repeats (or was shown with a gap). */
+  need(view) {
+    const state = this.state(view);
+    if (state.stalled) return;
+    if (state.running || state.timer) {
+      state.dirty = true;
+      return;
+    }
+    this.launch([view]);
+  }
+  /** Reported as not responding: it waits for a reload or a reveal. */
+  stalled(view) {
+    return this.states.get(view)?.stalled === true;
+  }
+  launch(views) {
+    for (const view of views) {
+      const state = this.state(view);
+      state.running = true;
+      state.dirty = false;
+    }
+    this.start(views);
+  }
+  /** The catch-up of `view` runs now: its frames report to the returned run. */
+  begin(view) {
+    const state = this.state(view);
+    state.running = true;
+    let pending2 = 0;
+    let refused = false;
+    let produced = false;
+    let judged = false;
+    const judge = () => {
+      if (judged || !produced || pending2 > 0) return;
+      judged = true;
+      if (this.states.get(view) === state) this.finish(view, state, !refused);
+    };
+    return {
+      sent: () => {
+        pending2++;
+      },
+      settled: (accepted) => {
+        pending2--;
+        if (!accepted) refused = true;
+        judge();
+      },
+      produced: () => {
+        produced = true;
+        judge();
+      }
+    };
+  }
+  finish(view, state, accepted) {
+    state.running = false;
+    if (accepted) {
+      state.failures = 0;
+      if (state.dirty) this.launch([view]);
+      return;
+    }
+    state.failures++;
+    if (state.failures >= MAX_FAILURES) {
+      state.stalled = true;
+      state.dirty = false;
+      this.onStalled(view);
+      return;
+    }
+    const pause = FIRST_PAUSE_MS * 2 ** (state.failures - 1);
+    state.timer = this.timers.set(() => {
+      state.timer = void 0;
+      if (this.states.get(view) === state && !state.stalled) this.launch([view]);
+    }, pause);
+  }
+  /** The page started again (a reload) or was hidden/shown: a clean slate. */
+  reset(view) {
+    const state = this.states.get(view);
+    if (state?.timer) this.timers.clear(state.timer);
+    this.states.delete(view);
+  }
+  forget(view) {
+    this.reset(view);
+  }
+};
+
 // src/folder-change.ts
 var FOLDER_CHANGED = "workspace:folder-changed";
 var FolderChanges = class {
@@ -52332,6 +52431,11 @@ var TabManager = class {
     this.wake(tabId);
     connection.changeModel(model, engine, shownTurn);
   }
+  /** A dormant tab attaches to its conversation without a user act (restored
+   *  unconfirmed messages need the server's list); a live one is left alone. */
+  attachDormant(tabId) {
+    this.wake(tabId);
+  }
   /** First user act in a dormant tab: attach it to its conversation. */
   wake(tabId) {
     const tab = this.tabs.get(tabId);
@@ -53527,6 +53631,7 @@ function registerTabsIPC(ctx) {
 }
 
 // src/main/ipc/drafts.ts
+var import_node_crypto9 = require("node:crypto");
 init_host_compat();
 
 // ../workspace/src/draft-state.ts
@@ -53807,18 +53912,21 @@ var MAX_APPLIED = 4096;
 var WorkspaceRefusalRestores = class {
   /** `claim` takes the draft the tab's connection kept for this refusal. */
   constructor(drafts, claim, announce, notice = () => {
-  }, kept) {
+  }, kept, returning = () => {
+  }) {
     this.drafts = drafts;
     this.claim = claim;
     this.announce = announce;
     this.notice = notice;
     this.kept = kept;
+    this.returning = returning;
   }
   drafts;
   claim;
   announce;
   notice;
   kept;
+  returning;
   applied = /* @__PURE__ */ new Set();
   blocks = /* @__PURE__ */ new Map();
   observe(frame) {
@@ -53826,6 +53934,7 @@ var WorkspaceRefusalRestores = class {
     const [tabId, update] = frame.args;
     if (typeof tabId !== "string" || !update || typeof update.id !== "string" || !update.id) return;
     if (!update.rejected || update.snapshot || update.actionRejected) return;
+    this.returning(tabId);
     const key2 = JSON.stringify([tabId, update.id]);
     if (this.applied.has(key2)) return;
     this.applied.add(key2);
@@ -53861,7 +53970,18 @@ var WorkspaceRefusalRestores = class {
 };
 
 // src/main/ipc/drafts.ts
+function sentSource(message, draft) {
+  if (draft && typeof draft === "object") {
+    const { text: text2, attachments } = draft;
+    if (typeof text2 === "string" && Array.isArray(attachments) && attachments.every((item) => !!item && typeof item.path === "string")) {
+      return { text: text2, attachments };
+    }
+  }
+  return { text: message, attachments: [] };
+}
+var draftDigest = (draft) => (0, import_node_crypto9.createHash)("sha256").update(JSON.stringify([draft.text, draft.attachments.map((item) => item.path)])).digest("hex");
 var NATIVE_ROOT = "kaminide-native";
+var IN_FLIGHT_MS = 5e3;
 function registerDraftsIPC(ctx) {
   let current2;
   const drafts = () => {
@@ -53872,9 +53992,20 @@ function registerDraftsIPC(ctx) {
   };
   let chats = { key: (id) => id, live: () => ctx.tabIds() };
   ipcMain.handle("workspace:draft:get", (_event, id) => drafts().get(chats.key(String(id))));
+  const inFlight = /* @__PURE__ */ new Map();
   ipcMain.handle("workspace:draft:update", (_event, id, revision, value2) => {
-    const result = drafts().update(chats.key(String(id)), revision, value2);
-    if (result.accepted) ctx.published(String(id), result.state);
+    const tabId = String(id);
+    let result = drafts().update(chats.key(tabId), revision, value2);
+    if (result.accepted) ctx.published(tabId, result.state);
+    const sent = inFlight.get(tabId);
+    inFlight.delete(tabId);
+    if (result.accepted && sent && sent.until > Date.now() && revision === sent.revision && draftDigest({ text: result.state.value.text, attachments: result.state.value.attachments ?? [] }) === sent.digest) {
+      const cleared = drafts().update(chats.key(tabId), result.state.revision, { text: "", attachments: [] });
+      if (cleared.accepted) {
+        ctx.published(tabId, cleared.state);
+        result = cleared;
+      }
+    }
     return result;
   });
   const byTab = {
@@ -53889,7 +54020,9 @@ function registerDraftsIPC(ctx) {
     {
       keep: (tabId, id, draft) => ctx.keepRestore?.(tabId, id, draft),
       notice: (tabId, update) => ctx.keptNotice?.(tabId, update)
-    }
+    },
+    // A refused message comes back to the input: its save is the user's text.
+    (tabId) => inFlight.delete(tabId)
   );
   const boundListeners = [];
   const guard = (what, run2) => {
@@ -53915,8 +54048,48 @@ function registerDraftsIPC(ctx) {
     chat: (tabId) => chats.key(tabId),
     onBound: (listener) => {
       boundListeners.push(listener);
+    },
+    sentFrom: (tabId, source) => {
+      if (!source.text && !source.attachments.length) return void 0;
+      const state = byTab.get(tabId);
+      const digest = draftDigest(source);
+      return state.revision > 0 && draftDigest(state.value) === digest ? { revision: state.revision, digest } : void 0;
+    },
+    expectSent: (tabId, source) => {
+      if (!source.text && !source.attachments.length) return;
+      guard("note a message sent before its draft was saved", () => {
+        inFlight.set(tabId, { revision: byTab.get(tabId).revision, digest: draftDigest(source), until: Date.now() + IN_FLIGHT_MS });
+      });
+    },
+    forgetSent: (tabId) => {
+      inFlight.delete(tabId);
+    },
+    clearSent: (tabId, sent) => {
+      guard("clear the draft of a sent message", () => {
+        const state = byTab.get(tabId);
+        if (state.revision !== sent.revision || draftDigest(state.value) !== sent.digest) return;
+        const result = byTab.update(tabId, sent.revision, { text: "", attachments: [] });
+        if (result.accepted) ctx.published(tabId, result.state);
+      });
     }
   };
+}
+
+// src/main/sent-draft.ts
+function acceptSent(submissions, drafts, channel, args) {
+  const tabId = args[0];
+  if (channel === "session:escape" && typeof tabId === "string") drafts?.forgetSent?.(tabId);
+  const source = channel === "pty-submit-text" && typeof tabId === "string" && typeof args[1] === "string" ? sentSource(args[1], args[3]) : void 0;
+  const draft = source && drafts?.sentFrom(tabId, source);
+  const accepted = submissions.accept({ kind: "send", channel, args }, draft);
+  if (accepted && draft) drafts?.clearSent(tabId, draft);
+  else if (accepted && source) drafts?.expectSent?.(tabId, source);
+  return accepted;
+}
+function bindSentDrafts(submissions, drafts) {
+  drafts.onBound((tabId) => {
+    for (const sent of submissions.bound(tabId)) drafts.clearSent(tabId, sent);
+  });
 }
 
 // src/main/native-submissions.ts
@@ -53924,7 +54097,7 @@ var import_node_fs28 = __toESM(require("node:fs"), 1);
 var import_node_path31 = __toESM(require("node:path"), 1);
 
 // ../workspace/src/presentation.ts
-var import_node_crypto9 = require("node:crypto");
+var import_node_crypto10 = require("node:crypto");
 
 // ../workspace/src/submission-window.ts
 var DEFAULT_WINDOW_LIMITS = {
@@ -53968,8 +54141,8 @@ var SubmissionWindow = class {
   hasRoom(bytes) {
     return this.openCount < this.limits.open && this.openBytes + bytes <= this.limits.openBytes;
   }
-  add(tabId, id, receipt, digest, bytes = 0) {
-    const held = { tabId, id, receipt, digest, bytes, open: false };
+  add(tabId, id, receipt, digest, bytes = 0, draft, source) {
+    const held = { tabId, id, receipt, digest, bytes, ...draft ? { draft } : {}, ...source ? { source } : {}, open: false };
     let tab = this.tabs.get(tabId);
     if (!tab) this.tabs.set(tabId, tab = /* @__PURE__ */ new Map());
     tab.set(id, held);
@@ -53996,6 +54169,13 @@ var SubmissionWindow = class {
   remove(held) {
     if (this.tabs.get(held.tabId)?.get(held.id) !== held) return;
     this.detach(held);
+  }
+  /** A message that is over leaves memory now; its identity stays a
+   *  duplicate barrier, as for an evicted one. */
+  retire(held) {
+    if (this.tabs.get(held.tabId)?.get(held.id) !== held) return;
+    this.detach(held);
+    if (held.digest) this.drop(held.tabId, held.id, held.digest);
   }
   forgetTab(tabId) {
     for (const held of this.of(tabId)) this.detach(held);
@@ -54217,6 +54397,12 @@ var PERSIST_DELAY_MS = 200;
 var STORAGE_REFUSED_WARNING = "Not sent: the workspace could not save this message first (check its disk space and permissions). Your text is back in the input; send it again once storage works.";
 var CHAT_MISSING_WARNING = "Not sent: this chat is not open in Bridge right now. Your text is back in the input; send it again once the chat is back.";
 var WINDOW_FULL_WARNING = "Not sent: too many messages are still on their way in this workspace. Your text is back in the input; send it again once some of them are answered.";
+var NEVER_SENT_WARNING = "Not sent: the workspace stopped before this message reached the agent, and neither the server nor the chat has it. Your text is back in the input.";
+function sentDraft(value2) {
+  const checked = draftOf(value2);
+  if (!checked) return void 0;
+  return { text: checked.draft.text, attachments: checked.draft.attachments.map(({ path: path67, name, ext }) => ({ path: path67, name, ext })) };
+}
 var WorkspacePresentation = class {
   constructor(publish, entries2 = () => [], storage, limits = DEFAULT_WINDOW_LIMITS) {
     this.publish = publish;
@@ -54240,13 +54426,26 @@ var WorkspacePresentation = class {
   storageFailed = false;
   /** Restored receipts not yet checked against the transcript on disk. */
   awaitingDisk = /* @__PURE__ */ new Set();
-  /** `awaitDisk`: the embedder will settle these tabs against the transcript it
+  /** Restored messages without a confirmation, not settled yet: each is
+   *  settled once by what is known of it (settleUnconfirmed). */
+  unsettled = /* @__PURE__ */ new Set();
+  /** The ids the server listed at its last attach, per tab. */
+  serverKnown = /* @__PURE__ */ new Map();
+  /** Per tab, the time the transcript read from disk starts at: a message
+   *  older than that cannot be found in it, so its absence proves nothing. */
+  diskFrom = /* @__PURE__ */ new Map();
+  /** Brings back the state of these tabs. Returns the composer drafts their
+   *  accepted messages were sent from: a draft still holding one of them was
+   *  not cleared before the host stopped, and the ledger wins over it.
+   *  `awaitDisk`: the embedder will settle these tabs against the transcript it
    *  keeps on disk (`settleRestored`); until then their uncertain receipts are
    *  shown to no view. They still bar a second delivery. */
   restore(tabIds, options) {
     const state = this.storage?.load();
+    const sent = [];
     for (const item of state?.submissions ?? []) {
       if (!tabIds.has(item.tabId)) continue;
+      if (item.draft) sent.push({ tabId: item.tabId, draft: item.draft });
       const receipt = { ...item.receipt, cancelable: false };
       receipt.createdAt ??= receipt.fallbackQueue?.enqueuedAt;
       const uncertain = !receipt.committed && receipt.state !== "cancelled" && !receipt.fallbackQueue?.consumed;
@@ -54254,11 +54453,55 @@ var WorkspacePresentation = class {
         receipt.state = "uncertain";
         receipt.warning = "Workspace host restarted; delivery is uncertain. This message will not be sent again automatically.";
       }
-      this.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes);
+      this.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes, item.draft, item.source);
+      if (uncertain) this.unsettled.add(awaitKey(item.tabId, receipt.id));
       if (uncertain && options?.awaitDisk) this.awaitingDisk.add(awaitKey(item.tabId, receipt.id));
     }
     for (const [tabId, rows] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.consumedQueueRows.set(tabId, new Set(rows));
     this.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId)));
+    if (!options?.awaitDisk) queueMicrotask(() => {
+      for (const tabId of tabIds) this.settleUnconfirmed(tabId);
+    });
+    return sent;
+  }
+  /** A restored message without a confirmation is settled by what is known
+   *  of it, never by sending it again. Once the transcript on disk is read and
+   *  the server has listed what it tracks: the transcript or the server has it
+   *  -> it was delivered (its row settles from them); neither has it -> it
+   *  never left, so it is refused like any unsent message: the text goes back
+   *  into the input, once, and the row goes. Until then it stays unconfirmed. */
+  settleUnconfirmed(tabId) {
+    const known = this.serverKnown.get(tabId);
+    const prefix = awaitKey(tabId, "");
+    if (!known || [...this.awaitingDisk].some((key2) => key2.startsWith(prefix))) return;
+    if (![...this.unsettled].some((key2) => key2.startsWith(prefix))) return;
+    this.reconcileTranscript(tabId, this.entries(tabId));
+    let refused = false;
+    for (const key2 of [...this.unsettled]) {
+      if (!key2.startsWith(prefix)) continue;
+      this.unsettled.delete(key2);
+      const held = this.submissions.get(tabId, key2.slice(prefix.length));
+      if (!held || held.receipt.committed || held.receipt.state !== "uncertain" || known.has(held.id)) continue;
+      if ((held.receipt.createdAt ?? 0) < (this.diskFrom.get(tabId) ?? -Infinity)) continue;
+      this.publish("session:submission", tabId, {
+        id: held.id,
+        text: held.receipt.text,
+        state: "cancelled",
+        rejected: true,
+        cancelable: false,
+        warning: NEVER_SENT_WARNING,
+        ...held.source ? { restore: held.source } : {}
+      });
+      this.submissions.retire(held);
+      refused = true;
+    }
+    if (refused) this.save();
+  }
+  /** Restored messages of this tab wait for the server's list (its chat has
+   *  not attached since the restart): the embedder attaches it to settle them. */
+  awaitsServer(tabId) {
+    const prefix = awaitKey(tabId, "");
+    return !this.serverKnown.has(tabId) && [...this.unsettled].some((key2) => key2.startsWith(prefix));
   }
   /** The restored receipts of a tab meet the transcript the embedder keeps on
    *  disk: what it shows is settled as it would be by a replay, and only what
@@ -54267,6 +54510,8 @@ var WorkspacePresentation = class {
     const ids = [...this.awaitingDisk].filter((key2) => key2.startsWith(awaitKey(tabId, ""))).map((key2) => key2.slice(awaitKey(tabId, "").length));
     if (!ids.length) return;
     for (const id of ids) this.awaitingDisk.delete(awaitKey(tabId, id));
+    const times = entries2.map((entry) => Date.parse(String(entry.timestamp ?? ""))).filter(Number.isFinite);
+    if (times.length) this.diskFrom.set(tabId, Math.min(...times));
     this.reconcileCommitted(tabId, entries2);
     this.reconcileFallback(tabId, entries2);
     this.reconcileTranscript(tabId, entries2);
@@ -54275,6 +54520,7 @@ var WorkspacePresentation = class {
       if (held && !held.receipt.committed) this.changed(held);
     }
     this.persist();
+    this.settleUnconfirmed(tabId);
   }
   /** A status change: written with the others of its burst. A crash before
    *  that write loses only detail a restart marks uncertain anyway (the
@@ -54299,7 +54545,14 @@ var WorkspacePresentation = class {
     this.persistTimer = void 0;
     if (!this.storage) return true;
     try {
-      const submissions = [...this.submissions.all()].filter((held) => held.digest !== void 0).map((held) => ({ tabId: held.tabId, digest: held.digest, bytes: held.bytes, receipt: held.receipt }));
+      const submissions = [...this.submissions.all()].filter((held) => held.digest !== void 0).map((held) => ({
+        tabId: held.tabId,
+        digest: held.digest,
+        bytes: held.bytes,
+        receipt: held.receipt,
+        ...held.draft ? { draft: held.draft } : {},
+        ...held.source ? { source: held.source } : {}
+      }));
       this.storage.save({
         submissions,
         consumedRows: [...this.consumedQueueRows].map(([tab, rows]) => [tab, [...rows]]),
@@ -54423,6 +54676,8 @@ var WorkspacePresentation = class {
       this.changed(this.heldReceipt(tabId, receipt));
     }
     if (this.reconcileTranscript(tabId, this.entries(tabId)) || lost.length) this.persist();
+    this.serverKnown.set(tabId, known);
+    this.settleUnconfirmed(tabId);
   }
   /** A message refused before it goes anywhere: its text (and the composer
    *  draft it was sent from) goes back to the sender's input, and nothing of it
@@ -54448,7 +54703,7 @@ var WorkspacePresentation = class {
     this.refuse(args, CHAT_MISSING_WARNING);
   }
   /** Called once at host ingress. Never re-send accepted submissions on attach. */
-  accept(frame) {
+  accept(frame, draft) {
     if (frame.kind === "invoke" && frame.channel === "workspace:queue-dismiss") {
       const [tabId, ids] = frame.args;
       if (typeof tabId !== "string" || !Array.isArray(ids) || ids.length > 256 || ids.some((id) => typeof id !== "string" || !id || id.length > 1024)) throw new Error("Expected queue item IDs");
@@ -54462,7 +54717,7 @@ var WorkspacePresentation = class {
     }
     if (channel === "pty-submit-text" && typeof args[0] === "string" && typeof args[1] === "string" && typeof args[2] === "string") {
       if (!args[2] || args[2].length > 1024) throw new Error("Expected a submission identity");
-      const digest = (0, import_node_crypto9.createHash)("sha256").update(args[1]).digest("hex");
+      const digest = (0, import_node_crypto10.createHash)("sha256").update(args[1]).digest("hex");
       const prior = this.submissions.identity(args[0], args[2]);
       if (prior !== void 0) {
         if (prior !== digest) throw new Error("Submission identity already used for different text");
@@ -54485,7 +54740,7 @@ var WorkspacePresentation = class {
         createdAt: now,
         fallbackQueue: { afterOrd: queueWatermark(this.entries(args[0])), enqueuedAt: now }
       };
-      const held = this.submissions.add(args[0], args[2], receipt, digest, bytes);
+      const held = this.submissions.add(args[0], args[2], receipt, digest, bytes, draft, sentDraft(args[3]));
       if (!this.save()) {
         this.submissions.remove(held);
         refuse(STORAGE_REFUSED_WARNING);
@@ -54539,6 +54794,9 @@ var WorkspacePresentation = class {
     this.consumedQueueRows.delete(String(tabId));
     this.engines.delete(String(tabId));
     for (const key2 of this.awaitingDisk) if (key2.startsWith(awaitKey(String(tabId), ""))) this.awaitingDisk.delete(key2);
+    for (const key2 of this.unsettled) if (key2.startsWith(awaitKey(String(tabId), ""))) this.unsettled.delete(key2);
+    this.serverKnown.delete(String(tabId));
+    this.diskFrom.delete(String(tabId));
     for (const [key2, frame] of this.latest) if (frame.args?.[0] === tabId && !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key2);
     this.questions.forgetTab(tabId);
     this.submissions.forgetTab(String(tabId));
@@ -54549,6 +54807,9 @@ var WorkspacePresentation = class {
     for (const [key2, frame] of this.latest) if (!GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key2);
     this.submissions.clear();
     this.awaitingDisk.clear();
+    this.unsettled.clear();
+    this.serverKnown.clear();
+    this.diskFrom.clear();
     this.consumedQueueRows.clear();
     this.persist();
   }
@@ -54573,7 +54834,7 @@ var WorkspacePresentation = class {
 };
 
 // ../workspace/src/submission-state.ts
-var import_node_crypto10 = require("node:crypto");
+var import_node_crypto11 = require("node:crypto");
 var import_node_fs27 = __toESM(require("node:fs"), 1);
 var import_node_path30 = __toESM(require("node:path"), 1);
 var MAX_TEXT = 32 * 1024 * 1024;
@@ -54587,7 +54848,7 @@ var WorkspaceSubmissionState = class {
   scope;
   constructor(storage, root, serverUrl, token) {
     this.file = import_node_path30.default.join(storage, "workspace-submissions.json");
-    this.scope = (0, import_node_crypto10.createHash)("sha256").update(JSON.stringify([root, serverUrl, token])).digest("hex");
+    this.scope = (0, import_node_crypto11.createHash)("sha256").update(JSON.stringify([root, serverUrl, token])).digest("hex");
   }
   load() {
     try {
@@ -54628,9 +54889,14 @@ var WorkspaceSubmissionState = class {
     let bytes = 0;
     const submissions = state.submissions.map((item) => {
       const receipt = item?.receipt;
-      if (!text(item?.tabId, 128) || !receipt || !text(receipt.id, 1024) || typeof receipt.text !== "string" || !Number.isSafeInteger(item.bytes) || item.bytes !== Buffer.byteLength(receipt.text) || item.digest !== (0, import_node_crypto10.createHash)("sha256").update(receipt.text).digest("hex") || receipt.state !== void 0 && !STATES.has(receipt.state) || !boolean(receipt.cancelable) || !boolean(receipt.committed) || !(receipt.uuid === void 0 || text(receipt.uuid, 1024)) || !(receipt.warning === void 0 || typeof receipt.warning === "string" && receipt.warning.length <= 4096) || !(receipt.createdAt === void 0 || Number.isSafeInteger(receipt.createdAt) && receipt.createdAt >= 0)) throw new Error("Invalid submission");
+      if (!text(item?.tabId, 128) || !receipt || !text(receipt.id, 1024) || typeof receipt.text !== "string" || !Number.isSafeInteger(item.bytes) || item.bytes !== Buffer.byteLength(receipt.text) || item.digest !== (0, import_node_crypto11.createHash)("sha256").update(receipt.text).digest("hex") || receipt.state !== void 0 && !STATES.has(receipt.state) || !boolean(receipt.cancelable) || !boolean(receipt.committed) || !(receipt.uuid === void 0 || text(receipt.uuid, 1024)) || !(receipt.warning === void 0 || typeof receipt.warning === "string" && receipt.warning.length <= 4096) || !(receipt.createdAt === void 0 || Number.isSafeInteger(receipt.createdAt) && receipt.createdAt >= 0)) throw new Error("Invalid submission");
+      const draft = item.draft;
+      if (draft !== void 0 && (draft === null || typeof draft !== "object" || !Number.isSafeInteger(draft.revision) || draft.revision < 0 || typeof draft.digest !== "string" || !/^[a-f0-9]{64}$/.test(draft.digest))) throw new Error("Invalid submission draft");
+      const source = item.source;
+      const field = (value2) => typeof value2 === "string" && value2.length <= 4096;
+      if (source !== void 0 && (source === null || typeof source !== "object" || typeof source.text !== "string" || !Array.isArray(source.attachments) || source.attachments.length > 256 || source.attachments.some((a) => !a || !text(a.path, 4096) || !field(a.name) || !field(a.ext)))) throw new Error("Invalid submission source");
       const key2 = `${item.tabId}:${receipt.id}`;
-      bytes += item.bytes;
+      bytes += item.bytes + (source ? Buffer.byteLength(source.text) : 0);
       if (ids.has(key2) || bytes > MAX_TEXT) throw new Error("Invalid submission identities");
       ids.add(key2);
       const queue = receipt.fallbackQueue;
@@ -54639,6 +54905,11 @@ var WorkspaceSubmissionState = class {
         tabId: item.tabId,
         digest: item.digest,
         bytes: item.bytes,
+        ...draft ? { draft: { revision: draft.revision, digest: draft.digest } } : {},
+        ...source ? { source: {
+          text: source.text,
+          attachments: source.attachments.map((a) => ({ path: a.path, name: a.name, ext: a.ext }))
+        } } : {},
         receipt: {
           id: receipt.id,
           text: receipt.text,
@@ -54765,13 +55036,17 @@ var NativeSubmissions = class {
   restored = /* @__PURE__ */ new Set();
   /** The embedder's tabs are back (its own storage): their state comes back. */
   restore(tabIds) {
-    this.presentation.restore(tabIds, { awaitDisk: !!this.ctx.transcriptOnDisk });
+    const sent = this.presentation.restore(tabIds, { awaitDisk: !!this.ctx.transcriptOnDisk });
     for (const tabId of tabIds) this.settleFromDisk(tabId);
+    return sent;
   }
   settleFromDisk(tabId) {
     const read = this.ctx.transcriptOnDisk;
     if (!read) return;
-    const settle = (entries2) => this.presentation.settleRestored(tabId, entries2);
+    const settle = (entries2) => {
+      this.presentation.settleRestored(tabId, entries2);
+      if (this.presentation.awaitsServer(tabId)) this.ctx.attach?.(tabId);
+    };
     let pending2;
     try {
       pending2 = read(tabId);
@@ -54794,8 +55069,8 @@ var NativeSubmissions = class {
   }
   /** A frame a view sends, before it is handled: false when it must not go on
    *  (a message already accepted, or one refused with its text given back). */
-  accept(frame) {
-    return this.presentation.accept(frame);
+  accept(frame, draft) {
+    return this.presentation.accept(frame, draft);
   }
   /** A message for a chat this host does not have: its text goes back. */
   refuseForMissingChat(args) {
@@ -54809,18 +55084,21 @@ var NativeSubmissions = class {
       args: [tabId, ids]
     });
   }
-  /** A tab now shows its chat: what that chat had on its way comes back. */
+  /** A tab now shows its chat: what that chat had on its way comes back,
+   *  with the drafts its accepted messages were sent from (presentation.ts). */
   bound(tabId) {
     const chat = this.ctx.chat(tabId);
-    if (!this.storage || this.restored.has(chat)) return;
+    if (!this.storage || this.restored.has(chat)) return [];
     this.restored.add(chat);
     this.storage.restoring = /* @__PURE__ */ new Map([[chat, tabId]]);
+    let drafts;
     try {
-      this.presentation.restore(/* @__PURE__ */ new Set([tabId]), { awaitDisk: !!this.ctx.transcriptOnDisk });
+      drafts = this.presentation.restore(/* @__PURE__ */ new Set([tabId]), { awaitDisk: !!this.ctx.transcriptOnDisk }).map((item) => item.draft);
     } finally {
       this.storage.restoring = void 0;
     }
     this.settleFromDisk(tabId);
+    return drafts;
   }
   /** What a view that lost everything (opened, reloaded) gets back. */
   /** A message's whole draft by id (views hold only a preview of a long one). */
@@ -54931,9 +55209,17 @@ function receiptChat(frame) {
   const receipt = frame.args[1];
   return frame.channel === "session:submission" && typeof receipt?.id === "string" ? frame.args[0] : void 0;
 }
-function catchUp(host, views, parts) {
+function resyncParts(tabId) {
+  return {
+    list: true,
+    switched: true,
+    delivery: { shown: tabId ?? "" },
+    ...tabId ? { transcript: { tabId, source: "replay" } } : {}
+  };
+}
+function catchUp(host, views, parts, sink) {
   const tabs = host.getTabManager();
-  const send = host.catchUpSink(views);
+  const send = sink ?? host.catchUpSink(views);
   const list = parts.list || parts.bracket ? tabs.tabListSnapshot() : void 0;
   if (parts.bracket) send("workspace:snapshot-start", list.tabs, tabs.activeSwitch().tabId, parts.bracket.recovery);
   if (list) send("tab:list-changed", list.tabs, list.revision);
@@ -61601,13 +61887,13 @@ var vscode4 = __toESM(require("vscode"), 1);
 init_human_window();
 var import_fs34 = __toESM(require("fs"), 1);
 var import_path35 = __toESM(require("path"), 1);
-var import_node_crypto12 = require("node:crypto");
+var import_node_crypto13 = require("node:crypto");
 
 // src/attachments.ts
 var import_promises11 = __toESM(require("node:fs/promises"), 1);
 var import_node_os15 = __toESM(require("node:os"), 1);
 var import_node_path33 = __toESM(require("node:path"), 1);
-var import_node_crypto11 = require("node:crypto");
+var import_node_crypto12 = require("node:crypto");
 async function saveAttachment(base64, name, root = import_node_os15.default.tmpdir(), operationId) {
   if (typeof base64 !== "string" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(base64)) {
     throw new Error("Invalid attachment encoding");
@@ -61616,8 +61902,8 @@ async function saveAttachment(base64, name, root = import_node_os15.default.tmpd
   if (operationId !== void 0 && !/^[\w-]{1,128}$/.test(operationId)) throw new Error("Invalid attachment operation");
   await import_promises11.default.mkdir(root, { recursive: true });
   const bytes = Buffer.from(base64, "base64");
-  const digest = (0, import_node_crypto11.createHash)("sha256").update(bytes).digest("hex");
-  const committed = operationId === void 0 ? void 0 : import_node_path33.default.join(root, "bridge-upload-" + (0, import_node_crypto11.createHash)("sha256").update(operationId).digest("hex"));
+  const digest = (0, import_node_crypto12.createHash)("sha256").update(bytes).digest("hex");
+  const committed = operationId === void 0 ? void 0 : import_node_path33.default.join(root, "bridge-upload-" + (0, import_node_crypto12.createHash)("sha256").update(operationId).digest("hex"));
   const filename = safe === "." || safe === ".." ? "attachment" : safe;
   async function existing() {
     const record = JSON.parse(await import_promises11.default.readFile(import_node_path33.default.join(committed, "result.json"), "utf8"));
@@ -61943,7 +62229,7 @@ function registerCoreIpc(context, configStore, tabs) {
       const ext = import_path35.default.extname(p).replace(/^\./, "").toLowerCase();
       const isImage = IMG_EXT.includes(ext);
       const encoded = (await import_fs34.default.promises.readFile(p)).toString("base64");
-      const saved = await saveAttachment(encoded, import_path35.default.basename(p), void 0, (0, import_node_crypto12.randomUUID)());
+      const saved = await saveAttachment(encoded, import_path35.default.basename(p), void 0, (0, import_node_crypto13.randomUUID)());
       const base64 = isImage ? encoded : "";
       const mimeType = isImage ? MIME[`.${ext}`] ?? "application/octet-stream" : "";
       out.push({ path: saved, name: import_path35.default.basename(p), ext, base64, mimeType, isImage });
@@ -62104,9 +62390,9 @@ function registerSyncIPC(ctx) {
 }
 
 // src/invoke-diagnostics.ts
-var import_node_crypto13 = require("node:crypto");
-var key = (0, import_node_crypto13.randomBytes)(32);
-var boot = (0, import_node_crypto13.randomBytes)(8).toString("hex");
+var import_node_crypto14 = require("node:crypto");
+var key = (0, import_node_crypto14.randomBytes)(32);
+var boot = (0, import_node_crypto14.randomBytes)(8).toString("hex");
 var MAX_INPUT_CHARS = 256;
 var MAX_ID = Number.MAX_SAFE_INTEGER;
 var rendererStages = /* @__PURE__ */ new Set(["renderer-sent", "renderer-received", "renderer-duplicate", "renderer-unknown", "renderer-other-document", "renderer-ended", "renderer-send-threw"]);
@@ -62126,7 +62412,7 @@ var knownChannels = /* @__PURE__ */ new Set([
 ]);
 function ref(domain, value2) {
   const input = typeof value2 === "string" && value2.length <= MAX_INPUT_CHARS ? value2 : "unavailable";
-  return (0, import_node_crypto13.createHmac)("sha256", key).update(domain).update(input).digest("hex").slice(0, 24);
+  return (0, import_node_crypto14.createHmac)("sha256", key).update(domain).update(input).digest("hex").slice(0, 24);
 }
 function safeId(value2) {
   return typeof value2 === "number" && Number.isSafeInteger(value2) && value2 >= 0 && value2 <= MAX_ID ? value2 : 0;
@@ -62224,7 +62510,10 @@ var PART_CHARS = 256 * 1024;
 var serial = 0;
 function postsFor(msg, partChars = PART_CHARS) {
   const json = JSON.stringify(msg);
-  if (json === void 0 || json.length <= partChars) return [msg];
+  return json === void 0 ? [msg] : partsOf(json, partChars) ?? [msg];
+}
+function partsOf(json, partChars = PART_CHARS) {
+  if (json.length <= partChars) return null;
   const key2 = `${Date.now().toString(36)}-${++serial}`;
   const count = Math.ceil(json.length / partChars);
   const parts = [];
@@ -62234,7 +62523,6 @@ function postsFor(msg, partChars = PART_CHARS) {
 }
 
 // src/bridge-host.ts
-var PARTED_CHANNELS = /* @__PURE__ */ new Set(["workspace:draft:state"]);
 var RESTORE_SETTLE_RECORDS = 200;
 var transportLog = new import_node_console.Console({ stdout: process.stderr, stderr: process.stderr });
 var HEAVY_SESSION_CHANNELS = /* @__PURE__ */ new Set([
@@ -62262,6 +62550,9 @@ var BridgeHost = class {
   webviews = /* @__PURE__ */ new Set();
   partedPosts = false;
   invokeDiagnostics = new InvokeDiagnostics(recordInvokeBoundary);
+  /** Per view, the frame still going out in parts: what comes after it waits,
+   *  so the page sees frames in the order they were sent. */
+  partedTails;
   // Each webview's role, so the fan-out can skip the heavy per-session streams
   // (jsonl / streaming / pty) for panels that render none of it. The customize
   // sections don't touch the conversation at all — sending them the jsonl
@@ -62461,12 +62752,14 @@ var BridgeHost = class {
       // The local mirror of the chat: a restored receipt it already shows is
       // settled before any view reads "delivery is uncertain".
       transcriptOnDisk: async (tabId) => await this.tabManager.getConnection(tabId)?.readMirrorTail(RESTORE_SETTLE_RECORDS) ?? [],
+      attach: (tabId) => this.tabManager.attachDormant(tabId),
       root: opts?.ledgers?.root,
       storage: opts?.ledgers?.submissions
     });
-    drafts.onBound((tabId) => submissions.bound(tabId));
+    bindSentDrafts(submissions, drafts);
     ipcMain.handle("workspace:queue-dismiss", (_event, tabId, ids) => {
       if (typeof tabId !== "string" || !this.tabManager.getConnection(tabId)) throw new Error("Unknown queue session");
+      drafts.forgetSent(tabId);
       submissions.dismissQueue(tabId, ids);
     });
     ipcMain.handle("submission:draft", (_event, tabId, id) => typeof tabId === "string" && typeof id === "string" ? submissions.submissionDraft(tabId, id) ?? null : null);
@@ -62634,6 +62927,7 @@ var BridgeHost = class {
         this.deliveryFailures?.delete(webview);
         this.invokeDiagnostics.detach(webview);
         this.resync.forget(webview);
+        this.resyncRuns?.forget(webview);
         this.loading.delete(webview);
         this.deferredReplies.forget(webview);
         this.outboxes?.get(webview)?.box.close();
@@ -62670,7 +62964,7 @@ var BridgeHost = class {
   /** The embedder's own delivery storage (`ledgers.submissions`): its restored
    *  tabs get back what they had on its way. */
   restoreDelivery(tabIds) {
-    this.submissions?.restore(tabIds);
+    for (const { tabId, draft } of this.submissions?.restore(tabIds) ?? []) this.drafts?.clearSent(tabId, draft);
   }
   /** Every session ended at once: no receipt, queue or card of them stays. */
   forgetDeliverySessions() {
@@ -62731,7 +63025,8 @@ var BridgeHost = class {
     this.invokeDiagnostics.setHidden(webview, !visible);
     if (!visible) this.tabManager.forgetTerminalView(webview);
     if (visible) void this.flushDeferredReplies(webview);
-    if (this.resync.setVisible(webview, visible)) this.onResyncNeeded?.([webview]);
+    if (this.resync.isHidden(webview) !== !visible) this.resyncRuns?.reset(webview);
+    if (this.resync.setVisible(webview, visible)) this.resyncs.need(webview);
     if (visible) this.tellFolderChange(webview);
   }
   /** A view hidden during a folder switch learns of it when it is shown. */
@@ -62799,6 +63094,7 @@ var BridgeHost = class {
     for (const view of this.webviews) {
       this.invokeDiagnostics.detach(view);
       this.deferredReplies.forget(view);
+      this.resyncRuns?.forget(view);
     }
     for (const { box } of this.outboxes?.values() ?? []) box.close();
     this.outboxes?.clear();
@@ -62816,47 +63112,98 @@ var BridgeHost = class {
    *  of the conversation (the customize sections). Skipping the send avoids the
    *  per-panel structured-clone on the host thread; the webview side (role-gated
    *  useBridgeListeners) is the belt to this suspenders. */
-  // A refusal latches until successful delivery or a visibility transition. A failed
-  // resync must not recursively schedule another snapshot forever.
+  // Views whose last delivery was refused: they are sent no console output.
   deliveryFailures;
-  resyncScheduled = false;
+  // One resync per view at a time, judged as a whole (view-resyncs.ts): the
+  // refused frames of a resync never start the next one, a single delivered
+  // frame re-arms nothing, and a view that keeps refusing is reported.
+  resyncRuns;
+  onResyncStalled;
+  get resyncs() {
+    return this.resyncRuns ??= new ViewResyncs(
+      (views) => {
+        if (this.onResyncNeeded) this.onResyncNeeded(views);
+        else for (const view of views) this.resyncs.begin(view).produced();
+      },
+      (view) => {
+        transportLog.warn("[bridge] a panel refused its catch-up repeatedly; it is reported as not responding");
+        this.onResyncStalled?.(view);
+      }
+    );
+  }
+  /** What to do with a view that refused its catch-up MAX_FAILURES times. */
+  setResyncStalledHandler(fn) {
+    this.onResyncStalled = fn;
+  }
   deliveryResult(view, resyncable, accepted) {
     if (!this.webviews.has(view)) return;
-    const failed = this.deliveryFailures ??= /* @__PURE__ */ new Set();
     if (accepted) {
-      failed.delete(view);
+      this.deliveryFailures?.delete(view);
       return;
     }
     if (!resyncable) {
       transportLog.warn("[bridge] one-shot webview delivery refused");
       return;
     }
+    (this.deliveryFailures ??= /* @__PURE__ */ new Set()).add(view);
     this.resync.markStale(view);
     this.tabManager.forgetTerminalView(view);
-    if (failed.has(view)) return;
-    failed.add(view);
-    if (this.resyncScheduled) return;
-    this.resyncScheduled = true;
-    queueMicrotask(() => {
-      this.resyncScheduled = false;
-      const revealed = [];
-      for (const candidate of failed) {
-        if (this.webviews.has(candidate) && !this.resync.isHidden(candidate) && this.resync.setVisible(candidate, true))
-          revealed.push(candidate);
-      }
-      if (revealed.length) this.onResyncNeeded?.(revealed);
-    });
+    if (this.resync.isHidden(view) || this.resyncs.stalled(view)) return;
+    this.resync.setVisible(view, true);
+    this.resyncs.need(view);
+  }
+  /** One resync of `views`: `produce` sends its frames through the given sink
+   *  (synchronously, as catchUp does). Each view's frames are judged together. */
+  runResync(views, produce) {
+    const runs = new Map(views.map((view) => [view, this.resyncs.begin(view)]));
+    try {
+      produce((channel, ...args) => {
+        const msg = { kind: "event", channel, args };
+        for (const [wv, run2] of runs) {
+          if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue;
+          if (this.withheldWhileLoading(wv, true)) continue;
+          if (this.resync.isHidden(wv)) {
+            this.resync.markStale(wv);
+            continue;
+          }
+          run2.sent();
+          this.outbox(wv).box.stream([this.forView(wv, msg)], (accepted) => {
+            if (!accepted) this.tabManager.forgetTerminalView(wv);
+            run2.settled(accepted);
+          });
+        }
+      });
+    } finally {
+      for (const run2 of runs.values()) run2.produced();
+    }
   }
   /** Whether a view of this role renders the channel at all. */
   /** What a page gets of a frame: receipts without the message text (the host
    *  ledgers keep it; a status change must not cost the size of the message),
-   *  and on a host that bounds posts a larger frame in parts, in order, each
-   *  after the one before was taken. */
+   *  and on a host that bounds posts any frame over one post in parts, in
+   *  order, each after the one before was taken. The rule is the size, never
+   *  the channel: KaminIDE refuses a post over 1 MiB at once, and a frame it
+   *  refuses is refused again on every catch-up (one turn of 11 parallel 92 KB
+   *  reads made 1.05-1.45 MB transcript frames, live 10.12). */
   async deliver(view, frame) {
     const shown = frame.kind === "event" && typeof frame.channel === "string" && Array.isArray(frame.args) ? { ...frame, args: eventForView(frame.channel, frame.args) } : frame;
-    const large = frame.kind === "invoke-reply" || frame.kind === "event" && PARTED_CHANNELS.has(String(frame.channel));
-    for (const post of this.partedPosts && large ? postsFor(shown) : [shown]) if (!await view.postMessage(post)) return false;
-    return true;
+    const posts = this.partedPosts ? postsFor(shown) : [shown];
+    const tails = this.partedTails ??= /* @__PURE__ */ new WeakMap();
+    const before = tails.get(view);
+    if (!before && posts.length === 1) return view.postMessage(posts[0]);
+    const run2 = (async () => {
+      await before;
+      for (const post of posts) if (!await view.postMessage(post)) return false;
+      return true;
+    })();
+    const tail = run2.then(() => {
+    }, () => {
+    });
+    tails.set(view, tail);
+    void tail.then(() => {
+      if (tails.get(view) === tail) tails.delete(view);
+    });
+    return run2;
   }
   renders(wv, channel) {
     const role = this.webviewRoles.get(wv);
@@ -62958,7 +63305,7 @@ var BridgeHost = class {
       return false;
     }
     try {
-      return this.submissions.accept({ kind: "send", channel, args });
+      return acceptSent(this.submissions, this.drafts, channel, args);
     } catch (error) {
       console.warn("[bridge] message refused before delivery:", error instanceof Error ? error.message : error);
       return false;
@@ -63057,6 +63404,7 @@ var BridgeHost = class {
           const handled = await ipcMain.invokeHandler(msg.channel, this.event, ...args);
           trace.handler("resolved");
           const start = msg.channel === "view:start";
+          if (start) this.resyncRuns?.reset(source);
           const result = start ? this.startOf(source, handled) : handled;
           await reply({ ok: true, result });
           if (start) this.afterStart(source, result);
@@ -63590,13 +63938,8 @@ var SessionsBridge = class {
       const targets = [...this.resyncViews];
       this.resyncViews.clear();
       if (!targets.length) return;
-      const tabId = this.host.getTabManager().activeSwitch().tabId;
-      catchUp(this.host, targets, {
-        list: true,
-        switched: true,
-        delivery: true,
-        ...tabId ? { transcript: { tabId, source: "replay" } } : {}
-      });
+      const parts = resyncParts(this.host.getTabManager().activeSwitch().tabId);
+      this.host.runResync(targets, (send) => catchUp(this.host, targets, parts, send));
     }, 300);
   }
   resyncTimer = null;
@@ -63959,13 +64302,27 @@ function activate(context) {
   context.subscriptions.push(installMcpStatusBar(host.getMcpManager()));
   const viewLifetimes = new ViewLifetimes();
   context.subscriptions.push(viewLifetimes);
+  const reloads = /* @__PURE__ */ new WeakMap();
+  host.setResyncStalledHandler((webview) => {
+    const panel = reloads.get(webview);
+    if (!panel) return;
+    void vscode8.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, "Reload").then((choice) => {
+      if (choice === "Reload") panel.reload();
+    });
+  });
   const registerView = (viewId, htmlFile, role, trackVisibility = false) => {
     const provider = {
       resolveWebviewView(view) {
         console.log(`[bridge] resolveWebviewView ${viewId}`);
         const pages = vscode8.Uri.joinPath(context.extensionUri, PAGES_DIR);
         view.webview.options = { enableScripts: true, localResourceRoots: [pages] };
-        view.webview.html = loadWebviewHtml(context.extensionPath, htmlFile, view.webview.asWebviewUri(pages).toString());
+        let loads = 0;
+        const load = () => {
+          const html = loadWebviewHtml(context.extensionPath, htmlFile, view.webview.asWebviewUri(pages).toString());
+          view.webview.html = loads++ ? `${html}<!-- reload ${loads} -->` : html;
+        };
+        load();
+        reloads.set(view.webview, { name: view.title ?? role, reload: load });
         const attached = host.attach(view.webview, role, { untilReady: true, agents: viewId === "claudeBridgeAgentsView" });
         if (viewId === "claudeBridgeConsoleView") permissionConsole.attach(view);
         const owned = [attached];
