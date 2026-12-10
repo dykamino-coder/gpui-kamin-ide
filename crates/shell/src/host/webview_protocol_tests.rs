@@ -84,12 +84,19 @@ impl Receiver {
             server: Some(server),
         }
     }
-    /// The method of whatever arrives next.
+    /// The method of the next inbound frame or fixture request. The host link is
+    /// a process global: parallel tests' own traffic on it (state persistence,
+    /// an HTML worker's flush) is not part of the caller's assertion.
     pub(super) fn next_method(&self) -> String {
-        self.received
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .unwrap()
-            .0
+        loop {
+            let (method, _) = self
+                .received
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+            if method.starts_with("kamin:webview:inbound") || method.starts_with("fixture:") {
+                return method;
+            }
+        }
     }
     pub(super) fn next(&self, wanted: &str) -> Vec<Value> {
         loop {
