@@ -1,10 +1,10 @@
 import './linux-browser-only.mjs'
 import assert from 'node:assert/strict'
-import { createServer } from 'node:http'
-import { readFile, writeFile } from 'node:fs/promises'
+import { writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
+import { serveShippedPage } from './shipped-page.mjs'
 import { WorkspaceAuth, startWorkspaceServer, createAppAssetHandler, withWorkspaceShell } from '../dist/index.js'
 
 // One transcript, the shipped IDE chat.html and the production browser bundle.
@@ -55,9 +55,7 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
     } } }), serveApp: await createAppAssetHandler(assets),
   })
   t.after(() => server.close())
-  const nativeHtml = await readFile(new URL('../../../../builtin-extensions/claude-bridge/chat.html', import.meta.url), 'utf8')
-  const native = createServer((req, res) => { res.setHeader('Content-Type', 'text/html'); res.end(nativeHtml) })
-  await new Promise(resolve => native.listen(0, '127.0.0.1', resolve))
+  const native = await serveShippedPage()
   t.after(() => new Promise(resolve => native.close(resolve)))
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())

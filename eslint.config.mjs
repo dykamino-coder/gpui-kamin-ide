@@ -33,6 +33,8 @@ export default tseslint.config(
       // has its own eslint config + deps we don't install.
       "docs/vscode-ref/**",
       "builtin-extensions/**/extension.js",
+      // Bridge panel scripts the webview build emits beside their pages.
+      "builtin-extensions/claude-bridge/pages/**",
       // Bridge VSIX build projects (extensions/claude-bridge/{webview,extension})
       // are self-contained Vite/esbuild builds with their own tsconfig and
       // validation contour. They are typechecked separately; only their built

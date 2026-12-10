@@ -28,7 +28,7 @@ export interface CatchUpParts {
   /** One tab's transcript: the view's window of the latest records (a page
    *  that keeps only what it shows), or the connection's full replay (a view
    *  that kept its history and missed only the tail). */
-  transcript?: { tabId: string; source: 'window' | 'replay' }
+  transcript?: { tabId: string; source: 'window' | 'replay'; mirrorPainted?: boolean }
   /** Every message's delivery state, the latest chat state and the open
    *  question cards. */
   delivery?: boolean
@@ -45,7 +45,9 @@ export function catchUp(host: CatchUpHost, views: readonly unknown[], parts: Cat
     send('tab:switched', tabId, seq, generation)
   }
   const transcript = parts.transcript
-  if (transcript?.source === 'replay') tabs.getConnection(transcript.tabId)?.replayJsonlToRenderer({ to: send })
+  if (transcript?.source === 'replay') {
+    tabs.getConnection(transcript.tabId)?.replayJsonlToRenderer({ to: send, mirrorPainted: transcript.mirrorPainted })
+  }
   else if (transcript) for (const frame of windowFrames(tabs, transcript.tabId)) send(frame.channel, ...frame.args)
   if (parts.delivery) {
     const frames = host.catchUpFrames?.() ?? host.openQuestions?.() ?? []
