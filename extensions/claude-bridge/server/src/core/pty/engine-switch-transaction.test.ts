@@ -52,7 +52,7 @@ vi.mock('./engine-drivers', () => {
       automaticCompaction: 'unproven',
       source: 'unavailable',
     }),
-    switchEffort: () => undefined,
+    switchEffort: (effort: string) => effort,
     changeSettings: async () => ({ kind: 'applied' }),
     openedNativeId: (s) => s.cliConversationId,
     conversationAssigned: () => h.events.push('assigned'),
@@ -117,7 +117,7 @@ vi.mock('./engine-drivers', () => {
         cliConversationId:
           launch.config.segmentStart?.resume ?? launch.config.resumeConversationId ?? `native-${launch.sessionId}`,
         model: launch.config.model,
-        effort: 'high',
+        effort: launch.config.effort ?? 'high',
         launchConfig: { ...launch.config, carryRegistrations: undefined },
         conversation: launch.config.conversation,
         pty: {
@@ -674,4 +674,29 @@ describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
     expect(h.received.filter((id) => id === 'question')).toHaveLength(1)
     expect(core.getSession(source.id)).toBeUndefined()
   })
+})
+
+it('attaches the transcript of an engine restarted in place after a switch (model change)', async () => {
+  const { source } = await start('claude', false)
+  const agy = (await core.switchSessionEngine(source.id, { engine: 'antigravity', model: null }, ws, 'tester', 'tid'))
+    .session
+  expect(agy.launchConfig?.deferTranscript).toBe(true)
+  const restarted = await core.restartWithModel(agy.id, 'claude-opus-5-5-low', ws, 'tester', 'tid')
+  // A deferred transcript is attached only by a switch commit; a restart has none.
+  expect(restarted.launchConfig?.deferTranscript).toBeFalsy()
+  expect(restarted.launchConfig?.segmentStart).toBeUndefined()
+})
+
+it('gives an engine back the effort it had in this chat, not the level another engine ran on', async () => {
+  const { source } = await start('claude', false)
+  expect(source.effort).toBe('high')
+  const agy = (await core.switchSessionEngine(source.id, { engine: 'antigravity', model: null }, ws, 'tester', 'tid'))
+    .session
+  // The chat picks a low variant of an Antigravity model (agy names effort in its model ids).
+  agy.effort = 'low'
+  const back = await core.switchSessionEngine(agy.id, { engine: 'claude', model: null }, ws, 'tester', 'tid')
+  expect(back.session.effort).toBe('high')
+  // An engine new to the chat still starts on the level the chat shows.
+  const codex = await core.switchSessionEngine(back.session.id, { engine: 'codex', model: null }, ws, 'tester', 'tid')
+  expect(codex.session.effort).toBe('high')
 })

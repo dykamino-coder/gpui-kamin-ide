@@ -36,10 +36,6 @@
   align-items: center;
 }
 
-.engineRowOpen {
-  background: var(--bg-surface);
-}
-
 /* The heading above the main-agent row: a clear break from the engines. */
 .settingsLabel {
   margin-top: 4px;
@@ -51,7 +47,7 @@
 .submenuNote {
   padding: 6px 12px;
   font-size: var(--fs-10);
-  color: var(--text-secondary);
+  color: var(--menu-row-desc);
   border-bottom: 1px solid var(--bg-mantle);
 }
 
@@ -62,7 +58,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--fs-sm);
-  color: var(--text-secondary);
+  /* Secondary text of the row: its colour follows the row's state. */
+  color: var(--menu-row-secondary);
 }
 
 .chevron {
@@ -87,56 +84,4 @@
 .submenu[hidden],
 .submenuInline[hidden] {
   display: none;
-}
-
-/* A pick of another engine's model asks first: the chat moves with it. */
-.switchConfirm {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--bg-mantle);
-  background: var(--bg-surface);
-}
-
-.switchText {
-  font-size: var(--fs-xs);
-  line-height: 1.4;
-  color: var(--text-primary);
-}
-
-.switchActions {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.switchPrimary,
-.switchCancel {
-  padding: 3px 10px;
-  border-radius: 4px;
-  font: inherit;
-  font-size: var(--fs-xs);
-  cursor: pointer;
-}
-
-/* The app's action button: its accent in each theme and in the IDE host. */
-.switchPrimary {
-  border: 1px solid var(--accent-action);
-  background: var(--accent-action);
-  color: var(--accent-action-fg);
-}
-
-.switchPrimary:hover {
-  border-color: var(--accent-action-hover);
-  background: var(--accent-action-hover);
-}
-
-.switchCancel {
-  border: 1px solid var(--bg-overlay);
-  background: none;
-  color: var(--text-secondary);
-}
-
-.switchPrimary:focus-visible,
-.switchCancel:focus-visible {
-  outline: 1px solid var(--accent-primary);
-  outline-offset: 1px;
 }

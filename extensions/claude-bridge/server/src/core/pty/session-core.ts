@@ -39,6 +39,7 @@ import {
   commitSwitch,
   deleteConversationFiles,
   discardSeeded,
+  engineEffortIn,
   nativeTranscriptPath,
   planSwitch,
   restartSegmentFresh,
@@ -1117,6 +1118,13 @@ async function restartResumed(
       model: chosen.model || undefined,
       effort: chosen.effort || undefined,
       reuseSettingsDir: oldSettingsDir,
+      // A session an engine switch opened carries that switch's one-shot launch
+      // (a transcript attached only by the switch commit, the segment it started):
+      // a restart has no commit, so without this its transcript never reached the
+      // chat (T4: the turn after an Antigravity model change lost its user row
+      // and its receipt stayed unconfirmed).
+      deferTranscript: undefined,
+      segmentStart: undefined,
       // A conversation's segment restarts as itself (resolved from the manifest).
       ...(session.conversation ? { conversation: session.conversation } : {}),
       bearerHash: session.bearerHash,
@@ -1342,6 +1350,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
       nativeId: known ? activeSegment(known).nativeId : old.cliConversationId,
       settingsDir: old.settingsDir,
       model: old.model ?? null,
+      effort: old.effort ?? null,
       cwd: old.cwd,
     },
     target,
@@ -1352,7 +1361,10 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
   })
   const t1 = performance.now()
 
-  const effort = switchedEffort(old.effort, target.engine)
+  // An engine that ran in this chat before starts on its own last level (an
+  // Antigravity model id names a level, which must not become Claude's); an
+  // engine new to the chat takes the level the chat shows.
+  const effort = engineEffortIn(known, target.engine) ?? switchedEffort(old.effort, target.engine)
   const continuation = driver.continuation
   // A native session made for this switch goes with it when the switch fails.
   const unused = async (err: unknown) => {

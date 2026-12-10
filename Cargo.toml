@@ -17,7 +17,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "1.0.172"
+version = "1.0.174"
 edition = "2024"
 
 # Keep fallible results visible at every workspace boundary.
