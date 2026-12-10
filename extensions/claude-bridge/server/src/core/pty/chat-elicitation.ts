@@ -6,7 +6,7 @@
 // (`handleElicitationResponse`).
 import { randomUUID } from 'node:crypto'
 import type { PtySession } from './types'
-import type { ElicitationResult } from '../types/elicitation'
+import type { ElicitationPermission, ElicitationResult } from '../types/elicitation'
 import { sendToClient } from './session-io'
 import { eventBus } from '../events/bus'
 import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
@@ -15,6 +15,8 @@ export interface ChatQuestion {
   toolName: string
   message: string
   requestedSchema?: Record<string, unknown>
+  /** The card asks for a tool's permission rather than for an answer. */
+  permission?: ElicitationPermission
 }
 
 /** What the engine waits for while the card is open, as its Notification hook
@@ -51,6 +53,7 @@ export function askInChat(
       toolName: question.toolName,
       message: question.message,
       requestedSchema: question.requestedSchema,
+      ...(question.permission ? { permission: question.permission } : {}),
       createdAt: Date.now(),
       resolve: (result) => {
         cleanup()

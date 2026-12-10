@@ -36,7 +36,8 @@ import { resolveToken } from '../auth/tokens'
 import type { ResolvedToken } from '../auth/tokens'
 import { getAllSessions } from '../pty/session-core'
 import { BASH_HOME_HEADER } from './hook-environment'
-import { answerNativePlanApproval, endNativePlanApproval } from '../pty/claude-plan-approval'
+import { endNativePlanApproval } from '../pty/claude-plan-approval'
+import { answerNativePermission, endNativePermissions } from '../pty/claude-tool-permission'
 
 async function resolveCaller(c: import('hono').Context): Promise<ResolvedToken | null> {
   const auth = c.req.header('Authorization') || ''
@@ -162,14 +163,14 @@ export function createHooksRoutes(): Hono {
       if (commandRelay && Number.isFinite(emittedAt) && emittedAt > 0 && emittedAt <= Date.now())
         settleTerminalCommand(session, payload.source, payload.session_id, emittedAt)
     }
-    // Bridge's own plan approval: the plan card in the chat answers Claude's
-    // native ExitPlanMode permission (claude-plan-approval.ts).
+    // Bridge's own permission hook: the permission or plan card in the chat
+    // answers Claude's native permission request (claude-tool-permission.ts).
     if (
       event === 'PermissionRequest' &&
       commandRelay &&
       listSession(sessionId).find((h) => h.id === hookId)?.source.kind === 'bridge'
     ) {
-      const answer = await answerNativePlanApproval(session, payload, c.req.raw.signal)
+      const answer = await answerNativePermission(session, payload, c.req.raw.signal)
       return c.json(
         {
           result: {
@@ -192,8 +193,11 @@ export function createHooksRoutes(): Hono {
         // The CLI runs every SessionEnd matcher together: this call proves the
         // user's SessionEnd hooks were started (session-end.ts).
         if (event === 'SessionEnd') observeSessionEndFired(session, payload.reason)
-        // A finished turn waits for no plan approval any more.
-        if (event === 'Stop' && reg.event === event && !payload.agent_id) endNativePlanApproval(session)
+        // A finished turn waits for no plan approval or tool permission any more.
+        if (event === 'Stop' && reg.event === event && !payload.agent_id) {
+          endNativePlanApproval(session)
+          endNativePermissions(session)
+        }
         if (reg.event === event && payload.hook_event_name === event && (commandRelay || httpRelay))
           observeClaudePermission(session, payload)
         // Bridge's own prompt hook carries what this turn owes the model from
