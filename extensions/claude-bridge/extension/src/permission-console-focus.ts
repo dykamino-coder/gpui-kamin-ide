@@ -1,4 +1,4 @@
-import type { WebviewView } from 'vscode'
+import type { Webview, WebviewView } from 'vscode'
 
 /** A reveal may create the Console after the menu action. Only its active xterm
  * can acknowledge readiness and consume the pending keyboard focus request. */
@@ -10,6 +10,9 @@ export class PermissionConsoleFocus {
     private readonly activeConsoleSession: (tabId: string) => string | undefined,
     private readonly reveal: () => void,
     private readonly focus: () => void,
+    /** The view's ordered queue (BridgeHost.sendTo): a focus request never
+     *  overtakes a catch-up or a frame sent to the Console before it. */
+    private readonly send: (view: Webview, frame: Record<string, unknown>) => unknown,
   ) {}
 
   request(tabId: string): void {
@@ -28,7 +31,7 @@ export class PermissionConsoleFocus {
   private offer(): void {
     const request = this.currentRequest()
     if (!request || !this.view?.visible) return
-    void this.view.webview.postMessage({ kind: 'event', channel: 'permission-console:requested', args: [request.tabId, request.sessionId] })
+    this.send(this.view.webview, { kind: 'event', channel: 'permission-console:requested', args: [request.tabId, request.sessionId] })
   }
 
   attach(view: WebviewView): void {
@@ -44,7 +47,7 @@ export class PermissionConsoleFocus {
       if (!request || message.args?.[0] !== request.tabId || message.args?.[1] !== request.sessionId) return
       this.pending = undefined
       this.focus()
-      void view.webview.postMessage({ kind: 'event', channel: 'permission-console:focus', args: [request.tabId, request.sessionId] })
+      this.send(view.webview, { kind: 'event', channel: 'permission-console:focus', args: [request.tabId, request.sessionId] })
     })
     view.onDidDispose(() => {
       visibility.dispose()

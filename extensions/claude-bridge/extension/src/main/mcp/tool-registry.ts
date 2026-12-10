@@ -13,7 +13,7 @@ import { lspDiagnostics, lspHover, lspDefinition, lspReferences } from './tools/
 
 import type { McpResult } from './tool-result'
 export type { McpResult } from './tool-result'
-export interface ToolContext { tabId?: string | null }
+export interface ToolContext { tabId?: string | null; signal?: AbortSignal }
 export type ToolHandler = (input: Record<string, unknown>, context?: ToolContext) => Promise<McpResult>
 
 /**
