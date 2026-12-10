@@ -10,6 +10,8 @@ export const claudeInputGrammar: TerminalInputGrammar = {
   // Claude's renderer rewrites only the cells that change: typing or erasing
   // repaints the edited rows of the editor and leaves its frame as it was.
   editsInPlace: true,
+  // A named chat draws its name into the editor's upper rule.
+  titledRule: true,
   panel(lines) {
     let bottom = lines.length - 1
     while (bottom >= 0 && !lines[bottom]!.trim()) bottom--
