@@ -6,6 +6,7 @@ import { activePlan } from '../../signals/plan'
 import { PlanProgress } from './PlanProgress'
 import { DisconnectButton } from './DisconnectButton'
 import { HideSystemLinesButton } from './HideSystemLinesButton'
+import { TurnStepsButton } from './TurnStepsButton'
 import { CommandsButton } from './CommandsButton'
 import { DiagnosticButton } from './DiagnosticButton'
 import { MemoryInfoButton } from './MemoryInfoButton'
@@ -58,6 +59,7 @@ export function ChatHeaderStrip(): JSX.Element | null {
           {sessionName}
         </span>
         <div class="header-btn-group" style="margin-left:auto;flex:none">
+          <TurnStepsButton />
           <HideSystemLinesButton />
           {/* #78 diagnostic — always available (diagnose AFTER a drop, even once
               disconnected): copies chat-store + drop-log to the clipboard. */}

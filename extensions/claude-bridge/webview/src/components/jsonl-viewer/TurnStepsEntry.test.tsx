@@ -1,0 +1,70 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest'
+import { render } from 'preact'
+import { act } from 'preact/test-utils'
+import type { JsonlEntryData } from '../../types/jsonl'
+import { resetTurnStepsState, revealEntry, setShownFolds, setTurnStepsMode } from '../../signals/turn-steps'
+import { JsonlEntry } from './JsonlEntry'
+import { foldHolding, foldTurnSteps, type TurnStepsEntry } from './turn-steps'
+
+const root = document.createElement('div')
+afterEach(() => {
+  act(() => render(null, root))
+  resetTurnStepsState()
+})
+
+const at = (s: number): string => new Date(Date.UTC(2026, 11, 10, 12, 0, s)).toISOString()
+const call = (id: string, s: number): JsonlEntryData => ({
+  type: 'tool_group', uuid: `tool-group-${id}`, timestamp: at(s),
+  _groupEntries: [{
+    type: 'assistant', uuid: `${id}-call`, timestamp: at(s),
+    message: { role: 'assistant', content: [{ type: 'tool_use', id: `t-${id}`, name: 'Read', input: { file_path: `${id}.ts` } }] },
+  }],
+})
+const answer: JsonlEntryData = {
+  type: 'assistant', uuid: 'ans', timestamp: at(72), message: { role: 'assistant', content: [{ type: 'text', text: 'done' }] },
+}
+const turn = (working: boolean): TurnStepsEntry => {
+  const rows: JsonlEntryData[] = [
+    { type: 'user', uuid: 'p', timestamp: at(0), message: { role: 'user', content: 'go' } },
+    call('a', 1), call('b', 2),
+    ...(working ? [] : [answer]),
+  ]
+  const folded = foldTurnSteps(rows, { working })
+  setShownFolds((uuid) => foldHolding(folded.folds, uuid))
+  return folded.rows[1] as TurnStepsEntry
+}
+
+describe('TurnStepsEntry', () => {
+  it('shows a finished turn folded as one row and unfolds the same rows on click', () => {
+    act(() => render(<JsonlEntry entry={turn(false)} />, root))
+    const button = root.querySelector<HTMLButtonElement>('.turn-steps-summary')!
+    expect(button.textContent).toContain('2 steps')
+    expect(button.textContent).toContain('worked 1 min 12 s')
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(root.querySelector('.turn-steps-body')).toBeNull()
+    act(() => button.click())
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    expect(root.querySelectorAll('.turn-steps-row')).toHaveLength(2)
+    expect(root.querySelectorAll('.tool-group-header')).toHaveLength(2)
+  })
+
+  it('names the current step of a running turn', () => {
+    act(() => render(<JsonlEntry entry={turn(true)} />, root))
+    expect(root.querySelector('.turn-steps-current')?.textContent).toBe('Read b.ts')
+    expect(root.querySelector('.turn-steps-time')).not.toBeNull()
+  })
+
+  it('opens every fold with expand all, and a jump to a hidden row opens its fold', () => {
+    const entry = turn(false)
+    act(() => render(<JsonlEntry entry={entry} />, root))
+    act(() => setTurnStepsMode('expanded'))
+    expect(root.querySelector('.turn-steps-body')).not.toBeNull()
+    act(() => setTurnStepsMode('folded'))
+    expect(root.querySelector('.turn-steps-body')).toBeNull()
+    let opened = false
+    act(() => { opened = revealEntry('b-call') })
+    expect(opened).toBe(true)
+    expect(root.querySelector('.turn-steps-body')).not.toBeNull()
+  })
+})
