@@ -49360,7 +49360,8 @@ function handleServerMessage(msg, ctx) {
         requestId,
         toolName,
         message,
-        requestedSchema: msg.requestedSchema
+        requestedSchema: msg.requestedSchema,
+        ...msg.permission ? { permission: msg.permission } : {}
       });
       ctx.notifyElicitationRequest({ requestId, toolName, message });
       break;
