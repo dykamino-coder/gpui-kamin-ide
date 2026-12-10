@@ -1710,7 +1710,10 @@ export class ConnectionManager {
    *  still owes the renderer a full replay. Zero means the mirror was empty,
    *  unreadable, or belongs to a file the server has since rewritten — every
    *  one of which falls back to the network path unchanged. */
-  async replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS): Promise<number> {
+  async replayFromMirror(
+    maxRecords = MIRROR_PAINT_RECORDS,
+    to?: (channel: string, ...args: unknown[]) => void,
+  ): Promise<number> {
     if (this.cachedJsonlEntries.length > 0) return 0 // memory is newer than the disk snapshot
     const conversationId = this.conversationId
     const records = await this.readMirrorTail(maxRecords)
@@ -1718,7 +1721,8 @@ export class ConnectionManager {
     if (records.length === 0) return 0
     // Straight to the renderer, not through the batcher: these are already
     // ordered and bounded, and the point is to be on screen immediately.
-    this.window.webContents.send('jsonl-entries', this.tabId, records)
+    if (to) to('jsonl-entries', this.tabId, records)
+    else this.window.webContents.send('jsonl-entries', this.tabId, records)
     return records.length
   }
 
@@ -1914,10 +1918,11 @@ export class ConnectionManager {
   }
 
   /** Give the last usage snapshot to the pages again (after a reload). */
-  resendUsage(): void {
+  resendUsage(to?: (channel: string, ...args: unknown[]) => void): void {
     if (!this.lastUsage) return
     try {
-      this.window.webContents.send('session:usage', this.tabId, this.lastUsage)
+      if (to) to('session:usage', this.tabId, this.lastUsage)
+      else this.window.webContents.send('session:usage', this.tabId, this.lastUsage)
     } catch {
       // No page to show it: the next replay brings it.
     }
@@ -1966,7 +1971,15 @@ export class ConnectionManager {
     }
     this.chosenModel = model
     const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd)
-    this.send({ type: 'session:change-model', model, ...(basePrompt !== undefined ? { basePrompt } : {}) })
+    // A choice made while the chat restarts (a permission mode change) found no
+    // open socket and was lost without a word: it now waits and is applied
+    // when the server reports the chat again (noteSessionEngine).
+    const sent = this.trySend({
+      type: 'session:change-model',
+      model,
+      ...(basePrompt !== undefined ? { basePrompt } : {}),
+    })
+    this.pendingModel = sent ? null : model
   }
 
   /** Push updated standing instructions (Base Prompt) to a live session. */

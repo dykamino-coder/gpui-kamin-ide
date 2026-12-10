@@ -88,3 +88,49 @@
 .submenuInline[hidden] {
   display: none;
 }
+
+/* A pick of another engine's model asks first: the chat moves with it. */
+.switchConfirm {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--bg-mantle);
+  background: var(--bg-surface);
+}
+
+.switchText {
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.switchActions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.switchPrimary,
+.switchCancel {
+  padding: 3px 10px;
+  border-radius: 4px;
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+.switchPrimary {
+  border: 1px solid var(--accent-blue);
+  background: var(--accent-blue);
+  color: var(--bg-base);
+}
+
+.switchCancel {
+  border: 1px solid var(--bg-overlay);
+  background: none;
+  color: var(--text-secondary);
+}
+
+.switchPrimary:focus-visible,
+.switchCancel:focus-visible {
+  outline: 1px solid var(--accent-blue);
+  outline-offset: 1px;
+}

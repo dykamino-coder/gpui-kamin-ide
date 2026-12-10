@@ -1,7 +1,14 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { assertCmdLineFits, CMD_LINE_LIMIT, scriptInvocation, writeScriptFile } from './script-file'
+import {
+  assertCmdLineFits,
+  CMD_LINE_LIMIT,
+  REMOVE_DEADLINE_MS,
+  removeScriptFile,
+  scriptInvocation,
+  writeScriptFile,
+} from './script-file'
 
 describe('script files', () => {
   it('stores the script byte for byte: UTF-8 without BOM, line endings untouched', () => {
@@ -32,6 +39,62 @@ describe('script files', () => {
       posix.file.dispose()
       ps.file.dispose()
     }
+  })
+})
+
+// A virtual clock: scheduled attempts run in time order; nothing really waits.
+function removal(failures: number) {
+  let now = 0
+  const queue: Array<{ at: number; run: () => void }> = []
+  const attempts: number[] = []
+  const reports: string[] = []
+  const deps = {
+    unlink: () => {
+      attempts.push(now)
+      if (attempts.length <= failures) throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+    },
+    schedule: (run: () => void, ms: number) => void queue.push({ at: now + ms, run }),
+    now: () => now,
+    report: (file: string, code: string | undefined) => void reports.push(`${file}:${code}`),
+  }
+  const drain = () => {
+    for (let job = queue.shift(); job; job = queue.shift()) {
+      now = job.at
+      job.run()
+    }
+  }
+  return { deps, drain, attempts, reports, at: () => now }
+}
+
+describe('script file removal', () => {
+  // Load-run: one retry after 2 s left cmd-*.sh files while Windows still held them.
+  it('retries a file Windows still holds until it is gone, past the old single retry', () => {
+    const r = removal(6)
+    removeScriptFile('cmd-x.sh', r.deps)
+    r.drain()
+    expect(r.attempts).toHaveLength(7)
+    expect(r.at()).toBeGreaterThan(2000)
+    expect(r.reports).toEqual([])
+  })
+
+  it('reports a file still held when the deadline passes, once, and stops', () => {
+    const r = removal(Infinity)
+    removeScriptFile('cmd-y.sh', r.deps)
+    r.drain()
+    expect(r.reports).toEqual(['cmd-y.sh:EBUSY'])
+    expect(r.at()).toBeLessThanOrEqual(REMOVE_DEADLINE_MS)
+  })
+
+  it('a file already gone needs no retry', () => {
+    const r = removal(0)
+    removeScriptFile('cmd-z.sh', {
+      ...r.deps,
+      unlink: () => {
+        throw Object.assign(new Error('gone'), { code: 'ENOENT' })
+      },
+    })
+    r.drain()
+    expect(r.reports).toEqual([])
   })
 })
 

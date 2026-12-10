@@ -400,9 +400,16 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   // the tab it activates — replaying every open session for that would re-push
   // the very transcripts eviction just freed. No tabId = the reload case, where
   // the renderer really did lose everything.
-  ipcMain.on('jsonl:request-replay', (_event: unknown, tabId?: string) => {
+  ipcMain.on('jsonl:request-replay', (event: unknown, tabId?: string) => {
     const mgr = tm()
     if (!mgr) return
+    // The replay goes to the view that asked (BridgeHost names it `to`), not to
+    // every view: each page asks on load, and a broadcast answer sent every
+    // transcript to every panel once per asking page.
+    const { to, replay } = (event ?? {}) as {
+      to?: (channel: string, ...args: unknown[]) => void
+      replay?: (tabId: string, mirrorPainted: boolean) => void
+    }
     const ids = typeof tabId === 'string' && tabId ? [tabId] : mgr.listTabs().map((t) => t.id)
     for (const id of ids) {
       const conn = mgr.getConnection(id)
@@ -411,31 +418,31 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
         // previous app run, or a tab torn down mid-request). Silence here left
         // the chat's load-cover spinning forever — answer with an explicit
         // "nothing will come" so the viewer settles into the empty state.
+        const status = { status: 'watching', replayComplete: true, unknownTab: true }
+        if (to) { to('jsonl-status', id, status); continue }
         const win = ctx.getMainWindow()
         if (win && !win.isDestroyed()) {
-          win.webContents.send('jsonl-status', id, {
-            status: 'watching',
-            replayComplete: true,
-            unknownTab: true,
-          })
+          win.webContents.send('jsonl-status', id, status)
         }
         continue
       }
       // The usage chip (limits, context) arrives only when the CLI's status
       // line changes; a reloaded page gets the last one back with the replay.
-      conn.resendUsage()
+      conn.resendUsage(to)
       // Paint from the local copy FIRST — it is a disk read, not a download —
       // then let the in-memory replay land on top. The renderer dedups on uuid,
       // so the overlap is free; what the user gets is a chat that is already
       // there instead of a spinner. An empty or untrusted mirror simply serves
       // nothing and the path below is unchanged.
       void conn
-        .replayFromMirror()
+        .replayFromMirror(undefined, to)
         .then((painted) => {
-          conn.replayJsonlToRenderer({ mirrorPainted: painted > 0 })
+          if (replay) replay(id, painted > 0)
+          else conn.replayJsonlToRenderer({ mirrorPainted: painted > 0 })
         })
         .catch(() => {
-          conn.replayJsonlToRenderer()
+          if (replay) replay(id, false)
+          else conn.replayJsonlToRenderer()
         })
     }
   })
