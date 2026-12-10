@@ -140,10 +140,22 @@ fn host_audit_generation_change_preserves_accepted_html_before_disk_catches_up()
     resume.send(()).unwrap();
     // Saving the accepted B is independent of the new provider generation.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let path = cache.path(id, "owner");
     loop {
-        let saved: Value =
-            serde_json::from_str(&std::fs::read_to_string(cache.path(id, "owner")).unwrap())
-                .unwrap();
+        // A failed read says what the directory held at that moment: the
+        // snapshot is written before the worker starts and only replaced by
+        // rename, so a missing file is a fact to explain, not a wait.
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|error| {
+            let listing: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+                .map(|dir| dir.flatten().map(|entry| entry.file_name()).collect())
+                .unwrap_or_default();
+            panic!(
+                "read {}: {error} ({:?}); directory holds {listing:?}",
+                path.display(),
+                error.kind()
+            )
+        });
+        let saved: Value = serde_json::from_str(&text).unwrap();
         if saved["html"] == "B" {
             break;
         }

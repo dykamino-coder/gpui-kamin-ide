@@ -74,6 +74,13 @@ function fixture(count = 4, steers = 2) {
 }
 
 describe('native turn navigation', () => {
+  it('says a chat with no turns has nothing to return to', async () => {
+    const { navigation } = fixture(0)
+    expect(await navigation.run('', 'list')).toMatchObject({
+      detail: 'This chat has no turns yet: send a message first.',
+      choices: [],
+    })
+  })
   it('removes whole turns for arbitrary steer multiplicities and preserves the exact Bridge original', async () => {
     for (let count = 1; count <= 6; count++)
       for (let steers = 0; steers <= 3; steers++)
