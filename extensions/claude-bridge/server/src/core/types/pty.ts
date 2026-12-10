@@ -178,6 +178,9 @@ export interface PtySession {
     /** The CLI signalled activity (a hook); look at the transcript now. */
     poke?(): void
   }
+  /** The subagent the client's Agents reader has open; a watcher started
+   *  later (a chat woken from its history) streams it too. */
+  subagentSelection?: string | null
   /** What the client host declared it can execute; absent for older clients. */
   host?: HostDeclaration
   /** Tool definitions registered for this session (dynamic list) */

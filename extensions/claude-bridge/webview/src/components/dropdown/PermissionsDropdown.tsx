@@ -17,6 +17,7 @@ import {
   bridgeToolsTabPermission,
   consoleTabPermission,
   effectiveTabPermission,
+  pendingTabPermission,
   permissionOptionFor,
   permissionOptions,
   permissionShortName,
@@ -44,7 +45,12 @@ export function PermissionsDropdown(): JSX.Element {
   const effectivePolicy = effectiveTabPermission(tab);
   const toolsOption = permissionOptionFor(toolsPolicy);
   const triggerIcon = permissionOptionFor(effectivePolicy).icon;
-  const triggerLabel = permissionTriggerLabel(consolePolicy, toolsPolicy);
+  const pendingPolicy = pendingTabPermission(tab);
+  const triggerLabel = permissionTriggerLabel(
+    consolePolicy,
+    toolsPolicy,
+    pendingPolicy,
+  );
   const collaboration =
     info.modes === "collaboration" ? tab?.codexCollaboration : undefined;
   const inline = submenuInline();
@@ -112,10 +118,11 @@ export function PermissionsDropdown(): JSX.Element {
                 }}
               />
             ))}
-          {native?.requested && native.requested !== native.selected && (
+          {(pendingPolicy ||
+            (native?.requested && native.requested !== native.selected)) && (
             <div class={styles.notice}>
-              Engine permission change pending. The current mode stays selected
-              until applied.
+              Engine permission change pending. The current mode stays selected,
+              for the engine and Bridge tools, until the engine applies it.
             </div>
           )}
           {native?.reason && (

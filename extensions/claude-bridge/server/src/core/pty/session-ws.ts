@@ -117,6 +117,7 @@ import { sessionClosing } from '../hooks/session-end'
 import { captureSleepingSessionEnd, type SleepingSessionEnd } from '../hooks/sleeping-session-end'
 import { EngineConfigurationError, type SettingsOutcome } from './engine-driver'
 import { deferSettings } from './deferred-settings'
+import { bridgeWrite } from './bridge-command-journal'
 import { EngineDisabledError } from '../engine/engine-enablement'
 import { notifyToolListChanged, replaceRegisteredTools } from './mcp-tool-notify'
 import { normalizeHostDeclaration, sameHostDeclaration } from './host-declaration'
@@ -1866,7 +1867,12 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           )
             return
           // A live change succeeds only if the CLI's stdin accepts it.
-          await applySettings(await driver.changeSettings(session, change, (text) => writeInput(sessionId, text)))
+          const cause = isModel ? 'session:change-model' : 'session:change-effort'
+          await applySettings(
+            await driver.changeSettings(session, change, (text) =>
+              bridgeWrite(sessionId, text, cause, (t) => writeInput(sessionId, t)),
+            ),
+          )
           break
         }
 
@@ -2115,7 +2121,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
 
         case 'jsonl:subagent-select': {
           if (!authenticatedSessionId) return
-          getSession(authenticatedSessionId)?.jsonlWatcher?.selectSubagent?.(msg.agentId)
+          const selecting = getSession(authenticatedSessionId)
+          if (!selecting) return
+          selecting.subagentSelection = msg.agentId
+          selecting.jsonlWatcher?.selectSubagent?.(msg.agentId)
           break
         }
 

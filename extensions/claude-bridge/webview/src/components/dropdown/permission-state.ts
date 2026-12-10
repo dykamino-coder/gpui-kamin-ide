@@ -145,8 +145,19 @@ export function permissionOptionFor(policy: PermissionDisplayPolicy) {
 export function permissionTriggerLabel(
   consolePolicy: PermissionDisplayPolicy,
   toolsPolicy: ChatPermissionPolicy,
+  pending?: ChatPermissionPolicy,
 ): string {
-  if (consolePolicy === toolsPolicy)
-    return permissionOptionFor(consolePolicy).name;
-  return `${SHORT_NAMES[consolePolicy]} · Tools: ${SHORT_NAMES[toolsPolicy]}`;
+  const now =
+    consolePolicy === toolsPolicy
+      ? permissionOptionFor(consolePolicy).name
+      : `${SHORT_NAMES[consolePolicy]} · Tools: ${SHORT_NAMES[toolsPolicy]}`;
+  // A Console choice the engine has not run yet: what runs, and what waits.
+  return pending ? `${now} · ${SHORT_NAMES[pending]} pending` : now;
+}
+
+/** The Console choice waiting for its engine (TabInfo.permissionPending). */
+export function pendingTabPermission(
+  tab: TabInfo | undefined,
+): ChatPermissionPolicy | undefined {
+  return tab?.permissionPending ? tab.permissionSelection?.workspace : undefined;
 }
