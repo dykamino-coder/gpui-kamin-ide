@@ -676,6 +676,17 @@ describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
   })
 })
 
+it('attaches the transcript of an engine restarted in place after a switch (model change)', async () => {
+  const { source } = await start('claude', false)
+  const agy = (await core.switchSessionEngine(source.id, { engine: 'antigravity', model: null }, ws, 'tester', 'tid'))
+    .session
+  expect(agy.launchConfig?.deferTranscript).toBe(true)
+  const restarted = await core.restartWithModel(agy.id, 'claude-opus-5-5-low', ws, 'tester', 'tid')
+  // A deferred transcript is attached only by a switch commit; a restart has none.
+  expect(restarted.launchConfig?.deferTranscript).toBeFalsy()
+  expect(restarted.launchConfig?.segmentStart).toBeUndefined()
+})
+
 it('gives an engine back the effort it had in this chat, not the level another engine ran on', async () => {
   const { source } = await start('claude', false)
   expect(source.effort).toBe('high')
