@@ -45602,8 +45602,8 @@ var ResyncTracker = class {
 };
 
 // src/view-resyncs.ts
-var MAX_FAILURES = 4;
-var FIRST_PAUSE_MS = 1e3;
+var MAX_FAILURES = 6;
+var FIRST_PAUSE_MS = 2e3;
 var ViewResyncs = class {
   constructor(start, onStalled, timers = { set: setTimeout, clear: clearTimeout }) {
     this.start = start;
@@ -62341,7 +62341,14 @@ function postsFor(msg, partChars = PART_CHARS) {
 }
 
 // src/bridge-host.ts
-var PARTED_CHANNELS = /* @__PURE__ */ new Set(["workspace:draft:state"]);
+var PARTED_CHANNELS = /* @__PURE__ */ new Set([
+  "workspace:draft:state",
+  "jsonl-entries",
+  "jsonl-subagent-entries",
+  "jsonl:older-page",
+  "jsonl:segment-page",
+  "streaming-entry"
+]);
 var RESTORE_SETTLE_RECORDS = 200;
 var transportLog = new import_node_console.Console({ stdout: process.stderr, stderr: process.stderr });
 var HEAVY_SESSION_CHANNELS = /* @__PURE__ */ new Set([

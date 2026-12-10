@@ -61,8 +61,13 @@ import { eventForView, type QueueEntry } from '../../webview/shared/submission-q
 import { postsFor } from './webview-parts'
 
 /** Frames that may exceed one post: a draft (and so its reply) holds what the
- *  server takes, megabytes. Only these are measured; the rest go as they are. */
-const PARTED_CHANNELS = new Set(['workspace:draft:state'])
+ *  server takes, megabytes, and so do transcript records: one turn of 11
+ *  parallel 92 KB file reads made a 1.05-1.32 MB `jsonl-entries` frame and a
+ *  1.45 MB older page (live 10.12). KaminIDE refuses a post over 1 MiB at once,
+ *  so those rows never arrived and every catch-up carrying them was refused
+ *  again. Only these are measured; the rest go as they are. */
+const PARTED_CHANNELS = new Set(['workspace:draft:state', 'jsonl-entries', 'jsonl-subagent-entries',
+  'jsonl:older-page', 'jsonl:segment-page', 'streaming-entry'])
 /** How much of a chat's mirror a restored receipt is settled against. */
 const RESTORE_SETTLE_RECORDS = 200
 import type { AgentEngine, StartState } from './shared/types'

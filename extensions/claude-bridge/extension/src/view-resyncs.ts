@@ -7,10 +7,12 @@
 // snapshots forever (the resync storm of 10.12: a page that missed one batch
 // was sent every chat's receipts every 4 s and never caught up).
 
-/** Refused catch-ups in a row before the view is reported as not responding. */
-export const MAX_FAILURES = 4
+/** Refused catch-ups in a row before the view is reported as not responding:
+ *  with the pauses below about a minute, longer than a heavy turn keeps a
+ *  slow page behind (a refused frame waited 10 s for the page first). */
+export const MAX_FAILURES = 6
 /** Pause before the first repeat; doubles with each refusal. */
-export const FIRST_PAUSE_MS = 1000
+export const FIRST_PAUSE_MS = 2000
 
 interface State {
   /** A catch-up was asked for and has not been judged yet. */

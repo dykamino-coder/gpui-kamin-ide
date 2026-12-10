@@ -143,6 +143,31 @@ it('only a resync the view took completely re-arms the next one', async () => {
   expect(f.resyncs).toHaveLength(3)
 })
 
+it('transcript frames over the 1 MiB post limit reach the page in parts instead of being refused', async () => {
+  const f = stand()
+  f.state.refusing = false
+  const posts: unknown[] = []
+  const limit = 1024 * 1024
+  f.view.postMessage.mockImplementation(async (frame: Frame) => {
+    if (JSON.stringify(frame).length > limit) return false
+    posts.push(frame)
+    return true
+  })
+  Object.assign(f.host, { partedPosts: true })
+  const read = 'x'.repeat(92 * 1024)
+  const rows = Array.from({ length: 14 }, (_, i) => ({ uuid: `r${i}`, type: 'user', toolUseResult: read }))
+  for (const channel of ['jsonl-entries', 'jsonl:older-page'])
+    f.host.broadcast(channel, 'a', channel === 'jsonl-entries' ? rows : { beforePos: 9, records: rows })
+  await settle()
+  const { joinParts } = await import('../../browser-client/src/parts')
+  const joined: Frame[] = []
+  const join = joinParts((frame) => joined.push(frame as Frame))
+  for (const post of posts) join(post)
+  expect(joined.map((frame) => frame.channel)).toEqual(['jsonl-entries', 'jsonl:older-page'])
+  expect((joined[0]!.args[1] as unknown[]).length).toBe(14)
+  expect(f.resyncs, 'nothing was refused').toHaveLength(0)
+})
+
 it('a chat page resync carries the receipts of the chat it shows, not of every chat', async () => {
   const f = stand()
   f.state.refusing = false
