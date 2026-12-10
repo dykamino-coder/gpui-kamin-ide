@@ -60,14 +60,6 @@ import { initBridgeState } from './main/bridge-state'
 import { eventForView, type QueueEntry } from '../../webview/shared/submission-queue'
 import { postsFor } from './webview-parts'
 
-/** Frames that may exceed one post: a draft (and so its reply) holds what the
- *  server takes, megabytes, and so do transcript records: one turn of 11
- *  parallel 92 KB file reads made a 1.05-1.32 MB `jsonl-entries` frame and a
- *  1.45 MB older page (live 10.12). KaminIDE refuses a post over 1 MiB at once,
- *  so those rows never arrived and every catch-up carrying them was refused
- *  again. Only these are measured; the rest go as they are. */
-const PARTED_CHANNELS = new Set(['workspace:draft:state', 'jsonl-entries', 'jsonl-subagent-entries',
-  'jsonl:older-page', 'jsonl:segment-page', 'streaming-entry'])
 /** How much of a chat's mirror a restored receipt is settled against. */
 const RESTORE_SETTLE_RECORDS = 200
 import type { AgentEngine, StartState } from './shared/types'
@@ -146,6 +138,9 @@ export class BridgeHost {
   private readonly webviews = new Set<vscode.Webview>()
   private partedPosts = false
   private readonly invokeDiagnostics = new InvokeDiagnostics<vscode.Webview>(recordInvokeBoundary)
+  /** Per view, the frame still going out in parts: what comes after it waits,
+   *  so the page sees frames in the order they were sent. */
+  private partedTails?: WeakMap<vscode.Webview, Promise<void>>
   // Each webview's role, so the fan-out can skip the heavy per-session streams
   // (jsonl / streaming / pty) for panels that render none of it. The customize
   // sections don't touch the conversation at all — sending them the jsonl
@@ -849,14 +844,27 @@ export class BridgeHost {
   /** Whether a view of this role renders the channel at all. */
   /** What a page gets of a frame: receipts without the message text (the host
    *  ledgers keep it; a status change must not cost the size of the message),
-   *  and on a host that bounds posts a larger frame in parts, in order, each
-   *  after the one before was taken. */
+   *  and on a host that bounds posts any frame over one post in parts, in
+   *  order, each after the one before was taken. The rule is the size, never
+   *  the channel: KaminIDE refuses a post over 1 MiB at once, and a frame it
+   *  refuses is refused again on every catch-up (one turn of 11 parallel 92 KB
+   *  reads made 1.05-1.45 MB transcript frames, live 10.12). */
   private async deliver(view: vscode.Webview, frame: HostFrame): Promise<boolean> {
     const shown = frame.kind === 'event' && typeof frame.channel === 'string' && Array.isArray(frame.args)
       ? { ...frame, args: eventForView(frame.channel, frame.args) } : frame
-    const large = frame.kind === 'invoke-reply' || (frame.kind === 'event' && PARTED_CHANNELS.has(String(frame.channel)))
-    for (const post of this.partedPosts && large ? postsFor(shown) : [shown]) if (!(await view.postMessage(post))) return false
-    return true
+    const posts = this.partedPosts ? postsFor(shown) : [shown]
+    const tails = (this.partedTails ??= new WeakMap())
+    const before = tails.get(view)
+    if (!before && posts.length === 1) return view.postMessage(posts[0])
+    const run = (async () => {
+      await before
+      for (const post of posts) if (!(await view.postMessage(post))) return false
+      return true
+    })()
+    const tail = run.then(() => {}, () => {})
+    tails.set(view, tail)
+    void tail.then(() => { if (tails.get(view) === tail) tails.delete(view) })
+    return run
   }
 
   private renders(wv: vscode.Webview, channel: string): boolean {

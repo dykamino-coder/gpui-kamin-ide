@@ -8,6 +8,7 @@ import { createPreviewFeed } from './preview-feed.js'
 import type { WorkspacePreview } from './preview.js'
 import { proxyHttp, proxyUpgrade } from './preview-proxy.js'
 import type { Duplex } from 'node:stream'
+import { partsOf } from '../../extension/src/webview-parts.js'
 
 const MAX_FRAME = 16 * 1024 * 1024
 const MAX_BUFFER = 32 * 1024 * 1024
@@ -214,10 +215,14 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
       async postMessage(frame) {
         if (socket.readyState !== WebSocket.OPEN) return false
         const text = JSON.stringify(frame)
-        if (Buffer.byteLength(text) > MAX_FRAME || socket.bufferedAmount + Buffer.byteLength(text) > MAX_BUFFER) {
+        if (socket.bufferedAmount + Buffer.byteLength(text) > MAX_BUFFER) {
           socket.close(4008, 'Client too slow'); return false
         }
-        return new Promise(resolve => socket.send(text, error => resolve(!error)))
+        // Any frame larger than one part goes in parts, whatever its channel;
+        // the socket keeps their order and the page joins them.
+        const posts = partsOf(text)?.map(part => JSON.stringify(part)) ?? [text]
+        const sent = posts.map(post => new Promise<boolean>(resolve => socket.send(post, error => resolve(!error))))
+        return (await Promise.all(sent)).every(Boolean)
       },
     }
     try { attachment = options.backend.attach(view) } catch { socket.close(1011, 'Host attachment failed'); return }

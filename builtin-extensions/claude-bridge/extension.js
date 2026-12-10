@@ -62331,7 +62331,10 @@ var PART_CHARS = 256 * 1024;
 var serial = 0;
 function postsFor(msg, partChars = PART_CHARS) {
   const json = JSON.stringify(msg);
-  if (json === void 0 || json.length <= partChars) return [msg];
+  return json === void 0 ? [msg] : partsOf(json, partChars) ?? [msg];
+}
+function partsOf(json, partChars = PART_CHARS) {
+  if (json.length <= partChars) return null;
   const key2 = `${Date.now().toString(36)}-${++serial}`;
   const count = Math.ceil(json.length / partChars);
   const parts = [];
@@ -62341,14 +62344,6 @@ function postsFor(msg, partChars = PART_CHARS) {
 }
 
 // src/bridge-host.ts
-var PARTED_CHANNELS = /* @__PURE__ */ new Set([
-  "workspace:draft:state",
-  "jsonl-entries",
-  "jsonl-subagent-entries",
-  "jsonl:older-page",
-  "jsonl:segment-page",
-  "streaming-entry"
-]);
 var RESTORE_SETTLE_RECORDS = 200;
 var transportLog = new import_node_console.Console({ stdout: process.stderr, stderr: process.stderr });
 var HEAVY_SESSION_CHANNELS = /* @__PURE__ */ new Set([
@@ -62376,6 +62371,9 @@ var BridgeHost = class {
   webviews = /* @__PURE__ */ new Set();
   partedPosts = false;
   invokeDiagnostics = new InvokeDiagnostics(recordInvokeBoundary);
+  /** Per view, the frame still going out in parts: what comes after it waits,
+   *  so the page sees frames in the order they were sent. */
+  partedTails;
   // Each webview's role, so the fan-out can skip the heavy per-session streams
   // (jsonl / streaming / pty) for panels that render none of it. The customize
   // sections don't touch the conversation at all — sending them the jsonl
@@ -63001,13 +62999,30 @@ var BridgeHost = class {
   /** Whether a view of this role renders the channel at all. */
   /** What a page gets of a frame: receipts without the message text (the host
    *  ledgers keep it; a status change must not cost the size of the message),
-   *  and on a host that bounds posts a larger frame in parts, in order, each
-   *  after the one before was taken. */
+   *  and on a host that bounds posts any frame over one post in parts, in
+   *  order, each after the one before was taken. The rule is the size, never
+   *  the channel: KaminIDE refuses a post over 1 MiB at once, and a frame it
+   *  refuses is refused again on every catch-up (one turn of 11 parallel 92 KB
+   *  reads made 1.05-1.45 MB transcript frames, live 10.12). */
   async deliver(view, frame) {
     const shown = frame.kind === "event" && typeof frame.channel === "string" && Array.isArray(frame.args) ? { ...frame, args: eventForView(frame.channel, frame.args) } : frame;
-    const large = frame.kind === "invoke-reply" || frame.kind === "event" && PARTED_CHANNELS.has(String(frame.channel));
-    for (const post of this.partedPosts && large ? postsFor(shown) : [shown]) if (!await view.postMessage(post)) return false;
-    return true;
+    const posts = this.partedPosts ? postsFor(shown) : [shown];
+    const tails = this.partedTails ??= /* @__PURE__ */ new WeakMap();
+    const before = tails.get(view);
+    if (!before && posts.length === 1) return view.postMessage(posts[0]);
+    const run2 = (async () => {
+      await before;
+      for (const post of posts) if (!await view.postMessage(post)) return false;
+      return true;
+    })();
+    const tail = run2.then(() => {
+    }, () => {
+    });
+    tails.set(view, tail);
+    void tail.then(() => {
+      if (tails.get(view) === tail) tails.delete(view);
+    });
+    return run2;
   }
   renders(wv, channel) {
     const role = this.webviewRoles.get(wv);

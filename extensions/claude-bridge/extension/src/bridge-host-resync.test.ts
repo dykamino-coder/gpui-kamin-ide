@@ -143,6 +143,39 @@ it('only a resync the view took completely re-arms the next one', async () => {
   expect(f.resyncs).toHaveLength(3)
 })
 
+function sizedStand() {
+  const f = stand()
+  f.state.refusing = false
+  const posts: unknown[] = []
+  f.view.postMessage.mockImplementation(async (frame: Frame) => {
+    if (JSON.stringify(frame).length > 1024 * 1024) return false
+    posts.push(frame)
+    return true
+  })
+  Object.assign(f.host, { partedPosts: true })
+  const joined = async () => {
+    const { joinParts } = await import('../../browser-client/src/parts')
+    const out: Frame[] = []
+    const join = joinParts((frame) => out.push(frame as Frame))
+    for (const post of posts) join(post)
+    return out
+  }
+  return { ...f, posts, joined }
+}
+
+it('any frame over the 1 MiB post limit reaches the page whole, whatever its channel', async () => {
+  const f = sizedStand()
+  const payload = { blob: 'y'.repeat(3 * 1024 * 1024), mark: 'end' }
+  f.host.broadcast('some:channel-nobody-listed', 'a', payload)
+  f.host.broadcast('small:one', 'a', 1)
+  await settle()
+  const joined = await f.joined()
+  expect(joined.map((frame) => frame.channel)).toEqual(['some:channel-nobody-listed', 'small:one'])
+  expect(joined[0]!.args[1]).toEqual(payload)
+  expect(f.posts.length, 'the large frame went in parts, the small one as it is').toBeGreaterThan(2)
+  expect(f.resyncs, 'nothing was refused').toHaveLength(0)
+})
+
 it('transcript frames over the 1 MiB post limit reach the page in parts instead of being refused', async () => {
   const f = stand()
   f.state.refusing = false

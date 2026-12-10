@@ -1,7 +1,8 @@
-// A KaminIDE page takes at most 1 MiB in one post (WebviewPostQueue). A reply
-// or a draft can be larger: a draft holds what the server takes (megabytes),
-// and an invoke reply carries it back. Such a message goes in parts, one after
-// another, and the page's transport joins them before anyone sees it
+// A host bounds one message to its page: a KaminIDE page takes at most 1 MiB in
+// one post (WebviewPostQueue), a browser socket 16 MiB in one frame. Any
+// message can be larger (a draft, a reply, a turn's transcript records): the
+// rule is its size, never its channel. A larger message goes in parts, one
+// after another, and the page's transport joins them before anyone sees it
 // (browser-client/src/transport.ts). Small messages go as they are.
 
 /** Characters of serialized message in one part: at most 3 UTF-8 bytes each,
@@ -21,7 +22,12 @@ let serial = 0
 /** The posts that carry `msg`: itself when it fits in one, else its parts. */
 export function postsFor(msg: unknown, partChars = PART_CHARS): unknown[] {
   const json = JSON.stringify(msg)
-  if (json === undefined || json.length <= partChars) return [msg]
+  return json === undefined ? [msg] : partsOf(json, partChars) ?? [msg]
+}
+
+/** The parts of an already serialized message, or null when it fits in one. */
+export function partsOf(json: string, partChars = PART_CHARS): MessagePart[] | null {
+  if (json.length <= partChars) return null
   const key = `${Date.now().toString(36)}-${++serial}`
   const count = Math.ceil(json.length / partChars)
   const parts: MessagePart[] = []
