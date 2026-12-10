@@ -6,12 +6,38 @@ use std::time::Duration;
 pub(crate) fn restore_panels(client: &Arc<kamin_ws::WsClient>) {
     static RESTORE: AtomicU64 = AtomicU64::new(0);
     let ticket = RESTORE.fetch_add(1, Ordering::Relaxed) + 1;
+    // The first request goes out now, on the caller's thread: everything the
+    // connection sends after this (hydration, view resolves) is queued behind
+    // it, so a provider never resolves a view before it got the shell's
+    // snapshots. Only the answer is awaited off this thread, so hydration is
+    // not blocked by it. A spawned first attempt could be scheduled after the
+    // resolves under load (rebind_tests, 1 in ~200 runs).
+    let mut first = Some(client.request_pending("kamin:webview:restore", vec![]));
+    let sent = std::time::Instant::now();
     let client = client.clone();
     std::thread::spawn(move || {
-        while RESTORE.load(Ordering::Relaxed) == ticket
-            && crate::host_link::client().is_some_and(|live| Arc::ptr_eq(&live, &client))
-        {
-            match client.request("kamin:webview:restore", vec![]) {
+        let current = |client: &Arc<kamin_ws::WsClient>| {
+            RESTORE.load(Ordering::Relaxed) == ticket
+                && crate::host_link::client().is_some_and(|live| Arc::ptr_eq(&live, client))
+        };
+        while current(&client) {
+            let result = match first.take() {
+                Some(pending) => loop {
+                    if let Some(result) = pending.poll() {
+                        break result;
+                    }
+                    // As `WsClient::request`: an unanswered request is dropped.
+                    if sent.elapsed() >= Duration::from_secs(60) {
+                        break Err("request timeout: kamin:webview:restore".into());
+                    }
+                    if !current(&client) {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                },
+                None => client.request("kamin:webview:restore", vec![]),
+            };
+            match result {
                 Ok(_) => break,
                 Err(error) => {
                     crate::web::startup_log(format!("[wv:restore-failed] retrying: {error}"))

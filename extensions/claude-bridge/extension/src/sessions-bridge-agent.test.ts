@@ -106,6 +106,21 @@ describe('sessions bridge: chat engine per KaminIDE session', () => {
     expect(f.tm.resumeSession).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'conv-3', model: 'claude-opus-4-7', effort: 'high' }), expect.anything())
   })
 
+  it("reopens a chat in its own folder, not in the IDE project it was filed under", () => {
+    const f = fixture('claude')
+    // Opened in a folder that is no IDE project: the session sits in project p1.
+    f.onActive({ id: 's6', projectId: 'p1', metadata: { bridge: { conversationId: 'conv-6', cwd: 'C:/work/corpus' } } })
+    expect(f.tm.resumeSession).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'conv-6', cwd: 'C:/work/corpus' }), expect.anything())
+  })
+
+  it('reopens a chat without a remembered folder in its IDE project', () => {
+    const f = fixture('claude')
+    f.onActive({ id: 's7', projectId: 'p1', metadata: { bridge: { conversationId: 'conv-7', cwd: null } } })
+    f.onActive({ id: 's8', projectId: 'p1', metadata: { bridge: { conversationId: 'conv-8', cwd: '' } } })
+    expect(f.tm.resumeSession).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'conv-7', cwd: 'C:/work' }), expect.anything())
+    expect(f.tm.resumeSession).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'conv-8', cwd: 'C:/work' }), expect.anything())
+  })
+
   it('ignores a malformed remembered model or effort', () => {
     const f = fixture('claude')
     f.onActive({ id: 's4', projectId: 'p1', metadata: { bridge: { conversationId: 'conv-4' }, bridgeModel: 5, bridgeEffort: 'x'.repeat(300) } })

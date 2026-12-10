@@ -2,7 +2,7 @@
 // messages between extension APIs and sandboxed renderer documents.
 import { randomUUID } from "node:crypto"
 import { EventEmitter } from "./shared.js"
-import { deliverControlFrame } from "./webview-control-frames.js"
+import { type ClosedPage, deliverControlFrame, reviveSpeakingPage } from "./webview-control-frames.js"
 import { EarlyViewMessages } from "./webview-early.js"
 import { ViewOwnerKey } from "./webview-key.js"
 import { acceptSnapshot, deliverOwnedMessage, disposeMountedMessage, forgetExtensionViews, registerMountedProvider, resolveMountedProvider } from "./webview-owner.js"
@@ -37,6 +37,8 @@ export class Webviews {
   private readonly resolvedViews = new Set<string>()
   private readonly activeViews = new Map<string, string>()
   private readonly mountedViews = new Map<string, boolean>()
+  /** Pages whose document sent a closing notice (webview-control-frames.ts). */
+  private readonly closedPages = new Map<string, ClosedPage>()
   // Last html per resolved view → re-sent on a repeat resolveView (reload/remount
   // = empty renderer cache) so the iframe isn't blank.
   private readonly resolvedHtml = new Map<string, { html: string; roots: string[]; revision: number }>()
@@ -214,6 +216,7 @@ export class Webviews {
     this.panels.set(stateKey, {
       document: () => `${identity.generation}:${state.revision}`,
       receiveMessage: (msg) => { recv.fire(msg) },
+      viewState: () => ({ active: state.visible, visible: state.visible }),
       setViewState: (_active, visible) => {
         this.mountedViews.set(viewId, visible)
         if (visible === state.visible) return
@@ -223,6 +226,7 @@ export class Webviews {
       fireDispose: () => {
         disposed = true
         cancelResolve()
+        this.closedPages.delete(stateKey)
         this.posts.purge(stateKey) // renderer already dropped this owner's iframe
         this.panels.delete(stateKey)
         this.resolvedViews.delete(stateKey)
@@ -255,9 +259,11 @@ export class Webviews {
 
   /** A message the renderer relayed from the iframe → the panel's emitter. */
   deliverMessage(id: string, msg: unknown, owner?: string): boolean {
-    const control = deliverControlFrame({ panels: this.panels, activeViews: this.activeViews, posts: this.posts,
-      replayExtensions: this.replayExtensions }, id, msg, owner)
+    const ctx = { panels: this.panels, activeViews: this.activeViews, posts: this.posts,
+      replayExtensions: this.replayExtensions, closed: this.closedPages }
+    const control = deliverControlFrame(ctx, id, msg, owner)
     if (control !== undefined) return control
+    reviveSpeakingPage(ctx, id, owner)
     return deliverOwnedMessage(this.messageOwner(), id, msg, owner)
   }
   /** A page's queued frames, in order, in one call. A frame whose delivery
@@ -274,7 +280,13 @@ export class Webviews {
   }
   private messageOwner() { return { workspace: this.workspace, active: this.activeViews, views: this.viewProviders, panels: this.panels, early: this.early } }
   /** The renderer reported the panel's active/visible state changed. */
-  updateViewState(id: string, active: boolean, visible: boolean, column?: number): void { this.panels.get(this.activeViews.get(id) ?? id)?.setViewState(active, visible, column) }
+  updateViewState(id: string, active: boolean, visible: boolean, column?: number): void {
+    const key = this.activeViews.get(id) ?? id
+    // The shell's word replaces what a closing notice kept.
+    this.closedPages.delete(key)
+    this.closedPages.delete(this.panels.get(key)?.owner ?? key)
+    this.panels.get(key)?.setViewState(active, visible, column)
+  }
   /** The user closed the panel's tab in the renderer. */
   disposeFromRenderer(id: string): void { disposeMountedMessage(this.messageOwner(), this.mountedViews, id) }
 

@@ -202,7 +202,15 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
         let on_disconnect = Arc::new(move || {
             #[cfg(test)]
             trace(format_args!("disconnect generation={generation}"));
-            *client_slot().lock().unwrap() = None;
+            // Only while the slot is still this connection's: a replaced host's
+            // new connection may already own it, and clearing it would cut the
+            // live chat off (and, in tests, the next test's connection).
+            {
+                let mut slot = client_slot().lock().unwrap();
+                if slot.as_ref().is_some_and(|(own, _)| *own == generation) {
+                    *slot = None;
+                }
+            }
             deferred::forget(generation);
             let _ = disc_tx.try_send(ShellEvent::WsDisconnected);
             std::thread::sleep(Duration::from_millis(kamin_ws::RETRY_DELAY_MS));
