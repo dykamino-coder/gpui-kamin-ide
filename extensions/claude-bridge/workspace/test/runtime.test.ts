@@ -274,7 +274,9 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     peer!.send(JSON.stringify({ type: 'session:submission', id: 'live-refusal', text: rejectedText, state: 'cancelled', rejected: true }))
     await wait(framesA, eventsA, frame => frame.channel === 'session:submission' && frame.args[1].id === 'live-refusal' && !frame.args[1].snapshot)
     const restored = (await invoke('workspace:draft:get', [activeTab])).result
-    assert.equal(restored.value.text, `${rejectedText}\n${rejectedText}`, 'The host returns each refused message once, whichever page sent it')
+    // The send came from the stored draft, so accepting it cleared that draft;
+    // the refusal then returns the text once (not on top of its own copy).
+    assert.equal(restored.value.text, rejectedText, 'The host returns each refused message once, whichever page sent it')
     peer!.send(JSON.stringify({ type: 'session:submission', id: 'live-refusal', text: rejectedText, state: 'cancelled', rejected: true }))
     await tool('Read', { file_path: file })
     assert.deepEqual((await invoke('workspace:draft:get', [activeTab])).result, restored, 'Repeated refusals cannot mutate the host draft')
