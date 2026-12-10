@@ -272,7 +272,7 @@ export function ModelDropdown(): JSX.Element {
               onToggle={() => toggleRow(info.id)}
             >
               {pendingSwitch?.engine === info.id && (
-                <SwitchConfirm engine={info.name} model={pendingSwitch.name} onConfirm={confirmSwitch} onCancel={() => setPendingSwitch(null)} />
+                <SwitchConfirm engine={info.name} model={pendingSwitch.name} onConfirm={confirmSwitch} onCancel={close} />
               )}
               {options.length > 0 && !reason && pickNote(info) && <div class={styles.submenuNote}>{pickNote(info)}</div>}
               {outside && (
