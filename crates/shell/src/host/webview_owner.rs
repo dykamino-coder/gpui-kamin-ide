@@ -1,11 +1,15 @@
 //! Один адрес владения для RPC, памяти, документов и дисковой очереди.
 //! Короткий id — только индекс активного проекта, никогда ключ снимка.
-use super::events::{ShellEvent, TermEvent};
+use super::events::ShellEvent;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use smol::channel::Sender;
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
+
+#[path = "webview_owner_switch.rs"]
+mod switch;
+pub(super) use switch::workspace;
 
 /// Wire format совпадает с TS: [extensionId, providerPath, viewId, projectRoot].
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -32,8 +36,29 @@ struct Ownership {
     descriptors: HashMap<String, (String, String)>,
     runtime: HashMap<String, (String, String)>,
     revoked: HashSet<(String, String, String)>,
+    /// Views declared `"kaminScope": "window"`: their page belongs to the window,
+    /// not to the open folder, so their key never carries a project and a folder
+    /// switch neither forgets nor re-resolves them.
+    window: HashSet<String>,
 }
 static OWNERS: LazyLock<Mutex<Ownership>> = LazyLock::new(Default::default);
+
+impl Ownership {
+    /// The project part of `id`'s key: `None` for a window view, else the folder.
+    fn project_of(&self, id: &str) -> Option<Option<String>> {
+        let root = self.project.as_ref()?;
+        Some(if self.window.contains(id) {
+            None
+        } else {
+            root.clone()
+        })
+    }
+}
+
+/// The trusted manifest inventory names the window-scoped views.
+pub(super) fn window_views(ids: HashSet<String>) {
+    OWNERS.lock().unwrap().window = ids;
+}
 
 pub(crate) fn key(id: &str) -> String {
     if ViewOwnerKey::parse(id).is_some() || super::webview_page::editor_id(id).is_some() {
@@ -50,9 +75,9 @@ pub(super) fn with_key<T>(id: &str, action: impl FnOnce(String) -> T) -> T {
     let owner = OWNERS.lock().unwrap();
     #[cfg(test)]
     trace(format_args!("with_key {id} registry={owner:?}"));
-    let key = match (&owner.project, owner.descriptors.get(id)) {
+    let key = match (owner.project_of(id), owner.descriptors.get(id)) {
         (Some(root), Some((extension, provider))) => {
-            ViewOwnerKey(extension.clone(), provider.clone(), id.into(), root.clone()).storage()
+            ViewOwnerKey(extension.clone(), provider.clone(), id.into(), root).storage()
         }
         _ => id.into(),
     };
@@ -92,7 +117,16 @@ pub(super) fn identity(payload: &Value, registration: bool) -> Option<String> {
     trace(format_args!(
         "identity registration={registration} payload={payload} registry={owner:?}"
     ));
-    if owner.project.as_ref() != Some(&project) {
+    // A registration (trusted exthost event) states the view's scope; later
+    // events of the view are checked against what it registered.
+    if registration {
+        if payload.get("scope").and_then(Value::as_str) == Some("window") {
+            owner.window.insert(id.into());
+        } else {
+            owner.window.remove(id);
+        }
+    }
+    if owner.project_of(id) != Some(project.clone()) {
         #[cfg(test)]
         trace(format_args!("identity rejected: project mismatch"));
         return None;
@@ -136,8 +170,8 @@ pub(super) fn inventory(descriptors: HashMap<String, (String, String)>, tx: &Sen
         let runtime = owner.runtime.clone();
         owner.descriptors.extend(runtime);
     }
-    refresh(tx);
-    request_active();
+    switch::refresh(tx, true);
+    switch::request_active(true);
 }
 
 pub(super) fn revoke(extension: &str, provider: &str, id: &str) {
@@ -150,81 +184,6 @@ pub(super) fn revoke(extension: &str, provider: &str, id: &str) {
     }
     if owner.runtime.get(id) == Some(&(extension.into(), provider.into())) {
         owner.runtime.remove(id);
-    }
-}
-
-pub(super) fn workspace(root: Option<String>, tx: &Sender<ShellEvent>) {
-    {
-        let mut owner = OWNERS.lock().unwrap();
-        #[cfg(test)]
-        trace(format_args!("workspace root={root:?} registry={owner:?}"));
-        if owner.project.as_ref() == Some(&root) {
-            return;
-        }
-        let old = owner
-            .project
-            .as_ref()
-            .map(|project| {
-                owner
-                    .descriptors
-                    .iter()
-                    .map(|(id, (ext, path))| {
-                        ViewOwnerKey(ext.clone(), path.clone(), id.clone(), project.clone())
-                            .storage()
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        for key in old {
-            crate::host_link::view_resolution()
-                .lock()
-                .unwrap()
-                .forget(&key);
-            // Событие несёт прежний key: поздний forget не удаляет страницу нового проекта.
-            let _ = tx.try_send(ShellEvent::Term(TermEvent::WebviewForgotten(key)));
-        }
-        owner.project = Some(root);
-    };
-    refresh(tx);
-    request_active();
-}
-
-fn request_active() {
-    let ids: Vec<_> = {
-        let owner = OWNERS.lock().unwrap();
-        if owner.project.is_none() {
-            return;
-        }
-        owner.descriptors.keys().cloned().collect()
-    };
-    std::thread::spawn(move || {
-        if let Some(client) = crate::host_link::client() {
-            for id in ids {
-                super::connect::request_view(&client, &id);
-            }
-        }
-    });
-}
-
-fn refresh(tx: &Sender<ShellEvent>) {
-    let keys: Vec<_> = {
-        let owner = OWNERS.lock().unwrap();
-        let Some(project) = &owner.project else {
-            return;
-        };
-        owner
-            .descriptors
-            .iter()
-            .map(|(id, (ext, path))| {
-                ViewOwnerKey(ext.clone(), path.clone(), id.clone(), project.clone())
-            })
-            .collect()
-    };
-    for key in keys {
-        super::connect::register_dynamic_webview(&key.2);
-        let storage = key.storage();
-        super::webview_state::bind_project(&storage, &key.1, serde_json::json!(key.3));
-        super::webview_html::bootstrap(&storage, &key.1, tx);
     }
 }
 

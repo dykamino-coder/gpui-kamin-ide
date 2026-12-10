@@ -136,6 +136,7 @@ it.each([
     manager.disconnect({ endSession: true })
     await settle(30)
     expect(path.resolve(dir).startsWith(path.resolve(tmpdir()) + path.sep)).toBe(true)
-    await fsp.rm(dir, { recursive: true, force: true })
+    // A stopped watcher's last read may still be closing a file: retry, never fail on ENOTEMPTY/EBUSY.
+    await fsp.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
   }
 }, 10_000)

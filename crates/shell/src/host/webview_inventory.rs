@@ -18,6 +18,7 @@ pub(super) fn start(mode: &HostMode, data_dir: &Path, cache_dir: &Path, tx: Send
         if let Some(legacy) = legacy {
             super::webview_html::claim_legacy_views(&data_dir, &cache_dir, legacy);
         }
+        super::webview_owner::window_views(window_scoped(&active));
         super::webview_owner::inventory(active, &tx);
     });
 }
@@ -34,6 +35,28 @@ fn json(path: &Path) -> Result<Option<Value>, String> {
 }
 
 type Owners = HashMap<String, (String, String)>;
+
+/// Views of the active owners that declare `"kaminScope": "window"`: their page
+/// belongs to the window and survives a switch of the open folder.
+fn window_scoped(active: &Owners) -> HashSet<String> {
+    let mut manifests = HashMap::new();
+    let mut window = HashSet::new();
+    for (id, (_, path)) in active {
+        let manifest = manifests
+            .entry(path.clone())
+            .or_insert_with(|| json(&Path::new(path).join("package.json")).ok().flatten());
+        let declared = manifest
+            .as_ref()
+            .and_then(|m| m.pointer("/contributes/views")?.as_object())
+            .into_iter()
+            .flat_map(|views| views.values().filter_map(Value::as_array).flatten())
+            .any(|view| view["id"] == id.as_str() && view["kaminScope"] == "window");
+        if declared {
+            window.insert(id.clone());
+        }
+    }
+    window
+}
 /// Webview ids of a manifest; `None` when its shape is wrong anywhere on the
 /// way, so the inventory stays incomplete and the next start reads it again.
 /// A manifest that is not an object, or a view whose `type` is not a string,

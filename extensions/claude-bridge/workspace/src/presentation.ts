@@ -45,6 +45,9 @@ export class WorkspacePresentation {
     for (const item of state?.submissions ?? []) {
       if (!tabIds.has(item.tabId)) continue
       const receipt = { ...item.receipt, cancelable: false }
+      // Its own time, so the restored row stays where it was sent (a record
+      // from before receipts carried one: the time it was queued).
+      receipt.createdAt ??= receipt.fallbackQueue?.enqueuedAt
       if (!receipt.committed && receipt.state !== 'cancelled' && !receipt.fallbackQueue?.consumed) {
         receipt.state = 'uncertain'
         receipt.warning = 'Workspace host restarted; delivery is uncertain. This message will not be sent again automatically.'
@@ -264,8 +267,9 @@ export class WorkspacePresentation {
         refuse(WINDOW_FULL_WARNING)
         return false
       }
-      const receipt: SubmissionUpdate = { id: args[2], text: args[1], state: 'queued', cancelable: true,
-        fallbackQueue: { afterOrd: queueWatermark(this.entries(args[0])), enqueuedAt: Date.now() } }
+      const now = Date.now()
+      const receipt: SubmissionUpdate = { id: args[2], text: args[1], state: 'queued', cancelable: true, createdAt: now,
+        fallbackQueue: { afterOrd: queueWatermark(this.entries(args[0])), enqueuedAt: now } }
       const held = this.submissions.add(args[0], args[2], receipt, digest, bytes)
       // The duplicate barrier must reach disk BEFORE handler dispatch. Without
       // it the message is not sent: the user sees why, gets the text back in

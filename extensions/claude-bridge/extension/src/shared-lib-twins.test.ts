@@ -12,7 +12,7 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const SOURCES = ['extension/src', 'workspace/src', 'webview/src', 'webview/shared', 'browser-client/src']
 
 /** What may appear only in its owner file. */
-const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly?: boolean }> = [
+const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly?: boolean; under?: string }> = [
   { what: 'the delivery ledger', pattern: /\bnew WorkspacePresentation\(|\bclass WorkspacePresentation\b/,
     owners: ['extension/src/main/native-submissions.ts', 'workspace/src/presentation.ts'] },
   { what: 'the host ledger of every embedder', pattern: /\bnew NativeSubmissions\(|\bregisterDraftsIPC\(/,
@@ -57,6 +57,10 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
   { what: 'a delivery reset beside the library disconnect', pattern: /\.forgetSessions\(|forgetDeliverySessions(\?\.)?\(/,
     owners: ['extension/src/bridge-host.ts', 'extension/src/main/ipc/sessions.ts', 'extension/src/main/native-submissions.ts',
       'workspace/src/presentation.ts'] },
+  // Every frame to a KaminIDE view goes through that view's ordered queue.
+  // (The browser host's page transport posts on its own socket.)
+  { what: 'a frame posted to a view beside its ordered queue', pattern: /\.postMessage\(/,
+    owners: ['extension/src/bridge-host.ts'], under: 'extension/src/' },
   { what: 'an embedder switching a host ledger off', pattern: /\bembedder(Drafts|Presentation)\b/, owners: [] },
 ]
 
@@ -79,6 +83,7 @@ it('every library state module has one owner on both hosts', () => {
     const host = file.startsWith('extension/src/') || file.startsWith('workspace/src/')
     for (const rule of OWNERS) {
       if (rule.hostsOnly && !host) continue
+      if (rule.under && !file.startsWith(rule.under)) continue
       if (rule.pattern.test(text) && !rule.owners.includes(file)) twins.push(`${rule.what}: ${file}`)
     }
   }

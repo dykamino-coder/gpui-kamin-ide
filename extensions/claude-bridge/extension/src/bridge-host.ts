@@ -11,6 +11,7 @@ import * as vscode from "vscode"
 import path from "node:path"
 import { Console } from "node:console"
 import { ResyncTracker } from "./resync-tracker"
+import { FolderChanges } from "./folder-change"
 import { DeferredReplies, type InvokeTicket } from "./deferred-replies"
 import { withHumanWait } from './human-interaction'
 import { QUESTION_CHANNELS, type QuestionFrame } from '../../webview/shared/question-ledger'
@@ -145,6 +146,10 @@ export class BridgeHost {
   // Resync-on-reveal state, per webview — see ResyncTracker for why the gap is
   // recorded at the dropped send rather than inferred from working-state.
   private readonly resync = new ResyncTracker<vscode.Webview>()
+  // Window-scoped pages outlive a switch of the open folder; each is told once,
+  // when shown, to re-read what came from the folder (folder-change.ts).
+  private readonly folderChanges = new FolderChanges<vscode.Webview>()
+  private folderSubscription: { dispose(): unknown } | undefined
   // Invoke replies a hidden view refused, sent when it is shown (INC-2026-0065):
   // a request's reply is not an event resync can regenerate.
   private readonly deferredReplies = new DeferredReplies<vscode.Webview>()
@@ -506,6 +511,11 @@ export class BridgeHost {
       else this.cmdRegenerateTitle(tabId)
     })
 
+    this.folderSubscription = vscode.workspace?.onDidChangeWorkspaceFolders?.(() => {
+      this.folderChanges.next()
+      for (const view of this.webviews) this.tellFolderChange(view)
+    })
+
     // AskUserQuestion/ExitPlanMode wait for their card; the answer is the tool result.
     setupUiTools(this.sink, () => this.tabManager.getActiveTabId(),
       tabId =>this.tabManager.getConnection(tabId)?.finishPlanMode(),
@@ -530,6 +540,7 @@ export class BridgeHost {
   attach(webview: vscode.Webview, role: WebviewRole = "chat", opts?: { untilReady?: boolean; agents?: boolean }): vscode.Disposable {
     if (this.disposed) throw new Error("Bridge host is disposed")
     this.webviews.add(webview)
+    this.folderChanges.attach(webview)
     this.invokeDiagnostics.attach(webview)
     this.webviewRoles.set(webview, role)
     // Of the tools panels only Agents renders subagent transcripts.
@@ -662,6 +673,13 @@ export class BridgeHost {
     if (!visible) this.tabManager.forgetTerminalView(webview)
     if (visible) void this.flushDeferredReplies(webview)
     if (this.resync.setVisible(webview, visible)) this.onResyncNeeded?.([webview])
+    if (visible) this.tellFolderChange(webview)
+  }
+
+  /** A view hidden during a folder switch learns of it when it is shown. */
+  private tellFolderChange(view: vscode.Webview): void {
+    // Through the view's ordered queue, so it never overtakes a catch-up.
+    this.folderChanges.deliver(view, this.resync.isHidden(view), frame => this.sendTo(view, frame))
   }
 
   /** Send the invoke replies this view refused while it was hidden, oldest
@@ -708,6 +726,7 @@ export class BridgeHost {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
+    this.folderSubscription?.dispose()
     this.cancelMarketplaceStartup?.()
     this.mcpStartup.dispose()
     for (const tab of this.tabManager.listTabs()) void stopMonitorsForTab(tab.id)

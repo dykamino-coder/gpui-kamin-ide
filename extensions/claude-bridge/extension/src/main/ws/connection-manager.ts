@@ -1971,7 +1971,15 @@ export class ConnectionManager {
     }
     this.chosenModel = model
     const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd)
-    this.send({ type: 'session:change-model', model, ...(basePrompt !== undefined ? { basePrompt } : {}) })
+    // A choice made while the chat restarts (a permission mode change) found no
+    // open socket and was lost without a word: it now waits and is applied
+    // when the server reports the chat again (noteSessionEngine).
+    const sent = this.trySend({
+      type: 'session:change-model',
+      model,
+      ...(basePrompt !== undefined ? { basePrompt } : {}),
+    })
+    this.pendingModel = sent ? null : model
   }
 
   /** Push updated standing instructions (Base Prompt) to a live session. */

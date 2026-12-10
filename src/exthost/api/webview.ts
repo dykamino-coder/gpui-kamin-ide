@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto"
 import { EventEmitter } from "./shared.js"
 import { EarlyViewMessages } from "./webview-early.js"
+import { ViewOwnerKey } from "./webview-key.js"
 import { acceptSnapshot, deliverOwnedMessage, disposeMountedMessage, forgetExtensionViews, registerMountedProvider, resolveMountedProvider } from "./webview-owner.js"
 import { createEditorPanel } from "./webview-panel.js"
 import { WebviewPostQueue } from "./webview-post-queue.js"
@@ -12,7 +13,6 @@ import type { Broadcast, CreateWebviewOptions, PanelControls, PersistedPanel, Vi
 export type { CreateWebviewOptions, PersistedPanel, WebviewOptions, WebviewPanelOptions, WebviewStore } from "./webview-types.js"
 import { asWebviewUriFor, resolveRoots, WEBVIEW_CSP_SOURCE } from "./webview-uris.js"
 import { WebviewWorkspace } from "./webview-workspace.js"
-import { ViewOwnerKey } from "./webview-key.js"
 
 // NOTE(multi-window): `broadcast` fans out to every connected renderer, so a
 // panel renders in all windows. Single-window is the architectural invariant
@@ -95,8 +95,11 @@ export class Webviews {
     this.workspace.listen(() => {
       this.restoration.replace([])
       for (const id of [...this.panelMeta.keys()]) this.panels.get(id)?.hostDispose?.()
-      for (const id of [...this.resolvedViews]) this.disposeFromRenderer(id)
-      this.mountedViews.clear()
+      // A window view's page outlives the folder: it stays resolved and mounted,
+      // and its extension re-reads the folder's data itself.
+      const folderOwned = (key: string): boolean => !this.workspace.isWindow(ViewOwnerKey.parse(key)?.viewId ?? key)
+      for (const id of [...this.resolvedViews]) if (folderOwned(id)) this.disposeFromRenderer(id)
+      for (const id of [...this.mountedViews.keys()]) if (folderOwned(id)) this.mountedViews.delete(id)
       this.early.clear()
     }, saved => { this.restoration.replace(saved) }, () => { this.persist() })
   }
@@ -140,7 +143,8 @@ export class Webviews {
 
   /** `window.registerWebviewViewProvider(viewId, provider)` — store the provider;
    *  it's invoked when the renderer first shows the view (resolveView). */
-  registerWebviewViewProvider(viewId: string, provider: WebviewViewProvider, extensionRoot?: string, extensionId = ""): { dispose: () => void } {
+  registerWebviewViewProvider(viewId: string, provider: WebviewViewProvider, extensionRoot?: string, extensionId = "", scope?: "window"): { dispose: () => void } {
+    this.workspace.scope(viewId, scope === "window")
     return registerMountedProvider(this.messageOwner(), this.viewOwners, this.mountedViews,
       id => { this.resolveView(id) }, viewId, provider, extensionRoot, extensionId)
   }
@@ -155,10 +159,12 @@ export class Webviews {
     if (!this.mountedViews.has(viewId)) this.mountedViews.set(viewId, true)
     const stateKey = this.workspace.key(registration.extensionRoot, viewId, registration.extensionId)
     // No Rust snapshot is not a command to erase the provider's saved state.
-    if (snapshot?.hasState !== false && snapshot?.provider === (registration.extensionRoot ?? "anonymous") && (snapshot.project ?? null) === this.workspace.project() && (snapshot.key === undefined || snapshot.key === stateKey)) this.viewStates.set(stateKey, snapshot.state)
+    const project = this.workspace.projectOf(viewId)
+    if (snapshot?.hasState !== false && snapshot?.provider === (registration.extensionRoot ?? "anonymous") && (snapshot.project ?? null) === project && (snapshot.key === undefined || snapshot.key === stateKey)) this.viewStates.set(stateKey, snapshot.state)
     if (!this.resolvedViews.has(stateKey)) registration.generation = randomUUID()
     const installation = this.installations.get(registration.extensionId)
-    const identity = { id: viewId, owner: stateKey, extensionId: registration.extensionId, provider: registration.extensionRoot ?? "anonymous", generation: registration.generation, installation: typeof installation === "string" ? installation : undefined, project: this.workspace.project() }
+    const identity = { id: viewId, owner: stateKey, extensionId: registration.extensionId, provider: registration.extensionRoot ?? "anonymous", generation: registration.generation, installation: typeof installation === "string" ? installation : undefined, project,
+      ...(this.workspace.isWindow(viewId) ? { scope: "window" } : {}) }
     this.posts.broadcastAfterPosts("kamin:webviewView:identity", identity)
     if (this.resolvedViews.has(stateKey)) {
       const c = this.resolvedHtml.get(stateKey) // provider won't re-run → re-send cached html so a reloaded view isn't blank
@@ -170,15 +176,15 @@ export class Webviews {
     const { resolvedHtml } = this
     let disposed = false
     let cancelResolve = (): void => { /* set once the provider is called */ }
-    const isCurrent = (): boolean => !disposed && this.workspace.active() && this.workspace.project() === identity.project && this.viewProviders.get(viewId) === registration && this.activeViews.get(viewId) === stateKey && this.resolvedViews.has(stateKey)
+    const isCurrent = (): boolean => !disposed && this.workspace.active() && this.workspace.projectOf(viewId) === identity.project && this.viewProviders.get(viewId) === registration && this.activeViews.get(viewId) === stateKey && this.resolvedViews.has(stateKey)
     const broadcast = this.posts.broadcastAfterPosts.bind(this.posts) // ordered vs queued posts
     const enqueuePost = this.posts.enqueue.bind(this.posts)
-    let roots = resolveRoots(undefined, registration.extensionRoot, this.workspace.roots())
+    let roots = resolveRoots(undefined, registration.extensionRoot, this.workspace.roots(viewId))
     const recv = new EventEmitter<unknown>()
     const onDispose = new EventEmitter<void>()
     const onVisibility = new EventEmitter<void>()
     const state = { html: "", visible: this.mountedViews.get(viewId) ?? true, revision: 0 }
-    const thisWorkspaceRoots = (): readonly string[] => this.workspace.roots()
+    const thisWorkspaceRoots = (): readonly string[] => this.workspace.roots(viewId)
     let viewOptions: WebviewOptions = { localResourceRoots: roots.uris }
     const webview = {
       get options(): WebviewOptions { return viewOptions },
