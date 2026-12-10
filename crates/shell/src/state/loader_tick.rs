@@ -106,6 +106,11 @@ mod tests {
                 assert!(cleared.is_none());
                 assert!(root.cover_expect_fresh, "only a fresh confirmation reveals");
                 assert_eq!(root.cover_target.as_deref(), Some("retry-B"));
+                // The error turns into the cover at once: a warm switch's grace
+                // would show the chat's old frame under it.
+                assert!(root.cover_skip_grace, "a retry has no grace");
+                root.apply(ShellEvent::ActivateSession("next-C".into()), cx);
+                assert!(!root.cover_skip_grace, "a new switch has its grace again");
             });
         });
     }

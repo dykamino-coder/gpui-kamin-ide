@@ -100,6 +100,22 @@ mod cover_tests {
     }
 
     #[test]
+    fn host_audit_retry_cover_shows_at_once_and_fades_on_a_quick_confirmation() {
+        // Повтор из ошибки: шторка уже на экране, грейс 0 — сразу непрозрачна,
+        // а подтверждение в первые миллисекунды гасит её фейдом, а не скрывает.
+        let started = Instant::now();
+        assert_eq!(
+            super::cover_step(Some((started, None)), TIMEOUT, 0, FADE),
+            CoverFrame::Shown(1.0)
+        );
+        let cleared = Some((started, Some(Instant::now())));
+        assert!(matches!(
+            super::cover_step(cleared, TIMEOUT, 0, FADE),
+            CoverFrame::Shown(opacity) if opacity > 0.5
+        ));
+    }
+
+    #[test]
     fn внутри_грейса_без_подтверждения_шторки_ещё_нет() {
         assert_eq!(step(Some((Instant::now(), None))), CoverFrame::Hidden);
     }

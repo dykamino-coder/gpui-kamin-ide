@@ -195,6 +195,7 @@ impl RootView {
                     crate::host_link::t0().elapsed().as_secs_f32()
                 );
                 self.cover_expect_fresh = true;
+                self.cover_skip_grace = false;
                 self.cover_target = Some(id.clone());
                 self.pending_view_resolve = true;
                 // Один тик принадлежит окну; видимый лоадер перевзводит его
@@ -228,6 +229,8 @@ impl RootView {
                 };
                 self.chat_cover = Some((std::time::Instant::now(), None));
                 self.cover_expect_fresh = true;
+                // Ошибка сменяется шторкой сразу: грейс открыл бы прежний кадр.
+                self.cover_skip_grace = true;
                 self.pending_view_resolve = true;
                 self.schedule_loader_tick(cx);
                 let generation = self.session_select.begin(&target);

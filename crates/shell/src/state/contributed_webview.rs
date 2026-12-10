@@ -70,7 +70,11 @@ impl RootView {
         let chat_cover = cover_step(
             self.chat_cover,
             COVER_TIMEOUT_MS,
-            COVER_GRACE_MS,
+            if self.cover_skip_grace {
+                0
+            } else {
+                COVER_GRACE_MS
+            },
             COVER_FADE_MS,
         );
         let covers_chat = d.id == crate::ui::chat_webview::CHAT_VIEW_ID;
