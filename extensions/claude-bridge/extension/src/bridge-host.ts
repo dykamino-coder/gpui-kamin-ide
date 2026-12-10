@@ -56,12 +56,14 @@ import { registerSyncIPC } from "./main/ipc/sync"
 import { installIncidentDiagnostics, recordBridgeOutbound, recordInvokeBoundary } from "./incident-diagnostics"
 import { InvokeDiagnostics } from './invoke-diagnostics'
 import { initBridgeState } from './main/bridge-state'
-import { eventForView } from '../../webview/shared/submission-queue'
+import { eventForView, type QueueEntry } from '../../webview/shared/submission-queue'
 import { postsFor } from './webview-parts'
 
 /** Frames that may exceed one post: a draft (and so its reply) holds what the
  *  server takes, megabytes. Only these are measured; the rest go as they are. */
 const PARTED_CHANNELS = new Set(['workspace:draft:state'])
+/** How much of a chat's mirror a restored receipt is settled against. */
+const RESTORE_SETTLE_RECORDS = 200
 import type { AgentEngine } from './shared/types'
 
 // The global console is captured into logs:entry. Reporting a failed delivery
@@ -366,6 +368,10 @@ export class BridgeHost {
       publish: (channel, ...args) => this.broadcast(channel, ...args),
       entries: (tabId) => this.tabManager.getConnection(tabId)?.getViewSnapshot().entries ?? [],
       chat: (tabId) => drafts.chat(tabId),
+      // The local mirror of the chat: a restored receipt it already shows is
+      // settled before any view reads "delivery is uncertain".
+      transcriptOnDisk: async (tabId) =>
+        ((await this.tabManager.getConnection(tabId)?.readMirrorTail(RESTORE_SETTLE_RECORDS)) ?? []) as QueueEntry[],
       root: opts?.ledgers?.root,
       storage: opts?.ledgers?.submissions,
     })

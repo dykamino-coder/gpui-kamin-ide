@@ -40,6 +40,9 @@ export interface NativeSubmissionsContext {
    *  browser host, whose tab ids outlive a restart. Without it the state is
    *  filed by chat and a chat's comes back when a tab is bound to it. */
   storage?: SubmissionStorage
+  /** The transcript the host already keeps on disk for a tab (its mirror):
+   *  restored receipts are settled against it before any view is shown them. */
+  transcriptOnDisk?: (tabId: string) => Promise<readonly QueueEntry[]>
 }
 
 const empty = (): SubmissionState => ({ submissions: [], consumedRows: [] })
@@ -150,7 +153,22 @@ export class NativeSubmissions {
 
   /** The embedder's tabs are back (its own storage): their state comes back. */
   restore(tabIds: Set<string>): void {
-    this.presentation.restore(tabIds)
+    this.presentation.restore(tabIds, { awaitDisk: !!this.ctx.transcriptOnDisk })
+    for (const tabId of tabIds) this.settleFromDisk(tabId)
+  }
+
+  private settleFromDisk(tabId: string): void {
+    const read = this.ctx.transcriptOnDisk
+    if (!read) return
+    const settle = (entries: readonly QueueEntry[]) => this.presentation.settleRestored(tabId, entries)
+    let pending: Promise<readonly QueueEntry[]>
+    try {
+      pending = read(tabId)
+    } catch {
+      pending = Promise.resolve([])
+    }
+    // An unreadable copy settles nothing: the receipts are shown as uncertain.
+    void pending.then(settle, () => settle([]))
   }
 
   /** The question cards still waiting for an answer, oldest first. */
@@ -190,10 +208,11 @@ export class NativeSubmissions {
     this.restored.add(chat)
     this.storage.restoring = new Map([[chat, tabId]])
     try {
-      this.presentation.restore(new Set([tabId]))
+      this.presentation.restore(new Set([tabId]), { awaitDisk: !!this.ctx.transcriptOnDisk })
     } finally {
       this.storage.restoring = undefined
     }
+    this.settleFromDisk(tabId)
   }
 
   /** What a view that lost everything (opened, reloaded) gets back. */
