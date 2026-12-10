@@ -12,6 +12,8 @@ export interface TerminalInputGrammar {
    *  current draft. Renderers that redraw the editor over several frames do
    *  not declare it: a partial redraw is not a draft. */
   editsInPlace?: boolean
+  /** The editor's upper rule may carry a title ("──── name ─"). */
+  titledRule?: boolean
 }
 
 export interface InputSurface {
@@ -36,14 +38,17 @@ export function parseInputRegions(lines: readonly string[], grammar: TerminalInp
     const footer = lines.slice(bottom + 1)
     const kind = grammar.footer(footer)
     if (!kind) continue
+    const lower = lines[bottom]!.trimEnd()
+    const upper = (line: string) =>
+      (border(line) && line.trimEnd() === lower) ||
+      // The name the editor is titled with sits in its upper rule, which keeps
+      // the lower rule's place and width.
+      (!!grammar.titledRule &&
+        /^\s*─{4,} \S.* ─+$/.test(line.trimEnd()) &&
+        line.trimEnd().length === lower.length &&
+        line.length - line.trimStart().length === lower.length - lower.trimStart().length)
     const candidates = lines.flatMap((line, row) =>
-      row > 0 &&
-      row < bottom &&
-      grammar.prompt.test(line) &&
-      border(lines[row - 1]!) &&
-      lines[row - 1]!.trimEnd() === lines[bottom]!.trimEnd()
-        ? [row]
-        : [],
+      row > 0 && row < bottom && grammar.prompt.test(line) && upper(lines[row - 1]!) ? [row] : [],
     )
     const anchored = cursor && cursor.row < bottom ? candidates.filter((row) => row <= cursor.row) : candidates
     const row = (anchored.length ? anchored : candidates).at(-1)
@@ -83,6 +88,9 @@ export function parseInputRegions(lines: readonly string[], grammar: TerminalInp
 /** One retained screen and one ownership automaton per process. Unknown or
  * partial frames cannot close a panel. A return needs a freshly painted frame,
  * not an old border/model suffix surviving underneath a redraw. */
+/** How long a confirmed panel must stay off screen before it no longer owns input. */
+const PANEL_GONE_SETTLE_MS = 150
+
 export class TerminalInputScreen {
   private terminal = new headless.Terminal({ cols: 120, rows: 80, scrollback: 0, allowProposedApi: true })
   private facts: InputSurface = { kind: 'unknown', revision: 0, panel: 0, returned: 0 }
@@ -94,6 +102,7 @@ export class TerminalInputScreen {
   private owner: InputSurface['kind'] = 'unknown'
   private confirmed: { top: number; bottom: number; footerRows: number[] } | undefined
   private synchronizing = false
+  private panelGone: ReturnType<typeof setTimeout> | undefined
 
   constructor(private readonly grammar: TerminalInputGrammar) {
     // Observe erasure without consuming the sequence: xterm still renders it.
@@ -193,9 +202,21 @@ export class TerminalInputScreen {
       return
     }
     if (!regions) {
+      // A panel owns input only while it is on screen: once every row it held
+      // has been painted over in finished frames, it is gone even when what
+      // replaced it is nothing this grammar knows. Holding the owner then kept
+      // a chat's messages waiting for a picker nobody could see or close.
+      // A frame between two paints of the same panel looks the same, so the
+      // panel counts as gone only if it stays gone for a moment.
+      if (this.owner === 'panel' && confirmed && !this.synchronizing && !this.panelGone) {
+        let gone = true
+        for (let row = confirmed.top; row <= confirmed.bottom && gone; row++) gone = this.painted.has(row)
+        if (gone) this.panelGone = setTimeout(() => this.settlePanelGone(), PANEL_GONE_SETTLE_MS)
+      }
       this.publish({ ...this.facts, kind: this.owner === 'panel' ? 'panel' : 'unknown', complete: false })
       return
     }
+    this.cancelPanelGone()
     if (
       confirmed &&
       this.grammar.editsInPlace &&
@@ -249,7 +270,23 @@ export class TerminalInputScreen {
     this.painted.clear()
   }
 
+  private settlePanelGone(): void {
+    this.panelGone = undefined
+    if (this.owner !== 'panel' || this.synchronizing) return
+    const frame = terminalFrame(this.terminal)
+    if (parseInputRegions(frame.lines, this.grammar, frame.cursor)) return
+    this.owner = 'unknown'
+    this.confirmed = undefined
+    this.publish({ ...this.facts, kind: 'unknown', complete: false })
+  }
+
+  private cancelPanelGone(): void {
+    if (this.panelGone) clearTimeout(this.panelGone)
+    this.panelGone = undefined
+  }
+
   dispose(): void {
+    this.cancelPanelGone()
     this.listeners.clear()
     this.terminal.dispose()
   }

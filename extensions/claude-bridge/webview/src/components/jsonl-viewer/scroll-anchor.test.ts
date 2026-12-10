@@ -75,4 +75,7 @@ it('the window drawn on return reaches back to the anchored row', () => {
   expect(rowKey(entries[700]!)).toBe('u700')
   expect(anchorWindowCap(entries, 'u700', 150)).toBeGreaterThanOrEqual(300)
   expect(anchorWindowCap(entries, 'gone', 150)).toBe(150)
+  // A folded turn's row and a tool burst are found by the first row they hold.
+  expect(anchorWindowCap(entries, 'steps-u700', 150)).toBe(anchorWindowCap(entries, 'u700', 150))
+  expect(anchorWindowCap(entries, 'steps-tool-group-u700', 150)).toBe(anchorWindowCap(entries, 'u700', 150))
 })

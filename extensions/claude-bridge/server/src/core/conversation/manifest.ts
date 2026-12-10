@@ -46,6 +46,9 @@ export interface ConversationSegment {
   /** The segment engine's own settings directory (its transcript slug). */
   settingsDir: string
   model: string | null
+  /** The effort the segment's engine last ran on, recorded when the chat left
+   *  it: a switch back to that engine starts on it again. */
+  effort?: string | null
   startedAt: string
   /** Copy position in the native transcript (segment-pump.ts). */
   pump: PumpPosition

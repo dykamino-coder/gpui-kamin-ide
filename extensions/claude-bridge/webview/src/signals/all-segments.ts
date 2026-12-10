@@ -7,8 +7,11 @@ import { signal } from '@preact/signals'
 // what lets the strip show them all with counts and load an out-of-window one.
 // `counts` has one more entry than `boundaries`: counts[0] = the original
 // pre-compaction conversation, counts[j] = the segment starting at boundaries[j-1].
+//
+// `turnStart`: the prompt time of the turn a boundary cut (the server's index),
+// so the steps of that turn in the next segment are timed from its prompt.
 export interface SegmentIndex {
-  boundaries: { ts: string }[]
+  boundaries: { ts: string; turnStart?: string }[]
   counts: number[]
 }
 

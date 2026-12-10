@@ -17,6 +17,7 @@ import {
   initFailure,
 } from '../signals/ui'
 import { hydrateHideSystemLines } from '../signals/system-lines'
+import { hydrateTurnSteps } from '../signals/turn-steps'
 import { keepModelNames } from '../signals/agent'
 import { applyRestoredState, failTabsRestore } from '../lib/tabs-persist'
 import type { WebviewRole } from './useBridgeListeners'
@@ -114,6 +115,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
         if (typeof l?.filePanelSplit === 'number' && l.filePanelSplit > 0 && l.filePanelSplit < 1)
           filePanelSplit.value = l.filePanelSplit
         if (typeof l?.hideSystemLines === 'boolean') hydrateHideSystemLines(l.hideSystemLines)
+        hydrateTurnSteps(l?.turnSteps)
         keepModelNames(l?.engineModelNames, (names) => bridge.setLayout({ engineModelNames: names }))
       })
       .catch(() => {
