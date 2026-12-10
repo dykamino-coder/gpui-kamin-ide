@@ -26,6 +26,7 @@ test('long assistant prose stays complete and readable across streaming and cano
     'layout:get': {}, 'skills:list': [], 'vscode:is-available': false, 'mcp:status': [],
     'get-editor-selection': null, 'bridge:server-version': null, 'get-machine-id': 'scroll-fixture',
     'hooks:list-pending-plugin-approvals': [], 'base-prompt:get': '', 'notifications:get': {}, 'terminal:get-prefs': {},
+    'view:start': { config: { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace' }, tabs: [tab], persisted: [], activeTabId: tab.id },
   }
   let webView
   const server = await startWorkspaceServer({ port: 0,
