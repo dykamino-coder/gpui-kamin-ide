@@ -35,6 +35,7 @@ import { noteChatWindow } from './chat-window-diag'
 import { DeliveryAnnouncer } from './DeliveryAnnouncer'
 import { chatAtBottom, tabWorking } from '../../signals/ui'
 import { foldHolding, foldTurnSteps, type TurnStepsEntry } from './turn-steps'
+import { turnBoundaryContext } from './turn-boundary-context'
 import { setShownFolds } from '../../signals/turn-steps'
 import { hideSystemLines, setHideSystemLines } from '../../signals/system-lines'
 import { isHideableSystemLine } from './system-line-filter'
@@ -120,6 +121,8 @@ export function JsonlViewer(): JSX.Element {
     hideSys?: boolean
     working?: boolean
     toolResults?: unknown
+    seen?: Set<string>
+    index?: unknown
     shown: JsonlEntryData[]
     rows: JsonlEntryData[]
     folds: Map<string, TurnStepsEntry>
@@ -483,10 +486,19 @@ export function JsonlViewer(): JSX.Element {
   // passes rerun only when their inputs change, not on every stream frame.
   const working = currentTabId ? (tabWorking.value.get(currentTabId) ?? false) : false
   const memo = foldsRef.current
-  if (memo.visible !== visibleMerged || memo.hideSys !== hideSys || memo.working !== working || memo.toolResults !== toolResults) {
+  const boundary = turnBoundaryContext(currentTabId)
+  if (
+    memo.visible !== visibleMerged || memo.hideSys !== hideSys || memo.working !== working ||
+    memo.toolResults !== toolResults || memo.seen !== boundary.seen || memo.index !== boundary.index
+  ) {
     const shown = hideSys ? visibleMerged.filter((e) => !isHideableSystemLine(e)) : visibleMerged
-    const folded = foldTurnSteps(shown, { working, toolResults, previous: memo.folds })
-    foldsRef.current = { visible: visibleMerged, hideSys, working, toolResults, shown, rows: folded.rows, folds: folded.folds }
+    const folded = foldTurnSteps(shown, {
+      working, toolResults, previous: memo.folds, known: boundary.known, turnStartAt: boundary.turnStartAt,
+    })
+    foldsRef.current = {
+      visible: visibleMerged, hideSys, working, toolResults, seen: boundary.seen, index: boundary.index,
+      shown, rows: folded.rows, folds: folded.folds,
+    }
     setShownFolds((uuid) => foldHolding(folded.folds, uuid))
   }
   const shownEntries = foldsRef.current.shown

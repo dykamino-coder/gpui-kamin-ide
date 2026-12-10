@@ -77,6 +77,38 @@ export function latestTime(rows: readonly JsonlEntryData[]): number | undefined 
   return latest
 }
 
+/** Tools that wait on the person: their call runs until the person answers,
+ *  or until an Escape or the next message cancels it and stamps its result. */
+const WAITING_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode'])
+
+/** The turn's waits on the person: closed ones summed, and the start of one
+ *  still open. */
+export function userWait(rows: readonly JsonlEntryData[]): { waitMs?: number; waitingSince?: number } {
+  const calls = new Map<string, number | undefined>()
+  const results = new Map<string, number | undefined>()
+  for (const row of rows) {
+    for (const member of members(row)) {
+      for (const block of blocks(member)) {
+        if (block.type === 'tool_use' && block.id && WAITING_TOOLS.has(prettyToolName(block.name ?? '')))
+          calls.set(block.id, timeOf(member))
+        else if (block.type === 'tool_result' && block.tool_use_id) results.set(block.tool_use_id, timeOf(member))
+      }
+    }
+  }
+  let waitMs = 0
+  let waitingSince: number | undefined
+  for (const [id, called] of calls) {
+    if (called === undefined) continue
+    if (!results.has(id)) {
+      waitingSince = Math.min(waitingSince ?? called, called)
+      continue
+    }
+    const answered = results.get(id)
+    if (answered !== undefined && answered > called) waitMs += answered - called
+  }
+  return { ...(waitMs ? { waitMs } : {}), ...(waitingSince !== undefined ? { waitingSince } : {}) }
+}
+
 export function earliestTime(rows: readonly JsonlEntryData[]): number | undefined {
   let earliest: number | undefined
   for (const row of rows) {
