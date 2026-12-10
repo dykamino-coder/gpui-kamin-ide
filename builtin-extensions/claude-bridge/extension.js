@@ -49920,6 +49920,7 @@ var ConnectionManager = class _ConnectionManager {
   restoredWorkspacePermission = false;
   appliedPermissionChoice;
   permissionRetryReason;
+  workspaceAwaitsEngine = false;
   hibernating = false;
   permissionManager = new PermissionManager();
   tabId;
@@ -50050,11 +50051,38 @@ var ConnectionManager = class _ConnectionManager {
       this.appliedPermissionChoice = void 0;
       this.permissionRetryReason = void 0;
     }
+    this.workspaceAwaitsEngine = !workspaceOnly && this.engineMustConfirm();
+    if (this.workspaceAwaitsEngine) _ConnectionManager.onSessionInfo?.(this.tabId);
+    else {
+      const changed = mode !== this.permissionMode;
+      this.setPermissionMode(mode);
+      if (!changed) _ConnectionManager.onWorkspacePermission?.(this.tabId, mode);
+    }
+    if (!workspaceOnly) this.applyPermissionChoice();
+    return true;
+  }
+  /** The chat's engine runs permission modes of its own, offers the one the
+   *  saved choice asks of it, and does not run it yet. A mode it never offered
+   *  (or no report of its modes yet) will not be confirmed: nothing to wait for. */
+  engineMustConfirm() {
+    if (this.engineModes() !== "session") return false;
+    const target = this.targetNativeMode();
+    const engine = this.claudePermissions;
+    return !!target && !!engine?.available.includes(target) && engine.selected !== target;
+  }
+  /** The engine now runs the chosen mode: the tools half follows it. */
+  settlePendingWorkspace() {
+    if (!this.workspaceAwaitsEngine || this.engineMustConfirm()) return;
+    this.workspaceAwaitsEngine = false;
+    const mode = this.permissionChoice?.workspace;
+    if (!mode) return;
     const changed = mode !== this.permissionMode;
     this.setPermissionMode(mode);
     if (!changed) _ConnectionManager.onWorkspacePermission?.(this.tabId, mode);
-    if (!workspaceOnly) this.applyPermissionChoice();
-    return true;
+  }
+  /** A Console choice the engine has not applied yet (see selectPermissionMode). */
+  permissionPending() {
+    return this.workspaceAwaitsEngine;
   }
   /** Native mode the saved choice asks of this engine, if the choice names one. */
   targetNativeMode() {
@@ -51115,6 +51143,10 @@ var ConnectionManager = class _ConnectionManager {
    *  conversation): the server stops this engine and starts the other one
    *  with the conversation so far. */
   changeModel(model, picked, shownTurn) {
+    if (!this.canSend()) {
+      this.unsentPick = { model, ...picked ? { picked } : {}, ...shownTurn === void 0 ? {} : { shownTurn } };
+      return;
+    }
     const engine = picked ?? this.getEngine();
     if (engine !== this.getEngine()) {
       this.switchEngine(engine, model, shownTurn);
@@ -51127,10 +51159,11 @@ var ConnectionManager = class _ConnectionManager {
       model,
       ...basePrompt !== void 0 ? { basePrompt } : {}
     });
-    this.unsentPick = sent ? null : model;
+    this.unsentPick = sent ? null : { model };
   }
-  /** The user's own model pick that found no open socket. Unlike the tab's
-   *  stored model, it is the user's act: it is applied once the chat is back. */
+  /** The user's own model or engine pick that found no open socket (a dormant
+   *  chat waking up, a restart). Unlike the tab's stored model, it is the
+   *  user's act: it is applied once the chat is back. */
   unsentPick = null;
   /** Push updated standing instructions (Base Prompt) to a live session. */
   updateBasePrompt() {
@@ -51184,14 +51217,20 @@ var ConnectionManager = class _ConnectionManager {
   requestCodexModels() {
     this.send({ type: "codex:models" });
   }
-  /** An engine's model list from its server driver (reply: engine:models). */
-  requestEngineModels(engine, preferences = false) {
-    this.send({
+  /** An engine's model list from its server driver (reply: engine:models).
+   *  False when this chat has no socket to ask on (a dormant chat); `hold`
+   *  then keeps the request for the session this chat is attaching to. */
+  requestEngineModels(engine, preferences = false, hold = false) {
+    const sent = this.trySend({
       type: "engine:models",
       engine,
       ...preferences ? { preferences: true } : {}
     });
+    if (!sent && hold) this.heldModelLists.set(engine, preferences || this.heldModelLists.get(engine) === true);
+    return sent;
   }
+  /** Model lists asked for while this chat had no socket (engine → preferences). */
+  heldModelLists = /* @__PURE__ */ new Map();
   /** The user's main agent for new chats; the server stores it per token. */
   setDefaultEngine(engine) {
     this.send({ type: "agent:set-default-engine", engine });
@@ -51212,10 +51251,15 @@ var ConnectionManager = class _ConnectionManager {
       this.appliedPermissionChoice = void 0;
     }
     if (engine) this.engine = engine;
+    const lists = [...this.heldModelLists];
+    this.heldModelLists.clear();
+    for (const [id, preferences] of lists) this.requestEngineModels(id, preferences);
     this.pendingModel = null;
     const pick = this.unsentPick;
     this.unsentPick = null;
-    if (pick && sameEngine && model !== pick) this.changeModel(pick);
+    if (!pick) return;
+    const otherEngine = !!pick.picked && pick.picked !== this.getEngine();
+    if (otherEngine || sameEngine && model !== pick.model) this.changeModel(pick.model, pick.picked, pick.shownTurn);
   }
   /** Resume a previous session by conversationId. */
   resume(conversationId) {
@@ -51314,7 +51358,11 @@ var ConnectionManager = class _ConnectionManager {
     this.requestedSegment = { fromTs, toTs };
     this.sendRaw({ type: "jsonl:segment-request", fromTs, toTs, paged: true });
   }
+  /** The subagent the Agents reader has open. A dormant chat has no socket when
+   *  the reader opens; the selection is sent again once the session is up. */
+  selectedSubagent = null;
   selectSubagent(agentId) {
+    this.selectedSubagent = agentId;
     this.sendRaw({ type: "jsonl:subagent-select", agentId });
   }
   requestJsonlDownload(agentId) {
@@ -51617,6 +51665,7 @@ var ConnectionManager = class _ConnectionManager {
         );
         this.authenticatedSessionId = sessionId;
         this.submissions.resume((text2, id, original) => this.submitText(text2, id, original));
+        if (this.selectedSubagent) this.sendRaw({ type: "jsonl:subagent-select", agentId: this.selectedSubagent });
         this.flushOutbox();
         _ConnectionManager.onAuthenticated?.(this);
       },
@@ -51659,6 +51708,7 @@ var ConnectionManager = class _ConnectionManager {
             if (followed && (this.permissionChoice || !this.restoredWorkspacePermission)) this.setPermissionMode(followed);
           }
           if (!value2) this.appliedPermissionChoice = void 0;
+          this.settlePendingWorkspace();
           if (!value2?.reason) this.applyPermissionChoice();
         }
       },
@@ -51666,6 +51716,7 @@ var ConnectionManager = class _ConnectionManager {
         if (!id || id === this.getSessionId()) {
           const previous = this.codexCollaboration?.selected;
           this.codexCollaboration = value2;
+          this.settlePendingWorkspace();
           if (value2?.selected === "plan" && previous !== "plan") this.enterPlanMode();
           else if (previous === "plan" && value2?.selected === "default") this.finishPlanMode(true);
         }
@@ -51745,6 +51796,10 @@ var ConnectionManager = class _ConnectionManager {
    *  connection is open. */
   send(msg) {
     this.trySend(msg);
+  }
+  /** Whether a message (other than a resume) would reach the server now. */
+  canSend() {
+    return !this.identityHold && this.ws?.readyState === wrapper_default.OPEN;
   }
   /** Whether the message was handed to an open socket of this session. */
   trySend(msg) {
@@ -52248,6 +52303,26 @@ var TabManager = class {
   isDormant(tabId) {
     return this.dormant.has(tabId);
   }
+  /** An engine's model list belongs to the account, not to a chat: a chat
+   *  without a socket (dormant) asks over another open chat. With none open,
+   *  opening its menu is an act in it: it attaches and asks once it is back. */
+  requestEngineModels(tabId, engine, preferences) {
+    const own = this.tabs.get(tabId)?.connection;
+    if (!own) return;
+    if (own.requestEngineModels(engine, preferences)) return;
+    for (const tab of this.tabs.values())
+      if (tab.connection !== own && tab.connection.requestEngineModels(engine, preferences)) return;
+    own.requestEngineModels(engine, preferences, true);
+    this.wake(tabId);
+  }
+  /** A model or engine pick is a user act too: a dormant tab attaches, and its
+   *  connection sends the pick once the session is back. */
+  changeModel(tabId, model, engine, shownTurn) {
+    const connection = this.tabs.get(tabId)?.connection;
+    if (!connection) return;
+    this.wake(tabId);
+    connection.changeModel(model, engine, shownTurn);
+  }
   /** First user act in a dormant tab: attach it to its conversation. */
   wake(tabId) {
     const tab = this.tabs.get(tabId);
@@ -52520,6 +52595,7 @@ var TabManager = class {
       engine: tab.connection.getEngine(),
       workspacePermission: tab.connection.getWorkspacePermission(),
       permissionSelection: tab.connection.getPermissionSelection(),
+      permissionPending: tab.connection.permissionPending?.() || void 0,
       claudePermissions: tab.connection.claudePermissions,
       codexCollaboration: tab.connection.codexCollaboration,
       sessionTitle: tab.sessionTitle,
@@ -53103,13 +53179,11 @@ function registerSessionsIPC(ctx) {
   ipcMain.on(
     "change-model",
     (_event, tabId, model, engine, shownTurn) => {
-      const conn = tm()?.getConnection(tabId);
-      if (conn) conn.changeModel(model, isAgentEngine(engine) ? engine : void 0, shownTurn);
+      tm()?.changeModel(tabId, model, isAgentEngine(engine) ? engine : void 0, shownTurn);
     }
   );
   ipcMain.on("engine:models", (_event, tabId, engine, preferences) => {
-    if (isAgentEngine(engine))
-      tm()?.getConnection(tabId)?.requestEngineModels(engine, preferences === true);
+    if (isAgentEngine(engine)) tm()?.requestEngineModels(tabId, engine, preferences === true);
   });
   const prevAgentPreferences = ConnectionManager.onAgentPreferences;
   ConnectionManager.onAgentPreferences = (tabId, engine) => {
@@ -54127,6 +54201,7 @@ function matchReceiptsToTranscript(receipts, entries2, consumed) {
 }
 
 // ../workspace/src/presentation.ts
+var awaitKey = (tabId, id) => `${tabId}\0${id}`;
 var TAB_EVENTS = /* @__PURE__ */ new Set(["session:activity", "session:usage", "session:title", "connection-state-changed"]);
 var GLOBAL_EVENTS = /* @__PURE__ */ new Set(["tree-update", "mcp-servers-changed", "mcp-loading", "mcp-ready", "config-ready"]);
 var PERSIST_DELAY_MS = 200;
@@ -54154,20 +54229,43 @@ var WorkspacePresentation = class {
   consumedQueueRows = /* @__PURE__ */ new Map();
   engines = /* @__PURE__ */ new Map();
   storageFailed = false;
-  restore(tabIds) {
+  /** Restored receipts not yet checked against the transcript on disk. */
+  awaitingDisk = /* @__PURE__ */ new Set();
+  /** `awaitDisk`: the embedder will settle these tabs against the transcript it
+   *  keeps on disk (`settleRestored`); until then their uncertain receipts are
+   *  shown to no view. They still bar a second delivery. */
+  restore(tabIds, options) {
     const state = this.storage?.load();
     for (const item of state?.submissions ?? []) {
       if (!tabIds.has(item.tabId)) continue;
       const receipt = { ...item.receipt, cancelable: false };
       receipt.createdAt ??= receipt.fallbackQueue?.enqueuedAt;
-      if (!receipt.committed && receipt.state !== "cancelled" && !receipt.fallbackQueue?.consumed) {
+      const uncertain = !receipt.committed && receipt.state !== "cancelled" && !receipt.fallbackQueue?.consumed;
+      if (uncertain) {
         receipt.state = "uncertain";
         receipt.warning = "Workspace host restarted; delivery is uncertain. This message will not be sent again automatically.";
       }
       this.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes);
+      if (uncertain && options?.awaitDisk) this.awaitingDisk.add(awaitKey(item.tabId, receipt.id));
     }
     for (const [tabId, rows] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.consumedQueueRows.set(tabId, new Set(rows));
     this.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId)));
+  }
+  /** The restored receipts of a tab meet the transcript the embedder keeps on
+   *  disk: what it shows is settled as it would be by a replay, and only what
+   *  it does not show is then shown as uncertain. */
+  settleRestored(tabId, entries2) {
+    const ids = [...this.awaitingDisk].filter((key2) => key2.startsWith(awaitKey(tabId, ""))).map((key2) => key2.slice(awaitKey(tabId, "").length));
+    if (!ids.length) return;
+    for (const id of ids) this.awaitingDisk.delete(awaitKey(tabId, id));
+    this.reconcileCommitted(tabId, entries2);
+    this.reconcileFallback(tabId, entries2);
+    this.reconcileTranscript(tabId, entries2);
+    for (const id of ids) {
+      const held = this.submissions.get(tabId, id);
+      if (held && !held.receipt.committed) this.changed(held);
+    }
+    this.persist();
   }
   /** A status change: written with the others of its burst. A crash before
    *  that write loses only detail a restart marks uncertain anyway (the
@@ -54214,6 +54312,7 @@ var WorkspacePresentation = class {
     if (TAB_EVENTS.has(channel)) this.latest.set(`${channel}:${args[0]}`, frame);
     this.questions.observe(channel, args);
     if (channel === "session:submission" && args[1]?.id) {
+      this.awaitingDisk.delete(awaitKey(String(args[0]), String(args[1].id)));
       const held = this.submissions.get(args[0], args[1].id);
       const previous = held?.receipt;
       const receipt = { ...previous, ...args[1] };
@@ -54430,6 +54529,7 @@ var WorkspacePresentation = class {
   forgetTab(tabId) {
     this.consumedQueueRows.delete(String(tabId));
     this.engines.delete(String(tabId));
+    for (const key2 of this.awaitingDisk) if (key2.startsWith(awaitKey(String(tabId), ""))) this.awaitingDisk.delete(key2);
     for (const [key2, frame] of this.latest) if (frame.args?.[0] === tabId && !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key2);
     this.questions.forgetTab(tabId);
     this.submissions.forgetTab(String(tabId));
@@ -54439,6 +54539,7 @@ var WorkspacePresentation = class {
     this.questions.forgetAll();
     for (const [key2, frame] of this.latest) if (!GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key2);
     this.submissions.clear();
+    this.awaitingDisk.clear();
     this.consumedQueueRows.clear();
     this.persist();
   }
@@ -54456,7 +54557,7 @@ var WorkspacePresentation = class {
     return typeof receipt.text === "string" ? { text: withoutBridgeContext(receipt.text), attachments: [] } : void 0;
   }
   snapshot() {
-    const receipts = [...this.submissions.all()].map((held) => ({ kind: "event", channel: "session:submission", args: [held.tabId, held.receipt] }));
+    const receipts = [...this.submissions.all()].filter((held) => !this.awaitingDisk.has(awaitKey(held.tabId, held.receipt.id))).map((held) => ({ kind: "event", channel: "session:submission", args: [held.tabId, held.receipt] }));
     const open = this.questions.open();
     return [...this.latest.values(), ...receipts, ...open].map((frame) => frame.channel === "session:submission" && Array.isArray(frame.args) ? { ...frame, args: [frame.args[0], { ...frame.args[1], snapshot: true }] } : frame);
   }
@@ -54655,7 +54756,20 @@ var NativeSubmissions = class {
   restored = /* @__PURE__ */ new Set();
   /** The embedder's tabs are back (its own storage): their state comes back. */
   restore(tabIds) {
-    this.presentation.restore(tabIds);
+    this.presentation.restore(tabIds, { awaitDisk: !!this.ctx.transcriptOnDisk });
+    for (const tabId of tabIds) this.settleFromDisk(tabId);
+  }
+  settleFromDisk(tabId) {
+    const read = this.ctx.transcriptOnDisk;
+    if (!read) return;
+    const settle = (entries2) => this.presentation.settleRestored(tabId, entries2);
+    let pending2;
+    try {
+      pending2 = read(tabId);
+    } catch {
+      pending2 = Promise.resolve([]);
+    }
+    void pending2.then(settle, () => settle([]));
   }
   /** The question cards still waiting for an answer, oldest first. */
   openQuestions() {
@@ -54693,10 +54807,11 @@ var NativeSubmissions = class {
     this.restored.add(chat);
     this.storage.restoring = /* @__PURE__ */ new Map([[chat, tabId]]);
     try {
-      this.presentation.restore(/* @__PURE__ */ new Set([tabId]));
+      this.presentation.restore(/* @__PURE__ */ new Set([tabId]), { awaitDisk: !!this.ctx.transcriptOnDisk });
     } finally {
       this.storage.restoring = void 0;
     }
+    this.settleFromDisk(tabId);
   }
   /** What a view that lost everything (opened, reloaded) gets back. */
   /** A message's whole draft by id (views hold only a preview of a long one). */
@@ -54864,7 +54979,7 @@ function user(entry, content) {
   }
   if (!kept.length) return void 0;
   const result = entry.toolUseResult;
-  const stats = result && typeof result === "object" ? Object.fromEntries(["status", "agentType", "totalTokens", "totalToolUseCount", "totalDurationMs"].filter((key2) => key2 in result).map((key2) => [key2, result[key2]])) : void 0;
+  const stats = result && typeof result === "object" ? Object.fromEntries(["status", "agentType", "agentId", "totalTokens", "totalToolUseCount", "totalDurationMs"].filter((key2) => key2 in result).map((key2) => [key2, result[key2]])) : void 0;
   const { toolUseResult: _drop, ...base } = entry;
   return { ...base, ...stats ? { toolUseResult: stats } : {}, message: { ...entry.message, content: kept } };
 }
@@ -62102,6 +62217,7 @@ function postsFor(msg, partChars = PART_CHARS) {
 
 // src/bridge-host.ts
 var PARTED_CHANNELS = /* @__PURE__ */ new Set(["workspace:draft:state"]);
+var RESTORE_SETTLE_RECORDS = 200;
 var transportLog = new import_node_console.Console({ stdout: process.stderr, stderr: process.stderr });
 var HEAVY_SESSION_CHANNELS = /* @__PURE__ */ new Set([
   "jsonl-entries",
@@ -62322,6 +62438,9 @@ var BridgeHost = class {
       publish: (channel, ...args) => this.broadcast(channel, ...args),
       entries: (tabId) => this.tabManager.getConnection(tabId)?.getViewSnapshot().entries ?? [],
       chat: (tabId) => drafts.chat(tabId),
+      // The local mirror of the chat: a restored receipt it already shows is
+      // settled before any view reads "delivery is uncertain".
+      transcriptOnDisk: async (tabId) => await this.tabManager.getConnection(tabId)?.readMirrorTail(RESTORE_SETTLE_RECORDS) ?? [],
       root: opts?.ledgers?.root,
       storage: opts?.ledgers?.submissions
     });

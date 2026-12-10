@@ -230,6 +230,12 @@ export function parseAgentEntriesInto(tree: AgentTreeState, entries: any[]): boo
             if (agentIdMatch) {
               pending.agentId = agentIdMatch[1]
               tree.agentIdToAgent.set(agentIdMatch[1], pending)
+            } else if (!asyncLaunch && !pending.agentId) {
+              // A foreground subagent's result names its transcript file:
+              // "agentId: <id>" in the text, and toolUseResult.agentId. The
+              // Agents panel opens that file by this id.
+              const fileId = typeof tur?.agentId === 'string' ? tur.agentId : resultText.match(/\bagentId:\s*([A-Za-z0-9_-]+)/)?.[1]
+              if (fileId) { pending.agentId = fileId; tree.agentIdToAgent.set(fileId, pending); changed = true }
             }
             // BACKGROUND-агент: agentId из спавн-эха вяжем для
             // task-notification-финала ниже (asyncLaunch объявлен выше).

@@ -41,20 +41,31 @@ export function observeEngineMode(session: PtySession, mode: string): void {
   retainEngineMode(session, mode)
 }
 
-/** Why the mode cannot change now; undefined: the engine may restart with it. */
-export function engineModeChangeBlocker(session: PtySession, mode: string): string | undefined {
-  if (!session.permissionModes?.includes(mode)) return 'This engine has no such permission mode.'
+/** Whether a mode change may restart the engine now, the same for every
+ *  engine that restarts for it: idle at an empty prompt, nothing of Bridge's
+ *  or the user's on its way, and the CLI back from the last line it was given
+ *  (a turn, or a local command that showed its own panel and returned).
+ *  `untouched`: a fresh chat whose prompt nobody used yet. */
+export function modeChangeIdle(session: PtySession, untouched = false): boolean {
   const input = getSessionInputSnapshot(session)
-  if (
+  const control = sessionCliControl(session)
+  return !(
     hibernationBlocker(session, Date.now(), 0) ||
-    sessionCliControl(session)?.liveWork() ||
+    control?.liveWork() ||
     !input.promptReady ||
+    !input.promptObserved ||
     input.rawInputDirty ||
     input.activeKind ||
     input.queuedSubmissions ||
-    input.pendingMaintenance.length
+    input.pendingMaintenance.length ||
+    (control && control.safeRestartSince() === undefined && !untouched)
   )
-    return 'The chat must be idle at an empty prompt to change its permission mode.'
+}
+
+/** Why the mode cannot change now; undefined: the engine may restart with it. */
+export function engineModeChangeBlocker(session: PtySession, mode: string): string | undefined {
+  if (!session.permissionModes?.includes(mode)) return 'This engine has no such permission mode.'
+  if (!modeChangeIdle(session)) return 'The chat must be idle at an empty prompt to change its permission mode.'
 }
 
 /** Keeps the pick for a later cold resume of the same conversation (the store
