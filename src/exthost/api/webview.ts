@@ -260,6 +260,18 @@ export class Webviews {
     if (control !== undefined) return control
     return deliverOwnedMessage(this.messageOwner(), id, msg, owner)
   }
+  /** A page's queued frames, in order, in one call. A frame whose delivery
+   *  threw ends the answer: it and the rest stay unanswered (sent again). */
+  deliverMessages(id: string, msgs: readonly unknown[], owner?: string): boolean[] {
+    const answers: boolean[] = []
+    for (const msg of msgs) {
+      try { answers.push(this.deliverMessage(id, msg, owner)) } catch (error) {
+        console.error("[webview] delivery of a queued frame failed", error)
+        break
+      }
+    }
+    return answers
+  }
   private messageOwner() { return { workspace: this.workspace, active: this.activeViews, views: this.viewProviders, panels: this.panels, early: this.early } }
   /** The renderer reported the panel's active/visible state changed. */
   updateViewState(id: string, active: boolean, visible: boolean, column?: number): void { this.panels.get(this.activeViews.get(id) ?? id)?.setViewState(active, visible, column) }
