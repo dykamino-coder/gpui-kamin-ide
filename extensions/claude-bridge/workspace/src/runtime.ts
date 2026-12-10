@@ -146,14 +146,17 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     } as unknown as Webview
     // The page keeps only the window it shows; its start reply is followed by
     // that window, as its replay requests are (snapshot below).
-    const subscription = host.attach(webview, 'chat', { windowed: true })
+    // It also shows the customize sections (`shell`).
+    const subscription = host.attach(webview, 'chat', { windowed: true, shell: true })
     host.setWebviewVisible(webview, true)
     // The page's catch-up, composed by the library as for a KaminIDE view;
     // captured now, so later live events queue behind it in the view's queue.
+    // A chat shown after the start comes with its receipts.
     function snapshot(tabId?: string, full = false): void {
       const id = tabId || manager.getActiveTabId()
       catchUp(host, [webview], { ...(full ? { bracket: { recovery: sessionState.recovery }, delivery: true } : {}),
-        ...(id ? { transcript: { tabId: id, source: 'window' as const } } : {}) })
+        ...(id ? { transcript: { tabId: id, source: 'window' as const } } : {}),
+        ...(!full && id ? { receipts: id } : {}) })
     }
     const attachment: HostAttachment = {
       async receive(frame) {
