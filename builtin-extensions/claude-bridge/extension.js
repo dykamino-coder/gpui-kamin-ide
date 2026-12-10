@@ -53813,18 +53813,21 @@ var MAX_APPLIED = 4096;
 var WorkspaceRefusalRestores = class {
   /** `claim` takes the draft the tab's connection kept for this refusal. */
   constructor(drafts, claim, announce, notice = () => {
-  }, kept) {
+  }, kept, returning = () => {
+  }) {
     this.drafts = drafts;
     this.claim = claim;
     this.announce = announce;
     this.notice = notice;
     this.kept = kept;
+    this.returning = returning;
   }
   drafts;
   claim;
   announce;
   notice;
   kept;
+  returning;
   applied = /* @__PURE__ */ new Set();
   blocks = /* @__PURE__ */ new Map();
   observe(frame) {
@@ -53832,6 +53835,7 @@ var WorkspaceRefusalRestores = class {
     const [tabId, update] = frame.args;
     if (typeof tabId !== "string" || !update || typeof update.id !== "string" || !update.id) return;
     if (!update.rejected || update.snapshot || update.actionRejected) return;
+    this.returning(tabId);
     const key2 = JSON.stringify([tabId, update.id]);
     if (this.applied.has(key2)) return;
     this.applied.add(key2);
@@ -53917,7 +53921,9 @@ function registerDraftsIPC(ctx) {
     {
       keep: (tabId, id, draft) => ctx.keepRestore?.(tabId, id, draft),
       notice: (tabId, update) => ctx.keptNotice?.(tabId, update)
-    }
+    },
+    // A refused message comes back to the input: its save is the user's text.
+    (tabId) => inFlight.delete(tabId)
   );
   const boundListeners = [];
   const guard = (what, run2) => {
@@ -53939,11 +53945,7 @@ function registerDraftsIPC(ctx) {
       });
       for (const listener of boundListeners) guard("bind a chat", () => listener(tabId));
     },
-    observe: (frame) => {
-      const [tabId, update] = frame.kind === "event" && frame.channel === "session:submission" && Array.isArray(frame.args) ? frame.args : [];
-      if (typeof tabId === "string" && update?.rejected) inFlight.delete(tabId);
-      refusals.observe(frame);
-    },
+    observe: (frame) => refusals.observe(frame),
     chat: (tabId) => chats.key(tabId),
     onBound: (listener) => {
       boundListeners.push(listener);

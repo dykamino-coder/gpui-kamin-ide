@@ -140,6 +140,8 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
       keep: (tabId, id, draft) => ctx.keepRestore?.(tabId, id, draft),
       notice: (tabId, update) => ctx.keptNotice?.(tabId, update),
     },
+    // A refused message comes back to the input: its save is the user's text.
+    (tabId) => inFlight.delete(tabId),
   )
   const boundListeners: Array<(tabId: string) => void> = []
   const guard = (what: string, run: () => void): void => {
@@ -161,13 +163,7 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
       })
       for (const listener of boundListeners) guard('bind a chat', () => listener(tabId))
     },
-    observe: (frame) => {
-      const [tabId, update] = frame.kind === 'event' && frame.channel === 'session:submission' && Array.isArray(frame.args)
-        ? frame.args as [unknown, { rejected?: unknown } | undefined]
-        : []
-      if (typeof tabId === 'string' && update?.rejected) inFlight.delete(tabId)
-      refusals.observe(frame)
-    },
+    observe: (frame) => refusals.observe(frame),
     chat: (tabId) => chats.key(tabId),
     onBound: (listener) => {
       boundListeners.push(listener)

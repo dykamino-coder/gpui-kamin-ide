@@ -29,6 +29,8 @@ export class WorkspaceRefusalRestores {
       keep: (tabId: string, id: string, draft: WorkspaceDraft) => void
       notice: (tabId: string, update: Record<string, unknown>) => void
     },
+    /** A refused message of the tab is on its way back to the input. */
+    private readonly returning: (tabId: string) => void = () => {},
   ) {}
 
   observe(frame: HostFrame): void {
@@ -36,6 +38,7 @@ export class WorkspaceRefusalRestores {
     const [tabId, update] = frame.args as [unknown, Record<string, unknown> | undefined]
     if (typeof tabId !== 'string' || !update || typeof update.id !== 'string' || !update.id) return
     if (!update.rejected || update.snapshot || update.actionRejected) return
+    this.returning(tabId)
     const key = JSON.stringify([tabId, update.id])
     if (this.applied.has(key)) return
     this.applied.add(key)
