@@ -8,7 +8,7 @@ import type { HookInputPayload } from '../hooks/types'
 import { approvedMode, askPlanApproval, settlePlanApproval } from './plan-approval'
 import { isClaudeMode, launchedClaudeMode, noteClaudeModeSet } from './claude-permissions'
 
-/** Bridge's PermissionRequest matcher: only plan approvals reach it. */
+/** The tool whose permission request is a plan approval (the plan card). */
 export const PLAN_APPROVAL_TOOL = 'ExitPlanMode'
 
 const NOT_APPROVED =

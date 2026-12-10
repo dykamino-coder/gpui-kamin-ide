@@ -8,6 +8,7 @@ import { WidgetBody } from './WidgetBody'
 import { WidgetSchemaField } from './WidgetSchemaField'
 import { WidgetActions } from './WidgetActions'
 import { WidgetButton } from './WidgetButton'
+import { ElicitationPermission } from './ElicitationPermission'
 import styles from './ElicitationWidget.module.css'
 
 interface ElicitationWidgetProps {
@@ -16,7 +17,16 @@ interface ElicitationWidgetProps {
   answered?: boolean
 }
 
+/** A card the server asks the chat to answer: an engine's permission request,
+ *  or a question (AskUserQuestion, a plan review, an MCP elicitation). */
 export function ElicitationWidget({ tabId, request, answered }: ElicitationWidgetProps) {
+  const permission = request.permission
+  return permission
+    ? <ElicitationPermission tabId={tabId} request={{ ...request, permission }} answered={answered} />
+    : <ElicitationQuestion tabId={tabId} request={request} answered={answered} />
+}
+
+function ElicitationQuestion({ tabId, request, answered }: ElicitationWidgetProps) {
   const bridge = useBridge()
   const firstInputRef = useRef<HTMLInputElement | HTMLSelectElement | null>(null)
 

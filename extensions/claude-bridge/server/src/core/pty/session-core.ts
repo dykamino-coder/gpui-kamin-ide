@@ -602,6 +602,7 @@ export function reattachSession(session: PtySession, ws: WS): void {
       toolName: pe.toolName,
       message: pe.message,
       requestedSchema: pe.requestedSchema,
+      ...(pe.permission ? { permission: pe.permission } : {}),
     })
   }
   resendUndeliveredMcpCalls(session)
