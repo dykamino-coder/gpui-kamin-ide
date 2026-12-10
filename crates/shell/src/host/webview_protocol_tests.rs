@@ -65,6 +65,13 @@ impl Receiver {
             server: Some(server),
         }
     }
+    /// The method of whatever arrives next.
+    pub(super) fn next_method(&self) -> String {
+        self.received
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap()
+            .0
+    }
     pub(super) fn next(&self, wanted: &str) -> Vec<Value> {
         loop {
             // A deadline detects a broken route; success is synchronized by the actual RPC.
@@ -102,13 +109,14 @@ fn host_audit_bridge_attachment_reaches_native_ws_receiver_once_after_post_retry
     let body = json!({"__kaminWebview":true,"__view":id,"document":document,
         "transportSequence":1,"msg":invoke})
     .to_string();
-    assert_eq!(super::webview_inbound::submit(body.clone()), "pending");
+    // `ok` = journaled; the host still receives it exactly once.
+    assert_eq!(super::webview_inbound::submit(body.clone()), "ok");
     super::webview_inbound::tick();
     assert_eq!(
         receiver.next("kamin:webview:inbound"),
         vec![json!(id), invoke, json!(owner)]
     );
-    assert_eq!(super::webview_inbound::submit(body.clone()), "pending");
+    assert_eq!(super::webview_inbound::submit(body.clone()), "ok");
     // The duplicate returns before admission to the worker. This barrier completes all prior sends.
     receiver.client.request("fixture:barrier", vec![]).unwrap();
     super::webview_inbound::tick();

@@ -127,6 +127,8 @@ const CHAT_ONLY_CHANNELS = new Set<string>(["commands:snapshot", "commands:outpu
  *  attaches as chat). An MCP server writing to stderr kept them flowing to the
  *  console, plan and agents panels while nothing was on screen. */
 const NOT_TOOLS_CHANNELS = new Set<string>(["mcp:test-log", "mcp:test-log-cleared", "logs:entry"])
+/** Frames from before a restart that a repeat cannot change (see replayed()). */
+const REPLAYABLE_CHANNELS = new Set<string>(["pty-submit-text", "workspace:draft:update"])
 
 export class BridgeHost {
   // Every Bridge webview view attaches here (chat, the 4 tools panels, the 10
@@ -812,6 +814,42 @@ export class BridgeHost {
     catchUp(this, [view], { delivery: true })
   }
 
+
+  /** A tab of this run for a tab id of the previous run; null when that tab's
+   *  chat is not open now, undefined when the value names no earlier tab. */
+  private replayedTab: (tabId: string) => string | null | undefined = () => undefined
+  /** How a tab id of the previous run maps to a tab of this one (the embedder
+   *  knows which session each tab showed). */
+  setReplayedTabResolver(resolve: (tabId: string) => string | null | undefined): void {
+    this.replayedTab = resolve
+  }
+
+  /** A frame a page sent before KaminIDE closed, given again once by the shell.
+   *  The host may already have carried it out (the answer, not the act, can be
+   *  what was lost), so only what a repeat cannot change goes on: a message
+   *  (the ledger drops one it already has) and a draft (a value, not an act).
+   *  An action from before the restart is not acted again: a model change
+   *  repeated as a live `/model` saved it as the user's default model, an
+   *  interrupt would stop a newer turn. It goes to the tab that shows its
+   *  chat now. Page notices have no page any more. */
+  private replayed(msg: InboundMessage): InboundMessage | undefined {
+    if (msg.kind !== 'send' && msg.kind !== 'invoke') return undefined
+    if (!REPLAYABLE_CHANNELS.has(msg.channel)) {
+      console.warn('[bridge] an action from before the restart is not repeated:', msg.channel)
+      return undefined
+    }
+    const args = Array.isArray(msg.args) ? [...msg.args] : []
+    if (typeof args[0] === 'string' && !this.tabManager.getConnection(args[0])) {
+      const tab = this.replayedTab(args[0])
+      if (tab === null) {
+        console.warn('[bridge] a frame from before the restart names a chat that is not open:', msg.channel)
+        return undefined
+      }
+      if (tab) args[0] = tab
+    }
+    return { ...msg, args } as InboundMessage
+  }
+
   /** What a handler of a view's send gets: `view` names the sender (console
    *  flow), `to` answers that view alone, behind what it was sent before, and
    *  `replay` gives it one chat's transcript through the catch-up. */
@@ -859,6 +897,7 @@ export class BridgeHost {
       }
       replay(id, mirrorPainted)
     } }, tabId)
+
   }
 
   /** Every send passes here before it is handled. A message (or interrupt) is
@@ -866,7 +905,12 @@ export class BridgeHost {
    *  refused with its text given back, or a second answer to a question. */
   private acceptSubmission(channel: string, args: unknown[]): boolean {
     if (!this.submissions) return true
-    if (channel === 'pty-submit-text' && (typeof args[0] !== 'string' || !this.tabManager.getConnection(args[0]))) return true
+    // A message for a chat this host does not have can be neither filed nor
+    // delivered: it is refused with its text back in the input, never dropped.
+    if (channel === 'pty-submit-text' && (typeof args[0] !== 'string' || !this.tabManager.getConnection(args[0]))) {
+      this.submissions.refuseForMissingChat(args)
+      return false
+    }
     try {
       return this.submissions.accept({ kind: 'send', channel, args })
     } catch (error) {
@@ -905,6 +949,11 @@ export class BridgeHost {
   }
 
   private async onMessage(msg: InboundMessage, source: vscode.Webview): Promise<void> {
+    if ((msg as { __kaminReplayed?: unknown } | null)?.__kaminReplayed === true) {
+      const replayed = this.replayed(msg)
+      if (!replayed) return
+      msg = replayed
+    }
     this.pageReady(source)
     if (msg?.kind === 'invoke-human-wait') {
       const ticket = this.deferredReplies.request(source, msg.generation, msg.id)

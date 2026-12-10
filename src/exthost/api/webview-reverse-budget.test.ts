@@ -10,7 +10,10 @@ it('terminates the document only after an explicit refusal, reports the reason a
     page.api.postMessage('first')
     page.api.postMessage('must not overtake')
     for (let attempt = 0; attempt < 8; attempt++) {
-      expect(bodyOf(page.requests[attempt])).toMatchObject({ transportSequence: 1, msg: 'first' })
+      // A retry may carry the later frame too, but always behind the refused one.
+      const body = bodyOf(page.requests[attempt])
+      const frames = (body.__kaminFrames as Record<string, unknown>[] | undefined) ?? [body]
+      expect(frames[0]).toMatchObject({ transportSequence: 1, msg: 'first' })
       page.requests[attempt]?.respond('rejected')
       await vi.advanceTimersByTimeAsync(250)
     }
@@ -83,35 +86,18 @@ it('one missed delivery deadline is transient: the same item is retried, then no
   }
 })
 
-it('an expired item is not redelivered, its sender is told, and the FIFO continues in order', async () => {
-  vi.useFakeTimers()
-  try {
-    const page = fixture()
-    const told: unknown[] = []
-    page.window.__kaminDeliveryExpired = (msg: unknown) => told.push(msg)
-    page.api.postMessage('outcome unknown')
-    page.api.postMessage('next')
-    page.requests[0]?.respond('expired')
-    await vi.advanceTimersByTimeAsync(0)
-    expect(page.requests.map(bodyOf).map((m) => m.msg)).toEqual(['outcome unknown', 'next'])
-    expect(bodyOf(page.requests[1])).toMatchObject({ transportSequence: 2 })
-    expect(told).toEqual(['outcome unknown'])
-  } finally {
-    vi.useRealTimers()
-  }
-})
-
-it('polls an accepted RPC without consuming its fault budget or overtaking it', async () => {
+it('busy does not consume the fault budget and the FIFO keeps its order', async () => {
   vi.useFakeTimers()
   try {
     const page = fixture()
     page.api.postMessage('first')
-    page.api.postMessage('second')
     for (let i = 0; i < 12; i++) {
-      page.requests[i]?.respond(i === 11 ? 'ok' : i % 2 ? 'busy' : 'pending')
+      expect(bodyOf(page.requests[i])).toMatchObject({ transportSequence: 1, msg: 'first' })
+      page.requests[i]?.respond(i === 11 ? 'ok' : 'busy')
       await vi.advanceTimersByTimeAsync(250)
     }
-    expect(JSON.parse(page.requests[12]?.body ?? '{}')).toMatchObject({ transportSequence: 2, msg: 'second' })
+    page.api.postMessage('second')
+    expect(bodyOf(page.requests[12])).toMatchObject({ transportSequence: 2, msg: 'second' })
     page.requests[12]?.finish(true)
     await vi.advanceTimersByTimeAsync(30_000)
     expect(page.requests).toHaveLength(13)
@@ -119,7 +105,6 @@ it('polls an accepted RPC without consuming its fault budget or overtaking it', 
     vi.useRealTimers()
   }
 })
-
 it('waits out a long capacity shortage visibly instead of killing the document', async () => {
   vi.useFakeTimers()
   try {
@@ -139,7 +124,7 @@ it('waits out a long capacity shortage visibly instead of killing the document',
   }
 })
 
-it('acknowledges 64 executed commands without waiting for a polling interval', async () => {
+it('acknowledges 64 executed commands in a handful of requests, not one each', async () => {
   vi.useFakeTimers()
   try {
     const page = fixture()
@@ -147,16 +132,17 @@ it('acknowledges 64 executed commands without waiting for a polling interval', a
       Array.from({ length: 64 }, (_, i) => ({ owner: 'owner', document: 'document', sequence: i + 1, msg: i })),
     )
     expect(page.delivered).toHaveLength(64)
-    for (let i = 0; i < 64; i++) {
-      expect(JSON.parse(page.requests[i]?.body ?? '{}')).toMatchObject({
-        msg: { __kaminAck: true, accepted: true, sequence: i + 1 },
-      })
-      page.requests[i]?.respond('pending')
+    const answered = new Set<unknown>()
+    while (page.requests.some((r) => !answered.has(r))) {
+      for (const r of page.requests.filter((r) => !answered.has(r))) {
+        answered.add(r)
+        r.respond('ok')
+      }
       await vi.advanceTimersByTimeAsync(0)
-      page.complete(i + 1)
     }
-    await vi.advanceTimersByTimeAsync(0)
-    expect(page.requests).toHaveLength(64)
+    const acks = page.requests.flatMap((r) => (bodyOf(r).__kaminAcks as { sequence: number }[] | undefined) ?? [])
+    expect(acks.map((a) => a.sequence)).toEqual(Array.from({ length: 64 }, (_, i) => i + 1))
+    expect(page.requests).toHaveLength(2)
   } finally {
     vi.useRealTimers()
   }

@@ -70,7 +70,7 @@ function child(generation: number, token = cfg.token) {
   vi.stubEnv('KAMIN_EXTHOST_GENERATION', String(generation))
   const send = vi.fn()
   const tm = new TabManager({ isDestroyed: () => false, webContents: { send } } as any)
-  const host = { getTabManager: () => tm, getConfigStore: () => ({ get: () => ({ ...cfg, token }) }),
+  const host = { getTabManager: () => tm, setReplayedTabResolver: vi.fn(), getConfigStore: () => ({ get: () => ({ ...cfg, token }) }),
     catchUpSink: () => (channel: string, ...args: unknown[]) => send(channel, ...args),
     openQuestions: () => [{ kind: 'event', channel: 'ask-user-question', args: ['waiting-tab', { requestId: 'q' }] }] }
   const bridge = new SessionsBridge(host as unknown as BridgeHost, vi.fn(), '/synthetic-storage')
