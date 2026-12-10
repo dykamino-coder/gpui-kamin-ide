@@ -193,10 +193,12 @@ pub fn init() {
             .unwrap_or_default(),
         // DevTools вебвью по CDP (правило тестируемости: e2e должен видеть
         // консоль/DOM чата). Только dev: в packaged-раскладке порт не открыт.
-        remote_debugging_port: if cfg!(debug_assertions) || std::env::var("KAMIN_CEF_CDP").is_ok() {
-            9224
-        } else {
-            0
+        // `KAMIN_CEF_CDP=<port>` picks another port, so two instances on one
+        // machine can both be inspected.
+        remote_debugging_port: match std::env::var("KAMIN_CEF_CDP") {
+            Ok(value) => value.parse::<u16>().map_or(9224, i32::from),
+            Err(_) if cfg!(debug_assertions) => 9224,
+            Err(_) => 0,
         },
         ..Default::default()
     };
