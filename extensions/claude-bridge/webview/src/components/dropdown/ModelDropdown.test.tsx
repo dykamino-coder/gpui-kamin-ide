@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VNode } from 'preact'
-import fs from 'node:fs'
-import path from 'node:path'
 
 const f = vi.hoisted(() => ({
   state: [] as unknown[],
@@ -32,7 +30,6 @@ vi.mock('../../hooks/useBridge', () => ({ useBridge: () => f.bridge }))
 import { ModelDropdown } from './ModelDropdown'
 import { EngineIcon } from '../common/EngineIcon'
 import { DropdownOption } from './DropdownOption'
-import { SwitchConfirm } from './ModelDropdown'
 import { activeTabId, tabs } from '../../signals/tabs'
 import {
   catalogsLoading,
@@ -80,13 +77,6 @@ function rows(node: VNode<any>): Row[] {
 
 const row = (node: VNode<any>, name: string): Row => rows(node).find(r => r.name === name)!
 const submenu = (node: VNode<any>, name: string): Option[] => options(row(node, name).children)
-
-/** The switch question a submenu shows after a pick of another engine's model. */
-function confirmIn(node: VNode<any>, name: string): { engine: string; model: string; onConfirm: () => void; onCancel: () => void } | undefined {
-  let found
-  walk(row(node, name).children, v => { if (v.type === SwitchConfirm) found = v.props })
-  return found
-}
 
 /** The one line at the top of a submenu saying what a pick there does. */
 function pickNote(node: VNode<any>, name: string): string | undefined {
@@ -256,9 +246,8 @@ describe('two-level model selector built from the engine registry', () => {
     expect(gptOption.description).toBe('Frontier')
     expect(pickNote(node, 'ChatGPT')).toBe('A pick continues this chat on ChatGPT.')
     expect(pickNote(node, 'Claude')).toBeUndefined()
+    // No question first: the pick moves the chat at once.
     gptOption.onClick()
-    expect(f.bridge.changeModel).not.toHaveBeenCalled()
-    confirmIn(render(), 'ChatGPT')!.onConfirm()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'gpt-5.5', 'codex', expect.objectContaining({ entries: expect.any(Array) }))
     expect(f.bridge.newAgentSession).not.toHaveBeenCalled()
     submenu(render(), 'Claude').find(o => o.name === 'Sonnet 5.5')!.onClick()
@@ -274,7 +263,6 @@ describe('two-level model selector built from the engine registry', () => {
     expect(opus).toMatchObject({ selected: false, description: 'Default for new sessions, 1M-token context' })
     expect(pickNote(node, 'Claude')).toBe('A pick continues this chat on Claude.')
     opus.onClick()
-    confirmIn(render(), 'Claude')!.onConfirm()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-5', 'claude', expect.objectContaining({ entries: expect.any(Array) }))
     expect(f.bridge.newAgentSession).not.toHaveBeenCalled()
   })
@@ -434,10 +422,6 @@ describe('model selector with a family-variant engine', () => {
     expect(pickNote(node, 'Antigravity')).toBe('A pick continues this chat on Antigravity.')
     expect(submenu(node, 'Claude').find(o => o.name === 'Opus 5.5')?.selected).toBe(true)
     agyOpus.onClick()
-    // The question names the engine: the model's name alone reads as Claude's.
-    expect(confirmIn(render(), 'Antigravity')).toMatchObject({ engine: 'Antigravity', model: 'Claude Opus 5.5' })
-    expect(f.bridge.changeModel).not.toHaveBeenCalled()
-    confirmIn(render(), 'Antigravity')!.onConfirm()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-5-medium', 'antigravity', expect.objectContaining({ entries: expect.any(Array) }))
   })
 
@@ -478,13 +462,13 @@ function findButton(node: VNode<any>, label: string): VNode<any> {
   return hit
 }
 
-describe('another engine\'s model is an explicit switch, for every engine', () => {
+describe('another engine\'s model switches the chat at once, for every engine', () => {
   beforeEach(reset)
   const loggedIn = { loggedIn: true, reason: null }
   const neon = { id: 'gemini-4-neon', model: 'gemini-4-neon-low', displayName: 'Gemini 4 Neon', description: '', isDefault: true, defaultReasoningEffort: null, reasoningEfforts: [] }
 
   it.each([['claude', 'claude-opus-5-5'], ['codex', 'gpt-5.5'], ['antigravity', 'gemini-4-neon-low']] as const)(
-    'a %s chat names its engine on the trigger and asks before it moves', (engine, model) => {
+    'a %s chat names its engine on the trigger and moves on the first pick, without a question', (engine, model) => {
       receiveAgentPreferences({ auth: { claude: loggedIn, codex: loggedIn, antigravity: loggedIn } })
       receiveEngineModels({ engine: 'antigravity', models: [neon] })
       tab(engine, model)
@@ -492,22 +476,11 @@ describe('another engine\'s model is an explicit switch, for every engine', () =
       expect(node.props.trigger.props.owner).toBe({ claude: 'Claude', codex: 'ChatGPT', antigravity: 'Antigravity' }[engine])
       const other = rows(node).find(r => r.id !== engine && r.id !== 'main-agent' && r.id !== 'effort-level' && submenu(node, r.name).length > 0)!
       node.props.onToggle()
+      expect(pickNote(render(), other.name)).toBe(`A pick continues this chat on ${other.name}.`)
       submenu(render(), other.name)[0]!.onClick()
-      expect(f.bridge.changeModel).not.toHaveBeenCalled()
-      expect(render().props.open).toBe(true)
-      // Cancel leaves the chat where it is and closes the menu, like any
-      // other choice in it.
-      confirmIn(render(), other.name)!.onCancel()
-      const after = render()
-      expect(after.props.open).toBe(false)
-      expect(confirmIn(after, other.name)).toBeUndefined()
-      expect(f.bridge.changeModel).not.toHaveBeenCalled()
+      expect(f.bridge.changeModel).toHaveBeenCalledTimes(1)
+      expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', expect.any(String), other.id, expect.objectContaining({ entries: expect.any(Array) }))
+      // The pick closes the menu like any other choice in it.
+      expect(render().props.open).toBe(false)
     })
-})
-it('the switch button is the app\'s action button, in its own colours', () => {
-  const css = fs.readFileSync(path.join(__dirname, 'ModelDropdown.module.css'), 'utf8')
-  const rule = (selector: string) => css.match(new RegExp(`\\n${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
-  expect(rule('.switchPrimary')).toMatch(/background:\s*var\(--accent-action\)/)
-  expect(rule('.switchPrimary')).toMatch(/color:\s*var\(--accent-action-fg\)/)
-  expect(rule('.switchPrimary:hover')).toMatch(/background:\s*var\(--accent-action-hover\)/)
 })

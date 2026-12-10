@@ -20,6 +20,9 @@
   background: var(--bg-mantle);
   color: var(--text-primary);
   box-shadow: var(--shadow-modal);
+  /* Its rows' backgrounds; their secondary text follows (widgets.css, Menu rows). */
+  --menu-row-bg: var(--bg-mantle);
+  --menu-row-bg-highlight: color-mix(in srgb, var(--accent-primary) 18%, var(--bg-mantle));
   font-size: var(--fs-sm);
 }
 .workspace-palette-input-row {
@@ -57,13 +60,14 @@
   padding: 8px 12px;
   border-radius: var(--radius-sm);
   cursor: pointer;
+  --menu-row-secondary: var(--menu-row-desc);
 }
-.workspace-palette-command[aria-selected="true"] { background: color-mix(in srgb, var(--accent-primary) 12%, transparent); }
-.workspace-palette-command:hover { background: color-mix(in srgb, var(--accent-primary) 18%, transparent); }
+.workspace-palette-command[aria-selected="true"] { background: color-mix(in srgb, var(--accent-primary) 12%, transparent); --menu-row-secondary: var(--menu-row-desc-highlight); }
+.workspace-palette-command:hover { background: var(--menu-row-bg-highlight); --menu-row-secondary: var(--menu-row-desc-highlight); }
 .workspace-palette-command[aria-disabled="true"] { cursor: wait; }
 .workspace-palette-title { flex: 1; overflow-wrap: anywhere; }
-.workspace-palette-category { color: var(--text-muted); font-weight: 500; }
-.workspace-palette-id { color: var(--text-muted); font: var(--fs-xs) var(--font-mono); overflow-wrap: anywhere; }
+.workspace-palette-category { color: var(--menu-row-secondary); font-weight: 500; }
+.workspace-palette-id { color: var(--menu-row-secondary); font: var(--fs-xs) var(--font-mono); overflow-wrap: anywhere; }
 .workspace-palette-empty { padding: 12px 16px; color: var(--text-muted); font-style: italic; }
 .workspace-palette-error { padding: 8px 16px; color: var(--accent-red); overflow-wrap: anywhere; }
 .workspace-palette-footer {

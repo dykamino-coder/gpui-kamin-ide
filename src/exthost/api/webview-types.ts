@@ -29,6 +29,8 @@ export interface PanelControls {
   document?: () => string
   receiveMessage: (msg: unknown) => void
   setViewState: (active: boolean, visible: boolean, column?: number) => void
+  /** The state the shell last gave the page, kept across its closing notice. */
+  viewState?: () => { active: boolean; visible: boolean }
   fireDispose: () => void
   /** Host-initiated close (e.g. owning extension disabled): disposes the panel
    *  AND broadcasts the dispose so the renderer drops the tab. Views omit it. */

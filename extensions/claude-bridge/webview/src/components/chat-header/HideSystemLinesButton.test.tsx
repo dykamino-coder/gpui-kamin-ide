@@ -106,6 +106,7 @@ describe('HideSystemLinesButton', () => {
     act(() => render(<ChatHeaderStrip />, root))
 
     expect(tooltips()).toEqual([
+      'Expand all steps (Ctrl+Shift+E)',
       'Show system lines',
       'Background tasks',
       'Save session diagnostic (#78)',
@@ -120,6 +121,7 @@ describe('HideSystemLinesButton', () => {
     act(() => render(<ChatHeaderStrip />, root))
 
     expect(tooltips()).toEqual([
+      'Expand all steps (Ctrl+Shift+E)',
       'Show system lines',
       'Background tasks',
       'Save session diagnostic (#78)',

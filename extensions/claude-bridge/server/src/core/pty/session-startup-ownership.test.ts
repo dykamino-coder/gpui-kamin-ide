@@ -757,7 +757,9 @@ describe('AB-01 delete-data authentication', () => {
 })
 
 describe('INC-2026-0099 effort selection through the real WebSocket handler', () => {
-  it('remembers a successful live choice and reports the same level to the footer', async () => {
+  it('applies a picked effort by a restart with --effort and types no /effort into the CLI', async () => {
+    // `/effort <level>` typed into the CLI saves the level as the user's
+    // default for new sessions; a chat's pick stays in the chat.
     const session = {
       ...makeSession('live-effort', socket),
       cliConversationId: 'chosen-conversation',
@@ -767,21 +769,11 @@ describe('INC-2026-0099 effort selection through the real WebSocket handler', ()
     h.sessions.set(session.id, session)
     h.create.mockResolvedValueOnce(session)
     await socket.message({ type: 'session:create', token: 'synthetic' })
-    h.write.mockReturnValueOnce(true)
+    h.restartEffort.mockResolvedValueOnce({ ...session, id: 'live-effort-restarted', effort: 'xhigh' })
     await socket.message({ type: 'session:change-effort', effort: 'xhigh' })
-    expect(h.write).toHaveBeenCalledWith(session.id, '\x15/effort xhigh\r')
-    expect(h.rememberEffort).toHaveBeenCalledExactlyOnceWith('chosen-conversation', 'xhigh')
-    expect(session.effort).toBe('xhigh')
-    expect(socket.send.mock.calls.map(([raw]) => JSON.parse(raw))).toContainEqual({
-      type: 'session:model-changed',
-      sessionId: session.id,
-      model: 'test',
-      effort: 'xhigh',
-      inPlace: true,
-    })
-    expect(h.restartEffort).not.toHaveBeenCalled()
+    expect(h.write).not.toHaveBeenCalledWith(session.id, expect.stringContaining('/effort'))
+    await vi.waitFor(() => expect(h.restartEffort.mock.calls[0]?.slice(0, 2)).toEqual([session.id, 'xhigh']))
   })
-
   it('does not remember a failed live write when the restart also fails', async () => {
     const session = { ...makeSession('dead-effort', socket), cliConversationId: 'not-changed' }
     h.sessions.set(session.id, session)
