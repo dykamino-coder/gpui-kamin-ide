@@ -72,6 +72,7 @@ function child(generation: number, token = cfg.token) {
   const tm = new TabManager({ isDestroyed: () => false, webContents: { send } } as any)
   const host = { getTabManager: () => tm, setReplayedTabResolver: vi.fn(), getConfigStore: () => ({ get: () => ({ ...cfg, token }) }),
     catchUpSink: () => (channel: string, ...args: unknown[]) => send(channel, ...args),
+    runResync: (_views: unknown[], produce: (to: (channel: string, ...args: unknown[]) => void) => void) => produce((channel, ...args) => send(channel, ...args)),
     openQuestions: () => [{ kind: 'event', channel: 'ask-user-question', args: ['waiting-tab', { requestId: 'q' }] }] }
   const bridge = new SessionsBridge(host as unknown as BridgeHost, vi.fn(), '/synthetic-storage')
   bridge.install()

@@ -11,6 +11,7 @@ import * as vscode from "vscode"
 import path from "node:path"
 import { Console } from "node:console"
 import { ResyncTracker } from "./resync-tracker"
+import { ViewResyncs } from "./view-resyncs"
 import { FolderChanges } from "./folder-change"
 import { DeferredReplies, type InvokeTicket } from "./deferred-replies"
 import { withHumanWait } from './human-interaction'
@@ -581,6 +582,7 @@ export class BridgeHost {
         // Drop the visibility/stale bookkeeping too: a torn-down view left
         // behind as "hidden" would otherwise keep accruing staleness forever.
         this.resync.forget(webview)
+        this.resyncRuns?.forget(webview)
         this.loading.delete(webview)
         this.deferredReplies.forget(webview)
         this.outboxes?.get(webview)?.box.close()
@@ -686,7 +688,10 @@ export class BridgeHost {
     // A hidden view is sent no console output: no CLI waits for it to draw.
     if (!visible) this.tabManager.forgetTerminalView(webview)
     if (visible) void this.flushDeferredReplies(webview)
-    if (this.resync.setVisible(webview, visible)) this.onResyncNeeded?.([webview])
+    // Showing or hiding a view starts its resync bookkeeping over: a panel
+    // reported as not responding is tried again when the user shows it.
+    if (this.resync.isHidden(webview) !== !visible) this.resyncRuns?.reset(webview)
+    if (this.resync.setVisible(webview, visible)) this.resyncs.need(webview)
     if (visible) this.tellFolderChange(webview)
   }
 
@@ -751,6 +756,7 @@ export class BridgeHost {
     for (const view of this.webviews) {
       this.invokeDiagnostics.detach(view)
       this.deferredReplies.forget(view)
+      this.resyncRuns?.forget(view)
     }
     for (const { box } of this.outboxes?.values() ?? []) box.close()
     this.outboxes?.clear()
@@ -770,33 +776,69 @@ export class BridgeHost {
    *  of the conversation (the customize sections). Skipping the send avoids the
    *  per-panel structured-clone on the host thread; the webview side (role-gated
    *  useBridgeListeners) is the belt to this suspenders. */
-  // A refusal latches until successful delivery or a visibility transition. A failed
-  // resync must not recursively schedule another snapshot forever.
+  // Views whose last delivery was refused: they are sent no console output.
   private deliveryFailures?: Set<vscode.Webview>
-  private resyncScheduled = false
+  // One resync per view at a time, judged as a whole (view-resyncs.ts): the
+  // refused frames of a resync never start the next one, a single delivered
+  // frame re-arms nothing, and a view that keeps refusing is reported.
+  private resyncRuns?: ViewResyncs<vscode.Webview>
+  private onResyncStalled: ((view: vscode.Webview) => void) | undefined
+  private get resyncs(): ViewResyncs<vscode.Webview> {
+    return this.resyncRuns ??= new ViewResyncs<vscode.Webview>(
+      views => {
+        if (this.onResyncNeeded) this.onResyncNeeded(views)
+        else for (const view of views) this.resyncs.begin(view).produced()
+      },
+      view => {
+        transportLog.warn('[bridge] a panel refused its catch-up repeatedly; it is reported as not responding')
+        this.onResyncStalled?.(view)
+      },
+    )
+  }
+
+  /** What to do with a view that refused its catch-up MAX_FAILURES times. */
+  setResyncStalledHandler(fn: (view: vscode.Webview) => void): void {
+    this.onResyncStalled = fn
+  }
 
   private deliveryResult(view: vscode.Webview, resyncable: boolean, accepted: boolean): void {
     if (!this.webviews.has(view)) return
-    const failed = this.deliveryFailures ??= new Set()
-    if (accepted) { failed.delete(view); return }
+    if (accepted) { this.deliveryFailures?.delete(view); return }
     if (!resyncable) { transportLog.warn('[bridge] one-shot webview delivery refused'); return }
+    (this.deliveryFailures ??= new Set()).add(view)
     this.resync.markStale(view)
     // The view missed output: it draws nothing a CLI could wait for until it
     // reports again.
     this.tabManager.forgetTerminalView(view)
-    if (failed.has(view)) return
-    failed.add(view)
-    if (this.resyncScheduled) return
-    this.resyncScheduled = true
-    queueMicrotask(() => {
-      this.resyncScheduled = false
-      const revealed: vscode.Webview[] = []
-      for (const candidate of failed) {
-        if (this.webviews.has(candidate) && !this.resync.isHidden(candidate) && this.resync.setVisible(candidate, true))
-          revealed.push(candidate)
-      }
-      if (revealed.length) this.onResyncNeeded?.(revealed)
-    })
+    // A panel reported as not responding keeps the mark for its next reveal.
+    if (this.resync.isHidden(view) || this.resyncs.stalled(view)) return
+    // The stale mark is consumed by this resync (or by the one under way, which
+    // is told that the view missed more).
+    this.resync.setVisible(view, true)
+    this.resyncs.need(view)
+  }
+
+  /** One resync of `views`: `produce` sends its frames through the given sink
+   *  (synchronously, as catchUp does). Each view's frames are judged together. */
+  runResync(views: vscode.Webview[], produce: (send: (channel: string, ...args: unknown[]) => void) => void): void {
+    const runs = new Map(views.map(view => [view, this.resyncs.begin(view)] as const))
+    try {
+      produce((channel, ...args) => {
+        const msg = { kind: "event", channel, args } as HostFrame
+        for (const [wv, run] of runs) {
+          if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue
+          if (this.withheldWhileLoading(wv, true)) continue
+          if (this.resync.isHidden(wv)) { this.resync.markStale(wv); continue }
+          run.sent()
+          this.outbox(wv).box.stream([this.forView(wv, msg)], accepted => {
+            if (!accepted) this.tabManager.forgetTerminalView(wv)
+            run.settled(accepted)
+          })
+        }
+      })
+    } finally {
+      for (const run of runs.values()) run.produced()
+    }
   }
 
   /** Whether a view of this role renders the channel at all. */
@@ -1048,6 +1090,9 @@ export class BridgeHost {
           const handled = await ipcMain.invokeHandler(msg.channel, this.event, ...args)
           trace.handler('resolved')
           const start = msg.channel === 'view:start'
+          // A page that starts (a reload) gets everything from its start reply:
+          // the resyncs of its previous document are over.
+          if (start) this.resyncRuns?.reset(source)
           const result = start ? this.startOf(source, handled as StartState) : handled
           await reply({ ok: true, result })
           if (start) this.afterStart(source, result as StartState)

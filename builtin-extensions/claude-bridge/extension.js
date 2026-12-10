@@ -45601,6 +45601,105 @@ var ResyncTracker = class {
   }
 };
 
+// src/view-resyncs.ts
+var MAX_FAILURES = 4;
+var FIRST_PAUSE_MS = 1e3;
+var ViewResyncs = class {
+  constructor(start, onStalled, timers = { set: setTimeout, clear: clearTimeout }) {
+    this.start = start;
+    this.onStalled = onStalled;
+    this.timers = timers;
+  }
+  start;
+  onStalled;
+  timers;
+  states = /* @__PURE__ */ new Map();
+  state(view) {
+    let state = this.states.get(view);
+    if (!state) this.states.set(view, state = { running: false, dirty: false, failures: 0, stalled: false });
+    return state;
+  }
+  /** The view missed a frame a catch-up repeats (or was shown with a gap). */
+  need(view) {
+    const state = this.state(view);
+    if (state.stalled) return;
+    if (state.running || state.timer) {
+      state.dirty = true;
+      return;
+    }
+    this.launch([view]);
+  }
+  /** Reported as not responding: it waits for a reload or a reveal. */
+  stalled(view) {
+    return this.states.get(view)?.stalled === true;
+  }
+  launch(views) {
+    for (const view of views) {
+      const state = this.state(view);
+      state.running = true;
+      state.dirty = false;
+    }
+    this.start(views);
+  }
+  /** The catch-up of `view` runs now: its frames report to the returned run. */
+  begin(view) {
+    const state = this.state(view);
+    state.running = true;
+    let pending2 = 0;
+    let refused = false;
+    let produced = false;
+    let judged = false;
+    const judge = () => {
+      if (judged || !produced || pending2 > 0) return;
+      judged = true;
+      if (this.states.get(view) === state) this.finish(view, state, !refused);
+    };
+    return {
+      sent: () => {
+        pending2++;
+      },
+      settled: (accepted) => {
+        pending2--;
+        if (!accepted) refused = true;
+        judge();
+      },
+      produced: () => {
+        produced = true;
+        judge();
+      }
+    };
+  }
+  finish(view, state, accepted) {
+    state.running = false;
+    if (accepted) {
+      state.failures = 0;
+      if (state.dirty) this.launch([view]);
+      return;
+    }
+    state.failures++;
+    if (state.failures >= MAX_FAILURES) {
+      state.stalled = true;
+      state.dirty = false;
+      this.onStalled(view);
+      return;
+    }
+    const pause = FIRST_PAUSE_MS * 2 ** (state.failures - 1);
+    state.timer = this.timers.set(() => {
+      state.timer = void 0;
+      if (this.states.get(view) === state && !state.stalled) this.launch([view]);
+    }, pause);
+  }
+  /** The page started again (a reload) or was hidden/shown: a clean slate. */
+  reset(view) {
+    const state = this.states.get(view);
+    if (state?.timer) this.timers.clear(state.timer);
+    this.states.delete(view);
+  }
+  forget(view) {
+    this.reset(view);
+  }
+};
+
 // src/folder-change.ts
 var FOLDER_CHANGED = "workspace:folder-changed";
 var FolderChanges = class {
@@ -54931,9 +55030,17 @@ function receiptChat(frame) {
   const receipt = frame.args[1];
   return frame.channel === "session:submission" && typeof receipt?.id === "string" ? frame.args[0] : void 0;
 }
-function catchUp(host, views, parts) {
+function resyncParts(tabId) {
+  return {
+    list: true,
+    switched: true,
+    delivery: { shown: tabId ?? "" },
+    ...tabId ? { transcript: { tabId, source: "replay" } } : {}
+  };
+}
+function catchUp(host, views, parts, sink) {
   const tabs = host.getTabManager();
-  const send = host.catchUpSink(views);
+  const send = sink ?? host.catchUpSink(views);
   const list = parts.list || parts.bracket ? tabs.tabListSnapshot() : void 0;
   if (parts.bracket) send("workspace:snapshot-start", list.tabs, tabs.activeSwitch().tabId, parts.bracket.recovery);
   if (list) send("tab:list-changed", list.tabs, list.revision);
@@ -62634,6 +62741,7 @@ var BridgeHost = class {
         this.deliveryFailures?.delete(webview);
         this.invokeDiagnostics.detach(webview);
         this.resync.forget(webview);
+        this.resyncRuns?.forget(webview);
         this.loading.delete(webview);
         this.deferredReplies.forget(webview);
         this.outboxes?.get(webview)?.box.close();
@@ -62731,7 +62839,8 @@ var BridgeHost = class {
     this.invokeDiagnostics.setHidden(webview, !visible);
     if (!visible) this.tabManager.forgetTerminalView(webview);
     if (visible) void this.flushDeferredReplies(webview);
-    if (this.resync.setVisible(webview, visible)) this.onResyncNeeded?.([webview]);
+    if (this.resync.isHidden(webview) !== !visible) this.resyncRuns?.reset(webview);
+    if (this.resync.setVisible(webview, visible)) this.resyncs.need(webview);
     if (visible) this.tellFolderChange(webview);
   }
   /** A view hidden during a folder switch learns of it when it is shown. */
@@ -62799,6 +62908,7 @@ var BridgeHost = class {
     for (const view of this.webviews) {
       this.invokeDiagnostics.detach(view);
       this.deferredReplies.forget(view);
+      this.resyncRuns?.forget(view);
     }
     for (const { box } of this.outboxes?.values() ?? []) box.close();
     this.outboxes?.clear();
@@ -62816,36 +62926,70 @@ var BridgeHost = class {
    *  of the conversation (the customize sections). Skipping the send avoids the
    *  per-panel structured-clone on the host thread; the webview side (role-gated
    *  useBridgeListeners) is the belt to this suspenders. */
-  // A refusal latches until successful delivery or a visibility transition. A failed
-  // resync must not recursively schedule another snapshot forever.
+  // Views whose last delivery was refused: they are sent no console output.
   deliveryFailures;
-  resyncScheduled = false;
+  // One resync per view at a time, judged as a whole (view-resyncs.ts): the
+  // refused frames of a resync never start the next one, a single delivered
+  // frame re-arms nothing, and a view that keeps refusing is reported.
+  resyncRuns;
+  onResyncStalled;
+  get resyncs() {
+    return this.resyncRuns ??= new ViewResyncs(
+      (views) => {
+        if (this.onResyncNeeded) this.onResyncNeeded(views);
+        else for (const view of views) this.resyncs.begin(view).produced();
+      },
+      (view) => {
+        transportLog.warn("[bridge] a panel refused its catch-up repeatedly; it is reported as not responding");
+        this.onResyncStalled?.(view);
+      }
+    );
+  }
+  /** What to do with a view that refused its catch-up MAX_FAILURES times. */
+  setResyncStalledHandler(fn) {
+    this.onResyncStalled = fn;
+  }
   deliveryResult(view, resyncable, accepted) {
     if (!this.webviews.has(view)) return;
-    const failed = this.deliveryFailures ??= /* @__PURE__ */ new Set();
     if (accepted) {
-      failed.delete(view);
+      this.deliveryFailures?.delete(view);
       return;
     }
     if (!resyncable) {
       transportLog.warn("[bridge] one-shot webview delivery refused");
       return;
     }
+    (this.deliveryFailures ??= /* @__PURE__ */ new Set()).add(view);
     this.resync.markStale(view);
     this.tabManager.forgetTerminalView(view);
-    if (failed.has(view)) return;
-    failed.add(view);
-    if (this.resyncScheduled) return;
-    this.resyncScheduled = true;
-    queueMicrotask(() => {
-      this.resyncScheduled = false;
-      const revealed = [];
-      for (const candidate of failed) {
-        if (this.webviews.has(candidate) && !this.resync.isHidden(candidate) && this.resync.setVisible(candidate, true))
-          revealed.push(candidate);
-      }
-      if (revealed.length) this.onResyncNeeded?.(revealed);
-    });
+    if (this.resync.isHidden(view) || this.resyncs.stalled(view)) return;
+    this.resync.setVisible(view, true);
+    this.resyncs.need(view);
+  }
+  /** One resync of `views`: `produce` sends its frames through the given sink
+   *  (synchronously, as catchUp does). Each view's frames are judged together. */
+  runResync(views, produce) {
+    const runs = new Map(views.map((view) => [view, this.resyncs.begin(view)]));
+    try {
+      produce((channel, ...args) => {
+        const msg = { kind: "event", channel, args };
+        for (const [wv, run2] of runs) {
+          if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue;
+          if (this.withheldWhileLoading(wv, true)) continue;
+          if (this.resync.isHidden(wv)) {
+            this.resync.markStale(wv);
+            continue;
+          }
+          run2.sent();
+          this.outbox(wv).box.stream([this.forView(wv, msg)], (accepted) => {
+            if (!accepted) this.tabManager.forgetTerminalView(wv);
+            run2.settled(accepted);
+          });
+        }
+      });
+    } finally {
+      for (const run2 of runs.values()) run2.produced();
+    }
   }
   /** Whether a view of this role renders the channel at all. */
   /** What a page gets of a frame: receipts without the message text (the host
@@ -63057,6 +63201,7 @@ var BridgeHost = class {
           const handled = await ipcMain.invokeHandler(msg.channel, this.event, ...args);
           trace.handler("resolved");
           const start = msg.channel === "view:start";
+          if (start) this.resyncRuns?.reset(source);
           const result = start ? this.startOf(source, handled) : handled;
           await reply({ ok: true, result });
           if (start) this.afterStart(source, result);
@@ -63590,13 +63735,8 @@ var SessionsBridge = class {
       const targets = [...this.resyncViews];
       this.resyncViews.clear();
       if (!targets.length) return;
-      const tabId = this.host.getTabManager().activeSwitch().tabId;
-      catchUp(this.host, targets, {
-        list: true,
-        switched: true,
-        delivery: true,
-        ...tabId ? { transcript: { tabId, source: "replay" } } : {}
-      });
+      const parts = resyncParts(this.host.getTabManager().activeSwitch().tabId);
+      this.host.runResync(targets, (send) => catchUp(this.host, targets, parts, send));
     }, 300);
   }
   resyncTimer = null;
@@ -63959,13 +64099,27 @@ function activate(context) {
   context.subscriptions.push(installMcpStatusBar(host.getMcpManager()));
   const viewLifetimes = new ViewLifetimes();
   context.subscriptions.push(viewLifetimes);
+  const reloads = /* @__PURE__ */ new WeakMap();
+  host.setResyncStalledHandler((webview) => {
+    const panel = reloads.get(webview);
+    if (!panel) return;
+    void vscode8.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, "Reload").then((choice) => {
+      if (choice === "Reload") panel.reload();
+    });
+  });
   const registerView = (viewId, htmlFile, role, trackVisibility = false) => {
     const provider = {
       resolveWebviewView(view) {
         console.log(`[bridge] resolveWebviewView ${viewId}`);
         const pages = vscode8.Uri.joinPath(context.extensionUri, PAGES_DIR);
         view.webview.options = { enableScripts: true, localResourceRoots: [pages] };
-        view.webview.html = loadWebviewHtml(context.extensionPath, htmlFile, view.webview.asWebviewUri(pages).toString());
+        let loads = 0;
+        const load = () => {
+          const html = loadWebviewHtml(context.extensionPath, htmlFile, view.webview.asWebviewUri(pages).toString());
+          view.webview.html = loads++ ? `${html}<!-- reload ${loads} -->` : html;
+        };
+        load();
+        reloads.set(view.webview, { name: view.title ?? role, reload: load });
         const attached = host.attach(view.webview, role, { untilReady: true, agents: viewId === "claudeBridgeAgentsView" });
         if (viewId === "claudeBridgeConsoleView") permissionConsole.attach(view);
         const owned = [attached];
