@@ -140,6 +140,20 @@ it('a delivered message the server no longer tracks is settled by the transcript
   expect(rows(second, 'm4')).toMatchObject([{ committed: true }])
 })
 
+it('a message older than the part of the transcript read from disk stays unconfirmed, not given back', async () => {
+  const first = start()
+  type('sent long ago')
+  expect(acceptSent(first.submissions, first.drafts, 'pty-submit-text', [TAB, 'sent long ago', 'm6'])).toBe(true)
+
+  // The disk tail starts after it was sent: its absence there proves nothing.
+  const later = new Date(Date.now() + 60_000).toISOString()
+  const second = start([{ type: 'user', uuid: 'row-later', timestamp: later, message: { content: 'something newer' } }])
+  await bind(second)
+  attach(second, [])
+  expect(draft()).toBe('')
+  expect(rows(second, 'm6')).toMatchObject([{ state: 'uncertain' }])
+})
+
 it('an unsent message composed with attachments comes back with them', async () => {
   const first = start()
   const attachments = [{ path: 'C:/synthetic/shot.png', name: 'shot.png', ext: 'png', dataUri: 'data:image/png;base64,AAAA' }]
