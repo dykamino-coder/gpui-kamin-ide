@@ -57,6 +57,21 @@ describe('host-owned composer drafts', () => {
     await tick()
     expect(calls[1].text).toBe('new typing\n/compact')
   })
+  it('a refused clear is no conflict when the host already cleared the draft with the sent message', async () => {
+    const f = fixture()
+    await tick()
+    f.client.save('tab', value('sent text'))
+    f.calls[0].resolve({ accepted: true, state: state(1, 'sent text') })
+    await tick()
+    // The page clears its input after Send; the host cleared it first (revision 2).
+    f.client.save('tab', value(''))
+    f.client.observe('tab', { revision: 2, value: value('') } as any)
+    f.calls[1].resolve({ accepted: false, state: state(2, '') } as any)
+    await tick()
+    expect(f.client.status('tab')).toBe('saved')
+    f.client.save('tab', value('next'))
+    expect(f.calls[2]?.base).toBe(2)
+  })
   it('A4: releases the last closed subscription and does not refresh it after reconnect', async () => {
     const reads: string[] = []
     const client = new WorkspaceDraftClient({ get: async id => { reads.push(id); return state(0, '') }, update: async () => { throw new Error('unexpected write') } })
