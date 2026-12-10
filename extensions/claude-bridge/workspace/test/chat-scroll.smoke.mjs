@@ -1,10 +1,9 @@
 import './linux-browser-only.mjs'
 import assert from 'node:assert/strict'
-import { createServer } from 'node:http'
-import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
+import { serveShippedPage } from './shipped-page.mjs'
 import { WorkspaceAuth, startWorkspaceServer, createAppAssetHandler, withWorkspaceShell } from '../dist/index.js'
 
 // Synthetic prose only. Both production bundles run in Linux Chromium; the
@@ -42,9 +41,7 @@ test('long assistant prose stays complete and readable across streaming and cano
     } } }), serveApp: await createAppAssetHandler(fileURLToPath(new URL('../../webview/dist/browser/', import.meta.url))),
   })
   t.after(() => server.close())
-  const html = await readFile(new URL('../../../../builtin-extensions/claude-bridge/chat.html', import.meta.url), 'utf8')
-  const native = createServer((req, res) => { res.setHeader('Content-Type', 'text/html'); res.end(html) })
-  await new Promise(resolve => native.listen(0, '127.0.0.1', resolve))
+  const native = await serveShippedPage()
   t.after(() => new Promise(resolve => native.close(resolve)))
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())

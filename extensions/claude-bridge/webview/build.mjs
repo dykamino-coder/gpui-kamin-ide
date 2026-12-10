@@ -10,6 +10,10 @@ import { fileURLToPath } from "node:url"
 
 const dir = path.dirname(fileURLToPath(import.meta.url))
 const dest = path.resolve(dir, "../../../builtin-extensions/claude-bridge")
+/** Placeholder for the URL the shipped pages load their script from. */
+const ASSET_BASE = "%BRIDGE_ASSET_BASE%"
+/** The folder (in the extension) the pages' scripts ship in: their only resource root. */
+const PAGES = "pages"
 
 // Decomposed webview entries that ship: chat (center tool) + tools (side panel:
 // sub-agents + plan + todos) + customize (Bridge's Settings/Skills/MCP/… block,
@@ -38,6 +42,26 @@ for (const entry of browserOnly ? ['browser'] : ["chat", "tools", "customize", '
   // formatting tools cannot alter its runtime value.
   html = html.split("`[ \t\n]`").join('"[ \\t\\n]"')
   // Browser assets are consumed by the workspace package, never the VSIX.
-  fs.writeFileSync(entry === 'browser' ? builtPath : path.join(dest, `${entry}.html`), html, "utf8")
+  if (entry === 'browser') fs.writeFileSync(builtPath, html, "utf8")
+  else {
+    // The page's script ships beside it and the page loads it from disk through
+    // its webview resource URL (extension index.ts fills ASSET_BASE). Inlined,
+    // every view's 1.7-2 MB of script went through the host socket at each start.
+    const open = '<script type="module" crossorigin>'
+    const start = html.indexOf(open)
+    const end = html.indexOf('</script>', start)
+    if (start < 0 || end < 0 || html.indexOf('</script>', end + 1) >= 0) throw new Error(`${entry}.html: expected one inline module script`)
+    fs.mkdirSync(path.join(dest, PAGES), { recursive: true })
+    fs.writeFileSync(path.join(dest, PAGES, `${entry}.js`), html.slice(start + open.length, end), "utf8")
+    html = `${html.slice(0, start)}<script type="module" crossorigin src="${ASSET_BASE}/${entry}.js"></script>${html.slice(end + '</script>'.length)}`
+    // Its styles (with the fonts and images inlined in them) the same way.
+    const style = '<style rel="stylesheet" crossorigin>'
+    const from = html.indexOf(style)
+    const to = html.indexOf('</style>', from)
+    if (from < 0 || to < 0 || html.indexOf(style, to) >= 0) throw new Error(`${entry}.html: expected one inline stylesheet`)
+    fs.writeFileSync(path.join(dest, PAGES, `${entry}.css`), html.slice(from + style.length, to), "utf8")
+    html = `${html.slice(0, from)}<link rel="stylesheet" crossorigin href="${ASSET_BASE}/${entry}.css">${html.slice(to + '</style>'.length)}`
+    fs.writeFileSync(path.join(dest, `${entry}.html`), html, "utf8")
+  }
   console.log(`[claude-bridge] webview → ${entry}.html`)
 }
