@@ -184,3 +184,18 @@ describe('session:delete-data (the browser sidebar delete)', () => {
     }
   })
 })
+
+// Stand 11.12: Manual picked in the menu of a dormant restored chat changed
+// nothing. The menu sends the chat's session id, none for a dormant chat, and
+// the page's IPC carries that missing id as null, not undefined.
+it('applies a permission mode picked on a chat that has no session yet', () => {
+  const { tabs, connection } = setup()
+  const dormant = { ...connection, getSessionId: () => undefined }
+  tabs.getConnection.mockReturnValue(dormant as never)
+  ipc.handlers.get('change-permission-mode')!({}, 'active', 'ask', null)
+  expect(dormant.selectPermissionMode).toHaveBeenLastCalledWith('ask', undefined)
+  // A choice made for an earlier session is still not applied to a new one.
+  dormant.selectPermissionMode.mockClear()
+  ipc.handlers.get('change-permission-mode')!({}, 'active', 'ask', 'old')
+  expect(dormant.selectPermissionMode).not.toHaveBeenCalled()
+})
