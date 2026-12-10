@@ -1978,6 +1978,18 @@ export class ConnectionManager {
     }
   }
 
+  /** The question ended without an answer from this chat: its card goes. */
+  private settleHeldElicitation(requestId: string): void {
+    // An answer from this chat settled it already.
+    if (!this.pendingElicitations.delete(requestId)) return
+    ConnectionManager.onElicitationResolved?.(this.tabId, requestId)
+    try {
+      this.window.webContents.send('elicitation-resolved', this.tabId, { requestId })
+    } catch {
+      // A detached view drops the card on its next catch-up.
+    }
+  }
+
   /** Send an elicitation response back to the server — only for a request
    *  this session asked ('unknown' otherwise). An answer the socket cannot
    *  carry now keeps the request open and offers its card again. */
@@ -2664,10 +2676,12 @@ export class ConnectionManager {
         if (this.permissionChoice) ConnectionManager.onWorkspacePermission?.(this.tabId, this.permissionMode)
         this.applyPermissionChoice()
         const sessionId = this.state.sessionId
-        this.submissions.reattached(
-          sessionId !== undefined && sessionId === this.authenticatedSessionId,
-          (text, id, original) => this.submitText(text, id, original),
-        )
+        const sameSession = sessionId !== undefined && sessionId === this.authenticatedSessionId
+        // Only the session that asked a question can take its answer: a new
+        // one (a replaced server, an ended session) withdraws the old cards.
+        // A reattach keeps them; the server offers its open ones again.
+        if (!sameSession) for (const requestId of [...this.pendingElicitations]) this.settleHeldElicitation(requestId)
+        this.submissions.reattached(sameSession, (text, id, original) => this.submitText(text, id, original))
         this.authenticatedSessionId = sessionId
         this.submissions.resume((text, id, original) => this.submitText(text, id, original))
         if (this.selectedSubagent) this.sendRaw({ type: 'jsonl:subagent-select', agentId: this.selectedSubagent })
@@ -2681,16 +2695,7 @@ export class ConnectionManager {
         this.pendingElicitations.add(p.requestId)
         ConnectionManager.onElicitationRequest?.(this.tabId, p)
       },
-      settleElicitation: (requestId) => {
-        // An answer from this chat settled it already.
-        if (!this.pendingElicitations.delete(requestId)) return
-        ConnectionManager.onElicitationResolved?.(this.tabId, requestId)
-        try {
-          this.window.webContents.send('elicitation-resolved', this.tabId, { requestId })
-        } catch {
-          // A detached view drops the card on its next catch-up.
-        }
-      },
+      settleElicitation: (requestId) => this.settleHeldElicitation(requestId),
       notifySessionTitle: (t) => ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id) => ConnectionManager.onConversationId?.(this.tabId, id),
       noteClaudePermissions: (value, id) => {

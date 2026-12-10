@@ -62,6 +62,7 @@ import { deriveSessionTitleAsync, parseRenameCommand } from './session-rename'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { declareConversationIdentity } from './session-conversation-identity'
 import { askPlanApproval } from './plan-approval'
+import { askInChat } from './chat-elicitation'
 import { CodexHeldSubmissions, type HeldSubmission } from './codex-held-submissions'
 import { CODEX_CHAT_COMMANDS } from '../../shared/codex-chat-commands'
 import { costCommand, mcpCommand, reviewCommand, skillsCommand, type CommandTarget } from '../codex/app-server-commands'
@@ -554,6 +555,12 @@ export async function createCodexSession(
     effort: codexEffort(effort, deps.runtime.knownModel(lineModel)?.reasoningEfforts),
     threadConfig,
     developerInstructions: [instructions, startLine].filter(Boolean).join('\n\n'),
+    // An MCP server's question goes on the chat's card, as Bridge's own does.
+    elicit: (question: { message: string; requestedSchema?: Record<string, unknown> }, signal: AbortSignal) =>
+      askInChat(session, { toolName: 'elicitation', ...question }, signal, {
+        notificationType: 'elicitation_dialog',
+        message: question.message,
+      }),
   }
   // The binding is created below; the virtual PTY always drives its current
   // agent, which changes when the thread is resumed on a restarted app-server.

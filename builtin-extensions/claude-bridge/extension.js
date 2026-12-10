@@ -47228,6 +47228,13 @@ async function handleHookExecute(ctx, msg) {
     });
   }
 }
+function withUserWait(result, waitedMs) {
+  const ms = Math.round(waitedMs);
+  if (ms < 1 || !result || typeof result !== "object" || Array.isArray(result)) return result;
+  const meta = result._meta;
+  const own = meta && typeof meta === "object" && !Array.isArray(meta) ? meta : {};
+  return { ...result, _meta: { ...own, "bridge/userWaitMs": ms } };
+}
 function callTiming(receivedAt, toolStartedAt, toolEndedAt, sentAt) {
   const ms = (n) => Math.max(0, Math.round(n * 10) / 10);
   return { queuedMs: ms(toolStartedAt - receivedAt), toolMs: ms(toolEndedAt - toolStartedAt), totalMs: ms(sentAt - receivedAt) };
@@ -47265,9 +47272,13 @@ async function handleMcpCall(ctx, msg) {
   });
   let checkedMode;
   let permission;
+  let waitedMs = 0;
   try {
     checkedMode = ctx.permissionMode();
-    permission = controller.signal.aborted ? { allowed: false, reason: "Execution cancelled before start" } : await checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input);
+    const check = controller.signal.aborted ? { allowed: false, reason: "Execution cancelled before start" } : checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input);
+    const askedAt = check instanceof Promise ? performance.now() : void 0;
+    permission = await check;
+    if (askedAt !== void 0) waitedMs = performance.now() - askedAt;
   } catch (error) {
     permission = { allowed: false, reason: `Permission check failed: ${String(error)}` };
   }
@@ -47315,7 +47326,7 @@ async function handleMcpCall(ctx, msg) {
     const delivery = ctx.deliverResult({
       type: "mcp:response",
       requestId: msg.requestId,
-      result,
+      result: withUserWait(result, waitedMs),
       taskOwner: msg.taskOwner,
       timing: callTiming(receivedAt, toolStartedAt, toolEndedAt, performance.now())
     });
@@ -51225,6 +51236,15 @@ var ConnectionManager = class _ConnectionManager {
     } catch {
     }
   }
+  /** The question ended without an answer from this chat: its card goes. */
+  settleHeldElicitation(requestId) {
+    if (!this.pendingElicitations.delete(requestId)) return;
+    _ConnectionManager.onElicitationResolved?.(this.tabId, requestId);
+    try {
+      this.window.webContents.send("elicitation-resolved", this.tabId, { requestId });
+    } catch {
+    }
+  }
   /** Send an elicitation response back to the server — only for a request
    *  this session asked ('unknown' otherwise). An answer the socket cannot
    *  carry now keeps the request open and offers its card again. */
@@ -51767,10 +51787,9 @@ var ConnectionManager = class _ConnectionManager {
         if (this.permissionChoice) _ConnectionManager.onWorkspacePermission?.(this.tabId, this.permissionMode);
         this.applyPermissionChoice();
         const sessionId = this.state.sessionId;
-        this.submissions.reattached(
-          sessionId !== void 0 && sessionId === this.authenticatedSessionId,
-          (text2, id, original) => this.submitText(text2, id, original)
-        );
+        const sameSession = sessionId !== void 0 && sessionId === this.authenticatedSessionId;
+        if (!sameSession) for (const requestId of [...this.pendingElicitations]) this.settleHeldElicitation(requestId);
+        this.submissions.reattached(sameSession, (text2, id, original) => this.submitText(text2, id, original));
         this.authenticatedSessionId = sessionId;
         this.submissions.resume((text2, id, original) => this.submitText(text2, id, original));
         if (this.selectedSubagent) this.sendRaw({ type: "jsonl:subagent-select", agentId: this.selectedSubagent });
@@ -51784,14 +51803,7 @@ var ConnectionManager = class _ConnectionManager {
         this.pendingElicitations.add(p.requestId);
         _ConnectionManager.onElicitationRequest?.(this.tabId, p);
       },
-      settleElicitation: (requestId) => {
-        if (!this.pendingElicitations.delete(requestId)) return;
-        _ConnectionManager.onElicitationResolved?.(this.tabId, requestId);
-        try {
-          this.window.webContents.send("elicitation-resolved", this.tabId, { requestId });
-        } catch {
-        }
-      },
+      settleElicitation: (requestId) => this.settleHeldElicitation(requestId),
       notifySessionTitle: (t) => _ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id) => _ConnectionManager.onConversationId?.(this.tabId, id),
       noteClaudePermissions: (value2, id) => {
@@ -53272,7 +53284,7 @@ function registerSessionsIPC(ctx) {
     "change-permission-mode",
     (_event, tabId, mode, sessionId, workspaceOnly) => {
       const conn = activeMenuConnection(tabId);
-      if (conn && (sessionId === void 0 || sessionId === conn.getSessionId()))
+      if (conn && (sessionId == null || sessionId === conn.getSessionId()))
         conn.selectPermissionMode(mode, workspaceOnly);
     }
   );
