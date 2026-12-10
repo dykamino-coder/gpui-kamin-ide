@@ -32,7 +32,7 @@ import { SubmissionHandoff } from './submission-handoff'
 import { RefusalRestores, type RefusalRestore } from './refusal-restores'
 import { draftOf } from '../../../../webview/shared/workspace-draft'
 import { SessionHelpSnapshots } from './session-help-snapshots'
-import { CHANGED_WARNING, EXPIRED_WARNING, ReconnectOutbox } from './reconnect-outbox'
+import { CHANGED_WARNING, CLOSED_WARNING, EXPIRED_WARNING, ReconnectOutbox } from './reconnect-outbox'
 
 const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
 import { TranscriptMirror } from './transcript-mirror'
@@ -810,9 +810,13 @@ export class ConnectionManager {
         /* no declaration: the server keeps its legacy full tool set */
       }
     }
+    // A reopened chat does not wait for the hook upload: the server shows its
+    // history at once and starts the CLI after `session:config-ready`.
+    const configPending = !!this.prepareHookSnapshot && !!this.conversationId && !this.pendingNewConversation
+    if (configPending) this.awaitConfig(sock)
     // Warm tabs and reconnects can enter here without TabManager's initial
     // upload. Its successful sync is debounced; a failed upload gets a retry.
-    if (this.prepareHookSnapshot) {
+    else if (this.prepareHookSnapshot) {
       const ready = await this.prepareHookSnapshot().catch(() => false)
       if (this.ws !== sock || sock.readyState !== WebSocket.OPEN) return
       this.hookSyncFailed = !ready
@@ -840,7 +844,9 @@ export class ConnectionManager {
       this.sendRaw({
         type: 'session:resume',
         ...(this.lastEffort || this.config.effort ? { effort: this.lastEffort || this.config.effort } : {}),
-        ...(this.prepareHookSnapshot
+        ...(configPending
+          ? { configPending: true as const }
+          : this.prepareHookSnapshot
           ? {
               codexHookProtocol: 1 as const,
               hookSyncFailed: this.hookSyncFailed,
@@ -887,6 +893,37 @@ export class ConnectionManager {
       })
     }
     this.armEstablishTimer()
+  }
+
+  /** A `configPending` resume on this socket: the hook upload result, and
+   *  whether the server holds the CLI for it (`session:created` + `cliPending`).
+   *  A server that started the CLI at once (live reattach, older server) gets
+   *  nothing: the upload still lands for the next start. */
+  private configWait: {
+    sock: WebSocket
+    held?: boolean
+    result?: { hookSyncFailed: boolean; codexHookProtocol: 1 }
+  } | null = null
+
+  private awaitConfig(sock: WebSocket): void {
+    const wait: NonNullable<ConnectionManager['configWait']> = { sock }
+    this.configWait = wait
+    void this.prepareHookSnapshot!()
+      .catch(() => false)
+      .then((ready) => {
+        if (this.configWait !== wait) return
+        this.hookSyncFailed = !ready
+        wait.result = { hookSyncFailed: !ready, codexHookProtocol: 1 }
+        this.sendConfigReady()
+      })
+  }
+
+  private sendConfigReady(): void {
+    const wait = this.configWait
+    if (!wait?.held || !wait.result) return
+    this.configWait = null
+    if (this.ws !== wait.sock || wait.sock.readyState !== WebSocket.OPEN) return
+    this.sendRaw({ type: 'session:config-ready', ...wait.result })
   }
 
   /** Watchdog for a socket that opened but never got its session confirmed.
@@ -1349,7 +1386,9 @@ export class ConnectionManager {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
-    this.outbox.take()
+    // Certainly not sent: given back (the host files the refusal and the
+    // chat's draft before it closes), never left to read as uncertain.
+    for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, CLOSED_WARNING, held.original)
     this.handoffWait?.finish()
     this.download.dispose()
     this.disconnect()
@@ -1671,7 +1710,10 @@ export class ConnectionManager {
    *  still owes the renderer a full replay. Zero means the mirror was empty,
    *  unreadable, or belongs to a file the server has since rewritten — every
    *  one of which falls back to the network path unchanged. */
-  async replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS): Promise<number> {
+  async replayFromMirror(
+    maxRecords = MIRROR_PAINT_RECORDS,
+    to?: (channel: string, ...args: unknown[]) => void,
+  ): Promise<number> {
     if (this.cachedJsonlEntries.length > 0) return 0 // memory is newer than the disk snapshot
     const conversationId = this.conversationId
     const records = await this.readMirrorTail(maxRecords)
@@ -1679,7 +1721,8 @@ export class ConnectionManager {
     if (records.length === 0) return 0
     // Straight to the renderer, not through the batcher: these are already
     // ordered and bounded, and the point is to be on screen immediately.
-    this.window.webContents.send('jsonl-entries', this.tabId, records)
+    if (to) to('jsonl-entries', this.tabId, records)
+    else this.window.webContents.send('jsonl-entries', this.tabId, records)
     return records.length
   }
 
@@ -1875,10 +1918,11 @@ export class ConnectionManager {
   }
 
   /** Give the last usage snapshot to the pages again (after a reload). */
-  resendUsage(): void {
+  resendUsage(to?: (channel: string, ...args: unknown[]) => void): void {
     if (!this.lastUsage) return
     try {
-      this.window.webContents.send('session:usage', this.tabId, this.lastUsage)
+      if (to) to('session:usage', this.tabId, this.lastUsage)
+      else this.window.webContents.send('session:usage', this.tabId, this.lastUsage)
     } catch {
       // No page to show it: the next replay brings it.
     }
@@ -2272,8 +2316,14 @@ export class ConnectionManager {
       if (msg.revision !== current.revision || msg.conversationId !== this.conversationId) return
     }
 
-    if (msg.type === 'session:created') this.sessionEndProtocol = msg.sessionEndProtocol === 1
-    if (msg.type === 'session:created' || msg.type === 'session:restarted') {
+    if (msg.type === 'session:created' && this.configWait) {
+      if (msg.cliPending && this.configWait.sock === this.ws) {
+        this.configWait.held = true
+        this.sendConfigReady()
+      } else this.configWait = null
+    }
+    if (msg.type === 'session:created' || msg.type === 'session:started') this.sessionEndProtocol = msg.sessionEndProtocol === 1
+    if (msg.type === 'session:created' || msg.type === 'session:restarted' || msg.type === 'session:started') {
       this.hibernating = false
       this.mcpTaskOwner = msg.mcpTaskOwner
     }

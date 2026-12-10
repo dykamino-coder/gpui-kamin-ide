@@ -144,3 +144,41 @@ it("restores handlers and provider snapshots on A to B to A in one child", () =>
   expect(received.mock.calls).toEqual([["A"], ["B"], ["A"]])
   f.host.dispose()
 })
+
+interface View { webview: { html: string; onDidReceiveMessage: (fn: (msg: unknown) => void) => void }; onDidDispose: (fn: () => void) => void }
+
+it("keeps a window view's page, messages and snapshot across a folder switch, and gives it no folder root", () => {
+  const f = fixture()
+  const received = vi.fn()
+  const chatGone = vi.fn()
+  const formGone = vi.fn()
+  let chat!: View
+  f.host.registerWebviewViewProvider("chat", { resolveWebviewView: (view) => {
+    chat = view as View
+    chat.webview.onDidReceiveMessage(received)
+    chat.onDidDispose(chatGone)
+  } }, "/owner", "ext.owner", "window")
+  f.host.registerWebviewViewProvider("form", { resolveWebviewView: (view) => { (view as View).onDidDispose(formGone) } }, "/owner", "ext.owner")
+  f.host.resolveView("chat")
+  f.host.resolveView("form")
+  const key = JSON.stringify(["ext.owner", "/owner", "chat", null])
+  const identity = f.broadcast.mock.calls.find(([channel, data]) => channel === "kamin:webviewView:identity" && (data as { id: string }).id === "chat")?.[1] as unknown
+  expect(identity).toMatchObject({ owner: key, project: null, scope: "window" })
+  chat.webview.html = "<p>chat</p>"
+  const html = f.broadcast.mock.calls.find(([channel]) => channel === "kamin:webviewView:html")?.[1] as { localResourceRoots: string[] } | undefined
+  // Only the extension root: the folder is not readable by a page that outlives it.
+  expect(html?.localResourceRoots).toHaveLength(1)
+  expect(html?.localResourceRoots).not.toContain("A")
+
+  f.switch("B")
+  expect(formGone).toHaveBeenCalledOnce()
+  expect(chatGone).not.toHaveBeenCalled()
+  const before = f.broadcast.mock.calls.length
+  chat.webview.html = "<p>chat in B</p>"
+  expect(f.broadcast.mock.calls.length).toBeGreaterThan(before)
+  expect(f.host.deliverMessage("chat", "after the switch", key)).toBe(true)
+  expect(received).toHaveBeenCalledWith("after the switch")
+  expect(f.host.persistPanelState("chat", { draft: 1 }, "/owner", true, null, key)).toBe(true)
+  expect(f.host.persistPanelState("chat", { draft: 2 }, "/owner", true, "B", key)).toBe(false)
+  f.host.dispose()
+})

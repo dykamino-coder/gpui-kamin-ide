@@ -1,6 +1,6 @@
 import { Fragment } from 'preact'
 import type { ComponentChildren, JSX } from 'preact'
-import { useRef, useEffect } from 'preact/hooks'
+import { useRef } from 'preact/hooks'
 import { useSignal } from '@preact/signals'
 
 import { activeTabId } from '../signals/tabs'
@@ -50,9 +50,9 @@ export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}
   useCodeCopyButtons()
   useMcpElicitationPrompt(bridge)
   useThemeHotkey()
+  // Init asks for the transcripts once its tabs are known (a second request here
+  // sent every transcript to the chat twice at each start).
   useInit(bridge, 'chat')
-
-  useEffect(() => { try { bridge.requestJsonlReplay() } catch { /* ignore */ } }, [])
 
   // Корень подписан ТОЛЬКО на activeTabId/initializing: per-frame сигналы
   // (thinking-превью, OSC-активность, цвета) ушли в <ActivityStrip/> —

@@ -235,6 +235,8 @@ export const EVENT: Record<string, string> = {
   onAskUserResolved: 'ask-user-resolved',
   onElicitationResolved: 'elicitation-resolved',
   onQuestionUndelivered: 'question-undelivered',
+  // The open folder changed under a window-scoped page (it was kept, not reloaded).
+  onWorkspaceFolderChanged: 'workspace:folder-changed',
   onTreeUpdate: 'tree-update',
   onAgentSpawned: 'agent-spawned',
   onMcpLoading: 'mcp:loading',

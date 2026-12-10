@@ -16,13 +16,6 @@ export interface PendingElicitation {
   createdAt: number
   /** JSON-RPC request id for response matching */
   jsonRpcId?: string | number
-  /**
-   * Deferred mode — HTTP response was already sent with a placeholder; when the
-   * user eventually answers, deliver it via PTY stdin as a normal user message
-   * instead of the dead HTTP promise. Set when we bypass the hanging HTTP flow
-   * to avoid client-side elicitation timeouts on long waits.
-   */
-  deferred?: boolean
 }
 
 export interface ElicitationResult {

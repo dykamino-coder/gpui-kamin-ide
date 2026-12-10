@@ -55,14 +55,15 @@ describe('agent engine on the client connection', () => {
     expect(plain.m.getEngine()).toBe('claude')
   })
 
-  it.each([undefined, '00000000-0000-4000-8000-000000000001'])('reports hook snapshot sync on create and resume (%s)', async stored => {
-    const { m, internal, frames, socket } = manager({engine:'codex'}, stored)
+  // A resume reports it in session:config-ready (connection-config-pending.test.ts).
+  it('reports hook snapshot sync on create', async () => {
+    const { m, internal, frames, socket } = manager({engine:'codex'})
     m.prepareHookSnapshot = vi.fn().mockRejectedValueOnce(new Error('fixture')).mockResolvedValueOnce(true)
     await internal.startSession(socket)
     await internal.startSession(socket)
     expect(frames.map(f => [f.type, f.codexHookProtocol, f.hookSyncFailed])).toEqual([
-      [stored ? 'session:resume' : 'session:create', 1, true],
-      [stored ? 'session:resume' : 'session:create', 1, false],
+      ['session:create', 1, true],
+      ['session:create', 1, false],
     ])
   })
 
