@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { test, type TestContext } from 'node:test'
 import { WebSocket } from 'ws'
+import { joinParts } from '../../browser-client/src/parts.js'
 import { WorkspaceAuth } from '../src/auth.js'
 import { startWorkspaceServer } from '../src/server.js'
 import type { WorkspaceBackend } from '../src/protocol.js'
@@ -51,8 +52,33 @@ test('too many outstanding dispatches close the view without starting additional
   assert.equal(started, 64)
 })
 
+test('a frame of any channel larger than one socket frame reaches the page whole, in parts', async t => {
+  const payload = { blob: 'y'.repeat(17 * 1024 * 1024), mark: 'end' }
+  let accepted: boolean | undefined
+  const socket = await connect(t, {
+    attach(view) { return {
+      async receive() {
+        accepted = await view.postMessage({ kind: 'event', channel: 'some:channel-nobody-listed', args: [payload] })
+        await view.postMessage({ kind: 'event', channel: 'small:one', args: [1] })
+      },
+      dispose() {},
+    } },
+  })
+  const joined: Array<{ channel?: string; args?: unknown[] }> = []
+  const receive = joinParts(frame => joined.push(frame as { channel?: string; args?: unknown[] }))
+  let posts = 0
+  socket.on('message', raw => { posts++; receive(JSON.parse(raw.toString())) })
+  socket.send(JSON.stringify({ kind: 'send', channel: 'fixture', args: [] }))
+  while (joined.length < 2) await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(accepted, true)
+  assert.deepEqual(joined.map(frame => frame.channel), ['some:channel-nobody-listed', 'small:one'])
+  assert.deepEqual(joined[0]!.args, [payload])
+  assert.ok(posts > 2, 'the large frame went in parts')
+  socket.close()
+})
+
 test('oversized inbound and outbound messages are bounded', async t => {
-  const large = 'x'.repeat(17 * 1024 * 1024)
+  const large = 'x'.repeat(33 * 1024 * 1024)
   let accepted: boolean | undefined
   const outbound = await connect(t, {
     attach(view) { return {
@@ -66,6 +92,6 @@ test('oversized inbound and outbound messages are bounded', async t => {
   assert.equal(accepted, false)
   const socket = await connect(t, { attach() { return { async receive() { assert.fail('Oversized frame reached backend') }, dispose() {} } } })
   const closed = once(socket, 'close')
-  socket.send(JSON.stringify({ kind: 'send', channel: 'fixture', args: [large] }))
+  socket.send(JSON.stringify({ kind: 'send', channel: 'fixture', args: [large.slice(0, 17 * 1024 * 1024)] }))
   assert.equal((await closed)[0], 1009)
 })

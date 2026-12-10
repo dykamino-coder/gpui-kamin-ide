@@ -43,9 +43,21 @@ function receiptChat(frame: { channel: string; args: unknown[] }): unknown {
   return frame.channel === 'session:submission' && typeof receipt?.id === 'string' ? frame.args[0] : undefined
 }
 
-export function catchUp(host: CatchUpHost, views: readonly unknown[], parts: CatchUpParts): void {
+/** A KaminIDE view that missed frames: the tab list, the last switch, the
+ *  shown chat's history and only that chat's receipts, with the questions and
+ *  chat states still waiting. Another chat's receipts come when it is shown
+ *  (its replay request); a resync carrying every chat's receipts was what kept
+ *  a slow page from ever catching up. */
+export function resyncParts(tabId: string | null | undefined): CatchUpParts {
+  return { list: true, switched: true, delivery: { shown: tabId ?? '' },
+    ...(tabId ? { transcript: { tabId, source: 'replay' as const } } : {}) }
+}
+
+/** `send`: where the frames go instead of the host's catch-up sink (a resync
+ *  whose frames are judged together). */
+export function catchUp(host: CatchUpHost, views: readonly unknown[], parts: CatchUpParts, sink?: Send): void {
   const tabs = host.getTabManager()
-  const send = host.catchUpSink(views as never[])
+  const send = sink ?? host.catchUpSink(views as never[])
   const list = parts.list || parts.bracket ? tabs.tabListSnapshot() : undefined
   if (parts.bracket) send('workspace:snapshot-start', list!.tabs, tabs.activeSwitch().tabId, parts.bracket.recovery)
   if (list) send('tab:list-changed', list.tabs, list.revision)

@@ -4,16 +4,18 @@ const cliInterrupt = vi.fn<() => boolean>()
 const closeIdleDialog = vi.fn<() => boolean>()
 const interruptToolCalls = vi.fn()
 const armSwitchConfirm = vi.fn()
-const rememberModelSelection = vi.fn()
 
 vi.mock('./session-cli-control', () => ({
   sessionCliControl: (s: { cli?: boolean }) => (s.cli ? { interrupt: cliInterrupt, closeIdleDialog } : undefined),
 }))
 vi.mock('./mcp-foreground-calls', () => ({ interruptSessionToolCalls: interruptToolCalls }))
-vi.mock('./live-switch', () => ({ armSwitchConfirm, modelCommand: (m: string) => `\x15/model ${m}\r` }))
-vi.mock('./model-selection', () => ({ rememberModelSelection }))
+vi.mock('./live-switch', () => ({
+  armSwitchConfirm,
+  isEffortLevel: (v: unknown) => ['low', 'medium', 'high', 'xhigh', 'max'].includes(v as string),
+}))
+vi.mock('./effort-note', () => ({ noteEffortChanged: vi.fn() }))
 
-const { interruptClaudeTurn, switchClaudeModelInPlace } = await import('./claude-turn')
+const { interruptClaudeTurn, changeClaudeSettings } = await import('./claude-turn')
 
 beforeEach(() => vi.clearAllMocks())
 
@@ -55,25 +57,39 @@ describe('interruptClaudeTurn', () => {
   })
 })
 
-describe('switchClaudeModelInPlace', () => {
-  it('writes /model into a live conversation and records the selection', () => {
-    const session = { cliConversationId: 'c1', isRestarting: false, model: 'old' } as any
+describe('changeClaudeSettings', () => {
+  // `/model <name>` and `/effort <level>` typed into the CLI save the pick as
+  // the user's default for new sessions; a chat's pick must stay in the chat.
+  const live = () => ({ cliConversationId: 'c1', isRestarting: false, model: 'old', effort: 'high' }) as any
+
+  it('applies a picked model by a restart with --model and types nothing into the CLI', async () => {
     const write = vi.fn(() => true)
-    expect(switchClaudeModelInPlace(session, 's', 'opus', write)).toBe(true)
-    expect(write).toHaveBeenCalledWith('s', '\x15/model opus\r')
-    expect(armSwitchConfirm).toHaveBeenCalledWith(session, 'model', undefined)
-    expect(session.model).toBe('opus')
-    expect(rememberModelSelection).toHaveBeenCalledWith('c1', 'opus')
+    const session = live()
+    expect(await changeClaudeSettings(session, { model: 'opus' }, write)).toEqual({
+      kind: 'restart',
+      model: 'opus',
+      effort: 'high',
+    })
+    expect(write).not.toHaveBeenCalled()
+    expect(session.model).toBe('old')
   })
 
-  it('asks for a restart without a conversation, while restarting, or when the write fails', () => {
+  it('applies a picked effort by a restart with --effort and types nothing into the CLI', async () => {
     const write = vi.fn(() => true)
-    expect(switchClaudeModelInPlace({ cliConversationId: null } as any, 's', 'm', write)).toBe(false)
-    expect(switchClaudeModelInPlace({ cliConversationId: 'c', isRestarting: true } as any, 's', 'm', write)).toBe(false)
+    expect(await changeClaudeSettings(live(), { effort: 'low' }, write)).toEqual({
+      kind: 'restart',
+      model: 'old',
+      effort: 'low',
+    })
     expect(write).not.toHaveBeenCalled()
-    const session = { cliConversationId: 'c', model: 'old' } as any
-    expect(switchClaudeModelInPlace(session, 's', 'm', () => false)).toBe(false)
-    expect(session.model).toBe('old')
-    expect(rememberModelSelection).not.toHaveBeenCalled()
+  })
+
+  it("keeps the user's own typed /effort as the CLI applied it", async () => {
+    const write = vi.fn(() => true)
+    const session = live()
+    expect(await changeClaudeSettings(session, { effort: 'low', typed: true }, write)).toEqual({ kind: 'applied' })
+    expect(write).not.toHaveBeenCalled()
+    expect(session.effort).toBe('low')
+    expect(armSwitchConfirm).toHaveBeenCalledWith(session, 'effort', 'low')
   })
 })

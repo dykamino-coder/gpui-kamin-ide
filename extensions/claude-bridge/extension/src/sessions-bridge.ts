@@ -18,7 +18,7 @@ import { NativeRespawnState } from './native-respawn-state'
 import { sessionDraftChats } from './native-draft-chats'
 import type { NativeDrafts } from './main/ipc/drafts'
 import { openSessionRecord, sessionChoice, type SessionRecord } from './session-record'
-import { catchUp } from './catch-up'
+import { catchUp, resyncParts } from './catch-up'
 
 // Warm pool: how long after install/config the OTHER open sessions are resumed
 // in the background, and how many at most. The delay keeps the boot bandwidth
@@ -331,11 +331,10 @@ export class SessionsBridge {
       this.resyncViews.clear()
       if (!targets.length) return
       // The tab list (initial connection events may precede view attachment),
-      // the last switch, its chat's replay, and what still waits for an answer
-      // or has a delivery state.
-      const tabId = this.host.getTabManager().activeSwitch().tabId
-      catchUp(this.host, targets, { list: true, switched: true, delivery: true,
-        ...(tabId ? { transcript: { tabId, source: 'replay' as const } } : {}) })
+      // the last switch, its chat's replay and receipts, and what still waits
+      // for an answer. The host judges the frames as one resync per view.
+      const parts = resyncParts(this.host.getTabManager().activeSwitch().tabId)
+      this.host.runResync(targets, send => catchUp(this.host, targets, parts, send))
     }, 300)
   }
   private resyncTimer: ReturnType<typeof setTimeout> | null = null
