@@ -84,12 +84,31 @@ impl Receiver {
             server: Some(server),
         }
     }
-    /// The method of whatever arrives next.
+    /// The method of the next inbound frame or fixture request. The host link is
+    /// a process global: parallel tests' own traffic on it (state persistence,
+    /// an HTML worker's flush) is not part of the caller's assertion.
     pub(super) fn next_method(&self) -> String {
-        self.received
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .unwrap()
-            .0
+        loop {
+            let (method, _) = self
+                .received
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+            if method.starts_with("kamin:webview:inbound") || method.starts_with("fixture:") {
+                return method;
+            }
+        }
+    }
+    /// Which of wanted arrives first; other methods are skipped.
+    pub(super) fn first_of(&self, wanted: &[&str]) -> String {
+        loop {
+            let (method, _) = self
+                .received
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+            if wanted.contains(&method.as_str()) {
+                return method;
+            }
+        }
     }
     pub(super) fn next(&self, wanted: &str) -> Vec<Value> {
         loop {
@@ -102,6 +121,19 @@ impl Receiver {
                 return params;
             }
         }
+    }
+    /// Nothing else that names view `id` has arrived. The host link is a process
+    /// global, so parallel tests may send their own traffic here (for example an
+    /// HTML worker's `kamin:webview:flushState` on shutdown); only this view's
+    /// frames belong to the caller's assertion.
+    pub(super) fn assert_nothing_more_for(&self, id: &str) {
+        let mine: Vec<_> = self
+            .received
+            .try_iter()
+            .filter(|(_, params)| params.first() == Some(&json!(id)))
+            .map(|(method, _)| method)
+            .collect();
+        assert!(mine.is_empty(), "view {id} got more: {mine:?}");
     }
 }
 impl Drop for Receiver {
@@ -141,7 +173,7 @@ fn host_audit_bridge_attachment_reaches_native_ws_receiver_once_after_post_retry
     super::webview_inbound::tick();
     assert_eq!(super::webview_inbound::submit(body), "ok");
     assert_eq!(receiver.next("fixture:barrier"), Vec::<Value>::new());
-    assert!(receiver.received.try_recv().is_err());
+    receiver.assert_nothing_more_for(id);
     super::webview_editor::close(id);
 }
 
@@ -160,6 +192,6 @@ fn host_audit_renderer_visibility_cannot_override_editor_focus_and_column() {
         vec![json!(id), json!(false), json!(true), json!(2)]
     );
     receiver.next("fixture:barrier");
-    assert!(receiver.received.try_recv().is_err());
+    receiver.assert_nothing_more_for(id);
     super::webview_editor::close(id);
 }

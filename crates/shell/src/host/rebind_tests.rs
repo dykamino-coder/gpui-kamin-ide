@@ -200,6 +200,9 @@ fn replaced_host_rebinds_live_chat_once() {
     let _serial = crate::host::view_resolution::serial_test();
     // Холодный старт приложения: соседние тесты могли оставить отметки.
     crate::host_link::view_resolution().lock().unwrap().reset();
+    // A cold start has no adopted host yet. Other tests connect to their own
+    // fixture hosts; the first host here must not count as a replacement.
+    *crate::host_link::endpoint_slot().lock().unwrap() = None;
     let (tx, rx) = smol::channel::unbounded();
     let state = HostState::default();
     let owner = super::super::webview_owner::ViewOwnerKey(

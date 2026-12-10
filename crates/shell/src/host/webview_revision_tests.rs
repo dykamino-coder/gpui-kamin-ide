@@ -104,7 +104,7 @@ fn until(mut ready: impl FnMut() -> bool) {
 #[test]
 fn host_audit_r7_b2_failed_inventory_does_not_freeze_legacy_owners() {
     let _serial = super::view_resolution::serial_test();
-    let root = std::env::temp_dir().join(format!("kamin-r7-inventory-{}", std::process::id()));
+    let root = crate::test_temp::dir("kamin-r7-inventory");
     let data = root.join("data");
     let builtin = root.join("builtin-extensions");
     std::fs::create_dir_all(&data).unwrap();

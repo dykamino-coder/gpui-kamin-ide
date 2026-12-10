@@ -98,6 +98,7 @@ import type { PreparationControl, PreparationOutcome } from './session-input-coo
 import { whenMcpToolsListed } from './mcp-tools-listed'
 import { MCP_TOOL_TIMEOUT_MS } from './mcp-call-timeout'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
+import { antigravityTurnError } from './antigravity-turn-error'
 import {
   configuredAntigravityAgentTool,
   assertAntigravitySnapshot,
@@ -597,7 +598,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   }
   const turnFailed = (error: unknown) => {
     const message = typeof error === 'string' && error.trim() ? error.trim().slice(0, 2000) : 'Antigravity turn failed'
-    noteTurn('error', 'error', message)
+    noteTurn('error', 'error', antigravityTurnError(message))
     if (!session) return
     void recordApiError({
       sessionId: conversation?.nativeId ?? null,

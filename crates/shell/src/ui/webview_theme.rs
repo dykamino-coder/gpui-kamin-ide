@@ -43,6 +43,11 @@ fn ra(c: Color, a: f32) -> String {
 /// (= vscode-colors.css); при contributed теме поверх — сырой проброс её
 /// colors (как в оригинале).
 pub fn css_vars(p: &Palette, light: bool) -> String {
+    vars_with(p, light, CONTRIB_COLORS.lock().unwrap().as_deref())
+}
+
+/// `css_vars` над явно переданными colors contributed-темы.
+fn vars_with(p: &Palette, light: bool, contributed: Option<&[(String, String)]>) -> String {
     let mut vars: Vec<(String, String)> = Vec::with_capacity(140);
     let mut put = |k: &str, v: String| {
         vars.push((format!("--vscode-{k}"), v));
@@ -214,7 +219,7 @@ pub fn css_vars(p: &Palette, light: bool) -> String {
     // Contributed тема: сырой проброс ВСЕЙ colors-семьи поверх дефолтов
     // (заменяет совпавшие имена, добавляет отсутствующие в базе ключи —
     // menu.*, list.*, tab.* и прочие ~600 идентификаторов темы).
-    if let Some(colors) = CONTRIB_COLORS.lock().unwrap().as_ref() {
+    if let Some(colors) = contributed {
         for (k, v) in colors {
             let name = format!("--vscode-{}", k.replace('.', "-"));
             match vars.iter_mut().find(|(n, _)| *n == name) {

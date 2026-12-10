@@ -49,6 +49,8 @@ pub(crate) mod webview_state;
 pub mod ws_events;
 
 #[cfg(test)]
+mod restore_order_tests;
+#[cfg(test)]
 mod webview_connection_claim_tests;
 #[cfg(test)]
 mod webview_owner_tests;

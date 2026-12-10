@@ -2,8 +2,7 @@
 // Kept apart from claude-session.ts so the adapter loads without session-core.
 import { eventBus } from '../events/bus'
 import { destroySession, getSession, submitText, writeInput } from '../pty/session-core'
-import { interruptClaudeTurn, switchClaudeModelInPlace } from '../pty/claude-turn'
-import { bridgeWrite } from '../pty/bridge-command-journal'
+import { interruptClaudeTurn } from '../pty/claude-turn'
 import type { ClaudeSessionOps } from './claude-session'
 
 export const claudeSessionOps: ClaudeSessionOps = {
@@ -11,14 +10,9 @@ export const claudeSessionOps: ClaudeSessionOps = {
   exists: (id) => getSession(id) !== undefined,
   submitText: (id, text, submissionId) => submitText(id, text, submissionId),
   interrupt: (id) => interruptClaudeTurn(id, getSession, writeInput),
-  switchModel: (id, model) => {
-    const session = getSession(id)
-    return session
-      ? switchClaudeModelInPlace(session, id, model, (sid, text) =>
-          bridgeWrite(sid, text, 'agent-switch-model', (t) => writeInput(sid, t)),
-        )
-      : false
-  },
+  // A model pick is per chat: the CLI restarts with --model (claude-turn.ts
+  // changeClaudeSettings), never `/model`, which saves the user's default.
+  switchModel: () => false,
   destroy: (id, reason) => destroySession(id, reason),
   onDestroyed: (id, listener) =>
     eventBus.on('session:destroyed', (event) => {
