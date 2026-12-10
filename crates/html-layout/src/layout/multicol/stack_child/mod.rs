@@ -2,10 +2,12 @@
 //! `multicol_column_stack`).
 
 use crate::dom::Element;
+mod address;
 use crate::layout::fragment::clone::clone_dec;
 use crate::layout::options::RenderOpts;
 use crate::layout::positioned::relative::hoist_relative;
 use crate::style::computed::BoxStyle;
+use address::fragment_address;
 test_pub_mod! { mod factory; }
 mod finish;
 use finish::finish_stack_child;

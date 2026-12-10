@@ -32,6 +32,7 @@ impl Paragraph {
         }
         // Замыкания живут дольше кадра, поэтому берут СВОЙ снимок раскладки.
         let probe = Paragraph {
+            layout_flow: None,
             prepared: Default::default(),
             anchor_values: self.anchor_values.clone(),
             paint_context: self.paint_context.clone(),

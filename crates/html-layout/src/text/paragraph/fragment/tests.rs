@@ -87,10 +87,10 @@ fn float_avoidance_space_can_split_between_line_grid_positions() {
         })
         .collect();
     let node = FlowNode::new(Rc::new(FlowMeasure::for_lines()), StackAxis::Horizontal);
-    paragraph.fragment = Some(LineFlow {
+    paragraph.fragment = Some(Box::new(LineFlow {
         node: node.clone(),
         keep: (1, 1),
-    });
+    }));
     paragraph.publish_fragment_lines(&[(0., 0.), (32., 0.)], 16.);
     let geometry = node.geometry.borrow();
     assert_eq!(geometry.solid, [(0., 16.), (48., 64.)]);

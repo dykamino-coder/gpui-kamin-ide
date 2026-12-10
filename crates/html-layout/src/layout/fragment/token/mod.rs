@@ -7,6 +7,8 @@
 pub(crate) mod cursor;
 mod error;
 pub(crate) mod fc;
+#[cfg(feature = "heap-report")]
+mod heap;
 pub(crate) use error::Error;
 pub mod resume;
 pub mod space;

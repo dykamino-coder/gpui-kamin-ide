@@ -26,6 +26,12 @@ pub(super) struct Synthetic {
     extent: super::sources::Extent,
 }
 
+impl Synthetic {
+    pub(super) fn tag_matches(&self, tag: &str) -> bool {
+        self.tag == tag
+    }
+}
+
 #[cfg(feature = "heap-report")]
 kamin_heap::heap_fields!(Synthetic { tag });
 

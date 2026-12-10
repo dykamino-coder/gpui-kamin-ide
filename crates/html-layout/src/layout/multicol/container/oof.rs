@@ -66,6 +66,7 @@ pub(super) fn column_stack_div(
             }),
             opts.cx.deferred.paint.clone(),
         )
+        .with_publication(opts)
         .with_deferred(deferred)
         .with_replay(
             opts.frag.paged.is_none()
@@ -193,6 +194,11 @@ pub(super) fn finish_column_stack(
 
 /// Прямые OOF хоста, которые рисует исходная native-раскладка его колонок.
 pub(super) fn native_flows(opts: &RenderOpts, merged: &BoxStyle, col_vert: bool) -> Vec<u64> {
+    // A cached native source belongs to its construction pass. It cannot
+    // provide named outputs for this pass; build the positioned child here.
+    if gpui::document_layout_naming() {
+        return Vec::new();
+    }
     opts.cx
         .position
         .geometry

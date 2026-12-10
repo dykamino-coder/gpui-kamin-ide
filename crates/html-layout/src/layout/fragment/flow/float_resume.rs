@@ -6,7 +6,7 @@ use crate::layout::fragment::token::{
     fc::{BlockState, FcState},
 };
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Snapshot {
     pub(crate) scope: Vec<usize>,
     pub(crate) bounds: FloatGeometry,

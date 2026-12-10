@@ -4,7 +4,7 @@ use super::*;
 use taffy::util::ResolveOrZero;
 
 /// Used edges share Taffy's percentage basis, independently of the leaf's own width.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MeasuredBox {
     /// A size-only query for this axis; absent when both dimensions or final layout are needed.
     pub intrinsic_axis: Option<crate::Axis>,

@@ -313,11 +313,21 @@ dev-dependency на крейт ниже владельца: фасад — у `k
 
 ### Модель элемента и правило 1.D (ADR P-19)
 
-Движок строит дерево `gpui::Element`: один элемент участвует и в раскладке,
-и в отрисовке, подобно фрейму Gecko. `request_layout` передаёт ограничения
-taffy, а `prepaint` получает реальную геометрию. Отдельного неизменяемого
-дерева фрагментов, которое затем читает независимый painter, сейчас нет;
-такое разделение фаз относится к будущему семантическому paint IR.
+The production renderer builds a `gpui::Element` tree: each element participates
+in layout and painting. `request_layout` submits constraints to taffy and
+`prepaint` computes final geometry. An independent painter remains future work.
+
+`Document::ensure_layout_pass` explicitly builds, lays out and prepaints an
+uncropped document without painting. Permanent `BoxTree` slots own references
+to one immutable accepted result; block rectangles refer to its canonical gpui
+geometry, and unified `FlowNode` outputs hold line fragments, conservative ink
+and host plans. Box generation, fragment occurrence and local node identify an
+output exactly. Root owner layout/child/intrinsic epochs and external layout
+inputs validate reuse; owner-local ranges leave a seam for subtree replacement.
+Intrinsic min/max caches remain separate. Publication validates the whole
+candidate before replacing any slot, so `Document::node_geometry` synchronously
+sees one complete accepted result without a frame. This API does not change the
+production scrolling or painting path.
 
 Реализация `gpui::Element`/`Hooks` в `layout` или `text` допустима, когда её
 `prepaint` содержательно вычисляет геометрию: стопка колонок или страниц,

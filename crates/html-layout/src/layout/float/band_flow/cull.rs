@@ -43,7 +43,8 @@ impl Cull {
             .render_context::<crate::layout::fragment::line_admission::Lines>()
             .is_some();
         let all = work.is_some_and(|w| w.build_all.get());
-        if admission || !window.retained_root_environment() || all {
+        if gpui::document_layout_naming() || admission || !window.retained_root_environment() || all
+        {
             return None;
         }
         let mask = window.content_mask().bounds;

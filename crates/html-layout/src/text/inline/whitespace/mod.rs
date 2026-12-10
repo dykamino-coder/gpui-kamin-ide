@@ -127,7 +127,16 @@ pub(super) fn split_glued_tail(pieces: Vec<Piece>) -> Vec<Piece> {
 /// (`line-breaking-030`). В сохранённых пробелах (`white-space: pre*`) кусок
 /// значим и остаётся.
 pub(super) fn drop_hanging_tail(mut pieces: Vec<Piece>) -> Vec<Piece> {
-    while let Some(Piece::Text { text, style }) = pieces.last() {
+    let mut index = pieces.len();
+    while index > 0 {
+        index -= 1;
+        let Piece::Text { text, style } = &pieces[index] else {
+            break;
+        };
+        // Inline ownership markers survive whitespace removal without making a flex item.
+        if text.is_empty() && style.reset_context.spacer_edge.is_some() {
+            continue;
+        }
         // Схлопываемый пробел по CSS — только `space`, `tab`, `CR`, `LF`.
         // Идеографический U+3000 и неразрывный U+00A0 значимы: `trim()` их
         // тоже снимает, и хвостовая строка из них пропадала целиком
@@ -136,7 +145,7 @@ pub(super) fn drop_hanging_tail(mut pieces: Vec<Piece>) -> Vec<Piece> {
         if style.inh.text_flow.keep_spaces == Some(true) || !text.chars().all(collapsible) {
             break;
         }
-        pieces.pop();
+        pieces.remove(index);
     }
     pieces
 }

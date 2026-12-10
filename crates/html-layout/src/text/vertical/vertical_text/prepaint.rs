@@ -48,7 +48,10 @@ impl VerticalText {
                     && claimed != sized.height
                 {
                     doc.values.defer_frame();
-                    window.on_next_frame(|window, _| window.refresh());
+                    // The document pass settles this fact synchronously before publication.
+                    if !gpui::document_layout_naming() {
+                        window.on_next_frame(|window, _| window.refresh());
+                    }
                 }
             }
         }

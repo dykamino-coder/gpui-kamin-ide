@@ -2,9 +2,7 @@
 //! срез пробелов, стили первой строки, отступ первой строки и распорки атомов,
 //! поставленных в строку; затем выбор пути (`choose::route_pieces`).
 
-use super::choose::route_pieces;
-use super::styling::style_pieces;
-use super::{LineAtoms, NativeRequest};
+use super::{LineAtoms, NativeRequest, choose::route_pieces, styling::style_pieces};
 use crate::dom::{Element, Node};
 use crate::layout::options::RenderOpts;
 use crate::render::paragraph::alignment::{atom_inline_size_fixed, atom_line_align};
@@ -27,6 +25,10 @@ pub(crate) fn paragraph_pieces_routed(
 ) -> AnyElement {
     crate::work::time!(_build, ParagraphBuildNs);
     crate::work::time_self!(_own, BuildSelfParagraphNs);
+    let doc = opts.cx.doc();
+    let flow_box = doc.boxes.borrow().flow_box(nodes, inherited.self_node);
+    let _context = super::publication::context(nodes, inherited, opts, flow_box);
+    let _identity = crate::layout::retained::capture::flow_identity(opts, flow_box, nodes);
     let vcx = opts.cx.vcx();
     // The line budget of the clamp marker (auto mode) is taken at once, before the pieces are
     // built: they build nested paragraphs (`inline-block`, `<svg>`) that must not get it.
@@ -232,9 +234,7 @@ pub(crate) fn paragraph_pieces_routed(
         pieces = out;
     }
     let keep = keep.and_then(|keep| keep.seal(nodes, flow_text, opts));
-    let doc = opts.cx.doc();
     let shared = doc.boxes.borrow().flow_text(nodes, inherited.self_node);
-    let flow_box = doc.boxes.borrow().flow_box(nodes, inherited.self_node);
     route_pieces(
         pieces,
         inherited,

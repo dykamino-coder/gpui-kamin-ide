@@ -126,6 +126,6 @@ impl ImageStore {
         cell.generation += 1;
         self.by_request.remove(&request);
         self.free.push(id.slot);
-        self.revision += 1;
+        self.changed();
     }
 }

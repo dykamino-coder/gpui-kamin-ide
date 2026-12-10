@@ -136,6 +136,8 @@ pub(in crate::render::blocks::flow) fn try_build(
     if !candidate(e, inherited, opts) {
         return None;
     }
+    let identity = gpui::document_layout_naming()
+        .then(|| crate::layout::retained::capture::element_identity(opts, e));
     crate::work::add!(RebuiltNodes, 1);
     let merged = merged_style(e, inherited, opts);
     if !straight(e, &merged) {
@@ -156,13 +158,24 @@ pub(in crate::render::blocks::flow) fn try_build(
         let para = Scope::new(&e.children, &merged).paragraph(&e.children, &merged, &child);
         d = d.child(paint_inline_step7(para, &child));
     }
-    Some(Leaf::Built(transformed_node(
+    let built = transformed_node(
         d.into_any_element(),
         &crate::style::computed::BoxStyle::shared(e.style.used()),
         inherited,
         e.node_id,
         opts.cx.frame(),
-    )))
+    );
+    let built = if let Some((_, owner, number)) = &identity {
+        crate::layout::retained::capture::wrap(
+            built,
+            *owner,
+            *number,
+            opts.frag.layout_capture.clone(),
+        )
+    } else {
+        built
+    };
+    Some(Leaf::Built(built))
 }
 
 /// The general route from the point where the style is already merged.
@@ -173,15 +186,27 @@ pub(in crate::render::blocks::flow) async fn generic(
     inherited: &BoxStyle,
     opts: &RenderOpts,
 ) -> AnyElement {
+    let identity = gpui::document_layout_naming()
+        .then(|| crate::layout::retained::capture::element_identity(opts, e));
     let entered = opts.inner(|cx| cx.contracts.reflow_depth += 1);
     let built = stk
         .run(|stk| dispatch_element(stk, e, *merged, inherited, &entered, None, None))
         .await;
-    transformed_node(
+    let built = transformed_node(
         built,
         &crate::style::computed::BoxStyle::shared(e.style.used()),
         inherited,
         e.node_id,
         opts.cx.frame(),
-    )
+    );
+    if let Some((_, owner, number)) = &identity {
+        crate::layout::retained::capture::wrap(
+            built,
+            *owner,
+            *number,
+            opts.frag.layout_capture.clone(),
+        )
+    } else {
+        built
+    }
 }
