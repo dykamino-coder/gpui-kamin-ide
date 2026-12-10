@@ -381,6 +381,7 @@ export class BridgeHost {
       // settled before any view reads "delivery is uncertain".
       transcriptOnDisk: async (tabId) =>
         ((await this.tabManager.getConnection(tabId)?.readMirrorTail(RESTORE_SETTLE_RECORDS)) ?? []) as QueueEntry[],
+      attach: (tabId) => this.tabManager.attachDormant(tabId),
       root: opts?.ledgers?.root,
       storage: opts?.ledgers?.submissions,
     })

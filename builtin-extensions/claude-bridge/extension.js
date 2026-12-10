@@ -52332,6 +52332,11 @@ var TabManager = class {
     this.wake(tabId);
     connection.changeModel(model, engine, shownTurn);
   }
+  /** A dormant tab attaches to its conversation without a user act (restored
+   *  unconfirmed messages need the server's list); a live one is left alone. */
+  attachDormant(tabId) {
+    this.wake(tabId);
+  }
   /** First user act in a dormant tab: attach it to its conversation. */
   wake(tabId) {
     const tab = this.tabs.get(tabId);
@@ -53873,6 +53878,7 @@ function sentSource(message, draft) {
 }
 var draftDigest = (draft) => (0, import_node_crypto9.createHash)("sha256").update(JSON.stringify([draft.text, draft.attachments.map((item) => item.path)])).digest("hex");
 var NATIVE_ROOT = "kaminide-native";
+var IN_FLIGHT_MS = 5e3;
 function registerDraftsIPC(ctx) {
   let current2;
   const drafts = () => {
@@ -53883,9 +53889,20 @@ function registerDraftsIPC(ctx) {
   };
   let chats = { key: (id) => id, live: () => ctx.tabIds() };
   ipcMain.handle("workspace:draft:get", (_event, id) => drafts().get(chats.key(String(id))));
+  const inFlight = /* @__PURE__ */ new Map();
   ipcMain.handle("workspace:draft:update", (_event, id, revision, value2) => {
-    const result = drafts().update(chats.key(String(id)), revision, value2);
-    if (result.accepted) ctx.published(String(id), result.state);
+    const tabId = String(id);
+    let result = drafts().update(chats.key(tabId), revision, value2);
+    if (result.accepted) ctx.published(tabId, result.state);
+    const sent = inFlight.get(tabId);
+    inFlight.delete(tabId);
+    if (result.accepted && sent && sent.until > Date.now() && revision === sent.revision && draftDigest({ text: result.state.value.text, attachments: result.state.value.attachments ?? [] }) === sent.digest) {
+      const cleared = drafts().update(chats.key(tabId), result.state.revision, { text: "", attachments: [] });
+      if (cleared.accepted) {
+        ctx.published(tabId, cleared.state);
+        result = cleared;
+      }
+    }
     return result;
   });
   const byTab = {
@@ -53933,6 +53950,12 @@ function registerDraftsIPC(ctx) {
       const digest = draftDigest(source);
       return state.revision > 0 && draftDigest(state.value) === digest ? { revision: state.revision, digest } : void 0;
     },
+    expectSent: (tabId, source) => {
+      if (!source.text && !source.attachments.length) return;
+      guard("note a message sent before its draft was saved", () => {
+        inFlight.set(tabId, { revision: byTab.get(tabId).revision, digest: draftDigest(source), until: Date.now() + IN_FLIGHT_MS });
+      });
+    },
     clearSent: (tabId, sent) => {
       guard("clear the draft of a sent message", () => {
         const state = byTab.get(tabId);
@@ -53947,9 +53970,11 @@ function registerDraftsIPC(ctx) {
 // src/main/sent-draft.ts
 function acceptSent(submissions, drafts, channel, args) {
   const tabId = args[0];
-  const draft = channel === "pty-submit-text" && typeof tabId === "string" && typeof args[1] === "string" ? drafts?.sentFrom(tabId, sentSource(args[1], args[3])) : void 0;
+  const source = channel === "pty-submit-text" && typeof tabId === "string" && typeof args[1] === "string" ? sentSource(args[1], args[3]) : void 0;
+  const draft = source && drafts?.sentFrom(tabId, source);
   const accepted = submissions.accept({ kind: "send", channel, args }, draft);
   if (accepted && draft) drafts?.clearSent(tabId, draft);
+  else if (accepted && source) drafts?.expectSent?.(tabId, source);
   return accepted;
 }
 function bindSentDrafts(submissions, drafts) {
@@ -54362,6 +54387,12 @@ var WorkspacePresentation = class {
       refused = true;
     }
     if (refused) this.save();
+  }
+  /** Restored messages of this tab wait for the server's list (its chat has
+   *  not attached since the restart): the embedder attaches it to settle them. */
+  awaitsServer(tabId) {
+    const prefix = awaitKey(tabId, "");
+    return !this.serverKnown.has(tabId) && [...this.unsettled].some((key2) => key2.startsWith(prefix));
   }
   /** The restored receipts of a tab meet the transcript the embedder keeps on
    *  disk: what it shows is settled as it would be by a replay, and only what
@@ -54903,7 +54934,10 @@ var NativeSubmissions = class {
   settleFromDisk(tabId) {
     const read = this.ctx.transcriptOnDisk;
     if (!read) return;
-    const settle = (entries2) => this.presentation.settleRestored(tabId, entries2);
+    const settle = (entries2) => {
+      this.presentation.settleRestored(tabId, entries2);
+      if (this.presentation.awaitsServer(tabId)) this.ctx.attach?.(tabId);
+    };
     let pending2;
     try {
       pending2 = read(tabId);
@@ -62596,6 +62630,7 @@ var BridgeHost = class {
       // The local mirror of the chat: a restored receipt it already shows is
       // settled before any view reads "delivery is uncertain".
       transcriptOnDisk: async (tabId) => await this.tabManager.getConnection(tabId)?.readMirrorTail(RESTORE_SETTLE_RECORDS) ?? [],
+      attach: (tabId) => this.tabManager.attachDormant(tabId),
       root: opts?.ledgers?.root,
       storage: opts?.ledgers?.submissions
     });

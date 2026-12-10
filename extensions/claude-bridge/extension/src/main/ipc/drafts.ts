@@ -58,6 +58,10 @@ export interface NativeDrafts {
   /** The message sent from sent is accepted: that draft is cleared, unless
    *  it changed since (a newer revision is the user's next text). */
   clearSent(tabId: string, sent: DraftRef): void
+  /** A message was accepted while the store did not hold its text yet: the
+   *  page's save of exactly that text, based on the store as it is now, is
+   *  cleared when it lands (the message is on its way already). */
+  expectSent(tabId: string, source: SentSource): void
 }
 
 /** What a message was composed from: the input's text and attachments. */
@@ -85,6 +89,9 @@ const draftDigest = (draft: SentSource): string =>
 
 /** Drafts are scoped to the profile's server and token, like the browser host's. */
 const NATIVE_ROOT = 'kaminide-native'
+/** How long a save of an accepted message's text is still taken for the one
+ *  the page had on its way when it sent. */
+const IN_FLIGHT_MS = 5000
 
 export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
   let current: { key: string; drafts: WorkspaceDrafts } | undefined
@@ -96,9 +103,23 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
   }
   let chats: DraftChats = { key: (id) => id, live: () => ctx.tabIds() }
   ipcMain.handle('workspace:draft:get', (_event: unknown, id: unknown) => drafts().get(chats.key(String(id))))
+  // Messages accepted while the page's save of their text was still on its way
+  // (a send right after typing): that save, when it lands, is cleared at once.
+  const inFlight = new Map<string, { revision: number; digest: string; until: number }>()
   ipcMain.handle('workspace:draft:update', (_event: unknown, id: unknown, revision: unknown, value: unknown) => {
-    const result = drafts().update(chats.key(String(id)), revision, value)
-    if (result.accepted) ctx.published(String(id), result.state)
+    const tabId = String(id)
+    let result = drafts().update(chats.key(tabId), revision, value)
+    if (result.accepted) ctx.published(tabId, result.state)
+    const sent = inFlight.get(tabId)
+    inFlight.delete(tabId)
+    if (result.accepted && sent && sent.until > Date.now() && revision === sent.revision &&
+        draftDigest({ text: result.state.value.text, attachments: result.state.value.attachments ?? [] }) === sent.digest) {
+      const cleared = drafts().update(chats.key(tabId), result.state.revision, { text: '', attachments: [] })
+      if (cleared.accepted) {
+        ctx.published(tabId, cleared.state)
+        result = cleared
+      }
+    }
     return result
   })
   // The same store under the tab's chat: what a view sees for this tab.
@@ -146,6 +167,12 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
       const state = byTab.get(tabId)
       const digest = draftDigest(source)
       return state.revision > 0 && draftDigest(state.value) === digest ? { revision: state.revision, digest } : undefined
+    },
+    expectSent: (tabId, source) => {
+      if (!source.text && !source.attachments.length) return
+      guard('note a message sent before its draft was saved', () => {
+        inFlight.set(tabId, { revision: byTab.get(tabId).revision, digest: draftDigest(source), until: Date.now() + IN_FLIGHT_MS })
+      })
     },
     clearSent: (tabId, sent) => {
       guard('clear the draft of a sent message', () => {

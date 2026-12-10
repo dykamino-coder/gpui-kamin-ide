@@ -171,6 +171,27 @@ it('a message composed with editor context or attachments clears the draft it ca
   expect(draft(first.tab)).toBe('')
 })
 
+it('a send before the page saved its text: that save is cleared when it lands, and a stop then leaves the input empty', () => {
+  const first = start()
+  type(first.tab, 'half typ')
+  const { revision } = k.handlers.get('workspace:draft:get')!({}, first.tab) as { revision: number }
+  expect(acceptSent(first.submissions, first.drafts, 'pty-submit-text', [first.tab, 'half typed and sent', 'sub-6'])).toBe(true)
+  expect(draft(first.tab)).toBe('half typ')
+  // The page's save of the whole text was on its way: it lands after the send.
+  expect(k.handlers.get('workspace:draft:update')!({}, first.tab, revision, { text: 'half typed and sent', attachments: [] }))
+    .toMatchObject({ accepted: true, state: { value: { text: '' } } })
+  expect(draft(start().tab)).toBe('')
+})
+
+it('after such a send, the user\'s next text is kept', () => {
+  const first = start()
+  type(first.tab, 'draft before')
+  const { revision } = k.handlers.get('workspace:draft:get')!({}, first.tab) as { revision: number }
+  expect(acceptSent(first.submissions, first.drafts, 'pty-submit-text', [first.tab, 'sent from elsewhere', 'sub-7'])).toBe(true)
+  k.handlers.get('workspace:draft:update')!({}, first.tab, revision, { text: 'something else', attachments: [] })
+  expect(draft(first.tab)).toBe('something else')
+})
+
 it('a message that is not the draft (typed elsewhere, a different text) leaves the draft alone', () => {
   const first = start()
   type(first.tab, 'unrelated draft')

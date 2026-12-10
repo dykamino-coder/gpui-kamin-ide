@@ -10,17 +10,20 @@ import type { NativeSubmissions } from './native-submissions'
 /** `NativeSubmissions.accept` for a send, clearing the draft it came from. */
 export function acceptSent(
   submissions: Pick<NativeSubmissions, 'accept'>,
-  drafts: Pick<NativeDrafts, 'sentFrom' | 'clearSent'> | undefined,
+  drafts: Pick<NativeDrafts, 'sentFrom' | 'clearSent'> & Partial<Pick<NativeDrafts, 'expectSent'>> | undefined,
   channel: string,
   args: unknown[],
 ): boolean {
   const tabId = args[0]
-  const draft =
+  const source =
     channel === 'pty-submit-text' && typeof tabId === 'string' && typeof args[1] === 'string'
-      ? drafts?.sentFrom(tabId, sentSource(args[1], args[3]))
+      ? sentSource(args[1], args[3])
       : undefined
+  const draft = source && drafts?.sentFrom(tabId as string, source)
   const accepted = submissions.accept({ kind: 'send', channel, args }, draft)
   if (accepted && draft) drafts?.clearSent(tabId as string, draft)
+  // Sent before the page's save of it landed: that save is cleared when it does.
+  else if (accepted && source) drafts?.expectSent?.(tabId as string, source)
   return accepted
 }
 
