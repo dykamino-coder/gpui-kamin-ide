@@ -29,7 +29,7 @@ export function PermissionGroupRow({
   return (
     <>
       <div
-        class={`perm-option ${styles.engineRow}${expanded ? ` ${styles.engineRowOpen}` : ''}`}
+        class={`perm-option ${styles.engineRow}`}
         role="menuitem"
         aria-haspopup="menu"
         aria-expanded={expanded ? 'true' : 'false'}

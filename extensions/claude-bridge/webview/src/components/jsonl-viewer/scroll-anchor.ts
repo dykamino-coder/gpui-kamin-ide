@@ -67,8 +67,11 @@ export function restoreAnchor(host: Host & { scrollTop: number }, container: Row
 /** A render cap that draws the anchored row and a viewport's worth above it.
  *  Counted in stored rows, which is at least the drawn rows from the anchor on. */
 export function anchorWindowCap(entries: ReadonlyArray<unknown>, key: string, initialCap: number): number {
+  // A drawn row may stand for stored rows: a folded turn's steps
+  // ("steps-<first>") or a tool burst ("tool-group-<first>"); find its first.
+  const stored = key.replace(/^steps-/, '').replace(/^tool-group-/, '')
   for (let i = entries.length - 1; i >= 0; i--) {
-    if (rowKey(entries[i]) === key) return Math.max(initialCap, entries.length - i + initialCap)
+    if (rowKey(entries[i]) === stored) return Math.max(initialCap, entries.length - i + initialCap)
   }
   return initialCap
 }

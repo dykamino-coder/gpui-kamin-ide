@@ -76,6 +76,9 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
   readonly events = agentEventStream(() => this.conversationId() ?? this.id)
   private readonly normalizer = new CodexEventNormalizer()
   private threadId: string | null = null
+  /** codex saves a thread with its first user message: before it, the thread
+   *  has no history to list and no rollout to copy. A resumed thread has one. */
+  private turnsStarted = false
   private historyMode: unknown
   private activeTurnId: string | null = null
   /** The last turns that completed, so a late turn/start response, turn/started
@@ -142,6 +145,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
           })
         : await o.host.rpc.request<ThreadStartResponse>('thread/start', { ...common, historyMode: 'paginated' })
       this.threadId = response.thread.id
+      this.turnsStarted = Boolean(o.resumeThreadId)
       this.historyMode = response.thread.historyMode
       if (admission && this.threadId !== o.resumeThreadId) throw new Error('codex resumed a different thread')
       this.currentModel = response.model ?? response.thread.model ?? null
@@ -298,6 +302,8 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     if (mode && (!model || !this.options.availableModes?.includes(mode))) {
       throw new Error('The selected Codex collaboration mode is unavailable for this thread.')
     }
+    // Counted from the attempt: a turn codex took before failing still saved it.
+    this.turnsStarted = true
     const response = await this.options.host.rpc.request<TurnStartResponse>('turn/start', {
       threadId,
       input: extra ? [...textInput(extra.text), ...textInput(text)] : textInput(text),
@@ -402,8 +408,15 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     }
   }
 
-  /** Bounded, newest-first history. No transcript-sized thread/read response. */
+  /** Whether the thread has had a turn (or was resumed with its history). */
+  get hasTurns(): boolean {
+    return this.turnsStarted
+  }
+
+  /** Bounded, newest-first history. No transcript-sized thread/read response.
+   *  A thread without a turn has none (codex refuses to list it). */
   history(cursor?: string): Promise<HistoryPage> {
+    if (!this.turnsStarted) return Promise.resolve({ data: [], nextCursor: null })
     return this.options.host.rpc.request('thread/turns/list', {
       threadId: this.requireThread(),
       limit: 20,

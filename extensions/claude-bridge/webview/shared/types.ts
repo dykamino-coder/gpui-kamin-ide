@@ -598,6 +598,8 @@ export interface KaminBridgeApi {
     filePanelBottomVisible?: boolean
     filePanelSplit?: number
     hideSystemLines?: boolean
+    /** How a turn's intermediate steps show (signals/turn-steps.ts). */
+    turnSteps?: 'folded' | 'expanded'
     /** The last model list of each engine, as far as it names models (signals/agent.ts). */
     engineModelNames?: unknown
   }>
@@ -610,6 +612,8 @@ export interface KaminBridgeApi {
     filePanelBottomVisible?: boolean
     filePanelSplit?: number
     hideSystemLines?: boolean
+    /** How a turn's intermediate steps show (signals/turn-steps.ts). */
+    turnSteps?: 'folded' | 'expanded'
     engineModelNames?: Partial<Record<AgentEngine, readonly Pick<CodexModelInfo, 'id' | 'model' | 'displayName' | 'efforts'>[]>>
   }): void
 

@@ -282,9 +282,13 @@ export class Webviews {
   /** The renderer reported the panel's active/visible state changed. */
   updateViewState(id: string, active: boolean, visible: boolean, column?: number): void {
     const key = this.activeViews.get(id) ?? id
-    // The shell's word replaces what a closing notice kept.
-    this.closedPages.delete(key)
-    this.closedPages.delete(this.panels.get(key)?.owner ?? key)
+    // The shell's word replaces the state a closing notice kept, not the notice:
+    // the page of that document may still be the one that speaks next, and only
+    // that revives its refused posts. Dropping the notice here left every reply
+    // to the reopened page refused (1.0.174 smoke, a cold start's chat).
+    for (const closed of [this.closedPages.get(key), this.closedPages.get(this.panels.get(key)?.owner ?? key)]) {
+      if (closed) Object.assign(closed, { active, visible })
+    }
     this.panels.get(key)?.setViewState(active, visible, column)
   }
   /** The user closed the panel's tab in the renderer. */

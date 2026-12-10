@@ -269,6 +269,39 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
     expect(getSessionWs('chosen')).toBe(socket)
     expect(socket.send.mock.calls.some(([raw]) => JSON.parse(raw).type === 'session:created')).toBe(true)
   })
+  describe('the lifecycle journal records how a session:resume ended', () => {
+    let journal = ''
+    const previous = process.env.BRIDGE_LIFECYCLE_LOG_DIR
+    beforeEach(() => {
+      journal = fs.mkdtempSync(path.join(os.tmpdir(), 'resume-journal-'))
+      process.env.BRIDGE_LIFECYCLE_LOG_DIR = journal
+    })
+    afterEach(() => {
+      if (previous === undefined) delete process.env.BRIDGE_LIFECYCLE_LOG_DIR
+      else process.env.BRIDGE_LIFECYCLE_LOG_DIR = previous
+      fs.rmSync(journal, { recursive: true, force: true })
+    })
+    const rows = () =>
+      fs
+        .readFileSync(path.join(journal, 'lifecycle.jsonl'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line))
+        .map(({ event, requestKind, requestEnd }) => ({ event, requestKind, requestEnd }))
+    it.each([
+      ['invalid_token', () => h.resolve.mockResolvedValueOnce(null)],
+      ['not_found', () => h.create.mockRejectedValueOnce(new ResumeNotFoundError())],
+      ['failed', () => h.create.mockRejectedValueOnce(new Error('synthetic'))],
+      ['started', () => h.create.mockResolvedValueOnce(makeSession('journal', socket))],
+    ] as const)('writes %s after the request', async (end, arrange) => {
+      arrange()
+      await socket.message({ type: 'session:resume', token: 'synthetic', conversationId: 'journal-conversation' })
+      expect(rows()).toEqual([
+        { event: 'session_request', requestKind: 'resume' },
+        { event: 'session_request_end', requestKind: 'resume', requestEnd: end },
+      ])
+    })
+  })
   it.each(['session:create', 'session:resume'])('tells the client its input budget on %s', async (type) => {
     h.create.mockResolvedValueOnce(makeSession('budget', socket))
     await socket.message({ type, token: 'synthetic', conversationId: 'budget-conversation' })
