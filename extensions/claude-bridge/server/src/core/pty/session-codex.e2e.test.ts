@@ -1047,6 +1047,10 @@ describe('codex chat over the Bridge session WebSocket', () => {
           (e) => e.type === 'system' && String(e.content).includes('model: gpt-fake · next-turn effort: medium'),
         )
         expect(starts()).toBe(before)
+        // The chat answers the command in place and is free again: no turn waits.
+        const receipt = client.frames.findLast((f) => f.type === 'session:submission' && f.id === 'status-command')
+        expect(receipt).toMatchObject({ state: 'read', committed: true })
+        expect(receipt!.localResponse).toContain('model: gpt-fake · next-turn effort: medium')
         const statusTranscript = active.jsonlWatcher!.getFilePath()
         expect(statusTranscript).toBeTruthy()
         await say(client, 'describe /status', 'ordinary-text')

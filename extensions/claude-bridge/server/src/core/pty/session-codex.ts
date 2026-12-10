@@ -1238,11 +1238,11 @@ export class CodexSessionBinding {
   showStatus(text: string, submissionId?: string): void {
     const account = this.runtime.knownAccount()
     const auth = !account || account.checkFailed ? 'unknown' : account.loggedIn ? 'signed in' : 'signed out'
-    this.receipt(text, submissionId, 'read')
-    this.appendSystem(
-      `ChatGPT status · account: ${auth} · model: ${this.agent.model ?? 'default'} · next-turn effort: ${this.agent.reasoningEffort ?? 'engine default'}`,
-      'info',
-    )
+    const status = `ChatGPT status · account: ${auth} · model: ${this.agent.model ?? 'default'} · next-turn effort: ${this.agent.reasoningEffort ?? 'engine default'}`
+    // Answered in place, like /cost: a receipt without the answer leaves the
+    // chat waiting for a turn that never starts.
+    this.receipt(text, submissionId, 'read', undefined, status)
+    this.appendSystem(status, 'info')
   }
 
   /** Messages handed to the thread whose delivery has not settled yet. */
