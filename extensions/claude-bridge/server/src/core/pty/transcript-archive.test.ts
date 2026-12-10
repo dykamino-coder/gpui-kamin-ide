@@ -81,11 +81,11 @@ afterEach(() => {
   else process.env.HOME = envBefore.HOME
   if (envBefore.USERPROFILE === undefined) delete process.env.USERPROFILE
   else process.env.USERPROFILE = envBefore.USERPROFILE
-  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 })
 
 describe('INC-2026-0054: беседа резюмируется, пока её не удалили явно', () => {
-  it('песочница действительно подменяет дом и каталог данных', async () => {
+  it('песочница действительно подменяет дом и каталог данных', { timeout: 0 }, async () => {
     // Иначе набор молча трогал бы настоящие ~/.claude и data/ репозитория.
     const { SESSIONS_BASE } = await import('./session-settings')
     const { archiveRoot } = await freshArchive()

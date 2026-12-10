@@ -53,8 +53,9 @@ beforeAll(() => {
 afterAll(() => {
   homeSpy?.mockRestore()
   clearUserDenyRuleCache()
-  fs.rmSync(home, { recursive: true, force: true })
-  fs.rmSync(cwd, { recursive: true, force: true })
+  // A search process that just ended may still hold a fixture file on Windows.
+  fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+  fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 })
 
 const grep = async (input: Record<string, unknown>) => text(await grepSearch({ pattern: 'SECRET', ...input }, { cwd }))
@@ -63,7 +64,9 @@ const hasRipgrep = async () => {
   return (await ripgrepPath()) !== null
 }
 
-describe.each(['local', 'ripgrep', 'fallback'] as const)('Grep with a Read deny rule (%s engine)', (name) => {
+// Real searches over a fixture tree (ripgrep is a process): their duration is the
+// machine's load, so no wall-clock limit; what they return is asserted.
+describe.each(['local', 'ripgrep', 'fallback'] as const)('Grep with a Read deny rule (%s engine)', { timeout: 0 }, (name) => {
   it('never returns lines, names or counts of denied files when searching their directory', async () => {
     if (name === 'ripgrep' && !(await hasRipgrep())) return
     engine.current = name

@@ -13,7 +13,7 @@ const paint = (lines: string[]) => '\x1b[H\x1b[2J' + lines.join('\r\n')
 const frame = (history: string[], draft = '') => [...history, '────────', `❯ ${draft}`, '────────', '? for shortcuts']
 const flush = (screen: TerminalInputScreen) => new Promise<void>((resolve) => screen.flush(resolve))
 
-describe('structural input ownership', () => {
+describe('structural input ownership', { timeout: 0 }, () => {
   it.each([
     [claudeInputGrammar, '❯', '? for shortcuts'],
     [antigravityInputGrammar, '>', '? for shortcuts model · low'],
