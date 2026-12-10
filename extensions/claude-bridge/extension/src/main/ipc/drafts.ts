@@ -2,10 +2,12 @@
 // KaminIDE the chat panel's own document state dies with the panel, so a draft
 // kept there was lost when the panel closed. Same channels, same store (CAS by
 // revision, one file per chat) and the same client in the webview.
+import { createHash } from 'node:crypto'
 import { ipcMain } from '@kaminide/host-compat'
 import { WorkspaceDrafts } from '../../../../workspace/src/draft-state'
 import { WorkspaceRefusalRestores } from '../../../../workspace/src/refusal-restores'
 import type { HostFrame } from '../../../../workspace/src/protocol'
+import type { DraftRef } from '../../../../workspace/src/submission-window'
 import type { CheckedDraft, WorkspaceDraft } from '../../../../webview/shared/workspace-draft'
 
 export interface DraftsIpcContext {
@@ -50,7 +52,36 @@ export interface NativeDrafts {
   chat(tabId: string): string
   /** Hears every tab that is bound to its chat (other per-chat state follows). */
   onBound(listener: (tabId: string) => void): void
+  /** The draft a message is sent from, when the store holds exactly it
+   *  (its text and attachments): its revision and digest, else undefined. */
+  sentFrom(tabId: string, source: SentSource): DraftRef | undefined
+  /** The message sent from sent is accepted: that draft is cleared, unless
+   *  it changed since (a newer revision is the user's next text). */
+  clearSent(tabId: string, sent: DraftRef): void
 }
+
+/** What a message was composed from: the input's text and attachments. */
+export interface SentSource {
+  text: string
+  attachments: ReadonlyArray<{ path: string }>
+}
+
+/** What `pty-submit-text` was composed from: its draft argument when the
+ *  page sent one (the message differs from the input, send-message.ts), else
+ *  the message itself with no attachments. */
+export function sentSource(message: string, draft: unknown): SentSource {
+  if (draft && typeof draft === 'object') {
+    const { text, attachments } = draft as { text?: unknown; attachments?: unknown }
+    if (typeof text === 'string' && Array.isArray(attachments) &&
+        attachments.every((item) => !!item && typeof (item as { path?: unknown }).path === 'string')) {
+      return { text, attachments: attachments as Array<{ path: string }> }
+    }
+  }
+  return { text: message, attachments: [] }
+}
+
+const draftDigest = (draft: SentSource): string =>
+  createHash('sha256').update(JSON.stringify([draft.text, draft.attachments.map((item) => item.path)])).digest('hex')
 
 /** Drafts are scoped to the profile's server and token, like the browser host's. */
 const NATIVE_ROOT = 'kaminide-native'
@@ -109,6 +140,20 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     chat: (tabId) => chats.key(tabId),
     onBound: (listener) => {
       boundListeners.push(listener)
+    },
+    sentFrom: (tabId, source) => {
+      if (!source.text && !source.attachments.length) return undefined
+      const state = byTab.get(tabId)
+      const digest = draftDigest(source)
+      return state.revision > 0 && draftDigest(state.value) === digest ? { revision: state.revision, digest } : undefined
+    },
+    clearSent: (tabId, sent) => {
+      guard('clear the draft of a sent message', () => {
+        const state = byTab.get(tabId)
+        if (state.revision !== sent.revision || draftDigest(state.value) !== sent.digest) return
+        const result = byTab.update(tabId, sent.revision, { text: '', attachments: [] })
+        if (result.accepted) ctx.published(tabId, result.state)
+      })
     },
   }
 }

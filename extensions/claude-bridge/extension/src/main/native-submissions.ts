@@ -19,6 +19,7 @@ import {
   type SubmissionStorage,
 } from '../../../workspace/src/submission-state'
 import type { QueueEntry } from '../../../webview/shared/submission-queue'
+import type { DraftRef } from '../../../workspace/src/submission-window'
 
 /** Same scope as the drafts: the profile's server and token. */
 const NATIVE_ROOT = 'kaminide-native'
@@ -152,9 +153,10 @@ export class NativeSubmissions {
   }
 
   /** The embedder's tabs are back (its own storage): their state comes back. */
-  restore(tabIds: Set<string>): void {
-    this.presentation.restore(tabIds, { awaitDisk: !!this.ctx.transcriptOnDisk })
+  restore(tabIds: Set<string>): Array<{ tabId: string; draft: DraftRef }> {
+    const sent = this.presentation.restore(tabIds, { awaitDisk: !!this.ctx.transcriptOnDisk })
     for (const tabId of tabIds) this.settleFromDisk(tabId)
+    return sent
   }
 
   private settleFromDisk(tabId: string): void {
@@ -188,8 +190,8 @@ export class NativeSubmissions {
 
   /** A frame a view sends, before it is handled: false when it must not go on
    *  (a message already accepted, or one refused with its text given back). */
-  accept(frame: ClientFrame | { kind: string; channel: string; args: unknown[] }): boolean {
-    return this.presentation.accept(frame as ClientFrame)
+  accept(frame: ClientFrame | { kind: string; channel: string; args: unknown[] }, draft?: DraftRef): boolean {
+    return this.presentation.accept(frame as ClientFrame, draft)
   }
 
   /** A message for a chat this host does not have: its text goes back. */
@@ -206,18 +208,23 @@ export class NativeSubmissions {
     } as ClientFrame)
   }
 
-  /** A tab now shows its chat: what that chat had on its way comes back. */
-  bound(tabId: string): void {
+  /** A tab now shows its chat: what that chat had on its way comes back,
+   *  with the drafts its accepted messages were sent from (presentation.ts). */
+  bound(tabId: string): DraftRef[] {
     const chat = this.ctx.chat(tabId)
-    if (!this.storage || this.restored.has(chat)) return
+    if (!this.storage || this.restored.has(chat)) return []
     this.restored.add(chat)
     this.storage.restoring = new Map([[chat, tabId]])
+    let drafts: DraftRef[]
     try {
-      this.presentation.restore(new Set([tabId]), { awaitDisk: !!this.ctx.transcriptOnDisk })
+      drafts = this.presentation
+        .restore(new Set([tabId]), { awaitDisk: !!this.ctx.transcriptOnDisk })
+        .map((item) => item.draft)
     } finally {
       this.storage.restoring = undefined
     }
     this.settleFromDisk(tabId)
+    return drafts
   }
 
   /** What a view that lost everything (opened, reloaded) gets back. */

@@ -20,6 +20,9 @@ export const DEFAULT_WINDOW_LIMITS: WindowLimits = {
 }
 
 export type Receipt = SubmissionUpdate & { text?: string }
+/** The composer draft a message was sent from, as the draft store held it at
+ *  acceptance: its revision and a digest of its text and attachments. */
+export interface DraftRef { revision: number; digest: string }
 export interface Held {
   readonly tabId: string
   readonly id: string
@@ -28,6 +31,8 @@ export interface Held {
    *  receipt it only observed. */
   readonly digest?: string
   readonly bytes: number
+  /** The draft this accepted message was sent from (cleared with it). */
+  readonly draft?: DraftRef
   open: boolean
 }
 
@@ -75,8 +80,8 @@ export class SubmissionWindow {
     return this.openCount < this.limits.open && this.openBytes + bytes <= this.limits.openBytes
   }
 
-  add(tabId: string, id: string, receipt: Receipt, digest?: string, bytes = 0): Held {
-    const held: Held = { tabId, id, receipt, digest, bytes, open: false }
+  add(tabId: string, id: string, receipt: Receipt, digest?: string, bytes = 0, draft?: DraftRef): Held {
+    const held: Held = { tabId, id, receipt, digest, bytes, ...(draft ? { draft } : {}), open: false }
     let tab = this.tabs.get(tabId)
     if (!tab) this.tabs.set(tabId, tab = new Map())
     tab.set(id, held)

@@ -8,6 +8,9 @@ export interface DurableSubmission {
   digest: string
   bytes: number
   receipt: SubmissionUpdate & { text: string }
+  /** The composer draft it was sent from (revision, digest): a draft still
+   *  holding exactly that after a restart was not cleared before the stop. */
+  draft?: { revision: number; digest: string }
 }
 export interface SubmissionState {
   submissions: DurableSubmission[]
@@ -81,6 +84,9 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
           !(receipt.uuid === undefined || text(receipt.uuid, 1024)) ||
           !(receipt.warning === undefined || typeof receipt.warning === 'string' && receipt.warning.length <= 4096) ||
           !(receipt.createdAt === undefined || Number.isSafeInteger(receipt.createdAt) && receipt.createdAt >= 0)) throw new Error('Invalid submission')
+      const draft = item.draft
+      if (draft !== undefined && ((draft as unknown) === null || typeof draft !== 'object' || !Number.isSafeInteger(draft.revision) || draft.revision < 0 ||
+          typeof draft.digest !== 'string' || !/^[a-f0-9]{64}$/.test(draft.digest))) throw new Error('Invalid submission draft')
       const key = `${item.tabId}:${receipt.id}`
       bytes += item.bytes
       if (ids.has(key) || bytes > MAX_TEXT) throw new Error('Invalid submission identities')
@@ -90,6 +96,7 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
           !Number.isSafeInteger(queue.enqueuedAt) || queue.enqueuedAt < 0 ||
           !boolean(queue.consumed) || !boolean(queue.dismissed))) throw new Error('Invalid queue receipt')
       return { tabId: item.tabId, digest: item.digest, bytes: item.bytes,
+        ...(draft ? { draft: { revision: draft.revision, digest: draft.digest } } : {}),
         receipt: { id: receipt.id, text: receipt.text, state: receipt.state, uuid: receipt.uuid,
           committed: receipt.committed, cancelable: receipt.cancelable, warning: receipt.warning, createdAt: receipt.createdAt,
           fallbackQueue: queue && { afterOrd: queue.afterOrd, enqueuedAt: queue.enqueuedAt, consumed: queue.consumed, dismissed: queue.dismissed } } }
