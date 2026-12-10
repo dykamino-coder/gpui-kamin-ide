@@ -39,7 +39,7 @@ it('names the command a write starts with, after Ctrl+U', () => {
   expect(slashCommandOf('\x03')).toBeNull()
 })
 
-it('journals a live model switch with its cause and no model id', async () => {
+it('a model picked in the chat types no /model into the CLI, so nothing is journaled', async () => {
   const written: string[] = []
   const pty = { onData: () => ({ dispose: () => {} }) }
   const session = {
@@ -55,14 +55,10 @@ it('journals a live model switch with its cause and no model id', async () => {
       return true
     }),
   )
-  expect(outcome).toEqual({ kind: 'applied' })
-  expect(written).toEqual(['\x15/model claude-private-model\r'])
-  const [row] = rows()
-  expect(row).toMatchObject({ event: 'bridge_command', command: 'model', cause: 'session:change-model', written: true })
-  expect(row?.session).toMatch(/^[a-f0-9]{24}$/)
-  expect(JSON.stringify(rows())).not.toMatch(/claude-private-model|s1"/)
+  expect(outcome).toMatchObject({ kind: 'restart', model: 'claude-private-model' })
+  expect(written).toEqual([])
+  expect(rows()).toEqual([])
 })
-
 it('records a refused write and skips text that is not a command', () => {
   expect(bridgeWrite('s2', '\x15/effort max\r', 'pending-effort', () => false)).toBe(false)
   expect(bridgeWrite('s2', 'plain text\r', 'pending-effort', () => true)).toBe(true)
