@@ -51236,6 +51236,15 @@ var ConnectionManager = class _ConnectionManager {
     } catch {
     }
   }
+  /** The question ended without an answer from this chat: its card goes. */
+  settleHeldElicitation(requestId) {
+    if (!this.pendingElicitations.delete(requestId)) return;
+    _ConnectionManager.onElicitationResolved?.(this.tabId, requestId);
+    try {
+      this.window.webContents.send("elicitation-resolved", this.tabId, { requestId });
+    } catch {
+    }
+  }
   /** Send an elicitation response back to the server — only for a request
    *  this session asked ('unknown' otherwise). An answer the socket cannot
    *  carry now keeps the request open and offers its card again. */
@@ -51778,10 +51787,9 @@ var ConnectionManager = class _ConnectionManager {
         if (this.permissionChoice) _ConnectionManager.onWorkspacePermission?.(this.tabId, this.permissionMode);
         this.applyPermissionChoice();
         const sessionId = this.state.sessionId;
-        this.submissions.reattached(
-          sessionId !== void 0 && sessionId === this.authenticatedSessionId,
-          (text2, id, original) => this.submitText(text2, id, original)
-        );
+        const sameSession = sessionId !== void 0 && sessionId === this.authenticatedSessionId;
+        if (!sameSession) for (const requestId of [...this.pendingElicitations]) this.settleHeldElicitation(requestId);
+        this.submissions.reattached(sameSession, (text2, id, original) => this.submitText(text2, id, original));
         this.authenticatedSessionId = sessionId;
         this.submissions.resume((text2, id, original) => this.submitText(text2, id, original));
         if (this.selectedSubagent) this.sendRaw({ type: "jsonl:subagent-select", agentId: this.selectedSubagent });
@@ -51795,14 +51803,7 @@ var ConnectionManager = class _ConnectionManager {
         this.pendingElicitations.add(p.requestId);
         _ConnectionManager.onElicitationRequest?.(this.tabId, p);
       },
-      settleElicitation: (requestId) => {
-        if (!this.pendingElicitations.delete(requestId)) return;
-        _ConnectionManager.onElicitationResolved?.(this.tabId, requestId);
-        try {
-          this.window.webContents.send("elicitation-resolved", this.tabId, { requestId });
-        } catch {
-        }
-      },
+      settleElicitation: (requestId) => this.settleHeldElicitation(requestId),
       notifySessionTitle: (t) => _ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id) => _ConnectionManager.onConversationId?.(this.tabId, id),
       noteClaudePermissions: (value2, id) => {
