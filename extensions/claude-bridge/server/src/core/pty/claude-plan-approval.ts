@@ -6,7 +6,7 @@
 import type { PtySession } from './types'
 import type { HookInputPayload } from '../hooks/types'
 import { approvedMode, askPlanApproval, settlePlanApproval } from './plan-approval'
-import { isClaudeMode, launchedClaudeMode } from './claude-permissions'
+import { isClaudeMode, launchedClaudeMode, noteClaudeModeSet } from './claude-permissions'
 
 /** Bridge's PermissionRequest matcher: only plan approvals reach it. */
 export const PLAN_APPROVAL_TOOL = 'ExitPlanMode'
@@ -44,6 +44,7 @@ export async function answerNativePlanApproval(
     (m) => isClaudeMode(m) && m !== 'plan',
     fallback && fallback !== 'plan' ? fallback : 'default',
   )
+  noteClaudeModeSet(session, payload, mode)
   // The CLI drops a hook's allow for a tool that needs the person (ExitPlanMode
   // does) unless it carries the tool input; it goes back unchanged.
   return {

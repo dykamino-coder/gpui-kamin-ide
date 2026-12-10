@@ -9533,21 +9533,6 @@ var init_plugin_snapshot = __esm({
   }
 });
 
-// src/main/question-undelivered.ts
-function publishQuestionUndelivered(window8, tabId, requestId, kind, reason = ANSWER_NOT_DELIVERED) {
-  try {
-    if (window8 && !window8.isDestroyed?.()) window8.webContents.send("question-undelivered", tabId, { requestId, kind, reason });
-  } catch {
-  }
-}
-var ANSWER_NOT_DELIVERED;
-var init_question_undelivered = __esm({
-  "src/main/question-undelivered.ts"() {
-    "use strict";
-    ANSWER_NOT_DELIVERED = "Your answer did not reach the chat (it is not connected). Answer again once it is back.";
-  }
-});
-
 // node_modules/ws/lib/constants.js
 var require_constants = __commonJS({
   "node_modules/ws/lib/constants.js"(exports2, module2) {
@@ -41597,26 +41582,18 @@ var init_plan_approval = __esm({
 });
 
 // src/main/mcp/tools/ui-tools.ts
-function setupUiTools(win, _getActiveTabId, ptySender, planApprover, planEnterer) {
+function setupUiTools(win, _getActiveTabId, planApprover, planEnterer) {
   mainWindow2 = win;
   activeTabId = null;
   approvePlan = planApprover;
   enterPlan = planEnterer;
-  if (ptySender) sendToPty = ptySender;
   ipcMain.on("ask-user-response", (_event, requestId, answer, tabId) => {
     const pending2 = pendingQuestions.get(requestId);
     if (pending2 && typeof tabId === "string" && pending2.tabId !== tabId) return;
     if (!pending2) return publishResolved(typeof tabId === "string" ? tabId : null, requestId);
-    const clean = (answer ?? "").trim();
-    const text2 = clean.length > 0 ? clean : "[User dismissed the question]";
-    const typed = text2.length < 400 && !text2.includes("\n") ? text2 : `\x1B[200~${text2}\x1B[201~`;
-    if (!sendToPty?.(pending2.tabId, typed) || !sendToPty(pending2.tabId, "\r")) {
-      publishQuestionUndelivered(mainWindow2, pending2.tabId, requestId, "askUser");
-      return;
-    }
     pendingQuestions.delete(requestId);
     publishResolved(pending2.tabId, requestId);
-    if (pending2.isPlanApproval && clean === PLAN_APPROVED) approvePlan?.(pending2.tabId);
+    pending2.settle(typeof answer === "string" ? answer.trim() : "");
   });
 }
 function publishResolved(tabId, requestId) {
@@ -41630,6 +41607,7 @@ function cancelTabQuestions(tabId) {
     if (pending2.tabId !== tabId) continue;
     pendingQuestions.delete(requestId);
     publishResolved(tabId, requestId);
+    pending2.settle(null);
   }
 }
 function updateUiToolsWindow(win) {
@@ -41637,6 +41615,30 @@ function updateUiToolsWindow(win) {
 }
 function updateUiToolsActiveTab(tabId) {
   activeTabId = tabId;
+}
+function askInTab(tabId, card, question, isPlanApproval, signal) {
+  if (signal?.aborted) return Promise.resolve(null);
+  const requestId = (0, import_crypto3.randomUUID)();
+  return new Promise((resolve) => {
+    const stop = () => {
+      if (pendingQuestions.get(requestId) !== entry) return;
+      pendingQuestions.delete(requestId);
+      publishResolved(tabId, requestId);
+      resolve(null);
+    };
+    const entry = {
+      tabId,
+      question,
+      isPlanApproval,
+      settle: (answer) => {
+        signal?.removeEventListener("abort", stop);
+        resolve(answer);
+      }
+    };
+    pendingQuestions.set(requestId, entry);
+    signal?.addEventListener("abort", stop, { once: true });
+    mainWindow2.webContents.send("ask-user-question", tabId, { requestId, ...card });
+  });
 }
 async function askUserQuestion(input, context) {
   let rawQuestions = input.questions;
@@ -41671,18 +41673,17 @@ async function askUserQuestion(input, context) {
 (No UI window available \u2014 answer via terminal)` }]
     };
   }
-  const requestId = (0, import_crypto3.randomUUID)();
   const firstQuestion = questionsList[0]?.question ?? "";
-  pendingQuestions.set(requestId, { tabId: targetTabId, question: firstQuestion, isPlanApproval: false });
-  mainWindow2.webContents.send("ask-user-question", targetTabId, {
-    requestId,
+  const answer = await askInTab(targetTabId, {
     question: questionsList[0]?.header ? `${questionsList[0].header}
 
 ${questionsList[0].question}` : firstQuestion,
     options: questionsList[0]?.options,
     questions: questionsList
-  });
-  return { content: [{ type: "text", text: DEFERRED_RESULT_TEXT }] };
+  }, firstQuestion, false, context?.signal);
+  if (answer === null) return errorResult2(STOPPED);
+  if (!answer) return textResult2("The user dismissed the question without answering.");
+  return textResult2(`The user answered: ${answer}`);
 }
 async function enterPlanMode(_input, context) {
   const tabId = context?.tabId ?? activeTabId;
@@ -41704,18 +41705,22 @@ ${plan.slice(0, 500)}
       }]
     };
   }
-  const requestId = (0, import_crypto3.randomUUID)();
-  pendingQuestions.set(requestId, { tabId: targetTabId, question: "Approve plan", isPlanApproval: true });
-  mainWindow2.webContents.send("ask-user-question", targetTabId, {
-    requestId,
+  const answer = await askInTab(targetTabId, {
     question: "Approve this plan?",
     options: [PLAN_APPROVED, PLAN_REJECTED, "Edit"],
     plan,
     isPlanApproval: true
-  });
-  return { content: [{ type: "text", text: DEFERRED_RESULT_TEXT }] };
+  }, "Approve plan", true, context?.signal);
+  if (answer === null) return errorResult2(STOPPED);
+  if (answer === PLAN_APPROVED) {
+    approvePlan?.(targetTabId);
+    return textResult2("The user approved the plan. You may execute it.");
+  }
+  if (answer === PLAN_REJECTED || !answer) return textResult2("The user did not approve the plan. Remain in plan mode; writing is prohibited.");
+  return textResult2(`The user did not approve the plan and replied: ${answer}
+Remain in plan mode and revise the plan.`);
 }
-var import_crypto3, pendingQuestions, mainWindow2, activeTabId, sendToPty, approvePlan, enterPlan, DEFERRED_RESULT_TEXT;
+var import_crypto3, pendingQuestions, mainWindow2, activeTabId, approvePlan, enterPlan, STOPPED;
 var init_ui_tools = __esm({
   "src/main/mcp/tools/ui-tools.ts"() {
     "use strict";
@@ -41723,12 +41728,10 @@ var init_ui_tools = __esm({
     init_tool_result();
     import_crypto3 = require("crypto");
     init_plan_approval();
-    init_question_undelivered();
     pendingQuestions = /* @__PURE__ */ new Map();
     mainWindow2 = null;
     activeTabId = null;
-    sendToPty = null;
-    DEFERRED_RESULT_TEXT = "The user is still answering this question in the UI. Their reply will arrive as the next user message \u2014 do not act yet, wait for it.";
+    STOPPED = "The question was withdrawn before the user answered it.";
   }
 });
 
@@ -46151,8 +46154,14 @@ function refreshComponents(serverUrl, token, cwd) {
   });
 }
 
-// src/main/ws/connection-manager.ts
-init_question_undelivered();
+// src/main/question-undelivered.ts
+var ANSWER_NOT_DELIVERED = "Your answer did not reach the chat (it is not connected). Answer again once it is back.";
+function publishQuestionUndelivered(window8, tabId, requestId, kind, reason = ANSWER_NOT_DELIVERED) {
+  try {
+    if (window8 && !window8.isDestroyed?.()) window8.webContents.send("question-undelivered", tabId, { requestId, kind, reason });
+  } catch {
+  }
+}
 
 // node_modules/ws/wrapper.mjs
 var import_stream = __toESM(require_stream(), 1);
@@ -46234,6 +46243,7 @@ var CLAUDE = {
   switchMarkers: "sidecar",
   hookMark: null,
   bareRenameRejected: false,
+  planDecisionsInTranscript: true,
   autoAskStoredWithoutOrigin: false,
   network: {
     trust: "node",
@@ -46250,6 +46260,7 @@ var CODEX = {
   switchMarkers: "transcript",
   hookMark: "codexToolHook",
   bareRenameRejected: "unverified",
+  planDecisionsInTranscript: "unverified",
   autoAskStoredWithoutOrigin: false,
   network: {
     trust: "native",
@@ -46268,6 +46279,7 @@ var ANTIGRAVITY = {
   hookMark: "antigravityHook",
   // "Please provide a new name for the conversation."
   bareRenameRejected: true,
+  planDecisionsInTranscript: "unverified",
   // PR 1397 wrote Antigravity's automatic 'ask' without recording its origin.
   autoAskStoredWithoutOrigin: true,
   network: {
@@ -62332,7 +62344,6 @@ var BridgeHost = class {
     setupUiTools(
       this.sink,
       () => this.tabManager.getActiveTabId(),
-      (tabId, text2) => this.tabManager.sendInput(tabId, text2),
       (tabId) => this.tabManager.getConnection(tabId)?.finishPlanMode(),
       (tabId) => this.tabManager.getConnection(tabId)?.selectPermissionMode("readOnly") ?? false
     );

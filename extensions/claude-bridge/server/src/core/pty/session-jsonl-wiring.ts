@@ -3,6 +3,7 @@
 // same slug directory, so both are tailed, replayed, paged and indexed by the
 // one JsonlWatcher. Moved verbatim from createAdmittedSession (session-core).
 import { noteScheduledWakeups } from './scheduled-wakeup'
+import { notePlanTranscript } from './plan-transcript'
 import { conversationIdentityStamp, declareConversationIdentity } from './session-conversation-identity'
 import type { AgentEngineId } from '../../shared/agent-events'
 import { debugLog, warnLog } from '../logging'
@@ -110,6 +111,8 @@ function startJsonlWatcher(
     startTime,
     (entries, replay) => {
       if (!replay) noteScheduledWakeups(session, entries)
+      if (!replay && capabilitiesOf(hooks.engine)?.planDecisionsInTranscript === true)
+        notePlanTranscript(session, entries)
       return trySendToClient(session.ws, {
         ...frames.entries(entries, replay, jsonlWatcher.getFilePath()),
         ...identityStamp,
