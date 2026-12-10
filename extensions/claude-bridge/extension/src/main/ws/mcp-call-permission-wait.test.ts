@@ -1,0 +1,52 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { handleMcpCall, type McpCallCtx } from './mcp-call-pipeline'
+import { PermissionManager } from '../mcp/permission-manager'
+
+const execute = vi.hoisted(() => vi.fn())
+vi.mock('../mcp/executor', () => ({ executeTool: execute }))
+
+afterEach(() => {
+  vi.clearAllMocks()
+  vi.useRealTimers()
+})
+
+// The turn's worked time leaves out a tool's wait for the person's
+// permission. The tool's result carries it in its MCP `_meta`, which the CLI
+// keeps on the result row of its transcript (stand 11.12).
+
+function context(mode: string) {
+  const delivered: any[] = []
+  const pendingPermissions = new Map<string, (decision: any) => void>()
+  const ctx = {
+    window: { webContents: { send: vi.fn() } }, tabId: 'tab', pendingMcpCalls: new Map(), pendingPermissions,
+    permissionMode: () => mode, permissionManager: new PermissionManager(), denyMcp: vi.fn(),
+    deliverResult: async (outcome: any) => (delivered.push(outcome), outcome),
+  } as unknown as McpCallCtx
+  return { ctx, delivered, pendingPermissions }
+}
+
+it("a call that waited on the person's card reports the wait with its result", async () => {
+  vi.useFakeTimers({ toFake: ['performance'] })
+  execute.mockResolvedValue({ content: [{ type: 'text', text: 'done' }], _meta: { kept: 1 } })
+  const { ctx, delivered, pendingPermissions } = context('default')
+  const call = handleMcpCall(ctx, { requestId: 'asked', toolName: 'Bash', input: { command: 'echo hi' } })
+  await vi.waitFor(() => expect(pendingPermissions.has('asked')).toBe(true))
+  vi.advanceTimersByTime(42_000)
+  pendingPermissions.get('asked')!('allow')
+  await call
+  expect(delivered[0].result).toEqual({
+    content: [{ type: 'text', text: 'done' }],
+    _meta: { kept: 1, 'bridge/userWaitMs': expect.any(Number) },
+  })
+  // vi.waitFor's polling moves the faked clock by a few ms as well.
+  expect(delivered[0].result._meta['bridge/userWaitMs']).toBeGreaterThanOrEqual(42_000)
+  expect(delivered[0].result._meta['bridge/userWaitMs']).toBeLessThan(42_500)
+})
+
+it('a call no one was asked about reports no wait', async () => {
+  const result = { content: [{ type: 'text', text: 'done' }] }
+  execute.mockResolvedValue(result)
+  const { ctx, delivered } = context('bypassPermissions')
+  await handleMcpCall(ctx, { requestId: 'free', toolName: 'Bash', input: { command: 'echo hi' } })
+  expect(delivered[0].result).toEqual(result)
+})

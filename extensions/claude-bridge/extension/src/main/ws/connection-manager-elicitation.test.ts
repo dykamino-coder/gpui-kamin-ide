@@ -48,3 +48,22 @@ it('an answer the closed socket cannot carry keeps the request and tells the car
   expect(frames.filter(frame => frame.type === 'elicitation:response')).toHaveLength(1)
   expect(channel('elicitation-resolved')).toEqual([['tab', { requestId: 'asked' }]])
 })
+
+it("a new server session drops the cards the old one asked; a reattach to the same session keeps them", () => {
+  // Found live 10.12: after the stand's server was replaced, the chat resumed
+  // on a new session but the old server's question card stayed on screen.
+  const publish = vi.fn()
+  const manager = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic' } as any,
+    { webContents: { send: publish } } as any, 'tab')
+  managers.push(manager)
+  const internal = manager as any
+  internal.ws = { readyState: 1, send: vi.fn(), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
+  const receipts = () => publish.mock.calls.filter(([channel]) => channel === 'elicitation-resolved').map(call => call.slice(1))
+  internal.dispatchMessage({ type: 'session:created', sessionId: 'first' })
+  internal.dispatchMessage({ type: 'elicitation:request', requestId: 'old', toolName: 'Tool', message: '?' })
+  internal.dispatchMessage({ type: 'session:created', sessionId: 'first', reattached: true })
+  expect(receipts()).toEqual([])
+  internal.dispatchMessage({ type: 'session:created', sessionId: 'second' })
+  expect(receipts()).toEqual([['tab', { requestId: 'old' }]])
+  expect(manager.respondElicitation('old', 'accept')).toBe('unknown')
+})
