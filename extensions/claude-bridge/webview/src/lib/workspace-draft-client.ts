@@ -135,7 +135,10 @@ export class WorkspaceDraftClient {
       if (!equalAttachments(flight.value.attachments, entry.state.value.attachments)) patch.attachments = flight.value.attachments
       const result = await this.calls.update(id, flight.base, patch)
       this.observe(id, result.state)
-      if (!result.accepted) { entry.blocked = true; entry.status = 'conflict' }
+      // Refused, but the store already holds this value (the host cleared the
+      // draft of an accepted message first): nothing conflicts.
+      const holds = entry.state.revision >= result.state.revision && equal(entry.state.value, flight.value)
+      if (!result.accepted && !holds) { entry.blocked = true; entry.status = 'conflict' }
       else if (!entry.blocked && serial === entry.serial) {
         entry.desired = undefined
         entry.status = 'saved'

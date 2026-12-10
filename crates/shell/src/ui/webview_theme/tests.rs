@@ -1,10 +1,13 @@
 //! Тесты генерации тема-блока вебвью.
+//!
+//! Палитровые проверки идут через `vars_with` без глобальных colors
+//! contributed-темы: их ставят параллельные тесты theme_sync.
 
 use super::*;
 
 #[test]
 fn dark_vars_match_palette() {
-    let vars = css_vars(&kamin_theme::DARK, false);
+    let vars = vars_with(&kamin_theme::DARK, false, None);
     // Ключевые токены тёмной палитры (сгенерированный блок 1:1 со старым
     // статическим THEME_BLOCK_DARK)
     assert!(vars.contains("--vscode-foreground:#cfd4e2;"));
@@ -29,19 +32,18 @@ fn block_carries_kind_and_listener() {
 #[test]
 fn menu_surface_matches_native_menu() {
     // Нативное меню: bg_surface + рамка text_primary@0.06 (ui/context_menu.rs)
-    let dark = css_vars(&kamin_theme::DARK, false);
+    let dark = vars_with(&kamin_theme::DARK, false, None);
     assert!(dark.contains("--kamin-menu-background:#3d3f51;"));
     assert!(dark.contains("--kamin-menu-border:rgba(207,212,226,0.06);"));
-    let light = css_vars(&kamin_theme::LIGHT, true);
+    let light = vars_with(&kamin_theme::LIGHT, true, None);
     assert!(light.contains("--kamin-menu-background:#e6e1d4;"));
     assert!(light.contains("--kamin-menu-border:rgba(50,46,40,0.06);"));
 }
 
 #[test]
 fn contributed_menu_keys_do_not_override_native_menu_surface() {
-    set_contrib_colors(Some(vec![("menu.background".into(), "#ff0000".into())]));
-    let vars = css_vars(&kamin_theme::DARK, false);
-    set_contrib_colors(None);
+    let contributed = [("menu.background".to_string(), "#ff0000".to_string())];
+    let vars = vars_with(&kamin_theme::DARK, false, Some(&contributed));
     assert!(vars.contains("--vscode-menu-background:#ff0000"));
     assert!(vars.contains("--kamin-menu-background:#3d3f51;"));
 }

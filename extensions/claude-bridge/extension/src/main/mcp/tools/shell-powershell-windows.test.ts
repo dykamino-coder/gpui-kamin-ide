@@ -15,6 +15,9 @@ afterEach(() => {
   for (const directory of directories.splice(0)) fs.rmSync(directory, { recursive: true })
   vi.resetModules()
 })
+// Each case starts PowerShell several times; a start costs seconds on a loaded
+// machine (a cargo build alongside). Budgets are per start, not per case.
+const START_MS = 20_000
 const engines = [
   ['Windows PowerShell 5.1', 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'],
   ['PowerShell 7', 'C:\\Program Files\\PowerShell\\7\\pwsh.exe'],
@@ -52,7 +55,7 @@ for (const [name, executable] of engines) {
       check(result.content[0].text)
       check(streamed.join(''))
       await powerShellExecute({ command, run_in_background: true }, { cwd: directory, tabId: name })
-      await vi.waitFor(() => expect(localBackgroundShellSnapshot(name)[0]?.running).toBe(false), { timeout: 15000 })
+      await vi.waitFor(() => expect(localBackgroundShellSnapshot(name)[0]?.running).toBe(false), { timeout: START_MS })
       const shell = localBackgroundShellSnapshot(name)[0]
       expect(shell.command).toBe(command)
       check(shell.output)
@@ -68,7 +71,7 @@ for (const [name, executable] of engines) {
         { tabId: name },
       )
       await vi.waitFor(() => expect(localBackgroundShellSnapshot(name).at(-1)?.running).toBe(false), {
-        timeout: 15000,
+        timeout: START_MS,
       })
       const exited = localBackgroundShellSnapshot(name).at(-1)!
       const status = (await readBackgroundOutput({ bash_id: exited.id.slice(6) })).content[0].text
@@ -78,7 +81,8 @@ for (const [name, executable] of engines) {
       expect(failure.content[0].text).toMatch(/^Exit code 1\n/)
       expect(failure.content[0].text).not.toContain('unreachable\r\n')
     },
-    30000,
+    // Five PowerShell starts (three foreground, two background) and two git runs.
+    6 * START_MS,
   )
 
   it.skipIf(process.platform !== 'win32' || !fs.existsSync(executable))(
@@ -135,6 +139,7 @@ for (const [name, executable] of engines) {
         )
       }
     },
-    60000,
+    // Up to ten PowerShell starts (two more for PowerShell 7's error view).
+    10 * START_MS,
   )
 }

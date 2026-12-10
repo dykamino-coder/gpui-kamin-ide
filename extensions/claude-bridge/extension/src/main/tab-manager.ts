@@ -464,6 +464,12 @@ export class TabManager {
     connection.changeModel(model, engine, shownTurn)
   }
 
+  /** A dormant tab attaches to its conversation without a user act (restored
+   *  unconfirmed messages need the server's list); a live one is left alone. */
+  attachDormant(tabId: string): void {
+    this.wake(tabId)
+  }
+
   /** First user act in a dormant tab: attach it to its conversation. */
   private wake(tabId: string): boolean {
     const tab = this.tabs.get(tabId)
