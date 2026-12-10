@@ -3,7 +3,8 @@
 // message text: tool usage counts tool calls and failed results, plan and todos
 // read their tool calls and the "Task #N created" result, the agent tree reads
 // agent/team calls, their results' name/agent id lines, the structured agent
-// result and teammate / task notifications. Before, each of the five panels got
+// result (status, type, transcript file id, totals) and teammate / task
+// notifications. Before, each of the five panels got
 // every transcript whole (assistant prose, thinking, file contents in tool
 // results and Write inputs) and kept a slice of it.
 //
@@ -47,7 +48,7 @@ function user(entry: Entry, content: unknown): Entry | undefined {
   if (!kept.length) return undefined
   const result = entry.toolUseResult as Record<string, unknown> | undefined
   const stats = result && typeof result === 'object'
-    ? Object.fromEntries(['status', 'agentType', 'totalTokens', 'totalToolUseCount', 'totalDurationMs']
+    ? Object.fromEntries(['status', 'agentType', 'agentId', 'totalTokens', 'totalToolUseCount', 'totalDurationMs']
       .filter((key) => key in result).map((key) => [key, result[key]]))
     : undefined
   const { toolUseResult: _drop, ...base } = entry

@@ -64,6 +64,9 @@ export interface SubagentTileState {
   tabId?: string
   agentName?: string
   agentId?: string
+  /** The Agent call that spawned it (the server stamps `_toolUseId` from the
+   *  file's .meta.json): a running agent has no file id in the tree yet. */
+  toolUseId?: string
   retainedBytes?: number
   touchedAt?: number
   tileKey: string
@@ -140,13 +143,15 @@ export function transcriptKey(tabId: string, name: string, agentId?: string): st
 
 /** ID lookup is authoritative. Legacy name/type fallback must be unambiguous
  * within this tab and cannot substitute a different known ID. */
-export function agentEntries(tabId: string | null, name: string, agentType?: string, agentId?: string): unknown[] {
+export function agentEntries(tabId: string | null, name: string, agentType?: string, agentId?: string, toolUseId?: string): unknown[] {
   if (!tabId) return []
   const m = subagentTileState.value
   if (agentId) {
     const exact = m.get(transcriptKey(tabId, name, agentId))
     if (exact) return exact.entries
   }
+  const spawned = spawnedBy(tabId, toolUseId)
+  if (spawned) return spawned.entries
   const candidates = [...m.values()].filter(state => state.tabId === tabId
     && (state.agentName === name || (agentType && state.agentName === agentType)))
   if (candidates.length !== 1) return []
@@ -163,11 +168,13 @@ export function ingestAgentEntries(tabId: string, agentName: string, entries: an
   const key = transcriptKey(tabId, agentName, agentId)
   const map = subagentTileState.value
   let state = map.get(key)
+  const toolUseId = entries.find((entry) => typeof entry?._toolUseId === 'string')?._toolUseId as string | undefined
   if (!state) {
     const seen = new Set<string>()
     for (const entry of entries) if (entry.uuid) seen.add(entry.uuid)
-    state = { tabId, agentName, agentId, tileKey: '', entries: [...entries], seen }
+    state = { tabId, agentName, agentId, toolUseId, tileKey: '', entries: [...entries], seen }
   } else {
+    if (toolUseId) state.toolUseId = toolUseId
     const seen = state.seen ?? (state.seen = new Set())
     const fresh = entries.filter(entry => { if (!entry.uuid) return true; if (seen.has(entry.uuid)) return false; seen.add(entry.uuid); return true })
     state.entries.push(...fresh)
@@ -187,8 +194,8 @@ function subagentBaseName(subagentId: string): string {
  *  with `subagentId` + live deltas already applied — so pulling it here shows an
  *  agent's tokens as they stream, before the (seconds-later) canonical JSONL
  *  lands. De-duped by message.id so a settled turn isn't shown twice. */
-export function agentEntriesWithLive(tabId: string | null, name: string, agentType?: string, agentId?: string, teamName?: string): unknown[] {
-  const canonical = agentEntries(tabId, name, agentType, agentId) as Array<{ message?: { id?: string } }>
+export function agentEntriesWithLive(tabId: string | null, name: string, agentType?: string, agentId?: string, teamName?: string, toolUseId?: string): unknown[] {
+  const canonical = agentEntries(tabId, name, agentType, agentId, toolUseId) as Array<{ message?: { id?: string } }>
   if (!tabId) return canonical
   const store = (jsonlEntriesByTab.value.get(tabId) ?? []) as Array<{
     __streaming?: boolean; isSidechain?: boolean; subagentId?: string; message?: { id?: string }
@@ -209,6 +216,26 @@ export function agentEntriesWithLive(tabId: string | null, name: string, agentTy
   return (live.length ? [...canonical, ...live] : canonical).slice(-600)
 }
 
+
+/** The transcript slot a given Agent call spawned, if its file arrived. */
+function spawnedBy(tabId: string, toolUseId?: string): SubagentTileState | undefined {
+  if (!toolUseId) return undefined
+  for (const state of subagentTileState.value.values()) if (state.tabId === tabId && state.toolUseId === toolUseId) return state
+  return undefined
+}
+
+/** What the Agents reader asks the server to stream (it sends a subagent's
+ *  file only to a reader that names it): the file id once known — from the
+ *  agent's result or from its file already here — else the Agent call that
+ *  spawned it, which the server resolves through the file's .meta.json. */
+export function agentTranscriptSelection(tabId: string | null, info: Pick<AgentInfo, 'id' | 'name' | 'agentType' | 'agentId'>): string | undefined {
+  if (!tabId) return undefined
+  const known = agentTranscriptDownloadId(tabId, info.name, info.agentType, info.agentId)
+  if (known) return known
+  const spawned = spawnedBy(tabId, info.id)?.agentId
+  if (spawned) return transcriptId(spawned)
+  return /^toolu_[A-Za-z0-9_-]+$/.test(info.id) ? info.id : undefined
+}
 
 /** A full export uses a file ID from an unambiguous cache slot, never a name as
  * a filesystem path. Distinct mailbox IDs need a unique name/type match. */
