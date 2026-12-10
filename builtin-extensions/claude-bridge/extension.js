@@ -45434,14 +45434,16 @@ var vscode8 = __toESM(require("vscode"), 1);
 
 // src/permission-console-focus.ts
 var PermissionConsoleFocus = class {
-  constructor(activeConsoleSession, reveal, focus) {
+  constructor(activeConsoleSession, reveal, focus, send) {
     this.activeConsoleSession = activeConsoleSession;
     this.reveal = reveal;
     this.focus = focus;
+    this.send = send;
   }
   activeConsoleSession;
   reveal;
   focus;
+  send;
   pending;
   view;
   request(tabId) {
@@ -45458,7 +45460,7 @@ var PermissionConsoleFocus = class {
   offer() {
     const request = this.currentRequest();
     if (!request || !this.view?.visible) return;
-    void this.view.webview.postMessage({ kind: "event", channel: "permission-console:requested", args: [request.tabId, request.sessionId] });
+    this.send(this.view.webview, { kind: "event", channel: "permission-console:requested", args: [request.tabId, request.sessionId] });
   }
   attach(view) {
     this.view = view;
@@ -45473,7 +45475,7 @@ var PermissionConsoleFocus = class {
       if (!request || message.args?.[0] !== request.tabId || message.args?.[1] !== request.sessionId) return;
       this.pending = void 0;
       this.focus();
-      void view.webview.postMessage({ kind: "event", channel: "permission-console:focus", args: [request.tabId, request.sessionId] });
+      this.send(view.webview, { kind: "event", channel: "permission-console:focus", args: [request.tabId, request.sessionId] });
     });
     view.onDidDispose(() => {
       visibility.dispose();
@@ -45580,6 +45582,43 @@ var ResyncTracker = class {
   /** Test/diagnostic accessor. */
   isStale(view) {
     return this.stale.has(view);
+  }
+};
+
+// src/folder-change.ts
+var FOLDER_CHANGED = "workspace:folder-changed";
+var FolderChanges = class {
+  epoch = 0;
+  seen = /* @__PURE__ */ new WeakMap();
+  /** A view attached now reads the current folder on its own cold start. */
+  attach(view) {
+    this.seen.set(view, this.epoch);
+  }
+  /** The folder changed: returns the new switch number. */
+  next() {
+    return ++this.epoch;
+  }
+  /** Tells `view` about the latest switch unless it already knows or is hidden.
+   *  `post` resolves whether the view took the frame; a refused one is retried
+   *  on the next call. */
+  deliver(view, hidden, post) {
+    const epoch = this.epoch;
+    if (hidden || (this.seen.get(view) ?? 0) >= epoch) return;
+    this.seen.set(view, epoch);
+    let taken;
+    try {
+      taken = Promise.resolve(post({ kind: "event", channel: FOLDER_CHANGED, args: [epoch] }));
+    } catch {
+      taken = Promise.resolve(false);
+    }
+    void taken.then(
+      (ok) => {
+        if (!ok && this.seen.get(view) === epoch) this.seen.set(view, epoch - 1);
+      },
+      () => {
+        if (this.seen.get(view) === epoch) this.seen.set(view, epoch - 1);
+      }
+    );
   }
 };
 
@@ -62039,6 +62078,10 @@ var BridgeHost = class {
   // Resync-on-reveal state, per webview — see ResyncTracker for why the gap is
   // recorded at the dropped send rather than inferred from working-state.
   resync = new ResyncTracker();
+  // Window-scoped pages outlive a switch of the open folder; each is told once,
+  // when shown, to re-read what came from the folder (folder-change.ts).
+  folderChanges = new FolderChanges();
+  folderSubscription;
   // Invoke replies a hidden view refused, sent when it is shown (INC-2026-0065):
   // a request's reply is not an event resync can regenerate.
   deferredReplies = new DeferredReplies();
@@ -62341,6 +62384,10 @@ var BridgeHost = class {
       if (opts?.onRegenerateTitle) opts.onRegenerateTitle(tabId);
       else this.cmdRegenerateTitle(tabId);
     });
+    this.folderSubscription = vscode5.workspace?.onDidChangeWorkspaceFolders?.(() => {
+      this.folderChanges.next();
+      for (const view of this.webviews) this.tellFolderChange(view);
+    });
     setupUiTools(
       this.sink,
       () => this.tabManager.getActiveTabId(),
@@ -62369,6 +62416,7 @@ var BridgeHost = class {
   attach(webview, role = "chat", opts) {
     if (this.disposed) throw new Error("Bridge host is disposed");
     this.webviews.add(webview);
+    this.folderChanges.attach(webview);
     this.invokeDiagnostics.attach(webview);
     this.webviewRoles.set(webview, role);
     if (role === "tools" && opts?.agents) (this.agentPanels ??= /* @__PURE__ */ new WeakSet()).add(webview);
@@ -62481,6 +62529,11 @@ var BridgeHost = class {
     if (!visible) this.tabManager.forgetTerminalView(webview);
     if (visible) void this.flushDeferredReplies(webview);
     if (this.resync.setVisible(webview, visible)) this.onResyncNeeded?.([webview]);
+    if (visible) this.tellFolderChange(webview);
+  }
+  /** A view hidden during a folder switch learns of it when it is shown. */
+  tellFolderChange(view) {
+    this.folderChanges.deliver(view, this.resync.isHidden(view), (frame) => this.sendTo(view, frame));
   }
   /** Send the invoke replies this view refused while it was hidden, oldest
    *  first. A reply the view still refuses stays held for the next reveal. */
@@ -62532,6 +62585,7 @@ var BridgeHost = class {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.folderSubscription?.dispose();
     this.cancelMarketplaceStartup?.();
     this.mcpStartup.dispose();
     for (const tab of this.tabManager.listTabs()) void stopMonitorsForTab(tab.id);
@@ -63580,7 +63634,9 @@ function activate(context) {
     },
     () => {
       void vscode8.commands.executeCommand("claudeBridgeConsoleView.focus", { keyboardFocus: true });
-    }
+    },
+    // A failed transport drops the request; the next reveal offers it again.
+    (view, frame) => host.sendTo(view, frame).catch(() => false)
   );
   const sessionsBridge = new SessionsBridge(host, openChat, context.globalStorageUri.fsPath);
   sessionsBridge.install();
