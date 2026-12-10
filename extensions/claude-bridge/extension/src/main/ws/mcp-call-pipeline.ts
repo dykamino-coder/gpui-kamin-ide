@@ -164,6 +164,18 @@ export async function handleHookExecute(ctx: McpCallCtx, msg: any): Promise<void
   }
 }
 
+/** The result with the time its call waited for the person's permission, in
+ *  its MCP `_meta` ("bridge/userWaitMs"): the CLI keeps `_meta` on the result
+ *  row of its transcript, so the chat leaves that wait out of the turn's
+ *  worked time. A duration only: the two clocks never need to agree. */
+export function withUserWait(result: unknown, waitedMs: number): unknown {
+  const ms = Math.round(waitedMs)
+  if (ms < 1 || !result || typeof result !== 'object' || Array.isArray(result)) return result
+  const meta = (result as { _meta?: unknown })._meta
+  const own = meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : {}
+  return { ...result, _meta: { ...own, 'bridge/userWaitMs': ms } }
+}
+
 /** This host's share of one call, in milliseconds (0.1 ms), for the server's
  *  per-call trace. Durations only: the two clocks never need to agree. */
 export function callTiming(
@@ -225,9 +237,14 @@ export async function handleMcpCall(
 
   let checkedMode: ReturnType<McpCallCtx['permissionMode']> | undefined
   let permission: PermissionOutcome
+  // A pending check means the person was asked: that wait is not the tool's work.
+  let waitedMs = 0
   try {
     checkedMode = ctx.permissionMode()
-    permission = controller.signal.aborted ? { allowed: false, reason: 'Execution cancelled before start' } : await checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input)
+    const check = controller.signal.aborted ? { allowed: false as const, reason: 'Execution cancelled before start' } : checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input)
+    const askedAt = check instanceof Promise ? performance.now() : undefined
+    permission = await check
+    if (askedAt !== undefined) waitedMs = performance.now() - askedAt
   }
   catch (error) { permission = { allowed: false, reason: `Permission check failed: ${String(error)}` } }
   if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
@@ -275,7 +292,7 @@ export async function handleMcpCall(
     const delivery = ctx.deliverResult({
       type: 'mcp:response',
       requestId: msg.requestId,
-      result,
+      result: withUserWait(result, waitedMs),
       taskOwner: msg.taskOwner,
       timing: callTiming(receivedAt, toolStartedAt, toolEndedAt, performance.now()),
     })

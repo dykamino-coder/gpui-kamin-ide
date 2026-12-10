@@ -16,10 +16,12 @@ import type { TomlTable } from './config-toml'
 import type { CodexHost, RetireReason, ThreadSink } from './codex-host'
 import type { CollaborationMode } from './collaboration-modes'
 import { CodexSubagents } from './codex-subagents'
+import { CodexElicitations, type AskChat } from './codex-elicitation'
 import { JsonRpcError } from './jsonrpc'
 import { CodexEventNormalizer } from './normalize'
 import type {
   AskForApproval,
+  RequestId,
   SandboxMode,
   ThreadStartResponse,
   TurnStartResponse,
@@ -45,6 +47,8 @@ export interface CodexSessionOptions {
   availableModes?: CollaborationMode[]
   approvalPolicy?: AskForApproval
   sandbox?: SandboxMode
+  /** Asks the chat's question card (an MCP server's question, codex-elicitation.ts). */
+  elicit?: AskChat
 }
 
 const textInput = (text: string): UserInput[] => [{ type: 'text', text, text_elements: [] }]
@@ -106,12 +110,15 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
 
   /** The subagents this thread spawned; they live and stop with the session. */
   readonly subagents: CodexSubagents
+  /** MCP servers' questions this thread has open on the chat's card. */
+  private readonly elicitations: CodexElicitations
 
   private constructor(
     readonly id: string,
     private readonly options: CodexSessionOptions,
   ) {
     this.subagents = new CodexSubagents(options.host)
+    this.elicitations = new CodexElicitations(options.elicit)
     this.effort = options.effort
     this.collaborationMode =
       options.collaborationMode === 'default' && !options.availableModes?.includes('default')
@@ -225,6 +232,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
         )
       }
     }
+    if (method === 'serverRequest/resolved') this.elicitations.resolved(params)
     this.claimSubagents(method, params)
     for (const event of this.normalizer.normalize(method, params, emittedAtMs)) this.events.emit(event)
     if (method === 'turn/completed' && turnId) {
@@ -236,6 +244,11 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
         this.releaseIdle()
       }
     }
+  }
+
+  /** An MCP server asks the person: the chat's card answers (codex-elicitation.ts). */
+  onElicitation(params: unknown, requestId: RequestId): Promise<unknown> | undefined {
+    return this.stopped ? undefined : this.elicitations.answer(params, requestId)
   }
 
   /** A subagent thread of this one started (host routing by parentThreadId). */
@@ -260,6 +273,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
 
   onExit(exit: CodexExit): void {
     this.compaction?.finish(new Error('codex exited before compaction completed'))
+    this.elicitations.close()
     this.activeTurnId = null
     this.releaseIdle()
     this.detach = undefined
@@ -527,6 +541,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     if (this.stopped) return
     this.stopped = true
     this.compaction?.finish(new Error('codex compaction cancelled: session stopped'))
+    this.elicitations.close()
     const host = this.options.host
     const threadId = this.threadId
     // Subagents end with the session, before its own thread is let go.

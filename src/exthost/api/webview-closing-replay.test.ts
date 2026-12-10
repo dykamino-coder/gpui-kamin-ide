@@ -110,6 +110,21 @@ it("a page closed twice before it speaks is shown again when it speaks", async (
     await expect(reply).resolves.toBe(true)
   } finally { f.views.dispose(); vi.useRealTimers() }
 })
+it("a hidden view's refused posts are said in the host log, with its visibility changes", async () => {
+  const lines: string[] = []
+  const write = vi.spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array) => { lines.push(String(chunk)); return true })
+  const f = sidebar()
+  try {
+    f.views.updateViewState(f.id, false, false)
+    for (let n = 0; n < 10; n++) await expect(f.webview.postMessage(n)).resolves.toBe(false)
+    const said = (prefix: string) => lines.filter(line => line.startsWith(prefix)).map(line => JSON.parse(line.slice(prefix.length)) as Record<string, unknown>)
+    expect(said("[webview] view visibility ")).toEqual([{ view: f.id, document: f.page.document, visible: false }])
+    expect(said("[webview] post refused ")).toEqual([
+      { view: f.id, owner: f.page.owner, document: f.page.document, reason: "view hidden" },
+      { view: f.id, owner: f.page.owner, document: f.page.document, reason: "view hidden", refused: 10 },
+    ])
+  } finally { write.mockRestore(); f.views.dispose() }
+})
 it("a frame replayed after a restart reaches only an extension that declares kaminWebviewReplay", () => {
   const replayed = { kind: "send", channel: "submit", args: ["typed before the restart"], __kaminReplayed: true }
   const plain = sidebar()

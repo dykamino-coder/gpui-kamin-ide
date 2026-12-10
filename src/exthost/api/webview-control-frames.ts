@@ -4,6 +4,7 @@
 // else is the page's own message for its extension.
 import { ViewOwnerKey } from "./webview-key.js"
 import type { WebviewPostQueue } from "./webview-post-queue.js"
+import { transportLog } from "./webview-transport-log.js"
 import type { PanelControls } from "./webview-types.js"
 
 export interface ControlFrameContext {
@@ -63,6 +64,7 @@ export function deliverControlFrame(ctx: ControlFrameContext, id: string, msg: u
       ? { active: kept.active, visible: kept.visible }
       : current.viewState?.() ?? { active: false, visible: false }
     ctx.closed.set(owner, { document: closing.document, ...shown })
+    transportLog.warn("[webview] page closing", JSON.stringify({ view: id, document: closing.document, ...shown }))
     ctx.posts.failDocument(owner, closing.document, "page closing")
     current.setViewState(false, false)
     return true
@@ -98,6 +100,7 @@ export function reviveSpeakingPage(ctx: ControlFrameContext, id: string, owner?:
   const current = currentPage(ctx, id, key)
   if (current?.document?.() !== closed.document) return
   ctx.closed.delete(key)
+  transportLog.warn("[webview] page revived", JSON.stringify({ view: id, document: closed.document, active: closed.active, visible: closed.visible }))
   ctx.posts.revive(key, closed.document)
   current.setViewState(closed.active, closed.visible)
 }

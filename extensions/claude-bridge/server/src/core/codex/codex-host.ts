@@ -16,6 +16,7 @@
 import type { CodexExit } from './app-server'
 import { CodexAppServer, type CodexAppServerOptions } from './app-server'
 import { JsonRpcError, METHOD_NOT_FOUND, type JsonRpcConnection } from './jsonrpc'
+import type { RequestId } from './protocol'
 import { warnLog } from '../logging'
 
 /** What the host needs from a process; CodexAppServer in production, a fake in tests. */
@@ -32,6 +33,9 @@ export interface ThreadSink {
   onExit(exit: CodexExit): void
   /** A thread this one spawned (a subagent) started; the owner may attach it. */
   onChildThread?(threadId: string): void
+  /** An MCP server's question to the person (codex-elicitation.ts): codex's
+   *  answer, or undefined when this thread cannot ask it (it is declined). */
+  onElicitation?(params: unknown, requestId: RequestId): Promise<unknown> | undefined
 }
 
 type Frame = { method: string; params: unknown; emittedAtMs: unknown; order: number }
@@ -48,8 +52,9 @@ const DECLINED = 'Bridge does not let codex run this itself; Bridge tools are th
 
 /**
  * Answers for codex→Bridge requests. Built-in exec/patch are already removed
- * by config; declining their approvals is the second line. Elicitations and
- * request_user_input are declined until the Bridge UI owns them, and Bridge
+ * by config; declining their approvals is the second line. An MCP server's
+ * question that no chat card can take (CodexHost.answerRequest) and
+ * request_user_input are declined, and Bridge
  * registers no dynamic tools (every tool is Bridge MCP, which survives resume).
  */
 export function answerServerRequest(method: string): unknown {
@@ -107,7 +112,7 @@ export class CodexHost {
     readonly process: CodexProcess,
     private readonly options: CodexHostOptions = {},
   ) {
-    process.rpc.setServerRequestHandler((method) => answerServerRequest(method))
+    process.rpc.setServerRequestHandler((method, params, id) => this.answerRequest(method, params, id))
     process.rpc.onNotification((method, params, frame) => this.route(method, params, frame.emittedAtMs))
     process.onExit((exit) => {
       // Exit without close(): the app-server died under its threads.
@@ -120,6 +125,17 @@ export class CodexHost {
       // Pending attachments must still receive their completion and exit.
       for (const listener of this.closeListeners) listener()
     })
+  }
+
+  /** An MCP server's question goes to the chat of its thread; the rest follow
+   *  the decline policy (answerServerRequest). */
+  private answerRequest(method: string, params: unknown, id: RequestId): unknown {
+    if (method === 'mcpServer/elicitation/request') {
+      const threadId = (params as { threadId?: unknown } | undefined)?.threadId
+      const asked = typeof threadId === 'string' ? this.sinks.get(threadId)?.onElicitation?.(params, id) : undefined
+      if (asked) return asked
+    }
+    return answerServerRequest(method)
   }
 
   static async start(options: CodexAppServerOptions, hostOptions?: CodexHostOptions): Promise<CodexHost> {
