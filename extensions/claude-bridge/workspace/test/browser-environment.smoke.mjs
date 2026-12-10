@@ -27,6 +27,7 @@ test('production browser uploads actual bytes, downloads exports and mediates cl
     ['get-editor-selection', null], ['bridge:server-version', null],
     ['get-machine-id', 'browser-fixture'], ['hooks:list-pending-plugin-approvals', []],
     ['base-prompt:get', ''], ['notifications:get', {}], ['terminal:get-prefs', {}],
+    ['view:start', { config, tabs: [], persisted: [], activeTabId: null }],
   ])
   const unexpected = new Set()
   const backend = environment.wrap({ attach(view) { return {

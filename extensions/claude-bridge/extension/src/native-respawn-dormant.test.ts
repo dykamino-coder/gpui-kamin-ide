@@ -67,3 +67,15 @@ describe('respawn keeps dormant tabs dormant', () => {
     expect(after.getConnection(id)!.connect).not.toHaveBeenCalled()
   })
 })
+
+describe('tab ids of the previous run', () => {
+  it('names the native session each earlier tab showed, for frames replayed after a cold start', () => {
+    process.env.KAMIN_EXTHOST_GENERATION = '1'
+    const before = new TabManager(window())
+    const id = before.resumeSession({ ...cfg(), cwd: '/p', conversationId: 'conv-1' }, { background: true })
+    new NativeRespawnState('/state', before, cfg, new Map([[id, 'native-7']]), new Map(), () => undefined).save()
+    // A cold start: a new process with a new tab manager, read before it saves its own.
+    const next = new NativeRespawnState('/state', new TabManager(window()), cfg, new Map(), new Map(), () => undefined)
+    expect(next.previousTabs()).toEqual(new Map([[id, 'native-7']]))
+  })
+})

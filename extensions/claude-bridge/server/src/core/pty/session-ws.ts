@@ -945,6 +945,11 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 cols: msg.cols,
                 rows: msg.rows,
                 effort: typeof msg.effort === 'string' && msg.effort.length <= 32 ? msg.effort : undefined,
+                // The chat's model as a launch argument: a model of the asked
+                // engine only, never one of the engine it fell back to.
+                ...(isSafeModelId(msg.model) && (!requested || engineChoice?.engine === requested)
+                  ? { model: msg.model }
+                  : {}),
                 basePrompt: msg.basePrompt,
                 ...thinkingDisplayChoice(msg.thinkingDisplay),
                 transcriptMirrorDir: msg.transcriptMirrorDir,
@@ -2110,7 +2115,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
 
         case 'jsonl:subagent-select': {
           if (!authenticatedSessionId) return
-          getSession(authenticatedSessionId)?.jsonlWatcher?.selectSubagent?.(msg.agentId)
+          const selecting = getSession(authenticatedSessionId)
+          if (!selecting) return
+          selecting.subagentSelection = msg.agentId
+          selecting.jsonlWatcher?.selectSubagent?.(msg.agentId)
           break
         }
 

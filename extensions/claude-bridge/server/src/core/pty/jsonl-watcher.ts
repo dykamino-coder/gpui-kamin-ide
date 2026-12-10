@@ -123,6 +123,17 @@ interface RetiredSubagent {
 
 type SubagentSender = (agentName: string, entries: JsonlEntry[], agentId?: string) => boolean | void | SendOutcome
 
+/** A subagent's .meta.json: its type and the Agent call that spawned it. */
+async function readSubagentMeta(metaPath: string): Promise<{ agentType?: string; toolUseId?: string } | null> {
+  if ((await fsp.stat(metaPath)).size > 64 * 1024) throw new Error('Oversized agent metadata')
+  const meta = JSON.parse(await fsp.readFile(metaPath, 'utf-8')) as Record<string, unknown> | null
+  if (!meta || typeof meta !== 'object') return null
+  return {
+    agentType: typeof meta.agentType === 'string' ? meta.agentType : undefined,
+    toolUseId: typeof meta.toolUseId === 'string' ? meta.toolUseId : undefined,
+  }
+}
+
 // ---------------------------------------------------------------------------
 // JsonlWatcher
 // ---------------------------------------------------------------------------
@@ -396,11 +407,17 @@ export class JsonlWatcher {
     const conversationId = path.basename(this.filePath, '.jsonl')
     const subagentsDir = this.subagentsDirOf?.() ?? path.join(this.slugDir, conversationId, 'subagents')
 
+    // A running agent is named by its Agent call until its result gives the
+    // file id; the call is in the file's .meta.json (toolUseId).
+    const target = this.history?.mode === 'paged' ? await this.subagentFileOf(subagentsDir, live) : null
+    if (!live()) return
+    if (this.history?.mode === 'paged' && !target) return
+
     let files: string[]
     try {
       // A paged client names the one file it opened. No O(agents) directory
       // walk every four seconds, including when that file has not appeared yet.
-      files = this.history?.mode === 'paged' ? [`${this.activeSubagentId}.jsonl`] : await fsp.readdir(subagentsDir)
+      files = this.history?.mode === 'paged' ? [`${target}.jsonl`] : await fsp.readdir(subagentsDir)
     } catch {
       if (!this.loggedScanSkip) {
         this.loggedScanSkip = true
@@ -417,7 +434,7 @@ export class JsonlWatcher {
       for (const file of files) {
         if (!live()) return
         if (!file.endsWith('.jsonl')) continue
-        if (this.history?.mode === 'paged' && file !== `${this.activeSubagentId}.jsonl`) continue
+        if (this.history?.mode === 'paged' && file !== `${target}.jsonl`) continue
         const jsonlPath = path.join(subagentsDir, file)
         // Already watching this file?
         if (this.subagentWatchers.has(jsonlPath)) continue
@@ -455,17 +472,20 @@ export class JsonlWatcher {
         // agentId = unique file hash (e.g. "agent-abb9aa0ce2ca83d38"), agentName = display name from meta
         const agentId = file.replace('.jsonl', '')
         let agentName = agentId // fallback: file hash
+        let toolUseId: string | undefined
         try {
-          if ((await fsp.stat(metaPath)).size > 64 * 1024) throw new Error('Oversized agent metadata')
+          const meta = await readSubagentMeta(metaPath)
           if (!live()) return
-          const raw = await fsp.readFile(metaPath, 'utf-8')
-          const meta = JSON.parse(raw)
-          if (meta.agentType) agentName = meta.agentType
+          if (meta?.agentType) agentName = meta.agentType
+          toolUseId = meta?.toolUseId
         } catch {
           /* use fallback name */
         }
         if (!live()) return
-        if (this.history?.mode === 'paged' && agentId !== this.activeSubagentId) continue
+        if (this.history?.mode === 'paged' && agentId !== target) continue
+        // The Agents panel links the file to the Agent call that spawned it.
+        const stamp = (entries: JsonlEntry[]): JsonlEntry[] =>
+          toolUseId ? entries.map((entry) => ({ ...entry, _toolUseId: toolUseId })) : entries
 
         console.log(`[subagent] watcher start: ${agentName} (${path.basename(jsonlPath)})`)
         const watcher = new SubagentJsonlWatcher(
@@ -474,7 +494,7 @@ export class JsonlWatcher {
           (entries) => {
             if (!live()) return false
             console.log(`[subagent] send ${agentName}: ${entries.length} entries`)
-            return send(agentName, entries, agentId)
+            return send(agentName, stamp(entries), agentId)
           },
           { startOffset, tailOnly: this.history?.mode === 'paged' },
         )
@@ -499,6 +519,37 @@ export class JsonlWatcher {
   }
 
   private activeSubagentId: string | null = null
+  /** Agent call id → subagent file base, as read from the .meta.json files. */
+  private subagentFileByCall = new Map<string, string>()
+  private subagentFilesLinked = new Set<string>()
+
+  /** The file base the paged reader selected. A file id is used as is; an Agent
+   *  call id is looked up in the agents' .meta.json files (null until the
+   *  CLI has written it — the next scan looks again). */
+  private async subagentFileOf(subagentsDir: string, live: () => boolean): Promise<string | null> {
+    const selected = this.activeSubagentId
+    if (!selected || !selected.startsWith('toolu_')) return selected
+    const known = this.subagentFileByCall.get(selected)
+    if (known) return known
+    let names: string[]
+    try {
+      names = await fsp.readdir(subagentsDir)
+    } catch {
+      return null
+    }
+    for (const name of names) {
+      if (!live()) return null
+      if (!name.endsWith('.meta.json')) continue
+      const base = name.slice(0, -'.meta.json'.length)
+      if (this.subagentFilesLinked.has(base)) continue
+      const call = (await readSubagentMeta(path.join(subagentsDir, name)).catch(() => null))?.toolUseId
+      if (!call) continue
+      this.subagentFileByCall.set(call, base)
+      this.subagentFilesLinked.add(base)
+      if (call === selected) return base
+    }
+    return null
+  }
 
   private stopSubagentWatchers(): void {
     this.subagentGeneration++
@@ -511,9 +562,16 @@ export class JsonlWatcher {
     if (agentId !== null && !/^[a-zA-Z0-9_-]{1,160}$/.test(agentId)) return
     // Download/selection commands use the bare hash; deliveries and filenames
     // use the CLI's agent- prefix. Accept either representation at this boundary.
-    if (agentId !== null && !agentId.startsWith('agent-')) agentId = `agent-${agentId}`
+    // A running agent is selected by its Agent call (toolu_…), resolved per scan.
+    if (agentId !== null && !agentId.startsWith('agent-') && !agentId.startsWith('toolu_')) agentId = `agent-${agentId}`
     if (this.activeSubagentId === agentId) return
+    // The reader learnt the file id of the agent it opened by its call: same file, keep streaming.
+    const sameFile =
+      agentId !== null &&
+      this.activeSubagentId !== null &&
+      this.subagentFileByCall.get(this.activeSubagentId) === agentId
     this.activeSubagentId = agentId
+    if (sameFile) return
     this.stopSubagentWatchers()
     void this.scanSubagents()
   }

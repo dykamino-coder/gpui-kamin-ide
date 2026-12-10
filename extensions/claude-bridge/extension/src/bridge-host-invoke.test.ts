@@ -254,4 +254,13 @@ describe('BR-24 actual BridgeHost.onMessage route', () => {
     expect(f.records.map(record => record.stage)).toEqual(['host-received', 'renderer-sent', 'handler-resolved'])
     expect(JSON.stringify(f.records)).not.toContain('private')
   })
+  it('a call replayed after a restart still runs once (a draft save must not be lost); a page notice does not', async () => {
+    const f = actualRouter(async () => true)
+    ipc.invokeHandler.mockClear()
+    ipc.invokeHandler.mockResolvedValueOnce('saved')
+    await f.host.onMessage({ kind: 'invoke', id: 1, channel: 'workspace:draft:update', generation: 'before-restart', args: [{}], __kaminReplayed: true }, f.source)
+    await f.host.onMessage({ kind: 'invoke-diagnostic', id: 1, channel: 'workspace:draft:update', generation: 'before-restart', stage: 'renderer-sent', __kaminReplayed: true }, f.source)
+    expect(ipc.invokeHandler).toHaveBeenCalledTimes(1)
+    expect(f.records.map(record => record.stage)).not.toContain('renderer-sent')
+  })
 })

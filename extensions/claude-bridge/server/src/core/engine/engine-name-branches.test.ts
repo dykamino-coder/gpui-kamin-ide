@@ -47,10 +47,17 @@ function sources(root: string): string[] {
     )
 }
 
+/** The scanned files, listed once at collection. The scan reads every one of
+ *  them: its time grows with the tree and with the machine's load, so its
+ *  budget is per file (25 ms each; the whole scan takes 0.2 s idle), not
+ *  the default 5 s that a loaded CI mirror once ran past. */
+const FILES = ROOTS.flatMap(sources)
+const SCAN_BUDGET_MS = 5_000 + FILES.length * 25
+
 describe('engine name branches', () => {
-  it('stay inside the engine drivers', () => {
+  it('stay inside the engine drivers', { timeout: SCAN_BUDGET_MS }, () => {
     const found: Record<string, number> = {}
-    for (const file of ROOTS.flatMap(sources)) {
+    for (const file of FILES) {
       if (DRIVER.test(file.slice(file.indexOf('/src/') + 1))) continue
       const count = fs
         .readFileSync(path.join(BRIDGE, file), 'utf8')

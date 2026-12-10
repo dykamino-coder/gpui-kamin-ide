@@ -8,6 +8,10 @@ function required<T>(value: T | undefined): T {
   return value
 }
 const message = (body: string): unknown => (JSON.parse(body) as { msg: unknown }).msg
+// What the shell forwards to the host for one ACK batch request (webview_acks.rs).
+const acks = (body: string): { __kaminAck: true; owner: string; document: string; sequence: number; accepted: boolean }[] =>
+  ((JSON.parse(body) as { __kaminAcks?: { owner: string; document: string; sequence: number; accepted: boolean }[] }).__kaminAcks ?? [])
+    .map(a => ({ __kaminAck: true as const, owner: a.owner, document: a.document, sequence: a.sequence, accepted: a.accepted }))
 
 
 it("routes an editor button to its extension handler and confirms the reply only after native dispatch", async () => {
@@ -36,7 +40,7 @@ it("routes an editor button to its extension handler and confirms the reply only
   await vi.waitFor(() => { expect(native.delivered).toEqual([{ reply: { button: "clicked" } }]) })
   expect(received).toEqual([{ button: "clicked" }])
   const ack = required(native.requests[1])
-  host.deliverMessage(page.id, message(ack.body), page.owner)
+  for (const a of acks(ack.body)) host.deliverMessage(page.id, a, page.owner)
   ack.finish(true)
   expect(await replied).toBe(true)
   host.dispose()
@@ -49,15 +53,58 @@ it("dispatches only envelopes addressed to this document and ACKs after dispatch
   expect(f.delivered).toEqual(["current"])
   required(f.requests[0]).finish(true)
   await vi.waitFor(() => { expect(f.requests).toHaveLength(2) })
-  expect(f.requests.map(r => message(r.body))).toContainEqual({ __kaminAck: true,
-    owner: "owner", document: "document", sequence: 2, accepted: true })
+  expect(f.requests.flatMap(r => acks(r.body))).toEqual([
+    { __kaminAck: true, owner: "owner", document: "old", sequence: 1, accepted: false },
+    { __kaminAck: true, owner: "owner", document: "document", sequence: 2, accepted: true }])
+})
+
+it("a repeated envelope is dispatched once and its ACKs cost a request or two, not one each (field: 2335 ACK POSTs of sequence 33940 in 2 s)", async () => {
+  const f = fixture()
+  const repeat = { owner: "owner", document: "document", sequence: 33940, msg: "frame 33940" }
+  for (let i = 0; i < 2335; i++) f.deliver([repeat])
+  f.deliver([{ owner: "owner", document: "document", sequence: 33941, msg: "invoke reply behind it" }])
+  expect(f.delivered).toEqual(["frame 33940", "invoke reply behind it"])
+  // One ACK request in flight; everything else gathered for the next one.
+  expect(f.requests).toHaveLength(1)
+  required(f.requests[0]).finish(true)
+  await vi.waitFor(() => { expect(f.requests).toHaveLength(2) })
+  required(f.requests[1]).finish(true)
+  await new Promise(resolve => setTimeout(resolve, 10))
+  expect(f.requests).toHaveLength(2)
+  const all = f.requests.flatMap(r => acks(r.body))
+  expect(all).toHaveLength(2336)
+  expect(all.every(a => a.accepted)).toBe(true)
+})
+
+it("a burst of keys typed during one write goes as one request (one disk write in the shell)", async () => {
+  const f = fixture()
+  f.api.postMessage({ key: 0 })
+  for (let i = 1; i <= 32; i++) f.api.postMessage({ key: i })
+  expect(f.requests).toHaveLength(1)
+  required(f.requests[0]).respond("ok")
+  await vi.waitFor(() => { expect(f.requests).toHaveLength(2) })
+  const batch = JSON.parse(required(f.requests[1]).body) as { __view: string; document: number; __kaminFrames: { transportSequence: number; msg: unknown }[] }
+  expect(batch.__view).toBe("test")
+  expect(batch.__kaminFrames.map(frame => frame.transportSequence)).toEqual(Array.from({ length: 32 }, (_, i) => i + 2))
+  expect(batch.__kaminFrames.map(frame => frame.msg)).toEqual(Array.from({ length: 32 }, (_, i) => ({ key: i + 1 })))
+  required(f.requests[1]).respond("ok")
+  f.api.postMessage({ key: 33 })
+  await vi.waitFor(() => { expect(f.requests).toHaveLength(3) })
+  expect(JSON.parse(required(f.requests[2]).body)).toMatchObject({ transportSequence: 34, msg: { key: 33 } })
+})
+
+it("a late host answer never starts a second request for the page's head frame", () => {
+  const f = fixture()
+  f.api.postMessage("head")
+  for (let i = 0; i < 100; i++) f.complete(1, "ok")
+  expect(f.requests).toHaveLength(1)
 })
 
 it("bounds the pre-DOM queue and refuses overflow rather than silently acknowledging it", () => {
   const f = fixture(true)
   f.deliver(Array.from({ length: 600 }, (_, i) => ({ owner: "owner", document: "document", sequence: i + 1, msg: i })))
   expect(f.delivered).toHaveLength(0)
-  expect(f.requests.some(r => (message(r.body) as { accepted?: boolean } | undefined)?.accepted === false)).toBe(true)
+  expect(f.requests.some(r => acks(r.body).some(a => !a.accepted))).toBe(true)
   f.domReady()
   expect(f.delivered.length).toBeLessThanOrEqual(512)
 })
@@ -87,12 +134,12 @@ it("carries a 1.5 MiB attachment and retries a refused POST without losing FIFO 
       channel: "save-dropped-file", args: [base64, "audit.pdf", "audit-operation"] })
     first.finish(false)
     await vi.waitFor(() => { expect(f.requests).toHaveLength(2) })
-    expect(required(f.requests[1]).body).toBe(first.body)
-    required(f.requests[1]).finish(true)
-    await vi.waitFor(() => { expect(f.requests).toHaveLength(3) })
-    expect(JSON.parse(required(f.requests[2]).body)).toMatchObject({ transportSequence: 2,
+    // The retry carries the same frame under the same sequence, with what queued meanwhile.
+    const retry = JSON.parse(required(f.requests[1]).body) as { __kaminFrames: unknown[] }
+    expect(retry.__kaminFrames[0]).toEqual(JSON.parse(first.body))
+    expect(retry.__kaminFrames[1]).toMatchObject({ transportSequence: 2,
       msg: { kind: "invoke-diagnostic", stage: "renderer-sent" } })
-    required(f.requests[2]).finish(true)
+    required(f.requests[1]).finish(true)
   } finally {
     receive({ kind: "invoke-reply", id: 1, generation: bridge.generation, ok: true, result: "saved.pdf" })
     await result
@@ -123,7 +170,7 @@ it("keeps the loaded document address across identical HTML assignments", async 
   for (const group of post.batch) native.deliver([{ ...group.targets[page.id], msg: group.msg }])
   expect(native.delivered).toEqual(["after identical HTML"])
   const ack = required(native.requests[0])
-  host.deliverMessage(page.id, message(ack.body), page.owner)
+  for (const a of acks(ack.body)) host.deliverMessage(page.id, a, page.owner)
   ack.finish(true)
   expect(await result).toBe(true)
   host.dispose()

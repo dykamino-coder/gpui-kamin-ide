@@ -64,7 +64,7 @@ import { postsFor } from './webview-parts'
 const PARTED_CHANNELS = new Set(['workspace:draft:state'])
 /** How much of a chat's mirror a restored receipt is settled against. */
 const RESTORE_SETTLE_RECORDS = 200
-import type { AgentEngine } from './shared/types'
+import type { AgentEngine, StartState } from './shared/types'
 
 // The global console is captured into logs:entry. Reporting a failed delivery
 // there would send another failing delivery, including asynchronous refusals.
@@ -129,6 +129,8 @@ const CHAT_ONLY_CHANNELS = new Set<string>(["commands:snapshot", "commands:outpu
  *  attaches as chat). An MCP server writing to stderr kept them flowing to the
  *  console, plan and agents panels while nothing was on screen. */
 const NOT_TOOLS_CHANNELS = new Set<string>(["mcp:test-log", "mcp:test-log-cleared", "logs:entry"])
+/** Frames from before a restart that a repeat cannot change (see replayed()). */
+const REPLAYABLE_CHANNELS = new Set<string>(["pty-submit-text", "workspace:draft:update"])
 
 export class BridgeHost {
   // Every Bridge webview view attaches here (chat, the 4 tools panels, the 10
@@ -160,6 +162,9 @@ export class BridgeHost {
   /** Pages still loading (attach `untilReady`): whether one missed a frame a
    *  catch-up repeats. Lazy, as the other per-view maps. */
   private agentPanels?: WeakSet<vscode.Webview>
+  /** Pages that keep only the window of a chat they show (the browser host's):
+   *  what follows their start reply is that window, not the full replay. */
+  private windowedViews?: WeakSet<vscode.Webview>
   private loadingViews?: Map<vscode.Webview, boolean>
   private get loading(): Map<vscode.Webview, boolean> { return this.loadingViews ??= new Map() }
 
@@ -541,7 +546,7 @@ export class BridgeHost {
   /** Attach a webview (sidebar view or chat panel). Each gets its own
    *  message listener; events broadcast to all, invoke replies target the
    *  originating webview. */
-  attach(webview: vscode.Webview, role: WebviewRole = "chat", opts?: { untilReady?: boolean; agents?: boolean }): vscode.Disposable {
+  attach(webview: vscode.Webview, role: WebviewRole = "chat", opts?: { untilReady?: boolean; agents?: boolean; windowed?: boolean }): vscode.Disposable {
     if (this.disposed) throw new Error("Bridge host is disposed")
     this.webviews.add(webview)
     this.folderChanges.attach(webview)
@@ -549,6 +554,7 @@ export class BridgeHost {
     this.webviewRoles.set(webview, role)
     // Of the tools panels only Agents renders subagent transcripts.
     if (role === "tools" && opts?.agents) (this.agentPanels ??= new WeakSet()).add(webview)
+    if (opts?.windowed) (this.windowedViews ??= new WeakSet()).add(webview)
     // A page still loading takes nothing (KaminIDE holds such posts unacknowledged
     // against the panel's quota, and at start that refused everything after);
     // its first message says it listens (see onMessage).
@@ -814,12 +820,103 @@ export class BridgeHost {
     catchUp(this, [view], { delivery: true })
   }
 
+
+  /** A tab of this run for a tab id of the previous run; null when that tab's
+   *  chat is not open now, undefined when the value names no earlier tab. */
+  private replayedTab: (tabId: string) => string | null | undefined = () => undefined
+  /** How a tab id of the previous run maps to a tab of this one (the embedder
+   *  knows which session each tab showed). */
+  setReplayedTabResolver(resolve: (tabId: string) => string | null | undefined): void {
+    this.replayedTab = resolve
+  }
+
+  /** A frame a page sent before KaminIDE closed, given again once by the shell.
+   *  The host may already have carried it out (the answer, not the act, can be
+   *  what was lost), so only what a repeat cannot change goes on: a message
+   *  (the ledger drops one it already has) and a draft (a value, not an act).
+   *  An action from before the restart is not acted again: a model change
+   *  repeated as a live `/model` saved it as the user's default model, an
+   *  interrupt would stop a newer turn. It goes to the tab that shows its
+   *  chat now. Page notices have no page any more. */
+  private replayed(msg: InboundMessage): InboundMessage | undefined {
+    if (msg.kind !== 'send' && msg.kind !== 'invoke') return undefined
+    if (!REPLAYABLE_CHANNELS.has(msg.channel)) {
+      console.warn('[bridge] an action from before the restart is not repeated:', msg.channel)
+      return undefined
+    }
+    const args = Array.isArray(msg.args) ? [...msg.args] : []
+    if (typeof args[0] === 'string' && !this.tabManager.getConnection(args[0])) {
+      const tab = this.replayedTab(args[0])
+      if (tab === null) {
+        console.warn('[bridge] a frame from before the restart names a chat that is not open:', msg.channel)
+        return undefined
+      }
+      if (tab) args[0] = tab
+    }
+    return { ...msg, args } as InboundMessage
+  }
+
+  /** What a handler of a view's send gets: `view` names the sender (console
+   *  flow), `to` answers that view alone, behind what it was sent before, and
+   *  `replay` gives it one chat's transcript through the catch-up. */
+  private viewEvent(view: vscode.Webview): Record<string, unknown> {
+    return { ...this.event, view, to: this.catchUpSink([view]),
+      replay: (tabId: string, mirrorPainted: boolean) =>
+        catchUp(this, [view], { transcript: { tabId, source: 'replay', mirrorPainted } }) }
+  }
+
+  /** A chat that starts is told the tab it shows is already on its way: its
+   *  history follows the start reply at once, ahead of everything the page asks
+   *  next (each request of a page waits for the one before it). */
+  private startOf(view: vscode.Webview, start: StartState): StartState {
+    const tabId = this.webviewRoles.get(view) === 'chat' ? start?.activeTabId : null
+    return tabId ? { ...start, replayingTabId: tabId } : start
+  }
+
+  /** Right behind a start reply: the shown chat's history, then the receipts
+   *  and the questions still waiting for an answer (a page that starts has
+   *  lost everything; its chat no longer asks for a replay of every tab). */
+  private afterStart(view: vscode.Webview, start: StartState): void {
+    const tabId = start?.replayingTabId
+    // A page that keeps a window gets the latest records the connection holds,
+    // then the receipts and questions, in one catch-up.
+    if (tabId && this.windowedViews?.has(view)) {
+      catchUp(this, [view], { transcript: { tabId, source: 'window' }, delivery: true })
+      return
+    }
+    // The history is read from disk first; the receipts of every chat (dozens
+    // of frames) wait until it is queued, or they would go out ahead of it.
+    if (!tabId || !this.tabManager.getConnection(tabId)) {
+      if (tabId) ipcMain.emit('jsonl:request-replay', this.viewEvent(view), tabId)
+      this.replayQuestions(view)
+      return
+    }
+    const event = this.viewEvent(view)
+    const replay = event.replay as (tabId: string, mirrorPainted: boolean) => void
+    let caughtUp = false
+    // Called once its local copy is painted: then the receipts and questions,
+    // then the rest of the history.
+    ipcMain.emit('jsonl:request-replay', { ...event, replay: (id: string, mirrorPainted: boolean) => {
+      if (!caughtUp) {
+        caughtUp = true
+        this.replayQuestions(view)
+      }
+      replay(id, mirrorPainted)
+    } }, tabId)
+
+  }
+
   /** Every send passes here before it is handled. A message (or interrupt) is
    *  filed first; false when it must not go on: the same message again, one
    *  refused with its text given back, or a second answer to a question. */
   private acceptSubmission(channel: string, args: unknown[]): boolean {
     if (!this.submissions) return true
-    if (channel === 'pty-submit-text' && (typeof args[0] !== 'string' || !this.tabManager.getConnection(args[0]))) return true
+    // A message for a chat this host does not have can be neither filed nor
+    // delivered: it is refused with its text back in the input, never dropped.
+    if (channel === 'pty-submit-text' && (typeof args[0] !== 'string' || !this.tabManager.getConnection(args[0]))) {
+      this.submissions.refuseForMissingChat(args)
+      return false
+    }
     try {
       return this.submissions.accept({ kind: 'send', channel, args })
     } catch (error) {
@@ -858,6 +955,11 @@ export class BridgeHost {
   }
 
   private async onMessage(msg: InboundMessage, source: vscode.Webview): Promise<void> {
+    if ((msg as { __kaminReplayed?: unknown } | null)?.__kaminReplayed === true) {
+      const replayed = this.replayed(msg)
+      if (!replayed) return
+      msg = replayed
+    }
     this.pageReady(source)
     if (msg?.kind === 'invoke-human-wait') {
       const ticket = this.deferredReplies.request(source, msg.generation, msg.id)
@@ -892,9 +994,7 @@ export class BridgeHost {
       // `view` names the sender for handlers that track views (console flow);
       // `to` answers that view alone, behind what it was sent before; `replay`
       // gives it one chat's transcript through the catch-up.
-      ipcMain.emit(msg.channel, { ...this.event, view: source, to: this.catchUpSink([source]),
-        replay: (tabId: string, mirrorPainted: boolean) =>
-          catchUp(this, [source], { transcript: { tabId, source: 'replay', mirrorPainted } }) }, ...args)
+      ipcMain.emit(msg.channel, this.viewEvent(source), ...args)
       // A replay of everything is a page that lost everything (a reload): it
       // also gets back the questions still waiting for an answer.
       if (msg.channel === "jsonl:request-replay" && typeof args[0] !== "string") this.replayQuestions(source)
@@ -929,9 +1029,12 @@ export class BridgeHost {
           void this.onMessage({ ...msg, kind: 'invoke-human-wait', waiting }, source)
             .catch(error => console.error('[BridgeHost] Could not deliver human-wait state', error))
         }, async () => {
-          const result = await ipcMain.invokeHandler(msg.channel, this.event, ...args)
+          const handled = await ipcMain.invokeHandler(msg.channel, this.event, ...args)
           trace.handler('resolved')
+          const start = msg.channel === 'view:start'
+          const result = start ? this.startOf(source, handled as StartState) : handled
           await reply({ ok: true, result })
+          if (start) this.afterStart(source, result as StartState)
         })
       } catch (err) {
         trace.handler('rejected')

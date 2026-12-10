@@ -218,3 +218,87 @@ it('files a message before it goes on: the same one sent again reaches no handle
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+async function filingHost(dir: string) {
+  const { NativeSubmissions } = await import('./main/native-submissions')
+  const f = fanOut()
+  const published: Array<{ channel: string; args: unknown[] }> = []
+  const host = f.host as unknown as {
+    onMessage(msg: unknown, source: unknown): Promise<void>
+    event: unknown
+    submissions: unknown
+    tabManager: Record<string, unknown>
+    setReplayedTabResolver(resolve: (tabId: string) => string | null | undefined): void
+  }
+  host.event = { sender: 'sink' }
+  Object.assign(host.tabManager, { getConnection: (id: string) => (id === 'tab-1' ? {} : undefined) })
+  host.submissions = new NativeSubmissions({
+    storageDir: () => dir,
+    config: () => ({ serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }),
+    publish: (channel, ...args) => { published.push({ channel, args }) },
+    entries: () => [],
+    chat: (id) => id,
+  })
+  return { host, published }
+}
+it('gives a message for a chat this host does not have back to the input instead of dropping it', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-submissions-'))
+  const emit = vi.spyOn(ipc, 'emit')
+  try {
+    const { host, published } = await filingHost(dir)
+    const draft = { text: 'typed while the chat was away' }
+    await host.onMessage({ kind: 'send', channel: 'pty-submit-text', args: ['tab-gone', 'typed while the chat was away', 'm9', draft] }, {})
+    expect(emit.mock.calls.filter(([channel]) => channel === 'pty-submit-text')).toHaveLength(0)
+    expect(published).toContainEqual({ channel: 'session:submission', args: ['tab-gone', expect.objectContaining({
+      id: 'm9', text: 'typed while the chat was away', rejected: true, restore: draft })] })
+  } finally {
+    emit.mockRestore()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+it('sends a frame replayed after a restart to the tab that shows its chat now, and drops one whose chat is closed', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-submissions-'))
+  const emit = vi.spyOn(ipc, 'emit')
+  try {
+    const { host } = await filingHost(dir)
+    host.setReplayedTabResolver((tabId) => (tabId === 'old-tab' ? 'tab-1' : tabId === 'old-closed' ? null : undefined))
+    await host.onMessage({ kind: 'send', channel: 'pty-submit-text', args: ['old-tab', 'sent before the close', 'r1'], __kaminReplayed: true }, {})
+    await host.onMessage({ kind: 'send', channel: 'pty-submit-text', args: ['old-closed', 'chat closed since', 'r2'], __kaminReplayed: true }, {})
+    await host.onMessage({ kind: 'invoke-diagnostic', id: 1, channel: 'x', generation: 'old', stage: 'renderer-sent', __kaminReplayed: true }, {})
+    const sent = emit.mock.calls.filter(([channel]) => channel === 'pty-submit-text')
+    expect(sent).toHaveLength(1)
+    expect(sent[0]?.slice(2)).toEqual(['tab-1', 'sent before the close', 'r1'])
+  } finally {
+    emit.mockRestore()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+// Live: a model change journaled before KaminIDE closed was carried out, its
+// answer lost with the closing app, and replayed on the next start as a live
+// `/model`, which Claude Code saved as the user's default model.
+it('does not repeat an action from before a restart: model, effort, interrupt', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-submissions-'))
+  const emit = vi.spyOn(ipc, 'emit')
+  try {
+    const { host } = await filingHost(dir)
+    host.setReplayedTabResolver((tabId) => (tabId === 'old-tab' ? 'tab-1' : undefined))
+    for (const [channel, args] of [
+      ['change-model', ['old-tab', 'claude-opus-5-5', 'claude']],
+      ['change-effort', ['old-tab', 'low']],
+      ['session:interrupt', ['old-tab', []]],
+    ] as const)
+      await host.onMessage({ kind: 'send', channel, args: [...args], __kaminReplayed: true }, {})
+    expect(emit.mock.calls.map(([channel]) => channel)).toEqual([])
+  } finally {
+    emit.mockRestore()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

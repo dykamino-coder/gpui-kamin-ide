@@ -5,7 +5,7 @@ const boot = randomBytes(8).toString('hex')
 const MAX_INPUT_CHARS = 256
 const MAX_ID = Number.MAX_SAFE_INTEGER
 const rendererStages = new Set(['renderer-sent', 'renderer-received', 'renderer-duplicate', 'renderer-unknown', 'renderer-other-document', 'renderer-ended', 'renderer-send-threw'])
-const knownChannels = new Set(['get-config', 'tab:list', 'tab:get-active', 'tabs:restore-state',
+const knownChannels = new Set(['view:start', 'get-config', 'tab:list', 'tab:get-active', 'tabs:restore-state',
   'hooks:set-plugin-approval', 'hooks:get-plugin-approval', 'hooks:list-pending-plugin-approvals',
   'plugins:list-marketplaces', 'plugins:list-installed', 'mcp:get-servers', 'session:get-saved'])
 

@@ -1,0 +1,159 @@
+// @vitest-environment jsdom
+// Enter while a restored chat still loads its transcript: the message is held,
+// the composer says so, and it is sent by itself once the chat has loaded.
+// Before, Enter did nothing at all in that window and the input looked ready.
+import { render } from 'preact'
+import { act } from 'preact/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const f = vi.hoisted(() => ({ sent: vi.fn(), stop: vi.fn(), warm: vi.fn() }))
+
+vi.mock('../../hooks/useBridge', () => ({
+  useBridge: () => ({
+    getConfig: async () => ({}),
+    listSkills: async () => [],
+    interruptSession: f.stop,
+    warmSession: f.warm,
+    getEditorSelection: vi.fn().mockResolvedValue(null),
+  }),
+}))
+vi.mock('../../lib/send-message', () => ({
+  sendMessageToTab: (...args: unknown[]) => f.sent(...args),
+  rememberOriginal: vi.fn(),
+}))
+vi.mock('../../hooks/useInputHistory', () => ({ useInputHistory: () => ({ push() {}, reset() {} }) }))
+vi.mock('../../hooks/useClipboardPaste', () => ({ useClipboardPaste: () => ({ onPaste() {} }) }))
+vi.mock('../../hooks/useVoiceInput', () => ({ useVoiceInput: () => [{}, { setVisible() {} }] }))
+vi.mock('./InputControls', () => ({ InputControls: () => null }))
+vi.mock('./AttachButton', () => ({ AttachButton: () => null }))
+vi.mock('./VoiceButton', () => ({ VoiceButton: () => null }))
+vi.mock('./UsageLimitsRow', () => ({ UsageLimitsRow: () => null }))
+vi.mock('./ScrollDownPill', () => ({ ScrollDownPill: () => null }))
+vi.mock('./ActiveFileStatusBar', () => ({ ActiveFileStatusBar: () => null }))
+
+import { InputBar } from './InputBar'
+import { HELD_SEND_LIMIT_MS, HELD_SEND_NOTICE } from './send-gate'
+import { activeTabId, tabs } from '../../signals/tabs'
+import { tabPromptReady } from '../../signals/connection'
+import { boundTabId } from '../../signals/session-binding'
+import { tabActivity } from '../../signals/ui'
+import { setReplayProgress } from '../../signals/replay-progress'
+import type { TabInfo } from '../../../shared/types'
+
+let root: HTMLDivElement
+let serial = 0
+let id = ''
+
+const tick = async () => {
+  await act(async () => {
+    for (let i = 0; i < 12; i++) await Promise.resolve()
+  })
+}
+const field = () => root.querySelector('textarea')!
+const notice = () => root.querySelector('.held-send')
+const type = async (text: string) => {
+  await act(() => {
+    field().value = text
+    field().dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+const enter = async () => {
+  await act(() => {
+    field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  })
+}
+
+beforeEach(async () => {
+  root = document.createElement('div')
+  document.body.append(root)
+  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => {
+    fn(0)
+    return 1
+  })
+  f.sent.mockClear()
+  f.warm.mockClear()
+  id = 'held-send-' + ++serial
+  tabs.value = [{ id, status: 'connected', engine: 'claude', dormant: true } as TabInfo]
+  activeTabId.value = id
+  boundTabId.value = id
+  tabPromptReady.value = new Map([[id, true]])
+  tabActivity.value = new Map()
+  await act(() => render(<InputBar />, root))
+  await tick()
+})
+
+afterEach(async () => {
+  setReplayProgress(id, null)
+  await act(() => render(null, root))
+  root.remove()
+  vi.unstubAllGlobals()
+})
+
+describe('Enter while the chat still loads', () => {
+  it('holds the message, says so, and sends it once the chat has loaded', async () => {
+    await type('hello after restart')
+    expect(f.warm).toHaveBeenCalledOnce()
+    // The wake starts the transcript download.
+    await act(() => setReplayProgress(id, 10))
+    await enter()
+    expect(f.sent).not.toHaveBeenCalled()
+    expect(notice()?.textContent).toContain(HELD_SEND_NOTICE)
+    expect(field().value).toBe('hello after restart')
+
+    await act(() => setReplayProgress(id, null))
+    await tick()
+    expect(f.sent).toHaveBeenCalledOnce()
+    expect(JSON.stringify(f.sent.mock.calls[0])).toContain('hello after restart')
+    expect(notice()).toBeNull()
+  })
+
+  // Live after a restart: Enter came before the wake had connected the
+  // restored chat; it read as disconnected and the message was refused.
+  it('holds Enter on a restored chat that is not connected yet and sends it once it connects', async () => {
+    tabs.value = [{ id, status: 'disconnected', engine: 'claude', dormant: true } as TabInfo]
+    await tick()
+    await type('typed right after the restart')
+    await enter()
+    expect(f.sent).not.toHaveBeenCalled()
+    expect(notice()?.textContent).toContain(HELD_SEND_NOTICE)
+    expect(f.warm).toHaveBeenCalledOnce()
+
+    await act(() => {
+      tabs.value = [{ id, status: 'connecting', engine: 'claude' } as TabInfo]
+    })
+    await tick()
+    expect(f.sent).toHaveBeenCalledOnce()
+    expect(JSON.stringify(f.sent.mock.calls[0])).toContain('typed right after the restart')
+  })
+
+  it('gives the text back with the reason when the chat never connects', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      tabs.value = [{ id, status: 'disconnected', engine: 'claude', dormant: true } as TabInfo]
+      await tick()
+      await type('never connects')
+      await enter()
+      expect(notice()).not.toBeNull()
+      await act(() => {
+        vi.advanceTimersByTime(HELD_SEND_LIMIT_MS + 1)
+      })
+      await tick()
+      expect(notice()).toBeNull()
+      expect(f.sent).not.toHaveBeenCalled()
+      expect(field().value).toBe('never connects')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('Cancel keeps the text in the composer and sends nothing', async () => {
+    await type('keep me')
+    await act(() => setReplayProgress(id, 10))
+    await enter()
+    await act(() => (notice()!.querySelector('button') as HTMLButtonElement).click())
+    await act(() => setReplayProgress(id, null))
+    await tick()
+    expect(f.sent).not.toHaveBeenCalled()
+    expect(field().value).toBe('keep me')
+  })
+})

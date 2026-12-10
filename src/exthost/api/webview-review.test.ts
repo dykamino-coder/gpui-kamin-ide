@@ -45,7 +45,10 @@ it("keeps contributed-view delivery addressed to the loaded document after ident
   expect(native.delivered).toEqual(["after identical HTML"])
   const ack = native.requests[0]
   if (!ack) throw new Error("missing native ACK")
-  host.deliverMessage(page.id, (JSON.parse(ack.body) as { msg: unknown }).msg, page.owner)
+  // The shell forwards each ACK of the page's batch to the host (webview_acks.rs).
+  for (const a of (JSON.parse(ack.body) as { __kaminAcks: object[] }).__kaminAcks) {
+    host.deliverMessage(page.id, { __kaminAck: true, ...a }, page.owner)
+  }
   ack.finish(true)
   expect(await result).toBe(true)
   host.dispose()
