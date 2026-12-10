@@ -587,12 +587,14 @@ export class ConnectionManager {
     return true
   }
 
-  /** The chat's engine runs permission modes of its own and does not run the
-   *  one the saved choice asks of it yet. */
+  /** The chat's engine runs permission modes of its own, offers the one the
+   *  saved choice asks of it, and does not run it yet. A mode it never offered
+   *  (or no report of its modes yet) will not be confirmed: nothing to wait for. */
   private engineMustConfirm(): boolean {
     if (this.engineModes() !== 'session') return false
     const target = this.targetNativeMode()
-    return !!target && this.claudePermissions?.selected !== target
+    const engine = this.claudePermissions
+    return !!target && !!engine?.available.includes(target) && engine.selected !== target
   }
 
   /** The engine now runs the chosen mode: the tools half follows it. */

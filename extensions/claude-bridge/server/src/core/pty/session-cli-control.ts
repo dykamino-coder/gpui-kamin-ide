@@ -50,6 +50,8 @@ export class SessionCliControl {
   private awaitingPrompt = false
   /** The input screen's panel counters when the last line was written. */
   private screenAtSubmission = { panel: 0, returned: 0 }
+  /** The CLI reported a dialog of its own after the last line was written. */
+  private dialogAfterLine = false
   private receivedUserInput = false
   private readonly dialogSession = randomUUID()
   private dialogRevision = 0
@@ -180,6 +182,12 @@ export class SessionCliControl {
         if (state === 'turn') this.turnStarted()
         if (this.osc !== next) this.dialogRevision++
         this.osc = next
+        // The CLI's own word on a line that opened its dialog (a local command
+        // such as /mcp, whatever its screen looks like): its composer takes
+        // input again and no turn began, so the CLI is back from that line.
+        if (state === 'dialog' && this.awaitingPrompt) this.dialogAfterLine = true
+        if (state === 'ready' && this.awaitingPrompt && this.dialogAfterLine && !this.lineStartedTurn() && !this.busy())
+          this.awaitingPrompt = false
         this.submissions?.waiting(state === 'ready' ? undefined : mod.promptWait?.(0))
         this.snapshot()
       }
@@ -321,6 +329,11 @@ export class SessionCliControl {
     this.turnSubmission = this.lastPromptSubmission
   }
 
+  /** A turn began since the last line was written. */
+  private lineStartedTurn(): boolean {
+    return this.lastPromptSubmission > 0 && this.turnSubmission === this.lastPromptSubmission
+  }
+
   pristinePrompt(): boolean {
     return !this.receivedUserInput && !this.busy() && this.osc !== 'error'
   }
@@ -334,6 +347,7 @@ export class SessionCliControl {
     this.receivedUserInput = true
     this.lastPromptSubmission = Date.now()
     this.awaitingPrompt = true
+    this.dialogAfterLine = false
     const facts = this.inputScreen?.current
     this.screenAtSubmission = { panel: facts?.panel ?? 0, returned: facts?.returned ?? 0 }
   }

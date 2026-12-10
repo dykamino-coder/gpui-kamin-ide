@@ -537,6 +537,16 @@ describe('one effective permission state across engines (review 1440)', () => {
     expect(f.manager.permissionPending()).toBe(false)
   })
 
+  // Nothing will confirm a mode the engine never offered: the choice would stay
+  // pending for good and Bridge's tools would never take it.
+  it.each(['claude', 'antigravity'] as const)('%s: a Console choice before the engine reported its modes applies to Bridge tools at once', engine => {
+    const f = fixture('unreported', { engine, fresh: true })
+    const choice = engine === 'claude' ? 'acceptEdits' : 'readOnly'
+    f.manager.selectPermissionMode(choice)
+    expect(f.manager.getWorkspacePermission()).toBe(choice)
+    expect(f.manager.permissionPending()).toBe(false)
+  })
+
   it.each(['claude', 'antigravity'] as const)('%s: a Console Auto receipt is kept and not overridden', engine => {
     const f = fixture('auto', { engine, fresh: true })
     report(f, engine, idle(engine))

@@ -6,6 +6,7 @@ import path from 'node:path'
 import { observeClaudePermission, permissionChangeBlocker } from './claude-permissions'
 import { engineModeChangeBlocker } from './permission-modes'
 import { SessionCliControl } from './session-cli-control'
+import type { CliModTransport } from './cli-mod-transport'
 import type { InputSurface, TerminalInputScreen } from './terminal-input-screen'
 import type { PtySession } from './types'
 import * as database from '../stats/database/lifecycle'
@@ -48,7 +49,15 @@ function screen() {
   return { fake: fake as unknown as TerminalInputScreen, show }
 }
 
-function fixture(id = 'chat-one') {
+/** The CLI mod's callbacks, as SessionCliControl installs them. */
+function fakeMod() {
+  return { healthy: () => true } as unknown as CliModTransport & {
+    onInputState: (state: 'turn' | 'dialog' | 'ready') => void
+    onTurn: (turnId: string | null) => void
+  }
+}
+
+function fixture(id = 'chat-one', mod?: ReturnType<typeof fakeMod>) {
   const file = path.join(dir, id + '.jsonl')
   const session = {
     id,
@@ -64,7 +73,7 @@ function fixture(id = 'chat-one') {
     ws: { readyState: 1, bufferedAmount: 0, send: () => {} },
   } as unknown as PtySession
   const view = screen()
-  const control = new SessionCliControl(session, undefined, undefined, { inputScreen: view.fake })
+  const control = new SessionCliControl(session, mod, undefined, { inputScreen: view.fake })
   const status = (value: string) => control.parser.feed('\x1b]7501;state=' + value + ':app=claude-code\x07')
   const reply = (timestamp = new Date().toISOString()) =>
     fs.writeFileSync(
@@ -115,6 +124,40 @@ describe('a mode change after a local command of the CLI', () => {
     a.show('panel')
     a.show('composer')
     a.control.rawInput('hello\r')
+    expect(permissionChangeBlocker(a.session)).toContain('idle')
+  })
+
+  // Live (2026-12-10): the /mcp panel has a shape the screen grammar does not
+  // know, so the screen never saw a panel; the CLI mod reports it as a dialog.
+  it('is allowed once the CLI reports its dialog closed and its composer ready, with no turn since', () => {
+    const mod = fakeMod()
+    const a = fixture('mod-chat', mod)
+    a.reply(new Date(Date.now() - 60_000).toISOString())
+    mod.onTurn(null)
+    mod.onInputState('ready')
+    expect(permissionChangeBlocker(a.session)).toBeUndefined()
+    a.control.rawInput('/mcp\r')
+    expect(permissionChangeBlocker(a.session)).toContain('idle')
+    // A composer that was ready all along proves nothing about the line.
+    mod.onInputState('ready')
+    expect(permissionChangeBlocker(a.session)).toContain('idle')
+    mod.onInputState('dialog')
+    expect(permissionChangeBlocker(a.session)).toContain('idle')
+    a.control.rawInput('\x1b')
+    mod.onInputState('ready')
+    expect(permissionChangeBlocker(a.session)).toBeUndefined()
+  })
+
+  it('does not take a dialog inside the turn a line started as the end of that line', () => {
+    const mod = fakeMod()
+    const a = fixture('mod-turn', mod)
+    a.reply(new Date(Date.now() - 60_000).toISOString())
+    mod.onTurn(null)
+    mod.onInputState('ready')
+    a.control.rawInput('edit the file\r')
+    mod.onTurn('turn-1')
+    mod.onInputState('dialog')
+    mod.onInputState('ready')
     expect(permissionChangeBlocker(a.session)).toContain('idle')
   })
 
