@@ -98,6 +98,18 @@ impl Receiver {
             }
         }
     }
+    /// Which of wanted arrives first; other methods are skipped.
+    pub(super) fn first_of(&self, wanted: &[&str]) -> String {
+        loop {
+            let (method, _) = self
+                .received
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+            if wanted.contains(&method.as_str()) {
+                return method;
+            }
+        }
+    }
     pub(super) fn next(&self, wanted: &str) -> Vec<Value> {
         loop {
             // A deadline detects a broken route; success is synchronized by the actual RPC.
