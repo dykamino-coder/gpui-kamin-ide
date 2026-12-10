@@ -224,3 +224,14 @@ test('the draft a message was sent from is filed with it and given back on resto
   fs.writeFileSync(file, JSON.stringify(saved))
   assert.throws(() => host(['tab']), /unreadable/)
 })
+test('the composer draft of a message is filed without previews, and a malformed one refuses the file', t => {
+  const { file, storage, host } = fixture(t)
+  const attachments = [{ path: 'C:/synthetic/a.png', name: 'a.png', ext: 'png', dataUri: 'data:image/png;base64,AAAA' }]
+  const before = host()
+  assert.equal(before.accept({ kind: 'send', channel: 'pty-submit-text', args: ['tab', 'look\nC:/synthetic/a.png', 'sent', { text: 'look', attachments }] }), true)
+  assert.deepEqual(storage.load().submissions[0].source, { text: 'look', attachments: [{ path: 'C:/synthetic/a.png', name: 'a.png', ext: 'png' }] })
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+  saved.submissions[0].source = { text: 'look', attachments: [{ path: '' }] }
+  fs.writeFileSync(file, JSON.stringify(saved))
+  assert.throws(() => host(['tab']), /unreadable/)
+})

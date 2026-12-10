@@ -53998,8 +53998,8 @@ var SubmissionWindow = class {
   hasRoom(bytes) {
     return this.openCount < this.limits.open && this.openBytes + bytes <= this.limits.openBytes;
   }
-  add(tabId, id, receipt, digest, bytes = 0, draft) {
-    const held = { tabId, id, receipt, digest, bytes, ...draft ? { draft } : {}, open: false };
+  add(tabId, id, receipt, digest, bytes = 0, draft, source) {
+    const held = { tabId, id, receipt, digest, bytes, ...draft ? { draft } : {}, ...source ? { source } : {}, open: false };
     let tab = this.tabs.get(tabId);
     if (!tab) this.tabs.set(tabId, tab = /* @__PURE__ */ new Map());
     tab.set(id, held);
@@ -54026,6 +54026,13 @@ var SubmissionWindow = class {
   remove(held) {
     if (this.tabs.get(held.tabId)?.get(held.id) !== held) return;
     this.detach(held);
+  }
+  /** A message that is over leaves memory now; its identity stays a
+   *  duplicate barrier, as for an evicted one. */
+  retire(held) {
+    if (this.tabs.get(held.tabId)?.get(held.id) !== held) return;
+    this.detach(held);
+    if (held.digest) this.drop(held.tabId, held.id, held.digest);
   }
   forgetTab(tabId) {
     for (const held of this.of(tabId)) this.detach(held);
@@ -54247,6 +54254,12 @@ var PERSIST_DELAY_MS = 200;
 var STORAGE_REFUSED_WARNING = "Not sent: the workspace could not save this message first (check its disk space and permissions). Your text is back in the input; send it again once storage works.";
 var CHAT_MISSING_WARNING = "Not sent: this chat is not open in Bridge right now. Your text is back in the input; send it again once the chat is back.";
 var WINDOW_FULL_WARNING = "Not sent: too many messages are still on their way in this workspace. Your text is back in the input; send it again once some of them are answered.";
+var NEVER_SENT_WARNING = "Not sent: the workspace stopped before this message reached the agent, and neither the server nor the chat has it. Your text is back in the input.";
+function sentDraft(value2) {
+  const checked = draftOf(value2);
+  if (!checked) return void 0;
+  return { text: checked.draft.text, attachments: checked.draft.attachments.map(({ path: path67, name, ext }) => ({ path: path67, name, ext })) };
+}
 var WorkspacePresentation = class {
   constructor(publish, entries2 = () => [], storage, limits = DEFAULT_WINDOW_LIMITS) {
     this.publish = publish;
@@ -54270,6 +54283,11 @@ var WorkspacePresentation = class {
   storageFailed = false;
   /** Restored receipts not yet checked against the transcript on disk. */
   awaitingDisk = /* @__PURE__ */ new Set();
+  /** Restored messages without a confirmation, not settled yet: each is
+   *  settled once by what is known of it (settleUnconfirmed). */
+  unsettled = /* @__PURE__ */ new Set();
+  /** The ids the server listed at its last attach, per tab. */
+  serverKnown = /* @__PURE__ */ new Map();
   /** Brings back the state of these tabs. Returns the composer drafts their
    *  accepted messages were sent from: a draft still holding one of them was
    *  not cleared before the host stopped, and the ledger wins over it.
@@ -54289,12 +54307,48 @@ var WorkspacePresentation = class {
         receipt.state = "uncertain";
         receipt.warning = "Workspace host restarted; delivery is uncertain. This message will not be sent again automatically.";
       }
-      this.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes, item.draft);
+      this.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes, item.draft, item.source);
+      if (uncertain) this.unsettled.add(awaitKey(item.tabId, receipt.id));
       if (uncertain && options?.awaitDisk) this.awaitingDisk.add(awaitKey(item.tabId, receipt.id));
     }
     for (const [tabId, rows] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.consumedQueueRows.set(tabId, new Set(rows));
     this.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId)));
+    if (!options?.awaitDisk) queueMicrotask(() => {
+      for (const tabId of tabIds) this.settleUnconfirmed(tabId);
+    });
     return sent;
+  }
+  /** A restored message without a confirmation is settled by what is known
+   *  of it, never by sending it again. Once the transcript on disk is read and
+   *  the server has listed what it tracks: the transcript or the server has it
+   *  -> it was delivered (its row settles from them); neither has it -> it
+   *  never left, so it is refused like any unsent message: the text goes back
+   *  into the input, once, and the row goes. Until then it stays unconfirmed. */
+  settleUnconfirmed(tabId) {
+    const known = this.serverKnown.get(tabId);
+    const prefix = awaitKey(tabId, "");
+    if (!known || [...this.awaitingDisk].some((key2) => key2.startsWith(prefix))) return;
+    if (![...this.unsettled].some((key2) => key2.startsWith(prefix))) return;
+    this.reconcileTranscript(tabId, this.entries(tabId));
+    let refused = false;
+    for (const key2 of [...this.unsettled]) {
+      if (!key2.startsWith(prefix)) continue;
+      this.unsettled.delete(key2);
+      const held = this.submissions.get(tabId, key2.slice(prefix.length));
+      if (!held || held.receipt.committed || held.receipt.state !== "uncertain" || known.has(held.id)) continue;
+      this.publish("session:submission", tabId, {
+        id: held.id,
+        text: held.receipt.text,
+        state: "cancelled",
+        rejected: true,
+        cancelable: false,
+        warning: NEVER_SENT_WARNING,
+        ...held.source ? { restore: held.source } : {}
+      });
+      this.submissions.retire(held);
+      refused = true;
+    }
+    if (refused) this.save();
   }
   /** The restored receipts of a tab meet the transcript the embedder keeps on
    *  disk: what it shows is settled as it would be by a replay, and only what
@@ -54311,6 +54365,7 @@ var WorkspacePresentation = class {
       if (held && !held.receipt.committed) this.changed(held);
     }
     this.persist();
+    this.settleUnconfirmed(tabId);
   }
   /** A status change: written with the others of its burst. A crash before
    *  that write loses only detail a restart marks uncertain anyway (the
@@ -54340,7 +54395,8 @@ var WorkspacePresentation = class {
         digest: held.digest,
         bytes: held.bytes,
         receipt: held.receipt,
-        ...held.draft ? { draft: held.draft } : {}
+        ...held.draft ? { draft: held.draft } : {},
+        ...held.source ? { source: held.source } : {}
       }));
       this.storage.save({
         submissions,
@@ -54465,6 +54521,8 @@ var WorkspacePresentation = class {
       this.changed(this.heldReceipt(tabId, receipt));
     }
     if (this.reconcileTranscript(tabId, this.entries(tabId)) || lost.length) this.persist();
+    this.serverKnown.set(tabId, known);
+    this.settleUnconfirmed(tabId);
   }
   /** A message refused before it goes anywhere: its text (and the composer
    *  draft it was sent from) goes back to the sender's input, and nothing of it
@@ -54527,7 +54585,7 @@ var WorkspacePresentation = class {
         createdAt: now,
         fallbackQueue: { afterOrd: queueWatermark(this.entries(args[0])), enqueuedAt: now }
       };
-      const held = this.submissions.add(args[0], args[2], receipt, digest, bytes, draft);
+      const held = this.submissions.add(args[0], args[2], receipt, digest, bytes, draft, sentDraft(args[3]));
       if (!this.save()) {
         this.submissions.remove(held);
         refuse(STORAGE_REFUSED_WARNING);
@@ -54581,6 +54639,8 @@ var WorkspacePresentation = class {
     this.consumedQueueRows.delete(String(tabId));
     this.engines.delete(String(tabId));
     for (const key2 of this.awaitingDisk) if (key2.startsWith(awaitKey(String(tabId), ""))) this.awaitingDisk.delete(key2);
+    for (const key2 of this.unsettled) if (key2.startsWith(awaitKey(String(tabId), ""))) this.unsettled.delete(key2);
+    this.serverKnown.delete(String(tabId));
     for (const [key2, frame] of this.latest) if (frame.args?.[0] === tabId && !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key2);
     this.questions.forgetTab(tabId);
     this.submissions.forgetTab(String(tabId));
@@ -54591,6 +54651,8 @@ var WorkspacePresentation = class {
     for (const [key2, frame] of this.latest) if (!GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key2);
     this.submissions.clear();
     this.awaitingDisk.clear();
+    this.unsettled.clear();
+    this.serverKnown.clear();
     this.consumedQueueRows.clear();
     this.persist();
   }
@@ -54673,8 +54735,11 @@ var WorkspaceSubmissionState = class {
       if (!text(item?.tabId, 128) || !receipt || !text(receipt.id, 1024) || typeof receipt.text !== "string" || !Number.isSafeInteger(item.bytes) || item.bytes !== Buffer.byteLength(receipt.text) || item.digest !== (0, import_node_crypto11.createHash)("sha256").update(receipt.text).digest("hex") || receipt.state !== void 0 && !STATES.has(receipt.state) || !boolean(receipt.cancelable) || !boolean(receipt.committed) || !(receipt.uuid === void 0 || text(receipt.uuid, 1024)) || !(receipt.warning === void 0 || typeof receipt.warning === "string" && receipt.warning.length <= 4096) || !(receipt.createdAt === void 0 || Number.isSafeInteger(receipt.createdAt) && receipt.createdAt >= 0)) throw new Error("Invalid submission");
       const draft = item.draft;
       if (draft !== void 0 && (draft === null || typeof draft !== "object" || !Number.isSafeInteger(draft.revision) || draft.revision < 0 || typeof draft.digest !== "string" || !/^[a-f0-9]{64}$/.test(draft.digest))) throw new Error("Invalid submission draft");
+      const source = item.source;
+      const field = (value2) => typeof value2 === "string" && value2.length <= 4096;
+      if (source !== void 0 && (source === null || typeof source !== "object" || typeof source.text !== "string" || !Array.isArray(source.attachments) || source.attachments.length > 256 || source.attachments.some((a) => !a || !text(a.path, 4096) || !field(a.name) || !field(a.ext)))) throw new Error("Invalid submission source");
       const key2 = `${item.tabId}:${receipt.id}`;
-      bytes += item.bytes;
+      bytes += item.bytes + (source ? Buffer.byteLength(source.text) : 0);
       if (ids.has(key2) || bytes > MAX_TEXT) throw new Error("Invalid submission identities");
       ids.add(key2);
       const queue = receipt.fallbackQueue;
@@ -54684,6 +54749,10 @@ var WorkspaceSubmissionState = class {
         digest: item.digest,
         bytes: item.bytes,
         ...draft ? { draft: { revision: draft.revision, digest: draft.digest } } : {},
+        ...source ? { source: {
+          text: source.text,
+          attachments: source.attachments.map((a) => ({ path: a.path, name: a.name, ext: a.ext }))
+        } } : {},
         receipt: {
           id: receipt.id,
           text: receipt.text,
