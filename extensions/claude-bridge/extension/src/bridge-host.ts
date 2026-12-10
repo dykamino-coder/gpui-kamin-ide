@@ -152,6 +152,7 @@ export class BridgeHost {
   private outboxes?: Map<vscode.Webview, { box: ViewOutbox; failed: WeakSet<object> }>
   /** Pages still loading (attach `untilReady`): whether one missed a frame a
    *  catch-up repeats. Lazy, as the other per-view maps. */
+  private agentPanels?: WeakSet<vscode.Webview>
   private loadingViews?: Map<vscode.Webview, boolean>
   private get loading(): Map<vscode.Webview, boolean> { return this.loadingViews ??= new Map() }
 
@@ -524,11 +525,13 @@ export class BridgeHost {
   /** Attach a webview (sidebar view or chat panel). Each gets its own
    *  message listener; events broadcast to all, invoke replies target the
    *  originating webview. */
-  attach(webview: vscode.Webview, role: WebviewRole = "chat", opts?: { untilReady?: boolean }): vscode.Disposable {
+  attach(webview: vscode.Webview, role: WebviewRole = "chat", opts?: { untilReady?: boolean; agents?: boolean }): vscode.Disposable {
     if (this.disposed) throw new Error("Bridge host is disposed")
     this.webviews.add(webview)
     this.invokeDiagnostics.attach(webview)
     this.webviewRoles.set(webview, role)
+    // Of the tools panels only Agents renders subagent transcripts.
+    if (role === "tools" && opts?.agents) (this.agentPanels ??= new WeakSet()).add(webview)
     // A page still loading takes nothing (KaminIDE holds such posts unacknowledged
     // against the panel's quota, and at start that refused everything after);
     // its first message says it listens (see onMessage).
@@ -778,6 +781,7 @@ export class BridgeHost {
     const role = this.webviewRoles.get(wv)
     if (role === "customize" && (HEAVY_SESSION_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel))) return false
     if (role === "tools" && (STREAMING_ONLY_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel) || NOT_TOOLS_CHANNELS.has(channel))) return false
+    if (role === "tools" && channel === "jsonl-subagent-entries") return this.agentPanels?.has(wv) === true
     return true
   }
 
