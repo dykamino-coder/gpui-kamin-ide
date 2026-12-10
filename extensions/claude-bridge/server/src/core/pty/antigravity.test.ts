@@ -1700,7 +1700,8 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
       })
       .toBe('Fake response: first text')
     const conversationId = cli.session.cliConversationId
-    const quota = 'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 58h29m20s.'
+    const quota =
+      'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 58h29m20s.'
     await cli.session.nativeHooks?.('PreInvocation', { conversationId })
     await cli.session.nativeHooks?.('Stop', {
       conversationId,
@@ -1708,7 +1709,9 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
       error: `generating and executing: transport error (ResourceExhausted, HTTP 429): ${quota}: RESOURCE_EXHAUSTED (code 429): ${quota}`,
     })
     await expect
-      .poll(() => rows(cli.projection()).find((row) => row.type === 'system' && row.level === 'error')?.content, { timeout: 15000 })
+      .poll(() => rows(cli.projection()).find((row) => row.type === 'system' && row.level === 'error')?.content, {
+        timeout: 15000,
+      })
       .toBe(`generating and executing: transport error (ResourceExhausted, HTTP 429): ${quota}`)
   }, 60000)
 

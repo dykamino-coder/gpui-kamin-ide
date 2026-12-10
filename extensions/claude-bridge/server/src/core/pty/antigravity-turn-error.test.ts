@@ -12,7 +12,8 @@ it('says the quota sentence once', () => {
 })
 
 it('keeps an appended status that adds something, and any other error as it is', () => {
-  const different = 'generating and executing: transport error (Unavailable, HTTP 503): backend busy: UNAVAILABLE (code 503): try again later'
+  const different =
+    'generating and executing: transport error (Unavailable, HTTP 503): backend busy: UNAVAILABLE (code 503): try again later'
   expect(antigravityTurnError(different)).toBe(different)
   expect(antigravityTurnError('Antigravity turn failed')).toBe('Antigravity turn failed')
 })
