@@ -21,12 +21,20 @@
 import type { JsonlEntry, ContentBlock } from '../../shared/jsonl-types'
 
 export interface SegmentIndex {
-  /** compact_boundary timestamps, in file (chronological) order. */
-  boundaries: { ts: string; pos?: number }[]
+  /** compact_boundary timestamps, in file (chronological) order. 	urnStart:
+   *  the timestamp of the last prompt before the boundary, so a turn the
+   *  compaction cut is timed from its prompt in the next segment too. */
+  boundaries: SegmentBoundary[]
   /** One MORE entry than `boundaries`: counts[0] is the original pre-compaction
    *  segment; counts[k+1] is the segment starting AFTER boundaries[k]. Boundary
    *  rows themselves are dividers and are never counted. */
   counts: number[]
+}
+
+export interface SegmentBoundary {
+  ts: string
+  pos?: number
+  turnStart?: string
 }
 
 // Bookkeeping types the CLI emits per turn/tick that draw nothing in the chat.
@@ -155,6 +163,11 @@ export function isVisibleEntry(e: JsonlEntry): boolean {
   return true
 }
 
+/** A message the person typed: it starts a turn. */
+export function isPromptEntry(e: JsonlEntry): boolean {
+  return e.type === 'user' && !e.isCompactSummary && isVisibleEntry(e)
+}
+
 /** Build the index from the fully-parsed transcript and the file-order indices
  *  of its compact_boundary rows (the watcher already collects both during
  *  replay, so this is a single extra linear pass, no re-read).
@@ -172,8 +185,18 @@ export function buildSegmentIndex(all: JsonlEntry[], boundaryIdx: number[]): Seg
     for (let i = from; i < to; i++) if (isVisibleEntry(all[i]!)) n++
     return n
   }
-  const boundaries: { ts: string }[] = []
+  const boundaries: SegmentBoundary[] = []
   const counts: number[] = []
+  // Prompt of the turn each boundary cuts: the last one before it.
+  let prompt: string | undefined
+  let scanned = 0
+  const promptBefore = (to: number): string | undefined => {
+    for (; scanned < to; scanned++) {
+      const e = all[scanned]!
+      if (isPromptEntry(e) && e.timestamp) prompt = String(e.timestamp)
+    }
+    return prompt
+  }
   // Running count for the slot currently being accumulated — starts as the
   // original conversation (everything before the first boundary).
   let current = countRange(0, boundaryIdx.length ? boundaryIdx[0]! : all.length)
@@ -184,7 +207,8 @@ export function buildSegmentIndex(all: JsonlEntry[], boundaryIdx: number[]): Seg
     const ts = String(all[boundaryIdx[k]!]?.timestamp ?? '')
     if (ts) {
       counts.push(current) // close the slot this boundary ends
-      boundaries.push({ ts })
+      const turnStart = promptBefore(boundaryIdx[k]!)
+      boundaries.push({ ts, ...(turnStart ? { turnStart } : {}) })
       current = segCount // open the slot this boundary starts
     } else {
       current += segCount // ts-less divider: no split — merge into the current slot
@@ -198,15 +222,17 @@ export function buildSegmentIndex(all: JsonlEntry[], boundaryIdx: number[]): Seg
  *  only the running counts — never the entries themselves. Produces the same
  *  index as `buildSegmentIndex(all, boundaryIdx)` for the same sequence. */
 export class SegmentIndexBuilder {
-  private boundaries: { ts: string; pos?: number }[] = []
+  private boundaries: SegmentBoundary[] = []
   private counts: number[] = []
   private current = 0
+  private prompt: string | undefined
 
   clone(): SegmentIndexBuilder {
     const copy = new SegmentIndexBuilder()
     copy.boundaries = [...this.boundaries]
     copy.counts = [...this.counts]
     copy.current = this.current
+    copy.prompt = this.prompt
     return copy
   }
 
@@ -215,12 +241,17 @@ export class SegmentIndexBuilder {
       const ts = String(e.timestamp ?? '')
       if (ts) {
         this.counts.push(this.current)
-        this.boundaries.push({ ts, ...(pos === undefined ? {} : { pos }) })
+        this.boundaries.push({
+          ts,
+          ...(pos === undefined ? {} : { pos }),
+          ...(this.prompt ? { turnStart: this.prompt } : {}),
+        })
         this.current = 0
       }
       // ts-less divider: no split — the next segment folds into this slot.
       return
     }
+    if (isPromptEntry(e) && e.timestamp) this.prompt = String(e.timestamp)
     if (isVisibleEntry(e)) this.current++
   }
 
