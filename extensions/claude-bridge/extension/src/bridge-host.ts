@@ -23,6 +23,7 @@ import { registerSessionsIPC } from "./main/ipc/sessions"
 import { registerConfigIPC } from "./main/ipc/config"
 import { registerTabsIPC } from "./main/ipc/tabs"
 import { registerDraftsIPC, type NativeDrafts } from "./main/ipc/drafts"
+import { acceptSent, bindSentDrafts } from "./main/sent-draft"
 import { NativeSubmissions } from "./main/native-submissions"
 import type { SubmissionStorage } from "../../workspace/src/submission-state"
 import type { HostFrame } from "../../workspace/src/protocol"
@@ -380,12 +381,14 @@ export class BridgeHost {
       // settled before any view reads "delivery is uncertain".
       transcriptOnDisk: async (tabId) =>
         ((await this.tabManager.getConnection(tabId)?.readMirrorTail(RESTORE_SETTLE_RECORDS)) ?? []) as QueueEntry[],
+      attach: (tabId) => this.tabManager.attachDormant(tabId),
       root: opts?.ledgers?.root,
       storage: opts?.ledgers?.submissions,
     })
-    drafts.onBound((tabId) => submissions.bound(tabId))
+    bindSentDrafts(submissions, drafts)
     ipcMain.handle('workspace:queue-dismiss', (_event: unknown, tabId: unknown, ids: unknown) => {
       if (typeof tabId !== 'string' || !this.tabManager.getConnection(tabId)) throw new Error('Unknown queue session')
+      drafts.forgetSent(tabId)
       submissions.dismissQueue(tabId, ids)
     })
     // A view holds only a preview of a long message: the whole when the user
@@ -628,7 +631,7 @@ export class BridgeHost {
   /** The embedder's own delivery storage (`ledgers.submissions`): its restored
    *  tabs get back what they had on its way. */
   restoreDelivery(tabIds: Set<string>): void {
-    this.submissions?.restore(tabIds)
+    for (const { tabId, draft } of this.submissions?.restore(tabIds) ?? []) this.drafts?.clearSent(tabId, draft)
   }
 
   /** Every session ended at once: no receipt, queue or card of them stays. */
@@ -929,7 +932,8 @@ export class BridgeHost {
       return false
     }
     try {
-      return this.submissions.accept({ kind: 'send', channel, args })
+      // The draft it was sent from is cleared with it (main/sent-draft.ts).
+      return acceptSent(this.submissions, this.drafts, channel, args)
     } catch (error) {
       console.warn('[bridge] message refused before delivery:', error instanceof Error ? error.message : error)
       return false

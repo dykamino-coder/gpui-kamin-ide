@@ -1,7 +1,7 @@
 import type { ClientFrame, HostFrame } from './protocol.js'
 import { createHash } from 'node:crypto'
 import type { SubmissionStorage } from './submission-state.js'
-import { DEFAULT_WINDOW_LIMITS, SubmissionWindow, type Held, type Receipt, type WindowLimits } from './submission-window.js'
+import { DEFAULT_WINDOW_LIMITS, SubmissionWindow, type DraftRef, type Held, type Receipt, type SentDraft, type WindowLimits } from './submission-window.js'
 import { QuestionLedger } from '../../webview/shared/question-ledger.js'
 import { withoutBridgeContext } from '../../webview/shared/bridge-context.js'
 import { draftOf, type WorkspaceDraft } from '../../webview/shared/workspace-draft.js'
@@ -18,6 +18,16 @@ export const CHAT_MISSING_WARNING = 'Not sent: this chat is not open in Bridge r
   'Your text is back in the input; send it again once the chat is back.'
 export const WINDOW_FULL_WARNING = 'Not sent: too many messages are still on their way in this workspace. ' +
   'Your text is back in the input; send it again once some of them are answered.'
+export const NEVER_SENT_WARNING = 'Not sent: the workspace stopped before this message reached the agent, ' +
+  'and neither the server nor the chat has it. Your text is back in the input.'
+
+/** What a refused message returns to the input: the composer's text and
+ *  attachments the page sent with it (previews are not kept). */
+function sentDraft(value: unknown): SentDraft | undefined {
+  const checked = draftOf(value)
+  if (!checked) return undefined
+  return { text: checked.draft.text, attachments: checked.draft.attachments.map(({ path, name, ext }) => ({ path, name, ext })) }
+}
 
 /** Host-owned presentation metadata. Transcripts and execution stay in the
  * shared ConnectionManager; this index never implements an agent handler. */
@@ -34,6 +44,14 @@ export class WorkspacePresentation {
   private storageFailed = false
   /** Restored receipts not yet checked against the transcript on disk. */
   private awaitingDisk = new Set<string>()
+  /** Restored messages without a confirmation, not settled yet: each is
+   *  settled once by what is known of it (settleUnconfirmed). */
+  private unsettled = new Set<string>()
+  /** The ids the server listed at its last attach, per tab. */
+  private serverKnown = new Map<string, ReadonlySet<string>>()
+  /** Per tab, the time the transcript read from disk starts at: a message
+   *  older than that cannot be found in it, so its absence proves nothing. */
+  private diskFrom = new Map<string, number>()
 
   constructor(private publish: (channel: string, ...args: unknown[]) => void,
     private entries: (tabId: string) => readonly QueueEntry[] = () => [],
@@ -43,13 +61,18 @@ export class WorkspacePresentation {
     this.questions = new QuestionLedger((requestId, tabId, kind) => this.publish('workspace:question-resolved', requestId, tabId, kind))
   }
 
-  /** `awaitDisk`: the embedder will settle these tabs against the transcript it
+  /** Brings back the state of these tabs. Returns the composer drafts their
+   *  accepted messages were sent from: a draft still holding one of them was
+   *  not cleared before the host stopped, and the ledger wins over it.
+   *  `awaitDisk`: the embedder will settle these tabs against the transcript it
    *  keeps on disk (`settleRestored`); until then their uncertain receipts are
    *  shown to no view. They still bar a second delivery. */
-  restore(tabIds: Set<string>, options?: { awaitDisk?: boolean }): void {
+  restore(tabIds: Set<string>, options?: { awaitDisk?: boolean }): Array<{ tabId: string; draft: DraftRef }> {
     const state = this.storage?.load()
+    const sent: Array<{ tabId: string; draft: DraftRef }> = []
     for (const item of state?.submissions ?? []) {
       if (!tabIds.has(item.tabId)) continue
+      if (item.draft) sent.push({ tabId: item.tabId, draft: item.draft })
       const receipt = { ...item.receipt, cancelable: false }
       // Its own time, so the restored row stays where it was sent (a record
       // from before receipts carried one: the time it was queued).
@@ -59,12 +82,53 @@ export class WorkspacePresentation {
         receipt.state = 'uncertain'
         receipt.warning = 'Workspace host restarted; delivery is uncertain. This message will not be sent again automatically.'
       }
-      this.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes)
+      this.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes, item.draft, item.source)
+      if (uncertain) this.unsettled.add(awaitKey(item.tabId, receipt.id))
       if (uncertain && options?.awaitDisk) this.awaitingDisk.add(awaitKey(item.tabId, receipt.id))
     }
     for (const [tabId, rows] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.consumedQueueRows.set(tabId, new Set(rows))
     // Finished messages whose receipts were dropped still block a replay.
     this.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId)))
+    // After the caller has cleared the returned drafts (a draft still holding a
+    // message must be emptied before an unsent one is given back into it).
+    if (!options?.awaitDisk) queueMicrotask(() => { for (const tabId of tabIds) this.settleUnconfirmed(tabId) })
+    return sent
+  }
+
+  /** A restored message without a confirmation is settled by what is known
+   *  of it, never by sending it again. Once the transcript on disk is read and
+   *  the server has listed what it tracks: the transcript or the server has it
+   *  -> it was delivered (its row settles from them); neither has it -> it
+   *  never left, so it is refused like any unsent message: the text goes back
+   *  into the input, once, and the row goes. Until then it stays unconfirmed. */
+  private settleUnconfirmed(tabId: string): void {
+    const known = this.serverKnown.get(tabId)
+    const prefix = awaitKey(tabId, '')
+    if (!known || [...this.awaitingDisk].some(key => key.startsWith(prefix))) return
+    if (![...this.unsettled].some(key => key.startsWith(prefix))) return
+    this.reconcileTranscript(tabId, this.entries(tabId))
+    let refused = false
+    for (const key of [...this.unsettled]) {
+      if (!key.startsWith(prefix)) continue
+      this.unsettled.delete(key)
+      const held = this.submissions.get(tabId, key.slice(prefix.length))
+      if (!held || held.receipt.committed || held.receipt.state !== 'uncertain' || known.has(held.id)) continue
+      // Sent before the part of the transcript that was read: it stays unconfirmed.
+      if ((held.receipt.createdAt ?? 0) < (this.diskFrom.get(tabId) ?? -Infinity)) continue
+      this.publish('session:submission', tabId, { id: held.id, text: held.receipt.text, state: 'cancelled', rejected: true,
+        cancelable: false, warning: NEVER_SENT_WARNING, ...(held.source ? { restore: held.source } : {}) })
+      this.submissions.retire(held)
+      refused = true
+    }
+    // Written at once: a second restart must not give the text back again.
+    if (refused) this.save()
+  }
+
+  /** Restored messages of this tab wait for the server's list (its chat has
+   *  not attached since the restart): the embedder attaches it to settle them. */
+  awaitsServer(tabId: string): boolean {
+    const prefix = awaitKey(tabId, '')
+    return !this.serverKnown.has(tabId) && [...this.unsettled].some(key => key.startsWith(prefix))
   }
 
   /** The restored receipts of a tab meet the transcript the embedder keeps on
@@ -74,6 +138,8 @@ export class WorkspacePresentation {
     const ids = [...this.awaitingDisk].filter(key => key.startsWith(awaitKey(tabId, ''))).map(key => key.slice(awaitKey(tabId, '').length))
     if (!ids.length) return
     for (const id of ids) this.awaitingDisk.delete(awaitKey(tabId, id))
+    const times = entries.map(entry => Date.parse(String(entry.timestamp ?? ''))).filter(Number.isFinite)
+    if (times.length) this.diskFrom.set(tabId, Math.min(...times))
     this.reconcileCommitted(tabId, entries)
     this.reconcileFallback(tabId, entries)
     this.reconcileTranscript(tabId, entries)
@@ -82,6 +148,7 @@ export class WorkspacePresentation {
       if (held && !held.receipt.committed) this.changed(held)
     }
     this.persist()
+    this.settleUnconfirmed(tabId)
   }
 
   /** A status change: written with the others of its burst. A crash before
@@ -107,7 +174,8 @@ export class WorkspacePresentation {
     if (!this.storage) return true
     try {
       const submissions = [...this.submissions.all()].filter(held => held.digest !== undefined).map(held =>
-        ({ tabId: held.tabId, digest: held.digest!, bytes: held.bytes, receipt: held.receipt as SubmissionUpdate & { text: string } }))
+        ({ tabId: held.tabId, digest: held.digest!, bytes: held.bytes, receipt: held.receipt as SubmissionUpdate & { text: string },
+          ...(held.draft ? { draft: held.draft } : {}), ...(held.source ? { source: held.source } : {}) }))
       this.storage.save({ submissions, consumedRows: [...this.consumedQueueRows].map(([tab, rows]) => [tab, [...rows]]),
         settled: this.submissions.droppedIdentities() })
     } catch {
@@ -243,6 +311,8 @@ export class WorkspacePresentation {
       this.changed(this.heldReceipt(tabId, receipt)!)
     }
     if (this.reconcileTranscript(tabId, this.entries(tabId)) || lost.length) this.persist()
+    this.serverKnown.set(tabId, known)
+    this.settleUnconfirmed(tabId)
   }
   /** A message refused before it goes anywhere: its text (and the composer
    *  draft it was sent from) goes back to the sender's input, and nothing of it
@@ -264,7 +334,7 @@ export class WorkspacePresentation {
   }
 
   /** Called once at host ingress. Never re-send accepted submissions on attach. */
-  accept(frame: ClientFrame): boolean {
+  accept(frame: ClientFrame, draft?: DraftRef): boolean {
     if (frame.kind === 'invoke' && frame.channel === 'workspace:queue-dismiss') {
       const [tabId, ids] = frame.args
       if (typeof tabId !== 'string' || !Array.isArray(ids) || ids.length > 256 ||
@@ -297,7 +367,7 @@ export class WorkspacePresentation {
       const now = Date.now()
       const receipt: SubmissionUpdate = { id: args[2], text: args[1], state: 'queued', cancelable: true, createdAt: now,
         fallbackQueue: { afterOrd: queueWatermark(this.entries(args[0])), enqueuedAt: now } }
-      const held = this.submissions.add(args[0], args[2], receipt, digest, bytes)
+      const held = this.submissions.add(args[0], args[2], receipt, digest, bytes, draft, sentDraft(args[3]))
       // The duplicate barrier must reach disk BEFORE handler dispatch. Without
       // it the message is not sent: the user sees why, gets the text back in
       // the input, and the next send retries the save (no restart needed).
@@ -359,6 +429,9 @@ export class WorkspacePresentation {
     this.consumedQueueRows.delete(String(tabId))
     this.engines.delete(String(tabId))
     for (const key of this.awaitingDisk) if (key.startsWith(awaitKey(String(tabId), ''))) this.awaitingDisk.delete(key)
+    for (const key of this.unsettled) if (key.startsWith(awaitKey(String(tabId), ''))) this.unsettled.delete(key)
+    this.serverKnown.delete(String(tabId))
+    this.diskFrom.delete(String(tabId))
     for (const [key, frame] of this.latest) if ((frame.args as unknown[])?.[0] === tabId && !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
     this.questions.forgetTab(tabId)
     this.submissions.forgetTab(String(tabId))
@@ -370,6 +443,9 @@ export class WorkspacePresentation {
     for (const [key, frame] of this.latest) if (!GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
     this.submissions.clear()
     this.awaitingDisk.clear()
+    this.unsettled.clear()
+    this.serverKnown.clear()
+    this.diskFrom.clear()
     this.consumedQueueRows.clear()
     this.persist()
   }
