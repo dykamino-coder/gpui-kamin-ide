@@ -139,7 +139,7 @@ mod tests {
     /// до переполнения стека (краш 2026-07-31).
     #[test]
     fn paste_dir_into_itself_is_rejected() {
-        let base = std::env::temp_dir().join(format!("kamin-paste-{}", std::process::id()));
+        let base = crate::test_temp::dir("kamin-paste");
         let dir = base.join("src-dir");
         std::fs::create_dir_all(dir.join("inner")).unwrap();
         std::fs::write(dir.join("a.txt"), "x").unwrap();
