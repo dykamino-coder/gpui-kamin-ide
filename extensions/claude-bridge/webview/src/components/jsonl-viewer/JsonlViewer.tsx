@@ -34,7 +34,7 @@ import { selectDrawableWindow } from './render-window'
 import { noteChatWindow } from './chat-window-diag'
 import { DeliveryAnnouncer } from './DeliveryAnnouncer'
 import { chatAtBottom, tabWorking } from '../../signals/ui'
-import { foldHolding, foldTurnSteps, isTurnSteps, type TurnStepsEntry } from './turn-steps'
+import { foldHolding, foldTurnSteps, type TurnStepsEntry } from './turn-steps'
 import { setShownFolds } from '../../signals/turn-steps'
 import { hideSystemLines, setHideSystemLines } from '../../signals/system-lines'
 import { isHideableSystemLine } from './system-line-filter'
@@ -695,7 +695,7 @@ export function JsonlViewer(): JSX.Element {
               return {
                 entry: e,
                 rendered: value,
-                isAssistant: e.type === 'assistant' || e.type === 'tool_group' || isTurnSteps(e),
+                isAssistant: e.type === 'assistant' || e.type === 'tool_group',
               }
             })
             noteChatWindow({

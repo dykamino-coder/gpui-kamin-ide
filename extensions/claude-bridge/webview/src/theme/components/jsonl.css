@@ -336,7 +336,8 @@
 .turn-steps-summary {
   display: flex; align-items: center; gap: 8px;
   min-height: calc(var(--fs-md) * var(--lh-relaxed));
-  max-width: 100%; padding: 2px 8px 2px 0; border: 0; border-radius: var(--radius-sm);
+  max-width: calc(100% - var(--chat-pad-x)); margin-left: var(--chat-pad-x);
+  padding: 2px 8px 2px 0; border: 0; border-radius: var(--radius-sm);
   background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 .turn-steps-summary:hover { background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
@@ -352,7 +353,7 @@
 .turn-steps-failed { color: var(--accent-red); }
 .turn-steps-chevron { flex: none; font-size: 10px; color: var(--text-muted); transition: transform 0.12s ease; }
 .turn-steps-open .turn-steps-chevron { transform: rotate(90deg); }
-.turn-steps-body { padding-top: 2px; }
+.turn-steps-body.asst-merge-container { margin-top: 2px; }
 .turn-steps-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .block-tool-use {
   margin: var(--space-2) 0; border: 1px solid var(--bg-surface);

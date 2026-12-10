@@ -59,9 +59,11 @@ export function TurnStepsEntry({
         </span>
       )}
       {open && (
-        <div id={bodyId} class="turn-steps-body">
+        // The same assistant run the chat drew before: one container, the
+        // "ASSISTANT" label on its first row only.
+        <div id={bodyId} class="turn-steps-body asst-merge-container">
           {entry._stepEntries.map((row, index) => (
-            <div key={row.uuid ?? row.message?.id ?? index} class="turn-steps-row">
+            <div key={row.uuid ?? row.message?.id ?? index} class={index > 0 ? 'turn-steps-row asst-merge-top' : 'turn-steps-row'}>
               <JsonlEntry entry={row} toolResults={toolResults} />
             </div>
           ))}

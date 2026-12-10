@@ -50,10 +50,22 @@ describe('turn steps fold', () => {
     const [first, live] = out.filter(isTurnSteps)
     expect(first!._turnSteps.running).toBe(false)
     expect(live!._turnSteps).toMatchObject({ running: true, failed: 1, current: 'Bash npm test' })
+    // A note after the latest call of the running turn stays inside its row.
+    const more = foldTurnSteps([...rows, say('note', 13, 'Now step 3.')], { working: true }).rows
+    expect(keys(more).slice(-1)).toEqual(['[tool-group-a,tool-group-b,note]'])
+    // When the turn ends the same note is the answer and stands alone.
+    expect(keys(foldTurnSteps([...rows, say('note', 13, 'Done.')], { working: false }).rows).slice(-2)).toEqual(['[tool-group-a,tool-group-b]', 'note'])
   })
 
-  it('leaves rows without a prompt and the streaming row alone, and returns the same array when nothing folds', () => {
-    const rows = [tools('a', 1), say('x', 2, 'hi')]
+  it('folds a turn continued after a compaction, timed from its first row', () => {
+    const summary: JsonlEntryData = { type: 'user', uuid: 'sum', isCompactSummary: true, timestamp: at(0), message: { role: 'user', content: 'summary' } }
+    const out = foldTurnSteps([summary, tools('a', 10), tools('b', 20), say('x', 70, 'hi')], { working: false }).rows
+    expect(keys(out)).toEqual(['sum', '[tool-group-a,tool-group-b]', 'x'])
+    expect((out[1] as TurnStepsEntry)._turnSteps).toMatchObject({ startMs: Date.parse(at(0)), endMs: Date.parse(at(70)) })
+  })
+
+  it('leaves the streaming row alone, and returns the same array when nothing folds', () => {
+    const rows = [prompt('p', 0), say('x', 2, 'hi')]
     expect(foldTurnSteps(rows, { working: false }).rows).toBe(rows)
     const stub: JsonlEntryData = { ...say('s', 5, 'partial'), __streaming: true }
     const out = foldTurnSteps([prompt('p', 0), tools('a', 1), stub, tools('b', 6)], { working: true }).rows
@@ -67,6 +79,15 @@ describe('turn steps fold', () => {
     expect(again.rows[1]).toBe(first.rows[1])
     expect(foldHolding(again.folds, 'a-result')).toBe(String(first.rows[1]!.uuid))
     expect(foldHolding(again.folds, 'ans')).toBeUndefined()
+  })
+
+  it('ends the worked time at the agent\'s last row, not at a command typed after the answer', () => {
+    const command: JsonlEntryData = {
+      type: 'user', uuid: 'cmd', timestamp: at(90), isMeta: true,
+      message: { role: 'user', content: '<command-name>/compact</command-name>' },
+    }
+    const fold = foldTurnSteps([prompt('p', 0), tools('a', 1), say('ans', 36, 'DONE'), command], { working: false }).rows[1] as TurnStepsEntry
+    expect(fold._turnSteps.endMs).toBe(Date.parse(at(36)))
   })
 
   it('gives no time when the prompt has no timestamp', () => {
