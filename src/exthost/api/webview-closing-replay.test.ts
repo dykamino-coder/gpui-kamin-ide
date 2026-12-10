@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest"
 import { Webviews } from "./webview.js"
 
-type Page = { html: string; postMessage: (message: unknown) => Promise<boolean>; onDidReceiveMessage: (fn: (message: unknown) => void) => unknown }
+interface Page { html: string; postMessage: (message: unknown) => Promise<boolean>; onDidReceiveMessage: (fn: (message: unknown) => void) => unknown }
 
 function sidebar(extension = "audit.owner") {
   const publications: { channel: string; value: Record<string, unknown> }[] = []
@@ -10,7 +10,7 @@ function sidebar(extension = "audit.owner") {
   let view!: { visible: boolean }
   const id = "audit.form"
   views.registerWebviewViewProvider(id, { resolveWebviewView(resolved) {
-    view = resolved as unknown as { visible: boolean }
+    view = resolved as { visible: boolean }
     webview = (resolved as { webview: Page }).webview
   } }, "/audit", extension)
   views.resolveView(id)
