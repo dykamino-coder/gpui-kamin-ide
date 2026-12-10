@@ -26,7 +26,7 @@ const call = (id: string, s: number, name: string, resultAt: number, waitMs?: nu
 const say = (s: number): JsonlEntryData => ({
   type: 'assistant', uuid: 'ans', timestamp: at(s), message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] },
 })
-const worked = (rows: JsonlEntryData[]): number => {
+const worked = (rows: JsonlEntryData[]): number | undefined => {
   const steps = foldTurnSteps(rows, { working: false }).rows.find(isTurnSteps) as TurnStepsEntry
   return workedMs(steps._turnSteps, Date.parse(at(3000)))
 }
