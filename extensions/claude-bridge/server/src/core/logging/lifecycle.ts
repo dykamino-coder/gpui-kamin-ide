@@ -55,7 +55,7 @@ const FALLBACKS = CONTINUATION_FALLBACKS
 /** An engine registry id (engine/engines.ts): a short lowercase name. */
 const ENGINE_ID = /^[a-z][a-z0-9-]{0,31}$/
 const REQUEST_KINDS = new Set(['create', 'resume'])
-/** How a session:resume request ended: a session started or 
+/** How a session:resume request ended: a session started or
 eused, or why
  *  it ended without one. superseded = a newer start of this socket took over. */
 export type ResumeEnd =
