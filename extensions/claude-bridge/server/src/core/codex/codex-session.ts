@@ -16,10 +16,12 @@ import type { TomlTable } from './config-toml'
 import type { CodexHost, RetireReason, ThreadSink } from './codex-host'
 import type { CollaborationMode } from './collaboration-modes'
 import { CodexSubagents } from './codex-subagents'
+import { CodexElicitations, type AskChat } from './codex-elicitation'
 import { JsonRpcError } from './jsonrpc'
 import { CodexEventNormalizer } from './normalize'
 import type {
   AskForApproval,
+  RequestId,
   SandboxMode,
   ThreadStartResponse,
   TurnStartResponse,
@@ -45,6 +47,8 @@ export interface CodexSessionOptions {
   availableModes?: CollaborationMode[]
   approvalPolicy?: AskForApproval
   sandbox?: SandboxMode
+  /** Asks the chat's question card (an MCP server's question, codex-elicitation.ts). */
+  elicit?: AskChat
 }
 
 const textInput = (text: string): UserInput[] => [{ type: 'text', text, text_elements: [] }]
@@ -76,6 +80,9 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
   readonly events = agentEventStream(() => this.conversationId() ?? this.id)
   private readonly normalizer = new CodexEventNormalizer()
   private threadId: string | null = null
+  /** codex saves a thread with its first user message: before it, the thread
+   *  has no history to list and no rollout to copy. A resumed thread has one. */
+  private turnsStarted = false
   private historyMode: unknown
   private activeTurnId: string | null = null
   /** The last turns that completed, so a late turn/start response, turn/started
@@ -103,12 +110,15 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
 
   /** The subagents this thread spawned; they live and stop with the session. */
   readonly subagents: CodexSubagents
+  /** MCP servers' questions this thread has open on the chat's card. */
+  private readonly elicitations: CodexElicitations
 
   private constructor(
     readonly id: string,
     private readonly options: CodexSessionOptions,
   ) {
     this.subagents = new CodexSubagents(options.host)
+    this.elicitations = new CodexElicitations(options.elicit)
     this.effort = options.effort
     this.collaborationMode =
       options.collaborationMode === 'default' && !options.availableModes?.includes('default')
@@ -142,6 +152,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
           })
         : await o.host.rpc.request<ThreadStartResponse>('thread/start', { ...common, historyMode: 'paginated' })
       this.threadId = response.thread.id
+      this.turnsStarted = Boolean(o.resumeThreadId)
       this.historyMode = response.thread.historyMode
       if (admission && this.threadId !== o.resumeThreadId) throw new Error('codex resumed a different thread')
       this.currentModel = response.model ?? response.thread.model ?? null
@@ -221,6 +232,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
         )
       }
     }
+    if (method === 'serverRequest/resolved') this.elicitations.resolved(params)
     this.claimSubagents(method, params)
     for (const event of this.normalizer.normalize(method, params, emittedAtMs)) this.events.emit(event)
     if (method === 'turn/completed' && turnId) {
@@ -232,6 +244,11 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
         this.releaseIdle()
       }
     }
+  }
+
+  /** An MCP server asks the person: the chat's card answers (codex-elicitation.ts). */
+  onElicitation(params: unknown, requestId: RequestId): Promise<unknown> | undefined {
+    return this.stopped ? undefined : this.elicitations.answer(params, requestId)
   }
 
   /** A subagent thread of this one started (host routing by parentThreadId). */
@@ -256,6 +273,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
 
   onExit(exit: CodexExit): void {
     this.compaction?.finish(new Error('codex exited before compaction completed'))
+    this.elicitations.close()
     this.activeTurnId = null
     this.releaseIdle()
     this.detach = undefined
@@ -298,6 +316,8 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     if (mode && (!model || !this.options.availableModes?.includes(mode))) {
       throw new Error('The selected Codex collaboration mode is unavailable for this thread.')
     }
+    // Counted from the attempt: a turn codex took before failing still saved it.
+    this.turnsStarted = true
     const response = await this.options.host.rpc.request<TurnStartResponse>('turn/start', {
       threadId,
       input: extra ? [...textInput(extra.text), ...textInput(text)] : textInput(text),
@@ -402,8 +422,15 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     }
   }
 
-  /** Bounded, newest-first history. No transcript-sized thread/read response. */
+  /** Whether the thread has had a turn (or was resumed with its history). */
+  get hasTurns(): boolean {
+    return this.turnsStarted
+  }
+
+  /** Bounded, newest-first history. No transcript-sized thread/read response.
+   *  A thread without a turn has none (codex refuses to list it). */
   history(cursor?: string): Promise<HistoryPage> {
+    if (!this.turnsStarted) return Promise.resolve({ data: [], nextCursor: null })
     return this.options.host.rpc.request('thread/turns/list', {
       threadId: this.requireThread(),
       limit: 20,
@@ -514,6 +541,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     if (this.stopped) return
     this.stopped = true
     this.compaction?.finish(new Error('codex compaction cancelled: session stopped'))
+    this.elicitations.close()
     const host = this.options.host
     const threadId = this.threadId
     // Subagents end with the session, before its own thread is let go.

@@ -35,7 +35,7 @@ import {
 } from './commands'
 import { cancelEndedSessionTasks, mcpTasks, settleMcpTask, registerMcpExecutor, receiveMcpReceipt } from './mcp-tasks'
 import { traceAnswered } from './mcp-trace'
-import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
+import { lifecycleLog, type DestroyReason, type ResumeEnd } from '../logging/lifecycle'
 import { WebSocketServer, WebSocket as WS } from 'ws'
 import type { Server as HttpServer } from 'http'
 import crypto from 'crypto'
@@ -1233,10 +1233,14 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           })
           const operation = beginStartup('replace_resume')
           let releaseResumeLock: () => void = () => {}
+          // How the request ended, written once below: an early return used to
+          // leave the journal with the request and nothing after it.
+          let resumeEnd: ResumeEnd = 'superseded'
           try {
             const resolved = await resolveToken(msg.token)
             if (!ownsStartup(operation)) return
             if (!resolved) {
+              resumeEnd = 'invalid_token'
               sendError(ws, 'Invalid token', 4001, 'Invalid token')
               return
             }
@@ -1293,7 +1297,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                   codexHookProtocol: msg.codexHookProtocol === 1 ? 1 : undefined,
                 })
               } catch (error) {
-                if (ownsStartup(operation)) sendConfigurationError(ws, String(error))
+                if (ownsStartup(operation)) {
+                  resumeEnd = 'attach_refused'
+                  sendConfigurationError(ws, String(error))
+                }
                 return
               }
               if (!ownsStartup(operation)) return
@@ -1305,7 +1312,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                     codexHookProtocol: msg.codexHookProtocol === 1 ? 1 : undefined,
                   })
                 } catch (error) {
-                  if (ownsStartup(operation)) sendError(ws, error instanceof Error ? error.message : String(error))
+                  if (ownsStartup(operation)) {
+                    resumeEnd = 'reattach_failed'
+                    sendError(ws, error instanceof Error ? error.message : String(error))
+                  }
                   return
                 }
                 if (!ownsStartup(operation)) return
@@ -1316,6 +1326,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               }
               if (msg.basePrompt !== undefined) applyBasePromptUpdate(live, msg.basePrompt)
               lifecycleLog('resume_reuse', { sessionId: live.id, resumeConversationId: msg.conversationId })
+              resumeEnd = 'reused'
               const oldWs = sessionWsMap.get(live.id)
               sessionWsMap.set(live.id, ws)
               if (oldWs && oldWs !== ws) {
@@ -1475,6 +1486,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 return
               }
 
+              resumeEnd = 'started'
               authenticatedSessionId = session.id
               authenticatedUser = resolved.userName
               authenticatedTokenId = resolved.tokenId
@@ -1544,18 +1556,22 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             } catch (err) {
               if (!ownsStartup(operation)) return
               if (err instanceof EngineConfigurationError) {
+                resumeEnd = 'configuration_error'
                 sendConfigurationError(ws, err.message)
                 return
               }
               const errMsg = err instanceof Error ? err.message : String(err)
               if (err instanceof ResumeNotFoundError) {
+                resumeEnd = 'not_found'
                 ws.send(JSON.stringify({ type: 'session:resume-not-found' }))
                 return
               }
               if (err instanceof EngineDisabledError) {
+                resumeEnd = 'engine_disabled'
                 sendError(ws, err.message, undefined, undefined, false)
                 return
               }
+              resumeEnd = 'failed'
               errorLog('Failed to resume session', { error: errMsg })
               sendError(
                 ws,
@@ -1568,10 +1584,14 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             }
             break
           } catch (error) {
-            if (ownsStartup(operation)) sendError(ws, 'Session authentication failed')
+            if (ownsStartup(operation)) {
+              resumeEnd = 'auth_failed'
+              sendError(ws, 'Session authentication failed')
+            }
           } finally {
             releaseResumeLock()
             if (startup === operation) startup = undefined
+            lifecycleLog('session_request_end', { requestKind: 'resume', requestEnd: resumeEnd })
           }
           break
         }
