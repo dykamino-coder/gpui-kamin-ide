@@ -362,7 +362,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const resumeLog = new AntigravityRewindLog(cliDebugLogPath(settingsDir))
   const inputScreen = new TerminalInputScreen(antigravityInputGrammar)
   const progress = (id: string, allowText: boolean) => {
-    if (session) terminalCommandProgress(session, id, 'Ожидаем выбор и журнал CLI (до 2 минут)', allowText)
+    if (session) terminalCommandProgress(session, id, 'Rewind: choose a point in the panel in the terminal (Open terminal), or press Esc there to cancel. Bridge confirms the result within 2 minutes.', allowText)
   }
   const rewind = new AntigravityNavigation(
     'rewind',
@@ -384,7 +384,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         refuseTerminalCommand(
           session,
           'rewind',
-          outcome === 'busy' ? 'Занято: предыдущая навигация ещё не завершена.' : 'CLI не подтвердил результат',
+          outcome === 'busy' ? 'Busy: the previous rewind or resume has not finished yet.' : 'The CLI did not confirm the result within 2 minutes.',
           id,
         )
       else settleTerminalCommand(session, 'rewind', from, Date.now(), id)
@@ -410,14 +410,14 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         refuseTerminalCommand(
           session,
           'resume',
-          outcome === 'busy' ? 'Занято: предыдущая навигация ещё не завершена.' : 'CLI не подтвердил результат',
+          outcome === 'busy' ? 'Busy: the previous rewind or resume has not finished yet.' : 'The CLI did not confirm the result within 2 minutes.',
           id,
         )
       resumeLog.cancel(id)
       identity.cancelled()
     },
     (id) => {
-      if (session) terminalCommandProgress(session, id, 'Ожидаем переход и журнал CLI (до 2 минут)')
+      if (session) terminalCommandProgress(session, id, 'Waiting for the CLI to open the conversation (up to 2 minutes).')
     },
     inputScreen,
   )
@@ -1424,7 +1424,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     })
     driverNavigation(session, (source) =>
       ['rewind', 'resume', 'clear'].includes(source) && (rewind.occupied || resume.occupied)
-        ? 'Занято: предыдущая навигация ещё не завершена.'
+        ? 'Busy: the previous rewind or resume has not finished yet.'
         : source === 'compact' && nothingToCompact
           ? `Antigravity: ${AGY_NOTHING_TO_COMPACT.toLowerCase()}.`
           : undefined,
