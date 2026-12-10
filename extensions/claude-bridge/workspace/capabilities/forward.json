@@ -1,5 +1,5 @@
 [
-  {"id":"forward:extension/src/bridge-host.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/bridge-host.ts":4}},
+  {"id":"forward:extension/src/bridge-host.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/bridge-host.ts":5}},
   {"id":"forward:extension/src/index.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/index.ts":2}},
   {"id":"forward:extension/src/main/plugin-monitors.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/plugin-monitors.ts":1}},
   {"id":"forward:extension/src/main/sent-draft.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"extension/src/main/sent-draft.ts":1}},

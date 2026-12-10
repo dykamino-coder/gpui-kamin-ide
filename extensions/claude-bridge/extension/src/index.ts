@@ -99,6 +99,15 @@ export function activate(context: vscode.ExtensionContext): void {
   // at the dropped send and catches that view up when it's revealed.
   const viewLifetimes = new ViewLifetimes()
   context.subscriptions.push(viewLifetimes)
+  // A panel that refused its catch-up again and again is not fed snapshots
+  // forever: the user is told, and Reload starts its page over.
+  const reloads = new WeakMap<vscode.Webview, { name: string; reload: () => void }>()
+  host.setResyncStalledHandler(webview => {
+    const panel = reloads.get(webview)
+    if (!panel) return
+    void vscode.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, 'Reload')
+      .then(choice => { if (choice === 'Reload') panel.reload() })
+  })
   const registerView = (viewId: string, htmlFile: string, role: WebviewRole, trackVisibility = false): void => {
     const provider: vscode.WebviewViewProvider = {
       resolveWebviewView(view) {
@@ -106,7 +115,14 @@ export function activate(context: vscode.ExtensionContext): void {
         // The page's script is read from disk (pages/), not sent with its HTML.
         const pages = vscode.Uri.joinPath(context.extensionUri, PAGES_DIR)
         view.webview.options = { enableScripts: true, localResourceRoots: [pages] }
-        view.webview.html = loadWebviewHtml(context.extensionPath, htmlFile, view.webview.asWebviewUri(pages).toString())
+        let loads = 0
+        // A changed document is what makes the host load the page again.
+        const load = (): void => {
+          const html = loadWebviewHtml(context.extensionPath, htmlFile, view.webview.asWebviewUri(pages).toString())
+          view.webview.html = loads++ ? `${html}<!-- reload ${loads} -->` : html
+        }
+        load()
+        reloads.set(view.webview, { name: view.title ?? role, reload: load })
         // The role withholds the per-session firehose (jsonl/streaming/pty) from
         // panels that render none of it — the customize sections get none, the
         // tools panels keep only a projected slice on the webview side. This is
