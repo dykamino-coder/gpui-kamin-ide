@@ -98,6 +98,12 @@ export class WebviewPostQueue {
   }
 
   /** Terminal reverse failure closes both directions of this logical document. */
+  /** The page of a closed document spoke again: the shell reopened the same
+   *  document (a reload with unchanged HTML), so its posts are deliverable. */
+  revive(owner: string, document: string): void {
+    if (this.failedDocuments.get(owner) === document) this.failedDocuments.delete(owner)
+  }
+
   failDocument(owner: string, document: string): boolean {
     if (this.failedDocuments.get(owner) === document) return false
     this.failedDocuments.set(owner, document)

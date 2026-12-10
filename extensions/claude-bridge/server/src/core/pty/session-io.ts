@@ -39,7 +39,7 @@ import { capabilitiesOf } from '../../shared/engine-capabilities'
 import { withContextBlock, withLeadingContextBlock } from '../engine/handoff'
 import { peekEffortNote } from './effort-note'
 import { peekModelSwitchNote } from './model-switch-note'
-import { applyTypedEffort } from './typed-effort'
+import { applyTypedEffort, applyTypedModel } from './typed-effort'
 import { deferSessionPublication } from './session-publication'
 import { localCommandResponse } from './local-command-responses'
 import { componentInvocation } from './user-components'
@@ -406,6 +406,8 @@ export function submitTextToSession(session: PtySession, text: string, submissio
   // A typed `/effort <level>` is the selector's live change (typed-effort.ts);
   // a live `/effort` since the last message adds the current level (effort-note.ts).
   applyTypedEffort(session, text, (msg) => sendToClient(session.ws, msg))
+  // A typed `/model <name>` stays the CLI's own (typed-effort.ts applyTypedModel).
+  applyTypedModel(session, text, (msg) => sendToClient(session.ws, msg))
   // Antigravity CLI rejects bare `/rename` with an error ("Please provide a new
   // name for the conversation."). Derive a title from the conversation and
   // forward `/rename <title>` so the magic-wand button and bare `/rename` work
