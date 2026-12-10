@@ -63856,7 +63856,10 @@ var SessionsBridge = class {
   record(s) {
     const meta = readBridgeMeta(s.metadata);
     return {
-      cwd: this.projectFolder(s),
+      // The chat's own folder, as it was opened. The IDE files a chat opened in a
+      // folder that is not one of its projects under the open project, and that
+      // folder must not become the chat's on restore.
+      cwd: meta?.cwd ?? this.projectFolder(s),
       ...meta?.conversationId ? { conversationId: meta.conversationId } : {},
       title: s.name,
       ...meta?.engine ? { engine: meta.engine } : {},
