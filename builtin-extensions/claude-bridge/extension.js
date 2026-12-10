@@ -8343,14 +8343,22 @@ function sweepStale(directory) {
   } catch {
   }
 }
-function remove(file, retry) {
-  try {
-    import_node_fs5.default.unlinkSync(file);
-  } catch (err) {
-    const code = err.code;
-    if (code === "ENOENT" || !retry) return;
-    setTimeout(() => remove(file, false), RETRY_MS).unref();
-  }
+function removeScriptFile(file, deps = realRemoval) {
+  const deadline = deps.now() + REMOVE_DEADLINE_MS;
+  const attempt = (pause) => {
+    try {
+      deps.unlink(file);
+    } catch (err) {
+      const code = err.code;
+      if (code === "ENOENT") return;
+      if (deps.now() + pause > deadline) {
+        deps.report(file, code);
+        return;
+      }
+      deps.schedule(() => attempt(Math.min(pause * 2, REMOVE_MAX_PAUSE_MS)), pause);
+    }
+  };
+  attempt(REMOVE_FIRST_PAUSE_MS);
 }
 function writeScriptFile(content, extension2) {
   const directory = scriptDirectory();
@@ -8364,7 +8372,7 @@ function writeScriptFile(content, extension2) {
     dispose: () => {
       if (disposed) return;
       disposed = true;
-      remove(file, true);
+      removeScriptFile(file);
     }
   };
 }
@@ -8388,7 +8396,7 @@ function assertCmdLineFits(command, args = [], platform = process.platform, coms
     );
   }
 }
-var import_node_crypto, import_node_fs5, import_node_os3, import_node_path5, PREFIX, STALE_MS, RETRY_MS, swept, POWERSHELL_STATUS_TRAILER, CMD_LINE_LIMIT;
+var import_node_crypto, import_node_fs5, import_node_os3, import_node_path5, PREFIX, STALE_MS, REMOVE_FIRST_PAUSE_MS, REMOVE_MAX_PAUSE_MS, REMOVE_DEADLINE_MS, swept, realRemoval, POWERSHELL_STATUS_TRAILER, CMD_LINE_LIMIT;
 var init_script_file = __esm({
   "src/main/utils/script-file.ts"() {
     "use strict";
@@ -8399,8 +8407,16 @@ var init_script_file = __esm({
     init_command_runtime();
     PREFIX = "cmd-";
     STALE_MS = 24 * 36e5;
-    RETRY_MS = 2e3;
+    REMOVE_FIRST_PAUSE_MS = 100;
+    REMOVE_MAX_PAUSE_MS = 5e3;
+    REMOVE_DEADLINE_MS = 6e4;
     swept = false;
+    realRemoval = {
+      unlink: (file) => import_node_fs5.default.unlinkSync(file),
+      schedule: (run2, ms) => void setTimeout(run2, ms).unref(),
+      now: () => Date.now(),
+      report: (file, code) => console.warn(`[script-file] could not remove ${file} within ${REMOVE_DEADLINE_MS} ms (${code})`)
+    };
     POWERSHELL_STATUS_TRAILER = "\nif (-not $?) { exit 1 }\n";
     CMD_LINE_LIMIT = 8191;
   }
@@ -26704,7 +26720,7 @@ var require_ChildNode = __commonJS({
         parentNode.insertBefore(docFrag, nextSibling);
       } },
       // Remove this node from its parent
-      remove: { value: function remove2() {
+      remove: { value: function remove() {
         if (this.parentNode === null) return;
         if (this.doc) {
           this.doc._preremoveNodeIterators(this);
@@ -40882,7 +40898,7 @@ var require_turndown_cjs = __commonJS({
             text2 = text2.substr(1);
           }
           if (!text2) {
-            node = remove2(node);
+            node = remove(node);
             continue;
           }
           node.data = text2;
@@ -40901,7 +40917,7 @@ var require_turndown_cjs = __commonJS({
             keepLeadingWs = false;
           }
         } else {
-          node = remove2(node);
+          node = remove(node);
           continue;
         }
         var nextNode = next(prev, node, isPre);
@@ -40911,11 +40927,11 @@ var require_turndown_cjs = __commonJS({
       if (prevText) {
         prevText.data = prevText.data.replace(/ $/, "");
         if (!prevText.data) {
-          remove2(prevText);
+          remove(prevText);
         }
       }
     }
-    function remove2(node) {
+    function remove(node) {
       var next2 = node.nextSibling || node.parentNode;
       node.parentNode.removeChild(node);
       return next2;
