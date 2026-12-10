@@ -306,6 +306,8 @@ export interface TabInfo {
     engine?: WorkspacePermissionMode
     origin: 'manual' | 'default'
   }
+  /** A Console choice the engine has not run yet: neither layer has changed. */
+  permissionPending?: boolean
   claudePermissions?: {
     available: string[]
     selected?: string

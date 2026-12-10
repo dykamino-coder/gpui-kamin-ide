@@ -11,14 +11,12 @@ export {
   selectableClaudeModes,
   type ClaudeMode,
 } from './permission-selections'
-import { getSessionInputSnapshot } from './session-input-coordinator'
 import { sessionCliControl } from './session-cli-control'
-import { hibernationBlocker } from './session-hibernation'
 import { sendToClient } from './session-io'
 import { activeSegment, loadManifest } from '../conversation/manifest'
 import { nativeTranscriptPath, slugDirOf } from '../conversation/conversation'
 import type { HookInputPayload } from '../hooks/types'
-import { publishEngineModes } from './permission-modes'
+import { modeChangeIdle, publishEngineModes } from './permission-modes'
 import { engineDriver } from './engine-drivers'
 import { engineOrLegacy } from '../engine/engines'
 import { notePlanMode } from './plan-approval'
@@ -159,18 +157,7 @@ export function permissionChangeBlocker(
   if (!pristineId && !observedClaudeMode(session) && !sessionCliControl(session)?.pinnedModReady())
     return 'The active Claude runtime has not reported a permission mode. Use the native Console.'
   const idleSince = sessionCliControl(session)?.safeRestartSince()
-  const input = getSessionInputSnapshot(session)
-  const blocked = hibernationBlocker(session, Date.now(), 0)
-  if (
-    blocked ||
-    !input.promptReady ||
-    !input.promptObserved ||
-    input.rawInputDirty ||
-    input.activeKind ||
-    input.queuedSubmissions ||
-    input.pendingMaintenance.length ||
-    (idleSince === undefined && !pristineId)
-  )
+  if (!modeChangeIdle(session, !!pristineId))
     return 'Claude must be idle at an empty prompt. Finish or dismiss any pending request in the native Console.'
   if (pristineId) return
   const segment = currentSegment(session)

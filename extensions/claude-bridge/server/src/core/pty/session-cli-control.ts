@@ -43,7 +43,13 @@ export class SessionCliControl {
   private turnId: string | null = null
   private modReady = false
   private lastPromptSubmission = 0
+  /** When the line that started the latest turn was written (0: none in this
+   *  process). A line the CLI answered without a turn (a local command such as
+   *  /mcp) leaves it as it was: there is no reply of its to wait for. */
+  private turnSubmission = 0
   private awaitingPrompt = false
+  /** The input screen's panel counters when the last line was written. */
+  private screenAtSubmission = { panel: 0, returned: 0 }
   private receivedUserInput = false
   private readonly dialogSession = randomUUID()
   private dialogRevision = 0
@@ -82,6 +88,17 @@ export class SessionCliControl {
         const owned = previous === 'panel' || previous === 'busy' || facts.kind === 'panel' || facts.kind === 'busy'
         const panel = previous === 'panel' || facts.kind === 'panel'
         previous = facts.kind
+        // The line opened a panel of the CLI's own (a local command) and the
+        // empty prompt is back without a turn: the CLI is no longer busy with it.
+        if (
+          this.awaitingPrompt &&
+          facts.kind === 'composer' &&
+          facts.draft === '' &&
+          facts.panel > this.screenAtSubmission.panel &&
+          facts.returned > this.screenAtSubmission.returned &&
+          !this.busy()
+        )
+          this.awaitingPrompt = false
         if (changed && panel) this.dialogRevision++
         if (changed && owned) this.snapshot()
         // A panel the CLI shows only on its screen holds the queue like a
@@ -160,6 +177,7 @@ export class SessionCliControl {
       mod.onInputState = (state) => {
         if (!ownsTerminal()) return
         const next = state === 'dialog' ? 'blocked' : state === 'turn' ? 'working' : 'idle'
+        if (state === 'turn') this.turnStarted()
         if (this.osc !== next) this.dialogRevision++
         this.osc = next
         this.submissions?.waiting(state === 'ready' ? undefined : mod.promptWait?.(0))
@@ -183,6 +201,7 @@ export class SessionCliControl {
         this.modReady = true
         this.turnId = turnId
         if (becameReady) onCapabilitiesChanged?.()
+        if (changed && turnId !== null) this.turnStarted()
         if (changed || becameReady) {
           if (this.osc === 'working' && this.oscWorkingTurnId === null) this.oscWorkingTurnId = turnId
           // A terminal blocked report from the previous turn cannot survive a boundary.
@@ -234,6 +253,7 @@ export class SessionCliControl {
     if (state === 'idle' || state === 'done') terminalCommandPromptReady(this.session)
     // Pair a main PTY working/done cycle with the mod turn that was active
     // when it started. A delayed done cannot release a newer mod turn.
+    if (state === 'working') this.turnStarted()
     if (state === 'working' && this.oscWorkingTurnId === null) {
       this.oscWorkingTurnId = this.turnId
       this.oscDoneTurnId = null
@@ -288,10 +308,17 @@ export class SessionCliControl {
     return !!this.mod?.healthy() && this.modReady
   }
 
-  /** A terminal-level idle signal after our last send, independent of the mod heartbeat. */
+  /** A terminal-level idle signal after our last send, independent of the mod
+   *  heartbeat: when the line that started the latest turn was written, whose
+   *  reply a restart must find saved (0: no turn in this process, the saved
+   *  transcript's last turn decides). */
   safeRestartSince(): number | undefined {
     if (this.awaitingPrompt || this.busy() || (this.osc !== 'idle' && this.osc !== 'done')) return undefined
-    return this.lastPromptSubmission
+    return this.turnSubmission
+  }
+
+  private turnStarted(): void {
+    this.turnSubmission = this.lastPromptSubmission
   }
 
   pristinePrompt(): boolean {
@@ -307,6 +334,8 @@ export class SessionCliControl {
     this.receivedUserInput = true
     this.lastPromptSubmission = Date.now()
     this.awaitingPrompt = true
+    const facts = this.inputScreen?.current
+    this.screenAtSubmission = { panel: facts?.panel ?? 0, returned: facts?.returned ?? 0 }
   }
 
   authoritative(): boolean {

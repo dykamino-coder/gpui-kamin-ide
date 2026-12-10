@@ -301,6 +301,8 @@ export interface TabInfo {
   workspacePermission?: WorkspacePermissionMode
   /** Explicit unified engine + Bridge choice (absent on legacy chats). */
   permissionSelection?: import('../../../server/src/shared/permission-policy').PermissionSelection
+  /** A Console choice the engine has not run yet: neither layer has changed. */
+  permissionPending?: boolean
   claudePermissions?: {
     available: string[]
     selected?: string

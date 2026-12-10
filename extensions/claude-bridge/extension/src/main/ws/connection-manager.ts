@@ -411,6 +411,7 @@ export class ConnectionManager {
   private restoredWorkspacePermission = false
   private appliedPermissionChoice: string | undefined
   private permissionRetryReason: string | undefined
+  private workspaceAwaitsEngine = false
   private hibernating = false
   private permissionManager = new PermissionManager()
 
@@ -572,11 +573,42 @@ export class ConnectionManager {
       this.appliedPermissionChoice = undefined
       this.permissionRetryReason = undefined
     }
+    // A Console choice is one change of both layers: while the engine has not
+    // run the new mode (it restarts for it, or refused: busy), Bridge's tools
+    // keep theirs too. The choice stays pending and applies with the engine.
+    this.workspaceAwaitsEngine = !workspaceOnly && this.engineMustConfirm()
+    if (this.workspaceAwaitsEngine) ConnectionManager.onSessionInfo?.(this.tabId)
+    else {
+      const changed = mode !== this.permissionMode
+      this.setPermissionMode(mode)
+      if (!changed) ConnectionManager.onWorkspacePermission?.(this.tabId, mode)
+    }
+    if (!workspaceOnly) this.applyPermissionChoice()
+    return true
+  }
+
+  /** The chat's engine runs permission modes of its own and does not run the
+   *  one the saved choice asks of it yet. */
+  private engineMustConfirm(): boolean {
+    if (this.engineModes() !== 'session') return false
+    const target = this.targetNativeMode()
+    return !!target && this.claudePermissions?.selected !== target
+  }
+
+  /** The engine now runs the chosen mode: the tools half follows it. */
+  private settlePendingWorkspace(): void {
+    if (!this.workspaceAwaitsEngine || this.engineMustConfirm()) return
+    this.workspaceAwaitsEngine = false
+    const mode = this.permissionChoice?.workspace
+    if (!mode) return
     const changed = mode !== this.permissionMode
     this.setPermissionMode(mode)
     if (!changed) ConnectionManager.onWorkspacePermission?.(this.tabId, mode)
-    if (!workspaceOnly) this.applyPermissionChoice()
-    return true
+  }
+
+  /** A Console choice the engine has not applied yet (see selectPermissionMode). */
+  permissionPending(): boolean {
+    return this.workspaceAwaitsEngine
   }
 
   /** Native mode the saved choice asks of this engine, if the choice names one. */
@@ -2634,6 +2666,7 @@ export class ConnectionManager {
             if (followed && (this.permissionChoice || !this.restoredWorkspacePermission)) this.setPermissionMode(followed)
           }
           if (!value) this.appliedPermissionChoice = undefined
+          this.settlePendingWorkspace()
           if (!value?.reason) this.applyPermissionChoice()
         }
       },
@@ -2641,6 +2674,8 @@ export class ConnectionManager {
         if (!id || id === this.getSessionId()) {
           const previous = this.codexCollaboration?.selected
           this.codexCollaboration = value
+          // A chat now on an engine without session modes has nothing to wait for.
+          this.settlePendingWorkspace()
           if (value?.selected === 'plan' && previous !== 'plan') this.enterPlanMode()
           else if (previous === 'plan' && value?.selected === 'default') this.finishPlanMode(true)
         }
