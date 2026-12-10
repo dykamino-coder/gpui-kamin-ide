@@ -267,9 +267,12 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
 
   ipcMain.on(
     'change-permission-mode',
-    (_event: IpcMainEvent, tabId: string, mode: string, sessionId?: string, workspaceOnly?: boolean) => {
+    (_event: IpcMainEvent, tabId: string, mode: string, sessionId?: string | null, workspaceOnly?: boolean) => {
       const conn = activeMenuConnection(tabId)
-      if (conn && (sessionId === undefined || sessionId === conn.getSessionId()))
+      // A chat with no session yet (dormant, restored) names none; the page's
+      // IPC carries that missing id as null. A choice made for an earlier
+      // session is not applied to another.
+      if (conn && (sessionId == null || sessionId === conn.getSessionId()))
         conn.selectPermissionMode(mode, workspaceOnly)
     },
   )
