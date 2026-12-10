@@ -128,6 +128,7 @@ export function createEditorPanel(host: PanelHost, id: string, owner: string, vi
       finishDispose()
       host.posts.revoke("kamin:webview:dispose", { id, owner })
     },
+    viewState: () => ({ active: state.active, visible: state.visible }),
     setViewState: (active, visible, column) => {
       if (active === state.active && visible === state.visible && (column === undefined || column === state.viewColumn)) return
       if (column !== undefined) state.viewColumn = column
