@@ -835,6 +835,39 @@ describe('codex chat over the Bridge session WebSocket', () => {
       client.close()
     }, 30_000)
 
+    it('/branch answers in place before the first turn and when codex refuses it, leaving the chat free', async () => {
+      await runtimeMod.codexRuntime().close()
+      runtimeMod.setCodexRuntimeForTests(newRuntime({ FAKE_CODEX_FORK_FAIL: 'no rollout found for thread id x' }))
+      const client = await Client.open(port)
+      try {
+        await createChat(client, { engine: 'codex' })
+        const committed = async (id: string) => {
+          let answer = ''
+          await vi.waitFor(() => {
+            const receipt = client.frames.findLast((f) => f.type === 'session:submission' && f.id === id)
+            expect(receipt).toMatchObject({ state: 'read', committed: true })
+            answer = receipt!.localResponse
+          })
+          return answer
+        }
+        const forks = rpcCalls('thread/fork').length
+        await say(client, '/branch', 'b-empty')
+        // codex has no saved thread to copy before its first turn.
+        expect(await committed('b-empty')).toBe('This chat has no ChatGPT conversation yet: send a message first.')
+        expect(rpcCalls('thread/fork')).toHaveLength(forks)
+        await say(client, 'first message', 'b-turn')
+        await client.entry((e) => text(e).startsWith('echo: first message'))
+        await say(client, '/branch', 'b-refused')
+        // codex refuses the copy: the failure is the command's answer.
+        expect(await committed('b-refused')).toContain('no rollout found for thread id x')
+      } finally {
+        client.send({ type: 'session:end' })
+        client.close()
+        await runtimeMod.codexRuntime().close()
+        runtimeMod.setCodexRuntimeForTests(newRuntime())
+      }
+    }, 30_000)
+
     it("runs the chat's UserPromptSubmit, PreCompact and PostCompact hooks from Bridge's own facts", async () => {
       const dispatcher = await import('../hooks/dispatcher')
       const { registerSessionHooks } = await import('../hooks/registry')

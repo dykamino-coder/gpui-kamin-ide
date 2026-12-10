@@ -1308,6 +1308,7 @@ export class CodexSessionBinding {
     userText: string,
     accepted?: () => void,
   ): Promise<void> {
+    let command: ReturnType<typeof codexChatCommand> = null
     try {
       if (this.navigation.blocked) throw new Error('History navigation is unconfirmed. Open /rewind before sending.')
       if (submissionId) {
@@ -1334,7 +1335,7 @@ export class CodexSessionBinding {
       // A declared chat command (CODEX_CHAT_COMMANDS) runs through app-server,
       // as the Claude CLI runs its own; sent as text it was a paid model turn
       // that did nothing the user asked for.
-      const command = codexChatCommand(text)
+      command = codexChatCommand(text)
       // A prompt for the model passes the chat's UserPromptSubmit hooks first,
       // as Claude Code runs them before the model sees it.
       const hooks = command ? null : await runPromptSubmit(this.session, userText)
@@ -1357,7 +1358,10 @@ export class CodexSessionBinding {
       this.receipt(userText, submissionId, 'read', undefined, typeof answer === 'string' ? answer : undefined)
     } catch (error) {
       const info = classifyCodexError((error as Error).message)
-      this.receipt(userText, submissionId, 'uncertain', describeCodexError(info))
+      // A chat command that failed started no turn: its failure is the answer,
+      // and the chat is free. A message's fate stays unconfirmed.
+      if (command) this.receipt(userText, submissionId, 'read', undefined, describeCodexError(info))
+      else this.receipt(userText, submissionId, 'uncertain', describeCodexError(info))
     }
   }
 
@@ -1447,7 +1451,8 @@ export class CodexSessionBinding {
    *  on with the copy; the original stays a conversation of this chat. */
   async branchCommand(): Promise<string | void> {
     const threadId = this.agent.conversationId()
-    if (!threadId) return 'This chat has no ChatGPT conversation yet: send a message first.'
+    // codex has nothing saved to copy before the thread's first turn.
+    if (!threadId || !this.agent.hasTurns) return 'This chat has no ChatGPT conversation yet: send a message first.'
     if (this.turnOpen || this.current.running) throw new Error('Wait for the current reply to finish, or press Stop.')
     const { thread } = await this.agent.host.rpc.request<{ thread: { id: string } }>('thread/fork', { threadId })
     copyThreadTranscript(this.transcript, threadId, thread.id)
