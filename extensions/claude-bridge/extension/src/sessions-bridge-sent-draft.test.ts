@@ -111,7 +111,7 @@ function type(tab: string, text: string) {
   expect(k.handlers.get('workspace:draft:update')!({}, tab, revision, { text, attachments: [] })).toMatchObject({ accepted: true })
 }
 const filed = (s: NativeSubmissions, id: string) =>
-  s.snapshot().filter((frame) => frame.channel === 'session:submission' && (frame.args?.[1] as { id?: string })?.id === id).length
+  s.snapshot().filter((frame) => frame.channel === 'session:submission' && (frame.args as Array<{ id?: string } | undefined> | undefined)?.[1]?.id === id).length
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sent-draft-'))
