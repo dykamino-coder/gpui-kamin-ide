@@ -6,6 +6,10 @@ export class WebviewWorkspace {
   private root: string | null
   private suspended = false
   private unsubscribe: (() => void) | undefined
+  // Views declared `"kaminScope": "window"`: their page belongs to the window,
+  // not to the open folder — no project in their key, no folder in their roots,
+  // and a folder switch keeps them (Rust `webview_owner` applies the same rule).
+  private readonly windowViews = new Set<string>()
 
   constructor(private readonly host?: WorkspaceRootsHost, private readonly store?: WebviewStore) {
     this.root = host?.getFolderPath() ?? null
@@ -15,9 +19,17 @@ export class WebviewWorkspace {
 
   project(): string | null { return this.root }
   active(): boolean { return !this.suspended }
-  key(provider: string | undefined, id: string, extensionId = ""): string { return new ViewOwnerKey(extensionId, provider ?? "anonymous", id, this.root).storage() }
+  scope(viewId: string, window: boolean): void {
+    if (window) this.windowViews.add(viewId)
+    else this.windowViews.delete(viewId)
+  }
+  isWindow(viewId: string): boolean { return this.windowViews.has(viewId) }
+  /** The project part of a view's key: none for a window view. */
+  projectOf(viewId: string): string | null { return this.windowViews.has(viewId) ? null : this.root }
+  key(provider: string | undefined, id: string, extensionId = ""): string { return new ViewOwnerKey(extensionId, provider ?? "anonymous", id, this.projectOf(id)).storage() }
 
-  roots(): string[] {
+  roots(viewId?: string): string[] {
+    if (viewId !== undefined && this.windowViews.has(viewId)) return []
     const root = this.host?.getFolderPath()
     return root ? [root] : []
   }

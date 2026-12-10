@@ -30,6 +30,7 @@ vi.mock('./main/ipc/sync', () => ({}))
 vi.mock('./incident-diagnostics', () => ({}))
 
 import { BridgeHost } from './bridge-host'
+import { FolderChanges } from './folder-change'
 
 // At start every Bridge panel got every transcript: each page asks for a replay
 // when it loads, the answer went to all six conversation panels (36 copies),
@@ -56,6 +57,7 @@ function host() {
     webviewRoles: new Map(),
     disposed: false,
     sink: {},
+    folderChanges: new FolderChanges(),
     invokeDiagnostics: { attach() {}, detach() {}, setHidden() {} },
     resync: { isHidden: () => false, markStale: vi.fn(), setVisible: () => false, forget() {} },
     tabManager: {

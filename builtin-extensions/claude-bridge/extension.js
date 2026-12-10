@@ -8343,14 +8343,22 @@ function sweepStale(directory) {
   } catch {
   }
 }
-function remove(file, retry) {
-  try {
-    import_node_fs5.default.unlinkSync(file);
-  } catch (err) {
-    const code = err.code;
-    if (code === "ENOENT" || !retry) return;
-    setTimeout(() => remove(file, false), RETRY_MS).unref();
-  }
+function removeScriptFile(file, deps = realRemoval) {
+  const deadline = deps.now() + REMOVE_DEADLINE_MS;
+  const attempt = (pause) => {
+    try {
+      deps.unlink(file);
+    } catch (err) {
+      const code = err.code;
+      if (code === "ENOENT") return;
+      if (deps.now() + pause > deadline) {
+        deps.report(file, code);
+        return;
+      }
+      deps.schedule(() => attempt(Math.min(pause * 2, REMOVE_MAX_PAUSE_MS)), pause);
+    }
+  };
+  attempt(REMOVE_FIRST_PAUSE_MS);
 }
 function writeScriptFile(content, extension2) {
   const directory = scriptDirectory();
@@ -8364,7 +8372,7 @@ function writeScriptFile(content, extension2) {
     dispose: () => {
       if (disposed) return;
       disposed = true;
-      remove(file, true);
+      removeScriptFile(file);
     }
   };
 }
@@ -8388,7 +8396,7 @@ function assertCmdLineFits(command, args = [], platform = process.platform, coms
     );
   }
 }
-var import_node_crypto, import_node_fs5, import_node_os3, import_node_path5, PREFIX, STALE_MS, RETRY_MS, swept, POWERSHELL_STATUS_TRAILER, CMD_LINE_LIMIT;
+var import_node_crypto, import_node_fs5, import_node_os3, import_node_path5, PREFIX, STALE_MS, REMOVE_FIRST_PAUSE_MS, REMOVE_MAX_PAUSE_MS, REMOVE_DEADLINE_MS, swept, realRemoval, POWERSHELL_STATUS_TRAILER, CMD_LINE_LIMIT;
 var init_script_file = __esm({
   "src/main/utils/script-file.ts"() {
     "use strict";
@@ -8399,8 +8407,16 @@ var init_script_file = __esm({
     init_command_runtime();
     PREFIX = "cmd-";
     STALE_MS = 24 * 36e5;
-    RETRY_MS = 2e3;
+    REMOVE_FIRST_PAUSE_MS = 100;
+    REMOVE_MAX_PAUSE_MS = 5e3;
+    REMOVE_DEADLINE_MS = 6e4;
     swept = false;
+    realRemoval = {
+      unlink: (file) => import_node_fs5.default.unlinkSync(file),
+      schedule: (run2, ms) => void setTimeout(run2, ms).unref(),
+      now: () => Date.now(),
+      report: (file, code) => console.warn(`[script-file] could not remove ${file} within ${REMOVE_DEADLINE_MS} ms (${code})`)
+    };
     POWERSHELL_STATUS_TRAILER = "\nif (-not $?) { exit 1 }\n";
     CMD_LINE_LIMIT = 8191;
   }
@@ -9530,21 +9546,6 @@ var init_plugin_snapshot = __esm({
     init_component_resources();
     init_component_limits();
     MAX_TEXT_FILE_BYTES = 1e5;
-  }
-});
-
-// src/main/question-undelivered.ts
-function publishQuestionUndelivered(window8, tabId, requestId, kind, reason = ANSWER_NOT_DELIVERED) {
-  try {
-    if (window8 && !window8.isDestroyed?.()) window8.webContents.send("question-undelivered", tabId, { requestId, kind, reason });
-  } catch {
-  }
-}
-var ANSWER_NOT_DELIVERED;
-var init_question_undelivered = __esm({
-  "src/main/question-undelivered.ts"() {
-    "use strict";
-    ANSWER_NOT_DELIVERED = "Your answer did not reach the chat (it is not connected). Answer again once it is back.";
   }
 });
 
@@ -26719,7 +26720,7 @@ var require_ChildNode = __commonJS({
         parentNode.insertBefore(docFrag, nextSibling);
       } },
       // Remove this node from its parent
-      remove: { value: function remove2() {
+      remove: { value: function remove() {
         if (this.parentNode === null) return;
         if (this.doc) {
           this.doc._preremoveNodeIterators(this);
@@ -40897,7 +40898,7 @@ var require_turndown_cjs = __commonJS({
             text2 = text2.substr(1);
           }
           if (!text2) {
-            node = remove2(node);
+            node = remove(node);
             continue;
           }
           node.data = text2;
@@ -40916,7 +40917,7 @@ var require_turndown_cjs = __commonJS({
             keepLeadingWs = false;
           }
         } else {
-          node = remove2(node);
+          node = remove(node);
           continue;
         }
         var nextNode = next(prev, node, isPre);
@@ -40926,11 +40927,11 @@ var require_turndown_cjs = __commonJS({
       if (prevText) {
         prevText.data = prevText.data.replace(/ $/, "");
         if (!prevText.data) {
-          remove2(prevText);
+          remove(prevText);
         }
       }
     }
-    function remove2(node) {
+    function remove(node) {
       var next2 = node.nextSibling || node.parentNode;
       node.parentNode.removeChild(node);
       return next2;
@@ -41597,26 +41598,18 @@ var init_plan_approval = __esm({
 });
 
 // src/main/mcp/tools/ui-tools.ts
-function setupUiTools(win, _getActiveTabId, ptySender, planApprover, planEnterer) {
+function setupUiTools(win, _getActiveTabId, planApprover, planEnterer) {
   mainWindow2 = win;
   activeTabId = null;
   approvePlan = planApprover;
   enterPlan = planEnterer;
-  if (ptySender) sendToPty = ptySender;
   ipcMain.on("ask-user-response", (_event, requestId, answer, tabId) => {
     const pending2 = pendingQuestions.get(requestId);
     if (pending2 && typeof tabId === "string" && pending2.tabId !== tabId) return;
     if (!pending2) return publishResolved(typeof tabId === "string" ? tabId : null, requestId);
-    const clean = (answer ?? "").trim();
-    const text2 = clean.length > 0 ? clean : "[User dismissed the question]";
-    const typed = text2.length < 400 && !text2.includes("\n") ? text2 : `\x1B[200~${text2}\x1B[201~`;
-    if (!sendToPty?.(pending2.tabId, typed) || !sendToPty(pending2.tabId, "\r")) {
-      publishQuestionUndelivered(mainWindow2, pending2.tabId, requestId, "askUser");
-      return;
-    }
     pendingQuestions.delete(requestId);
     publishResolved(pending2.tabId, requestId);
-    if (pending2.isPlanApproval && clean === PLAN_APPROVED) approvePlan?.(pending2.tabId);
+    pending2.settle(typeof answer === "string" ? answer.trim() : "");
   });
 }
 function publishResolved(tabId, requestId) {
@@ -41630,6 +41623,7 @@ function cancelTabQuestions(tabId) {
     if (pending2.tabId !== tabId) continue;
     pendingQuestions.delete(requestId);
     publishResolved(tabId, requestId);
+    pending2.settle(null);
   }
 }
 function updateUiToolsWindow(win) {
@@ -41637,6 +41631,30 @@ function updateUiToolsWindow(win) {
 }
 function updateUiToolsActiveTab(tabId) {
   activeTabId = tabId;
+}
+function askInTab(tabId, card, question, isPlanApproval, signal) {
+  if (signal?.aborted) return Promise.resolve(null);
+  const requestId = (0, import_crypto3.randomUUID)();
+  return new Promise((resolve) => {
+    const stop = () => {
+      if (pendingQuestions.get(requestId) !== entry) return;
+      pendingQuestions.delete(requestId);
+      publishResolved(tabId, requestId);
+      resolve(null);
+    };
+    const entry = {
+      tabId,
+      question,
+      isPlanApproval,
+      settle: (answer) => {
+        signal?.removeEventListener("abort", stop);
+        resolve(answer);
+      }
+    };
+    pendingQuestions.set(requestId, entry);
+    signal?.addEventListener("abort", stop, { once: true });
+    mainWindow2.webContents.send("ask-user-question", tabId, { requestId, ...card });
+  });
 }
 async function askUserQuestion(input, context) {
   let rawQuestions = input.questions;
@@ -41671,18 +41689,17 @@ async function askUserQuestion(input, context) {
 (No UI window available \u2014 answer via terminal)` }]
     };
   }
-  const requestId = (0, import_crypto3.randomUUID)();
   const firstQuestion = questionsList[0]?.question ?? "";
-  pendingQuestions.set(requestId, { tabId: targetTabId, question: firstQuestion, isPlanApproval: false });
-  mainWindow2.webContents.send("ask-user-question", targetTabId, {
-    requestId,
+  const answer = await askInTab(targetTabId, {
     question: questionsList[0]?.header ? `${questionsList[0].header}
 
 ${questionsList[0].question}` : firstQuestion,
     options: questionsList[0]?.options,
     questions: questionsList
-  });
-  return { content: [{ type: "text", text: DEFERRED_RESULT_TEXT }] };
+  }, firstQuestion, false, context?.signal);
+  if (answer === null) return errorResult2(STOPPED);
+  if (!answer) return textResult2("The user dismissed the question without answering.");
+  return textResult2(`The user answered: ${answer}`);
 }
 async function enterPlanMode(_input, context) {
   const tabId = context?.tabId ?? activeTabId;
@@ -41704,18 +41721,22 @@ ${plan.slice(0, 500)}
       }]
     };
   }
-  const requestId = (0, import_crypto3.randomUUID)();
-  pendingQuestions.set(requestId, { tabId: targetTabId, question: "Approve plan", isPlanApproval: true });
-  mainWindow2.webContents.send("ask-user-question", targetTabId, {
-    requestId,
+  const answer = await askInTab(targetTabId, {
     question: "Approve this plan?",
     options: [PLAN_APPROVED, PLAN_REJECTED, "Edit"],
     plan,
     isPlanApproval: true
-  });
-  return { content: [{ type: "text", text: DEFERRED_RESULT_TEXT }] };
+  }, "Approve plan", true, context?.signal);
+  if (answer === null) return errorResult2(STOPPED);
+  if (answer === PLAN_APPROVED) {
+    approvePlan?.(targetTabId);
+    return textResult2("The user approved the plan. You may execute it.");
+  }
+  if (answer === PLAN_REJECTED || !answer) return textResult2("The user did not approve the plan. Remain in plan mode; writing is prohibited.");
+  return textResult2(`The user did not approve the plan and replied: ${answer}
+Remain in plan mode and revise the plan.`);
 }
-var import_crypto3, pendingQuestions, mainWindow2, activeTabId, sendToPty, approvePlan, enterPlan, DEFERRED_RESULT_TEXT;
+var import_crypto3, pendingQuestions, mainWindow2, activeTabId, approvePlan, enterPlan, STOPPED;
 var init_ui_tools = __esm({
   "src/main/mcp/tools/ui-tools.ts"() {
     "use strict";
@@ -41723,12 +41744,10 @@ var init_ui_tools = __esm({
     init_tool_result();
     import_crypto3 = require("crypto");
     init_plan_approval();
-    init_question_undelivered();
     pendingQuestions = /* @__PURE__ */ new Map();
     mainWindow2 = null;
     activeTabId = null;
-    sendToPty = null;
-    DEFERRED_RESULT_TEXT = "The user is still answering this question in the UI. Their reply will arrive as the next user message \u2014 do not act yet, wait for it.";
+    STOPPED = "The question was withdrawn before the user answered it.";
   }
 });
 
@@ -45431,14 +45450,16 @@ var vscode8 = __toESM(require("vscode"), 1);
 
 // src/permission-console-focus.ts
 var PermissionConsoleFocus = class {
-  constructor(activeConsoleSession, reveal, focus) {
+  constructor(activeConsoleSession, reveal, focus, send) {
     this.activeConsoleSession = activeConsoleSession;
     this.reveal = reveal;
     this.focus = focus;
+    this.send = send;
   }
   activeConsoleSession;
   reveal;
   focus;
+  send;
   pending;
   view;
   request(tabId) {
@@ -45455,7 +45476,7 @@ var PermissionConsoleFocus = class {
   offer() {
     const request = this.currentRequest();
     if (!request || !this.view?.visible) return;
-    void this.view.webview.postMessage({ kind: "event", channel: "permission-console:requested", args: [request.tabId, request.sessionId] });
+    this.send(this.view.webview, { kind: "event", channel: "permission-console:requested", args: [request.tabId, request.sessionId] });
   }
   attach(view) {
     this.view = view;
@@ -45470,7 +45491,7 @@ var PermissionConsoleFocus = class {
       if (!request || message.args?.[0] !== request.tabId || message.args?.[1] !== request.sessionId) return;
       this.pending = void 0;
       this.focus();
-      void view.webview.postMessage({ kind: "event", channel: "permission-console:focus", args: [request.tabId, request.sessionId] });
+      this.send(view.webview, { kind: "event", channel: "permission-console:focus", args: [request.tabId, request.sessionId] });
     });
     view.onDidDispose(() => {
       visibility.dispose();
@@ -45577,6 +45598,43 @@ var ResyncTracker = class {
   /** Test/diagnostic accessor. */
   isStale(view) {
     return this.stale.has(view);
+  }
+};
+
+// src/folder-change.ts
+var FOLDER_CHANGED = "workspace:folder-changed";
+var FolderChanges = class {
+  epoch = 0;
+  seen = /* @__PURE__ */ new WeakMap();
+  /** A view attached now reads the current folder on its own cold start. */
+  attach(view) {
+    this.seen.set(view, this.epoch);
+  }
+  /** The folder changed: returns the new switch number. */
+  next() {
+    return ++this.epoch;
+  }
+  /** Tells `view` about the latest switch unless it already knows or is hidden.
+   *  `post` resolves whether the view took the frame; a refused one is retried
+   *  on the next call. */
+  deliver(view, hidden, post) {
+    const epoch = this.epoch;
+    if (hidden || (this.seen.get(view) ?? 0) >= epoch) return;
+    this.seen.set(view, epoch);
+    let taken;
+    try {
+      taken = Promise.resolve(post({ kind: "event", channel: FOLDER_CHANGED, args: [epoch] }));
+    } catch {
+      taken = Promise.resolve(false);
+    }
+    void taken.then(
+      (ok) => {
+        if (!ok && this.seen.get(view) === epoch) this.seen.set(view, epoch - 1);
+      },
+      () => {
+        if (this.seen.get(view) === epoch) this.seen.set(view, epoch - 1);
+      }
+    );
   }
 };
 
@@ -46151,8 +46209,14 @@ function refreshComponents(serverUrl, token, cwd) {
   });
 }
 
-// src/main/ws/connection-manager.ts
-init_question_undelivered();
+// src/main/question-undelivered.ts
+var ANSWER_NOT_DELIVERED = "Your answer did not reach the chat (it is not connected). Answer again once it is back.";
+function publishQuestionUndelivered(window8, tabId, requestId, kind, reason = ANSWER_NOT_DELIVERED) {
+  try {
+    if (window8 && !window8.isDestroyed?.()) window8.webContents.send("question-undelivered", tabId, { requestId, kind, reason });
+  } catch {
+  }
+}
 
 // node_modules/ws/wrapper.mjs
 var import_stream = __toESM(require_stream(), 1);
@@ -51053,7 +51117,12 @@ var ConnectionManager = class _ConnectionManager {
     }
     this.chosenModel = model;
     const basePrompt = _ConnectionManager.getBasePrompt?.(this.config.cwd);
-    this.send({ type: "session:change-model", model, ...basePrompt !== void 0 ? { basePrompt } : {} });
+    const sent = this.trySend({
+      type: "session:change-model",
+      model,
+      ...basePrompt !== void 0 ? { basePrompt } : {}
+    });
+    this.pendingModel = sent ? null : model;
   }
   /** Push updated standing instructions (Base Prompt) to a live session. */
   updateBasePrompt() {
@@ -62030,6 +62099,10 @@ var BridgeHost = class {
   // Resync-on-reveal state, per webview — see ResyncTracker for why the gap is
   // recorded at the dropped send rather than inferred from working-state.
   resync = new ResyncTracker();
+  // Window-scoped pages outlive a switch of the open folder; each is told once,
+  // when shown, to re-read what came from the folder (folder-change.ts).
+  folderChanges = new FolderChanges();
+  folderSubscription;
   // Invoke replies a hidden view refused, sent when it is shown (INC-2026-0065):
   // a request's reply is not an event resync can regenerate.
   deferredReplies = new DeferredReplies();
@@ -62332,10 +62405,13 @@ var BridgeHost = class {
       if (opts?.onRegenerateTitle) opts.onRegenerateTitle(tabId);
       else this.cmdRegenerateTitle(tabId);
     });
+    this.folderSubscription = vscode5.workspace?.onDidChangeWorkspaceFolders?.(() => {
+      this.folderChanges.next();
+      for (const view of this.webviews) this.tellFolderChange(view);
+    });
     setupUiTools(
       this.sink,
       () => this.tabManager.getActiveTabId(),
-      (tabId, text2) => this.tabManager.sendInput(tabId, text2),
       (tabId) => this.tabManager.getConnection(tabId)?.finishPlanMode(),
       (tabId) => this.tabManager.getConnection(tabId)?.selectPermissionMode("readOnly") ?? false
     );
@@ -62361,6 +62437,7 @@ var BridgeHost = class {
   attach(webview, role = "chat", opts) {
     if (this.disposed) throw new Error("Bridge host is disposed");
     this.webviews.add(webview);
+    this.folderChanges.attach(webview);
     this.invokeDiagnostics.attach(webview);
     this.webviewRoles.set(webview, role);
     if (role === "tools" && opts?.agents) (this.agentPanels ??= /* @__PURE__ */ new WeakSet()).add(webview);
@@ -62473,6 +62550,11 @@ var BridgeHost = class {
     if (!visible) this.tabManager.forgetTerminalView(webview);
     if (visible) void this.flushDeferredReplies(webview);
     if (this.resync.setVisible(webview, visible)) this.onResyncNeeded?.([webview]);
+    if (visible) this.tellFolderChange(webview);
+  }
+  /** A view hidden during a folder switch learns of it when it is shown. */
+  tellFolderChange(view) {
+    this.folderChanges.deliver(view, this.resync.isHidden(view), (frame) => this.sendTo(view, frame));
   }
   /** Send the invoke replies this view refused while it was hidden, oldest
    *  first. A reply the view still refuses stays held for the next reveal. */
@@ -62524,6 +62606,7 @@ var BridgeHost = class {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.folderSubscription?.dispose();
     this.cancelMarketplaceStartup?.();
     this.mcpStartup.dispose();
     for (const tab of this.tabManager.listTabs()) void stopMonitorsForTab(tab.id);
@@ -63572,7 +63655,9 @@ function activate(context) {
     },
     () => {
       void vscode8.commands.executeCommand("claudeBridgeConsoleView.focus", { keyboardFocus: true });
-    }
+    },
+    // A failed transport drops the request; the next reveal offers it again.
+    (view, frame) => host.sendTo(view, frame).catch(() => false)
   );
   const sessionsBridge = new SessionsBridge(host, openChat, context.globalStorageUri.fsPath);
   sessionsBridge.install();

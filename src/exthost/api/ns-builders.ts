@@ -142,6 +142,20 @@ export function buildCommands(h: NsHooks, extId: string) {
   }
 }
 
+/** `"window"` when the extension's own manifest declares the view
+ *  `"kaminScope": "window"`: its page belongs to the window, not to the folder. */
+function viewScope(h: NsHooks, extId: string, viewId: string): "window" | undefined {
+  const views = (h.listExtensions().find((e) => e.id === extId)?.packageJSON.contributes as { views?: unknown } | undefined)?.views
+  if (!views || typeof views !== "object") return undefined
+  for (const container of Object.values(views as Record<string, unknown>)) {
+    if (!Array.isArray(container)) continue
+    for (const view of container as ({ id?: unknown; kaminScope?: unknown } | null)[]) {
+      if (view?.id === viewId) return view.kaminScope === "window" ? "window" : undefined
+    }
+  }
+  return undefined
+}
+
 export function buildWindow(h: NsHooks, extId: string, editors: EditorsApi) {
   // The calling extension's install dir — used as the default localResourceRoot
   // for webviews (B7c-2), so bundled assets load via asWebviewUri without the
@@ -247,7 +261,7 @@ export function buildWindow(h: NsHooks, extId: string, editors: EditorsApi) {
     // B7b/B7c stubs — correct signatures so the args aren't silently dropped at
     // the call site; the provider/serializer callbacks aren't invoked yet.
     registerWebviewViewProvider: (viewId: string, provider: { resolveWebviewView: (view: unknown, ctx: { state: unknown }, token: unknown) => void | Promise<void> }, _options?: unknown) => {
-      const reg = h.webviews.registerWebviewViewProvider(viewId, provider, extensionRoot(), extId)
+      const reg = h.webviews.registerWebviewViewProvider(viewId, provider, extensionRoot(), extId, viewScope(h, extId, viewId))
       return new Disposable(() => { reg.dispose() })
     },
     registerWebviewPanelSerializer: (viewType: string, serializer: { deserializeWebviewPanel: (panel: unknown, state: unknown) => void | Promise<void> }) => {

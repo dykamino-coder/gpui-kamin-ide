@@ -25,22 +25,22 @@
     },
     "views": {
       "claudeBridge": [
-        { "id": "claudeBridgeChat", "name": "Claude", "type": "webview" }
+        { "id": "claudeBridgeChat", "name": "Claude", "type": "webview", "kaminScope": "window" }
       ],
       "claudeBridgePlan": [
-        { "id": "claudeBridgePlanView", "name": "Plan", "type": "webview" }
+        { "id": "claudeBridgePlanView", "name": "Plan", "type": "webview", "kaminScope": "window" }
       ],
       "claudeBridgeTodos": [
-        { "id": "claudeBridgeTodosView", "name": "Todos", "type": "webview" }
+        { "id": "claudeBridgeTodosView", "name": "Todos", "type": "webview", "kaminScope": "window" }
       ],
       "claudeBridgeAgents": [
-        { "id": "claudeBridgeAgentsView", "name": "Agents", "type": "webview" }
+        { "id": "claudeBridgeAgentsView", "name": "Agents", "type": "webview", "kaminScope": "window" }
       ],
       "claudeBridgeToolsUsage": [
-        { "id": "claudeBridgeToolsUsageView", "name": "Tools", "type": "webview" }
+        { "id": "claudeBridgeToolsUsageView", "name": "Tools", "type": "webview", "kaminScope": "window" }
       ],
       "claudeBridgeConsole": [
-        { "id": "claudeBridgeConsoleView", "name": "Console", "type": "webview" }
+        { "id": "claudeBridgeConsoleView", "name": "Console", "type": "webview", "kaminScope": "window" }
       ],
       "claudeBridgeCustomize": [
         { "id": "claudeBridgeCzSettings", "name": "Settings", "type": "webview", "icon": "settings-gear" },

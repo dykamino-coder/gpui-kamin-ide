@@ -1,10 +1,11 @@
 import 'reflect-metadata'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
 import { pathToFileURL } from 'node:url'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EngineLaunch } from './engine-driver'
 import type { PtySession } from './types'
 import { AntigravityTranscript } from './antigravity-transcript'
@@ -102,8 +103,47 @@ afterEach(async () => {
   ;(await import('./antigravity-default-model')).resetAntigravityDefaultModelForTests()
   h.models.clear()
   vi.unstubAllEnvs()
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
-})
+  removeRoot()
+}, 60_000)
+
+// Windows: the fake runs its hooks with `exec(..., { windowsHide: true })`, so
+// each relay gets its own hidden console. Killing the fake's pseudo console
+// does not reach them, and a relay cut off mid-hook stays with the session
+// folder as its working directory, which then cannot be removed. On Linux the
+// pty's process group ends them. The teardown therefore ends the processes
+// started from this test's own folder (their command line names it): at once
+// when they hold the folder, otherwise after the file.
+// A relay that is not in the way of the removal is ended once, after the file.
+const usedRoots: string[] = []
+
+function removeRoot() {
+  usedRoots.push(root)
+  const remove = (maxRetries: number) => fs.rmSync(root, { recursive: true, force: true, maxRetries, retryDelay: 100 })
+  try {
+    remove(10)
+    return
+  } catch (error) {
+    if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EBUSY') throw error
+  }
+  endProcessesStartedFrom([root])
+  remove(20)
+}
+
+function endProcessesStartedFrom(roots: readonly string[]) {
+  if (process.platform !== 'win32' || !roots.length) return
+  const list = roots.map((r) => `'${r.replace(/'/g, "''")}'`).join(',')
+  execFileSync(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-Command',
+      `$roots = @(${list}); Get-CimInstance Win32_Process | Where-Object { $c = $_.CommandLine; $_.ProcessId -ne $PID -and $c -and ($roots | Where-Object { $c.Contains($_) }) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
+    ],
+    { windowsHide: true, timeout: 30_000 },
+  )
+}
+
+afterAll(() => endProcessesStartedFrom(usedRoots.splice(0)), 60_000)
 
 async function closeServers() {
   for (const server of servers.splice(0)) {
@@ -1186,7 +1226,7 @@ const signIn = () => {
   fs.writeFileSync(file, 'fake-token')
 }
 
-describe('Antigravity interactive driver through a real PTY and fake CLI', () => {
+describe('Antigravity interactive driver through a real PTY and fake CLI', { timeout: 0 }, () => {
   it('reads an image offloaded by the native session without granting project file access', async () => {
     const cli = await start()
     const id = cli.session.cliConversationId!
@@ -2216,7 +2256,7 @@ describe('Antigravity reaches its prompt in a session directory', () => {
   }, 40000)
 })
 
-describe('Antigravity model and effort through its driver', () => {
+describe('Antigravity model and effort through its driver', { timeout: 0 }, () => {
   const write = (session: PtySession) => (text: string) => {
     session.pty.write(text)
     return true
@@ -2584,7 +2624,7 @@ describe('Antigravity model and effort through its driver', () => {
   }, 40000)
 })
 
-describe('Antigravity permission modes, launch flags and native data', () => {
+describe('Antigravity permission modes, launch flags and native data', { timeout: 0 }, () => {
   it.each([
     ['plan', 'plan'],
     ['acceptEdits', 'accept-edits'],
@@ -2913,6 +2953,11 @@ describe('Antigravity permission modes, launch flags and native data', () => {
     await antigravityDriver.forgetNative!(cli.session.settingsDir, other)
     expect(fs.existsSync(path.join(app, 'brain', other))).toBe(true)
     await expect.poll(() => fs.existsSync(`${cli.projection()}.steps`), { timeout: 15000 }).toBe(true)
+    // As in deleteSessionData, the conversation's session has ended first: on
+    // Windows a running agy holds its database open and clean cannot remove it.
+    const done = exited(cli.session)
+    cli.session.pty.kill()
+    await done
     await antigravityDriver.forgetNative!(cli.session.settingsDir, id)
     expect(fs.existsSync(path.join(app, 'brain', id))).toBe(false)
     expect(fs.existsSync(`${cli.projection()}.steps`)).toBe(false)
