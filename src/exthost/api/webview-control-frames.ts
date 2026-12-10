@@ -12,7 +12,12 @@ export interface ControlFrameContext {
   posts: WebviewPostQueue
   /** Extensions whose pages' frames are replayed after a restart. */
   replayExtensions: Set<string>
+  /** Pages that sent a closing notice, by owner: the document that closed and
+   *  the state the shell had given it. */
+  closed: Map<string, ClosedPage>
 }
+
+export interface ClosedPage { document: string; active: boolean; visible: boolean }
 
 /** The extension that owns a view or editor page, from its owner key. */
 function ownerExtension(owner: string | undefined): string {
@@ -46,7 +51,11 @@ export function deliverControlFrame(ctx: ControlFrameContext, id: string, msg: u
     const current = currentPage(ctx, id, owner)
     if (current?.document?.() !== closing.document) return false
     // The page goes: nothing more is posted to it, and its extension sees it hidden
-    // now rather than through refused deliveries.
+    // now rather than through refused deliveries. What the shell had shown is
+    // kept: the shell may reopen the same document (a reload with unchanged
+    // HTML), and it does not say again that the view is visible.
+    const shown = current.viewState?.() ?? { active: false, visible: false }
+    ctx.closed.set(owner, { document: closing.document, ...shown })
     ctx.posts.failDocument(owner, closing.document)
     current.setViewState(false, false)
     return true
@@ -67,4 +76,21 @@ export function deliverControlFrame(ctx: ControlFrameContext, id: string, msg: u
     if (!ctx.posts.failDocument(owner, failure.document)) return true
   }
   return undefined
+}
+
+
+/** A page's own message proves the page is loaded. If its document had sent a
+ *  closing notice, the shell reopened that same document: posts to it are
+ *  deliverable again and it is as visible as the shell last said. Without this
+ *  the page asked and was never answered (every reply refused as "hidden"). */
+export function reviveSpeakingPage(ctx: ControlFrameContext, id: string, owner?: string): void {
+  const key = owner ?? ctx.activeViews.get(id) ?? ctx.panels.get(id)?.owner
+  if (!key) return
+  const closed = ctx.closed.get(key)
+  if (!closed) return
+  const current = currentPage(ctx, id, key)
+  if (current?.document?.() !== closed.document) return
+  ctx.closed.delete(key)
+  ctx.posts.revive(key, closed.document)
+  current.setViewState(closed.active, closed.visible)
 }
