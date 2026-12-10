@@ -22,6 +22,7 @@ import { antigravityPermissionMode, antigravityPromptFrame } from './antigravity
 import { NativeModeControl } from './native-mode-control'
 import { appendAntigravityDiagnostic } from './antigravity-diagnostic'
 import { attachOutputDebounce, publishSessionTitle, sendToClient, writeInputToSession } from './session-io'
+import { bridgeWrite } from './bridge-command-journal'
 import { agyUsageWindows, lastAntigravityBuckets, loadAntigravityUsage, onAntigravityUsage } from './antigravity-usage'
 import {
   AGY_EFFORTS,
@@ -1030,7 +1031,11 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     if (!level || !session?.model || inTurn) return
     pendingEffort = undefined
     const variant = agyVariant(cachedAntigravityModels() ?? [], session.model, level)
-    if (variant && variant !== session.model && writeInputToSession(session, `\x15/effort ${level}\r`)) {
+    if (
+      variant &&
+      variant !== session.model &&
+      bridgeWrite(session.id, `\x15/effort ${level}\r`, 'pending-effort', (t) => writeInputToSession(session!, t))
+    ) {
       session.model = variant
       session.effort = level
     } else if (!variant) {
@@ -1192,7 +1197,10 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const listed = whenMcpToolsListed(session!, limit, waiting)
     const shown = nextOutput(AGY_MCP_LOADED, limit, waiting)
     // Ctrl+U first: keys typed after an earlier Ctrl+C may sit at the prompt.
-    session!.pty.write('\x15/mcp\r')
+    bridgeWrite(session!.id, '\x15/mcp\r', 'mcp-check', (t) => {
+      session!.pty.write(t)
+      return true
+    })
     // Both resolve false once Ctrl+C stops the waits.
     const loaded = (await listed) && (await shown)
     let back = false

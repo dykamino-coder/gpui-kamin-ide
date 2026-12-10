@@ -3,6 +3,7 @@
 import { eventBus } from '../events/bus'
 import { destroySession, getSession, submitText, writeInput } from '../pty/session-core'
 import { interruptClaudeTurn, switchClaudeModelInPlace } from '../pty/claude-turn'
+import { bridgeWrite } from '../pty/bridge-command-journal'
 import type { ClaudeSessionOps } from './claude-session'
 
 export const claudeSessionOps: ClaudeSessionOps = {
@@ -12,7 +13,11 @@ export const claudeSessionOps: ClaudeSessionOps = {
   interrupt: (id) => interruptClaudeTurn(id, getSession, writeInput),
   switchModel: (id, model) => {
     const session = getSession(id)
-    return session ? switchClaudeModelInPlace(session, id, model, writeInput) : false
+    return session
+      ? switchClaudeModelInPlace(session, id, model, (sid, text) =>
+          bridgeWrite(sid, text, 'agent-switch-model', (t) => writeInput(sid, t)),
+        )
+      : false
   },
   destroy: (id, reason) => destroySession(id, reason),
   onDestroyed: (id, listener) =>

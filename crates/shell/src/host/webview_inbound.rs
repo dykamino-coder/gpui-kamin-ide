@@ -103,6 +103,7 @@ fn replay(owner: &str) {
     let mut queue = QUEUE.lock().unwrap();
     let entry = queue.entries.entry((owner.into(), REPLAY)).or_default();
     for frame in mine {
+        crate::web::startup_log(replay_line(&frame.id, &frame.msg));
         let mut msg = frame.msg;
         if let Some(object) = msg.as_object_mut() {
             object.insert("__kaminReplayed".into(), json!(true));
@@ -120,6 +121,28 @@ fn replay(owner: &str) {
     }
     drop(queue);
     wake();
+}
+
+/// The diagnostics line naming one replayed frame: its view, kind, channel and
+/// request id — never its arguments (message text, drafts, paths).
+fn replay_line(view: &str, msg: &Value) -> String {
+    fn token(value: &Value) -> String {
+        let raw = match value {
+            Value::String(text) => text.clone(),
+            Value::Number(number) => number.to_string(),
+            _ => return "-".into(),
+        };
+        raw.chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '.' | '-'))
+            .take(64)
+            .collect()
+    }
+    format!(
+        "[wv:replay] view={view:?} kind={} channel={} id={}",
+        token(&msg["kind"]),
+        token(&msg["channel"]),
+        token(&msg["id"]),
+    )
 }
 
 pub(crate) fn submit(body: String) -> &'static str {
