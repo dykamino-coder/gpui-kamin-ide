@@ -54807,7 +54807,7 @@ function user(entry, content) {
   }
   if (!kept.length) return void 0;
   const result = entry.toolUseResult;
-  const stats = result && typeof result === "object" ? Object.fromEntries(["status", "agentType", "totalTokens", "totalToolUseCount", "totalDurationMs"].filter((key2) => key2 in result).map((key2) => [key2, result[key2]])) : void 0;
+  const stats = result && typeof result === "object" ? Object.fromEntries(["status", "agentType", "agentId", "totalTokens", "totalToolUseCount", "totalDurationMs"].filter((key2) => key2 in result).map((key2) => [key2, result[key2]])) : void 0;
   const { toolUseResult: _drop, ...base } = entry;
   return { ...base, ...stats ? { toolUseResult: stats } : {}, message: { ...entry.message, content: kept } };
 }
