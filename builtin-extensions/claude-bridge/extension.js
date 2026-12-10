@@ -62036,6 +62036,7 @@ var STREAMING_ONLY_CHANNELS = /* @__PURE__ */ new Set([
 var RESYNC_ON_REVEAL_CHANNELS = /* @__PURE__ */ new Set(["tab:switched", "tab:list-changed"]);
 var CHAT_ONLY_CHANNELS = /* @__PURE__ */ new Set(["commands:snapshot", "commands:output"]);
 var NOT_TOOLS_CHANNELS = /* @__PURE__ */ new Set(["mcp:test-log", "mcp:test-log-cleared", "logs:entry"]);
+var REPLAYABLE_CHANNELS = /* @__PURE__ */ new Set(["pty-submit-text", "workspace:draft:update"]);
 var BridgeHost = class {
   // Every Bridge webview view attaches here (chat, the 4 tools panels, the 10
   // customize sections). Events fan out to all — except the per-session heavy
@@ -62633,11 +62634,19 @@ var BridgeHost = class {
     this.replayedTab = resolve;
   }
   /** A frame a page sent before KaminIDE closed, given again once by the shell.
-   *  A message, a draft or another action goes on, addressed to the tab that
-   *  shows its chat now (the ledgers drop a repeat; a call's reply has no
-   *  caller left and goes nowhere). Page notices have no page any more. */
+   *  The host may already have carried it out (the answer, not the act, can be
+   *  what was lost), so only what a repeat cannot change goes on: a message
+   *  (the ledger drops one it already has) and a draft (a value, not an act).
+   *  An action from before the restart is not acted again: a model change
+   *  repeated as a live `/model` saved it as the user's default model, an
+   *  interrupt would stop a newer turn. It goes to the tab that shows its
+   *  chat now. Page notices have no page any more. */
   replayed(msg) {
     if (msg.kind !== "send" && msg.kind !== "invoke") return void 0;
+    if (!REPLAYABLE_CHANNELS.has(msg.channel)) {
+      console.warn("[bridge] an action from before the restart is not repeated:", msg.channel);
+      return void 0;
+    }
     const args = Array.isArray(msg.args) ? [...msg.args] : [];
     if (typeof args[0] === "string" && !this.tabManager.getConnection(args[0])) {
       const tab = this.replayedTab(args[0]);

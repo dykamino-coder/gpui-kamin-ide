@@ -278,3 +278,27 @@ it('sends a frame replayed after a restart to the tab that shows its chat now, a
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+// Live: a model change journaled before KaminIDE closed was carried out, its
+// answer lost with the closing app, and replayed on the next start as a live
+// `/model`, which Claude Code saved as the user's default model.
+it('does not repeat an action from before a restart: model, effort, interrupt', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-submissions-'))
+  const emit = vi.spyOn(ipc, 'emit')
+  try {
+    const { host } = await filingHost(dir)
+    host.setReplayedTabResolver((tabId) => (tabId === 'old-tab' ? 'tab-1' : undefined))
+    for (const [channel, args] of [
+      ['change-model', ['old-tab', 'claude-opus-5-5', 'claude']],
+      ['change-effort', ['old-tab', 'low']],
+      ['session:interrupt', ['old-tab', []]],
+    ] as const)
+      await host.onMessage({ kind: 'send', channel, args: [...args], __kaminReplayed: true }, {})
+    expect(emit.mock.calls.map(([channel]) => channel)).toEqual([])
+  } finally {
+    emit.mockRestore()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
