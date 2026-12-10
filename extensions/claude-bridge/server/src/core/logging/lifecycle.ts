@@ -36,6 +36,16 @@ const EVENTS = new Set([
   // background sync of the conversation's other engines (continuation.ts).
   'engine_continue',
   'native_sync',
+  // A CLI slash command Bridge typed on its own, with its cause (no argument).
+  'bridge_command',
+])
+const BRIDGE_COMMANDS = new Set(['model', 'effort', 'mcp', 'other'])
+const BRIDGE_CAUSES = new Set([
+  'session:change-model',
+  'session:change-effort',
+  'agent-switch-model',
+  'pending-effort',
+  'mcp-check',
 ])
 const CONTINUATIONS = new Set(['resume', 'fresh'])
 const DELIVERIES = new Set(['native', 'block', 'none'])
@@ -164,6 +174,7 @@ export function lifecycleLog(event: string, fields: Record<string, unknown> = {}
     'settingsDirFound',
     'self',
     'urgent',
+    'written',
   ]) {
     if (typeof fields[name] === 'boolean') record[name] = fields[name]
   }
@@ -194,6 +205,10 @@ export function lifecycleLog(event: string, fields: Record<string, unknown> = {}
     record.continuation = fields.continuation
   if (typeof fields.delivery === 'string' && DELIVERIES.has(fields.delivery)) record.delivery = fields.delivery
   if (typeof fields.fallback === 'string' && FALLBACKS.has(fields.fallback)) record.fallback = fields.fallback
+  if (event === 'bridge_command') {
+    if (typeof fields.command === 'string' && BRIDGE_COMMANDS.has(fields.command)) record.command = fields.command
+    if (typeof fields.cause === 'string' && BRIDGE_CAUSES.has(fields.cause)) record.cause = fields.cause
+  }
   // No queue, handles or timer survive a write. Low-frequency lifecycle writes
   // are synchronous so a normal process exit cannot lose a queued termination.
   try {
