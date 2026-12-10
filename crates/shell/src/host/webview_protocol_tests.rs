@@ -103,6 +103,19 @@ impl Receiver {
             }
         }
     }
+    /// Nothing else that names view `id` has arrived. The host link is a process
+    /// global, so parallel tests may send their own traffic here (for example an
+    /// HTML worker's `kamin:webview:flushState` on shutdown); only this view's
+    /// frames belong to the caller's assertion.
+    pub(super) fn assert_nothing_more_for(&self, id: &str) {
+        let mine: Vec<_> = self
+            .received
+            .try_iter()
+            .filter(|(_, params)| params.first() == Some(&json!(id)))
+            .map(|(method, _)| method)
+            .collect();
+        assert!(mine.is_empty(), "view {id} got more: {mine:?}");
+    }
 }
 impl Drop for Receiver {
     fn drop(&mut self) {
@@ -141,7 +154,7 @@ fn host_audit_bridge_attachment_reaches_native_ws_receiver_once_after_post_retry
     super::webview_inbound::tick();
     assert_eq!(super::webview_inbound::submit(body), "ok");
     assert_eq!(receiver.next("fixture:barrier"), Vec::<Value>::new());
-    assert!(receiver.received.try_recv().is_err());
+    receiver.assert_nothing_more_for(id);
     super::webview_editor::close(id);
 }
 
@@ -160,6 +173,6 @@ fn host_audit_renderer_visibility_cannot_override_editor_focus_and_column() {
         vec![json!(id), json!(false), json!(true), json!(2)]
     );
     receiver.next("fixture:barrier");
-    assert!(receiver.received.try_recv().is_err());
+    receiver.assert_nothing_more_for(id);
     super::webview_editor::close(id);
 }
