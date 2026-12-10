@@ -60,6 +60,9 @@ import { initBridgeState } from './main/bridge-state'
 import { eventForView, type QueueEntry } from '../../webview/shared/submission-queue'
 import { postsFor } from './webview-parts'
 
+/** KaminIDE gives up on a post its page did not acknowledge after 10 s; a
+ *  refusal that took about that long is that deadline. */
+const ACK_WAIT_MS = 9_000
 /** How much of a chat's mirror a restored receipt is settled against. */
 const RESTORE_SETTLE_RECORDS = 200
 import type { AgentEngine, StartState } from './shared/types'
@@ -855,16 +858,33 @@ export class BridgeHost {
     const posts = this.partedPosts ? postsFor(shown) : [shown]
     const tails = (this.partedTails ??= new WeakMap())
     const before = tails.get(view)
-    if (!before && posts.length === 1) return view.postMessage(posts[0])
+    if (!before && posts.length === 1) return this.postOne(view, frame, posts[0], posts.length)
     const run = (async () => {
       await before
-      for (const post of posts) if (!(await view.postMessage(post))) return false
+      for (const post of posts) if (!(await this.postOne(view, frame, post, posts.length))) return false
       return true
     })()
     const tail = run.then(() => {}, () => {})
     tails.set(view, tail)
     void tail.then(() => { if (tails.get(view) === tail) tails.delete(view) })
     return run
+  }
+
+  /** One post to a page; a refusal is logged with what it was and why, so a
+   *  page left without its frames is explained by the log (10.12: a reloaded
+   *  chat stayed on "Restoring your session..." with 20 refusals and no reason). */
+  private async postOne(view: vscode.Webview, frame: HostFrame, post: unknown, parts: number): Promise<boolean> {
+    const started = Date.now()
+    const accepted = await view.postMessage(post)
+    if (!accepted) transportLog.warn(`[bridge] post refused ${JSON.stringify({ role: this.webviewRoles.get(view), channel: frame.kind === 'event' ? frame.channel : undefined, kind: frame.kind, parts, chars: JSON.stringify(post)?.length, waitMs: Date.now() - started, reason: this.refusalReason(view, Date.now() - started) })}`)
+    return accepted
+  }
+
+  /** Why a post may have been refused, as far as this host can tell. */
+  private refusalReason(view: vscode.Webview, waitMs: number): string {
+    if (this.disposed) return 'closing'
+    if (!this.webviews.has(view)) return 'no document'
+    return waitMs >= ACK_WAIT_MS ? 'deadline' : 'refused at once (quota or a failed document)'
   }
 
   private renders(wv: vscode.Webview, channel: string): boolean {

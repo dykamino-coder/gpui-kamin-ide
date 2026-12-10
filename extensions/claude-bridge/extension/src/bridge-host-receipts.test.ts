@@ -115,3 +115,20 @@ it('a reply larger than one post reaches a KaminIDE page in parts and is joined 
   for (const post of f.posts) receive(post)
   expect(joined).toEqual([reply])
 })
+
+it('a refused post is logged with its view, channel, size and reason', async () => {
+  const f = host()
+  ;(f.view as { postMessage: unknown }).postMessage = async () => false
+  const lines: string[] = []
+  const write = vi.spyOn(process.stderr, 'write').mockImplementation((chunk: unknown) => (lines.push(String(chunk)), true))
+  try {
+    expect(await f.bridge.sendTo(f.view as never, { kind: 'event', channel: 'some:channel', args: ['tab', 'x'.repeat(10)] })).toBe(false)
+  } finally {
+    write.mockRestore()
+  }
+  const line = lines.find((text) => text.includes('[bridge] post refused'))
+  expect(line, lines.join('')).toBeDefined()
+  expect(JSON.parse(line!.slice(line!.indexOf('{')))).toMatchObject({
+    role: 'chat', channel: 'some:channel', kind: 'event', parts: 1, reason: 'refused at once (quota or a failed document)',
+  })
+})
