@@ -73,34 +73,28 @@ describe('agent engine on the client connection', () => {
     expect(frames[0]).toMatchObject({ type: 'session:resume', engine: 'codex' })
   })
 
-  // A live `/model` saves the pick as the CLI's default model: the chat's model
-  // goes as a launch argument with session:create, and is never re-applied.
-  it.each([
-    ['codex', 'gpt-5.5', 'gpt-5.4'],
-    ['claude', 'claude-sonnet-5-5', 'claude-opus-5-5'],
-  ] as const)('launches a new %s chat on the picked model, without a model change', async (engine, picked, other) => {
-    const { m, internal, frames, sent, socket } = manager({ engine, model: picked })
-    await internal.startSession(socket)
-    expect(frames[0]).toMatchObject({ type: 'session:create', engine, model: picked })
-    internal.dispatchMessage({ type: 'session:created', sessionId: 's1', model: other, engine })
-    expect(m.getEngine()).toBe(engine)
-    expect(frames.some((f) => f.type === 'session:change-model')).toBe(false)
+  it('adopts the server engine and applies the picked GPT model once', () => {
+    const { m, internal, frames, sent } = manager({ engine: 'codex', model: 'gpt-5.5' })
+    internal.dispatchMessage({ type: 'session:created', sessionId: 's1', model: 'gpt-5.4', engine: 'codex' })
+    expect(m.getEngine()).toBe('codex')
+    expect(frames.filter((f) => f.type === 'session:change-model')).toEqual([{ type: 'session:change-model', model: 'gpt-5.5' }])
     const restarted = sent.find((e) => e.channel === 'session-restarted')
-    expect(restarted?.args[1]).toMatchObject({ engine, model: other })
+    expect(restarted?.args[1]).toMatchObject({ engine: 'codex', model: 'gpt-5.4' })
+
+    // A reconnect of the same chat does not re-apply the original pick.
+    internal.dispatchMessage({ type: 'session:created', sessionId: 's2', model: 'gpt-5.4', engine: 'codex' })
+    expect(frames.filter((f) => f.type === 'session:change-model')).toHaveLength(1)
   })
 
-  it.each(['claude', 'codex', 'antigravity'] as const)(
-    'a %s resume carries no model and sends no model change, whatever the server reports',
-    async (engine) => {
-      const { internal, frames, socket } = manager({ engine, model: 'haiku' }, '00000000-0000-4000-8000-000000000001')
-      await internal.startSession(socket)
-      expect(frames[0]).toMatchObject({ type: 'session:resume' })
-      expect(frames[0]).not.toHaveProperty('model')
-      internal.dispatchMessage({ type: 'session:created', sessionId: 's1', model: 'claude-opus-5-5', engine })
-      internal.dispatchMessage({ type: 'session:started', sessionId: 's1', model: 'claude-opus-5-5', engine })
-      expect(frames.some((f) => f.type === 'session:change-model')).toBe(false)
-    },
-  )
+  it('applies a Claude model picked in a GPT chat to the new Claude chat once', () => {
+    const { internal, frames } = manager({ engine: 'claude', model: 'claude-sonnet-5-5' })
+    internal.dispatchMessage({ type: 'session:created', sessionId: 's1', model: 'claude-opus-5-5', engine: 'claude' })
+    expect(frames.filter((f) => f.type === 'session:change-model')).toEqual([
+      { type: 'session:change-model', model: 'claude-sonnet-5-5' },
+    ])
+    internal.dispatchMessage({ type: 'session:created', sessionId: 's2', model: 'claude-opus-5-5', engine: 'claude' })
+    expect(frames.filter((f) => f.type === 'session:change-model')).toHaveLength(1)
+  })
 
   it('drops the picked model when the server opened the chat on the other engine', () => {
     // A GPT chat whose ChatGPT side is signed out runs Claude (engine fallback):
@@ -126,10 +120,13 @@ describe('agent engine on the client connection', () => {
     // a fresh session, which the server starts on its default model.
     await internal.startSession(socket)
     expect(frames.filter((f) => f.type === 'session:create')).toHaveLength(1)
-    expect(frames.filter((f) => f.type === 'session:create').at(-1)).toMatchObject({ model: chosen })
     internal.dispatchMessage({ type: 'session:created', sessionId: 's2', model: initial, engine })
-    // Only the user's own pick went as a change; the restart launched on it.
-    expect(frames.filter((f) => f.type === 'session:change-model').map((f) => f.model)).toEqual([chosen])
+    expect(frames.filter((f) => f.type === 'session:change-model').map((f) => f.model)).toEqual([chosen, chosen])
+
+    // Already on the chosen model: nothing to re-apply.
+    await internal.startSession(socket)
+    internal.dispatchMessage({ type: 'session:created', sessionId: 's3', model: chosen, engine })
+    expect(frames.filter((f) => f.type === 'session:change-model')).toHaveLength(2)
   })
 
   it('continues the chat on the other engine when a model of that engine is picked', async () => {

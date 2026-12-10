@@ -188,21 +188,6 @@ afterEach(() => {
   vi.clearAllTimers()
   vi.useRealTimers()
 })
-describe("a new chat's model is a launch argument", () => {
-  // A live `/model` saves the pick as the CLI's default model; `--model` does not.
-  it('starts the CLI with the model session:create names, and writes nothing to it', async () => {
-    h.create.mockResolvedValue(makeSession('picked', socket))
-    await socket.message({ type: 'session:create', token: 'synthetic', model: 'claude-sonnet-5-5' })
-    expect(h.create.mock.calls[0]![3]).toMatchObject({ model: 'claude-sonnet-5-5' })
-    expect(h.write).not.toHaveBeenCalled()
-  })
-  it('drops an id that could not be a model', async () => {
-    h.create.mockResolvedValue(makeSession('unsafe', socket))
-    await socket.message({ type: 'session:create', token: 'synthetic', model: 'x\r/model haiku' })
-    expect(h.create.mock.calls[0]![3]).not.toHaveProperty('model')
-  })
-})
-
 describe('INC-2026-0013 actual WebSocket startup ownership', () => {
   it('keeps only the last Antigravity model requested during a turn and restarts once at idle', async () => {
     const initial = makeSession('deferred-model', socket) as any
