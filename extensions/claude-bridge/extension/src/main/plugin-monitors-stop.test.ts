@@ -66,14 +66,23 @@ async function start(tab: string) {
 
 it('a stopped monitor is reported stopped only once its process tree has exited', async () => {
   const { id, events } = await start('tab')
-  expect(alive(fixture.programPid)).toBe(true)
+  // A failure says what had happened by then: the events, the processes, the time.
+  const began = Date.now()
+  const state = () => JSON.stringify({
+    ms: Date.now() - began,
+    events: events.map(([channel, payload]) => [channel, payload?.status ?? payload?.error ?? null]),
+    program: [fixture.programPid, alive(fixture.programPid)],
+    shell: [fixture.shellPid, fixture.shellPid ? alive(fixture.shellPid) : null],
+    monitors: listMonitors().map(monitor => [monitor.id === id, monitor.status]),
+  })
+  expect(alive(fixture.programPid), state()).toBe(true)
   const stopping = stopMonitorsForTab('tab')
   expect(stopping).toBeInstanceOf(Promise)
-  expect(events.some(([channel]) => channel === 'monitor:stopped')).toBe(false)
+  expect(events.some(([channel]) => channel === 'monitor:stopped'), state()).toBe(false)
   await stopping
-  expect(events.some(([channel, payload]) => channel === 'monitor:stopped' && payload.id === id)).toBe(true)
-  expect(alive(fixture.programPid)).toBe(false)
-  expect(listMonitors().some(monitor => monitor.id === id)).toBe(false)
+  expect(events.some(([channel, payload]) => channel === 'monitor:stopped' && payload.id === id), state()).toBe(true)
+  expect(alive(fixture.programPid), state()).toBe(false)
+  expect(listMonitors().some(monitor => monitor.id === id), state()).toBe(false)
 }, 30_000)
 
 it.runIf(process.platform === 'win32')('a monitor whose tree could not be ended is reported as an error, not as stopped', async () => {
