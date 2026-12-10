@@ -789,12 +789,44 @@ export class BridgeHost {
     catchUp(this, [view], { delivery: true })
   }
 
+  /** A tab of this run for a tab id of the previous run; null when that tab's
+   *  chat is not open now, undefined when the value names no earlier tab. */
+  private replayedTab: (tabId: string) => string | null | undefined = () => undefined
+  /** How a tab id of the previous run maps to a tab of this one (the embedder
+   *  knows which session each tab showed). */
+  setReplayedTabResolver(resolve: (tabId: string) => string | null | undefined): void {
+    this.replayedTab = resolve
+  }
+
+  /** A frame a page sent before KaminIDE closed, given again once by the shell.
+   *  A message, a draft or another action goes on, addressed to the tab that
+   *  shows its chat now (the ledgers drop a repeat; a call's reply has no
+   *  caller left and goes nowhere). Page notices have no page any more. */
+  private replayed(msg: InboundMessage): InboundMessage | undefined {
+    if (msg.kind !== 'send' && msg.kind !== 'invoke') return undefined
+    const args = Array.isArray(msg.args) ? [...msg.args] : []
+    if (typeof args[0] === 'string' && !this.tabManager.getConnection(args[0])) {
+      const tab = this.replayedTab(args[0])
+      if (tab === null) {
+        console.warn('[bridge] a frame from before the restart names a chat that is not open:', msg.channel)
+        return undefined
+      }
+      if (tab) args[0] = tab
+    }
+    return { ...msg, args } as InboundMessage
+  }
+
   /** Every send passes here before it is handled. A message (or interrupt) is
    *  filed first; false when it must not go on: the same message again, one
    *  refused with its text given back, or a second answer to a question. */
   private acceptSubmission(channel: string, args: unknown[]): boolean {
     if (!this.submissions) return true
-    if (channel === 'pty-submit-text' && (typeof args[0] !== 'string' || !this.tabManager.getConnection(args[0]))) return true
+    // A message for a chat this host does not have can be neither filed nor
+    // delivered: it is refused with its text back in the input, never dropped.
+    if (channel === 'pty-submit-text' && (typeof args[0] !== 'string' || !this.tabManager.getConnection(args[0]))) {
+      this.submissions.refuseForMissingChat(args)
+      return false
+    }
     try {
       return this.submissions.accept({ kind: 'send', channel, args })
     } catch (error) {
@@ -833,10 +865,11 @@ export class BridgeHost {
   }
 
   private async onMessage(msg: InboundMessage, source: vscode.Webview): Promise<void> {
-    // A frame a page sent before KaminIDE closed, given again once by the shell:
-    // a message or a draft still goes on (the ledgers drop a repeat), but a call
-    // has no caller left and a page notice has no page.
-    if ((msg as { __kaminReplayed?: unknown } | null)?.__kaminReplayed === true && msg?.kind !== 'send') return
+    if ((msg as { __kaminReplayed?: unknown } | null)?.__kaminReplayed === true) {
+      const replayed = this.replayed(msg)
+      if (!replayed) return
+      msg = replayed
+    }
     this.pageReady(source)
     if (msg?.kind === 'invoke-human-wait') {
       const ticket = this.deferredReplies.request(source, msg.generation, msg.id)

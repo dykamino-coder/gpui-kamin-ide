@@ -254,13 +254,13 @@ describe('BR-24 actual BridgeHost.onMessage route', () => {
     expect(f.records.map(record => record.stage)).toEqual(['host-received', 'renderer-sent', 'handler-resolved'])
     expect(JSON.stringify(f.records)).not.toContain('private')
   })
-  it('a call replayed after a restart has no caller left and is not run', async () => {
-    const frames: unknown[] = []
-    const f = actualRouter(async frame => { frames.push(frame); return true })
+  it('a call replayed after a restart still runs once (a draft save must not be lost); a page notice does not', async () => {
+    const f = actualRouter(async () => true)
     ipc.invokeHandler.mockClear()
-    await f.host.onMessage({ kind: 'invoke', id: 1, channel: 'get-config', generation: 'before-restart', __kaminReplayed: true }, f.source)
-    expect(ipc.invokeHandler).not.toHaveBeenCalled()
-    expect(frames).toEqual([])
-    expect(f.records).toEqual([])
+    ipc.invokeHandler.mockResolvedValueOnce('saved')
+    await f.host.onMessage({ kind: 'invoke', id: 1, channel: 'workspace:draft:update', generation: 'before-restart', args: [{}], __kaminReplayed: true }, f.source)
+    await f.host.onMessage({ kind: 'invoke-diagnostic', id: 1, channel: 'workspace:draft:update', generation: 'before-restart', stage: 'renderer-sent', __kaminReplayed: true }, f.source)
+    expect(ipc.invokeHandler).toHaveBeenCalledTimes(1)
+    expect(f.records.map(record => record.stage)).not.toContain('renderer-sent')
   })
 })
