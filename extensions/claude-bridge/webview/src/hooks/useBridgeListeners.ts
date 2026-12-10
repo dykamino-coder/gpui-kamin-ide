@@ -54,6 +54,7 @@ import { settleSegmentNav } from '../signals/segment-nav'
 import { projectPlanTodoEntries } from '../signals/jsonl-project'
 import { recordToolUsage, resetToolUsage } from '../signals/tool-usage'
 import { vscodeApi } from '../lib/webview-api'
+import { timed } from '../lib/chat-perf'
 import {
   applyConnectionEvent,
   forgetTabConnection,
@@ -411,7 +412,7 @@ export function useBridgeListeners(
     // agent tree is built from the batch, not the store, so it runs regardless;
     // customize needs none of this. Without the gate every panel accumulated the
     // full ~1GB store — three panels at 1.17GB each in the freeze report.
-    const unsubJsonlEntries = role === 'customize' ? (() => {}) : bridge.onJsonlEntries((tabId: string, entries: any[]) => {
+    const unsubJsonlEntries = role === 'customize' ? (() => {}) : bridge.onJsonlEntries((tabId: string, entries: any[]) => timed('chat:ingest', () => {
       const toStore = role === 'tools' ? projectPlanTodoEntries(entries as any) : (entries as any)
       appendJsonlEntries(tabId, toStore)
       noteSubmissionRows(tabId, toStore)
@@ -436,7 +437,7 @@ export function useBridgeListeners(
           scheduleCleanup(tabId)
         }
       }
-    })
+    }))
 
     // Live streaming only feeds the chat viewer's in-flight bubble — it writes
     // into the jsonl store via applyStreaming*. The tools/customize panels don't

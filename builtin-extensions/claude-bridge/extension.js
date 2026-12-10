@@ -52722,8 +52722,8 @@ var ConfigStore = class {
 
 // src/main/ipc/sessions.ts
 init_host_compat();
-var import_fs11 = __toESM(require("fs"), 1);
-var import_path12 = __toESM(require("path"), 1);
+var import_fs12 = __toESM(require("fs"), 1);
+var import_path13 = __toESM(require("path"), 1);
 
 // src/main/tab-id.ts
 function requestedTabId(id) {
@@ -52807,6 +52807,100 @@ function clearDisplayedTab() {
   for (const fn of listeners) fn("");
 }
 
+// src/main/tabs-state-store.ts
+var import_crypto8 = __toESM(require("crypto"), 1);
+init_bridge_state();
+
+// src/main/durable-file.ts
+var import_fs11 = __toESM(require("fs"), 1);
+var import_path12 = __toESM(require("path"), 1);
+var import_crypto7 = require("crypto");
+function writeFileDurably(file, data) {
+  import_fs11.default.mkdirSync(import_path12.default.dirname(file), { recursive: true });
+  const temporary = `${file}.${(0, import_crypto7.randomUUID)()}.tmp`;
+  try {
+    const descriptor = import_fs11.default.openSync(temporary, "wx", 384);
+    try {
+      import_fs11.default.writeFileSync(descriptor, data, "utf-8");
+      import_fs11.default.fsyncSync(descriptor);
+    } finally {
+      import_fs11.default.closeSync(descriptor);
+    }
+    import_fs11.default.renameSync(temporary, file);
+    if (process.platform !== "win32") {
+      const directory = import_fs11.default.openSync(import_path12.default.dirname(file), "r");
+      try {
+        import_fs11.default.fsyncSync(directory);
+      } finally {
+        import_fs11.default.closeSync(directory);
+      }
+    }
+  } finally {
+    try {
+      import_fs11.default.rmSync(temporary, { force: true });
+    } catch {
+    }
+  }
+}
+var UnreadableStateError = class extends Error {
+  constructor(file, cause) {
+    super(`${import_path12.default.basename(file)} could not be read: ${cause instanceof Error ? cause.message : String(cause)}`);
+    this.file = file;
+    this.name = "UnreadableStateError";
+  }
+  file;
+};
+function readJsonFile(file) {
+  let raw;
+  try {
+    raw = import_fs11.default.readFileSync(file, "utf-8");
+  } catch (error) {
+    if (error.code === "ENOENT") return void 0;
+    throw new UnreadableStateError(file, error);
+  }
+  try {
+    return JSON.parse(raw);
+  } catch (error) {
+    throw new UnreadableStateError(file, error);
+  }
+}
+function keepUnreadable(file) {
+  const target = `${file}.unreadable-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}`;
+  try {
+    import_fs11.default.renameSync(file, target);
+    return target;
+  } catch {
+    return void 0;
+  }
+}
+
+// src/main/tabs-state-store.ts
+function hashToken(token) {
+  return import_crypto8.default.createHash("sha256").update(token).digest("hex").slice(0, 8);
+}
+function saveTabsState(tabs, token) {
+  if (!token) return;
+  const payload = { version: 1, tokenHash: hashToken(token), tabs };
+  writeFileDurably(bridgeStatePath("tabs-state.json"), JSON.stringify(payload, null, 2));
+}
+function loadTabsState(token) {
+  if (!token) return null;
+  const file = bridgeStatePath("tabs-state.json");
+  let parsed;
+  try {
+    parsed = readJsonFile(file);
+    if (parsed !== void 0 && (!parsed || typeof parsed !== "object" || parsed.version === 1 && parsed.tokenHash === hashToken(token) && !Array.isArray(parsed.tabs))) {
+      throw new UnreadableStateError(file, new Error("unexpected content"));
+    }
+  } catch (error) {
+    const kept = keepUnreadable(file);
+    console.warn(`[bridge] Saved tabs could not be read${kept ? `; kept as ${kept}` : ""}:`, error instanceof Error ? error.message : error);
+    throw error;
+  }
+  if (!parsed || parsed.version !== 1 || parsed.tokenHash !== hashToken(token)) return null;
+  return parsed.tabs;
+}
+
 // src/main/ipc/sessions.ts
 function tabConfigProblem(config) {
   if (!config || typeof config !== "object") return "a connection config is required";
@@ -52863,6 +52957,18 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.handle("tab:get-active", () => {
     return tm()?.getActiveTabId() ?? null;
+  });
+  ipcMain.handle("view:start", () => {
+    const config = ctx.configStore.get();
+    let persisted = [];
+    if (config.token) {
+      try {
+        persisted = loadTabsState(config.token) ?? [];
+      } catch {
+        persisted = null;
+      }
+    }
+    return { config, tabs: tm()?.listTabs() ?? [], persisted, activeTabId: tm()?.getActiveTabId() ?? null };
   });
   ipcMain.handle("submission:claim-restores", (_event, tabId, ids) => {
     if (typeof tabId !== "string") return [];
@@ -53131,7 +53237,7 @@ function registerSessionsIPC(ctx) {
     if (result.error || !result.content) {
       return { success: false, error: result.error || "No content" };
     }
-    await import_fs11.default.promises.writeFile(filePath, result.content, "utf-8");
+    await import_fs12.default.promises.writeFile(filePath, result.content, "utf-8");
     return { success: true, filePath };
   });
   ipcMain.handle("jsonl:download-all", async () => {
@@ -53170,9 +53276,9 @@ function registerSessionsIPC(ctx) {
     let done = 0;
     const errors = [];
     for (const t of transcripts) {
-      const outPath = import_path12.default.join(dir, `${import_path12.default.basename(t.conversationId)}.jsonl`);
+      const outPath = import_path13.default.join(dir, `${import_path13.default.basename(t.conversationId)}.jsonl`);
       try {
-        const fh = await import_fs11.default.promises.open(outPath, "w");
+        const fh = await import_fs12.default.promises.open(outPath, "w");
         try {
           let offset = 0;
           for (; ; ) {
@@ -53226,7 +53332,7 @@ function registerSessionsIPC(ctx) {
       filters: [{ name: "JSON", extensions: ["json"] }]
     });
     if (canceled || !filePath) return { success: false, error: "Cancelled" };
-    await import_fs11.default.promises.writeFile(filePath, content, "utf-8");
+    await import_fs12.default.promises.writeFile(filePath, content, "utf-8");
     return { success: true, filePath };
   });
 }
@@ -53319,102 +53425,6 @@ function registerConfigIPC(ctx) {
 
 // src/main/ipc/tabs.ts
 init_host_compat();
-
-// src/main/tabs-state-store.ts
-var import_crypto8 = __toESM(require("crypto"), 1);
-init_bridge_state();
-
-// src/main/durable-file.ts
-var import_fs12 = __toESM(require("fs"), 1);
-var import_path13 = __toESM(require("path"), 1);
-var import_crypto7 = require("crypto");
-function writeFileDurably(file, data) {
-  import_fs12.default.mkdirSync(import_path13.default.dirname(file), { recursive: true });
-  const temporary = `${file}.${(0, import_crypto7.randomUUID)()}.tmp`;
-  try {
-    const descriptor = import_fs12.default.openSync(temporary, "wx", 384);
-    try {
-      import_fs12.default.writeFileSync(descriptor, data, "utf-8");
-      import_fs12.default.fsyncSync(descriptor);
-    } finally {
-      import_fs12.default.closeSync(descriptor);
-    }
-    import_fs12.default.renameSync(temporary, file);
-    if (process.platform !== "win32") {
-      const directory = import_fs12.default.openSync(import_path13.default.dirname(file), "r");
-      try {
-        import_fs12.default.fsyncSync(directory);
-      } finally {
-        import_fs12.default.closeSync(directory);
-      }
-    }
-  } finally {
-    try {
-      import_fs12.default.rmSync(temporary, { force: true });
-    } catch {
-    }
-  }
-}
-var UnreadableStateError = class extends Error {
-  constructor(file, cause) {
-    super(`${import_path13.default.basename(file)} could not be read: ${cause instanceof Error ? cause.message : String(cause)}`);
-    this.file = file;
-    this.name = "UnreadableStateError";
-  }
-  file;
-};
-function readJsonFile(file) {
-  let raw;
-  try {
-    raw = import_fs12.default.readFileSync(file, "utf-8");
-  } catch (error) {
-    if (error.code === "ENOENT") return void 0;
-    throw new UnreadableStateError(file, error);
-  }
-  try {
-    return JSON.parse(raw);
-  } catch (error) {
-    throw new UnreadableStateError(file, error);
-  }
-}
-function keepUnreadable(file) {
-  const target = `${file}.unreadable-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}`;
-  try {
-    import_fs12.default.renameSync(file, target);
-    return target;
-  } catch {
-    return void 0;
-  }
-}
-
-// src/main/tabs-state-store.ts
-function hashToken(token) {
-  return import_crypto8.default.createHash("sha256").update(token).digest("hex").slice(0, 8);
-}
-function saveTabsState(tabs, token) {
-  if (!token) return;
-  const payload = { version: 1, tokenHash: hashToken(token), tabs };
-  writeFileDurably(bridgeStatePath("tabs-state.json"), JSON.stringify(payload, null, 2));
-}
-function loadTabsState(token) {
-  if (!token) return null;
-  const file = bridgeStatePath("tabs-state.json");
-  let parsed;
-  try {
-    parsed = readJsonFile(file);
-    if (parsed !== void 0 && (!parsed || typeof parsed !== "object" || parsed.version === 1 && parsed.tokenHash === hashToken(token) && !Array.isArray(parsed.tabs))) {
-      throw new UnreadableStateError(file, new Error("unexpected content"));
-    }
-  } catch (error) {
-    const kept = keepUnreadable(file);
-    console.warn(`[bridge] Saved tabs could not be read${kept ? `; kept as ${kept}` : ""}:`, error instanceof Error ? error.message : error);
-    throw error;
-  }
-  if (!parsed || parsed.version !== 1 || parsed.tokenHash !== hashToken(token)) return null;
-  return parsed.tabs;
-}
-
-// src/main/ipc/tabs.ts
 function registerTabsIPC(ctx) {
   ipcMain.handle("tabs:save-state", (_event, tabs) => {
     const token = ctx.configStore.get().token;
@@ -54121,7 +54131,6 @@ var TAB_EVENTS = /* @__PURE__ */ new Set(["session:activity", "session:usage", "
 var GLOBAL_EVENTS = /* @__PURE__ */ new Set(["tree-update", "mcp-servers-changed", "mcp-loading", "mcp-ready", "config-ready"]);
 var PERSIST_DELAY_MS = 200;
 var STORAGE_REFUSED_WARNING = "Not sent: the workspace could not save this message first (check its disk space and permissions). Your text is back in the input; send it again once storage works.";
-var CHAT_MISSING_WARNING = "Not sent: this chat is not open in Bridge right now. Your text is back in the input; send it again once the chat is back.";
 var WINDOW_FULL_WARNING = "Not sent: too many messages are still on their way in this workspace. Your text is back in the input; send it again once some of them are answered.";
 var WorkspacePresentation = class {
   constructor(publish, entries2 = () => [], storage, limits = DEFAULT_WINDOW_LIMITS) {
@@ -54306,29 +54315,6 @@ var WorkspacePresentation = class {
     }
     if (this.reconcileTranscript(tabId, this.entries(tabId)) || lost.length) this.persist();
   }
-  /** A message refused before it goes anywhere: its text (and the composer
-   *  draft it was sent from) goes back to the sender's input, and nothing of it
-   *  stays here. */
-  refuse(args, warning) {
-    this.publish("session:submission", args[0], {
-      id: args[2],
-      text: args[1],
-      state: "cancelled",
-      rejected: true,
-      cancelable: false,
-      warning,
-      ...args[3] && typeof args[3] === "object" ? { restore: args[3] } : {}
-    });
-    const echoed = this.submissions.get(args[0], args[2]);
-    if (echoed) this.submissions.remove(echoed);
-  }
-  /** A message for a chat this host does not have (closed, or not restored
-   *  yet): it cannot be filed or delivered, so it is refused with its text
-   *  given back rather than dropped. */
-  refuseForMissingChat(args) {
-    if (typeof args[0] !== "string" || typeof args[1] !== "string" || typeof args[2] !== "string") return;
-    this.refuse(args, CHAT_MISSING_WARNING);
-  }
   /** Called once at host ingress. Never re-send accepted submissions on attach. */
   accept(frame) {
     if (frame.kind === "invoke" && frame.channel === "workspace:queue-dismiss") {
@@ -54352,7 +54338,18 @@ var WorkspacePresentation = class {
       }
       const bytes = Buffer.byteLength(args[1]);
       const refuse = (warning) => {
-        this.refuse(args, warning);
+        this.publish("session:submission", args[0], {
+          id: args[2],
+          text: args[1],
+          state: "cancelled",
+          rejected: true,
+          cancelable: false,
+          warning,
+          // The composer draft it was sent from goes back with the refusal.
+          ...args[3] && typeof args[3] === "object" ? { restore: args[3] } : {}
+        });
+        const echoed = this.submissions.get(args[0], args[2]);
+        if (echoed) this.submissions.remove(echoed);
       };
       if (!this.submissions.hasRoom(bytes)) {
         refuse(WINDOW_FULL_WARNING);
@@ -54663,10 +54660,6 @@ var NativeSubmissions = class {
    *  (a message already accepted, or one refused with its text given back). */
   accept(frame) {
     return this.presentation.accept(frame);
-  }
-  /** A message for a chat this host does not have: its text goes back. */
-  refuseForMissingChat(args) {
-    this.presentation.refuseForMissingChat(args);
   }
   /** The terminal-queue items a view removed (workspace:queue-dismiss). */
   dismissQueue(tabId, ids) {
@@ -61968,6 +61961,7 @@ var MAX_INPUT_CHARS = 256;
 var MAX_ID = Number.MAX_SAFE_INTEGER;
 var rendererStages = /* @__PURE__ */ new Set(["renderer-sent", "renderer-received", "renderer-duplicate", "renderer-unknown", "renderer-other-document", "renderer-ended", "renderer-send-threw"]);
 var knownChannels = /* @__PURE__ */ new Set([
+  "view:start",
   "get-config",
   "tab:list",
   "tab:get-active",
@@ -62109,7 +62103,6 @@ var STREAMING_ONLY_CHANNELS = /* @__PURE__ */ new Set([
 var RESYNC_ON_REVEAL_CHANNELS = /* @__PURE__ */ new Set(["tab:switched", "tab:list-changed"]);
 var CHAT_ONLY_CHANNELS = /* @__PURE__ */ new Set(["commands:snapshot", "commands:output"]);
 var NOT_TOOLS_CHANNELS = /* @__PURE__ */ new Set(["mcp:test-log", "mcp:test-log-cleared", "logs:entry"]);
-var REPLAYABLE_CHANNELS = /* @__PURE__ */ new Set(["pty-submit-text", "workspace:draft:update"]);
 var BridgeHost = class {
   // Every Bridge webview view attaches here (chat, the 4 tools panels, the 10
   // customize sections). Events fan out to all — except the per-session heavy
@@ -62713,48 +62706,51 @@ var BridgeHost = class {
   replayQuestions(view) {
     catchUp(this, [view], { delivery: true });
   }
-  /** A tab of this run for a tab id of the previous run; null when that tab's
-   *  chat is not open now, undefined when the value names no earlier tab. */
-  replayedTab = () => void 0;
-  /** How a tab id of the previous run maps to a tab of this one (the embedder
-   *  knows which session each tab showed). */
-  setReplayedTabResolver(resolve) {
-    this.replayedTab = resolve;
+  /** What a handler of a view's send gets: `view` names the sender (console
+   *  flow), `to` answers that view alone, behind what it was sent before, and
+   *  `replay` gives it one chat's transcript through the catch-up. */
+  viewEvent(view) {
+    return {
+      ...this.event,
+      view,
+      to: this.catchUpSink([view]),
+      replay: (tabId, mirrorPainted) => catchUp(this, [view], { transcript: { tabId, source: "replay", mirrorPainted } })
+    };
   }
-  /** A frame a page sent before KaminIDE closed, given again once by the shell.
-   *  The host may already have carried it out (the answer, not the act, can be
-   *  what was lost), so only what a repeat cannot change goes on: a message
-   *  (the ledger drops one it already has) and a draft (a value, not an act).
-   *  An action from before the restart is not acted again: a model change
-   *  repeated as a live `/model` saved it as the user's default model, an
-   *  interrupt would stop a newer turn. It goes to the tab that shows its
-   *  chat now. Page notices have no page any more. */
-  replayed(msg) {
-    if (msg.kind !== "send" && msg.kind !== "invoke") return void 0;
-    if (!REPLAYABLE_CHANNELS.has(msg.channel)) {
-      console.warn("[bridge] an action from before the restart is not repeated:", msg.channel);
-      return void 0;
+  /** A chat that starts is told the tab it shows is already on its way: its
+   *  history follows the start reply at once, ahead of everything the page asks
+   *  next (each request of a page waits for the one before it). */
+  startOf(view, start) {
+    const tabId = this.webviewRoles.get(view) === "chat" ? start?.activeTabId : null;
+    return tabId ? { ...start, replayingTabId: tabId } : start;
+  }
+  /** Right behind a start reply: the shown chat's history, then the receipts
+   *  and the questions still waiting for an answer (a page that starts has
+   *  lost everything; its chat no longer asks for a replay of every tab). */
+  afterStart(view, start) {
+    const tabId = start?.replayingTabId;
+    if (!tabId || !this.tabManager.getConnection(tabId)) {
+      if (tabId) ipcMain.emit("jsonl:request-replay", this.viewEvent(view), tabId);
+      this.replayQuestions(view);
+      return;
     }
-    const args = Array.isArray(msg.args) ? [...msg.args] : [];
-    if (typeof args[0] === "string" && !this.tabManager.getConnection(args[0])) {
-      const tab = this.replayedTab(args[0]);
-      if (tab === null) {
-        console.warn("[bridge] a frame from before the restart names a chat that is not open:", msg.channel);
-        return void 0;
+    const event = this.viewEvent(view);
+    const replay = event.replay;
+    let caughtUp = false;
+    ipcMain.emit("jsonl:request-replay", { ...event, replay: (id, mirrorPainted) => {
+      if (!caughtUp) {
+        caughtUp = true;
+        this.replayQuestions(view);
       }
-      if (tab) args[0] = tab;
-    }
-    return { ...msg, args };
+      replay(id, mirrorPainted);
+    } }, tabId);
   }
   /** Every send passes here before it is handled. A message (or interrupt) is
    *  filed first; false when it must not go on: the same message again, one
    *  refused with its text given back, or a second answer to a question. */
   acceptSubmission(channel, args) {
     if (!this.submissions) return true;
-    if (channel === "pty-submit-text" && (typeof args[0] !== "string" || !this.tabManager.getConnection(args[0]))) {
-      this.submissions.refuseForMissingChat(args);
-      return false;
-    }
+    if (channel === "pty-submit-text" && (typeof args[0] !== "string" || !this.tabManager.getConnection(args[0]))) return true;
     try {
       return this.submissions.accept({ kind: "send", channel, args });
     } catch (error) {
@@ -62783,11 +62779,6 @@ var BridgeHost = class {
     }
   }
   async onMessage(msg, source) {
-    if (msg?.__kaminReplayed === true) {
-      const replayed = this.replayed(msg);
-      if (!replayed) return;
-      msg = replayed;
-    }
     this.pageReady(source);
     if (msg?.kind === "invoke-human-wait") {
       const ticket = this.deferredReplies.request(source, msg.generation, msg.id);
@@ -62814,12 +62805,7 @@ var BridgeHost = class {
     if (msg.kind === "send") {
       if (msg.channel === "pty-drawn" && args[1] !== null && (this.resync.isHidden(source) || this.deliveryFailures?.has(source))) return;
       if (!this.acceptSubmission(msg.channel, args)) return;
-      ipcMain.emit(msg.channel, {
-        ...this.event,
-        view: source,
-        to: this.catchUpSink([source]),
-        replay: (tabId, mirrorPainted) => catchUp(this, [source], { transcript: { tabId, source: "replay", mirrorPainted } })
-      }, ...args);
+      ipcMain.emit(msg.channel, this.viewEvent(source), ...args);
       if (msg.channel === "jsonl:request-replay" && typeof args[0] !== "string") this.replayQuestions(source);
       return;
     }
@@ -62854,9 +62840,12 @@ var BridgeHost = class {
           if (!this.deferredReplies.isCurrent(source, ticket)) return;
           void this.onMessage({ ...msg, kind: "invoke-human-wait", waiting: waiting2 }, source).catch((error) => console.error("[BridgeHost] Could not deliver human-wait state", error));
         }, async () => {
-          const result = await ipcMain.invokeHandler(msg.channel, this.event, ...args);
+          const handled = await ipcMain.invokeHandler(msg.channel, this.event, ...args);
           trace.handler("resolved");
+          const start = msg.channel === "view:start";
+          const result = start ? this.startOf(source, handled) : handled;
           await reply({ ok: true, result });
+          if (start) this.afterStart(source, result);
         });
       } catch (err) {
         trace.handler("rejected");
@@ -63035,19 +63024,6 @@ var NativeRespawnState = class {
   scope() {
     const cfg = this.config();
     return (0, import_crypto16.createHash)("sha256").update(JSON.stringify([cfg.serverUrl, cfg.token])).digest("hex");
-  }
-  /** The tab ids of the previous run and the native sessions they showed, read
-   *  before this run writes its own: a frame a page sent before KaminIDE closed
-   *  names a tab of that run (tab ids are new at every cold start). */
-  previousTabs() {
-    try {
-      const saved = JSON.parse(import_fs35.default.readFileSync(this.file, "utf8"));
-      return new Map(
-        (Array.isArray(saved.tabs) ? saved.tabs : []).filter((tab) => typeof tab?.id === "string" && typeof tab.nativeId === "string").map((tab) => [tab.id, tab.nativeId])
-      );
-    } catch {
-      return /* @__PURE__ */ new Map();
-    }
   }
   /** True when a previous child's journal was consumed (this is a respawn). */
   restore(sessions4, active) {
@@ -63287,12 +63263,6 @@ var SessionsBridge = class {
         this.kaminToTab,
         () => kaminide2.sessions.active
       );
-      const previous = this.recovery.previousTabs();
-      this.host.setReplayedTabResolver((tabId) => {
-        const native = previous.get(tabId);
-        if (tm.getTab(tabId) || !native) return void 0;
-        return this.kaminToTab.get(native) ?? null;
-      });
       respawned = this.recovery.restore(kaminide2.sessions.all, kaminide2.sessions.active);
       this.subs.push({ dispose: tm.onDidChangeTabs(() => this.recovery?.save()) });
     }
