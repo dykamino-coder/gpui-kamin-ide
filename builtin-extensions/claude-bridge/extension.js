@@ -62151,6 +62151,9 @@ var BridgeHost = class {
   /** Pages still loading (attach `untilReady`): whether one missed a frame a
    *  catch-up repeats. Lazy, as the other per-view maps. */
   agentPanels;
+  /** Pages that keep only the window of a chat they show (the browser host's):
+   *  what follows their start reply is that window, not the full replay. */
+  windowedViews;
   loadingViews;
   get loading() {
     return this.loadingViews ??= /* @__PURE__ */ new Map();
@@ -62479,6 +62482,7 @@ var BridgeHost = class {
     this.invokeDiagnostics.attach(webview);
     this.webviewRoles.set(webview, role);
     if (role === "tools" && opts?.agents) (this.agentPanels ??= /* @__PURE__ */ new WeakSet()).add(webview);
+    if (opts?.windowed) (this.windowedViews ??= /* @__PURE__ */ new WeakSet()).add(webview);
     if (opts?.untilReady) this.loading.set(webview, false);
     if (role !== "customize" && !opts?.untilReady) this.resync.markStale(webview);
     updateUiToolsWindow(this.sink);
@@ -62780,6 +62784,10 @@ var BridgeHost = class {
    *  lost everything; its chat no longer asks for a replay of every tab). */
   afterStart(view, start) {
     const tabId = start?.replayingTabId;
+    if (tabId && this.windowedViews?.has(view)) {
+      catchUp(this, [view], { transcript: { tabId, source: "window" }, delivery: true });
+      return;
+    }
     if (!tabId || !this.tabManager.getConnection(tabId)) {
       if (tabId) ipcMain.emit("jsonl:request-replay", this.viewEvent(view), tabId);
       this.replayQuestions(view);

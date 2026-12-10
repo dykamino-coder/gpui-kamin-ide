@@ -160,6 +160,9 @@ export class BridgeHost {
   /** Pages still loading (attach `untilReady`): whether one missed a frame a
    *  catch-up repeats. Lazy, as the other per-view maps. */
   private agentPanels?: WeakSet<vscode.Webview>
+  /** Pages that keep only the window of a chat they show (the browser host's):
+   *  what follows their start reply is that window, not the full replay. */
+  private windowedViews?: WeakSet<vscode.Webview>
   private loadingViews?: Map<vscode.Webview, boolean>
   private get loading(): Map<vscode.Webview, boolean> { return this.loadingViews ??= new Map() }
 
@@ -537,7 +540,7 @@ export class BridgeHost {
   /** Attach a webview (sidebar view or chat panel). Each gets its own
    *  message listener; events broadcast to all, invoke replies target the
    *  originating webview. */
-  attach(webview: vscode.Webview, role: WebviewRole = "chat", opts?: { untilReady?: boolean; agents?: boolean }): vscode.Disposable {
+  attach(webview: vscode.Webview, role: WebviewRole = "chat", opts?: { untilReady?: boolean; agents?: boolean; windowed?: boolean }): vscode.Disposable {
     if (this.disposed) throw new Error("Bridge host is disposed")
     this.webviews.add(webview)
     this.folderChanges.attach(webview)
@@ -545,6 +548,7 @@ export class BridgeHost {
     this.webviewRoles.set(webview, role)
     // Of the tools panels only Agents renders subagent transcripts.
     if (role === "tools" && opts?.agents) (this.agentPanels ??= new WeakSet()).add(webview)
+    if (opts?.windowed) (this.windowedViews ??= new WeakSet()).add(webview)
     // A page still loading takes nothing (KaminIDE holds such posts unacknowledged
     // against the panel's quota, and at start that refused everything after);
     // its first message says it listens (see onMessage).
@@ -868,6 +872,12 @@ export class BridgeHost {
    *  lost everything; its chat no longer asks for a replay of every tab). */
   private afterStart(view: vscode.Webview, start: StartState): void {
     const tabId = start?.replayingTabId
+    // A page that keeps a window gets the latest records the connection holds,
+    // then the receipts and questions, in one catch-up.
+    if (tabId && this.windowedViews?.has(view)) {
+      catchUp(this, [view], { transcript: { tabId, source: 'window' }, delivery: true })
+      return
+    }
     // The history is read from disk first; the receipts of every chat (dozens
     // of frames) wait until it is queued, or they would go out ahead of it.
     if (!tabId || !this.tabManager.getConnection(tabId)) {
