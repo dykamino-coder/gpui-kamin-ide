@@ -53,6 +53,7 @@ test('host retains prompts and receipts, resolves them across views and never re
   assert.ok(state.snapshot().some(frame => frame.channel === 'permission-request'))
   assert.deepEqual((state.snapshot().find(frame => frame.channel === 'session:submission' && (frame.args as any)[1].id)?.args as any)[1],
     { id: 'identity', text: 'once', state: 'native', cancelable: true, snapshot: true,
+      createdAt: (events[0].args[1] as any).fallbackQueue.enqueuedAt,
       fallbackQueue: { afterOrd: -1, enqueuedAt: (events[0].args[1] as any).fallbackQueue.enqueuedAt } })
   assert.equal(state.accept({ kind: 'send', channel: 'permission-response', args: ['permission', 'allow'] }), true)
   assert.equal(state.accept({ kind: 'send', channel: 'permission-response', args: ['permission', 'deny'] }), false)
