@@ -11,6 +11,9 @@ export interface DurableSubmission {
   /** The composer draft it was sent from (revision, digest): a draft still
    *  holding exactly that after a restart was not cleared before the stop. */
   draft?: { revision: number; digest: string }
+  /** The composer's text and attachments when they differ from the message:
+   *  what goes back into the input if it was never sent. */
+  source?: { text: string; attachments: Array<{ path: string; name: string; ext: string }> }
 }
 export interface SubmissionState {
   submissions: DurableSubmission[]
@@ -87,8 +90,13 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
       const draft = item.draft
       if (draft !== undefined && ((draft as unknown) === null || typeof draft !== 'object' || !Number.isSafeInteger(draft.revision) || draft.revision < 0 ||
           typeof draft.digest !== 'string' || !/^[a-f0-9]{64}$/.test(draft.digest))) throw new Error('Invalid submission draft')
+      const source = item.source
+      const field = (value: unknown) => typeof value === 'string' && value.length <= 4096
+      if (source !== undefined && ((source as unknown) === null || typeof source !== 'object' || typeof source.text !== 'string' ||
+          !Array.isArray(source.attachments) || source.attachments.length > 256 ||
+          source.attachments.some(a => !a || !text(a.path, 4096) || !field(a.name) || !field(a.ext)))) throw new Error('Invalid submission source')
       const key = `${item.tabId}:${receipt.id}`
-      bytes += item.bytes
+      bytes += item.bytes + (source ? Buffer.byteLength(source.text) : 0)
       if (ids.has(key) || bytes > MAX_TEXT) throw new Error('Invalid submission identities')
       ids.add(key)
       const queue = receipt.fallbackQueue
@@ -97,6 +105,8 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
           !boolean(queue.consumed) || !boolean(queue.dismissed))) throw new Error('Invalid queue receipt')
       return { tabId: item.tabId, digest: item.digest, bytes: item.bytes,
         ...(draft ? { draft: { revision: draft.revision, digest: draft.digest } } : {}),
+        ...(source ? { source: { text: source.text,
+          attachments: source.attachments.map(a => ({ path: a.path, name: a.name, ext: a.ext })) } } : {}),
         receipt: { id: receipt.id, text: receipt.text, state: receipt.state, uuid: receipt.uuid,
           committed: receipt.committed, cancelable: receipt.cancelable, warning: receipt.warning, createdAt: receipt.createdAt,
           fallbackQueue: queue && { afterOrd: queue.afterOrd, enqueuedAt: queue.enqueuedAt, consumed: queue.consumed, dismissed: queue.dismissed } } }

@@ -33,8 +33,13 @@ export interface Held {
   readonly bytes: number
   /** The draft this accepted message was sent from (cleared with it). */
   readonly draft?: DraftRef
+  /** What goes back into the input if it turns out never to have been sent:
+   *  the composer's text and attachments, when they differ from the message. */
+  readonly source?: SentDraft
   open: boolean
 }
+/** A composer draft as the ledger keeps it: attachments without previews. */
+export interface SentDraft { text: string; attachments: Array<{ path: string; name: string; ext: string }> }
 
 /** Nothing is on its way any more: settled by the engine, cancelled or
  *  refused, consumed or dropped from a terminal queue, or left uncertain
@@ -80,8 +85,8 @@ export class SubmissionWindow {
     return this.openCount < this.limits.open && this.openBytes + bytes <= this.limits.openBytes
   }
 
-  add(tabId: string, id: string, receipt: Receipt, digest?: string, bytes = 0, draft?: DraftRef): Held {
-    const held: Held = { tabId, id, receipt, digest, bytes, ...(draft ? { draft } : {}), open: false }
+  add(tabId: string, id: string, receipt: Receipt, digest?: string, bytes = 0, draft?: DraftRef, source?: SentDraft): Held {
+    const held: Held = { tabId, id, receipt, digest, bytes, ...(draft ? { draft } : {}), ...(source ? { source } : {}), open: false }
     let tab = this.tabs.get(tabId)
     if (!tab) this.tabs.set(tabId, tab = new Map())
     tab.set(id, held)
@@ -110,6 +115,14 @@ export class SubmissionWindow {
   remove(held: Held): void {
     if (this.tabs.get(held.tabId)?.get(held.id) !== held) return
     this.detach(held)
+  }
+
+  /** A message that is over leaves memory now; its identity stays a
+   *  duplicate barrier, as for an evicted one. */
+  retire(held: Held): void {
+    if (this.tabs.get(held.tabId)?.get(held.id) !== held) return
+    this.detach(held)
+    if (held.digest) this.drop(held.tabId, held.id, held.digest)
   }
 
   forgetTab(tabId: string): void {
