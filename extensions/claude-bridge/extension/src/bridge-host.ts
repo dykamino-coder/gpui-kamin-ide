@@ -876,14 +876,22 @@ export class BridgeHost {
   private async postOne(view: vscode.Webview, frame: HostFrame, post: unknown, parts: number): Promise<boolean> {
     const started = Date.now()
     const accepted = await view.postMessage(post)
-    if (!accepted) transportLog.warn(`[bridge] post refused ${JSON.stringify({ role: this.webviewRoles.get(view), channel: frame.kind === 'event' ? frame.channel : undefined, kind: frame.kind, parts, chars: JSON.stringify(post)?.length, waitMs: Date.now() - started, reason: this.refusalReason(view, Date.now() - started) })}`)
+    if (!accepted) {
+      const waitMs = Date.now() - started
+      try {
+        transportLog.warn(`[bridge] post refused ${JSON.stringify({
+          role: this.webviewRoles?.get(view), channel: frame.kind === 'event' ? frame.channel : undefined, kind: frame.kind,
+          parts, chars: JSON.stringify(post)?.length, waitMs, reason: this.refusalReason(view, waitMs),
+        })}`)
+      } catch { /* the log never changes the delivery */ }
+    }
     return accepted
   }
 
   /** Why a post may have been refused, as far as this host can tell. */
   private refusalReason(view: vscode.Webview, waitMs: number): string {
     if (this.disposed) return 'closing'
-    if (!this.webviews.has(view)) return 'no document'
+    if (!this.webviews?.has(view)) return 'no document'
     return waitMs >= ACK_WAIT_MS ? 'deadline' : 'refused at once (quota or a failed document)'
   }
 

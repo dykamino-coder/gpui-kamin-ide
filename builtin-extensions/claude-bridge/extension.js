@@ -63031,13 +63031,27 @@ var BridgeHost = class {
   async postOne(view, frame, post, parts) {
     const started2 = Date.now();
     const accepted = await view.postMessage(post);
-    if (!accepted) transportLog.warn(`[bridge] post refused ${JSON.stringify({ role: this.webviewRoles.get(view), channel: frame.kind === "event" ? frame.channel : void 0, kind: frame.kind, parts, chars: JSON.stringify(post)?.length, waitMs: Date.now() - started2, reason: this.refusalReason(view, Date.now() - started2) })}`);
+    if (!accepted) {
+      const waitMs = Date.now() - started2;
+      try {
+        transportLog.warn(`[bridge] post refused ${JSON.stringify({
+          role: this.webviewRoles?.get(view),
+          channel: frame.kind === "event" ? frame.channel : void 0,
+          kind: frame.kind,
+          parts,
+          chars: JSON.stringify(post)?.length,
+          waitMs,
+          reason: this.refusalReason(view, waitMs)
+        })}`);
+      } catch {
+      }
+    }
     return accepted;
   }
   /** Why a post may have been refused, as far as this host can tell. */
   refusalReason(view, waitMs) {
     if (this.disposed) return "closing";
-    if (!this.webviews.has(view)) return "no document";
+    if (!this.webviews?.has(view)) return "no document";
     return waitMs >= ACK_WAIT_MS ? "deadline" : "refused at once (quota or a failed document)";
   }
   renders(wv, channel) {
