@@ -144,7 +144,9 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
         return { dispose() { listener = undefined } }
       },
     } as unknown as Webview
-    const subscription = host.attach(webview)
+    // The page keeps only the window it shows; its start reply is followed by
+    // that window, as its replay requests are (snapshot below).
+    const subscription = host.attach(webview, 'chat', { windowed: true })
     host.setWebviewVisible(webview, true)
     // The page's catch-up, composed by the library as for a KaminIDE view;
     // captured now, so later live events queue behind it in the view's queue.

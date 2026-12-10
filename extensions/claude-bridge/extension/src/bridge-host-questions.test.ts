@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
-const ipc = vi.hoisted(() => ({ emit: (..._args: unknown[]) => {} }))
+const ipc = vi.hoisted(() => ({ emit: (..._args: unknown[]) => {}, hasHandler: (_channel: string) => true,
+  invokeHandler: async (..._args: unknown[]): Promise<unknown> => ({}) }))
 vi.mock('vscode', () => ({}))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: ipc }))
 vi.mock('./main/tab-manager', () => ({}))
@@ -32,7 +33,7 @@ vi.mock('./incident-diagnostics', () => ({}))
 import { BridgeHost } from './bridge-host'
 import { NativeSubmissions } from './main/native-submissions'
 
-type Frame = { channel: string; args: unknown[] }
+type Frame = { kind?: string; channel: string; args: unknown[] }
 type HostInternals = Pick<BridgeHost, 'broadcast' | 'openQuestions'> & { onMessage(msg: unknown, source: unknown): Promise<void> }
 
 // The real fan-out with one chat view; the constructor's startup stays out.
@@ -44,7 +45,7 @@ function chatHost(hidden = false) {
     webviews: new Set([view]),
     webviewRoles: new Map([[view, 'chat']]),
     resync: { isHidden: () => hidden, markStale: stale, setVisible: () => false },
-    tabManager: { forgetTerminalView: vi.fn() },
+    tabManager: { forgetTerminalView: vi.fn(), getConnection: (id: string) => (id === 'tab' ? { replayJsonlToRenderer() {} } : undefined) },
     event: { sender: 'sink' },
   }) as unknown as HostInternals
   // The host's one ledger of what views show, kept in memory here.
@@ -107,4 +108,35 @@ it('a replay of one tab (tab switch) does not resend the questions', async () =>
   await f.host.onMessage({ kind: 'send', channel: 'jsonl:request-replay', args: ['tab'] }, f.view)
   await new Promise(resolve => setImmediate(resolve))
   expect(f.questions()).toEqual([])
+})
+
+it('a page that starts gets back the questions right behind its start reply', async () => {
+  const f = chatHost()
+  Object.assign(f.host, {
+    invokeDiagnostics: { begin: () => ({ reply: async (send: () => Promise<unknown>) => { await send(); return 'sent' }, handler() {}, deferred() {} }) },
+    deferredReplies: { reserve: () => ({}), isCurrent: () => true, release() {}, defer() {} },
+  })
+  f.host.broadcast('ask-user-question', 'tab', { requestId: 'q', question: '?' })
+  f.seen.length = 0
+  const emitted: unknown[][] = []
+  const emit = ipc.emit
+  ipc.invokeHandler = async () => ({ config: {}, tabs: [], persisted: [], activeTabId: 'tab' })
+  ipc.emit = (...args: unknown[]) => { emitted.push(args) }
+  try {
+    await f.host.onMessage({ kind: 'invoke', id: 1, channel: 'view:start', args: [] }, f.view)
+    for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve))
+  } finally {
+    ipc.emit = emit
+  }
+  const reply = f.seen[0] as unknown as { kind: string; result: { replayingTabId?: string } }
+  expect(reply.kind).toBe('invoke-reply')
+  // The chat is told its tab's history is on its way, and the host sends it.
+  expect(reply.result.replayingTabId).toBe('tab')
+  expect(emitted.map(([channel, , tabId]) => [channel, tabId])).toEqual([['jsonl:request-replay', 'tab']])
+  // The receipts and questions wait until its local copy is painted…
+  expect(f.questions()).toEqual([])
+  ;(emitted[0]![1] as { replay: (tabId: string, painted: boolean) => void }).replay('tab', true)
+  for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve))
+  // …and then come, once.
+  expect(f.questions()).toEqual(['q'])
 })

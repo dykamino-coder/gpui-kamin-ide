@@ -9,7 +9,8 @@ import { closeConversationTabs, deleteConversationOnServer } from '../conversati
 import { updateUiToolsActiveTab } from '../mcp/tools/ui-tools'
 import { activateSessionForTab } from '../../session-activation'
 import { reportDisplayedTab, forgetDisplayedTab } from '../../displayed-tab'
-import { isAgentEngine, type ConnectionConfig, type PermissionDecision } from '../../shared/types'
+import { isAgentEngine, type ConnectionConfig, type PermissionDecision, type PersistedTabState, type StartState } from '../../shared/types'
+import { loadTabsState } from '../tabs-state-store'
 
 export interface SessionsIpcContext {
   configStore: ConfigStore
@@ -107,6 +108,18 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
 
   ipcMain.handle('tab:get-active', () => {
     return tm()?.getActiveTabId() ?? null
+  })
+
+  // A page's start in one reply. Each read below was its own round trip, asked
+  // one after another and queued behind the page's other start reads, so a chat
+  // learned which tab it shows only after ~2 s of traffic.
+  ipcMain.handle('view:start', (): StartState => {
+    const config = ctx.configStore.get()
+    let persisted: PersistedTabState[] | null = []
+    if (config.token) {
+      try { persisted = loadTabsState(config.token) ?? [] } catch { persisted = null }
+    }
+    return { config, tabs: tm()?.listTabs() ?? [], persisted, activeTabId: tm()?.getActiveTabId() ?? null }
   })
 
   // A composer takes back the drafts of its tab's refused messages, once each.

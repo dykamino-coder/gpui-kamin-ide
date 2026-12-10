@@ -35,6 +35,7 @@
   {"id":"api:fileViewerWrite","status":"supported-in-browser-host","provider":"routes","routes":["invoke:file-viewer:write"],"sources":{"extension/src/shared/types.ts":1,"webview/shared/types.ts":1}},
   {"id":"api:forceSync","status":"supported-in-browser-host","provider":"routes","routes":["invoke:sync:force"],"sources":{"extension/src/shared/types.ts":1,"webview/shared/types.ts":1}},
   {"id":"api:getActiveTab","status":"supported-in-browser-host","provider":"routes","routes":["invoke:tab:get-active"],"sources":{"extension/src/shared/types.ts":1,"webview/shared/types.ts":1}},
+  {"id":"api:getStartState","status":"supported-in-browser-host","provider":"routes","routes":["invoke:view:start"],"sources":{"extension/src/shared/types.ts":1,"webview/shared/types.ts":1}},
   {"id":"api:getBasePrompt","status":"supported-in-browser-host","provider":"routes","routes":["invoke:base-prompt:get"],"sources":{"extension/src/shared/types.ts":1,"webview/shared/types.ts":1}},
   {"id":"api:getConfig","status":"supported-in-browser-host","provider":"routes","routes":["invoke:get-config"],"sources":{"extension/src/shared/types.ts":1,"webview/shared/types.ts":1}},
   {"id":"api:getConnectionState","status":"supported-in-browser-host","provider":"routes","routes":["invoke:get-connection-state"],"sources":{"extension/src/shared/types.ts":1,"webview/shared/types.ts":1}},
