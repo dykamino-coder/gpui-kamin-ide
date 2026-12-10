@@ -37,7 +37,7 @@ import type { ResolvedToken } from '../auth/tokens'
 import { getAllSessions } from '../pty/session-core'
 import { BASH_HOME_HEADER } from './hook-environment'
 import { endNativePlanApproval } from '../pty/claude-plan-approval'
-import { answerNativePermission } from '../pty/claude-tool-permission'
+import { answerNativePermission, endNativePermissions } from '../pty/claude-tool-permission'
 
 async function resolveCaller(c: import('hono').Context): Promise<ResolvedToken | null> {
   const auth = c.req.header('Authorization') || ''
@@ -193,8 +193,11 @@ export function createHooksRoutes(): Hono {
         // The CLI runs every SessionEnd matcher together: this call proves the
         // user's SessionEnd hooks were started (session-end.ts).
         if (event === 'SessionEnd') observeSessionEndFired(session, payload.reason)
-        // A finished turn waits for no plan approval any more.
-        if (event === 'Stop' && reg.event === event && !payload.agent_id) endNativePlanApproval(session)
+        // A finished turn waits for no plan approval or tool permission any more.
+        if (event === 'Stop' && reg.event === event && !payload.agent_id) {
+          endNativePlanApproval(session)
+          endNativePermissions(session)
+        }
         if (reg.event === event && payload.hook_event_name === event && (commandRelay || httpRelay))
           observeClaudePermission(session, payload)
         // Bridge's own prompt hook carries what this turn owes the model from

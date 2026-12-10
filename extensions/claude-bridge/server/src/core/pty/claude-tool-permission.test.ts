@@ -1,7 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { PtySession } from './types'
 import { sendToClient } from './session-io'
-import { answerNativePermission } from './claude-tool-permission'
+import { answerNativePermission, endNativePermissions } from './claude-tool-permission'
+import { notePlanTranscript } from './plan-transcript'
 import { bridgeStatusHookMatchers } from '../hooks/bridge-status-hooks'
 import type { HookInputPayload } from '../hooks/types'
 
@@ -114,4 +115,41 @@ it("Bridge's own tool is left to the host's gate: allowed at once, no second car
     decision('allow', { updatedInput: { command: 'echo x' } }),
   )
   expect(sent()).toEqual([])
+})
+
+// Live 10.12: answered in the terminal, the CLI ran the tool and ended the
+// turn, but never cancelled Bridge's hook; the card stayed in the chat. The
+// transcript records the tool's result wherever it was decided.
+it("the tool's result in the transcript withdraws its card", async () => {
+  const session = claude()
+  const answer = answerNativePermission(session, search(), new AbortController().signal)
+  const { requestId } = sent().find((m) => m.type === 'elicitation:request')!
+  const use = { type: 'tool_use', id: 'toolu_1', name: 'WebSearch', input: { query: 'perm check' } }
+  const other = { type: 'tool_use', id: 'toolu_2', name: 'WebSearch', input: { query: 'another' } }
+  notePlanTranscript(session, [{ type: 'assistant', message: { content: [use, other] } }])
+  notePlanTranscript(session, [
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_2' }] } },
+  ])
+  expect(session.pendingElicitations.size).toBe(1)
+  notePlanTranscript(session, [
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1' }] } },
+  ])
+  expect(await answer).toBeUndefined()
+  expect(sent()).toContainEqual({ type: 'elicitation:resolved', requestId })
+  expect(session.pendingElicitations.size).toBe(0)
+})
+
+it('the end of the turn withdraws a permission card still open, not a question', async () => {
+  const session = claude()
+  const answer = answerNativePermission(session, search(), new AbortController().signal)
+  session.pendingElicitations.set('question', {
+    toolName: 'elicitation',
+    message: '?',
+    createdAt: 0,
+    resolve: vi.fn(),
+    reject: vi.fn(),
+  })
+  endNativePermissions(session)
+  expect(await answer).toBeUndefined()
+  expect([...session.pendingElicitations.keys()]).toEqual(['question'])
 })

@@ -22,6 +22,18 @@ function target(input: Record<string, unknown>): string {
   return ''
 }
 
+/** The CLI decided without the card (its own dialog, or the turn ended) and
+ *  does not cancel Bridge's hook: withdraw the cards of that tool call, or
+ *  every permission card when no call is named. Questions stay. */
+export function endNativePermissions(session: PtySession, call?: { name: string; input: unknown }): void {
+  const same = (input: unknown) => JSON.stringify(input ?? {}) === JSON.stringify(call?.input ?? {})
+  for (const request of session.pendingElicitations.values()) {
+    if (!request.permission) continue
+    if (call && (request.toolName !== call.name || !same(request.permission.input))) continue
+    request.reject(new Error('decided without the card'))
+  }
+}
+
 const permissionDecision = (decision: object) => ({
   hookSpecificOutput: { hookEventName: 'PermissionRequest', decision },
 })
