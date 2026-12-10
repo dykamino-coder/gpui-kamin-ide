@@ -91,6 +91,25 @@ it("a page the shell shows again after its closing notice is answered when it sp
     await expect(reply).resolves.toBe(true)
   } finally { f.views.dispose(); vi.useRealTimers() }
 })
+it("a page closed twice before it speaks is shown again when it speaks", async () => {
+  // 1.0.174 cold starts restoring 5 chats: the Tools view's browser was made
+  // three times, so its document got two closing notices before the page
+  // spoke. The second recorded the hidden state the first had set; the revived
+  // view stayed hidden and every reply to the page was refused.
+  vi.useFakeTimers()
+  const f = sidebar()
+  try {
+    f.views.updateViewState(f.id, true, true)
+    expect(f.views.deliverMessage(f.id, { __kaminClosing: true, document: f.page.document }, f.page.owner)).toBe(true)
+    expect(f.views.deliverMessage(f.id, { __kaminClosing: true, document: f.page.document }, f.page.owner)).toBe(true)
+    expect(f.views.deliverMessage(f.id, { kind: "invoke", channel: "view:start", id: 1 }, f.page.owner)).toBe(true)
+    expect(f.view().visible).toBe(true)
+    const reply = f.webview.postMessage("the reply")
+    await vi.advanceTimersByTimeAsync(1)
+    expect(f.views.deliverMessage(f.id, { __kaminAck: true, owner: f.page.owner, document: f.page.document, sequence: 1, accepted: true }, f.page.owner)).toBe(true)
+    await expect(reply).resolves.toBe(true)
+  } finally { f.views.dispose(); vi.useRealTimers() }
+})
 it("a frame replayed after a restart reaches only an extension that declares kaminWebviewReplay", () => {
   const replayed = { kind: "send", channel: "submit", args: ["typed before the restart"], __kaminReplayed: true }
   const plain = sidebar()

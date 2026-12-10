@@ -54,7 +54,14 @@ export function deliverControlFrame(ctx: ControlFrameContext, id: string, msg: u
     // now rather than through refused deliveries. What the shell had shown is
     // kept: the shell may reopen the same document (a reload with unchanged
     // HTML), and it does not say again that the view is visible.
-    const shown = current.viewState?.() ?? { active: false, visible: false }
+    // A second notice for the same document (the shell recreated the page
+    // again before it spoke) keeps what the shell had shown: the first notice
+    // already hid the view, and the shell does not say again that it is visible,
+    // so recording that hidden state left the revived view hidden for good.
+    const kept = ctx.closed.get(owner)
+    const shown = kept?.document === closing.document
+      ? { active: kept.active, visible: kept.visible }
+      : current.viewState?.() ?? { active: false, visible: false }
     ctx.closed.set(owner, { document: closing.document, ...shown })
     ctx.posts.failDocument(owner, closing.document, "page closing")
     current.setViewState(false, false)
