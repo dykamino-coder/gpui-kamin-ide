@@ -58,9 +58,6 @@ const MAIN_AGENT = 'main-agent'
 export function ModelDropdown(): JSX.Element {
   const [open, setOpen] = useState(false)
   const [expanded, setExpanded] = useState<string | null>(null)
-  // A model of another engine picked in a chat: the switch it means, asked
-  // before it happens (the chat moves to that engine, its history with it).
-  const [pendingSwitch, setPendingSwitch] = useState<PendingSwitch | null>(null)
   const bridge = useBridge()
   const tabId = activeTabId.value
   const activeTab = tabId ? tabs.value.find(t => t.id === tabId) : undefined
@@ -124,7 +121,6 @@ export function ModelDropdown(): JSX.Element {
     const next = !open
     setOpen(next)
     setExpanded(null)
-    setPendingSwitch(null)
     // Fresh lists every time the menu opens, and one fresh sign-in state.
     if (next && tabId) {
       let preferences = true
@@ -135,22 +131,22 @@ export function ModelDropdown(): JSX.Element {
   function close(): void {
     setOpen(false)
     setExpanded(null)
-    setPendingSwitch(null)
   }
 
-  function handleSelect(value: string, engine: ModelEngine, name: string): void {
+  function handleSelect(value: string, engine: ModelEngine): void {
     if (blocked(engine)) return close()
     const entry = entryOf(value, models(engine))
     // The chat's level goes with it when the new model has it.
     const picked = entry ? pickedModel(entry, activeTab?.effort) : value
     const plan = planModelSelection(tabEngine, picked, engine)
-    // Another engine's model never moves the chat by itself: the switch is
-    // said and confirmed first, for every engine alike.
+    close()
+    // Another engine's model continues this chat on that engine at once, for
+    // every engine alike: the submenu says so above its models, the switch can
+    // be undone the same way, and the transcript marks where it happened.
     if (plan.kind === 'switch') {
-      setPendingSwitch({ engine, model: picked, name })
+      if (tabId) bridge.changeModel(tabId, picked, engine, switchTurnSnapshot(jsonlEntriesByTab.peek().get(tabId) ?? []))
       return
     }
-    close()
     if (plan.kind === 'remember') {
       currentModel.value = picked
       return
@@ -163,16 +159,6 @@ export function ModelDropdown(): JSX.Element {
     if (entry && entry === currentEntry) return
     currentModel.value = picked
     if (tabId) bridge.changeModel(tabId, picked, engine)
-  }
-
-  /** The confirmed switch: the same chat continues on the other agent (the
-   *  connection routes a model of another engine to an engine switch, and the
-   *  transcript shows its divider). */
-  function confirmSwitch(): void {
-    const pending = pendingSwitch
-    close()
-    if (!pending || !tabId || blocked(pending.engine)) return
-    bridge.changeModel(tabId, pending.model, pending.engine, switchTurnSnapshot(jsonlEntriesByTab.peek().get(tabId) ?? []))
   }
 
   function openDashboard(): void {
@@ -271,9 +257,6 @@ export function ModelDropdown(): JSX.Element {
               onExpand={() => setExpanded(info.id)}
               onToggle={() => toggleRow(info.id)}
             >
-              {pendingSwitch?.engine === info.id && (
-                <SwitchConfirm engine={info.name} model={pendingSwitch.name} onConfirm={confirmSwitch} onCancel={close} />
-              )}
               {options.length > 0 && !reason && pickNote(info) && <div class={styles.submenuNote}>{pickNote(info)}</div>}
               {outside && (
                 <DropdownOption icon={<EngineIcon info={info} />} name={current.name} description={current.description} selected onClick={close} />
@@ -287,7 +270,7 @@ export function ModelDropdown(): JSX.Element {
                   description={option.description}
                   selected={isTabEngine && option.value === current.value}
                   disabled={blocked(info.id) !== null}
-                  onClick={() => handleSelect(option.value, info.id, option.name)}
+                  onClick={() => handleSelect(option.value, info.id)}
                 />
               ))}
             </EngineRow>
@@ -351,36 +334,6 @@ export function ModelDropdown(): JSX.Element {
   )
 }
 
-interface PendingSwitch {
-  engine: ModelEngine
-  model: string
-  /** The model's name in the menu. */
-  name: string
-}
-
-interface SwitchConfirmProps {
-  engine: string
-  model: string
-  onConfirm: () => void
-  onCancel: () => void
-}
-
-/** The question a pick of another engine's model asks: the chat moves to that
- *  engine with its history, and the transcript marks where. */
-export function SwitchConfirm({ engine, model, onConfirm, onCancel }: SwitchConfirmProps): JSX.Element {
-  return (
-    <div class={styles.switchConfirm} role="group" aria-label={`Switch this chat to ${engine}`}>
-      <div class={styles.switchText}>
-        Switch this chat to <strong>{engine}</strong> with {model}? The conversation so far goes with it.
-      </div>
-      <div class={styles.switchActions}>
-        <button type="button" class={styles.switchPrimary} onClick={onConfirm}>Switch to {engine}</button>
-        <button type="button" class={styles.switchCancel} onClick={onCancel}>Cancel</button>
-      </div>
-    </div>
-  )
-}
-
 interface EngineRowProps {
   id: string
   icon: JSX.Element
@@ -402,7 +355,7 @@ function EngineRow({ id, icon, name, detail, current, expanded, inline, onExpand
   return (
     <>
       <div
-        class={`perm-option ${styles.engineRow}${expanded ? ` ${styles.engineRowOpen}` : ''}`}
+        class={`perm-option ${styles.engineRow}`}
         role="menuitem"
         aria-haspopup="menu"
         aria-expanded={expanded ? 'true' : 'false'}
