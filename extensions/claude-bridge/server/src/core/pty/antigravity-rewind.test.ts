@@ -169,6 +169,33 @@ describe('process-journal navigation lifecycle', () => {
       }
     },
   )
+  it('a picker drawn above the model footer is owned, and Escape settles it in seconds', async () => {
+    // Live 10.12 (agy on a Claude model): the picker sits under the composer
+    // and the mode/model footer stays below its key row. It was not seen as a
+    // panel, so a closed picker waited for the 2-minute deadline.
+    const finish = vi.fn()
+    const nav = new AntigravityNavigation('rewind', vi.fn(), finish)
+    try {
+      nav.output(composer)
+      await tick()
+      nav.delivered('live', old)
+      nav.output(
+        paint(
+          'Previous reply\n────────────────────\n>\n────────────────────\nRewind Conversation\n\n' +
+            '  Reply with exactly: NQ3\n    (49m ago)\n\n> (current)\n  [16-18 of 18 items]\n\n' +
+            'Keyboard: ↑/↓ Navigate  enter Select  esc Cancel\n\n          auto · model · low',
+        ),
+      )
+      await tick()
+      nav.output(composer)
+      await tick()
+      nav.poll('quiet', Date.now() + 6000)
+      nav.poll('quiet', Date.now() + 7000)
+      expect(finish).toHaveBeenCalledExactlyOnceWith('live', 'unchanged', old, old, true)
+    } finally {
+      nav.dispose()
+    }
+  })
   it('a short viewport picker without its footer stays open beyond the deadline', async () => {
     const finish = vi.fn()
     const nav = new AntigravityNavigation('rewind', vi.fn(), finish)

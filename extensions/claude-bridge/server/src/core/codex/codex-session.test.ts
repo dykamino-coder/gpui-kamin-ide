@@ -47,12 +47,30 @@ describe('CodexAgentSession', () => {
       await host.close()
     },
   )
-  it('reads bounded summary pages and only the first item of a chosen turn', async () => {
+  it('a new thread has no history until its first turn, and codex is not asked for one', async () => {
     const { session, host, proc } = await started({
-      'thread/turns/list': () => ({ data: [{ id: 'old', status: 'completed' }], nextCursor: 'older' }),
-      'thread/items/list': () => ({ data: [{ item: { type: 'userMessage', id: 'first', clientId: 'submission' } }] }),
-      'thread/revert': () => thread('t1'),
+      'thread/turns/list': () => ({ data: [{ id: 'u1', status: 'completed' }] }),
     })
+    // codex refuses thread/turns/list on a thread with no user message yet.
+    expect(session.hasTurns).toBe(false)
+    expect(await session.history()).toEqual({ data: [], nextCursor: null })
+    expect(proc.requests('thread/turns/list')).toEqual([])
+    await session.send('hello')
+    expect(session.hasTurns).toBe(true)
+    expect(await session.history()).toMatchObject({ data: [{ id: 'u1' }] })
+    await host.close()
+  })
+  it('reads bounded summary pages and only the first item of a chosen turn', async () => {
+    const { session, host, proc } = await started(
+      {
+        'thread/turns/list': () => ({ data: [{ id: 'old', status: 'completed' }], nextCursor: 'older' }),
+        'thread/items/list': () => ({ data: [{ item: { type: 'userMessage', id: 'first', clientId: 'submission' } }] }),
+        'thread/revert': () => thread('t1'),
+      },
+      // A resumed thread has the turns it was saved with.
+      { resumeThreadId: 't1' },
+    )
+    expect(session.hasTurns).toBe(true)
     expect(await session.history('cursor')).toMatchObject({ nextCursor: 'older' })
     expect(await session.historyTurn('old')).toMatchObject({ items: [{ id: 'first' }] })
     await session.revert('old')
