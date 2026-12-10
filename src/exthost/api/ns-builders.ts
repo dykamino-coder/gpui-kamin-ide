@@ -247,6 +247,8 @@ export function buildWindow(h: NsHooks, extId: string, editors: EditorsApi) {
     // B7b/B7c stubs — correct signatures so the args aren't silently dropped at
     // the call site; the provider/serializer callbacks aren't invoked yet.
     registerWebviewViewProvider: (viewId: string, provider: { resolveWebviewView: (view: unknown, ctx: { state: unknown }, token: unknown) => void | Promise<void> }, _options?: unknown) => {
+      const manifest = h.listExtensions().find((e) => e.id === extId)?.packageJSON as { kaminWebviewReplay?: unknown } | undefined
+      h.webviews.setReplay(extId, manifest?.kaminWebviewReplay === true)
       const reg = h.webviews.registerWebviewViewProvider(viewId, provider, extensionRoot(), extId)
       return new Disposable(() => { reg.dispose() })
     },

@@ -12,6 +12,7 @@ import type { Broadcast, CreateWebviewOptions, PanelControls, PersistedPanel, Vi
 export type { CreateWebviewOptions, PersistedPanel, WebviewOptions, WebviewPanelOptions, WebviewStore } from "./webview-types.js"
 import { asWebviewUriFor, resolveRoots, WEBVIEW_CSP_SOURCE } from "./webview-uris.js"
 import { WebviewWorkspace } from "./webview-workspace.js"
+import { ViewOwnerKey } from "./webview-key.js"
 
 // NOTE(multi-window): `broadcast` fans out to every connected renderer, so a
 // panel renders in all windows. Single-window is the architectural invariant
@@ -19,6 +20,17 @@ import { WebviewWorkspace } from "./webview-workspace.js"
 
 /** The `webview-${n}` id used as the panel's renderer tab key (`webview://id`). */
 const idOf = (n: number): string => `webview-${String(n)}`
+
+/** The extension that owns a view or editor page, from its owner key. */
+function ownerExtension(owner: string | undefined): string {
+  if (!owner) return ""
+  const view = ViewOwnerKey.parse(owner)
+  if (view) return view.extensionId
+  try {
+    const editor: unknown = JSON.parse(owner)
+    return Array.isArray(editor) && editor[0] === "editor" && typeof editor[1] === "string" ? editor[1] : ""
+  } catch { return "" }
+}
 
 export class Webviews {
   private seq = 0
@@ -237,8 +249,33 @@ export class Webviews {
       persist: () => { this.persist() } }, id, owner, viewType, title, showOptions, options, extensionRoot, restoreState, ownerExtId)
   }
 
+  /** Extensions whose package.json declares `kaminWebviewReplay`: frames their
+   *  pages sent before a restart and the host never answered reach them again. */
+  private readonly replayExtensions = new Set<string>()
+  setReplay(extensionId: string, replay: boolean): void {
+    if (replay) this.replayExtensions.add(extensionId)
+    else this.replayExtensions.delete(extensionId)
+  }
+
   /** A message the renderer relayed from the iframe → the panel's emitter. */
   deliverMessage(id: string, msg: unknown, owner?: string): boolean {
+    if (msg && typeof msg === "object" && "__kaminReplayed" in msg && msg.__kaminReplayed === true) {
+      // Answered either way: the shell replays a frame once and forgets it.
+      if (!this.replayExtensions.has(ownerExtension(owner))) return true
+    }
+    if (msg && typeof msg === "object" && "__kaminClosing" in msg && msg.__kaminClosing === true) {
+      const closing = msg as { document?: unknown }
+      if (!owner || typeof closing.document !== "string") return false
+      const editor = this.panels.get(id)
+      const current = editor?.owner === owner ? editor :
+        this.activeViews.get(id) === owner ? this.panels.get(owner) : undefined
+      if (!current || current.document?.() !== closing.document) return false
+      // The page goes: nothing more is posted to it, and its extension sees it hidden
+      // now rather than through refused deliveries.
+      this.posts.failDocument(owner, closing.document)
+      current.setViewState?.(false, false)
+      return true
+    }
     if (msg && typeof msg === "object" && "__kaminAck" in msg && msg.__kaminAck === true) {
       const ack = msg as unknown as { owner: string; document: string; sequence: number; accepted: unknown }
       if (owner !== ack.owner || typeof ack.document !== "string" || !Number.isSafeInteger(ack.sequence)) return false

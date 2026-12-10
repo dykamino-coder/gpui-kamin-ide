@@ -62634,6 +62634,7 @@ var BridgeHost = class {
     }
   }
   async onMessage(msg, source) {
+    if (msg?.__kaminReplayed === true && msg?.kind !== "send") return;
     this.pageReady(source);
     if (msg?.kind === "invoke-human-wait") {
       const ticket = this.deferredReplies.request(source, msg.generation, msg.id);

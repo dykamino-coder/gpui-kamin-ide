@@ -1,0 +1,53 @@
+import { expect, it, vi } from "vitest"
+import { Webviews } from "./webview.js"
+
+type Page = { html: string; postMessage: (message: unknown) => Promise<boolean>; onDidReceiveMessage: (fn: (message: unknown) => void) => unknown }
+
+function sidebar(extension = "audit.owner") {
+  const publications: { channel: string; value: Record<string, unknown> }[] = []
+  const views = new Webviews((channel, value) => { publications.push({ channel, value: value as Record<string, unknown> }); return true })
+  let webview!: Page
+  let view!: { visible: boolean }
+  const id = "audit.form"
+  views.registerWebviewViewProvider(id, { resolveWebviewView(resolved) {
+    view = resolved as unknown as { visible: boolean }
+    webview = (resolved as { webview: Page }).webview
+  } }, "/audit", extension)
+  views.resolveView(id)
+  const messages: unknown[] = []
+  webview.onDidReceiveMessage(message => messages.push(message))
+  webview.html = "page"
+  const page = publications.at(-1)?.value as { owner: string; document: string }
+  return { views, webview, view: () => view, id, page, messages }
+}
+
+it("a closing page settles its pending posts at once and its extension sees it hidden", async () => {
+  vi.useFakeTimers()
+  const f = sidebar()
+  try {
+    f.views.updateViewState(f.id, true, true)
+    const posted = f.webview.postMessage("never delivered")
+    await vi.advanceTimersByTimeAsync(1)
+    expect(f.views.deliverMessage(f.id, { __kaminClosing: true, document: "an older page" }, f.page.owner)).toBe(false)
+    expect(f.views.deliverMessage(f.id, { __kaminClosing: true, document: f.page.document }, f.page.owner)).toBe(true)
+    // Settled by the notice, not by the 10 s ACK deadline.
+    await expect(posted).resolves.toBe(false)
+    expect(f.view().visible).toBe(false)
+    expect(f.messages).toEqual([])
+  } finally { f.views.dispose(); vi.useRealTimers() }
+})
+
+it("a frame replayed after a restart reaches only an extension that declares kaminWebviewReplay", () => {
+  const replayed = { kind: "send", channel: "submit", args: ["typed before the restart"], __kaminReplayed: true }
+  const plain = sidebar()
+  try {
+    expect(plain.views.deliverMessage(plain.id, replayed, plain.page.owner)).toBe(true)
+    expect(plain.messages).toEqual([])
+  } finally { plain.views.dispose() }
+  const declared = sidebar()
+  try {
+    declared.views.setReplay("audit.owner", true)
+    expect(declared.views.deliverMessage(declared.id, replayed, declared.page.owner)).toBe(true)
+    expect(declared.messages).toEqual([replayed])
+  } finally { declared.views.dispose() }
+})

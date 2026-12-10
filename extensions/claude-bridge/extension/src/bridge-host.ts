@@ -833,6 +833,10 @@ export class BridgeHost {
   }
 
   private async onMessage(msg: InboundMessage, source: vscode.Webview): Promise<void> {
+    // A frame a page sent before KaminIDE closed, given again once by the shell:
+    // a message or a draft still goes on (the ledgers drop a repeat), but a call
+    // has no caller left and a page notice has no page.
+    if ((msg as { __kaminReplayed?: unknown } | null)?.__kaminReplayed === true && msg?.kind !== 'send') return
     this.pageReady(source)
     if (msg?.kind === 'invoke-human-wait') {
       const ticket = this.deferredReplies.request(source, msg.generation, msg.id)

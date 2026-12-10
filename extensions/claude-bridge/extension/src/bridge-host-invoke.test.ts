@@ -254,4 +254,13 @@ describe('BR-24 actual BridgeHost.onMessage route', () => {
     expect(f.records.map(record => record.stage)).toEqual(['host-received', 'renderer-sent', 'handler-resolved'])
     expect(JSON.stringify(f.records)).not.toContain('private')
   })
+  it('a call replayed after a restart has no caller left and is not run', async () => {
+    const frames: unknown[] = []
+    const f = actualRouter(async frame => { frames.push(frame); return true })
+    ipc.invokeHandler.mockClear()
+    await f.host.onMessage({ kind: 'invoke', id: 1, channel: 'get-config', generation: 'before-restart', __kaminReplayed: true }, f.source)
+    expect(ipc.invokeHandler).not.toHaveBeenCalled()
+    expect(frames).toEqual([])
+    expect(f.records).toEqual([])
+  })
 })

@@ -1,28 +1,46 @@
-//! POST подтверждается результатом RPC, а не местом в очереди. Один работник опрашивает все RPC.
+//! Page→host frames. `ok` means the frame is in the journal (on disk): the page
+//! drops it and sends the next one at once. The shell then delivers the frames
+//! of a document to the host in order, one RPC in flight per document, and
+//! marks each answered frame in the journal. Frames the host never answered are
+//! delivered again on a new host link, and after a restart once the view's page
+//! is ready again (`replay`).
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 #[cfg(not(test))]
 use std::sync::Condvar;
 use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant};
+#[cfg(not(test))]
+use std::time::Duration;
+use std::time::Instant;
 
 pub(crate) const MAX_BODY: usize = 32 * 1024 * 1024;
 const MAX_PENDING: usize = 64 * 1024 * 1024;
 type Address = (String, u64);
+/// Frames of an earlier run live under this document number.
+const REPLAY: u64 = u64::MAX;
 struct Job {
+    sequence: u64,
     id: String,
     value: Value,
-    started: Instant,
+    bytes: usize,
     request: Option<kamin_ws::PendingRequest>,
     link: Option<u64>,
     notice: bool,
 }
+#[derive(Default)]
 struct Entry {
+    /// Last sequence the page was answered for, and that answer.
     sequence: u64,
     result: &'static str,
-    bytes: usize,
     notice: bool,
-    job: Option<Job>,
+    /// A frame being written to the journal (its sequence).
+    reserving: Option<u64>,
+    jobs: VecDeque<Job>,
+}
+impl Entry {
+    fn bytes(&self) -> usize {
+        self.jobs.iter().map(|job| job.bytes).sum()
+    }
 }
 #[derive(Default)]
 struct Queue {
@@ -42,10 +60,17 @@ pub(super) use worker::tick;
 #[path = "webview_inbound_tests.rs"]
 mod tests;
 
+/// The owner is gone: its unsent frames stay in the journal for the next run.
 pub(crate) fn forget(owner: &str) {
     let mut queue = QUEUE.lock().unwrap();
     queue.entries.retain(|(key, _), _| key != owner);
     queue.waiting.retain(|((key, _), _, _)| key != owner);
+}
+
+fn wake() {
+    start_worker();
+    #[cfg(not(test))]
+    WAKE.notify_one();
 }
 
 fn start_worker() {
@@ -58,7 +83,7 @@ fn start_worker() {
                 loop {
                     tick();
                     let mut queue = QUEUE.lock().unwrap();
-                    while !queue.entries.values().any(|entry| entry.job.is_some()) {
+                    while !queue.entries.values().any(|entry| !entry.jobs.is_empty()) {
                         queue = WAKE.wait(queue).unwrap();
                     }
                     drop(WAKE.wait_timeout(queue, Duration::from_millis(10)).unwrap());
@@ -68,7 +93,35 @@ fn start_worker() {
     }
 }
 
-/// `pending` is not an ACK. Repeating the serial polls one RPC, without redispatch.
+/// A page of `owner` is ready: frames an earlier run never delivered to this
+/// owner go to the host now, once, marked `__kaminReplayed`.
+fn replay(owner: &str) {
+    let mine = super::webview_journal::take_replay(owner);
+    if mine.is_empty() {
+        return;
+    }
+    let mut queue = QUEUE.lock().unwrap();
+    let entry = queue.entries.entry((owner.into(), REPLAY)).or_default();
+    for frame in mine {
+        let mut msg = frame.msg;
+        if let Some(object) = msg.as_object_mut() {
+            object.insert("__kaminReplayed".into(), json!(true));
+        }
+        entry.sequence += 1;
+        entry.jobs.push_back(Job {
+            sequence: entry.sequence,
+            id: frame.id,
+            value: json!({ "msg": msg }),
+            bytes: 0,
+            request: None,
+            link: None,
+            notice: false,
+        });
+    }
+    drop(queue);
+    wake();
+}
+
 pub(crate) fn submit(body: String) -> &'static str {
     if body.len() > MAX_BODY {
         return "rejected";
@@ -83,6 +136,9 @@ pub(crate) fn submit(body: String) -> &'static str {
             "cancelled"
         };
     }
+    if value["__kaminAcks"].is_array() {
+        return super::webview_acks::forward(&value);
+    }
     if value["__kaminReady"] == true {
         let (Some(id), Some(document), Some(incarnation)) = (
             value["__view"].as_str(),
@@ -91,17 +147,124 @@ pub(crate) fn submit(body: String) -> &'static str {
         ) else {
             return "rejected";
         };
-        return if crate::web::document_ready(id, incarnation, document) {
-            "ok"
-        } else {
-            "cancelled"
-        };
+        if !crate::web::document_ready(id, incarnation, document) {
+            return "cancelled";
+        }
+        replay(&super::webview_owner::key(id));
+        return "ok";
     }
-    let status = value["__kaminStatus"] == true;
-    let notice = value["__kaminTransportFailed"] == true;
-    if value["__kaminWebview"] != true && !notice && !status {
+    if value["__kaminTransportFailed"] == true {
+        return notice(&value);
+    }
+    let (Some(id), Some(document)) = (value["__view"].as_str(), value["document"].as_u64()) else {
+        return "rejected";
+    };
+    // One request carries every frame the page queued while the previous one
+    // was being written, so a burst of keys costs one write, not one per key.
+    let items = match value["__kaminFrames"].as_array() {
+        Some(items) if !items.is_empty() => items.as_slice(),
+        Some(_) => return "rejected",
+        None => std::slice::from_ref(&value),
+    };
+    let mut frames = Vec::with_capacity(items.len());
+    for item in items {
+        let (true, Some(sequence), Some(item_id), Some(item_document)) = (
+            item["__kaminWebview"] == true,
+            item["transportSequence"].as_u64(),
+            item["__view"].as_str(),
+            item["document"].as_u64(),
+        ) else {
+            return "rejected";
+        };
+        if item_id != id || item_document != document {
+            return "rejected";
+        }
+        frames.push((sequence, item));
+    }
+    accept_frames(id, document, &frames, body.len())
+}
+
+/// All of `frames` (consecutive sequences of one document) are journaled and
+/// queued, or none is. Frames the page already got `ok` for are skipped.
+fn accept_frames(id: &str, document: u64, frames: &[(u64, &Value)], bytes: usize) -> &'static str {
+    let owner = super::webview_owner::key(id);
+    if !super::webview_owner::active(&owner)
+        || !super::webview_state::accepts_document(&owner, document)
+    {
+        return "cancelled";
+    }
+    let address = (owner, document);
+    let mut queue = QUEUE.lock().unwrap();
+    // A finished retired revision holds nothing; one with unsent frames keeps them.
+    queue.entries.retain(|(owner, revision), entry| {
+        owner != &address.0 || *revision == document || !entry.jobs.is_empty()
+    });
+    let (last, reserving) = queue
+        .entries
+        .get(&address)
+        .map_or((0, None), |entry| (entry.sequence, entry.reserving));
+    let fresh: Vec<_> = frames
+        .iter()
+        .filter(|(sequence, _)| *sequence > last)
+        .collect();
+    let Some(&&(first, _)) = fresh.first() else {
+        // Every frame is a repeat: its earlier answer stands.
+        return queue
+            .entries
+            .get(&address)
+            .map_or("rejected", |entry| entry.result);
+    };
+    if reserving.is_some_and(|r| first <= r) {
+        return "busy";
+    }
+    if fresh
+        .iter()
+        .enumerate()
+        .any(|(n, (sequence, _))| *sequence != last + 1 + n as u64)
+    {
         return "rejected";
     }
+    if !admission::accept(&mut queue, &address, bytes, false) {
+        return "busy";
+    }
+    let upto = last + fresh.len() as u64;
+    // The request's size, shared by its new frames, is what they hold of the budget.
+    let share = bytes / fresh.len();
+    queue.entries.entry(address.clone()).or_default().reserving = Some(upto);
+    drop(queue);
+    // Durable before the page is answered; concurrent requests share one flush.
+    let lines: Vec<(u64, &Value)> = fresh
+        .iter()
+        .map(|(sequence, item)| (*sequence, &item["msg"]))
+        .collect();
+    let written = super::webview_journal::append(&address.0, id, address.1, &lines);
+    let mut queue = QUEUE.lock().unwrap();
+    let entry = queue.entries.entry(address).or_default();
+    entry.reserving = None;
+    if !written {
+        return "rejected";
+    }
+    entry.sequence = upto;
+    entry.result = "ok";
+    for (sequence, item) in fresh {
+        let value = json!({ "msg": item["msg"] });
+        entry.jobs.push_back(Job {
+            sequence: *sequence,
+            id: id.into(),
+            bytes: share,
+            value,
+            request: None,
+            link: None,
+            notice: false,
+        });
+    }
+    drop(queue);
+    wake();
+    "ok"
+}
+
+/// The page's transport failed: the host hears it out of band, once.
+fn notice(value: &Value) -> &'static str {
     let (Some(id), Some(document), Some(sequence)) = (
         value["__view"].as_str(),
         value["document"].as_u64(),
@@ -117,67 +280,31 @@ pub(crate) fn submit(body: String) -> &'static str {
     }
     let address = (owner, document);
     let mut queue = QUEUE.lock().unwrap();
-    if status {
-        return queue
-            .entries
-            .get(&address)
-            .filter(|e| e.sequence == sequence)
-            .map_or("rejected", |e| e.result);
-    }
-    // Retired revisions cannot consume admission capacity for their successor.
-    queue
+    if queue
         .entries
-        .retain(|(owner, revision), _| owner != &address.0 || *revision == document);
-    if let Some(entry) = queue.entries.get(&address) {
-        if !notice {
-            if sequence == entry.sequence {
-                return entry.result;
-            }
-            if sequence < entry.sequence {
-                return "ok";
-            }
-            // A predecessor that expired is final: its request already went out on
-            // the ordered link (or died with it), so admitting the successor cannot
-            // overtake it. Only "ok"/"expired" let the FIFO continue.
-            if sequence != entry.sequence + 1 || !matches!(entry.result, "ok" | "expired") {
-                return "rejected";
-            }
-        } else if entry.notice {
-            return "ok";
-        }
-    } else if sequence != 1 && !notice {
-        return "rejected";
+        .get(&address)
+        .is_some_and(|entry| entry.notice)
+    {
+        return "ok";
     }
-    if !admission::accept(&mut queue, &address, body.len(), notice) {
+    if !admission::accept(&mut queue, &address, 0, true) {
         return "busy";
     }
-    let value = if notice {
-        json!({"msg":{"__kaminTransportFailed":true,
+    let msg = json!({"msg":{"__kaminTransportFailed":true,
         "document":value["targetDocument"].as_str(),
-        "sequence":sequence, "reason":value["reason"].as_str().unwrap_or("delivery failed").chars().take(128).collect::<String>()}})
-    } else {
-        value.clone()
-    };
-    queue.entries.insert(
-        address,
-        Entry {
-            sequence,
-            result: "pending",
-            bytes: if notice { 0 } else { body.len() },
-            notice,
-            job: Some(Job {
-                id: id.into(),
-                value,
-                started: Instant::now(),
-                request: None,
-                link: None,
-                notice,
-            }),
-        },
-    );
+        "sequence":sequence, "reason":value["reason"].as_str().unwrap_or("delivery failed").chars().take(128).collect::<String>()}});
+    let entry = queue.entries.entry(address).or_default();
+    entry.notice = true;
+    entry.jobs.push_back(Job {
+        sequence,
+        id: id.into(),
+        value: msg,
+        bytes: 0,
+        request: None,
+        link: None,
+        notice: true,
+    });
     drop(queue);
-    start_worker();
-    #[cfg(not(test))]
-    WAKE.notify_one();
-    if notice { "ok" } else { "pending" }
+    wake();
+    "ok"
 }
