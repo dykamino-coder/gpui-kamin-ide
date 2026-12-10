@@ -49,6 +49,9 @@ export class WorkspacePresentation {
   private unsettled = new Set<string>()
   /** The ids the server listed at its last attach, per tab. */
   private serverKnown = new Map<string, ReadonlySet<string>>()
+  /** Per tab, the time the transcript read from disk starts at: a message
+   *  older than that cannot be found in it, so its absence proves nothing. */
+  private diskFrom = new Map<string, number>()
 
   constructor(private publish: (channel: string, ...args: unknown[]) => void,
     private entries: (tabId: string) => readonly QueueEntry[] = () => [],
@@ -110,6 +113,8 @@ export class WorkspacePresentation {
       this.unsettled.delete(key)
       const held = this.submissions.get(tabId, key.slice(prefix.length))
       if (!held || held.receipt.committed || held.receipt.state !== 'uncertain' || known.has(held.id)) continue
+      // Sent before the part of the transcript that was read: it stays unconfirmed.
+      if ((held.receipt.createdAt ?? 0) < (this.diskFrom.get(tabId) ?? -Infinity)) continue
       this.publish('session:submission', tabId, { id: held.id, text: held.receipt.text, state: 'cancelled', rejected: true,
         cancelable: false, warning: NEVER_SENT_WARNING, ...(held.source ? { restore: held.source } : {}) })
       this.submissions.retire(held)
@@ -126,6 +131,8 @@ export class WorkspacePresentation {
     const ids = [...this.awaitingDisk].filter(key => key.startsWith(awaitKey(tabId, ''))).map(key => key.slice(awaitKey(tabId, '').length))
     if (!ids.length) return
     for (const id of ids) this.awaitingDisk.delete(awaitKey(tabId, id))
+    const times = entries.map(entry => Date.parse(String(entry.timestamp ?? ''))).filter(Number.isFinite)
+    if (times.length) this.diskFrom.set(tabId, Math.min(...times))
     this.reconcileCommitted(tabId, entries)
     this.reconcileFallback(tabId, entries)
     this.reconcileTranscript(tabId, entries)
@@ -417,6 +424,7 @@ export class WorkspacePresentation {
     for (const key of this.awaitingDisk) if (key.startsWith(awaitKey(String(tabId), ''))) this.awaitingDisk.delete(key)
     for (const key of this.unsettled) if (key.startsWith(awaitKey(String(tabId), ''))) this.unsettled.delete(key)
     this.serverKnown.delete(String(tabId))
+    this.diskFrom.delete(String(tabId))
     for (const [key, frame] of this.latest) if ((frame.args as unknown[])?.[0] === tabId && !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
     this.questions.forgetTab(tabId)
     this.submissions.forgetTab(String(tabId))
@@ -430,6 +438,7 @@ export class WorkspacePresentation {
     this.awaitingDisk.clear()
     this.unsettled.clear()
     this.serverKnown.clear()
+    this.diskFrom.clear()
     this.consumedQueueRows.clear()
     this.persist()
   }
