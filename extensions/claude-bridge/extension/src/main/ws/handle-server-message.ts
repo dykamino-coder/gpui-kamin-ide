@@ -168,6 +168,26 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       break
     }
 
+    // The CLI of a chat shown before it ran (session:created + cliPending)
+    // started: its settings, engine and owner arrive now. The transcript the
+    // chat already shows goes on; nothing is searched again.
+    case 'session:started': {
+      ctx.setState({ status: 'authenticated', sessionId: msg.sessionId })
+      if (msg.settingsDir) ctx.setSettingsDir(msg.settingsDir)
+      const engine = isAgentEngine(msg.engine) ? msg.engine : undefined
+      ctx.window.webContents.send('session-restarted', ctx.tabId, {
+        sessionId: msg.sessionId,
+        effort: msg.effort,
+        model: msg.model,
+        ...(engine ? { engine } : {}),
+      })
+      ctx.noteSessionEngine?.(engine, msg.model)
+      ctx.noteClaudePermissions?.(undefined)
+      ctx.noteCollaboration?.(msg.codexCollaboration)
+      ctx.notifySessionInfo(msg.effort, msg.model)
+      break
+    }
+
     case 'session:output': {
       const mark = ctx.markConsoleFrame?.(msg.total)
       if (mark === undefined) ctx.window.webContents.send('pty-output', ctx.tabId, msg.data)

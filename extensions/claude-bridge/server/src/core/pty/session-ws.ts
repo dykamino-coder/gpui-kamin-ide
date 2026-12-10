@@ -245,6 +245,9 @@ const URGENT_WAKE = new Set([
 // Its outcomes must settle before the switch can commit; only new commands wait.
 /** Messages that begin or end a session binding themselves. */
 const STARTS = new Set(['session:create', 'session:resume', 'session:end'])
+/** An engine switch the chat's end (or another start) overtook. */
+const SWITCH_SUPERSEDED = 'The agent switch was stopped: the chat ended or restarted meanwhile'
+
 const SWITCH_COMPLETIONS = new Set([
   'session:end',
   'mcp:executor-ready',
@@ -1881,7 +1884,9 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             sendError(ws, 'Session not found')
             return
           }
-          const refuse = (error: string) => ws.send(JSON.stringify({ type: 'session:engine-switch-failed', error }))
+          // Every switch that does not commit answers so: the client undoes its
+          // request instead of waiting for a reply that never comes.
+          const refuse = (error: string) => sendToClient(ws, { type: 'session:engine-switch-failed', error })
           const model = typeof msg.model === 'string' && msg.model ? msg.model : null
           if (!isAgentEngineId(msg.engine) || (model !== null && !isSafeModelId(model))) {
             refuse('Unsupported engine or model')
@@ -1927,6 +1932,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             )
             if (!ownsStartup(operation)) {
               releaseLateSession(next, operation)
+              refuse(SWITCH_SUPERSEDED)
               return
             }
             sessionWsMap.delete(oldSessionId)
@@ -1967,7 +1973,11 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             void sendAgentPreferences(ws, session.tokenId)
             broadcastTree(session.tokenId)
           } catch (err) {
-            if (!operation || !ownsStartup(operation)) return
+            // Superseded (the chat ended meanwhile): its new owner is not ours to touch.
+            if (operation && !ownsStartup(operation)) {
+              refuse(SWITCH_SUPERSEDED)
+              return
+            }
             const errMsg = err instanceof Error ? err.message : String(err)
             errorLog('Failed to switch engine', { error: errMsg })
             // The switch commits only once the joining engine runs: on a

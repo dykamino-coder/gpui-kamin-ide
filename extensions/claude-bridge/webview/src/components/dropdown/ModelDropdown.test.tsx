@@ -30,6 +30,7 @@ vi.mock('../../hooks/useBridge', () => ({ useBridge: () => f.bridge }))
 import { ModelDropdown } from './ModelDropdown'
 import { EngineIcon } from '../common/EngineIcon'
 import { DropdownOption } from './DropdownOption'
+import { SwitchConfirm } from './ModelDropdown'
 import { activeTabId, tabs } from '../../signals/tabs'
 import {
   catalogsLoading,
@@ -77,6 +78,13 @@ function rows(node: VNode<any>): Row[] {
 
 const row = (node: VNode<any>, name: string): Row => rows(node).find(r => r.name === name)!
 const submenu = (node: VNode<any>, name: string): Option[] => options(row(node, name).children)
+
+/** The switch question a submenu shows after a pick of another engine's model. */
+function confirmIn(node: VNode<any>, name: string): { engine: string; model: string; onConfirm: () => void; onCancel: () => void } | undefined {
+  let found
+  walk(row(node, name).children, v => { if (v.type === SwitchConfirm) found = v.props })
+  return found
+}
 
 /** The one line at the top of a submenu saying what a pick there does. */
 function pickNote(node: VNode<any>, name: string): string | undefined {
@@ -247,6 +255,8 @@ describe('two-level model selector built from the engine registry', () => {
     expect(pickNote(node, 'ChatGPT')).toBe('A pick continues this chat on ChatGPT.')
     expect(pickNote(node, 'Claude')).toBeUndefined()
     gptOption.onClick()
+    expect(f.bridge.changeModel).not.toHaveBeenCalled()
+    confirmIn(render(), 'ChatGPT')!.onConfirm()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'gpt-5.5', 'codex', expect.objectContaining({ entries: expect.any(Array) }))
     expect(f.bridge.newAgentSession).not.toHaveBeenCalled()
     submenu(render(), 'Claude').find(o => o.name === 'Sonnet 5.5')!.onClick()
@@ -262,6 +272,7 @@ describe('two-level model selector built from the engine registry', () => {
     expect(opus).toMatchObject({ selected: false, description: 'Default for new sessions, 1M-token context' })
     expect(pickNote(node, 'Claude')).toBe('A pick continues this chat on Claude.')
     opus.onClick()
+    confirmIn(render(), 'Claude')!.onConfirm()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-5', 'claude', expect.objectContaining({ entries: expect.any(Array) }))
     expect(f.bridge.newAgentSession).not.toHaveBeenCalled()
   })
@@ -421,6 +432,10 @@ describe('model selector with a family-variant engine', () => {
     expect(pickNote(node, 'Antigravity')).toBe('A pick continues this chat on Antigravity.')
     expect(submenu(node, 'Claude').find(o => o.name === 'Opus 5.5')?.selected).toBe(true)
     agyOpus.onClick()
+    // The question names the engine: the model's name alone reads as Claude's.
+    expect(confirmIn(render(), 'Antigravity')).toMatchObject({ engine: 'Antigravity', model: 'Claude Opus 5.5' })
+    expect(f.bridge.changeModel).not.toHaveBeenCalled()
+    confirmIn(render(), 'Antigravity')!.onConfirm()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-5-medium', 'antigravity', expect.objectContaining({ entries: expect.any(Array) }))
   })
 
@@ -460,3 +475,25 @@ function findButton(node: VNode<any>, label: string): VNode<any> {
   if (!hit) throw new Error(`no button ${label}`)
   return hit
 }
+
+describe('another engine\'s model is an explicit switch, for every engine', () => {
+  beforeEach(reset)
+  const loggedIn = { loggedIn: true, reason: null }
+  const neon = { id: 'gemini-4-neon', model: 'gemini-4-neon-low', displayName: 'Gemini 4 Neon', description: '', isDefault: true, defaultReasoningEffort: null, reasoningEfforts: [] }
+
+  it.each([['claude', 'claude-opus-5-5'], ['codex', 'gpt-5.5'], ['antigravity', 'gemini-4-neon-low']] as const)(
+    'a %s chat names its engine on the trigger and asks before it moves', (engine, model) => {
+      receiveAgentPreferences({ auth: { claude: loggedIn, codex: loggedIn, antigravity: loggedIn } })
+      receiveEngineModels({ engine: 'antigravity', models: [neon] })
+      tab(engine, model)
+      const node = render()
+      expect(node.props.trigger.props.owner).toBe({ claude: 'Claude', codex: 'ChatGPT', antigravity: 'Antigravity' }[engine])
+      const other = rows(node).find(r => r.id !== engine && r.id !== 'main-agent' && r.id !== 'effort-level' && submenu(node, r.name).length > 0)!
+      submenu(node, other.name)[0]!.onClick()
+      expect(f.bridge.changeModel).not.toHaveBeenCalled()
+      // Cancel leaves the chat where it is; the question goes away.
+      confirmIn(render(), other.name)!.onCancel()
+      expect(confirmIn(render(), other.name)).toBeUndefined()
+      expect(f.bridge.changeModel).not.toHaveBeenCalled()
+    })
+})
