@@ -54142,6 +54142,7 @@ var WorkspacePresentation = class {
     for (const item of state?.submissions ?? []) {
       if (!tabIds.has(item.tabId)) continue;
       const receipt = { ...item.receipt, cancelable: false };
+      receipt.createdAt ??= receipt.fallbackQueue?.enqueuedAt;
       if (!receipt.committed && receipt.state !== "cancelled" && !receipt.fallbackQueue?.consumed) {
         receipt.state = "uncertain";
         receipt.warning = "Workspace host restarted; delivery is uncertain. This message will not be sent again automatically.";
@@ -54338,12 +54339,14 @@ var WorkspacePresentation = class {
         refuse(WINDOW_FULL_WARNING);
         return false;
       }
+      const now = Date.now();
       const receipt = {
         id: args[2],
         text: args[1],
         state: "queued",
         cancelable: true,
-        fallbackQueue: { afterOrd: queueWatermark(this.entries(args[0])), enqueuedAt: Date.now() }
+        createdAt: now,
+        fallbackQueue: { afterOrd: queueWatermark(this.entries(args[0])), enqueuedAt: now }
       };
       const held = this.submissions.add(args[0], args[2], receipt, digest, bytes);
       if (!this.save()) {
