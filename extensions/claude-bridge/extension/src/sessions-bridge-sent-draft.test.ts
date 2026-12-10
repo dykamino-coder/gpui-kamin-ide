@@ -192,6 +192,27 @@ it('after such a send, the user\'s next text is kept', () => {
   expect(draft(first.tab)).toBe('something else')
 })
 
+it('a queued message given back to the input right after its send stays there (Escape, dismissal, refusal)', () => {
+  const back = [
+    (s: ReturnType<typeof start>) => acceptSent(s.submissions, s.drafts, 'session:escape', [s.tab]),
+    (s: ReturnType<typeof start>) => s.drafts.forgetSent(s.tab),
+    (s: ReturnType<typeof start>) => s.drafts.observe({ kind: 'event', channel: 'session:submission',
+      args: [s.tab, { id: 'sub-8', state: 'cancelled', rejected: true }] } as never),
+  ]
+  for (const giveBack of back) {
+    const first = start()
+    const { revision } = k.handlers.get('workspace:draft:get')!({}, first.tab) as { revision: number }
+    expect(acceptSent(first.submissions, first.drafts, 'pty-submit-text', [first.tab, 'queued then taken back', 'sub-8'])).toBe(true)
+    giveBack(first)
+    // The page puts the text back and saves it on the store it last saw.
+    expect(k.handlers.get('workspace:draft:update')!({}, first.tab, revision, { text: 'queued then taken back', attachments: [] }))
+      .toMatchObject({ accepted: true, state: { value: { text: 'queued then taken back' } } })
+    expect(draft(start().tab)).toBe('queued then taken back')
+    fs.rmSync(dir, { recursive: true, force: true })
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sent-draft-'))
+  }
+})
+
 it('a message that is not the draft (typed elsewhere, a different text) leaves the draft alone', () => {
   const first = start()
   type(first.tab, 'unrelated draft')

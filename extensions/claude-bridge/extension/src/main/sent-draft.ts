@@ -10,11 +10,14 @@ import type { NativeSubmissions } from './native-submissions'
 /** `NativeSubmissions.accept` for a send, clearing the draft it came from. */
 export function acceptSent(
   submissions: Pick<NativeSubmissions, 'accept'>,
-  drafts: Pick<NativeDrafts, 'sentFrom' | 'clearSent'> & Partial<Pick<NativeDrafts, 'expectSent'>> | undefined,
+  drafts: Pick<NativeDrafts, 'sentFrom' | 'clearSent'> & Partial<Pick<NativeDrafts, 'expectSent' | 'forgetSent'>> | undefined,
   channel: string,
   args: unknown[],
 ): boolean {
   const tabId = args[0]
+  // Escape gives the queue back to the input; the page's save of it comes
+  // after this frame on the same transport and is the user's text.
+  if (channel === 'session:escape' && typeof tabId === 'string') drafts?.forgetSent?.(tabId)
   const source =
     channel === 'pty-submit-text' && typeof tabId === 'string' && typeof args[1] === 'string'
       ? sentSource(args[1], args[3])

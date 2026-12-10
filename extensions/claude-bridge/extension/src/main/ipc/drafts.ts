@@ -62,6 +62,10 @@ export interface NativeDrafts {
    *  page's save of exactly that text, based on the store as it is now, is
    *  cleared when it lands (the message is on its way already). */
   expectSent(tabId: string, source: SentSource): void
+  /** The tab's queued messages come back to the input (Escape, a dismissed
+   *  queue row, a refusal): the next save is the user's text, never a late
+   *  copy of a message on its way, so it is not cleared. */
+  forgetSent(tabId: string): void
 }
 
 /** What a message was composed from: the input's text and attachments. */
@@ -157,7 +161,13 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
       })
       for (const listener of boundListeners) guard('bind a chat', () => listener(tabId))
     },
-    observe: (frame) => refusals.observe(frame),
+    observe: (frame) => {
+      const [tabId, update] = frame.kind === 'event' && frame.channel === 'session:submission' && Array.isArray(frame.args)
+        ? frame.args as [unknown, { rejected?: unknown } | undefined]
+        : []
+      if (typeof tabId === 'string' && update?.rejected) inFlight.delete(tabId)
+      refusals.observe(frame)
+    },
     chat: (tabId) => chats.key(tabId),
     onBound: (listener) => {
       boundListeners.push(listener)
@@ -173,6 +183,9 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
       guard('note a message sent before its draft was saved', () => {
         inFlight.set(tabId, { revision: byTab.get(tabId).revision, digest: draftDigest(source), until: Date.now() + IN_FLIGHT_MS })
       })
+    },
+    forgetSent: (tabId) => {
+      inFlight.delete(tabId)
     },
     clearSent: (tabId, sent) => {
       guard('clear the draft of a sent message', () => {

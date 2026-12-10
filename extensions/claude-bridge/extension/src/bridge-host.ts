@@ -388,6 +388,7 @@ export class BridgeHost {
     bindSentDrafts(submissions, drafts)
     ipcMain.handle('workspace:queue-dismiss', (_event: unknown, tabId: unknown, ids: unknown) => {
       if (typeof tabId !== 'string' || !this.tabManager.getConnection(tabId)) throw new Error('Unknown queue session')
+      drafts.forgetSent(tabId)
       submissions.dismissQueue(tabId, ids)
     })
     // A view holds only a preview of a long message: the whole when the user
