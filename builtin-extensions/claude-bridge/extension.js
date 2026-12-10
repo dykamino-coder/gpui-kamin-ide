@@ -49853,6 +49853,7 @@ var ConnectionManager = class _ConnectionManager {
   restoredWorkspacePermission = false;
   appliedPermissionChoice;
   permissionRetryReason;
+  workspaceAwaitsEngine = false;
   hibernating = false;
   permissionManager = new PermissionManager();
   tabId;
@@ -49983,11 +49984,36 @@ var ConnectionManager = class _ConnectionManager {
       this.appliedPermissionChoice = void 0;
       this.permissionRetryReason = void 0;
     }
+    this.workspaceAwaitsEngine = !workspaceOnly && this.engineMustConfirm();
+    if (this.workspaceAwaitsEngine) _ConnectionManager.onSessionInfo?.(this.tabId);
+    else {
+      const changed = mode !== this.permissionMode;
+      this.setPermissionMode(mode);
+      if (!changed) _ConnectionManager.onWorkspacePermission?.(this.tabId, mode);
+    }
+    if (!workspaceOnly) this.applyPermissionChoice();
+    return true;
+  }
+  /** The chat's engine runs permission modes of its own and does not run the
+   *  one the saved choice asks of it yet. */
+  engineMustConfirm() {
+    if (this.engineModes() !== "session") return false;
+    const target = this.targetNativeMode();
+    return !!target && this.claudePermissions?.selected !== target;
+  }
+  /** The engine now runs the chosen mode: the tools half follows it. */
+  settlePendingWorkspace() {
+    if (!this.workspaceAwaitsEngine || this.engineMustConfirm()) return;
+    this.workspaceAwaitsEngine = false;
+    const mode = this.permissionChoice?.workspace;
+    if (!mode) return;
     const changed = mode !== this.permissionMode;
     this.setPermissionMode(mode);
     if (!changed) _ConnectionManager.onWorkspacePermission?.(this.tabId, mode);
-    if (!workspaceOnly) this.applyPermissionChoice();
-    return true;
+  }
+  /** A Console choice the engine has not applied yet (see selectPermissionMode). */
+  permissionPending() {
+    return this.workspaceAwaitsEngine;
   }
   /** Native mode the saved choice asks of this engine, if the choice names one. */
   targetNativeMode() {
@@ -51581,6 +51607,7 @@ var ConnectionManager = class _ConnectionManager {
             if (followed && (this.permissionChoice || !this.restoredWorkspacePermission)) this.setPermissionMode(followed);
           }
           if (!value2) this.appliedPermissionChoice = void 0;
+          this.settlePendingWorkspace();
           if (!value2?.reason) this.applyPermissionChoice();
         }
       },
@@ -51588,6 +51615,7 @@ var ConnectionManager = class _ConnectionManager {
         if (!id || id === this.getSessionId()) {
           const previous = this.codexCollaboration?.selected;
           this.codexCollaboration = value2;
+          this.settlePendingWorkspace();
           if (value2?.selected === "plan" && previous !== "plan") this.enterPlanMode();
           else if (previous === "plan" && value2?.selected === "default") this.finishPlanMode(true);
         }
@@ -52442,6 +52470,7 @@ var TabManager = class {
       engine: tab.connection.getEngine(),
       workspacePermission: tab.connection.getWorkspacePermission(),
       permissionSelection: tab.connection.getPermissionSelection(),
+      permissionPending: tab.connection.permissionPending() || void 0,
       claudePermissions: tab.connection.claudePermissions,
       codexCollaboration: tab.connection.codexCollaboration,
       sessionTitle: tab.sessionTitle,
