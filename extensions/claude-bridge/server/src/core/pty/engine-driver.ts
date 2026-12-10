@@ -174,6 +174,9 @@ export interface EngineDriver {
   /** Picks during a turn replace one desired settings record. Resolve that
    * record through changeSettings and restart with it once the turn ends. */
   readonly settingsAtIdle?: boolean
+  /** The CLI applies a `/model <name>` the user types as a message itself;
+   *  Bridge only records it as the chat's model (typed-effort.ts). */
+  readonly typedModelCommand?: boolean
   /** Change the running chat's model or effort. The driver decides how: in
    *  place (a live CLI command, a per-turn setting) or by a restart with launch
    *  flags; the core does the bookkeeping and the restart. */

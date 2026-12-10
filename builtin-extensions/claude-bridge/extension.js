@@ -62523,6 +62523,7 @@ function partsOf(json, partChars = PART_CHARS) {
 }
 
 // src/bridge-host.ts
+var ACK_WAIT_MS = 9e3;
 var RESTORE_SETTLE_RECORDS = 200;
 var transportLog = new import_node_console.Console({ stdout: process.stderr, stderr: process.stderr });
 var HEAVY_SESSION_CHANNELS = /* @__PURE__ */ new Set([
@@ -63190,10 +63191,10 @@ var BridgeHost = class {
     const posts = this.partedPosts ? postsFor(shown) : [shown];
     const tails = this.partedTails ??= /* @__PURE__ */ new WeakMap();
     const before = tails.get(view);
-    if (!before && posts.length === 1) return view.postMessage(posts[0]);
+    if (!before && posts.length === 1) return this.postOne(view, frame, posts[0], posts.length);
     const run2 = (async () => {
       await before;
-      for (const post of posts) if (!await view.postMessage(post)) return false;
+      for (const post of posts) if (!await this.postOne(view, frame, post, posts.length)) return false;
       return true;
     })();
     const tail = run2.then(() => {
@@ -63204,6 +63205,35 @@ var BridgeHost = class {
       if (tails.get(view) === tail) tails.delete(view);
     });
     return run2;
+  }
+  /** One post to a page; a refusal is logged with what it was and why, so a
+   *  page left without its frames is explained by the log (10.12: a reloaded
+   *  chat stayed on "Restoring your session..." with 20 refusals and no reason). */
+  async postOne(view, frame, post, parts) {
+    const started2 = Date.now();
+    const accepted = await view.postMessage(post);
+    if (!accepted) {
+      const waitMs = Date.now() - started2;
+      try {
+        transportLog.warn(`[bridge] post refused ${JSON.stringify({
+          role: this.webviewRoles?.get(view),
+          channel: frame.kind === "event" ? frame.channel : void 0,
+          kind: frame.kind,
+          parts,
+          chars: JSON.stringify(post)?.length,
+          waitMs,
+          reason: this.refusalReason(view, waitMs)
+        })}`);
+      } catch {
+      }
+    }
+    return accepted;
+  }
+  /** Why a post may have been refused, as far as this host can tell. */
+  refusalReason(view, waitMs) {
+    if (this.disposed) return "closing";
+    if (!this.webviews?.has(view)) return "no document";
+    return waitMs >= ACK_WAIT_MS ? "deadline" : "refused at once (quota or a failed document)";
   }
   renders(wv, channel) {
     const role = this.webviewRoles.get(wv);
@@ -64018,7 +64048,10 @@ var SessionsBridge = class {
   record(s) {
     const meta = readBridgeMeta(s.metadata);
     return {
-      cwd: this.projectFolder(s),
+      // The chat's own folder, as it was opened. The IDE files a chat opened in a
+      // folder that is not one of its projects under the open project, and that
+      // folder must not become the chat's on restore. An empty one is none.
+      cwd: meta?.cwd || this.projectFolder(s),
       ...meta?.conversationId ? { conversationId: meta.conversationId } : {},
       title: s.name,
       ...meta?.engine ? { engine: meta.engine } : {},
