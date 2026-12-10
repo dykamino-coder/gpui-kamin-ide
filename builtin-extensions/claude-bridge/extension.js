@@ -54132,6 +54132,7 @@ function matchReceiptsToTranscript(receipts, entries2, consumed) {
 }
 
 // ../workspace/src/presentation.ts
+var awaitKey = (tabId, id) => `${tabId}\0${id}`;
 var TAB_EVENTS = /* @__PURE__ */ new Set(["session:activity", "session:usage", "session:title", "connection-state-changed"]);
 var GLOBAL_EVENTS = /* @__PURE__ */ new Set(["tree-update", "mcp-servers-changed", "mcp-loading", "mcp-ready", "config-ready"]);
 var PERSIST_DELAY_MS = 200;
@@ -54159,20 +54160,43 @@ var WorkspacePresentation = class {
   consumedQueueRows = /* @__PURE__ */ new Map();
   engines = /* @__PURE__ */ new Map();
   storageFailed = false;
-  restore(tabIds) {
+  /** Restored receipts not yet checked against the transcript on disk. */
+  awaitingDisk = /* @__PURE__ */ new Set();
+  /** `awaitDisk`: the embedder will settle these tabs against the transcript it
+   *  keeps on disk (`settleRestored`); until then their uncertain receipts are
+   *  shown to no view. They still bar a second delivery. */
+  restore(tabIds, options) {
     const state = this.storage?.load();
     for (const item of state?.submissions ?? []) {
       if (!tabIds.has(item.tabId)) continue;
       const receipt = { ...item.receipt, cancelable: false };
       receipt.createdAt ??= receipt.fallbackQueue?.enqueuedAt;
-      if (!receipt.committed && receipt.state !== "cancelled" && !receipt.fallbackQueue?.consumed) {
+      const uncertain = !receipt.committed && receipt.state !== "cancelled" && !receipt.fallbackQueue?.consumed;
+      if (uncertain) {
         receipt.state = "uncertain";
         receipt.warning = "Workspace host restarted; delivery is uncertain. This message will not be sent again automatically.";
       }
       this.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes);
+      if (uncertain && options?.awaitDisk) this.awaitingDisk.add(awaitKey(item.tabId, receipt.id));
     }
     for (const [tabId, rows] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.consumedQueueRows.set(tabId, new Set(rows));
     this.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId)));
+  }
+  /** The restored receipts of a tab meet the transcript the embedder keeps on
+   *  disk: what it shows is settled as it would be by a replay, and only what
+   *  it does not show is then shown as uncertain. */
+  settleRestored(tabId, entries2) {
+    const ids = [...this.awaitingDisk].filter((key2) => key2.startsWith(awaitKey(tabId, ""))).map((key2) => key2.slice(awaitKey(tabId, "").length));
+    if (!ids.length) return;
+    for (const id of ids) this.awaitingDisk.delete(awaitKey(tabId, id));
+    this.reconcileCommitted(tabId, entries2);
+    this.reconcileFallback(tabId, entries2);
+    this.reconcileTranscript(tabId, entries2);
+    for (const id of ids) {
+      const held = this.submissions.get(tabId, id);
+      if (held && !held.receipt.committed) this.changed(held);
+    }
+    this.persist();
   }
   /** A status change: written with the others of its burst. A crash before
    *  that write loses only detail a restart marks uncertain anyway (the
@@ -54219,6 +54243,7 @@ var WorkspacePresentation = class {
     if (TAB_EVENTS.has(channel)) this.latest.set(`${channel}:${args[0]}`, frame);
     this.questions.observe(channel, args);
     if (channel === "session:submission" && args[1]?.id) {
+      this.awaitingDisk.delete(awaitKey(String(args[0]), String(args[1].id)));
       const held = this.submissions.get(args[0], args[1].id);
       const previous = held?.receipt;
       const receipt = { ...previous, ...args[1] };
@@ -54435,6 +54460,7 @@ var WorkspacePresentation = class {
   forgetTab(tabId) {
     this.consumedQueueRows.delete(String(tabId));
     this.engines.delete(String(tabId));
+    for (const key2 of this.awaitingDisk) if (key2.startsWith(awaitKey(String(tabId), ""))) this.awaitingDisk.delete(key2);
     for (const [key2, frame] of this.latest) if (frame.args?.[0] === tabId && !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key2);
     this.questions.forgetTab(tabId);
     this.submissions.forgetTab(String(tabId));
@@ -54444,6 +54470,7 @@ var WorkspacePresentation = class {
     this.questions.forgetAll();
     for (const [key2, frame] of this.latest) if (!GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key2);
     this.submissions.clear();
+    this.awaitingDisk.clear();
     this.consumedQueueRows.clear();
     this.persist();
   }
@@ -54461,7 +54488,7 @@ var WorkspacePresentation = class {
     return typeof receipt.text === "string" ? { text: withoutBridgeContext(receipt.text), attachments: [] } : void 0;
   }
   snapshot() {
-    const receipts = [...this.submissions.all()].map((held) => ({ kind: "event", channel: "session:submission", args: [held.tabId, held.receipt] }));
+    const receipts = [...this.submissions.all()].filter((held) => !this.awaitingDisk.has(awaitKey(held.tabId, held.receipt.id))).map((held) => ({ kind: "event", channel: "session:submission", args: [held.tabId, held.receipt] }));
     const open = this.questions.open();
     return [...this.latest.values(), ...receipts, ...open].map((frame) => frame.channel === "session:submission" && Array.isArray(frame.args) ? { ...frame, args: [frame.args[0], { ...frame.args[1], snapshot: true }] } : frame);
   }
@@ -54660,7 +54687,20 @@ var NativeSubmissions = class {
   restored = /* @__PURE__ */ new Set();
   /** The embedder's tabs are back (its own storage): their state comes back. */
   restore(tabIds) {
-    this.presentation.restore(tabIds);
+    this.presentation.restore(tabIds, { awaitDisk: !!this.ctx.transcriptOnDisk });
+    for (const tabId of tabIds) this.settleFromDisk(tabId);
+  }
+  settleFromDisk(tabId) {
+    const read = this.ctx.transcriptOnDisk;
+    if (!read) return;
+    const settle = (entries2) => this.presentation.settleRestored(tabId, entries2);
+    let pending2;
+    try {
+      pending2 = read(tabId);
+    } catch {
+      pending2 = Promise.resolve([]);
+    }
+    void pending2.then(settle, () => settle([]));
   }
   /** The question cards still waiting for an answer, oldest first. */
   openQuestions() {
@@ -54698,10 +54738,11 @@ var NativeSubmissions = class {
     this.restored.add(chat);
     this.storage.restoring = /* @__PURE__ */ new Map([[chat, tabId]]);
     try {
-      this.presentation.restore(/* @__PURE__ */ new Set([tabId]));
+      this.presentation.restore(/* @__PURE__ */ new Set([tabId]), { awaitDisk: !!this.ctx.transcriptOnDisk });
     } finally {
       this.storage.restoring = void 0;
     }
+    this.settleFromDisk(tabId);
   }
   /** What a view that lost everything (opened, reloaded) gets back. */
   /** A message's whole draft by id (views hold only a preview of a long one). */
@@ -62107,6 +62148,7 @@ function postsFor(msg, partChars = PART_CHARS) {
 
 // src/bridge-host.ts
 var PARTED_CHANNELS = /* @__PURE__ */ new Set(["workspace:draft:state"]);
+var RESTORE_SETTLE_RECORDS = 200;
 var transportLog = new import_node_console.Console({ stdout: process.stderr, stderr: process.stderr });
 var HEAVY_SESSION_CHANNELS = /* @__PURE__ */ new Set([
   "jsonl-entries",
@@ -62327,6 +62369,9 @@ var BridgeHost = class {
       publish: (channel, ...args) => this.broadcast(channel, ...args),
       entries: (tabId) => this.tabManager.getConnection(tabId)?.getViewSnapshot().entries ?? [],
       chat: (tabId) => drafts.chat(tabId),
+      // The local mirror of the chat: a restored receipt it already shows is
+      // settled before any view reads "delivery is uncertain".
+      transcriptOnDisk: async (tabId) => await this.tabManager.getConnection(tabId)?.readMirrorTail(RESTORE_SETTLE_RECORDS) ?? [],
       root: opts?.ledgers?.root,
       storage: opts?.ledgers?.submissions
     });
