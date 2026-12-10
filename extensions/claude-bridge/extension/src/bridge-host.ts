@@ -27,6 +27,7 @@ import type { SubmissionStorage } from "../../workspace/src/submission-state"
 import type { HostFrame } from "../../workspace/src/protocol"
 import { ViewOutbox } from "../../workspace/src/view-outbox"
 import { catchUp } from "./catch-up"
+import { projectForTools } from "../../webview/shared/tools-projection"
 import { bridgeStatePath } from "./main/bridge-state"
 import { registerSkillsAgentsIPC } from "./main/ipc/skills-agents"
 import { registerHooksIPC } from "./main/ipc/hooks"
@@ -149,6 +150,43 @@ export class BridgeHost {
   // invoke replies and a catch-up reach a view in the order they were sent,
   // and a catch-up is produced as the transport takes it.
   private outboxes?: Map<vscode.Webview, { box: ViewOutbox; failed: WeakSet<object> }>
+  /** Pages still loading (attach `untilReady`): whether one missed a frame a
+   *  catch-up repeats. Lazy, as the other per-view maps. */
+  private agentPanels?: WeakSet<vscode.Webview>
+  private loadingViews?: Map<vscode.Webview, boolean>
+  private get loading(): Map<vscode.Webview, boolean> { return this.loadingViews ??= new Map() }
+
+  /** Withheld from a page still loading: true. Remembers a catch-up-able miss. */
+  private withheldWhileLoading(view: vscode.Webview, resyncable: boolean): boolean {
+    const missed = this.loadingViews?.get(view)
+    if (missed === undefined) return false
+    if (resyncable && !missed) this.loading.set(view, true)
+    return true
+  }
+
+  /** The frame as a view of its role reads it: a tools panel gets the part of a
+   *  transcript batch it reads, projected once per frame for all of them. */
+  private toolsFrames?: WeakMap<object, Record<string, unknown>>
+  private forView<F extends Record<string, unknown>>(view: vscode.Webview, frame: F): F {
+    if (frame.channel !== 'jsonl-entries' || this.webviewRoles.get(view) !== 'tools' || !Array.isArray(frame.args)) return frame
+    const cache = this.toolsFrames ??= new WeakMap()
+    let shown = cache.get(frame)
+    if (!shown) {
+      const [tabId, entries, ...rest] = frame.args as unknown[]
+      shown = { ...frame, args: [tabId, Array.isArray(entries) ? projectForTools(entries) : entries, ...rest] }
+      cache.set(frame, shown)
+    }
+    return shown as F
+  }
+
+  /** A page's first message: it listens now. What it missed while loading and
+   *  does not ask for itself (it asks for its transcripts) is caught up once. */
+  private pageReady(view: vscode.Webview): void {
+    const missed = this.loadingViews?.get(view)
+    if (missed === undefined) return
+    this.loading.delete(view)
+    if (missed) catchUp(this, [view], { list: true, switched: true, delivery: true })
+  }
   private onResyncNeeded: ((views: vscode.Webview[]) => void) | undefined
   /** Each chat's draft and the way a refused message goes back into it. */
   private drafts: NativeDrafts | undefined
@@ -487,17 +525,24 @@ export class BridgeHost {
   /** Attach a webview (sidebar view or chat panel). Each gets its own
    *  message listener; events broadcast to all, invoke replies target the
    *  originating webview. */
-  attach(webview: vscode.Webview, role: WebviewRole = "chat"): vscode.Disposable {
+  attach(webview: vscode.Webview, role: WebviewRole = "chat", opts?: { untilReady?: boolean; agents?: boolean }): vscode.Disposable {
     if (this.disposed) throw new Error("Bridge host is disposed")
     this.webviews.add(webview)
     this.invokeDiagnostics.attach(webview)
     this.webviewRoles.set(webview, role)
+    // Of the tools panels only Agents renders subagent transcripts.
+    if (role === "tools" && opts?.agents) (this.agentPanels ??= new WeakSet()).add(webview)
+    // A page still loading takes nothing (KaminIDE holds such posts unacknowledged
+    // against the panel's quota, and at start that refused everything after);
+    // its first message says it listens (see onMessage).
+    if (opts?.untilReady) this.loading.set(webview, false)
     // Session-вью, привязавшееся ПОЗЖЕ раннего серверного реплея (aux-панели
     // резолвятся после snapshot-регистрации, а сабагент-реплей уходит в первые
     // секунды реаттача), пропустило всё и никем не помечалось: dropped-send'ов
     // не было — вью тогда не существовало. Помечаем stale сразу; visibility-seed
     // в resolveWebviewView (setVisible(true)) тут же превратит это в resync.
-    if (role !== "customize") this.resync.markStale(webview)
+    // A page attached until ready asks for its transcripts itself when it loads.
+    if (role !== "customize" && !opts?.untilReady) this.resync.markStale(webview)
     updateUiToolsWindow(this.sink)
     const sub = webview.onDidReceiveMessage((raw) => this.onMessage(raw as InboundMessage, webview))
     return {
@@ -509,6 +554,7 @@ export class BridgeHost {
         // Drop the visibility/stale bookkeeping too: a torn-down view left
         // behind as "hidden" would otherwise keep accruing staleness forever.
         this.resync.forget(webview)
+        this.loading.delete(webview)
         this.deferredReplies.forget(webview)
         this.outboxes?.get(webview)?.box.close()
         this.outboxes?.delete(webview)
@@ -572,8 +618,9 @@ export class BridgeHost {
       const msg = { kind: "event", channel, args } as HostFrame
       for (const wv of views) {
         if (!this.webviews.has(wv) || !this.renders(wv, channel)) continue
+        if (this.withheldWhileLoading(wv, true)) continue
         if (this.resync.isHidden(wv)) { this.resync.markStale(wv); continue }
-        this.outbox(wv).box.stream([msg], accepted => this.deliveryResult(wv, true, accepted))
+        this.outbox(wv).box.stream([this.forView(wv, msg)], accepted => this.deliveryResult(wv, true, accepted))
       }
     }
   }
@@ -734,6 +781,7 @@ export class BridgeHost {
     const role = this.webviewRoles.get(wv)
     if (role === "customize" && (HEAVY_SESSION_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel))) return false
     if (role === "tools" && (STREAMING_ONLY_CHANNELS.has(channel) || CHAT_ONLY_CHANNELS.has(channel) || NOT_TOOLS_CHANNELS.has(channel))) return false
+    if (role === "tools" && channel === "jsonl-subagent-entries") return this.agentPanels?.has(wv) === true
     return true
   }
 
@@ -768,6 +816,7 @@ export class BridgeHost {
       || QUESTION_CHANNELS.has(channel)
     for (const wv of this.webviews) {
       if (!this.renders(wv, channel)) continue
+      if (this.withheldWhileLoading(wv, resyncable)) continue
       // Hidden view: the host would refuse this send anyway, so skip the clone
       // and remember the gap. Only channels a reveal can actually replay count
       // as stale-making — a dropped one-shot (toast, dialog) isn't recoverable
@@ -776,7 +825,7 @@ export class BridgeHost {
         if (resyncable) this.resync.markStale(wv)
         continue
       }
-      void this.sendTo(wv, msg).then(
+      void this.sendTo(wv, this.forView(wv, msg)).then(
         accepted => this.deliveryResult(wv, resyncable, accepted),
         () => this.deliveryResult(wv, resyncable, false),
       )
@@ -784,6 +833,7 @@ export class BridgeHost {
   }
 
   private async onMessage(msg: InboundMessage, source: vscode.Webview): Promise<void> {
+    this.pageReady(source)
     if (msg?.kind === 'invoke-human-wait') {
       const ticket = this.deferredReplies.request(source, msg.generation, msg.id)
       if (ticket && typeof msg.waiting === 'boolean') {
@@ -814,8 +864,12 @@ export class BridgeHost {
         && (this.resync.isHidden(source) || this.deliveryFailures?.has(source))) return
       // An answer on its way also keeps its card out of the next catch-up.
       if (!this.acceptSubmission(msg.channel, args)) return
-      // `view` names the sender for handlers that track views (console flow).
-      ipcMain.emit(msg.channel, { ...this.event, view: source }, ...args)
+      // `view` names the sender for handlers that track views (console flow);
+      // `to` answers that view alone, behind what it was sent before; `replay`
+      // gives it one chat's transcript through the catch-up.
+      ipcMain.emit(msg.channel, { ...this.event, view: source, to: this.catchUpSink([source]),
+        replay: (tabId: string, mirrorPainted: boolean) =>
+          catchUp(this, [source], { transcript: { tabId, source: 'replay', mirrorPainted } }) }, ...args)
       // A replay of everything is a page that lost everything (a reload): it
       // also gets back the questions still waiting for an answer.
       if (msg.channel === "jsonl:request-replay" && typeof args[0] !== "string") this.replayQuestions(source)
