@@ -54131,6 +54131,7 @@ var TAB_EVENTS = /* @__PURE__ */ new Set(["session:activity", "session:usage", "
 var GLOBAL_EVENTS = /* @__PURE__ */ new Set(["tree-update", "mcp-servers-changed", "mcp-loading", "mcp-ready", "config-ready"]);
 var PERSIST_DELAY_MS = 200;
 var STORAGE_REFUSED_WARNING = "Not sent: the workspace could not save this message first (check its disk space and permissions). Your text is back in the input; send it again once storage works.";
+var CHAT_MISSING_WARNING = "Not sent: this chat is not open in Bridge right now. Your text is back in the input; send it again once the chat is back.";
 var WINDOW_FULL_WARNING = "Not sent: too many messages are still on their way in this workspace. Your text is back in the input; send it again once some of them are answered.";
 var WorkspacePresentation = class {
   constructor(publish, entries2 = () => [], storage, limits = DEFAULT_WINDOW_LIMITS) {
@@ -54315,6 +54316,29 @@ var WorkspacePresentation = class {
     }
     if (this.reconcileTranscript(tabId, this.entries(tabId)) || lost.length) this.persist();
   }
+  /** A message refused before it goes anywhere: its text (and the composer
+   *  draft it was sent from) goes back to the sender's input, and nothing of it
+   *  stays here. */
+  refuse(args, warning) {
+    this.publish("session:submission", args[0], {
+      id: args[2],
+      text: args[1],
+      state: "cancelled",
+      rejected: true,
+      cancelable: false,
+      warning,
+      ...args[3] && typeof args[3] === "object" ? { restore: args[3] } : {}
+    });
+    const echoed = this.submissions.get(args[0], args[2]);
+    if (echoed) this.submissions.remove(echoed);
+  }
+  /** A message for a chat this host does not have (closed, or not restored
+   *  yet): it cannot be filed or delivered, so it is refused with its text
+   *  given back rather than dropped. */
+  refuseForMissingChat(args) {
+    if (typeof args[0] !== "string" || typeof args[1] !== "string" || typeof args[2] !== "string") return;
+    this.refuse(args, CHAT_MISSING_WARNING);
+  }
   /** Called once at host ingress. Never re-send accepted submissions on attach. */
   accept(frame) {
     if (frame.kind === "invoke" && frame.channel === "workspace:queue-dismiss") {
@@ -54338,18 +54362,7 @@ var WorkspacePresentation = class {
       }
       const bytes = Buffer.byteLength(args[1]);
       const refuse = (warning) => {
-        this.publish("session:submission", args[0], {
-          id: args[2],
-          text: args[1],
-          state: "cancelled",
-          rejected: true,
-          cancelable: false,
-          warning,
-          // The composer draft it was sent from goes back with the refusal.
-          ...args[3] && typeof args[3] === "object" ? { restore: args[3] } : {}
-        });
-        const echoed = this.submissions.get(args[0], args[2]);
-        if (echoed) this.submissions.remove(echoed);
+        this.refuse(args, warning);
       };
       if (!this.submissions.hasRoom(bytes)) {
         refuse(WINDOW_FULL_WARNING);
@@ -54660,6 +54673,10 @@ var NativeSubmissions = class {
    *  (a message already accepted, or one refused with its text given back). */
   accept(frame) {
     return this.presentation.accept(frame);
+  }
+  /** A message for a chat this host does not have: its text goes back. */
+  refuseForMissingChat(args) {
+    this.presentation.refuseForMissingChat(args);
   }
   /** The terminal-queue items a view removed (workspace:queue-dismiss). */
   dismissQueue(tabId, ids) {
@@ -62103,6 +62120,7 @@ var STREAMING_ONLY_CHANNELS = /* @__PURE__ */ new Set([
 var RESYNC_ON_REVEAL_CHANNELS = /* @__PURE__ */ new Set(["tab:switched", "tab:list-changed"]);
 var CHAT_ONLY_CHANNELS = /* @__PURE__ */ new Set(["commands:snapshot", "commands:output"]);
 var NOT_TOOLS_CHANNELS = /* @__PURE__ */ new Set(["mcp:test-log", "mcp:test-log-cleared", "logs:entry"]);
+var REPLAYABLE_CHANNELS = /* @__PURE__ */ new Set(["pty-submit-text", "workspace:draft:update"]);
 var BridgeHost = class {
   // Every Bridge webview view attaches here (chat, the 4 tools panels, the 10
   // customize sections). Events fan out to all — except the per-session heavy
@@ -62706,6 +62724,39 @@ var BridgeHost = class {
   replayQuestions(view) {
     catchUp(this, [view], { delivery: true });
   }
+  /** A tab of this run for a tab id of the previous run; null when that tab's
+   *  chat is not open now, undefined when the value names no earlier tab. */
+  replayedTab = () => void 0;
+  /** How a tab id of the previous run maps to a tab of this one (the embedder
+   *  knows which session each tab showed). */
+  setReplayedTabResolver(resolve) {
+    this.replayedTab = resolve;
+  }
+  /** A frame a page sent before KaminIDE closed, given again once by the shell.
+   *  The host may already have carried it out (the answer, not the act, can be
+   *  what was lost), so only what a repeat cannot change goes on: a message
+   *  (the ledger drops one it already has) and a draft (a value, not an act).
+   *  An action from before the restart is not acted again: a model change
+   *  repeated as a live `/model` saved it as the user's default model, an
+   *  interrupt would stop a newer turn. It goes to the tab that shows its
+   *  chat now. Page notices have no page any more. */
+  replayed(msg) {
+    if (msg.kind !== "send" && msg.kind !== "invoke") return void 0;
+    if (!REPLAYABLE_CHANNELS.has(msg.channel)) {
+      console.warn("[bridge] an action from before the restart is not repeated:", msg.channel);
+      return void 0;
+    }
+    const args = Array.isArray(msg.args) ? [...msg.args] : [];
+    if (typeof args[0] === "string" && !this.tabManager.getConnection(args[0])) {
+      const tab = this.replayedTab(args[0]);
+      if (tab === null) {
+        console.warn("[bridge] a frame from before the restart names a chat that is not open:", msg.channel);
+        return void 0;
+      }
+      if (tab) args[0] = tab;
+    }
+    return { ...msg, args };
+  }
   /** What a handler of a view's send gets: `view` names the sender (console
    *  flow), `to` answers that view alone, behind what it was sent before, and
    *  `replay` gives it one chat's transcript through the catch-up. */
@@ -62750,7 +62801,10 @@ var BridgeHost = class {
    *  refused with its text given back, or a second answer to a question. */
   acceptSubmission(channel, args) {
     if (!this.submissions) return true;
-    if (channel === "pty-submit-text" && (typeof args[0] !== "string" || !this.tabManager.getConnection(args[0]))) return true;
+    if (channel === "pty-submit-text" && (typeof args[0] !== "string" || !this.tabManager.getConnection(args[0]))) {
+      this.submissions.refuseForMissingChat(args);
+      return false;
+    }
     try {
       return this.submissions.accept({ kind: "send", channel, args });
     } catch (error) {
@@ -62779,6 +62833,11 @@ var BridgeHost = class {
     }
   }
   async onMessage(msg, source) {
+    if (msg?.__kaminReplayed === true) {
+      const replayed = this.replayed(msg);
+      if (!replayed) return;
+      msg = replayed;
+    }
     this.pageReady(source);
     if (msg?.kind === "invoke-human-wait") {
       const ticket = this.deferredReplies.request(source, msg.generation, msg.id);
@@ -63025,6 +63084,19 @@ var NativeRespawnState = class {
     const cfg = this.config();
     return (0, import_crypto16.createHash)("sha256").update(JSON.stringify([cfg.serverUrl, cfg.token])).digest("hex");
   }
+  /** The tab ids of the previous run and the native sessions they showed, read
+   *  before this run writes its own: a frame a page sent before KaminIDE closed
+   *  names a tab of that run (tab ids are new at every cold start). */
+  previousTabs() {
+    try {
+      const saved = JSON.parse(import_fs35.default.readFileSync(this.file, "utf8"));
+      return new Map(
+        (Array.isArray(saved.tabs) ? saved.tabs : []).filter((tab) => typeof tab?.id === "string" && typeof tab.nativeId === "string").map((tab) => [tab.id, tab.nativeId])
+      );
+    } catch {
+      return /* @__PURE__ */ new Map();
+    }
+  }
   /** True when a previous child's journal was consumed (this is a respawn). */
   restore(sessions4, active) {
     if (this.generation <= 1 || !this.config().token) return false;
@@ -63263,6 +63335,12 @@ var SessionsBridge = class {
         this.kaminToTab,
         () => kaminide2.sessions.active
       );
+      const previous = this.recovery.previousTabs();
+      this.host.setReplayedTabResolver((tabId) => {
+        const native = previous.get(tabId);
+        if (tm.getTab(tabId) || !native) return void 0;
+        return this.kaminToTab.get(native) ?? null;
+      });
       respawned = this.recovery.restore(kaminide2.sessions.all, kaminide2.sessions.active);
       this.subs.push({ dispose: tm.onDidChangeTabs(() => this.recovery?.save()) });
     }
