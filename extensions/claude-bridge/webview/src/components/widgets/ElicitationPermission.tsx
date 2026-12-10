@@ -1,0 +1,42 @@
+import type { ElicitationRequest } from '../../../shared/types'
+import { markAnswered } from '../../signals/widgets'
+import { useBridge } from '../../hooks/useBridge'
+import { WidgetHeader } from './WidgetHeader'
+import { WidgetBody } from './WidgetBody'
+import { WidgetActions } from './WidgetActions'
+import { PermissionInputSummary } from './PermissionInputSummary'
+import styles from './PermissionWidget.module.css'
+
+interface ElicitationPermissionProps {
+  tabId: string
+  request: ElicitationRequest & { permission: NonNullable<ElicitationRequest['permission']> }
+  answered?: boolean
+}
+
+/** An engine's own permission request (a command, an edit), answered here as
+ *  in its terminal dialog: Allow, Always when the engine offers it, Deny. */
+export function ElicitationPermission({ tabId, request, answered }: ElicitationPermissionProps) {
+  const bridge = useBridge()
+  // Sent once; the card stays, disabled, until the tab's host confirms it.
+  function answer(action: 'accept' | 'deny', content?: Record<string, unknown>) {
+    if (answered) return
+    bridge.respondElicitation(request.requestId, action, content, tabId)
+    markAnswered(tabId, 'elicitation', request.requestId)
+  }
+  return (
+    <div class={styles.card}>
+      <WidgetHeader icon="fas fa-shield-halved" title="Permission Required" typeBadge="Permission" />
+      <WidgetBody>
+        <div class="widget-message" style="font-weight:600;margin-bottom:0;">{request.toolName}</div>
+        <PermissionInputSummary input={request.permission.input} />
+      </WidgetBody>
+      <WidgetActions>
+        <button class="widget-btn accept" onClick={() => answer('accept', {})} disabled={answered}>Allow</button>
+        {request.permission.always && (
+          <button class={`widget-btn accept ${styles.allowAlways}`} onClick={() => answer('accept', { always: true })} disabled={answered}>Always</button>
+        )}
+        <button class="widget-btn deny" onClick={() => answer('deny')} disabled={answered}>Deny</button>
+      </WidgetActions>
+    </div>
+  )
+}

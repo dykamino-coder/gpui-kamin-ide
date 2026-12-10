@@ -21,9 +21,9 @@ import { sendToClient } from '../pty/session-io'
 import { setSessionPromptReady } from '../pty/session-input-coordinator'
 import type { PtySession } from '../types/pty'
 import { sessionCliControl } from '../pty/session-cli-control'
-import { PLAN_APPROVAL_TOOL } from '../pty/claude-plan-approval'
 
-const PLAN_APPROVAL_TIMEOUT_S = 24 * 60 * 60
+/** A permission waits for the person, not for a command: a day. */
+const PERMISSION_TIMEOUT_S = 24 * 60 * 60
 
 export const BRIDGE_STATUS_EVENTS = [
   'UserPromptSubmit',
@@ -52,13 +52,12 @@ export function bridgeStatusHookMatchers(): Array<{ event: string; matcher: Hook
       matcher: { hooks: [{ type: 'command' as const, command: ':', host: 'local' as const }] },
       source: { kind: 'bridge' as const },
     })),
-    // The plan card in the chat (claude-plan-approval.ts). It waits for the
-    // person, not for a command: its time limit is the person's, a day.
+    // The permission and plan cards in the chat (claude-tool-permission.ts):
+    // every tool the CLI asks about, so each request is answerable there.
     {
       event: 'PermissionRequest',
       matcher: {
-        matcher: PLAN_APPROVAL_TOOL,
-        hooks: [{ type: 'command' as const, command: ':', host: 'local' as const, timeout: PLAN_APPROVAL_TIMEOUT_S }],
+        hooks: [{ type: 'command' as const, command: ':', host: 'local' as const, timeout: PERMISSION_TIMEOUT_S }],
       },
       source: { kind: 'bridge' as const },
     },

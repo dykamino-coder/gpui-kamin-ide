@@ -120,6 +120,8 @@ export type ServerMessage =
       toolName: string
       message: string
       requestedSchema?: Record<string, unknown>
+      /** A tool waits for the person's permission (Allow / Always / Deny). */
+      permission?: { input: Record<string, unknown>; always: boolean }
     }
   | {
       type: 'session:agent-spawned'

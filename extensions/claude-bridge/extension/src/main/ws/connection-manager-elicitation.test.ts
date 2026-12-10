@@ -48,3 +48,17 @@ it('an answer the closed socket cannot carry keeps the request and tells the car
   expect(frames.filter(frame => frame.type === 'elicitation:response')).toHaveLength(1)
   expect(channel('elicitation-resolved')).toEqual([['tab', { requestId: 'asked' }]])
 })
+
+it("carries an engine's permission request to the card with the tool's input", () => {
+  const publish = vi.fn()
+  const manager = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic' } as any,
+    { webContents: { send: publish } } as any, 'tab')
+  managers.push(manager)
+  const internal = manager as any
+  internal.ws = { readyState: 1, send: vi.fn(), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
+  internal.dispatchMessage({ type: 'session:created', sessionId: 'session' })
+  const permission = { input: { command: 'echo perm-check' }, always: true }
+  internal.dispatchMessage({ type: 'elicitation:request', requestId: 'perm', toolName: 'Bash', message: 'echo perm-check', permission })
+  const cards = publish.mock.calls.filter(([channel]) => channel === 'elicitation-request').map(call => call.slice(1))
+  expect(cards).toEqual([['tab', expect.objectContaining({ requestId: 'perm', toolName: 'Bash', permission })]])
+})

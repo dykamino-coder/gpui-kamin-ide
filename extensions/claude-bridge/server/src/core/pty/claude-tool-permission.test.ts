@@ -1,0 +1,105 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import type { PtySession } from './types'
+import { sendToClient } from './session-io'
+import { answerNativePermission } from './claude-tool-permission'
+import { bridgeStatusHookMatchers } from '../hooks/bridge-status-hooks'
+import type { HookInputPayload } from '../hooks/types'
+
+// Live 10.12 (stand 6.3.249, client 1.0.173 and later): a chat in Accept edits
+// asked Claude to run Bash; the CLI asked in its terminal dialog and the chat
+// showed only a spinner. A permission request must be answerable from the chat.
+
+vi.mock('./session-io', () => ({ sendToClient: vi.fn() }))
+vi.mock('../events/bus', () => ({ eventBus: { emit: vi.fn(), on: vi.fn(), off: vi.fn() } }))
+vi.mock('../hooks/bridge-lifecycle', () => ({ runObservedLifecycle: vi.fn() }))
+vi.mock('./claude-permissions', () => ({
+  isClaudeMode: () => true,
+  launchedClaudeMode: () => undefined,
+  noteClaudeModeSet: vi.fn(),
+}))
+
+type Frame = { type: string; requestId?: string; toolName?: string; message?: string; permission?: unknown }
+const sent = () => vi.mocked(sendToClient).mock.calls.map(([, msg]) => msg as Frame)
+const claude = () => ({ id: 's', ws: {}, pendingElicitations: new Map() }) as unknown as PtySession
+const card = (session: PtySession) => session.pendingElicitations.values().next().value!
+const rule = [
+  { type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'echo:*' }], behavior: 'allow', destination: 'session' },
+]
+const bash = (suggestions?: unknown[]) =>
+  ({
+    hook_event_name: 'PermissionRequest',
+    session_id: 'n',
+    tool_name: 'Bash',
+    tool_input: { command: 'echo perm-check', description: 'Print a marker' },
+    ...(suggestions ? { permission_suggestions: suggestions } : {}),
+  }) as HookInputPayload
+const decision = (behavior: string, extra: object) => ({
+  hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior, ...extra } },
+})
+
+beforeEach(() => vi.mocked(sendToClient).mockClear())
+
+it("Bridge's PermissionRequest hook hears every tool, not only the plan", () => {
+  const permission = bridgeStatusHookMatchers().filter((m) => m.event === 'PermissionRequest')
+  expect(permission).toHaveLength(1)
+  expect(permission[0]!.matcher.matcher ?? '*').toBe('*')
+})
+
+it("puts Claude's tool permission on a permission card in the chat; Allow runs the tool", async () => {
+  const session = claude()
+  const answer = answerNativePermission(session, bash(), new AbortController().signal)
+  expect(sent()).toContainEqual(
+    expect.objectContaining({
+      type: 'elicitation:request',
+      toolName: 'Bash',
+      message: 'echo perm-check',
+      permission: { input: { command: 'echo perm-check', description: 'Print a marker' }, always: false },
+    }),
+  )
+  card(session).resolve({ action: 'accept' })
+  expect(await answer).toEqual(
+    decision('allow', { updatedInput: { command: 'echo perm-check', description: 'Print a marker' } }),
+  )
+  expect(session.pendingElicitations.size).toBe(0)
+})
+
+it("'Always' applies the CLI's own suggested rule for the session", async () => {
+  const session = claude()
+  const answer = answerNativePermission(session, bash(rule), new AbortController().signal)
+  expect(card(session).permission).toEqual(expect.objectContaining({ always: true }))
+  card(session).resolve({ action: 'accept', content: { always: true } })
+  expect(await answer).toEqual(
+    decision('allow', {
+      updatedInput: { command: 'echo perm-check', description: 'Print a marker' },
+      updatedPermissions: rule,
+    }),
+  )
+})
+
+it('Deny and Dismiss refuse the tool', async () => {
+  for (const action of ['deny', 'dismiss'] as const) {
+    const session = claude()
+    const answer = answerNativePermission(session, bash(), new AbortController().signal)
+    card(session).resolve({ action })
+    expect(await answer).toEqual(decision('deny', { message: expect.stringContaining('denied') }))
+  }
+})
+
+it('an answer in the terminal first withdraws the card and leaves the decision to the CLI', async () => {
+  const session = claude()
+  const abort = new AbortController()
+  const answer = answerNativePermission(session, bash(), abort.signal)
+  const { requestId } = sent().find((m) => m.type === 'elicitation:request')!
+  abort.abort(new Error('answered in the terminal'))
+  expect(await answer).toBeUndefined()
+  expect(sent()).toContainEqual({ type: 'elicitation:resolved', requestId })
+  expect(session.pendingElicitations.size).toBe(0)
+})
+
+it('the plan still goes to the plan card', async () => {
+  const session = claude()
+  const plan = { ...bash(), tool_name: 'ExitPlanMode', tool_input: { plan: 'Do it.' } } as HookInputPayload
+  void answerNativePermission(session, plan, new AbortController().signal)
+  expect(sent()).toContainEqual(expect.objectContaining({ type: 'elicitation:request', toolName: 'ExitPlanMode' }))
+  expect(card(session).permission).toBeUndefined()
+})
