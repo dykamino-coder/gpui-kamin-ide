@@ -48,7 +48,10 @@ async function pagedWatcher() {
   watchers.push(w)
   Object.assign(w, { filePath: file, slugDir: dir })
   const agent = async (id: string, call: string) => {
-    await writeFile(join(agentsDir, `agent-${id}.meta.json`), JSON.stringify({ agentType: 'general-purpose', description: id, toolUseId: call }))
+    await writeFile(
+      join(agentsDir, `agent-${id}.meta.json`),
+      JSON.stringify({ agentType: 'general-purpose', description: id, toolUseId: call }),
+    )
     await writeFile(join(agentsDir, `agent-${id}.jsonl`), record(id, `${id}-1`) + record(id, `${id}-2`))
   }
   return { w, deliveries, agent }
@@ -83,5 +86,9 @@ it('stamps the Agent call on a subagent selected by its file id', async () => {
   await agent('af475431606b163a2', 'toolu_01EN22zVLBKbiqVDJ9UrCVEn')
   w.selectSubagent('af475431606b163a2')
   await expect.poll(() => deliveries.length).toBeGreaterThan(0)
-  expect(deliveries.flatMap((d) => d.rows).every((r) => (r as { _toolUseId?: string })._toolUseId === 'toolu_01EN22zVLBKbiqVDJ9UrCVEn')).toBe(true)
+  expect(
+    deliveries
+      .flatMap((d) => d.rows)
+      .every((r) => (r as { _toolUseId?: string })._toolUseId === 'toolu_01EN22zVLBKbiqVDJ9UrCVEn'),
+  ).toBe(true)
 })

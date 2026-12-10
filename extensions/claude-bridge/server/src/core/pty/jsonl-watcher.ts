@@ -566,8 +566,10 @@ export class JsonlWatcher {
     if (agentId !== null && !agentId.startsWith('agent-') && !agentId.startsWith('toolu_')) agentId = `agent-${agentId}`
     if (this.activeSubagentId === agentId) return
     // The reader learnt the file id of the agent it opened by its call: same file, keep streaming.
-    const sameFile = agentId !== null && this.activeSubagentId !== null
-      && this.subagentFileByCall.get(this.activeSubagentId) === agentId
+    const sameFile =
+      agentId !== null &&
+      this.activeSubagentId !== null &&
+      this.subagentFileByCall.get(this.activeSubagentId) === agentId
     this.activeSubagentId = agentId
     if (sameFile) return
     this.stopSubagentWatchers()
