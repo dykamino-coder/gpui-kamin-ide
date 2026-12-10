@@ -71,8 +71,11 @@ export function applyTypedModel(
   const model = typedModel(text)
   if (!model || model === session.model) return
   void (async () => {
-    const { engineOrLegacy } = await import('../engine/engines')
-    if (engineOrLegacy(session.engine) !== 'claude') return
+    const [{ engineDriver }, { engineOrLegacy }] = await Promise.all([
+      import('./engine-drivers'),
+      import('../engine/engines'),
+    ])
+    if (!engineDriver(engineOrLegacy(session.engine)).typedModelCommand) return
     const before = session.model ?? null
     session.model = model
     const conversationId = session.cliConversationId

@@ -145,6 +145,7 @@ export const claudeDriver: EngineDriver = {
   changeSettings: changeClaudeSettings,
   // A pick restarts the CLI; one restart at idle, never mid-turn (deferred-settings.ts).
   settingsAtIdle: true,
+  typedModelCommand: true,
   // The first engine switch assigns a new logical chat id. The chat's Claude
   // mode must survive returning to another native segment, including a cold
   // resume.
