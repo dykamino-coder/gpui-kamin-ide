@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { resolveHookShell } from '../utils/command-runtime'
 import { disposeWarmShells } from '../mcp/tools/warm-shell'
-import { executeHook, type HookExecuteRequest } from './executor'
+import { executeHook, HOOK_OUTPUT_DRAIN_MS, type HookExecuteRequest } from './executor'
 import { resetEnvCaptures, settleEnvCaptures, simpleNodeArgs } from './direct-node'
 
 describe('provably simple node hook commands', () => {
@@ -112,7 +112,19 @@ describe.skipIf(!bashAvailable)('a simple node hook run directly behaves as thro
   ] as const) {
     it(name, async () => {
       const { viaShell, viaWarmShell, direct } = await both(command)
-      const parsed = (r: typeof direct) => JSON.parse(r.stdout)
+      // A failure names the path and its whole result. A durationMs at or past
+      // HOOK_OUTPUT_DRAIN_MS means the result came from the window after exit
+      // (its pipes were still open), not from close.
+      const paths = new Map<object, string>([[viaShell, 'cold shell'], [viaWarmShell, 'warm shell'], [direct, 'direct']])
+      const parsed = (r: typeof direct) => {
+        try {
+          return JSON.parse(r.stdout)
+        } catch (error) {
+          throw new Error(
+            `${paths.get(r)} output is not JSON (${String(error)}): ${JSON.stringify({ ...shown(r), durationMs: r.durationMs, drainMs: HOOK_OUTPUT_DRAIN_MS })}`,
+          )
+        }
+      }
       expect(parsed(viaShell).ppidIsHost).toBe(false)
       expect(parsed(viaWarmShell).ppidIsHost).toBe(false)
       expect(parsed(direct).ppidIsHost).toBe(true)
