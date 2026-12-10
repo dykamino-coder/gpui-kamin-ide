@@ -1,7 +1,7 @@
 import type { ClientFrame, HostFrame } from './protocol.js'
 import { createHash } from 'node:crypto'
 import type { SubmissionStorage } from './submission-state.js'
-import { DEFAULT_WINDOW_LIMITS, SubmissionWindow, type Held, type Receipt, type WindowLimits } from './submission-window.js'
+import { DEFAULT_WINDOW_LIMITS, SubmissionWindow, type DraftRef, type Held, type Receipt, type WindowLimits } from './submission-window.js'
 import { QuestionLedger } from '../../webview/shared/question-ledger.js'
 import { withoutBridgeContext } from '../../webview/shared/bridge-context.js'
 import { draftOf, type WorkspaceDraft } from '../../webview/shared/workspace-draft.js'
@@ -43,13 +43,18 @@ export class WorkspacePresentation {
     this.questions = new QuestionLedger((requestId, tabId, kind) => this.publish('workspace:question-resolved', requestId, tabId, kind))
   }
 
-  /** `awaitDisk`: the embedder will settle these tabs against the transcript it
+  /** Brings back the state of these tabs. Returns the composer drafts their
+   *  accepted messages were sent from: a draft still holding one of them was
+   *  not cleared before the host stopped, and the ledger wins over it.
+   *  `awaitDisk`: the embedder will settle these tabs against the transcript it
    *  keeps on disk (`settleRestored`); until then their uncertain receipts are
    *  shown to no view. They still bar a second delivery. */
-  restore(tabIds: Set<string>, options?: { awaitDisk?: boolean }): void {
+  restore(tabIds: Set<string>, options?: { awaitDisk?: boolean }): Array<{ tabId: string; draft: DraftRef }> {
     const state = this.storage?.load()
+    const sent: Array<{ tabId: string; draft: DraftRef }> = []
     for (const item of state?.submissions ?? []) {
       if (!tabIds.has(item.tabId)) continue
+      if (item.draft) sent.push({ tabId: item.tabId, draft: item.draft })
       const receipt = { ...item.receipt, cancelable: false }
       // Its own time, so the restored row stays where it was sent (a record
       // from before receipts carried one: the time it was queued).
@@ -59,12 +64,13 @@ export class WorkspacePresentation {
         receipt.state = 'uncertain'
         receipt.warning = 'Workspace host restarted; delivery is uncertain. This message will not be sent again automatically.'
       }
-      this.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes)
+      this.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes, item.draft)
       if (uncertain && options?.awaitDisk) this.awaitingDisk.add(awaitKey(item.tabId, receipt.id))
     }
     for (const [tabId, rows] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.consumedQueueRows.set(tabId, new Set(rows))
     // Finished messages whose receipts were dropped still block a replay.
     this.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId)))
+    return sent
   }
 
   /** The restored receipts of a tab meet the transcript the embedder keeps on
@@ -107,7 +113,8 @@ export class WorkspacePresentation {
     if (!this.storage) return true
     try {
       const submissions = [...this.submissions.all()].filter(held => held.digest !== undefined).map(held =>
-        ({ tabId: held.tabId, digest: held.digest!, bytes: held.bytes, receipt: held.receipt as SubmissionUpdate & { text: string } }))
+        ({ tabId: held.tabId, digest: held.digest!, bytes: held.bytes, receipt: held.receipt as SubmissionUpdate & { text: string },
+          ...(held.draft ? { draft: held.draft } : {}) }))
       this.storage.save({ submissions, consumedRows: [...this.consumedQueueRows].map(([tab, rows]) => [tab, [...rows]]),
         settled: this.submissions.droppedIdentities() })
     } catch {
@@ -264,7 +271,7 @@ export class WorkspacePresentation {
   }
 
   /** Called once at host ingress. Never re-send accepted submissions on attach. */
-  accept(frame: ClientFrame): boolean {
+  accept(frame: ClientFrame, draft?: DraftRef): boolean {
     if (frame.kind === 'invoke' && frame.channel === 'workspace:queue-dismiss') {
       const [tabId, ids] = frame.args
       if (typeof tabId !== 'string' || !Array.isArray(ids) || ids.length > 256 ||
@@ -297,7 +304,7 @@ export class WorkspacePresentation {
       const now = Date.now()
       const receipt: SubmissionUpdate = { id: args[2], text: args[1], state: 'queued', cancelable: true, createdAt: now,
         fallbackQueue: { afterOrd: queueWatermark(this.entries(args[0])), enqueuedAt: now } }
-      const held = this.submissions.add(args[0], args[2], receipt, digest, bytes)
+      const held = this.submissions.add(args[0], args[2], receipt, digest, bytes, draft)
       // The duplicate barrier must reach disk BEFORE handler dispatch. Without
       // it the message is not sent: the user sees why, gets the text back in
       // the input, and the next send retries the save (no restart needed).
