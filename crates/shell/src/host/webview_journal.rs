@@ -46,8 +46,7 @@ fn directory(state: &mut State) -> PathBuf {
     #[cfg(not(test))]
     let default = || super::paths::data_dirs().1.join("webview-journal");
     #[cfg(test)]
-    let default =
-        || std::env::temp_dir().join(format!("kamin-journal-tests-{}", std::process::id()));
+    let default = || crate::test_temp::dir("kamin-journal-tests");
     state.dir.get_or_insert_with(default).clone()
 }
 

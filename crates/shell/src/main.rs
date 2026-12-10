@@ -53,6 +53,8 @@ mod root;
 mod startup;
 mod state;
 mod term;
+#[cfg(test)]
+mod test_temp;
 mod theme;
 mod theme_sync;
 mod toast;

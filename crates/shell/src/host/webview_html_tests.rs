@@ -3,7 +3,7 @@ use super::*;
 use serde_json::Value;
 
 pub(crate) fn verify_cache_revisions() {
-    let root = std::env::temp_dir().join(format!("kamin-host-audit-{}", std::process::id()));
+    let root = crate::test_temp::dir("kamin-host-audit");
     let cache = Arc::new(HtmlCache {
         current: Mutex::default(),
         latest: Mutex::default(),
@@ -113,7 +113,7 @@ fn host_audit_generation_change_preserves_accepted_html_before_disk_catches_up()
         current: Mutex::default(),
         latest: Mutex::default(),
         recent: Mutex::default(),
-        root: std::env::temp_dir().join(format!("kamin-host-generation-{}", std::process::id())),
+        root: crate::test_temp::dir("kamin-host-generation"),
     });
     let id = "generation/view";
     let mut a = cache.begin(id, "owner", "first").unwrap();
@@ -157,7 +157,7 @@ fn host_audit_generation_change_preserves_accepted_html_before_disk_catches_up()
 
 #[test]
 fn host_audit_cold_html_precedes_registration_and_forget_is_owner_scoped() {
-    let root = std::env::temp_dir().join(format!("kamin-host-cold-{}", std::process::id()));
+    let root = crate::test_temp::dir("kamin-host-cold");
     let cache = HtmlCache {
         current: Mutex::default(),
         latest: Mutex::default(),

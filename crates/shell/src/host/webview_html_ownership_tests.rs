@@ -7,7 +7,7 @@ fn fixture(label: &str) -> Arc<HtmlCache> {
         current: Mutex::default(),
         latest: Mutex::default(),
         recent: Mutex::default(),
-        root: std::env::temp_dir().join(format!("kamin-r6-{label}-{}", std::process::id())),
+        root: crate::test_temp::dir(&format!("kamin-r6-{label}")),
     })
 }
 fn key(extension: &str, project: &str) -> String {

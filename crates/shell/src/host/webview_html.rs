@@ -74,7 +74,7 @@ fn owner() -> &'static (Arc<HtmlCache>, Queue) {
             #[cfg(not(test))]
             root: crate::host_link::data_dirs().1,
             #[cfg(test)]
-            root: std::env::temp_dir().join(format!("kamin-html-owner-{}", std::process::id())),
+            root: crate::test_temp::dir("kamin-html-owner"),
         });
         let tx = start_worker(cache.clone());
         (cache, tx)

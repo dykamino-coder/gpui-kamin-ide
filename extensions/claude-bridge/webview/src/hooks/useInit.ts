@@ -26,7 +26,6 @@ import { mergeInitialTabSnapshot } from '../signals/tab-connection-reconcile'
 import { snd } from '../lib/bridge-transport'
 import { readWithRetry, ReadTimeoutError } from '../lib/read-with-retry'
 import { noteStartReplay, takeStartState } from '../lib/start-state'
-import { replayOthersOnceShown } from '../lib/background-replay'
 import { firstScreenShown } from '../lib/first-screen'
 import { buildRendererIncidentSample, countAgentRetention } from '../lib/renderer-incident-sample'
 import { subagentTileState } from '../signals/agents'
@@ -129,8 +128,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
     // From the one start reply, used once; undefined = read it on its own.
     let persisted: PersistedTabState[] | null | undefined
     let startActive: string | null | undefined
-    let othersAsked = false
-    let stopOthers: (() => void) | undefined
+    let startedOnce = false
     let stage = 'get-config'
 
     // The reads below in one reply (lib/start-state.ts). A host without it
@@ -200,17 +198,19 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
         // Через seq-guard (seq=0 проигрывает ЛЮБОМУ реальному switch): между
         // await'ами init мог прилететь tab:switched, и прямая запись затирала
         // его stale-значением — кадр «не тот чат» после reload (аудит #70 C8).
-        applyTabSwitch(activeId || existingTabs[0].id, 0)
+        const shownId = activeId || existingTabs[0].id
+        applyTabSwitch(shownId, 0)
         bridge.requestTreeUpdate()
         // The customize sections render none of the conversation and the host
         // withholds jsonl from them — a replay they can't receive is a full
         // server-side transcript re-read per section (×10) thrown away. Only the
         // panels that consume the stream ask for it.
-        // The chat's own viewer asks the tab it shows; the rest wait for that
-        // first screen (lib/background-replay.ts).
-        if (role === 'chat' && !othersAsked) {
-          othersAsked = true
-          stopOthers = replayOthersOnceShown((tabId) => bridge.requestJsonlReplay(tabId))
+        // The chat's own viewer asks the tab it shows (useJsonlReplay), and
+        // each other tab when it is shown: their histories sent ahead filled
+        // the page's message line while the shown chat's was arriving. After a
+        // folder switch the chat asks again for the chat it now shows.
+        if (role === 'chat') {
+          if (startedOnce) bridge.requestJsonlReplay(shownId)
         } else if (role !== 'customize') {
           try {
             bridge.requestJsonlReplay()
@@ -218,6 +218,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
             /* preload not yet rebuilt */
           }
         }
+        startedOnce = true
       }
       // No chat to draw: nothing the page asks waits for one.
       if (existingTabs.length === 0) firstScreenShown()
@@ -255,7 +256,6 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
     })
     return () => {
       unsubFolder?.()
-      stopOthers?.()
     }
   }, [])
 }

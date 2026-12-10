@@ -87,7 +87,7 @@ mod tests {
             "../../../../src/exthost/api/webview-options-wire.json"
         ))
         .unwrap();
-        let dir = std::env::temp_dir().join(format!("kamin-options-wire-{}", std::process::id()));
+        let dir = crate::test_temp::dir("kamin-options-wire");
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("allowed.txt");
         std::fs::write(&file, b"allowed").unwrap();
@@ -103,7 +103,7 @@ mod tests {
     }
     #[test]
     fn host_audit_resource_grant_is_live_and_confined() {
-        let dir = std::env::temp_dir().join(format!("kamin-resource-{}", std::process::id()));
+        let dir = crate::test_temp::dir("kamin-resource");
         std::fs::create_dir_all(dir.join("root")).unwrap();
         std::fs::write(dir.join("root/a.css"), b"body{}").unwrap();
         std::fs::write(dir.join("secret.css"), b"private").unwrap();
@@ -126,7 +126,7 @@ fn host_audit_resource_request_keeps_original_owner() {
     let id = "host-audit-resource-owner-replacement";
     let old = serde_json::json!(["editor", "old", "1", id, true]).to_string();
     let new = serde_json::json!(["editor", "new", "2", id, true]).to_string();
-    let dir = std::env::temp_dir().join(format!("kamin-resource-owner-{}", std::process::id()));
+    let dir = crate::test_temp::dir("kamin-resource-owner");
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("new.txt");
     std::fs::write(&file, b"new-owner").unwrap();
