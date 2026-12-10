@@ -1,13 +1,12 @@
 // A post belongs to one document; only its JavaScript ACK confirms delivery.
-import { Console } from "node:console"
 import { randomUUID } from "node:crypto"
+import { refusedLog, transportLog } from "./webview-transport-log.js"
 import type { Broadcast } from "./webview-types.js"
 
-// Extensions may forward the global console to a webview. Transport failures
-// must use an independent sink or a refused log recursively creates more posts.
-const transportLog = new Console({ stdout: process.stderr, stderr: process.stderr })
-
 export interface PostTarget { owner: string; document: string; sequence: number }
+/** Why a document stopped taking posts: its page said it is closing, or its transport failed. */
+export type DocumentFailure = "page closing" | "transport failed"
+interface FailedDocument { document: string; reason: DocumentFailure; refused: number }
 interface Post extends PostTarget {
   id: string; msg: unknown; bytes: number; sent: boolean
   settle: (accepted: boolean) => void
@@ -33,7 +32,7 @@ export class WebviewPostQueue {
   private flushTimer: ReturnType<typeof setImmediate> | null = null
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private readonly blocked = new Set<string>()
-  private readonly failedDocuments = new Map<string, string>()
+  private readonly failedDocuments = new Map<string, FailedDocument>()
   private sequence = 0
   private readonly lifetime = randomUUID()
   private bytes = 0
@@ -54,10 +53,23 @@ export class WebviewPostQueue {
   }
 
   enqueue(id: string, msg: unknown, owner = id, document: string = this.lifetime): Promise<boolean> {
-    if (this.failedDocuments.get(owner) === document) return Promise.resolve(false)
+    const failed = this.failedDocuments.get(owner)
+    if (failed?.document === document) {
+      // Every post to that document is refused: the first says why, later ones
+      // are counted and said at 10, 100, 1000... so a page that keeps asking
+      // shows in the log without flooding it.
+      const refused = ++failed.refused
+      if (/^10*$/.test(String(refused))) {
+        refusedLog(id, owner, document, `document failed: ${failed.reason}`, refused > 1 ? { refused } : {})
+      }
+      return Promise.resolve(false)
+    }
     let bytes: number
     try { bytes = Buffer.byteLength(JSON.stringify(msg), "utf8") }
-    catch { return Promise.resolve(false) }
+    catch (error) {
+      refusedLog(id, owner, document, `not serializable: ${error instanceof Error ? error.message : String(error)}`)
+      return Promise.resolve(false)
+    }
     let ownerBytes = 0
     for (const post of this.pending) if (post.owner === owner) ownerBytes += post.bytes
     if (bytes > MAX_MESSAGE_BYTES || this.bytes + bytes > MAX_PENDING_BYTES ||
@@ -92,7 +104,12 @@ export class WebviewPostQueue {
   acknowledge(id: string, target: PostTarget, accepted: boolean): void {
     for (const post of this.pending) {
       if (post.sent && post.id === id && post.owner === target.owner && post.document === target.document &&
-          post.sequence === target.sequence) this.finish(post, accepted)
+          post.sequence === target.sequence) {
+        // The shell logs its own reason ([wv:delivery-rejected]); the page refuses
+        // a post for another document or over its queue.
+        if (!accepted) refusedLog(id, post.owner, post.document, "refused by the shell or the page", { sequence: post.sequence })
+        this.finish(post, accepted)
+      }
     }
     this.release(target.owner)
   }
@@ -101,12 +118,12 @@ export class WebviewPostQueue {
   /** The page of a closed document spoke again: the shell reopened the same
    *  document (a reload with unchanged HTML), so its posts are deliverable. */
   revive(owner: string, document: string): void {
-    if (this.failedDocuments.get(owner) === document) this.failedDocuments.delete(owner)
+    if (this.failedDocuments.get(owner)?.document === document) this.failedDocuments.delete(owner)
   }
 
-  failDocument(owner: string, document: string): boolean {
-    if (this.failedDocuments.get(owner) === document) return false
-    this.failedDocuments.set(owner, document)
+  failDocument(owner: string, document: string, reason: DocumentFailure): boolean {
+    if (this.failedDocuments.get(owner)?.document === document) return false
+    this.failedDocuments.set(owner, { document, reason, refused: 0 })
     for (const post of this.pending) {
       if (post.owner === owner && post.document === document) this.finish(post, false)
     }
