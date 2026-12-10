@@ -4,6 +4,9 @@ use serde_json::{Value, json};
 use std::sync::{Arc, mpsc};
 use tungstenite::Message;
 
+/// The link generation of a fixture host that has no batch method.
+pub(super) const LEGACY_HOST: u64 = u64::MAX - 9;
+
 pub(super) struct Receiver {
     pub(super) client: Arc<WsClient>,
     previous: Option<crate::host_link::Link>,
@@ -26,18 +29,34 @@ impl Receiver {
                 else {
                     continue;
                 };
-                let unanswered = method == "kamin:webview:inbound"
-                    && params.get(1).is_some_and(|msg| msg == "never replies");
-                send.send((method, params)).unwrap();
+                let never = |msg: &Value| msg == "never replies";
+                let batch = method == "kamin:webview:inboundBatch";
+                let unanswered = match params.get(1) {
+                    Some(Value::Array(msgs)) if batch => msgs.iter().any(never),
+                    Some(msg) => method == "kamin:webview:inbound" && never(msg),
+                    None => false,
+                };
+                // A batch is answered per frame, in order; "refuse me" is refused.
+                let answer = |msg: &Value| json!(accepted && msg != "refuse me");
+                let value = match params.get(1) {
+                    Some(Value::Array(msgs)) if batch => {
+                        json!(msgs.iter().map(answer).collect::<Vec<_>>())
+                    }
+                    Some(msg) => answer(msg),
+                    None => Value::Bool(accepted),
+                };
+                // A host from before the batch method knows only the single one.
+                let unknown = batch && generation == LEGACY_HOST;
+                send.send((method.clone(), params)).unwrap();
                 if unanswered {
                     continue;
                 }
                 ws.send(Message::text(
                     serde_json::to_string(&RpcFrame::Res {
                         id,
-                        ok: true,
-                        value: Some(Value::Bool(accepted)),
-                        error: None,
+                        ok: !unknown,
+                        value: (!unknown).then_some(value),
+                        error: unknown.then(|| format!("unknown method: {method}")),
                     })
                     .unwrap(),
                 ))
@@ -113,8 +132,8 @@ fn host_audit_bridge_attachment_reaches_native_ws_receiver_once_after_post_retry
     assert_eq!(super::webview_inbound::submit(body.clone()), "ok");
     super::webview_inbound::tick();
     assert_eq!(
-        receiver.next("kamin:webview:inbound"),
-        vec![json!(id), invoke, json!(owner)]
+        receiver.next("kamin:webview:inboundBatch"),
+        vec![json!(id), json!([invoke]), json!(owner)]
     );
     assert_eq!(super::webview_inbound::submit(body.clone()), "ok");
     // The duplicate returns before admission to the worker. This barrier completes all prior sends.
