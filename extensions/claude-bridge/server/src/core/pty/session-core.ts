@@ -1117,6 +1117,13 @@ async function restartResumed(
       model: chosen.model || undefined,
       effort: chosen.effort || undefined,
       reuseSettingsDir: oldSettingsDir,
+      // A session an engine switch opened carries that switch's one-shot launch
+      // (a transcript attached only by the switch commit, the segment it started):
+      // a restart has no commit, so without this its transcript never reached the
+      // chat (T4: the turn after an Antigravity model change lost its user row
+      // and its receipt stayed unconfirmed).
+      deferTranscript: undefined,
+      segmentStart: undefined,
       // A conversation's segment restarts as itself (resolved from the manifest).
       ...(session.conversation ? { conversation: session.conversation } : {}),
       bearerHash: session.bearerHash,
