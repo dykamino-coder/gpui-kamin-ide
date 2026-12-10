@@ -1,9 +1,9 @@
 //! Page→host frames. `ok` means the frame is in the journal (on disk): the page
 //! drops it and sends the next one at once. The shell then delivers the frames
-//! of a document to the host in order, one RPC in flight per document, and
-//! marks each answered frame in the journal. Frames the host never answered are
-//! delivered again on a new host link, and after a restart once the view's page
-//! is ready again (`replay`).
+//! of a document to the host in order, one RPC in flight per document carrying
+//! every frame queued by then, and marks each answered frame in the journal.
+//! Frames the host never answered are delivered again on a new host link, and
+//! after a restart once the view's page is ready again (`replay`).
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 #[cfg(not(test))]
@@ -23,9 +23,9 @@ struct Job {
     id: String,
     value: Value,
     bytes: usize,
-    request: Option<kamin_ws::PendingRequest>,
-    link: Option<u64>,
     notice: bool,
+    /// When it was queued: the journal names a frame the host took long to answer.
+    queued: Instant,
 }
 #[derive(Default)]
 struct Entry {
@@ -36,6 +36,11 @@ struct Entry {
     /// A frame being written to the journal (its sequence).
     reserving: Option<u64>,
     jobs: VecDeque<Job>,
+    /// The head jobs on their way to the host in one request.
+    flight: Option<worker::Flight>,
+    /// The link the head was sent on and left unanswered: it goes again only
+    /// on the next link.
+    sent_on: Option<u64>,
 }
 impl Entry {
     fn bytes(&self) -> usize {
@@ -114,9 +119,8 @@ fn replay(owner: &str) {
             id: frame.id,
             value: json!({ "msg": msg }),
             bytes: 0,
-            request: None,
-            link: None,
             notice: false,
+            queued: Instant::now(),
         });
     }
     drop(queue);
@@ -276,9 +280,8 @@ fn accept_frames(id: &str, document: u64, frames: &[(u64, &Value)], bytes: usize
             id: id.into(),
             bytes: share,
             value,
-            request: None,
-            link: None,
             notice: false,
+            queued: Instant::now(),
         });
     }
     drop(queue);
@@ -323,9 +326,8 @@ fn notice(value: &Value) -> &'static str {
         id: id.into(),
         value: msg,
         bytes: 0,
-        request: None,
-        link: None,
         notice: true,
+        queued: Instant::now(),
     });
     drop(queue);
     wake();
