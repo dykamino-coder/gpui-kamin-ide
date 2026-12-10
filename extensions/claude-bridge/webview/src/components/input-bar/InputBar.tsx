@@ -27,7 +27,7 @@ import { ActiveFileStatusBar } from './ActiveFileStatusBar'
 import { SESSION_LIMIT_NOTICE, waitingForSessionSlot } from '../../lib/session-admission'
 import { UsageLimitsRow } from './UsageLimitsRow'
 import { useTabSend } from './useTabSend'
-import { NOT_CONNECTED_WARNING, sendGate } from './send-gate'
+import { HELD_SEND_NOTICE, NOT_CONNECTED_WARNING, sendGate } from './send-gate'
 import { showToast } from '../../signals/toasts'
 import { sendSizeRefusal } from '../../lib/send-size'
 import { useAutoFocusOnTabSwitch } from './useAutoFocusOnTabSwitch'
@@ -44,6 +44,8 @@ export function InputBar(): JSX.Element {
   const bridge = useBridge()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const [hasText, setHasText] = useState(false)
+  // Send pressed before the chat could take it (see send-gate).
+  const [held, setHeld] = useState<{ tabId: string; steer: boolean } | null>(null)
 
   const [slashState, slashHandlers] = useSlashAutocomplete()
   useEscapeLayer(slashState.visible, escapePriority.completion, slashHandlers.hide, () => textareaRef.current)
@@ -139,7 +141,11 @@ export function InputBar(): JSX.Element {
         return
       }
       const gate = sendGate(connStatus, isNotReady)
-      if (gate === 'wait') return
+      if (gate === 'wait') {
+        // Not silently: the send is held and goes once the chat has loaded.
+        setHeld({ tabId, steer })
+        return
+      }
       if (gate === 'not-connected') {
         showToast({ type: 'info', title: 'Message delivery', message: NOT_CONNECTED_WARNING })
         return
@@ -157,6 +163,20 @@ export function InputBar(): JSX.Element {
       })
     }
   }
+
+  // A held send goes as soon as the gate opens, on the same tab only; a tab
+  // switch or a turn that wants Stop drops it (the text stays in the draft).
+  const gateNow = sendGate(connStatus, isNotReady)
+  useEffect(() => {
+    if (!held) return
+    if (held.tabId !== tabId || sendMode === 'stop') {
+      setHeld(null)
+      return
+    }
+    if (gateNow === 'wait') return
+    setHeld(null)
+    handleButtonClick(held.steer)
+  }, [held, tabId, gateNow, sendMode])
 
   function handleKeyDown(e: KeyboardEvent): void {
     if (
@@ -301,6 +321,14 @@ export function InputBar(): JSX.Element {
             <span>{saveFailure.reason}</span>
             <button type="button" onClick={() => retryDraftSave(tabId)}>
               {saveFailure.kind === 'save' ? 'Retry' : 'Dismiss'}
+            </button>
+          </div>
+        )}
+        {held && held.tabId === tabId && (
+          <div role="status" class="draft-operations held-send">
+            <span>{HELD_SEND_NOTICE}</span>
+            <button type="button" onClick={() => setHeld(null)}>
+              Cancel
             </button>
           </div>
         )}
