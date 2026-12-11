@@ -94,6 +94,7 @@ pub(crate) fn emit_tools(kind: &str, req: &Value, sid: String, name: String) -> 
             "file" => "file",
             "fileBottom" => "fileBottom",
             "right" => "right",
+            "rightTop" => "rightTop",
             "rightBottom" => "rightBottom",
             _ => "main",
         }),

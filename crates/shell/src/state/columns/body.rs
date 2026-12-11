@@ -195,7 +195,7 @@ impl RootView {
                 let (mv, fv, rv) = (
                     self.layout.main_visible,
                     self.layout.file_panel_visible && !no_sessions,
-                    self.layout.right_panel_visible && !no_sessions,
+                    crate::state::layout_flags::right_column_visible(&self.layout) && !no_sessions,
                 );
                 // A hidden right panel keeps its rails at the outer edge.
                 let hidden_right_rails =

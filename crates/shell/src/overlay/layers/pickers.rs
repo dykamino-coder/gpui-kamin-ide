@@ -54,5 +54,16 @@ pub(crate) fn add_pickers(
             p,
         ));
     }
+    if let Some((x, y)) = r.file_panel_menu {
+        layer = layer.child(crate::ui::file_panel_menu::file_panel_menu(
+            &r.layout.file_panel_mode,
+            x,
+            y,
+            tx,
+            vw,
+            vh,
+            p,
+        ));
+    }
     layer
 }
