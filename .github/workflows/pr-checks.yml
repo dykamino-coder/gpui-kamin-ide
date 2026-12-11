@@ -128,6 +128,13 @@ jobs:
             echo "- build Windows installer candidate: \`$installer_candidate\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Check added convention debt (duplicates are advisory)
+        env:
+          BASE_SHA: ${{ steps.changes.outputs.base_sha }}
+        run: |
+          python3 -m unittest discover -s scripts -p test_check_conventions.py
+          python3 scripts/check_conventions.py "$BASE_SHA"
+
       - name: Verify recorded runtime deliveries against published releases
         env:
           GH_TOKEN: ${{ github.token }}
@@ -512,11 +519,6 @@ jobs:
         env:
           BASE_SHA: ${{ needs.scope.outputs.base_sha }}
         run: python scripts/check_engine_test_support.py --features kamin-html/wpt-harness --base "$env:BASE_SHA"
-
-      - name: Check added convention debt (duplicates are advisory)
-        env:
-          BASE_SHA: ${{ needs.scope.outputs.base_sha }}
-        run: python scripts/check_conventions.py "$env:BASE_SHA"
 
       # Report only: which restored build units the lint commands above read.
       - name: Report restored build units the lint job reads
