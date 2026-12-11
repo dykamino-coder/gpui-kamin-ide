@@ -227,15 +227,8 @@ export function useChatScrollPin(
       mo.observe(target, { childList: true, subtree: true, characterData: true })
     }
 
-    /** Jump to the end.
-     *
-     *  `onlyIfPinned` is for callers that fire on their own schedule rather than
-     *  on a user's click — a finishing replay, above all. Without it, scrolling
-     *  up DURING the initial load ended with the reader thrown back to the
-     *  bottom the moment replay-complete arrived: the pin had been correctly
-     *  released by the scroll, and this re-armed it regardless. The pill stays
-     *  unconditional; a click is a deliberate request. */
-    ;(window as any).__scrollChatToBottom = (opts?: { onlyIfPinned?: boolean }) => {
+    // Replay completion respects a reader who scrolled up; a click always jumps.
+    const jumpToEnd = (opts?: { onlyIfPinned?: boolean }) => {
       const el = host()
       if (!el) return
       if (opts?.onlyIfPinned && !stickRef.current) return
@@ -246,7 +239,10 @@ export function useChatScrollPin(
       const id = tabRef.current
       if (id) rememberScroll(id, { scrollTop: el.scrollTop, atBottom: true })
     }
+    const page = window as Window & { __scrollChatToBottom?: typeof jumpToEnd }
+    page.__scrollChatToBottom = jumpToEnd
     return () => {
+      if (page.__scrollChatToBottom === jumpToEnd) delete page.__scrollChatToBottom
       h.removeEventListener('scroll', onScroll)
       h.removeEventListener('wheel', onWheel)
       h.removeEventListener('keydown', onKey)
