@@ -10,7 +10,7 @@ pub(crate) fn slot_shown(l: &LayoutSnapshot, slot: PanelSlot) -> bool {
         PanelSlot::Main => l.main_visible,
         PanelSlot::MainBottom => l.main_visible && l.main_bottom_visible,
         PanelSlot::CentralBottom => l.file_panel_visible && l.file_panel_bottom_visible,
-        PanelSlot::RightTop => l.right_panel_visible,
+        PanelSlot::RightTop => l.right_panel_visible && l.right_panel_top_visible,
         PanelSlot::RightBottom => l.right_panel_visible && l.right_panel_bottom_visible,
         PanelSlot::Sidebar => l.sidebar_visible,
     }
@@ -31,12 +31,13 @@ mod tests {
     use super::*;
     use crate::state::layout_flags::flag_mut;
 
-    const KEYS: [&str; 7] = [
+    const KEYS: [&str; 8] = [
         "main",
         "mainBottom",
         "file",
         "fileBottom",
         "right",
+        "rightTop",
         "rightBottom",
         "sidebar",
     ];
@@ -83,5 +84,21 @@ mod tests {
             patch,
             serde_json::json!({"rightPanelVisible": true, "rightPanelBottomVisible": true})
         );
+    }
+
+    #[test]
+    fn the_right_cards_hide_and_come_back_independently() {
+        let mut l = layout(u32::MAX);
+        toggle_slot(&mut l, PanelSlot::RightTop).unwrap();
+        assert!(!slot_shown(&l, PanelSlot::RightTop));
+        assert!(slot_shown(&l, PanelSlot::RightBottom));
+        toggle_slot(&mut l, PanelSlot::RightBottom).unwrap();
+        assert!(!slot_shown(&l, PanelSlot::RightBottom));
+        // Bringing the bottom back does not bring the top along.
+        toggle_slot(&mut l, PanelSlot::RightBottom).unwrap();
+        assert!(slot_shown(&l, PanelSlot::RightBottom));
+        assert!(!slot_shown(&l, PanelSlot::RightTop));
+        toggle_slot(&mut l, PanelSlot::RightTop).unwrap();
+        assert_eq!(l, layout(u32::MAX));
     }
 }

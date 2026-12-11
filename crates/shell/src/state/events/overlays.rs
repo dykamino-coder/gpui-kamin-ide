@@ -129,7 +129,10 @@ impl RootView {
                 }
             }
             ShellEvent::CloseModal => self.modal = None,
-            ShellEvent::CloseToolPicker => self.tool_picker = None,
+            ShellEvent::CloseToolPicker => {
+                self.tool_picker = None;
+                self.file_panel_menu = None;
+            }
             ShellEvent::TogglePalette => {
                 self.palette_open = !self.palette_open;
                 if self.palette_open {

@@ -10,6 +10,7 @@ fn all_visible() -> Layout {
         file: true,
         file_bottom: true,
         right: true,
+        right_top: true,
         right_bottom: true,
         has_active: true,
         has_open: true,
@@ -55,6 +56,13 @@ fn every_slot_obeys_parent_and_child_flags() {
     for slot in ["main", "sidebar", "rightTop"] {
         assert!(layout.renders(slot));
     }
+    // The right cards are independent: a hidden top card keeps the bottom.
+    let layout = Layout {
+        right_top: false,
+        ..all_visible()
+    };
+    assert!(!layout.renders("rightTop"));
+    assert!(layout.renders("rightBottom"));
 }
 
 #[test]

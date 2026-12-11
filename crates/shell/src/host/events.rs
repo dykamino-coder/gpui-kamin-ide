@@ -116,12 +116,15 @@ pub enum ShellEvent {
     UnpinTool(crate::activity::PanelSlot, String),
     /// Открыть пикер тулзов слота в точке (x, y); up — раскрытие вверх.
     OpenToolPicker(crate::activity::PanelSlot, f32, f32, bool),
+    /// Open the file panel's Panel options menu at the click (x, y).
+    OpenFilePanelMenu(f32, f32),
+    /// Close the Tools picker or the file panel's Panel options menu.
     CloseToolPicker,
     /// Титлбар: поповер «Layout panels» / «Appearance».
     ToggleLayoutPopover,
     ToggleAppearancePopover,
     /// Тумблер видимости панели: "main"|"mainBottom"|"file"|"fileBottom"|
-    /// "right"|"rightBottom".
+    /// "right"|"rightTop"|"rightBottom".
     ToggleLayoutFlag(&'static str),
     /// Eye button of a panel: hides a shown panel (the flag of its Layout menu
     /// entry) and shows a hidden one together with its parent panel.

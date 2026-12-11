@@ -194,6 +194,7 @@ impl RootView {
                 if this.session_menu.is_some()
                     || this.file_menu.is_some()
                     || this.tool_picker.is_some()
+                    || this.file_panel_menu.is_some()
                     || this.ed.editor_tab_menu.is_some()
                     || this.layout_popover
                     || this.appearance_popover
@@ -205,6 +206,7 @@ impl RootView {
                     this.session_menu = None;
                     this.file_menu = None;
                     this.tool_picker = None;
+                    this.file_panel_menu = None;
                     this.ed.editor_tab_menu = None;
                     this.layout_popover = false;
                     this.appearance_popover = false;

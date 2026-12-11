@@ -20,7 +20,9 @@ impl RootView {
             "centralBottom" => {
                 self.layout.file_panel_visible && self.layout.file_panel_bottom_visible && open
             }
-            "rightTop" => self.layout.right_panel_visible && open,
+            "rightTop" => {
+                self.layout.right_panel_visible && self.layout.right_panel_top_visible && open
+            }
             "rightBottom" => {
                 self.layout.right_panel_visible && self.layout.right_panel_bottom_visible && open
             }

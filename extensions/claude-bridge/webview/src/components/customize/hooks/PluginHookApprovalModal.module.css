@@ -1,0 +1,11 @@
+/* The chat page is exactly as wide as its panel. In a narrow panel Reject and
+   Allow take a line of their own and share it (or stack at full width when
+   one line cannot hold both), instead of hanging ragged at the right edge. */
+@media (max-width: 320px) {
+  .actions {
+    flex-basis: 100%;
+  }
+  .actions > button {
+    flex: 1 1 0;
+  }
+}

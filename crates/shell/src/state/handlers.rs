@@ -151,8 +151,9 @@ impl RootView {
                 this.session_menu = None;
             } else if this.file_menu.is_some() {
                 this.file_menu = None;
-            } else if this.tool_picker.is_some() {
+            } else if this.tool_picker.is_some() || this.file_panel_menu.is_some() {
                 this.tool_picker = None;
+                this.file_panel_menu = None;
             } else if this.tool_tab_menu.is_some() {
                 // Escape закрывает контекст-меню тула вместе с сабменю
                 this.tool_tab_menu = None;

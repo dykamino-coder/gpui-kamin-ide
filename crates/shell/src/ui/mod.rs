@@ -52,6 +52,7 @@ pub mod codicon_map;
 pub mod codicon_text;
 pub mod file_list;
 pub mod file_menu;
+pub(crate) mod file_panel_menu;
 pub mod file_panel_tabs;
 pub mod file_tree;
 pub mod find_in_files;
