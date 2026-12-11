@@ -9,7 +9,7 @@ import { sendToClient } from './session-io'
 import { INPUT_BUDGET } from './session-input-budget'
 import { previewHistory, type HistoryPreview } from './session-history-preview'
 import type { SessionOpening, SessionPlacement } from './session-core'
-import type { SessionConfig } from './types'
+import type { SessionConfig } from '../types/pty'
 
 export interface ConfigResult {
   hookSyncFailed: boolean

@@ -1,6 +1,6 @@
 import { MCP_TOOLS } from '../pty/mcp-tools-defs'
 import { PROJECT_SESSION_TOOLS } from '../project-sessions/tools'
-import type { ToolDefinition } from '../pty/types'
+import type { ToolDefinition } from '../types/pty'
 
 const builtins = new Map<string, ToolDefinition>([...MCP_TOOLS, ...PROJECT_SESSION_TOOLS].map((t) => [t.name, t]))
 

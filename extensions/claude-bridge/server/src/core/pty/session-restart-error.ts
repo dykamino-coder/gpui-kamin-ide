@@ -1,4 +1,4 @@
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 /** A model/effort restart whose new start failed. The old CLI had to end
  *  first (one writer per transcript), so the chat was started again with its

@@ -3,7 +3,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { parseUserFrontmatter } from '../user-frontmatter'
 import { userConfigSnapshot } from './user-config-snapshot'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { logger } from '../logger'
 import { argumentNames } from './component-arguments'
 import {

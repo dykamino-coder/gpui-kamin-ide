@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { acceptSessionTitle, recallConversationTitle } from './session-title'
 import { declareConversationIdentity } from './session-conversation-identity'
 

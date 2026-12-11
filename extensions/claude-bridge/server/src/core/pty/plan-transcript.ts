@@ -4,7 +4,7 @@
 // answers in the Console: the hook asking keeps waiting and the chat kept a
 // card nobody could answer any more (plan: live 1.0.170 candidate; a tool's
 // permission: live 10.12).
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { endNativePlanApproval, PLAN_APPROVAL_TOOL } from './claude-plan-approval'
 import { observeClaudePermission } from './claude-permissions'
 import { endNativePermissions } from './claude-tool-permission'

@@ -137,6 +137,7 @@ let catalog: ModelObservation | undefined
 let failedAt = 0
 let loading: Promise<ModelObservation> | undefined
 
+/** @lintignore Used only through a dynamic import, which knip does not follow. */
 export function antigravityModelObservation(): ModelObservation | undefined {
   return catalog
 }

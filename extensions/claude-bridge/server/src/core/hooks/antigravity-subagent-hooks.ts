@@ -3,7 +3,7 @@
 // their start, PostToolUse their end (the call returns when they finished).
 // Bridge runs SubagentStart and SubagentStop from these, one per subagent,
 // with the subagent's type as the matcher value, as Claude Code does.
-import type { PtySession } from '../pty/types'
+import type { PtySession } from '../types/pty'
 import { antigravitySubagents } from '../pty/antigravity-steps'
 import { runObservedLifecycle } from './bridge-lifecycle'
 

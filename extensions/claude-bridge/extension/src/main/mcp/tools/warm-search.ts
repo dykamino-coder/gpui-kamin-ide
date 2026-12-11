@@ -200,9 +200,3 @@ export function warmSearch(): WarmSearch {
   shared ??= new WarmSearch(findWarmSearch())
   return shared
 }
-
-/** Test hook: replace the shared client. */
-export function setWarmSearchForTests(client: WarmSearch | undefined): void {
-  shared?.dispose()
-  shared = client
-}

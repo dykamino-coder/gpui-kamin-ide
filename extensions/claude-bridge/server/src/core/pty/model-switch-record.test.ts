@@ -42,7 +42,7 @@ import {
   recordInPlaceModelSwitch,
   recordRestartModelSwitch,
 } from './model-switch-record'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { nativeTranscriptPath, slugDirOf } from '../conversation/native-paths'
 import { mergeSingleEngineSwitches } from '../conversation/switch-record'
 import { UnifiedLog, readLogEntries, seedUnifiedLog, type LogItem } from '../conversation/unified-log'

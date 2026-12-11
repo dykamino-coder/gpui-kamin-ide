@@ -2,11 +2,9 @@
 // The value is whitelisted, so the SQL fragment is a literal, never user text.
 
 import type { DashboardEngineId } from '../../shared/dashboard-engines'
-import { ADMIN_ENGINES, isDashboardEngineId } from '../engine/engines'
+import { isDashboardEngineId } from '../engine/engines'
 
 export type EngineFilter = DashboardEngineId | null
-
-export const ACCOUNTING_ENGINES: readonly DashboardEngineId[] = ADMIN_ENGINES.map((e) => e.id)
 
 /** Unknown or missing value = all engines. */
 export function parseEngineFilter(value: string | null | undefined): EngineFilter {

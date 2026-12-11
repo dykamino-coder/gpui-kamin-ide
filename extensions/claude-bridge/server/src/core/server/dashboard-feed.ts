@@ -8,7 +8,7 @@
 // only events newer than the list it shows, and asks for a new snapshot when
 // it sees a gap (a slow socket skips broadcasts).
 
-import type { PtySession } from '../pty/types'
+import type { PtySession } from '../types/pty'
 import type { CommandSnapshot } from '../../shared/commands'
 import { persistedContextTokens, ptySessionCounters } from '../dashboard/pty-session-counters'
 

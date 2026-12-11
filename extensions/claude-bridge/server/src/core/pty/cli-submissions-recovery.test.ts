@@ -11,7 +11,7 @@ import {
   requestMaintenanceSubmission,
   setSessionPromptReady,
 } from './session-input-coordinator'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 const cleanup: Array<() => void> = []
 beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] }))

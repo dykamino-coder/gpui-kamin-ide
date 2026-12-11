@@ -6,7 +6,7 @@
 //   osc      (1) — PTY OSC 0/2 terminal title
 //   fallback (0) — Bridge-derived initial title from transcript (always yields to native titles)
 
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 
 export type TitleSource = 'fallback' | 'osc' | 'ai' | 'custom'
@@ -129,11 +129,6 @@ export function carrySessionTitle(
   const state = getSessionTitleState(from)
   if (!state) return
   publish(to, state.title, state.source)
-}
-
-/** Reset transcript-derived title tracking on full replay (keeping none stale). */
-export function resetSessionTitleState(session: PtySession): void {
-  titleStates.delete(session)
 }
 
 /** Extract a title update from a native/unified JSONL transcript record. */

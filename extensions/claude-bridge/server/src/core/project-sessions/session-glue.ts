@@ -2,11 +2,10 @@
 // caller context from the session (never from tool arguments) and writes the
 // access log — caller, tool, outcome, target ref and size, never content.
 
-import path from 'node:path'
 import { infoLog, warnLog } from '../logging'
 import { conversationRef, lifecycleLog } from '../logging/lifecycle'
 import { getAllSessions } from '../pty/session-manager'
-import type { PtySession } from '../pty/types'
+import type { PtySession } from '../types/pty'
 import type { CallerContext } from './scope'
 import { projectsDir } from '../conversation/native-paths'
 import { runProjectSessionTool, type AccessRecord, type McpToolResult, type ProjectSessionToolName } from './tools'

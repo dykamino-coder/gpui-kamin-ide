@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CliSubmissions } from './cli-submissions'
 import type { SubmissionTransport } from './cli-submissions'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import {
   cancelTerminalCommand,
   driverSettles,

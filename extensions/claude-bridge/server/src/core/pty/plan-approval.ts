@@ -3,7 +3,7 @@
 // PermissionRequest hook (claude-plan-approval.ts), the gateway engines through
 // their ExitPlanMode tool (plan-mode-gateway.ts). An approval returns the chat
 // to the mode it had before Plan, or to the mode the user picked instead.
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import type { ElicitationResult } from '../types/elicitation'
 import { askInChat } from './chat-elicitation'
 
@@ -16,11 +16,6 @@ export function notePlanMode(session: PtySession, previous: string | undefined, 
   if (current === 'plan' && previous && previous !== 'plan') beforePlan.set(session, previous)
   if (previous === 'plan' && current !== 'plan')
     settlePlanApproval(session, { action: 'accept', content: { mode: current } })
-}
-
-/** The mode the chat had when it entered Plan, if Bridge saw it. */
-export function modeBeforePlan(session: PtySession): string | undefined {
-  return beforePlan.get(session)
 }
 
 /** The mode an approval leaves Plan for: the one the user picked, else the

@@ -585,7 +585,7 @@ The height parameter caps the frame with scrolling; omit it for natural height.`
 
 /** Names of every tool we advertise via tools/list. Derived from MCP_TOOLS so
  *  there's only one source of truth — when you add a tool to MCP_TOOLS it
- *  automatically appears here, and `session-core.ts:DISALLOWED_BUILTIN_TOOLS`
+ *  automatically appears here, and `getDisallowedBuiltinTools()` (session-env.ts)
  *  picks it up to deny the matching CLI native (so the model uses our MCP
  *  version instead of the CLI's own implementation). */
 export const MCP_TOOL_NAMES: readonly string[] = MCP_TOOLS.map((t) => t.name)

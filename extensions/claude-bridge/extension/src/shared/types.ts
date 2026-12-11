@@ -378,13 +378,6 @@ export interface McpToolCall {
   timestamp: number
 }
 
-// MCP tool result to send back
-export interface McpToolResult {
-  requestId: string
-  result: unknown
-  durationMs: number
-}
-
 // Permission decision
 export type PermissionDecision = 'allow_once' | 'allow_session' | 'always' | 'deny'
 
@@ -404,12 +397,6 @@ export interface ElicitationRequest {
   /** A tool waits for the person's permission: its input, and whether the
    *  engine offers to allow it for the rest of the session (Always). */
   permission?: { input: Record<string, unknown>; always: boolean }
-}
-
-export interface ElicitationResponse {
-  requestId: string
-  action: 'accept' | 'deny' | 'dismiss'
-  content?: Record<string, unknown>
 }
 
 // Session tree node
@@ -562,6 +549,7 @@ export interface MarketplacePlugin {
 }
 
 // Kamin webview bridge API.
+/** @lintignore Read as source by the workspace capability matrix (workspace/test/capability-matrix.test.ts). */
 export interface KaminBridgeApi {
   // ─── Tabs ──────────────────────────────────────────────
   createTab(config: ConnectionConfig): Promise<string>

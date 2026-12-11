@@ -9,7 +9,7 @@
 // messages keep their order until the driver sees the prompt take a line.
 // An explicit immediate clarification uses the driver's native submit key
 // during a turn; both paths serialize the paste and avoid CLI dialogs.
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import type { SubmissionTransport } from './cli-submissions'
 import { submitCoordinatedText, sessionInputAllowed } from './session-input-coordinator'
 
