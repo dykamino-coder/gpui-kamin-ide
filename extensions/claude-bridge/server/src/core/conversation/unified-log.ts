@@ -134,6 +134,12 @@ function textOf(entry: JsonlEntry): string {
         .join('') ?? '')
 }
 
+/** A regex capture is a slice of the string it was found in: keeping it would
+ *  keep the whole 1 MB chunk alive for as long as the index lives. */
+function ownCopy(id: string): string {
+  return Buffer.from(id, 'utf8').toString('utf8')
+}
+
 function uuidsIn(
   file: string,
   recovered: Map<string, { shown: string; matched: number }>,
@@ -157,7 +163,7 @@ function uuidsIn(
       const nl = decoded.lastIndexOf('\n')
       const text = decoded.slice(0, nl + 1)
       carry = decoded.slice(nl + 1)
-      for (const m of text.matchAll(/"uuid":"([^"]+)"/g)) out.add(m[1]!)
+      for (const m of text.matchAll(/"uuid":"([^"]+)"/g)) out.add(ownCopy(m[1]!))
       for (const line of text.split('\n').slice(0, -1)) {
         const offset = lineOffset
         lineOffset += Buffer.byteLength(line) + 1
@@ -181,7 +187,7 @@ function uuidsIn(
         }
       }
     }
-    for (const m of carry.matchAll(/"uuid":"([^"]+)"/g)) out.add(m[1]!)
+    for (const m of carry.matchAll(/"uuid":"([^"]+)"/g)) out.add(ownCopy(m[1]!))
   } catch {
     /* no log yet */
   } finally {
