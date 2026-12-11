@@ -415,7 +415,7 @@ export async function drainRollup(getConn?: () => Promise<DuckDBConnection>): Pr
 async function drainWindows(db: DuckDBConnection): Promise<boolean> {
   const pending = await pendingWindows(db, DRAIN_BATCH)
   if (pending.length === 0) return true
-  let whole: string[] = []
+  let whole: string[]
   await db.run('BEGIN')
   try {
     const widened = await widenWindows(db, pending)
