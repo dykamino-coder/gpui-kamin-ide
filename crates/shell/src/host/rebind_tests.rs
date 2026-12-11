@@ -170,6 +170,43 @@ fn serve(
     drop(ws);
 }
 
+/// Puts the shared host link back the way a cold start has it, on every exit
+/// of the test including a failed assertion: hosts stop accepting, their
+/// retry chains have no endpoint to go to and the client slot is empty.
+/// Without it a failed run left its live fake host in the global client slot,
+/// the next test that connects took that link for its own and waited on its
+/// socket forever while holding the serial lock: the whole binary hung.
+struct HostLinkReset<'a> {
+    state: &'a HostState,
+    hosts: Vec<Arc<AtomicBool>>,
+}
+
+impl Drop for HostLinkReset<'_> {
+    fn drop(&mut self) {
+        self.state.set(HostEndpoint {
+            port: 0,
+            token: "gone".into(),
+        });
+        for dead in &self.hosts {
+            dead.store(true, Ordering::SeqCst);
+        }
+        let (client, endpoint) = (
+            crate::host_link::client_slot(),
+            crate::host_link::endpoint_slot(),
+        );
+        if let Some(link) = client
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
+            link.1.disconnect();
+        }
+        *endpoint
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+}
+
 /// Шаг UI-цикла: HTML вью попадает в стор страниц (`apply_webview` → кадр).
 /// Возвращает версию страницы и то, получила ли модель сигнал нового
 /// extension host среди событий до этого HTML.
@@ -214,6 +251,10 @@ fn replaced_host_rebinds_live_chat_once() {
     .storage();
 
     let first = FakeHost::start("first-host");
+    let mut reset = HostLinkReset {
+        state: &state,
+        hosts: vec![first.dead.clone()],
+    };
     state.set(first.endpoint.clone());
     super::super::connect::connect_ws(first.endpoint.clone(), tx.clone(), state.clone());
     assert!(
@@ -246,6 +287,7 @@ fn replaced_host_rebinds_live_chat_once() {
     first.kill();
     std::thread::sleep(Duration::from_millis(300));
     let second = FakeHost::start("second-host");
+    reset.hosts.push(second.dead.clone());
     state.set(second.endpoint.clone());
     let _ = tx.try_send(ShellEvent::HostReady(second.endpoint.clone()));
     super::super::connect::connect_ws(second.endpoint.clone(), tx.clone(), state.clone());
@@ -278,6 +320,8 @@ fn replaced_host_rebinds_live_chat_once() {
 
     // Уборка общего слота клиента для соседних тестов: сайдкар «перешёл» на
     // другой хост, поэтому цепочка повторов второго клиента останавливается.
+    // The test asserts the product path does it by itself; `reset` covers the
+    // failed run.
     state.set(HostEndpoint {
         port: 0,
         token: "gone".into(),
