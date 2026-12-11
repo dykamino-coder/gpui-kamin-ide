@@ -5,10 +5,13 @@
 import type { WebSocket as WS } from 'ws'
 import type { PendingElicitation } from './elicitation'
 import type { AgentEngineId } from '../../shared/agent-events'
+import type { ChatPermissionPolicy } from '../../shared/permission-policy'
 
 /** Input side of a session driven by a non-PTY engine (codex app-server).
  *  session-io delegates to it instead of writing a terminal. */
 export interface SessionAgentInput {
+  /** Keep the engine's workspace description aligned with the host tool gate. */
+  setWorkspacePermission?(mode: ChatPermissionPolicy): void
   /** A whole user message; the engine sends receipts itself, carrying
    *  `userText` (what the user wrote, without Bridge's hidden context). */
   submit(text: string, submissionId?: string, userText?: string, accepted?: () => void): void
@@ -314,6 +317,8 @@ export interface SessionConfig {
   /** The chat's permission mode for an engine whose driver declares its modes
    *  (PtySession.permissionModes); the driver turns it into launch flags. */
   permissionMode?: string
+  /** Independent host workspace policy, retained across engine switches. */
+  workspacePermission?: ChatPermissionPolicy
   /** Working directory for Claude CLI */
   cwd?: string
   /** Initial terminal dimensions */

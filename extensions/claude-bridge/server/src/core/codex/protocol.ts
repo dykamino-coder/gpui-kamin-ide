@@ -44,6 +44,16 @@ export type UserInput = { type: 'text'; text: string; text_elements: TextElement
 
 export type AskForApproval = 'untrusted' | 'on-request' | 'never'
 export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access'
+export type SandboxPolicy =
+  | { type: 'readOnly'; networkAccess: boolean }
+  | { type: 'dangerFullAccess' }
+  | {
+      type: 'workspaceWrite'
+      writableRoots: string[]
+      networkAccess: boolean
+      excludeTmpdirEnvVar: boolean
+      excludeSlashTmp: boolean
+    }
 /** Open string: the catalog decides which efforts a model accepts. */
 export type ReasoningEffort = string
 

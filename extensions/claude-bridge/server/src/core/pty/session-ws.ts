@@ -50,6 +50,7 @@ import { rememberModelSelection } from './model-selection'
 import { engineDriver } from './engine-drivers'
 import { settlePreparationAttachment } from './conversation-media'
 import type { SessionConfig } from '../types/pty'
+import { workspacePermission } from '../../shared/permission-policy'
 
 /** A client's per-chat thinking display, validated: unknown values keep the default. */
 function thinkingDisplayChoice(value: unknown): Pick<SessionConfig, 'thinkingDisplay'> {
@@ -236,6 +237,7 @@ const URGENT_WAKE = new Set([
   'session:input',
   'session:change-effort',
   'session:codex-collaboration',
+  'session:workspace-permission',
   'session:change-model',
   'session:switch-engine',
 ])
@@ -941,6 +943,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 // Explicit per chat: clients send the user's main agent (agent:preferences).
                 ...(engineChoice ? { engine: engineChoice.engine } : {}),
                 cwd: msg.cwd,
+                workspacePermission: workspacePermission(msg.workspacePermission),
                 cols: msg.cols,
                 rows: msg.rows,
                 effort: typeof msg.effort === 'string' && msg.effort.length <= 32 ? msg.effort : undefined,
@@ -1319,6 +1322,11 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 if (!ownsStartup(operation)) return
               }
               if (live.launchConfig) {
+                const mode = workspacePermission(msg.workspacePermission)
+                if (mode) {
+                  live.launchConfig.workspacePermission = mode
+                  live.agentInput?.setWorkspacePermission?.(mode)
+                }
                 live.launchConfig.hookSyncFailed = msg.hookSyncFailed === true
                 live.launchConfig.codexHookProtocol = msg.codexHookProtocol === 1 ? 1 : undefined
               }
@@ -1412,6 +1420,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               const bearerHash = crypto.createHash('sha256').update(msg.token).digest('hex').slice(0, 16)
               const sessionConfig: SessionConfig = {
                 cwd: msg.cwd,
+                workspacePermission: workspacePermission(msg.workspacePermission),
                 cols: msg.cols,
                 rows: msg.rows,
                 resumeConversationId: msg.conversationId,
@@ -1592,6 +1601,15 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             lifecycleLog('session_request_end', { requestKind: 'resume', requestEnd: resumeEnd })
           }
           break
+        }
+
+        case 'session:workspace-permission': {
+          const session = authenticatedSessionId && getSession(authenticatedSessionId)
+          const mode = workspacePermission(msg.mode)
+          if (!session || session.id !== msg.sessionId || !mode) return
+          if (session.launchConfig) session.launchConfig.workspacePermission = mode
+          session.agentInput?.setWorkspacePermission?.(mode)
+          return
         }
 
         case 'session:codex-collaboration': {

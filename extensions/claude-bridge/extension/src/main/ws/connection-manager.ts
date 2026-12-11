@@ -558,6 +558,9 @@ export class ConnectionManager {
     if (!mode) return false
     if (mode !== this.permissionMode) {
       this.permissionMode = mode
+      const sessionId = this.getSessionId()
+      if (this.state.status === 'authenticated' && sessionId)
+        this.sendRaw({ type: 'session:workspace-permission', sessionId, mode })
       for (const respond of [...this.pendingPermissions.values()]) respond('cancelled')
       ConnectionManager.onWorkspacePermission?.(this.tabId, mode)
       ConnectionManager.onSessionInfo?.(this.tabId)
@@ -883,6 +886,7 @@ export class ConnectionManager {
     if (this.conversationId && !this.pendingNewConversation) {
       this.sendRaw({
         type: 'session:resume',
+        workspacePermission: this.permissionMode,
         ...(this.lastEffort || this.config.effort ? { effort: this.lastEffort || this.config.effort } : {}),
         ...(configPending
           ? { configPending: true as const }
@@ -916,6 +920,7 @@ export class ConnectionManager {
       this.unsentPick = null
       this.sendRaw({
         type: 'session:create',
+        workspacePermission: this.permissionMode,
         ...(model ? { model } : {}),
         ...(this.lastEffort || this.config.effort ? { effort: this.lastEffort || this.config.effort } : {}),
         ...(this.prepareHookSnapshot
@@ -2680,6 +2685,10 @@ export class ConnectionManager {
       },
       isIntentionallyDisconnected: () => this.intentionalDisconnect,
       notifyAuthenticated: () => {
+        // A selection made while create/resume was in flight must precede any
+        // queued input on the newly authenticated session.
+        const activeSessionId = this.getSessionId()
+        if (activeSessionId) this.sendRaw({ type: 'session:workspace-permission', sessionId: activeSessionId, mode: this.permissionMode })
         if (this.permissionChoice) ConnectionManager.onWorkspacePermission?.(this.tabId, this.permissionMode)
         this.applyPermissionChoice()
         const sessionId = this.state.sessionId

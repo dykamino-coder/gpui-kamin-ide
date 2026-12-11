@@ -571,6 +571,9 @@ rl.on('line', (line) => {
   if (msg.method.startsWith('thread/') || msg.method.startsWith('turn/')) {
     const { model = null, effort = null, developerInstructions = null } = msg.params ?? {}
     const record = { method: msg.method, model, effort, instructions: developerInstructions }
+    for (const key of ['sandbox', 'sandboxPolicy', 'approvalPolicy']) {
+      if (msg.params?.[key] !== undefined) record[key] = msg.params[key]
+    }
     if (msg.params?.collaborationMode) record.collaborationMode = msg.params.collaborationMode
     fs.appendFileSync(path.join(stateDir, 'rpc.jsonl'), JSON.stringify(record) + '\n')
   }

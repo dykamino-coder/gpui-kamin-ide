@@ -1,4 +1,5 @@
 import type { CommandReport, CommandSnapshot } from './commands'
+import type { ChatPermissionPolicy } from '../../../server/src/shared/permission-policy'
 import type { AgentEngine, AgentPreferencesPayload, CodexAccountInfo, CodexModelsPayload, EngineModelsPayload, SubmissionContext, SubmissionUpdate, TabInfo } from './types'
 // VSIX bridge host → Server
 export type ClientMessage =
@@ -19,6 +20,7 @@ export type ClientMessage =
   | { type: 'jsonl:subagent-select'; agentId: string | null }
   | {
       type: 'session:create'
+      workspacePermission?: ChatPermissionPolicy
       hookSyncFailed?: boolean
       codexHookProtocol?: 1
       token: string
@@ -84,6 +86,7 @@ export type ClientMessage =
     }
   | {
       type: 'session:resume'
+      workspacePermission?: ChatPermissionPolicy
       hookSyncFailed?: boolean
       codexHookProtocol?: 1
       noSpawnOnNotFound?: boolean
@@ -111,6 +114,7 @@ export type ClientMessage =
       sessionId: string
       mode: 'default' | 'plan'
     }
+  | { type: 'session:workspace-permission'; sessionId: string; mode: ChatPermissionPolicy }
   | { type: 'session:change-effort'; effort: string }
   | { type: 'session:change-model'; model: string; basePrompt?: string }
   | {

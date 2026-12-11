@@ -8,6 +8,8 @@
 // ============================================================================
 
 import { randomUUID } from 'node:crypto'
+import type { ChatPermissionPolicy } from '../../shared/permission-policy'
+import { codexWorkspacePermissions } from './workspace-permissions'
 import type { AgentCapabilities, AgentSession, SetModelOutcome } from '../engine/agent-session'
 import { agentEventStream } from '../engine/event-stream'
 import type { CodexExit } from './app-server'
@@ -46,6 +48,7 @@ export interface CodexSessionOptions {
   availableModes?: CollaborationMode[]
   approvalPolicy?: AskForApproval
   sandbox?: SandboxMode
+  workspacePermission?: ChatPermissionPolicy
   /** Asks the chat's question card (an MCP server's question, codex-elicitation.ts). */
   elicit?: AskChat
 }
@@ -93,6 +96,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
   private currentModel: string | null = null
   private effort: string | undefined
   private collaborationMode: CollaborationMode | undefined
+  private workspacePermission: ChatPermissionPolicy | undefined
   private readonly idleWaiters = new Set<() => void>()
   private compaction:
     | {
@@ -119,6 +123,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     this.subagents = new CodexSubagents(options.host)
     this.elicitations = new CodexElicitations(options.elicit)
     this.effort = options.effort
+    this.workspacePermission = options.workspacePermission
     this.collaborationMode =
       options.collaborationMode === 'default' && !options.availableModes?.includes('default')
         ? undefined
@@ -133,11 +138,12 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
 
   private async openThread(): Promise<void> {
     const o = this.options
+    const policy = this.workspacePermission && codexWorkspacePermissions(this.workspacePermission)
     const common = {
       model: o.model ?? null,
       cwd: o.cwd,
-      approvalPolicy: o.approvalPolicy ?? 'never',
-      sandbox: o.sandbox ?? 'read-only',
+      approvalPolicy: policy ? policy.approvalPolicy : (o.approvalPolicy ?? 'never'),
+      sandbox: policy ? policy.sandbox : (o.sandbox ?? 'read-only'),
       ...(o.threadConfig ? { config: o.threadConfig } : {}),
       ...(o.developerInstructions ? { developerInstructions: o.developerInstructions } : {}),
     }
@@ -317,8 +323,10 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     }
     // Counted from the attempt: a turn codex took before failing still saved it.
     this.turnsStarted = true
+    const policy = this.workspacePermission && codexWorkspacePermissions(this.workspacePermission)
     const response = await this.options.host.rpc.request<TurnStartResponse>('turn/start', {
       threadId,
+      ...(policy ? { approvalPolicy: policy.approvalPolicy, sandboxPolicy: policy.sandboxPolicy } : {}),
       input: extra ? [...textInput(extra.text), ...textInput(text)] : textInput(text),
       ...(submissionId ? { clientUserMessageId: submissionId } : {}),
       ...(this.nextModel ? { model: this.nextModel } : {}),
@@ -502,6 +510,11 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     if (!this.currentModel || !this.options.availableModes?.includes(mode)) return false
     this.collaborationMode = mode
     return true
+  }
+
+  /** Apply the host's current policy to the next and later turns. */
+  setWorkspacePermission(mode: ChatPermissionPolicy): void {
+    this.workspacePermission = mode
   }
 
   /** Reasoning effort for the next and later turns (turn/start.effort). */

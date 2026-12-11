@@ -3,11 +3,13 @@
 // ============================================================================
 
 import type { ToolDefinition } from './pty'
+import type { ChatPermissionPolicy } from '../../shared/permission-policy'
 
 // -- Client host → Server --
 
 export interface WsMsgSessionCreate {
   type: 'session:create'
+  workspacePermission?: ChatPermissionPolicy
   effort?: string
   /** The chat's model, started with as a launch argument (`--model`), which
    *  never touches the CLI's saved default — unlike a live `/model`. Dropped
@@ -126,6 +128,7 @@ export interface WsMsgSessionEnd {
 /** Client requests session resume */
 export interface WsMsgSessionResume {
   type: 'session:resume'
+  workspacePermission?: ChatPermissionPolicy
   effort?: string
   hookSyncFailed?: boolean
   codexHookProtocol?: 1
@@ -313,6 +316,7 @@ export type ClientToServerMsg =
   | WsMsgSessionConfigReady
   | { type: 'session:change-claude-permission-mode'; sessionId: string; mode: string }
   | { type: 'session:codex-collaboration'; sessionId: string; mode: 'default' | 'plan' }
+  | { type: 'session:workspace-permission'; sessionId: string; mode: ChatPermissionPolicy }
   | WsMsgSessionChangeEffort
   | WsMsgSessionChangeModel
   | WsMsgSessionSwitchEngine

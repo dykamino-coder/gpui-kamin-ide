@@ -22,6 +22,7 @@ import fs from 'fs'
 import path from 'path'
 import type { WebSocket as WS } from 'ws'
 import type { AgentEvent } from '../../shared/agent-events'
+import { DEFAULT_WORKSPACE_PERMISSION, type ChatPermissionPolicy } from '../../shared/permission-policy'
 import { config as bridgeConfig } from '../config'
 import { CodexAgentSession, type TurnContext } from '../codex/codex-session'
 import type { CodexHost } from '../codex/codex-host'
@@ -547,6 +548,7 @@ export async function createCodexSession(
   const startLine = modelLine(lineModel, effectiveEffort(lineModel, effort, deps.runtime))
   const startOptions = {
     host,
+    workspacePermission: config.workspacePermission ?? DEFAULT_WORKSPACE_PERMISSION,
     availableModes,
     collaborationMode: saved?.collaborationMode,
     id: sessionId,
@@ -704,6 +706,7 @@ export async function createCodexSession(
       return CodexAgentSession.start({
         ...startOptions,
         host,
+        workspacePermission: session.launchConfig?.workspacePermission ?? startOptions.workspacePermission,
         availableModes: await collaborationModes(host),
         collaborationMode: loadCodexChoice(settingsDir, threadId)?.collaborationMode,
         resumeThreadId: threadId,
@@ -725,6 +728,7 @@ export async function createCodexSession(
       const next = await CodexAgentSession.start({
         ...startOptions,
         host,
+        workspacePermission: session.launchConfig?.workspacePermission ?? startOptions.workspacePermission,
         availableModes: await collaborationModes(host),
         collaborationMode,
         resumeThreadId: threadId,
@@ -843,6 +847,10 @@ export function codexBinding(session: PtySession): CodexSessionBinding | undefin
 
 /** Event stream of one codex session → transcript file, live stream and status frames. */
 export class CodexSessionBinding {
+  setWorkspacePermission(mode: ChatPermissionPolicy): void {
+    this.current.setWorkspacePermission(mode)
+  }
+
   private nav!: CodexNavigation
   /** The current thread's transcript (another one after /clear or /resume). */
   private transcript: string

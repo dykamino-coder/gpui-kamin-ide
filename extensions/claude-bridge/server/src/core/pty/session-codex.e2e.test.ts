@@ -258,6 +258,133 @@ afterAll(async () => {
 }, 30_000)
 
 describe('codex chat over the Bridge session WebSocket', () => {
+  it.each([
+    ['ask', 'workspace-write', 'on-request', 'workspaceWrite'],
+    ['readOnly', 'read-only', 'never', 'readOnly'],
+    ['acceptEdits', 'workspace-write', 'never', 'workspaceWrite'],
+    ['dontAsk', 'workspace-write', 'never', 'workspaceWrite'],
+    ['bypassPermissions', 'danger-full-access', 'never', 'dangerFullAccess'],
+  ])(
+    'workspace policy %s reaches thread start and a live turn change',
+    async (mode, sandbox, approvalPolicy, type) => {
+      const client = await Client.open(port)
+      const rpcFile = path.join(state.home, 'codex-home', 'fake-state', 'rpc.jsonl')
+      const calls = () =>
+        fs
+          .readFileSync(rpcFile, 'utf8')
+          .trim()
+          .split('\n')
+          .map((line) => JSON.parse(line))
+      const created = await createChat(client, { engine: 'codex', workspacePermission: mode })
+      try {
+        expect(
+          calls()
+            .filter((call) => call.method === 'thread/start')
+            .at(-1),
+        ).toMatchObject({ sandbox, approvalPolicy })
+        // Observe a turn in the opposite mode before restoring the original one.
+        const opposite = mode === 'readOnly' ? 'bypassPermissions' : 'readOnly'
+        client.send({ type: 'session:workspace-permission', sessionId: created.sessionId, mode: opposite })
+        await say(client, `opposite ${mode}`, `opposite-${mode}`)
+        await client.entry((entry) => text(entry).startsWith(`echo: opposite ${mode}`))
+        expect(
+          calls()
+            .filter((call) => call.method === 'turn/start')
+            .at(-1),
+        ).toMatchObject({
+          approvalPolicy: 'never',
+          sandboxPolicy: { type: opposite === 'readOnly' ? 'readOnly' : 'dangerFullAccess' },
+        })
+        client.send({ type: 'session:workspace-permission', sessionId: created.sessionId, mode })
+        await say(client, `permission ${mode}`, `permission-${mode}`)
+        await client.entry((entry) => text(entry).startsWith(`echo: permission ${mode}`))
+        expect(
+          calls()
+            .filter((call) => call.method === 'turn/start')
+            .at(-1),
+        ).toMatchObject({
+          approvalPolicy,
+          sandboxPolicy: { type },
+        })
+      } finally {
+        await client.end(created.sessionId)
+        client.close()
+      }
+    },
+    30_000,
+  )
+
+  it('restores workspace policy on a live reattach and a cold thread resume', async () => {
+    let client = await Client.open(port)
+    const rpcFile = path.join(state.home, 'codex-home', 'fake-state', 'rpc.jsonl')
+    const calls = () =>
+      fs
+        .readFileSync(rpcFile, 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line))
+    let sessionId = ''
+    try {
+      const created = await createChat(client, { engine: 'codex', workspacePermission: 'readOnly' })
+      sessionId = created.sessionId
+      await say(client, 'policy initial', 'policy-initial')
+      await client.entry((entry) => text(entry).startsWith('echo: policy initial'))
+      const { conversationId } = await client.next((frame) => frame.type === 'session:conversation-id')
+      const resume = {
+        type: 'session:resume',
+        token: 'tok-a',
+        protocolVersion: 1,
+        cwd: '/work/project',
+        conversationId,
+      }
+      client.close()
+      client = await Client.open(port)
+      client.send({ ...resume, workspacePermission: 'ask' })
+      expect(await client.next((frame) => frame.type === 'session:created')).toMatchObject({
+        reattached: true,
+        sessionId,
+      })
+      await say(client, 'policy reattached', 'policy-reattached')
+      await client.entry((entry) => text(entry).startsWith('echo: policy reattached'))
+      expect(
+        calls()
+          .filter((call) => call.method === 'turn/start')
+          .at(-1),
+      ).toMatchObject({
+        approvalPolicy: 'on-request',
+        sandboxPolicy: { type: 'workspaceWrite' },
+      })
+      await client.end(sessionId)
+      client.close()
+      client = await Client.open(port)
+      client.send({ ...resume, workspacePermission: 'acceptEdits' })
+      const cold = await client.next((frame) => frame.type === 'session:created')
+      sessionId = cold.sessionId
+      expect(cold.reattached).not.toBe(true)
+      expect(
+        calls()
+          .filter((call) => call.method === 'thread/resume')
+          .at(-1),
+      ).toMatchObject({
+        sandbox: 'workspace-write',
+        approvalPolicy: 'never',
+      })
+      await say(client, 'policy resumed', 'policy-resumed')
+      await client.entry((entry) => text(entry).startsWith('echo: policy resumed'))
+      expect(
+        calls()
+          .filter((call) => call.method === 'turn/start')
+          .at(-1),
+      ).toMatchObject({
+        approvalPolicy: 'never',
+        sandboxPolicy: { type: 'workspaceWrite' },
+      })
+    } finally {
+      if (sessionId) await client.end(sessionId)
+      client.close()
+    }
+  }, 30_000)
+
   it('releases a test-owned socket even after the session registry has retired its binding', async () => {
     const client = await Client.open(port)
     const created = await createChat(client, { engine: 'codex' })
