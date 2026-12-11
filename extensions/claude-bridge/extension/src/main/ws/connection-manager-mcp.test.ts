@@ -15,10 +15,16 @@ function manager(tab: string) {
     { webContents: { send: publish } } as unknown as BrowserWindow, tab)
   managers.push(manager)
   const frames: string[] = []
-  const socket = { readyState: 1, bufferedAmount: 0, send: (frame: string) => frames.push(frame), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
+  const policies: unknown[] = []
+  const socket = { readyState: 1, bufferedAmount: 0, send: (frame: string) => {
+    const message = JSON.parse(frame)
+    if (message.type === 'session:workspace-permission') policies.push(message)
+    else frames.push(frame)
+  }, removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
   const internal = manager as any
   internal.ws = socket
   internal.dispatchMessage({ type: 'session:created', sessionId: tab })
+  expect(policies).toEqual([{ type: 'session:workspace-permission', sessionId: tab, mode: 'bypassPermissions' }])
   return { manager, internal, frames, socket, publish }
 }
 
