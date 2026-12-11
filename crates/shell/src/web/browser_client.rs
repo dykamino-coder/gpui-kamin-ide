@@ -10,8 +10,10 @@ cef::wrap_client! {
         context_menu: ContextMenuHandler,
         requests: RequestHandler,
         load: LoadHandler,
+        focus: FocusHandler,
     }
     impl Client {
+        fn focus_handler(&self) -> Option<FocusHandler> { Some(self.focus.clone()) }
         fn load_handler(&self) -> Option<LoadHandler> { Some(self.load.clone()) }
         fn request_handler(&self) -> Option<RequestHandler> {
             Some(self.requests.clone())
@@ -30,6 +32,22 @@ cef::wrap_client! {
         }
         fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
             Some(self.context_menu.clone())
+        }
+    }
+}
+
+cef::wrap_focus_handler! {
+    struct ViewFocus {
+        id: String,
+    }
+    impl FocusHandler {
+        fn on_set_focus(
+            &self,
+            _browser: Option<&mut Browser>,
+            _source: FocusSource,
+        ) -> ::std::os::raw::c_int {
+            // Navigation can request focus without a host set_focus call.
+            (!super::focus::owns_focus(&self.id)) as i32
         }
     }
 }
@@ -164,5 +182,6 @@ pub(super) fn create(id: &str, incarnation: u64) -> Client {
         super::context_menu::ViewContextMenu::new(id.into()),
         ViewRequests::new(id.into(), incarnation),
         super::browser_load::ViewLoad::new(id.into(), incarnation),
+        ViewFocus::new(id.into()),
     )
 }
