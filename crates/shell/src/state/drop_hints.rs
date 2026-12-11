@@ -1,6 +1,4 @@
 //! Подсказки дропа плиток тулов по слотам.
-//!
-//! Методы перенесены из `root.rs` дословно (`plan/100-refactor-250.md`).
 
 use crate::host_link::ShellEvent;
 use crate::state::drag::move_item;
@@ -30,8 +28,7 @@ impl RootView {
         }
         // Самодроп на СВОЮ позицию (index == src или src+1) обнуляет
         // `overSlot` в самом dnd-сигнале (`activity-dnd.ts:69-71`), поэтому
-        // `isOver` там false и цель НЕ подсвечивается. Правка ц.18 читала
-        // только `useActivityDropTarget.ts:36` и была неверной (ревью ц.21).
+        // `isOver` там false и цель НЕ подсвечивается.
         if d.src == slot && self.tool_drag_over_index(slot).is_none() {
             return None;
         }
@@ -55,7 +52,7 @@ impl RootView {
             .as_ref()
             .filter(|d| d.started && d.over == Some(slot))?;
         // Курсор в слоте, но не над плиткой → вставка В КОНЕЦ
-        // (`activity-dnd.ts:44`), а не «плейсхолдера нет» (ревью ц.13)
+        // (`activity-dnd.ts:44`), а не «плейсхолдера нет»
         let idx = d
             .over_index
             .unwrap_or_else(|| self.activity.state(slot).pinned.len());
@@ -96,7 +93,7 @@ impl RootView {
             ) {
                 move_item(&mut ids, si, di);
                 crate::layout_store::save_patch(serde_json::json!({ "sessionOrder": ids }));
-                // Персист на ХОСТ (plan/99 п.39): sessions:reorder двигает
+                // Персист на ХОСТ: sessions:reorder двигает
                 // сессию в host-массиве — порядок переживает переустановку
                 // локального layout.json и виден другим клиентам хоста.
                 {

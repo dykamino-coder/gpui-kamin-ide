@@ -1,6 +1,4 @@
 //! Пункты меню: иконка, строка, разделитель, глифы.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use gpui::prelude::*;
@@ -93,7 +91,6 @@ pub(crate) fn item_owned(
         .hover(move |s| s.bg(hover_bg))
         // `onClick` (`FileContextMenu.tsx:107`), а не mouse-down: нажал и увёл
         // курсор — действие НЕ выполняется. Для строки Delete это критично
-        // (ревью ц.25)
         .on_click(move |_, _, cx| {
             cx.stop_propagation();
             on_click();
@@ -102,7 +99,7 @@ pub(crate) fn item_owned(
         .child(div().flex_1().whitespace_nowrap().child(label));
     // Пункты меню оригинала — `<button role="menuitem">`, значит таб-стопы с
     // `button:focus-visible` (`theme/global.css:38-43`). Кольцо ставим в ОБЩЕМ
-    // конструкторе: так его получают ВСЕ пункты сразу (ревью ц.26)
+    // конструкторе: так его получают ВСЕ пункты сразу
     crate::ui::focus_ring::focusable(row, id, m::RADIUS_SM, rgba(p.accent_primary))
         .into_any_element()
 }

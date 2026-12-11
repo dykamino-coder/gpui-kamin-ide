@@ -32,7 +32,7 @@ pub fn editor_tabs_bar(
     // считаем от реального окна (было фикс 400 и без прокрутки)
     viewport_h: f32,
     overflow_open: bool,
-    // Скролл стрипа + запрос «довезти активный таб» (plan/99 п.42).
+    // Скролл стрипа + запрос «довезти активный таб».
     scroll: &gpui::ScrollHandle,
     reveal_active: bool,
     tx: &Sender<ShellEvent>,
@@ -42,13 +42,13 @@ pub fn editor_tabs_bar(
     // (`FileViewerTabs.tsx:166` + css:21). Кнопка «▾» включается по факту
     // переполнения, как `scrollWidth > clientWidth + 1` (:58-62), и НИЧЕГО
     // из стрипа не изымает — в меню перечислены все открытые файлы
-    // (ревью ц.20: выкидывание оставляло 161 px пустоты и ломало порядок).
+    // (выкидывание оставляло 161 px пустоты и ломало порядок).
     let total_w: f32 = widths.iter().map(|w| w + 4.0).sum();
     let fit_all = total_w <= available_w;
     let visible: Vec<usize> = (0..tabs.len()).collect();
 
     // `.bar` — только ряд; отступы, gap и обрезка живут в `.strip`, у которого
-    // `flex: 1` (иначе «▾» не прижимается к правому краю ряда — ревью ц.13)
+    // `flex: 1` (иначе «▾» не прижимается к правому краю ряда)
     let bar = div().flex().items_center().flex_shrink_0();
     // Автоподвоз активного таба в видимую зону при его смене (иначе смена
     // из меню/дерева оставляла активный за обрезом). Смещение до таба
@@ -103,7 +103,7 @@ pub fn editor_tabs_bar(
     }
     // `over === tabEls.length` (`FileViewerTabs.tsx:119-122`): индикатор ПОСЛЕ
     // последнего таба — его правый край плюс полугэп. Мы такой позиции не
-    // рисовали вовсе, хотя событие с ней шлётся (ревью ц.26)
+    // рисовали вовсе, хотя событие с ней шлётся
     let tail_noop = dragging.is_some_and(|from| from + 1 == tabs.len());
     if drag_over == Some(tabs.len()) && !tail_noop {
         strip = strip.child(

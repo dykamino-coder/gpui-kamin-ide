@@ -1,6 +1,4 @@
 //! Страница Customize: шапка, секции, contributed-обёртка.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use gpui::prelude::*;
@@ -86,7 +84,7 @@ pub fn title_for(id: &str) -> (&'static str, &'static str) {
 /// `.section` — колонка с `gap: space-2`; заголовок `.sectionTitle`.
 /// Вертикальный ритм между секциями даёт `.root { gap: space-4 }`, а не
 /// margin у заголовка (из-за него у первой секции был лишний отступ 16,
-/// а между заголовком и строкой — 4 вместо 8; ревью ц.13).
+/// а между заголовком и строкой — 4 вместо 8).
 pub fn section(title: &'static str, rows: Vec<AnyElement>, p: &Palette) -> AnyElement {
     div()
         .flex()
@@ -96,11 +94,11 @@ pub fn section(title: &'static str, rows: Vec<AnyElement>, p: &Palette) -> AnyEl
             div()
                 .relative()
                 // Ширина титула — ТОЛЬКО замером региона: пиксельный поиск по
-                // кадру трижды находил соседнюю строку (ц.32)
+                // кадру трижды находил соседнюю строку
                 .child(crate::probe::registry::probe_area("section-title"))
                 // `.sectionTitle` — 11/600/uppercase/text-muted +
                 // `letter-spacing: 0.06em` (`SettingsPanel.module.css:32`).
-                // Трекинг появился вендорным патчем ц.31 (план 99):
+                // Трекинг даёт вендорный патч:
                 // 0.06em × 11 = 0.66 px
                 .text_size(px(m::FS_SECONDARY))
                 .letter_spacing(px(m::FS_SECONDARY * 0.06))

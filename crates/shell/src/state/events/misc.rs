@@ -1,8 +1,7 @@
 //! Обработка событий: События, не попавшие в остальные домены.
 //!
 //! Вызывается диспетчером `state/events/dispatch.rs` — он и решает,
-//! чьё это событие, по варианту `ShellEvent`. Тела армов перенесены
-//! из `root.rs` дословно.
+//! чьё это событие, по варианту `ShellEvent`.
 
 use crate::host::events::CzEvent;
 use crate::host::events::EdEvent;

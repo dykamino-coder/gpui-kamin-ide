@@ -1,7 +1,6 @@
 //! Что главное окно рисует ПОД оверлеями: скрим и призрак драга тула.
 //!
-//! Хвост цепочки `render` вынесен как есть (`plan/100-refactor-250.md`);
-//! обобщён по типу элемента, чтобы не зависеть от места в цепочке.
+//! Хвост цепочки `render`, обобщённый по типу элемента, чтобы не зависеть от места в цепочке.
 
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
@@ -35,7 +34,7 @@ impl RootView {
                         // ЛОВЕЦ КЛИКОВ, не затемнение: рисует скрим
                         // overlay-окно (оно поверх и накрывает вебвью).
                         // Пока красили оба, альфа складывалась — .6 + .6
-                        // давало ≈ .84 (ревью ц.13).
+                        // давало ≈ .84.
                         .bg(gpui::Rgba {
                             r: 0.,
                             g: 0.,
@@ -65,7 +64,7 @@ impl RootView {
                 (
                     d.pos,
                     // Общий реестр, а не builtin-only: у contributed-тула
-                    // ghost рисовался заглушкой circle-large (ревью ц.13)
+                    // ghost рисовался заглушкой circle-large
                     crate::activity::lookup_any(&d.id)
                         .map(|(_, icon)| crate::activity::intern(&icon))
                         .unwrap_or("circle-large"),
@@ -116,7 +115,7 @@ impl RootView {
                         }])
                         .opacity(0.92)
                         // svg 18 (`DEFAULT_SIZE_PX`), codicon 16: `.ghost`
-                        // правила для `.codicon` не задаёт (ревью ц.13)
+                        // правила для `.codicon` не задаёт
                         .child(crate::ui::activity_bar::tool_glyph_split(
                             icon,
                             18.0,

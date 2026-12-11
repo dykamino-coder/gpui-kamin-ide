@@ -289,32 +289,3 @@ export function togglePinTab(tabId: string): void {
   tabs.value = tabs.value.map(t => t.id === tabId ? { ...t, pinned: cur.has(t.id) } : t)
   scheduleSaveTabsState()
 }
-
-/** Move `srcId` to be positioned at `dstId`'s spot within their shared folder.
- *  If the two tabs belong to different folders, the move is ignored. */
-export function moveTabTo(srcId: string, dstId: string): void {
-  if (srcId === dstId) return
-  const list = tabs.value
-  const src = list.find(t => t.id === srcId)
-  const dst = list.find(t => t.id === dstId)
-  if (!src || !dst) return
-  const srcFolder = normalizeCwdKey(src.cwd)
-  const dstFolder = normalizeCwdKey(dst.cwd)
-  if (srcFolder !== dstFolder) return
-  const folderTabs = list.filter(t => (normalizeCwdKey(t.cwd)) === srcFolder)
-  const existing = tabOrder.value.get(srcFolder)
-  const current = existing && existing.length > 0
-    ? [...existing.filter(id => folderTabs.some(t => t.id === id)),
-       ...folderTabs.filter(t => !existing.includes(t.id)).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(t => t.id)]
-    : [...folderTabs].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(t => t.id)
-  const srcIdx = current.indexOf(srcId)
-  const dstIdx = current.indexOf(dstId)
-  if (srcIdx < 0 || dstIdx < 0) return
-  current.splice(srcIdx, 1)
-  const insertAt = current.indexOf(dstId)
-  current.splice(insertAt < 0 ? dstIdx : insertAt, 0, srcId)
-  const next = new Map(tabOrder.value)
-  next.set(srcFolder, current)
-  tabOrder.value = next
-  scheduleSaveTabsState()
-}

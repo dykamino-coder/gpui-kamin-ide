@@ -65,7 +65,7 @@ pub fn find_in_files(
         .flex()
         .justify_center()
         .items_start()
-        // 10vh реального вьюпорта БЕЗ клампа 600 (ревью ц.1)
+        // 10vh реального вьюпорта БЕЗ клампа 600
         .pt(px(0.10 * viewport_h))
         .bg(scrim)
         // Escape ловим в ФАЗЕ CAPTURE: фокус держит `Input` оверлея, он
@@ -125,12 +125,12 @@ pub fn find_in_files(
             div()
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 // Измеряемый бокс: без него закрытие по клику мимо
-                // невозможно проверить кадром (приём с модалки, ц.27)
+                // невозможно проверить кадром (приём с модалки)
                 .child(crate::probe::registry::probe_area("fif-box"))
                 .w(px(BOX_W))
                 // `min(640, 100vw − 32)` — пола у оригинала нет
                 .max_w(px(viewport_w - 32.0))
-                .max_h(px(0.76 * viewport_h)) // 76vh без клампа (ревью ц.1)
+                .max_h(px(0.76 * viewport_h)) // 76vh без клампа
                 .flex()
                 .flex_col()
                 .overflow_hidden()
@@ -156,7 +156,7 @@ pub fn find_in_files(
                                 .appearance(false)
                                 // `--fs-md` 13 и НУЛЕВОЙ собственный бокс: свои
                                 // `px 8 / py 2 / h 24` Input ставит до
-                                // `refine_style`, отступы даёт ряд (ревью ц.20)
+                                // `refine_style`, отступы даёт ряд
                                 .with_size(gpui_component::Size::Size(px(m::FS_MD / 0.875)))
                                 .px_0()
                                 .py_0()

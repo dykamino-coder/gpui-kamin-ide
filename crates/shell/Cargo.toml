@@ -8,12 +8,12 @@ name = "kaminide-gpui"
 path = "src/main.rs"
 
 [features]
-# probe = debug-RPC (plan/96 §0); в release-дистрибутив не входит
+# probe = debug-RPC; в release-дистрибутив не входит
 default = ["probe"]
 probe = ["dep:kamin-probe"]
 
 [dependencies]
-# Веб-содержимое (plan/101): offscreen-браузер вместо окон WebView2.
+# Веб-содержимое: offscreen-браузер CEF.
 # default-features off: `sandbox` на Windows меняет тип цели, `build-util` тянет clap.
 cef = { version = "154", default-features = false }
 # Кадр CEF заворачиваем в RenderImage gpui — тип кадра берём из image той же версии.
@@ -59,7 +59,7 @@ open = "5.4.0"
 
 [target.'cfg(windows)'.dependencies]
 gpui-windows = { package = "gpui-pre-windows", version = "=0.3.8", default-features = false }
-# Visual hosting (plan/97): CompositionController поверх dcomp-underlay
+# Visual hosting: CompositionController поверх dcomp-underlay
 windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_System_JobObjects",         # общий Job: дети CEF умирают с главным
@@ -73,7 +73,7 @@ windows = { version = "0.62", features = [
   "Win32_System_Memory",
   "Win32_System_Ole",
   "Win32_UI_Shell",                  # DragQueryFileW
-  "Win32_Graphics_Direct3D11",       # общая текстура кадра CEF (plan/101)
+  "Win32_Graphics_Direct3D11",       # общая текстура кадра CEF
   "Win32_Graphics_Direct3D11on12",   # debug-only application device loss
   "Win32_Graphics_Direct3D12",
   "Win32_System_Diagnostics_Debug",  # отчёт о падении (crash_report)

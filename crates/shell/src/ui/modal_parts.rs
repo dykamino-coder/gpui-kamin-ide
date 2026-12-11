@@ -1,6 +1,4 @@
 //! Части модалки: текст тела и кнопки диалога.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use gpui::prelude::*;
@@ -13,7 +11,7 @@ use kamin_theme::Palette;
 ///
 /// Абзац — ОДИН `StyledText` с пер-ранными стилями, а не набор div-слов во
 /// `flex-wrap`: слова-дети рвали шейпинг, и пробелы между кусками разной
-/// разметки гуляли на 2-3 px (ревью ц.24).
+/// разметки гуляли на 2-3 px.
 pub(crate) fn body_text(body: &str, p: &Palette, base: gpui::Font) -> AnyElement {
     #[derive(Clone, Copy, PartialEq)]
     enum Kind {
@@ -66,7 +64,7 @@ pub(crate) fn body_text(body: &str, p: &Palette, base: gpui::Font) -> AnyElement
     let mut code_font = base.clone();
     // У `<code>` нет CSS-правила ни в модалке, ни в глобальных, значит
     // рисуется ШРИФТОМ ПО УМОЛЧАНИЮ движка для monospace — на Windows это
-    // Consolas, а не JetBrains Mono нашей темы (ревью ц.35)
+    // Consolas, а не JetBrains Mono нашей темы
     code_font.family = "Consolas".into();
     let mut bold_font = base.clone();
     bold_font.weight = gpui::FontWeight::SEMIBOLD;

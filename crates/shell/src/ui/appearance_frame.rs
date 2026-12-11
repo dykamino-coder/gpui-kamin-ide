@@ -1,6 +1,4 @@
 //! Каркас поповера оформления: шапка «Appearance», кнопка System, колонки.
-//!
-//! Блок перенесён как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
@@ -37,12 +35,12 @@ pub(crate) fn frame(
     } else {
         tint(rgba(p.text_primary), 0.10)
     };
-    // Без pb: вертикальный ритм даёт gap(space-2) самого поповера (ревью ц.1)
+    // Без pb: вертикальный ритм даёт gap(space-2) самого поповера
     let header = div()
         .flex()
         .items_center()
         // `.header { gap: var(--space-3) }` — минимальный зазор
-        // заголовок↔System (ревью ц.15)
+        // заголовок↔System
         .gap(px(m::SPACE_3))
         .px(px(m::SPACE_1))
         .child(
@@ -89,7 +87,7 @@ pub(crate) fn frame(
     // `ThemeQuickToggle.module.css`: `.menu { position:absolute; top:
     // calc(100% + 4px); right: 0 }` от `.root` → правый край поповера ровно
     // на правом крае триггера, верх на 4 ниже него. Считаем от bounds
-    // триггера, а не от зашитого офсета (был 250 → 11px мимо, ревью ц.8).
+    // триггера, а не от зашитого офсета (был 250 → 11px мимо).
     let [tx_x, tx_y, tx_w, tx_h] =
         crate::probe::registry::bounds_of("theme-toggle").unwrap_or([vw - 250.0, 7.0, 28.0, 28.0]);
     div()
@@ -99,7 +97,7 @@ pub(crate) fn frame(
         .top(px(tx_y + tx_h + 4.0))
         // ⚠ ТОЛЬКО left-анкор. `.right()` резолвится к вьюпорту OVERLAY-окна,
         // который шире main, — поповер уезжал за правый край и обрезался
-        // (регрессия, поймана ц.11: левый край 1316.8 при окне 1400).
+        // (регрессия: левый край 1316.8 при окне 1400).
         // Правый край держим на правом крае триггера через известную ширину.
         .left(px((tx_x + tx_w - pop_w).max(m::SPACE_2)))
         .w(px(pop_w))

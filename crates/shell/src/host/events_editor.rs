@@ -1,5 +1,4 @@
 //! Вариантты `ShellEvent` домена `events_editor`
-//! (`plan/100-refactor-250.md`).
 
 use super::events::*;
 
@@ -16,7 +15,7 @@ pub enum EdEvent {
     FsCut(Vec<String>),
     FsCopy(Vec<String>),
     FsPaste(String),
-    /// Drop НА ПАПКУ дерева (plan/99 п.34): свой драг = MOVE (copy=false),
+    /// Drop НА ПАПКУ дерева: свой драг = MOVE (copy=false),
     /// внешний из ОС = COPY (copy=true).
     FsDropMove {
         dest: String,

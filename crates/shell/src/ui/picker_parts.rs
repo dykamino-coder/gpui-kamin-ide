@@ -1,6 +1,4 @@
 //! Части выбора тула: подпись слота, иконка, якорь.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::activity::PanelSlot;
 use crate::colors::rgba;
@@ -23,11 +21,11 @@ pub(crate) fn slot_label(slot: PanelSlot) -> &'static str {
 }
 /// Иконка тула — ЕДИНЫЙ резолв (`ToolIcon` оригинала). Своя таблица токенов
 /// расходилась с общей мапой на четыре алиаса, и один и тот же contributed-тул
-/// в пикере и в рейле рисовался разными иконками (ревью ц.12).
+/// в пикере и в рейле рисовался разными иконками.
 pub(crate) fn tool_icon(icon: &str, p: &Palette) -> AnyElement {
     // `.menuItem` красит содержимое в text-primary — иконка наследует
     // svg — 18 (`DEFAULT_SIZE_PX`), codicon — база 16: у `.menuItem` своего
-    // правила для `.codicon` нет (ревью ц.13)
+    // правила для `.codicon` нет
     crate::ui::activity_bar::tool_glyph_split(icon, 18.0, 16.0, rgba(p.text_primary))
 }
 /// Рендер пикера для `slot` в точке (x, y); `up` — раскрыть вверх.

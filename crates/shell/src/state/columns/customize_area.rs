@@ -1,6 +1,4 @@
 //! Область Customize: панель на всю рабочую зону (колонки скрыты).
-//!
-//! Блок перенесён как есть (`plan/100-refactor-250.md`).
 
 use crate::state::model::RootView;
 use crate::ui::webview_body::gap_wrap;

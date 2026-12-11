@@ -30,9 +30,6 @@ export function toolUsageSeenCount(tabId: string): number {
 /** Бамп версии — панель перерисовывается по нему, не по глубоким структурам. */
 export const toolUsageVersion = signal(0)
 
-/** Тул, чьи применения раскрыты фуллскрином в чате (null = закрыт). */
-export const fullscreenToolName = signal<string | null>(null)
-
 export function toolUsageForTab(tabId: string | null): ToolUsage[] {
   if (!tabId) return []
   const m = countsByTab.get(tabId)

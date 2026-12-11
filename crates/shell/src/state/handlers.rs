@@ -1,7 +1,6 @@
 //! Обработчики корня: действия, клавиши и мышь окна.
 //!
-//! Куски цепочки `render` вынесены как есть (`plan/100-refactor-250.md`):
-//! обобщены по типу элемента, чтобы не зависеть от места в цепочке.
+//! Куски цепочки `render`, обобщённые по типу элемента, чтобы не зависеть от места в цепочке.
 
 use crate::actions::{
     CloseOverlay, ToggleFindInFiles, TogglePalette, ToggleQuickOpen, ToggleWorkspaceSymbols,

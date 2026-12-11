@@ -1,6 +1,4 @@
 //! Фоновый сбор счётчиков статус-бара.
-//!
-//! Вынесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::host::connect::register_dynamic_webview;
 use crate::host::customize_manifests::customize_pages_from_manifests;

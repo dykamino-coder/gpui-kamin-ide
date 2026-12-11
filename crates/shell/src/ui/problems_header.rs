@@ -1,6 +1,4 @@
 //! Шапка панели Problems: счётчики ошибок и предупреждений, фильтры.
-//!
-//! Блок перенесён как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;

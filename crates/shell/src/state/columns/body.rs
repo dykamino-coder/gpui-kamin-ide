@@ -1,6 +1,4 @@
 //! Frame body: a row of columns and splitter handles.
-//!
-//! Moved out of `render` as is (`plan/100-refactor-250.md`).
 
 use crate::host::events::CzEvent;
 use crate::host_link::ShellEvent;

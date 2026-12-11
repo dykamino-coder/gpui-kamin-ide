@@ -18,7 +18,7 @@ fn gap_wrap(el: AnyElement) -> AnyElement {
         .min_h(px(0.))
         .overflow_hidden()
         // Слева полу-зазор колоночной сетки; СПРАВА 0 — карта вплотную
-        // к рейлу (.cardWithBar без gap, ревью ц.1)
+        // к рейлу (.cardWithBar без gap)
         .pl(px(4.0))
         .child(el)
         .into_any_element()

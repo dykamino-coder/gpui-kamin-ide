@@ -28,7 +28,7 @@ impl RootView {
         }
         // Узел, пришедший УЖЕ раскрытым (collapsibleState == Expanded), в
         // оригинале монтирует свой TreeLevel и тянет детей сам; у нас запрос
-        // идёт по клику, поэтому такие уровни добираем здесь (ревью ц.7).
+        // идёт по клику, поэтому такие уровни добираем здесь.
         if let Some(st) = self.trees.get(&d.id) {
             let mut want: Vec<String> = Vec::new();
             for nodes in st.levels.values().flatten() {

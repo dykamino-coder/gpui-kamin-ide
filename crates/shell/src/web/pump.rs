@@ -20,9 +20,9 @@ pub fn start_pump(cx: &mut gpui::App) {
             while wake_rx.try_recv().is_ok() {}
             // Кадр окна — только если его заказали (`repaint_requested`).
             // Доставка сообщений страницам будит насос ради pull'ов и кадра
-            // не заказывает (`wake_pump`, BR-31); раньше флаг читался и
+            // не заказывает (`wake_pump`); раньше флаг читался и
             // отбрасывался, и каждая такая побудка перерисовывала всё окно:
-            // во время ответов Claude — сотни побудок в секунду (INC-2026-0001).
+            // во время ответов Claude — сотни побудок в секунду.
             let mut repaint = super::take_repaint_request();
             let mut frames = super::page_frame::take_pending();
             // Вытесненные текстуры освобождаем ЗДЕСЬ, между кадрами: внутри
@@ -60,7 +60,7 @@ pub fn start_pump(cx: &mut gpui::App) {
             }
             // Вью, чей шаг анимации наступил (`anim_tick::step_for_view`),
             // уведомляем сами и только их: изолированный вью (`ui::ticking`)
-            // перерисуется без корня и соседей (INC-2026-0064).
+            // перерисуется без корня и соседей.
             let views = crate::ui::anim_tick::take_view_subscribers();
             if !views.is_empty() {
                 cx.update(|cx| {

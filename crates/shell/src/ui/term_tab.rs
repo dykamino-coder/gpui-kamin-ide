@@ -1,6 +1,4 @@
 //! Таб терминала в тулбаре: заголовок, активность, закрытие.
-//!
-//! Тело цикла вынесено как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::host::events::TermEvent;

@@ -1,6 +1,4 @@
 //! Ведущая часть чипа сессии: точка состояния, кнопка пина, спиннер.
-//!
-//! Блок вынесен из `chip` как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
@@ -46,7 +44,7 @@ pub(crate) fn leading(
         .justify_center()
         .child({
             // `.switching .dot` — «дышит» 1→0.25→1 за 1s; анимируется
-            // ТОЛЬКО точка, пин остаётся в слоте (ревью ц.19)
+            // ТОЛЬКО точка, пин остаётся в слоте
             let dot = div()
                 .w(px(4.0))
                 .h(px(4.0))

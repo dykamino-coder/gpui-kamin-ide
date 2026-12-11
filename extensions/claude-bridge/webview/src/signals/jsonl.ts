@@ -8,7 +8,7 @@ import { setReplayProgress } from './replay-progress'
 import { dropRenderModelCache } from '../components/jsonl-viewer/derived-cache'
 import { trimHeavyToolResults } from './heavy-tool-result'
 import { appendStreamingText } from '../../../extension/src/shared/streaming-delta'
-import { CHAT_STORED_ENTRY_TYPES, isChatStoredEntry } from '../../../extension/src/shared/chat-stored-entries'
+import { isChatStoredEntry } from '../../../extension/src/shared/chat-stored-entries'
 import { stripBridgeContext } from '../utils/bridge-context'
 import { setThinkingExpanded, clearThinkingExpanded } from './thinking-display'
 
@@ -571,12 +571,6 @@ function settleStalledStubs(tabId: string): void {
   const map = new Map(jsonlEntriesByTab.value)
   if (settleStubsOf(tabId, Date.now(), map)) jsonlEntriesByTab.value = map
 }
-
-/** The store keeps only the types the chat renders or reads; the list is shared
- *  with the host replay tail (see CHAT_STORED_ENTRY_TYPES). A production session
- *  whose store held only `cost-state` and telemetry rows showed an empty chat
- *  while the console showed the whole conversation. */
-export const STORED_ENTRY_TYPES = CHAT_STORED_ENTRY_TYPES
 const isStoredEntry = (e: JsonlEntryData): boolean => isChatStoredEntry(e)
 
 export function appendJsonlEntries(tabId: string, entries: JsonlEntryData[]): boolean {

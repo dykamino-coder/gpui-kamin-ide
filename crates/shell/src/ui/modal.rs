@@ -27,7 +27,7 @@ pub fn render_modal(
     // прочитать значение инпута). None = валидно либо валидатора нет.
     error: Option<SharedString>,
     // Инпут в фокусе? `.input:focus { border-color: accent-primary }` —
-    // без фокуса рамка `--bg-surface` (ревью ц.20/22)
+    // без фокуса рамка `--bg-surface`
     input_focused: bool,
     // Прошло с открытия, мс — `fadeIn 0.12s ease-out`
     // (`ConfirmModal.module.css:9,12-15`)
@@ -102,7 +102,7 @@ pub fn render_modal(
         // (`ConfirmModal.tsx:76`): закрываем на ОТПУСКАНИИ и только если и
         // нажатие, и отпускание были вне коробки диалога. Раньше висело на
         // mouse-down, и «нажал на скриме, отпустил в диалоге» закрывало
-        // модалку (ревью ц.26)
+        // модалку
         .id("modal-scrim")
         .on_mouse_down(gpui::MouseButton::Left, {
             let down = scrim_down.clone();
@@ -203,7 +203,7 @@ pub fn render_modal(
                         // `margin-top: space-4` есть ТОЛЬКО у
                         // `PromptModal.actions`; у ConfirmModal отступ даёт
                         // `.body { margin-bottom: space-4 }`, и добавочный
-                        // mt давал 32 вместо 16 (ревью ц.14)
+                        // mt давал 32 вместо 16
                         .when(modal.prompt.is_some(), |d| d.mt(px(m::SPACE_4)))
                         .child(dialog_button("modal-cancel", cancel_label, false, p, {
                             move |w, cx| on_cancel(w, cx)
