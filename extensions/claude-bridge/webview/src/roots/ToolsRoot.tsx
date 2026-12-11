@@ -8,6 +8,7 @@ import { activeTodos } from '../signals/todos'
 import { tabs } from '../signals/tabs'
 import { initFailure, initializing } from '../signals/ui'
 import { RestoringContent, StartupFailure } from '../components/layout/EmptyState'
+import { EmptyState } from '../components/ui/EmptyState'
 
 import { useBridge } from '../hooks/useBridge'
 import { useInit } from '../hooks/useInit'
@@ -35,14 +36,6 @@ function sectionFromUrl(): Section {
   if (/Console/i.test(viewId)) return 'console'
   if (/ToolsUsage/i.test(viewId)) return 'toolsUsage'
   return 'plan'
-}
-
-function EmptyState({ message }: { message: string }): JSX.Element {
-  return (
-    <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;gap:8px;color:var(--text-disabled);text-align:center;padding:24px">
-      <span style="font-size:var(--fs-xs)">{message}</span>
-    </div>
-  )
 }
 
 export function ToolsRoot(): JSX.Element {
@@ -82,7 +75,7 @@ export function ToolsRoot(): JSX.Element {
             ) : initFailure.value ? (
               <StartupFailure stage={initFailure.value.stage} reason={initFailure.value.reason} onRetry={initFailure.value.retry} />
             ) : (
-              <EmptyState message="No active session." />
+              <EmptyState title="No active session." />
             )
           ) : (
             <TerminalPanel visible={true} showResizeHandle={false} fill={true} />
@@ -103,13 +96,13 @@ export function ToolsRoot(): JSX.Element {
           (hasPlan ? (
             <PlanList />
           ) : (
-            <EmptyState message="No active plan." />
+            <EmptyState title="No active plan." />
           ))}
         {section === 'todos' &&
           (hasTodos ? (
             <TodoList />
           ) : (
-            <EmptyState message="No todos yet." />
+            <EmptyState title="No todos yet." />
           ))}
       </div>
       <Tooltip />

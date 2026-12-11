@@ -40,6 +40,7 @@ import { setShownFolds } from '../../signals/turn-steps'
 import { hideSystemLines, setHideSystemLines } from '../../signals/system-lines'
 import { isHideableSystemLine } from './system-line-filter'
 import { FilteredEmptyState } from './FilteredEmptyState'
+import { EmptyState } from '../ui/EmptyState'
 import { replayProgressByTab, setReplayProgress } from '../../signals/replay-progress'
 import { mcpLoading } from '../../signals/connection'
 import {
@@ -643,13 +644,7 @@ export function JsonlViewer(): JSX.Element {
         ) : loadFailure && currentEntries.length === 0 && pendingRows.length === 0 ? (
           <HistoryLoadFailure reason={loadFailure} kind={loadKind} onAction={retryLoad} />
         ) : currentEntries.length === 0 && pendingRows.length === 0 ? (
-          <div class={styles.empty}>
-            <i class="fas fa-comments" style="font-size:32px;color:var(--text-disabled)" />
-            <span style="color:var(--text-muted);font-size: var(--fs-md);font-weight:500">Session Log</span>
-            <span style="color:var(--text-disabled);font-size:var(--fs-xs);text-align:center;max-width:240px;line-height:1.5">
-              Messages and tool calls will appear here as the conversation flows
-            </span>
-          </div>
+          <EmptyState title="No messages yet." />
         ) : (
           (() => {
             type Prepared = {
