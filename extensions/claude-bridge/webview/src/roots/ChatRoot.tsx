@@ -33,6 +33,18 @@ import { PluginHookApprovalModal } from '../components/customize/hooks/PluginHoo
 // The host's dock can have a different surface; the shared chat owns its panel.
 const COLUMN = 'display:flex;flex-direction:column;flex:1;min-width:0;height:100%;overflow:hidden;background:var(--bg-primary)'
 
+// The scroll host lives for the whole tab. Keeping the viewer directly in its
+// children props retains the first rendered tree. This component returns the
+// viewer as a child that Preact replaces when the history window moves.
+function ChatPanelContents(): JSX.Element {
+  return (
+    <>
+      <JsonlViewer />
+      <ToolCounterToast />
+    </>
+  )
+}
+
 // Center editor-area chat panel. Flush (no card/border), with the IDE theme's
 // editor surface shared by both hosts. Renders the
 // active KaminIDE session's Claude conversation — chat + tool renderers + CLI
@@ -99,20 +111,9 @@ export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}
         {/* Compact-segment tabs (Current · from … ) — sits above the scrollable
             chat so it stays visible; self-hides when there are no compactions. */}
         <ConversationSegmentTabs />
-        {/* No terminal in the chat — the Bridge Console tool owns the CLI
-            terminal now. A hidden (display:none, 0-width) TerminalPanel here
-            would fit to ~2 cols and fight the Console's wide resize on the SAME
-            PTY tabId → the console width oscillated. */}
-        <ContentArea
-          jsonlPanel={
-            <div class="chat-panel" style="position:relative">
-              <JsonlViewer />
-              <ToolCounterToast />
-            </div>
-          }
-          resizeHandle={null}
-          terminalPanel={null}
-        />
+        <ContentArea>
+          <ChatPanelContents />
+        </ContentArea>
         <ActivityStrip />
         <LiveLoopWarning bridge={bridge} tabId={tabId} />
         <WidgetsPanel />

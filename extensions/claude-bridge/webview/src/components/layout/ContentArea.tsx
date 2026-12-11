@@ -1,18 +1,12 @@
-import type { JSX, ComponentChildren } from 'preact'
+import type { ComponentChildren, JSX } from 'preact'
 import styles from './ContentArea.module.css'
 
-interface ContentAreaProps {
-  jsonlPanel: ComponentChildren
-  resizeHandle: ComponentChildren
-  terminalPanel: ComponentChildren
-}
-
-export function ContentArea({ jsonlPanel, resizeHandle, terminalPanel }: ContentAreaProps): JSX.Element {
+export function ContentArea({ children }: { children: ComponentChildren }): JSX.Element {
   return (
     <div class={styles.contentArea} id="content-area">
-      {jsonlPanel}
-      {resizeHandle}
-      {terminalPanel}
+      <div class="chat-panel" style="position:relative">
+        {children}
+      </div>
     </div>
   )
 }
