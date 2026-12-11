@@ -65,11 +65,10 @@ export class SessionCliControl {
     private readonly session: PtySession,
     private readonly mod?: CliModTransport,
     onCapabilitiesChanged?: () => void,
-    /** A driver whose CLI has no mod but reports its turns itself (nativeStatus):
-     *  Bridge queues every message (terminal-delivery.ts). `promptWait(since, turnEnded)`
-     *  is the driver's word on its CLI's screen: why its prompt does not take a
-     *  line now, or has not shown again since Bridge's last hand-off at `since`.
-     *  `turnEnded` permits recovery of a stale screen, not input without a prompt. */
+    /** For a CLI with nativeStatus but no mod, Bridge queues every message (terminal-delivery.ts).
+     *  `promptWait(since, turnEnded)` explains why the prompt cannot take input
+     *  or has not returned since Bridge's last hand-off. `turnEnded` permits
+     *  stale-screen recovery, never input without a prompt. */
     options: {
       holdQueue?: boolean
       promptWait?: (since: number, turnEnded: boolean) => string | undefined
