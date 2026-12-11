@@ -245,13 +245,3 @@ function FilePanelHeader({ title, icon }: { title: string; icon: string }): JSX.
     </div>
   )
 }
-
-function FileViewerStub(): JSX.Element {
-  return (
-    <div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:24px;color:var(--text-disabled);font-size:var(--fs-xs);text-align:center;line-height:1.5">
-      File viewer placeholder.<br />
-      Selected files and details will render here.
-    </div>
-  )
-}
-

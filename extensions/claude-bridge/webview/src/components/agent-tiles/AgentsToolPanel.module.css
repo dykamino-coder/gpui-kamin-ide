@@ -215,5 +215,4 @@
   color: var(--text-disabled);
 }
 
-.emptyTitle { font-size: var(--fs-sm); font-weight: 500; color: var(--text-muted); }
 .emptyHint { font-size: var(--fs-xs); line-height: 1.5; max-width: 240px; }

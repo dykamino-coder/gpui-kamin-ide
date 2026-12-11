@@ -1,7 +1,7 @@
 interface WidgetHeaderProps {
   icon: string
   title: string
-  typeBadge: string
+  typeBadge?: string
 }
 
 export function WidgetHeader({ icon, title, typeBadge }: WidgetHeaderProps) {
@@ -12,7 +12,7 @@ export function WidgetHeader({ icon, title, typeBadge }: WidgetHeaderProps) {
         {isFA ? <i class={icon} /> : icon}
       </span>
       <span class="widget-title">{title}</span>
-      <span class="widget-type-badge">{typeBadge}</span>
+      {typeBadge && <span class="widget-type-badge">{typeBadge}</span>}
     </div>
   )
 }
