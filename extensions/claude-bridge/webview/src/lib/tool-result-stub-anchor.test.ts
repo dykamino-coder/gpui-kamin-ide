@@ -7,6 +7,7 @@
 // entry makes a stub swap reuse the map.
 import { describe, it, expect, beforeEach } from 'vitest'
 import { getToolResults, dropToolResults, foldToolResultsInto, buildToolResultMap } from './tool-result-cache'
+import { getRenderModel } from '../components/jsonl-viewer/derived-cache'
 import type { JsonlEntryData } from '../types/jsonl'
 
 type Rec = JsonlEntryData
@@ -55,28 +56,17 @@ describe('tool-result map — committed anchor across streaming boundaries', () 
     expect(m?.get('r1')?.content).toBe('read A') // and the old one survived
   })
 
-  it('re-folds an OVERWRITE of an existing id and refreshes sig via the fast path', () => {
-    // A retried tool call (or a duplicate JSONL line with a fresh uuid) can fold a
-    // SECOND result under an id already in the map. That leaves map.size unchanged,
-    // so a size-diff gate would skip the sig recompute and the render's vnode cache
-    // (keyed on sig) would keep painting the OLD result. The fold must report the
-    // overwrite so sig is recomputed. `r0` anchors the fast path (a live stub swap)
-    // while `r1` is the id that gets overwritten with longer text.
-    const anchor = userResult('r0', 'anchor')
-    let ver = 1
-    const first = getToolResults(TAB, [anchor, userResult('r1', 'short'), stub('m1', 'a')], ver)
-    const sigBefore = first.sig
-    // A new turn commits a fresh tool_result reusing id r1 with DIFFERENT, longer
-    // text. Same anchor object at builtUpTo-1 → fast path; size stays the same.
-    const grown = [anchor, userResult('r1', 'short'),
-      { type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: 'a' }] } } as unknown as Rec,
-      userResult('r1', 'a much longer replacement result'), stub('m2', 'b')]
-    const second = getToolResults(TAB, grown, ++ver)
-    expect(second.map?.size).toBe(2) // r0 + r1 — no new key, an overwrite
-    expect(second.map?.get('r1')?.content).toBe('a much longer replacement result')
-    expect(second.sig).not.toBe(sigBefore) // sig refreshed → vnode cache invalidated
-    const expectedSig = [...second.map!.values()].reduce((n, v) => n + v.content.length, 0)
-    expect(second.sig).toBe(expectedSig)
+  it('accounts for growing and shrinking replacements on the append path', () => {
+    const entries = [userResult('r0', 'anchor'), userResult('r1', 'short')]
+    const first = getToolResults(TAB, entries, 1)
+    const map = first.map
+    for (const replacement of ['a much longer replacement result', 'x']) {
+      entries.push(userResult('r1', replacement))
+      const next = getToolResults(TAB, entries, entries.length)
+      expect(next.map).toBe(map)
+      expect(next.map?.get('r1')?.content).toBe(replacement)
+      expect(next.totalChars).toBe('anchor'.length + replacement.length)
+    }
   })
 
   it('foldToolResultsInto reports whether it mutated the map', () => {
@@ -101,4 +91,22 @@ describe('tool-result map — committed anchor across streaming boundaries', () 
     expect(after?.size).toBe(3)
     expect(after?.get('r0')?.content).toBe('older')
   })
+})
+
+it('invalidates rendered rows on equal-length overwrites and error-only changes', () => {
+  const tab = 'equal-length-overwrite'
+  const entries = [userResult('call', 'PASS')]
+  const version = () => getRenderModel(tab, entries, [], 0, entries.length).ver
+  const original = version()
+  entries.push(userResult('call', 'FAIL'))
+  const overwritten = version()
+  expect(overwritten).not.toBe(original)
+  const failed = userResult('call', 'FAIL')
+  const blocks = failed.message!.content as Array<{ is_error?: boolean }>
+  blocks[0]!.is_error = true
+  entries.push(failed)
+  const error = version()
+  expect(error).not.toBe(overwritten)
+  entries.push(failed)
+  expect(version()).toBe(error)
 })

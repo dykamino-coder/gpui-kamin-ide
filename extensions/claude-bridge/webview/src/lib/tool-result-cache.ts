@@ -10,8 +10,8 @@ export type ToolResultMap = Map<string, { content: string; isError: boolean }>
  *  single window doing exactly this, because a structure bump (every arriving
  *  entry) triggered a full rebuild. Appends can extend the map in place instead,
  *  which is what makes the cost proportional to what actually arrived. */
-export function foldToolResultsInto(map: ToolResultMap, entries: JsonlEntryData[], from = 0): boolean {
-  let mutated = false
+function foldToolResultDelta(map: ToolResultMap, entries: JsonlEntryData[], from: number): number | undefined {
+  let delta: number | undefined
   for (let i = from; i < entries.length; i++) {
     const entry = entries[i]
     if (!entry || entry.type !== 'user') continue
@@ -28,18 +28,18 @@ export function foldToolResultsInto(map: ToolResultMap, entries: JsonlEntryData[
             ? JSON.stringify(block.content)
             : (block.content as ContentBlock[]).map(c => c.text || JSON.stringify(c)).join('\n')
           : block.content != null ? JSON.stringify(block.content) : ''
-      // Report whether anything actually changed — an OVERWRITE of an existing
-      // id with different text leaves `map.size` unchanged, so a size diff can't
-      // be the invalidation signal (it would leave the render's `sig`/`ver` stale
-      // and keep serving the old tool-result bubble).
       const prev = map.get(block.tool_use_id)
       if (!prev || prev.content !== text || prev.isError !== (block.is_error === true)) {
         map.set(block.tool_use_id, { content: text, isError: block.is_error === true })
-        mutated = true
+        delta = (delta ?? 0) + text.length - (prev?.content.length ?? 0)
       }
     }
   }
-  return mutated
+  return delta
+}
+
+export function foldToolResultsInto(map: ToolResultMap, entries: JsonlEntryData[], from = 0): boolean {
+  return foldToolResultDelta(map, entries, from) !== undefined
 }
 
 export function buildToolResultMap(entries: JsonlEntryData[]): ToolResultMap {
@@ -61,9 +61,8 @@ export function buildToolResultMap(entries: JsonlEntryData[]): ToolResultMap {
 interface ToolResultsEntry {
   structureVersion: number
   map: ToolResultMap | undefined
-  /** Σ content length — the vnode-cache invalidation signal. Summed once here
-   *  rather than walked per segment model. */
-  sig: number
+  totalChars: number
+  revision: number
   /** How many entries are already folded in, and the identity of the last one.
    *  A new entries array whose prefix ends in that SAME object is an append, so
    *  only the tail needs folding. Sharing the map across segments removed the
@@ -73,6 +72,7 @@ interface ToolResultsEntry {
   lastEntry: JsonlEntryData | undefined
 }
 
+let nextRevision = 0
 const toolResultsByTab = new Map<string, ToolResultsEntry>()
 /** A couple of live tabs' worth; the rest rebuild on demand. Bounded because
  *  each entry can be tens of MB. */
@@ -118,7 +118,7 @@ export function getToolResults(
   tabId: string,
   currentEntries: JsonlEntryData[],
   structureVersion: number,
-): { map: ToolResultMap | undefined; sig: number } {
+): Pick<ToolResultsEntry, 'map' | 'totalChars' | 'revision'> {
   const hit = toolResultsByTab.get(tabId)
   if (hit && hit.structureVersion === structureVersion) {
     toolResultsByTab.delete(tabId); toolResultsByTab.set(tabId, hit) // refresh LRU
@@ -133,16 +133,11 @@ export function getToolResults(
   // object and correctly falls back to a full rebuild.
   if (hit?.map && hit.builtUpTo > 0 && currentEntries.length >= hit.builtUpTo
     && currentEntries[hit.builtUpTo - 1] === hit.lastEntry) {
-    // Recompute the vnode-cache signal on ANY change, not just a size change:
-    // an overwrite of an existing tool_use_id with different text (a retried
-    // call, or a duplicate record with a fresh uuid) leaves the size the same
-    // but changes the rendered bubble, so a size diff would leave `sig`/`ver`
-    // stale and keep painting the old result.
-    const changed = foldToolResultsInto(hit.map, currentEntries, hit.builtUpTo)
-    if (changed) {
-      let sig = 0
-      hit.map.forEach((v) => { sig += v.content.length })
-      hit.sig = capToolResultMap(hit.map, sig)
+    const delta = foldToolResultDelta(hit.map, currentEntries, hit.builtUpTo)
+    // Zero also means a change: replacing text or flipping isError can cost no characters.
+    if (delta !== undefined) {
+      hit.totalChars = capToolResultMap(hit.map, hit.totalChars + delta)
+      hit.revision = ++nextRevision
     }
     hit.structureVersion = structureVersion
     const committed = committedCount(currentEntries)
@@ -151,15 +146,14 @@ export function getToolResults(
     toolResultsByTab.delete(tabId); toolResultsByTab.set(tabId, hit)
     return hit
   }
-  const map = currentEntries.length > 0 ? buildToolResultMap(currentEntries) : undefined
-  let sig = 0
-  map?.forEach((v) => { sig += v.content.length })
-  if (map) sig = capToolResultMap(map, sig)
+  const map: ToolResultMap | undefined = currentEntries.length ? new Map() : undefined
+  const totalChars = map ? capToolResultMap(map, foldToolResultDelta(map, currentEntries, 0) ?? 0) : 0
   const committed = committedCount(currentEntries)
   const entry: ToolResultsEntry = {
     structureVersion,
     map,
-    sig,
+    totalChars,
+    revision: ++nextRevision,
     builtUpTo: committed,
     lastEntry: committed > 0 ? currentEntries[committed - 1] : undefined,
   }

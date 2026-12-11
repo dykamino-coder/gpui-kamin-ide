@@ -18,9 +18,9 @@ describe('tool-result map cap', () => {
   it('keeps everything while under the cap', () => {
     dropToolResults('t')
     const entries = [result('a', 1000), result('b', 2000)]
-    const { map, sig } = getToolResults('t', entries, 1)
+    const { map, totalChars } = getToolResults('t', entries, 1)
     expect(map?.size).toBe(2)
-    expect(sig).toBe(3000)
+    expect(totalChars).toBe(3000)
   })
 
   it('evicts the OLDEST results once the total text exceeds the cap', () => {
@@ -28,8 +28,8 @@ describe('tool-result map cap', () => {
     // Five 6M-char results = 30M > 24M cap. Oldest evicted until under.
     const big = 6_000_000
     const entries = [result('r0', big), result('r1', big), result('r2', big), result('r3', big), result('r4', big)]
-    const { map, sig } = getToolResults('t2', entries, 1)
-    expect(sig).toBeLessThanOrEqual(CAP)
+    const { map, totalChars } = getToolResults('t2', entries, 1)
+    expect(totalChars).toBeLessThanOrEqual(CAP)
     // The newest results survive; the oldest are gone.
     expect(map?.has('r4')).toBe(true)
     expect(map?.has('r3')).toBe(true)
@@ -43,8 +43,8 @@ describe('tool-result map cap', () => {
     getToolResults('t3', entries, 1) // 12M — under cap, cached
     // Append more via the fast path (same prefix objects), pushing over the cap.
     entries = [...entries, result('r2', big), result('r3', big), result('r4', big)]
-    const { map, sig } = getToolResults('t3', entries, 2)
-    expect(sig).toBeLessThanOrEqual(CAP)
+    const { map, totalChars } = getToolResults('t3', entries, 2)
+    expect(totalChars).toBeLessThanOrEqual(CAP)
     expect(map?.has('r4')).toBe(true)
     expect(map?.has('r0')).toBe(false) // oldest dropped on the append path
   })

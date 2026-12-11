@@ -84,7 +84,7 @@ function computeModel(
   currentEntries: JsonlEntryData[],
   segs: CompactSegmentRange[],
   segIdx: number,
-  tools: { map: ToolResultMap | undefined; sig: number },
+  tools: { map: ToolResultMap | undefined; revision: number },
 ): RenderModel {
   const range = segs[segIdx]
   const segFrom = range?.from
@@ -144,7 +144,7 @@ function computeModel(
       return { ...e, interruptedByUser: wantInt || undefined, skippedByUser: wantSkip || undefined } as JsonlEntryData
     })
 
-  const ver = `${tools.sig}|${interruptFlags.size}|${skippedFlags.size}`
+  const ver = `${tools.revision}|${interruptFlags.size}|${skippedFlags.size}`
   const systemLineCount = countHideableSystemLines(visibleMerged)
 
   return { merged, toolResults, visibleMerged, systemLineCount, ver }
