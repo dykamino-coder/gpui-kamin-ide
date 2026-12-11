@@ -96,6 +96,8 @@ pub struct RootView {
     pub activity: crate::activity::ActivityModel,
     /// Открытый пикер тулзов: (слот, x, y, вверх).
     pub tool_picker: Option<(crate::activity::PanelSlot, f32, f32, bool)>,
+    /// Open Panel options menu of the file panel: click point (x, y).
+    pub file_panel_menu: Option<(f32, f32)>,
     pub ed: crate::state::model_editor::EditorState,
     /// Титлбар-поповеры: Layout panels / Appearance.
     pub layout_popover: bool,
