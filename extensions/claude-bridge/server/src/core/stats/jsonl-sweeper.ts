@@ -42,7 +42,7 @@ import { getDb } from './database/lifecycle'
 import { withStatsWrite } from './database/write-lock'
 import { writeSessionToken } from './database/session-owners'
 import { dedupeByUuid } from './jsonl-batch'
-import { markDirtySql, scheduleRollupDrain } from './database/rollup'
+import { markDirtySql, markRowsDirtySql, scheduleRollupDrain } from './database/rollup'
 import { debugLog, warnLog } from '../logging'
 import { readJsonlLines } from '../pty/jsonl-lines'
 import {
@@ -588,10 +588,11 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
         // Same transaction: the rollup can never miss a committed batch. An
         // engine's cost line marks its session too: readers cached by the
         // rollup revision then see it.
-        const dirty = markDirtySql([
-          ...rows.map((r) => r[1] as string),
-          ...(stale.length || costs.length || services.length ? [sessionId] : []),
-        ])
+        // Appended rows refresh their sessions from the rows' time on; deleted
+        // phantoms, cost lines and retyped services refresh the whole session.
+        const appended = markRowsDirtySql(rows.map((r) => r[0] as string))
+        if (appended.params.length) await db.run(appended.sql, appended.params)
+        const dirty = markDirtySql(stale.length || costs.length || services.length ? [sessionId] : [])
         if (dirty.params.length) await db.run(dirty.sql, dirty.params)
         if (!info.isSubagent) await persistMeta()
         // The projection state and its cursor commit with exactly these rows.
