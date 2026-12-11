@@ -75,7 +75,13 @@ impl RootView {
             }
             ShellEvent::OpenToolPicker(slot, x, y, up) => {
                 self.close_popovers_except("picker");
+                self.file_panel_menu = None;
                 self.tool_picker = Some((slot, x, y, up));
+            }
+            ShellEvent::OpenFilePanelMenu(x, y) => {
+                self.close_popovers_except("picker");
+                self.tool_picker = None;
+                self.file_panel_menu = Some((x, y));
             }
             ShellEvent::Cz(CzEvent::OpenCustomizePanel(id)) => {
                 if !self.cz.customize_open {

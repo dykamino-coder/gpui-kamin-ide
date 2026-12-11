@@ -35,6 +35,9 @@ pub(crate) fn publish_states(r: &RootView) {
     if r.tool_picker.is_some() {
         st.push("tool_picker");
     }
+    if r.file_panel_menu.is_some() {
+        st.push("file_panel_menu");
+    }
     if r.modal.is_some() {
         st.push("modal");
     }

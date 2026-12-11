@@ -19,6 +19,7 @@ impl RootView {
         }
         if keep != "picker" {
             self.tool_picker = None;
+            self.file_panel_menu = None;
         }
         if keep != "etab" {
             self.ed.editor_tab_menu = None;

@@ -77,7 +77,13 @@ impl RootView {
                         .child(crate::ui::file_panel_tabs::file_panel_mode_tabs(
                             &file_mode, &self.tx, p,
                         ))
-                        .child(crate::ui::picker_hide::hide_file_panel_button(&self.tx, p)),
+                        // «⋯» Panel options: Files / Web и глаз скрытия
+                        // панели — как пикер тулов у остальных панелей
+                        .child(crate::ui::file_panel_menu::file_panel_dots(
+                            self.file_panel_menu.is_some(),
+                            &self.tx,
+                            p,
+                        )),
                 )
                 .child(top_content);
             // Гейт filePanelBottomVisible: низ скрыт → верхняя карта на всю

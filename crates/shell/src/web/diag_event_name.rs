@@ -62,6 +62,7 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::OpenSaveLayoutPrompt => "host/OpenSaveLayoutPrompt",
         ShellEvent::OpenSessionMenu(..) => "host/OpenSessionMenu",
         ShellEvent::OpenToolPicker(..) => "host/OpenToolPicker",
+        ShellEvent::OpenFilePanelMenu(..) => "host/OpenFilePanelMenu",
         ShellEvent::OpenToolTabMenu(..) => "host/OpenToolTabMenu",
         ShellEvent::OverlayMove(..) => "host/OverlayMove",
         ShellEvent::OverlayRowHover(..) => "host/OverlayRowHover",

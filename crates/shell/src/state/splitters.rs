@@ -24,7 +24,7 @@ impl RootView {
         } else {
             0.0
         };
-        let right_w = if self.layout.right_panel_visible {
+        let right_w = if crate::state::layout_flags::right_column_visible(&self.layout) {
             (self.layout.right_panel_width_px as f32).round()
         } else {
             0.0

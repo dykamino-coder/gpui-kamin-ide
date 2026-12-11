@@ -14,6 +14,7 @@ impl RootView {
             file: self.layout.file_panel_visible,
             file_bottom: self.layout.file_panel_bottom_visible,
             right: self.layout.right_panel_visible,
+            right_top: self.layout.right_panel_top_visible,
             right_bottom: self.layout.right_panel_bottom_visible,
             has_active: sessions.is_some_and(|s| s.active_session_id.is_some()),
             has_open: sessions.is_some_and(|s| s.sessions.iter().any(|s| s.open)),

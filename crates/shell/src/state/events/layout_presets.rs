@@ -119,10 +119,14 @@ impl RootView {
                     // Патч, НЕ полная замена файла: replace_layout стирал
                     // все вне-схемные ключи (открытые файлы, тему, раскладку
                     // тулов, порядок чипов) одним кликом (аудит персиста, P0).
-                    crate::layout_store::save_patch(pr.snapshot.clone());
-                    if let Ok(snap) =
-                        serde_json::from_value::<kamin_model::LayoutSnapshot>(pr.snapshot.clone())
-                    {
+                    let mut patch = pr.snapshot.clone();
+                    // A preset saved before the right top card had its own
+                    // flag shows that card, in the file as on screen.
+                    if let Some(obj) = patch.as_object_mut() {
+                        obj.entry("rightPanelTopVisible").or_insert(true.into());
+                    }
+                    crate::layout_store::save_patch(patch.clone());
+                    if let Ok(snap) = serde_json::from_value::<kamin_model::LayoutSnapshot>(patch) {
                         self.layout = snap;
                     }
                 }

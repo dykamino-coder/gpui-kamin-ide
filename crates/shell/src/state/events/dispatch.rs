@@ -98,6 +98,7 @@ impl RootView {
             | ShellEvent::Ed(EdEvent::OpenInTerminal { .. })
             | ShellEvent::OpenModal { .. }
             | ShellEvent::OpenToolPicker { .. }
+            | ShellEvent::OpenFilePanelMenu { .. }
             | ShellEvent::Cz(CzEvent::OpenCustomizePanel { .. })
             | ShellEvent::Ed(EdEvent::CloseEditorTab { .. })
             | ShellEvent::Ed(EdEvent::SelectEditorTab { .. })
