@@ -98,6 +98,13 @@ pub fn start_pump(cx: &mut gpui::App) {
             cx.update(|cx| {
                 super::diag::report(cx.instrumentation());
                 super::diag_why::report(cx.instrumentation());
+                // Desktop switches need not send WM_ACTIVATE to their old
+                // window. Reuse the existing maintenance tick to reconcile it.
+                if let Some(handle) = WINDOW.get() {
+                    let _ = handle.update(cx, |_, window, _| {
+                        super::focus::window_active(window.is_window_active());
+                    });
+                }
             });
             // Сначала усыпить ушедшее с экрана, потом выгружать: скрытое вью
             // перестаёт рисовать сразу, а renderer теряет только через TTL.

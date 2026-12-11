@@ -84,11 +84,20 @@ pub(crate) fn blur_if_outside(x: f32, y: f32) {
 /// с рождения считает себя в фокусе, и до первого клика по вью владельца нет,
 /// а каретка в поле чата уже мигает.
 pub(crate) fn window_active(active: bool) {
-    let owner = FOCUSED.lock().ok().and_then(|mut f| {
-        f.activate(active, |id| {
+    // WM_ACTIVATE can remain active on a non-input desktop. Only the real
+    // foreground process can receive keyboard input, including after a switch.
+    #[cfg(windows)]
+    let active = active && foreground_is_ours();
+    let Some(owner) = FOCUSED.lock().ok().and_then(|mut f| {
+        if f.active == active {
+            return None;
+        }
+        Some(f.activate(active, |id| {
             super::visibility::is_visible(id) && super::browsers::exists(id)
-        })
-    });
+        }))
+    }) else {
+        return;
+    };
     if active {
         // Владелец, ушедший с экрана по раскладке, фокус обратно не получает
         // (H35); свёрнутость окна тут ни при чём — она не меняет раскладку.
@@ -100,6 +109,15 @@ pub(crate) fn window_active(active: bool) {
     for id in super::browsers::ids() {
         super::input::set_focus(&id, false);
     }
+}
+
+#[cfg(windows)]
+fn foreground_is_ours() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    let mut pid = 0;
+    // These APIs only inspect the foreground HWND; they never activate it.
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+    pid == std::process::id()
 }
 
 /// Вью уснуло (ушло с экрана): если фокус был у него — забрать, иначе
