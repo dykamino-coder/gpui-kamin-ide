@@ -140,6 +140,7 @@ cef::wrap_life_span_handler! {
             match result {
                 Err(_) => host.close_browser(1),
                 Ok(pending) => {
+                    host.set_focus(super::focus::owns_focus(&self.id) as i32);
                     host.was_hidden(super::visibility::hidden_flag(&self.id));
                     if pending { host.notify_screen_info_changed(); host.was_resized(); }
                 }

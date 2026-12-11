@@ -10,27 +10,60 @@
 
 use std::sync::Mutex;
 
-/// Вью, которому последним отдали фокус клавиатуры.
-static FOCUSED: Mutex<Option<String>> = Mutex::new(None);
+/// Владелец сохраняется при деактивации; эффективный фокус зависит от окна.
+#[derive(Default)]
+struct FocusState {
+    owner: Option<String>,
+    active: bool,
+}
+
+impl FocusState {
+    fn owns_focus(&self, id: &str) -> bool {
+        self.active && self.owner.as_deref() == Some(id)
+    }
+
+    fn request(&mut self, id: &str) -> (Option<String>, bool) {
+        (self.owner.replace(id.to_string()), self.active)
+    }
+
+    fn activate(&mut self, active: bool, live: impl Fn(&str) -> bool) -> Option<String> {
+        self.active = active;
+        if !active {
+            return None;
+        }
+        self.owner = restorable(self.owner.take(), live);
+        self.owner.clone()
+    }
+}
+
+static FOCUSED: Mutex<FocusState> = Mutex::new(FocusState {
+    owner: None,
+    active: false,
+});
+
+/// Новый браузер наследует состояние окна, даже если пропустил deactivate.
+pub(crate) fn owns_focus(id: &str) -> bool {
+    FOCUSED.lock().is_ok_and(|f| f.owns_focus(id))
+}
 
 /// Отдать фокус вью, забрав его у прежнего: без явного `set_focus(false)`
 /// каретка в прежнем вью продолжала мигать и ловить ввод.
 pub(crate) fn focus_view(id: &str) {
-    let prev = FOCUSED
+    let (prev, active) = FOCUSED
         .lock()
-        .map(|mut f| f.replace(id.to_string()))
-        .unwrap_or(None);
+        .map(|mut f| f.request(id))
+        .unwrap_or((None, false));
     if let Some(prev) = prev
         && prev != id
     {
         super::input::set_focus(&prev, false);
     }
-    super::input::set_focus(id, true);
+    super::input::set_focus(id, active);
 }
 
 /// Клик мимо всех вью: забрать фокус у последнего (клик в наш интерфейс).
 pub(crate) fn blur_all() {
-    let prev = FOCUSED.lock().map(|mut f| f.take()).unwrap_or(None);
+    let prev = FOCUSED.lock().ok().and_then(|mut f| f.owner.take());
     if let Some(prev) = prev {
         super::input::set_focus(&prev, false);
     }
@@ -51,16 +84,14 @@ pub(crate) fn blur_if_outside(x: f32, y: f32) {
 /// с рождения считает себя в фокусе, и до первого клика по вью владельца нет,
 /// а каретка в поле чата уже мигает.
 pub(crate) fn window_active(active: bool) {
+    let owner = FOCUSED.lock().ok().and_then(|mut f| {
+        f.activate(active, |id| {
+            super::visibility::is_visible(id) && super::browsers::exists(id)
+        })
+    });
     if active {
         // Владелец, ушедший с экрана по раскладке, фокус обратно не получает
         // (H35); свёрнутость окна тут ни при чём — она не меняет раскладку.
-        let owner = FOCUSED.lock().ok().and_then(|mut f| {
-            let owner = restorable(f.take(), |id| {
-                super::visibility::is_visible(id) && super::browsers::exists(id)
-            });
-            f.clone_from(&owner);
-            owner
-        });
         if let Some(id) = owner {
             super::input::set_focus(&id, true);
         }
@@ -77,9 +108,9 @@ pub(crate) fn release_hidden(id: &str) {
     let released = FOCUSED
         .lock()
         .map(|mut f| {
-            let owned = f.as_deref() == Some(id);
+            let owned = f.owner.as_deref() == Some(id);
             if owned {
-                *f = None;
+                f.owner = None;
             }
             owned
         })
@@ -96,6 +127,34 @@ fn restorable(owner: Option<String>, live: impl Fn(&str) -> bool) -> Option<Stri
 
 #[cfg(test)]
 mod tests {
+    use super::FocusState;
+
+    #[test]
+    fn inactive_window_remembers_requests_without_granting_browser_focus() {
+        let mut focus = FocusState::default();
+        assert!(!focus.owns_focus("chat"));
+        assert_eq!(focus.request("chat"), (None, false));
+        assert!(!focus.owns_focus("chat"));
+        assert_eq!(focus.activate(true, |_| true).as_deref(), Some("chat"));
+        assert!(focus.owns_focus("chat"));
+        assert_eq!(focus.activate(false, |_| true), None);
+        assert!(!focus.owns_focus("chat"));
+        assert_eq!(focus.request("tools"), (Some("chat".into()), false));
+        assert!(!focus.owns_focus("tools"));
+        assert_eq!(focus.activate(true, |_| true).as_deref(), Some("tools"));
+        assert!(!focus.owns_focus("chat"));
+        assert!(focus.owns_focus("tools"));
+    }
+
+    #[test]
+    fn reactivation_discards_an_owner_that_was_hidden_or_destroyed() {
+        let mut focus = FocusState::default();
+        focus.request("chat");
+        assert_eq!(focus.activate(true, |_| false), None);
+        assert_eq!(focus.activate(true, |_| true), None);
+        assert!(!focus.owns_focus("chat"));
+    }
+
     #[test]
     fn host_audit_h35_focus_returns_only_to_a_view_still_on_screen() {
         let owner = Some("chat".to_string());

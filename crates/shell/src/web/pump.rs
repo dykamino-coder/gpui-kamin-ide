@@ -146,6 +146,7 @@ pub fn attach_window(
 ) {
     let _ = TARGET.set(root.downgrade());
     let _ = WINDOW.set(window.window_handle());
+    super::focus::window_active(window.is_window_active());
     window
         .observe_window_visibility(|visibility, _, _| {
             super::visibility::set_window_shown(visibility.is_visible());
