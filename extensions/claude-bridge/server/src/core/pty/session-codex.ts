@@ -72,7 +72,9 @@ import { copyChoiceRecord, copyThreadTranscript } from './codex-thread-branch'
 import { describeSessionHooks } from '../hooks/session-hooks-list'
 import type { SessionUsage, SessionUsageWindow } from './session-statusline'
 import { engineContextUsage } from './session-statusline-snapshot'
-import { sessionInstructions } from './session-instructions'
+import { developerInstructions } from './codex-instructions'
+import { codexEffort } from './codex-effort'
+export { codexEffort } from './codex-effort'
 import { HOOK_SYNC_ERROR, refreshCodexToolHooks } from '../hooks/codex-tool-hooks'
 import { runObservedLifecycle, runPromptSubmit, turnEndHook } from '../hooks/bridge-lifecycle'
 import { codexSubagentHooks } from '../hooks/codex-subagent-hooks'
@@ -119,7 +121,6 @@ export interface CodexPlacement {
   resumeNotFound: boolean
 }
 
-const REASONING_EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
 const STREAM_THROTTLE_MS = 100
 
 export function projectsDir(deps?: { projectsDir?: string }): string {
@@ -447,28 +448,6 @@ function firstPrompt(file: string): string {
     fs.closeSync(fd)
   }
   return ''
-}
-
-/** The pinned app-server accepts model-advertised effort strings. */
-export function codexEffort(effort: unknown, supported?: readonly string[]): string | undefined {
-  if (typeof effort !== 'string' || !/^[a-z0-9_-]{1,32}$/.test(effort)) return undefined
-  if (supported?.length) {
-    if (supported.includes(effort)) return effort
-    // Older clients offered a Claude-style Max alias even on xhigh-only models.
-    return effort === 'max' && supported.includes('xhigh') ? 'xhigh' : undefined
-  }
-  return REASONING_EFFORTS.has(effort) ? effort : undefined
-}
-
-function developerInstructions(config: SessionConfig): string {
-  // Same session context every engine receives (session-instructions.ts); a
-  // resumed thread that was not given the synced files gets them with its next turn.
-  return sessionInstructions(config, 'codex', [
-    'Bridge MCP tools access the user workspace on a remote client host. ' +
-      'The Bridge tool gateway enforces the selected workspace permission policy and presents any required approval card. ' +
-      'The app-server filesystem and its local writable roots do not describe the remote client filesystem. ' +
-      'Use Bridge tools for workspace operations; native execution tools are disabled.',
-  ])
 }
 
 export async function createCodexSession(

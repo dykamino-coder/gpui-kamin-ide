@@ -13,45 +13,18 @@ import { codexWorkspacePermissions } from './workspace-permissions'
 import type { AgentCapabilities, AgentSession, SetModelOutcome } from '../engine/agent-session'
 import { agentEventStream } from '../engine/event-stream'
 import type { CodexExit } from './app-server'
-import type { TomlTable } from './config-toml'
+import type { CodexSessionOptions } from './session-options'
+export type { CodexSessionOptions } from './session-options'
 import type { CodexHost, RetireReason, ThreadSink } from './codex-host'
 import type { CollaborationMode } from './collaboration-modes'
 import { CodexSubagents } from './codex-subagents'
-import { CodexElicitations, type AskChat } from './codex-elicitation'
+import { CodexElicitations } from './codex-elicitation'
 import { JsonRpcError } from './jsonrpc'
 import { CodexEventNormalizer } from './normalize'
-import type {
-  AskForApproval,
-  RequestId,
-  SandboxMode,
-  ThreadStartResponse,
-  TurnStartResponse,
-  TurnSteerResponse,
-  UserInput,
-} from './protocol'
+import type { RequestId, ThreadStartResponse, TurnStartResponse, TurnSteerResponse, UserInput } from './protocol'
 
 /** Reasoning summary requested on every turn: what the chat shows as thinking. */
 export const CODEX_REASONING_SUMMARY = 'auto' as const
-
-export interface CodexSessionOptions {
-  host: CodexHost
-  id?: string
-  cwd: string
-  model?: string
-  effort?: string
-  /** Resume this thread (rollout in the same CODEX_HOME) instead of starting one. */
-  resumeThreadId?: string
-  /** Thread-scoped config, e.g. bridgeMcpThreadConfig(); re-sent on resume. */
-  threadConfig?: TomlTable
-  developerInstructions?: string
-  collaborationMode?: CollaborationMode
-  availableModes?: CollaborationMode[]
-  approvalPolicy?: AskForApproval
-  sandbox?: SandboxMode
-  workspacePermission?: ChatPermissionPolicy
-  /** Asks the chat's question card (an MCP server's question, codex-elicitation.ts). */
-  elicit?: AskChat
-}
 
 const textInput = (text: string): UserInput[] => [{ type: 'text', text, text_elements: [] }]
 

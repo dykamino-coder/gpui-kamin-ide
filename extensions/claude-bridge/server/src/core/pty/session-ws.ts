@@ -1,3 +1,5 @@
+import { sleepAction, URGENT_WAKE } from './session-ws-policy'
+export { sleepAction } from './session-ws-policy'
 import {
   dismissSubmissionReceipt,
   publishSubmission,
@@ -229,19 +231,6 @@ async function untilInputReady(session: PtySession, limitMs: number): Promise<vo
 
 const IDLE_COMMANDS_REQUEST_MS = 10_000
 
-/** Messages from the user that need the CLI: their wake goes to the front of
- *  the pool. Everything else that wakes a chat (a transcript request when a tab
- *  is shown, say) waits behind them like a warm-up. */
-const URGENT_WAKE = new Set([
-  'session:submitText',
-  'session:input',
-  'session:change-effort',
-  'session:codex-collaboration',
-  'session:workspace-permission',
-  'session:change-model',
-  'session:switch-engine',
-])
-
 // Preparation can read attachments through the source's workspace executor.
 // Its outcomes must settle before the switch can commit; only new commands wait.
 /** Messages that begin or end a session binding themselves. */
@@ -258,40 +247,6 @@ const SWITCH_COMPLETIONS = new Set([
   'hook:response',
   'elicitation:response',
 ])
-
-export function sleepAction(type: string): 'wake' | 'warm' | 'pass' | 'ignore' | 'release' {
-  switch (type) {
-    case 'session:warm':
-      return 'warm'
-    case 'session:create':
-    case 'session:resume':
-    case 'session:end':
-      return 'release'
-    case 'session:resize':
-    case 'session:interrupt':
-    case 'session:submission-action':
-    case 'session:conversation-id-ack':
-    case 'mcp:executor-ready':
-    case 'mcp:receipt':
-    case 'mcp:response':
-    case 'mcp:denied':
-    case 'elicitation:response':
-    case 'jsonl:subagent-select':
-    case 'mcp:register-external-tools':
-    case 'mcp:register-external-content':
-    case 'session:update-base-prompt':
-    case 'session:drawn':
-      return 'ignore'
-    case 'hook:response':
-    case 'agent:set-default-engine':
-    case 'codex:models':
-    case 'engine:models':
-    case 'session:delete-data':
-      return 'pass'
-    default:
-      return type.startsWith('commands:') ? 'pass' : 'wake'
-  }
-}
 
 export function getSessionWs(sessionId: string): WS | undefined {
   return sessionWsMap.get(sessionId)

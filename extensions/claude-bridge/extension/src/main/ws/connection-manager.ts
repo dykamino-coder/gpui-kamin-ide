@@ -31,6 +31,7 @@ import { SubmissionHandoff } from './submission-handoff'
 import { RefusalRestores, type RefusalRestore } from './refusal-restores'
 import { draftOf } from '../../../../webview/shared/workspace-draft'
 import { SessionHelpSnapshots } from './session-help-snapshots'
+import { changeCodexCollaboration, syncWorkspacePermission } from './connection-permission-sync'
 import { CHANGED_WARNING, CLOSED_WARNING, EXPIRED_WARNING, ReconnectOutbox } from './reconnect-outbox'
 
 const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
@@ -539,14 +540,7 @@ export class ConnectionManager {
   }
 
   changeCodexCollaboration(mode: string, sessionId: string): void {
-    // Only an engine with collaboration modes published them for this session.
-    if (
-      sessionId === this.getSessionId() &&
-      this.codexCollaboration &&
-      (mode === 'default' || (mode === 'plan' && this.codexCollaboration.available.includes(mode)))
-    ) {
-      this.send({ type: 'session:codex-collaboration', mode, sessionId })
-    }
+    changeCodexCollaboration(mode, sessionId, this.getSessionId(), this.codexCollaboration, msg => this.send(msg))
   }
 
   getWorkspacePermission(): PermissionMode {
@@ -558,9 +552,8 @@ export class ConnectionManager {
     if (!mode) return false
     if (mode !== this.permissionMode) {
       this.permissionMode = mode
-      const sessionId = this.getSessionId()
-      if (this.state.status === 'authenticated' && sessionId)
-        this.sendRaw({ type: 'session:workspace-permission', sessionId, mode })
+      if (this.state.status === 'authenticated')
+        syncWorkspacePermission(this.getSessionId(), mode, msg => this.sendRaw(msg))
       for (const respond of [...this.pendingPermissions.values()]) respond('cancelled')
       ConnectionManager.onWorkspacePermission?.(this.tabId, mode)
       ConnectionManager.onSessionInfo?.(this.tabId)
@@ -2685,10 +2678,7 @@ export class ConnectionManager {
       },
       isIntentionallyDisconnected: () => this.intentionalDisconnect,
       notifyAuthenticated: () => {
-        // A selection made while create/resume was in flight must precede any
-        // queued input on the newly authenticated session.
-        const activeSessionId = this.getSessionId()
-        if (activeSessionId) this.sendRaw({ type: 'session:workspace-permission', sessionId: activeSessionId, mode: this.permissionMode })
+        syncWorkspacePermission(this.getSessionId(), this.permissionMode, msg => this.sendRaw(msg))
         if (this.permissionChoice) ConnectionManager.onWorkspacePermission?.(this.tabId, this.permissionMode)
         this.applyPermissionChoice()
         const sessionId = this.state.sessionId
