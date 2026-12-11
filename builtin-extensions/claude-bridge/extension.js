@@ -22387,6 +22387,15 @@ var init_walk = __esm({
 });
 
 // src/main/mcp/tools/local-search/rg-ignore.ts
+function excludedSubtrees(globs) {
+  if (process.env.RIPGREP_CONFIG_PATH || globs.some((glob) => !glob.startsWith("!"))) return [];
+  const names = [];
+  for (const glob of globs) {
+    const name = /^!\*\*\/([\w.-]+)\/\*\*$/.exec(glob)?.[1];
+    if (name) names.push(name);
+  }
+  return names;
+}
 function matchRules(rules, rel, isDir) {
   for (let i = rules.length - 1; i >= 0; i--) {
     const r = rules[i];
@@ -23225,6 +23234,7 @@ function localGrep(o, budget = defaultBudget()) {
     const ctx = ignoreContext(o.searchPath);
     if (!ctx) return null;
     const chain = [...ctx.parents];
+    const skipDirs = excludedSubtrees(o.globs);
     let stdout = "";
     const done = walk(o.searchPath, budget, {
       enter: (abs, rel, names) => {
@@ -23235,6 +23245,7 @@ function localGrep(o, budget = defaultBudget()) {
       },
       leave: () => void chain.pop(),
       dir: (abs) => {
+        if (skipDirs.length && skipDirs.includes(import_node_path21.default.basename(abs))) return false;
         const ov = overrides.verdict(cwdRel(abs), true);
         if (ov) return ov === "whitelist";
         return ignoreVerdict(chain, ctx, abs, true) !== "ignore";
@@ -23321,6 +23332,7 @@ function ripgrepArgs(o) {
     }
   }
   for (const glob of o.globs) args.push("--glob", glob);
+  for (const name of excludedSubtrees(o.globs)) args.push("--glob", `!**/${name}/`);
   if (o.fileType) args.push("--type", o.fileType);
   args.push("-e", o.pattern, "--", o.searchPath);
   return args;
@@ -23635,6 +23647,7 @@ var init_grep_tool = __esm({
     init_fs_shared();
     init_ripgrep_path();
     init_local_grep();
+    init_rg_ignore();
     init_warm_search();
     init_user_deny_rules();
     VCS_DIRECTORIES = [".git", ".svn", ".hg", ".bzr", ".jj", ".sl"];

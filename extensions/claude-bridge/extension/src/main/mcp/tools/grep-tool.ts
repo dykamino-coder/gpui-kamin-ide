@@ -17,6 +17,7 @@ import type { ToolCallContext } from '../executor'
 import { type McpResult, textResult, errorResult, MAX_GREP_BYTES, MAX_READ_BYTES, STAT_CONCURRENCY } from './fs-shared'
 import { ripgrepPath } from './ripgrep-path'
 import { localGrep, type LocalGrepOutput } from './local-search/local-grep'
+import { excludedSubtrees } from './local-search/rg-ignore'
 import { warmSearch } from './warm-search'
 import { userReadDenyFilter } from '../user-deny-rules'
 
@@ -109,6 +110,7 @@ export function ripgrepArgs(o: GrepOptions): string[] {
     }
   }
   for (const glob of o.globs) args.push('--glob', glob)
+  for (const name of excludedSubtrees(o.globs)) args.push('--glob', `!**/${name}/`)
   if (o.fileType) args.push('--type', o.fileType)
   // `-e` keeps a pattern that starts with `-` a pattern.
   args.push('-e', o.pattern, '--', o.searchPath)

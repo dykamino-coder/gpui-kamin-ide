@@ -15,6 +15,17 @@ import { WalkAbort } from './walk'
 
 export type Verdict = 'ignore' | 'whitelist' | null
 
+/** A literal subtree excluded at every depth can be skipped before reading its entries. */
+export function excludedSubtrees(globs: string[]): string[] {
+  if (process.env.RIPGREP_CONFIG_PATH || globs.some((glob) => !glob.startsWith('!'))) return []
+  const names: string[] = []
+  for (const glob of globs) {
+    const name = /^!\*\*\/([\w.-]+)\/\*\*$/.exec(glob)?.[1]
+    if (name) names.push(name)
+  }
+  return names
+}
+
 interface Rule {
   glob: RgGlob
   negate: boolean

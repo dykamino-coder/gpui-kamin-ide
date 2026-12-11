@@ -15,7 +15,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { isUtf8 } from 'node:buffer'
-import { cwdRel, ignoreContext, ignoreVerdict, Overrides, dirRules, type DirRules } from './rg-ignore'
+import { cwdRel, excludedSubtrees, ignoreContext, ignoreVerdict, Overrides, dirRules, type DirRules } from './rg-ignore'
 import { lineMatcher } from './rg-regex'
 import { defaultBudget, walk, WalkAbort, WalkBudgetExceeded, type WalkBudget } from './walk'
 
@@ -130,6 +130,7 @@ export function localGrep(o: LocalGrepOptions, budget: WalkBudget = defaultBudge
     const ctx = ignoreContext(o.searchPath)
     if (!ctx) return null
     const chain: DirRules[] = [...ctx.parents]
+    const skipDirs = excludedSubtrees(o.globs)
     let stdout = ''
     const done = walk(o.searchPath, budget, {
       enter: (abs, rel, names) => {
@@ -140,6 +141,7 @@ export function localGrep(o: LocalGrepOptions, budget: WalkBudget = defaultBudge
       },
       leave: () => void chain.pop(),
       dir: (abs) => {
+        if (skipDirs.length && skipDirs.includes(path.basename(abs))) return false
         const ov = overrides.verdict(cwdRel(abs), true)
         if (ov) return ov === 'whitelist'
         return ignoreVerdict(chain, ctx, abs, true) !== 'ignore'
