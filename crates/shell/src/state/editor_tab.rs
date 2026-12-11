@@ -1,6 +1,4 @@
 //! Таб редактора: файл, его буфер и признаки состояния.
-//!
-//! Вынесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use gpui::Entity;
 use gpui_component::input::EditorState as CodeEditorState;

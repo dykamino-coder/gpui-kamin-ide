@@ -1,6 +1,4 @@
 //! Реестр расширений и вебвью: HTML, доставка сообщений.
-//!
-//! Ветки перенесены дословно из `connect_ws` (`plan/100-refactor-250.md`).
 
 use crate::host::events::CzEvent;
 use serde_json::Value;
@@ -11,7 +9,7 @@ use crate::host::status::request_status;
 use crate::host_link::{ShellEvent, client, view_resolution};
 
 /// Имя параметра `on_event_tx` сохранено из замыкания: тела веток
-/// перенесены дословно. `true` — канал обработан здесь.
+///`true` — канал обработан здесь.
 pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &Value) -> bool {
     match channel {
         // The new child has no providers/views from the previous generation.
@@ -21,7 +19,7 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
             request_status(on_event_tx.clone());
             // Модели событие тоже нужно: у нового ребёнка пустые зеркала
             // документов и редакторов, и повторный посев делает она — там
-            // лежат открытые табы с их текстом (BR-04).
+            // лежат открытые табы с их текстом.
             let _ = on_event_tx.try_send(ShellEvent::HostEvent(channel.into(), payload.clone()));
             // Резолвим сразу, а не ждём `kamin:registry:update`: тот приходит
             // от активации расширений, а после перезапуска ребёнка встроенные
@@ -103,7 +101,7 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
 
 #[cfg(test)]
 mod respawn_tests {
-    //! BR-04: после перезапуска ребёнка extension-host отметки «вью уже
+    //! После перезапуска ребёнка extension-host отметки «вью уже
     //! резолвнуто» обязаны сниматься, иначе фильтр в ветке реестра навсегда
     //! пропускает эти вью и панели остаются пустыми до полного перезапуска
     //! приложения.
@@ -148,7 +146,7 @@ mod respawn_tests {
 
         // Модель тоже обязана узнать о перезапуске: у нового ребёнка пустое
         // зеркало документов, и засеять его может только она — разбор канала
-        // об открытых табах не знает (BR-04).
+        // об открытых табах не знает.
         let mut forwarded = false;
         while let Ok(event) = _rx.try_recv() {
             if let crate::host_link::ShellEvent::HostEvent(channel, _) = event

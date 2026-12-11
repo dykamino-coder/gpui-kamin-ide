@@ -1,5 +1,4 @@
 //! Поля `RootView`, вынесенные группой `term`
-//! (`plan/100-refactor-250.md`).
 
 #[derive(Default)]
 pub struct TerminalState {

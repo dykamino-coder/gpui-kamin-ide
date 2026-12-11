@@ -33,7 +33,6 @@ pub fn apply(kind: ThemeKind, cx: &mut App) {
         };
         // `.input { color: var(--text-primary) }` — цвет текста инпутов
         // gpui-component берёт отсюда; без синка оставался крейтовый #fafafa
-        // (ревью ц.16)
         theme.colors.foreground = colors::rgba(p.text_primary).into();
         theme.colors.muted = colors::rgba(p.bg_surface).into();
         theme.colors.muted_foreground = colors::rgba(p.text_muted).into();

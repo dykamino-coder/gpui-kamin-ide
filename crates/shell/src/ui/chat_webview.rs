@@ -72,7 +72,7 @@ pub fn has_html(view_id: &str) -> bool {
 }
 
 /// probe: выкинуть HTML вью из стора — панель снова уходит в ветку загрузки.
-/// Нужно, чтобы снять кадр карточки терминальной ошибки (досье 71).
+/// Нужно, чтобы снять кадр карточки терминальной ошибки.
 pub fn drop_html(view_id: &str) {
     let key = crate::host::webview_owner::key(view_id);
     crate::web::forget_messages(view_id);

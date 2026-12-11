@@ -1,6 +1,4 @@
 //! Контекст кадра: что посчитано ДО сборки дерева и нужно ниже по коду.
-//!
-//! Пролог `render` перенесён как есть (`plan/100-refactor-250.md`).
 
 use crate::state::model::RootView;
 use gpui::{Context, Window};

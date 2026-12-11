@@ -126,7 +126,7 @@ pub fn error_card(
                 .rounded(px(m::RADIUS_SM))
                 .border_1()
                 // `--divider-soft` = text-primary 6 %; 14 % — CSS-fallback
-                // `.retry`, который никогда не срабатывает (ревью ц.13)
+                // `.retry`, который никогда не срабатывает
                 .border_color(tint(rgba(p.text_primary), 0.06))
                 .bg(tint(rgba(p.text_primary), 0.06))
                 .text_size(px(m::FS_SM))

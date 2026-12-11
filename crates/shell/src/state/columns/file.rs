@@ -1,6 +1,4 @@
 //! Файловая колонка: дерево, редактор, веб-режим, нижняя карта.
-//!
-//! Блок `render` вынесен как есть (`plan/100-refactor-250.md`).
 
 use crate::host::events::EdEvent;
 use crate::host_link::ShellEvent;
@@ -56,7 +54,7 @@ impl RootView {
                 // Внутренний drag из дерева → открыть файл
                 .on_drop(
                     cx.listener(|this, f: &crate::ui::file_list::DraggedFile, _, cx| {
-                        // Мультивыбор открывается целиком (`dragPaths`, ц.24)
+                        // Мультивыбор открывается целиком (`dragPaths`)
                         for path in &f.paths {
                             let _ = this
                                 .tx
@@ -92,7 +90,6 @@ impl RootView {
             let mut file_col = div().flex().flex_col().size_full().min_w(px(0.)).child(
                 div()
                     // `.topCard { flex: 1 }` — верх ВСЕГДА остаток
-                    // (ревью ц.19: раньше он вёл долей, а низ был остатком)
                     .flex_1()
                     .min_h(px(0.))
                     .w_full()

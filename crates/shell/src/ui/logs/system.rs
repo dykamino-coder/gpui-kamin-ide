@@ -1,6 +1,4 @@
 //! Панель System: события хоста и расширений.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
@@ -40,7 +38,7 @@ pub fn system_panel(
         .filter(|e| level == "all" || e.level == level)
         // `${e.source} ${e.message}` (`SystemLogPanel.tsx:23`) — УРОВНЯ в стоге
         // НЕТ: со словом «error» в поле оригинал ищет по тексту, а не по
-        // уровню; запрос тримится (ревью ц.26)
+        // уровню; запрос тримится
         .filter(|e| matches(&format!("{} {}", e.source, e.message), ftext.trim()))
         .collect();
 
@@ -58,9 +56,9 @@ pub fn system_panel(
                 .text_color(rgba(p.text_muted))
                 .child(crate::ui::icon::fa("\u{f01c}", 24.0).opacity(0.5))
                 // Тексты дословно (`SystemLogPanel.tsx:57`) — были свои
-                // короткие формулировки (ревью ц.16)
+                // короткие формулировки
                 // `entries.length === 0` — «нет логов вообще»; иначе это
-                // отсев фильтром (`SystemLogPanel.tsx:57`, ревью ц.19)
+                // отсев фильтром (`SystemLogPanel.tsx:57`)
                 .child(if entries.is_empty() {
                     "No system logs yet — host, extension and renderer diagnostics land here."
                 } else {
@@ -101,7 +99,7 @@ pub fn system_panel(
                 .border_b_1()
                 .border_color(tint(rgba(p.text_primary), 0.03))
                 // `.row:hover { background: color-mix(text-primary 5%) }` —
-                // ТОЛЬКО фон; цвет текста здесь не меняется (ревью ц.14)
+                // ТОЛЬКО фон; цвет текста здесь не меняется
                 .hover(move |s| s.bg(hover_bg))
                 .child(
                     div()
@@ -110,7 +108,7 @@ pub fn system_panel(
                         .flex()
                         .justify_center()
                         // `.icon { align-self: center }` (`:81`): ряд стоит на
-                        // baseline, иконка — по центру (ревью ц.26)
+                        // baseline, иконка — по центру
                         .map(|d| {
                             // В `Styled` хелпера нет — ставим поле напрямую
                             let mut d = d;

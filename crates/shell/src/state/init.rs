@@ -1,6 +1,4 @@
 //! Сборка RootView при старте: восстановление раскладки и подписки.
-//!
-//! Методы перенесены из `root.rs` дословно (`plan/100-refactor-250.md`).
 
 use crate::host_link::ShellEvent;
 use crate::state::fs_ops::request_extensions;
@@ -33,7 +31,7 @@ impl RootView {
         cx: &mut Context<Self>,
     ) -> Self {
         // Активный тул сайдбара — из ТОЙ ЖЕ восстановленной модели, что ниже
-        // уходит в поле `activity` (иначе два источника истины, ревью ц.8).
+        // уходит в поле `activity` (иначе два источника истины).
         let restored_sidebar_tool: &'static str = {
             let model = match crate::layout_store::load_raw_key("activityModel") {
                 Some(v) => crate::activity::ActivityModel::from_json(&v),
@@ -108,7 +106,7 @@ impl RootView {
             file_tree_panels: std::collections::HashMap::new(),
             // Источник истины один: активный тул слота Sidebar из layout.json
             // (хардкод «projects» расходился с восстановленным состоянием —
-            // подсветка плитки и тело сайдбара уезжали друг от друга, ц.8)
+            // подсветка плитки и тело сайдбара уезжали друг от друга)
             sidebar_activity: restored_sidebar_tool,
             tabs_overflow_open: None,
             layout,
@@ -217,13 +215,13 @@ impl RootView {
             hover_pill_anchor: None,
             hover_pill_panel: None,
             hover_pill_gen: 0,
-            // ::before welcome: 220×220, accent 26% → transparent (ревью ц.1)
+            // ::before welcome: 220×220, accent 26% → transparent
             welcome_glow: crate::ui::radial_bg::bake_glow_edge(
                 220,
                 theme.palette().accent_primary,
                 0.26,
                 // `.logoWrap::before`: `transparent 68%` — свечение гаснет на
-                // 68 % радиуса, а не у самого края (ревью ц.15)
+                // 68 % радиуса, а не у самого края
                 0.68,
             ),
 

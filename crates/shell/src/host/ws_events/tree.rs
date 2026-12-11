@@ -1,6 +1,4 @@
 //! Contributed-деревья: reveal, изменения, dnd, метаданные.
-//!
-//! Ветки перенесены дословно из `connect_ws` (`plan/100-refactor-250.md`).
 
 use crate::host::events::TreeEvent;
 use serde_json::Value;
@@ -9,7 +7,7 @@ use smol::channel::Sender;
 use crate::host_link::ShellEvent;
 
 /// Имя параметра `on_event_tx` сохранено из замыкания: тела веток
-/// перенесены дословно. `true` — канал обработан здесь.
+///`true` — канал обработан здесь.
 pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &Value) -> bool {
     match channel {
         "kamin:view:reveal" => {

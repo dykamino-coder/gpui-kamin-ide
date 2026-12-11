@@ -1,6 +1,4 @@
 //! Скроллбар редактора.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::ui::minimap_geom::MIN_THUMB;

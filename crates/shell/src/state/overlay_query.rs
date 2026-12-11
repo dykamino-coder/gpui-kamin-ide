@@ -1,6 +1,4 @@
 //! Гейт палитры и активные индексы оверлеев поиска.
-//!
-//! Методы перенесены из `root.rs` дословно (`plan/100-refactor-250.md`).
 
 use crate::host_link::{self};
 use crate::state::model::RootView;

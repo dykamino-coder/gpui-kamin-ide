@@ -5,7 +5,7 @@
 //! `options.transientMs` (API `kaminide.window.showTransientMessage`) — отказ
 //! от ожидания для уведомлений, где кнопка лишь ярлык: «Session finished —
 //! Open» сам закрывается по каунтдауну, а запрос хоста завершается `null`
-//! при снятии, как при dismiss (BR-23). Без items ответ уходит сразу.
+//! при снятии, как при dismiss. Без items ответ уходит сразу.
 
 use serde_json::Value;
 

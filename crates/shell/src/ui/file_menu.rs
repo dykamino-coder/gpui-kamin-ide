@@ -50,20 +50,20 @@ pub fn file_menu(
         330.0
     };
     // `probe_area` меряет content-box; внешняя коробка шире на паддинги 4×2
-    // и рамки 1×2 — по ней и клампим (ревью ц.18: меню свисало на 10 px)
+    // и рамки 1×2 — по ней и клампим (меню свисало на 10 px)
     // `probe_area` меряет PADDING-box: паддинги 4×2 УЖЕ внутри, снаружи
-    // остаются только рамки 1×2 (ревью ц.21: двойной учёт уводил меню на
+    // остаются только рамки 1×2 (двойной учёт уводил меню на
     // 5.2 px влево и на 9 px раньше переворачивал вверх)
     let outer_w = menu_w + 2.0;
     let outer_h = est_h + 2.0;
     // `clampToViewport(side: "bottom")` с НУЛЕВЫМ якорем в курсоре
     // (`clamp-popup.ts:99-101`): по горизонтали меню центрируется на курсоре,
     // по вертикали — переворачивается вверх, если снизу не влезает, а сверху
-    // влезает (ревью ц.18: было «левый край на курсоре» + съезд, Δ 94 и 106 px)
+    // влезает (было «левый край на курсоре» + съезд, Δ 94 и 106 px)
     let x = (menu.x - outer_w / 2.0).clamp(MARGIN, (viewport_w - outer_w - MARGIN).max(MARGIN));
     // `clampToViewport` для side bottom клампит ТОЛЬКО поперечную ось:
     // при нехватке места снизу меню ПЕРЕВОРАЧИВАЕТСЯ, иначе top остаётся на
-    // курсоре, а хвост уходит в собственный скролл (ревью ц.21)
+    // курсоре, а хвост уходит в собственный скролл
     let y = if menu.y + outer_h > viewport_h - MARGIN && menu.y - outer_h >= MARGIN {
         menu.y - outer_h
     } else {
@@ -85,7 +85,7 @@ pub fn file_menu(
         .id("file-menu")
         .occlude()
         // До первого замера коробка невидима, но место занимает — ровно
-        // `visibility: hidden` оригинала (ревью ц.21)
+        // `visibility: hidden` оригинала
         .when(!measured, |d| d.invisible())
         // Замер собственной коробки для анкора СЛЕДУЮЩЕГО кадра
         .child(crate::probe::registry::probe_area("file-menu"))
@@ -96,7 +96,7 @@ pub fn file_menu(
         // `.menu { max-height: calc(100vh - 16px) }`
         .max_h(px((viewport_h - 16.0).max(80.0)))
         // `.menu { max-width: calc(100vw - 16px); overflow-y: auto }` —
-        // переполнение скроллится, а не обрезается (ревью ц.13)
+        // переполнение скроллится, а не обрезается
         .max_w(px((viewport_w - 16.0).max(MENU_W)))
         .overflow_y_scroll()
         .flex()
@@ -135,14 +135,14 @@ pub fn file_menu(
             })
             // Якорь каскада = rect ЭТОЙ строки (`e.currentTarget
             // .getBoundingClientRect()`), поэтому меряем её саму, а не
-            // выводим из коробки меню (ревью ц.23: вывод промахивался)
+            // выводим из коробки меню (вывод промахивался)
             .child(crate::probe::registry::probe_area("file-menu-openin-row"))
             .child(icon_slot(FA_OPEN_IN, false, p))
             .child(div().flex_1().whitespace_nowrap().child("Open In"))
             .child(
                 // `.chevron{font-size:12px}` стоит на самом `<i class="codicon
                 // …">` (0,1,0) и проигрывает вендорной базе (0,2,0) → 16;
-                // плюс `margin-left: var(--space-2)` (ревью ц.13)
+                // плюс `margin-left: var(--space-2)`
                 crate::ui::icon::codicon("\u{eab6}", 16.0)
                     .ml(px(m::SPACE_2)) // chevron-right
                     .text_color(rgba(p.text_muted)),
@@ -172,7 +172,6 @@ pub fn file_menu(
     };
 
     // Остальные пункты живут в своей группе: ховер по ней закрывает каскад
-    // (раньше `close_sub` был мёртвой привязкой)
     let mut rest = div()
         .id("file-menu-rest")
         .flex()
@@ -190,7 +189,7 @@ pub fn file_menu(
     // `overflow-y: auto` (`FileContextMenu.module.css:19`) с ВИДИМЫМ
     // ползунком — на КОЛОНКЕ ПУНКТОВ. Оборачивать саму коробку меню нельзя:
     // `Scrollable` тянет обёртку на всю доступную ширину, и меню растягивалось
-    // на весь экран (баг найден юзером, ц.35)
+    // на весь экран (баг найден юзером)
     col = col.child(rest.overflow_y_scrollbar());
 
     // ── Каскад «Open In»: отдельный бокс справа от меню; влево при нехватке

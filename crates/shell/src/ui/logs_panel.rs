@@ -93,7 +93,6 @@ pub fn logs_panel(
             .id(SharedString::from(format!("och-{}", c.key)))
             .group(group.clone())
             // `data-tooltip={`${extensionId} · ${name}`}` (`LogsPanel.tsx:91`)
-            // — пункт молча выпал из «Осталось» после ц.14 (ревью ц.26)
             .tooltip(crate::ui::tooltip::tooltip(format!(
                 "{} · {}",
                 c.extension_id, c.name
@@ -116,14 +115,14 @@ pub fn logs_panel(
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(name_color)
                     // `.item:hover { color: text-primary }` — собственный
-                    // цвет имени иначе не поднимается (ревью ц.16)
+                    // цвет имени иначе не поднимается
                     .group_hover(group.clone(), {
                         let tp = rgba(p.text_primary);
                         move |st| st.text_color(tp)
                     })
                     // `.item { align-items: flex-start }` (`:20`) + отсутствие
                     // `nowrap` у имени: длинное имя канала ПЕРЕНОСИТСЯ, а не
-                    // режется многоточием (ревью ц.26)
+                    // режется многоточием
                     .child(c.name.clone()),
             )
             .child(
@@ -142,7 +141,7 @@ pub fn logs_panel(
                 .border_color(tint(rgba(p.accent_primary), 0.35));
         } else {
             // `.item:hover { background: …; color: var(--text-primary) }`
-            // (ревью ц.14: правка цикла 13 ушла в системный лог)
+            // (правка цикла 13 ушла в системный лог)
             row = row.hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)));
         }
         list = list.child(row);

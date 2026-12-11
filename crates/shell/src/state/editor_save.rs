@@ -1,6 +1,4 @@
 //! Сохранение файла редактора и персист открытых файлов.
-//!
-//! Методы перенесены из `root.rs` дословно (`plan/100-refactor-250.md`).
 
 use crate::file_names::basename_of;
 use crate::host::events::TreeEvent;

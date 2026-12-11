@@ -37,7 +37,7 @@ pub fn titlebar(
     state: TitlebarState,
     // `SessionTabs` при НУЛЕ сессий возвращает `null` целиком
     // (`SessionTabs.tsx:98`): ни чипов, ни «+», ни спейсера. У нас «+»
-    // висел всегда — здесь это `None` (ревью ц.35)
+    // висел всегда — здесь это `None`
     tabs: Option<AnyElement>,
     window: &Window,
     _cx: &App,

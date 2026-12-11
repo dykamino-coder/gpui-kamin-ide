@@ -1,5 +1,5 @@
-//! GlintSurface — фирменная 1px градиентная кромка плавающих панелей
-//! (plan/24 §1). CSS-оригинал: 4-стоповый linear-gradient(135deg) в border-box
+//! GlintSurface — фирменная 1px градиентная кромка плавающих панелей.
+//! CSS-оригинал: 4-стоповый linear-gradient(135deg) в border-box
 //! + заливка bg-mantle в padding-box.
 //!
 //! gpui 0.2.2 даёт максимум 2 стопа на градиент → 4-стоповый glint собран
@@ -99,7 +99,7 @@ pub fn glint_surface_wv_holed(p: &Palette, content: AnyElement) -> impl IntoElem
                 move |bounds, _, window, _| {
                     // Без видеокарты (WARP) кадр растеризует процессор, и цена
                     // растёт с площадью: четыре слоя на всю карточку ради
-                    // пикселя кромки стоили ~40 % кадра (INC-2026-0001). Там
+                    // пикселя кромки стоили ~40 % кадра. Там
                     // карточка — один квад с однотонной 1px-рамкой.
                     if crate::web::software_render() {
                         window.paint_quad(
@@ -115,7 +115,7 @@ pub fn glint_surface_wv_holed(p: &Palette, content: AnyElement) -> impl IntoElem
                     // пересекутся — сегментация вернёт bounds целиком
                     // В режиме CEF дырок НЕТ вовсе: страница живёт в кадре,
                     // а не в окне поверх нас, поэтому вырезать под неё нечего
-                    // (`plan/101-cef.md`, Ф5).
+                    // (Ф5).
                     let holes: Vec<[f32; 4]> = Vec::new();
                     let grad1 = linear_gradient(
                         135.,
@@ -128,7 +128,7 @@ pub fn glint_surface_wv_holed(p: &Palette, content: AnyElement) -> impl IntoElem
                         linear_color_stop(e1, 1.0),
                     );
                     let mantle = if false
-                    /* KAMIN_VWV_PAINTDBG законстанчен OFF (диагностика plan/97) */
+                    /* KAMIN_VWV_PAINTDBG законстанчен OFF */
                     {
                         gpui::Rgba {
                             r: 0.0,

@@ -127,7 +127,7 @@ pub fn workspace_symbols(
                                 .appearance(false)
                                 // `--fs-md` 13 и НУЛЕВОЙ собственный бокс: свои
                                 // `px 8 / py 2 / h 24` Input ставит до
-                                // `refine_style`, отступы даёт ряд (ревью ц.20)
+                                // `refine_style`, отступы даёт ряд
                                 .with_size(gpui_component::Size::Size(px(m::FS_MD / 0.875)))
                                 .px_0()
                                 .py_0()

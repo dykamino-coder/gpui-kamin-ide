@@ -57,7 +57,7 @@ pub fn session_menu(
     let s = &menu.data;
     // Кламп по ИЗМЕРЕННОЙ коробке прошлого кадра (`SessionContextMenu.tsx:33-36`
     // меряет `getBoundingClientRect`), до первого замера — консервативная
-    // оценка. Фиксированные 200×260 промахивались на 4 и 81 px (ревью ц.20).
+    // оценка. Фиксированные 200×260 промахивались на 4 и 81 px.
     let [_, _, meas_w, meas_h] =
         crate::probe::registry::bounds_of("session-menu").unwrap_or([0.0, 0.0, 0.0, 0.0]);
     let menu_w = if meas_w > 1.0 { meas_w } else { MENU_W };
@@ -75,10 +75,10 @@ pub fn session_menu(
         .absolute()
         .left(px(x))
         .top(px(y))
-        // Замер собственной коробки для клампа следующего кадра (ревью ц.20).
+        // Замер собственной коробки для клампа следующего кадра.
         // БЕЗ `.relative()`: он перезаписал бы position=Absolute самого меню
         .child(crate::probe::registry::probe_area("session-menu"))
-        // .menu min-width 200 (не фикс 208), растёт по контенту — ревью ц.1
+        // .menu min-width 200 (не фикс 208), растёт по контенту
         .min_w(px(200.0))
         .flex()
         .flex_col()

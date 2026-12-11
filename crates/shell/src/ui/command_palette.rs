@@ -52,7 +52,7 @@ pub fn command_palette(
                 .italic()
                 .text_color(rgba(p.text_muted))
                 // `No commands match "{query}"` (`CommandPalette.tsx:61`) —
-                // ASCII-кавычки и ВСЕГДА, даже при пустом запросе (ревью ц.17)
+                // ASCII-кавычки и ВСЕГДА, даже при пустом запросе
                 .child(SharedString::from(format!("No commands match \"{query}\""))),
         );
     } else {
@@ -95,10 +95,10 @@ pub fn command_palette(
                 .max_w(px(viewport_w - 32.0))
                 // `--layout-palette-max-height: 60vh` (оригинал), а не доля остатка
                 // `.scrim` не задаёт `align-items` ⇒ stretch: панель ВСЕГДА
-                // 60vh, а не по содержимому (ревью ц.17).
+                // 60vh, а не по содержимому.
                 // `.scrim` не задаёт `align-items` → stretch, значит фактическая
                 // высота = `min(60vh, 100vh − 84)`; в QuickPick формула уже такая,
-                // здесь стоял голый 60vh (ревью ц.26)
+                // здесь стоял голый 60vh
                 .h(px((0.6 * viewport_h).min(viewport_h - 84.0).max(120.0)))
                 .flex()
                 .flex_col()
@@ -110,7 +110,7 @@ pub fn command_palette(
                 .border_1()
                 .border_color(tint(rgba(p.bg_surface), 0.8))
                 // `--shadow-modal` из словаря: в светлой теме он ink-tinted
-                // .18, а не чёрный .5 (ревью ц.11)
+                // .18, а не чёрный .5
                 .shadow(crate::ui::shadows::modal())
                 // input-row
                 .child(
@@ -136,7 +136,7 @@ pub fn command_palette(
                                     .appearance(false)
                                     // `--fs-md` 13 и НУЛЕВОЙ собственный бокс: свои
                                     // `px 8 / py 2 / h 24` Input ставит до
-                                    // `refine_style`, отступы даёт ряд (ревью ц.20)
+                                    // `refine_style`, отступы даёт ряд
                                     .with_size(gpui_component::Size::Size(px(m::FS_MD / 0.875)))
                                     .px_0()
                                     .py_0()

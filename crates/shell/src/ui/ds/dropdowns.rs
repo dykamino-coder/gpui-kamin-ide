@@ -1,6 +1,4 @@
 //! Семплы выпадающих меню и чекбокс-меню.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::host::events::CzEvent;
@@ -65,9 +63,9 @@ pub fn sample_dropdown(
             // `min-width: 220` + `.dropdownItem { width: 100% }`: у нас меню
             // абсолютное, и процент ребёнка taffy не резолвит — заливка
             // выбранного пункта была короче меню на 58 px, а hint с галкой
-            // не прижимались вправо. Даём ЯВНУЮ ширину (ревью ц.18).
+            // не прижимались вправо. Даём ЯВНУЮ ширину.
             // `.dropdownMenu { min-width: 220px }` — жёсткая ширина не
-            // давала меню расти под длинный пункт (ревью ц.35)
+            // давала меню расти под длинный пункт
             .min_w(px(220.0))
             .flex()
             .flex_col()
@@ -99,7 +97,7 @@ pub fn sample_dropdown(
                 .child(div().flex_1().child(label));
             if let Some(h) = hint {
                 // `[data-theme=light] .dropdownItemPicked .dropdownItemHint`
-                // — hint выбранного тоже перекрашивается (ревью ц.18)
+                // — hint выбранного тоже перекрашивается
                 let hint_color = if is_picked && light {
                     rgba(p.accent_action_fg)
                 } else {
@@ -116,7 +114,7 @@ pub fn sample_dropdown(
             if is_picked && light {
                 // `[data-theme=light] .dropdownItemPicked` — сплошная заливка
                 // accent, а текст, глиф, hint и галка перекрашены в
-                // accent-action-fg; вес 600 (ревью ц.15)
+                // accent-action-fg; вес 600
                 item = item
                     .bg(rgba(p.accent_primary))
                     .text_color(rgba(p.accent_action_fg))
@@ -134,8 +132,8 @@ pub fn sample_dropdown(
             // (0,1,0) — тёмный выбранный пункт на ховере серый. Но
             // `[data-theme=light] .dropdownItemPicked` (`:356-360`) — тоже
             // (0,2,0) и объявлен ПОЗЖЕ, значит в светлой теме выбранный
-            // пункт под курсором ОСТАЁТСЯ accent-заливкой (ревью ц.25:
-            // подпись выцветала на сером фоне)
+            // пункт под курсором ОСТАЁТСЯ accent-заливкой
+            // (иначе подпись выцветала на сером фоне)
             if !(is_picked && light) {
                 item = item.hover(move |s| s.bg(hover_bg));
             }
