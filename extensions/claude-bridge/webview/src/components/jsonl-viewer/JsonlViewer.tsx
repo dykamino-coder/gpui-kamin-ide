@@ -21,7 +21,7 @@ import {
 import { boundTabId } from '../../signals/session-binding'
 import { compactingTabs } from '../../signals/compaction'
 import { useBridge } from '../../hooks/useBridge'
-import { JsonlEntry } from './JsonlEntry'
+import { PreparedJsonlRow, prepareJsonlRow } from './JsonlEntry'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { useChatScrollPin, NEAR_TOP_PX } from './useChatScrollPin'
 import { anchorWindowCap, rowKey } from './scroll-anchor'
@@ -103,19 +103,9 @@ export function JsonlViewer(): JSX.Element {
   const bridge = useBridge()
   const currentTabId = activeTabId.value
   const [renderCap, setRenderCap] = useState(INITIAL_RENDER_CAP)
-  // Per-entry vnode cache keyed by uuid/message.id. The #1 freeze cause on a
-  // huge session is that every stream frame reassigns `currentEntries` (a fresh
-  // array ref), which re-runs the render below and rebuilds the vnode of EVERY
-  // shown entry (markdown + highlight + tool blocks) ~30×/sec — even though only
-  // the live streaming tail actually changed. Reusing the SAME vnode object for
-  // an unchanged committed entry makes Preact bail out of diffing that subtree,
-  // so a stream frame only rebuilds the live tail, not all ~150 shown rows.
-  // Invalidated wholesale on tab switch (Preact mutates vnodes on diff, so a
-  // vnode mounted then unmounted by a switch can't be safely re-used across the
-  // remount); per-entry on immutable row replacement or tool-result/flag changes.
-  // A cached `null` remembers that a committed row draws nothing, so the
-  // drawable window (render-window.ts) can skip it without re-rendering.
-  const vnodeCacheRef = useRef(new Map<string, { entry: JsonlEntryData; vnode: JSX.Element | null; ver: string }>())
+  // A mounted vnode links back to its siblings and their DOM. Cache the row's
+  // render function instead; a stable draw prop lets Preact skip unchanged rows.
+  const rowCacheRef = useRef(new Map<string, { entry: JsonlEntryData; draw: ReturnType<typeof prepareJsonlRow>; ver: string }>())
   // The step folds of the last render, reused while their steps are unchanged.
   const foldsRef = useRef<{
     visible?: JsonlEntryData[]
@@ -356,7 +346,7 @@ export function JsonlViewer(): JSX.Element {
         ? anchorWindowCap(jsonlEntriesByTab.peek().get(currentTabId) ?? [], saved.anchor.key, INITIAL_RENDER_CAP)
         : INITIAL_RENDER_CAP,
     )
-    vnodeCacheRef.current.clear() // different session → cached vnodes are stale
+    rowCacheRef.current.clear()
     loadingMoreRef.current = false // drop any in-flight scroll-up load from the old tab
     olderLoadingRef.current = false // …and any in-flight older-page fetch
     reachedStartRef.current = false // re-evaluate whether older pages exist for THIS tab
@@ -662,10 +652,10 @@ export function JsonlViewer(): JSX.Element {
             // of counted-but-empty rows used to mount nothing under the pill.
             const total = displayedEntries.length
 
-            // Per-entry vnode cache (see vnodeCacheRef). A committed row's rendered
+            // Per-entry render cache. A committed row's rendered
             // output changes when its immutable entry changes (including older-page
             // fusion under the same UUID), or when tool results/flags change.
-            const cache = vnodeCacheRef.current
+            const cache = rowCacheRef.current
             // The in-flight turn — last assistant + any trailing attachment/system
             // rows the CLI appends after it — churns through the stub→canonical
             // hand-off and must never be cached. Keep a generous uncached tail that
@@ -681,15 +671,19 @@ export function JsonlViewer(): JSX.Element {
               if (isApiErrorEntry(e) && i + 1 < total && isApiErrorEntry(displayedEntries[i + 1]!)) return null
               const cacheKey = e.uuid ?? e.message?.id
               const cacheable = cacheKey != null && i < liveCutoff && !e.__streaming
+              let draw: ReturnType<typeof prepareJsonlRow>
               if (cacheable && cacheKey != null) {
                 usedCacheKeys.add(cacheKey)
-                const hit = cache.get(cacheKey)
-                if (hit && hit.entry === e && hit.ver === ver) return hit.vnode
-                const rendered = JsonlEntry({ entry: e, toolResults })
-                cache.set(cacheKey, { entry: e, vnode: rendered, ver })
-                return rendered
+                let row = cache.get(cacheKey)
+                if (!row || row.entry !== e || row.ver !== ver) {
+                  row = { entry: e, draw: prepareJsonlRow({ entry: e, toolResults }), ver }
+                  cache.set(cacheKey, row)
+                }
+                draw = row.draw
+              } else {
+                draw = prepareJsonlRow({ entry: e, toolResults })
               }
-              return JsonlEntry({ entry: e, toolResults })
+              return draw ? <PreparedJsonlRow draw={draw} /> : null
             }
             const win = selectDrawableWindow(displayedEntries, renderCap, renderRow)
             const hiddenCount = win.start

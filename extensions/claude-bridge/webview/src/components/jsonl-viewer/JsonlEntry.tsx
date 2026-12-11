@@ -1,3 +1,4 @@
+import { memo } from 'preact/compat'
 import type { JSX } from 'preact'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { isToolResultEntry, isCaveatOnlyEntry, isTeammateMessageEntry, NON_RENDERING_ENTRY_TYPES } from './utils'
@@ -21,17 +22,17 @@ interface JsonlEntryProps {
 /** Returns null exactly when the row would draw nothing — including the cases
  *  where the entry component itself bails out after mounting (entry-draws.ts).
  *  The viewer's render window counts only non-null rows (INC-2026-0071). */
-export function JsonlEntry({ entry, toolResults }: JsonlEntryProps): JSX.Element | null {
+export function prepareJsonlRow({ entry, toolResults }: JsonlEntryProps): (() => JSX.Element) | null {
   // Session-level bookkeeping the CLI writes but which isn't a message
   // (last-prompt, permission-mode, queue-operation, file-history-snapshot,
   // ai-title, custom-title, agent-name, summary). Same list `entryIsVisible`
   // filters on — they must never reach here, but returning null keeps the two
   // honest if one ever slips through.
   if (NON_RENDERING_ENTRY_TYPES.has(entry.type)) return null
-  if (entry.type === 'tool_group') return toolGroupDraws(entry) ? <ToolGroupEntry entry={entry} toolResults={toolResults} /> : null
-  if (isTurnSteps(entry)) return <TurnStepsEntry entry={entry} toolResults={toolResults} />
+  if (entry.type === 'tool_group') return toolGroupDraws(entry) ? () => <ToolGroupEntry entry={entry} toolResults={toolResults} /> : null
+  if (isTurnSteps(entry)) return () => <TurnStepsEntry entry={entry} toolResults={toolResults} />
   const taskNotification = taskNotificationText(entry)
-  if (taskNotification !== null) return <TaskNotificationEntry text={taskNotification} />
+  if (taskNotification !== null) return () => <TaskNotificationEntry text={taskNotification} />
 
   // CLI 2.1.116+ writes several message kinds as `type:"attachment"` with a
   // nested `attachment.type`. Most are housekeeping that only the model sees
@@ -46,10 +47,10 @@ export function JsonlEntry({ entry, toolResults }: JsonlEntryProps): JSX.Element
         type: 'user',
         message: { role: 'user', content: att.prompt },
       } as any
-      return <UserEntry entry={wrapped} />
+      return () => <UserEntry entry={wrapped} />
     }
     if (att?.type === 'edited_text_file' && typeof att.filename === 'string') {
-      return (
+      return () => (
         <div class="jsonl-entry jsonl-entry-system">
           <div class="entry-role">
             <i class="fas fa-pen-to-square" style="font-size:10px;color:var(--accent-purple)" />
@@ -70,7 +71,7 @@ export function JsonlEntry({ entry, toolResults }: JsonlEntryProps): JSX.Element
   if (entry.type === 'user') {
     // Compact summary entries carry the long summary produced by `/compact`.
     // Render them as a collapsible block rather than hiding or showing as user.
-    if (entry.isCompactSummary) return compactSummaryText(entry) ? <CompactSummaryEntry entry={entry} /> : null
+    if (entry.isCompactSummary) return compactSummaryText(entry) ? () => <CompactSummaryEntry entry={entry} /> : null
     // `isMeta: true` marks CLI-generated notices like
     // "Compacted (ctrl+o to see full summary)" or scheduled-task stubs —
     // not from the human user, so hide from the chat log.
@@ -104,17 +105,17 @@ export function JsonlEntry({ entry, toolResults }: JsonlEntryProps): JSX.Element
           if (allMerged) return null
         }
       }
-      return <ToolResultUserEntry entry={entry} />
+      return () => <ToolResultUserEntry entry={entry} />
     }
     if (isCaveatOnlyEntry(entry)) return null
-    if (isTeammateMessageEntry(entry)) return <TeammateEntry entry={entry} />
+    if (isTeammateMessageEntry(entry)) return () => <TeammateEntry entry={entry} />
     // CLI rejects an unrecognised slash command by injecting a user-typed
     // `Unknown command: /foo` into the transcript (we saw this e.g. when a
     // plugin command was renamed). It's not something the human said, and
     // the blue USER bubble makes it look like the user typed it — style as
     // a muted system/warning block instead.
     if (rawText.trim().startsWith('Unknown command:')) {
-      return (
+      return () => (
         <div class="jsonl-entry jsonl-entry-system">
           <div class="entry-role">
             <i class="fas fa-circle-exclamation" style="font-size:10px;color:var(--accent-yellow)" />
@@ -129,11 +130,18 @@ export function JsonlEntry({ entry, toolResults }: JsonlEntryProps): JSX.Element
         </div>
       )
     }
-    return <UserEntry entry={entry} />
+    return () => <UserEntry entry={entry} />
   }
 
-  if (entry.type === 'assistant') return assistantHasVisibleContent(entry) ? <AssistantEntry entry={entry} toolResults={toolResults} /> : null
-  if (entry.type === 'system') return systemEntryDraws(entry) ? <SystemEntry entry={entry} /> : null
+  if (entry.type === 'assistant') return assistantHasVisibleContent(entry) ? () => <AssistantEntry entry={entry} toolResults={toolResults} /> : null
+  if (entry.type === 'system') return systemEntryDraws(entry) ? () => <SystemEntry entry={entry} /> : null
 
   return null
 }
+
+export function JsonlEntry(props: JsonlEntryProps): JSX.Element | null {
+  return prepareJsonlRow(props)?.() ?? null
+}
+
+/** Preact owns the mounted tree; the cache holds only the inputs needed to draw it. */
+export const PreparedJsonlRow = memo(({ draw }: { draw: () => JSX.Element }) => draw())
