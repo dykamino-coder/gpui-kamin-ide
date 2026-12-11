@@ -118,3 +118,34 @@ it('takes a new return target for a later event and restores it on unmount', asy
   expect(document.activeElement).toBe(nextTarget)
   expect(off).toHaveBeenCalledOnce()
 })
+
+it('lays a hook out for narrow panels: name and Details share a line, the rest spans the width under them', async () => {
+  await pending([approval('narrow')])
+  const row = dialog().querySelector<HTMLElement>('[data-hook-row]')!
+  // Inline styles come back normalised (: b;); compare without the spaces.
+  const style = (el: Element) => (el.getAttribute('style') ?? '').replace(/\s*([:;])\s*/g, '$1')
+  // The name column can shrink to zero and wraps inside it; Details keeps its own column.
+  expect(style(row)).toContain('grid-template-columns:15px minmax(0,1fr) auto')
+  const name = row.querySelector('[data-hook-name]')!
+  const details = Array.from(row.querySelectorAll('button')).find(b => b.textContent === 'Details')!
+  const body = row.querySelector('[data-hook-body]')!
+  expect(name.textContent).toBe('PreToolUse')
+  expect(style(name)).toContain('grid-column:2;grid-row:1')
+  expect(style(name)).toContain('overflow-wrap:anywhere')
+  // jsdom drops this button's inline style (its order:none shorthand), so
+  // check its place in the grid by order: right after the name, before the body.
+  expect(details.parentElement).toBe(row)
+  expect(name.nextElementSibling).toBe(details)
+  expect(details.nextElementSibling).toBe(body)
+  // Hint, matcher and command run under the name across the Details column too.
+  expect(style(body)).toContain('grid-column:2 / -1;grid-row:2')
+  expect(body.textContent).toContain('for Read')
+  expect(body.textContent).toContain('echo synthetic')
+  // Both labels toggle the same checkbox.
+  const checkbox = row.querySelector('input')!
+  expect(name.getAttribute('for')).toBe(checkbox.id)
+  expect(body.getAttribute('for')).toBe(checkbox.id)
+  // Reject and Allow wrap as one group.
+  const actions = dialog().querySelector('[data-hook-actions]')!
+  expect(Array.from(actions.querySelectorAll('button')).map(b => b.textContent?.trim())).toEqual(['Reject all', 'Allow 0 of 1'])
+})

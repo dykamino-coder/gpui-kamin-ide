@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
+import styles from './PluginHookApprovalModal.module.css'
 import { showToast } from '../../../signals/toasts'
 import {
   approvalSelectionKey,
@@ -206,7 +207,9 @@ export function PluginHookApprovalModal(): JSX.Element | null {
     <div style="
       position:fixed;inset:0;background:var(--overlay-deep);
       display:flex;align-items:center;justify-content:center;
-      z-index:var(--z-modal);padding:var(--space-4);box-sizing:border-box;
+      z-index:var(--z-modal);padding:var(--hook-approval-overlay-pad);box-sizing:border-box;
+      --hook-approval-overlay-pad:clamp(var(--space-2),3vw,var(--space-4));
+      --hook-approval-pad:clamp(var(--space-3),4vw,var(--space-5));
     ">
       <div
         ref={dialogRef}
@@ -218,11 +221,11 @@ export function PluginHookApprovalModal(): JSX.Element | null {
         onKeyDown={handleDialogKeyDown}
         style="
           background:var(--bg-mantle);border-radius:var(--radius-lg);outline:none;
-          width:min(640px,100%);max-height:calc(100vh - 2 * var(--space-4));
+          width:min(640px,100%);max-height:calc(100vh - 2 * var(--hook-approval-overlay-pad));
           display:flex;flex-direction:column;box-shadow:var(--shadow-modal);box-sizing:border-box;
         "
       >
-        <div style="padding:var(--space-5) var(--space-5) var(--space-3)">
+        <div style="padding:var(--hook-approval-pad) var(--hook-approval-pad) var(--space-3)">
           <h2 id="plugin-hook-approval-title" style="margin:0 0 6px;font-size:var(--fs-lg);font-weight:600;color:var(--text-primary);overflow-wrap:anywhere">
             Allow hooks from {pending.pluginId}?
           </h2>
@@ -232,7 +235,7 @@ export function PluginHookApprovalModal(): JSX.Element | null {
           </p>
         </div>
 
-        <div style="flex:1;min-height:0;overflow-y:auto;padding:0 var(--space-5)">
+        <div style="flex:1;min-height:0;overflow-y:auto;padding:0 var(--hook-approval-pad)">
           {pending.hooks.map((h, index) => {
             const danger = looksDangerous(h.handler)
             const reviewable = isReviewableHandler(h.handler)
@@ -247,35 +250,62 @@ export function PluginHookApprovalModal(): JSX.Element | null {
                 key={h.hash}
                 style={`padding:var(--space-3) 0;${index > 0 ? 'border-top:1px solid var(--tint-surface-soft);' : ''}min-width:0`}
               >
-                <div style="display:flex;gap:var(--space-3);align-items:flex-start;min-width:0">
+                {/* Grid, not a flex row: the event name and Details share the
+                    first line, and everything else spans the full width under
+                    the name, so a narrow chat panel neither overlaps the name
+                    with Details nor wraps the description one word per line. */}
+                <div
+                  data-hook-row
+                  style="display:grid;grid-template-columns:15px minmax(0,1fr) auto;column-gap:var(--space-3);row-gap:2px;align-items:start;min-width:0"
+                >
                   <input
                     id={checkboxId}
                     type="checkbox"
                     checked={selected.has(h.hash)}
                     disabled={saving || !reviewable}
                     onChange={(e: any) => { toggle(h.hash, e.target.checked) }}
-                    style="margin:3px 0 0;flex-shrink:0;width:15px;height:15px;cursor:pointer;accent-color:var(--accent-action)"
+                    style="grid-column:1;grid-row:1;margin:3px 0 0;width:15px;height:15px;cursor:pointer;accent-color:var(--accent-action)"
                   />
-                  <label for={checkboxId} style="flex:1;min-width:0;cursor:pointer">
-                    <div style="display:flex;gap:var(--space-2);align-items:baseline;flex-wrap:wrap">
-                      <span style="font-size:var(--fs-sm);font-weight:600;color:var(--text-primary)">{h.event}</span>
-                      {(hint || matcher) && (
-                        <span style="font-size:var(--fs-xs);color:var(--text-muted)">
-                          {hint}{matcher ? `${hint ? ', ' : ''}for ${matcher}` : ''}
-                        </span>
-                      )}
-                      {timeout && <span style="font-size:var(--fs-xs);color:var(--text-muted)">· up to {timeout}s</span>}
-                      {danger && (
-                        <span style="font-size:var(--fs-xxs);padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-red-soft);color:var(--accent-red);font-weight:600">
-                          Dangerous command
-                        </span>
-                      )}
-                      {!reviewable && (
-                        <span style="font-size:var(--fs-xxs);padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-red-soft);color:var(--accent-red);font-weight:600">
-                          Invalid — can’t be allowed
-                        </span>
-                      )}
-                    </div>
+                  <label
+                    for={checkboxId}
+                    data-hook-name
+                    style="grid-column:2;grid-row:1;min-width:0;cursor:pointer;font-size:var(--fs-sm);font-weight:600;color:var(--text-primary);overflow-wrap:anywhere;line-height:var(--lh-base)"
+                  >
+                    {h.event}
+                  </label>
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    onClick={() => { toggleDetails(h.hash) }}
+                    style="grid-column:3;grid-row:1;padding:2px 6px;background:transparent;border:none;color:var(--text-muted);cursor:pointer;font-size:var(--fs-xs);border-radius:var(--radius-sm);white-space:nowrap"
+                  >
+                    {open ? 'Hide' : 'Details'}
+                  </button>
+                  <label
+                    for={checkboxId}
+                    data-hook-body
+                    style="grid-column:2 / -1;grid-row:2;min-width:0;cursor:pointer"
+                  >
+                    {(hint || matcher || timeout || danger || !reviewable) && (
+                      <div style="display:flex;gap:2px var(--space-2);align-items:baseline;flex-wrap:wrap;min-width:0">
+                        {(hint || matcher) && (
+                          <span style="font-size:var(--fs-xs);color:var(--text-muted);overflow-wrap:anywhere">
+                            {hint}{matcher ? `${hint ? ', ' : ''}for ${matcher}` : ''}
+                          </span>
+                        )}
+                        {timeout && <span style="font-size:var(--fs-xs);color:var(--text-muted);white-space:nowrap">· up to {timeout}s</span>}
+                        {danger && (
+                          <span style="font-size:var(--fs-xxs);padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-red-soft);color:var(--accent-red);font-weight:600;white-space:nowrap">
+                            Dangerous command
+                          </span>
+                        )}
+                        {!reviewable && (
+                          <span style="font-size:var(--fs-xxs);padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-red-soft);color:var(--accent-red);font-weight:600;white-space:nowrap">
+                            Invalid — can’t be allowed
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <div
                       title={summary}
                       style="margin-top:2px;font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"
@@ -283,14 +313,6 @@ export function PluginHookApprovalModal(): JSX.Element | null {
                       {summary}
                     </div>
                   </label>
-                  <button
-                    type="button"
-                    aria-expanded={open}
-                    onClick={() => { toggleDetails(h.hash) }}
-                    style="flex-shrink:0;padding:2px 6px;background:transparent;border:none;color:var(--text-muted);cursor:pointer;font-size:var(--fs-xs);border-radius:var(--radius-sm)"
-                  >
-                    {open ? 'Hide' : 'Details'}
-                  </button>
                 </div>
                 {open && (
                   <div style="margin:var(--space-2) 0 0 calc(15px + var(--space-3));position:relative">
@@ -317,7 +339,7 @@ export function PluginHookApprovalModal(): JSX.Element | null {
           })}
         </div>
 
-        <div style="display:flex;gap:var(--space-2);align-items:center;padding:var(--space-3) var(--space-5) var(--space-4);border-top:1px solid var(--tint-surface-soft);flex-wrap:wrap">
+        <div style="display:flex;gap:var(--space-2);align-items:center;padding:var(--space-3) var(--hook-approval-pad) var(--space-4);border-top:1px solid var(--tint-surface-soft);flex-wrap:wrap">
           <button
             type="button"
             onClick={() => setSelection({
@@ -325,19 +347,19 @@ export function PluginHookApprovalModal(): JSX.Element | null {
               hashes: allSelected ? new Set() : new Set(reviewableHashes),
             })}
             disabled={saving || reviewableHashes.length === 0}
-            style="padding:6px 4px;background:transparent;border:none;color:var(--accent-action);cursor:pointer;font-size:var(--fs-sm)"
+            style="margin-right:auto;padding:6px 4px;background:transparent;border:none;color:var(--accent-action);cursor:pointer;font-size:var(--fs-sm);white-space:nowrap"
           >
             {allSelected ? 'Clear selection' : 'Select all'}
           </button>
-          <span style="flex:1" />
-          <button type="button" onClick={rejectAll} disabled={saving} style={secondaryButton}>
+          <div data-hook-actions class={styles.actions} style="display:flex;gap:var(--space-2);flex:1 1 auto;justify-content:flex-end;flex-wrap:wrap">
+          <button type="button" onClick={rejectAll} disabled={saving} style={`${secondaryButton};white-space:nowrap`}>
             Reject all
           </button>
           <button
             type="button"
             onClick={approveSelected}
             disabled={saving || selected.size === 0}
-            style={`padding:6px 14px;border:none;border-radius:var(--radius-md);font-size:var(--fs-sm);font-weight:600;${
+            style={`padding:6px 14px;border:none;border-radius:var(--radius-md);font-size:var(--fs-sm);font-weight:600;white-space:nowrap;${
               selected.size === 0
                 ? 'background:var(--bg-surface);color:var(--text-disabled);cursor:default'
                 : 'background:var(--accent-action);color:var(--accent-action-fg);cursor:pointer'
@@ -345,6 +367,7 @@ export function PluginHookApprovalModal(): JSX.Element | null {
           >
             {saving ? 'Saving…' : selected.size === count ? `Allow ${count === 1 ? 'hook' : `all ${count}`}` : `Allow ${selected.size} of ${count}`}
           </button>
+          </div>
         </div>
       </div>
     </div>
