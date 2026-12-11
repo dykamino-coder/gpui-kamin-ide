@@ -10,12 +10,27 @@ interface JsonlTimestampProps {
  *  rendered, so after a history replay a re-rendered question said "2h ago"
  *  while the untouched answer to it still said "just now". */
 const TICK_MS = 30_000
-export const stampClock = signal(Date.now())
-let ticking: ReturnType<typeof setInterval> | null = null
-function startClock(): void {
-  if (ticking || typeof setInterval !== 'function') return
-  ticking = setInterval(() => { stampClock.value = Date.now() }, TICK_MS)
-  ;(ticking as { unref?: () => void }).unref?.()
+let ticking: ReturnType<typeof setInterval> | undefined
+export const stampClock = signal(Date.now(), {
+  watched() {
+    ticking = setInterval(() => { stampClock.value = Date.now() }, TICK_MS)
+    ;(ticking as { unref?: () => void }).unref?.()
+  },
+  unwatched() {
+    clearInterval(ticking)
+    ticking = undefined
+  },
+})
+
+// Rows rendered together share locale setup. The next batch picks up any
+// change to the system language or time zone while the window was open.
+let formatters: { full: Intl.DateTimeFormat; date?: Intl.DateTimeFormat } | undefined
+function stampFormatters() {
+  if (!formatters) {
+    formatters = { full: new Intl.DateTimeFormat([], { dateStyle: 'full', timeStyle: 'medium' }) }
+    queueMicrotask(() => { formatters = undefined })
+  }
+  return formatters
 }
 
 /** Short relative label for a message time: "just now", "2m ago", "3h ago",
@@ -26,7 +41,8 @@ export function formatRelativeStamp(ts: string, now = Date.now()): { short: stri
     const d = new Date(ts)
     const t = d.getTime()
     if (Number.isNaN(t)) return { short: '', full: '' }
-    const full = d.toLocaleString([], { dateStyle: 'full', timeStyle: 'medium' })
+    const formats = stampFormatters()
+    const full = formats.full.format(d)
     const diffMs = now - t
     // Future or clock-skew: treat as "just now" rather than a negative age.
     const secs = Math.max(0, Math.floor(diffMs / 1000))
@@ -35,7 +51,10 @@ export function formatRelativeStamp(ts: string, now = Date.now()): { short: stri
     else if (secs < 3600) short = `${Math.floor(secs / 60)}m ago`
     else if (secs < 86400) short = `${Math.floor(secs / 3600)}h ago`
     else if (secs < 604800) short = `${Math.floor(secs / 86400)}d ago`
-    else short = d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' })
+    else {
+      formats.date ??= new Intl.DateTimeFormat([], { year: 'numeric', month: 'short', day: 'numeric' })
+      short = formats.date.format(d)
+    }
     return { short, full }
   } catch {
     return { short: '', full: '' }
@@ -43,7 +62,6 @@ export function formatRelativeStamp(ts: string, now = Date.now()): { short: stri
 }
 
 export function JsonlTimestamp({ timestamp }: JsonlTimestampProps): JSX.Element {
-  startClock()
   // Reading the clock subscribes only this label: a tick re-renders the
   // labels, not their rows. Date.now() keeps a fresh render exact between ticks.
   void stampClock.value
