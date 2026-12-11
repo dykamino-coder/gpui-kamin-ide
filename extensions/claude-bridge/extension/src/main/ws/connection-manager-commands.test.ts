@@ -121,7 +121,10 @@ it.each([undefined, 'new-owner'])('routes legacy controls locally with server ow
   })
   manager.commandAction('stop', 'shell:1')
   expect(fixture.stop).toHaveBeenCalledWith('tab', 'shell:1')
-  expect(frames).toEqual([{ type: 'commands:list' }])
+  expect(frames).toEqual([
+    { type: 'session:workspace-permission', sessionId: 's', mode: 'bypassPermissions' },
+    { type: 'commands:list' },
+  ])
   internal.dispatchMessage({ type: 'commands:request' })
   expect(fixture.report).toHaveBeenCalledWith('tab', mcpTaskOwner)
   expect(frames.at(-1)).toMatchObject({

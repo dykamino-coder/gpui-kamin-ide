@@ -69,7 +69,7 @@ it('a server that started the CLI at once gets no upload result', async () => {
   f.internal.dispatchMessage({ type: 'session:created', sessionId: 's1', engine: 'claude' })
   f.finishSync(true)
   await flush()
-  expect(f.frames.map((frame) => frame.type)).toEqual(['session:resume'])
+  expect(f.frames.map((frame) => frame.type)).toEqual(['session:resume', 'session:workspace-permission'])
 })
 
 it('a new chat still waits for the upload: the server starts its CLI at once', async () => {

@@ -82,8 +82,10 @@ it('moves Sending/Queued to the replacement session once with their original IDs
   f.internal.dispatchMessage({ type: 'session:created', sessionId: 'new' })
   f.internal.dispatchMessage({ type: 'session:created', sessionId: 'new' })
   expect(f.frames).toEqual([
+    { type: 'session:workspace-permission', sessionId: 'new', mode: 'bypassPermissions' },
     { type: 'session:submitText', data: 'first', submissionId: 'one' },
     { type: 'session:submitText', data: 'second', submissionId: 'two' },
+    { type: 'session:workspace-permission', sessionId: 'new', mode: 'bypassPermissions' },
   ])
   f.internal.dispatchMessage({ type: 'session:submission', sessionId: 'new', id: '', known: [] })
   expect(f.rows().at(-1).known).toEqual(['one', 'two'])
@@ -144,6 +146,7 @@ it('reconnect() hands off queued submissions on an open socket and re-delivers t
   f.frames.length = 0
   f.internal.dispatchMessage({ type: 'session:created', sessionId: 'new' })
   expect(f.frames).toEqual([
+    { type: 'session:workspace-permission', sessionId: 'new', mode: 'bypassPermissions' },
     { type: 'session:submitText', data: 'first queued', submissionId: 'q1' },
     { type: 'session:submitText', data: 'second queued', submissionId: 'q2' },
   ])

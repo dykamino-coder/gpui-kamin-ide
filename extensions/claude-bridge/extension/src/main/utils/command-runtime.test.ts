@@ -75,17 +75,23 @@ describe('whereOnPath', () => {
     expect(await whereOnPath('', env, all, 'C:\\w')).toBeNull()
   })
 
-  // where.exe is the oracle. Its seven starts run when the file is loaded, so a
+  // where.exe is the oracle for PATHEXT executables; it also lists bare files
+  // such as a Unix shim, which this Windows lookup deliberately never returns.
+  // Its seven starts run when the file is loaded, so a
   // loaded machine does not spend the test's own time limit on them.
   const oracle = (process.platform === 'win32'
     ? ['git', 'node', 'cmd', 'powershell', 'pwsh', 'where', 'no-such-command-kamin']
     : []
   ).map(command => {
     const r = spawnSync('where', [command], { encoding: 'utf8', windowsHide: true })
-    return { command, expected: r.status === 0 ? r.stdout.trim().split(/\r?\n/)[0]! : null }
+    const extensions = (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').toLowerCase().split(';').filter(Boolean)
+    const expected = r.status === 0
+      ? r.stdout.trim().split(/\r?\n/).find(candidate => extensions.some(extension => candidate.toLowerCase().endsWith(extension))) ?? null
+      : null
+    return { command, expected }
   })
 
-  it.runIf(process.platform === 'win32')('prints what where.exe prints first on this machine', async () => {
+  it.runIf(process.platform === 'win32')('returns the first PATHEXT executable printed by where.exe on this machine', async () => {
     for (const { command, expected } of oracle) {
       expect((await whereOnPath(command))?.toLowerCase() ?? null, command).toBe(expected?.toLowerCase() ?? null)
     }

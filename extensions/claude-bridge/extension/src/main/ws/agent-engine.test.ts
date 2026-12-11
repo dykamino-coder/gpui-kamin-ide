@@ -151,6 +151,7 @@ describe('agent engine on the client connection', () => {
     m.changeModel('gpt-6.1-sol', 'codex')
     m.changeModel('claude-sonnet-5-5') // still Claude until the server says otherwise
     expect(frames.filter((f) => f.type !== 'session:resume')).toEqual([
+      { type: 'session:workspace-permission', sessionId: 's1', mode: 'bypassPermissions' },
       { type: 'session:switch-engine', engine: 'codex', model: 'gpt-6.1-sol' },
       { type: 'session:change-model', model: 'claude-sonnet-5-5' },
     ])
