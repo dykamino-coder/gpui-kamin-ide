@@ -325,6 +325,38 @@ describe('retained input ownership', () => {
     }
   })
 
+  it('requests a fresh composer after a failed turn leaves the busy footer, without admitting a panel', async () => {
+    const redraw = vi.fn()
+    const f = footer({ redraw })
+    try {
+      vi.useFakeTimers({ toFake: ['Date'], now: 1_000_000 })
+      f.output(frame())
+      await flush(f)
+      vi.setSystemTime(Date.now() + 1000)
+      const handoff = Date.now()
+      f.output(frame('esc to cancel auto · model · low'))
+      await flush(f)
+      vi.setSystemTime(Date.now() + PROMPT_QUIET_MS)
+      expect(f.wait(handoff)).toBe('the console is busy')
+      expect(redraw).not.toHaveBeenCalled()
+      // An authoritative error ends the turn, but is not evidence of a composer.
+      expect(f.wait(handoff, false, true)).toBeDefined()
+      expect(redraw).toHaveBeenCalledOnce()
+      expect(f.ready(handoff)).toBe(false)
+      f.output(panel)
+      await flush(f)
+      vi.setSystemTime(Date.now() + REPAINT_MAX_GAP_MS)
+      expect(f.wait(handoff, false, true)).toContain('menu, panel or picker')
+      expect(redraw).toHaveBeenCalledOnce()
+      f.output('\x1b[?1049l' + frame())
+      await flush(f)
+      vi.setSystemTime(Date.now() + 400)
+      expect(f.wait(handoff, false, true)).toBeUndefined()
+    } finally {
+      f.dispose()
+    }
+  })
+
   it('recognizes Antigravity CLI feedback survey as a panel, offers Skip (0), and clears rawInputDirty on return', async () => {
     const f = footer()
     const session = {

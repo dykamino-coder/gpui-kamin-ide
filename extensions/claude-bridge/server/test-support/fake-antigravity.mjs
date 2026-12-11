@@ -679,6 +679,12 @@ async function turn(text) {
     return
   }
   if (text.startsWith('fail')) {
+    // Synthetic fault: the error hook arrives, but the CLI leaves its busy
+    // surface until a resize requests a complete editor repaint. No API call.
+    if (process.env.FAKE_AGY_ERROR_RETAINED_BUSY) {
+      process.stdout.write('\x1b[H\x1b[2J' + promptFrame().replace('? for shortcuts ', 'esc to cancel '))
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
     // docs/hooks: a system error ends the turn with terminationReason ERROR and `error`.
     step('ERROR_MESSAGE', 'SYSTEM', { status: 'ERROR', error: 'RESOURCE_EXHAUSTED (429): fake quota exceeded' })
     await status('error')
@@ -688,7 +694,8 @@ async function turn(text) {
       error: 'RESOURCE_EXHAUSTED (429): fake quota exceeded',
       fullyIdle: true,
     })
-    process.stdout.write(`\r\nError: fake quota exceeded\r\n${promptFrame()}`)
+    if (!process.env.FAKE_AGY_ERROR_RETAINED_BUSY)
+      process.stdout.write(`\r\nError: fake quota exceeded\r\n${promptFrame()}`)
     return
   }
   if (text === 'slow') {

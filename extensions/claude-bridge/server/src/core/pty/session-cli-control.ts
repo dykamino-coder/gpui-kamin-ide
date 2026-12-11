@@ -65,13 +65,13 @@ export class SessionCliControl {
     private readonly session: PtySession,
     private readonly mod?: CliModTransport,
     onCapabilitiesChanged?: () => void,
-    /** A driver whose CLI has no mod but reports its turns itself (nativeStatus):
-     *  Bridge queues every message (terminal-delivery.ts). `promptWait(since)`
-     *  is the driver's word on its CLI's screen: why its prompt does not take a
-     *  line now, or has not shown again since Bridge's last hand-off at `since`. */
+    /** For a CLI with nativeStatus but no mod, Bridge queues every message (terminal-delivery.ts).
+     *  `promptWait(since, turnEnded)` explains why the prompt cannot take input
+     *  or has not returned since Bridge's last hand-off. `turnEnded` permits
+     *  stale-screen recovery, never input without a prompt. */
     options: {
       holdQueue?: boolean
-      promptWait?: (since: number) => string | undefined
+      promptWait?: (since: number, turnEnded: boolean) => string | undefined
       steering?: { key: string; wait: () => string | undefined }
       inputScreen?: TerminalInputScreen
       programStatusApp?: string
@@ -108,10 +108,9 @@ export class SessionCliControl {
         if (changed && panel) this.submissions?.refreshDialog()
       })
     }
-    setSessionInputGuard(
-      session,
-      ({ ownsComposer }) => this.osc !== 'blocked' && (ownsComposer || !options.promptWait?.(0)),
-    )
+    const promptWait =
+      options.promptWait && ((since: number) => options.promptWait!(since, this.osc === 'done' || this.osc === 'error'))
+    setSessionInputGuard(session, ({ ownsComposer }) => this.osc !== 'blocked' && (ownsComposer || !promptWait?.(0)))
 
     this.parser = new ProgramStatusParser(
       (state) => this.onProgramStatus(state),
@@ -124,7 +123,7 @@ export class SessionCliControl {
         session,
         terminalDelivery(
           session,
-          options.promptWait,
+          promptWait,
           options.steering && {
             ...options.steering,
             wait: () =>
@@ -259,20 +258,21 @@ export class SessionCliControl {
   private onProgramStatus(state: ProgramStatus): void {
     if (state !== this.osc) this.dialogRevision++
     if (state === 'idle' || state === 'done') terminalCommandPromptReady(this.session)
-    // Pair a main PTY working/done cycle with the mod turn that was active
-    // when it started. A delayed done cannot release a newer mod turn.
+    const ended = state === 'done' || state === 'error'
+    // Pair either main PTY turn ending with the mod turn that was active
+    // when it started. A delayed ending cannot release a newer mod turn.
     if (state === 'working') this.turnStarted()
     if (state === 'working' && this.oscWorkingTurnId === null) {
       this.oscWorkingTurnId = this.turnId
       this.oscDoneTurnId = null
-    } else if (state === 'done' && this.oscWorkingTurnId !== null) {
+    } else if (ended && this.oscWorkingTurnId !== null) {
       this.oscDoneTurnId = this.oscWorkingTurnId
       this.oscWorkingTurnId = null
-    } else if (state === 'idle' || state === 'error' || state === 'clear') {
+    } else if (state === 'idle' || state === 'clear') {
       this.oscWorkingTurnId = null
       if (state === 'clear') this.oscDoneTurnId = null
     }
-    if (state === 'idle' || state === 'done') this.awaitingPrompt = false
+    if (state === 'idle' || ended) this.awaitingPrompt = false
     this.osc = state === 'clear' ? undefined : state
     this.snapshot()
   }

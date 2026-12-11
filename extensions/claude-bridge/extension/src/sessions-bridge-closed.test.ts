@@ -62,7 +62,7 @@ describe('closed tabs stay closed', () => {
     f.priv.warmRestore() // runs again after set-config
     f.priv.onActive(session) // set-config re-activation
     expect(f.tm.resumeSession).toHaveBeenCalledTimes(1)
-    f.priv.onActive(session, false, true) // the user opens that session
+    f.priv.onActive(session, true) // the user opens that session
     expect(f.tm.resumeSession).toHaveBeenCalledTimes(2)
   })
 })
