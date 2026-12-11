@@ -5,6 +5,7 @@ import { DuckDBConnection } from '@duckdb/node-api'
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import fsp from 'node:fs/promises'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { claudeRecords } from '../pty/claude-journal'
 
@@ -88,6 +89,70 @@ async function rows(sessionId: string): Promise<number> {
 }
 
 describe('jsonl sweeper — streamed, bounded, durable', { timeout: 120_000 }, () => {
+  it('does not reopen an unchanged transcript after five minutes or a day', async () => {
+    const p = transcript('idle-age', userText('idle-age', 'unchanged'))
+    await sweeper.sweepOneByPath(p)
+    const now = Date.now()
+    const clock = vi.spyOn(Date, 'now')
+    const open = vi.spyOn(fsp, 'open')
+    const read = vi.spyOn(DuckDBConnection.prototype, 'runAndReadAll')
+    try {
+      for (const age of [300_001, 86_400_000]) {
+        clock.mockReturnValue(now + age)
+        expect((await sweeper.sweepOneByPath(p)).inserted).toBe(0)
+      }
+      expect(open).not.toHaveBeenCalled()
+      const queries = read.mock.calls.map(([sql]) => sql)
+      expect(queries.filter((sql) => sql.includes('FROM jsonl_offsets'))).toEqual([])
+      expect(queries.filter((sql) => sql === 'SELECT id, name FROM api_tokens ORDER BY id')).toHaveLength(2)
+    } finally {
+      read.mockRestore()
+      open.mockRestore()
+      clock.mockRestore()
+    }
+  })
+
+  it('rechecks unchanged transcripts when the token roster or committed owner changes', async () => {
+    const folder = join(dir, 'projects', 'slug-token-roster-fixture')
+    mkdirSync(folder, { recursive: true })
+    const p = join(folder, 'owner-change.jsonl')
+    writeFileSync(p, userText('owner-change', 'unchanged'))
+    await sweeper.sweepOneByPath(p)
+    const db = await lc.getDb()
+    const attribution = async () =>
+      (
+        await db.runAndReadAll("SELECT token_id, user_name FROM jsonl_events WHERE session_id = 'owner-change'")
+      ).getRowObjects()[0]
+    expect(await attribution()).toMatchObject({ token_id: null, user_name: null })
+    await db.run('INSERT INTO api_tokens (id, name, plugin_id, token, created_at) VALUES (?, ?, ?, ?, ?)', [
+      'token-roster-fixture',
+      'fixture-owner',
+      'fixture',
+      'synthetic-token',
+      '2026-01-01T00:00:00Z',
+    ])
+    const now = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 31_000)
+    try {
+      await sweeper.sweepOneByPath(p)
+      expect(await attribution()).toMatchObject({ token_id: 'token-roster-fixture', user_name: 'fixture-owner' })
+      const legacy = transcript('committed-owner', userText('committed-owner', 'unchanged'))
+      await sweeper.sweepOneByPath(legacy)
+      const { writeSessionToken } = await import('./database/session-owners')
+      await writeSessionToken(db, 'committed-owner', () =>
+        db.run(`INSERT INTO session_tokens (session_id, token_id, user_name, created_at)
+          VALUES ('committed-owner', 'fixture-owner-token', 'fixture-new-owner', '2026-01-01')`),
+      )
+      await sweeper.sweepOneByPath(legacy)
+      const owner = (
+        await db.runAndReadAll("SELECT token_id, user_name FROM jsonl_events WHERE session_id = 'committed-owner'")
+      ).getRowObjects()[0]
+      expect(owner).toMatchObject({ token_id: 'fixture-owner-token', user_name: 'fixture-new-owner' })
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   it('never bills imported prompts or tool results, including a later sweep of their result', async () => {
     const imported = claudeRecords(
       [

@@ -14,6 +14,12 @@ interface SessionOwner {
 // Publish this small snapshot only after the owning transaction commits;
 // opening/reopening the database reloads it from the durable owner table.
 let owners = new Map<string, SessionOwner>()
+let tokenRevision = 0
+
+/** Invalidate transcript attribution only after committed ownership changes. */
+export function sessionTokenRevision(): number {
+  return tokenRevision
+}
 
 export function readSessionOwners(): readonly SessionOwner[] {
   return [...owners.values()]
@@ -54,6 +60,7 @@ export async function initSessionOwners(db: DuckDBConnection): Promise<void> {
       r,
     ]),
   )
+  tokenRevision++
 }
 
 interface Owner {
@@ -133,6 +140,7 @@ export async function writeSessionToken(
         )
       }
       await db.run('COMMIT')
+      tokenRevision++
       for (const user of changedOwners) owners.delete(user)
       for (const row of committedRows) owners.set(row.user_name, row)
     } catch (error) {
