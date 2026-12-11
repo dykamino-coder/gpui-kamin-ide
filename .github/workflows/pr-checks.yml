@@ -320,6 +320,8 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
+      - name: Unused files and exports
+        run: npm run knip
       - run: npm test
       - run: npm run build
       # The webview bundles compile the browser-client sources; the package is
