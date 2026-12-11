@@ -10,7 +10,7 @@ import styles from './ResumeNotFoundNotice.module.css'
  *  of the chat rather than a raw browser form. */
 export function ResumeNotFoundNotice({ onNew, onRetry }: { onNew: () => void; onRetry: () => void }): JSX.Element {
   return (
-    <div role="alert" class={styles.card}>
+    <div id="conversation-not-found" role="alert" class={styles.card}>
       <WidgetHeader icon="fas fa-triangle-exclamation" title="Conversation not found" />
       <WidgetBody>
         <div class="widget-message">

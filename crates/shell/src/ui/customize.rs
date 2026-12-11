@@ -121,8 +121,6 @@ pub fn customize_panel(
             tx,
             p,
         ),
-        // `ComingSoon` (`CustomizePanel.tsx:80-87`): fa-screwdriver-wrench 32
-        // op .5 + «Phase B»; `.placeholder` gap space-2 / padding space-7
         _ => div()
             .size_full()
             .flex()
@@ -132,13 +130,7 @@ pub fn customize_panel(
             .gap(px(m::SPACE_2))
             .p(px(m::SPACE_7))
             .text_color(rgba(p.text_muted))
-            .child(
-                crate::ui::icon::fa("\u{f7d9}", 32.0)
-                    .w(px(32.0))
-                    .h(px(32.0))
-                    .opacity(0.5),
-            )
-            .child("Phase B")
+            .child("This page is unavailable.")
             .into_any_element(),
     };
 

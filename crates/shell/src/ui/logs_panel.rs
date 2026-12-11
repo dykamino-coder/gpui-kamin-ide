@@ -26,7 +26,7 @@ pub fn logs_panel(
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    // Пустая панель целиком (empty-state оригинала: inbox 32 + подсказка)
+    // Пустая панель целиком.
     if output.channels.is_empty() {
         return div()
             .size_full()
@@ -37,32 +37,7 @@ pub fn logs_panel(
             .gap(px(m::SPACE_2))
             .p(px(m::SPACE_5))
             .text_color(rgba(p.text_muted))
-            .child(
-                // `.empty i` — FontAwesome fa-inbox 32, opacity .6 (не codicon)
-                crate::ui::icon::fa("\u{f01c}", 32.0)
-                    .w(px(32.0))
-                    .h(px(32.0))
-                    .opacity(0.6),
-            )
-            .child(
-                // `.empty` кегля не задаёт — наследует базовые 16px документа;
-                // `<code>` внутри — моно fs-xs
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_baseline()
-                    .justify_center()
-                    .max_w(px(420.0))
-                    .text_size(px(16.0))
-                    .child("No output channels yet. Extensions register them via ")
-                    .child(
-                        div()
-                            .font_family("JetBrains Mono")
-                            .text_size(px(m::FS_XS))
-                            .child("vscode.window.createOutputChannel(name)"),
-                    )
-                    .child("."),
-            )
+            .child("No output channels yet.")
             .into_any_element();
     }
     // Левая колонка: каналы (.item: 8×12, border-резерв, hover surface 50%,

@@ -1,4 +1,5 @@
 import type { JSX } from 'preact'
+import { EmptyState } from '../ui/EmptyState'
 import styles from './JsonlViewer.module.css'
 
 export interface FilteredEmptyStateProps {
@@ -27,13 +28,5 @@ export function FilteredEmptyState({ hiddenCount, onShow }: FilteredEmptyStatePr
     )
   }
 
-  return (
-    <div class={styles.empty}>
-      <i class="fas fa-comments" style="font-size:32px;color:var(--text-disabled)" />
-      <span style="color:var(--text-muted);font-size: var(--fs-md);font-weight:500">Session Log</span>
-      <span style="color:var(--text-disabled);font-size:var(--fs-xs);text-align:center;max-width:240px;line-height:1.5">
-        Messages and tool calls will appear here as the conversation flows
-      </span>
-    </div>
-  )
+  return <EmptyState title="No messages yet." />
 }

@@ -8,6 +8,7 @@ import { activeTodos } from '../signals/todos'
 import { tabs } from '../signals/tabs'
 import { initFailure, initializing } from '../signals/ui'
 import { RestoringContent, StartupFailure } from '../components/layout/EmptyState'
+import { EmptyState } from '../components/ui/EmptyState'
 
 import { useBridge } from '../hooks/useBridge'
 import { useInit } from '../hooks/useInit'
@@ -35,16 +36,6 @@ function sectionFromUrl(): Section {
   if (/Console/i.test(viewId)) return 'console'
   if (/ToolsUsage/i.test(viewId)) return 'toolsUsage'
   return 'plan'
-}
-
-function EmptyState({ icon, title, hint }: { icon: string; title: string; hint: string }): JSX.Element {
-  return (
-    <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;gap:8px;color:var(--text-disabled);text-align:center;padding:24px">
-      <i class={`fas ${icon}`} style="font-size:26px;color:var(--text-disabled)" />
-      <span style="font-size:var(--fs-sm);font-weight:500;color:var(--text-muted)">{title}</span>
-      <span style="font-size:var(--fs-xs)">{hint}</span>
-    </div>
-  )
 }
 
 export function ToolsRoot(): JSX.Element {
@@ -84,7 +75,7 @@ export function ToolsRoot(): JSX.Element {
             ) : initFailure.value ? (
               <StartupFailure stage={initFailure.value.stage} reason={initFailure.value.reason} onRetry={initFailure.value.retry} />
             ) : (
-              <EmptyState icon="fa-terminal" title="Console" hint="The active session's terminal appears here." />
+              <EmptyState title="No active session." />
             )
           ) : (
             <TerminalPanel visible={true} showResizeHandle={false} fill={true} />
@@ -105,13 +96,13 @@ export function ToolsRoot(): JSX.Element {
           (hasPlan ? (
             <PlanList />
           ) : (
-            <EmptyState icon="fa-list-check" title="Plan" hint="The active session's plan appears here." />
+            <EmptyState title="No active plan." />
           ))}
         {section === 'todos' &&
           (hasTodos ? (
             <TodoList />
           ) : (
-            <EmptyState icon="fa-square-check" title="Todos" hint="The active session's todos appear here." />
+            <EmptyState title="No todos yet." />
           ))}
       </div>
       <Tooltip />

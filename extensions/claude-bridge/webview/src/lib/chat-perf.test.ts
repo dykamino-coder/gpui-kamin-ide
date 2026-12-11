@@ -47,3 +47,16 @@ it('leaves nothing behind in the page performance buffer', async () => {
   const after = performance.getEntriesByType('measure').length + performance.getEntriesByType('mark').length
   expect(after - before).toBe(0)
 })
+
+it('bounds its own history without clearing other page instrumentation', () => {
+  performance.mark('other:open')
+  performance.measure('other:render', { start: performance.now(), end: performance.now() })
+  const from = performance.now()
+  for (let i = 0; i < 2100; i++) timed('chat:ingest', () => i)
+
+  expect(chatPerfSummary(from).totals['chat:ingest']?.count).toBe(2000)
+  expect(performance.getEntriesByName('other:open', 'mark')).toHaveLength(1)
+  expect(performance.getEntriesByName('other:render', 'measure')).toHaveLength(1)
+  performance.clearMarks('other:open')
+  performance.clearMeasures('other:render')
+})

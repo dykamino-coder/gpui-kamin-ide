@@ -32,11 +32,6 @@ export function TodoList(): JSX.Element {
               ? `${snap.inProgress} in progress`
               : 'pending'}
         </span>
-        {snap.allDone && (
-          <span style="margin-left:auto;padding:1px 8px;border-radius:999px;background:var(--tint-green-strong);color:var(--accent-green);font-size:var(--fs-xs);font-weight:700;letter-spacing:0.06em">
-            COMPLETE
-          </span>
-        )}
       </header>
       <div style="flex:1;overflow-y:auto;padding:var(--space-2) var(--space-2) var(--space-7);display:flex;flex-direction:column;gap:var(--space-1)">
         {snap.items.map((t, i) => <TodoRow key={i} item={t} />)}
