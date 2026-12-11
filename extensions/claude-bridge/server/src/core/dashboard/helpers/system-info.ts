@@ -28,7 +28,3 @@ export function readClaudeLocalInfo(): { email?: string; plan?: string; expiresA
 
   return result
 }
-
-export function getSDKVersion(): string {
-  return 'n/a (PTY mode)'
-}

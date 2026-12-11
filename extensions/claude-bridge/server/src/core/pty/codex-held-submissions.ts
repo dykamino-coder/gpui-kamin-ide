@@ -7,7 +7,7 @@
 import { publishSubmission } from './submission-receipts'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import { RETURNED_BY_ESCAPE } from './cli-submissions'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 export interface HeldSubmission {
   id: string

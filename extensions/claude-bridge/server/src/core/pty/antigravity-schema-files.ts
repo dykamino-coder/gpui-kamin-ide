@@ -21,7 +21,7 @@ import path from 'node:path'
 import { mcpInstructions } from './mcp-instructions'
 import { sessionToolCatalog } from './mcp-session-catalog'
 import { isGatewaySchemaRead } from './native-media-read'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 const INSTRUCTIONS = 'instructions.md'
 

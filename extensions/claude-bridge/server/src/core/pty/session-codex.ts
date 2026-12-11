@@ -77,7 +77,7 @@ import { runObservedLifecycle, runPromptSubmit, turnEndHook } from '../hooks/bri
 import { codexSubagentHooks } from '../hooks/codex-subagent-hooks'
 import { withLeadingContextBlock } from '../engine/handoff'
 import { clearSession as clearHooks } from '../hooks/registry'
-import type { PtySession, SessionConfig } from './types'
+import type { PtySession, SessionConfig } from '../types/pty'
 
 export interface CodexSessionDeps {
   runtime: CodexRuntime

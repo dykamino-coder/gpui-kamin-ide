@@ -11,7 +11,7 @@ import {
   settleMcpResult,
   mcpCallTimeoutMs,
 } from './session-mcp-call.js'
-import type { PtySession } from './types.js'
+import type { PtySession } from '../types/pty'
 
 /** Сокет, повторяющий поведение настоящего при переполнении буфера: он
  *  остаётся OPEN, но `sendToClient` отбрасывает кадр, потому что

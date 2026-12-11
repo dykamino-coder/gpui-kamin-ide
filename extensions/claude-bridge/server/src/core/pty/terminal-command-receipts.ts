@@ -4,7 +4,7 @@
 // file), so a queue item for them can never be matched by text. The CLI's
 // SessionStart hook is the correlated signal: its source names what ran and
 // its session_id names the conversation it now runs.
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { publishSubmission } from './submission-receipts'
 import { parseTerminalCommand } from '../../shared/terminal-command'
 import { engineDriver } from './engine-drivers'

@@ -63,10 +63,6 @@ export async function todoWrite(
   }
 }
 
-export function getTodoList(tabId: string): TodoItem[] {
-  return todoStore.get(tabId) ?? []
-}
-
 // CLI 2.1.121's matching read tool is named `TodoList` (not TodoRead).
 // Returns the most recent list as JSON. Source of truth lives in the
 // session JSONL — this in-memory store is just a fast path; on PTY restart

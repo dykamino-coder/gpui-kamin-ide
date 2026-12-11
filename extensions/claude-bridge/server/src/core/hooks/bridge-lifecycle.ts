@@ -3,7 +3,7 @@
 // saw; the map, not the driver, decides which declarations run here. A native
 // declaration never has `bridgeHook`, so reporting an event is always safe:
 // on an engine with the callback the report runs nothing.
-import type { PtySession } from '../pty/types'
+import type { PtySession } from '../types/pty'
 import { nativeConversationIdentity } from '../pty/session-conversation-identity'
 import { listSession } from './registry'
 import { dispatchHook } from './dispatcher'

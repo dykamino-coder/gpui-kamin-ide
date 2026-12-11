@@ -22,7 +22,7 @@ import {
 export type { McpResult } from './fs-shared'
 // Re-export grep family — callers (executor + tool-registry) import these
 // from `./file-system` historically; keep that surface stable.
-export { grepSearch, ripgrepStream, ripgrepFileCount } from './grep-tool'
+export { grepSearch } from './grep-tool'
 
 
 // Curly-quote normalization for fuzzy string matching in Edit

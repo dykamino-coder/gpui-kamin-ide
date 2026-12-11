@@ -78,6 +78,7 @@ let head: Job | null = null
 let headWatch: ReturnType<typeof setInterval> | null = null
 
 /** Test/ops hook: adjust the queue limits. */
+/** @lintignore Used only through a dynamic import, which knip does not follow. */
 export function configureStatsWriteQueue(next: Partial<typeof limits>): void {
   Object.assign(limits, next)
 }

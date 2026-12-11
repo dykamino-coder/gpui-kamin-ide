@@ -8,7 +8,7 @@ import {
   stampDashboardEvent,
   type FeedSocket,
 } from './dashboard-feed'
-import type { PtySession } from '../pty/types'
+import type { PtySession } from '../types/pty'
 
 function session(id: string): PtySession {
   return {

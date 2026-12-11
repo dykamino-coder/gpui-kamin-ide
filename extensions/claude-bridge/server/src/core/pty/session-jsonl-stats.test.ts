@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import { accumulateJsonlStats, resetJsonlStats } from './session-jsonl-stats'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 const codexItem = (uuid: string): JsonlEntry =>
   ({

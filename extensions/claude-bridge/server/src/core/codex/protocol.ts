@@ -13,8 +13,6 @@
 // account update reasons are ignored by the existing tolerant readers.
 // ============================================================================
 
-export const CODEX_PROTOCOL_VERSION = '0.174.0'
-
 export type RequestId = string | number
 
 export interface ClientInfo {
@@ -49,33 +47,6 @@ export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access'
 /** Open string: the catalog decides which efforts a model accepts. */
 export type ReasoningEffort = string
 
-export interface DynamicToolSpec {
-  type: 'function'
-  name: string
-  description: string
-  inputSchema: unknown
-}
-
-export interface ThreadStartParams {
-  model?: string | null
-  cwd?: string | null
-  approvalPolicy?: AskForApproval | null
-  sandbox?: SandboxMode | null
-  baseInstructions?: string | null
-  developerInstructions?: string | null
-  dynamicTools?: DynamicToolSpec[] | null
-  config?: Record<string, unknown> | null
-}
-
-export interface ThreadResumeParams {
-  threadId: string
-  model?: string | null
-  cwd?: string | null
-  approvalPolicy?: AskForApproval | null
-  sandbox?: SandboxMode | null
-  excludeTurns?: boolean
-}
-
 export interface Thread {
   id: string
   model: string | null
@@ -91,28 +62,6 @@ export interface ThreadStartResponse {
   modelProvider: string
   reasoningEffort: ReasoningEffort | null
   [key: string]: unknown
-}
-
-export type ThreadResumeResponse = ThreadStartResponse
-
-export interface TurnStartParams {
-  threadId: string
-  input: UserInput[]
-  clientUserMessageId?: string | null
-  model?: string | null
-  effort?: ReasoningEffort | null
-}
-
-export interface TurnSteerParams {
-  threadId: string
-  input: UserInput[]
-  expectedTurnId: string
-  clientUserMessageId?: string | null
-}
-
-export interface TurnInterruptParams {
-  threadId: string
-  turnId: string
 }
 
 export type TurnStatus = 'completed' | 'interrupted' | 'failed' | 'inProgress'
@@ -146,12 +95,6 @@ export interface TokenUsageBreakdown {
   cacheWriteInputTokens: number
   outputTokens: number
   reasoningOutputTokens: number
-}
-
-export interface ThreadTokenUsage {
-  total: TokenUsageBreakdown
-  last: TokenUsageBreakdown
-  modelContextWindow: number | null
 }
 
 export type McpToolCallStatus = 'inProgress' | 'completed' | 'failed'
@@ -209,42 +152,3 @@ export interface ItemNotification {
   startedAtMs?: number
   completedAtMs?: number
 }
-
-/** Server→client notifications Bridge consumes, keyed by method. */
-export interface CodexNotificationMap {
-  'thread/started': { thread: Thread }
-  'thread/name/updated': { threadId: string; threadName?: string | null; name?: string | null }
-  'turn/started': { threadId: string; turn: Turn }
-  'turn/completed': { threadId: string; turn: Turn }
-  'item/started': ItemNotification
-  'item/completed': ItemNotification
-  'item/agentMessage/delta': { threadId: string; turnId: string; itemId: string; delta: string }
-  'item/reasoning/summaryTextDelta': {
-    threadId: string
-    turnId: string
-    itemId: string
-    delta: string
-    summaryIndex: number
-  }
-  'item/reasoning/textDelta': { threadId: string; turnId: string; itemId: string; delta: string; contentIndex: number }
-  'thread/tokenUsage/updated': { threadId: string; turnId: string; tokenUsage: ThreadTokenUsage }
-  'thread/compacted': { threadId: string; turnId: string }
-  'model/rerouted': { threadId: string; turnId: string; fromModel: string; toModel: string; reason: string }
-  error: { error: TurnError; willRetry: boolean; threadId: string; turnId: string }
-  warning: { threadId: string | null; message: string }
-}
-
-export type CodexNotificationMethod = keyof CodexNotificationMap
-
-/** Server→client requests that must be answered (approval, dynamic tools…). */
-export type CodexServerRequestMethod =
-  | 'item/commandExecution/requestApproval'
-  | 'item/fileChange/requestApproval'
-  | 'item/permissions/requestApproval'
-  | 'item/tool/requestUserInput'
-  | 'item/tool/call'
-  | 'mcpServer/elicitation/request'
-  | 'account/chatgptAuthTokens/refresh'
-  | 'attestation/generate'
-  | 'applyPatchApproval'
-  | 'execCommandApproval'

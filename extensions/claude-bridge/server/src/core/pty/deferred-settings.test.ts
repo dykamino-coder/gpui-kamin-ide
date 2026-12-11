@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EngineDriver, SettingsOutcome } from './engine-driver'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { deferSettings } from './deferred-settings'
 
 describe('one desired settings record', () => {

@@ -7,7 +7,7 @@ import { antigravityDriver } from './antigravity-launch'
 import { configuredAntigravityAgentTool, prepareAntigravityUserConfiguration } from './antigravity-user-config'
 import { antigravityUserHooks } from '../hooks/antigravity-hooks'
 import { clearHookNotices, hookNoticeEntries } from '../hooks/hook-notices'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 const state = vi.hoisted(() => ({ root: '' }))
 vi.mock('../sync/storage', () => ({

@@ -25,7 +25,7 @@ import { holdSessionPublication } from './session-publication'
 import { clearSessionInputState, setSessionPromptReady } from './session-input-coordinator'
 import { SessionCliControl } from './session-cli-control'
 import type { CliModTransport } from './cli-mod-transport'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import * as drivers from './engine-drivers'
 import {
   driverSettles,

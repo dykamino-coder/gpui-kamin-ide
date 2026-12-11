@@ -6,7 +6,7 @@ vi.mock('./mcp-tasks', () => ({ mcpTasks: { working: async () => [] } }))
 
 import { acceptCommandReport } from './commands'
 import { handleMcpResponse, pendingMcpCalls, rejectAllPending, sendMcpCall } from './session-mcp-call'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 function socket() {
   const frames: Array<{ type: string; requestId?: string }> = []

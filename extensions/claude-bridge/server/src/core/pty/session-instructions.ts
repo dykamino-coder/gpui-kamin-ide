@@ -10,7 +10,7 @@ import { engineDescriptor } from '../engine/engines'
 import { bridgeClaudeMd } from './bridge-default-claude-md'
 import { syncedInstructions } from './synced-instructions'
 import { buildSystemPrompt } from './system-prompt'
-import type { SessionConfig } from './types'
+import type { SessionConfig } from '../types/pty'
 import { hasWorkspaceSkills } from './host-declaration'
 
 /** The standing rules name Claude's tool server; other engines see Bridge's tools under their own prefix. */

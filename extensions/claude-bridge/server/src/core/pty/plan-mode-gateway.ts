@@ -1,4 +1,4 @@
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import type { EngineDriver } from './engine-driver'
 import { approvedMode, askPlanApproval, notePlanMode, planAwaitingApproval } from './plan-approval'
 

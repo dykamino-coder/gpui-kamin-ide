@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearSessionInputState, setSessionPromptReady } from './session-input-coordinator'
 import { submitTextToSession, writeInputToSession } from './session-io'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 function startingCli() {
   const writes: string[] = []

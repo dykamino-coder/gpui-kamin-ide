@@ -1,5 +1,5 @@
 // A delivery belongs to the session instance, never to a socket or a grace timer.
-import type { PtySession } from '../pty/types'
+import type { PtySession } from '../types/pty'
 import { nativeConversationIdentity } from '../pty/session-conversation-identity'
 import { listSession, removeSessionHooks } from './registry'
 import { cancelSessionLocalExecs, dispatchHook } from './dispatcher'

@@ -24,7 +24,7 @@ import { mcpTasks } from './mcp-tasks'
 import { hasInflightMcpCall } from './session-mcp-call'
 import { sessionCliControl } from './session-cli-control'
 import { sessions } from './session-core'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 export interface HibernationConfig {
   /** Idle time before a chat's CLI is stopped; 0 turns hibernation off. */
