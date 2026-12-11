@@ -108,10 +108,8 @@ pub fn file_tree(
     // Корневая папка = отдельная строка depth 0 (chevron + folder icon + имя),
     // разворачиваемая. Дети рендерятся при expanded.
     let root_expanded = tree.expanded.contains(root);
-    crate::probe::registry::record_tree_selection(
-        tree.selected.iter().cloned().collect(),
-        tree.anchor.clone(),
-    );
+    let selected_paths: std::sync::Arc<[String]> = tree.selected.iter().cloned().collect();
+    crate::probe::registry::record_tree_selection(selected_paths.clone(), tree.anchor.clone());
     // Скролл-тело ниже: отдельный контейнер (flex_1) — скроллбар
     // пересчитывается при ресайзе панели.
     let root_row = crate::ui::file_tree::root_row::root_row(
@@ -162,6 +160,7 @@ pub fn file_tree(
         rows(
             &mut out,
             tree,
+            &selected_paths,
             root,
             1.0,
             p,

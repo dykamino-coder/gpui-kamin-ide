@@ -3,7 +3,7 @@
 //! (приём Zed для снятия bounds). Читается probe-потоком без прыжка в UI.
 
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use gpui::prelude::*;
 use gpui::{Bounds, Pixels, canvas};
@@ -181,14 +181,14 @@ pub fn shape_result() -> Option<(String, f32)> {
     SHAPE_RES.lock().unwrap().clone()
 }
 
-static TREE_SEL: std::sync::LazyLock<std::sync::Mutex<(Vec<String>, Option<String>)>> =
-    std::sync::LazyLock::new(|| std::sync::Mutex::new((Vec::new(), None)));
+type TreeSelection = (Arc<[String]>, Option<String>);
+static TREE_SEL: LazyLock<Mutex<TreeSelection>> = LazyLock::new(Mutex::default);
 
-pub fn record_tree_selection(sel: Vec<String>, anchor: Option<String>) {
+pub fn record_tree_selection(sel: Arc<[String]>, anchor: Option<String>) {
     *TREE_SEL.lock().unwrap() = (sel, anchor);
 }
 
-pub fn tree_selection() -> (Vec<String>, Option<String>) {
+pub fn tree_selection() -> TreeSelection {
     TREE_SEL.lock().unwrap().clone()
 }
 

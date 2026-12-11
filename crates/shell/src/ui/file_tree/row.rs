@@ -19,6 +19,7 @@ pub(crate) fn row_of(
     e: &DirEntry,
     path: &str,
     tree: &TreeState,
+    selected_paths: &std::sync::Arc<[String]>,
     depth: f32,
     panel_w: f32,
     dir_marked: bool,
@@ -99,7 +100,7 @@ pub(crate) fn row_of(
                 let _ = tx.try_send(crate::host_link::ShellEvent::Ed(
                     crate::host::events::EdEvent::FsDropMove {
                         dest: dest.clone(),
-                        paths: df.paths.clone(),
+                        paths: df.paths.to_vec(),
                         copy: false,
                     },
                 ));
@@ -175,14 +176,9 @@ pub(crate) fn row_of(
     {
         let name = e.name.clone();
         // `dragPaths(path)`: строка внутри мультивыбора тащит весь набор
-        let paths: Vec<String> =
-            if tree.selected.iter().any(|x| same_path(x, &path)) && tree.selected.len() > 1 {
-                tree.selected.iter().cloned().collect()
-            } else {
-                vec![path.clone()]
-            };
-        let ghost_extra = paths.len().saturating_sub(1);
-        row = row.on_drag(DraggedFile { paths }, move |_, _, _, cx| {
+        let drag = DraggedFile::for_row(&path, is_selected, selected_paths);
+        let ghost_extra = drag.paths.len().saturating_sub(1);
+        row = row.on_drag(drag, move |_, _, _, cx| {
             let name = if ghost_extra > 0 {
                 format!("{name} +{ghost_extra}")
             } else {
