@@ -36,6 +36,16 @@ import { OPENAI_LONG_CONTEXT_TOKENS } from '../../../shared/openai-pricing'
 import { withStatsWrite } from './write-lock'
 import { debugLog, infoLog, warnLog } from '../../logging'
 import type { EngineFilter } from '../engine-filter'
+import {
+  WINDOW_TABLE,
+  initWindowSchema,
+  l1SessionFilter,
+  l1WindowFilter,
+  pendingWindows,
+  rawWindowFilter,
+  widenWindows,
+} from './rollup-window'
+export { markProxyDirtySql, markRowsDirtySql } from './rollup-window'
 
 /** Bump to rebuild the rollup when its definition changes. */
 export const ROLLUP_VERSION = '6'
@@ -211,32 +221,47 @@ export function rollupSource(engine: EngineFilter = null): string {
 const l1Rows = (l1Filter: string): string =>
   `(WITH l AS MATERIALIZED (SELECT * FROM stats_rollup WHERE ${l1Filter}) SELECT * FROM l)`
 
+/** Sums of level-1 rows: a subset of a session's rows contributes on its own. */
+const ADDITIVE = ['stats_user_model', 'stats_user_hour'] as const
+/** Needs all of a session's active hours (the gap to the previous one). */
+const PER_SESSION = ['stats_user_hour_sessions'] as const
+
 /** Add (sign 1) or remove (sign -1) the contribution of the level-1 rows matching `l1Filter`. */
-async function applyDerived(db: DuckDBConnection, l1Filter: string, sign: 1 | -1): Promise<void> {
+async function applyDerived(
+  db: DuckDBConnection,
+  l1Filter: string,
+  sign: 1 | -1,
+  tables: readonly (keyof typeof DERIVED)[],
+): Promise<void> {
   const src = l1Rows(l1Filter)
-  for (const [table, d] of Object.entries(DERIVED)) {
+  for (const table of tables) {
+    const d = DERIVED[table]
     await db.run(`INSERT INTO ${table} ${d.select(src, sign)}
       ON CONFLICT (${d.keys}) DO UPDATE SET ${d.sums.map((c) => `${c} = ${c} + excluded.${c}`).join(', ')}`)
   }
 }
 
-/** Replace the sessions matching `l1Filter` on level 1 (and, together, the raw
- *  `parts` on the accounting view) at every level, as one delta. */
+/** Replace the level-1 rows matching `l1Filter` (and, together, the raw
+ *  `parts` on the accounting view) at every level, as one delta. `sessionFilter`
+ *  selects the whole sessions they belong to (the same rows unless a window). */
 async function replaceSessions(
   db: DuckDBConnection,
   parts: Array<{ filter: string; indexed?: IndexedFilter }>,
   l1Filter: string,
+  sessionFilter = l1Filter,
 ): Promise<void> {
-  await applyDerived(db, l1Filter, -1)
+  await applyDerived(db, l1Filter, -1, ADDITIVE)
+  await applyDerived(db, sessionFilter, -1, PER_SESSION)
   await db.run(`DELETE FROM stats_rollup WHERE ${l1Filter}`)
   for (const p of parts) await db.run(`INSERT INTO stats_rollup (${COLUMNS}) ${rollupSelect(p.filter, p.indexed)}`)
-  await applyDerived(db, l1Filter, 1)
+  await applyDerived(db, l1Filter, 1, ADDITIVE)
+  await applyDerived(db, sessionFilter, 1, PER_SESSION)
   for (const table of Object.keys(DERIVED)) {
     const zero = table === 'stats_user_hour_sessions' ? 'n = 0' : 'events = 0'
     await db.run(`DELETE FROM ${table} WHERE ${zero}`)
   }
-  await db.run(`DELETE FROM stats_session_live WHERE ${l1Filter}`)
-  await db.run(`INSERT INTO stats_session_live ${sessionLiveSelect(l1Rows(l1Filter))}`)
+  await db.run(`DELETE FROM stats_session_live WHERE ${sessionFilter}`)
+  await db.run(`INSERT INTO stats_session_live ${sessionLiveSelect(l1Rows(sessionFilter))}`)
 }
 
 async function setting(db: DuckDBConnection, key: string): Promise<string | null> {
@@ -290,6 +315,7 @@ export async function initRollupSchema(db: DuckDBConnection): Promise<void> {
     PRIMARY KEY (u, hour, g)
   )`)
   await db.run(`CREATE TABLE IF NOT EXISTS stats_rollup_dirty (session_id TEXT PRIMARY KEY)`)
+  await initWindowSchema(db)
   built = (await setting(db, 'stats_rollup_built')) === ROLLUP_VERSION
   buildDone = Number((await setting(db, 'stats_rollup_progress')) ?? 0)
 }
@@ -343,7 +369,7 @@ export async function drainRollup(getConn?: () => Promise<DuckDBConnection>): Pr
             `SELECT session_id, CAST(hash(session_id) AS VARCHAR) AS h FROM stats_rollup_dirty LIMIT ${DRAIN_BATCH}`,
           )
         ).getRowObjects() as Array<{ session_id: string; h: string }>
-        if (ids.length === 0) return true
+        if (ids.length === 0) return drainWindows(db)
         const inList = `session_id IN (${ids.map((r) => quote(r.session_id)).join(', ')})`
         // Level 1+ carry the integer key as literals, so the sid index serves them.
         const sidList = `sid IN (${ids.map((r) => `${r.h}::UBIGINT`).join(', ')})`
@@ -362,6 +388,8 @@ export async function drainRollup(getConn?: () => Promise<DuckDBConnection>): Pr
           }
           await replaceSessions(db, parts, sidList)
           await db.run(`DELETE FROM stats_rollup_dirty WHERE ${inList}`)
+          // A whole recompute covers any window queued for the same sessions.
+          await db.run(`DELETE FROM ${WINDOW_TABLE} WHERE ${inList}`)
           await db.run('COMMIT')
         } catch (err) {
           await db
@@ -370,7 +398,8 @@ export async function drainRollup(getConn?: () => Promise<DuckDBConnection>): Pr
           throw err
         }
         revision++
-        return ids.length < DRAIN_BATCH
+        // Windows queued for other sessions come next.
+        return false
       })
       if (done) return
     }
@@ -378,6 +407,50 @@ export async function drainRollup(getConn?: () => Promise<DuckDBConnection>): Pr
     draining = null
   })
   return draining
+}
+
+/** One transaction over up to DRAIN_BATCH pending windows (see rollup-window.ts):
+ *  only the buckets from each window's start are recomputed. Returns true when
+ *  none was pending. Runs under the stats write lock. */
+async function drainWindows(db: DuckDBConnection): Promise<boolean> {
+  const pending = await pendingWindows(db, DRAIN_BATCH)
+  if (pending.length === 0) return true
+  let whole: string[] = []
+  await db.run('BEGIN')
+  try {
+    const widened = await widenWindows(db, pending)
+    const settled = widened.settled
+    whole = widened.whole
+    if (whole.length) {
+      // Picked up by the whole-session pass of the next round.
+      const dirty = markDirtySql(whole)
+      await db.run(dirty.sql, dirty.params)
+    }
+    if (settled.length) {
+      const raw = rawWindowFilter(settled)
+      const proxy = (
+        await db.runAndReadAll(`SELECT message_id FROM proxy_usage WHERE ${raw}`)
+      ).getRowObjects() as Array<{ message_id: string }>
+      await replaceSessions(
+        db,
+        [{ filter: raw, indexed: { proxyMessageIds: proxy.map((p) => p.message_id) } }],
+        l1WindowFilter(settled),
+        l1SessionFilter(settled),
+      )
+      await db.run(
+        `DELETE FROM ${WINDOW_TABLE} WHERE session_id IN (${settled.map((w) => quote(w.sessionId)).join(', ')})`,
+      )
+    }
+    await db.run('COMMIT')
+  } catch (err) {
+    await db
+      .run('ROLLBACK')
+      .catch((error) => warnLog('[stats-rollup] window rollback failed', { error: String(error) }))
+    throw err
+  }
+  revision++
+  // Done unless more windows wait or some sessions now need the whole pass.
+  return pending.length < DRAIN_BATCH && whole.length === 0
 }
 
 /** One-time background build from existing events; resumable and idempotent. */

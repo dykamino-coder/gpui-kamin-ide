@@ -2,7 +2,7 @@
 // holds comes back to its sender once, and none of them is sent afterwards.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CliSubmissions, type SubmissionTransport } from './cli-submissions'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 vi.mock('./session-input-coordinator', () => ({
   getSessionInputSnapshot: () => ({ rawInputDirty: false, activeKind: null, queuedSubmissions: 0 }),

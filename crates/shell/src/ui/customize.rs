@@ -34,9 +34,9 @@ pub fn customize_panel(
     output: &crate::output_log::OutputChannels,
     system_log: &[crate::output_log::SysEntry],
     log_filter: Option<(&gpui::Entity<gpui_component::input::InputState>, String)>,
-    // Каретка в поле поиска логов — :focus-within рамки (ревью ц.23)
+    // Каретка в поле поиска логов — :focus-within рамки
     log_filter_focused: bool,
-    // Скролл тела Logs: stick-to-bottom (ревью ц.23)
+    // Скролл тела Logs: stick-to-bottom
     logs_scroll: &gpui::ScrollHandle,
     syslog_level: &'static str,
     ext_status: &str,

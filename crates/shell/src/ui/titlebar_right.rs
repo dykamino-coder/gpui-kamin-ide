@@ -1,6 +1,4 @@
 //! Правая часть титлбара: поиск команд, быстрые действия, контролы окна.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::probe::registry::probe_area;
@@ -136,7 +134,7 @@ pub(crate) fn window_controls(p: &Palette, state: &TitlebarState, window: &Windo
                 .child(
                     // `.btn > i { width:16px; height:16px; font-size:13px }`
                     // (0,1,1) перебивает FA-шное `width: 1.25em` —
-                    // бокс ровно 16×16 (ревью ц.19)
+                    // бокс ровно 16×16
                     fa(FA_BUG, 13.0).w(px(16.0)).h(px(16.0)),
                 )
                 .child(div().text_size(px(m::FS_SM)).child("DevTools")),

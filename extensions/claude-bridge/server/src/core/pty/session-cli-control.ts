@@ -1,6 +1,6 @@
 import { submissionReceiptIds } from './submission-receipts'
 // Main-turn lifecycle and terminal status share one precedence decision.
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { sendToClient, writeInputToSession } from './session-io'
 import { terminalDelivery } from './terminal-delivery'
 import {

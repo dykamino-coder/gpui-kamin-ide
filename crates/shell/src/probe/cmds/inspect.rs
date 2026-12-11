@@ -1,6 +1,4 @@
 //! Осмотр: дерево регионов, метрики, кадры, дети окна, состояния.
-//!
-//! Ветки probe-обработчика вынесены как есть (`plan/100-refactor-250.md`).
 
 use crate::probe::registry;
 
@@ -29,8 +27,7 @@ pub(crate) fn handle_inspect(cmd: &str, req: &Value) -> Option<Value> {
     ) {
         return None;
     }
-    // Тела веток перенесены дословно: ранние `return json!(…)`
-    // внутри них должны выходить из ВЕТКИ, а не из этой функции.
+    // Ранние `return json!(…)` в телах веток должны выходить из ВЕТКИ, а не из этой функции.
     Some((|| -> Value {
         match cmd {
             "ping" => json!({
@@ -156,7 +153,7 @@ pub(crate) fn handle_inspect(cmd: &str, req: &Value) -> Option<Value> {
             }
             // {"cmd":"shape","text":"…","size":11,"weight":600,"spacing":0.66}
             // → кладёт запрос; следующий вызов без "text" вернёт ширину.
-            // Меряет ТЕМ ЖЕ шейпером, что и рендер (ц.32)
+            // Меряет ТЕМ ЖЕ шейпером, что и рендер
             "shape" => {
                 if let Some(text) = req.get("text").and_then(Value::as_str) {
                     crate::probe::registry::request_shape(crate::probe::registry::ShapeReq {
@@ -193,8 +190,8 @@ pub(crate) fn handle_inspect(cmd: &str, req: &Value) -> Option<Value> {
                     json!({"ok": false, "err": "windows only"})
                 }
             }
-            // {"cmd":"hits"} — hit-регионы прежнего overlay-окна. Окна нет
-            // (Ф6), ввод решает hit-test главного окна: список всегда пуст,
+            // {"cmd":"hits"} — hit-регионы прежнего overlay-окна. Окна нет,
+            // ввод решает hit-test главного окна: список всегда пуст,
             // команда оставлена для старых стендов.
             "hits" => json!({"ok": true, "rects": []}),
             "emit" => crate::probe::host::emit(req),

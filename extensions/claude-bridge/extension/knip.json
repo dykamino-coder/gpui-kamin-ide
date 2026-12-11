@@ -1,0 +1,17 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": [
+    "src/index.ts",
+    "bench/**/*.{ts,mjs}",
+    "src/**/*.test.ts",
+    "src/**/*.difftest.mts",
+    "acceptance/**/*.test.ts"
+  ],
+  "project": ["src/**/*.{ts,mts}", "bench/**/*.{ts,mjs}", "acceptance/**/*.ts"],
+  "paths": {
+    "@kaminide/host-compat": ["./src/shim/host-compat.ts"]
+  },
+  "ignoreExportsUsedInFile": true,
+  "tags": ["-lintignore"],
+  "include": ["files", "exports", "types", "duplicates"]
+}

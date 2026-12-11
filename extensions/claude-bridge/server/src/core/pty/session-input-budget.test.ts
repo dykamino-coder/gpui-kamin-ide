@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearSessionInputState, setSessionPromptReady } from './session-input-coordinator'
 import { submitTextToSession, writeInputToSession } from './session-io'
 import { INPUT_BUDGET } from './session-input-budget'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 function fakeSession(promptReady: boolean) {
   const writes: string[] = []

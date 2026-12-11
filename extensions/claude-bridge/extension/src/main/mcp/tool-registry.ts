@@ -83,17 +83,3 @@ export const toolRegistry: Map<string, ToolHandler> = new Map<string, ToolHandle
 export function getRegisteredTools(): string[] {
   return Array.from(toolRegistry.keys())
 }
-
-/**
- * Check if a tool is registered.
- */
-export function hasToolHandler(toolName: string): boolean {
-  return toolRegistry.has(toolName)
-}
-
-/**
- * Get the handler for a tool.
- */
-export function getToolHandler(toolName: string): ToolHandler | undefined {
-  return toolRegistry.get(toolName)
-}

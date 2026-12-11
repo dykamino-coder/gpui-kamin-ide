@@ -1,7 +1,5 @@
 //! Тело активного тула слота: сессии, дерево файлов, терминал, браузер,
 //! проблемы, расширения, contributed-вью и заглушка для неизвестного тула.
-//!
-//! Вынесено из `root.rs` без изменения поведения.
 
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Window, div, px};
@@ -30,7 +28,7 @@ impl RootView {
 
     /// `.logoWrap::before` резолвит `var(--accent-primary)` живьём, поэтому
     /// при смене темы свечение welcome надо перепечь — иначе остаётся акцент
-    /// старой палитры (ревью ц.23).
+    /// старой палитры.
     pub(crate) fn rebake_welcome_glow(&mut self) {
         self.welcome_glow = crate::ui::radial_bg::bake_glow_edge(
             220,

@@ -8,7 +8,6 @@
 // ============================================================================
 
 import { randomUUID } from 'node:crypto'
-import type { AgentEvent } from '../../shared/agent-events'
 import type { AgentCapabilities, AgentSession, SetModelOutcome } from '../engine/agent-session'
 import { agentEventStream } from '../engine/event-stream'
 import type { CodexExit } from './app-server'

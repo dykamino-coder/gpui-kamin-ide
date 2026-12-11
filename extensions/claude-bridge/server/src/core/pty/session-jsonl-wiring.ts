@@ -18,7 +18,7 @@ import { publishSessionTitle, sendToClient, socketWritable, trySendToClient } fr
 import { extractTranscriptTitle } from './session-title'
 import { handleJsonlUserEntry } from './session-stats-recorder'
 import { accumulateJsonlStats, resetJsonlStats } from './session-jsonl-stats'
-import type { PtySession, SessionConfig } from './types'
+import type { PtySession, SessionConfig } from '../types/pty'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import { capabilitiesOf } from '../../shared/engine-capabilities'
 import { hookNoticeEntries, flushHookNotices } from '../hooks/hook-notices'

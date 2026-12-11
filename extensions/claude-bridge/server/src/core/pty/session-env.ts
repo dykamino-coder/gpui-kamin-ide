@@ -9,7 +9,7 @@ import { engineNetworkEnvironment } from '../network/environment'
 import { BASH_HOME_ENV } from '../hooks/hook-environment'
 import { injectProxyEnv } from '../config/settings'
 import { config, DEFAULT_SESSION_MODEL } from '../config'
-import type { SessionConfig } from './types'
+import type { SessionConfig } from '../types/pty'
 import { MCP_TOOL_NAMES } from './mcp-http-handler'
 import { BRIDGE_ONLY_MCP_TOOLS } from './mcp-tools-defs'
 import { buildSystemPrompt } from './system-prompt'
@@ -51,14 +51,6 @@ export { BRIDGE_ONLY_MCP_TOOLS }
 export function getDisallowedBuiltinTools(): string[] {
   return [...MCP_TOOL_NAMES.filter((name) => !BRIDGE_ONLY_MCP_TOOLS.has(name)), ...EXTRA_NATIVE_DENY, ...LEGACY_DENY]
 }
-/** @deprecated kept for tests — prefer `getDisallowedBuiltinTools()` to get a
- *  freshly-evaluated list that's safe under cyclic imports. */
-export const DISALLOWED_BUILTIN_TOOLS = new Proxy([] as string[], {
-  get(_t, prop) {
-    const arr = getDisallowedBuiltinTools()
-    return (arr as any)[prop]
-  },
-})
 
 /** Общая среда интерактивных CLI: настройки сетевого прокси, без флагов движка. */
 export function buildInteractiveEnv(): Record<string, string> {

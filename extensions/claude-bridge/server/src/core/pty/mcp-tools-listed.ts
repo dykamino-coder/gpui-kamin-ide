@@ -1,7 +1,7 @@
 // The moment a session's MCP client has read the gateway's tool list
 // (mcp-http-handler.ts, tools/list). A driver that makes its CLI connect to the
 // gateway waits for it instead of guessing how long the connection takes.
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 const waiters = new WeakMap<PtySession, Set<() => void>>()
 const listedSessions = new WeakSet<PtySession>()

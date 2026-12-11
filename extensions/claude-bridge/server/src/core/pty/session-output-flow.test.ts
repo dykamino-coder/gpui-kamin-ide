@@ -6,7 +6,7 @@ import { attachOutputDebounce } from './session-io'
 import { detachSession, reattachSession, sessions } from './session-core'
 import { sleepAction } from './session-ws'
 import { OUTPUT_FLOW_HIGH, OUTPUT_FLOW_LOW } from '../server/terminal-output-flow'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 let emit: (data: string) => void
 let session: PtySession

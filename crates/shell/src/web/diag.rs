@@ -155,7 +155,7 @@ pub(crate) fn report(instrumentation: &gpui::Instrumentation) {
     // Стоимость кадра ОКНА — из счётчиков gpui (patch `frame_perf`).
     let gd = gpui::frame_perf::DRAW_US.swap(0, Ordering::Relaxed) / 1000;
     let gp = gpui::frame_perf::PRESENT_US.swap(0, Ordering::Relaxed) / 1000;
-    // BR-31A: of it, the time inside the swap chain `Present` call and the frames
+    // Of it, the time inside the swap chain `Present` call and the frames
     // dropped instead of waiting for the compositor.
     let g_swap = gpui::frame_perf::SWAP_US.swap(0, Ordering::Relaxed) / 1000;
     let g_dropped = gpui::frame_perf::DROPPED_FRAMES.swap(0, Ordering::Relaxed);
@@ -171,7 +171,7 @@ pub(crate) fn report(instrumentation: &gpui::Instrumentation) {
     let g_taffy = gpui::frame_perf::TAFFY_US.swap(0, Ordering::Relaxed) / 1000;
     let g_measus = gpui::frame_perf::MEASURE_US.swap(0, Ordering::Relaxed) / 1000;
     let g_reused = gpui::frame_perf::REUSED_VIEWS.swap(0, Ordering::Relaxed);
-    // INC-2026-0064: кадры с раскладкой корня против кадров одних изолированных вью.
+    // Кадры с раскладкой корня против кадров одних изолированных вью.
     let g_root = gpui::frame_perf::ROOT_LAYOUTS.swap(0, Ordering::Relaxed);
     let g_iso = gpui::frame_perf::ISOLATED_FRAMES.swap(0, Ordering::Relaxed);
     // #76, sw-путь: средняя цена копии кадра, покрытие dirty, интервал кадров.

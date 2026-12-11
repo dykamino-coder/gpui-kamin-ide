@@ -6,7 +6,7 @@ import { dispatchHook } from './dispatcher'
 import { clearSession } from './registry'
 import { clearHookNotices, hookNoticeEntries } from './hook-notices'
 import { codexToolCall, HOOK_SYNC_ERROR, registerCodexToolHooks } from './codex-tool-hooks'
-import type { PtySession } from '../pty/types'
+import type { PtySession } from '../types/pty'
 import type { HookExecutionResult } from './types'
 
 const paths = vi.hoisted(() => ({ home: '' }))

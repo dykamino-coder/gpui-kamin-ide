@@ -6,7 +6,7 @@ import {
   rejectAllPending,
   rejectPendingForSession,
 } from './session-mcp-call'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 function call(tool = 'AskUserQuestion') {
   const session = {

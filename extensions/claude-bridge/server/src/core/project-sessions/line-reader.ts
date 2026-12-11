@@ -137,26 +137,6 @@ export async function readLineContinuation(
   return { bytes: await readByteRange(fh, from, from + max, Number.MAX_SAFE_INTEGER), lineEnded: false }
 }
 
-/** Count physical lines (including a trailing unterminated fragment). */
-export async function countLines(fh: fsp.FileHandle): Promise<number> {
-  const buf = Buffer.allocUnsafe(CHUNK_BYTES)
-  let pos = 0
-  let count = 0
-  let last = 10
-  for (;;) {
-    const { bytesRead } = await fh.read(buf, 0, CHUNK_BYTES, pos)
-    if (bytesRead === 0) break
-    let i = buf.indexOf(10, 0)
-    while (i !== -1 && i < bytesRead) {
-      count++
-      i = buf.indexOf(10, i + 1)
-    }
-    last = buf[bytesRead - 1]!
-    pos += bytesRead
-  }
-  return last === 10 ? count : count + 1
-}
-
 /** First and last `bytes` of a file as text (partial lines dropped at the cut). */
 export async function headTail(fh: fsp.FileHandle, bytes: number): Promise<{ head: string[]; tail: string[] }> {
   const size = (await fh.stat()).size

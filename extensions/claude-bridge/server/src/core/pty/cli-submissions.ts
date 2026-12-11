@@ -1,5 +1,5 @@
 // Client IDs follow native queue deliveries; the stored prompt row in the transcript is the read receipt.
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import {
   getSessionInputSnapshot,
   isTerminalResponseInput,

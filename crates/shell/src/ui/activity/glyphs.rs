@@ -1,6 +1,4 @@
 //! Глифы активности: phosphor/codicon и подписи.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, px, svg};
@@ -29,7 +27,7 @@ pub fn codicon_glyph(icon: &str) -> &'static str {
         "claudeBridgeToolsUsage" => "\u{eb1c}", // tools
         // Остальное — ОБЩАЯ карта имён: своя 4-строчная таблица её
         // игнорировала и отдавала codicon-file даже для известных имён
-        // (например `circle-large`) — ревью ц.12
+        // (например `circle-large`)
         other => crate::ui::codicon_map::codicon_by_name(other).unwrap_or("\u{ea7b}"),
     }
 }
@@ -37,7 +35,7 @@ pub fn codicon_glyph(icon: &str) -> &'static str {
 /// для тултипа.
 /// Лейбл для тултипа: сперва ОБЩИЙ реестр (`ActivityBar.tsx:88`
 /// `data-tooltip={item.label}` — там и contributed-тулы), затем встроенная
-/// таблица как фолбэк (ревью ц.21: у contributed-тулов тултипа не было).
+/// таблица как фолбэк (у contributed-тулов тултипа не было).
 pub fn activity_tooltip(id: &str) -> String {
     if let Some((label, _)) = crate::activity::lookup_any(id)
         && !label.is_empty()
@@ -66,7 +64,7 @@ pub fn activity_label(id: &str) -> &'static str {
 /// `.btn:hover { color: var(--text-primary) }`, а иконка красится
 /// `fill="currentColor"`, поэтому светлеет вместе с плиткой. В gpui цвет
 /// прибит аргументом и `.hover()` родителя до него не доходит — нужен
-/// `group_hover` (ревью ц.15).
+/// `group_hover`.
 pub fn tool_glyph_group_hover(
     icon: &str,
     svg_px: f32,
@@ -104,9 +102,9 @@ pub fn tool_glyph_group_hover(
 pub fn tool_glyph_split(icon: &str, svg_px: f32, codicon_px: f32, color: gpui::Rgba) -> AnyElement {
     // Ветка `<img>` для иконок расширения (`isImageIcon`, `activity.ts:89`).
     // `gpui::img(String)` считает URI ВСЁ, включая `file:`/`/path`, и уходит в
-    // HTTP GET — путь к файлу надо отдавать как `PathBuf` (ревью ц.13).
+    // HTTP GET — путь к файлу надо отдавать как `PathBuf`.
     // `file:///C:/x` → `C:/x`, а абсолютный путь отдаём ЦЕЛИКОМ: срез
-    // ведущего слэша делал его относительным (ревью ц.14)
+    // ведущего слэша делал его относительным
     if let Some(path) = icon
         .strip_prefix("file:///")
         // `file://host/share/x` и `file://C:/x` — тоже файловые пути

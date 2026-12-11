@@ -194,7 +194,7 @@ impl RootView {
                 }
             }
             ShellEvent::Ed(EdEvent::FsDropMove { dest, paths, copy }) => {
-                // Drop на папку (plan/99 п.34): свой драг = MOVE, внешний из
+                // Drop на папку: свой драг = MOVE, внешний из
                 // ОС = COPY. fs_paste: rename/копия + cross-device фолбэк +
                 // guard «папку в саму себя». MOVE в СВОЙ каталог — no-op
                 // (без него dst==src уходил в ветку «name copy»).
@@ -260,7 +260,7 @@ impl RootView {
                 // уровни (оригинал перемонтирует TreeLevel по version).
                 if let Some(st) = self.trees.get(&view) {
                     // Старое содержимое остаётся на экране до прихода нового —
-                    // оригинал не сбрасывает состояние уровня (ревью ц.7)
+                    // оригинал не сбрасывает состояние уровня
                     let parents: Vec<String> = st.levels.keys().cloned().collect();
                     for parent in parents {
                         host_link::request_tree_children(self.tx.clone(), view.clone(), parent);

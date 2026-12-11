@@ -1,6 +1,4 @@
 //! Шапка панели файлов: заголовок и кнопки инструментов.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::probe::registry::probe_area;
@@ -38,7 +36,7 @@ pub(crate) fn tool_btn(
         .group(btn_group.clone())
         .child(
             // `.btn:hover:not([disabled]) { color: text-primary }` красит и
-            // ГЛИФ; собственный `.hover()` до него не доходит (замеры ц.21)
+            // ГЛИФ; собственный `.hover()` до него не доходит
             codicon(glyph, 14.0)
                 .text_color(rgba(p.text_muted))
                 .group_hover(btn_group, {
@@ -116,7 +114,7 @@ pub(crate) fn tree_header(
         // `text-overflow: ellipsis` (`FileTreeHeader.module.css:16-17`):
         // движок «…» не рисует, дописываем сами — как у строк дерева.
         // Бюджет = ширина панели минус паддинги 8+12 и три кнопки 22 с гэпом 4
-        // (ревью ц.25: титул просто обрезался)
+        // (титул просто обрезался)
         .child(crate::ui::text_fit::fit_approx(
             &title.to_uppercase(),
             (crate::probe::registry::bounds_of("file-tree")

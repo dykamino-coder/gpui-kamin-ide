@@ -24,7 +24,7 @@ pub struct KaminTooltip {
 impl KaminTooltip {
     fn shadow() -> Vec<gpui::BoxShadow> {
         // `--shadow-mini` из словаря: в светлой теме он ink-tinted, а не
-        // чёрный .3 (ревью ц.11)
+        // чёрный .3
         crate::ui::shadows::mini()
     }
 }
@@ -49,7 +49,7 @@ pub fn tooltip_box_at(
     let half = half_width(text, window);
     // Над элементом (курсор ~центр) + clamp к вьюпорту, как оригинал
     let vw = f32::from(window.viewport_size().width);
-    // `VIEWPORT_GUTTER_PX = 8` (`clamp-popup.ts:18`) — было 4 (ревью ц.14)
+    // `VIEWPORT_GUTTER_PX = 8` (`clamp-popup.ts:18`) — было 4
     let left = (x - half).clamp(8.0, (vw - 2.0 * half - 8.0).max(8.0));
     // Над курсором; если сверху не влезает (титлбар — самый верх окна),
     // ПЕРЕВОРАЧИВАЕМ вниз, а не прижимаем к краю: прижатый тултип ложился
@@ -133,7 +133,7 @@ fn half_width(text: &SharedString, window: &mut Window) -> f32 {
 
 impl Render for KaminTooltip {
     fn render(&mut self, window: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-        // Ф6: окно одно, и страницы CEF живут В кадре — тултип по-прежнему
+        // Окно одно, и страницы CEF живут В кадре — тултип по-прежнему
         // рисует passive-слой стека (поверх всего), сюда лишь публикуем текст.
         let is_overlay = false;
         if !is_overlay {

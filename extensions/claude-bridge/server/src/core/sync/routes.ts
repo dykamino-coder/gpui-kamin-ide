@@ -8,20 +8,13 @@ import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
 import { debugLog, warnLog } from '../logging'
-import type { SyncUserData, SyncProjectData } from '../pty/types'
+import type { SyncUserData, SyncProjectData } from '../types/pty'
 import { getAllSessions } from '../pty/session-core'
 import { requestMaintenanceSubmission } from '../pty/session-input-coordinator'
 import { engineDriver } from '../pty/engine-drivers'
 import { resolveToken } from '../auth/tokens'
 import { withProjectSyncLock, withUserSyncLock } from './lock'
-import {
-  getProjectSyncDir,
-  getUserSyncDir,
-  publishedProjects,
-  publishedFileRoot,
-  prepareSyncStorage,
-  resolveSyncBase,
-} from './storage'
+import { getProjectSyncDir, getUserSyncDir, publishedProjects, publishedFileRoot, prepareSyncStorage } from './storage'
 
 export { getProjectSyncDir, getUserSyncDir } from './storage'
 import { writePluginModuleTree } from './plugin-modules'

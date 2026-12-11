@@ -1,5 +1,5 @@
-//! Ветка probe-эмита: панели, терминал, файловые операции и меню
-//! (`plan/100-refactor-250.md`). Разбор аргументов — как в `probe_emit`.
+//! Ветка probe-эмита: панели, терминал, файловые операции и меню.
+//! Разбор аргументов — как в `probe_emit`.
 
 use crate::host::events::CzEvent;
 use crate::host::events::EdEvent;

@@ -1,4 +1,4 @@
-//! Кадры страниц как GPU-текстуры (`plan/101-cef.md`, шаг B).
+//! Кадры страниц как GPU-текстуры (шаг B).
 //!
 //! CEF отдаёт кадр общей текстурой D3D11 (`on_accelerated_paint`). Мы открываем
 //! её в устройстве gpui, копируем в свою и кладём в атлас — дальше кадр рисует
@@ -155,7 +155,7 @@ pub(crate) fn texture_for(
     // Жалобы слоя проверки читаем ПОСЛЕ копирования: на нём он и ругается.
     super::d3d_log::drain(device.raw());
     let own = own?;
-    // Пустую копию не видит ни один счётчик — проба (INC-2026-0073).
+    // Пустую копию не видит ни один счётчик — проба.
     super::blank_probe::check(id, device.raw(), context_raw, &own, incoming.content);
 
     let known = SLOTS.lock().ok().and_then(|m| {

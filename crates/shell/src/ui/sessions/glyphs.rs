@@ -1,6 +1,4 @@
 //! Глифы hover-действий строки сессии (codicon/FontAwesome).
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 // codicon-глифы hover-действий (1:1 с оригиналом SessionItem/ProjectGroup)
 pub(crate) const EDIT: &str = "\u{ea73}"; // codicon-edit (rename)

@@ -1,5 +1,4 @@
 //! Вариантты `ShellEvent` домена `events_tree`
-//! (`plan/100-refactor-250.md`).
 
 use serde_json::Value;
 

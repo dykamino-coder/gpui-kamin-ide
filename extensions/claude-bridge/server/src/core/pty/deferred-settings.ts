@@ -1,6 +1,6 @@
 import type { EngineDriver, SettingsChange, SettingsOutcome } from './engine-driver'
 import { sessionCliControl } from './session-cli-control'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { warnLog } from '../logging'
 
 interface Desired {

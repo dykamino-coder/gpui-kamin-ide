@@ -1,6 +1,4 @@
 //! Поповер оформления: темы и наборы иконок.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::host::events::CzEvent;
@@ -97,7 +95,7 @@ pub fn appearance_popover(
                 .flex()
                 .justify_center()
                 .child(
-                    // .itemTick — fa-check (не codicon), ревью ц.1
+                    // .itemTick — fa-check (не codicon)
                     crate::ui::icon::fa("\u{f00c}", 10.0)
                         .text_color(rgba(p.accent_primary))
                         .when(!on, |c| c.invisible()),
@@ -222,7 +220,7 @@ pub fn appearance_popover(
         .collect();
     // `grid-template-columns: repeat(3, minmax(140px, 1fr))` — равные треки:
     // ширину задаёт самая длинная подпись ЛЮБОЙ из колонок, а не своя
-    // (ревью ц.15: колонки расходились на десятки px)
+    // (колонки расходились на десятки px)
     let col = col_w(&dark_labels, window)
         .max(col_w(&light_labels, window))
         .max(col_w(&icon_labels, window));

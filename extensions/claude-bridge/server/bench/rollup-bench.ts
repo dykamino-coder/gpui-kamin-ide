@@ -1,7 +1,7 @@
 // Size bench for the admin user-stats page (manual, not part of `npm test`).
 //
-//   npx tsx src/core/stats/database/rollup-bench.ts gen   <dir> <sessions> [eventsPerSession]
-//   npx tsx src/core/stats/database/rollup-bench.ts bench <dir> [runs]
+//   npx tsx bench/rollup-bench.ts gen   <dir> <sessions> [eventsPerSession]
+//   npx tsx bench/rollup-bench.ts bench <dir> [runs]
 //
 // `gen` builds <dir>/data/proxy.duckdb with the production schema and a
 // synthetic corpus; `bench` opens it through the production lifecycle (same
@@ -14,8 +14,8 @@ import { performance } from 'perf_hooks'
 
 async function gen(dir: string, sessions: number, eps: number): Promise<void> {
   const { DuckDBInstance } = await import('@duckdb/node-api')
-  const { initSchema } = await import('./schema')
-  const { generateSyntheticStats } = await import('./synthetic-stats')
+  const { initSchema } = await import('../src/core/stats/database/schema')
+  const { generateSyntheticStats } = await import('../src/core/stats/database/synthetic-stats')
   fs.mkdirSync(path.join(dir, 'data'), { recursive: true })
   const file = path.join(dir, 'data', 'proxy.duckdb')
   const inst = await DuckDBInstance.create(file, { memory_limit: '16GB', threads: '8' })
@@ -87,12 +87,12 @@ async function bench(dir: string, runs: number): Promise<void> {
       }
     }
   }
-  const lc = await import('./lifecycle')
+  const lc = await import('../src/core/stats/database/lifecycle')
   const t0 = performance.now()
   await lc.initStatsDb()
   console.log(`open ${(performance.now() - t0).toFixed(0)} ms`)
   if (process.env.BENCH_BUILD) {
-    const rollup = await import('./rollup')
+    const rollup = await import('../src/core/stats/database/rollup')
     const b0 = performance.now()
     // An already-built rollup is reset so the build is timed from scratch.
     // BENCH_KEEP=1 keeps a built rollup (drain timings only).
@@ -147,8 +147,8 @@ async function bench(dir: string, runs: number): Promise<void> {
     console.log(`explain: ${seen.size} distinct statements -> ${out}`)
   }
   const app = new Hono()
-  ;(await import('../../dashboard/controllers/users')).registerUserRoutes(app)
-  ;(await import('../../dashboard/controllers/stats')).registerStatsRoutes(app)
+  ;(await import('../src/core/dashboard/controllers/users')).registerUserRoutes(app)
+  ;(await import('../src/core/dashboard/controllers/stats')).registerStatsRoutes(app)
   if (process.env.BENCH_PAGE === 'during-build') {
     await duringBuild(app, lc)
     await lc.closeDb()
@@ -188,7 +188,7 @@ async function bench(dir: string, runs: number): Promise<void> {
   const rssTimer = setInterval(() => (rss = Math.max(rss, process.memoryUsage().rss)), 20)
   for (let i = 0; i < runs; i++) {
     // The overview cache would serve repeats; benchmark the cold path.
-    const { clearOverviewCache } = (await import('../../dashboard/controllers/stats')) as any
+    const { clearOverviewCache } = (await import('../src/core/dashboard/controllers/stats')) as any
     clearOverviewCache?.()
     const s = performance.now()
     await time('users', '/api/dashboard/users')
@@ -270,8 +270,9 @@ async function endpoints(
     await new Promise((r) => setTimeout(r, 200))
     return res
   }
-  const { clearOverviewCache } = (await import('../../dashboard/controllers/stats')) as any
-  const touch = ((await import('./rollup')) as any).touchRollupRevision as (() => void) | undefined
+  const { clearOverviewCache } = (await import('../src/core/dashboard/controllers/stats')) as any
+  const touch = ((await import('../src/core/stats/database/rollup')) as any).touchRollupRevision as
+    (() => void) | undefined
   for (const [name, url] of urls) {
     const cells: string[] = []
     for (let i = 0; i < runs; i++) {
@@ -305,10 +306,10 @@ async function endpoints(
 // must stay responsive.
 async function duringBuild(
   app: { request(url: string): Response | Promise<Response> },
-  lc: typeof import('./lifecycle'),
+  lc: typeof import('../src/core/stats/database/lifecycle'),
 ): Promise<void> {
   const { monitorEventLoopDelay } = await import('perf_hooks')
-  const rollup = await import('./rollup')
+  const rollup = await import('../src/core/stats/database/rollup')
   if (rollup.rollupReady()) await rollup.resetStatsRollup(await lc.getDb())
   const lag = monitorEventLoopDelay({ resolution: 10 })
   lag.enable()

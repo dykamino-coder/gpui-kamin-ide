@@ -1,6 +1,4 @@
 //! QuickPick и выбор тула для слота.
-//!
-//! Слой вынесен из `OverlayWindow::render` как есть (`plan/100-refactor-250.md`).
 
 use crate::host_link::ShellEvent;
 use crate::root::RootView;

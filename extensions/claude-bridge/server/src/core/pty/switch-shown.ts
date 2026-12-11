@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import type { JsonlEntry } from '../../shared/jsonl-types'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 export interface ShownMessage {
   uuid: string

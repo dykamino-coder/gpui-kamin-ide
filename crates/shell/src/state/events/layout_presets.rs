@@ -24,7 +24,7 @@ impl RootView {
                 self.cz.customize_open = !self.cz.customize_open;
                 // Оригинал размонтирует CustomizeMode при выходе, а раскрытие
                 // группы живёт в его `useState(true)` — при входе оно снова
-                // раскрыто (ревью ц.7).
+                // раскрыто.
                 if self.cz.customize_open {
                     self.cz.customize_contrib_collapsed.clear();
                 }

@@ -1,6 +1,4 @@
 //! Семплы: стрип табов, колонка иконок, дерево.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::colors::tint;
@@ -22,9 +20,9 @@ pub(crate) fn sample_tab_strip(
     p: &Palette,
 ) -> AnyElement {
     // Токены тулов, а не готовые глифы: `ToolIcon` отдаёт Phosphor-SVG для
-    // `terminal`/`warning` и кодикон для `output` (ревью ц.15)
+    // `terminal`/`warning` и кодикон для `output`
     // `useState("terminal")` оригинала (`component-samples-extra.tsx:45`) —
-    // активный таб живёт в состоянии и переключается кликом (ревью ц.23)
+    // активный таб живёт в состоянии и переключается кликом
     let tabs: [(&'static str, &'static str); 3] = [
         ("terminal", "Terminal"),
         ("warning", "Problems"),
@@ -41,7 +39,7 @@ pub(crate) fn sample_tab_strip(
         .min_w(px(0.))
         .overflow_x_scroll()
         .relative()
-        // Досье 146 — СЕМПЛ стрипа, а не живой стрип панели (досье 42)
+        // Досье 146 — СЕМПЛ стрипа, а не живой стрип панели
         .child(crate::probe::registry::probe_area("sample-tab-strip"));
     for (icon, label) in tabs {
         let active = st.strip_tab == icon;
@@ -79,7 +77,7 @@ pub(crate) fn sample_tab_strip(
                 }
             })
             // `.tab:hover { color: text-primary }` через currentColor красит
-            // и глиф — прибитый аргументом цвет ховер не видел (ревью ц.25)
+            // и глиф — прибитый аргументом цвет ховер не видел
             .child(crate::ui::activity_bar::tool_glyph_group_hover(
                 icon,
                 13.0,
@@ -89,8 +87,7 @@ pub(crate) fn sample_tab_strip(
                 rgba(p.text_primary),
             ))
             // `.tabLabel { overflow: hidden; text-overflow: ellipsis }`
-            // (`BottomTabBar.module.css:56-60`) — ц.23 объявила это закрытым,
-            // но код с эллипсисом лежал в ДРУГОМ семпле (ревью ц.25)
+            // (`BottomTabBar.module.css:56-60`)
             .child(
                 div()
                     .min_w(px(0.))
@@ -105,11 +102,11 @@ pub(crate) fn sample_tab_strip(
                 .text_color(rgba(p.text_primary));
         } else {
             // `.tab:hover` — bg-surface 50 % + text-primary; ховера у семпла
-            // не было вовсе (ревью ц.13)
+            // не было вовсе
             t = t.hover(move |st| st.bg(hover_bg).text_color(rgba(p.text_primary)));
         }
         // Табы оригинала — `<button aria-pressed>`, значит таб-стопы с
-        // `button:focus-visible` (`theme/global.css:38-43`), ревью ц.26
+        // `button:focus-visible` (`theme/global.css:38-43`)
         tabs_layer = tabs_layer.child(crate::ui::focus_ring::focusable(
             t,
             &format!("smp-tab:{label}"),
@@ -119,7 +116,6 @@ pub(crate) fn sample_tab_strip(
     }
     // `.strip`: flex, items-center, gap space-1, flex-shrink 0, padding 4/8,
     // radius-sm — `gap` и `flex-shrink` стояли только на внутреннем `.tabs`
-    // (ревью ц.35)
     div()
         .flex()
         .items_center()
@@ -142,7 +138,7 @@ pub(crate) fn sample_icon_column(
     p: &Palette,
 ) -> AnyElement {
     // `ToolIcon` по умолчанию 18; токены из `component-samples-extra.tsx:75-78`
-    // (были подменены кодиконами folder/file/search, ревью ц.15)
+    // (были подменены кодиконами folder/file/search)
     // `useState("projects")` оригинала (`component-samples-extra.tsx:74`)
     let tiles: [(&'static str, &'static str); 3] = [
         ("folders", "Projects"),
@@ -189,7 +185,7 @@ pub(crate) fn sample_icon_column(
                 .bg(tint(rgba(p.accent_primary), 0.16))
                 .text_color(rgba(p.text_primary));
         } else {
-            // `.btn:hover` — bg-surface 50 % + text-primary (ревью ц.13)
+            // `.btn:hover` — bg-surface 50 % + text-primary
             b = b.hover(move |st| st.bg(hover_bg).text_color(rgba(p.text_primary)));
         }
         list = list.child(b);

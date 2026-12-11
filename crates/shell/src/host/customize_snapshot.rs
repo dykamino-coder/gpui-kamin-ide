@@ -1,6 +1,4 @@
 //! Страницы Customize из снапшота реестра вью.
-//!
-//! Вынесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::host::connect::register_dynamic_webview;
 pub use crate::host::events::{CzContainer, CzPage};

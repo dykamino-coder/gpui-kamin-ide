@@ -6,7 +6,8 @@
   "scripts": {
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.acceptance.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "knip": "knip"
   },
   "dependencies": {
     "fast-glob": "^3.3.3",
@@ -22,6 +23,7 @@
     "@types/vscode": "^1.146.0",
     "@types/ws": "^8.18.2",
     "esbuild": "^0.28.2",
+    "knip": "5.88.1",
     "typescript": "^6.0.3",
     "vitest": "^5.1.0"
   }

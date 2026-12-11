@@ -1,6 +1,4 @@
 //! Шапка группы проекта.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::host_link::{HoverPillSource, ShellEvent};
@@ -23,7 +21,7 @@ pub(crate) fn project_header(
     collapsed: bool,
     pid: String,
     // Путь папки проекта: он идёт в тултип (`data-tooltip={folderPath}`),
-    // а `pid` — это UUID из хоста (ревью ц.14)
+    // а `pid` — это UUID из хоста
     folder_path: Option<&str>,
     hovered: bool,
     tx: &Sender<ShellEvent>,
@@ -90,7 +88,7 @@ pub(crate) fn project_header(
                 let _ = tx.try_send(ShellEvent::OpenModal(crate::ui::modal::Modal {
                     title: "Delete project?".into(),
                     // Пустой проект — ОТДЕЛЬНЫЙ текст без «This cannot be
-                    // undone» (`sessions-ui.ts:28`, ревью ц.21)
+                    // undone» (`sessions-ui.ts:28`)
                     body: if count == 0 {
                         format!("Empty project “{name}” will be removed.").into()
                     } else {
@@ -127,7 +125,7 @@ pub(crate) fn project_header(
                     } else {
                         CHEVRON_DOWN
                     },
-                    // `.chevron{13px}` на самом `.codicon` → база 16 (ревью ц.14)
+                    // `.chevron{13px}` на самом `.codicon` → база 16
                     16.0,
                 )),
         )
@@ -158,13 +156,13 @@ pub(crate) fn project_header(
                 .overflow_hidden()
                 .text_ellipsis()
                 .whitespace_nowrap()
-                // Многоточие дописывает `text_fit` (ревью ц.20/21); бюджет —
+                // Многоточие дописывает `text_fit`; бюджет —
                 // ширина сайдбара минус pl 6 / pr 4, шеврон 16, иконка 16,
                 // два гэпа 6 и бейдж-счётчик 22
                 .mr(px(26.0))
                 .child(crate::ui::text_fit::fit_approx(
                     name,
-                    // Замер ц.23 по кадру: реальный бокс имени группы при
+                    // Замер по кадру: реальный бокс имени группы при
                     // сайдбаре 212.8 = 120.0 → вычет 92.8; +8 к вычету при
                     // расширении правого инсета списка до SPACE_3.
                     sidebar_w - 100.8,

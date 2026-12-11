@@ -93,7 +93,7 @@ pub fn slot_panel(
             // `.strip { border-radius: var(--radius-sm) }`
             .rounded(px(m::RADIUS_SM));
         // `.tabs { flex: 1; min-width: 0; overflow-x: auto; gap: space-1 }` —
-        // без контейнера переполнение резалось (ревью ц.9)
+        // без контейнера переполнение резалось
         let mut tabs = div()
             .id(SharedString::from(format!("tabs-{}", slot.as_str())))
             .flex()

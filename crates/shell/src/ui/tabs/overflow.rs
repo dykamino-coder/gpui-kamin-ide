@@ -1,6 +1,4 @@
 //! Переполнение стрипа: спрятанные чипы, меню и кнопка.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{parse_hex, rgba};
 use crate::host_link::ShellEvent;

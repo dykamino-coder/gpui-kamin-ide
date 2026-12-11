@@ -1,4 +1,4 @@
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import type { InputSurface } from './terminal-input-screen'
 import type { PrepareSubmission } from './cli-submissions'
 import { recordSkillsMaintenance } from '../sync/skills-reload-telemetry'

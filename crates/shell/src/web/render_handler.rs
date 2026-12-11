@@ -99,7 +99,7 @@ cef::wrap_render_handler! {
             if info.extra.coded_size.width <= 0 || info.extra.coded_size.height <= 0 || info.shared_texture_handle.is_null() { return; }
             super::diag_why::frame(&self.id, "accelerated/received");
             // Браузер вью уже пересоздан в software (или закрыт): поздний
-            // accelerated-кадр старого перебил бы его кадры (INC-2026-0073).
+            // accelerated-кадр старого перебил бы его кадры.
 
             if type_.as_ref() == &cef::sys::cef_paint_element_type_t::PET_POPUP {
                 // Дропдаун `<select>`: отдельная текстура поверх кадра.

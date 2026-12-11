@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CliSubmissions, type SubmissionTransport } from './cli-submissions'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 const coordinator = vi.hoisted(() => ({
   activeKind: null as 'user' | 'maintenance' | 'preparation' | null,

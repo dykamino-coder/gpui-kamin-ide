@@ -28,7 +28,7 @@ import { engineSwitchLaunchContext } from './session-core'
 import { sessionInstructions } from './session-instructions'
 import { sleepAction } from './session-ws'
 import { buildSystemPrompt } from './system-prompt'
-import type { PtySession, SessionConfig } from './types'
+import type { PtySession, SessionConfig } from '../types/pty'
 
 let tmp = ''
 let prevDataDir: string | undefined

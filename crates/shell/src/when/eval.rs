@@ -1,6 +1,4 @@
 //! Вычисление разобранного выражения when.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::when::lexer::tokenize;
 use crate::when::values::{coerce_str, loose_eq, member_of};

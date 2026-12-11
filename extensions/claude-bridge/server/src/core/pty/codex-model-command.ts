@@ -5,7 +5,7 @@
 // session:change-model): the driver's in-place change, the remembered choice,
 // the switch note for the model and the client's selector.
 import type { CodexModelOption } from '../codex/codex-runtime'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 export async function codexModelCommand(
   session: PtySession,

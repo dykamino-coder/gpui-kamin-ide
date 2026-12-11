@@ -1,5 +1,4 @@
 //! Вариантты `ShellEvent` домена `events_term`
-//! (`plan/100-refactor-250.md`).
 
 #[derive(Clone)]
 pub enum TermEvent {
@@ -13,7 +12,7 @@ pub enum TermEvent {
     /// Кнопка Retry на терминальной ошибке загрузки вебвью-панели: сбросить
     /// бюджет resolve и запросить вью заново (`onRetry` оригинала).
     RetryView(String),
-    /// CEF не поднялся (INC-2026-0076): перезапуск приложения ради
+    /// CEF не поднялся: перезапуск приложения ради
     /// веб-панелей. `true` — кнопка Restart, `false` — профиль освободился.
     RestartForWeb(bool),
     /// Терминал: новые данные в grid (перерисовать).

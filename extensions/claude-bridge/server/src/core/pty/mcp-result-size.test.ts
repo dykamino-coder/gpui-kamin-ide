@@ -4,7 +4,7 @@
 // ceiling, and results are cut below it. In-memory HTTP routing only.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Hono } from 'hono'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 const mocks = vi.hoisted(() => ({ getSession: vi.fn(), call: vi.fn() }))
 vi.mock('./session-manager', () => ({ getSession: mocks.getSession, sendMcpCall: mocks.call }))

@@ -3,7 +3,7 @@
 // host, so the command it started kept running to its natural end
 // (INC-2026-0096). This registry is what turns "the turn was stopped" into a
 // cancellation of exactly those calls.
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { interruptPendingForSession } from './session-mcp-call'
 import { errorLog } from '../logging'
 

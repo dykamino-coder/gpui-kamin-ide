@@ -1,6 +1,4 @@
 //! Пункты меню от расширений.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::host::events::EdEvent;
@@ -55,7 +53,7 @@ pub(crate) fn contributed_items(
                 .text_color(rgba(p.text_primary))
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg))
-                // `onClick`, как и у встроенных пунктов (ревью ц.25)
+                // `onClick`, как и у встроенных пунктов
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
                     let command = command.clone();

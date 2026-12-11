@@ -8,11 +8,11 @@
 //   prompts/         ← system prompts, processed prompts, tools
 // ============================================================================
 
-import { appendFile } from "fs/promises"
-import { mkdirSync } from "fs"
-import path from "path"
-import { args } from "../utils/args"
-import type { LogLevel } from "../utils/args"
+import { appendFile } from 'fs/promises'
+import { mkdirSync } from 'fs'
+import path from 'path'
+import { args } from '../utils/args'
+import type { LogLevel } from '../utils/args'
 
 // Log level hierarchy (higher number = more verbose)
 const LOG_LEVEL_VALUES: Record<LogLevel, number> = {
@@ -26,21 +26,18 @@ const LOG_LEVEL_VALUES: Record<LogLevel, number> = {
 // Resolve flags: --log-level > --verbose > --debug > env vars > default (error)
 function resolveLogLevel(): LogLevel {
   if (args.logLevel) return args.logLevel
-  if (args.verbose || process.env.VERBOSE === "true" || process.env.VERBOSE === "1") return "verbose"
-  if (args.debug || process.env.DEBUG === "true" || process.env.DEBUG === "1" || process.env.CLAUDE_PROXY_DEBUG === "1") return "debug"
+  if (args.verbose || process.env.VERBOSE === 'true' || process.env.VERBOSE === '1') return 'verbose'
+  if (args.debug || process.env.DEBUG === 'true' || process.env.DEBUG === '1' || process.env.CLAUDE_PROXY_DEBUG === '1')
+    return 'debug'
   const envLevel = process.env.CLAUDE_PROXY_LOG_LEVEL as LogLevel | undefined
   if (envLevel && envLevel in LOG_LEVEL_VALUES) return envLevel
-  return "error"
+  return 'error'
 }
 
 const ACTIVE_LOG_LEVEL = resolveLogLevel()
 const ACTIVE_LOG_VALUE = LOG_LEVEL_VALUES[ACTIVE_LOG_LEVEL]
 
-// Backward-compat exports
-export const DEBUG = ACTIVE_LOG_VALUE >= LOG_LEVEL_VALUES.debug
-export const VERBOSE = ACTIVE_LOG_VALUE >= LOG_LEVEL_VALUES.verbose
-
-const LOG_ROOT = path.join(process.cwd(), "logs")
+const LOG_ROOT = path.join(process.cwd(), 'logs')
 
 export type LogSubdir = 'errors' | 'sessions' | 'captured' | 'sdk' | 'prompts'
 
@@ -56,7 +53,9 @@ function ensureDir(dir: string): void {
   try {
     mkdirSync(dir, { recursive: true })
     createdDirs.add(dir)
-  } catch { /* log dir unwritable — file logging silently disabled */ }
+  } catch {
+    /* log dir unwritable — file logging silently disabled */
+  }
 }
 
 // Always create errors/ subdirectory
@@ -70,18 +69,18 @@ if (ACTIVE_LOG_VALUE > LOG_LEVEL_VALUES.error) {
 }
 
 function formatTimestamp(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0")
+  const pad = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`
 }
 
 function formatDate(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0")
+  const pad = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
 // Session state
 const SESSION_START = new Date()
-const SESSION_FILE = formatTimestamp(SESSION_START) + ".log"
+const SESSION_FILE = formatTimestamp(SESSION_START) + '.log'
 
 /** @deprecated Use subdirectory-based logging. Kept for backward compat. */
 export const LOG_PATH = path.join(LOG_ROOT, 'sessions', SESSION_FILE)
@@ -94,7 +93,7 @@ function scheduleFlush(): void {
   if (flushScheduled || logBuffer.length === 0) return
   flushScheduled = true
   setImmediate(async () => {
-    const batch = logBuffer.join("")
+    const batch = logBuffer.join('')
     logBuffer = []
     flushScheduled = false
     try {
@@ -117,7 +116,7 @@ function scheduleErrorFlush(): void {
   if (errorFlushScheduled || errorBuffer.length === 0) return
   errorFlushScheduled = true
   setImmediate(async () => {
-    const batch = errorBuffer.join("")
+    const batch = errorBuffer.join('')
     errorBuffer = []
     errorFlushScheduled = false
     try {
@@ -177,28 +176,4 @@ export function infoLog(msg: string, data?: unknown, reqId?: string): void {
  */
 export function debugLog(msg: string, data?: unknown): void {
   log('debug', msg, data)
-}
-
-/**
- * Log a verbose message (only when --verbose, VERBOSE=true, or --log-level verbose)
- */
-export function verboseLog(msg: string, data?: unknown): void {
-  log('verbose', msg, data)
-}
-
-/**
- * Write to a specific file in a subdirectory under logs/
- * @param filename - The filename to write to
- * @param content - The content to write
- * @param subdir - Subdirectory: 'errors' | 'sessions' | 'captured' | 'sdk' | 'prompts'
- */
-export function writeLogFile(filename: string, content: string, subdir: LogSubdir = 'sessions'): void {
-  // Always write if subdir is 'errors' or 'captured', otherwise check log level
-  const alwaysWrite = subdir === 'errors' || subdir === 'captured'
-  if (!alwaysWrite && ACTIVE_LOG_VALUE < LOG_LEVEL_VALUES.debug) return
-
-  const dirPath = path.join(LOG_ROOT, subdir)
-  ensureDir(dirPath)
-  const filePath = path.join(dirPath, filename)
-  appendFile(filePath, content).catch(() => {})
 }

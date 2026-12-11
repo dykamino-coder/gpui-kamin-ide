@@ -1,6 +1,4 @@
 //! Метрики карточки тоста: отступы, радиус, полоса таймера.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use gpui::prelude::*;
@@ -15,7 +13,7 @@ pub(crate) const CARD_GAP: f32 = 6.0;
 /// `body { padding: 2px }` — зазор от края окна под тень.
 pub(crate) const BODY_PAD: f32 = 2.0;
 /// `CARD_OPACITY` / `CARD_HOVER_OPACITY` (`toast-card.ts:17-18`, там 0.96 /
-/// 0.98): карта непрозрачна и без тени, как тосты в окне (INC-2026-0001).
+/// 0.98): карта непрозрачна и без тени, как тосты в окне.
 pub(crate) const CARD_ALPHA: f32 = 1.0;
 pub(crate) const CARD_ALPHA_HOVER: f32 = 1.0;
 pub(crate) const BAR_H: f32 = 2.0;

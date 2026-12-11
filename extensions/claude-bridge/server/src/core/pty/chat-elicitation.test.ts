@@ -4,7 +4,7 @@
 // into the chat as a new user message.
 import { beforeEach, expect, it, vi } from 'vitest'
 import { Hono } from 'hono'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 const mocks = vi.hoisted(() => ({ sessions: new Map<string, unknown>() }))
 vi.mock('./session-manager', () => ({ getSession: (id: string) => mocks.sessions.get(id), sendMcpCall: vi.fn() }))

@@ -94,7 +94,7 @@ pub fn sessions_sidebar(
             .py(px(m::SPACE_2))
             .text_size(px(m::FS_XS))
             // `letter-spacing: 0.08em` (`SessionsMode.module.css:49`) —
-            // трекинг появился вендорным патчем ц.31
+            // трекинг даёт вендорный патч
             .letter_spacing(px(m::FS_XS * 0.08))
             .font(crate::ui::typo::ss01(gpui::FontWeight::MEDIUM))
             .text_color(rgba(p.text_muted))
@@ -104,11 +104,11 @@ pub fn sessions_sidebar(
     let Some(snap) = snap else {
         // Пока снапшот не пришёл, рисуем ТО ЖЕ пустое состояние, что и при
         // нулевом списке: отдельного «Loading sessions…» у оригинала нет
-        // (`SessionsMode.tsx:23-25`) — ревью ц.13
+        // (`SessionsMode.tsx:23-25`)
         return root
             .child(
                 // `.empty` — ребёнок `.list` (`SessionsMode.tsx:22-24`):
-                // его левый инсет 4 (`.list`) + 12 = 16 (ревью ц.16)
+                // его левый инсет 4 (`.list`) + 12 = 16
                 div().pl(px(m::SPACE_1)).pr(px(m::SPACE_1)).child(
                     div()
                         .px(px(m::SPACE_3))
@@ -140,7 +140,7 @@ pub fn sessions_sidebar(
         // бейджам-кружочкам счётчиков — отделяем зазором (юзер).
         .pr(px(m::SPACE_3))
         .pb(px(m::SPACE_2))
-        // Внешний хэндл: Tab-фокус прокручивает список к строке (BR-29B)
+        // Внешний хэндл: Tab-фокус прокручивает список к строке
         .overflow_y_scrollbar_with(scroll);
     crate::ui::focus_ring::reveal_in(scroll, "srow:");
 
@@ -181,8 +181,8 @@ pub fn sessions_sidebar(
         let project_empty = act.is_empty() && inact.is_empty();
         any = true;
         // Активные — в порядке СОЗДАНИЯ (`sessions.ts:65`: «selecting a
-        // session must NOT reorder the list»); алфавит был нашей отсебятиной
-        // (ревью ц.16). Неактивные — по дате, свежие сверху.
+        // session must NOT reorder the list»); алфавит был нашей отсебятиной.
+        // Неактивные — по дате, свежие сверху.
         act.sort_by(|a, b| a.created_at.total_cmp(&b.created_at));
         inact.sort_by(|a, b| b.last_opened.total_cmp(&a.last_opened));
         let is_collapsed = !expanded.contains(&project.id);

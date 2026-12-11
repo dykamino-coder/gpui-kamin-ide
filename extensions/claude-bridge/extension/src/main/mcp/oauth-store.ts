@@ -162,10 +162,6 @@ export function deleteTokens(serverUrl: string): void {
   writeCreds(creds)
 }
 
-export function hasTokens(serverUrl: string): boolean {
-  return loadTokens(serverUrl) !== null
-}
-
 /** One-shot migration from the legacy `<userData>/mcp-oauth-tokens.json`
  *  encrypted store into the shared Claude Code credentials file. Reads each
  *  entry, decrypts via `safeStorage`, and rewrites into `~/.claude/.credentials.json`.

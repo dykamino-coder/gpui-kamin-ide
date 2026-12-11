@@ -19,7 +19,7 @@ import {
   failAntigravityHookPolicy,
 } from '../hooks/antigravity-hooks'
 import type { UserConfigRoots } from './user-config-snapshot'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import type { SessionConfig } from '../types/pty'
 import { getProjectSyncDir } from '../sync/storage'
 import { EngineConfigurationError } from './engine-driver'

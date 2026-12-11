@@ -8,7 +8,7 @@
 // now carries one hidden line with the current level, in the same hidden block
 // the webview and the browser host already strip from the chat.
 
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { CONTEXT_TAG } from '../engine/handoff'
 
 const changed = new WeakMap<PtySession, object>()

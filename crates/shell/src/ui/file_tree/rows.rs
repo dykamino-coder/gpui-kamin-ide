@@ -1,6 +1,4 @@
 //! Строки дерева: отрисовка узлов с отступами и состояниями.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::ui::file_tree::model::{DIR_RENDER_STEP, DirEntry, TreeState, cap_for, join};
@@ -37,7 +35,7 @@ pub(crate) fn rows(
                 .text_size(px(m::FS_XS))
                 .text_color(rgba(p.text_muted))
                 // ПКМ по вспомогательной строке НЕ открывает меню корня:
-                // оригинал требует `e.target === e.currentTarget` (ревью ц.14)
+                // оригинал требует `e.target === e.currentTarget`
                 .on_mouse_down(gpui::MouseButton::Right, |_, _, cx| {
                     cx.stop_propagation();
                 })
@@ -132,11 +130,11 @@ pub(crate) fn rows(
                 .items_center()
                 .gap(px(6.0))
                 // `indentPx(depth + 1)` оригинала считает от глубины РОДИТЕЛЯ, а наш
-                // `depth` уже детский → без +1 (ревью ц.8)
+                // `depth` уже детский → без +1
                 .pl(px(depth * 12.0 + 8.0))
                 .py(px(3.0))
                 // `.showMore` (FileTreeView.module.css:164-178) скругления НЕ
-                // задаёт — у нас был лишний RADIUS_XS (ревью ц.10)
+                // задаёт — у нас был лишний RADIUS_XS
                 .text_size(px(m::FS_XS))
                 .text_color(rgba(p.text_muted))
                 .cursor_pointer()
@@ -146,10 +144,9 @@ pub(crate) fn rows(
                     move |_, _, _| cb(dir_owned.clone()),
                 )
                 // `<i class="codicon codicon-ellipsis">` без модульного класса —
-                // база 16px, а не 13 (ревью ц.13)
+                // база 16px, а не 13
                 .child(
                     // `.showMore:hover { color: text-primary }` красит и глиф
-                    // (ревью ц.21)
                     codicon("\u{ea7c}", 16.0)
                         .group_hover("ft-showmore", move |st| st.text_color(hover_fg)),
                 )

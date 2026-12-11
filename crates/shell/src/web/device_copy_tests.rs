@@ -99,7 +99,7 @@ fn rejects_old_source_or_foreign_context_and_replaces_equal_size_own_texture() {
 }
 
 /// A copy with damage changes the own texture only inside the damage: CEF
-/// changes unreported translucent texels between frames (INC-2026-0064).
+/// changes unreported translucent texels between frames.
 #[test]
 fn copy_with_damage_changes_only_the_damaged_texels() {
     let (device, context) = device();

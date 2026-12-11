@@ -1,5 +1,4 @@
 //! Поля `RootView`, вынесенные группой `ed`
-//! (`plan/100-refactor-250.md`).
 
 use crate::state::drag::TabDrag;
 use crate::state::editor_tab::EditorTab;
@@ -35,7 +34,7 @@ pub struct EditorState {
     pub(crate) editor_tabs_stash: std::collections::HashMap<String, (Vec<EditorTab>, usize)>,
     /// Файл, ждущий создания редактора (нужен window): (path, text).
     pub pending_editor: Option<(String, String)>,
-    /// Скролл стрипа файл-табов (plan/99 п.42: стрип прокручивается, а не
+    /// Скролл стрипа файл-табов (стрип прокручивается, а не
     /// только режется overflow'ом).
     pub tabs_scroll: gpui::ScrollHandle,
     /// true → на ближайшем рендере стрип довозит АКТИВНЫЙ таб в видимую

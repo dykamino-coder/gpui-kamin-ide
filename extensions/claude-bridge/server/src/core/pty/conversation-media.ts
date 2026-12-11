@@ -1,7 +1,7 @@
 // Uploaded paths belong to the workspace host, not the server filesystem.
 // Supply that host's ordinary Read port to every native continuation operation.
 import type { EngineDriver } from './engine-driver'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import type { AttachmentReader } from '../conversation/media'
 import { sendMcpCall } from './session-mcp-call'
 import { sendToClient } from './session-io'

@@ -3,7 +3,7 @@
 // client's external tools. tools/list and engine permission hooks read this one
 // list, so an engine never denies a tool the gateway itself advertised.
 
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { MCP_TOOLS } from './mcp-tools-defs'
 import { hasWorkspaceSkills, mcpToolsFor, WORKSPACE_SKILLS_TOOL } from './host-declaration'
 import { PROJECT_SESSION_TOOLS, projectSessionToolsEnabled } from '../project-sessions/tools'
