@@ -1,12 +1,10 @@
 // A post belongs to one document; only its JavaScript ACK confirms delivery.
 import { randomUUID } from "node:crypto"
+import { WebviewDocumentState, type DocumentFailure } from "./webview-document-state.js"
 import { refusedLog, transportLog } from "./webview-transport-log.js"
 import type { Broadcast } from "./webview-types.js"
 
 export interface PostTarget { owner: string; document: string; sequence: number }
-/** Why a document stopped taking posts: its page said it is closing, or its transport failed. */
-export type DocumentFailure = "page closing" | "transport failed"
-interface FailedDocument { document: string; reason: DocumentFailure; refused: number }
 interface Post extends PostTarget {
   id: string; msg: unknown; bytes: number; sent: boolean
   settle: (accepted: boolean) => void
@@ -32,7 +30,7 @@ export class WebviewPostQueue {
   private flushTimer: ReturnType<typeof setImmediate> | null = null
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private readonly blocked = new Set<string>()
-  private readonly failedDocuments = new Map<string, FailedDocument>()
+  private readonly documents = new WebviewDocumentState()
   private sequence = 0
   private readonly lifetime = randomUUID()
   private bytes = 0
@@ -53,8 +51,8 @@ export class WebviewPostQueue {
   }
 
   enqueue(id: string, msg: unknown, owner = id, document: string = this.lifetime): Promise<boolean> {
-    const failed = this.failedDocuments.get(owner)
-    if (failed?.document === document) {
+    const failed = this.documents.failure(owner, document)
+    if (failed) {
       // Every post to that document is refused: the first says why, later ones
       // are counted and said at 10, 100, 1000... so a page that keeps asking
       // shows in the log without flooding it.
@@ -114,16 +112,12 @@ export class WebviewPostQueue {
     this.release(target.owner)
   }
 
-  /** Terminal reverse failure closes both directions of this logical document. */
-  /** The page of a closed document spoke again: the shell reopened the same
-   *  document (a reload with unchanged HTML), so its posts are deliverable. */
-  revive(owner: string, document: string): void {
-    if (this.failedDocuments.get(owner)?.document === document) this.failedDocuments.delete(owner)
-  }
+  revive(owner: string, document: string): void { this.documents.revive(owner, document) }
+  loadDocument(owner: string, document: string, epoch: number): boolean { return this.documents.loaded(owner, document, epoch) }
+  acceptsFailure(owner: string, document: string, epoch?: number): boolean { return this.documents.acceptsFailure(owner, document, epoch) }
 
-  failDocument(owner: string, document: string, reason: DocumentFailure): boolean {
-    if (this.failedDocuments.get(owner)?.document === document) return false
-    this.failedDocuments.set(owner, { document, reason, refused: 0 })
+  failDocument(owner: string, document: string, reason: DocumentFailure, epoch?: number): boolean {
+    if (!this.documents.fail(owner, document, reason, epoch)) return false
     for (const post of this.pending) {
       if (post.owner === owner && post.document === document) this.finish(post, false)
     }
@@ -267,7 +261,7 @@ export class WebviewPostQueue {
 
   /** User close cancels immediately, including posts already in flight. */
   purge(owner: string): void {
-    this.failedDocuments.delete(owner)
+    this.documents.delete(owner)
     for (const post of this.pending) if (post.owner === owner) this.finish(post, false)
     for (const barrier of this.barriers.get(owner) ?? []) {
       this.controlBytes -= barrier.bytes

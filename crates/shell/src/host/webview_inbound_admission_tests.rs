@@ -2,6 +2,45 @@
 use super::*;
 
 #[test]
+fn reload_announces_native_epoch_before_the_first_business_frame() {
+    let _serial = view_resolution::serial_test();
+    let receiver = Receiver::new();
+    let mut doc = Document::new("reload-after-refusal");
+    webview_page::publish(&doc.owner, "same-html", vec![]);
+    for _ in 0..2 {
+        assert_eq!(submit(doc.body(1, "view:start")), "ok");
+        tick();
+        let loaded = receiver.next("kamin:webview:inbound");
+        assert_eq!(
+            loaded[1],
+            json!({"__kaminLoaded":true,
+            "document":"same-html", "epoch":doc.document})
+        );
+        settle(&receiver);
+        assert_eq!(
+            receiver.next("kamin:webview:inboundBatch")[1],
+            json!(["view:start"])
+        );
+        settle(&receiver);
+        let notice = json!({"__kaminTransportFailed":true,"__view":doc.id,
+            "document":doc.document,"transportSequence":2,
+            "targetDocument":"same-html","reason":"delivery refused"});
+        assert_eq!(submit(notice.to_string()), "ok");
+        tick();
+        let failed = receiver.next("kamin:webview:inbound");
+        assert_eq!(failed[1]["epoch"], doc.document);
+        settle(&receiver);
+        webview_state::begin_document(&doc.owner);
+        doc.document = webview_state::document(&doc.owner).unwrap();
+        assert_eq!(
+            submit(notice.to_string()),
+            "cancelled",
+            "old-page failure cannot cross Reload"
+        );
+    }
+}
+
+#[test]
 fn host_audit_answered_documents_do_not_exhaust_admission() {
     let _serial = view_resolution::serial_test();
     let docs: Vec<_> = (0..512)

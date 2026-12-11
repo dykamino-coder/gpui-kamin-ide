@@ -33,6 +33,7 @@ struct Entry {
     sequence: u64,
     result: &'static str,
     notice: bool,
+    loaded: bool,
     /// A frame being written to the journal (its sequence).
     reserving: Option<u64>,
     jobs: VecDeque<Job>,
@@ -58,6 +59,8 @@ static QUEUE: LazyLock<Mutex<Queue>> = LazyLock::new(Default::default);
 
 #[path = "webview_inbound_admission.rs"]
 mod admission;
+#[path = "webview_inbound_lifecycle.rs"]
+mod lifecycle;
 #[path = "webview_inbound_worker.rs"]
 mod worker;
 pub(super) use worker::tick;
@@ -181,7 +184,7 @@ pub(crate) fn submit(body: String) -> &'static str {
         return "ok";
     }
     if value["__kaminTransportFailed"] == true {
-        return notice(&value);
+        return lifecycle::notice(&value);
     }
     let (Some(id), Some(document)) = (value["__view"].as_str(), value["document"].as_u64()) else {
         return "rejected";
@@ -266,13 +269,19 @@ fn accept_frames(id: &str, document: u64, frames: &[(u64, &Value)], bytes: usize
         .collect();
     let written = super::webview_journal::append(&address.0, id, address.1, &lines);
     let mut queue = QUEUE.lock().unwrap();
-    let entry = queue.entries.entry(address).or_default();
+    let entry = queue.entries.entry(address.clone()).or_default();
     entry.reserving = None;
     if !written {
         return "rejected";
     }
     entry.sequence = upto;
     entry.result = "ok";
+    if !entry.loaded {
+        if let Some(job) = lifecycle::loaded(id, &address.0, document) {
+            entry.jobs.push_back(job);
+            entry.loaded = true;
+        }
+    }
     for (sequence, item) in fresh {
         let value = json!({ "msg": item["msg"] });
         entry.jobs.push_back(Job {
@@ -284,51 +293,6 @@ fn accept_frames(id: &str, document: u64, frames: &[(u64, &Value)], bytes: usize
             queued: Instant::now(),
         });
     }
-    drop(queue);
-    wake();
-    "ok"
-}
-
-/// The page's transport failed: the host hears it out of band, once.
-fn notice(value: &Value) -> &'static str {
-    let (Some(id), Some(document), Some(sequence)) = (
-        value["__view"].as_str(),
-        value["document"].as_u64(),
-        value["transportSequence"].as_u64(),
-    ) else {
-        return "rejected";
-    };
-    let owner = super::webview_owner::key(id);
-    if !super::webview_owner::active(&owner)
-        || !super::webview_state::accepts_document(&owner, document)
-    {
-        return "cancelled";
-    }
-    let address = (owner, document);
-    let mut queue = QUEUE.lock().unwrap();
-    if queue
-        .entries
-        .get(&address)
-        .is_some_and(|entry| entry.notice)
-    {
-        return "ok";
-    }
-    if !admission::accept(&mut queue, &address, 0, true) {
-        return "busy";
-    }
-    let msg = json!({"msg":{"__kaminTransportFailed":true,
-        "document":value["targetDocument"].as_str(),
-        "sequence":sequence, "reason":value["reason"].as_str().unwrap_or("delivery failed").chars().take(128).collect::<String>()}});
-    let entry = queue.entries.entry(address).or_default();
-    entry.notice = true;
-    entry.jobs.push_back(Job {
-        sequence,
-        id: id.into(),
-        value: msg,
-        bytes: 0,
-        notice: true,
-        queued: Instant::now(),
-    });
     drop(queue);
     wake();
     "ok"
