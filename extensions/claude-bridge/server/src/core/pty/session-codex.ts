@@ -463,7 +463,12 @@ export function codexEffort(effort: unknown, supported?: readonly string[]): str
 function developerInstructions(config: SessionConfig): string {
   // Same session context every engine receives (session-instructions.ts); a
   // resumed thread that was not given the synced files gets them with its next turn.
-  return sessionInstructions(config, 'codex')
+  return sessionInstructions(config, 'codex', [
+    'Bridge MCP tools access the user workspace on a remote client host. ' +
+      'The Bridge tool gateway enforces the selected workspace permission policy and presents any required approval card. ' +
+      'The app-server filesystem and its local writable roots do not describe the remote client filesystem. ' +
+      'Use Bridge tools for workspace operations; native execution tools are disabled.',
+  ])
 }
 
 export async function createCodexSession(
@@ -1385,7 +1390,7 @@ export class CodexSessionBinding {
     // Recompute live from launchConfig + synced files so mid-conversation Base
     // Prompt or CLAUDE.md/AGENTS.md edits reach the model on the very next turn.
     const instructions = this.session.launchConfig
-      ? sessionInstructions(this.session.launchConfig, 'codex')
+      ? developerInstructions(this.session.launchConfig)
       : this.hooks?.instructions
     const threadId = this.agent.conversationId()
     if (instructions === undefined || !threadId) return null

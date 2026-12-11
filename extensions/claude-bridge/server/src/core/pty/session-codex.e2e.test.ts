@@ -259,11 +259,11 @@ afterAll(async () => {
 
 describe('codex chat over the Bridge session WebSocket', () => {
   it.each([
-    ['ask', 'workspace-write', 'on-request', 'workspaceWrite'],
+    ['ask', 'danger-full-access', 'never', 'externalSandbox'],
     ['readOnly', 'read-only', 'never', 'readOnly'],
-    ['acceptEdits', 'workspace-write', 'never', 'workspaceWrite'],
-    ['dontAsk', 'workspace-write', 'never', 'workspaceWrite'],
-    ['bypassPermissions', 'danger-full-access', 'never', 'dangerFullAccess'],
+    ['acceptEdits', 'danger-full-access', 'never', 'externalSandbox'],
+    ['dontAsk', 'danger-full-access', 'never', 'externalSandbox'],
+    ['bypassPermissions', 'danger-full-access', 'never', 'externalSandbox'],
   ])(
     'workspace policy %s reaches thread start and a live turn change',
     async (mode, sandbox, approvalPolicy, type) => {
@@ -281,7 +281,11 @@ describe('codex chat over the Bridge session WebSocket', () => {
           calls()
             .filter((call) => call.method === 'thread/start')
             .at(-1),
-        ).toMatchObject({ sandbox, approvalPolicy })
+        ).toMatchObject({
+          sandbox,
+          approvalPolicy,
+          instructions: expect.stringContaining('Bridge MCP tools access the user workspace on a remote client host.'),
+        })
         // Observe a turn in the opposite mode before restoring the original one.
         const opposite = mode === 'readOnly' ? 'bypassPermissions' : 'readOnly'
         client.send({ type: 'session:workspace-permission', sessionId: created.sessionId, mode: opposite })
@@ -293,7 +297,10 @@ describe('codex chat over the Bridge session WebSocket', () => {
             .at(-1),
         ).toMatchObject({
           approvalPolicy: 'never',
-          sandboxPolicy: { type: opposite === 'readOnly' ? 'readOnly' : 'dangerFullAccess' },
+          sandboxPolicy:
+            opposite === 'readOnly'
+              ? { type: 'readOnly', networkAccess: false }
+              : { type: 'externalSandbox', networkAccess: 'enabled' },
         })
         client.send({ type: 'session:workspace-permission', sessionId: created.sessionId, mode })
         await say(client, `permission ${mode}`, `permission-${mode}`)
@@ -304,7 +311,7 @@ describe('codex chat over the Bridge session WebSocket', () => {
             .at(-1),
         ).toMatchObject({
           approvalPolicy,
-          sandboxPolicy: { type },
+          sandboxPolicy: { type, networkAccess: type === 'readOnly' ? false : 'enabled' },
         })
       } finally {
         await client.end(created.sessionId)
@@ -351,8 +358,8 @@ describe('codex chat over the Bridge session WebSocket', () => {
           .filter((call) => call.method === 'turn/start')
           .at(-1),
       ).toMatchObject({
-        approvalPolicy: 'on-request',
-        sandboxPolicy: { type: 'workspaceWrite' },
+        approvalPolicy: 'never',
+        sandboxPolicy: { type: 'externalSandbox', networkAccess: 'enabled' },
       })
       await client.end(sessionId)
       client.close()
@@ -366,7 +373,7 @@ describe('codex chat over the Bridge session WebSocket', () => {
           .filter((call) => call.method === 'thread/resume')
           .at(-1),
       ).toMatchObject({
-        sandbox: 'workspace-write',
+        sandbox: 'danger-full-access',
         approvalPolicy: 'never',
       })
       await say(client, 'policy resumed', 'policy-resumed')
@@ -377,7 +384,7 @@ describe('codex chat over the Bridge session WebSocket', () => {
           .at(-1),
       ).toMatchObject({
         approvalPolicy: 'never',
-        sandboxPolicy: { type: 'workspaceWrite' },
+        sandboxPolicy: { type: 'externalSandbox', networkAccess: 'enabled' },
       })
     } finally {
       if (sessionId) await client.end(sessionId)

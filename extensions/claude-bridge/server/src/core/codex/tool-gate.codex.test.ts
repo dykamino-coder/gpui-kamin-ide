@@ -236,6 +236,9 @@ describe.runIf(enabled)('codex tool gate (real codex binary, offline mocks)', ()
           host,
           cwd,
           model: SESSIONS[key].model,
+          // Native tools must stay disabled even when Bridge's remote gateway
+          // owns the sandbox and approvals for writable workspace modes.
+          workspacePermission: 'bypassPermissions',
           threadConfig: bridgeMcpThreadConfig({ url: mock.mcpUrl(`session-${key}`), token: SESSIONS[key].token }),
         })
         session.events.subscribe((event) => events[key].push(event))

@@ -47,6 +47,7 @@ export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access'
 export type SandboxPolicy =
   | { type: 'readOnly'; networkAccess: boolean }
   | { type: 'dangerFullAccess' }
+  | { type: 'externalSandbox'; networkAccess: 'enabled' | 'restricted' }
   | {
       type: 'workspaceWrite'
       writableRoots: string[]
