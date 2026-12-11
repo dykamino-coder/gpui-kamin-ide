@@ -3,8 +3,13 @@ const fixture = vi.hoisted(() => ({
   shells: vi.fn(),
   stop: vi.fn(),
   clear: vi.fn(),
+  changed: new Set<(tabId: string | null | undefined) => void>(),
 }))
 vi.mock('../mcp/tools/shell', () => ({
+  onLocalShellChange: (listener: (tabId: string | null | undefined) => void) => {
+    fixture.changed.add(listener)
+    return () => fixture.changed.delete(listener)
+  },
   clearLocalCompletedShells: fixture.clear,
   localBackgroundShellSnapshot: fixture.shells,
   stopLocalBackgroundShell: fixture.stop,
@@ -148,4 +153,47 @@ it('publishes only changed snapshots unless a view asks to refresh, and asks the
   commands.list('s')
   expect(publish).toHaveBeenCalledTimes(4)
   expect(publish.mock.lastCall?.[1].serverAvailable).toBe(false)
+})
+// The page no longer asks every second: the host publishes what changes by
+// itself — a local shell that starts, ends or stops, and a server snapshot
+// that goes stale.
+it('publishes a local shell change of its own tab without being asked', () => {
+  fixture.shells.mockReturnValue([shell])
+  const publish = vi.fn()
+  const listening = fixture.changed.size
+  const commands = new ClientCommands('a', publish)
+  expect(fixture.changed.size).toBe(listening + 1)
+  commands.list('s')
+  expect(publish).toHaveBeenCalledTimes(1)
+  fixture.shells.mockReturnValue([{ ...shell, running: false, exitCode: 0, finishedAt: 5 }])
+  for (const listener of fixture.changed) listener('b')
+  expect(publish).toHaveBeenCalledTimes(1)
+  for (const listener of fixture.changed) listener('a')
+  expect(publish).toHaveBeenCalledTimes(2)
+  expect(publish.mock.lastCall?.[1].commands[0]).toMatchObject({ id: shell.id, status: 'completed' })
+  commands.dispose()
+  expect(fixture.changed.size).toBe(listening)
+})
+
+it('republishes a server snapshot that went stale and asks the server again', () => {
+  vi.useFakeTimers()
+  try {
+    fixture.shells.mockReturnValue([])
+    const publish = vi.fn()
+    const ask = vi.fn()
+    const commands = new ClientCommands('a', publish, ask)
+    commands.receive({ sessionId: 's', commands: [task] })
+    expect(publish.mock.lastCall?.[1].serverAvailable).toBe(true)
+    vi.advanceTimersByTime(14_000)
+    expect(ask).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(2_000)
+    expect(publish.mock.lastCall?.[1]).toMatchObject({ serverAvailable: false, commands: [] })
+    expect(ask).toHaveBeenCalledTimes(1)
+    commands.receive({ sessionId: 's', commands: [task] })
+    commands.dispose()
+    vi.advanceTimersByTime(20_000)
+    expect(ask).toHaveBeenCalledTimes(1)
+  } finally {
+    vi.useRealTimers()
+  }
 })

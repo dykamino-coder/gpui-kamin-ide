@@ -21,13 +21,31 @@ function keep(list: Span[], span: Span): void {
   if (list.length > LIMIT) list.splice(0, list.length - LIMIT)
 }
 
+// A recorded DevTools trace keeps each measure and mark as it happens; the
+// page's own buffer has no limit, so they leave it at once (`spans` is the
+// bounded copy the summary reads).
 function measure(name: string, start: number, end = performance.now()): void {
   keep(spans, { name, start, duration: end - start })
   try {
     performance.measure(name, { start, end })
+    performance.clearMeasures(name)
   } catch {
     /* an old engine without measure options: the summary still has it */
   }
+}
+
+function mark(name: string): void {
+  try {
+    performance.mark(name)
+    performance.clearMarks(name)
+  } catch {
+    /* not supported */
+  }
+}
+
+const nextFrame = (run: () => void): void => {
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run)
+  else setTimeout(run, 0)
 }
 
 /** Time `run` as `name`. */
@@ -52,23 +70,20 @@ export function timedMarkdown<T>(run: () => T): T {
 }
 
 /** The viewer committed a render that began at `start`: report it, the
- *  markdown inside it, and the layout of what it committed. */
-export function renderCommitted(start: number, layout: () => void, rows: number): void {
+ *  markdown inside it, and — at the next frame, where the browser lays the
+ *  rows out anyway — the layout of what it committed. Reading a layout
+ *  property here instead forced one more layout per render. */
+export function renderCommitted(start: number, rows: number): void {
   const committed = performance.now()
   measure('chat:render', start, committed)
   if (markdownMs > 0) {
     keep(spans, { name: 'chat:markdown', start, duration: markdownMs })
     markdownMs = 0
   }
-  layout()
-  measure('chat:layout', committed)
+  nextFrame(() => measure('chat:layout', committed))
   if (rows > 0 && firstRowsAt === null) {
     firstRowsAt = performance.now()
-    try {
-      performance.mark('chat:first-rows')
-    } catch {
-      /* not supported */
-    }
+    mark('chat:first-rows')
   }
 }
 
@@ -76,11 +91,7 @@ export function renderCommitted(start: number, layout: () => void, rows: number)
 export function chatOpened(): void {
   firstRowsAt = null
   markdownMs = 0
-  try {
-    performance.mark('chat:open')
-  } catch {
-    /* not supported */
-  }
+  mark('chat:open')
 }
 
 try {

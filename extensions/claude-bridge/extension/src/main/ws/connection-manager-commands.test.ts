@@ -14,6 +14,7 @@ vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/tools/shell', () => ({
   disposeBackgroundShells: vi.fn(),
+  onLocalShellChange: () => () => {},
   clearLocalCompletedShells: fixture.clear,
   localBackgroundShellSnapshot: fixture.local,
   backgroundShellSnapshot: fixture.report,

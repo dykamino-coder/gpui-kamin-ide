@@ -1,6 +1,8 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import v8 from 'node:v8'
+import vm from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { lastUuidIn, readLogEntries, seedUnifiedLog, UnifiedLog, wholeLinesEnd } from './unified-log'
 
@@ -178,5 +180,22 @@ describe('unified log scans read in chunks', () => {
     } finally {
       spy.mockRestore()
     }
+  })
+  // The uuid index keeps ids, not the text they were read from: a regex capture
+  // is a slice of its 1 MB chunk and pinned the whole log while a chat held
+  // the writer (86 MB for one 37.8 MB log on the stand).
+  it('keeps no chunk of the log alive through its uuid index', () => {
+    v8.setFlagsFromString('--expose-gc')
+    const gc = vm.runInNewContext('gc') as () => void
+    const file = path.join(dir, 'large.jsonl')
+    const rows = Array.from({ length: 16 }, (_, i) => row(`u${String(i).padStart(35, '0')}`, {}, 300_000))
+    fs.writeFileSync(file, rows.join('\n') + '\n')
+    gc()
+    const before = process.memoryUsage().heapUsed
+    const log = UnifiedLog.of(file)
+    gc()
+    const held = process.memoryUsage().heapUsed - before
+    expect(log.has(`u${'0'.repeat(35)}`)).toBe(true)
+    expect(held).toBeLessThan(3 * 1024 * 1024)
   })
 })

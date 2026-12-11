@@ -168,7 +168,9 @@ it('clears completed tasks, expands the popover itself, and closes on Escape', (
   })
   expect(render().some((n) => n.props.role === 'dialog')).toBe(false)
 })
-it('polls old-server local tasks quietly and ticks durations with fake time', () => {
+// The host publishes every change itself. A request every second was a page
+// post the shell journals to disk, for every visible chat, all day.
+it('asks for the snapshot once, never polls, and ticks durations locally while a task runs', () => {
   render()
   f.snapshot!('current', {
     sessionId: 'old',
@@ -180,13 +182,12 @@ it('polls old-server local tasks quietly and ticks durations with fake time', ()
   expect(tree.find((n) => n.props.class === 'commands-note')?.props.children).toContain('Local tasks')
   vi.advanceTimersByTime(125000)
   tree = render()
-  expect(f.action).toHaveBeenCalledTimes(126)
+  expect(f.action).toHaveBeenCalledTimes(1)
   expect(f.action.mock.calls[0]).toEqual(['current', 'list', 'refresh'])
-  expect(f.action.mock.calls[1]).toEqual(['current', 'list'])
   expect(commandDuration(task, tree.find((n) => n.type === CommandCard)!.props.now)).toBe('2m 5s')
   Object.defineProperty(document, 'hidden', { value: true, configurable: true })
   vi.advanceTimersByTime(5000)
-  expect(f.action).toHaveBeenCalledTimes(126)
+  expect(f.action).toHaveBeenCalledTimes(1)
   Object.defineProperty(document, 'hidden', { value: false, configurable: true })
   f.listeners.get('visibilitychange')!({})
   expect(f.action).toHaveBeenLastCalledWith('current', 'list', 'refresh')

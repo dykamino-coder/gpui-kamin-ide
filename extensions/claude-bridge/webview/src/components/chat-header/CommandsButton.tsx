@@ -41,15 +41,9 @@ export function CommandsButton({ tabId }: { tabId: string }): JSX.Element {
       setCommands(snapshot.commands)
       setServerAvailable(snapshot.serverAvailable !== false)
     })
-    const read = () => {
-      // The host publishes a snapshot only when it changed; a hidden page
-      // shows no badge or timer, so it asks nothing.
-      if (document.hidden) return
-      bridge.commandAction(tabId, 'list')
-      setNow(Date.now())
-    }
-    // A fresh mount has no snapshot yet, and the host drops sends to a hidden
-    // view: ask for the current one even if nothing changed.
+    // The host publishes every change of the snapshot itself (client-commands).
+    // A fresh mount has none yet, and the host drops sends to a hidden view:
+    // ask for the current one on mount and whenever the view shows again.
     const refresh = () => {
       if (document.hidden) return
       bridge.commandAction(tabId, 'list', 'refresh')
@@ -57,14 +51,20 @@ export function CommandsButton({ tabId }: { tabId: string }): JSX.Element {
     }
     refresh()
     document.addEventListener('visibilitychange', refresh)
-    // Poll the local registry even with older servers and a closed popover (badge).
-    const timer = setInterval(read, 1000)
     return () => {
       off()
-      clearInterval(timer)
       document.removeEventListener('visibilitychange', refresh)
     }
   }, [bridge, tabId])
+  // Running tasks show how long they have run: a local clock, no host request.
+  const ticking = commands.some(isCommandActive)
+  useEffect(() => {
+    if (!ticking) return
+    const timer = setInterval(() => {
+      if (!document.hidden) setNow(Date.now())
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [ticking])
   useEffect(() => {
     if (!open) return
     const place = () => {
