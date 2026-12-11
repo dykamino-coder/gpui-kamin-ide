@@ -46373,17 +46373,17 @@ function permissionSelection(value2) {
   const legacy = workspacePermission(value2);
   if (legacy) return { workspace: legacy, engine: legacy, origin: "manual" };
   if (!value2 || typeof value2 !== "object") return;
-  const record = value2;
-  const workspace2 = workspacePermission(record.workspace);
-  if (!workspace2 || record.origin !== "manual" && record.origin !== "default") return;
+  const record2 = value2;
+  const workspace2 = workspacePermission(record2.workspace);
+  if (!workspace2 || record2.origin !== "manual" && record2.origin !== "default") return;
   return {
     workspace: workspace2,
-    engine: workspacePermission(record.engine),
-    origin: record.origin,
-    ...record.beforePlan && workspacePermission(record.beforePlan.workspace) ? {
+    engine: workspacePermission(record2.engine),
+    origin: record2.origin,
+    ...record2.beforePlan && workspacePermission(record2.beforePlan.workspace) ? {
       beforePlan: {
-        workspace: workspacePermission(record.beforePlan.workspace),
-        engine: workspacePermission(record.beforePlan.engine)
+        workspace: workspacePermission(record2.beforePlan.workspace),
+        engine: workspacePermission(record2.beforePlan.engine)
       }
     } : {}
   };
@@ -48762,9 +48762,9 @@ var RollingLogWriter = class {
    * `false`) instead of weakening the retention cap; the caller decides what
    * bounded marker to emit instead.
    */
-  writeRecord(record) {
+  writeRecord(record2) {
     if (this.permanentlyClosed) return false;
-    const data = Buffer.isBuffer(record) ? record : Buffer.from(record, "utf8");
+    const data = Buffer.isBuffer(record2) ? record2 : Buffer.from(record2, "utf8");
     if (data.length === 0) return true;
     if (data.length > this.options.maxBytes) return false;
     if (this.fd === null) this.open();
@@ -48958,25 +48958,25 @@ function debugAgentRetention(raw) {
 function normalizeConversationIdentity(tabId, raw) {
   const r = raw && typeof raw === "object" ? raw : {};
   if (typeof r.action !== "string" || !IDENTITY_ACTIONS.has(r.action)) return null;
-  const record = {
+  const record2 = {
     event: "conversation-identity",
     tabRef: tabRef(tabId),
     action: r.action,
     storedRef: convRef(r.stored)
   };
-  if ("next" in r) record.nextRef = convRef(r.next);
-  if (typeof r.reason === "string" && IDENTITY_REASONS.has(r.reason)) record.reason = r.reason;
-  if (r.count !== void 0) record.count = boundedCount(r.count);
-  return record;
+  if ("next" in r) record2.nextRef = convRef(r.next);
+  if (typeof r.reason === "string" && IDENTITY_REASONS.has(r.reason)) record2.reason = r.reason;
+  if (r.count !== void 0) record2.count = boundedCount(r.count);
+  return record2;
 }
-function formatIncidentLine(record) {
+function formatIncidentLine(record2) {
   return `[incident] ${JSON.stringify({
     schema: 1,
     ts: (/* @__PURE__ */ new Date()).toISOString(),
     appVersion: process.env.KAMIN_APP_VERSION ?? "unknown",
     processRole: "extension-host",
     pid: process.pid,
-    ...record
+    ...record2
   })}`;
 }
 var lastConnectionByTab = /* @__PURE__ */ new Map();
@@ -48984,47 +48984,47 @@ var lastSampleByRole = /* @__PURE__ */ new Map();
 var installed = false;
 var incidentLog = null;
 var dropMarked = false;
-function emit(record) {
+function emit(record2) {
   const log2 = incidentLog;
   if (!log2) return;
-  if (log2.writeRecord(`${formatIncidentLine(record)}
+  if (log2.writeRecord(`${formatIncidentLine(record2)}
 `)) return;
   if (dropMarked) return;
   dropMarked = true;
-  log2.writeRecord(`${formatIncidentLine({ event: "record-dropped", dropped: record.event })}
+  log2.writeRecord(`${formatIncidentLine({ event: "record-dropped", dropped: record2.event })}
 `);
 }
-function recordInvokeBoundary(record) {
-  emit(record);
+function recordInvokeBoundary(record2) {
+  emit(record2);
 }
 function recordConversationIdentity(tabId, fields) {
-  const record = normalizeConversationIdentity(tabId, fields);
-  if (record) emit(record);
+  const record2 = normalizeConversationIdentity(tabId, fields);
+  if (record2) emit(record2);
 }
 function recordBridgeOutbound(channel, args) {
   if (channel !== "connection-state-changed") return;
-  const record = normalizeConnectionTransition(args[0], args[1]);
-  const signature = `${record.status}:${record.cause}:${String(record.retryAttempt)}`;
-  if (lastConnectionByTab.get(record.tabRef) === signature) return;
-  lastConnectionByTab.set(record.tabRef, signature);
+  const record2 = normalizeConnectionTransition(args[0], args[1]);
+  const signature = `${record2.status}:${record2.cause}:${String(record2.retryAttempt)}`;
+  if (lastConnectionByTab.get(record2.tabRef) === signature) return;
+  lastConnectionByTab.set(record2.tabRef, signature);
   while (lastConnectionByTab.size > MAX_TRACKED_TABS) {
     const oldest = lastConnectionByTab.keys().next().value;
     if (oldest === void 0) break;
     lastConnectionByTab.delete(oldest);
   }
-  emit(record);
+  emit(record2);
 }
 function recordRendererSample(raw, now = Date.now()) {
-  const record = normalizeRendererSample(raw);
-  const last = lastSampleByRole.get(record.role) ?? 0;
+  const record2 = normalizeRendererSample(raw);
+  const last = lastSampleByRole.get(record2.role) ?? 0;
   if (now - last < MIN_SAMPLE_INTERVAL_MS) return;
-  lastSampleByRole.set(record.role, now);
+  lastSampleByRole.set(record2.role, now);
   while (lastSampleByRole.size > MAX_TRACKED_RENDERERS) {
     const oldest = lastSampleByRole.keys().next().value;
     if (oldest === void 0) break;
     lastSampleByRole.delete(oldest);
   }
-  emit(record);
+  emit(record2);
 }
 function installIncidentDiagnostics(logDir, subscribe) {
   if (installed) return;
@@ -55261,6 +55261,82 @@ function* entryFrames(entries2, frame) {
   if (slice.length) yield frame(slice);
 }
 
+// src/view-frames.ts
+var CONSOLE_OUTPUT = "pty-output";
+var NEUTRAL = /* @__PURE__ */ new Set([
+  "pty-output",
+  "streaming-entry",
+  "streaming-delta",
+  "streaming-status",
+  "jsonl-entries",
+  "jsonl-subagent-entries",
+  "jsonl-status",
+  "jsonl:boundaries-result",
+  "jsonl:older-page",
+  "session:usage"
+]);
+var CAPABILITY_FIELDS = /* @__PURE__ */ new Set(["type", "sessionId", "id", "capable", "retryable"]);
+function record(value2) {
+  return value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : void 0;
+}
+function stateKind(channel, payload) {
+  const p = record(payload);
+  if (!p) return void 0;
+  if (channel === "session:activity") return p.hookDriven === true ? "activity" : void 0;
+  if (channel !== "session:submission" || p.id !== "" || typeof p.capable !== "boolean") return void 0;
+  return Object.keys(p).every((key2) => CAPABILITY_FIELDS.has(key2)) ? "capability" : void 0;
+}
+var ViewFrames = class {
+  /** Per view and chat, the state frames it was last given. */
+  held = /* @__PURE__ */ new WeakMap();
+  /** Chats whose CLI reports its state by hooks: their pages ignore console output. */
+  hooked = /* @__PURE__ */ new Set();
+  /** What a frame says about its chat, before it goes to any view. */
+  observe(channel, args) {
+    const tabId = args[0];
+    if (typeof tabId !== "string") return;
+    const payload = record(args[1]);
+    if (channel === "session:activity" && payload?.hookDriven === true) this.hooked.add(tabId);
+    else if (channel === "pty-exit" || channel === "tab:closed" || channel === "session-restarted" && payload?.inPlace !== true) {
+      this.hooked.delete(tabId);
+    }
+  }
+  /** Whether a view that draws no console needs this chat's output: only a
+   *  chat without hooks, whose page still guesses the prompt from it. */
+  outputNeeded(tabId) {
+    return typeof tabId !== "string" || !this.hooked.has(tabId);
+  }
+  /** Whether `view` must be given this frame; records the state it is given. */
+  admit(view, channel, args) {
+    const tabId = args[0];
+    if (typeof tabId !== "string") {
+      if (channel.startsWith("tab:") || channel.startsWith("workspace:")) this.forget(view);
+      return true;
+    }
+    const kind = stateKind(channel, args[1]);
+    const chats = this.held.get(view);
+    if (!kind) {
+      if (NEUTRAL.has(channel)) return true;
+      const held2 = chats?.get(tabId);
+      if (channel === "session:submission" || channel === "session:activity") held2?.delete("activity");
+      else chats?.delete(tabId);
+      return true;
+    }
+    let byChat = chats;
+    if (!byChat) this.held.set(view, byChat = /* @__PURE__ */ new Map());
+    let held = byChat.get(tabId);
+    if (!held) byChat.set(tabId, held = /* @__PURE__ */ new Map());
+    const value2 = JSON.stringify(args.slice(1));
+    if (held.get(kind) === value2) return false;
+    held.set(kind, value2);
+    return true;
+  }
+  /** The view may hold anything now: its next state frames all go. */
+  forget(view) {
+    this.held.delete(view);
+  }
+};
+
 // src/catch-up.ts
 function receiptChat(frame) {
   const receipt = frame.args[1];
@@ -57152,8 +57228,8 @@ function packageInstall(packages) {
   }
   return void 0;
 }
-function toRegistryEntry(record) {
-  const server = isRegistryObject(record) && isRegistryObject(record.server) ? record.server : record;
+function toRegistryEntry(record2) {
+  const server = isRegistryObject(record2) && isRegistryObject(record2.server) ? record2.server : record2;
   if (!isRegistryObject(server)) return null;
   const name = registryText(server.name);
   if (!name) return null;
@@ -57184,8 +57260,8 @@ async function listMcpRegistry(fetchPage = fetch) {
       if (!res.ok) return { ok: false, error: `HTTP ${res.status}`, servers };
       const data = await res.json();
       const records = Array.isArray(data) ? data : isRegistryObject(data) && Array.isArray(data.servers) ? data.servers : [];
-      for (const record of records) {
-        const entry = toRegistryEntry(record);
+      for (const record2 of records) {
+        const entry = toRegistryEntry(record2);
         if (entry) servers.push(entry);
       }
       const next = isRegistryObject(data) && isRegistryObject(data.metadata) ? registryText(data.metadata.nextCursor) : void 0;
@@ -61963,8 +62039,8 @@ async function saveAttachment(base64, name, root = import_node_os15.default.tmpd
   const committed = operationId === void 0 ? void 0 : import_node_path33.default.join(root, "bridge-upload-" + (0, import_node_crypto12.createHash)("sha256").update(operationId).digest("hex"));
   const filename = safe === "." || safe === ".." ? "attachment" : safe;
   async function existing() {
-    const record = JSON.parse(await import_promises11.default.readFile(import_node_path33.default.join(committed, "result.json"), "utf8"));
-    if (record.name !== filename || record.digest !== digest) throw new Error("Attachment operation was already committed with different data");
+    const record2 = JSON.parse(await import_promises11.default.readFile(import_node_path33.default.join(committed, "result.json"), "utf8"));
+    if (record2.name !== filename || record2.digest !== digest) throw new Error("Attachment operation was already committed with different data");
     return import_node_path33.default.join(committed, "payload", filename);
   }
   if (committed) {
@@ -62531,29 +62607,29 @@ var InvokeDiagnostics = class {
     const documentRef = ref("document", generation);
     state.documentRef = documentRef;
     const started2 = Date.now();
-    const record = (stage) => this.record(state, documentRef, channel, id, stage, Date.now() - started2);
-    record("host-received");
+    const record2 = (stage) => this.record(state, documentRef, channel, id, stage, Date.now() - started2);
+    record2("host-received");
     return {
-      handler: (outcome) => record(`handler-${outcome}`),
+      handler: (outcome) => record2(`handler-${outcome}`),
       /** `refused` = postMessage returned false (hidden view); the caller may
        *  hold the reply and send it on reveal (`DeferredReplies`). */
       reply: async (send) => {
-        if (state.detached) record("reply-source-disposed");
-        if (state.documentRef !== documentRef) record("reply-document-replaced");
+        if (state.detached) record2("reply-source-disposed");
+        if (state.documentRef !== documentRef) record2("reply-document-replaced");
         try {
           const accepted = await send();
-          record(accepted ? "reply-accepted" : "reply-false");
+          record2(accepted ? "reply-accepted" : "reply-false");
           return accepted ? "accepted" : "refused";
         } catch {
-          record("reply-rejected");
+          record2("reply-rejected");
           return "rejected";
         }
       },
       /** A refused reply is being held until the view is shown; the returned
        *  callback records the outcome of that later send. */
       deferred: () => {
-        record("reply-deferred");
-        return (accepted) => record(accepted ? "reply-flushed" : "reply-flush-false");
+        record2("reply-deferred");
+        return (accepted) => record2(accepted ? "reply-flushed" : "reply-flush-false");
       }
     };
   }
@@ -62639,6 +62715,13 @@ var BridgeHost = class {
   windowedViews;
   /** Chat pages that also show the customize sections (the browser shell). */
   shellViews;
+  /** Views that draw a chat's console (KaminIDE's Console panel). */
+  consoleViews;
+  /** Console output and restated chat states a view does not need. */
+  viewFrameFilter;
+  get viewFrames() {
+    return this.viewFrameFilter ??= new ViewFrames();
+  }
   loadingViews;
   get loading() {
     return this.loadingViews ??= /* @__PURE__ */ new Map();
@@ -62974,6 +63057,7 @@ var BridgeHost = class {
     if (role === "tools" && opts?.agents) (this.agentPanels ??= /* @__PURE__ */ new WeakSet()).add(webview);
     if (opts?.windowed) (this.windowedViews ??= /* @__PURE__ */ new WeakSet()).add(webview);
     if (opts?.shell) (this.shellViews ??= /* @__PURE__ */ new WeakSet()).add(webview);
+    if (opts?.console) (this.consoleViews ??= /* @__PURE__ */ new WeakSet()).add(webview);
     if (opts?.untilReady) this.loading.set(webview, false);
     if (role !== "customize" && !opts?.untilReady) this.resync.markStale(webview);
     updateUiToolsWindow(this.sink);
@@ -63033,6 +63117,7 @@ var BridgeHost = class {
    *  The catch-up of a revealed view goes here instead of to every view; live
    *  events sent after it wait behind it in the view's queue. */
   catchUpSink(views) {
+    for (const view of views) this.viewFrames.forget(view);
     return (channel, ...args) => {
       const msg = { kind: "event", channel, args };
       for (const wv of views) {
@@ -63080,6 +63165,7 @@ var BridgeHost = class {
    *  recorded gap (see ResyncTracker.setVisible). */
   setWebviewVisible(webview, visible) {
     this.deliveryFailures?.delete(webview);
+    this.viewFrames.forget(webview);
     this.invokeDiagnostics.setHidden(webview, !visible);
     if (!visible) this.tabManager.forgetTerminalView(webview);
     if (visible) void this.flushDeferredReplies(webview);
@@ -63199,6 +63285,7 @@ var BridgeHost = class {
       this.deliveryFailures?.delete(view);
       return;
     }
+    this.viewFrames.forget(view);
     if (!resyncable) {
       transportLog.warn("[bridge] one-shot webview delivery refused");
       return;
@@ -63213,6 +63300,7 @@ var BridgeHost = class {
   /** One resync of `views`: `produce` sends its frames through the given sink
    *  (synchronously, as catchUp does). Each view's frames are judged together. */
   runResync(views, produce) {
+    for (const view of views) this.viewFrames.forget(view);
     const runs = new Map(views.map((view) => [view, this.resyncs.begin(view)]));
     try {
       produce((channel, ...args) => {
@@ -63291,6 +63379,11 @@ var BridgeHost = class {
     if (this.disposed) return "closing";
     if (!this.webviews?.has(view)) return "no document";
     return waitMs >= ACK_WAIT_MS ? "deadline" : "refused at once (quota or a failed document)";
+  }
+  /** Whether a view needs this chat's console output: one that draws consoles,
+   *  or any page while the chat has no hooks (it guesses the prompt from it). */
+  drawsConsole(wv, tabId) {
+    return this.consoleViews?.has(wv) === true || this.shellViews?.has(wv) === true || this.viewFrames.outputNeeded(tabId);
   }
   renders(wv, channel) {
     const role = this.webviewRoles.get(wv);
@@ -63405,13 +63498,17 @@ var BridgeHost = class {
       this.submissions?.observe(msg);
     }
     const resyncable = HEAVY_SESSION_CHANNELS.has(channel) || RESYNC_ON_REVEAL_CHANNELS.has(channel) || QUESTION_CHANNELS.has(channel);
+    const args = msg.kind === "event" && Array.isArray(msg.args) ? msg.args : void 0;
+    if (args) this.viewFrames.observe(channel, args);
     for (const wv of this.webviews) {
       if (!this.renders(wv, channel)) continue;
+      if (args && channel === CONSOLE_OUTPUT && !this.drawsConsole(wv, args[0])) continue;
       if (this.withheldWhileLoading(wv, resyncable)) continue;
       if (this.resync.isHidden(wv)) {
         if (resyncable) this.resync.markStale(wv);
         continue;
       }
+      if (args && !this.viewFrames.admit(wv, channel, args)) continue;
       void this.sendTo(wv, this.forView(wv, msg)).then(
         (accepted) => this.deliveryResult(wv, resyncable, accepted),
         () => this.deliveryResult(wv, resyncable, false)
@@ -63424,6 +63521,7 @@ var BridgeHost = class {
       if (!replayed) return;
       msg = replayed;
     }
+    this.viewFrames.forget(source);
     this.pageReady(source);
     if (msg?.kind === "invoke-human-wait") {
       const ticket = this.deferredReplies.request(source, msg.generation, msg.id);
@@ -63641,15 +63739,15 @@ function sessionChoice(tab) {
   }
   return choice;
 }
-function openSessionRecord(tabs, base, record, creation = {}) {
-  const config = { ...base, cwd: record.cwd };
-  for (const key2 of ["engine", "model", "effort"]) if (key2 in record) Object.assign(config, { [key2]: record[key2] });
+function openSessionRecord(tabs, base, record2, creation = {}) {
+  const config = { ...base, cwd: record2.cwd };
+  for (const key2 of ["engine", "model", "effort"]) if (key2 in record2) Object.assign(config, { [key2]: record2[key2] });
   const opts = {
     ...creation,
-    workspacePermission: record.workspacePermission,
-    permissionSelection: record.permissionSelection
+    workspacePermission: record2.workspacePermission,
+    permissionSelection: record2.permissionSelection
   };
-  return record.conversationId ? tabs.resumeSession({ ...config, conversationId: record.conversationId, sessionLabel: record.title }, opts) : tabs.createTab(config, opts);
+  return record2.conversationId ? tabs.resumeSession({ ...config, conversationId: record2.conversationId, sessionLabel: record2.title }, opts) : tabs.createTab(config, opts);
 }
 
 // src/native-respawn-state.ts
@@ -64233,16 +64331,16 @@ var SessionsBridge = class {
       return;
     }
     const meta = readBridgeMeta(s.metadata);
-    let record = this.record(s);
+    let record2 = this.record(s);
     if (!meta?.conversationId) {
       const choice = agentForNewChat(meta, this.pendingChoice, this.host.getConfigStore().getDefaultEngine());
       if (!meta?.engine) this.pendingChoice = null;
-      record = { ...record, ...choice };
+      record2 = { ...record2, ...choice };
     }
     const tabId = openSessionRecord(
       tm,
       { serverUrl: cfg.serverUrl, token: cfg.token },
-      record,
+      record2,
       restoring ? { dormant: true } : {}
     );
     if (tabId) this.bind(s.id, tabId);
@@ -64413,7 +64511,11 @@ function activate(context) {
         };
         load();
         reloads.set(view.webview, { name: view.title ?? role, reload: load });
-        const attached = host.attach(view.webview, role, { untilReady: true, agents: viewId === "claudeBridgeAgentsView" });
+        const attached = host.attach(view.webview, role, {
+          untilReady: true,
+          agents: viewId === "claudeBridgeAgentsView",
+          console: viewId === "claudeBridgeConsoleView"
+        });
         if (viewId === "claudeBridgeConsoleView") permissionConsole.attach(view);
         const owned = [attached];
         if (trackVisibility) {
