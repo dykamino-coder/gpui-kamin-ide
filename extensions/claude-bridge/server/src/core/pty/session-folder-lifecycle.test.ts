@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 const h = vi.hoisted(() => ({
   root: '',

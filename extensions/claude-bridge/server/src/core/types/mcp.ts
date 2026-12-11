@@ -2,24 +2,6 @@
 // MCP tool call flow (server ↔ client host)
 // ============================================================================
 
-export interface McpToolRequest {
-  requestId: string
-  sessionId: string
-  toolName: string
-  input: Record<string, unknown>
-}
-
-export interface McpToolResponse {
-  requestId: string
-  result: unknown
-  durationMs: number
-}
-
-export interface McpToolDenied {
-  requestId: string
-  reason: string
-}
-
 // ---------------------------------------------------------------------------
 // MCP pending call tracking
 // ---------------------------------------------------------------------------

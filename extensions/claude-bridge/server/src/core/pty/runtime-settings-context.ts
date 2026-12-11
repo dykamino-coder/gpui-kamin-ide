@@ -16,5 +16,3 @@ export function runtimeSettingsContext(place?: string, runtime: EngineRuntimeTex
   return `## ${runtime.cli} runtime
 \`/model\`, \`/status\` and the settings paths the CLI mentions belong to the server container, ${where} Take the active model from \`/status\` or response metadata; if neither is available, say it is unverified.`
 }
-
-export const RUNTIME_SETTINGS_CONTEXT = runtimeSettingsContext()

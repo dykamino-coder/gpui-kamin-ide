@@ -10,7 +10,7 @@
 
 import { getDb } from '../stats/database/lifecycle'
 import { warnLog } from '../logging'
-import type { PtySession } from '../pty/types'
+import type { PtySession } from '../types/pty'
 
 export interface PtySessionCounters {
   userMessages: number

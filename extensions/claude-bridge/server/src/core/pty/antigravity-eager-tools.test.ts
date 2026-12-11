@@ -7,7 +7,7 @@ import { bridgeToolGate } from './antigravity-tool-gate'
 import { mcpToolsFor, WORKSPACE_SKILLS_TOOL } from './host-declaration'
 import { sessionToolCatalog, type CatalogSource } from './mcp-session-catalog'
 import { MCP_TOOLS } from './mcp-tools-defs'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 const BUILTINS = MCP_TOOLS.map((tool) => tool.name).filter((name) => !name.startsWith('preview_'))
 // Bridge's own tools that are always loaded up front: plan mode and the skills list.

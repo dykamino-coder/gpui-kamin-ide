@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as database from '../stats/database/lifecycle'
 import { observeEngineMode } from './permission-modes'
 import { restoredClaudeMode, restoredEngineMode } from './permission-selections'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 let directory: string
 beforeEach(() => {

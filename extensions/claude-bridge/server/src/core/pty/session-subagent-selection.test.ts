@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 
 // A chat restored after a restart shows its history before its session runs,

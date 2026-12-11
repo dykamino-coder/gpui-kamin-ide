@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { JsonlWatcher } from './jsonl-watcher'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import { accumulateJsonlStats, resetJsonlStats } from './session-jsonl-stats'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 const watchers: JsonlWatcher[] = []
 const dirs: string[] = []

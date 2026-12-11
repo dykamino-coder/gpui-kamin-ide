@@ -5,7 +5,7 @@
 // the same set (a switch back and forth, a reconnect) never shows it twice.
 import { createHash, randomUUID } from 'node:crypto'
 import type { AgentEngineId } from '../../shared/agent-events'
-import type { PtySession } from '../pty/types'
+import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import { trySendToClient } from '../pty/session-io'
 import { conversationIdentityStamp } from '../pty/session-conversation-identity'

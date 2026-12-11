@@ -7,7 +7,6 @@
 // click back through the registered handler). The same `spawnToast` surface is
 // preserved so the copied callers (config IPC, PushNotification tool, session
 // callbacks) work unchanged.
-import * as vscode from "vscode"
 import { invokeHumanWait } from '../../human-interaction'
 import { humanWindow } from '../../human-window'
 import { activateSessionForTab } from "../../session-activation"
@@ -33,6 +32,7 @@ export function setToastRouteHandler(handler: RouteHandler): void {
 
 let notificationsEnabled: () => boolean = () => true
 
+/** @lintignore Used only through a dynamic import, which knip does not follow. */
 export function configureToastGate(opts: { notificationsEnabled: () => boolean }): void {
   notificationsEnabled = opts.notificationsEnabled
 }

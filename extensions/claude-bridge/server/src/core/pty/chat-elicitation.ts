@@ -5,7 +5,7 @@
 // repeated answer finds no pending request and is dropped
 // (`handleElicitationResponse`).
 import { randomUUID } from 'node:crypto'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import type { ElicitationPermission, ElicitationResult } from '../types/elicitation'
 import { sendToClient } from './session-io'
 import { eventBus } from '../events/bus'

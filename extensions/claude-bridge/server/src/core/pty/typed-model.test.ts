@@ -11,7 +11,7 @@ vi.mock('./model-selection', () => ({ rememberModelSelection: h.remember }))
 vi.mock('./model-switch-record', () => ({ recordInPlaceModelSwitch: h.record }))
 
 import { applyTypedModel, typedModel } from './typed-effort'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 function session(fields: Partial<PtySession> = {}): PtySession {
   return {

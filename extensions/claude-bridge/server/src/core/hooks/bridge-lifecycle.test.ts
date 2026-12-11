@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { PtySession } from '../pty/types'
+import type { PtySession } from '../types/pty'
 import type { AgentEngineId, AgentEvent } from '../../shared/agent-events'
 import { clearSession, registerSessionHooks } from './registry'
 import { hookCapability, selectEngineHooks } from './hook-capabilities'

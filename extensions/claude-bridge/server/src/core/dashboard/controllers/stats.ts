@@ -20,7 +20,7 @@ import { getUserTimeSeries } from '../../stats/database/aggregates'
 import { clearAll, deleteRequestsByFilter } from '../../stats/database/crud'
 import { getAllSessions } from '../../pty/session-manager'
 import { denyApiToken, denyForeignUser, denyForeignSubject } from '../authz'
-import { engineClause, nullableEngineClause, parseEngineFilter } from '../../stats/engine-filter'
+import { nullableEngineClause, parseEngineFilter } from '../../stats/engine-filter'
 import { ADMIN_ENGINES } from '../../engine/engines'
 import { clearRevisionCaches, createRevisionCache } from '../../stats/database/revision-cache'
 import type { CardData } from '../../stats/database/cards-overview'
@@ -61,6 +61,7 @@ function cachePut(cache: Map<string, { at: number; data: unknown }>, key: string
 const cardsCache = createRevisionCache<Record<string, CardData>>({ max: OVERVIEW_CACHE_MAX, maxStaleMs: 60_000 })
 
 /** Bench/test hook: drop cached overview answers. */
+/** @lintignore Used only through a dynamic import, which knip does not follow. */
 export function clearOverviewCache(): void {
   overviewCache.clear()
   clearRevisionCaches()
@@ -110,10 +111,6 @@ export function registerStatsRoutes(api: Hono): void {
       mcpCallCount: s.mcpCallCount,
       inputCount: s.inputCount,
     }))
-
-    // Compute aggregated totals compatible with the ExtendedStats shape
-    const totalInput = tokenUsage.total.input + tokenUsage.total.cacheRead + tokenUsage.total.cacheCreation
-    const totalOutput = tokenUsage.total.output
 
     // Build per-user token maps in the shape the frontend expects
     const userTokens: Record<string, { input: number; output: number }> = {}

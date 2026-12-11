@@ -2,7 +2,7 @@
 // reaches the CLI: messages waiting for a prompt, a queue, a wake or an engine
 // switch, and keys typed while a message is being pasted. Input is accepted only after it has
 // reserved its place; beyond the budget the sender gets the reason back.
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 export const INPUT_BUDGET = { messages: 64, bytes: 4 * 1024 * 1024 }
 

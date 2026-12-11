@@ -446,11 +446,6 @@ async function handleRequest(
     bufferedBody = Buffer.concat(chunks)
     try {
       const j = JSON.parse(bufferedBody.toString('utf8')) as Record<string, any>
-      const sys = Array.isArray(j.system)
-        ? j.system.map((s: any) => (typeof s === 'string' ? s : String(s?.text ?? '')).slice(0, 90))
-        : typeof j.system === 'string'
-          ? [j.system.slice(0, 120)]
-          : undefined
       const msgs = Array.isArray(j.messages) ? j.messages : []
       const m0 = msgs[0]
       const m0Head = m0

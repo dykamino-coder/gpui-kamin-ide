@@ -3,7 +3,7 @@
 // ============================================================================
 
 import { readFileSync } from 'node:fs'
-import type { Config } from '../types'
+import type { Config } from '../types/core'
 import { args } from '../utils/args'
 import { readBridgeSettings } from './opencode'
 

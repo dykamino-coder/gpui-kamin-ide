@@ -3,7 +3,7 @@ import 'reflect-metadata'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { attachOutputDebounce, sendToClient } from './session-io'
 import { detachSession, reattachSession, finalizeSessionTeardown, destroySession, sessions } from './session-core'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 let emit: (data: string) => void
 let session: PtySession
 let ws: { readyState: number; bufferedAmount: number; send: ReturnType<typeof vi.fn> }

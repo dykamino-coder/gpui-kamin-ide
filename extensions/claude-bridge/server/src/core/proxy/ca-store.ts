@@ -101,8 +101,3 @@ export async function getOrCreateBridgeCA(): Promise<BridgeCa> {
   })()
   return initPromise
 }
-
-export function clearBridgeCAForTesting(): void {
-  cached = null
-  initPromise = null
-}

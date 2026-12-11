@@ -6,17 +6,34 @@
 import { tabPromptReady } from '../signals/connection'
 import { tabWorking } from '../signals/ui'
 import { tabs } from '../signals/tabs'
+import { submissions, type Submission } from '../signals/submissions'
+
+// States of a message still on its way to the engine (see signals/submissions).
+const IN_FLIGHT = new Set(['queued', 'sending', 'native'])
+
+/** A sent message the engine has not read yet. Until it does, the engine's own
+ *  activity still describes the moment before the send: the host relays an idle
+ *  "prompt ready" snapshot right after the submission is queued, and the CLI
+ *  reports work only once it has read the prompt. Counting the message keeps the
+ *  turn busy across that gap instead of flipping Stop to Send and back. */
+export function submissionInFlight(items: readonly Submission[] | undefined): boolean {
+  return !!items?.some(
+    (item) => IN_FLIGHT.has(item.state ?? '') && !item.committed && !item.rejected,
+  )
+}
 
 /** A tab without a live connection has no turn to stop; otherwise a prompt not
- *  known to be ready, or an engine reporting work, is a running turn. */
+ *  known to be ready, an engine reporting work, or a message still on its way
+ *  is a running turn. */
 export function turnBusyFrom(
   status: string | undefined,
   promptReady: boolean | undefined,
   working: boolean | undefined,
+  inFlight = false,
 ): boolean {
   const connection = status ?? 'disconnected'
   if (connection === 'disconnected' || connection === 'error' || connection === 'connecting') return false
-  return !(promptReady ?? false) || !!working
+  return !(promptReady ?? false) || !!working || inFlight
 }
 
 export function turnBusy(tabId: string | null | undefined): boolean {
@@ -25,5 +42,6 @@ export function turnBusy(tabId: string | null | undefined): boolean {
     tabs.value.find((tab) => tab.id === tabId)?.status,
     tabPromptReady.value.get(tabId),
     tabWorking.value.get(tabId),
+    submissionInFlight(submissions.value.get(tabId)),
   )
 }

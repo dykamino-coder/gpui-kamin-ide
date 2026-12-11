@@ -43,6 +43,3 @@ export function buildTerminalTheme(): ITheme {
     brightWhite: v('--term-bright-white', '#adb3c7'),
   }
 }
-
-/** Backwards-compatible alias for callers that import the constant. */
-export const TERMINAL_THEME = buildTerminalTheme()

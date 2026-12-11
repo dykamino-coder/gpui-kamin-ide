@@ -4,7 +4,8 @@
 
 import { randomUUID } from 'crypto'
 import type { WsMsgMcpResponse, WsMsgMcpDenied } from '../types/ws'
-import type { PtySession, PendingMcpCall } from './types'
+import type { PtySession } from '../types/pty'
+import type { PendingMcpCall } from '../types/mcp'
 import { eventBus } from '../events/bus'
 import { debugLog, warnLog } from '../logging'
 import { sendToClient, WS_SEND_MAX_BUFFER } from './session-io'

@@ -30,8 +30,6 @@ export interface FileAttachment {
   ext: string
   dataUri?: string // only for images
 }
-/** @deprecated alias */
-export type ImageAttachment = FileAttachment
 export const pendingAttachments = signal<FileAttachment[]>([])
 
 export const tabActivity = signal<Map<string, { rawTitle: string; isWorking: boolean }>>(new Map())
@@ -111,78 +109,15 @@ export const terminalAtBottom = signal<boolean>(true)
 // debounced from the panel itself). Defaults are reasonable for first-
 // run: closed by default, comfortable widths.
 export const filePanelVisible = signal<boolean>(false)
-export const filePanelWidth = signal<number>(380)
 export const filePanelBottomVisible = signal<boolean>(false)
 export const filePanelSplit = signal<number>(0.6)
 
-// Sidebar visibility — toggleable from the titlebar quick-actions row.
-// Persisted; defaults to visible.
-const _initialSidebarVisible = storage.getItem('sidebar-visible') !== 'false'
-export const sidebarVisible = signal<boolean>(_initialSidebarVisible)
-export function setSidebarVisible(v: boolean): void {
-  sidebarVisible.value = v
-  try { storage.setItem('sidebar-visible', String(v)) } catch { /* noop */ }
-}
-
-/** Effective sidebar width that side-panel resize calculations should
- *  use. Returns the live `sidebarWidth` if the sidebar is actually on
- *  screen (visible-toggle on, OR customize mode forces it open), else
- *  0 — so file/right panels don't subtract a phantom sidebar from the
- *  available chat-min budget when the user has it collapsed. */
-export function getEffectiveSidebarWidth(): number {
-  const shown = sidebarVisible.value || sidebarMode.value === 'customize'
-  return shown ? sidebarWidth.value : 0
-}
-
-// Sidebar width — Sidebar.tsx writes its current px width here so the
-// RightPanel resize logic can subtract it from the viewport when
-// re-balancing on window resize. Both panels share the side-panels area
-// so neither can starve the chat column. Sidebar.tsx still owns the
-// drag/persist behaviour; this is just a read mirror.
-export const sidebarWidth = signal<number>(270)
-
-// Right-hand activity panel — Plan (top) + Files (bottom) with a
-// draggable horizontal splitter. Persisted so the layout survives
-// relaunch. Width is clamped by CSS min/max; split ratio 0..1.
-const _initialRightPanelVisible = storage.getItem('right-panel-visible') === 'true'
-export const rightPanelVisible = signal<boolean>(_initialRightPanelVisible)
-// Right-panel width — only a floor (300px so labels don't truncate). The
-// user can drag arbitrarily wide; RightPanel.tsx caps each drag tick at
-// window.innerWidth - chat-min, which scales with the monitor.
-const _initialRightPanelWidth = Number(storage.getItem('right-panel-width') || '320')
-export const rightPanelWidth = signal<number>(
-  Number.isFinite(_initialRightPanelWidth)
-    ? Math.max(300, _initialRightPanelWidth)
-    : 320,
-)
-const _initialRightPanelSplit = Number(storage.getItem('right-panel-split') || '0.55')
-export const rightPanelSplit = signal<number>(
-  Number.isFinite(_initialRightPanelSplit) && _initialRightPanelSplit > 0 && _initialRightPanelSplit < 1
-    ? _initialRightPanelSplit
-    : 0.55,
-)
-
-// Bottom card in the right panel can show either Plan or Todos.
-// Persisted across relaunches via storage.
-export type BottomCardTab = 'plan' | 'todos'
-const _initialBottomTab = storage.getItem('right-panel-bottom-tab')
-export const rightPanelBottomTab = signal<BottomCardTab>(
-  _initialBottomTab === 'todos' ? 'todos' : 'plan',
-)
-
 // User-pinned chat title colors. Key = sessionTitle (so the colour follows the
-// agent name across resume/reopen), value = hex from AGENT_PALETTE. Persisted.
+// agent name across resume/reopen), value = hex from the agent palette. Persisted.
 const _pinnedTitleColorsRaw = storage.getItem('pinned-title-colors')
 let _pinnedTitleColors: Record<string, string> = {}
 try { _pinnedTitleColors = _pinnedTitleColorsRaw ? JSON.parse(_pinnedTitleColorsRaw) : {} } catch { /* ignore */ }
 export const pinnedTitleColors = signal<Record<string, string>>(_pinnedTitleColors)
-export function setPinnedTitleColor(key: string, color: string | null): void {
-  const next = { ...pinnedTitleColors.value }
-  if (color) next[key] = color
-  else delete next[key]
-  pinnedTitleColors.value = next
-  storage.setItem('pinned-title-colors', JSON.stringify(next))
-}
 
 // Token gate: true only when bridge.getConfig returned a non-empty token.
 // Seeded as undefined (= "still loading") so the gate modal doesn't flash on

@@ -16,7 +16,7 @@ import {
 import { SessionCliControl } from './session-cli-control'
 import { answerNativePlanApproval } from './claude-plan-approval'
 import { notePlanTranscript } from './plan-transcript'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import type { HookInputPayload } from '../hooks/types'
 import * as conversations from '../conversation/conversation'
 import * as database from '../stats/database/lifecycle'

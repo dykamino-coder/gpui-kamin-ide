@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { notifyTaskChanged } from './mcp-tool-notify'
 import { sendToClient } from './session-io'
 import { traceSent } from './mcp-trace'
@@ -188,6 +188,7 @@ export function mcpTaskDeliveryHealth(): { failingTasks: number; scanFailures: n
 /** Runs the drain now; a request that arrives during a drain runs it once more
  *  right after, so a new task is dispatched at once rather than on the next
  *  1 s tick. */
+/** @lintignore Used only through a dynamic import, which knip does not follow. */
 export async function drainMcpTasks(): Promise<void> {
   return drainTasks()
 }

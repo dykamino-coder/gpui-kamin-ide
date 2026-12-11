@@ -5,7 +5,7 @@
 // one Bridge does not replace) goes on a permission card in the chat. The CLI
 // keeps its dialog, so the request can be answered in either place, as the
 // plan card is (claude-plan-approval.ts).
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import type { HookInputPayload } from '../hooks/types'
 import { askInChat } from './chat-elicitation'
 import { answerNativePlanApproval, PLAN_APPROVAL_TOOL } from './claude-plan-approval'

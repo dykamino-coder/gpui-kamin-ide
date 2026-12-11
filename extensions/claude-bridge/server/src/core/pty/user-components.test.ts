@@ -13,13 +13,7 @@ vi.mock('./user-config-snapshot', () => ({
   }),
 }))
 
-import {
-  componentInvocation,
-  expandComponentCommand,
-  listComponentSkills,
-  readComponent,
-  COMPONENT_URI,
-} from './user-components'
+import { componentInvocation, expandComponentCommand, listComponentSkills, readComponent } from './user-components'
 import { withContextBlock, withLeadingContextBlock, withoutContextBlocks } from '../engine/handoff'
 import { portableTurns } from '../conversation/portable-turns'
 
@@ -31,7 +25,7 @@ function expansionBlock(delivered: string): string {
 import { submitTextToSession } from './session-io'
 import { sendMcpCall, handleMcpResponse, handleMcpDenied, pendingMcpCalls } from './session-mcp-call'
 import { engineDescriptor } from '../engine/engines'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { COMPONENT_MAX_BYTES, COMPONENT_MAX_ENTRIES, COMPONENT_MAX_FILE_BYTES } from '../../shared/component-limits'
 
 function put(file: string, text: string) {

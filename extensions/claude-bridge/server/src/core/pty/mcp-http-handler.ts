@@ -25,20 +25,19 @@ import { debugLog, warnLog, errorLog } from '../logging'
 import { getSession, sendMcpCall } from './session-manager'
 import { traceEnd, traceStart, type McpPhases } from './mcp-trace'
 import { eventBus } from '../events/bus'
-import type { PtySession, ToolDefinition } from './types'
+import type { PtySession } from '../types/pty'
 import { getSessionWs } from './session-ws'
 import { MCP_TOOLS } from './mcp-tools-defs'
 import {
   hasWorkspaceSkills,
   isUndeclaredBuiltin,
-  mcpToolsFor,
   undeclaredToolMessage,
   WORKSPACE_SKILLS_TOOL,
 } from './host-declaration'
 import { mcpInstructions } from './mcp-instructions'
 import { matchesResourceTemplate } from './resource-template'
 import { deliveredByteStream, openToolNotificationStream, type DeliveryFrame } from './mcp-tool-notify'
-import { PROJECT_SESSION_TOOLS, isProjectSessionTool, projectSessionToolsEnabled } from '../project-sessions/tools'
+import { isProjectSessionTool, projectSessionToolsEnabled } from '../project-sessions/tools'
 import { runForSession } from '../project-sessions/session-glue'
 import { observeMcpCatalog, observeMcpCall } from '../stats/mcp-catalog'
 import { noteMcpToolsListed } from './mcp-tools-listed'
@@ -146,7 +145,7 @@ function logMcpRequest(
 
 /** Names of every tool we advertise via tools/list. Derived from MCP_TOOLS so
  *  there's only one source of truth — when you add a tool to MCP_TOOLS it
- *  automatically appears here, and `session-core.ts:DISALLOWED_BUILTIN_TOOLS`
+ *  automatically appears here, and `getDisallowedBuiltinTools()` (session-env.ts)
  *  picks it up to deny the matching CLI native (so the model uses our MCP
  *  version instead of the CLI's own implementation). */
 export const MCP_TOOL_NAMES: readonly string[] = MCP_TOOLS.map((t) => t.name)
@@ -235,10 +234,6 @@ export type JsonRpcRequest =
   | PromptsGetRequest
   | NotificationRequest
   | UnknownRequest
-
-export function jsonRpcResponse(id: string | number | undefined, result: unknown) {
-  return { jsonrpc: '2.0', id, result }
-}
 
 export function jsonRpcError(
   id: string | number | undefined,

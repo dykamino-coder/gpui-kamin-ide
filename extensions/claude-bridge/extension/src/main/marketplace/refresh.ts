@@ -1,5 +1,4 @@
 import fs from 'fs'
-import path from 'path'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { assertValidName, assertAbsolutePath } from '../validators'
 import { redactUrlsInText } from './url-auth'
