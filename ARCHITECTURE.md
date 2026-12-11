@@ -352,10 +352,17 @@ SVG и процедурные картинки. Для `style` оркестра�
 
 ## Правила, которых держимся
 
-* **Файл не длиннее 250 строк** — стандарт для handwritten production Rust.
-  Проверка: `find crates -name '*.rs' -exec wc -l {} + | awk '$1>250'`;
-  храповик `python scripts/check_conventions.py` запрещает рост превышения.
-  Узкое исключение для generated или test fixture кода записывает причину,
+* **Файл не длиннее 250 строк** — стандарт для handwritten production Rust
+  и Bridge TS/TSX в `extensions/claude-bridge/{server,extension,webview}/src`.
+  Храповик `python scripts/check_conventions.py` проверяет committed trees:
+  новый файл ≤250 строк, существующий >250 не растёт; переименование production
+  файла сохраняет исходный размер. Общий CI-шаг conventions проверяет Rust и TS.
+  Для TS исключены каталоги `test`, `tests`, `__tests__`, `__mocks__`, `fixtures`,
+  `__fixtures__`, `test-fixtures`, `generated`, `__generated__`; суффиксы
+  `.test`, `.spec`, `.test-support`, `.generated`, `.gen` перед `.ts`/`.tsx`;
+  generated-комментарии в первых 10 строках, начинающиеся с `@generated`,
+  `Code generated` или `DO NOT EDIT`. Handwritten `.d.ts` входят в проверку.
+  Узкое Rust-исключение для generated или test fixture кода записывает причину,
   owner и срок пересмотра в `//!`-заголовке файла и в PR; оно не отключает
   храповик и не разрешает разрастать соседние production-модули. Массовая
   косметическая декомпозиция не входит в unrelated fix.
