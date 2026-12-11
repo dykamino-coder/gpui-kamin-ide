@@ -658,6 +658,7 @@ export function codexRuntime(): CodexRuntime {
 }
 
 /** Tests install their own runtime (fake codex, temp home). */
+/** @lintignore Used only through a dynamic import, which knip does not follow. */
 export function setCodexRuntimeForTests(runtime: CodexRuntime | undefined): void {
   shared = runtime
 }

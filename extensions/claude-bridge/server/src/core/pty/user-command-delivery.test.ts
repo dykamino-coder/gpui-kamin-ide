@@ -14,7 +14,7 @@ vi.mock('./user-config-snapshot', () => ({
 import { submitTextToSession } from './session-io'
 import { SessionCliControl } from './session-cli-control'
 import { clearSessionInputState, setSessionPromptReady } from './session-input-coordinator'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 afterEach(() => {
   if (fixture.root) fs.rmSync(fixture.root, { recursive: true, force: true })
 })

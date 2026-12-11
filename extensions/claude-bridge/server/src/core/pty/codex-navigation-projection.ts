@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { atomicWrite } from '../codex/navigation-store'
 import { startSegmentPump, unifiedLogPath } from '../conversation/conversation'
 import { activeSegment, loadManifest, saveManifest } from '../conversation/manifest'

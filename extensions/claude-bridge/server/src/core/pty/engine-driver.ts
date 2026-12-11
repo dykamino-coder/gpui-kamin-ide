@@ -14,7 +14,7 @@ import type { AgentEngineId } from '../../shared/agent-events'
 import type { ConversationContinuation } from '../conversation/continuation'
 import type { NativeCapacity } from '../engine/native-capacity'
 import type { ConversationManifest, ConversationSegment } from '../conversation/manifest'
-import type { PtySession, SessionConfig } from './types'
+import type { PtySession, SessionConfig } from '../types/pty'
 import type { UserConfigRoots } from './user-config-snapshot'
 import type { TerminalInputGrammar } from './terminal-input-screen'
 

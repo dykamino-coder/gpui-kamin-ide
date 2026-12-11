@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import type { EngineDriver } from './engine-driver'
 import { sendToClient } from './session-io'
 import { notePlanMode, settlePlanApproval } from './plan-approval'

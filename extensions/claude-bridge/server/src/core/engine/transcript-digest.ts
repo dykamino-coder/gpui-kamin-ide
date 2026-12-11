@@ -491,11 +491,6 @@ export function digestOf(
   return next
 }
 
-/** The digest as last brought up to date, without touching the disk. */
-export function peekDigest(file: string): Digest | null {
-  return cache.get(file) ?? null
-}
-
 /** Background updates at a time: many chats attached at once (a server
  *  start) build their digests a few at a time, not all together. */
 const BACKGROUND_LIMIT = 2

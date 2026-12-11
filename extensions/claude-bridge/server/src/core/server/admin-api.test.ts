@@ -25,18 +25,13 @@ vi.mock('../auth/dashboard-auth', () => ({
   validateCredentials: (user: string, password: string) => user === 'synthetic' && password === 'test-only',
 }))
 vi.mock('../logging', () => ({
-  DEBUG: false,
-  VERBOSE: false,
   LOG_PATH: '',
   warnLog: vi.fn(),
   errorLog: vi.fn(),
   infoLog: vi.fn(),
   debugLog: vi.fn(),
-  verboseLog: vi.fn(),
-  writeLogFile: vi.fn(),
 }))
 vi.mock('../dashboard/helpers/system-info', () => ({
-  getSDKVersion: () => 'synthetic',
   readClaudeLocalInfo: () => ({ email: 'synthetic@example.invalid', expiresAt: 1800000000000 }),
 }))
 vi.mock('../pty/dev-cli', () => ({

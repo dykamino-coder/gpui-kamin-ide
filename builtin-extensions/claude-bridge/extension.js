@@ -42758,18 +42758,10 @@ var init_lsp = __esm({
 var tool_registry_exports = {};
 __export(tool_registry_exports, {
   getRegisteredTools: () => getRegisteredTools,
-  getToolHandler: () => getToolHandler,
-  hasToolHandler: () => hasToolHandler,
   toolRegistry: () => toolRegistry
 });
 function getRegisteredTools() {
   return Array.from(toolRegistry.keys());
-}
-function hasToolHandler(toolName) {
-  return toolRegistry.has(toolName);
-}
-function getToolHandler(toolName) {
-  return toolRegistry.get(toolName);
 }
 var toolRegistry;
 var init_tool_registry = __esm({

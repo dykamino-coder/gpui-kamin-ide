@@ -149,11 +149,6 @@ function matchesPathOrAncestor(re: RegExp, rel: string, wholeDirectory: boolean)
   return null
 }
 
-/** Does a Read/Edit path specifier cover `target` (absolute, POSIX form)? */
-export function pathSpecifierMatches(specifier: string, target: string, ctx: PathRuleContext): boolean {
-  return pathSpecifierCovers(specifier, target, ctx) !== null
-}
-
 /** How a Read/Edit path specifier covers `target`, or null. */
 export function pathSpecifierCovers(specifier: string, target: string, ctx: PathRuleContext): PathCover | null {
   const rule = specifier.trim().replaceAll('\\', '/')

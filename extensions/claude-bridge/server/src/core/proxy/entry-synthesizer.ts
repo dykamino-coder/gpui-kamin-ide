@@ -75,7 +75,6 @@ export class EntrySynthesizer {
   // so latching it off is safe — a new turn gets a fresh synth.
   private aborted = false
   private readonly cb: SynthCallbacks
-  private readonly ptySessionId: string
   private readonly cliConversationId?: string
   private readonly markSidechain: boolean
   private readonly subagentId?: string
@@ -96,7 +95,6 @@ export class EntrySynthesizer {
      *  main turn (when user picked Haiku explicitly). */
     mainModel?: string
   }) {
-    this.ptySessionId = opts.ptySessionId
     this.cliConversationId = opts.cliConversationId
     this.cb = opts.callbacks
     this.markSidechain = !!opts.markSidechain

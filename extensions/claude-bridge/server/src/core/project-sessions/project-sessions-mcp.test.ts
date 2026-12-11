@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { Hono } from 'hono'
-import type { PtySession } from '../pty/types'
+import type { PtySession } from '../types/pty'
 
 const mocks = vi.hoisted(() => ({ sessions: new Map<string, unknown>(), sendMcpCall: vi.fn() }))
 vi.mock('../pty/session-manager', () => ({

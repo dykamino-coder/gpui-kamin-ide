@@ -17,7 +17,7 @@ vi.mock('./session-io', () => ({
   },
 }))
 
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import {
   driverSettles,
   cancelTerminalCommand,

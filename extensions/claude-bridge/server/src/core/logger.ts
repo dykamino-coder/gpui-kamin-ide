@@ -15,10 +15,7 @@ function envLevel(): LogLevel {
   return 'info'
 }
 
-let currentLevel: LogLevel = envLevel()
-export function setLogLevel(level: LogLevel): void {
-  currentLevel = level
-}
+const currentLevel: LogLevel = envLevel()
 
 function shouldLog(level: LogLevel): boolean {
   return ORDER[level] >= ORDER[currentLevel]

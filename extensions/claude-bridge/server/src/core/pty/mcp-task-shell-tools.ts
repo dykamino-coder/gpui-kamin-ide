@@ -13,7 +13,7 @@
 
 import { cancelMcpTask, mcpTasks } from './mcp-tasks'
 import { taskPending, type TaskRecord } from './mcp-task-store'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 export interface ShellToolResult {
   content: { type: 'text'; text: string }[]

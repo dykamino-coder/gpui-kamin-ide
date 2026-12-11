@@ -87,11 +87,6 @@ export async function readTextCached(filePath: string, stat?: Stats): Promise<Ca
   return entry
 }
 
-/** UTF-8/UTF-16 text of a file (BOM removed). */
-export async function readFileCached(filePath: string): Promise<string> {
-  return (await readTextCached(filePath)).content
-}
-
 /** Drop an entry — call after Write/Edit so the next Read re-fetches even
  *  if mtime resolution is too coarse to detect a same-millisecond rewrite. */
 export function invalidateFileCache(filePath: string): void {
@@ -104,11 +99,4 @@ export function invalidateFileCache(filePath: string): void {
 export function clearFileCache(): void {
   cache.clear()
   cacheBytes = 0
-}
-
-/** Diagnostic snapshot for telemetry / tests. Don't persist — the Map is
- *  the source of truth, and `entries` snapshots may go stale by the time
- *  the caller acts on them. */
-export function fileCacheStats(): { size: number; capacity: number; bytes: number; bytesBudget: number } {
-  return { size: cache.size, capacity: CACHE_CAP, bytes: cacheBytes, bytesBudget: CACHE_BYTES_BUDGET }
 }

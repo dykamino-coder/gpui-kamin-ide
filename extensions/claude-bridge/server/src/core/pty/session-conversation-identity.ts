@@ -1,5 +1,5 @@
 import { sendToClient } from './session-io'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { rememberSubmissionIdentity } from './submission-receipts'
 import { fileConversationTitle } from './session-title'
 

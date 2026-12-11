@@ -3,7 +3,7 @@
 // for that tool puts the plan card into the chat as well; the CLI keeps its own
 // dialog, so the plan can be approved in either place. A chat approval leaves
 // Plan for the mode the chat had before it (or the mode picked in the menu).
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import type { HookInputPayload } from '../hooks/types'
 import { approvedMode, askPlanApproval, settlePlanApproval } from './plan-approval'
 import { isClaudeMode, launchedClaudeMode, noteClaudeModeSet } from './claude-permissions'

@@ -1,4 +1,4 @@
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 /**
  * Whether a session nobody is attached to may be ended instead of kept for a

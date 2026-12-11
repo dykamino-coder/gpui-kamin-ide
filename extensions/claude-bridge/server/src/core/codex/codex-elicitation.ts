@@ -51,8 +51,6 @@ export function elicitationAnswer(result: ElicitationResult, url: boolean): unkn
   return { action: result.action === 'deny' ? 'decline' : 'cancel', content: null, _meta: null }
 }
 
-export const DECLINED = { action: 'decline', content: null, _meta: null }
-
 /** The questions one thread has open on the chat's card. */
 export class CodexElicitations {
   private readonly open = new Map<string, AbortController>()

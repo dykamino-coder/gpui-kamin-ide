@@ -1,6 +1,6 @@
 import { engineDescriptor, isAgentEngineId } from '../engine/engines'
 import { captureComponents, componentText, COMPONENT_URI } from './component-snapshot'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { logger } from '../logger'
 import { CONTEXT_TAG, withLeadingContextBlock } from '../engine/handoff'
 import { substituteArguments } from './component-arguments'

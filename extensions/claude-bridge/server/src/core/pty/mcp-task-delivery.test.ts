@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 const mock = vi.hoisted(() => ({ home: '', send: vi.fn(() => true) }))
 vi.mock('node:os', async (original) => ({

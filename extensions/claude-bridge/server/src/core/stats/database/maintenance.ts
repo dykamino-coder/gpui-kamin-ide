@@ -401,10 +401,3 @@ export function startDbMaintenance(): void {
   }, MAINT_INTERVAL_MS)
   infoLog('[db-maint] scheduler started', { intervalMs: MAINT_INTERVAL_MS, thresholdMB: COMPACT_THRESHOLD_MB })
 }
-
-export function stopDbMaintenance(): void {
-  if (maintTimer) {
-    clearInterval(maintTimer)
-    maintTimer = null
-  }
-}

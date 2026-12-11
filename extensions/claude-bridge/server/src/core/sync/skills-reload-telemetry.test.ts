@@ -1,6 +1,6 @@
 import 'reflect-metadata'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { PtySession } from '../pty/types'
+import type { PtySession } from '../types/pty'
 
 const fixture = vi.hoisted(() => {
   const fs = require('node:fs')

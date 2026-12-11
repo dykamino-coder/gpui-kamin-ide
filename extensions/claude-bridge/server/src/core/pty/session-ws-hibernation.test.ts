@@ -1,4 +1,3 @@
-import { ResumeNotFoundError } from './session-resume-not-found'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'

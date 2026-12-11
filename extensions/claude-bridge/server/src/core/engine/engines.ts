@@ -138,13 +138,6 @@ const AGY_TERMINAL = `mkdir -p "$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli
   .join(' ')} "\${${AGY_CLI_ENV}:-agy}"`
 // Footer of the agy 1.5.20 TUI once its input prompt accepts typing.
 export const AGY_PROMPT_READY = 'for shortcuts'
-// The hints that replace it on that line while something else takes the keys
-// (live 02.12): a turn and the command menu ("esc to cancel"), a panel or a
-// picker ("↑/↓ Navigate … esc Exit", "↑/↓ Scroll … esc Close"). Picker
-// titles are conversation text too; alternate-screen ownership is structural.
-export const AGY_KEYS_ELSEWHERE = /esc to cancel|↑\/↓ (?:Navigate|Scroll)/
-// Of those, the ones where arrows move a selection (menu, panel, picker).
-export const AGY_KEYS_NAVIGATE = /↑\/↓ (?:Navigate|Scroll)/
 // agy 1.5.20 in the Bridge image showed its prompt 0.8–1.6 s after the console
 // opened (first launch of the server included); the wait allows ten times that.
 // The same limit bounds agy's `authenticating` state (pty/antigravity-launch.ts).

@@ -185,6 +185,8 @@ jobs:
         working-directory: extensions/claude-bridge/server/src/ui
         run: npm ci --no-audit --no-fund
       - run: npm run typecheck
+      - name: Unused files and exports
+        run: npm run knip
       - run: npm run lint
       - run: npm test
       # The tool list a codex chat offers the model is a merge gate for the
@@ -260,6 +262,8 @@ jobs:
         run: npm ci --no-audit --no-fund
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
+      - name: Unused files and exports
+        run: npm run knip
       # The in-process Glob/Grep is tested against the real ripgrep.
       - name: Install ripgrep for the differential search test
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep && rg --version

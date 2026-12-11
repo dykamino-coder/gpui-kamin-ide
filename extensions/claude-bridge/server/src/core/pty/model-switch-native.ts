@@ -14,7 +14,7 @@ import {
 import type { ConversationSegment } from '../conversation/manifest'
 import { buildSwitchEntry, type SwitchMarkerEntry } from '../conversation/switch-record'
 import type { LogItem } from '../conversation/unified-log'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 export interface SwitchContext {
   engine: AgentEngineId
