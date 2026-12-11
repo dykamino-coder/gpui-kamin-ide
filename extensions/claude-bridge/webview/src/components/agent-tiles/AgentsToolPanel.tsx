@@ -44,8 +44,6 @@ export function AgentsToolPanel(): JSX.Element {
   if (partition.active.count === 0 && partition.completed.count === 0) {
     return (
       <div class={styles.empty}>
-        <i class="fas fa-users" style="font-size:26px;color:var(--text-disabled)" />
-        <span class={styles.emptyTitle}>Agents</span>
         <span class={styles.emptyHint}>Teammates spawned in this session appear here — click one to read its chat.</span>
       </div>
     )

@@ -27,7 +27,7 @@ export function StartupFailure({ stage, reason, onRetry }: { stage: string; reas
 export function RestoringContent(): JSX.Element {
   return (
     <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:var(--text-disabled);">
-      <LoadingCue title="Restoring your session…" sub="Reopening your saved sessions" />
+      <LoadingCue title="Restoring your session…" />
     </div>
   )
 }

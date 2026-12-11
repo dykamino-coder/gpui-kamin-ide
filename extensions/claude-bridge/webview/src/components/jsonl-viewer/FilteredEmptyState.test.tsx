@@ -45,7 +45,7 @@ describe('FilteredEmptyState', () => {
     act(() => render(<FilteredEmptyState hiddenCount={3} onShow={onShow} />, root))
 
     expect(root.textContent).toContain('3 system lines hidden')
-    expect(root.textContent).not.toContain('Session Log')
+    expect(root.textContent).not.toContain('No messages yet.')
     const btn = root.querySelector('button')!
     expect(btn.textContent).toBe('Show')
     act(() => btn.click())
@@ -57,17 +57,16 @@ describe('FilteredEmptyState', () => {
     expect(root.textContent).toContain('1 system line hidden')
   })
 
-  it('shows original Session Log empty state when no system lines are hidden', () => {
+  it('shows the empty status when no system lines are hidden', () => {
     act(() => render(<FilteredEmptyState hiddenCount={0} onShow={() => {}} />, root))
 
-    expect(root.textContent).toContain('Session Log')
-    expect(root.textContent).toContain('Messages and tool calls will appear here as the conversation flows')
+    expect(root.textContent).toBe('No messages yet.')
     expect(root.querySelector('button')).toBeNull()
   })
 })
 
 describe('JsonlViewer filtered-empty state', () => {
-  it('shows hidden notice instead of Session Log when all entries are hidden and reveals them on Show click', () => {
+  it('shows hidden notice when all entries are hidden and reveals them on Show click', () => {
     const hookRow = (uuid: string, ord: number): JsonlEntryData =>
       ({
         type: 'system',
@@ -87,7 +86,7 @@ describe('JsonlViewer filtered-empty state', () => {
 
     expect(hideSystemLines.value).toBe(true)
     expect(root.textContent).toContain('2 system lines hidden')
-    expect(root.textContent).not.toContain('Session Log')
+    expect(root.textContent).not.toContain('No messages yet.')
 
     const showBtn = root.querySelector('button')!
     expect(showBtn.textContent).toBe('Show')
@@ -98,14 +97,14 @@ describe('JsonlViewer filtered-empty state', () => {
     expect(root.querySelectorAll('details.hook-summary')).toHaveLength(2)
   })
 
-  it('keeps the original Session Log empty state when a segment has only non-rendering rows', () => {
+  it('keeps the empty status when a segment has only non-rendering rows', () => {
     tabs.value = [{ id: 'tab-empty', label: 'Empty', status: 'connected' } as never]
     activeTabId.value = 'tab-empty'
     appendJsonlEntries('tab-empty', [{ type: 'system', subtype: 'turn_duration', uuid: 'td1', _ord: 1 } as never])
 
     act(() => render(<JsonlViewer />, root))
 
-    expect(root.textContent).toContain('Session Log')
+    expect(root.textContent).toBe('No messages yet.')
     expect(root.textContent).not.toContain('system line')
     expect(root.querySelector('button')).toBeNull()
   })

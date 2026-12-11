@@ -325,7 +325,6 @@ export function PluginsPanel(): JSX.Element {
     <div class={styles.panel}>
       <div class={styles.topSection}>
         <h2 class={styles.title}>Browse plugins</h2>
-        <p class={styles.subtitle}>Extend how Claude performs tasks with ready-to-use workflows.</p>
         <PluginsTabs
           activeTab={tab}
           onTabChange={handleTabChange}

@@ -51,7 +51,7 @@ export function PromptTextarea({
 
   const resumeNotFound = tab?.resumeNotFound === true
   const placeholder = resumeNotFound
-    ? 'Choose Retry or Start new conversation to continue.'
+    ? ''
     : isBusy
       ? 'Type to queue message... (will send when ready)'
       : tab?.dormant
@@ -81,7 +81,8 @@ export function PromptTextarea({
       id="prompt-input"
       placeholder={placeholder}
       disabled={resumeNotFound}
-      title={resumeNotFound ? placeholder : undefined}
+      aria-label="Message"
+      aria-describedby={resumeNotFound ? 'conversation-not-found' : undefined}
       rows={1}
       onInput={handleInput}
       onKeyDown={onKeyDown}
