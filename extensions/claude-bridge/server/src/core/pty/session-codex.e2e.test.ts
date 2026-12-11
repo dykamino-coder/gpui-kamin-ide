@@ -259,6 +259,7 @@ afterAll(async () => {
 
 describe('codex chat over the Bridge session WebSocket', () => {
   it.each([
+    [undefined, 'read-only', 'never', 'readOnly'],
     ['ask', 'danger-full-access', 'never', 'externalSandbox'],
     ['readOnly', 'read-only', 'never', 'readOnly'],
     ['acceptEdits', 'danger-full-access', 'never', 'externalSandbox'],
@@ -287,7 +288,7 @@ describe('codex chat over the Bridge session WebSocket', () => {
           instructions: expect.stringContaining('Bridge MCP tools access the user workspace on a remote client host.'),
         })
         // Observe a turn in the opposite mode before restoring the original one.
-        const opposite = mode === 'readOnly' ? 'bypassPermissions' : 'readOnly'
+        const opposite = type === 'readOnly' ? 'bypassPermissions' : 'readOnly'
         client.send({ type: 'session:workspace-permission', sessionId: created.sessionId, mode: opposite })
         await say(client, `opposite ${mode}`, `opposite-${mode}`)
         await client.entry((entry) => text(entry).startsWith(`echo: opposite ${mode}`))
@@ -302,7 +303,7 @@ describe('codex chat over the Bridge session WebSocket', () => {
               ? { type: 'readOnly', networkAccess: false }
               : { type: 'externalSandbox', networkAccess: 'enabled' },
         })
-        client.send({ type: 'session:workspace-permission', sessionId: created.sessionId, mode })
+        client.send({ type: 'session:workspace-permission', sessionId: created.sessionId, mode: mode ?? 'readOnly' })
         await say(client, `permission ${mode}`, `permission-${mode}`)
         await client.entry((entry) => text(entry).startsWith(`echo: permission ${mode}`))
         expect(

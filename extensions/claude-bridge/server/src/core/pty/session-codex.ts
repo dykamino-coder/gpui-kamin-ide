@@ -22,7 +22,7 @@ import fs from 'fs'
 import path from 'path'
 import type { WebSocket as WS } from 'ws'
 import type { AgentEvent } from '../../shared/agent-events'
-import { DEFAULT_WORKSPACE_PERMISSION, type ChatPermissionPolicy } from '../../shared/permission-policy'
+import type { ChatPermissionPolicy } from '../../shared/permission-policy'
 import { config as bridgeConfig } from '../config'
 import { CodexAgentSession, type TurnContext } from '../codex/codex-session'
 import type { CodexHost } from '../codex/codex-host'
@@ -532,7 +532,7 @@ export async function createCodexSession(
   const startLine = modelLine(lineModel, effectiveEffort(lineModel, effort, deps.runtime))
   const startOptions = {
     host,
-    workspacePermission: config.workspacePermission ?? DEFAULT_WORKSPACE_PERMISSION,
+    workspacePermission: config.workspacePermission ?? ('readOnly' as const),
     availableModes,
     collaborationMode: saved?.collaborationMode,
     id: sessionId,
