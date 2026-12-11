@@ -1,6 +1,11 @@
 // Merge server tasks with the tab's authoritative local legacy shell registry.
 import type { CommandSnapshot } from '../../shared/commands'
-import { localBackgroundShellSnapshot, stopLocalBackgroundShell, clearLocalCompletedShells } from '../mcp/tools/shell'
+import {
+  localBackgroundShellSnapshot,
+  onLocalShellChange,
+  stopLocalBackgroundShell,
+  clearLocalCompletedShells,
+} from '../mcp/tools/shell'
 
 // The server answers each of its own `commands:request` rounds with a snapshot:
 // every second while something runs, every 10 s when idle. A snapshot younger
@@ -12,20 +17,44 @@ const SERVER_ASK_AFTER_MS = 12_000
 export class ClientCommands {
   private remote?: { snapshot: CommandSnapshot; at: number }
   private published?: string
+  private sessionId = ''
+  private stale?: ReturnType<typeof setTimeout>
+  private readonly offShells: () => void
 
+  /** Every change is published here, so the view never polls: a local shell
+   *  that starts, ends or stops, a server snapshot, and that snapshot going
+   *  stale (then `ask` requests a fresh one). */
   constructor(
     private readonly tabId: string,
     private readonly publish: (event: string, value: unknown) => void,
-  ) {}
+    private readonly ask: () => void = () => {},
+  ) {
+    this.offShells = onLocalShellChange((tab) => {
+      if (tab === this.tabId) this.list(this.sessionId)
+    })
+  }
 
   receive(snapshot: CommandSnapshot): void {
     this.remote = { snapshot, at: Date.now() }
     this.list(snapshot.sessionId)
+    if (this.stale) clearTimeout(this.stale)
+    this.stale = setTimeout(() => {
+      this.stale = undefined
+      this.list(this.sessionId)
+      this.ask()
+    }, SERVER_FRESH_MS)
+    this.stale.unref?.()
   }
 
   reset(): void {
     this.remote = undefined
     this.published = undefined
+  }
+
+  dispose(): void {
+    this.offShells()
+    if (this.stale) clearTimeout(this.stale)
+    this.stale = undefined
   }
 
   /** Whether a `commands:list` request is worth sending: the server's own
@@ -37,6 +66,7 @@ export class ClientCommands {
   /** Publish the merged snapshot when it differs from the last one published,
    *  or always with `force` (a view that just mounted has none). */
   list(sessionId: string, force = false): void {
+    this.sessionId = sessionId
     const shells = localBackgroundShellSnapshot(this.tabId)
     const serverAvailable = this.remote?.snapshot.sessionId === sessionId && Date.now() - this.remote.at < SERVER_FRESH_MS
     const commands: CommandSnapshot['commands'] = serverAvailable

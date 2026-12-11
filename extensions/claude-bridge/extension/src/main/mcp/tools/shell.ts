@@ -86,6 +86,17 @@ const backgroundProcesses = new Map<number, ChildProcess>()
 const backgroundOutput = new Map<number, BackgroundOutput>()
 let nextBgId = 1
 
+// What the Commands view shows changed: a shell started, ended, was stopped or
+// released. The view republishes on these instead of asking every second.
+const shellChangeListeners = new Set<(tabId: string | null | undefined) => void>()
+export function onLocalShellChange(listener: (tabId: string | null | undefined) => void): () => void {
+  shellChangeListeners.add(listener)
+  return () => shellChangeListeners.delete(listener)
+}
+function shellChanged(out: BackgroundOutput): void {
+  for (const listener of shellChangeListeners) listener(out.tabId)
+}
+
 // Retain the output of at most this many background shells. `backgroundOutput`
 // is deliberately kept after a process exits (so BashOutput can read the final
 // output), but nothing evicted it — over a long session with many
@@ -100,7 +111,10 @@ function evictOldBackgroundOutput(): void {
   if (backgroundOutput.size <= MAX_BG_RETAINED) return
   for (const [id, out] of backgroundOutput) {
     if (backgroundOutput.size <= MAX_BG_RETAINED) break
-    if (!out.running) backgroundOutput.delete(id)
+    if (!out.running) {
+      backgroundOutput.delete(id)
+      shellChanged(out)
+    }
   }
 }
 
@@ -454,6 +468,7 @@ function registerBackground(
       tool,
     }
     backgroundOutput.set(bgId, output)
+    shellChanged(output)
 
     // Decoded across chunk boundaries, so a split multi-byte character and
     // the cut at the window start never produce U+FFFD.
@@ -478,10 +493,13 @@ function registerBackground(
       backgroundProcesses.delete(bgId)
       // Read later with BashOutput, then released without waiting for a new start.
       const release = setTimeout(() => {
-        if (backgroundOutput.get(bgId) === output) backgroundOutput.delete(bgId)
+        if (backgroundOutput.get(bgId) !== output) return
+        backgroundOutput.delete(bgId)
+        shellChanged(output)
       }, BG_FINISHED_RETAIN_MS)
       release.unref?.()
       evictOldBackgroundOutput()
+      shellChanged(output)
     })
 
     child.unref()
@@ -578,7 +596,10 @@ export async function killBackgroundShell(input: Record<string, unknown>): Promi
   } catch (e) {
     return errorResult(`Failed to kill shell ${bgId}: ${e instanceof Error ? e.message : String(e)}`)
   }
-  if (out) out.stopped = true
+  if (out) {
+    out.stopped = true
+    shellChanged(out)
+  }
   return textResult(`Killed background shell ${bgId}.`)
 }
 
@@ -645,6 +666,7 @@ export function disposeBackgroundShells(tabId: string): void {
     const child = backgroundProcesses.get(id)
     if (!child?.pid) continue
     out.stopped = true
+    shellChanged(out)
     void endProcessTree(child)
   }
 }
