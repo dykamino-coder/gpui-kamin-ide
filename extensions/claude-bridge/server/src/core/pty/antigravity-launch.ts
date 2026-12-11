@@ -1419,8 +1419,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       },
       programStatusApp: 'antigravity',
 
-      promptWait: (since) => {
-        const why = promptFooter.wait(since)
+      promptWait: (since, turnEnded) => {
+        const why = promptFooter.wait(since, false, turnEnded)
         return why && `Waiting for Antigravity: ${why}.`
       },
     })
