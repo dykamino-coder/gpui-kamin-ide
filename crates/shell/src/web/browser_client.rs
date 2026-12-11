@@ -1,6 +1,7 @@
 //! Callback экземпляра CEF: устаревшее создание закрывается, отказ проходит общий бюджет.
 use cef::rc::*;
 use cef::*;
+#[derive(Clone)]
 pub(super) struct ViewHandlers {
     render: RenderHandler,
     life: LifeSpanHandler,
