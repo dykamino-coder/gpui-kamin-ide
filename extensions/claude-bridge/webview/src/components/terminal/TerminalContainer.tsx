@@ -89,6 +89,13 @@ export function TerminalContainer({ tabId, active, fill = false }: TerminalConta
             <span>{tab.error || 'Session connection failed.'}</span>
           ) : waitingForOutput ? (
             <span>{engineInfo(tab?.engine).cliName} is connected. Waiting for console output.</span>
+          ) : tab?.dormant && tab.status === 'disconnected' ? (
+            // Static on purpose: the running bar's frames cost the renderer,
+            // the GPU process and the shell ~9.6 s CPU a minute, and a dormant
+            // chat waits for the user, not for a connect.
+            <span>{engineInfo(tab.engine).cliName} starts when you send a message.</span>
+          ) : tab?.status === 'disconnected' ? (
+            <span>Not connected.</span>
           ) : <LoadingCue compact title="Connecting to session…" />}
         </div>
       )}
