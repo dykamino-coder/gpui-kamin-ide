@@ -137,7 +137,7 @@ export class SessionsBridge {
 
     this.subs.push(
       kaminide.sessions.onDidChangeActiveSession((s) => {
-        this.onActive(s, false, true)
+        this.onActive(s, true)
         this.publishDisplayGap()
       }),
     )
@@ -211,10 +211,9 @@ export class SessionsBridge {
     }
     // A restored Bridge selection can differ from the native session sidebar.
     // Only seed from native selection when recovery did not select a live tab.
-    // Cold start restores the chat dormant: its history shows, but no CLI is
-    // started or attached until the user acts in it. A copied profile otherwise
-    // silently joined whatever live conversation the stored id named.
-    if (!this.host.getTabManager().getActiveTabId()) this.onActive(kaminide.sessions.active, !respawned)
+    // The selected chat must resume its connection after an app restart.
+    // Background warm tabs remain dormant until explicitly selected.
+    if (!this.host.getTabManager().getActiveTabId()) this.onActive(kaminide.sessions.active)
     this.recovery?.save()
     // BR-05A: a respawn already restored the user's tab set, warm tabs included.
     // The warm pool is for a cold start; running it again here added up to
@@ -544,7 +543,7 @@ export class SessionsBridge {
     return (this.host as Partial<Pick<BridgeHost, 'getDrafts'>>).getDrafts?.()
   }
 
-  private onActive(s: KaminSession | undefined, restoring = false, userOpened = false): void {
+  private onActive(s: KaminSession | undefined, userOpened = false): void {
     if (!s) return
     const tm0 = this.host.getTabManager()
     // The session being created for a chat (adoptTab) is that chat.
@@ -562,6 +561,7 @@ export class SessionsBridge {
     const tm = this.host.getTabManager()
     const existing = this.kaminToTab.get(s.id)
     if (existing && tm.getTab(existing)) {
+      if (userOpened) tm.attachDormant(existing)
       tm.switchTab(existing)
       this.openChat()
       return
@@ -584,7 +584,6 @@ export class SessionsBridge {
       tm,
       { serverUrl: cfg.serverUrl, token: cfg.token },
       record,
-      restoring ? { dormant: true } : {},
     )
     if (tabId) this.bind(s.id, tabId)
     this.openChat()
