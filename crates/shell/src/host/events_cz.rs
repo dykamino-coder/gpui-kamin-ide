@@ -1,5 +1,4 @@
 //! Вариантты `ShellEvent` домена `events_cz`
-//! (`plan/100-refactor-250.md`).
 
 use super::events::*;
 use serde_json::Value;
@@ -9,7 +8,7 @@ pub enum CzEvent {
     /// Свернуть/развернуть узел contributed-страниц Customize.
     /// Свернуть/развернуть contributed-контейнер Customize ПО ЕГО id: у
     /// оригинала состояние живёт внутри узла (`useState` на контейнер), а один
-    /// общий флаг сворачивал все контейнеры разом (ревью ц.13).
+    /// общий флаг сворачивал все контейнеры разом.
     ToggleCustomizeContribGroup(String),
     /// Customize-режим (gear): вкл/выкл + выбор подпанели.
     ToggleCustomize,

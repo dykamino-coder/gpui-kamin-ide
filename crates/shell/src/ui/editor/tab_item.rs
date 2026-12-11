@@ -1,6 +1,4 @@
 //! Один таб редактора: имя, пин, «грязный» маркер, закрытие, drag.
-//!
-//! Тело цикла вынесено из `editor_tabs_bar` как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::host::events::EdEvent;
@@ -35,7 +33,7 @@ pub(crate) fn tab_item(
                 .child(crate::probe::registry::probe_area("file-viewer-tab"))
         })
         // `.tabDragging { opacity: 0.3 }` — исходный таб гаснет, пока
-        // его тащат (`FileViewerTabs.module.css:159`, ревью ц.17)
+        // его тащат (`FileViewerTabs.module.css:159`)
         .when(dragging == Some(i), |t| t.opacity(0.3))
         .tooltip(crate::ui::tooltip::tooltip(path.clone()))
         // Нажатие = кандидат drag-reorder; select случится на mouse-up
@@ -90,11 +88,10 @@ pub(crate) fn tab_item(
     // `.dropIndicator`: абсолютная полоса 2px accent, top/bottom 5, r1 —
     // НЕ левая рамка таба (та съедала 2px ширины у соседей)
     // Индикатор — в ЦЕНТРЕ ЗАЗОРА (`before.left − strip.left − GAP_HALF`,
-    // гэп 4 → половина 2), а не по кромке таба (ревью ц.23)
+    // гэп 4 → половина 2), а не по кромке таба
     // `if (from >= 0 && (over === from || over === from + 1)) return
     // { over: -1 }` (`FileViewerTabs.tsx:117`): на позициях, где перенос
     // ничего не меняет, индикатор ГАСНЕТ. Мы рисовали его и там
-    // (ревью ц.26)
     let noop_drop = dragging.is_some_and(|from| i == from || i == from + 1);
     if drag_over == Some(i) && !noop_drop {
         tab = tab.child(
@@ -108,16 +105,16 @@ pub(crate) fn tab_item(
                 .bg(rgba(p.accent_primary)),
         );
     }
-    // dirty-точка И close × — ОБА (ревью ц.1: раньше XOR)
+    // dirty-точка И close × — ОБА
     if *dirty {
         // `.dirty::before { content: "●"; font-size: 10px }` — глиф, а не
-        // нарисованный квадрат 6×6 (ревью ц.11)
+        // нарисованный квадрат 6×6
         tab = tab.child(
             div()
                 .flex_shrink_0()
                 .text_size(px(10.0))
                 // `.dirty { line-height: 1 }` — без него глиф тянет
-                // строчную высоту таба (ревью ц.24)
+                // строчную высоту таба
                 .line_height(px(10.0))
                 .text_color(rgba(p.accent_orange))
                 .child("\u{25cf}"),

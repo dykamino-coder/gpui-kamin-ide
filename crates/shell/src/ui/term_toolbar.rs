@@ -34,7 +34,7 @@ pub fn term_toolbar(
     tx: &Sender<ShellEvent>,
 ) -> AnyElement {
     // `.tabs { overflow-x: auto }` — полоса СКРОЛЛИТСЯ, все табы живут в
-    // дереве; шевроны включаются по факту переполнения (ревью ц.23)
+    // дереве; шевроны включаются по факту переполнения
     let content_w = terminals.len() as f32 * TAB_W;
     let overflow = content_w > (panel_w - 70.0).max(0.0);
     let mut tabs = div()
@@ -110,7 +110,7 @@ pub fn term_toolbar(
         .min_h(px(30.0));
     // `canLeft = scrollLeft > 1`, `canRight = scrollLeft + clientWidth <
     // scrollWidth − 1` (`TerminalToolbar.tsx:46-47`) — по РЕАЛЬНОМУ скроллу,
-    // а не по индексу окна (ревью ц.23)
+    // а не по индексу окна
     let scrolled = -f32::from(tab_scroll.offset().x);
     let max_scroll = f32::from(tab_scroll.max_offset().x);
     if overflow {

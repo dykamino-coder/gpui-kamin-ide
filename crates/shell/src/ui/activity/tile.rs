@@ -1,6 +1,4 @@
 //! Плитка тула в полосе активности.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
@@ -76,7 +74,7 @@ pub fn tile(
         // Активация по нажатию — ТОЛЬКО у плиток без drag-модели (gear,
         // «…»). У перетаскиваемых активация происходит на отпускании без
         // движения (`activity-dnd.ts:88-100`), иначе старт драга сразу
-        // переключал тело сайдбара (ревью ц.12)
+        // переключал тело сайдбара
         .when(drag.is_none(), |b| {
             b.on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
                 on_click(window, cx)

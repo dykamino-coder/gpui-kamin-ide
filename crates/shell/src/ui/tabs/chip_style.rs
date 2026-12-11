@@ -1,6 +1,4 @@
 //! Оформление чипа сессии: фон, рамка, градиент активного, ховер.
-//!
-//! Блок перенесён как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use gpui::prelude::*;
@@ -57,7 +55,7 @@ pub(crate) fn chip_style(
     // ЦВЕТНОЙ и одновременно активной сессии в ТЁМНОЙ теме побеждает
     // `.tinted`. В светлой теме `[data-theme=light] .active` (0,2,0) идёт
     // после light-`.tinted` и выигрывает. Мы рисовали active всегда — на
-    // цветных активных сессиях фон был темнее оригинала (ревью ц.26)
+    // цветных активных сессиях фон был темнее оригинала
     let active_wins = is_active && (is_light || !has_color);
     if active_wins {
         let (a1, a2, ab) = if is_light {

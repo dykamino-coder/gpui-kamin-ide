@@ -1,6 +1,4 @@
 //! Тело вебвью-панелей: курсор, проброс ввода, динамические вью.
-//!
-//! Методы перенесены из `root.rs` дословно (`plan/100-refactor-250.md`).
 
 use crate::host_link::ShellEvent;
 use gpui::prelude::*;
@@ -50,7 +48,7 @@ pub fn webview_body_dyn(
             .into_any_element();
     }
     // CEF в процессе не поднялся: скелет «грузится» был бы вечным —
-    // объясняем и даём перезапуск (INC-2026-0076).
+    // объясняем и даём перезапуск.
     if let Some(state) = crate::web::unavailable() {
         let card = crate::ui::web_unavailable::card(state, tx, p);
         return div().relative().size_full().child(card).into_any_element();
@@ -61,7 +59,7 @@ pub fn webview_body_dyn(
     // на панели, которая на самом деле грузится.
     // Оригинал (`ContributedContainerBody.tsx:87,139`) показывает скелет, пока
     // НЕТ html; случай «alive, но html ещё не пришёл» падал в плейсхолдер
-    // ПУСТОГО слота (ревью ц.13)
+    // ПУСТОГО слота
     let load = load.or(if has_html { None } else { Some((0, 0, false)) });
     if let Some((secs, tries, exhausted)) = load {
         let body = if exhausted {

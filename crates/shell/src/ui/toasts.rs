@@ -50,7 +50,7 @@ pub struct Toast {
     pub actions: Vec<String>,
     pub sticky: bool,
     /// Заказанный каунтдаун не-sticky тоста; `None` — `TOAST_MS`. Нужен,
-    /// чтобы transient-уведомление с кнопкой (BR-23) и длительность вебвью
+    /// чтобы transient-уведомление с кнопкой и длительность вебвью
     /// не терялись по дороге в общий стек.
     pub duration_ms: Option<u32>,
 }
@@ -133,7 +133,7 @@ fn toast_card(
                         move |_, _, _| {
                             // Ответ хосту даёт состояние: карточка лишь
                             // сообщает выбор. Так ответ не уходит дважды и не
-                            // теряется, если тост сняли не отсюда (BR-23).
+                            // теряется, если тост сняли не отсюда.
                             let _ = tx.try_send(ShellEvent::ToastAction(id.clone(), label.clone()));
                         }
                     })
@@ -165,7 +165,7 @@ fn toast_card(
         .p(px(m::SPACE_3))
         .px(px(m::SPACE_4))
         .rounded(px(m::RADIUS_MD))
-        // Непрозрачный фон без тени (INC-2026-0001). Оригинальные surface 50%
+        // Непрозрачный фон без тени. Оригинальные surface 50%
         // + backdrop-filter blur(8) + shadow стоили каждому кадру окна, пока
         // тост на экране: проход размытия копирует и уменьшает ВЕСЬ кадр, а
         // не площадь карты, — три тоста давали +4 мс GPU и тени ещё +1,4 мс на
@@ -176,7 +176,7 @@ fn toast_card(
         .text_size(px(m::FS_SM))
         .child(
             // `.icon{font-size:var(--fs-md)}` стоит на самом `.codicon` →
-            // проигрывает вендорной базе: эффективный кегль 16 (ревью ц.14)
+            // проигрывает вендорной базе: эффективный кегль 16
             codicon(severity_glyph(&t.severity), 16.0)
                 .flex_shrink_0()
                 .mt(px(2.0))
@@ -202,7 +202,7 @@ fn toast_card(
                     let _ = tx_dismiss.try_send(ShellEvent::DismissToast(id.clone()));
                 })
                 // `.dismiss{font-size:fs-xs}` стоит на КНОПКЕ, а глиф —
-                // вложенный span без класса → чистая база 16 (ревью ц.14)
+                // вложенный span без класса → чистая база 16
                 .child(codicon(CLOSE, 16.0)),
         );
 

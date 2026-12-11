@@ -1,6 +1,4 @@
 //! Узлы contributed-дерева: отступ, иконка, чекбокс, строка-заглушка.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::host::events::TreeEvent;
@@ -37,9 +35,9 @@ pub(crate) fn node_icon(node: &TreeNodeDto, expanded: bool) -> AnyElement {
     if let Some(name) = &node.codicon {
         // `.icon` задаёт только БОКС 16×16, кегль глифа наследуется от строки
         // (`--fs-sm` 12). Неизвестный ThemeIcon — пустой бокс, как несуществующий
-        // класс `codicon-<name>` в оригинале (ревью ц.7).
+        // класс `codicon-<name>` в оригинале.
         return match crate::ui::codicon_map::codicon_by_name(name) {
-            // `.icon` кегль не задаёт → база `.codicon` 16 (ревью ц.13)
+            // `.icon` кегль не задаёт → база `.codicon` 16
             Some(glyph) => icon_box(codicon(glyph, 16.0)),
             None => icon_box(div()),
         };
@@ -86,7 +84,7 @@ pub(crate) fn checkbox(
     state: i64,
     border: gpui::Rgba,
     // `.row:hover { color: text-primary }` перекрашивает и рамку — она у
-    // оригинала `currentColor` строки (ревью ц.18)
+    // оригинала `currentColor` строки
     row_group: SharedString,
     border_hover: gpui::Rgba,
     accent: gpui::Rgba,
@@ -108,7 +106,7 @@ pub(crate) fn checkbox(
         .border_1()
         // `border: 1px solid var(--border-strong, currentColor)` — токен
         // `--border-strong` в оригинале не определён, работает фоллбек
-        // currentColor = цвет строки (ревью ц.7)
+        // currentColor = цвет строки
         .border_color(border)
         .group_hover(row_group, move |st| st.border_color(border_hover))
         // `role="checkbox" tabIndex=0` + `onKeyDown` пробела/Enter
@@ -142,7 +140,7 @@ pub(crate) fn checkbox(
         });
     if state == CHECKED {
         // `.treeCheckbox { font-size: 11 }` сидит на РОДИТЕЛЕ, глиф берёт
-        // базовые 16 (`skeleton.css:2-5`) — ревью ц.13
+        // базовые 16 (`skeleton.css:2-5`)
         b = b.child(codicon(CHECK, 16.0));
     }
     if let Some(tip) = node.checkbox_tooltip.clone() {

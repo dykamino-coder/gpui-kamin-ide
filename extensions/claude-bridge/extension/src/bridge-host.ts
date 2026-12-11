@@ -29,6 +29,7 @@ import { NativeSubmissions } from "./main/native-submissions"
 import type { SubmissionStorage } from "../../workspace/src/submission-state"
 import type { HostFrame } from "../../workspace/src/protocol"
 import { ViewOutbox } from "../../workspace/src/view-outbox"
+import { CONSOLE_OUTPUT, ViewFrames } from "./view-frames"
 import { catchUp } from "./catch-up"
 import { projectForTools } from "../../webview/shared/tools-projection"
 import { bridgeStatePath } from "./main/bridge-state"
@@ -173,6 +174,11 @@ export class BridgeHost {
   private windowedViews?: WeakSet<vscode.Webview>
   /** Chat pages that also show the customize sections (the browser shell). */
   private shellViews?: WeakSet<vscode.Webview>
+  /** Views that draw a chat's console (KaminIDE's Console panel). */
+  private consoleViews?: WeakSet<vscode.Webview>
+  /** Console output and restated chat states a view does not need. */
+  private viewFrameFilter?: ViewFrames<vscode.Webview>
+  private get viewFrames(): ViewFrames<vscode.Webview> { return this.viewFrameFilter ??= new ViewFrames() }
   private loadingViews?: Map<vscode.Webview, boolean>
   private get loading(): Map<vscode.Webview, boolean> { return this.loadingViews ??= new Map() }
 
@@ -556,7 +562,7 @@ export class BridgeHost {
   /** Attach a webview (sidebar view or chat panel). Each gets its own
    *  message listener; events broadcast to all, invoke replies target the
    *  originating webview. */
-  attach(webview: vscode.Webview, role: WebviewRole = "chat", opts?: { untilReady?: boolean; agents?: boolean; windowed?: boolean; shell?: boolean }): vscode.Disposable {
+  attach(webview: vscode.Webview, role: WebviewRole = "chat", opts?: { untilReady?: boolean; agents?: boolean; windowed?: boolean; shell?: boolean; console?: boolean }): vscode.Disposable {
     if (this.disposed) throw new Error("Bridge host is disposed")
     this.webviews.add(webview)
     this.folderChanges.attach(webview)
@@ -566,6 +572,7 @@ export class BridgeHost {
     if (role === "tools" && opts?.agents) (this.agentPanels ??= new WeakSet()).add(webview)
     if (opts?.windowed) (this.windowedViews ??= new WeakSet()).add(webview)
     if (opts?.shell) (this.shellViews ??= new WeakSet()).add(webview)
+    if (opts?.console) (this.consoleViews ??= new WeakSet()).add(webview)
     // A page still loading takes nothing (KaminIDE holds such posts unacknowledged
     // against the panel's quota, and at start that refused everything after);
     // its first message says it listens (see onMessage).
@@ -649,6 +656,7 @@ export class BridgeHost {
    *  The catch-up of a revealed view goes here instead of to every view; live
    *  events sent after it wait behind it in the view's queue. */
   catchUpSink(views: vscode.Webview[]): (channel: string, ...args: unknown[]) => void {
+    for (const view of views) this.viewFrames.forget(view)
     return (channel, ...args) => {
       const msg = { kind: "event", channel, args } as HostFrame
       for (const wv of views) {
@@ -690,6 +698,7 @@ export class BridgeHost {
    *  recorded gap (see ResyncTracker.setVisible). */
   setWebviewVisible(webview: vscode.Webview, visible: boolean): void {
     this.deliveryFailures?.delete(webview)
+    this.viewFrames.forget(webview)
     this.invokeDiagnostics.setHidden(webview, !visible)
     // A hidden view is sent no console output: no CLI waits for it to draw.
     if (!visible) this.tabManager.forgetTerminalView(webview)
@@ -810,6 +819,7 @@ export class BridgeHost {
   private deliveryResult(view: vscode.Webview, resyncable: boolean, accepted: boolean): void {
     if (!this.webviews.has(view)) return
     if (accepted) { this.deliveryFailures?.delete(view); return }
+    this.viewFrames.forget(view)
     if (!resyncable) { transportLog.warn('[bridge] one-shot webview delivery refused'); return }
     (this.deliveryFailures ??= new Set()).add(view)
     this.resync.markStale(view)
@@ -827,6 +837,7 @@ export class BridgeHost {
   /** One resync of `views`: `produce` sends its frames through the given sink
    *  (synchronously, as catchUp does). Each view's frames are judged together. */
   runResync(views: vscode.Webview[], produce: (send: (channel: string, ...args: unknown[]) => void) => void): void {
+    for (const view of views) this.viewFrames.forget(view)
     const runs = new Map(views.map(view => [view, this.resyncs.begin(view)] as const))
     try {
       produce((channel, ...args) => {
@@ -896,6 +907,12 @@ export class BridgeHost {
     if (this.disposed) return 'closing'
     if (!this.webviews?.has(view)) return 'no document'
     return waitMs >= ACK_WAIT_MS ? 'deadline' : 'refused at once (quota or a failed document)'
+  }
+
+  /** Whether a view needs this chat's console output: one that draws consoles,
+   *  or any page while the chat has no hooks (it guesses the prompt from it). */
+  private drawsConsole(wv: vscode.Webview, tabId: unknown): boolean {
+    return this.consoleViews?.has(wv) === true || this.shellViews?.has(wv) === true || this.viewFrames.outputNeeded(tabId)
   }
 
   private renders(wv: vscode.Webview, channel: string): boolean {
@@ -1034,8 +1051,11 @@ export class BridgeHost {
     // A card a hidden view missed is caught up from the open questions.
     const resyncable = HEAVY_SESSION_CHANNELS.has(channel) || RESYNC_ON_REVEAL_CHANNELS.has(channel)
       || QUESTION_CHANNELS.has(channel)
+    const args = msg.kind === "event" && Array.isArray(msg.args) ? msg.args as unknown[] : undefined
+    if (args) this.viewFrames.observe(channel, args)
     for (const wv of this.webviews) {
       if (!this.renders(wv, channel)) continue
+      if (args && channel === CONSOLE_OUTPUT && !this.drawsConsole(wv, args[0])) continue
       if (this.withheldWhileLoading(wv, resyncable)) continue
       // Hidden view: the host would refuse this send anyway, so skip the clone
       // and remember the gap. Only channels a reveal can actually replay count
@@ -1045,6 +1065,7 @@ export class BridgeHost {
         if (resyncable) this.resync.markStale(wv)
         continue
       }
+      if (args && !this.viewFrames.admit(wv, channel, args)) continue
       void this.sendTo(wv, this.forView(wv, msg)).then(
         accepted => this.deliveryResult(wv, resyncable, accepted),
         () => this.deliveryResult(wv, resyncable, false),
@@ -1058,6 +1079,8 @@ export class BridgeHost {
       if (!replayed) return
       msg = replayed
     }
+    // What the page did may have changed what it shows of a chat's state.
+    this.viewFrames.forget(source)
     this.pageReady(source)
     if (msg?.kind === 'invoke-human-wait') {
       const ticket = this.deferredReplies.request(source, msg.generation, msg.id)

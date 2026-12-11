@@ -42,7 +42,7 @@ pub fn extensions_panel(
     };
     let mut sorted: Vec<&ExtDesc> = exts.iter().collect();
     // `localeCompare` регистронезависим — байтовый `cmp` ставил «Zebra»
-    // перед «apple» (ревью ц.13)
+    // перед «apple»
     sorted.sort_by(|a, b| {
         a.display_name
             .to_lowercase()

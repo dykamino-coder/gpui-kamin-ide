@@ -1,6 +1,4 @@
 //! Кнопка «N ▾» и поповер скрытых табов редактора.
-//!
-//! Блок перенесён как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::host::events::EdEvent;
@@ -43,7 +41,7 @@ pub(crate) fn overflow(
                 super::tab_overflow_chrome::menu("file-tabs-overflow-menu".into(), viewport_h, p);
             // Меню перечисляет ВСЕ открытые файлы (`FileViewerTabs.tsx:214`),
             // а не только скрытые: у оригинала это «список открытых», а не
-            // «остаток, не влезший в стрип» (ревью ц.11)
+            // «остаток, не влезший в стрип»
             for (i, (path, dirty, pinned)) in tabs.iter().enumerate() {
                 let name = base_name(path);
                 // .overflowItem: 5/8, gap 6, text-secondary, hover surface-hover
@@ -81,7 +79,7 @@ pub(crate) fn overflow(
                             .child(name.clone()),
                     )
                     // `.dirty` — тот же ГЛИФ ●, что в табе (fs 10), а не
-                    // нарисованный круг (ревью ц.13)
+                    // нарисованный круг
                     .when(*dirty, |el| {
                         el.child(
                             div()

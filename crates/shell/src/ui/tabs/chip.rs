@@ -1,6 +1,4 @@
 //! Чип сессии в титлбаре и его кнопка-действие.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{parse_hex, rgba};
 use crate::host_link::ShellEvent;
@@ -197,10 +195,10 @@ pub(crate) const CHIP_W: f32 = 180.0;
 pub(crate) const CHIP_MIN_W: f32 = 120.0;
 /// Нетекстовая часть чипа: pl10 + pr6 + leading16 + close18 + 2 гапа по 6
 /// плюс 2 рамки. У СПЯЩЕГО чипа кнопки disconnect нет в DOM вовсе
-/// (`SessionTab.tsx:53`) — там на 24 px больше под метку (ревью ц.19).
+/// (`SessionTab.tsx:53`) — там на 24 px больше под метку.
 pub(crate) const CHIP_CHROME_W: f32 = 64.0;
 pub(crate) const CHIP_CHROME_W_SLEEPING: f32 = CHIP_CHROME_W - 24.0;
 /// Левого отступа у `.strip` НЕТ: воздух слева даёт `.leftCluster`, пиннутый
-/// к ширине сайдбара (досье 02). Пока обёртки не было, её подменяла константа
-/// `STRIP_PL = 48` — с обёрткой отступ удвоился бы (ревью ц.35).
+/// к ширине сайдбара. Пока обёртки не было, её подменяла константа
+/// `STRIP_PL = 48` — с обёрткой отступ удвоился бы.
 pub(crate) const CHIP_GAP: f32 = 3.0; // ml2 + mr1

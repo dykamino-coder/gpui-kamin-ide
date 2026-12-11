@@ -31,7 +31,7 @@ pub(crate) fn file_name_error(name: &str) -> Option<&'static str> {
     // `nameError` оригинала (`file-context-menu.ts:57-63`) — РОВНО три
     // проверки. Запрещённые символы и Windows-reserved он не отбивает: имя
     // уходит в fs, а зарезервированное потом удаляется «навсегда»
-    // (см. `is_reserved_name`). Наш лишний гейт резал ввод строже (ревью ц.23)
+    // (см. `is_reserved_name`). Наш лишний гейт резал ввод строже
     None
 }
 

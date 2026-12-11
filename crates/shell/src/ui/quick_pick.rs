@@ -25,7 +25,6 @@ pub fn quick_pick(
     input: Option<&Entity<InputState>>,
     // Каретка в поле? `.input:focus { border-color: accent-primary }`,
     // иначе рамка `bg-surface 70 %` (CSS:42,48) — у нас была всегда accent
-    // (ревью ц.26)
     input_focused: bool,
     filter: &str,
     vw: f32,
@@ -41,7 +40,7 @@ pub fn quick_pick(
         // Высота списка — по содержимому; при упоре панели в потолок он
         // сжимается (`flex-shrink`, `min-height: 0`) и прокручивается, а ряд
         // Cancel/OK остаётся под ним. Своего `max-height` у `.list` нет
-        // (CSS:50-59), потолок один — у панели (INC-2026-0061)
+        // (CSS:50-59), потолок один — у панели
         .min_h(px(0.))
         .overflow_y_scrollbar()
         .gap(px(1.0));
@@ -54,7 +53,7 @@ pub fn quick_pick(
 
     // `filtered.length === 0` (`QuickPickModal.tsx:91`): сепараторы входят в
     // `filtered`, значит пик с сепараторами и нулём совпадений подписи НЕ
-    // показывает — мы считали только не-сепараторы (ревью ц.25)
+    // показывает — мы считали только не-сепараторы
     let _ = shown;
     if visible.is_empty() {
         // `.empty`: 12/16, italic, text-muted
@@ -80,7 +79,7 @@ pub fn quick_pick(
         // (`--layout-palette-max-height`). Оригинальный `.overlay` без
         // `align-items` растягивал панель до потолка, и пик из трёх пунктов
         // оставлял под ними пустую панель в 60 % окна; владелец признал это
-        // дефектом (INC-2026-0061), поэтому здесь сознательно как в VS Code.
+        // дефектом, поэтому здесь сознательно как в VS Code.
         .max_h(px((0.6_f32 * vh).min(vh - 84.0)))
         .overflow_hidden()
         .flex()
@@ -120,7 +119,7 @@ pub fn quick_pick(
                 .bg(rgba(p.bg_base))
                 .border_1()
                 // `.input:focus { border-color: accent-primary }` — инпут пика
-                // всегда сфокусирован (ревью ц.23)
+                // всегда сфокусирован
                 .border_color(if input_focused {
                     rgba(p.accent_primary)
                 } else {
@@ -133,7 +132,7 @@ pub fn quick_pick(
                             .appearance(false)
                             // `--fs-md` 13 и НУЛЕВОЙ собственный бокс: свои
                             // `px 8 / py 2 / h 24` Input ставит до
-                            // `refine_style`, отступы даёт ряд (ревью ц.20)
+                            // `refine_style`, отступы даёт ряд
                             .with_size(gpui_component::Size::Size(px(m::FS_MD / 0.875)))
                             .px_0()
                             .py_0()

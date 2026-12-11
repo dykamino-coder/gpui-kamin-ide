@@ -183,7 +183,7 @@ pub fn minimap(
                 let dy = f32::from(e.delta.pixel_delta(px(ED_LINE_H)).y);
                 // Высота ВЬЮПОРТА минимапы, а не строки: раньше сюда шло 20.0,
                 // из-за чего `max_scroll` был завышен на целый экран и кламп
-                // прокрутки не работал (ревью ц.7).
+                // прокрутки не работал.
                 let (_, _, view_h) = origin_scroll.get();
                 input.update(cx, |st, cx| {
                     let g = geom(st, view_h.max(1.0));

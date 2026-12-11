@@ -1,6 +1,4 @@
 //! Одна строка дерева файлов: иконка, метка, состояния, перетаскивание.
-//!
-//! Тело цикла вынесено из `rows` дословно (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::probe::registry::probe_area;
@@ -49,7 +47,7 @@ pub(crate) fn row_of(
         // Поэлементный кроп: регион у ПЕРВОЙ строки корневого уровня
         .when(out.is_empty(), |r| r.child(probe_area("file-tree-row")))
         // Досье 94 и 95 — РАЗНЫЕ элементы (папка и файл), и общий регион
-        // строки давал им один кроп на двоих (ревью ц.26). Метим ПЕРВУЮ
+        // строки давал им один кроп на двоих. Метим ПЕРВУЮ
         // папку и ПЕРВЫЙ файл уровня отдельно
         .when(e.is_dir && !dir_marked, |r| {
             r.child(probe_area("file-tree-folder-row"))
@@ -60,14 +58,14 @@ pub(crate) fn row_of(
         .flex()
         .items_center()
         .gap(px(6.0)) // .row gap 6 (css:65)
-        // FileTreeView: indent = depth*12 + 8 (plan/23)
+        // FileTreeView: indent = depth*12 + 8
         .pl(px(depth * 12.0 + 8.0))
         .pr(px(m::SPACE_2))
         // .row height 22 + `border: 1px solid transparent` — резерв, чтобы
         // accent-бордер выделения не сдвигал лейаут
         .h(px(22.0))
         // `.row { white-space: nowrap; overflow: hidden }` — было только у
-        // лейбла, длинный бейдж/описание вылезали за строку (ревью ц.13)
+        // лейбла, длинный бейдж/описание вылезали за строку
         .whitespace_nowrap()
         .overflow_hidden()
         .border_1()
@@ -83,7 +81,7 @@ pub(crate) fn row_of(
         });
     // `.dropTarget` (`FileTreeView.module.css:97-102`): папка под
     // перетаскиваемым файлом — accent 22 % + рамка accent (offset −1,
-    // у нас рамка строки уже зарезервирована). Раньше состояния не было.
+    // у нас рамка строки уже зарезервирована).
     if e.is_dir {
         let accent = rgba(p.accent_primary);
         row = row.drag_over::<DraggedFile>(move |st, _, _, _| {
@@ -91,7 +89,7 @@ pub(crate) fn row_of(
             fill.a = 0.22;
             st.bg(fill).border_color(accent)
         });
-        // Drop внутреннего драга на папку = MOVE набора (plan/99 п.34);
+        // Drop внутреннего драга на папку = MOVE набора;
         // guard от «в саму себя» и no-op в свой каталог — в обработчике.
         // tx в row_of не пробрасывается (только колбэки) — глобальный
         // event_tx, как у probe.
@@ -151,7 +149,7 @@ pub(crate) fn row_of(
     }
     // `onClick` оригинала, а не mouse-down: начало драга не должно
     // раскрывать папку и открывать файл — в браузере после драга `click`
-    // не приходит, gpui гасит pending-click так же (ревью ц.23)
+    // не приходит, gpui гасит pending-click так же
     {
         let cb_dir = on_toggle.clone();
         let cb_file = on_open_file.clone();

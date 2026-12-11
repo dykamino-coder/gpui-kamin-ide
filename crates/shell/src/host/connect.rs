@@ -1,4 +1,4 @@
-//! Sidecar, WS и ре-резолв вебвью (`plan/100-refactor-250.md`).
+//! Sidecar, WS и ре-резолв вебвью.
 
 use crate::host::events::CzEvent;
 pub use crate::host::events::ShellEvent;

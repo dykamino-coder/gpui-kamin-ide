@@ -1,6 +1,4 @@
 //! Перечитывание изменённых файлов редактора.
-//!
-//! Кусок `render` вынесен как есть (`plan/100-refactor-250.md`): порядок вызовов в кадре прежний.
 
 use crate::file_names::{editor_lang, norm_path};
 use crate::state::consts::MAX_EDITOR_TABS;
@@ -67,8 +65,8 @@ impl RootView {
                     .folding(false)
                     // Monaco оригинала: `scrollBeyondLastLine: false`
                     // (`MonacoEditor.tsx:185`). Иначе колесо уводит под
-                    // строку пути даже файл, целиком помещённый в вьюпорт
-                    // (INC-2026-0060). В 0.7.1 это штатная опция upstream:
+                    // строку пути даже файл, целиком помещённый в вьюпорт.
+                    // В 0.7.1 это штатная опция upstream:
                     // `Some(0)` — ни одной пустой строки под последней.
                     .scroll_beyond_last_line(Some(0))
                     .soft_wrap(false);
@@ -77,7 +75,7 @@ impl RootView {
                 st.set_value(text, window, cx);
                 st
             });
-            // Зеркало минимапы — своё у каждого таба (INC-2026-0059)
+            // Зеркало минимапы — своё у каждого таба
             let minimap =
                 crate::state::editor_minimap_sync::new_mirror(lang, mirror_src, window, cx);
             // Change → dirty ЭТОГО таба (ищем по path — индексы плавают)
@@ -141,6 +139,6 @@ impl RootView {
         // Выделение в дереве следует за активным файлом. Оригинал — ЭФФЕКТ на
         // смену `selectedFile` (`file-selection.ts:57-63`), а не работа каждый
         // кадр: покадровый синк затирал Ctrl-мультивыделение и выделение папки
-        // в тот же кадр, в котором они появлялись (ревью ц.13).
+        // в тот же кадр, в котором они появлялись.
     }
 }

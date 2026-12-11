@@ -127,7 +127,10 @@ export function activate(context: vscode.ExtensionContext): void {
         // panels that render none of it — the customize sections get none, the
         // tools panels keep only a projected slice on the webview side. This is
         // what stopped every panel from holding its own ~1GB copy of the store.
-        const attached = host.attach(view.webview, role, { untilReady: true, agents: viewId === "claudeBridgeAgentsView" })
+        // Only the Console panel draws a chat's terminal; the others get no output of a chat with hooks.
+        const attached = host.attach(view.webview, role, {
+          untilReady: true, agents: viewId === "claudeBridgeAgentsView", console: viewId === "claudeBridgeConsoleView",
+        })
         if (viewId === 'claudeBridgeConsoleView') permissionConsole.attach(view)
         // Tie the fan-out registration to THIS view's lifetime, not the
         // extension's: a disposed view must leave the broadcast Set (and its

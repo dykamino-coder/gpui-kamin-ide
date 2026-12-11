@@ -1,6 +1,4 @@
 //! Оверлеи поиска: палитра, QuickOpen, Find in Files, символы.
-//!
-//! Слой вынесен из `OverlayWindow::render` как есть (`plan/100-refactor-250.md`).
 
 use crate::host_link::ShellEvent;
 use crate::root::RootView;

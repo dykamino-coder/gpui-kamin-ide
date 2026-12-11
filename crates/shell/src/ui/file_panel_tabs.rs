@@ -65,7 +65,7 @@ pub(crate) fn tab(
     btn.on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
         let _ = tx.try_send(ShellEvent::Ed(EdEvent::SetFileMode(mode)));
     })
-    .child(codicon(glyph, 16.0)) // базовые 16 (ревью ц.1)
+    .child(codicon(glyph, 16.0)) // базовые 16
     .child(label)
     .into_any_element()
 }

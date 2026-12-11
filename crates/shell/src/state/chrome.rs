@@ -1,6 +1,4 @@
 //! Хром окна: радиальный фон и титлбар.
-//!
-//! Куски цепочки `render` перенесены как есть (`plan/100-refactor-250.md`).
 
 use crate::host_link::ShellEvent;
 use crate::state::consts::CHIP_W_RESERVE;
@@ -33,7 +31,7 @@ impl RootView {
                 layout_popover_open: self.layout_popover,
                 // sun f185 / moon f186 / circle-half-stroke f042.
                 // Contributed ПЕРЕБИВАЕТ: sun/moon по её uiTheme; half —
-                // только system БЕЗ contributed (ревью ц.1)
+                // только system БЕЗ contributed
                 theme_glyph: if self.contrib_theme_id.is_none() && self.theme_choice == "system" {
                     "\u{f042}"
                 } else if self.theme == kamin_theme::ThemeKind::Light {
@@ -69,7 +67,7 @@ impl RootView {
                     // снятая probe-областью на предыдущем кадре. Константа
                     // 580 занижала резерв на ~45 (реальный правый блок
                     // 624.8 = 86 левый кластер + 452.8 до края окна + 24 px
-                    // слота + 38 «+» + 24 min спейсера, замер ц.9), поэтому
+                    // слота + 38 «+» + 24 min спейсера), поэтому
                     // «N ⌄» не появлялся вовсе, а последний чип клипался.
                     // Слот сам сообщает свою ширину — резерв больше не
                     // угадывается и не разъедется при смене кластеров.

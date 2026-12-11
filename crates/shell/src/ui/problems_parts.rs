@@ -1,6 +1,4 @@
 //! Части панели Problems: имя папки и кнопка-счётчик.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::host::events::CzEvent;
@@ -48,7 +46,7 @@ pub(crate) fn count_btn(
         .text_color(rgba(p.text_muted))
         // `.countBtn .codicon` написан БЕЗ `:global` — в CSS-модуле класс
         // хешируется и с реальным `.codicon` не совпадает, значит действует
-        // вендорная база 16 (ревью ц.14)
+        // вендорная база 16
         .child(codicon(glyph, 16.0).text_color(if count > 0 {
             icon_color
         } else {

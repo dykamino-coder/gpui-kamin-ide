@@ -1,6 +1,4 @@
 //! Выбор пути в дереве файлов: раскрытие родителей и подгрузка.
-//!
-//! Методы перенесены из `root.rs` дословно (`plan/100-refactor-250.md`).
 
 use crate::file_names::{file_name_error, is_reserved_name};
 use crate::host::events::EdEvent;
@@ -15,7 +13,7 @@ impl RootView {
         // Явный мультиселект (Ctrl/Shift) синк НЕ трогает: жест не меняет
         // `selectedFile`, поэтому эффект оригинала его не перебивает
         // (`file-selection.ts:51-56`) — иначе Shift-диапазон схлопывался
-        // обратно в одну строку (ревью ц.23)
+        // обратно в одну строку
         if self.tree(cx).selected.len() > 1 {
             return;
         }

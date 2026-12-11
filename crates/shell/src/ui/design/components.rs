@@ -1,6 +1,4 @@
 //! Секция Components дизайн-панели: кнопки, списки, меню, тосты, плейсхолдеры.
-//!
-//! Блок перенесён как есть (`plan/100-refactor-250.md`).
 
 use gpui::Entity;
 use gpui_component::input::InputState;

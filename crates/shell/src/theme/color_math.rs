@@ -1,6 +1,4 @@
 //! Цветовая арифметика темы: смешение, светлота, хрома, шаги.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::theme_sync::BACKDROP_NUDGE;
 use crate::theme_sync::BLACK;

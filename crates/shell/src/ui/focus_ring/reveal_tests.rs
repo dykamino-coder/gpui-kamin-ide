@@ -1,4 +1,4 @@
-//! BR-29B: keyboard focus scrolls the production session list to its row.
+//! Keyboard focus scrolls the production session list to its row.
 
 use super::reveal::revealed_offset;
 use super::*;

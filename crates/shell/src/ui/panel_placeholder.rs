@@ -32,12 +32,12 @@ pub enum SlotIcon {
 }
 
 // Геометрия PanelIcon.tsx 1:1: канва 14×12; РАМКА = rect x1 y1 w12 h10
-// rx1.5 stroke1.2 (НЕ бордер на всей канве — ревью ц.2/юзер); highlight-бары
+// rx1.5 stroke1.2 (НЕ бордер на всей канве); highlight-бары
 // координатами ОТ КАНВЫ. Ширины 4.5, RIGHT_X=8, CENTER_X=4.75.
 fn glyph(slot: SlotIcon, scale: f32, color: gpui::Rgba) -> AnyElement {
     // `PanelIcon.tsx` — это SVG: рамка `rect x1 y1 w12 h10 rx1.5 stroke-width 1.2`
     // и подсвеченный бар `fill-opacity .85`. Сборка из `div`+`border` давала
-    // штрих 0.8 лог. вместо 1.2 (ревью ц.23: «упор gpui» был ложным — `svg()`
+    // штрих 0.8 лог. вместо 1.2 («упор gpui» был ложным — `svg()`
     // рисует и штрих, и fill-opacity), поэтому каждый слот — свой ассет.
     let path = match slot {
         SlotIcon::Main => "icons/panel-slot-main.svg",
@@ -96,7 +96,7 @@ pub fn panel_placeholder_ex(
         .overflow_hidden()
         .text_color(rgba(p.text_muted))
         // `.placeholder { text-align: center }` — многострочный label иначе
-        // прижимается влево (ревью ц.13)
+        // прижимается влево
         .text_center()
         .child(div().mb(px(m::SPACE_1)).child(slot_glyph(slot, p)))
         .child(
@@ -129,10 +129,10 @@ pub fn panel_placeholder(label: &str, hint: &str, slot: SlotIcon, p: &Palette) -
 pub fn activity_placeholder(icon: &str, label: &str, p: &Palette) -> AnyElement {
     const GLYPH: f32 = 36.0;
     // Путь берём ИЗ мапы: у алиасов имя файла другое («problems» →
-    // icons/warning.svg), а `format!("icons/{icon}.svg")` давал 404 (ревью ц.7)
+    // icons/warning.svg), а `format!("icons/{icon}.svg")` давал 404
     // ЕДИНЫЙ резолв, как у бара и стрипа (`ToolIcon`): свой код здесь
     // падал в `codicon-play` для неизвестного имени, а `<img>`-ветки не знал
-    // вовсе — один тул давал «play» в теле панели и «file» в баре (ц.21).
+    // вовсе — один тул давал «play» в теле панели и «file» в баре.
     // svg-ветка 36 (атрибуты width/height), codicon — вендорная база 16.
     let icon_el: AnyElement =
         crate::ui::activity_bar::tool_glyph_split(icon, GLYPH, 16.0, rgba(p.text_disabled));
@@ -145,7 +145,7 @@ pub fn activity_placeholder(icon: &str, label: &str, p: &Palette) -> AnyElement 
         .gap(px(m::SPACE_2))
         .p(px(m::SPACE_5))
         // `.placeholder { text-align: center }` — центрируется весь блок,
-        // не только хинт (ревью ц.11)
+        // не только хинт
         .text_center()
         .text_color(rgba(p.text_muted))
         .child(div().mb(px(m::SPACE_1)).child(icon_el))
