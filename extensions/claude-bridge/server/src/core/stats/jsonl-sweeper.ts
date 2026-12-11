@@ -37,10 +37,10 @@ import { createHash } from 'crypto'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
-import type { DuckDBConnection } from '@duckdb/node-api'
 import { getDb } from './database/lifecycle'
 import { withStatsWrite } from './database/write-lock'
-import { writeSessionToken } from './database/session-owners'
+import { sessionTokenRevision, writeSessionToken } from './database/session-owners'
+import { readSweepTokenRoster, sweepTokenFromSlug } from './sweep-token-roster'
 import { dedupeByUuid } from './jsonl-batch'
 import { markDirtySql, markRowsDirtySql, scheduleRollupDrain } from './database/rollup'
 import { debugLog, warnLog } from '../logging'
@@ -70,7 +70,7 @@ const SWEEP_BATCH_BYTES = 8 * 1024 * 1024
 export const SWEEP_SLICE_BYTES = SWEEP_BATCH_BYTES
 const SWEEP_PAUSE_MS = 100
 const PROJECTION_VERSION = 4
-const unchanged = new Map<string, { signature: string; attribution: string; checkedAt: number }>()
+const unchanged = new Map<string, { signature: string; attribution: string; attributionVersion: string }>()
 const UNCHANGED_LIMIT = 2048
 
 interface UsageBlock {
@@ -273,48 +273,6 @@ async function* listJsonlFiles(): AsyncGenerator<JsonlFileInfo> {
   }
 }
 
-/** Extract token attribution from a JSONL slug directory name.
- *
- *  The slug is the CLI's project folder name of the settings dir
- *  (`computeProjectSlug`). Bridge spawns the CLI with
- *  `cwd = SESSIONS_BASE/<tokenUUID><cwdSuffix>/<sessionUUID>/`, so the slug contains
- *  the token's UUID (api_tokens.id) verbatim — also when the CLI cuts a name past
- *  200 characters, as the token comes early in the path.
- *  We probe known token UUIDs against the slug — first match wins.
- *
- *  Returns the matching {tokenId, userName} or null when the slug isn't
- *  from a bridge-managed CLI invocation (e.g. user ran `claude` directly
- *  in some random directory). Non-matching JSONL still gets ingested into
- *  jsonl_events but won't be attributed to any user. */
-let cachedTokens: Array<{ id: string; name: string }> | null = null
-let cachedTokensAt = 0
-async function tokenInfoFromSlug(
-  db: DuckDBConnection,
-  slug: string,
-): Promise<{ tokenId: string; userName: string } | null> {
-  const now = Date.now()
-  if (!cachedTokens || now - cachedTokensAt > 30_000) {
-    try {
-      const rows = (await db.runAndReadAll('SELECT id, name FROM api_tokens')).getRowObjects() as Array<{
-        id: string
-        name: string
-      }>
-      cachedTokens = rows
-      cachedTokensAt = now
-    } catch (error) {
-      warnLog('jsonl-sweeper owner lookup failed', { error: String(error) })
-      cachedTokens = []
-    }
-  }
-  for (const t of cachedTokens) {
-    // UUID is hex+dashes — slugifying turns dashes into dashes, no
-    // change. Substring match is safe: UUIDs collide with arbitrary
-    // text only at astronomically low probability.
-    if (slug.includes(t.id)) return { tokenId: t.id, userName: t.name }
-  }
-  return null
-}
-
 /** Files being processed right now. Two passes over the same file (a
  *  live-mode trigger landing during the bulk sweep) would read the same
  *  unswept bytes and race on the offset row; the second caller shares the
@@ -368,10 +326,11 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
   const identity = `${stat.dev}:${stat.ino}:${stat.birthtimeMs}`
   const signature = `${identity}:${size}:${stat.mtimeMs}`
   const cached = unchanged.get(filePath)
-  // Periodically recheck token attribution even when the source is unchanged.
-  // No SQL, decoding or transcript IO on repeated idle scans in between.
-  if (cached?.signature === signature && Date.now() - cached.checkedAt < 60_000) return { inserted: 0 }
   const db = await getDb()
+  const roster = await readSweepTokenRoster(db)
+  const attributionVersion = `${roster.version}:${sessionTokenRevision()}`
+  // File age is irrelevant. Only a source or attribution change needs another read.
+  if (cached?.signature === signature && cached.attributionVersion === attributionVersion) return { inserted: 0 }
   const write = (sql: string, args: unknown[]) => withStatsWrite(() => db.run(sql, args as any[]))
   // Statements that rewrite accounting columns (model, attribution, subagent)
   // mark the session dirty in the same transaction, and only when a row
@@ -407,7 +366,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
     ])
   const remember = () => {
     unchanged.delete(filePath)
-    unchanged.set(filePath, { signature, attribution, checkedAt: Date.now() })
+    unchanged.set(filePath, { signature, attribution, attributionVersion })
     if (unchanged.size > UNCHANGED_LIMIT) unchanged.delete(unchanged.keys().next().value!)
   }
 
@@ -479,7 +438,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
   // included), auto-INSERT a session_tokens row so the soft-delete model
   // works uniformly.
   const slug = path.basename(info.isSubagent ? path.resolve(filePath, '../../..') : path.dirname(filePath))
-  const slugInfo = await tokenInfoFromSlug(db, slug)
+  const slugInfo = sweepTokenFromSlug(roster.tokens, slug)
   const tokenRows = (await db.runAndReadAll(SQL_LOOKUP_TOKEN, [sessionId])).getRowObjects() as Array<{
     token_id: string | null
     user_name: string | null
