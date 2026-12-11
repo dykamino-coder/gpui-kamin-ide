@@ -17,12 +17,6 @@
   font-weight: 600;
 }
 
-.subtitle {
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-  margin-bottom: 12px;
-}
-
 .placeholder {
   grid-column: 1 / -1;
   text-align: center;

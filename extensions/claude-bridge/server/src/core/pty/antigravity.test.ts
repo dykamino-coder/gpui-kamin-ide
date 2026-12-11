@@ -2087,6 +2087,34 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     expect(chat(cli.projection()).filter((row) => row.level === 'error')).toHaveLength(1)
   }, 40000)
 
+  it('delivers queued /rewind after a synthetic 429 leaves the busy footer until repaint', async () => {
+    vi.stubEnv('FAKE_AGY_ERROR_RETAINED_BUSY', '1')
+    const cli = await start()
+    const { submitTextToSession, writeInputToSession } = await import('./session-io')
+    const { sessionCliControl } = await import('./session-cli-control')
+    const control = sessionCliControl(cli.session)!
+    submitTextToSession(cli.session, 'fail quota', 'quota-turn')
+    await expect
+      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1), { timeout: 15000 })
+      .toMatchObject({ type: 'system', level: 'error', content: 'RESOURCE_EXHAUSTED (429): fake quota exceeded' })
+    // The test watcher records its path; feed the rows as the production watcher does.
+    control.transcript(chat(cli.projection()))
+    await expect.poll(() => control.liveWork(), { timeout: 15000 }).toBeNull()
+    // Reattach must preserve receipts, but must not resurrect a failed turn.
+    control.replay()
+    expect(cli.messages.findLast((message) => message.type === 'session:activity')).toMatchObject({ isWorking: false })
+    submitTextToSession(cli.session, '/rewind', 'rewind-after-quota')
+    await expect.poll(cli.output, { timeout: 12000 }).toContain('Rewind Conversation')
+    expect(cli.messages.findLast((message) => message.id === 'rewind-after-quota')?.state).not.toBe('queued')
+    // The native picker owns Enter; explicitly select the failed request.
+    writeInputToSession(cli.session, '\x1b[A')
+    writeInputToSession(cli.session, '\r')
+    await expect
+      .poll(() => fs.existsSync(path.join(cli.session.settingsDir, 'fake-rewound.txt')), { timeout: 10000 })
+      .toBe(true)
+    expect(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-rewound.txt'), 'utf8')).toBe('0\n')
+  }, 40000)
+
   it("does not end a turn whose output quotes agy's interrupt line", async () => {
     const cli = await start()
     const { sessionCliControl } = await import('./session-cli-control')

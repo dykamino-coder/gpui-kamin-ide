@@ -66,9 +66,9 @@ export class PromptFooter {
     )
   }
 
-  wait(since: number, urgent = false): string | undefined {
+  wait(since: number, urgent = false, turnEnded = false): string | undefined {
     if (this.ready(since, urgent)) return undefined
-    this.requestRepaint(since)
+    this.requestRepaint(since, turnEnded)
     if (this.arrowsNavigate()) return 'the console shows a menu, panel or picker; close it there (Esc)'
     if (this.screen.current.kind === 'busy') return 'the console is busy'
     return 'its prompt has not come back yet'
@@ -79,11 +79,13 @@ export class PromptFooter {
    * not prove the editor. A running turn and an open panel are known states:
    * a repaint cannot return the prompt from them and would resize the console
    * under a picker, so the request is kept for the time the prompt is due.
+   * An authoritative turn ending can leave an old busy footer behind: request
+   * a fresh frame, but still require its composer before admitting input.
    * The answer to a request is output too: each next request waits twice as
    * long, so a prompt that stays away costs a bounded number of repaints. */
-  private requestRepaint(since: number): void {
+  private requestRepaint(since: number, turnEnded: boolean): void {
     const surface = this.screen.current
-    if (surface.complete === true && (surface.kind === 'busy' || surface.kind === 'panel')) return
+    if (surface.complete === true && (surface.kind === 'panel' || (surface.kind === 'busy' && !turnEnded))) return
     const now = Date.now()
     if (now - Math.max(this.lastOutputAt, since) < PROMPT_QUIET_MS) return
     const gap = Math.min(PROMPT_QUIET_MS * 2 ** this.redraws, REPAINT_MAX_GAP_MS)

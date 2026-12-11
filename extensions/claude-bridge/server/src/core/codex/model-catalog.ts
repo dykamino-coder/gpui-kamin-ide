@@ -78,9 +78,26 @@ export function validateCatalog(value: unknown): ModelCatalog {
   return catalog
 }
 
-/** Returns a patched deep copy; the input is left untouched. */
+// JSON.parse/structuredClone allocate a separate large instruction string for
+// each model. Keep a single value per distinct text, including nested templates.
+// The pool belongs to this copy and becomes collectible when cloning finishes.
+function cloneCatalog(value: unknown, strings: Map<string, string>): unknown {
+  if (typeof value === 'string') {
+    const shared = strings.get(value)
+    if (shared !== undefined) return shared
+    strings.set(value, value)
+    return value
+  }
+  if (Array.isArray(value)) return value.map((item) => cloneCatalog(item, strings))
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cloneCatalog(item, strings)]))
+  }
+  return value
+}
+
+/** Returns a patched deep copy with shared instruction text; the input is left untouched. */
 export function patchModelCatalog(catalog: ModelCatalog): ModelCatalog {
-  const copy = structuredClone(validateCatalog(catalog))
+  const copy = cloneCatalog(validateCatalog(catalog), new Map()) as ModelCatalog
   for (const model of copy.models) {
     model.apply_patch_tool_type = CATALOG_TOOL_PATCH.apply_patch_tool_type
     model.shell_type = CATALOG_TOOL_PATCH.shell_type

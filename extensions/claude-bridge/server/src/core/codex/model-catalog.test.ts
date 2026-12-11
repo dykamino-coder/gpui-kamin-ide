@@ -60,6 +60,29 @@ describe('model catalog', () => {
     expect(() => parseCatalogOutput('not json')).toThrow()
   })
 
+  it('preserves distinct instruction variants and copies nested model metadata', () => {
+    const instructions = 'You are Codex. '.repeat(8000)
+    // Round-trip to match independently allocated strings from the CLI's JSON.
+    const input = JSON.parse(
+      JSON.stringify({
+        models: Array.from({ length: 14 }, (_, index) => ({
+          slug: `model-${index}`,
+          base_instructions: instructions + (index % 2 ? 'variant' : ''),
+          model_messages: { instructions_template: instructions, options: [null, true, 7] },
+        })),
+      }),
+    )
+    const patched = patchModelCatalog(input)
+    expect(patched.models.map((model) => model.base_instructions)).toEqual(
+      input.models.map((model: { base_instructions: string }) => model.base_instructions),
+    )
+    expect(patched.models[0]!.model_messages).toEqual(input.models[0].model_messages)
+    expect(patched.models[0]!.model_messages).not.toBe(input.models[0].model_messages)
+    ;(patched.models[0]!.model_messages as { options: unknown[] }).options.push('local')
+    expect(input.models[0].model_messages.options).toEqual([null, true, 7])
+    expect(isCatalogLockedDown(patched)).toBe(true)
+  })
+
   it('builds from the pinned binary through the injected runner', async () => {
     const run = vi.fn(async () => JSON.stringify(bundled))
     const catalog = await buildPatchedCatalog(run)

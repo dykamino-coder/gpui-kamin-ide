@@ -5,6 +5,7 @@ const fixture = vi.hoisted(() => ({
   files: new Map<string, string>(),
   active: undefined as any,
   sessions: [] as any[],
+  onActive: undefined as undefined | ((session: any) => void),
 }))
 vi.mock('fs', () => ({
   default: {
@@ -32,7 +33,10 @@ vi.mock('kaminide', () => ({
     projects: [{ id: 'p', folderPath: '/project' }],
     updateSession: vi.fn(),
     setActiveSession: vi.fn(),
-    onDidChangeActiveSession: () => ({ dispose() {} }),
+    onDidChangeActiveSession: (listener: (session: any) => void) => {
+      fixture.onActive = listener
+      return { dispose() {} }
+    },
     onDidChangeSessions: () => ({ dispose() {} }),
   },
 }))
@@ -92,6 +96,7 @@ beforeEach(() => {
     },
   ]
   fixture.active = fixture.sessions[0]
+  fixture.onActive = undefined
   vi.mocked(syncUserData).mockClear()
 })
 afterEach(() => {
@@ -99,6 +104,41 @@ afterEach(() => {
   vi.clearAllTimers()
   vi.useRealTimers()
   vi.unstubAllEnvs()
+})
+
+describe('native chat reconnect after a cold app restart', () => {
+  it.each(['claude', 'codex', 'antigravity'])('%s resumes the selected chat and wakes a background chat only when selected', (engine) => {
+    fixture.sessions[0].metadata.bridge.engine = engine
+    const background = {
+      ...fixture.sessions[0],
+      id: 'native-b',
+      metadata: { bridge: { conversationId: 'conversation-b', engine } },
+    }
+    fixture.sessions.push(background)
+    const { tm } = child(1)
+    const selected = tm.getActiveTabId()!
+    expect(tm.getConnection(selected)!.connect).toHaveBeenCalledTimes(1)
+    expect(tm.isDormant(selected)).toBe(false)
+    expect(tm.getTab(selected)?.conversationId).toBe('conversation-a')
+    expect(tm.getConnection(selected)?.getEngine()).toBe(engine)
+    vi.advanceTimersByTime(4000)
+    const other = tm.listTabs().find((tab) => tab.conversationId === 'conversation-b')!.id
+    expect(tm.isDormant(other)).toBe(true)
+    expect(tm.getConnection(other)!.connect).not.toHaveBeenCalled()
+    fixture.active = background
+    fixture.onActive!(background)
+    expect(tm.getActiveTabId()).toBe(other)
+    expect(tm.isDormant(other)).toBe(false)
+    expect(tm.getConnection(other)!.connect).toHaveBeenCalledTimes(1)
+    fixture.onActive!(background)
+    expect(tm.getConnection(other)!.connect).toHaveBeenCalledTimes(1)
+    expect(tm.getConnection(selected)!.connect).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not attach a restored chat without credentials', () => {
+    const { tm } = child(1, '')
+    expect(tm.size).toBe(0)
+  })
 })
 
 describe('BR-04 native child respawn', () => {
@@ -151,10 +191,8 @@ describe('BR-04 native child respawn', () => {
     const second = child(2)
     expect(second.tm.getActiveTabId()).toBe(selected)
     expect(second.tm.size).toBe(1)
-    // Cold-start restore left it dormant (nobody acted in it); the respawn keeps
-    // it dormant instead of attaching it behind the user's back.
-    expect(second.tm.isDormant(selected)).toBe(true)
-    expect(second.tm.getConnection(selected)!.connect).not.toHaveBeenCalled()
+    expect(second.tm.isDormant(selected)).toBe(false)
+    expect(second.tm.getConnection(selected)!.connect).toHaveBeenCalledTimes(1)
   })
 
   it('preserves a direct Bridge selection when the native sidebar selection has not changed', () => {
