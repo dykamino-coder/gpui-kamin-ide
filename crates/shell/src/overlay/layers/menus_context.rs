@@ -1,6 +1,4 @@
 //! Контекст-меню сессии, файла, таба и поповеры оформления.
-//!
-//! Слой вынесен из `OverlayWindow::render` как есть (`plan/100-refactor-250.md`).
 
 use crate::host_link::ShellEvent;
 use crate::overlay::tool_menu::tool_tab_menu;

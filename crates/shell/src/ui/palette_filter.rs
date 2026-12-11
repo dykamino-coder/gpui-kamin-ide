@@ -1,6 +1,4 @@
 //! Фильтр палитры: гейт when и отбор по запросу.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 pub(crate) const PALETTE_W: f32 = 640.0;
 pub(crate) const PALETTE_TOP: f32 = 84.0;
@@ -51,7 +49,7 @@ pub fn filter(commands: &[CommandItem], query: &str) -> Vec<CommandItem> {
         // `isInternalCommand` (`state.ts:52-56`): множество `INTERNAL_COMMANDS`
         // (сейчас в нём `setContext`) плюс соглашение о префиксе `_`.
         // Своего фильтра по пустому title у оригинала НЕТ — команда без
-        // заголовка рисуется пустым ряом с одним id (ревью ц.26)
+        // заголовка рисуется пустым ряом с одним id
         .filter(|c| !c.id.starts_with('_') && c.id != "setContext")
         .filter(|c| {
             q.is_empty()

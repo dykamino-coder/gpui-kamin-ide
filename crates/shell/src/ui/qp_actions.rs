@@ -1,7 +1,4 @@
 //! Ряд Cancel/OK у мультивыборного Quick Pick.
-//!
-//! Вынесено из `quick_pick.rs` без изменения поведения
-//! (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
@@ -66,12 +63,12 @@ pub(crate) fn actions(
                 .rounded(px(m::RADIUS_SM))
                 // `border: 1px solid transparent` стоит у ОБЕИХ кнопок
                 // (CSS:133-136); без него OK был на 2 px уже и ниже
-                // Cancel, базовые линии текста разъезжались (ревью ц.25)
+                // Cancel, базовые линии текста разъезжались
                 .border_1()
                 .border_color(gpui::transparent_black())
                 // `.okBtn { background: var(--accent-primary) }`, ховер —
                 // `--accent-action-hover`; своего начертания у кнопки нет
-                // (ревью ц.14: стояли accent-action, SEMIBOLD и opacity .9)
+                // (стояли accent-action, SEMIBOLD и opacity .9)
                 .bg(rgba(p.accent_primary))
                 .text_size(px(m::FS_SM))
                 .text_color(rgba(p.accent_action_fg))
@@ -84,7 +81,7 @@ pub(crate) fn actions(
                 })
                 // `OK (N)` — счётчик выбранных пунктов
                 // Счётчик печатается ВСЕГДА, включая «OK (0)»
-                // (`QuickPickModal.tsx:119`, ревью ц.14)
+                // (`QuickPickModal.tsx:119`)
                 .child(SharedString::from(format!("OK ({count})"))),
         )
 }

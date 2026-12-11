@@ -1,6 +1,4 @@
 //! Клавиши терминала: keystroke → байты для PTY.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 /// Клавиша gpui → байты PTY (минимальный набор + printable).
 pub fn keystroke_bytes(ks: &gpui::Keystroke) -> Option<Vec<u8>> {

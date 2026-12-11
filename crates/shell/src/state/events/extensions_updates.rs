@@ -143,8 +143,8 @@ const QUIT_FRAME_WAIT: std::time::Duration = std::time::Duration::from_millis(50
 impl RootView {
     /// Закрыть окно штатно: раскладку сохраняет и окно закрывает ближайший
     /// кадр (`frame/focus.rs`). Кадра может не быть — окно свёрнуто перед
-    /// установкой обновления или не рисуется, — и выход ждал его секундами
-    /// (INC-2026-0122). Тогда то же делается без кадра.
+    /// установкой обновления или не рисуется, — и выход ждал его секундами.
+    /// Тогда то же делается без кадра.
     pub(crate) fn request_quit(&mut self, cx: &mut Context<Self>) {
         self.pending_quit = true;
         cx.notify();

@@ -91,7 +91,7 @@ pub fn sticky_overlay(
         .flex_col()
         .bg(
             if false
-            /* KAMIN_VWV_PAINTDBG законстанчен OFF (диагностика plan/97) */
+            /* KAMIN_VWV_PAINTDBG законстанчен OFF */
             {
                 // ДИАГ: маджента = sticky_scroll
                 gpui::Rgba {

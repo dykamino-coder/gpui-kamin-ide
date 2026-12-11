@@ -1,6 +1,4 @@
 //! Секции файлового меню: встроенные пункты и вклады расширений.
-//!
-//! Тела секций перенесены из `file_menu` дословно (`plan/100-refactor-250.md`).
 
 use crate::host::events::EdEvent;
 use crate::host::events::ShellEvent;

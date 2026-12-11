@@ -1,7 +1,5 @@
 //! Драг сплиттеров раскладки: пределы роста панели, старт/движение/конец
 //! перетаскивания, показ грипа и «раскрыть файловую панель».
-//!
-//! Вынесено из `root.rs` без изменения поведения.
 use kamin_metrics as m;
 
 use crate::root::{DragKind, DragState, PanelSide, RootView};
@@ -115,7 +113,7 @@ impl RootView {
                 // `next = max(BOTTOM_PANE_MIN_HEIGHT_PX, startHeight − deltaY)`
                 // (`FilePanel.tsx:75`): драг ведёт ПИКСЕЛЯМИ, минимум жёсткий
                 // 100; ratio — только для персиста, база — высота ОКНА
-                // (`layout-autosave.ts:100`), а не body (ревью ц.19)
+                // (`layout-autosave.ts:100`), а не body
                 let vh = self.main_viewport.1.max(1.0);
                 let d = (y - start).round();
                 let max_bottom =

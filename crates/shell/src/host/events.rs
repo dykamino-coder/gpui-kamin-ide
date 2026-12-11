@@ -1,5 +1,5 @@
 //! ShellEvent и спутники: чистые данные хост→UI, без запросов и сокета.
-//! Вынесено из host_link.rs; undo, контейнеры и страницы Customize.
+//! Здесь же undo, контейнеры и страницы Customize.
 
 pub use crate::host::events_cz::CzEvent;
 pub use crate::host::events_editor::EdEvent;
@@ -218,7 +218,7 @@ pub enum ShellEvent {
     CloseOwnedToasts(String),
     /// Нажата кнопка тоста (id, метка). Ответ хосту даёт СОСТОЯНИЕ — единая
     /// точка, иначе ответ либо уходит дважды, либо теряется вовсе при снятии
-    /// тоста не из карточки (BR-23).
+    /// тоста не из карточки.
     ToastAction(String, String),
     /// Убрать тост по id (auto/manual) — фаза 1: closing + slide-out.
     DismissToast(String),

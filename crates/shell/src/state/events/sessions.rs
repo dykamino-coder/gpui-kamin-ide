@@ -358,7 +358,7 @@ impl RootView {
                 hovered,
             } => {
                 // Драг ручки: пилюля не всплывает (мерцала под мышью).
-                // Строка в inline rename: enter игнорируется (BR-29).
+                // Строка в inline rename: enter игнорируется.
                 if hovered && crate::state::drag_flag::active()
                     || !crate::state::rename_transition::hover_allowed(
                         self.renaming_session.as_deref(),

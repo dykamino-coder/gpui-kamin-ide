@@ -1,6 +1,4 @@
 //! Семплы триггеров: тосты, модалки, внешние тосты.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::host_link::ShellEvent;
 use crate::ui::ds::buttons::{DsBtn, ds_btn};

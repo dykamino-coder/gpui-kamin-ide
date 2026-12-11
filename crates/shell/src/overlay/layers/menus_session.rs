@@ -1,6 +1,4 @@
 //! Меню новой сессии и переполнения табов.
-//!
-//! Слой вынесен из `OverlayWindow::render` как есть (`plan/100-refactor-250.md`).
 
 use crate::host_link::ShellEvent;
 use crate::overlay::dropdown_shadow;
@@ -58,7 +56,7 @@ pub(crate) fn add_menus_session(
                 .absolute()
                 // Якорь — ПРЯМОУГОЛЬНИК кнопки «+», как `SessionTabs.tsx:46`
                 // (`left = btn.left`, `top = btn.bottom + PICKER_GAP_PX 4`),
-                // а не координаты курсора (ревью ц.13)
+                // а не координаты курсора
                 .left(gpui::px(
                     crate::probe::registry::bounds_of("new-session")
                         .map(|[bx, _, _, _]| bx)

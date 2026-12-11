@@ -101,7 +101,7 @@ pub(crate) type Rect = (i32, i32, i32, i32);
 /// The own texture then changes only where the producer reported a repaint.
 /// CEF's frames also change texels it does not report: the translucent
 /// antialiased texels of a page's rounded corners drift by a level or two
-/// from frame to frame (measured live on the Bridge Console, INC-2026-0064).
+/// from frame to frame (measured live on the Bridge Console).
 /// A whole copy carried that drift into the texture outside the reported
 /// damage, so a later whole redraw of the window differed from the frames
 /// presented by damage. Chromium's own compositor shows an embedded surface

@@ -76,7 +76,7 @@ cef::wrap_browser_process_handler! {
     impl BrowserProcessHandler {
         /// Новый процесс KaminIDE постучался в наш профиль (`cef_browser_process_
         /// handler.h:100-122`). По умолчанию CEF открыл бы здесь окно Chromium
-        /// «New Tab» (воспроизведено, INC-2026-0076); новый процесс сам
+        /// «New Tab» (воспроизведено); новый процесс сам
         /// покажет своё окно и восстановится — нам делать нечего.
         fn on_already_running_app_relaunch(
             &self,
@@ -216,7 +216,7 @@ pub fn init() {
         settings
     };
     // Хвост прошлого инстанса держит профиль до своего `cef::shutdown`:
-    // короткое ожидание до окна снимает частое перекрытие (INC-2026-0076).
+    // короткое ожидание до окна снимает частое перекрытие.
     let profile_wait = cache_dir
         .as_deref()
         .map_or(0, super::profile_probe::wait_until_free);
@@ -241,8 +241,7 @@ pub fn init() {
         return;
     }
     // Наш HTML (чат Bridge, вью расширений) грузится не из сети: отдаём его
-    // обработчиком схемы на хост `kamin.localhost` — так же, как это делал
-    // перехват запросов у WebView2.
+    // обработчиком схемы на хост `kamin.localhost`.
     super::scheme::register();
     LIVE.store(true, Ordering::Relaxed);
 }

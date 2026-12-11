@@ -1,6 +1,4 @@
 //! Верх файловой колонки: редактор с табами.
-//!
-//! Ветка `top_content` вынесена как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::state::model::RootView;
@@ -46,7 +44,7 @@ impl RootView {
             // `.viewer { flex: 1 }` — карта ДЕЛИТ место колонки, а не
             // берёт её ширину целиком: при `size_full` поля `mx(6)`
             // прибавлялись СНАРУЖИ 100 %, и карта вылезала на 12 px
-            // вправо, в правую панель (баг найден юзером; ревью ц.25
+            // вправо, в правую панель (баг найден юзером
             // отметило `flex: 1` против `size_full` отдельно)
             .flex_1()
             .min_w(px(0.))
@@ -54,11 +52,11 @@ impl RootView {
             // `.viewer { margin: 0 6px 6px; background: bg-mantle;
             // border-radius: radius-md; overflow: hidden }` — карта
             // держит И таб-стрип, И тело; раньше инсеты висели на
-            // теле, и стрип оказывался ВНЕ рамки (ревью ц.23)
+            // теле, и стрип оказывался ВНЕ рамки
             .mx(px(6.0))
             .mb(px(6.0))
             // Досье 108 — КАРТА целиком; `file-tabs` это её полоса
-            // табов (досье 110), общий регион давал один кроп
+            // табов, общий регион давал один кроп
             .child(crate::probe::registry::probe_area("file-viewer-wrapper"))
             .bg(rgba(p.bg_mantle))
             .rounded(px(m::RADIUS_MD))

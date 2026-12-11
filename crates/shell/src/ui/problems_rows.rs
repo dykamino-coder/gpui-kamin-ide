@@ -1,7 +1,4 @@
 //! Строки панели Problems: заголовок файла и одна диагностика.
-//!
-//! Вынесено из `problems.rs` без изменения поведения
-//! (`plan/100-refactor-250.md`).
 
 use crate::host::events::CzEvent;
 use crate::host::events::EdEvent;
@@ -60,7 +57,6 @@ pub(crate) fn file_row(
                 .text_color(rgba(p.text_muted))
                 // `.chevron{font-size:13px}` стоит на самом
                 // `<i class="codicon …">` → проигрывает вендорной базе
-                // (ревью ц.14)
                 .child(codicon(
                     if is_collapsed { "\u{eab6}" } else { "\u{eab4}" },
                     16.0,
@@ -150,7 +146,7 @@ pub(crate) fn diag_row(
             )));
         })
         // `.sevIcon { font-size: 14px }` (0,1,0) проигрывает базе
-        // codicon (0,2,0) → 16 (ревью ц.13)
+        // codicon (0,2,0) → 16
         .child(codicon(glyph, 16.0).flex_shrink_0().text_color(color))
         .child(
             div()

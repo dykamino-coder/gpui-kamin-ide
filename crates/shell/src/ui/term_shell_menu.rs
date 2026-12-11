@@ -1,7 +1,4 @@
 //! Дропдаун профилей у кнопки «+» терминала (PowerShell / cmd / Git Bash).
-//!
-//! Вынесено из `term_toolbar.rs` без изменения поведения
-//! (`plan/100-refactor-250.md`).
 
 use crate::host::events::TermEvent;
 use gpui::prelude::*;
@@ -41,7 +38,7 @@ pub(crate) fn shell_menu(
         .top(px(29.0 + 6.0))
         // `left = a.left + a.width/2 − p.width/2` + кламп гуттером 8
         // (`clamp-popup.ts:99-112`), пересчитанный в координаты якоря;
-        // до первого замера — прежний правый край (ревью ц.19)
+        // до первого замера — прежний правый край
         .left(px(menu_left_rel))
         .min_w(px(MENU_MIN_W))
         .flex()
@@ -84,7 +81,7 @@ pub(crate) fn shell_menu(
 }
 
 /// `.menuItem` — отдельная кнопка внутри строки: `flex: 1`, padding 8/12,
-/// ховер ТОЛЬКО на ней; звезда живёт снаружи (ревью ц.16: у нас она была
+/// ховер ТОЛЬКО на ней; звезда живёт снаружи (у нас она была
 /// внутри и уезжала на 17.6 от края).
 fn profile_row(
     prof: &crate::term::ShellProfile,

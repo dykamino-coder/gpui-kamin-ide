@@ -1,6 +1,4 @@
 //! Состояние QuickPick: элементы, фильтр, выбор.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use serde_json::Value;
 use std::collections::HashSet;
@@ -38,7 +36,7 @@ impl QuickPickState {
     /// (`QuickPickModal.tsx:36-49`): сепараторы и `alwaysShow` фильтр
     /// обходят, описание и детали участвуют только по своим гейтам.
     /// Один источник правды для списка и для Enter — раньше Enter
-    /// резолвил `[0]` мимо фильтра и мимо чекбоксов (ревью ц.25).
+    /// резолвил `[0]` мимо фильтра и мимо чекбоксов.
     pub fn filtered(&self, query: &str) -> Vec<usize> {
         let q = query.trim().to_lowercase();
         self.items

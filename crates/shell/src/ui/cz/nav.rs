@@ -1,6 +1,4 @@
 //! Навигация Customize: список панелей и иконки.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::host::events::CzEvent;
@@ -91,7 +89,6 @@ pub fn customize_nav(
             .cursor_pointer()
             // `.active, .active:hover` держат accent-тинт: ховер вешаем ТОЛЬКО
             // на неактивную строку, иначе под курсором тинт пропадал
-            // (ревью ц.13)
             .when(!is_active, |d| {
                 d.hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
             })
@@ -153,7 +150,7 @@ pub fn customize_nav(
             })
             .child(
                 // `.item :global(.codicon){font-size:14px!important}` перебивает
-                // `.chevron{12px!important}` по специфичности (ревью ц.7).
+                // `.chevron{12px!important}` по специфичности.
                 // Поворота на 90° в gpui нет — подменяем глиф.
                 codicon(if is_collapsed { "\u{eab6}" } else { "\u{eab4}" }, 14.0)
                     .flex_shrink_0()

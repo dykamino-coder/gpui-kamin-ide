@@ -34,7 +34,7 @@ pub fn configure(cx: &mut gpui::App) {
     // ClearType шелла не зависит от системной настройки сглаживания.
     // GPUI локально оставляет grayscale для прозрачных поверхностей и точных глифов.
     cx.set_text_rendering_mode(gpui::TextRenderingMode::Subpixel);
-    // Шрифты вложены в бинарь (plan/22: Bricolage задаёт всю метрику).
+    // Шрифты вложены в бинарь (Bricolage задаёт всю метрику).
     // Сабсеты ТЕ ЖЕ, что шипит kamin-ide; name-таблица починена
     // (апстрим: family «96pt ExtraBold», STAT-синтез — см. память).
     cx.text_system()
@@ -88,7 +88,7 @@ pub fn configure(cx: &mut gpui::App) {
         gpui::KeyBinding::new("escape", actions::CloseOverlay, Some("Root && !webview")),
         // Enter обрабатывается ЗДЕСЬ, в главном окне: обработчики
         // оверлеев висят на элементах overlay-слоя и не получают
-        // клавиатуру — фокус инпута живёт в main (ревью ц.7).
+        // клавиатуру — фокус инпута живёт в main.
         gpui::KeyBinding::new("enter", actions::PressEnter, Some("Root && !webview")),
         gpui::KeyBinding::new("tab", actions::FocusNext, Some("Root && !webview")),
         gpui::KeyBinding::new(

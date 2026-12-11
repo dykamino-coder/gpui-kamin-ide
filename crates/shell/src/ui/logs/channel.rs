@@ -1,6 +1,4 @@
 //! Правая колонка панели Logs: содержимое выбранного канала.
-//!
-//! Блок перенесён как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::host::events::CzEvent;
@@ -85,12 +83,12 @@ pub(crate) fn channel_body(
         let lines: Vec<&str> = c.buffer.lines().filter(|l| matches(l, ftext)).collect();
         let start = lines.len().saturating_sub(400);
         // Пустой буфер оригинал НЕ подписывает — `<pre>` просто пуст
-        // (`LogsPanel.tsx:96`); подставной текст был отсебятиной (ревью ц.19)
+        // (`LogsPanel.tsx:96`); подставной текст был отсебятиной
         for line in &lines[start..] {
             // `white-space: pre-wrap; word-break: break-word`
             // (`LogsPanel.module.css:109-110`): длинная строка ПЕРЕНОСИТСЯ, а
             // не уезжает в горизонтальный скролл. По умолчанию gpui не
-            // переносит — включаем явно (ревью ц.26)
+            // переносит — включаем явно
             body = body.child(
                 div()
                     .w_full()
@@ -110,7 +108,6 @@ pub(crate) fn channel_body(
         // Оригинал (`LogsPanel.tsx:98-134`) при отсутствии активного канала
         // рисует ТОТ ЖЕ тулбар с disabled-кнопками и ПУСТОЙ `<pre>`, а не
         // подпись по центру — «Select a channel» было отсебятиной
-        // (ревью ц.26)
         right = right.child(
             div()
                 .flex_1()

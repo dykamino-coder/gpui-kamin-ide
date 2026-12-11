@@ -1,6 +1,4 @@
 //! Контекст-меню таба редактора.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::host::events::EdEvent;

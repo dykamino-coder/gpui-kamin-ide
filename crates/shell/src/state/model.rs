@@ -1,6 +1,4 @@
 //! Модель корневого вида: поля RootView и константы метрик.
-//!
-//! Вынесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::host_link::ShellEvent;
 use crate::state::drag::{ChipDrag, DragState, ToolDrag};
@@ -26,7 +24,7 @@ pub struct RootView {
     pub workspace: Option<String>,
     /// Стор дерева файлов: отдельная сущность, чтобы панель дерева
     /// перерисовывалась ТОЛЬКО на его `notify`, а не с каждым кадром окна
-    /// (`plan/102-components.md`, шаг 1).
+    /// (шаг 1).
     pub tree_store: gpui::Entity<TreeState>,
     /// Компонент панели дерева на каждый слот, где стоит тул: у слотов свои
     /// probe-регионы и размеры, а сущность обязана быть стабильной — иначе
@@ -52,8 +50,7 @@ pub struct RootView {
     /// Скролл списка сессий: клавиатурный фокус прокручивает его к строке.
     pub sessions_scroll: gpui::ScrollHandle,
     /// Contributed-вебвью по viewId (main/plan/console).
-    /// Скрим-затемнение продублировано ВНУТРЬ вебвью (WebView2 поверх
-    /// main-окна — нативный скрим их не накрывает): текущее состояние.
+    /// Скрим-затемнение продублировано ВНУТРЬ вебвью: текущее состояние.
     pub webview_scrim: bool,
     /// Live-тултип main-окна (текст, позиция снапшотом) — рисует overlay.
     pub tooltip_live: Option<(gpui::SharedString, (f32, f32))>,
@@ -71,13 +68,12 @@ pub struct RootView {
     pub pending_html: std::collections::HashMap<String, String>,
     /// Активная модалка-оверлей (confirm/prompt), None = закрыта.
     pub modal: Option<Modal>,
-    /// Инпут prompt-модалки. Раньше жил в сущности overlay-окна; с переносом
-    /// оверлеев в главное окно (Ф6) живёт здесь.
+    /// Инпут prompt-модалки.
     pub modal_input: Option<gpui::Entity<gpui_component::input::InputState>>,
     pub(crate) modal_input_sub: Option<gpui::Subscription>,
     /// Момент открытия модалки — `fadeIn 0.12s ease-out`
-    /// (`ConfirmModal.module.css:9,12-15`). Ревью ц.26 сняло отговорку «упор
-    /// движка»: прозрачность мы анимируем в этом же коде.
+    /// (`ConfirmModal.module.css:9,12-15`); прозрачность анимируется в этом же
+    /// коде.
     pub modal_at: Option<std::time::Instant>,
     /// Кому вернуть фокус после закрытия модалки (`ConfirmModal.tsx:46-56`
     /// запоминает `document.activeElement` и восстанавливает его на unmount).
@@ -202,7 +198,7 @@ pub struct RootView {
     pub toasts: Vec<crate::ui::toasts::Toast>,
     /// Живые таймеры тостов (каунтдаун/ховер-пауза/closing) по id.
     /// Тосты `shellreq-N`, чей ожидающий запрос уже получил ответ кликом по
-    /// кнопке: второй ответ подменил бы выбор пользователя пустотой (BR-23).
+    /// кнопке: второй ответ подменил бы выбор пользователя пустотой.
     pub answered_toasts: std::collections::HashSet<String>,
     /// Владельцы тостов хоста: закрытие владельца снимает его тосты.
     pub toast_owners: crate::state::toast_owners::ToastOwners,
@@ -265,7 +261,7 @@ pub struct RootView {
     /// конечным: цель за пределом отрисованного среза каталога не появится
     /// НИКОГДА, сколько ни ждать, и прежний безусловный повтор крутился
     /// вечно, каждые 120 мс создавая поток и заново дёргая выделение и
-    /// вспышку строки (INC-2026-0006).
+    /// вспышку строки.
     pub(crate) locate_tries: u32,
     /// Подписка на события инпута переименования (коммит по blur).
     pub(crate) rename_sub: Option<gpui::Subscription>,

@@ -1,6 +1,6 @@
 //! `renderCodiconText` (`renderer/utils/codicon-text.tsx`): строка вида
 //! `«$(check) Готово»` рисуется как ГЛИФ кодикона + текст. Без разбора
-//! `$(...)` печаталось буквально — так было в Quick Pick (ревью ц.35).
+//! `$(...)` печаталось буквально — так было в Quick Pick.
 
 use gpui::prelude::*;
 use gpui::{Div, div, px};

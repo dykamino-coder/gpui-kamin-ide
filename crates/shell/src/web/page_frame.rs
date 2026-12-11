@@ -1,4 +1,4 @@
-//! Page frames shown without a window draw (INC-2026-0064).
+//! Page frames shown without a window draw.
 //!
 //! A web view paints its page as a sprite of one atlas tile per view
 //! (`shared_texture.rs`). A new page frame of the same size changes only the

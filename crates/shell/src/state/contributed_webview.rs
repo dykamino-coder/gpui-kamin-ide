@@ -1,7 +1,5 @@
 //! Секция contributed-вебвью (`WebviewView` расширения) внутри панели:
 //! создание вью, крышка-скелет, ошибка загрузки и повтор.
-//!
-//! Вынесено из `root.rs` без изменения поведения.
 
 use super::loader_cover::{CoverFrame, cover_step};
 use gpui::prelude::*;

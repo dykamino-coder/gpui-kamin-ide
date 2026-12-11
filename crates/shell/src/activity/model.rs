@@ -1,6 +1,4 @@
 //! Модель активностей: слоты, пины, порядок, персист.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::activity::PanelSlot;
 use crate::activity::dyn_tools::dyn_has;

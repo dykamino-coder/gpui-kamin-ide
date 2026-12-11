@@ -1,6 +1,4 @@
 //! Содержимое строки дерева: шеврон, иконка, лейбл, бейдж декорации.
-//!
-//! Вынесено из `row.rs` без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::probe::registry::probe_area;
@@ -36,7 +34,7 @@ pub(crate) fn chevron(
     let mut ch = div().flex_shrink_0().w(px(16.0)).flex().justify_center();
     ch = if loading {
         // `codicon-loading codicon-modifier-spin` — глиф КРУТИТСЯ
-        // (ревью ц.24: рисовали статичный)
+        // (рисовали статичный)
         ch.child(crate::ui::icon::spinner(
             SharedString::from(format!("spin:{panel_key}:{path}")),
             16.0,
@@ -50,7 +48,7 @@ pub(crate) fn chevron(
                 CHEVRON_RIGHT
             },
             // `.chevron{font-size:13px}` (0,1,0) проигрывает базе
-            // `.codicon[class*=codicon-]` (0,2,0) → 16 (ревью ц.13)
+            // `.codicon[class*=codicon-]` (0,2,0) → 16
             16.0,
         ))
     };
@@ -92,7 +90,7 @@ pub(crate) fn label(
     let mut label = div()
         .id(SharedString::from(format!("lbl:{panel_key}:{path}")))
         // `.row:hover { color: text-primary }` красит лейбл;
-        // ховер строки до вложенного текста не доходит (ц.21)
+        // ховер строки до вложенного текста не доходит
         .group_hover(row_group, move |st| st.text_color(hover_fg))
         .flex_1()
         .min_w(px(0.))
@@ -101,7 +99,7 @@ pub(crate) fn label(
         .whitespace_nowrap()
         // `data-tooltip={deco?.tooltip ?? path}` — усечённое имя
         // иначе нечем прочитать; подсказка декорации приоритетнее
-        // пути (ревью ц.14)
+        // пути
         .tooltip(crate::ui::tooltip::tooltip(
             deco.and_then(|d| d.tooltip.clone())
                 .unwrap_or_else(|| path.to_string()),
@@ -109,7 +107,7 @@ pub(crate) fn label(
         // `text-overflow: ellipsis`: многоточие в порте дописывает
         // `text_fit`, движок сам его не рисует. Ширину панели
         // берём из probe прошлого кадра, бюджет — минус индент,
-        // шеврон 16, иконка 16, два гэпа 6 и pr 8 (ревью ц.21)
+        // шеврон 16, иконка 16, два гэпа 6 и pr 8
         .child(crate::ui::text_fit::fit_approx(
             &e.name,
             panel_w - (depth * 12.0 + 8.0) - 52.0,
@@ -124,7 +122,7 @@ pub(crate) fn label(
 /// Badge декорации (git: M/U/A…) справа, цветом декорации.
 ///
 /// Без бейджа НЕ рендерим ничего: пустой `div` оставался flex-элементом и
-/// съедал `gap 6` у лейбла (ревью ц.15).
+/// съедал `gap 6` у лейбла.
 pub(crate) fn badge(
     tree: &TreeState,
     path: &str,
@@ -148,12 +146,12 @@ pub(crate) fn badge(
             .pl(px(6.0))
             .text_size(px(m::FS_XS))
             .font_weight(gpui::FontWeight::SEMIBOLD)
-            // `data-tooltip={deco.tooltip}` (ревью ц.14)
+            // `data-tooltip={deco.tooltip}`
             .when_some(deco.and_then(|d| d.tooltip.clone()), |el, t| {
                 el.tooltip(crate::ui::tooltip::tooltip(t))
             })
             // без ThemeColor цвет НАСЛЕДУЕТСЯ от строки, включая
-            // `.row:hover { color: text-primary }` (ревью ц.25: ховер
+            // `.row:hover { color: text-primary }` (ховер
             // до бейджа не доходил)
             .when(c.is_none(), |d| {
                 d.group_hover(row_group, move |st| st.text_color(hover_fg))

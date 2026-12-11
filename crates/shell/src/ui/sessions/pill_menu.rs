@@ -1,6 +1,4 @@
 //! Меню-пилюли действий: сессия, проект, оверлейная отрисовка.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::colors::tint;
@@ -25,7 +23,7 @@ pub fn session_actions_pill(s: &Session, tx: &Sender<ShellEvent>, p: &Palette) -
         Some(rgba(p.accent_primary)),
         false,
         // `.popAction > i{13px}` — это (0,1,1), вендорная база
-        // `.codicon[class*=codicon-]` (0,2,0) сильнее: эффективно 16 (ревью ц.14)
+        // `.codicon[class*=codicon-]` (0,2,0) сильнее: эффективно 16
         16.0,
         p,
         {
@@ -198,7 +196,7 @@ pub fn project_actions_pill(
                 let _ = tx.try_send(ShellEvent::OpenModal(crate::ui::modal::Modal {
                     title: "Delete project?".into(),
                     // Пустой проект — ОТДЕЛЬНЫЙ текст без «This cannot be
-                    // undone» (`sessions-ui.ts:28`, ревью ц.21)
+                    // undone» (`sessions-ui.ts:28`)
                     body: if count == 0 {
                         format!("Empty project “{name}” will be removed.").into()
                     } else {

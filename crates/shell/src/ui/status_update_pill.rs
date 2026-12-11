@@ -1,7 +1,4 @@
 //! Пилюля апдейта в статус-баре: «Update X» и прогресс установки.
-//!
-//! Вынесено из `status_bar.rs` без изменения поведения
-//! (`plan/100-refactor-250.md`).
 
 use crate::host::events::CzEvent;
 use gpui::prelude::*;
@@ -35,9 +32,9 @@ pub(crate) fn update_pill(
         .text_color(rgba(p.accent_primary))
         .font_weight(gpui::FontWeight::SEMIBOLD)
         // Во время закачки оригинал рисует `div` без `.clickable` —
-        // курсор обычный (ревью ц.23)
+        // курсор обычный
         .when(downloading.is_none(), |d| d.cursor_pointer())
-        // .update:hover = accent 34% (ревью ц.1)
+        // .update:hover = accent 34%
         .hover({
             let hb = tint(rgba(p.accent_primary), 0.34);
             move |s| s.bg(hb)
@@ -48,7 +45,7 @@ pub(crate) fn update_pill(
         }))
         // `installUpdate()` — качаем и ставим САМИ, как оригинал;
         // повторный клик во время установки игнорируется
-        // (ревью ц.20, просьба юзера)
+        // (просьба юзера)
         .on_mouse_down(gpui::MouseButton::Left, {
             let tx = tx.clone();
             let busy = downloading.is_some();
@@ -59,7 +56,7 @@ pub(crate) fn update_pill(
             }
         })
         // codicon-cloud-download = eac2; ea9a — это arrow-down, другой
-        // глиф (ревью ц.15). `.downloading { overflow: hidden }` + заливка
+        // глиф. `.downloading { overflow: hidden }` + заливка
         .when(downloading.is_some(), |d| d.relative().overflow_hidden())
         .when_some(downloading, |d, (done, total)| {
             let frac = match total {
@@ -82,7 +79,7 @@ pub(crate) fn update_pill(
         .child(
             // `.progressLabel { position: relative; gap: 6 }` существует
             // ТОЛЬКО при закачке; в состоянии «доступен апдейт» глиф и
-            // текст лежат прямо в `.item { gap: 4 }` (ревью ц.23)
+            // текст лежат прямо в `.item { gap: 4 }`
             div()
                 .relative()
                 .flex()

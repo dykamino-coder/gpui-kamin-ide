@@ -147,7 +147,7 @@ cef::wrap_life_span_handler! {
 
         }
 
-        /// CEF закрыл браузер: выход ждёт последнего (INC-2026-0122).
+        /// CEF закрыл браузер: выход ждёт последнего.
         fn on_before_close(&self, _browser: Option<&mut Browser>) {
             super::process::exit::closed();
         }

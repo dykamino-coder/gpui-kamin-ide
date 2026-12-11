@@ -1,6 +1,4 @@
 //! Строка результата поиска символов.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::host::events::EdEvent;
@@ -105,9 +103,9 @@ pub(crate) fn symbol_row(
         .child(
             // Цвет наследуется от строки: у активной в СВЕТЛОЙ теме это
             // accent-action-fg (`[data-theme=light] .itemActive`), иначе
-            // text-primary (ревью ц.1/23). Класса-кегля у
+            // text-primary. Класса-кегля у
             // `<span class="codicon codicon-symbol-…">` нет вовсе →
-            // вендорная база 16 (ревью ц.14)
+            // вендорная база 16
             codicon(kind_glyph(h.kind), 16.0)
                 .flex_shrink_0()
                 .text_color(name_color),

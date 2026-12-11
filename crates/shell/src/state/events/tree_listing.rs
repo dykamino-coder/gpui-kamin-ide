@@ -22,8 +22,7 @@ const LOCATE_CAP_BUMP_AT: u32 = 8;
 /// Каталог, чей кап нужно поднять на следующей попытке, либо `None`, когда
 /// бюджет исчерпан и повторять бессмысленно.
 ///
-/// Вынесено отдельной функцией ради теста: бесконечность повтора и была
-/// сутью INC-2026-0006.
+/// Отдельная функция ради теста: повтор не должен быть бесконечным.
 fn locate_retry_target(tries: u32, target: &str) -> Option<String> {
     if tries >= LOCATE_MAX_TRIES {
         return None;
@@ -41,7 +40,7 @@ impl RootView {
             ShellEvent::Ed(EdEvent::LocateSelectedFile) => {
                 // Оригинал (`FileTreeHeader.locateSelected`): цель —
                 // `selectedFile.value`, то есть АКТИВНЫЙ ТАБ РЕДАКТОРА, а не
-                // выделение дерева (ревью ц.14: приоритет был обратный).
+                // выделение дерева (приоритет был обратный).
                 // Раскрываем предков до корня воркспейса + выделяем строку.
                 let target = self
                     .ed
@@ -73,13 +72,13 @@ impl RootView {
                         self.tree_mut(cx, |tree| {
                             tree.selected.clear();
                             tree.selected.insert(target.clone());
-                            // `.flash` 0.9 с на найденной строке (ревью ц.18/21)
+                            // `.flash` 0.9 с на найденной строке
                             let seq = tree.flash.as_ref().map_or(0, |(_, n)| n + 1);
                             tree.flash = Some((target.clone(), seq));
                         });
                         // `scrollIntoView({ block: "center" })` — строка встаёт
                         // по ЦЕНТРУ видимой области, а не на фикс. 140 px от
-                        // верха (ревью ц.18/21). Высоту тела берём из probe.
+                        // верха. Высоту тела берём из probe.
                         if let Some(idx) =
                             crate::ui::file_list::flat_row_index(self.tree(cx), &root, &target)
                         {
@@ -140,7 +139,7 @@ impl RootView {
             ShellEvent::Ed(EdEvent::FileMenuOpenIn(open)) => {
                 // `SUB_CLOSE_DELAY_MS = 250` (`FileContextMenu.tsx:19,35-38`):
                 // открытие мгновенное, ЗАКРЫТИЕ с грацией — иначе диагональный
-                // проход курсора к каскаду убивал его (ревью ц.13)
+                // проход курсора к каскаду убивал его
                 self.file_sub_gen = self.file_sub_gen.wrapping_add(1);
                 let sub_gen = self.file_sub_gen;
                 if open {
@@ -295,7 +294,7 @@ impl RootView {
 
 #[cfg(test)]
 mod locate_tests {
-    //! INC-2026-0006: повтор Locate обязан быть КОНЕЧНЫМ. Цель за пределом
+    //! Повтор Locate обязан быть КОНЕЧНЫМ. Цель за пределом
     //! отрисованного среза каталога (кап 100) не появится никогда, а прежний
     //! код повторял безусловно — поток каждые 120 мс, плюс перезапуск
     //! выделения и вспышки строки на каждой попытке.
