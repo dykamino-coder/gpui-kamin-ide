@@ -48237,6 +48237,16 @@ var SessionHelpSnapshots = class {
   }
 };
 
+// src/main/ws/connection-permission-sync.ts
+function changeCodexCollaboration(mode, sessionId, activeSessionId, collaboration, send) {
+  if (sessionId === activeSessionId && collaboration && (mode === "default" || mode === "plan" && collaboration.available.includes(mode))) {
+    send({ type: "session:codex-collaboration", mode, sessionId });
+  }
+}
+function syncWorkspacePermission(sessionId, mode, send) {
+  if (sessionId) send({ type: "session:workspace-permission", sessionId, mode });
+}
+
 // src/main/ws/reconnect-outbox.ts
 var RECONNECT_HOLD_MS = 6e4;
 var HOLD_WARNING = "Not delivered yet: the chat is reconnecting. It is sent as soon as the chat is back.";
@@ -50170,9 +50180,7 @@ var ConnectionManager = class _ConnectionManager {
       });
   }
   changeCodexCollaboration(mode, sessionId) {
-    if (sessionId === this.getSessionId() && this.codexCollaboration && (mode === "default" || mode === "plan" && this.codexCollaboration.available.includes(mode))) {
-      this.send({ type: "session:codex-collaboration", mode, sessionId });
-    }
+    changeCodexCollaboration(mode, sessionId, this.getSessionId(), this.codexCollaboration, (msg) => this.send(msg));
   }
   getWorkspacePermission() {
     return this.permissionMode;
@@ -50182,9 +50190,8 @@ var ConnectionManager = class _ConnectionManager {
     if (!mode) return false;
     if (mode !== this.permissionMode) {
       this.permissionMode = mode;
-      const sessionId = this.getSessionId();
-      if (this.state.status === "authenticated" && sessionId)
-        this.sendRaw({ type: "session:workspace-permission", sessionId, mode });
+      if (this.state.status === "authenticated")
+        syncWorkspacePermission(this.getSessionId(), mode, (msg) => this.sendRaw(msg));
       for (const respond of [...this.pendingPermissions.values()]) respond("cancelled");
       _ConnectionManager.onWorkspacePermission?.(this.tabId, mode);
       _ConnectionManager.onSessionInfo?.(this.tabId);
@@ -51834,8 +51841,7 @@ var ConnectionManager = class _ConnectionManager {
       },
       isIntentionallyDisconnected: () => this.intentionalDisconnect,
       notifyAuthenticated: () => {
-        const activeSessionId = this.getSessionId();
-        if (activeSessionId) this.sendRaw({ type: "session:workspace-permission", sessionId: activeSessionId, mode: this.permissionMode });
+        syncWorkspacePermission(this.getSessionId(), this.permissionMode, (msg2) => this.sendRaw(msg2));
         if (this.permissionChoice) _ConnectionManager.onWorkspacePermission?.(this.tabId, this.permissionMode);
         this.applyPermissionChoice();
         const sessionId = this.state.sessionId;
