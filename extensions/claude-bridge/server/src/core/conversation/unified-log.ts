@@ -102,16 +102,8 @@ export function cutTornTail(file: string): void {
     fd = fs.openSync(file, 'r+')
     const size = fs.fstatSync(fd).size
     if (size === 0) return
-    const tail = Buffer.alloc(Math.min(size, 64 * 1024))
-    fs.readSync(fd, tail, 0, tail.length, size - tail.length)
-    if (tail[tail.length - 1] === 0x0a) return
-    const nl = tail.lastIndexOf(0x0a)
-    let keep = nl >= 0 ? size - tail.length + nl + 1 : 0
-    if (nl < 0 && size > tail.length) {
-      // A torn line longer than the window: find its start the slow way.
-      keep = fs.readFileSync(file).lastIndexOf(0x0a) + 1
-    }
-    fs.ftruncateSync(fd, keep)
+    const keep = wholeLinesEndOf(fd, size)
+    if (keep < size) fs.ftruncateSync(fd, keep)
   } catch {
     /* no log yet */
   } finally {
@@ -684,10 +676,10 @@ export function wholeLinesEnd(file: string, required = false): number {
   }
 }
 
-function wholeLinesEndOf(fd: number): number {
-  const buf = Buffer.allocUnsafe(SCAN_CHUNK)
-  for (let pos = fs.fstatSync(fd).size; pos > 0;) {
-    const len = Math.min(SCAN_CHUNK, pos)
+function wholeLinesEndOf(fd: number, size = fs.fstatSync(fd).size): number {
+  const buf = Buffer.allocUnsafe(Math.min(64 * 1024, size))
+  for (let pos = size; pos > 0;) {
+    const len = Math.min(buf.length, pos)
     pos -= len
     let read = 0
     while (read < len) {
