@@ -146,6 +146,24 @@ describe('shell output capture', () => {
 })
 
 describe('Grep head_limit marker', () => {
+  it('returns the newest matching files across projects and excludes node_modules', async () => {
+    const dependency = path.join(dir, 'app', 'node_modules', 'dep')
+    fs.mkdirSync(dependency, { recursive: true })
+    fs.writeFileSync(path.join(dependency, 'ignored.txt'), 'SYNTHETIC_SEARCH_MARKER')
+    const files = Array.from({ length: 22 }, (_, i) => {
+      const file = path.join(dir, 'app', `source-${i}.txt`)
+      fs.writeFileSync(file, 'SYNTHETIC_SEARCH_MARKER')
+      fs.utimesSync(file, 1700000000 + i, 1700000000 + i)
+      return file
+    })
+    const result = text(await grepSearch({
+      pattern: 'SYNTHETIC_SEARCH_MARKER', path: dir, glob: '!**/node_modules/**',
+      output_mode: 'files_with_matches', head_limit: 20,
+    }))
+    expect(result.split('\n').slice(1, 21)).toEqual(files.reverse().slice(0, 20))
+    expect(result).toContain('pagination = limit: 20')
+  })
+
   it('marks a cut result like native Grep and leaves an exact fit unmarked', () => {
     expect(paginationNotice(51, 0, 50)).toBe('\n\n[Showing results with pagination = limit: 50]')
     expect(paginationNotice(50, 0, 50)).toBe('')

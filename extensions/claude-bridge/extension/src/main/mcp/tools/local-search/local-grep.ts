@@ -51,16 +51,34 @@ function hasBom(b: Buffer): boolean {
   return (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) || (b[0] === 0xff && b[1] === 0xfe) || (b[0] === 0xfe && b[1] === 0xff)
 }
 
+function readWithinBudget(file: string, remaining: number): Buffer {
+  let fd: number | undefined
+  try {
+    fd = fs.openSync(file, 'r')
+    const stat = fs.fstatSync(fd)
+    if (!stat.isFile()) throw new WalkAbort()
+    if (stat.size > remaining) throw new WalkBudgetExceeded()
+    // One extra byte detects growth after fstat without chasing a growing file.
+    const buffer = Buffer.allocUnsafe(stat.size + 1)
+    let length = 0
+    while (length < buffer.length) {
+      const n = fs.readSync(fd, buffer, length, buffer.length - length, null)
+      if (!n) return buffer.subarray(0, length)
+      length += n
+    }
+    throw new WalkBudgetExceeded()
+  } catch (error) {
+    if (error instanceof WalkAbort) throw error
+    throw new WalkAbort()
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd)
+  }
+}
+
 /** Output of one file, '' when it has no match; throws WalkAbort when ripgrep must decide. */
 function searchFile(o: LocalGrepOptions, re: RegExp, file: string, withName: boolean, budget: { bytes: number }): string {
-  let buf: Buffer
-  try {
-    buf = fs.readFileSync(file)
-  } catch {
-    throw new WalkAbort()
-  }
+  const buf = readWithinBudget(file, budget.bytes)
   budget.bytes -= buf.length
-  if (budget.bytes < 0) throw new WalkBudgetExceeded()
   const text = buf.toString('utf8')
   const lines = text.split('\n')
   const terminated = lines[lines.length - 1] === ''

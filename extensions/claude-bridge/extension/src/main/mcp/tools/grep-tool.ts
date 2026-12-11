@@ -8,8 +8,10 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import { spawn } from 'node:child_process'
+import { ripgrepStream, spawnRipgrep } from './grep-ripgrep'
+export { ripgrepStream } from './grep-ripgrep'
 import fg from 'fast-glob'
+import type { Readable } from 'node:stream'
 import { resolveToolPath, resolveWorkingDirectory } from '../../utils/working-directory'
 import type { ToolCallContext } from '../executor'
 import { type McpResult, textResult, errorResult, MAX_GREP_BYTES, MAX_READ_BYTES, STAT_CONCURRENCY } from './fs-shared'
@@ -22,148 +24,6 @@ import { userReadDenyFilter } from '../user-deny-rules'
 const VCS_DIRECTORIES = ['.git', '.svn', '.hg', '.bzr', '.jj', '.sl']
 /** Lines longer than this are replaced by ripgrep's omission notice. */
 const MAX_COLUMNS = 500
-
-async function rgBinary(): Promise<string> {
-  const rg = await ripgrepPath()
-  if (!rg) throw Object.assign(new Error('ripgrep not found'), { code: 'ENOENT' })
-  return rg
-}
-
-/**
- * Stream `rg` matches as soon as each stdout chunk arrives. `onLines` fires
- * per chunk with the lines that are complete in that chunk; partial trailing
- * fragments are carried across chunk boundaries as bytes, so a multi-byte
- * character split by the pipe is decoded whole. Caller can stop early by
- * aborting the signal.
- */
-export async function ripgrepStream(
-  args: string[],
-  target: string,
-  signal: AbortSignal,
-  onLines: (lines: string[]) => void,
-): Promise<void> {
-  const rg = await rgBinary()
-  return new Promise<void>((resolve, reject) => {
-    if (signal.aborted) return reject(new Error('aborted'))
-    const child = spawn(rg, [...args, target], {
-      stdio: ['ignore', 'pipe', 'ignore'],
-      windowsHide: true,
-      signal,
-    })
-
-    const stripCR = (l: string): string => (l.endsWith('\r') ? l.slice(0, -1) : l)
-    let remainder: Buffer = Buffer.alloc(0)
-    child.stdout.on('data', (chunk: Buffer) => {
-      const data = remainder.length ? Buffer.concat([remainder, chunk]) : chunk
-      const end = data.lastIndexOf(0x0a)
-      if (end === -1) {
-        remainder = data
-        return
-      }
-      remainder = data.subarray(end + 1)
-      onLines(data.subarray(0, end).toString('utf8').split('\n').map(stripCR))
-    })
-
-    let settled = false
-    child.on('close', (code) => {
-      if (settled) return
-      // Abort raced close — don't flush a torn tail from a killed process.
-      // Abort path settles via the 'error' callback below (AbortError).
-      if (signal.aborted) return
-      settled = true
-      if (code === 0 || code === 1) {
-        if (remainder.length) onLines([stripCR(remainder.toString('utf8'))])
-        resolve()
-      } else {
-        reject(new Error(`rg exited with code ${code}`))
-      }
-    })
-    child.on('error', (err) => {
-      if (settled) return
-      settled = true
-      reject(err)
-    })
-  })
-}
-
-async function spawnRipgrep(
-  args: string[],
-  timeoutMs: number,
-  singleThread = false,
-): Promise<{ stdout: string; stderr: string; truncated: boolean; timedOut: boolean; code: number | null }> {
-  // The host's search process prints what this ripgrep would (warm-search.ts);
-  // ripgrep inherits this process's working directory, and so does it.
-  const warm = await warmSearch().run(singleThread ? ['-j', '1', ...args] : args, { cwd: process.cwd(), timeoutMs, maxBytes: MAX_GREP_BYTES })
-  if (warm) return { stdout: warm.stdout.toString('utf8'), stderr: warm.stderr, truncated: warm.truncated, timedOut: warm.timedOut, code: warm.code }
-  const rg = await rgBinary()
-  return new Promise((resolve, reject) => {
-    const extraArgs = singleThread ? ['-j', '1'] : []
-    const child = spawn(rg, [...extraArgs, ...args], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-    })
-
-    const stdoutChunks: Buffer[] = []
-    const stderrChunks: Buffer[] = []
-    let totalBytes = 0
-    let truncated = false
-    let timedOut = false
-    let killTimer: NodeJS.Timeout | undefined
-
-    const timer = setTimeout(() => {
-      timedOut = true
-      if (process.platform === 'win32') {
-        child.kill()
-      } else {
-        child.kill('SIGTERM')
-        killTimer = setTimeout(() => {
-          if (!child.killed) child.kill('SIGKILL')
-        }, 5000)
-      }
-    }, timeoutMs)
-
-    child.stdout.on('data', (chunk: Buffer) => {
-      if (truncated) return
-      totalBytes += chunk.length
-      if (totalBytes > MAX_GREP_BYTES) {
-        truncated = true
-        const remaining = MAX_GREP_BYTES - (totalBytes - chunk.length)
-        if (remaining > 0) stdoutChunks.push(chunk.subarray(0, remaining))
-        if (process.platform === 'win32') child.kill()
-        else child.kill('SIGTERM')
-      } else {
-        stdoutChunks.push(chunk)
-      }
-    })
-
-    child.stderr.on('data', (chunk: Buffer) => {
-      if (stderrChunks.length < 64) stderrChunks.push(chunk)
-    })
-
-    let settled = false
-    child.on('error', (err) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      if (killTimer) clearTimeout(killTimer)
-      reject(err)
-    })
-
-    child.on('close', (code) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      if (killTimer) clearTimeout(killTimer)
-      resolve({
-        stdout: Buffer.concat(stdoutChunks).toString('utf8'),
-        stderr: Buffer.concat(stderrChunks).toString('utf8'),
-        truncated,
-        timedOut,
-        code,
-      })
-    })
-  })
-}
 
 function isEagainError(stderr: string): boolean {
   return stderr.includes('os error 11') || stderr.includes('Resource temporarily unavailable')
@@ -256,9 +116,10 @@ export function ripgrepArgs(o: GrepOptions): string[] {
 }
 
 /** Newest first, like native Grep's files_with_matches. Unstattable paths last. */
-async function sortByMtime(files: string[]): Promise<string[]> {
+async function sortByMtime(files: string[], signal?: AbortSignal): Promise<string[]> {
   const times = new Map<string, number>()
   for (let i = 0; i < files.length; i += STAT_CONCURRENCY) {
+    signal?.throwIfAborted()
     await Promise.all(
       files.slice(i, i + STAT_CONCURRENCY).map(async (f) => {
         try {
@@ -269,6 +130,7 @@ async function sortByMtime(files: string[]): Promise<string[]> {
       }),
     )
   }
+  signal?.throwIfAborted()
   return [...files].sort((a, b) => times.get(b)! - times.get(a)! || a.localeCompare(b))
 }
 
@@ -288,6 +150,8 @@ export function paginationNotice(available: number, offset: number, headLimit: n
 const RIPGREP_TIMEOUT_MS = 540_000
 
 export async function grepSearch(input: Record<string, unknown>, context?: ToolCallContext): Promise<McpResult> {
+  const signal = context?.signal
+  signal?.throwIfAborted()
   const options = grepOptions(input, context?.cwd)
   if (typeof options === 'string') return errorResult(options)
   const denied = userReadDenyFilter(context?.cwd)
@@ -295,8 +159,8 @@ export async function grepSearch(input: Record<string, unknown>, context?: ToolC
   // A small tree is searched in-process with ripgrep's exact output: no
   // process start, which costs more than the whole search there.
   const local = localGrep({ ...options, vcsDirectories: VCS_DIRECTORIES, maxColumns: MAX_COLUMNS })
-  if (local) return ripgrepResult({ ...local, stderr: '', truncated: false, timedOut: false }, options)
-  if (!(await ripgrepPath())) return grepFallback(options)
+  if (local) return ripgrepResult({ ...local, stderr: '', truncated: false, timedOut: false }, options, signal)
+  if (!(await ripgrepPath())) return grepFallback(options, signal)
   const args = ripgrepArgs(options)
 
   try {
@@ -314,15 +178,16 @@ export async function grepSearch(input: Record<string, unknown>, context?: ToolC
       }, RIPGREP_TIMEOUT_MS)
       let streamErr: unknown
       // One record past the limit tells a cut result from an exact fit.
-      const warm = await warmSearch().run(args, { cwd: process.cwd(), timeoutMs: RIPGREP_TIMEOUT_MS, maxBytes: MAX_GREP_BYTES, maxRecords: options.headLimit + 1 })
-      if (warm) {
-        const lines = warm.stdout.toString('utf8').split('\n').map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l))
-        if (lines[lines.length - 1] === '') lines.pop()
-        collected.push(...lines.slice(0, options.headLimit + 1))
-        if (warm.timedOut) timedOut = true
-      }
+      const streamSignal = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal
       try {
-        if (!warm) await ripgrepStream(args.slice(0, -1), args[args.length - 1]!, controller.signal, (lines) => {
+        const warm = await warmSearch().run(args, { cwd: process.cwd(), timeoutMs: RIPGREP_TIMEOUT_MS, maxBytes: MAX_GREP_BYTES, maxRecords: options.headLimit + 1, signal: streamSignal })
+        if (warm) {
+          const lines = warm.stdout.toString('utf8').split('\n').map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l))
+          if (lines[lines.length - 1] === '') lines.pop()
+          collected.push(...lines.slice(0, options.headLimit + 1))
+          if (warm.timedOut) timedOut = true
+        }
+        if (!warm) await ripgrepStream(args.slice(0, -1), args[args.length - 1]!, streamSignal, (lines) => {
           for (const line of lines) {
             collected.push(line)
             // One line past the limit tells a cut result from an exact fit.
@@ -337,6 +202,7 @@ export async function grepSearch(input: Record<string, unknown>, context?: ToolC
       } finally {
         clearTimeout(timeoutId)
       }
+      signal?.throwIfAborted()
       if (!streamErr) {
         const result = presentMatches(collected.slice(0, options.headLimit), options)
         if (timedOut && !result.trim()) return timeoutError()
@@ -347,20 +213,21 @@ export async function grepSearch(input: Record<string, unknown>, context?: ToolC
       }
     }
 
-    let res = await spawnRipgrep(args, RIPGREP_TIMEOUT_MS)
+    let res = await spawnRipgrep(args, RIPGREP_TIMEOUT_MS, signal)
     if (res.code !== null && res.code > 1 && isEagainError(res.stderr)) {
-      res = await spawnRipgrep(args, RIPGREP_TIMEOUT_MS, true)
+      res = await spawnRipgrep(args, RIPGREP_TIMEOUT_MS, signal, true)
     }
-    return await ripgrepResult(res, options)
+    return await ripgrepResult(res, options, signal)
   } catch {
-    return grepFallback(options)
+    signal?.throwIfAborted()
+    return grepFallback(options, signal)
   }
 }
 
 type RipgrepRun = Pick<LocalGrepOutput, 'stdout'> & { stderr: string; truncated: boolean; timedOut: boolean; code: number | null }
 
 /** The tool result of one ripgrep run (or its in-process equivalent). */
-async function ripgrepResult(res: RipgrepRun, options: GrepOptions): Promise<McpResult> {
+async function ripgrepResult(res: RipgrepRun, options: GrepOptions, signal?: AbortSignal): Promise<McpResult> {
   // rg exits 0 = matches, 1 = no matches; 2 = an error such as a bad regex or
   // a missing path. Report it instead of re-running the search another way.
   if (res.code !== null && res.code > 1 && !res.truncated && !res.timedOut && !res.stdout.trim()) {
@@ -373,7 +240,7 @@ async function ripgrepResult(res: RipgrepRun, options: GrepOptions): Promise<Mcp
   // mid-line, so the trailing fragment is unreliable.
   if ((res.truncated || res.timedOut) && lines.length > 1) lines.pop()
   if (options.deniedLine) lines = lines.filter((line) => !options.deniedLine!(line))
-  if (options.outputMode === 'files_with_matches') lines = await sortByMtime(lines)
+  if (options.outputMode === 'files_with_matches') lines = await sortByMtime(lines, signal)
   const result = presentMatches(paginate(lines, options.offset, options.headLimit), options)
 
   if (res.timedOut && !result.trim()) return timeoutError()
@@ -418,7 +285,8 @@ function unsupportedByFallback(o: GrepOptions): string[] {
   return out
 }
 
-async function grepFallback(o: GrepOptions): Promise<McpResult> {
+async function grepFallback(o: GrepOptions, signal?: AbortSignal): Promise<McpResult> {
+  signal?.throwIfAborted()
   const unsupported = unsupportedByFallback(o)
   if (unsupported.length) {
     return errorResult(
@@ -447,13 +315,13 @@ async function grepFallback(o: GrepOptions): Promise<McpResult> {
     return errorResult(`Path does not exist: ${o.searchPath}`)
   }
   if (isFile) {
-    const matches = await matchFile(regex, o.searchPath, o.outputMode, o.showLineNumbers, false)
+    const matches = await matchFile(regex, o.searchPath, o.outputMode, o.showLineNumbers, false, signal)
     const results = matches === null ? [] : o.outputMode === 'content' ? matches : [matches[0]!]
     return fallbackResult(results, o.offset, o.headLimit, false, FALLBACK_TIMEOUT_MS, FALLBACK_NOTICE, o)
   }
-  const walked = await walkFallback(regex, o.searchPath, o.outputMode, o.headLimit > 0 ? o.headLimit + o.offset + 1 : 0, FALLBACK_TIMEOUT_MS, o.globs, o.showLineNumbers)
+  const walked = await walkFallback(regex, o.searchPath, o.outputMode, o.headLimit > 0 ? o.headLimit + o.offset + 1 : 0, FALLBACK_TIMEOUT_MS, o.globs, o.showLineNumbers, signal)
   const walk = o.deniedLine ? { ...walked, results: walked.results.filter((l) => !o.deniedLine!(l)) } : walked
-  const results = o.outputMode === 'files_with_matches' ? await sortByMtime(walk.results) : walk.results
+  const results = o.outputMode === 'files_with_matches' ? await sortByMtime(walk.results, signal) : walk.results
   return fallbackResult(results, o.offset, o.headLimit, walk.timedOut, FALLBACK_TIMEOUT_MS, FALLBACK_NOTICE, o)
 }
 
@@ -464,11 +332,12 @@ async function matchFile(
   outputMode: string,
   lineNumbers: boolean,
   withPath: boolean,
+  signal?: AbortSignal,
 ): Promise<string[] | null> {
   try {
     const stat = await fsp.stat(file)
     if (stat.size > MAX_READ_BYTES) return null
-    const buffer = await fsp.readFile(file)
+    const buffer = await fsp.readFile(file, { signal })
     // ripgrep skips binary files (NUL byte in the first block).
     if (buffer.subarray(0, 8192).includes(0)) return null
     const lines = buffer.toString('utf8').split('\n')
@@ -489,6 +358,7 @@ async function matchFile(
     if (outputMode === 'count') return [withPath ? `${file}:${count}` : String(count)]
     return out
   } catch {
+    signal?.throwIfAborted()
     return null
   }
 }
@@ -508,7 +378,9 @@ export async function walkFallback(
   timeoutMs: number,
   globs: string[] = [],
   lineNumbers = true,
+  signal?: AbortSignal,
 ): Promise<{ results: string[]; timedOut: boolean }> {
+  signal?.throwIfAborted()
   const results: string[] = []
   const deadline = Date.now() + timeoutMs
   let timedOut = false
@@ -523,20 +395,25 @@ export async function walkFallback(
     suppressErrors: true,
     ignore: [...VCS_DIRECTORIES.map((d) => `**/${d}/**`), '**/node_modules/**', ...exclude],
   })
+  const stop = (): void => { (stream as Readable).destroy() }
+  signal?.addEventListener('abort', stop, { once: true })
   try {
     for await (const entry of stream) {
+      signal?.throwIfAborted()
       if (limit > 0 && results.length >= limit) break
       if (Date.now() > deadline) {
         timedOut = true
         break
       }
       const file = path.normalize(entry as string)
-      const matches = await matchFile(regex, file, outputMode, lineNumbers, true)
+      const matches = await matchFile(regex, file, outputMode, lineNumbers, true, signal)
       if (matches) results.push(...matches)
     }
   } finally {
-    ;(stream as unknown as { destroy?: () => void }).destroy?.()
+    signal?.removeEventListener('abort', stop)
+    stop()
   }
+  signal?.throwIfAborted()
   return { results, timedOut }
 }
 
