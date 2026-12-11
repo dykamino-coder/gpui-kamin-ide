@@ -11,7 +11,7 @@ import styles from './ResumeNotFoundNotice.module.css'
 export function ResumeNotFoundNotice({ onNew, onRetry }: { onNew: () => void; onRetry: () => void }): JSX.Element {
   return (
     <div role="alert" class={styles.card}>
-      <WidgetHeader icon="fas fa-triangle-exclamation" title="Conversation not found" typeBadge="Bridge" />
+      <WidgetHeader icon="fas fa-triangle-exclamation" title="Conversation not found" />
       <WidgetBody>
         <div class="widget-message">
           This conversation was not found on the Bridge server. Your saved conversation is still linked to this tab.
