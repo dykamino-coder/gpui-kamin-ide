@@ -1,37 +1,41 @@
 //! Callback экземпляра CEF: устаревшее создание закрывается, отказ проходит общий бюджет.
 use cef::rc::*;
 use cef::*;
+pub(super) struct ViewHandlers {
+    render: RenderHandler,
+    life: LifeSpanHandler,
+    display: DisplayHandler,
+    download: DownloadHandler,
+    context_menu: ContextMenuHandler,
+    requests: RequestHandler,
+    load: LoadHandler,
+    focus: FocusHandler,
+}
+
 cef::wrap_client! {
     pub(super) struct ViewClient {
-        render: RenderHandler,
-        life: LifeSpanHandler,
-        display: DisplayHandler,
-        download: DownloadHandler,
-        context_menu: ContextMenuHandler,
-        requests: RequestHandler,
-        load: LoadHandler,
-        focus: FocusHandler,
+        handlers: ViewHandlers,
     }
     impl Client {
-        fn focus_handler(&self) -> Option<FocusHandler> { Some(self.focus.clone()) }
-        fn load_handler(&self) -> Option<LoadHandler> { Some(self.load.clone()) }
+        fn focus_handler(&self) -> Option<FocusHandler> { Some(self.handlers.focus.clone()) }
+        fn load_handler(&self) -> Option<LoadHandler> { Some(self.handlers.load.clone()) }
         fn request_handler(&self) -> Option<RequestHandler> {
-            Some(self.requests.clone())
+            Some(self.handlers.requests.clone())
         }
         fn render_handler(&self) -> Option<RenderHandler> {
-            Some(self.render.clone())
+            Some(self.handlers.render.clone())
         }
         fn life_span_handler(&self) -> Option<LifeSpanHandler> {
-            Some(self.life.clone())
+            Some(self.handlers.life.clone())
         }
         fn display_handler(&self) -> Option<DisplayHandler> {
-            Some(self.display.clone())
+            Some(self.handlers.display.clone())
         }
         fn download_handler(&self) -> Option<DownloadHandler> {
-            Some(self.download.clone())
+            Some(self.handlers.download.clone())
         }
         fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
-            Some(self.context_menu.clone())
+            Some(self.handlers.context_menu.clone())
         }
     }
 }
@@ -174,14 +178,14 @@ cef::wrap_life_span_handler! {
 }
 
 pub(super) fn create(id: &str, incarnation: u64) -> Client {
-    ViewClient::new(
-        super::render_handler::ViewRender::new(id.into(), incarnation),
-        ViewLife::new(id.into(), incarnation),
-        ViewDisplay::new(id.into(), incarnation),
-        ViewDownload::new(id.into()),
-        super::context_menu::ViewContextMenu::new(id.into()),
-        ViewRequests::new(id.into(), incarnation),
-        super::browser_load::ViewLoad::new(id.into(), incarnation),
-        ViewFocus::new(id.into()),
-    )
+    ViewClient::new(ViewHandlers {
+        render: super::render_handler::ViewRender::new(id.into(), incarnation),
+        life: ViewLife::new(id.into(), incarnation),
+        display: ViewDisplay::new(id.into(), incarnation),
+        download: ViewDownload::new(id.into()),
+        context_menu: super::context_menu::ViewContextMenu::new(id.into()),
+        requests: ViewRequests::new(id.into(), incarnation),
+        load: super::browser_load::ViewLoad::new(id.into(), incarnation),
+        focus: ViewFocus::new(id.into()),
+    })
 }
