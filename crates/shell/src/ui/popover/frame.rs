@@ -1,6 +1,4 @@
 //! Каркас поповера: якорь под триггером, рамка, строки-переключатели.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
@@ -21,7 +19,7 @@ use smol::channel::Sender;
 ///
 /// Размер поповера берётся ИЗМЕРЕННЫЙ — с прошлого кадра через
 /// `probe_registry` (аналог второго прохода `getBoundingClientRect` у
-/// оригинала); до первого замера — фолбэк `POP_W` × 0 (ревью ц.15).
+/// оригинала); до первого замера — фолбэк `POP_W` × 0.
 pub fn anchor_below(trigger: &'static str, popover: &'static str, vw: f32, vh: f32) -> (f32, f32) {
     const GUTTER: f32 = 8.0;
     const OFFSET: f32 = 6.0;
@@ -58,7 +56,7 @@ pub fn popover_frame(
         // .menu max-height: calc(100vh - 16px)
         .max_h(px(vh - 16.0))
         // `.menu { overflow-y: auto }` — длинный список пресетов
-        // скроллится, а не обрезается (ревью ц.13)
+        // скроллится, а не обрезается
         .overflow_y_scroll()
         .flex()
         .flex_col()
@@ -134,10 +132,10 @@ pub fn toggle_row(
         .child(div().flex_1().child(label));
     if disabled {
         // `.menuItem[disabled] { cursor: not-allowed }` — курсор задаётся
-        // именно у отключённой строки (ревью ц.23)
+        // именно у отключённой строки
         row = row.cursor(gpui::CursorStyle::OperationNotAllowed);
         if let Some(h) = hint {
-            // .itemHint: text-disabled (без opacity — ревью ц.1)
+            // .itemHint: text-disabled (без opacity)
             row = row.child(
                 div()
                     .text_size(px(m::FS_XS))

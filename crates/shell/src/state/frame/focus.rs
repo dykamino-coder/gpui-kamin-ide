@@ -1,6 +1,4 @@
 //! Фокус кадра: шаг табуляции, замер строки для probe, кольца фокуса.
-//!
-//! Кусок `render` вынесен как есть (`plan/100-refactor-250.md`): порядок вызовов в кадре прежний.
 
 use crate::state::consts::UI_FONT;
 use crate::state::model::RootView;

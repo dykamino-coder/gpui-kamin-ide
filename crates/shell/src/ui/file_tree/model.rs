@@ -1,6 +1,4 @@
 //! Модель дерева файлов: записи, декорации, состояние, пути.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use kamin_theme::Palette;
 use std::collections::{BTreeSet, HashMap};
@@ -15,7 +13,7 @@ pub struct Deco {
     pub badge: Option<String>,
     pub color: Option<String>,
     /// `FileDecoration.tooltip` — подсказка строки и бейджа
-    /// (`data-tooltip={deco?.tooltip ?? path}`, ревью ц.14).
+    /// (`data-tooltip={deco?.tooltip ?? path}`).
     pub tooltip: Option<String>,
 }
 /// ThemeColor id → цвет палитры (COLOR_MAP file-decorations.ts 1:1,
@@ -71,7 +69,7 @@ pub fn cap_for(tree: &TreeState, dir: &str) -> usize {
 /// Сравнение путей без учёта регистра и вида слэшей: пути дерева строятся
 /// из листингов хоста, пути табов редактора приходят из его ответов, и
 /// регистр диска у них может отличаться — сравнение «как есть» рвало
-/// выделение (ревью ц.12).
+/// выделение.
 pub fn same_path(a: &str, b: &str) -> bool {
     let norm = |s: &str| s.replace('/', "\\").to_lowercase();
     norm(a) == norm(b)

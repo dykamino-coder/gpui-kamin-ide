@@ -1,6 +1,4 @@
 //! Ввод: клик, драг, ховер, скролл, набор текста, клавиши.
-//!
-//! Ветки probe-обработчика вынесены как есть (`plan/100-refactor-250.md`).
 
 use crate::host::events::TermEvent;
 use serde_json::{Value, json};
@@ -27,8 +25,7 @@ pub(crate) fn handle_input(cmd: &str, req: &Value) -> Option<Value> {
     ) {
         return None;
     }
-    // Тела веток перенесены дословно: ранние `return json!(…)`
-    // внутри них должны выходить из ВЕТКИ, а не из этой функции.
+    // Ранние `return json!(…)` в телах веток должны выходить из ВЕТКИ, а не из этой функции.
     Some(match cmd {
         "webmouse" => super::web_pointer::handle(req),
         // {"cmd":"click","x":..,"y":..} — лог. px client-области;

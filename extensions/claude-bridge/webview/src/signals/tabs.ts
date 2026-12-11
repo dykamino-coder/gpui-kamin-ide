@@ -71,7 +71,6 @@ export function applyTabSwitch(tabId: string | null, seq?: number, generation = 
   return true
 }
 export const sessionTree = signal<TreeNode[] | null>(null)
-export const tabModels = signal<Map<string, string>>(new Map())
 
 /** Pinned set — source of truth for `pinned` UI state.
  *  Runtime pin toggles patch both this set and the `tabs` array so listeners

@@ -1,6 +1,4 @@
 //! Части титлбара: левый кластер, слот табов, поиск, контролы окна.
-//!
-//! Куски цепочки перенесены дословно (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::probe::registry::probe_area;
@@ -26,7 +24,7 @@ pub(crate) fn left_cluster(
     // items-center, flex-shrink 0, overflow hidden; ширина инлайном =
     // `sidebarWidth` при видимом сайдбаре и `auto` при скрытом. Обёртки
     // не было вовсе — бренд и quick-actions висели прямыми детьми
-    // корня, а отступ стрипа задавала константа (ревью ц.35)
+    // корня, а отступ стрипа задавала константа
     div()
         .relative()
         .h_full()
@@ -44,7 +42,7 @@ pub(crate) fn left_cluster(
             div()
                 .relative()
                 // `-webkit-app-region: no-drag` (`Titlebar.module.css:24`):
-                // тяга за логотип НЕ двигает окно (ревью ц.25)
+                // тяга за логотип НЕ двигает окно
                 .occlude()
                 .w(px(m::TITLEBAR_HEIGHT))
                 .h(px(m::TITLEBAR_HEIGHT))
@@ -88,7 +86,7 @@ pub(crate) fn left_cluster(
                     // .btn = text-secondary, .active = text-primary.
                     // `.btn:hover { color: text-primary }` поднимает и SVG —
                     // собственный `.hover()` до него не доходит, поэтому
-                    // группа + `group_hover` (ревью ц.19)
+                    // группа + `group_hover`
                     svg()
                         .path(SharedString::from("icons/panel-left.svg"))
                         .w(px(14.0))
@@ -167,7 +165,7 @@ pub(crate) fn tabs_slot(
                         .cursor_pointer()
                         .hover(move |s| {
                             // color-mix(accent 36%, surface) — НЕПРОЗРАЧНЫЙ микс
-                            // (alpha-вариант просвечивал титлбар, ревью ц.1)
+                            // (alpha-вариант просвечивал титлбар)
                             let a = rgba(p.accent_primary);
                             let b = rgba(p.bg_surface);
                             let mix = gpui::Rgba {

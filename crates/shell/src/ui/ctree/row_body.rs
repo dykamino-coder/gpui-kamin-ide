@@ -1,7 +1,4 @@
 //! Содержимое строки contributed-дерева: шеврон, чекбокс, иконка, метка.
-//!
-//! Вынесено из `level.rs` без изменения поведения
-//! (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
@@ -44,7 +41,7 @@ pub(crate) fn row_body(
                 } else {
                     CHEVRON_RIGHT
                 },
-                // `.chevron{13px}` проигрывает базе codicon → 16 (ревью ц.13)
+                // `.chevron{13px}` проигрывает базе codicon → 16
                 16.0,
             ));
         if !selected {
@@ -77,7 +74,7 @@ pub(crate) fn row_body(
         .child(
             div()
                 // `.row:hover { color: text-primary }` красит лейбл;
-                // ховер строки до вложенного текста не доходит (ц.21)
+                // ховер строки до вложенного текста не доходит
                 .group_hover(row_group, {
                     let tp = rgba(p.text_primary);
                     move |st| st.text_color(tp)
@@ -89,7 +86,7 @@ pub(crate) fn row_body(
                 .whitespace_nowrap()
                 // Многоточие дописывает `text_fit` (движок его не
                 // рисует); бюджет — ширина панели минус индент, шеврон,
-                // иконка и паддинги (ревью ц.21)
+                // иконка и паддинги
                 .child(crate::ui::text_fit::fit_approx(
                     &node.label,
                     panel_w - (depth * 12.0 + 8.0) - 52.0,

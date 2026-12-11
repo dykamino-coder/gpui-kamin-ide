@@ -270,10 +270,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background 0.15s;
   flex-shrink: 0;
 }
-.send-btn:hover { background: var(--accent-action-hover); }
+/* The fade is for the pointer only. Send <-> Stop changes twice a turn, and a
+   fade there drew every frame of it: in KaminIDE each page frame redraws the
+   host window (~56 extra frames per turn, measured). */
+.send-btn:hover { background: var(--accent-action-hover); transition: background 0.15s; }
 .send-btn:disabled {
   background: var(--accent-action);
   opacity: 0.45;

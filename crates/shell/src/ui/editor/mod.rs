@@ -1,6 +1,4 @@
 //! Редактор: части панели табов.
-//!
-//! Вынесено по `plan/100-refactor-250.md`.
 
 pub mod scrollbar;
 pub(crate) mod tab_chrome;

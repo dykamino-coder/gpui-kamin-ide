@@ -117,18 +117,6 @@ export function findAgentByName(tree: AgentTreeState | undefined, name: string):
   return undefined
 }
 
-/** All agents in a tab's tree (team members first, then standalone), de-duped by
- *  spawn identity so an agent briefly in two buckets renders one chip. */
-export function listAgents(tree: AgentTreeState | undefined): AgentInfo[] {
-  if (!tree) return []
-  const out: AgentInfo[] = []
-  const seen = new Set<string>()
-  const add = (a: AgentInfo): void => { if (!seen.has(agentIdentity(a))) { seen.add(agentIdentity(a)); out.push(a) } }
-  for (const team of tree.teams.values()) for (const a of team.agents.values()) add(a)
-  for (const a of tree.standaloneAgents.values()) add(a)
-  return out
-}
-
 /** Stable tree identity includes team and spawn ID, never display name alone. */
 export function agentIdentity(agent: AgentInfo): string {
   return JSON.stringify([agent.teamName ?? '', agent.id])
@@ -215,7 +203,6 @@ export function agentEntriesWithLive(tabId: string | null, name: string, agentTy
   })
   return (live.length ? [...canonical, ...live] : canonical).slice(-600)
 }
-
 
 /** The transcript slot a given Agent call spawned, if its file arrived. */
 function spawnedBy(tabId: string, toolUseId?: string): SubagentTileState | undefined {

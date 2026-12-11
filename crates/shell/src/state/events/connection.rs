@@ -1,8 +1,7 @@
 //! Обработка событий: Связь с хостом: готовность, подключение и обрыв WS.
 //!
 //! Вызывается диспетчером `state/events/dispatch.rs` — он и решает,
-//! чьё это событие, по варианту `ShellEvent`. Тела армов перенесены
-//! из `root.rs` дословно.
+//! чьё это событие, по варианту `ShellEvent`.
 
 use crate::host_link::ShellEvent;
 use gpui::Context;
@@ -58,7 +57,7 @@ impl RootView {
             ShellEvent::WsDisconnected => {
                 self.ws_connected = false;
                 // Запросы оборванного соединения завершать некому: пик и тосты
-                // с кнопками уходят без ответа, а не висят до нового (BR-19A).
+                // с кнопками уходят без ответа, а не висят до нового.
                 self.quick_pick = None;
                 self.qp_input = None;
                 self.drop_host_waits();
@@ -67,7 +66,7 @@ impl RootView {
             // Ребёнок extension-host перезапустился: его зеркала документов и
             // редакторов начались с нуля. Вью возвращает разбор канала
             // (`ws_events/views.rs`), а открытые документы знает только
-            // модель — она и засевает их заново (BR-04).
+            // модель — она и засевает их заново.
             ShellEvent::HostEvent(channel, value) if channel == "kamin:exthost:respawned" => {
                 self.ed.panels.apply(&channel, &value);
                 self.reseed_exthost_documents(cx);

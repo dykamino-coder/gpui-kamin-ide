@@ -1,6 +1,4 @@
 //! Сетка терминала: строки с раскраской, курсор, выделение.
-//!
-//! Блок перенесён из `terminal_body` как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::root::{RootView, TERM_CELL_H, TERM_CELL_W};
@@ -116,7 +114,7 @@ pub(crate) fn term_grid(
     if let Some((ccol, crow, ch)) = cursor_ch {
         // `cursorBlink: true` (`TerminalSession.tsx:75`): xterm
         // мигает периодом 1.2 с — половину периода курсор виден,
-        // половину нет. У нас он был статичным (ревью ц.19)
+        // половину нет. У нас он был статичным
         let (bg, fg) = (rgba(p.editor_cursor), rgba(p.editor_bg));
         let cursor = move |ch: String| div().size_full().bg(bg).text_color(fg).child(ch);
         let place = |el: gpui::AnyElement| {
@@ -130,8 +128,8 @@ pub(crate) fn term_grid(
         };
         // Под RDP вечное мигание = постоянные кадры в сеть — курсор статичен.
         // Иначе мигание 1.2s по общему такту `anim_tick`: кадр только на смену
-        // видимости (2 за цикл), а не на каждую развёртку (INC-2026-0001).
-        // Шаг перерисовывает только клетку курсора, не окно (INC-2026-0064).
+        // видимости (2 за цикл), а не на каждую развёртку.
+        // Шаг перерисовывает только клетку курсора, не окно.
         grid_el = grid_el.child(place(if crate::win_integration::reduce_motion() {
             cursor(ch).into_any_element()
         } else {

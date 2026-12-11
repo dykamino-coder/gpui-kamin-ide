@@ -1,6 +1,4 @@
 //! Страница токенов: цвета, типографика, отступы, радиусы, тени.
-//!
-//! Блоки перенесены из `design_panel` как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::colors::tint;

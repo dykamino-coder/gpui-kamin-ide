@@ -1,7 +1,4 @@
 //! Тело редактора файла: sticky-scroll, breadcrumb, минимапа и скроллбар.
-//!
-//! Вынесено из `file_editor.rs` без изменения поведения
-//! (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::state::model::RootView;
@@ -85,7 +82,7 @@ impl RootView {
             })
             .bg(
                 if false
-                /* KAMIN_VWV_PAINTDBG законстанчен OFF (диагностика plan/97) */
+                /* KAMIN_VWV_PAINTDBG законстанчен OFF */
                 {
                     // ДИАГ: жёлтый = рамка редактора file-режима
                     gpui::Rgba {

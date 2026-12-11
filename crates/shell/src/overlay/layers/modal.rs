@@ -1,6 +1,4 @@
 //! Слой модалки: ленивое создание prompt-инпута, фокус и сама коробка.
-//!
-//! Блок перенесён из `OverlayWindow::render` как есть (`plan/100-refactor-250.md`).
 
 use crate::host_link::ShellEvent;
 use crate::state::model::RootView;
@@ -50,7 +48,7 @@ impl RootView {
                     window.focus(&input.read(cx).focus_handle(cx), cx);
                     // `inputRef.current?.select()` при открытии
                     // (`PromptModal.tsx:42-45`): предложенное имя выделено
-                    // целиком, ввод сразу заменяет его (ревью ц.20/22)
+                    // целиком, ввод сразу заменяет его
                     window.dispatch_action(Box::new(gpui_component::input::SelectAll), cx);
                     self.modal_input = Some(input);
                 }

@@ -45,7 +45,7 @@ pub fn status_bar(
     p: &Palette,
 ) -> AnyElement {
     let has_update = update.is_some();
-    // align-items: stretch — пилюли на всю высоту 24 (ревью ц.1)
+    // align-items: stretch — пилюли на всю высоту 24
     let mut left = div().flex().gap(px(2.0)).child(item(
         Some(CIRCLE_FILLED),
         format!("{} active", counts.ext_active),
@@ -123,7 +123,6 @@ pub fn status_bar(
         .cursor_pointer()
         // `.item:hover { color: text-primary }` (0,1,1) перебивает
         // `.brand { color: accent-primary }` (0,1,0) — цвет тоже поднимается
-        // (ревью ц.14)
         .hover(move |st| st.bg(brand_hover).text_color(rgba(p.text_primary)))
         .tooltip(crate::ui::tooltip::tooltip("Check for updates"))
         .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
@@ -157,7 +156,7 @@ pub fn status_bar(
                 .gap(px(2.0))
                 .ml_auto()
                 .children({
-                    // Правая группа: priority ASC (ревью ц.1; левая — desc)
+                    // Правая группа: priority ASC (левая — desc)
                     let mut right: Vec<&ContribItem> =
                         items.iter().filter(|i| i.alignment == 2).copied().collect();
                     right.sort_by(|a, b| a.priority.total_cmp(&b.priority));
@@ -169,7 +168,7 @@ pub fn status_bar(
                 // Порядок: contributed → encoding/EOL → update → brand
                 // `UTF-8` рисуется при ЛЮБОМ открытом файле, а строка EOL —
                 // только когда он известен (`StatusBar.tsx:55-63`); общий
-                // `when_some` гасил и кодировку (ревью ц.15)
+                // `when_some` гасил и кодировку
                 .when(has_file, |row| {
                     row.child(
                         div()

@@ -1,6 +1,4 @@
 //! Каскад «Open In ▸»: отдельный бокс справа от меню (влево при нехватке).
-//!
-//! Блок перенесён как есть (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::host::events::EdEvent;
@@ -29,10 +27,10 @@ pub(crate) fn open_in(
     let mut layer = layer;
     if menu.open_in {
         // Якорь каскада — правый край ИЗМЕРЕННОГО меню, а не минимальной
-        // ширины 180 (ревью ц.15)
+        // ширины 180
         // Якорь — ИЗМЕРЕННЫЙ rect строки «Open In» (`FileContextMenu.tsx:76`
         // берёт `e.currentTarget.getBoundingClientRect()`), а не вывод из
-        // коробки меню: вывод промахивался на единицы px (ревью ц.23).
+        // коробки меню: вывод промахивался на единицы px.
         // Строка живёт кадром раньше каскада, так что замер всегда есть;
         // оценка — только на самый первый кадр меню.
         let [row_x, row_y, row_w, row_h] =
@@ -74,11 +72,11 @@ pub(crate) fn open_in(
             .absolute()
             .left(px(sub_x))
             .top(px(sub_y))
-            // Замер собственной коробки для якоря следующего кадра (ц.21)
+            // Замер собственной коробки для якоря следующего кадра
             .child(crate::probe::registry::probe_area("file-submenu"))
             .min_w(px(SUB_W))
             // `.menu { max-width: calc(100vw − 16px); overflow-y: auto }` —
-            // длинный каскад скроллится, а не режется (ревью ц.21)
+            // длинный каскад скроллится, а не режется
             .max_w(px((viewport_w - 16.0).max(SUB_W)))
             .max_h(px((viewport_h - 16.0).max(80.0)))
             .overflow_y_scroll()

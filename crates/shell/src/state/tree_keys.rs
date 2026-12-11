@@ -1,6 +1,4 @@
 //! Клавиатура дерева файлов.
-//!
-//! Методы перенесены из `root.rs` дословно (`plan/100-refactor-250.md`).
 
 use crate::host::events::EdEvent;
 use crate::host_link::ShellEvent;

@@ -2,7 +2,7 @@
 import type { SynthAssistantEntry } from '../proxy/entry-synthesizer'
 import { getDb } from './database/lifecycle'
 import { withStatsWrite } from './database/write-lock'
-import { scheduleRollupDrain } from './database/rollup'
+import { markProxyDirtySql, scheduleRollupDrain } from './database/rollup'
 import { warnLog } from '../logging'
 
 type UsageEntry = Pick<SynthAssistantEntry, 'timestamp' | 'isSidechain'> & {
@@ -66,14 +66,10 @@ export async function recordProxyUsage(
     try {
       await upsert()
       // The row feeds the rollup of its own session and of the JSONL twin
-      // that shares the message id (LEFT JOIN in the accounting view).
-      await db.run(
-        `INSERT INTO stats_rollup_dirty (session_id)
-        SELECT session_id FROM proxy_usage WHERE message_id = $1
-        UNION SELECT session_id FROM jsonl_events WHERE message_id = $1
-        ON CONFLICT DO NOTHING`,
-        [entry.message.id],
-      )
+      // that shares the message id (LEFT JOIN in the accounting view), each
+      // from the earliest row of that message on.
+      const dirty = markProxyDirtySql(entry.message.id)
+      await db.run(dirty.sql, dirty.params)
       await db.run('COMMIT')
     } catch (err) {
       await db.run('ROLLBACK').catch((error) => warnLog('proxy usage rollback failed', { error: String(error) }))

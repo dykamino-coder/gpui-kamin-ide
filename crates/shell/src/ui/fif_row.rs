@@ -1,6 +1,4 @@
 //! Строка результата текстового поиска.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::host::events::EdEvent;
@@ -102,7 +100,7 @@ pub(crate) fn hit_row(
                 // строка `nowrap/overflow/ellipsis` с тремя инлайн-детьми.
                 // `flex_shrink_0` у префикса и совпадения выталкивал `<mark>`
                 // за `overflow_hidden`: у оригинала эллипсис режет ХВОСТ, и
-                // совпадение остаётся видно (ревью ц.26). `items_baseline` —
+                // совпадение остаётся видно. `items_baseline` —
                 // фон `<mark>` по line-box, а не по высоте ряда
                 .items_baseline()
                 .child(

@@ -1,6 +1,4 @@
 //! Запросы поиска и чтения: find-in-files, символы воркспейса, файл, команды.
-//!
-//! Вынесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::host::events::EdEvent;
 pub use crate::host::events::ShellEvent;

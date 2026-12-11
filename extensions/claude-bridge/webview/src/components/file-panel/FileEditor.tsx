@@ -25,7 +25,7 @@ import { buildEditorTheme } from './file-editor-theme'
 import { languageForPath } from './file-editor-lang'
 import { FilePreview, isPreviewablePath } from './FilePreview'
 import { HtmlInlinePreview, hasInlinePreview } from './HtmlInlinePreview'
-import { previewModeByKey, getPreviewMode, setPreviewMode } from '../../signals/file-viewer'
+import { previewModeByPath, getPreviewMode, setPreviewMode } from '../../signals/file-viewer'
 
 /** Window-keyed lookup for the confirm modal helper that App.tsx
  *  registers globally. We call it on external-change conflict so the
@@ -341,7 +341,7 @@ export function FileEditor(): JSX.Element {
   // between code editor and rendered preview via the toggle.
   const canTogglePreview = !!filePath && hasInlinePreview(filePath)
   // Subscribe to the signal so the toggle re-renders on state change.
-  void previewModeByKey.value
+  void previewModeByPath.value
   const mode = filePath && tabId ? getPreviewMode(tabId, filePath) : 'code'
   const showRendered = canTogglePreview && mode === 'preview'
 
@@ -370,7 +370,7 @@ export function FileEditor(): JSX.Element {
 
 /** Tiny segmented toggle in the editor's top-right corner — Code |
  *  Preview. Only rendered for file types where rendering makes sense
- *  (HTML now, MD next). State lives in `previewModeByKey` keyed by
+ *  (HTML now, MD next). State lives in `previewModeByPath` keyed by
  *  (tabId, path) so each open file remembers its mode independently. */
 function CodePreviewToggle({ mode, onPick }: { mode: 'code' | 'preview'; onPick: (m: 'code' | 'preview') => void }): JSX.Element {
   const seg = (active: boolean): string => `

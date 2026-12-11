@@ -93,7 +93,7 @@ pub fn welcome(
                 // `letter-spacing: -0.02em` (`WelcomePlaceholder.module.css:53`)
                 .letter_spacing(px(38.4 * -0.02)) // 2.4rem
                 // `.title { line-height: 1.05 }` — дефолт gpui 1.169 давал
-                // строку 44.9 вместо 40.3 (ревью ц.11)
+                // строку 44.9 вместо 40.3
                 .line_height(px(38.4 * 1.05))
                 .font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgba(p.text_primary))
@@ -101,7 +101,7 @@ pub fn welcome(
         )
         // Пилюля версии — ТОЛЬКО когда версия известна:
         // `{appVersion.value && <span…>}` (`WelcomePlaceholder.tsx:16`).
-        // Пустая строка означает «ещё не пришла» (ревью ц.26)
+        // Пустая строка означает «ещё не пришла»
         .children((!version.is_empty()).then(|| {
             div()
                 .px(px(10.0))
@@ -110,8 +110,7 @@ pub fn welcome(
                 .bg(tint(rgba(p.accent_primary), 0.14))
                 .text_size(px(m::FS_XS))
                 // `font-variant-numeric: tabular-nums` (CSS:65) — цифры
-                // версии не пляшут по ширине (ревью ц.26: пункт молча выпал
-                // из «Осталось» после ц.13)
+                // версии не пляшут по ширине
                 .font(crate::ui::typo::tnum(gpui::FontWeight::NORMAL))
                 .text_color(rgba(p.text_primary))
                 .child(format!("v{version}"))
@@ -184,7 +183,7 @@ pub fn welcome(
                         .rounded(px(m::RADIUS_SM))
                         .bg(tint(rgba(p.text_primary), 0.06))
                         .border_1()
-                        // --divider-soft = text-primary 6% (ревью ц.1: было 14%)
+                        // --divider-soft = text-primary 6% (было 14%)
                         .border_color(tint(rgba(p.text_primary), 0.06))
                         .text_size(px(m::FS_SM))
                         .font_weight(gpui::FontWeight::SEMIBOLD)

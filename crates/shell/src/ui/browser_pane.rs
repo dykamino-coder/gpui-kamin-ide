@@ -52,7 +52,7 @@ fn nav_btn(
         .hover(move |s| s.bg(hover).text_color(rgba(p.text_primary)))
         .tooltip(crate::ui::tooltip::tooltip(tip))
         .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| on_click(cx))
-        // codicon базовые 16 (ревью ц.1)
+        // codicon базовые 16
         .child(codicon(glyph, 16.0));
     crate::ui::focus_ring::focusable(
         b,

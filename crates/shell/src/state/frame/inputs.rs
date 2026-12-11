@@ -1,6 +1,4 @@
 //! Ленивое создание инпутов кадра: переименование, палитра, поиск, модалка.
-//!
-//! Кусок `render` вынесен как есть (`plan/100-refactor-250.md`): порядок вызовов в кадре прежний.
 
 use crate::host_link::{self, ShellEvent};
 use crate::state::consts::{
@@ -28,11 +26,11 @@ impl RootView {
                 });
                 window.focus(&input.read(cx).focus_handle(cx), cx);
                 // `ref.select()` при входе в правку (`SessionItem.tsx:41`):
-                // имя выделено целиком, ввод сразу заменяет его (ревью ц.13)
+                // имя выделено целиком, ввод сразу заменяет его
                 window.dispatch_action(Box::new(gpui_component::input::SelectAll), cx);
                 // `onBlur → commit` (`SessionItem.tsx:82`): уход фокуса
                 // сохраняет имя, как Enter. Раньше правку можно было только
-                // подтвердить Enter'ом или отменить Esc (ревью ц.13).
+                // подтвердить Enter'ом или отменить Esc.
                 self.rename_sub = Some(cx.subscribe(&input, |this, _, ev: &InputEvent, _| {
                     if matches!(ev, InputEvent::Blur) && this.renaming_session.is_some() {
                         let _ = this.tx.try_send(ShellEvent::CommitRename);
@@ -105,7 +103,7 @@ impl RootView {
             self.cz.log_filter_panel = self.cz.customize_panel;
         }
         // Скрим внутрь вебвью: div rgba(0,0,0,.5) через evaluate_script —
-        // единственный способ затемнить WebView2-чайлды вместе с фоном
+        // затемняет страницу вместе с фоном
         // Скрим ПЕРЕХВАТЫВАЕТ колесо и клики: с pointer-events:none под
         // модалкой прокручивался и кликался контент вебвью (владелец, 2026-10-13)
         {

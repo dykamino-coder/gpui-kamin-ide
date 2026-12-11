@@ -257,7 +257,7 @@ impl RootView {
 /// `shell.showMessage` с кнопками откладывает ответ и ждёт выбора. Отвечала
 /// раньше только сама карточка — клик по кнопке и по крестику. Тост, снятый
 /// любым другим путём, оставлял запрос висеть навсегда: у расширения обещание
-/// `showInformationMessage` не завершалось никогда (BR-23).
+/// `showInformationMessage` не завершалось никогда.
 pub(crate) fn pending_shell_reply(id: &str, answered: bool) -> Option<u64> {
     if answered {
         return None;

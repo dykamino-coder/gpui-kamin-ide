@@ -1,6 +1,4 @@
 //! Мышь окна: драг сплиттеров, плиток и чипов.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::host_link::ShellEvent;
 use crate::state::drag::move_item;
@@ -136,8 +134,7 @@ impl RootView {
                             // делает САМА модель (`move_activity`
                             // вычитает 1 при `dst_index > from`) — второй
                             // раз здесь её делать нельзя: reorder внутри
-                            // слота промахивался на одну позицию
-                            // (ревью ц.14).
+                            // слота промахивался на одну позицию.
                             let idx = td.over_index.unwrap_or(usize::MAX);
                             // Дроп «на своё место» (перед собой или сразу
                             // после) — не перемещение: подсветку мы уже
@@ -158,7 +155,7 @@ impl RootView {
                         // ВАЖНО: у сайдбара тело читает `sidebar_activity`
                         // и выход из Customize делает `ActivityClicked` —
                         // одного `set_active` мало (плитка переставала
-                        // переключать сайдбар, ревью ц.13).
+                        // переключать сайдбар).
                         if td.src == crate::activity::PanelSlot::Sidebar {
                             let id = crate::activity::static_id(&td.id);
                             let _ = this.tx.try_send(ShellEvent::ActivityClicked(id));

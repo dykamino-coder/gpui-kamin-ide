@@ -1,4 +1,4 @@
-//! Клавиатурный маршрут startup → RootView → rename и tab-стопы (BR-29).
+//! Клавиатурный маршрут startup → RootView → rename и tab-стопы.
 
 use super::*;
 use crate::host_link::ShellEvent;

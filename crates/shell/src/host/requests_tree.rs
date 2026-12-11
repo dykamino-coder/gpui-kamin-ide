@@ -1,6 +1,4 @@
 //! Запросы дерева: листинг ФС, декорации, contributed-деревья.
-//!
-//! Вынесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::host::events::CzEvent;
 pub use crate::host::events::ShellEvent;

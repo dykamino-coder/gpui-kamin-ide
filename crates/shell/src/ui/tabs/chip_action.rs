@@ -1,7 +1,4 @@
 //! Кнопка-действие чипа сессии (disconnect / pin).
-//!
-//! Вынесено из `chip.rs` без изменения поведения
-//! (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::ui::focus_ring::FocusRing;
@@ -22,7 +19,7 @@ pub(crate) fn chip_action(
     on_click: impl Fn() + 'static,
     always: bool,
 ) -> AnyElement {
-    // .close 18×18, глиф 10, hover text-primary 14% (ревью ц.1)
+    // .close 18×18, глиф 10, hover text-primary 14%
     let hover_bg = tint(rgba(p.text_primary), 0.14);
     let is_fa = glyph == FA_THUMBTACK;
     let icon: AnyElement = if is_fa {

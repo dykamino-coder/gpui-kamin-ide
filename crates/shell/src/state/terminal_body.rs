@@ -1,7 +1,5 @@
 //! Тело тула «Терминал»: тулбар профилей, грид xterm-подобного вывода,
 //! ресайз по фактическим размерам области и колесо прокрутки.
-//!
-//! Вынесено из `state/tools.rs` без изменения поведения.
 
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, div, px};
@@ -158,7 +156,7 @@ impl RootView {
                                     this.term.terminals.get_mut(this.term.term_active)
                                 {
                                     // Мультивыбор: все пути через пробел
-                                    // (`dragPaths`, ревью ц.24)
+                                    // (`dragPaths`)
                                     let line = f
                                         .paths
                                         .iter()
