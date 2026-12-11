@@ -1,14 +1,15 @@
 //! Штатное подключение GPUI запускает восстановление до гидрации вью.
 
 use std::net::TcpListener;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use kamin_sidecar::{HostEndpoint, HostState};
 use kamin_ws::RpcFrame;
 use serde_json::Value;
 use tungstenite::Message;
+
+#[path = "webview_startup_socket.rs"]
+mod socket;
 
 #[test]
 fn host_audit_startup_restores_without_blocking_hydration_and_retries_state() {
@@ -38,32 +39,18 @@ fn host_audit_startup_restores_without_blocking_hydration_and_retries_state() {
     assert!(super::webview_state::receive(
         &serde_json::json!({"__view":view,"document":document,"sequence":1,"state":"offline"})
     ));
-    std::thread::sleep(Duration::from_millis(100));
     let (seen_tx, seen_rx) = std::sync::mpsc::channel();
-    let stop = Arc::new(AtomicBool::new(false));
-    let dead = stop.clone();
+    let (socket_tx, socket_rx) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_millis(20)))
-            .unwrap();
-        let mut ws = tungstenite::accept(stream).unwrap();
+        let mut ws = socket::accept(listener, socket_tx);
         let mut held_restore = None;
         let mut restore_attempts = 0;
         let mut hydration = std::collections::HashSet::new();
         let mut persisted = 0;
-        while !dead.load(Ordering::SeqCst) {
+        loop {
             let text = match ws.read() {
                 Ok(Message::Text(text)) => text,
                 Ok(_) => continue,
-                Err(tungstenite::Error::Io(e))
-                    if matches!(
-                        e.kind(),
-                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                    ) =>
-                {
-                    continue;
-                }
                 Err(_) => break,
             };
             let Ok(RpcFrame::Req { id, method, params }) = serde_json::from_str(&text) else {
@@ -127,14 +114,14 @@ fn host_audit_startup_restores_without_blocking_hydration_and_retries_state() {
     });
     let state = HostState::default();
     state.set(endpoint.clone());
-    let (tx, _rx) = smol::channel::unbounded();
+    let (tx, rx) = smol::channel::unbounded();
     super::connect::connect_ws(endpoint, tx, state.clone());
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let shutdown = socket_rx.recv_timeout(Duration::from_secs(60)).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
     let mut requests = Vec::new();
-    while Instant::now() < deadline {
-        if let Ok(request) = seen_rx.recv_timeout(Duration::from_millis(20)) {
-            requests.push(request);
-        }
+    while let Ok(request) = seen_rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+    {
+        requests.push(request);
         let restored = requests
             .iter()
             .filter(|(m, _)| m == "kamin:webview:restore")
@@ -153,12 +140,27 @@ fn host_audit_startup_restores_without_blocking_hydration_and_retries_state() {
         port: 0,
         token: "gone".into(),
     });
-    stop.store(true, Ordering::SeqCst);
+    shutdown.shutdown(std::net::Shutdown::Both).unwrap();
     server.join().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while crate::host_link::client().is_some() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    drop(shutdown);
+    let disconnected = smol::block_on(smol::future::or(
+        async {
+            while let Ok(event) = rx.recv().await {
+                if matches!(event, super::events::ShellEvent::WsDisconnected) {
+                    return true;
+                }
+            }
+            false
+        },
+        async {
+            smol::Timer::after(Duration::from_secs(60)).await;
+            false
+        },
+    ));
+    assert!(
+        disconnected,
+        "fixture must disconnect before releasing global state"
+    );
     assert!(crate::host_link::client().is_none());
     super::webview_state::bind_project(view, "audit-owner", serde_json::json!("project-B"));
     assert_eq!(super::webview_state::for_provider(view)["hasState"], false);
