@@ -97,6 +97,43 @@ PARTIAL_FALLBACK = re.compile(
     r"partial_cmp\s*\((?:[^()]|\([^()]*\))*\)\s*\.unwrap_or(?:_else|_default)?\s*\("
 )
 
+BRIDGE_ROOTS = tuple(f"extensions/claude-bridge/{part}/src/"
+                     for part in ("server", "extension", "webview"))
+TS_EXCLUDED_DIRS = {"test", "tests", "__tests__", "__mocks__", "fixtures",
+                    "__fixtures__", "test-fixtures", "generated", "__generated__"}
+
+
+def production_ts(path, source):
+    """Handwritten Bridge sources; declaration files count like other TS."""
+    return (path.startswith(BRIDGE_ROOTS) and path.endswith((".ts", ".tsx"))
+            and not TS_EXCLUDED_DIRS.intersection(Path(path).parts)
+            and not re.search(r"\.(?:test|spec|test-support|generated|gen)\.tsx?$", path)
+            and not re.search(r"^\s*(?://|/\*|\*)\s*(?:@generated\b|Code generated\b|DO NOT EDIT\b)",
+                              "\n".join(source.splitlines()[:10]), re.MULTILINE))
+
+
+def bridge_size_debt(base, head):
+    """Read committed changes only; renames retain inherited production debt."""
+    changes = iter(git("diff", "--name-status", "--find-renames", "-z",
+                       "--diff-filter=AMR", f"{base}..{head}", "--", *BRIDGE_ROOTS)
+                   .decode("utf-8").rstrip("\0").split("\0"))
+    for status in changes:
+        if not status:
+            continue
+        old_path = path = next(changes)
+        if status.startswith("R"):
+            path = next(changes)
+        if not path.endswith((".ts", ".tsx")):
+            continue
+        source = git("show", f"{head}:{path}").decode("utf-8")
+        if not production_ts(path, source):
+            continue
+        old = "" if status == "A" else git("show", f"{base}:{old_path}").decode("utf-8")
+        old_size = len(old.splitlines()) if production_ts(old_path, old) else 0
+        size = len(source.splitlines())
+        if size > 250 and size > old_size:
+            yield ("5 file over 250 lines (grew)", path, f"{old_size} -> {size}")
+
 
 def windows(src):
     lines = [re.sub(r"\s+", "", line) for line in src.splitlines()]
@@ -175,6 +212,7 @@ def check(args):
                 if count >= args.dup_min and count > old_count:
                     dups.append((filename, other, f"{old_count}->{count}"))
 
+    bad.extend(bridge_size_debt(base, head))
     for name, filename, detail in bad:
         print(f"RULE {name}: {filename}: {detail}")
     for filename, other, count in dups[:60]:

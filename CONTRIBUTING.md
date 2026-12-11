@@ -291,10 +291,11 @@ version bump. Номер выбирается только после опред
 - `ui/` не зависит от `state/`;
 - событие проходит через `ShellEvent` → `dispatch` → один domain handler;
 - новые Rust-файлы начинаются с `//!`;
-- handwritten production Rust-файл не превышает 250 строк; существующее
-  превышение не увеличивается; узкое исключение для generated/test fixture
-  кода описано в `ARCHITECTURE.md`; массовая косметическая декомпозиция не
-  входит в unrelated fix;
+- handwritten production Rust и Bridge TS/TSX-файл не превышает 250 строк;
+  существующее превышение не увеличивается. Для Bridge проверяются
+  `extensions/claude-bridge/{server,extension,webview}/src`, без тестов и
+  generated-кода; точные исключения и Rust-правило описаны в `ARCHITECTURE.md`.
+  Массовая косметическая декомпозиция не входит в unrelated fix;
 - комментарий объясняет причину или проверенный инвариант, а не пересказывает
   код;
 - UI сохраняет pixel fidelity и существующие keyboard/mouse/focus сценарии.
@@ -365,8 +366,8 @@ Workflow `.github/workflows/pr-checks.yml` автоматически выпол
 `workspace`, `browser-client`): он исполняет жизненный цикл сессий расширения,
 включая закрытие вкладки и завершение host-процесса. Пропущенный по фильтру job
 gate не блокирует;
-docs-only PR в этом workflow ограничивается scope, whitespace и проверкой
-явных записей доставки ниже.
+docs-only PR в этом workflow ограничивается scope, whitespace, общим храповиком
+conventions и проверкой явных записей доставки ниже.
 Независимый workflow `.github/workflows/pr-metadata.yml` проверяет заголовок и
 описание каждого PR в `main`, включая docs-only, job-ом
 `PR title and description` по §5. Перед merge оба checks должны быть зелёными.
