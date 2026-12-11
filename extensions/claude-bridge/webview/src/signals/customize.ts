@@ -10,8 +10,3 @@ export interface SkillItem {
 }
 
 export const mcpServers = signal<ExternalMcpServerInfo[]>([])
-export const selectedConnectorId = signal<string | null>(null)
-export const skills = signal<SkillItem[]>([])
-export const selectedSkillPath = signal<string | null>(null)
-export const pluginsTab = signal<'active' | 'anthropic' | 'personal'>('active')
-export const selectedMarketplace = signal<string | null>(null)

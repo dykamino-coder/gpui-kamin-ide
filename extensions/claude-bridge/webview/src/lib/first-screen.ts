@@ -18,10 +18,6 @@ export function firstScreenShown(): void {
   for (const run of waiting.splice(0)) run()
 }
 
-export function isFirstScreenShown(): boolean {
-  return shown
-}
-
 /** The named reads of `bridge` wait for the first screen (or `safetyMs`). */
 export function holdUntilFirstScreen(bridge: Record<string, unknown>, names: readonly string[], safetyMs = 1500): void {
   if (shown) return
