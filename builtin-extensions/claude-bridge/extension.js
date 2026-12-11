@@ -63981,7 +63981,7 @@ var SessionsBridge = class {
     this.subs.push({ dispose: onDisplayedTabChange(() => this.publishDisplayGap()) });
     this.subs.push(
       kaminide2.sessions.onDidChangeActiveSession((s) => {
-        this.onActive(s, false, true);
+        this.onActive(s, true);
         this.publishDisplayGap();
       })
     );
@@ -64032,7 +64032,7 @@ var SessionsBridge = class {
       respawned = this.recovery.restore(kaminide2.sessions.all, kaminide2.sessions.active);
       this.subs.push({ dispose: tm.onDidChangeTabs(() => this.recovery?.save()) });
     }
-    if (!this.host.getTabManager().getActiveTabId()) this.onActive(kaminide2.sessions.active, !respawned);
+    if (!this.host.getTabManager().getActiveTabId()) this.onActive(kaminide2.sessions.active);
     this.recovery?.save();
     if (!respawned) this.scheduleWarmRestore();
   }
@@ -64304,7 +64304,7 @@ var SessionsBridge = class {
   drafts() {
     return this.host.getDrafts?.();
   }
-  onActive(s, restoring = false, userOpened = false) {
+  onActive(s, userOpened = false) {
     if (!s) return;
     const tm0 = this.host.getTabManager();
     if (this.adopting && !this.kaminToTab.has(s.id) && tm0.getTab(this.adopting)) {
@@ -64321,6 +64321,7 @@ var SessionsBridge = class {
     const tm = this.host.getTabManager();
     const existing = this.kaminToTab.get(s.id);
     if (existing && tm.getTab(existing)) {
+      if (userOpened) tm.attachDormant(existing);
       tm.switchTab(existing);
       this.openChat();
       return;
@@ -64340,8 +64341,7 @@ var SessionsBridge = class {
     const tabId = openSessionRecord(
       tm,
       { serverUrl: cfg.serverUrl, token: cfg.token },
-      record2,
-      restoring ? { dormant: true } : {}
+      record2
     );
     if (tabId) this.bind(s.id, tabId);
     this.openChat();
