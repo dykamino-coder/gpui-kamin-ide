@@ -303,7 +303,7 @@ export function JsonlViewer(): JSX.Element {
   const { containerRef } = useChatScrollPin(currentTabId ?? undefined, currentEntries, onNearTop, shownSegment)
   // The page's own timeline of this render: build + commit, markdown, layout.
   useLayoutEffect(() => {
-    renderCommitted(renderStart, () => void containerRef.current?.scrollHeight, drawnRowsRef.current)
+    renderCommitted(renderStart, drawnRowsRef.current)
     if (drawnRowsRef.current > 0) firstScreenShown()
   })
 
