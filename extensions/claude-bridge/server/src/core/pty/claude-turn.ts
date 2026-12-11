@@ -1,7 +1,7 @@
 // Claude CLI turn verbs shared by the session WebSocket and the engine-neutral
 // ClaudeAgentSession. Extracted verbatim from session-ws.ts; behaviour is the
 // same for both callers.
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { sessionCliControl } from './session-cli-control'
 import { interruptSessionToolCalls } from './mcp-foreground-calls'
 import { armSwitchConfirm, isEffortLevel } from './live-switch'

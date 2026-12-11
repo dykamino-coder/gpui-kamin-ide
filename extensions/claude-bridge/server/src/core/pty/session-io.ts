@@ -10,7 +10,7 @@ import {
 // ============================================================================
 
 import type { WebSocket as WS } from 'ws'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { OutputFlow } from '../server/terminal-output-flow'
 import { eventBus } from '../events/bus'
 import { debugLog } from '../logging'

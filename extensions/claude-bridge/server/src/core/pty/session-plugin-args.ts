@@ -5,7 +5,7 @@
 import fs from 'fs'
 import path from 'path'
 import { buildClaudeArgs } from './session-env'
-import type { SessionConfig } from './types'
+import type { SessionConfig } from '../types/pty'
 
 /** Absolute proxy-plugin roots to pass as repeated `--plugin-dir` arguments. */
 export function getSessionPluginDirs(settingsDir: string): string[] {

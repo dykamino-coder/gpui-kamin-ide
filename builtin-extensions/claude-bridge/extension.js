@@ -14044,11 +14044,21 @@ async function shellEnv() {
 function textResult3(text2) {
   return { content: [{ type: "text", text: text2 }] };
 }
+function onLocalShellChange(listener) {
+  shellChangeListeners.add(listener);
+  return () => shellChangeListeners.delete(listener);
+}
+function shellChanged(out) {
+  for (const listener of shellChangeListeners) listener(out.tabId);
+}
 function evictOldBackgroundOutput() {
   if (backgroundOutput.size <= MAX_BG_RETAINED) return;
   for (const [id, out] of backgroundOutput) {
     if (backgroundOutput.size <= MAX_BG_RETAINED) break;
-    if (!out.running) backgroundOutput.delete(id);
+    if (!out.running) {
+      backgroundOutput.delete(id);
+      shellChanged(out);
+    }
   }
 }
 async function findBashAsync() {
@@ -14276,6 +14286,7 @@ function registerBackground(child, bgId, description, context, tool, displayComm
       tool
     };
     backgroundOutput.set(bgId, output);
+    shellChanged(output);
     child.stdout?.setEncoding("utf8");
     child.stderr?.setEncoding("utf8");
     child.stdout?.on("data", (chunk) => {
@@ -14294,10 +14305,13 @@ function registerBackground(child, bgId, description, context, tool, displayComm
       output.finishedAt = Date.now();
       backgroundProcesses.delete(bgId);
       const release = setTimeout(() => {
-        if (backgroundOutput.get(bgId) === output) backgroundOutput.delete(bgId);
+        if (backgroundOutput.get(bgId) !== output) return;
+        backgroundOutput.delete(bgId);
+        shellChanged(output);
       }, BG_FINISHED_RETAIN_MS);
       release.unref?.();
       evictOldBackgroundOutput();
+      shellChanged(output);
     });
     child.unref();
   }
@@ -14371,7 +14385,10 @@ async function killBackgroundShell(input) {
   } catch (e) {
     return errorResult2(`Failed to kill shell ${bgId}: ${e instanceof Error ? e.message : String(e)}`);
   }
-  if (out) out.stopped = true;
+  if (out) {
+    out.stopped = true;
+    shellChanged(out);
+  }
   return textResult3(`Killed background shell ${bgId}.`);
 }
 async function resolvePowerShell() {
@@ -14421,6 +14438,7 @@ function disposeBackgroundShells(tabId) {
     const child = backgroundProcesses.get(id);
     if (!child?.pid) continue;
     out.stopped = true;
+    shellChanged(out);
     void endProcessTree(child);
   }
 }
@@ -14430,7 +14448,7 @@ async function stopBackgroundShellForOwner(tabId, owner, id) {
   if (out?.tabId !== tabId || out.owner !== owner) return;
   await stopLocalBackgroundShell(tabId, id);
 }
-var import_node_child_process6, import_node_path10, WINDOWS_MODAL_SHIM, backgroundProcesses, backgroundOutput, nextBgId, MAX_BG_RETAINED, MAX_BG_RUNNING, BG_FINISHED_RETAIN_MS, cachedBash, bashLookupInFlight, BG_OUTPUT_CAP, BASH_ID_REQUIRED, cachedPwsh, pwshLookupInFlight;
+var import_node_child_process6, import_node_path10, WINDOWS_MODAL_SHIM, backgroundProcesses, backgroundOutput, nextBgId, shellChangeListeners, MAX_BG_RETAINED, MAX_BG_RUNNING, BG_FINISHED_RETAIN_MS, cachedBash, bashLookupInFlight, BG_OUTPUT_CAP, BASH_ID_REQUIRED, cachedPwsh, pwshLookupInFlight;
 var init_shell = __esm({
   "src/main/mcp/tools/shell.ts"() {
     "use strict";
@@ -14451,6 +14469,7 @@ var init_shell = __esm({
     backgroundProcesses = /* @__PURE__ */ new Map();
     backgroundOutput = /* @__PURE__ */ new Map();
     nextBgId = 1;
+    shellChangeListeners = /* @__PURE__ */ new Set();
     MAX_BG_RETAINED = 100;
     MAX_BG_RUNNING = 32;
     BG_FINISHED_RETAIN_MS = 30 * 6e4;
@@ -42739,18 +42758,10 @@ var init_lsp = __esm({
 var tool_registry_exports = {};
 __export(tool_registry_exports, {
   getRegisteredTools: () => getRegisteredTools,
-  getToolHandler: () => getToolHandler,
-  hasToolHandler: () => hasToolHandler,
   toolRegistry: () => toolRegistry
 });
 function getRegisteredTools() {
   return Array.from(toolRegistry.keys());
-}
-function hasToolHandler(toolName) {
-  return toolRegistry.has(toolName);
-}
-function getToolHandler(toolName) {
-  return toolRegistry.get(toolName);
 }
 var toolRegistry;
 var init_tool_registry = __esm({
@@ -47833,21 +47844,45 @@ init_shell();
 var SERVER_FRESH_MS = 15e3;
 var SERVER_ASK_AFTER_MS = 12e3;
 var ClientCommands = class {
-  constructor(tabId, publish) {
+  /** Every change is published here, so the view never polls: a local shell
+   *  that starts, ends or stops, a server snapshot, and that snapshot going
+   *  stale (then `ask` requests a fresh one). */
+  constructor(tabId, publish, ask = () => {
+  }) {
     this.tabId = tabId;
     this.publish = publish;
+    this.ask = ask;
+    this.offShells = onLocalShellChange((tab) => {
+      if (tab === this.tabId) this.list(this.sessionId);
+    });
   }
   tabId;
   publish;
+  ask;
   remote;
   published;
+  sessionId = "";
+  stale;
+  offShells;
   receive(snapshot2) {
     this.remote = { snapshot: snapshot2, at: Date.now() };
     this.list(snapshot2.sessionId);
+    if (this.stale) clearTimeout(this.stale);
+    this.stale = setTimeout(() => {
+      this.stale = void 0;
+      this.list(this.sessionId);
+      this.ask();
+    }, SERVER_FRESH_MS);
+    this.stale.unref?.();
   }
   reset() {
     this.remote = void 0;
     this.published = void 0;
+  }
+  dispose() {
+    this.offShells();
+    if (this.stale) clearTimeout(this.stale);
+    this.stale = void 0;
   }
   /** Whether a `commands:list` request is worth sending: the server's own
    *  rounds keep the snapshot fresh, so an idle chat sends none. */
@@ -47857,6 +47892,7 @@ var ClientCommands = class {
   /** Publish the merged snapshot when it differs from the last one published,
    *  or always with `force` (a view that just mounted has none). */
   list(sessionId, force = false) {
+    this.sessionId = sessionId;
     const shells = localBackgroundShellSnapshot(this.tabId);
     const serverAvailable = this.remote?.snapshot.sessionId === sessionId && Date.now() - this.remote.at < SERVER_FRESH_MS;
     const commands8 = serverAvailable ? this.remote.snapshot.commands.filter((c) => !shells.some((s) => s.id === c.id)) : [];
@@ -50072,7 +50108,14 @@ var ConnectionManager = class _ConnectionManager {
     this.pendingModel = config.model ?? null;
     this.window = window8;
     this.tabId = tabId;
-    this.commands = new ClientCommands(tabId, (event, value2) => window8.webContents.send(event, tabId, value2));
+    this.commands = new ClientCommands(
+      tabId,
+      (event, value2) => window8.webContents.send(event, tabId, value2),
+      // The server's snapshot went stale without a new round: ask once.
+      () => {
+        if (this.commands.needsServerList(this.state.sessionId ?? "")) this.send({ type: "commands:list" });
+      }
+    );
     if (conversationId) this.conversationId = conversationId;
     this.logIdentity("bind", { reason: conversationId ? "restored" : "none" });
     this.batcher = new JsonlBatcher(window8, tabId);
@@ -50838,6 +50881,7 @@ var ConnectionManager = class _ConnectionManager {
     for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, CLOSED_WARNING, held.original);
     this.handoffWait?.finish();
     this.download.dispose();
+    this.commands.dispose();
     this.disconnect();
   }
   /** Returns current connection state. Maps ExtendedConnectionState to

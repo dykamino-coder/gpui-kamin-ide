@@ -51,7 +51,6 @@ export type BridgeHookEvent = (typeof BRIDGE_HOOK_EVENTS)[number]
 export type HookEvent = CliHookEvent | BridgeHookEvent
 
 export type HookHost = 'auto' | 'local' | 'server' | 'http'
-export type HookType = 'command' | 'prompt' | 'agent' | 'http' | 'mcp_tool'
 
 /** Single hook handler config. Subset of Claude Code's HookCommandSchema +
  *  our `host:` annotation. */

@@ -3,7 +3,6 @@ import { publishQuestionUndelivered } from '../question-undelivered'
 import WebSocket from 'ws'
 import { DEFAULT_WORKSPACE_PERMISSION, PERMISSION_RESET_NOTICE, nativePermission, permissionSelection, type PermissionSelection, workspacePermission as workspaceMode } from '../../../../server/src/shared/permission-policy'
 import { capabilitiesOf } from '../../../../server/src/shared/engine-capabilities'
-import * as vscode from 'vscode'
 import { closeOwnedNotices, showOwnedNotice, tabConditionOwner } from '../notifications/toast-window'
 import { randomUUID } from 'node:crypto'
 import { appendStreamingText } from '../../shared/streaming-delta'
@@ -469,7 +468,14 @@ export class ConnectionManager {
     this.pendingModel = config.model ?? null
     this.window = window
     this.tabId = tabId
-    this.commands = new ClientCommands(tabId, (event, value) => window.webContents.send(event, tabId, value))
+    this.commands = new ClientCommands(
+      tabId,
+      (event, value) => window.webContents.send(event, tabId, value),
+      // The server's snapshot went stale without a new round: ask once.
+      () => {
+        if (this.commands.needsServerList(this.state.sessionId ?? '')) this.send({ type: 'commands:list' })
+      },
+    )
     if (conversationId) this.conversationId = conversationId
     this.logIdentity('bind', { reason: conversationId ? 'restored' : 'none' })
     this.batcher = new JsonlBatcher(window, tabId)
@@ -1430,6 +1436,7 @@ export class ConnectionManager {
     for (const held of this.outbox.take()) this.returnToComposer(held.id, held.text, CLOSED_WARNING, held.original)
     this.handoffWait?.finish()
     this.download.dispose()
+    this.commands.dispose()
     this.disconnect()
   }
 

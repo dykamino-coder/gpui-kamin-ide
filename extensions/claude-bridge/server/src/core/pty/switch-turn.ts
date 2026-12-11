@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import { visitLinesBackwards } from '../conversation/unified-log'
 import type { EngineDriver } from './engine-driver'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { freezeShown, readShown, retainShown, shownText, type ShownMessage } from './switch-shown'
 
 const turns = new Map<string, Map<string, ShownMessage>>()

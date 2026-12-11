@@ -8,7 +8,7 @@ import {
   reconcileSessionInputSurface,
   writeCoordinatedInput,
 } from './session-input-coordinator'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 vi.mock('./antigravity-catalog', async (original) => ({
   ...(await original<object>()),
   lastAntigravityModels: () => [

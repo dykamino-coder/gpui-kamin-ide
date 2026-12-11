@@ -1,5 +1,5 @@
 // All delivery paths share addressed receipts, including native agentInput.
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { sendToClient } from './session-io'
 import { parseNavigationDraft, type NavigationDraft } from '../../shared/navigation'
 import { parseSubmissionContext, type SubmissionContext } from '../types/submission'

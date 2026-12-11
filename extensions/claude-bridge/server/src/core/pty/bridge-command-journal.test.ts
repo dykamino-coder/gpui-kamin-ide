@@ -6,7 +6,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { bridgeWrite, slashCommandOf } from './bridge-command-journal'
 import { changeClaudeSettings } from './claude-turn'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 vi.mock('./model-selection', () => ({ rememberModelSelection: vi.fn() }))
 

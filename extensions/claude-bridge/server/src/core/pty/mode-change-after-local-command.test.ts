@@ -8,7 +8,7 @@ import { engineModeChangeBlocker } from './permission-modes'
 import { SessionCliControl } from './session-cli-control'
 import type { CliModTransport } from './cli-mod-transport'
 import type { InputSurface, TerminalInputScreen } from './terminal-input-screen'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import * as database from '../stats/database/lifecycle'
 
 // A local command of the CLI (/mcp: a panel of its own, closed with Esc) is

@@ -192,6 +192,7 @@ export function loadAntigravityUsage(fresh = false): Promise<{ at: string; bucke
 }
 
 /** The account was signed out: its quotas are no longer this server's. */
+/** @lintignore Used only through a dynamic import, which knip does not follow. */
 export function forgetAntigravityUsage(): void {
   usage = undefined
 }

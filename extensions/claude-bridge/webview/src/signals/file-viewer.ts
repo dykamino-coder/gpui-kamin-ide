@@ -136,9 +136,6 @@ export function setPreviewMode(_tabId: string, filePath: string, mode: FileViewM
   savePreviewModes(next)
 }
 
-/** @deprecated alias kept so any older import keeps compiling. */
-export const previewModeByKey = previewModeByPath
-
 /** Module-level Map from `${tabId}::${path}` → live CodeMirror EditorState.
  *  Kept outside the signal because EditorState is too heavy to compare
  *  on every render and we never want preact to subscribe to it. The
@@ -213,55 +210,11 @@ export function markFileDirty(tabId: string, filePath: string, dirty: boolean): 
   next[idx] = { ...next[idx]!, dirty }
   setOpenFiles(tabId, next)
 }
-
-export const activeOpenFiles = computed<OpenFile[]>(() => {
-  const id = activeTabId.value
-  if (!id) return []
-  return openFilesByTab.value.get(id) ?? []
-})
 export const activeOpenFilePath = computed<string | null>(() => {
   const id = activeTabId.value
   if (!id) return null
   return activeFileByTab.value.get(id) ?? null
 })
-
-/** Close every open file except `keepPath` in the given tab. Used by
- *  the file-tab context menu's "Close others" command. */
-export function closeOthersInTab(tabId: string, keepPath: string): void {
-  const existing = getOpenFiles(tabId)
-  const next = existing.filter(f => f.path === keepPath)
-  // Drop cached EditorState for every removed file so a subsequent
-  // reopen reads fresh from disk + starts a clean undo history.
-  for (const f of existing) {
-    if (f.path !== keepPath) editorStates.delete(makeStateKey(tabId, f.path))
-  }
-  setOpenFiles(tabId, next)
-  if (getActiveFile(tabId) !== keepPath) setActiveFile(tabId, keepPath)
-}
-
-/** Close every open file positioned to the right of `pivotPath` in the
- *  current visual order. */
-export function closeToRightInTab(tabId: string, pivotPath: string): void {
-  const existing = getOpenFiles(tabId)
-  const idx = existing.findIndex(f => f.path === pivotPath)
-  if (idx < 0) return
-  const keep = existing.slice(0, idx + 1)
-  for (const f of existing.slice(idx + 1)) {
-    editorStates.delete(makeStateKey(tabId, f.path))
-  }
-  setOpenFiles(tabId, keep)
-  // If the active file was among the closed ones, fall back to pivot.
-  const active = getActiveFile(tabId)
-  if (active && !keep.some(f => f.path === active)) setActiveFile(tabId, pivotPath)
-}
-
-/** Close every open file in the given tab. */
-export function closeAllInTab(tabId: string): void {
-  const existing = getOpenFiles(tabId)
-  for (const f of existing) editorStates.delete(makeStateKey(tabId, f.path))
-  setOpenFiles(tabId, [])
-  setActiveFile(tabId, null)
-}
 
 // ─── Persistence (per conversationId) ──────────────────────────────
 //

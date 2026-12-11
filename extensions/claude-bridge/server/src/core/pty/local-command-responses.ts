@@ -1,6 +1,6 @@
 // Driver-declared information panels are terminal UI, never chat input.
 import { randomUUID } from 'node:crypto'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { engineDriver } from './engine-drivers'
 import { publishSubmission } from './submission-receipts'
 import { ADMIN_ENGINES, engineDescriptor } from '../engine/engines'

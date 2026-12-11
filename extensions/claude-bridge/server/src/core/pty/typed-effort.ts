@@ -5,7 +5,7 @@
 // (effort-note.ts) and a respawn restored the old one (INC-2026-0099). The
 // engine's driver records it as a change the user already typed.
 
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { isSafeModelId, typedEffort } from './live-switch'
 
 /** Record a typed `/effort <level>`; `notify` tells the client. */

@@ -53,21 +53,6 @@ export function parseJsonlLine(line: string): JsonlEntry | null {
   }
 }
 
-/** Conversation ID is the basename (sans `.jsonl`) of the session's JSONL
- *  file. CLI assigns it as the session's UUID at create-time. */
-export function conversationIdFromPath(jsonlPath: string): string {
-  return path.basename(jsonlPath, '.jsonl')
-}
-
-async function pathExists(p: string): Promise<boolean> {
-  try {
-    await fsp.access(p)
-    return true
-  } catch {
-    return false
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
@@ -76,9 +61,6 @@ const PROJECTS_DIR = projectsDir()
 const DISCOVERY_POLL_MS = 1000
 const DISCOVERY_TIMEOUT_MS = 300_000 // 5 min — then slow-poll instead of error
 const TAIL_POLL_MS = 200
-// Re-check delay after a backpressure DROP — fast enough that a briefly-slow
-// client recovers its missed lines within a blink, not the 10s safety poll.
-const TAIL_BACKPRESSURE_RETRY_MS = 400
 // Safety-net poll cadence WHEN fs.watch is live — it's pure backup for the rare
 // FS that drops inotify events, so it can be slow. (Without fs.watch we fall to
 // the aggressive TAIL_POLL_MS for streaming responsiveness.)
@@ -102,8 +84,6 @@ const REPLAY_BACKPRESSURE_RETRY_MS = 250
 // How many times the tail preview re-offers itself while the client's socket is
 // not yet attached (a fresh resume attaches within a second or two).
 const PREVIEW_SEND_ATTEMPTS = 12
-const SUBAGENT_POLL_MS = 1000
-const SUBAGENT_DISCOVERY_TIMEOUT_MS = 120_000 // 2 min to wait for file to appear
 // Retire a subagent watcher after this long with no file growth — a completed
 // subagent shouldn't hold a live timer + inotify handle for the whole session.
 const SUBAGENT_RETIRE_MS = 5 * 60_000

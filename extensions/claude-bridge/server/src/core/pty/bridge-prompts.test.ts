@@ -9,7 +9,7 @@ import { bridgePromptNames } from './bridge-prompts'
 import { withoutContextBlocks } from '../engine/handoff'
 import { engineDescriptor } from '../engine/engines'
 import { BRIDGE_PROMPT_COMMANDS, withBridgePrompts, type ChatCommandEntry } from '../../shared/bridge-prompt-commands'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 type Engine = 'claude' | 'codex' | 'antigravity'
 function session(engine: Engine): PtySession {

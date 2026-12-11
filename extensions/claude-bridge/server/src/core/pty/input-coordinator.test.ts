@@ -12,7 +12,7 @@ import {
 } from './session-input-coordinator'
 import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
 import { submitTextToSession, writeInputToSession } from './session-io'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { SessionCliControl } from './session-cli-control'
 import { PromptFooter } from './prompt-footer'
 import { TerminalInputScreen } from './terminal-input-screen'

@@ -38,7 +38,7 @@
 // https://modelcontextprotocol.io/specification/2025-11-25/server/tools#list-changed-notification
 
 import { debugLog, warnLog } from '../logging'
-import type { ToolDefinition } from './types'
+import type { ToolDefinition } from '../types/pty'
 
 export const KEEPALIVE_MS = 25_000
 /** Frames the stream may hold for a slow reader (headers flush + one change +

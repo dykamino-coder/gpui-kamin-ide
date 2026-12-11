@@ -1,3 +1,5 @@
+import type { CommandReport, CommandSnapshot } from './commands'
+import type { AgentEngine, AgentPreferencesPayload, CodexAccountInfo, CodexModelsPayload, EngineModelsPayload, SubmissionContext, SubmissionUpdate, TabInfo } from './types'
 // VSIX bridge host → Server
 export type ClientMessage =
   | { type: 'mcp:executor-ready'; executorId: string }
@@ -13,7 +15,7 @@ export type ClientMessage =
   | { type: 'commands:clear' }
   | { type: 'commands:stop'; id: string }
   | { type: 'commands:output'; id: string }
-  | { type: 'commands:report'; report: import('./commands').CommandReport }
+  | { type: 'commands:report'; report: CommandReport }
   | { type: 'jsonl:subagent-select'; agentId: string | null }
   | {
       type: 'session:create'
@@ -24,13 +26,13 @@ export type ClientMessage =
       cols?: number
       rows?: number
       protocolVersion?: number
-      engine?: import('./types').AgentEngine
+      engine?: AgentEngine
     }
-  | { type: 'agent:set-default-engine'; engine: import('./types').AgentEngine }
+  | { type: 'agent:set-default-engine'; engine: AgentEngine }
   | { type: 'codex:models' }
   | {
       type: 'engine:models'
-      engine: import('./types').AgentEngine
+      engine: AgentEngine
       preferences?: true
     }
   | { type: 'session:input'; data: string }
@@ -46,7 +48,7 @@ export type ClientMessage =
       type: 'session:submitText'
       data: string
       submissionId?: string
-      submissionContext?: import('./types').SubmissionContext
+      submissionContext?: SubmissionContext
     }
   | {
       type: 'session:submission-action'
@@ -92,7 +94,7 @@ export type ClientMessage =
       rows?: number
       protocolVersion?: number
       history?: { mode: 'paged' }
-      engine?: import('./types').AgentEngine
+      engine?: AgentEngine
       /** The hook upload is still running: history now, the CLI after
        *  `session:config-ready`. */
       configPending?: true
@@ -113,7 +115,7 @@ export type ClientMessage =
   | { type: 'session:change-model'; model: string; basePrompt?: string }
   | {
       type: 'session:switch-engine'
-      engine: import('./types').AgentEngine
+      engine: AgentEngine
       model: string
       basePrompt?: string
       shownTurn?: unknown
@@ -178,7 +180,7 @@ export type ServerMessage =
   | { type: 'commands:request' }
   | {
       type: 'commands:snapshot'
-      snapshot: import('./commands').CommandSnapshot
+      snapshot: CommandSnapshot
     }
   | { type: 'commands:output'; id: string; output: string }
   | { type: 'commands:stop-shell'; id: string; owner: string }
@@ -209,19 +211,19 @@ export type ServerMessage =
   | {
       type: 'session:codex-collaboration'
       sessionId: string
-      codexCollaboration: NonNullable<import('./types').TabInfo['codexCollaboration']>
+      codexCollaboration: NonNullable<TabInfo['codexCollaboration']>
     }
   | {
       type: 'session:created'
       sessionEndProtocol?: 1
-      codexCollaboration?: import('./types').TabInfo['codexCollaboration']
+      codexCollaboration?: TabInfo['codexCollaboration']
       mcpTaskOwner?: string
       resumeNotFound?: boolean
       sessionId: string
       effort?: string
       model?: string
       settingsDir?: string
-      engine?: import('./types').AgentEngine
+      engine?: AgentEngine
       /** The requested engine is signed out; this chat runs the other one. */
       engineNotice?: string
       /** A `configPending` resume: the history comes now, the CLI starts after
@@ -232,22 +234,22 @@ export type ServerMessage =
   | {
       type: 'session:started'
       sessionEndProtocol?: 1
-      codexCollaboration?: import('./types').TabInfo['codexCollaboration']
+      codexCollaboration?: TabInfo['codexCollaboration']
       mcpTaskOwner?: string
       resumeNotFound?: boolean
       sessionId: string
       effort?: string
       model?: string
       settingsDir?: string
-      engine?: import('./types').AgentEngine
+      engine?: AgentEngine
     }
-  | ({ type: 'agent:preferences' } & import('./types').AgentPreferencesPayload)
-  | ({ type: 'codex:models' } & import('./types').CodexModelsPayload)
-  | ({ type: 'engine:models' } & import('./types').EngineModelsPayload)
+  | ({ type: 'agent:preferences' } & AgentPreferencesPayload)
+  | ({ type: 'codex:models' } & CodexModelsPayload)
+  | ({ type: 'engine:models' } & EngineModelsPayload)
   | ({
       type: 'codex:auth'
       sessionId?: string
-    } & import('./types').CodexAccountInfo)
+    } & CodexAccountInfo)
   | { type: 'session:output'; data: string; total?: number }
   | { type: 'session:closing'; sessionId: string }
   | { type: 'session:closed'; sessionId: string; outcome: 'success' | 'error' | 'unacknowledged' }
@@ -330,13 +332,13 @@ export type ServerMessage =
   | {
       type: 'session:restarted'
       engineNotice?: string
-      codexCollaboration?: import('./types').TabInfo['codexCollaboration']
+      codexCollaboration?: TabInfo['codexCollaboration']
       mcpTaskOwner?: string
       sessionId: string
       effort?: string
       model?: string
       /** Set when the chat moved to another engine (session:switch-engine). */
-      engine?: import('./types').AgentEngine
+      engine?: AgentEngine
       engineSwitch?: {
         prepareMs: number
         startMs: number
@@ -387,7 +389,7 @@ export type ServerMessage =
   | ({
       type: 'session:submission'
       sessionId: string
-    } & import('./types').SubmissionUpdate)
+    } & SubmissionUpdate)
   | { type: 'session:handoff'; sessionId: string; transferable: string[] }
   | { type: 'jsonl:download-begin'; fileName: string | null; total: number }
   | { type: 'jsonl:download-chunk'; chunk: string; sent: number; total: number }

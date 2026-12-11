@@ -1,10 +1,9 @@
 // Общая механика интерактивных CLI; настройки и источник потока принадлежат драйверу.
 import type { IPty } from 'node-pty'
 import type { EngineLaunch } from './engine-driver'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { eventBus } from '../events/bus'
 import { lifecycleLog } from '../logging/lifecycle'
-import { sendToClient } from './session-io'
 
 let nodePtyModule: Promise<typeof import('node-pty')> | undefined
 

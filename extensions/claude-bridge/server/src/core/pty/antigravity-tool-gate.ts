@@ -5,7 +5,7 @@
 import { bridgeToolName, toolArgs } from './antigravity-steps'
 import { sessionOffersTool, sessionToolReadOnly } from './mcp-session-catalog'
 import { ownGatewaySchemaRead } from './antigravity-schema-files'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 export type GateDecision = { decision: 'auto_approve' | 'deny'; reason: string; planRefused?: true }
 

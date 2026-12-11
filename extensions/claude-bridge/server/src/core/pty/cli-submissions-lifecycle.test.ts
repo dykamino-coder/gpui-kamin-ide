@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CliSubmissions, type SubmissionTransport } from './cli-submissions'
 import { closeTerminalCommands, driverSettles, settleTerminalCommand } from './terminal-command-receipts'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 
 vi.mock('./session-input-coordinator', () => ({

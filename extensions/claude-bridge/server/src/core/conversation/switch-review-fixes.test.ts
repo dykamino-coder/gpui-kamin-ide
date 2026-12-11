@@ -26,7 +26,7 @@ import {
   resetModelSwitchNoteCacheForTests,
 } from '../pty/model-switch-note'
 import { shouldEmitInitialConsoleHistory } from '../pty/session-codex'
-import type { PtySession } from '../pty/types'
+import type { PtySession } from '../types/pty'
 
 let tmp = ''
 let prevHome: string | undefined

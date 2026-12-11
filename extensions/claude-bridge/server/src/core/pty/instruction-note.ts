@@ -13,7 +13,7 @@
 //   Codex        its turn context (CodexSessionBinding.turnContext()).
 
 import { createHash } from 'node:crypto'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { syncedInstructions } from './synced-instructions'
 
 interface PendingUpdate {

@@ -38,7 +38,7 @@ import { UnknownEngineError } from '../engine/engines'
 import { archivedTranscriptPath } from '../pty/transcript-archive'
 import { AntigravityTranscript } from '../pty/antigravity-transcript'
 import { CodexNavigationProjection } from '../pty/codex-navigation-projection'
-import type { PtySession } from '../pty/types'
+import type { PtySession } from '../types/pty'
 import { claudeContinuation } from '../pty/claude-journal'
 
 const NATIVE = '11111111-2222-4333-8444-555555555555'
