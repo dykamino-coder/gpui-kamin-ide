@@ -1,6 +1,6 @@
 {
   "name": "open-claude-bridge",
-  "version": "6.3.253",
+  "version": "6.3.254",
   "description": "Bridge server for the KaminIDE client and Claude CLI PTY sessions",
   "type": "module",
   "main": "./src/index.ts",
@@ -28,6 +28,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
+    "knip": "knip",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
@@ -59,6 +60,7 @@
     "@xterm/addon-serialize": "^0.14.0",
     "eslint": "^10.14.0",
     "globals": "^17.14.0",
+    "knip": "5.88.1",
     "prettier": "^3.10.1",
     "puppeteer-core": "^25.17.0",
     "tsx": "^4.23.15",

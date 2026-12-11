@@ -44,7 +44,6 @@ async function pathExists(p: string): Promise<boolean> {
 }
 
 export class SubagentJsonlWatcher {
-  private agentToolUseId: string
   private filePath: string
   private sendEntries: (entries: JsonlEntry[]) => boolean | void | SendOutcome
   private stopped = false
@@ -74,7 +73,6 @@ export class SubagentJsonlWatcher {
     sendEntries: (entries: JsonlEntry[]) => boolean | void | SendOutcome,
     private options: { startOffset?: number; tailOnly?: boolean } = {},
   ) {
-    this.agentToolUseId = agentToolUseId
     this.filePath = filePath
     this.sendEntries = sendEntries
     this.lastOffset = options.startOffset ?? 0

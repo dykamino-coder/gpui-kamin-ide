@@ -6,7 +6,7 @@ import { setTimeout as settle } from 'node:timers/promises'
 import { ConnectionManager } from '../src/main/ws/connection-manager'
 import { attachSessionJsonlWatcher } from '../../server/src/core/pty/session-jsonl-wiring'
 import type { JsonlWatcher } from '../../server/src/core/pty/jsonl-watcher'
-import type { PtySession, SessionConfig } from '../../server/src/core/pty/types'
+import type { PtySession, SessionConfig } from '../../server/src/core/types/pty'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import type { ConnectionConfig } from '../src/shared/types'
 

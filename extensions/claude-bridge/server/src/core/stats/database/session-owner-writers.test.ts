@@ -9,7 +9,7 @@ import { initSchema } from './schema'
 import { writeSessionToken } from './session-owners'
 import { drainRollup } from './rollup'
 import { statsWriteDepth } from './write-lock'
-import type { PtySession, SessionConfig } from '../../pty/types'
+import type { PtySession, SessionConfig } from '../../types/pty'
 
 const state = vi.hoisted(() => ({
   db: undefined as unknown as DuckDBConnection,

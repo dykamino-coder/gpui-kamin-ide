@@ -2,7 +2,7 @@
 // until a native observation arrives; retain explicit choices across cold resume.
 import fs from 'node:fs'
 import path from 'node:path'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { isClaudeMode, retainModeSelection, selectableClaudeModes, type ClaudeMode } from './permission-selections'
 export {
   forgetClaudeMode,

@@ -160,11 +160,6 @@ function newRuntime(
   })
 }
 
-async function createChat(client: Client, extra: Frame | Record<string, unknown> = {}) {
-  client.send({ type: 'session:create', token: 'tok-a', protocolVersion: 1, cwd: '/work/project', ...extra })
-  return client.next((f) => f.type === 'session:created' || f.type === 'session:error')
-}
-
 async function say(client: Client, message: string, submissionId: string) {
   const from = client.frames.length
   client.send({ type: 'session:submitText', data: message, submissionId })
@@ -273,8 +268,6 @@ describe('project session tools for Claude and ChatGPT chats', () => {
     const out = (data.result?.content ?? []).map((c: { text?: string }) => c.text ?? '').join('\n')
     return { isError: !!data.result?.isError, text: out }
   }
-  const dump = (...a: unknown[]) =>
-    fs.appendFileSync(process.env.K_D1_DUMP ?? path.join(state.home, 'd1.log'), a.map(String).join(' ') + '\n')
   const listOf = (t: string) =>
     JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)) as { conversations: Array<Record<string, any>> }
 

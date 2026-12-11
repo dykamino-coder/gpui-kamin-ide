@@ -2,7 +2,7 @@
 import { pendingMcpCalls, redeliverCallsMissingFromReport } from './session-mcp-call'
 import { mcpTasks } from './mcp-tasks'
 import { sendToClient } from './session-io'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import type { CommandReport, CommandSnapshot } from '../../shared/commands'
 
 const reports = new Map<string, { report: CommandReport; at: number }>()

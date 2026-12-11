@@ -7,7 +7,7 @@ import { sessionCliControl } from './session-cli-control'
 import { loadAntigravityModels, type AgyModel } from './antigravity-catalog'
 import { loadAntigravityDefaultModel } from './antigravity-default-model'
 import type { EngineModel, SettingsChange, SettingsOutcome } from './engine-driver'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 export const AGY_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 

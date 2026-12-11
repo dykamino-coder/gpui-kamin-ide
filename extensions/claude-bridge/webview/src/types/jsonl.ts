@@ -172,19 +172,3 @@ export interface JsonlEntryData {
     [k: string]: unknown
   }
 }
-
-export interface TeammateMsg {
-  id: string
-  color?: string
-  body: string
-  parsed?: {
-    type: string
-    message?: string
-    from?: string
-    requestId?: string
-    reason?: string
-    idleReason?: string
-    summary?: string
-    [key: string]: unknown
-  }
-}

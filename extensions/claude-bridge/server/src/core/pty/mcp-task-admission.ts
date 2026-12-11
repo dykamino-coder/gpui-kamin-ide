@@ -9,10 +9,6 @@ export class TaskAdmissionError extends Error {
   }
 }
 
-export function isTaskRetentionPressure(error: unknown): error is TaskAdmissionError {
-  return error instanceof TaskAdmissionError && error.reason.startsWith('retained_')
-}
-
 export class TaskPersistenceQueueError extends Error {
   constructor() {
     super('Task persistence queue full')

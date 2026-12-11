@@ -1,5 +1,5 @@
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
-import type { McpServerManager } from '../mcp/mcp-server-manager'
+import type { McpServerManager } from '../mcp/manager'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import { listMcpRegistry } from '../mcp/registry'
 

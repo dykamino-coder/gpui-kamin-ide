@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import * as drivers from './engine-drivers'
 import { localCommandResponse, replayLocalCommands } from './local-command-responses'
 import { submitTextToSession } from './session-io'

@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import * as conversation from '../conversation/conversation'
 import { UnifiedLog } from '../conversation/unified-log'
-import type { PtySession } from '../pty/types'
+import type { PtySession } from '../types/pty'
 import type { AgentEngineId } from '../../shared/agent-events'
 import { CLI_HOOK_EVENTS } from './types'
 import {

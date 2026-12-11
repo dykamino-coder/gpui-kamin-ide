@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import type { CliModTransport } from './cli-mod-transport'
 import { SessionCliControl } from './session-cli-control'
 import { writeInputToSession } from './session-io'

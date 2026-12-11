@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { sendToClient } from './session-io'
 import { answerNativePermission, endNativePermissions } from './claude-tool-permission'
 import { notePlanTranscript } from './plan-transcript'

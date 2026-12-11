@@ -14,7 +14,7 @@ import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
 import { unifiedLogPath } from '../conversation/conversation'
 import { computeProjectSlug } from '../conversation/native-paths'
 import { sanitizeSessionTitle } from './session-title'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 /** Bound transcript reads so title derivation never loads multi-MB logs into memory. */
 const MAX_TRANSCRIPT_SCAN_BYTES = 64 * 1024

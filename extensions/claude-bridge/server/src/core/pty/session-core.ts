@@ -11,7 +11,7 @@ import { ResumeNotFoundError } from './session-resume-not-found'
 import os from 'os'
 import path from 'path'
 import type { WebSocket as WS } from 'ws'
-import type { PtySession, SessionConfig } from './types'
+import type { PtySession, SessionConfig } from '../types/pty'
 import { eventBus } from '../events/bus'
 import { makeRoomForOneMore } from './session-hibernation'
 import { debugLog, warnLog, infoLog } from '../logging'
@@ -71,7 +71,8 @@ import { closeTerminalCommands } from './terminal-command-receipts'
 import { clearSessionInputState, notifySessionAttachmentChanged } from './session-input-coordinator'
 import { carrySessionTitle, recallConversationTitle } from './session-title'
 import { deriveSessionTitleAsync } from './session-rename'
-import { clearSession as clearHookSession, cancelSessionLocalExecs } from '../hooks'
+import { clearSession as clearHookSession } from '../hooks/registry'
+import { cancelSessionLocalExecs } from '../hooks/dispatcher'
 import { resendSessionUsage } from './session-statusline'
 import { forgetEffortChange } from './effort-note'
 import { forgetInstructionsUpdate } from './instruction-note'
@@ -83,7 +84,6 @@ import { forgetModelSelection, rememberModelSelection } from './model-selection'
 import { forgetEffortSelection, rememberEffortSelection } from './effort-selection'
 import { findOrRecreateSettingsDir, xbasename, resolveNewestInChain } from './session-resume-helpers'
 import {
-  pendingMcpCalls,
   sendMcpCall as sendMcpCallToSession,
   rejectAllPending,
   rejectPendingForSession,
@@ -243,6 +243,7 @@ const deletingConversations = new Set<string>()
 /** Conversations a createSession is opening (until it returns), with a count. */
 const openingConversations = new Map<string, number>()
 /** Whether a createSession is opening this conversation right now. */
+/** @lintignore Used only through a dynamic import, which knip does not follow. */
 export function isConversationOpening(tokenId: string, conversationId: string): boolean {
   return openingConversations.has(conversationKey(tokenId, conversationId))
 }
@@ -998,6 +999,7 @@ const RESTORE_ATTEMPTS = 3
 const RESTORE_RETRY_MS = 250
 
 /** Restart a session with a new effort level, resuming its conversation. */
+/** @lintignore Used only through a dynamic import, which knip does not follow. */
 export async function restartWithEffort(
   sessionId: string,
   effort: string,
@@ -1870,17 +1872,6 @@ export function handleElicitationResponse(
 // Agent tree management
 // ---------------------------------------------------------------------------
 
-/**
- * Register a child session under a parent (agent/teammate spawn).
- */
-export function registerChildSession(parentSessionId: string, childSessionId: string): void {
-  const parent = sessions.get(parentSessionId)
-  if (parent) {
-    parent.childSessions.push(childSessionId)
-    eventBus.emit('session:tree-updated', { parentSessionId, childSessionId })
-  }
-}
-
 /** Delete only data resolved inside the authenticated caller's token namespace. */
 export async function deleteSessionByConversationId(
   conversationId: string,
@@ -2053,11 +2044,11 @@ async function waitForEndingSessions(tokenId: string, conversationId: string): P
 /**
  * Build the session tree for a token ID (for sidebar display).
  */
-export function getSessionTree(tokenId: string): import('./types').TreeNode[] {
+export function getSessionTree(tokenId: string): import('../types/pty').TreeNode[] {
   const userSessions = [...sessions.values()].filter((s) => s.tokenId === tokenId)
   const roots = userSessions.filter((s) => !s.parentSessionId)
 
-  function buildNode(session: PtySession): import('./types').TreeNode {
+  function buildNode(session: PtySession): import('../types/pty').TreeNode {
     const children = session.childSessions
       .map((id) => sessions.get(id))
       .filter((s): s is PtySession => !!s)

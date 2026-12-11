@@ -6,7 +6,7 @@ import path from 'node:path'
 import { saveAttachment } from '../../extension/src/attachments.js'
 import { relayToolUsage } from '../../extension/src/tool-usage-relay.js'
 import type { WorkspaceEnvironment } from './environment.js'
-import type { ClientView, HostFrame, WorkspaceBackend } from './protocol.js'
+import type { ClientView, WorkspaceBackend } from './protocol.js'
 
 const MAX_BYTES = 8 * 1024 * 1024
 const EFFECT = 'workspace:effect'

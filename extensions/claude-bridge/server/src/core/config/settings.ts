@@ -13,7 +13,7 @@
 
 import path from 'path'
 import fs from 'fs'
-import { getDb } from '../stats/database'
+import { getDb } from '../stats/database/lifecycle'
 import { mergeLoopbackNoProxy } from './no-proxy'
 
 // All setting keys

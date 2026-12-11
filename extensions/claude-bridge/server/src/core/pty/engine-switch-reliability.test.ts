@@ -21,7 +21,7 @@ import {
 } from '../conversation/manifest'
 import type { ConversationContinuation } from '../conversation/continuation'
 import { JsonRpcTimeoutError } from '../codex/jsonrpc'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 const coordinator = vi.hoisted(() => ({
   activeKind: null as 'user' | 'maintenance' | 'preparation' | null,

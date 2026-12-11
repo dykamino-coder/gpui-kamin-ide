@@ -50,12 +50,6 @@ export const insertEngineCostsSql = (rows: number): string => `
   ON CONFLICT (uuid) DO UPDATE SET cost_usd = excluded.cost_usd, estimated = excluded.estimated
 `
 
-export const insertCostAllocationsSql = (rows: number): string => `
-  INSERT INTO engine_cost_allocations VALUES ${Array.from({ length: rows }, () => '(?, ?, ?, ?, ?, ?, ?)').join(', ')}
-  ON CONFLICT (cost_uuid, usage_uuid) DO UPDATE SET cost_usd = excluded.cost_usd,
-    timestamp = excluded.timestamp, estimated = excluded.estimated
-`
-
 export const insertUsageGroupsSql = (rows: number): string => `
   INSERT INTO engine_usage_groups VALUES ${Array.from({ length: rows }, () => '(?, ?, ?, ?, ?, ?)').join(', ')}
   ON CONFLICT (uuid) DO NOTHING`

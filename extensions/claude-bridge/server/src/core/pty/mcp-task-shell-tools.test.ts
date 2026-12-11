@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { requestTaskCancellation, runTaskShellTool, taskIdArgument } from './mcp-task-shell-tools'
 import type { TaskRecord } from './mcp-task-store'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 const session = { mcpEndpoint: { id: 'owner-1' } } as unknown as PtySession
 const TASK_ID = '7fc6f8ec-cb02-4157-a260-dd46360b64da'

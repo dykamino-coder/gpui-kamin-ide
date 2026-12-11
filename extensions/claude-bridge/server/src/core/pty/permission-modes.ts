@@ -3,7 +3,7 @@
 // sees the driver's modes and the one it runs; a change restarts the engine on
 // its conversation with the new mode. The client protocol is the one of Claude's
 // mode selector (session:claude-permissions / session:change-claude-permission-mode).
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import { sendToClient } from './session-io'
 import { getSessionInputSnapshot } from './session-input-coordinator'
 import { sessionCliControl } from './session-cli-control'

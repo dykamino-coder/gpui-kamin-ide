@@ -7,7 +7,7 @@
 // driver's (`modelSwitch`, model-switch-native.ts); nothing here names one.
 
 import type { AgentEngineId } from '../../shared/agent-events'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 import type { EngineDriver } from './engine-driver'
 import { engineOrLegacy } from '../engine/engines'
 import { forgetDigest } from '../engine/transcript-digest'

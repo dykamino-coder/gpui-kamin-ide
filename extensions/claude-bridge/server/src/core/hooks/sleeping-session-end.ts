@@ -4,7 +4,7 @@
 // its snapshotted user SessionEnd hooks run once here.
 
 import type { WebSocket as WS } from 'ws'
-import type { PtySession } from '../pty/types'
+import type { PtySession } from '../types/pty'
 import { nativeConversationIdentity } from '../pty/session-conversation-identity'
 import { cancelSessionLocalExecs, dispatchHook } from './dispatcher'
 import { queueSessionEndItem } from './hook-notices'

@@ -319,7 +319,7 @@ async function shutdown(): Promise<void> {
 
   // Close SQLite database
   try {
-    const { closeDb } = await import('./core/stats/database')
+    const { closeDb } = await import('./core/stats/database/lifecycle')
     closeDb()
   } catch {}
 

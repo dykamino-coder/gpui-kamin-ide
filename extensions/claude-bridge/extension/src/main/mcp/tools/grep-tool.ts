@@ -29,39 +29,6 @@ async function rgBinary(): Promise<string> {
   return rg
 }
 
-/** Spawn `rg --files` and count matching files (used by Glob's `-l` mode).
- *  Counts lines via byte scan rather than chunk.toString().split — saves on
- *  hot paths where multi-GB repos produce millions of paths. */
-export async function ripgrepFileCount(args: string[], target: string, signal: AbortSignal): Promise<number> {
-  const rg = await rgBinary()
-  return new Promise<number>((resolve, reject) => {
-    if (signal.aborted) return reject(new Error('aborted'))
-    const child = spawn(rg, [...args, target], {
-      stdio: ['ignore', 'pipe', 'ignore'],
-      windowsHide: true,
-      signal,
-    })
-
-    let lines = 0
-    child.stdout.on('data', (chunk: Buffer) => {
-      for (let i = 0; i < chunk.length; i++) if (chunk[i] === 0x0a) lines++
-    })
-
-    let settled = false
-    child.on('close', (code) => {
-      if (settled) return
-      settled = true
-      if (code === 0 || code === 1) resolve(lines)
-      else reject(new Error(`rg --files exited ${code}`))
-    })
-    child.on('error', (err) => {
-      if (settled) return
-      settled = true
-      reject(err)
-    })
-  })
-}
-
 /**
  * Stream `rg` matches as soon as each stdout chunk arrives. `onLines` fires
  * per chunk with the lines that are complete in that chunk; partial trailing

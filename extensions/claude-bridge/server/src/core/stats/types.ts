@@ -2,7 +2,7 @@
 // Stats Types — shared interfaces for the stats module
 // ============================================================================
 
-import type { Stats } from "../types"
+import type { Stats } from '../types/core'
 
 // ---------------------------------------------------------------------------
 // Request log entry — represents a single proxied request
@@ -60,24 +60,6 @@ export interface RequestFilter {
 // Aggregates — summary statistics from the database
 // ---------------------------------------------------------------------------
 
-export interface Aggregates {
-  total: number
-  anthropic: number
-  openai: number
-  errors: number
-  webSearches: number
-  userMessages: number
-  anthropicUserMessages: number
-  openaiUserMessages: number
-  pluginRequests: Record<string, number>
-  userRequests: Record<string, number>
-  userMessageCounts: Record<string, number>
-  pluginMessageCounts: Record<string, number>
-  userTokens: Record<string, { input: number; output: number }>
-  userModelTokens: Record<string, Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>>
-  lastRequestTimes: Record<string, string>
-}
-
 // ---------------------------------------------------------------------------
 // Extended stats — full dashboard snapshot
 // ---------------------------------------------------------------------------
@@ -93,7 +75,10 @@ export interface ExtendedStats extends Stats {
   userMessageCounts: Record<string, number>
   pluginMessageCounts: Record<string, number>
   userTokens: Record<string, { input: number; output: number }>
-  userModelTokens: Record<string, Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>>
+  userModelTokens: Record<
+    string,
+    Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>
+  >
   activePlugin: string
   queueActive: number
   queueDepth: number

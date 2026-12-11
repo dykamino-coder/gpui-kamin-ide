@@ -11,7 +11,7 @@ import type { AgentEngineId } from '../../shared/agent-events'
 import { JsonlWatcher } from './jsonl-watcher'
 import { sendToClient, socketWritable, trySendToClient } from './session-io'
 import { transcriptFrames } from './session-jsonl-wiring'
-import type { SessionConfig } from './types'
+import type { SessionConfig } from '../types/pty'
 
 type History = NonNullable<SessionConfig['history']>
 

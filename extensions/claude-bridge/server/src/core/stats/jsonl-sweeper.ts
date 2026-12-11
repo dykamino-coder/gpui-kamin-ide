@@ -1017,11 +1017,3 @@ export function startJsonlSweeper(intervalMs = 5 * 60_000): void {
     sweepAll().catch((err) => warnLog('periodic sweep failed', { error: String(err) }))
   }, intervalMs)
 }
-
-export function stopJsonlSweeper(): void {
-  generation++
-  if (timer) {
-    clearInterval(timer)
-    timer = null
-  }
-}
