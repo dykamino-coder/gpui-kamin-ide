@@ -7,7 +7,7 @@ vi.mock('../signals/connection', () => ({ tabPromptReady: f.ready }))
 vi.mock('../signals/queue', () => ({ localQueue: f.queue, clearLocalQueue: f.clear }))
 vi.mock('../signals/jsonl', () => ({ abortStreamingForTab: f.abort }))
 vi.mock('../signals/toasts', () => ({ showToast: vi.fn() }))
-vi.mock('../signals/submissions', () => ({ submissions: { peek: () => new Map() } }))
+vi.mock('../signals/submissions', () => ({ submissions: { peek: () => new Map(), value: new Map() } }))
 vi.mock('../lib/draft-owner', () => ({ returnToDraft: vi.fn() }))
 import { useGlobalEscapeCancel } from './useGlobalEscapeCancel'
 import type { KaminBridgeApi } from '../../shared/types'
