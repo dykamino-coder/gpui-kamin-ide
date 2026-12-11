@@ -1,4 +1,4 @@
-import { memo } from 'preact/compat'
+import { PureComponent } from 'preact/compat'
 import type { JSX } from 'preact'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { isToolResultEntry, isCaveatOnlyEntry, isTeammateMessageEntry, NON_RENDERING_ENTRY_TYPES } from './utils'
@@ -144,4 +144,8 @@ export function JsonlEntry(props: JsonlEntryProps): JSX.Element | null {
 }
 
 /** Preact owns the mounted tree; the cache holds only the inputs needed to draw it. */
-export const PreparedJsonlRow = memo(({ draw }: { draw: () => JSX.Element }) => draw())
+export class PreparedJsonlRow extends PureComponent<{ draw: () => JSX.Element }> {
+  render(): JSX.Element {
+    return this.props.draw()
+  }
+}
