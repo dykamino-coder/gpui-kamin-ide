@@ -8,6 +8,8 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { slugDirOf } from '../conversation/native-paths'
+
 /**
  * INC-2026-0054: беседа старше окна очистки Claude Code переставала
  * резюмироваться навсегда.
@@ -44,8 +46,7 @@ function seedConversation(
 ): { settingsDir: string; jsonl: string } {
   const settingsDir = path.join(home, '.claude', 'bridge-sessions', tokenDir, 'sess-1')
   fs.mkdirSync(settingsDir, { recursive: true })
-  const slug = path.resolve(settingsDir).replace(/[^a-zA-Z0-9]/g, '-')
-  const slugDir = path.join(projectsDir(), slug)
+  const slugDir = slugDirOf(settingsDir, projectsDir())
   fs.mkdirSync(slugDir, { recursive: true })
   const jsonl = path.join(slugDir, `${CONV}.jsonl`)
   fs.writeFileSync(jsonl, lines.join('\n') + '\n')
