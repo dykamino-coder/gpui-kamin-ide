@@ -84,10 +84,22 @@ describe('unified log scans read in chunks', () => {
       spy.mockRestore()
     }
   })
+  it('reads only the trailing byte to locate the end of a complete journal', () => {
+    const file = path.join(dir, 'complete.jsonl')
+    fs.writeFileSync(file, row('complete', {}, 120_000) + '\n')
+    const size = fs.statSync(file).size
+    const read = vi.spyOn(fs, 'readSync')
+    try {
+      expect(wholeLinesEnd(file)).toBe(size)
+      expect(read).toHaveBeenCalledExactlyOnceWith(expect.any(Number), expect.any(Buffer), 0, 1, size - 1)
+    } finally {
+      read.mockRestore()
+    }
+  })
   it('completes short reads before finding the final newline', () => {
     const file = path.join(dir, 'short.jsonl')
     const text = row('tail') + '\n'
-    fs.writeFileSync(file, text)
+    fs.writeFileSync(file, text + 'partial tail')
     const read = fs.readSync.bind(fs)
     const spy = vi
       .spyOn(fs, 'readSync')

@@ -677,7 +677,9 @@ export function wholeLinesEnd(file: string, required = false): number {
 }
 
 function wholeLinesEndOf(fd: number, size = fs.fstatSync(fd).size): number {
-  const buf = Buffer.allocUnsafe(Math.min(64 * 1024, size))
+  if (size === 0) return 0
+  // A complete journal ends in LF. Only an unfinished record needs a backward scan.
+  let buf = Buffer.allocUnsafe(1)
   for (let pos = size; pos > 0;) {
     const len = Math.min(buf.length, pos)
     pos -= len
@@ -689,6 +691,7 @@ function wholeLinesEndOf(fd: number, size = fs.fstatSync(fd).size): number {
     }
     const nl = buf.subarray(0, len).lastIndexOf(10)
     if (nl !== -1) return pos + nl + 1
+    if (buf.length === 1 && pos > 0) buf = Buffer.allocUnsafe(Math.min(64 * 1024, pos))
   }
   return 0
 }
