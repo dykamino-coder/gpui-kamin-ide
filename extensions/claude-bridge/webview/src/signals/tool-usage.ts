@@ -20,11 +20,15 @@ export const TOOL_USAGE_SEEN_MAX = 20_000
 // Per counted id: the tool it called and whether its failure was counted. A
 // result can come in another batch than its call, even before it on a replay.
 interface Seen { name?: string; failed?: boolean; failedFirst?: boolean }
-const seenByTab = new Map<string, Map<string, Seen>>()
+interface SeenWindow {
+  ids: Map<string, Seen>
+  oldest: IterableIterator<string>
+}
+const seenByTab = new Map<string, SeenWindow>()
 
 /** Ids remembered for a tab (diagnostics and tests). */
 export function toolUsageSeenCount(tabId: string): number {
-  return seenByTab.get(tabId)?.size ?? 0
+  return seenByTab.get(tabId)?.ids.size ?? 0
 }
 
 /** Бамп версии — панель перерисовывается по нему, не по глубоким структурам. */
@@ -45,12 +49,20 @@ export function recordToolUsage(tabId: string, entries: unknown[]): void {
   let counts = countsByTab.get(tabId)
   let seen = seenByTab.get(tabId)
   const remember = (key: string): Seen => {
-    seen ??= new Map<string, Seen>(); if (!seenByTab.has(tabId)) seenByTab.set(tabId, seen)
-    let s = seen.get(key)
+    if (!seen) {
+      const ids = new Map<string, Seen>()
+      seen = { ids, oldest: ids.keys() }
+      seenByTab.set(tabId, seen)
+    }
+    let s = seen.ids.get(key)
     if (!s) {
       s = {}
-      seen.set(key, s)
-      if (seen.size > TOOL_USAGE_SEEN_MAX) seen.delete(seen.keys().next().value as string)
+      seen.ids.set(key, s)
+      if (seen.ids.size > TOOL_USAGE_SEEN_MAX) {
+        // Advance through insertion order once, including IDs added after the cursor was created.
+        const first = seen.oldest.next()
+        if (!first.done) seen.ids.delete(first.value)
+      }
     }
     return s
   }
