@@ -62,11 +62,13 @@ function rpcResult(text: string) {
     .map((line) => JSON.parse(line.slice(6)))
   return data.length ? data[data.length - 1].result : JSON.parse(text).result
 }
+const defaultForegroundGrace = TASK_LIMITS.foregroundGraceMs
+afterEach(() => {
+  TASK_LIMITS.foregroundGraceMs = defaultForegroundGrace
+})
 async function create(command = 'synthetic long command') {
-  const grace = TASK_LIMITS.foregroundGraceMs
   TASK_LIMITS.foregroundGraceMs = 0
   const response = await request('tools/call', { name: 'Bash', arguments: { command } })
-  TASK_LIMITS.foregroundGraceMs = grace
   expect(response.status).toBe(200)
   const handle = rpcResult(await response.text())
   expect(handle).toMatchObject({ resultType: 'task', status: 'working', ttlMs: 86_400_000 })
@@ -159,7 +161,6 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     async ({ name, background, offline }) => {
       session.ws = { readyState: offline ? 0 : 1 } as PtySession['ws']
       mock.call.mockClear()
-      const grace = TASK_LIMITS.foregroundGraceMs
       TASK_LIMITS.foregroundGraceMs = 0
       try {
         const response = await request('tools/call', {
@@ -206,7 +207,6 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
         })
         expect(mock.call).not.toHaveBeenCalled()
       } finally {
-        TASK_LIMITS.foregroundGraceMs = grace
         ready()
       }
     },
@@ -876,11 +876,9 @@ describe('durable admission and issued retention through the actual HTTP handler
       TASK_LIMITS.retained = 3
       mock.call.mockClear()
       const owner = session.mcpEndpoint!.id
+      TASK_LIMITS.foregroundGraceMs = 0
       for (let i = 0; i < 5; i++) {
-        const grace = TASK_LIMITS.foregroundGraceMs
-        TASK_LIMITS.foregroundGraceMs = 0
         const response = await request('tools/call', { name, arguments: { command: 'synthetic' } })
-        TASK_LIMITS.foregroundGraceMs = grace
         expect(response.status).toBe(200)
         const id = rpcResult(await response.text()).taskId
         await tasks.mcpTasks.settle(owner, id, 'issued-' + i, undefined, executorId)
