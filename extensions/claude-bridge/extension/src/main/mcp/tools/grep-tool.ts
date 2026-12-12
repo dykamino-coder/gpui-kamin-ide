@@ -184,12 +184,17 @@ export async function grepSearch(input: Record<string, unknown>, context?: ToolC
       try {
         const warm = await warmSearch().run(args, { cwd: process.cwd(), timeoutMs: RIPGREP_TIMEOUT_MS, maxBytes: MAX_GREP_BYTES, maxRecords: options.headLimit + 1, signal: streamSignal })
         if (warm) {
-          const lines = warm.stdout.toString('utf8').split('\n').map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l))
-          if (lines[lines.length - 1] === '') lines.pop()
-          collected.push(...lines.slice(0, options.headLimit + 1))
-          if (warm.timedOut) timedOut = true
+          signal?.throwIfAborted()
+          return ripgrepResult({
+            ...warm,
+            stdout: warm.stdout.toString('utf8'),
+            // The worker also marks a record-limit stop as truncated; those
+            // complete records carry the ordinary pagination notice.
+            truncated: warm.truncated && warm.stdout.length >= MAX_GREP_BYTES,
+            timedOut: warm.timedOut || timedOut,
+          }, options, signal)
         }
-        if (!warm) await ripgrepStream(args.slice(0, -1), args[args.length - 1]!, streamSignal, (lines) => {
+        await ripgrepStream(args.slice(0, -1), args[args.length - 1]!, streamSignal, (lines) => {
           for (const line of lines) {
             collected.push(line)
             // One line past the limit tells a cut result from an exact fit.
@@ -237,10 +242,9 @@ async function ripgrepResult(res: RipgrepRun, options: GrepOptions, signal?: Abo
   }
 
   let lines = res.stdout.replace(/\r$/gm, '').split('\n')
-  if (lines[lines.length - 1] === '') lines.pop()
-  // Drop the final line when output was cut off — rg may have been killed
-  // mid-line, so the trailing fragment is unreliable.
-  if ((res.truncated || res.timedOut) && lines.length > 1) lines.pop()
+  // A final newline leaves an empty split element. Otherwise a byte limit or
+  // timeout may have cut the last record in the middle.
+  if (lines.at(-1) === '' || res.truncated || res.timedOut) lines.pop()
   if (options.deniedLine) lines = lines.filter((line) => !options.deniedLine!(line))
   if (options.outputMode === 'files_with_matches') lines = await sortByMtime(lines, signal)
   const result = presentMatches(paginate(lines, options.offset, options.headLimit), options)
