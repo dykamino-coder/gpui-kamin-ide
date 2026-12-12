@@ -22256,6 +22256,9 @@ function toRegex(tokens) {
   }
   return re;
 }
+function asBytes(text2) {
+  return /[^\x00-\x7f]/.test(text2) ? Buffer.from(text2).toString("latin1") : text2;
+}
 function buildGlob(actual, dirOnly) {
   let tokens;
   try {
@@ -22266,7 +22269,9 @@ function buildGlob(actual, dirOnly) {
   }
   const body = tokens.length === 1 && tokens[0].k === "rprefix" ? `${ANY}*` : toRegex(tokens);
   try {
-    return { regex: new RegExp(`^${body}$`, "u"), dirOnly, asciiOnly: byteSensitive(tokens) };
+    const bytewise = byteSensitive(tokens);
+    const regex = new RegExp(`^${bytewise ? asBytes(body) : body}$`, "u");
+    return { regex, dirOnly, bytewise };
   } catch {
     return null;
   }
@@ -22304,8 +22309,7 @@ function parseRgGlobLine(raw) {
   return glob ? { glob, bang } : null;
 }
 function rgGlobMatch(g, rel) {
-  if (g.asciiOnly && /[^\x00-\x7f]/.test(rel)) return void 0;
-  return g.regex.test(rel);
+  return g.regex.test(g.bytewise ? asBytes(rel) : rel);
 }
 var Refused, escLit, escClass, ANY, byteSensitive, TRAILING_WS;
 var init_rg_glob = __esm({
@@ -22403,9 +22407,7 @@ function matchRules(rules, rel, isDir) {
   for (let i = rules.length - 1; i >= 0; i--) {
     const r = rules[i];
     if (r.glob.dirOnly && !isDir) continue;
-    const m = rgGlobMatch(r.glob, rel);
-    if (m === void 0) throw new WalkAbort();
-    if (m) return r.negate ? "whitelist" : "ignore";
+    if (rgGlobMatch(r.glob, rel)) return r.negate ? "whitelist" : "ignore";
   }
   return null;
 }
@@ -23029,14 +23031,7 @@ function orderedFilter(globs, root) {
     const parsed = parseRgGlobLine(glob);
     if (parsed && parsed !== "skip") {
       const { glob: pattern2, bang } = parsed;
-      let byteRegex;
-      const matches = (relative, directory) => {
-        if (pattern2.dirOnly && !directory) return false;
-        const exact = rgGlobMatch(pattern2, relative);
-        if (exact !== void 0) return exact;
-        byteRegex ??= new RegExp(Buffer.from(pattern2.regex.source).toString("latin1"), pattern2.regex.flags);
-        return byteRegex.test(Buffer.from(relative).toString("latin1"));
-      };
+      const matches = (relative, directory) => (directory || !pattern2.dirOnly) && rgGlobMatch(pattern2, relative);
       return { include: !bang, matches };
     }
     const include = !glob.startsWith("!");

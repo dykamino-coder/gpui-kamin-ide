@@ -26,16 +26,8 @@ export function orderedFilter(globs: string[], root: string) {
     const parsed = parseRgGlobLine(glob)
     if (parsed && parsed !== 'skip') {
       const { glob: pattern, bang } = parsed
-      let byteRegex: RegExp | undefined
-      const matches = (relative: string, directory: boolean): boolean => {
-        if (pattern.dirOnly && !directory) return false
-        const exact = rgGlobMatch(pattern, relative)
-        if (exact !== undefined) return exact
-        // Globset's ? and character classes consume UTF-8 bytes. The compiled
-        // expression contains only ASCII class ranges and escaped literals.
-        byteRegex ??= new RegExp(Buffer.from(pattern.regex.source).toString('latin1'), pattern.regex.flags)
-        return byteRegex.test(Buffer.from(relative).toString('latin1'))
-      }
+      const matches = (relative: string, directory: boolean): boolean =>
+        (directory || !pattern.dirOnly) && rgGlobMatch(pattern, relative)
       return { include: !bang, matches }
     }
     // Keep fast-glob's matcher for syntax the ripgrep parser cannot represent.

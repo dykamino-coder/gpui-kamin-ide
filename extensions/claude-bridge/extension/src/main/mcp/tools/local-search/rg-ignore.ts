@@ -34,15 +34,12 @@ interface Rule {
   negate: boolean
 }
 
-/** Last matching rule of one list; `negate` rules re-include. Throws
- *  WalkAbort when a rule's match on this path is ripgrep's to decide. */
+/** Last matching rule of one list; `negate` rules re-include. */
 function matchRules(rules: Rule[], rel: string, isDir: boolean): Verdict {
   for (let i = rules.length - 1; i >= 0; i--) {
     const r = rules[i]!
     if (r.glob.dirOnly && !isDir) continue
-    const m = rgGlobMatch(r.glob, rel)
-    if (m === undefined) throw new WalkAbort()
-    if (m) return r.negate ? 'whitelist' : 'ignore'
+    if (rgGlobMatch(r.glob, rel)) return r.negate ? 'whitelist' : 'ignore'
   }
   return null
 }

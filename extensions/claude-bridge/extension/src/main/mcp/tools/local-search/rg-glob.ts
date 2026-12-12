@@ -14,9 +14,8 @@ export interface RgGlob {
   regex: RegExp
   /** The line ended with `/`: it matches directories only. */
   dirOnly: boolean
-  /** globset matches bytes: `?` and classes see one byte of a non-ASCII
-   *  character, so the regex is exact only on ASCII paths. */
-  asciiOnly: boolean
+  /** A question mark or character class consumes one UTF-8 byte. */
+  bytewise: boolean
 }
 
 /** One gitignore-style line: the glob and whether it began with `!`. */
@@ -183,6 +182,12 @@ function toRegex(tokens: Token[]): string {
 const byteSensitive = (tokens: Token[]): boolean =>
   tokens.some((t) => t.k === 'any' || t.k === 'class' || (t.k === 'alt' && t.branches.some(byteSensitive)))
 
+// Latin-1 maps each UTF-8 byte to one JS character. ASCII regex syntax and
+// class ranges survive this conversion; non-ASCII class members are refused above.
+function asBytes(text: string): string {
+  return /[^\x00-\x7f]/.test(text) ? Buffer.from(text).toString('latin1') : text
+}
+
 /** globset's `Glob` for an already rewritten gitignore glob, or null. */
 function buildGlob(actual: string, dirOnly: boolean): RgGlob | null {
   let tokens: Token[]
@@ -194,7 +199,9 @@ function buildGlob(actual: string, dirOnly: boolean): RgGlob | null {
   }
   const body = tokens.length === 1 && tokens[0]!.k === 'rprefix' ? `${ANY}*` : toRegex(tokens)
   try {
-    return { regex: new RegExp(`^${body}$`, 'u'), dirOnly, asciiOnly: byteSensitive(tokens) }
+    const bytewise = byteSensitive(tokens)
+    const regex = new RegExp(`^${bytewise ? asBytes(body) : body}$`, 'u')
+    return { regex, dirOnly, bytewise }
   } catch {
     return null
   }
@@ -247,8 +254,6 @@ export function compileRgGlob(raw: string): RgGlob | null {
   return r && r !== 'skip' && !r.bang ? r.glob : null
 }
 
-/** Whether `rel` matches `g`; undefined when only ripgrep can tell. */
-export function rgGlobMatch(g: RgGlob, rel: string): boolean | undefined {
-  if (g.asciiOnly && /[^\x00-\x7f]/.test(rel)) return undefined
-  return g.regex.test(rel)
+export function rgGlobMatch(g: RgGlob, rel: string): boolean {
+  return g.regex.test(g.bytewise ? asBytes(rel) : rel)
 }
