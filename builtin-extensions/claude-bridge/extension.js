@@ -22640,26 +22640,30 @@ var init_warm_search = __esm({
       }
       start() {
         const child = (0, import_node_child_process8.spawn)(this.binary, this.args, { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
-        child.stdout.on("data", (d) => this.onData(d));
+        child.stdout.on("data", (d) => {
+          if (this.child === child) this.onData(d);
+        });
         child.stdin.on("error", () => {
         });
         const ended = () => {
-          if (this.child !== child) return;
-          this.child = null;
-          this.buffer = Buffer.alloc(0);
-          this.header = null;
-          this.chunks = [];
-          this.buffered = 0;
-          if (this.pending.size) this.deaths.push(Date.now());
-          for (const settle of this.pending.values()) settle(null);
-          this.pending.clear();
+          if (this.child === child) this.reset(true);
         };
-        child.on("exit", ended);
+        child.on("close", ended);
         child.on("error", ended);
         child.unref();
         child.stdout.unref?.();
         child.stdin.unref?.();
         return child;
+      }
+      reset(unexpected) {
+        this.child = null;
+        this.buffer = Buffer.alloc(0);
+        this.header = null;
+        this.chunks = [];
+        this.buffered = 0;
+        if (unexpected && this.pending.size) this.deaths.push(Date.now());
+        for (const settle of this.pending.values()) settle(null);
+        this.pending.clear();
       }
       onData(chunk) {
         if (this.header && this.buffered + chunk.length < this.header.stdoutLen) {
@@ -22687,7 +22691,7 @@ var init_warm_search = __esm({
           const answer = this.header;
           if (this.buffer.length < answer.stdoutLen) return;
           answer.stdout = Buffer.from(this.buffer.subarray(0, answer.stdoutLen));
-          this.buffer = this.buffer.subarray(answer.stdoutLen);
+          this.buffer = this.buffer.length === answer.stdoutLen ? Buffer.alloc(0) : this.buffer.subarray(answer.stdoutLen);
           this.buffered = this.buffer.length;
           this.header = null;
           const settle = this.pending.get(answer.id);
@@ -22733,7 +22737,7 @@ var init_warm_search = __esm({
       /** Ends the process (host shutdown, tests). */
       dispose() {
         this.child?.kill();
-        this.child = null;
+        this.reset(false);
       }
       /** Test hook: the running process. */
       get process() {
