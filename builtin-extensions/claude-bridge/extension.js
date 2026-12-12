@@ -23053,29 +23053,56 @@ var init_grep_file_order = __esm({
 });
 
 // src/main/mcp/tools/grep-fallback-walk.ts
+async function* lineBatches(file, size, signal) {
+  const sniff = 8192;
+  const buffer = Buffer.allocUnsafe(Math.min(64 * 1024, Math.max(sniff, size + 1)));
+  const decoder = new import_node_string_decoder3.StringDecoder("utf8");
+  let pending2 = "";
+  let total = 0;
+  let eof = false;
+  while (!eof) {
+    let length = 0;
+    do {
+      signal?.throwIfAborted();
+      const { bytesRead } = await file.read(buffer, length, buffer.length - length, null);
+      length += bytesRead;
+      eof = bytesRead === 0;
+    } while (!eof && total === 0 && length < sniff);
+    signal?.throwIfAborted();
+    if (total === 0 && buffer.subarray(0, Math.min(sniff, length)).includes(0)) return;
+    total += length;
+    if (total > MAX_READ_BYTES) throw new Error("File grew past the fallback read limit");
+    const text2 = decoder.write(buffer.subarray(0, length)) + (eof ? decoder.end() : "");
+    const lines = text2.split("\n");
+    lines[0] = pending2 + lines[0];
+    pending2 = lines.pop();
+    if (eof && pending2) lines.push(pending2);
+    if (lines.length) yield lines;
+  }
+}
 async function matchFile(regex, file, outputMode, lineNumbers, withPath, limit, signal) {
+  let handle;
   try {
-    const stat2 = await import_promises7.default.stat(file);
+    signal?.throwIfAborted();
+    handle = await import_promises7.default.open(file, "r");
+    const stat2 = await handle.stat();
     if (stat2.size > MAX_READ_BYTES) return null;
-    const buffer = await import_promises7.default.readFile(file, { signal });
-    if (buffer.subarray(0, 8192).includes(0)) return null;
     const lines = [];
     let count = 0;
     let number = 0;
-    for (let start = 0; start < buffer.length; ) {
-      const lf = buffer.indexOf(10, start);
-      const end = lf < 0 ? buffer.length : lf;
-      const line = buffer.toString("utf8", start, buffer[end - 1] === 13 ? end - 1 : end);
-      start = end + 1;
-      number++;
-      regex.lastIndex = 0;
-      if (!regex.test(line)) continue;
-      count++;
-      if (outputMode === "files_with_matches") return { lines: [file], mtime: stat2.mtimeMs };
-      if (outputMode === "content") {
-        const text2 = line.length > MAX_GREP_COLUMNS ? "[Omitted long matching line]" : line;
-        lines.push(`${withPath ? `${file}:` : ""}${lineNumbers ? `${number}:` : ""}${text2}`);
-        if (limit > 0 && lines.length === limit) break;
+    for await (const batch of lineBatches(handle, stat2.size, signal)) {
+      for (const raw of batch) {
+        number++;
+        const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+        regex.lastIndex = 0;
+        if (!regex.test(line)) continue;
+        count++;
+        if (outputMode === "files_with_matches") return { lines: [file], mtime: stat2.mtimeMs };
+        if (outputMode === "content") {
+          const text2 = line.length > MAX_GREP_COLUMNS ? "[Omitted long matching line]" : line;
+          lines.push(`${withPath ? `${file}:` : ""}${lineNumbers ? `${number}:` : ""}${text2}`);
+          if (limit > 0 && lines.length === limit) return { lines, mtime: stat2.mtimeMs };
+        }
       }
     }
     if (!count) return null;
@@ -23084,6 +23111,8 @@ async function matchFile(regex, file, outputMode, lineNumbers, withPath, limit, 
   } catch {
     signal?.throwIfAborted();
     return null;
+  } finally {
+    await handle?.close();
   }
 }
 function fastGlobPattern(glob) {
@@ -23135,11 +23164,12 @@ async function walkFallback(regex, searchPath, outputMode, limit, timeoutMs, glo
   signal?.throwIfAborted();
   return { results: newest ? newest.paths() : results, timedOut };
 }
-var import_promises7, import_node_path21, import_fast_glob2;
+var import_promises7, import_node_string_decoder3, import_node_path21, import_fast_glob2;
 var init_grep_fallback_walk = __esm({
   "src/main/mcp/tools/grep-fallback-walk.ts"() {
     "use strict";
     import_promises7 = __toESM(require("node:fs/promises"), 1);
+    import_node_string_decoder3 = require("node:string_decoder");
     import_node_path21 = __toESM(require("node:path"), 1);
     import_fast_glob2 = __toESM(require_out4(), 1);
     init_fs_shared();

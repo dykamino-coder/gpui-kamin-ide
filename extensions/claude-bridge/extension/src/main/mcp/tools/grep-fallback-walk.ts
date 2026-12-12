@@ -1,9 +1,42 @@
-import fsp from 'node:fs/promises'
+import fsp, { type FileHandle } from 'node:fs/promises'
+import { StringDecoder } from 'node:string_decoder'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
 import fg from 'fast-glob'
 import { MAX_GREP_COLUMNS, MAX_READ_BYTES, VCS_DIRECTORIES } from './fs-shared'
 import { NewestFiles } from './grep-file-order'
+
+// Only LF ends a ripgrep line. Decode across reads so a UTF-8 sequence or CRLF
+// can straddle a block; retain just the unfinished line between blocks.
+async function* lineBatches(file: FileHandle, size: number, signal?: AbortSignal): AsyncGenerator<string[]> {
+  const sniff = 8192
+  const buffer = Buffer.allocUnsafe(Math.min(64 * 1024, Math.max(sniff, size + 1)))
+  const decoder = new StringDecoder('utf8')
+  let pending = ''
+  let total = 0
+  let eof = false
+  while (!eof) {
+    let length = 0
+    // Inspect the entire binary prefix before returning any result, even
+    // when the first system read is short.
+    do {
+      signal?.throwIfAborted()
+      const { bytesRead } = await file.read(buffer, length, buffer.length - length, null)
+      length += bytesRead
+      eof = bytesRead === 0
+    } while (!eof && total === 0 && length < sniff)
+    signal?.throwIfAborted()
+    if (total === 0 && buffer.subarray(0, Math.min(sniff, length)).includes(0)) return
+    total += length
+    if (total > MAX_READ_BYTES) throw new Error('File grew past the fallback read limit')
+    const text = decoder.write(buffer.subarray(0, length)) + (eof ? decoder.end() : '')
+    const lines = text.split('\n')
+    lines[0] = pending + lines[0]!
+    pending = lines.pop()!
+    if (eof && pending) lines.push(pending)
+    if (lines.length) yield lines
+  }
+}
 
 /** Read eligible files and stop formatting content once the page is full. */
 export async function matchFile(
@@ -15,28 +48,28 @@ export async function matchFile(
   limit: number,
   signal?: AbortSignal,
 ): Promise<{ lines: string[]; mtime: number } | null> {
+  let handle: FileHandle | undefined
   try {
-    const stat = await fsp.stat(file)
+    signal?.throwIfAborted()
+    handle = await fsp.open(file, 'r')
+    const stat = await handle.stat()
     if (stat.size > MAX_READ_BYTES) return null
-    const buffer = await fsp.readFile(file, { signal })
-    if (buffer.subarray(0, 8192).includes(0)) return null
     const lines: string[] = []
     let count = 0
     let number = 0
-    for (let start = 0; start < buffer.length;) {
-      const lf = buffer.indexOf(10, start)
-      const end = lf < 0 ? buffer.length : lf
-      const line = buffer.toString('utf8', start, buffer[end - 1] === 13 ? end - 1 : end)
-      start = end + 1
-      number++
-      regex.lastIndex = 0
-      if (!regex.test(line)) continue
-      count++
-      if (outputMode === 'files_with_matches') return { lines: [file], mtime: stat.mtimeMs }
-      if (outputMode === 'content') {
-        const text = line.length > MAX_GREP_COLUMNS ? '[Omitted long matching line]' : line
-        lines.push(`${withPath ? `${file}:` : ''}${lineNumbers ? `${number}:` : ''}${text}`)
-        if (limit > 0 && lines.length === limit) break
+    for await (const batch of lineBatches(handle, stat.size, signal)) {
+      for (const raw of batch) {
+        number++
+        const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw
+        regex.lastIndex = 0
+        if (!regex.test(line)) continue
+        count++
+        if (outputMode === 'files_with_matches') return { lines: [file], mtime: stat.mtimeMs }
+        if (outputMode === 'content') {
+          const text = line.length > MAX_GREP_COLUMNS ? '[Omitted long matching line]' : line
+          lines.push(`${withPath ? `${file}:` : ''}${lineNumbers ? `${number}:` : ''}${text}`)
+          if (limit > 0 && lines.length === limit) return { lines, mtime: stat.mtimeMs }
+        }
       }
     }
     if (!count) return null
@@ -45,6 +78,8 @@ export async function matchFile(
   } catch {
     signal?.throwIfAborted()
     return null
+  } finally {
+    await handle?.close()
   }
 }
 
