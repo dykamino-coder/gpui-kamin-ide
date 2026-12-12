@@ -8,6 +8,7 @@ vi.mock('./ripgrep-path', async (importOriginal) => ({
   ripgrepPath: vi.fn(async () => null),
 }))
 import { findRipgrep, ripgrepPath } from './ripgrep-path'
+import { NewestFiles } from './grep-file-order'
 import { grepOptions, grepSearch, presentMatches, ripgrepArgs, splitGlobs } from './grep-tool'
 
 const text = (r: { content: Array<{ text?: string }> }): string => r.content.map((c) => c.text ?? '').join('')
@@ -33,6 +34,16 @@ describe('ripgrep arguments (native Grep parity)', () => {
   it('rejects an unknown output_mode instead of guessing', () => {
     expect(grepOptions({ pattern: 'x', output_mode: 'lines' })).toMatch(/output_mode must be/)
   })
+})
+
+it('keeps the same newest paths as a full sort across batches and timestamp ties', () => {
+  const files = Array.from({ length: 1027 }, (_, i) => ({ path: `p-${(733 * i) % 1027}`, mtime: i % 9 }))
+  const expected = [...files].sort((a, b) => b.mtime - a.mtime || a.path.localeCompare(b.path)).map((f) => f.path)
+  for (const limit of [0, 1, 21, 256, 610, 1500]) {
+    const newest = new NewestFiles(limit)
+    for (const f of files) newest.add(f.path, f.mtime)
+    expect(newest.paths()).toEqual(limit ? expected.slice(0, limit) : expected)
+  }
 })
 
 describe('ripgrep resolution', () => {
@@ -82,6 +93,26 @@ describe('fallback without ripgrep', () => {
     expect(ts).not.toContain('b.rs')
     const content = text(await grepSearch({ pattern: 'needle', path: dir, glob: '*.rs', output_mode: 'content' }))
     expect(content).toContain(`${path.join(dir, 'src', 'b.rs')}:1:needle two`)
+  })
+
+  it('pages matching paths by modification time across the entire fallback walk', async () => {
+    const deep = path.join(dir, 'src', 'deep')
+    fs.mkdirSync(deep)
+    const newest = path.join(deep, 'latest.txt')
+    fs.writeFileSync(newest, 'needle')
+    fs.utimesSync(newest, new Date('2030-01-01'), new Date('2030-01-01'))
+    const answer = text(await grepSearch({ pattern: 'needle', path: dir, head_limit: 1 }))
+    expect(answer).toContain(newest)
+    expect(answer).toContain('Showing results with pagination')
+    expect(answer).toContain('built-in fallback')
+  })
+
+  it('caps a dense file while collecting content from a directory', async () => {
+    fs.writeFileSync(path.join(dir, 'dense.txt'), 'hit\n'.repeat(200_000))
+    const answer = text(await grepSearch({ pattern: 'hit', path: dir, glob: '*.txt', output_mode: 'content', head_limit: 2 }))
+    expect(answer).toContain('dense.txt:2:hit')
+    expect(answer).not.toContain('dense.txt:3:hit')
+    expect(answer).toContain('Showing results with pagination')
   })
 
   it('reports a missing path as an error', async () => {

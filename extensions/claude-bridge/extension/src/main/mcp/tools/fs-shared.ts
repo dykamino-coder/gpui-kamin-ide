@@ -19,6 +19,11 @@ export const MAX_GREP_BYTES = 10 * 1024 * 1024
 /** Parallel `stat()` batch size for big glob results. */
 export const STAT_CONCURRENCY = 32
 
+/** Directories of version control systems never searched (native Grep parity). */
+export const VCS_DIRECTORIES = ['.git', '.svn', '.hg', '.bzr', '.jj', '.sl']
+/** Lines longer than this are replaced by ripgrep's omission notice. */
+export const MAX_GREP_COLUMNS = 500
+
 /** Image extensions Read returns as base64 image content blocks. */
 export const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp'])
 

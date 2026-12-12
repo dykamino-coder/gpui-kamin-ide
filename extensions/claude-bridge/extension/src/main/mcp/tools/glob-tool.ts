@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import fg from 'fast-glob'
-import { STAT_CONCURRENCY } from './fs-shared'
+import { STAT_CONCURRENCY, VCS_DIRECTORIES } from './fs-shared'
 import { ripgrepPath } from './ripgrep-path'
 import { localGlobFiles } from './local-search/local-glob'
 import { warmSearch } from './warm-search'
@@ -21,7 +21,7 @@ export const MAX_GLOB_LISTED = 50_000
 
 /** Never listed unless the pattern or path names them: VCS internals and
  *  installed dependencies, which bury a project's own files. */
-const SKIPPED_DIRECTORIES = ['.git', '.svn', '.hg', '.bzr', '.jj', '.sl', 'node_modules']
+const SKIPPED_DIRECTORIES = [...VCS_DIRECTORIES, 'node_modules']
 
 export interface GlobQuery {
   /** Directory the pattern is matched under. */

@@ -10,21 +10,17 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { ripgrepStream, spawnRipgrep } from './grep-ripgrep'
 export { ripgrepStream } from './grep-ripgrep'
-import fg from 'fast-glob'
-import type { Readable } from 'node:stream'
+import { matchFile, walkFallback } from './grep-fallback-walk'
+export { walkFallback } from './grep-fallback-walk'
+import { newestPaths } from './grep-file-order'
 import { resolveToolPath, resolveWorkingDirectory } from '../../utils/working-directory'
 import type { ToolCallContext } from '../executor'
-import { type McpResult, textResult, errorResult, MAX_GREP_BYTES, MAX_READ_BYTES, STAT_CONCURRENCY } from './fs-shared'
+import { type McpResult, textResult, errorResult, MAX_GREP_BYTES, MAX_GREP_COLUMNS, VCS_DIRECTORIES } from './fs-shared'
 import { ripgrepPath } from './ripgrep-path'
 import { localGrep, type LocalGrepOutput } from './local-search/local-grep'
 import { excludedSubtrees } from './local-search/rg-ignore'
 import { warmSearch } from './warm-search'
 import { userReadDenyFilter } from '../user-deny-rules'
-
-/** Directories of version control systems never searched (native Grep parity). */
-const VCS_DIRECTORIES = ['.git', '.svn', '.hg', '.bzr', '.jj', '.sl']
-/** Lines longer than this are replaced by ripgrep's omission notice. */
-const MAX_COLUMNS = 500
 
 function isEagainError(stderr: string): boolean {
   return stderr.includes('os error 11') || stderr.includes('Resource temporarily unavailable')
@@ -95,7 +91,7 @@ export function grepOptions(input: GrepInput, cwd?: string): GrepOptions | strin
 
 /** ripgrep arguments of one Grep call; the search path is the last one. */
 export function ripgrepArgs(o: GrepOptions): string[] {
-  const args = ['--hidden', '--max-columns', String(MAX_COLUMNS)]
+  const args = ['--hidden', '--max-columns', String(MAX_GREP_COLUMNS)]
   for (const dir of VCS_DIRECTORIES) args.push('--glob', `!${dir}`)
   if (o.outputMode === 'files_with_matches') args.push('--files-with-matches')
   else if (o.outputMode === 'count') args.push('--count')
@@ -117,23 +113,8 @@ export function ripgrepArgs(o: GrepOptions): string[] {
   return args
 }
 
-/** Newest first, like native Grep's files_with_matches. Unstattable paths last. */
-async function sortByMtime(files: string[], signal?: AbortSignal): Promise<string[]> {
-  const times = new Map<string, number>()
-  for (let i = 0; i < files.length; i += STAT_CONCURRENCY) {
-    signal?.throwIfAborted()
-    await Promise.all(
-      files.slice(i, i + STAT_CONCURRENCY).map(async (f) => {
-        try {
-          times.set(f, (await fsp.stat(f)).mtimeMs)
-        } catch {
-          times.set(f, 0)
-        }
-      }),
-    )
-  }
-  signal?.throwIfAborted()
-  return [...files].sort((a, b) => times.get(b)! - times.get(a)! || a.localeCompare(b))
+function pageWindow(o: GrepOptions): number {
+  return o.headLimit > 0 ? o.offset + o.headLimit + 1 : 0
 }
 
 function paginate(lines: string[], offset: number, headLimit: number): string[] {
@@ -160,9 +141,9 @@ export async function grepSearch(input: Record<string, unknown>, context?: ToolC
   if (denied) options.deniedLine = deniedLineFilter(options, denied)
   // A small tree is searched in-process with ripgrep's exact output: no
   // process start, which costs more than the whole search there.
-  const local = localGrep({ ...options, vcsDirectories: VCS_DIRECTORIES, maxColumns: MAX_COLUMNS })
+  const local = localGrep({ ...options, vcsDirectories: VCS_DIRECTORIES, maxColumns: MAX_GREP_COLUMNS })
   if (local) return ripgrepResult({ ...local, stderr: '', truncated: false, timedOut: false }, options, signal)
-  if (!(await ripgrepPath())) return grepFallback(options, signal)
+  if (!(await ripgrepPath())) return grepFallback(options, denied, signal)
   const args = ripgrepArgs(options)
 
   try {
@@ -227,7 +208,7 @@ export async function grepSearch(input: Record<string, unknown>, context?: ToolC
     return await ripgrepResult(res, options, signal)
   } catch {
     signal?.throwIfAborted()
-    return grepFallback(options, signal)
+    return grepFallback(options, denied, signal)
   }
 }
 
@@ -246,7 +227,7 @@ async function ripgrepResult(res: RipgrepRun, options: GrepOptions, signal?: Abo
   // timeout may have cut the last record in the middle.
   if (lines.at(-1) === '' || res.truncated || res.timedOut) lines.pop()
   if (options.deniedLine) lines = lines.filter((line) => !options.deniedLine!(line))
-  if (options.outputMode === 'files_with_matches') lines = await sortByMtime(lines, signal)
+  if (options.outputMode === 'files_with_matches') lines = await newestPaths(lines, pageWindow(options), signal)
   const result = presentMatches(paginate(lines, options.offset, options.headLimit), options)
 
   if (res.timedOut && !result.trim()) return timeoutError()
@@ -291,7 +272,7 @@ function unsupportedByFallback(o: GrepOptions): string[] {
   return out
 }
 
-async function grepFallback(o: GrepOptions, signal?: AbortSignal): Promise<McpResult> {
+async function grepFallback(o: GrepOptions, denied: ((file: string) => boolean) | null, signal?: AbortSignal): Promise<McpResult> {
   signal?.throwIfAborted()
   const unsupported = unsupportedByFallback(o)
   if (unsupported.length) {
@@ -321,106 +302,11 @@ async function grepFallback(o: GrepOptions, signal?: AbortSignal): Promise<McpRe
     return errorResult(`Path does not exist: ${o.searchPath}`)
   }
   if (isFile) {
-    const matches = await matchFile(regex, o.searchPath, o.outputMode, o.showLineNumbers, false, signal)
-    const results = matches === null ? [] : o.outputMode === 'content' ? matches : [matches[0]!]
-    return fallbackResult(results, o.offset, o.headLimit, false, FALLBACK_TIMEOUT_MS, FALLBACK_NOTICE, o)
+    const match = denied?.(o.searchPath) ? null : await matchFile(regex, o.searchPath, o.outputMode, o.showLineNumbers, false, pageWindow(o), signal)
+    return fallbackResult(match?.lines ?? [], o.offset, o.headLimit, false, FALLBACK_TIMEOUT_MS, FALLBACK_NOTICE, o)
   }
-  const walked = await walkFallback(regex, o.searchPath, o.outputMode, o.headLimit > 0 ? o.headLimit + o.offset + 1 : 0, FALLBACK_TIMEOUT_MS, o.globs, o.showLineNumbers, signal)
-  const walk = o.deniedLine ? { ...walked, results: walked.results.filter((l) => !o.deniedLine!(l)) } : walked
-  const results = o.outputMode === 'files_with_matches' ? await sortByMtime(walk.results, signal) : walk.results
-  return fallbackResult(results, o.offset, o.headLimit, walk.timedOut, FALLBACK_TIMEOUT_MS, FALLBACK_NOTICE, o)
-}
-
-/** Matches of one file in ripgrep's non-tty format; null when none or unreadable. */
-async function matchFile(
-  regex: RegExp,
-  file: string,
-  outputMode: string,
-  lineNumbers: boolean,
-  withPath: boolean,
-  signal?: AbortSignal,
-): Promise<string[] | null> {
-  try {
-    const stat = await fsp.stat(file)
-    if (stat.size > MAX_READ_BYTES) return null
-    const buffer = await fsp.readFile(file, { signal })
-    // ripgrep skips binary files (NUL byte in the first block).
-    if (buffer.subarray(0, 8192).includes(0)) return null
-    const lines = buffer.toString('utf8').split('\n')
-    const out: string[] = []
-    let count = 0
-    for (let i = 0; i < lines.length; i++) {
-      const line = (lines[i] ?? '').replace(/\r$/, '')
-      regex.lastIndex = 0
-      if (!regex.test(line)) continue
-      count++
-      if (outputMode === 'content') {
-        const text = line.length > MAX_COLUMNS ? '[Omitted long matching line]' : line
-        out.push(`${withPath ? `${file}:` : ''}${lineNumbers ? `${i + 1}:` : ''}${text}`)
-      }
-    }
-    if (count === 0) return null
-    if (outputMode === 'files_with_matches') return [file]
-    if (outputMode === 'count') return [withPath ? `${file}:${count}` : String(count)]
-    return out
-  } catch {
-    signal?.throwIfAborted()
-    return null
-  }
-}
-
-/** ripgrep matches a glob without `/` against the file name at any depth. */
-function fastGlobPattern(glob: string): string {
-  return glob.includes('/') ? glob.replace(/^\//, '') : `**/${glob}`
-}
-
-/** Directory walk of the fallback, bounded by `timeoutMs` of wall clock and,
- *  when `limit` > 0, by the number of result entries. */
-export async function walkFallback(
-  regex: RegExp,
-  searchPath: string,
-  outputMode: string,
-  limit: number,
-  timeoutMs: number,
-  globs: string[] = [],
-  lineNumbers = true,
-  signal?: AbortSignal,
-): Promise<{ results: string[]; timedOut: boolean }> {
-  signal?.throwIfAborted()
-  const results: string[] = []
-  const deadline = Date.now() + timeoutMs
-  let timedOut = false
-  const include = globs.filter((g) => !g.startsWith('!')).map(fastGlobPattern)
-  const exclude = globs.filter((g) => g.startsWith('!')).map((g) => fastGlobPattern(g.slice(1)))
-  const stream = fg.stream(include.length ? include : ['**/*'], {
-    cwd: searchPath,
-    absolute: true,
-    dot: true,
-    onlyFiles: true,
-    followSymbolicLinks: false,
-    suppressErrors: true,
-    ignore: [...VCS_DIRECTORIES.map((d) => `**/${d}/**`), '**/node_modules/**', ...exclude],
-  })
-  const stop = (): void => { (stream as Readable).destroy() }
-  signal?.addEventListener('abort', stop, { once: true })
-  try {
-    for await (const entry of stream) {
-      signal?.throwIfAborted()
-      if (limit > 0 && results.length >= limit) break
-      if (Date.now() > deadline) {
-        timedOut = true
-        break
-      }
-      const file = path.normalize(entry as string)
-      const matches = await matchFile(regex, file, outputMode, lineNumbers, true, signal)
-      if (matches) results.push(...matches)
-    }
-  } finally {
-    signal?.removeEventListener('abort', stop)
-    stop()
-  }
-  signal?.throwIfAborted()
-  return { results, timedOut }
+  const walk = await walkFallback(regex, o.searchPath, o.outputMode, pageWindow(o), FALLBACK_TIMEOUT_MS, o.globs, o.showLineNumbers, signal, denied)
+  return fallbackResult(walk.results, o.offset, o.headLimit, walk.timedOut, FALLBACK_TIMEOUT_MS, FALLBACK_NOTICE, o)
 }
 
 /**
