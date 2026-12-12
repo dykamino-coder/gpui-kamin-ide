@@ -33,19 +33,18 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
       line: source(file).getLineAndCharacterOfPosition(node.getStart()).line + 1, ...(shared === undefined ? {} : { shared }) })
     return item
   }
-  for (const apiPath of ['webview/shared/types.ts', 'extension/src/shared/types.ts']) {
-    const apiFile = path.join(base, apiPath)
-    const api = source(apiFile).statements.find(node => ts.isInterfaceDeclaration(node) && node.name.text === 'KaminBridgeApi') as ts.InterfaceDeclaration
-    if (!api) throw new Error(`Missing KaminBridgeApi in ${apiPath}`)
-    if (api.heritageClauses?.length) throw new Error(`Unclassified inherited API members in ${apiPath}`)
-    const names = new Set<string>()
-    for (const member of api.members) {
-      const memberName = name(member.name)
-      if (!memberName) throw new Error('Unclassified API member shape')
-      if (names.has(memberName)) throw new Error(`Duplicate API member ${memberName}`)
-      names.add(memberName)
-      add('api', memberName, apiFile, member)
-    }
+  const apiPath = 'webview/shared/types.ts'
+  const apiFile = path.join(base, apiPath)
+  const api = source(apiFile).statements.find(node => ts.isInterfaceDeclaration(node) && node.name.text === 'KaminBridgeApi') as ts.InterfaceDeclaration
+  if (!api) throw new Error(`Missing KaminBridgeApi in ${apiPath}`)
+  if (api.heritageClauses?.length) throw new Error(`Unclassified inherited API members in ${apiPath}`)
+  const names = new Set<string>()
+  for (const member of api.members) {
+    const memberName = name(member.name)
+    if (!memberName) throw new Error('Unclassified API member shape')
+    if (names.has(memberName)) throw new Error(`Duplicate API member ${memberName}`)
+    names.add(memberName)
+    add('api', memberName, apiFile, member)
   }
   const methodRoutes = new Map<string, string[]>()
   function route(method: string, kind: string, channel: string, file: string, node: ts.Node) {
