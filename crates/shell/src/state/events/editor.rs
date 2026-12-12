@@ -184,22 +184,64 @@ impl RootView {
                 });
             }
             ShellEvent::Ed(EdEvent::FilesChanged(paths)) => {
-                // Reload ЧИСТЫХ открытых табов при внешнем изменении файла
-                for p in paths {
-                    let np = norm_path(&p);
-                    if self
-                        .ed
-                        .editor_tabs
-                        .iter()
-                        .any(|t| !t.dirty && norm_path(&t.path) == np)
-                        && !self.ed.pending_reload.iter().any(|x| norm_path(x) == np)
-                    {
-                        self.ed.pending_reload.push(p);
-                    }
-                }
+                let clean = self.ed.editor_tabs.iter().filter(|tab| !tab.dirty);
+                queue_file_reloads(
+                    paths,
+                    clean.map(|tab| tab.path.as_str()),
+                    &mut self.ed.pending_reload,
+                );
             }
             // Сюда диспетчер чужого не пришлёт
             _ => {}
         }
+    }
+}
+
+fn queue_file_reloads<'a>(
+    changes: Vec<String>,
+    mut clean_tabs: impl Iterator<Item = &'a str>,
+    pending: &mut Vec<String>,
+) {
+    if let [path] = changes.as_slice() {
+        let key = norm_path(path);
+        if clean_tabs.any(|tab| norm_path(tab) == key)
+            && !pending.iter().any(|p| norm_path(p) == key)
+        {
+            pending.extend(changes);
+        }
+        return;
+    }
+
+    let mut needed: std::collections::HashSet<_> = clean_tabs.map(norm_path).collect();
+    for path in pending.iter() {
+        needed.remove(&norm_path(path));
+    }
+    for path in changes {
+        if needed.is_empty() {
+            break;
+        }
+        if needed.remove(&norm_path(&path)) {
+            pending.push(path);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn file_changes_keep_the_first_matching_path_and_skip_pending_reloads() {
+        let mut pending = vec!["D:/src/already.rs".to_owned()];
+        let changes = [
+            r"d:\src\ALREADY.rs",
+            "d:/other.rs",
+            r"d:\src\.\ФАЙЛ.rs",
+            "D:/SRC/файл.rs",
+        ];
+        super::queue_file_reloads(
+            changes.map(str::to_owned).into(),
+            ["D:/src/already.rs", "D:/src/файл.rs", "D:/unrelated.rs"].into_iter(),
+            &mut pending,
+        );
+        assert_eq!(pending, ["D:/src/already.rs", r"d:\src\.\ФАЙЛ.rs"]);
     }
 }
