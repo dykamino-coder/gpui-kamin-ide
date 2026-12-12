@@ -49,8 +49,8 @@ impl RootView {
                         tree.expanded.insert(root.clone());
                         let mut requests = Vec::new();
                         for p in saved {
-                            if p.starts_with(&root) {
-                                if !tree.cache.contains_key(&p) && p != root {
+                            if crate::file_names::is_workspace_child(&p, &root) {
+                                if !tree.cache.contains_key(&p) {
                                     requests.push(p.clone());
                                 }
                                 tree.expanded.insert(p);

@@ -41,6 +41,15 @@ pub(crate) fn norm_path(s: &str) -> String {
     s.replace('/', "\\").replace("\\.\\", "\\").to_lowercase()
 }
 
+/// Только потомки каталога. Сохранённый путь с выходом через '..' пропускаем.
+pub(crate) fn is_workspace_child(path: &str, root: &str) -> bool {
+    use std::path::{Component, Path};
+
+    Path::new(path).strip_prefix(root).is_ok_and(|rest| {
+        !rest.as_os_str().is_empty() && rest.components().all(|c| matches!(c, Component::Normal(_)))
+    })
+}
+
 /// Имя файла из пути (для тостов undo).
 pub(crate) fn basename_of(p: &str) -> String {
     std::path::Path::new(p)
@@ -62,5 +71,19 @@ pub(crate) fn editor_lang(path: &str) -> &'static str {
         "html" | "htm" => "html",
         "zig" => "zig",
         _ => "text",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn workspace_children_match_whole_path_components() {
+        let root = "/ws/project";
+        for path in ["/ws/project/src", "/ws/project/src/lib.rs"] {
+            assert!(super::is_workspace_child(path, root));
+        }
+        for path in [root, "/ws/project-old/src", "/ws/project/../other"] {
+            assert!(!super::is_workspace_child(path, root));
+        }
     }
 }

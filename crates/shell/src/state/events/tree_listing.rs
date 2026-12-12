@@ -49,13 +49,11 @@ impl RootView {
                 let target = target.map(|t| t.replace('/', "\\"));
                 if let (Some(target), Some(root)) = (target, self.workspace.clone()) {
                     let norm = |s: &str| s.replace('\\', "/").to_lowercase();
-                    if norm(&target).starts_with(&norm(&root)) {
+                    let root_key = norm(&root);
+                    if crate::file_names::is_workspace_child(&norm(&target), &root_key) {
                         let mut dir = std::path::PathBuf::from(&target);
                         while let Some(parent) = dir.parent().map(|p| p.to_path_buf()) {
                             let ps = parent.to_string_lossy().to_string();
-                            if norm(&ps).len() < norm(&root).len() {
-                                break;
-                            }
                             let missing = self.tree_mut(cx, |tree| {
                                 tree.expanded.insert(ps.clone());
                                 !tree.cache.contains_key(&ps)
@@ -63,7 +61,7 @@ impl RootView {
                             if missing {
                                 host_link::request_list_dir(self.tx.clone(), ps.clone());
                             }
-                            if norm(&ps) == norm(&root) {
+                            if std::path::Path::new(&norm(&ps)) == std::path::Path::new(&root_key) {
                                 break;
                             }
                             dir = parent;
