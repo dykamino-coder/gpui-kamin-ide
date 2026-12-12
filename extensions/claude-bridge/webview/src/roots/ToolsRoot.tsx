@@ -50,8 +50,6 @@ export function ToolsRoot(): JSX.Element {
   useBridgeListeners(bridge, promptDebounceTimers, vscodeAvailable, 'tools', section === 'agents')
   useThemeHotkey()
   useInit(bridge, 'tools')
-  const hasPlan = !!activePlan.value?.total
-  const hasTodos = !!activeTodos.value?.total
 
   // Console = the raw Claude CLI terminal for the active session, wired to the
   // same PTY broadcast as the chat. Full-bleed (no padding/overflow wrapper) so
@@ -93,13 +91,13 @@ export function ToolsRoot(): JSX.Element {
         {section === 'agents' && <AgentsToolPanel />}
         {section === 'toolsUsage' && <ToolsUsagePanel />}
         {section === 'plan' &&
-          (hasPlan ? (
+          (activePlan.value?.total ? (
             <PlanList />
           ) : (
             <EmptyState title="No active plan." />
           ))}
         {section === 'todos' &&
-          (hasTodos ? (
+          (activeTodos.value?.total ? (
             <TodoList />
           ) : (
             <EmptyState title="No todos yet." />
