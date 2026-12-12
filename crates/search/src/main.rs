@@ -12,11 +12,12 @@
 //!
 //! The process ends when stdin closes (its parent is gone) or after the idle
 //! time without a request. Requests run on their own threads; cancel and the
-//! deadline stop the walk between files.
+//! deadline are also checked while reading a file.
 
 mod args;
 mod config;
 mod output;
+mod reader;
 mod run;
 #[cfg(test)]
 mod run_diff_tests;

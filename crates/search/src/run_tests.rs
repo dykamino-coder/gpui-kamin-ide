@@ -133,3 +133,25 @@ fn limited_content_is_a_prefix_even_when_context_fills_the_budget() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn stopping_within_one_file_does_not_match_an_unfinished_line() {
+    use std::cell::Cell;
+
+    let root = tree("mid-file-stop");
+    let file = root.join("line.txt");
+    std::fs::write(&file, format!("{}b\n", "a".repeat(256 * 1024))).unwrap();
+    let q = args(&["-e", "a$", "--"], &file);
+    let flag = AtomicBool::new(false);
+    let mut printer = Printer::new(&q, false, None, &control(&flag));
+    let reads = Cell::new(0);
+    let result = printer
+        .search(&matcher(&q).unwrap(), &mut searcher(&q), &file, || {
+            reads.set(reads.get() + 1);
+            reads.get() > 1
+        })
+        .unwrap();
+    assert_eq!(reads.get(), 2);
+    assert_eq!(result, (false, Vec::new(), false));
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -1,5 +1,6 @@
 //! Formats search results and bounds the bytes and records retained for delivery.
 use crate::args::{Mode, Query};
+use crate::reader::SearchReader;
 use crate::run::Control;
 use grep_printer::{Standard, StandardBuilder, Summary, SummaryBuilder, SummaryKind};
 use grep_regex::RegexMatcher;
@@ -160,19 +161,21 @@ impl Printer {
         matcher: &RegexMatcher,
         searcher: &mut Searcher,
         path: &Path,
+        should_stop: impl Fn() -> bool,
     ) -> std::io::Result<(bool, Vec<u8>, bool)> {
+        let mut reader = SearchReader::new(std::fs::File::open(path)?, should_stop);
         let (status, matched) = match self {
             Printer::Standard(p) => {
                 let mut sink = p.sink_with_path(matcher, path);
                 (
-                    searcher.search_path(matcher, path, &mut sink),
+                    searcher.search_reader(matcher, &mut reader, &mut sink),
                     sink.has_match(),
                 )
             }
             Printer::Summary(p) => {
                 let mut sink = p.sink_with_path(matcher, path);
                 (
-                    searcher.search_path(matcher, path, &mut sink),
+                    searcher.search_reader(matcher, &mut reader, &mut sink),
                     sink.has_match(),
                 )
             }
@@ -181,7 +184,7 @@ impl Printer {
             Printer::Standard(p) => p.get_mut().get_mut().take(),
             Printer::Summary(p) => p.get_mut().get_mut().take(),
         };
-        if !clipped {
+        if !clipped && !reader.stopped() {
             status?;
         }
         // A leading context record can fill the buffer before the sink sees the match.

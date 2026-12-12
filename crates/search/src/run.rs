@@ -21,6 +21,13 @@ pub struct Control<'a> {
     pub max_records: usize,
 }
 
+impl Control<'_> {
+    fn expired(&self) -> bool {
+        self.deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+    }
+}
+
 /// What ripgrep would have printed and its exit code.
 #[derive(Debug, Default)]
 pub struct Outcome {
@@ -42,7 +49,6 @@ struct Shared<'a> {
     matched: AtomicBool,
     errored: AtomicBool,
     truncated: AtomicBool,
-    timed_out: AtomicBool,
     terminator: u8,
 }
 
@@ -61,14 +67,9 @@ impl Shared<'_> {
 
     /// Whether the walk must stop now.
     fn stop(&self) -> bool {
-        if self.control.cancelled.load(Ordering::SeqCst) {
-            return true;
-        }
-        if self.control.deadline.is_some_and(|d| Instant::now() >= d) {
-            self.timed_out.store(true, Ordering::SeqCst);
-            return true;
-        }
-        self.truncated.load(Ordering::SeqCst)
+        self.control.cancelled.load(Ordering::SeqCst)
+            || self.control.expired()
+            || self.truncated.load(Ordering::SeqCst)
     }
 
     fn keep(&self, path: &Path, block: Vec<u8>) {
@@ -118,7 +119,6 @@ pub fn run(q: &Query, cwd: &Path, control: &Control<'_>) -> Result<Outcome, Stri
         matched: AtomicBool::new(false),
         errored: AtomicBool::new(false),
         truncated: AtomicBool::new(false),
-        timed_out: AtomicBool::new(false),
         terminator: if q.mode == Mode::Files && q.null {
             b'\0'
         } else {
@@ -190,7 +190,7 @@ pub fn run(q: &Query, cwd: &Path, control: &Control<'_>) -> Result<Outcome, Stri
                     BinaryDetection::quit(b'\x00')
                 });
                 let path = dent.path();
-                let found = printer.search(matcher, &mut searcher, path);
+                let found = printer.search(matcher, &mut searcher, path, || shared.stop());
                 match found {
                     Ok((matched, block, truncated)) => {
                         if truncated {
@@ -238,7 +238,7 @@ pub fn run(q: &Query, cwd: &Path, control: &Control<'_>) -> Result<Outcome, Stri
             1
         },
         truncated,
-        timed_out: shared.timed_out.load(Ordering::SeqCst),
+        timed_out: control.expired(),
         cancelled: control.cancelled.load(Ordering::SeqCst),
     })
 }
