@@ -231,6 +231,7 @@ interface JsonlFileInfo {
   path: string
   isSubagent: boolean
   parentSessionId: string | null
+  skipCache?: boolean
 }
 
 async function* listJsonlFiles(): AsyncGenerator<JsonlFileInfo> {
@@ -366,6 +367,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
     ])
   const remember = () => {
     unchanged.delete(filePath)
+    if (info.skipCache) return
     unchanged.set(filePath, { signature, attribution, attributionVersion })
     if (unchanged.size > UNCHANGED_LIMIT) unchanged.delete(unchanged.keys().next().value!)
   }
@@ -917,7 +919,15 @@ export async function sweepAll(): Promise<{ files: number; inserted: number }> {
       }
     }
     stated.sort((a, b) => Number(a.info.isSubagent) - Number(b.info.isSubagent) || b.mtimeMs - a.mtimeMs)
-    let queue = stated.map((d) => d.info)
+    // Admitting the entire scan in order would evict every cached signature
+    // on the next pass as soon as the directory has one more file than fits.
+    let queue = stated.map(({ info }, index) => {
+      if (index >= UNCHANGED_LIMIT) {
+        info.skipCache = true
+        unchanged.delete(info.path)
+      }
+      return info
+    })
 
     // Round-robin complete-line slices. Subagents are discovered eagerly but
     // their content is opened lazily here, never by the UI's reader subscription.
