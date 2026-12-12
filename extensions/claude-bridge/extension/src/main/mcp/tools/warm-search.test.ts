@@ -54,6 +54,16 @@ describe('WarmSearch', () => {
     expect(c.process?.pid).toBe(pid)
   })
 
+  it('settles in-flight calls on disposal and can start a new worker immediately', async () => {
+    const c = client('echo')
+    for (let i = 0; i < 3; i++) {
+      const pending = [c.run(['first'], opts), c.run(['second'], opts)]
+      c.dispose()
+      expect(await Promise.all(pending)).toEqual([null, null])
+    }
+    expect((await c.run(['fresh'], opts))?.stdout.toString()).toBe('fresh\n')
+  })
+
   it('joins a body that arrives in many chunks', async () => {
     const r = await client('split').run(['--files'], opts)
     expect(r?.stdout.length).toBe(5 * 20000)

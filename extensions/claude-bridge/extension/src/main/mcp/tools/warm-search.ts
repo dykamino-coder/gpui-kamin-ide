@@ -1,6 +1,6 @@
 // Client of `kamin-search` (crates/search): one long-lived process per
 // extension host answers the ripgrep command lines of Grep and Glob with what
-// ripgrep 15.2.0 would print, so a call does not start `rg.exe` (~25–50 ms on
+// ripgrep 15.2.0 would print, so a call does not start `rg.exe` (~25вЂ“50 ms on
 // Windows). Started on first use; it exits by itself after ten idle minutes
 // and when this host's stdin pipe to it closes.
 //
@@ -82,29 +82,33 @@ export class WarmSearch {
 
   private start(): ChildProcess {
     const child = spawn(this.binary!, this.args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
-    child.stdout!.on('data', (d: Buffer) => this.onData(d))
+    child.stdout!.on('data', (d: Buffer) => {
+      if (this.child === child) this.onData(d)
+    })
     child.stdin!.on('error', () => {
-      /* the process ended; 'exit' settles the requests */
+      /* the process ended; 'close' settles the requests */
     })
     const ended = (): void => {
-      if (this.child !== child) return
-      this.child = null
-      this.buffer = Buffer.alloc(0)
-      this.header = null
-      this.chunks = []
-      this.buffered = 0
-      // Exit while requests were open is a death; an idle exit is not.
-      if (this.pending.size) this.deaths.push(Date.now())
-      for (const settle of this.pending.values()) settle(null)
-      this.pending.clear()
+      if (this.child === child) this.reset(true)
     }
-    child.on('exit', ended)
+    child.on('close', ended)
     child.on('error', ended)
     // The host's lifetime must not depend on this helper.
     child.unref()
     ;(child.stdout as unknown as { unref?: () => void }).unref?.()
     ;(child.stdin as unknown as { unref?: () => void }).unref?.()
     return child
+  }
+
+  private reset(unexpected: boolean): void {
+    this.child = null
+    this.buffer = Buffer.alloc(0)
+    this.header = null
+    this.chunks = []
+    this.buffered = 0
+    if (unexpected && this.pending.size) this.deaths.push(Date.now())
+    for (const settle of this.pending.values()) settle(null)
+    this.pending.clear()
   }
 
   private onData(chunk: Buffer): void {
@@ -136,7 +140,8 @@ export class WarmSearch {
       const answer = this.header
       if (this.buffer.length < answer.stdoutLen) return
       answer.stdout = Buffer.from(this.buffer.subarray(0, answer.stdoutLen))
-      this.buffer = this.buffer.subarray(answer.stdoutLen)
+      // An empty view would retain the last frame until the next request.
+      this.buffer = this.buffer.length === answer.stdoutLen ? Buffer.alloc(0) : this.buffer.subarray(answer.stdoutLen)
       this.buffered = this.buffer.length
       this.header = null
       const settle = this.pending.get(answer.id)
@@ -184,7 +189,7 @@ export class WarmSearch {
   /** Ends the process (host shutdown, tests). */
   dispose(): void {
     this.child?.kill()
-    this.child = null
+    this.reset(false)
   }
 
   /** Test hook: the running process. */
