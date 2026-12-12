@@ -32,7 +32,7 @@ impl OutputBuffer {
         }
     }
 
-    pub(crate) fn append(&mut self, data: &[u8]) -> usize {
+    fn accepted_prefix(&mut self, data: &[u8]) -> usize {
         let mut count = data.len().min(self.max_bytes - self.bytes.len());
         if self.max_records != 0 {
             if self.records == self.max_records {
@@ -49,9 +49,26 @@ impl OutputBuffer {
                 }
             }
         }
-        self.bytes.extend_from_slice(&data[..count]);
         self.truncated |= count < data.len();
         count
+    }
+
+    pub(crate) fn append(&mut self, data: &[u8]) -> usize {
+        let count = self.accepted_prefix(data);
+        self.bytes.extend_from_slice(&data[..count]);
+        count
+    }
+
+    /// Reuse the first file's allocation while joining file blocks in path order.
+    pub(crate) fn append_block(&mut self, mut block: Vec<u8>) -> bool {
+        if !self.bytes.is_empty() {
+            return self.append(&block) == block.len();
+        }
+        let count = self.accepted_prefix(&block);
+        let complete = count == block.len();
+        block.truncate(count);
+        self.bytes = block;
+        complete
     }
 
     pub(crate) fn is_empty(&self) -> bool {

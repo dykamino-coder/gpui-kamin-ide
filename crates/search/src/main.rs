@@ -49,20 +49,14 @@ struct Request {
 
 type Running = Arc<Mutex<HashMap<u64, Arc<AtomicBool>>>>;
 
-/// Writes the header line and the raw stdout bytes in one piece: stdout is
-/// line buffered, and megabytes written through it in pieces cost a system
-/// call each.
-fn write_answer(out: &Mutex<std::io::Stdout>, header: &serde_json::Value, body: &[u8]) {
-    let Ok(mut frame) = serde_json::to_vec(header) else {
-        return;
-    };
-    frame.push(b'\n');
-    frame.extend_from_slice(body);
-    if let Ok(o) = out.lock() {
-        let mut o = o.lock();
-        let _ = o.write_all(&frame);
-        let _ = o.flush();
-    }
+/// Keep the frame contiguous on stdout without copying its body.
+fn write_answer(header: &serde_json::Value, body: &[u8]) -> std::io::Result<()> {
+    let mut line = serde_json::to_vec(header)?;
+    line.push(b'\n');
+    let mut out = std::io::stdout().lock();
+    out.write_all(&line)?;
+    out.write_all(body)?;
+    out.flush()
 }
 
 fn answer(req: &Request, cancelled: &AtomicBool) -> (serde_json::Value, Vec<u8>) {
@@ -162,7 +156,6 @@ fn opt_out_of_power_throttling() {}
 
 fn main() {
     opt_out_of_power_throttling();
-    let out = Arc::new(Mutex::new(std::io::stdout()));
     let running: Running = Arc::new(Mutex::new(HashMap::new()));
     let start = Instant::now();
     let last = Arc::new(AtomicU64::new(0));
@@ -197,14 +190,15 @@ fn main() {
         if let Ok(mut r) = running.lock() {
             r.insert(req.id, flag.clone());
         }
-        let (out, running, last) = (out.clone(), running.clone(), last.clone());
+        let (running, last) = (running.clone(), last.clone());
         std::thread::spawn(move || {
             let (header, body) = answer(&req, &flag);
+            // A full pipe can keep the reply in flight past the idle timeout.
+            let _ = write_answer(&header, &body);
             if let Ok(mut r) = running.lock() {
+                last.store(now_ms(start), Ordering::SeqCst);
                 r.remove(&req.id);
             }
-            last.store(now_ms(start), Ordering::SeqCst);
-            write_answer(&out, &header, &body);
         });
     }
     // stdin closed: the extension host is gone.

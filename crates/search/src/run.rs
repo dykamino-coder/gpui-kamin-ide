@@ -219,7 +219,7 @@ pub fn run(q: &Query, cwd: &Path, control: &Control<'_>) -> Result<Outcome, Stri
             output.append(sep);
             output.append(b"\n");
         }
-        if output.append(&block) < block.len() {
+        if !output.append_block(block) {
             break;
         }
     }
