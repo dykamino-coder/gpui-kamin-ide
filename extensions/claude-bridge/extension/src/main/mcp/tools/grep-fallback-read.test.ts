@@ -26,6 +26,33 @@ it.each(['node_modules', 'generated', 'сборка'])('keeps an ordinary file n
   expect(result).toEqual({ results: [keep], timedOut: false })
 })
 
+it.each([
+  { globs: ['!**/cache/**', '**/keep.ts'], paths: ['cache/keep.ts', 'keep.ts'] },
+  { globs: ['**/keep.ts', '!**/cache/**'], paths: ['keep.ts'] },
+  { globs: ['!**/drop.ts', '**/*.ts'], paths: ['cache/deep/keep.ts', 'cache/drop.ts', 'cache/keep.ts', 'keep.ts'] },
+])('uses the last matching glob on both files and parent directories: $globs', async ({ globs, paths }) => {
+  await fsp.mkdir(path.join(dir, 'cache/deep'), { recursive: true })
+  for (const name of ['cache/deep/keep.ts', 'cache/drop.ts', 'cache/keep.ts', 'keep.ts']) {
+    await fsp.writeFile(path.join(dir, name), 'hit')
+  }
+  const result = await walkFallback(/hit/, dir, 'files_with_matches', 20, 5000, globs)
+  expect(result.results.sort()).toEqual(paths.map((p) => path.join(dir, p)).sort())
+})
+
+it('honors directory-only exclusions and counts UTF-8 bytes in ordered globs', async () => {
+  await fsp.mkdir(path.join(dir, 'cache'))
+  for (const name of ['é.ts', 'ét.ts', 'cache/ab.ts']) await fsp.writeFile(path.join(dir, name), 'hit')
+  const result = await walkFallback(/hit/, dir, 'files_with_matches', 20, 5000, ['!**/cache/', '**/??.ts'])
+  expect(result.results).toEqual([path.join(dir, 'é.ts')])
+})
+
+it('keeps fallback brace syntax when a later include overrides an exclusion', async () => {
+  await fsp.writeFile(file, 'hit')
+  await fsp.writeFile(path.join(dir, 'other.js'), 'hit')
+  const result = await walkFallback(/hit/, dir, 'files_with_matches', 20, 5000, ['!*.txt', '*.{md,{ts,txt}}'])
+  expect(result.results).toEqual([file])
+})
+
 it('stops reading and closes the file once the requested content is known', async () => {
   await fsp.writeFile(file, 'hit\n'.repeat(128 * 1024))
   const handle = await fsp.open(file)

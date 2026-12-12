@@ -4,6 +4,7 @@ import { StringDecoder } from 'node:string_decoder'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import fg from 'fast-glob'
+import { fastGlobPattern, orderedFilter } from './grep-fallback-globs'
 import { MAX_GREP_COLUMNS, MAX_READ_BYTES, VCS_DIRECTORIES } from './fs-shared'
 import { NewestFiles } from './grep-file-order'
 
@@ -90,15 +91,11 @@ export async function matchFile(
   }
 }
 
-/** ripgrep matches a glob without `/` against the file name at any depth. */
-function fastGlobPattern(glob: string): string {
-  return glob.includes('/') ? glob.replace(/^\//, '') : `**/${glob}`
-}
-
-function fallbackEntries(searchPath: string, globs: string[], singleFile: boolean): Readable {
+function fallbackEntries(searchPath: string, globs: string[], singleFile: boolean, ordered: ReturnType<typeof orderedFilter>): Readable {
   if (singleFile) return Readable.from([searchPath])
-  const include = globs.filter((g) => !g.startsWith('!')).map(fastGlobPattern)
-  const exclude = globs.filter((g) => g.startsWith('!')).map((g) => fastGlobPattern(g.slice(1)))
+  const patterns = ordered ? [] : globs
+  const include = patterns.filter((g) => !g.startsWith('!')).map(fastGlobPattern)
+  const exclude = patterns.filter((g) => g.startsWith('!')).map((g) => fastGlobPattern(g.slice(1)))
   // In fast-glob, **/name/** also matches an ordinary file called name.
   // Exclude descendants and skip directory reads separately.
   const skippedDirs = new Set(['node_modules'])
@@ -116,7 +113,9 @@ function fallbackEntries(searchPath: string, globs: string[], singleFile: boolea
     fs: {
       readdir(dir, options, callback?: (error: NodeJS.ErrnoException | null, files: fs.Dirent[]) => void) {
         // A positive pattern can start the walk below a skipped directory.
-        const skip = path.relative(searchPath, dir).split(path.sep).some((part) => skippedDirs.has(part))
+        const relative = path.relative(searchPath, dir)
+        const skip = relative.split(path.sep).some((part) => skippedDirs.has(part))
+          || (relative !== '' && ordered !== null && !ordered(path.normalize(dir), true))
         if (typeof options === 'function') {
           if (skip) queueMicrotask(() => options(null, []))
           else fs.readdir(dir, options)
@@ -152,7 +151,8 @@ export async function walkFallback(
   if (timeoutMs <= 0) return { results, timedOut: true }
   const deadline = AbortSignal.timeout(timeoutMs)
   const search = signal ? AbortSignal.any([signal, deadline]) : deadline
-  const stream = fallbackEntries(searchPath, globs, singleFile)
+  const ordered = singleFile ? null : orderedFilter(globs, searchPath)
+  const stream = fallbackEntries(searchPath, globs, singleFile, ordered)
   const stop = (): void => { stream.destroy() }
   search.addEventListener('abort', stop, { once: true })
   try {
@@ -160,7 +160,7 @@ export async function walkFallback(
       search.throwIfAborted()
       if (!newest && limit > 0 && results.length >= limit) break
       const file = singleFile ? searchPath : path.normalize(entry as string)
-      if (denied?.(file)) continue
+      if (denied?.(file) || (ordered && !ordered(file, false))) continue
       const match = await matchFile(regex, file, outputMode, lineNumbers, !singleFile, limit > 0 ? limit - results.length : 0, search)
       search.throwIfAborted()
       if (!match) continue
