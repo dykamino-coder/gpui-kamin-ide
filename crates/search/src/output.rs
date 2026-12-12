@@ -1,0 +1,190 @@
+//! Formats search results and bounds the bytes and records retained for delivery.
+use crate::args::{Mode, Query};
+use crate::run::Control;
+use grep_printer::{Standard, StandardBuilder, Summary, SummaryBuilder, SummaryKind};
+use grep_regex::RegexMatcher;
+use grep_searcher::Searcher;
+use std::io::{self, Write};
+use std::path::Path;
+use std::sync::Mutex;
+use termcolor::NoColor;
+
+/// Collects a prefix of output, including any partial record at the byte limit.
+pub(crate) struct OutputBuffer {
+    bytes: Vec<u8>,
+    max_bytes: usize,
+    max_records: usize,
+    records: usize,
+    terminator: u8,
+    truncated: bool,
+}
+
+impl OutputBuffer {
+    pub(crate) fn new(max_bytes: usize, max_records: usize, terminator: u8) -> Self {
+        Self {
+            bytes: Vec::new(),
+            max_bytes,
+            max_records,
+            records: 0,
+            terminator,
+            truncated: false,
+        }
+    }
+
+    pub(crate) fn append(&mut self, data: &[u8]) -> usize {
+        let mut count = data.len().min(self.max_bytes - self.bytes.len());
+        if self.max_records != 0 {
+            if self.records == self.max_records {
+                count = 0;
+            } else {
+                for (index, &byte) in data[..count].iter().enumerate() {
+                    if byte == self.terminator {
+                        self.records += 1;
+                        if self.records == self.max_records {
+                            count = index + 1;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        self.bytes.extend_from_slice(&data[..count]);
+        self.truncated |= count < data.len();
+        count
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.bytes.is_empty()
+    }
+
+    pub(crate) fn take(&mut self) -> (Vec<u8>, bool) {
+        self.records = 0;
+        (
+            std::mem::take(&mut self.bytes),
+            std::mem::take(&mut self.truncated),
+        )
+    }
+}
+
+impl Write for OutputBuffer {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let n = self.append(data);
+        if n == 0 && !data.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::WriteZero,
+                "search output limit reached",
+            ));
+        }
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A `Vec` that a printer writes into and the worker drains after each file.
+#[derive(Clone, Default)]
+pub(crate) struct SharedBuf(std::sync::Arc<Mutex<Vec<u8>>>);
+
+impl SharedBuf {
+    pub(crate) fn take(&self) -> Vec<u8> {
+        self.0
+            .lock()
+            .map(|mut b| std::mem::take(&mut *b))
+            .unwrap_or_default()
+    }
+}
+
+impl std::io::Write for SharedBuf {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        if let Ok(mut b) = self.0.lock() {
+            b.extend_from_slice(data);
+        }
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The printer of one worker thread, configured as ripgrep's `printer()`.
+pub(crate) enum Printer {
+    Standard(Standard<NoColor<OutputBuffer>>),
+    Summary(Summary<NoColor<OutputBuffer>>),
+}
+
+impl Printer {
+    pub(crate) fn new(
+        q: &Query,
+        with_filename: bool,
+        max_columns: Option<u64>,
+        control: &Control<'_>,
+    ) -> Printer {
+        let out = NoColor::new(OutputBuffer::new(
+            control.max_bytes,
+            control.max_records,
+            b'\n',
+        ));
+        if q.mode == Mode::Standard {
+            return Printer::Standard(
+                StandardBuilder::new()
+                    .max_columns(max_columns)
+                    .path(with_filename)
+                    .per_match_one_line(true)
+                    .separator_context(Some(b"--".to_vec()))
+                    .separator_field_context(b"-".to_vec())
+                    .separator_field_match(b":".to_vec())
+                    .build(out),
+            );
+        }
+        let kind = if q.mode == Mode::Count {
+            SummaryKind::Count
+        } else {
+            SummaryKind::PathWithMatch
+        };
+        Printer::Summary(
+            SummaryBuilder::new()
+                .exclude_zero(true)
+                .kind(kind)
+                .path(with_filename)
+                .separator_field(b":".to_vec())
+                .build(out),
+        )
+    }
+
+    /// One file's block of output and whether it matched.
+    pub(crate) fn search(
+        &mut self,
+        matcher: &RegexMatcher,
+        searcher: &mut Searcher,
+        path: &Path,
+    ) -> std::io::Result<(bool, Vec<u8>, bool)> {
+        let (status, matched) = match self {
+            Printer::Standard(p) => {
+                let mut sink = p.sink_with_path(matcher, path);
+                (
+                    searcher.search_path(matcher, path, &mut sink),
+                    sink.has_match(),
+                )
+            }
+            Printer::Summary(p) => {
+                let mut sink = p.sink_with_path(matcher, path);
+                (
+                    searcher.search_path(matcher, path, &mut sink),
+                    sink.has_match(),
+                )
+            }
+        };
+        let (bytes, clipped) = match self {
+            Printer::Standard(p) => p.get_mut().get_mut().take(),
+            Printer::Summary(p) => p.get_mut().get_mut().take(),
+        };
+        if !clipped {
+            status?;
+        }
+        // A leading context record can fill the buffer before the sink sees the match.
+        Ok((matched || clipped, bytes, clipped))
+    }
+}

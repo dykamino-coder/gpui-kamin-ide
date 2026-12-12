@@ -1,21 +1,10 @@
-//! Runs one query as ripgrep 15.2.0 would (`crates/core/flags/hiargs.rs` and
-//! `main.rs` of ripgrep, with the flags of `args.rs`): the same walk, matcher,
-//! searcher and printer configuration from ripgrep's own crates. Each file is
-//! searched in parallel, as in ripgrep; its block of output is kept whole and
-//! the blocks are joined in path order, so the result is deterministic where
-//! ripgrep's own order is not.
-//!
-//! The walk is the one place where step 2 (a file list kept current by a
-//! watcher) plugs in: `haystacks` yields the files to search either way.
-
+//! Executes a query in parallel and returns the collected file blocks in path order.
 use crate::args::{Mode, Query};
-use grep_matcher::LineTerminator;
-use grep_printer::{
-    PathPrinterBuilder, Standard, StandardBuilder, Summary, SummaryBuilder, SummaryKind,
-};
-use grep_regex::{RegexMatcher, RegexMatcherBuilder};
-use grep_searcher::{BinaryDetection, MmapChoice, Searcher, SearcherBuilder};
-use ignore::{DirEntry, WalkBuilder, WalkState, overrides::OverrideBuilder, types::TypesBuilder};
+use crate::config::{matcher, searcher, walk_builder};
+use crate::output::{OutputBuffer, Printer, SharedBuf};
+use grep_printer::PathPrinterBuilder;
+use grep_searcher::BinaryDetection;
+use ignore::{DirEntry, WalkState};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -100,90 +89,6 @@ impl Shared<'_> {
     }
 }
 
-/// ripgrep's choice: one thread for a single file, else min(cores, 12).
-fn threads(q: &Query) -> usize {
-    if let Some(n) = q.threads {
-        return n;
-    }
-    if q.paths.len() == 1 && !q.paths[0].is_dir() {
-        return 1;
-    }
-    std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
-        .min(12)
-}
-
-fn walk_builder(q: &Query, cwd: &Path) -> Result<WalkBuilder, String> {
-    let mut types = TypesBuilder::new();
-    types.add_defaults();
-    for t in &q.types {
-        types.select(t);
-    }
-    let types = types.build().map_err(|e| e.to_string())?;
-    let overrides = if q.globs.is_empty() {
-        ignore::overrides::Override::empty()
-    } else {
-        let mut b = OverrideBuilder::new(cwd);
-        for g in &q.globs {
-            b.add(g).map_err(|e| e.to_string())?;
-        }
-        b.build().map_err(|e| e.to_string())?
-    };
-    let mut builder = WalkBuilder::new(&q.paths[0]);
-    for p in q.paths.iter().skip(1) {
-        builder.add(p);
-    }
-    let no_ignore = q.no_ignore;
-    builder
-        .follow_links(q.follow)
-        .threads(threads(q))
-        .skip_stdout(q.mode != Mode::Files)
-        .overrides(overrides)
-        .types(types)
-        .hidden(!q.hidden)
-        .parents(!no_ignore)
-        .ignore(!no_ignore)
-        .git_global(!no_ignore)
-        .git_ignore(!no_ignore)
-        .git_exclude(!no_ignore)
-        .require_git(true)
-        .current_dir(cwd);
-    if !no_ignore {
-        builder.add_custom_ignore_filename(".rgignore");
-    }
-    Ok(builder)
-}
-
-fn matcher(q: &Query) -> Result<RegexMatcher, String> {
-    let mut b = RegexMatcherBuilder::new();
-    b.multi_line(true)
-        .unicode(true)
-        .octal(false)
-        .fixed_strings(false)
-        .case_insensitive(q.case_insensitive);
-    if q.multiline {
-        b.dot_matches_new_line(q.multiline_dotall);
-    } else {
-        b.line_terminator(Some(b'\n')).dot_matches_new_line(false);
-    }
-    b.ban_byte(Some(b'\x00'));
-    b.build_many(&q.patterns).map_err(|e| e.to_string())
-}
-
-fn searcher(q: &Query) -> Searcher {
-    let line_number = q.line_number.unwrap_or(false) && q.mode == Mode::Standard;
-    let mut b = SearcherBuilder::new();
-    b.line_terminator(LineTerminator::byte(b'\n'))
-        .line_number(line_number)
-        .multi_line(q.multiline)
-        .memory_map(MmapChoice::never());
-    if q.mode == Mode::Standard {
-        b.before_context(q.before_context)
-            .after_context(q.after_context);
-    }
-    b.build()
-}
-
 /// The entry is searched as ripgrep's haystack filter decides: an explicit
 /// non-directory, or a file found by the walk.
 fn haystack(dent: &DirEntry, shared: &Shared<'_>) -> Option<bool> {
@@ -264,7 +169,7 @@ pub fn run(q: &Query, cwd: &Path, control: &Control<'_>) -> Result<Outcome, Stri
         let (matcher, base, shared) = (&matcher, &base, &shared);
         walker.build_parallel().run(|| {
             let mut searcher = base.clone();
-            let mut printer = Printer::new(q, with_filename, max_columns);
+            let mut printer = Printer::new(q, with_filename, max_columns, control);
             Box::new(move |result| {
                 if shared.stop() {
                     return WalkState::Quit;
@@ -287,7 +192,10 @@ pub fn run(q: &Query, cwd: &Path, control: &Control<'_>) -> Result<Outcome, Stri
                 let path = dent.path();
                 let found = printer.search(matcher, &mut searcher, path);
                 match found {
-                    Ok((matched, block)) => {
+                    Ok((matched, block, truncated)) => {
+                        if truncated {
+                            shared.truncated.store(true, Ordering::SeqCst);
+                        }
                         if matched {
                             shared.matched.store(true, Ordering::SeqCst);
                         }
@@ -303,20 +211,20 @@ pub fn run(q: &Query, cwd: &Path, control: &Control<'_>) -> Result<Outcome, Stri
     // Path order by bytes: deterministic, and much cheaper than comparing
     // path components.
     blocks.sort_by(|a, b| a.0.as_os_str().cmp(b.0.as_os_str()));
-    let mut stdout = Vec::new();
+    let mut output = OutputBuffer::new(control.max_bytes, control.max_records, shared.terminator);
     for (_, block) in blocks {
         if let Some(sep) = &file_separator
-            && !stdout.is_empty()
+            && !output.is_empty()
         {
-            stdout.extend_from_slice(sep);
-            stdout.push(b'\n');
+            output.append(sep);
+            output.append(b"\n");
         }
-        stdout.extend_from_slice(&block);
+        if output.append(&block) < block.len() {
+            break;
+        }
     }
-    let truncated = shared.truncated.load(Ordering::SeqCst);
-    if truncated {
-        stdout.truncate(control.max_bytes);
-    }
+    let (stdout, clipped) = output.take();
+    let truncated = clipped || shared.truncated.load(Ordering::SeqCst);
     let matched = shared.matched.load(Ordering::SeqCst);
     let errored = shared.errored.load(Ordering::SeqCst);
     Ok(Outcome {
@@ -335,95 +243,6 @@ pub fn run(q: &Query, cwd: &Path, control: &Control<'_>) -> Result<Outcome, Stri
     })
 }
 
-/// A `Vec` that a printer writes into and the worker drains after each file.
-#[derive(Clone, Default)]
-struct SharedBuf(std::sync::Arc<Mutex<Vec<u8>>>);
-
-impl SharedBuf {
-    fn take(&self) -> Vec<u8> {
-        self.0
-            .lock()
-            .map(|mut b| std::mem::take(&mut *b))
-            .unwrap_or_default()
-    }
-}
-
-impl std::io::Write for SharedBuf {
-    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
-        if let Ok(mut b) = self.0.lock() {
-            b.extend_from_slice(data);
-        }
-        Ok(data.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-/// The printer of one worker thread, configured as ripgrep's `printer()`.
-enum Printer {
-    Standard(Standard<NoColor<Vec<u8>>>),
-    Summary(Summary<NoColor<Vec<u8>>>),
-}
-
-impl Printer {
-    fn new(q: &Query, with_filename: bool, max_columns: Option<u64>) -> Printer {
-        if q.mode == Mode::Standard {
-            return Printer::Standard(
-                StandardBuilder::new()
-                    .max_columns(max_columns)
-                    .path(with_filename)
-                    .per_match_one_line(true)
-                    .separator_context(Some(b"--".to_vec()))
-                    .separator_field_context(b"-".to_vec())
-                    .separator_field_match(b":".to_vec())
-                    .build(NoColor::new(Vec::new())),
-            );
-        }
-        let kind = if q.mode == Mode::Count {
-            SummaryKind::Count
-        } else {
-            SummaryKind::PathWithMatch
-        };
-        Printer::Summary(
-            SummaryBuilder::new()
-                .exclude_zero(true)
-                .kind(kind)
-                .path(with_filename)
-                .separator_field(b":".to_vec())
-                .build(NoColor::new(Vec::new())),
-        )
-    }
-
-    /// One file's block of output and whether it matched.
-    fn search(
-        &mut self,
-        matcher: &RegexMatcher,
-        searcher: &mut Searcher,
-        path: &Path,
-    ) -> std::io::Result<(bool, Vec<u8>)> {
-        let matched = match self {
-            Printer::Standard(p) => {
-                p.get_mut().get_mut().clear();
-                let mut sink = p.sink_with_path(matcher, path);
-                searcher.search_path(matcher, path, &mut sink)?;
-                sink.has_match()
-            }
-            Printer::Summary(p) => {
-                p.get_mut().get_mut().clear();
-                let mut sink = p.sink_with_path(matcher, path);
-                searcher.search_path(matcher, path, &mut sink)?;
-                sink.has_match()
-            }
-        };
-        let out = match self {
-            Printer::Standard(p) => std::mem::take(p.get_mut().get_mut()),
-            Printer::Summary(p) => std::mem::take(p.get_mut().get_mut()),
-        };
-        Ok((matched, out))
-    }
-}
 #[cfg(test)]
 #[path = "run_tests.rs"]
 mod tests;

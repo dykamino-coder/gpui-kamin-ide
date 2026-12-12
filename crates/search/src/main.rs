@@ -15,6 +15,8 @@
 //! deadline stop the walk between files.
 
 mod args;
+mod config;
+mod output;
 mod run;
 #[cfg(test)]
 mod run_diff_tests;

@@ -102,6 +102,34 @@ fn output_limits_truncate_and_stop() {
         max_records: 3,
     };
     let o = run(&args(&["--files", "--null", "--"], &root), &root, &records).unwrap();
-    assert!(o.truncated && o.stdout.iter().filter(|&&b| b == 0).count() >= 3);
+    assert!(o.truncated && o.stdout.iter().filter(|&&b| b == 0).count() == 3);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn limited_content_is_a_prefix_even_when_context_fills_the_budget() {
+    let root = tree("content-limit");
+    let file = root.join("single.txt");
+    std::fs::write(&file, b"before\nhit\nafter\n").unwrap();
+    let flag = AtomicBool::new(false);
+    let q = args(&["-C", "1", "-e", "hit", "--"], &file);
+    let full = run(&q, &root, &control(&flag)).unwrap();
+    assert_eq!(full.stdout, b"before\nhit\nafter\n");
+    for (bytes, records, expected, clipped) in [
+        (0, 0, &b""[..], true),
+        (3, 0, &b"bef"[..], true),
+        (usize::MAX, 1, &b"before\n"[..], true),
+        (usize::MAX, 3, full.stdout.as_slice(), false),
+    ] {
+        let limit = Control {
+            max_bytes: bytes,
+            max_records: records,
+            ..control(&flag)
+        };
+        let result = run(&q, &root, &limit).unwrap();
+        assert_eq!(result.stdout, expected);
+        assert_eq!((result.truncated, result.code), (clipped, 0));
+        assert!(result.stderr.is_empty());
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
