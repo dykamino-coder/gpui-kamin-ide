@@ -76,7 +76,7 @@ pub(crate) fn matcher(q: &Query) -> Result<RegexMatcher, String> {
     b.build_many(&q.patterns).map_err(|e| e.to_string())
 }
 
-pub(crate) fn searcher(q: &Query) -> Searcher {
+pub(crate) fn searcher(q: &Query, matcher: &RegexMatcher) -> Searcher {
     let line_number = q.line_number.unwrap_or(false) && q.mode == Mode::Standard;
     let mut b = SearcherBuilder::new();
     b.line_terminator(LineTerminator::byte(b'\n'))
@@ -87,5 +87,10 @@ pub(crate) fn searcher(q: &Query) -> Searcher {
         b.before_context(q.before_context)
             .after_context(q.after_context);
     }
-    b.build()
+    let searcher = b.build();
+    if searcher.multi_line_with_matcher(matcher) {
+        // SearchReader decodes the entire file once before searching the slice.
+        return b.bom_sniffing(false).build();
+    }
+    searcher
 }

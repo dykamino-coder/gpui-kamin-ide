@@ -4015,6 +4015,7 @@ dependencies = [
 name = "kamin-search"
 version = "1.0.178"
 dependencies = [
+ "encoding_rs_io",
  "globset",
  "grep-matcher",
  "grep-printer",

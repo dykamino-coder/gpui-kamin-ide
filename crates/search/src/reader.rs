@@ -1,4 +1,7 @@
 //! Checks the request between chunks, even if the file contains no matches.
+use encoding_rs_io::DecodeReaderBytesBuilder;
+use grep_regex::RegexMatcher;
+use grep_searcher::{Searcher, Sink};
 use std::fs::File;
 use std::io::{self, Read};
 
@@ -19,6 +22,38 @@ impl<F> SearchReader<F> {
 
     pub(crate) fn stopped(&self) -> bool {
         self.stopped
+    }
+}
+
+impl<F: Fn() -> bool> SearchReader<F> {
+    pub(crate) fn search(
+        &mut self,
+        matcher: &RegexMatcher,
+        searcher: &mut Searcher,
+        sink: impl Sink<Error = io::Error>,
+    ) -> io::Result<()> {
+        if !searcher.multi_line_with_matcher(matcher) {
+            return searcher.search_reader(matcher, self, sink);
+        }
+
+        // Like grep-searcher's file reader, reserve room for the file and EOF
+        // probe so read_to_end needn't double a large allocation.
+        let mut bytes = Vec::new();
+        if let Ok(metadata) = self.input.metadata()
+            && let Ok(len) = usize::try_from(metadata.len())
+            && let Some(capacity) = len.checked_add(1)
+        {
+            bytes
+                .try_reserve_exact(capacity)
+                .map_err(io::Error::other)?;
+        }
+        DecodeReaderBytesBuilder::new()
+            .utf8_passthru(true)
+            .strip_bom(true)
+            .bom_override(true)
+            .build(self)
+            .read_to_end(&mut bytes)?;
+        searcher.search_slice(matcher, &bytes, sink)
     }
 }
 

@@ -165,7 +165,7 @@ pub fn run(q: &Query, cwd: &Path, control: &Control<'_>) -> Result<Outcome, Stri
         if q.mode == Mode::Standard && (q.before_context > 0 || q.after_context > 0) {
             file_separator = Some(b"--".to_vec());
         }
-        let base = searcher(q);
+        let base = searcher(q, &matcher);
         let (matcher, base, shared) = (&matcher, &base, &shared);
         walker.build_parallel().run(|| {
             let mut searcher = base.clone();

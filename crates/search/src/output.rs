@@ -168,14 +168,14 @@ impl Printer {
             Printer::Standard(p) => {
                 let mut sink = p.sink_with_path(matcher, path);
                 (
-                    searcher.search_reader(matcher, &mut reader, &mut sink),
+                    reader.search(matcher, searcher, &mut sink),
                     sink.has_match(),
                 )
             }
             Printer::Summary(p) => {
                 let mut sink = p.sink_with_path(matcher, path);
                 (
-                    searcher.search_reader(matcher, &mut reader, &mut sink),
+                    reader.search(matcher, searcher, &mut sink),
                     sink.has_match(),
                 )
             }

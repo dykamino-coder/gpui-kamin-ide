@@ -145,13 +145,47 @@ fn stopping_within_one_file_does_not_match_an_unfinished_line() {
     let flag = AtomicBool::new(false);
     let mut printer = Printer::new(&q, false, None, &control(&flag));
     let reads = Cell::new(0);
+    let matcher = matcher(&q).unwrap();
     let result = printer
-        .search(&matcher(&q).unwrap(), &mut searcher(&q), &file, || {
+        .search(&matcher, &mut searcher(&q, &matcher), &file, || {
             reads.set(reads.get() + 1);
             reads.get() > 1
         })
         .unwrap();
     assert_eq!(reads.get(), 2);
     assert_eq!(result, (false, Vec::new(), false));
+    let _ = std::fs::remove_dir_all(&root);
+}
+#[test]
+fn multiline_search_matches_ripgrep_for_consecutive_boms() {
+    let root = tree("multiline-bom");
+    let file = root.join("encoded.txt");
+    let text = "\u{feff}first\r\nsecond\r\n";
+    let q = args(&["-U", "-e", r"first\r\nsecond", "--"], &file);
+    let flag = AtomicBool::new(false);
+    for encoded in [
+        [b"\xef\xbb\xbf".as_slice(), text.as_bytes()].concat(),
+        [0xfeff]
+            .into_iter()
+            .chain(text.encode_utf16())
+            .flat_map(u16::to_le_bytes)
+            .collect(),
+        [0xfeff]
+            .into_iter()
+            .chain(text.encode_utf16())
+            .flat_map(u16::to_be_bytes)
+            .collect(),
+    ] {
+        // ripgrep preserves the second UTF-8 BOM; its UTF-16 decoder consumes it.
+        let expected = if encoded.starts_with(b"\xef\xbb\xbf") {
+            text
+        } else {
+            &text[3..]
+        };
+        std::fs::write(&file, encoded).unwrap();
+        let result = run(&q, &root, &control(&flag)).unwrap();
+        assert_eq!(result.stdout, expected.as_bytes());
+        assert!(result.stderr.is_empty());
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
