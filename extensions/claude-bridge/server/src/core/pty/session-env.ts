@@ -10,15 +10,14 @@ import { BASH_HOME_ENV } from '../hooks/hook-environment'
 import { injectProxyEnv } from '../config/settings'
 import { config, DEFAULT_SESSION_MODEL } from '../config'
 import type { SessionConfig } from '../types/pty'
-import { MCP_TOOL_NAMES } from './mcp-http-handler'
-import { BRIDGE_ONLY_MCP_TOOLS } from './mcp-tools-defs'
+import { BRIDGE_ONLY_MCP_TOOLS, NATIVE_REPLACED_TOOL_NAMES } from './mcp-tools-defs'
 import { buildSystemPrompt } from './system-prompt'
 
 export { buildSystemPrompt }
 
 // ---------------------------------------------------------------------------
 // Built-in tools blocked at the CLI flag level. Three layers:
-//   1. `MCP_TOOL_NAMES` — every tool the bridge re-implements via MCP.
+//   1. `NATIVE_REPLACED_TOOL_NAMES` — native tools replaced by Bridge.
 //   2. `EXTRA_NATIVE_DENY` — CLI internal tools we DON'T support remotely
 //      (background tasks, cron, monitor).
 //   3. `LEGACY_DENY` — vestigial names kept for safety.
@@ -43,13 +42,8 @@ export const EXTRA_NATIVE_DENY = ['Monitor', 'CronCreate', 'CronDelete', 'CronLi
 export const LEGACY_DENY: string[] = []
 export { BRIDGE_ONLY_MCP_TOOLS }
 
-/** Lazily-resolved (avoids import-time circular evaluation with
- *  mcp-http-handler.ts: that module triggers session-manager, which re-exports
- *  this file → spreading MCP_TOOL_NAMES at module load throws "not iterable"
- *  during the initialisation half-order). At runtime when buildClaudeArgs is
- *  invoked, the constant is fully populated. */
 export function getDisallowedBuiltinTools(): string[] {
-  return [...MCP_TOOL_NAMES.filter((name) => !BRIDGE_ONLY_MCP_TOOLS.has(name)), ...EXTRA_NATIVE_DENY, ...LEGACY_DENY]
+  return [...NATIVE_REPLACED_TOOL_NAMES, ...EXTRA_NATIVE_DENY, ...LEGACY_DENY]
 }
 
 /** Общая среда интерактивных CLI: настройки сетевого прокси, без флагов движка. */

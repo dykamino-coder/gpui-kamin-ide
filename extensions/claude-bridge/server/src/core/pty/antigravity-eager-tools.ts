@@ -14,7 +14,7 @@
 // are loaded up front; every other gateway tool stays on demand: agy lists its
 // name to the model, which reads its schema from <appDir>/mcp/bridge/<tool>.json
 // and calls it with `call_mcp_tool` (both pass antigravity-tool-gate.ts).
-import { GATEWAY_PLAN_TOOLS } from './plan-mode-gateway'
+import { GATEWAY_PLAN_TOOLS } from './plan-tool-definitions'
 import { WORKSPACE_SKILLS_TOOL } from './host-declaration'
 import { sessionToolCatalog, type CatalogSource } from './mcp-session-catalog'
 

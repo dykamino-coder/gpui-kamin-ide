@@ -9,7 +9,7 @@ import { hasWorkspaceSkills, mcpToolsFor, WORKSPACE_SKILLS_TOOL } from './host-d
 import { PROJECT_SESSION_TOOLS, projectSessionToolsEnabled } from '../project-sessions/tools'
 import { engineDriver } from './engine-drivers'
 import { engineOrLegacy } from '../engine/engines'
-import { GATEWAY_PLAN_TOOLS } from './plan-mode-gateway'
+import { GATEWAY_PLAN_TOOLS } from './plan-tool-definitions'
 
 /** What the catalog reads of a session; a driver can ask before the session
  *  exists, from its launch config. */

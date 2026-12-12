@@ -44,7 +44,8 @@ import { noteMcpToolsListed } from './mcp-tools-listed'
 import { advertisedTool, sessionToolCatalog } from './mcp-session-catalog'
 import { engineDriver } from './engine-drivers'
 import { engineOrLegacy } from '../engine/engines'
-import { GATEWAY_PLAN_TOOLS, runPlanModeTool } from './plan-mode-gateway'
+import { GATEWAY_PLAN_TOOLS } from './plan-tool-definitions'
+import { runPlanModeTool } from './plan-mode-gateway'
 import { askInChat } from './chat-elicitation'
 
 export { MCP_TOOLS } from './mcp-tools-defs'
@@ -135,20 +136,6 @@ function logMcpRequest(
     session.mcpLastError = error
   }
 }
-
-// ---------------------------------------------------------------------------
-// MCP Tool definitions live in `mcp-tools-defs.ts` (extracted in Sprint 2 /
-// Stage C, C5). MCP_TOOL_NAMES stays here as the dependency-free derivation
-// other modules import — keeping it next to the JSON-RPC handler also makes
-// it the natural pickup point for tools/list responses.
-// ---------------------------------------------------------------------------
-
-/** Names of every tool we advertise via tools/list. Derived from MCP_TOOLS so
- *  there's only one source of truth — when you add a tool to MCP_TOOLS it
- *  automatically appears here, and `getDisallowedBuiltinTools()` (session-env.ts)
- *  picks it up to deny the matching CLI native (so the model uses our MCP
- *  version instead of the CLI's own implementation). */
-export const MCP_TOOL_NAMES: readonly string[] = MCP_TOOLS.map((t) => t.name)
 
 // ---------------------------------------------------------------------------
 // JSON-RPC helpers
