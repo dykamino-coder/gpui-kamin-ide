@@ -23019,6 +23019,12 @@ function fastGlobPattern(glob) {
 function orderedFilter(globs, root) {
   const firstNegative = globs.findIndex((glob) => glob.startsWith("!"));
   if (firstNegative < 0 || !globs.slice(firstNegative + 1).some((glob) => !glob.startsWith("!"))) return null;
+  const prefixes = globs.filter((glob) => !glob.startsWith("!")).map((glob) => {
+    const parts = fastGlobPattern(glob).split("/");
+    const firstPattern = parts.findIndex((part) => !/^[\p{L}\p{M}\p{N}_. -]+$/u.test(part));
+    return { prefix: parts.slice(0, firstPattern < 0 ? parts.length : firstPattern).join("/"), literal: firstPattern < 0 };
+  });
+  const narrow = prefixes.every(({ prefix }) => prefix !== "") && import_node_path21.default.resolve(root) === process.cwd();
   const rules = globs.map((glob) => {
     const parsed = parseRgGlobLine(glob);
     if (parsed && parsed !== "skip") {
@@ -23046,6 +23052,9 @@ function orderedFilter(globs, root) {
       if (!(error instanceof WalkAbort)) throw error;
       relative = import_node_path21.default.relative(root, file).split(import_node_path21.default.sep).join("/");
     }
+    if (directory && narrow && !prefixes.some(
+      ({ prefix, literal }) => prefix.startsWith(relative + "/") || !literal && (relative === prefix || relative.startsWith(prefix + "/"))
+    )) return false;
     return rules.find((rule) => rule.matches(relative, directory))?.include ?? directory;
   };
 }

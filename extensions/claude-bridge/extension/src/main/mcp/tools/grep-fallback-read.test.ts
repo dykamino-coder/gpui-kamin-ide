@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -51,6 +52,19 @@ it('keeps fallback brace syntax when a later include overrides an exclusion', as
   await fsp.writeFile(path.join(dir, 'other.js'), 'hit')
   const result = await walkFallback(/hit/, dir, 'files_with_matches', 20, 5000, ['!*.txt', '*.{md,{ts,txt}}'])
   expect(result.results).toEqual([file])
+})
+
+it.each(['selected/hit.ts', 'selected/**/*.ts'])('skips unrelated directories for an ordered inclusion %s', async (glob) => {
+  const selected = path.join(dir, 'selected')
+  const unrelated = path.join(dir, 'unrelated')
+  await fsp.mkdir(selected)
+  await fsp.mkdir(unrelated)
+  await fsp.writeFile(path.join(selected, 'hit.ts'), 'hit')
+  vi.spyOn(process, 'cwd').mockReturnValue(dir)
+  const reads = vi.spyOn(fs, 'readdir')
+  const result = await walkFallback(/hit/, dir, 'files_with_matches', 20, 5000, ['!**/old.ts', glob])
+  expect(result.results).toEqual([path.join(selected, 'hit.ts')])
+  expect(reads.mock.calls.map(([name]) => path.resolve(String(name)))).not.toContain(unrelated)
 })
 
 it('stops reading and closes the file once the requested content is known', async () => {
