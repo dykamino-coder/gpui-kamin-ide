@@ -401,16 +401,13 @@ export function useBridgeListeners(
       resetConsoleForReconnect(tabId)
     })
 
-    // JSONL events — update global store + agent tree. Store growth is gated by
-    // role: chat keeps everything (it renders the viewer); tools keeps only the
-    // plan/todo-relevant slice (activePlan/activeTodos read nothing else); the
-    // agent tree is built from the batch, not the store, so it runs regardless;
-    // customize needs none of this. Without the gate every panel accumulated the
-    // full ~1GB store — three panels at 1.17GB each in the freeze report.
+    // Chat renders the transcript. Plan, Todos and Agents observe its projected rows.
     const unsubJsonlEntries = role === 'customize' ? (() => {}) : bridge.onJsonlEntries((tabId: string, entries: any[]) => timed('chat:ingest', () => {
-      const toStore = role === 'tools' ? projectPlanTodoEntries(entries as any) : (entries as any)
-      appendJsonlEntries(tabId, toStore)
-      noteSubmissionRows(tabId, toStore)
+      if (panel !== 'console' && panel !== 'toolsUsage') {
+        const toStore = role === 'tools' ? projectPlanTodoEntries(entries) : entries
+        appendJsonlEntries(tabId, toStore)
+        noteSubmissionRows(tabId, toStore)
+      }
       noteCompactionRows(tabId, entries)
       // Счётчики панели Tools: из ПОЛНОГО батча (не среза), записей не хранит —
       // только имя→count с дедупом по id tool_use.
