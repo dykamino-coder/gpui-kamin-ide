@@ -22388,11 +22388,12 @@ var init_walk = __esm({
 
 // src/main/mcp/tools/local-search/rg-ignore.ts
 function excludedSubtrees(globs) {
-  if (process.env.RIPGREP_CONFIG_PATH || globs.some((glob) => !glob.startsWith("!"))) return [];
+  if (!globs.length || process.env.RIPGREP_CONFIG_PATH || globs.some((glob) => !glob.startsWith("!"))) return [];
+  const cwdParts = process.cwd().toLowerCase().split(import_node_path17.default.sep);
   const names = [];
   for (const glob of globs) {
     const name = /^!\*\*\/([\w.-]+)\/\*\*$/.exec(glob)?.[1];
-    if (name) names.push(name);
+    if (name && !cwdParts.includes(name.toLowerCase())) names.push(name);
   }
   return names;
 }

@@ -6,7 +6,10 @@ import { grepOptions, ripgrepArgs } from '../grep-tool'
 import { localGrep } from './local-grep'
 
 const input = { pattern: 'synthetic', glob: '!**/node_modules/**' }
-afterEach(() => vi.unstubAllEnvs())
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.restoreAllMocks()
+})
 
 it('prunes a dependency directory before enumerating packages and keeps a file with the same name', () => {
   vi.stubEnv('RIPGREP_CONFIG_PATH', '')
@@ -35,4 +38,13 @@ it('leaves traversal to ripgrep for mixed rules and external configurations', ()
   expect(ripgrepArgs(mixed)).not.toContain('!**/node_modules/')
   vi.stubEnv('RIPGREP_CONFIG_PATH', 'config')
   expect(ripgrepArgs(plain)).not.toContain('!**/node_modules/')
+})
+
+it('preserves matches under cwd when the search starts above an excluded directory', () => {
+  vi.stubEnv('RIPGREP_CONFIG_PATH', '')
+  const root = process.cwd()
+  const o = grepOptions({ ...input, path: root })
+  if (typeof o === 'string') throw new Error(o)
+  vi.spyOn(process, 'cwd').mockReturnValue(path.join(root, 'node_modules', 'dep'))
+  expect(ripgrepArgs(o)).not.toContain('!**/node_modules/')
 })

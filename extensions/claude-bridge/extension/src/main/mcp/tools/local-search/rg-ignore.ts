@@ -17,11 +17,14 @@ export type Verdict = 'ignore' | 'whitelist' | null
 
 /** A literal subtree excluded at every depth can be skipped before reading its entries. */
 export function excludedSubtrees(globs: string[]): string[] {
-  if (process.env.RIPGREP_CONFIG_PATH || globs.some((glob) => !glob.startsWith('!'))) return []
+  if (!globs.length || process.env.RIPGREP_CONFIG_PATH || globs.some((glob) => !glob.startsWith('!'))) return []
+  // Overrides are relative to the engine's cwd. A walk from above cwd can
+  // find matching files there even when an ancestor has the excluded name.
+  const cwdParts = process.cwd().toLowerCase().split(path.sep)
   const names: string[] = []
   for (const glob of globs) {
     const name = /^!\*\*\/([\w.-]+)\/\*\*$/.exec(glob)?.[1]
-    if (name) names.push(name)
+    if (name && !cwdParts.includes(name.toLowerCase())) names.push(name)
   }
   return names
 }
