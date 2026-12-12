@@ -3,6 +3,7 @@
 use kamin_theme::Palette;
 use std::collections::{BTreeSet, HashMap};
 
+#[derive(Clone)]
 pub struct DirEntry {
     pub name: String,
     pub is_dir: bool,

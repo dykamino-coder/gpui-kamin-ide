@@ -1,11 +1,12 @@
 //! Вариантты `ShellEvent` домена `events_tree`
 
+use crate::ui::file_list::DirEntry;
 use serde_json::Value;
 
 #[derive(Clone)]
 pub enum TreeEvent {
-    /// Листинг директории: (dirPath, DirEntryDto[]).
-    DirListing(String, Value),
+    /// Содержимое каталога в порядке отображения.
+    DirListing(String, Vec<DirEntry>),
     /// Клик по папке в дереве: раскрыть/свернуть.
     ToggleDir(String),
     /// Тулбар дерева: перечитать листинги (root + раскрытые).
