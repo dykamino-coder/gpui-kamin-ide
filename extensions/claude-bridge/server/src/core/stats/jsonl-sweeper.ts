@@ -57,6 +57,7 @@ import { insertEngineCostsSql, insertUsageGroupsSql, insertCostGroupsSql } from 
 import { EngineCostProjection, type CostState } from '../../shared/engine-cost-projection'
 import { legacyServiceUsage } from '../../shared/legacy-usage'
 import { rescanCodexTranscriptsOnce } from './codex-rescan'
+import { sweepCache, type JsonlFileInfo } from './sweep-cache'
 import { projectsDir } from '../conversation/native-paths'
 
 const PROJECTS_DIR = projectsDir()
@@ -70,8 +71,6 @@ const SWEEP_BATCH_BYTES = 8 * 1024 * 1024
 export const SWEEP_SLICE_BYTES = SWEEP_BATCH_BYTES
 const SWEEP_PAUSE_MS = 100
 const PROJECTION_VERSION = 4
-const unchanged = new Map<string, { signature: string; attribution: string; attributionVersion: string }>()
-const UNCHANGED_LIMIT = 2048
 
 interface UsageBlock {
   input_tokens?: number
@@ -227,13 +226,6 @@ const SQL_UPDATE_SESSION_META = `
   WHERE session_id = ?
 `
 
-interface JsonlFileInfo {
-  path: string
-  isSubagent: boolean
-  parentSessionId: string | null
-  skipCache?: boolean
-}
-
 async function* listJsonlFiles(): AsyncGenerator<JsonlFileInfo> {
   if (!fs.existsSync(PROJECTS_DIR)) return
   const slugs = await fsp.readdir(PROJECTS_DIR, { withFileTypes: true })
@@ -326,7 +318,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
   const size = stat.size
   const identity = `${stat.dev}:${stat.ino}:${stat.birthtimeMs}`
   const signature = `${identity}:${size}:${stat.mtimeMs}`
-  const cached = unchanged.get(filePath)
+  const cached = sweepCache.get(filePath)
   const db = await getDb()
   const roster = await readSweepTokenRoster(db)
   const attributionVersion = `${roster.version}:${sessionTokenRevision()}`
@@ -365,13 +357,6 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
       JSON.stringify(projection.state),
       await offsetAnchor(filePath, offset),
     ])
-  const remember = () => {
-    unchanged.delete(filePath)
-    if (info.skipCache) return
-    unchanged.set(filePath, { signature, attribution, attributionVersion })
-    if (unchanged.size > UNCHANGED_LIMIT) unchanged.delete(unchanged.keys().next().value!)
-  }
-
   const offsetRows = (await db.runAndReadAll(SQL_GET_OFFSET, [filePath])).getRowObjects() as Array<{
     last_offset: bigint | number
     last_size: bigint | number
@@ -496,7 +481,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
     ) {
       await withStatsWrite(() => saveOffset(size))
     }
-    remember()
+    sweepCache.remember(info, { signature, attribution, attributionVersion })
     if (startByte === 0) scheduleRollupDrain()
     return { inserted: 0 }
   }
@@ -878,7 +863,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
   // Persist accumulated session metadata (only for non-subagent files —
   // subagents share parent's title etc).
   scheduleRollupDrain()
-  if (consumed >= size) remember()
+  if (consumed >= size) sweepCache.remember(info, { signature, attribution, attributionVersion })
   return { inserted, pending: consumed < size && consumed > startByte }
 }
 
@@ -907,7 +892,7 @@ export async function sweepAll(): Promise<{ files: number; inserted: number }> {
       },
     )
     // A reset file is unchanged on disk but must be read again from byte 0.
-    for (const file of reset) unchanged.delete(file)
+    for (const file of reset) sweepCache.forget(file)
     const stated: Array<{ info: JsonlFileInfo; mtimeMs: number }> = []
     // Bound filesystem work as well as content buffers: no unbounded stat fanout.
     for (const info of collected) {
@@ -918,16 +903,7 @@ export async function sweepAll(): Promise<{ files: number; inserted: number }> {
         debugLog('jsonl-sweeper queued file unavailable', { error: String(error) })
       }
     }
-    stated.sort((a, b) => Number(a.info.isSubagent) - Number(b.info.isSubagent) || b.mtimeMs - a.mtimeMs)
-    // Admitting the entire scan in order would evict every cached signature
-    // on the next pass as soon as the directory has one more file than fits.
-    let queue = stated.map(({ info }, index) => {
-      if (index >= UNCHANGED_LIMIT) {
-        info.skipCache = true
-        unchanged.delete(info.path)
-      }
-      return info
-    })
+    let queue = sweepCache.prioritize(stated)
 
     // Round-robin complete-line slices. Subagents are discovered eagerly but
     // their content is opened lazily here, never by the UI's reader subscription.
