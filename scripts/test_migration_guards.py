@@ -16,28 +16,35 @@ from migration_write import apply
 # The adapter contract is still exercised on the exact unadapted guard sources
 # of the last revision before that extraction.
 UNADAPTED='3727c9217d0b4f92c914ec6160df55cb1c156b6b'
+ADAPTED='6a97f1d514a2adc41edf7aa7b73b02c8205f951d'
+
+
+def guard_at(revision, name):
+    try:
+        return subprocess.check_output(['git','-C',str(ROOT),'show',f'{revision}:scripts/{name}'],
+                                       stderr=subprocess.DEVNULL).decode('utf-8')
+    except (OSError,subprocess.CalledProcessError):
+        raise unittest.SkipTest(f'guard revision {revision} is not available')
 
 
 def unadapted(name):
     live=(ROOT/'scripts'/name).read_bytes().decode('utf-8')
-    if not live.endswith(MARKER):
-        return live
-    try:
-        return subprocess.check_output(['git','-C',str(ROOT),'show',f'{UNADAPTED}:scripts/{name}'],
-                                       stderr=subprocess.DEVNULL).decode('utf-8')
-    except (OSError,subprocess.CalledProcessError):
-        raise unittest.SkipTest(f'unadapted guard revision {UNADAPTED} is not available')
+    return guard_at(UNADAPTED, name) if live.endswith(MARKER) else live
+
+
+class LiveGuardTests(unittest.TestCase):
+    def test_migration_preserves_live_guards(self):
+        live={name:(ROOT/'scripts'/name).read_bytes().decode('utf-8') for name in GUARDS}
+        self.assertEqual(transform(live),live)
 
 
 class GuardPlanTests(unittest.TestCase):
     def setUp(self):
         self.inputs={name:unadapted(name) for name in GUARDS}
 
-    def test_live_guards_are_the_adapter_output(self):
-        live={name:(ROOT/'scripts'/name).read_bytes().decode('utf-8') for name in GUARDS}
-        if not all(text.endswith(MARKER) for text in live.values()):
-            self.skipTest('guards are not adapted yet')
-        self.assertEqual(transform(self.inputs),live)
+    def test_extraction_guards_are_the_adapter_output(self):
+        expected={name:guard_at(ADAPTED, name) for name in GUARDS}
+        self.assertEqual(transform(self.inputs),expected)
 
     def test_transform_preserves_limits_and_uses_phase_inventory(self):
         result=transform(self.inputs)
