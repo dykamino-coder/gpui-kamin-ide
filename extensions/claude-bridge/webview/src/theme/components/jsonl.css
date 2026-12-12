@@ -4,7 +4,7 @@
   /* Level-1 card inside the chat panel — outer panel is 16px, with
      gap, so inner ≈ 12px keeps corners concentric. */
   border-radius: var(--radius-md);
-  overflow: hidden;
+  overflow: clip;
   content-visibility: auto;
   contain-intrinsic-size: auto 80px;
 }
@@ -110,7 +110,7 @@
 .asst-merge-container {
   margin: var(--chat-msg-gap) 0;
   border-radius: var(--radius-md);
-  overflow: hidden;
+  overflow: clip;
   background: transparent;
   padding: 0 var(--chat-pad-x) var(--chat-pad-y);
 }
