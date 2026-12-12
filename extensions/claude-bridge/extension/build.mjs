@@ -11,6 +11,9 @@ const hostCompat = path.resolve(dir, "src/shim/host-compat.ts")
 const outfile = path.resolve(dir, "../../../builtin-extensions/claude-bridge/extension.js")
 
 await esbuild.build({
+  // Keep module paths relative to this package, including shared node_modules.
+  absWorkingDir: dir,
+  preserveSymlinks: true,
   entryPoints: [path.resolve(dir, "src/index.ts")],
   bundle: true,
   platform: "node",
