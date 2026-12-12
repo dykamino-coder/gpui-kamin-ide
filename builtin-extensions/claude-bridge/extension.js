@@ -23055,7 +23055,7 @@ var init_grep_file_order = __esm({
 // src/main/mcp/tools/grep-fallback-walk.ts
 async function* lineBatches(file, size, signal) {
   const sniff = 8192;
-  const buffer = Buffer.allocUnsafe(Math.min(64 * 1024, Math.max(sniff, size + 1)));
+  let buffer = Buffer.allocUnsafe(Math.min(64 * 1024, size + 1));
   const decoder = new import_node_string_decoder3.StringDecoder("utf8");
   let pending2 = "";
   let total = 0;
@@ -23064,6 +23064,11 @@ async function* lineBatches(file, size, signal) {
     let length = 0;
     do {
       signal?.throwIfAborted();
+      if (length === buffer.length) {
+        const grown = Buffer.allocUnsafe(64 * 1024);
+        buffer.copy(grown);
+        buffer = grown;
+      }
       const { bytesRead } = await file.read(buffer, length, buffer.length - length, null);
       length += bytesRead;
       eof = bytesRead === 0;

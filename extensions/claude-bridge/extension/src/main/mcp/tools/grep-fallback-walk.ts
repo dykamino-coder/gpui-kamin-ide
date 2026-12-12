@@ -10,7 +10,7 @@ import { NewestFiles } from './grep-file-order'
 // can straddle a block; retain just the unfinished line between blocks.
 async function* lineBatches(file: FileHandle, size: number, signal?: AbortSignal): AsyncGenerator<string[]> {
   const sniff = 8192
-  const buffer = Buffer.allocUnsafe(Math.min(64 * 1024, Math.max(sniff, size + 1)))
+  let buffer = Buffer.allocUnsafe(Math.min(64 * 1024, size + 1))
   const decoder = new StringDecoder('utf8')
   let pending = ''
   let total = 0
@@ -21,6 +21,12 @@ async function* lineBatches(file: FileHandle, size: number, signal?: AbortSignal
     // when the first system read is short.
     do {
       signal?.throwIfAborted()
+      // A small file can grow after stat. Expand before filling the binary prefix.
+      if (length === buffer.length) {
+        const grown = Buffer.allocUnsafe(64 * 1024)
+        buffer.copy(grown)
+        buffer = grown
+      }
       const { bytesRead } = await file.read(buffer, length, buffer.length - length, null)
       length += bytesRead
       eof = bytesRead === 0

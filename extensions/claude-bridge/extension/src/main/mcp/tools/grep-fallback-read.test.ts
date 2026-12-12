@@ -64,3 +64,22 @@ it('stops before the next block and closes the handle when the request is aborte
   expect(read).toHaveBeenCalledTimes(1)
   expect(close).toHaveBeenCalledOnce()
 })
+
+it('uses the file size for small reads and still inspects the prefix if the file grows', async () => {
+  await fsp.writeFile(file, 'hit\n')
+  const handle = await fsp.open(file)
+  const read = vi.spyOn(handle, 'read')
+  vi.spyOn(fsp, 'open').mockResolvedValueOnce(handle)
+  expect((await matchFile(/hit/g, file, 'content', false, false, 1))?.lines).toEqual(['hit'])
+  const [buffer] = read.mock.calls[0]!
+  expect(buffer).toHaveProperty('length', 5)
+
+  const growing = await fsp.open(file)
+  const originalStat = await growing.stat()
+  vi.spyOn(growing, 'stat').mockImplementationOnce(async () => {
+    await fsp.appendFile(file, Buffer.from([10, 0]))
+    return originalStat
+  })
+  vi.mocked(fsp.open).mockResolvedValueOnce(growing)
+  expect(await matchFile(/hit/g, file, 'files_with_matches', false, false, 1)).toBeNull()
+})
