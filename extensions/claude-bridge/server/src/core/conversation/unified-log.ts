@@ -596,26 +596,29 @@ function copyRange(srcFd: number, dstFd: number, from: number, to: number, buf: 
 
 function writeSeedWithSwitches(file: string, source: string, switches: readonly SingleEngineSwitchRecord[]): number {
   const srcFd = fs.openSync(source, 'r')
-  const dstFd = fs.openSync(file, 'w', 0o600)
-  const buf = Buffer.allocUnsafe(COPY_CHUNK)
   try {
-    const baseEnd = wholeLinesEndOf(srcFd)
-    let cursor = 0
-    let extra = 0
-    for (const sw of switches) {
-      const cut = Math.max(cursor, Math.min(sw.afterByte, baseEnd))
-      if (cut > cursor) copyRange(srcFd, dstFd, cursor, cut, buf)
-      const line = Buffer.from(`${JSON.stringify(sw.entry)}\n`, 'utf8')
-      let written = 0
-      while (written < line.length) written += fs.writeSync(dstFd, line, written, line.length - written)
-      extra += line.length
-      cursor = cut
+    const dstFd = fs.openSync(file, 'w', 0o600)
+    try {
+      const buf = Buffer.allocUnsafe(COPY_CHUNK)
+      const baseEnd = wholeLinesEndOf(srcFd)
+      let cursor = 0
+      let extra = 0
+      for (const sw of switches) {
+        const cut = Math.max(cursor, Math.min(sw.afterByte, baseEnd))
+        if (cut > cursor) copyRange(srcFd, dstFd, cursor, cut, buf)
+        const line = Buffer.from(`${JSON.stringify(sw.entry)}\n`, 'utf8')
+        let written = 0
+        while (written < line.length) written += fs.writeSync(dstFd, line, written, line.length - written)
+        extra += line.length
+        cursor = cut
+      }
+      if (cursor < baseEnd) copyRange(srcFd, dstFd, cursor, baseEnd, buf)
+      fs.chmodSync(file, 0o600)
+      return extra
+    } finally {
+      fs.closeSync(dstFd)
     }
-    if (cursor < baseEnd) copyRange(srcFd, dstFd, cursor, baseEnd, buf)
-    fs.chmodSync(file, 0o600)
-    return extra
   } finally {
-    fs.closeSync(dstFd)
     fs.closeSync(srcFd)
   }
 }
