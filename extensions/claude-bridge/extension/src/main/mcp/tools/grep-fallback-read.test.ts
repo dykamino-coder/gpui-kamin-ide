@@ -2,7 +2,7 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { matchFile } from './grep-fallback-walk'
+import { matchFile, walkFallback } from './grep-fallback-walk'
 
 let dir: string
 let file: string
@@ -13,6 +13,17 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.restoreAllMocks()
   await fsp.rm(dir, { recursive: true, force: true })
+})
+
+it.each(['node_modules', 'generated', 'сборка'])('keeps an ordinary file named %s when excluding directory contents', async (name) => {
+  const nested = path.join(dir, 'project')
+  await fsp.mkdir(nested)
+  const keep = path.join(nested, name)
+  await fsp.writeFile(keep, 'hit')
+  await fsp.mkdir(path.join(dir, name))
+  await fsp.writeFile(path.join(dir, name, 'ignored.txt'), 'hit')
+  const result = await walkFallback(/hit/, dir, 'files_with_matches', 20, 5000, [`!**/${name}/**`])
+  expect(result).toEqual({ results: [keep], timedOut: false })
 })
 
 it('stops reading and closes the file once the requested content is known', async () => {

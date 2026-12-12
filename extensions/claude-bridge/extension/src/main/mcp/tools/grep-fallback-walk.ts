@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import fsp, { type FileHandle } from 'node:fs/promises'
 import { StringDecoder } from 'node:string_decoder'
 import path from 'node:path'
@@ -98,14 +99,36 @@ function fallbackEntries(searchPath: string, globs: string[], singleFile: boolea
   if (singleFile) return Readable.from([searchPath])
   const include = globs.filter((g) => !g.startsWith('!')).map(fastGlobPattern)
   const exclude = globs.filter((g) => g.startsWith('!')).map((g) => fastGlobPattern(g.slice(1)))
+  // In fast-glob, **/name/** also matches an ordinary file called name.
+  // Exclude descendants and skip directory reads separately.
+  const skippedDirs = new Set(['node_modules'])
+  const ignores = exclude.map((pattern) => {
+    const name = /^\*\*\/([\p{L}\p{M}\p{N}_.-]+)\/\*\*$/u.exec(pattern)?.[1]
+    if (!name) return pattern
+    skippedDirs.add(name)
+    return pattern + '/*'
+  })
   return fg.stream(include.length ? include : ['**/*'], {
     cwd: searchPath,
     absolute: true,
     dot: true,
     onlyFiles: true,
+    fs: {
+      readdir(dir, options, callback?: (error: NodeJS.ErrnoException | null, files: fs.Dirent[]) => void) {
+        // A positive pattern can start the walk below a skipped directory.
+        const skip = path.relative(searchPath, dir).split(path.sep).some((part) => skippedDirs.has(part))
+        if (typeof options === 'function') {
+          if (skip) queueMicrotask(() => options(null, []))
+          else fs.readdir(dir, options)
+        } else if (callback) {
+          if (skip) queueMicrotask(() => callback(null, []))
+          else fs.readdir(dir, options, callback)
+        }
+      },
+    },
     followSymbolicLinks: false,
     suppressErrors: true,
-    ignore: [...VCS_DIRECTORIES.map((d) => `**/${d}/**`), '**/node_modules/**', ...exclude],
+    ignore: [...VCS_DIRECTORIES.map((d) => `**/${d}/**`), '**/node_modules/**/*', ...ignores],
   }) as Readable
 }
 

@@ -7135,14 +7135,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs62 = this.flowScalar(this.type);
+              const fs63 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs62, sep: [] });
+                map.items.push({ start, key: fs63, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs62);
+                this.stack.push(fs63);
               } else {
-                Object.assign(it, { key: fs62, sep: [] });
+                Object.assign(it, { key: fs63, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -7270,13 +7270,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs62 = this.flowScalar(this.type);
+              const fs63 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs62, sep: [] });
+                fc.items.push({ start: [], key: fs63, sep: [] });
               else if (it.sep)
-                this.stack.push(fs62);
+                this.stack.push(fs63);
               else
-                Object.assign(it, { key: fs62, sep: [] });
+                Object.assign(it, { key: fs63, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -19930,8 +19930,8 @@ var require_utils3 = __commonJS({
     exports2.array = array;
     var errno = require_errno();
     exports2.errno = errno;
-    var fs62 = require_fs();
-    exports2.fs = fs62;
+    var fs63 = require_fs();
+    exports2.fs = fs63;
     var path68 = require_path();
     exports2.path = path68;
     var pattern = require_pattern();
@@ -20115,12 +20115,12 @@ var require_fs2 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.createFileSystemAdapter = exports2.FILE_SYSTEM_ADAPTER = void 0;
-    var fs62 = require("fs");
+    var fs63 = require("fs");
     exports2.FILE_SYSTEM_ADAPTER = {
-      lstat: fs62.lstat,
-      stat: fs62.stat,
-      lstatSync: fs62.lstatSync,
-      statSync: fs62.statSync
+      lstat: fs63.lstat,
+      stat: fs63.stat,
+      lstatSync: fs63.lstatSync,
+      statSync: fs63.statSync
     };
     function createFileSystemAdapter(fsMethods) {
       if (fsMethods === void 0) {
@@ -20137,12 +20137,12 @@ var require_settings = __commonJS({
   "node_modules/@nodelib/fs.stat/out/settings.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var fs62 = require_fs2();
+    var fs63 = require_fs2();
     var Settings = class {
       constructor(_options = {}) {
         this._options = _options;
         this.followSymbolicLink = this._getValue(this._options.followSymbolicLink, true);
-        this.fs = fs62.createFileSystemAdapter(this._options.fs);
+        this.fs = fs63.createFileSystemAdapter(this._options.fs);
         this.markSymbolicLink = this._getValue(this._options.markSymbolicLink, false);
         this.throwErrorOnBrokenSymbolicLink = this._getValue(this._options.throwErrorOnBrokenSymbolicLink, true);
       }
@@ -20297,8 +20297,8 @@ var require_utils4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.fs = void 0;
-    var fs62 = require_fs3();
-    exports2.fs = fs62;
+    var fs63 = require_fs3();
+    exports2.fs = fs63;
   }
 });
 
@@ -20493,14 +20493,14 @@ var require_fs4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.createFileSystemAdapter = exports2.FILE_SYSTEM_ADAPTER = void 0;
-    var fs62 = require("fs");
+    var fs63 = require("fs");
     exports2.FILE_SYSTEM_ADAPTER = {
-      lstat: fs62.lstat,
-      stat: fs62.stat,
-      lstatSync: fs62.lstatSync,
-      statSync: fs62.statSync,
-      readdir: fs62.readdir,
-      readdirSync: fs62.readdirSync
+      lstat: fs63.lstat,
+      stat: fs63.stat,
+      lstatSync: fs63.lstatSync,
+      statSync: fs63.statSync,
+      readdir: fs63.readdir,
+      readdirSync: fs63.readdirSync
     };
     function createFileSystemAdapter(fsMethods) {
       if (fsMethods === void 0) {
@@ -20519,12 +20519,12 @@ var require_settings2 = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     var path68 = require("path");
     var fsStat = require_out();
-    var fs62 = require_fs4();
+    var fs63 = require_fs4();
     var Settings = class {
       constructor(_options = {}) {
         this._options = _options;
         this.followSymbolicLinks = this._getValue(this._options.followSymbolicLinks, false);
-        this.fs = fs62.createFileSystemAdapter(this._options.fs);
+        this.fs = fs63.createFileSystemAdapter(this._options.fs);
         this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path68.sep);
         this.stats = this._getValue(this._options.stats, false);
         this.throwErrorOnBrokenSymbolicLink = this._getValue(this._options.throwErrorOnBrokenSymbolicLink, true);
@@ -21905,16 +21905,16 @@ var require_settings4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.DEFAULT_FILE_SYSTEM_ADAPTER = void 0;
-    var fs62 = require("fs");
+    var fs63 = require("fs");
     var os41 = require("os");
     var CPU_COUNT = Math.max(os41.cpus().length, 1);
     exports2.DEFAULT_FILE_SYSTEM_ADAPTER = {
-      lstat: fs62.lstat,
-      lstatSync: fs62.lstatSync,
-      stat: fs62.stat,
-      statSync: fs62.statSync,
-      readdir: fs62.readdir,
-      readdirSync: fs62.readdirSync
+      lstat: fs63.lstat,
+      lstatSync: fs63.lstatSync,
+      stat: fs63.stat,
+      statSync: fs63.statSync,
+      readdir: fs63.readdir,
+      readdirSync: fs63.readdirSync
     };
     var Settings = class {
       constructor(_options = {}) {
@@ -23127,14 +23127,33 @@ function fallbackEntries(searchPath, globs, singleFile) {
   if (singleFile) return import_node_stream.Readable.from([searchPath]);
   const include = globs.filter((g) => !g.startsWith("!")).map(fastGlobPattern);
   const exclude = globs.filter((g) => g.startsWith("!")).map((g) => fastGlobPattern(g.slice(1)));
+  const skippedDirs = /* @__PURE__ */ new Set(["node_modules"]);
+  const ignores = exclude.map((pattern) => {
+    const name = /^\*\*\/([\p{L}\p{M}\p{N}_.-]+)\/\*\*$/u.exec(pattern)?.[1];
+    if (!name) return pattern;
+    skippedDirs.add(name);
+    return pattern + "/*";
+  });
   return import_fast_glob2.default.stream(include.length ? include : ["**/*"], {
     cwd: searchPath,
     absolute: true,
     dot: true,
     onlyFiles: true,
+    fs: {
+      readdir(dir, options, callback) {
+        const skip = import_node_path21.default.relative(searchPath, dir).split(import_node_path21.default.sep).some((part) => skippedDirs.has(part));
+        if (typeof options === "function") {
+          if (skip) queueMicrotask(() => options(null, []));
+          else import_node_fs19.default.readdir(dir, options);
+        } else if (callback) {
+          if (skip) queueMicrotask(() => callback(null, []));
+          else import_node_fs19.default.readdir(dir, options, callback);
+        }
+      }
+    },
     followSymbolicLinks: false,
     suppressErrors: true,
-    ignore: [...VCS_DIRECTORIES.map((d) => `**/${d}/**`), "**/node_modules/**", ...exclude]
+    ignore: [...VCS_DIRECTORIES.map((d) => `**/${d}/**`), "**/node_modules/**/*", ...ignores]
   });
 }
 async function walkFallback(regex, searchPath, outputMode, limit, timeoutMs, globs = [], lineNumbers = true, signal, denied, singleFile = false) {
@@ -23174,10 +23193,11 @@ async function walkFallback(regex, searchPath, outputMode, limit, timeoutMs, glo
   signal?.throwIfAborted();
   return { results: newest ? newest.paths() : results, timedOut: deadline.aborted };
 }
-var import_promises7, import_node_string_decoder3, import_node_path21, import_node_stream, import_fast_glob2;
+var import_node_fs19, import_promises7, import_node_string_decoder3, import_node_path21, import_node_stream, import_fast_glob2;
 var init_grep_fallback_walk = __esm({
   "src/main/mcp/tools/grep-fallback-walk.ts"() {
     "use strict";
+    import_node_fs19 = __toESM(require("node:fs"), 1);
     import_promises7 = __toESM(require("node:fs/promises"), 1);
     import_node_string_decoder3 = require("node:string_decoder");
     import_node_path21 = __toESM(require("node:path"), 1);
@@ -23346,14 +23366,14 @@ function hasBom(b) {
 function readWithinBudget(file, remaining) {
   let fd;
   try {
-    fd = import_node_fs19.default.openSync(file, "r");
-    const stat2 = import_node_fs19.default.fstatSync(fd);
+    fd = import_node_fs20.default.openSync(file, "r");
+    const stat2 = import_node_fs20.default.fstatSync(fd);
     if (!stat2.isFile()) throw new WalkAbort();
     if (stat2.size > remaining) throw new WalkBudgetExceeded();
     const buffer = Buffer.allocUnsafe(stat2.size + 1);
     let length = 0;
     while (length < buffer.length) {
-      const n = import_node_fs19.default.readSync(fd, buffer, length, buffer.length - length, null);
+      const n = import_node_fs20.default.readSync(fd, buffer, length, buffer.length - length, null);
       if (!n) return buffer.subarray(0, length);
       length += n;
     }
@@ -23362,7 +23382,7 @@ function readWithinBudget(file, remaining) {
     if (error instanceof WalkAbort) throw error;
     throw new WalkAbort();
   } finally {
-    if (fd !== void 0) import_node_fs19.default.closeSync(fd);
+    if (fd !== void 0) import_node_fs20.default.closeSync(fd);
   }
 }
 function searchFile(o, re, file, withName, budget) {
@@ -23401,7 +23421,7 @@ function localGrep(o, budget = defaultBudget()) {
   if (!overrides) return null;
   let stat2;
   try {
-    stat2 = import_node_fs19.default.lstatSync(o.searchPath);
+    stat2 = import_node_fs20.default.lstatSync(o.searchPath);
   } catch {
     return null;
   }
@@ -23447,11 +23467,11 @@ function localGrep(o, budget = defaultBudget()) {
     throw err;
   }
 }
-var import_node_fs19, import_node_path22, import_node_buffer2;
+var import_node_fs20, import_node_path22, import_node_buffer2;
 var init_local_grep = __esm({
   "src/main/mcp/tools/local-search/local-grep.ts"() {
     "use strict";
-    import_node_fs19 = __toESM(require("node:fs"), 1);
+    import_node_fs20 = __toESM(require("node:fs"), 1);
     import_node_path22 = __toESM(require("node:path"), 1);
     import_node_buffer2 = require("node:buffer");
     init_rg_ignore();
@@ -23677,7 +23697,7 @@ function deniedLineFilter(o, denied) {
     let known = files.get(p);
     if (known === void 0) {
       try {
-        known = import_node_fs20.default.statSync(p).isFile();
+        known = import_node_fs21.default.statSync(p).isFile();
       } catch {
         known = false;
       }
@@ -23729,11 +23749,11 @@ function fallbackResult(results, offset, headLimit, timedOut, timeoutMs, notice 
 [Search timed out after ${seconds}s \u2014 partial results above; try a narrower path or pattern]` : "");
   return textResult2((output || "No matches found.") + suffix + notice);
 }
-var import_node_fs20, import_promises8, import_node_path23, RIPGREP_TIMEOUT_MS, FALLBACK_TIMEOUT_MS, FALLBACK_NOTICE;
+var import_node_fs21, import_promises8, import_node_path23, RIPGREP_TIMEOUT_MS, FALLBACK_TIMEOUT_MS, FALLBACK_NOTICE;
 var init_grep_tool = __esm({
   "src/main/mcp/tools/grep-tool.ts"() {
     "use strict";
-    import_node_fs20 = __toESM(require("node:fs"), 1);
+    import_node_fs21 = __toESM(require("node:fs"), 1);
     import_promises8 = __toESM(require("node:fs/promises"), 1);
     import_node_path23 = __toESM(require("node:path"), 1);
     init_grep_ripgrep();
@@ -41708,7 +41728,7 @@ async function exitWorktree(input, context) {
   try {
     const gitRoot = await getGitRoot(context?.cwd);
     if (!gitRoot) return errorResult2("Not inside a git repository.");
-    if (!import_node_fs21.default.existsSync(worktreePath)) {
+    if (!import_node_fs22.default.existsSync(worktreePath)) {
       return errorResult2(`Worktree path does not exist: ${worktreePath}`);
     }
     await runGitLocal(["worktree", "remove", worktreePath, "--force"], { cwd: gitRoot, timeoutMs: 3e4 });
@@ -41729,14 +41749,14 @@ async function enterWorktree(input, context) {
       return errorResult2("Not inside a git repository. Cannot create worktree.");
     }
     const worktreesDir = import_node_path25.default.join(gitRoot, ".claude", "worktrees");
-    import_node_fs21.default.mkdirSync(worktreesDir, { recursive: true });
+    import_node_fs22.default.mkdirSync(worktreesDir, { recursive: true });
     const worktreePath = import_node_path25.default.join(worktreesDir, name);
-    if (import_node_fs21.default.existsSync(worktreePath)) {
+    if (import_node_fs22.default.existsSync(worktreePath)) {
       return errorResult2(`Worktree already exists at ${worktreePath}`);
     }
     const branchName = `worktree/${name}`;
     await runGitLocal(["worktree", "add", "-b", branchName, worktreePath, "HEAD"], { cwd: gitRoot, timeoutMs: 3e4 });
-    if (!import_node_fs21.default.existsSync(worktreePath)) {
+    if (!import_node_fs22.default.existsSync(worktreePath)) {
       return errorResult2("Worktree creation command succeeded but directory was not found");
     }
     return textResult6(
@@ -41749,13 +41769,13 @@ Based on: HEAD`
     return errorResult2(`Failed to create worktree: ${msg}`);
   }
 }
-var import_node_child_process11, import_node_path25, import_node_fs21, import_node_crypto3;
+var import_node_child_process11, import_node_path25, import_node_fs22, import_node_crypto3;
 var init_git = __esm({
   "src/main/mcp/tools/git.ts"() {
     "use strict";
     import_node_child_process11 = require("node:child_process");
     import_node_path25 = __toESM(require("node:path"), 1);
-    import_node_fs21 = __toESM(require("node:fs"), 1);
+    import_node_fs22 = __toESM(require("node:fs"), 1);
     import_node_crypto3 = __toESM(require("node:crypto"), 1);
     init_working_directory();
     init_tool_result();
@@ -42168,7 +42188,7 @@ function isInside2(root, candidate) {
 }
 function readJson(filePath) {
   try {
-    return JSON.parse(import_node_fs22.default.readFileSync(filePath, "utf-8"));
+    return JSON.parse(import_node_fs23.default.readFileSync(filePath, "utf-8"));
   } catch {
     return null;
   }
@@ -42239,12 +42259,12 @@ function matchLspLanguage(extensionToLanguage, file) {
   }
   return null;
 }
-var import_node_child_process12, import_node_fs22, import_node_os13, import_node_path27, import_node_url, LSP_MAX_HEADER_BYTES, LSP_MAX_CONTENT_BYTES, LSP_MAX_STDOUT_BUFFER_BYTES, LspFrameDecoder, resolveProject, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments, LspProcess, PluginLspManager, pluginLspManager;
+var import_node_child_process12, import_node_fs23, import_node_os13, import_node_path27, import_node_url, LSP_MAX_HEADER_BYTES, LSP_MAX_CONTENT_BYTES, LSP_MAX_STDOUT_BUFFER_BYTES, LspFrameDecoder, resolveProject, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments, LspProcess, PluginLspManager, pluginLspManager;
 var init_plugin_lsp = __esm({
   "src/main/plugin-lsp.ts"() {
     "use strict";
     import_node_child_process12 = require("node:child_process");
-    import_node_fs22 = __toESM(require("node:fs"), 1);
+    import_node_fs23 = __toESM(require("node:fs"), 1);
     import_node_os13 = __toESM(require("node:os"), 1);
     import_node_path27 = __toESM(require("node:path"), 1);
     import_node_url = require("node:url");
@@ -42441,7 +42461,7 @@ var init_plugin_lsp = __esm({
           this.child = null;
         }
         const dataDir = import_node_path27.default.join(import_node_os13.default.homedir(), ".claude", "plugins", "data", this.config.pluginId.replace(/[^a-zA-Z0-9\-_]/g, "-"));
-        import_node_fs22.default.mkdirSync(dataDir, { recursive: true });
+        import_node_fs23.default.mkdirSync(dataDir, { recursive: true });
         let cwd = this.projectRoot;
         if (this.config.workspaceFolder) {
           const requested = import_node_path27.default.resolve(this.projectRoot, this.substitute(this.config.workspaceFolder));
@@ -42454,7 +42474,7 @@ var init_plugin_lsp = __esm({
           CLAUDE_PLUGIN_ROOT: this.config.pluginRoot,
           CLAUDE_PLUGIN_DATA: dataDir,
           CLAUDE_PROJECT_DIR: this.projectRoot,
-          PATH: [import_node_fs22.default.existsSync(pluginBin) ? pluginBin : "", process.env.PATH ?? ""].filter(Boolean).join(import_node_path27.default.delimiter)
+          PATH: [import_node_fs23.default.existsSync(pluginBin) ? pluginBin : "", process.env.PATH ?? ""].filter(Boolean).join(import_node_path27.default.delimiter)
         };
         this.error = void 0;
         this.child = (0, import_node_child_process12.spawn)(this.substitute(this.config.command), this.config.args.map((arg) => this.substitute(arg)), {
@@ -42596,7 +42616,7 @@ var init_plugin_lsp = __esm({
       }
       async syncDocument(file, languageId) {
         const uri = fileUri(file);
-        const content = await import_node_fs22.default.promises.readFile(file, "utf-8");
+        const content = await import_node_fs23.default.promises.readFile(file, "utf-8");
         for (const { method, params } of this.documents.sync(uri, content, languageId)) this.notify(method, params);
         return uri;
       }
@@ -47742,7 +47762,7 @@ var McpTaskExecutor = class {
 };
 
 // src/main/ws/mcp-executor-journal.ts
-var import_node_fs23 = require("node:fs");
+var import_node_fs24 = require("node:fs");
 var import_node_path28 = __toESM(require("node:path"), 1);
 var import_node_crypto4 = require("node:crypto");
 init_bridge_state();
@@ -47776,7 +47796,7 @@ var McpExecutorJournal = class {
   async write(name, value2, exclusive = false) {
     const target = import_node_path28.default.join(this.directory, name);
     const temporary = target + "." + process.pid + "." + (0, import_node_crypto4.randomUUID)() + ".tmp";
-    const file = await import_node_fs23.promises.open(temporary, "wx", 384);
+    const file = await import_node_fs24.promises.open(temporary, "wx", 384);
     try {
       try {
         await file.writeFile(JSON.stringify(value2));
@@ -47786,14 +47806,14 @@ var McpExecutorJournal = class {
       }
       if (exclusive) {
         try {
-          await import_node_fs23.promises.link(temporary, target);
+          await import_node_fs24.promises.link(temporary, target);
         } catch (error) {
           if (error.code === "EEXIST") return false;
           throw error;
         }
-      } else await import_node_fs23.promises.rename(temporary, target);
+      } else await import_node_fs24.promises.rename(temporary, target);
       if (process.platform !== "win32") {
-        const directory = await import_node_fs23.promises.open(this.directory, "r");
+        const directory = await import_node_fs24.promises.open(this.directory, "r");
         try {
           await directory.sync();
         } finally {
@@ -47802,13 +47822,13 @@ var McpExecutorJournal = class {
       }
       return true;
     } finally {
-      await import_node_fs23.promises.unlink(temporary).catch((error) => {
+      await import_node_fs24.promises.unlink(temporary).catch((error) => {
         if (error.code !== "ENOENT") throw error;
       });
     }
   }
   async removeAbandonedWrites() {
-    for (const name of await import_node_fs23.promises.readdir(this.directory)) {
+    for (const name of await import_node_fs24.promises.readdir(this.directory)) {
       const temporary = /^(?:identity|[a-f0-9]{64})\.json\.(?:(\d+)\.)?[a-f0-9-]{36}\.tmp$/.exec(name);
       if (!temporary) continue;
       if (temporary[1]) {
@@ -47820,25 +47840,25 @@ var McpExecutorJournal = class {
           if (error.code !== "ESRCH") throw error;
         }
       }
-      await import_node_fs23.promises.unlink(import_node_path28.default.join(this.directory, name)).catch((error) => {
+      await import_node_fs24.promises.unlink(import_node_path28.default.join(this.directory, name)).catch((error) => {
         if (error.code !== "ENOENT") throw error;
       });
     }
   }
   async load() {
     if (this.loaded) return;
-    await import_node_fs23.promises.mkdir(this.directory, { recursive: true, mode: 448 });
+    await import_node_fs24.promises.mkdir(this.directory, { recursive: true, mode: 448 });
     await this.removeAbandonedWrites();
     try {
-      this.identity = JSON.parse(await import_node_fs23.promises.readFile(import_node_path28.default.join(this.directory, "identity.json"), "utf8"));
+      this.identity = JSON.parse(await import_node_fs24.promises.readFile(import_node_path28.default.join(this.directory, "identity.json"), "utf8"));
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
       await this.write("identity.json", (0, import_node_crypto4.randomUUID)(), true);
-      this.identity = JSON.parse(await import_node_fs23.promises.readFile(import_node_path28.default.join(this.directory, "identity.json"), "utf8"));
+      this.identity = JSON.parse(await import_node_fs24.promises.readFile(import_node_path28.default.join(this.directory, "identity.json"), "utf8"));
     }
     if (typeof this.identity !== "string" || !/^[a-f0-9-]{36}$/.test(this.identity)) throw new Error("Invalid MCP executor identity");
     const entries2 = /* @__PURE__ */ new Map();
-    for (const name of await import_node_fs23.promises.readdir(this.directory)) {
+    for (const name of await import_node_fs24.promises.readdir(this.directory)) {
       if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
       this.unreadable.add(name.slice(0, -5));
     }
@@ -47850,8 +47870,8 @@ var McpExecutorJournal = class {
     for (const key2 of this.unreadable) {
       const name = key2 + ".json";
       try {
-        if ((await import_node_fs23.promises.stat(import_node_path28.default.join(this.directory, name))).size > EXECUTOR_LIMITS.resultBytes + 4096) throw new Error("MCP executor receipt exceeds capacity");
-        const entry = JSON.parse(await import_node_fs23.promises.readFile(import_node_path28.default.join(this.directory, name), "utf8"));
+        if ((await import_node_fs24.promises.stat(import_node_path28.default.join(this.directory, name))).size > EXECUTOR_LIMITS.resultBytes + 4096) throw new Error("MCP executor receipt exceeds capacity");
+        const entry = JSON.parse(await import_node_fs24.promises.readFile(import_node_path28.default.join(this.directory, name), "utf8"));
         if (!entry || typeof entry.owner !== "string" || typeof entry.requestId !== "string" || this.key(entry.owner, entry.requestId) + ".json" !== name || !["running", "completed", "acknowledged"].includes(entry.state) || entry.state === "completed" && !entry.outcome) throw new Error("Invalid MCP executor receipt");
         this.entries.set(key2, entry);
         this.unreadable.delete(key2);
@@ -47890,10 +47910,10 @@ var McpExecutorJournal = class {
       if (existing) return existing;
       const reservation = EXECUTOR_LIMITS.resultBytes + 4096;
       let temporaryBytes = 0;
-      for (const name of await import_node_fs23.promises.readdir(this.directory)) {
+      for (const name of await import_node_fs24.promises.readdir(this.directory)) {
         if (!name.endsWith(".tmp")) continue;
         try {
-          temporaryBytes += (await import_node_fs23.promises.stat(import_node_path28.default.join(this.directory, name))).size;
+          temporaryBytes += (await import_node_fs24.promises.stat(import_node_path28.default.join(this.directory, name))).size;
         } catch (error) {
           if (error.code !== "ENOENT") throw error;
         }
@@ -47962,11 +47982,11 @@ var McpExecutorJournal = class {
     return this.run(async () => {
       const key2 = this.key(owner, id);
       if (this.entries.get(key2)?.state !== "acknowledged") return;
-      await import_node_fs23.promises.unlink(import_node_path28.default.join(this.directory, key2 + ".json")).catch((error) => {
+      await import_node_fs24.promises.unlink(import_node_path28.default.join(this.directory, key2 + ".json")).catch((error) => {
         if (error.code !== "ENOENT") throw error;
       });
       if (process.platform !== "win32") {
-        const directory = await import_node_fs23.promises.open(this.directory, "r");
+        const directory = await import_node_fs24.promises.open(this.directory, "r");
         try {
           await directory.sync();
         } finally {
@@ -48849,37 +48869,37 @@ function toRendererConnectionState(state, authority, authorityGeneration, author
 
 // src/incident-diagnostics.ts
 var import_node_crypto6 = require("node:crypto");
-var import_node_fs25 = require("node:fs");
+var import_node_fs26 = require("node:fs");
 var import_node_path29 = require("node:path");
 
 // ../../../src/kamin-host/rolling-log.ts
-var import_node_fs24 = require("node:fs");
+var import_node_fs25 = require("node:fs");
 function removeIfPresent(path68) {
   try {
-    if ((0, import_node_fs24.existsSync)(path68)) (0, import_node_fs24.unlinkSync)(path68);
+    if ((0, import_node_fs25.existsSync)(path68)) (0, import_node_fs25.unlinkSync)(path68);
   } catch {
   }
 }
 function rotateLogFiles(path68, backups) {
   if (backups <= 0) {
     removeIfPresent(path68);
-    return !(0, import_node_fs24.existsSync)(path68);
+    return !(0, import_node_fs25.existsSync)(path68);
   }
   removeIfPresent(`${path68}.${String(backups)}`);
   for (let i = backups - 1; i >= 1; i -= 1) {
     const from = `${path68}.${String(i)}`;
-    if (!(0, import_node_fs24.existsSync)(from)) continue;
+    if (!(0, import_node_fs25.existsSync)(from)) continue;
     const to = `${path68}.${String(i + 1)}`;
     removeIfPresent(to);
     try {
-      (0, import_node_fs24.renameSync)(from, to);
+      (0, import_node_fs25.renameSync)(from, to);
     } catch {
     }
   }
-  if ((0, import_node_fs24.existsSync)(path68)) {
+  if ((0, import_node_fs25.existsSync)(path68)) {
     removeIfPresent(`${path68}.1`);
     try {
-      (0, import_node_fs24.renameSync)(path68, `${path68}.1`);
+      (0, import_node_fs25.renameSync)(path68, `${path68}.1`);
     } catch {
       return false;
     }
@@ -48896,7 +48916,7 @@ var RollingLogWriter = class {
     if (!Number.isSafeInteger(options.backups) || options.backups < 0) {
       throw new Error("rolling log backups must be a non-negative safe integer");
     }
-    if (options.rotateOnOpen && (0, import_node_fs24.existsSync)(path68) && (0, import_node_fs24.statSync)(path68).size > 0) {
+    if (options.rotateOnOpen && (0, import_node_fs25.existsSync)(path68) && (0, import_node_fs25.statSync)(path68).size > 0) {
       rotateLogFiles(path68, options.backups);
     }
     this.open();
@@ -48930,7 +48950,7 @@ var RollingLogWriter = class {
     let offset = 0;
     while (offset < data.length) {
       try {
-        const written = (0, import_node_fs24.writeSync)(fd, data, offset, data.length - offset);
+        const written = (0, import_node_fs25.writeSync)(fd, data, offset, data.length - offset);
         if (written <= 0) return false;
         this.bytes += written;
         offset += written;
@@ -48953,7 +48973,7 @@ var RollingLogWriter = class {
       try {
         if (this.fd === null) this.open();
         if (this.fd === null) return;
-        const written = (0, import_node_fs24.writeSync)(this.fd, data, offset, size);
+        const written = (0, import_node_fs25.writeSync)(this.fd, data, offset, size);
         if (written <= 0) return;
         this.bytes += written;
         offset += written;
@@ -48973,7 +48993,7 @@ var RollingLogWriter = class {
   closeDescriptor() {
     if (this.fd === null) return;
     try {
-      (0, import_node_fs24.closeSync)(this.fd);
+      (0, import_node_fs25.closeSync)(this.fd);
     } catch {
     }
     this.fd = null;
@@ -48981,9 +49001,9 @@ var RollingLogWriter = class {
   open() {
     if (this.permanentlyClosed) return;
     try {
-      this.fd = (0, import_node_fs24.openSync)(this.path, "a");
+      this.fd = (0, import_node_fs25.openSync)(this.path, "a");
       try {
-        this.bytes = (0, import_node_fs24.statSync)(this.path).size;
+        this.bytes = (0, import_node_fs25.statSync)(this.path).size;
       } catch {
         this.closeDescriptor();
         this.bytes = 0;
@@ -49000,8 +49020,8 @@ var RollingLogWriter = class {
     const rotated = rotateLogFiles(this.path, this.options.backups);
     this.bytes = 0;
     try {
-      this.fd = (0, import_node_fs24.openSync)(this.path, rotated ? "a" : "w");
-      this.bytes = (0, import_node_fs24.statSync)(this.path).size;
+      this.fd = (0, import_node_fs25.openSync)(this.path, rotated ? "a" : "w");
+      this.bytes = (0, import_node_fs25.statSync)(this.path).size;
     } catch {
       this.closeDescriptor();
       this.bytes = 0;
@@ -49187,7 +49207,7 @@ function installIncidentDiagnostics(logDir, subscribe) {
   installed = true;
   dropMarked = false;
   try {
-    (0, import_node_fs25.mkdirSync)(logDir, { recursive: true });
+    (0, import_node_fs26.mkdirSync)(logDir, { recursive: true });
     incidentLog = new RollingLogWriter((0, import_node_path29.join)(logDir, "incident.log"), {
       maxBytes: INCIDENT_LOG_MAX_BYTES,
       backups: INCIDENT_LOG_BACKUPS,
@@ -53848,7 +53868,7 @@ var import_node_crypto9 = require("node:crypto");
 init_host_compat();
 
 // ../workspace/src/draft-state.ts
-var import_node_fs26 = __toESM(require("node:fs"), 1);
+var import_node_fs27 = __toESM(require("node:fs"), 1);
 var import_node_path30 = __toESM(require("node:path"), 1);
 var import_node_crypto8 = require("node:crypto");
 var MAX_DRAFT = MAX_DRAFT_BYTES;
@@ -53883,15 +53903,15 @@ var WorkspaceDrafts = class {
     this.scope = (0, import_node_crypto8.createHash)("sha256").update(JSON.stringify([root, server, token])).digest("hex");
     this.manifests = import_node_path30.default.join(storage, "workspace-draft-manifests", this.scope);
     this.directory = import_node_path30.default.join(storage, "workspace-drafts", this.scope);
-    this.legacyPresent = import_node_fs26.default.existsSync(this.legacy);
+    this.legacyPresent = import_node_fs27.default.existsSync(this.legacy);
     const loaded = /* @__PURE__ */ new Map();
     const readManifest = (hash) => {
       if (typeof hash !== "string" || !/^[a-f0-9]{64}$/.test(hash)) throw new Error("Invalid draft manifest");
       let attachments = loaded.get(hash);
       if (!attachments) {
         const file = import_node_path30.default.join(this.manifests, hash + ".json");
-        if (import_node_fs26.default.statSync(file).size > MAX_DRAFT) throw new Error("Workspace draft exceeds 8 MiB");
-        const json = import_node_fs26.default.readFileSync(file, "utf8");
+        if (import_node_fs27.default.statSync(file).size > MAX_DRAFT) throw new Error("Workspace draft exceeds 8 MiB");
+        const json = import_node_fs27.default.readFileSync(file, "utf8");
         if ((0, import_node_crypto8.createHash)("sha256").update(json).digest("hex") !== hash) throw new Error("Invalid draft manifest digest");
         attachments = value({ text: "", attachments: JSON.parse(json) }).attachments;
         loaded.set(hash, attachments);
@@ -53914,8 +53934,8 @@ var WorkspaceDrafts = class {
       this.sizes.set(id, { bytes: size + 128, physical });
     };
     if (this.legacyPresent) {
-      if (import_node_fs26.default.statSync(this.legacy).size > MAX_STORE) throw new Error("Workspace draft store exceeds 32 MiB");
-      const saved = JSON.parse(import_node_fs26.default.readFileSync(this.legacy, "utf8"));
+      if (import_node_fs27.default.statSync(this.legacy).size > MAX_STORE) throw new Error("Workspace draft store exceeds 32 MiB");
+      const saved = JSON.parse(import_node_fs27.default.readFileSync(this.legacy, "utf8"));
       if (!object(saved) || ![1, 2].includes(saved.version) || typeof saved.scope !== "string") throw new Error("Invalid workspace draft store");
       if (saved.scope === this.scope) {
         if (!object(saved.states) || Object.keys(saved.states).length > 128) throw new Error("Invalid workspace draft sessions");
@@ -53925,12 +53945,12 @@ var WorkspaceDrafts = class {
         }
       }
     }
-    const files = import_node_fs26.default.existsSync(this.directory) ? import_node_fs26.default.readdirSync(this.directory).filter((name) => name.endsWith(".json")) : [];
+    const files = import_node_fs27.default.existsSync(this.directory) ? import_node_fs27.default.readdirSync(this.directory).filter((name) => name.endsWith(".json")) : [];
     for (const name of files) {
       const file = import_node_path30.default.join(this.directory, name);
-      const physical = import_node_fs26.default.statSync(file).size;
+      const physical = import_node_fs27.default.statSync(file).size;
       if (physical > MAX_STORE) throw new Error("Workspace draft store exceeds 32 MiB");
-      const saved = JSON.parse(import_node_fs26.default.readFileSync(file, "utf8"));
+      const saved = JSON.parse(import_node_fs27.default.readFileSync(file, "utf8"));
       if (!object(saved) || saved.version !== 3 || typeof saved.id !== "string" || this.fileName(saved.id) !== name) throw new Error("Invalid workspace draft store");
       accept(saved.id, saved, 3, physical);
     }
@@ -54012,7 +54032,7 @@ var WorkspaceDrafts = class {
     return target ? this.wire(state, true) : void 0;
   }
   drop(id) {
-    import_node_fs26.default.rmSync(import_node_path30.default.join(this.directory, this.fileName(id)), { force: true });
+    import_node_fs27.default.rmSync(import_node_path30.default.join(this.directory, this.fileName(id)), { force: true });
     delete this.states[id];
     this.sizes.delete(id);
   }
@@ -54027,7 +54047,7 @@ var WorkspaceDrafts = class {
     }
     this.writeManifest(state.value, manifest);
     this.migrate();
-    import_node_fs26.default.mkdirSync(this.directory, { recursive: true, mode: 448 });
+    import_node_fs27.default.mkdirSync(this.directory, { recursive: true, mode: 448 });
     this.replace(import_node_path30.default.join(this.directory, this.fileName(id)), data);
     this.states[id] = state;
     this.sizes.set(id, size);
@@ -54040,10 +54060,10 @@ var WorkspaceDrafts = class {
       manifest.json = void 0;
       return;
     }
-    import_node_fs26.default.mkdirSync(this.manifests, { recursive: true, mode: 448 });
+    import_node_fs27.default.mkdirSync(this.manifests, { recursive: true, mode: 448 });
     const file = import_node_path30.default.join(this.manifests, manifest.hash + ".json");
-    if (import_node_fs26.default.existsSync(file)) {
-      if ((0, import_node_crypto8.createHash)("sha256").update(import_node_fs26.default.readFileSync(file)).digest("hex") !== manifest.hash) throw new Error("Invalid draft manifest digest");
+    if (import_node_fs27.default.existsSync(file)) {
+      if ((0, import_node_crypto8.createHash)("sha256").update(import_node_fs27.default.readFileSync(file)).digest("hex") !== manifest.hash) throw new Error("Invalid draft manifest digest");
     } else this.replace(file, manifest.json ?? JSON.stringify(draft.attachments));
     this.persisted.add(manifest.hash);
     manifest.json = void 0;
@@ -54051,40 +54071,40 @@ var WorkspaceDrafts = class {
   /** Moves the drafts of the single-file store into chat files, then removes it. */
   migrate() {
     if (!this.legacyPresent) return;
-    import_node_fs26.default.mkdirSync(this.directory, { recursive: true, mode: 448 });
+    import_node_fs27.default.mkdirSync(this.directory, { recursive: true, mode: 448 });
     for (const [id, state] of Object.entries(this.states)) {
       this.writeManifest(state.value, this.manifest(state.value.attachments));
       const data = this.record(id, state);
       this.replace(import_node_path30.default.join(this.directory, this.fileName(id)), data);
       this.sizes.set(id, { bytes: this.sizes.get(id).bytes, physical: Buffer.byteLength(data) });
     }
-    import_node_fs26.default.rmSync(this.legacy, { force: true });
+    import_node_fs27.default.rmSync(this.legacy, { force: true });
     this.syncDirectory(import_node_path30.default.dirname(this.legacy));
     this.legacyPresent = false;
   }
   syncDirectory(directory) {
-    if (process.platform === "win32" || !import_node_fs26.default.existsSync(directory)) return;
-    const fd = import_node_fs26.default.openSync(directory, "r");
+    if (process.platform === "win32" || !import_node_fs27.default.existsSync(directory)) return;
+    const fd = import_node_fs27.default.openSync(directory, "r");
     try {
-      import_node_fs26.default.fsyncSync(fd);
+      import_node_fs27.default.fsyncSync(fd);
     } finally {
-      import_node_fs26.default.closeSync(fd);
+      import_node_fs27.default.closeSync(fd);
     }
   }
   replace(file, data) {
     const temp = file + "." + (0, import_node_crypto8.randomUUID)() + ".tmp";
     try {
-      const fd = import_node_fs26.default.openSync(temp, "wx", 384);
+      const fd = import_node_fs27.default.openSync(temp, "wx", 384);
       try {
-        import_node_fs26.default.writeFileSync(fd, data);
-        import_node_fs26.default.fsyncSync(fd);
+        import_node_fs27.default.writeFileSync(fd, data);
+        import_node_fs27.default.fsyncSync(fd);
       } finally {
-        import_node_fs26.default.closeSync(fd);
+        import_node_fs27.default.closeSync(fd);
       }
-      import_node_fs26.default.renameSync(temp, file);
+      import_node_fs27.default.renameSync(temp, file);
       this.syncDirectory(import_node_path30.default.dirname(file));
     } finally {
-      if (import_node_fs26.default.existsSync(temp)) import_node_fs26.default.unlinkSync(temp);
+      if (import_node_fs27.default.existsSync(temp)) import_node_fs27.default.unlinkSync(temp);
     }
   }
 };
@@ -54306,7 +54326,7 @@ function bindSentDrafts(submissions, drafts) {
 }
 
 // src/main/native-submissions.ts
-var import_node_fs28 = __toESM(require("node:fs"), 1);
+var import_node_fs29 = __toESM(require("node:fs"), 1);
 var import_node_path32 = __toESM(require("node:path"), 1);
 
 // ../workspace/src/presentation.ts
@@ -55048,7 +55068,7 @@ var WorkspacePresentation = class {
 
 // ../workspace/src/submission-state.ts
 var import_node_crypto11 = require("node:crypto");
-var import_node_fs27 = __toESM(require("node:fs"), 1);
+var import_node_fs28 = __toESM(require("node:fs"), 1);
 var import_node_path31 = __toESM(require("node:path"), 1);
 var MAX_TEXT = 32 * 1024 * 1024;
 var MAX_SETTLED = 2e4;
@@ -55065,8 +55085,8 @@ var WorkspaceSubmissionState = class {
   }
   load() {
     try {
-      if (import_node_fs27.default.statSync(this.file).size > MAX_FILE) throw new Error("oversized");
-      const state = JSON.parse(import_node_fs27.default.readFileSync(this.file, "utf8"));
+      if (import_node_fs28.default.statSync(this.file).size > MAX_FILE) throw new Error("oversized");
+      const state = JSON.parse(import_node_fs28.default.readFileSync(this.file, "utf8"));
       if (state.version !== 1 || !/^[a-f0-9]{64}$/.test(state.scope)) throw new Error("invalid scope");
       if (state.scope !== this.scope) return { submissions: [], consumedRows: [] };
       return this.validate(state);
@@ -55079,20 +55099,20 @@ var WorkspaceSubmissionState = class {
     const value2 = JSON.stringify({ version: 1, scope: this.scope, ...this.validate(state) });
     if (Buffer.byteLength(value2) > MAX_FILE) throw new Error("Workspace submission state limit reached");
     const temporary = `${this.file}.tmp`;
-    const descriptor = import_node_fs27.default.openSync(temporary, "w", 384);
+    const descriptor = import_node_fs28.default.openSync(temporary, "w", 384);
     try {
-      import_node_fs27.default.writeFileSync(descriptor, value2);
-      import_node_fs27.default.fsyncSync(descriptor);
+      import_node_fs28.default.writeFileSync(descriptor, value2);
+      import_node_fs28.default.fsyncSync(descriptor);
     } finally {
-      import_node_fs27.default.closeSync(descriptor);
+      import_node_fs28.default.closeSync(descriptor);
     }
-    import_node_fs27.default.renameSync(temporary, this.file);
+    import_node_fs28.default.renameSync(temporary, this.file);
     if (process.platform !== "win32") {
-      const directory = import_node_fs27.default.openSync(import_node_path31.default.dirname(this.file), "r");
+      const directory = import_node_fs28.default.openSync(import_node_path31.default.dirname(this.file), "r");
       try {
-        import_node_fs27.default.fsyncSync(directory);
+        import_node_fs28.default.fsyncSync(directory);
       } finally {
-        import_node_fs27.default.closeSync(directory);
+        import_node_fs28.default.closeSync(directory);
       }
     }
   }
@@ -55185,7 +55205,7 @@ var ChatFiledStorage = class {
       } catch (error) {
         const kept = `${import_node_path32.default.join(this.ctx.storageDir(), STATE_FILE)}.unreadable-${Date.now()}`;
         try {
-          import_node_fs28.default.renameSync(import_node_path32.default.join(this.ctx.storageDir(), STATE_FILE), kept);
+          import_node_fs29.default.renameSync(import_node_path32.default.join(this.ctx.storageDir(), STATE_FILE), kept);
         } catch {
         }
         console.warn("[bridge] Could not read the message delivery state; kept aside as", kept, error);
@@ -60489,7 +60509,7 @@ function suggestFetchHint(cause, host) {
 var import_child_process4 = require("child_process");
 
 // src/main/mcp/transports/stdio-launch.ts
-var import_node_fs29 = __toESM(require("node:fs"), 1);
+var import_node_fs30 = __toESM(require("node:fs"), 1);
 var import_node_path33 = __toESM(require("node:path"), 1);
 init_script_file();
 function envValue2(env4, name) {
@@ -60504,7 +60524,7 @@ function windowsCommand(command, cwd, env4) {
     for (const extension2 of extensions) {
       const file = base + extension2;
       try {
-        if (import_node_fs29.default.statSync(file).isFile()) return file;
+        if (import_node_fs30.default.statSync(file).isFile()) return file;
       } catch {
       }
     }
