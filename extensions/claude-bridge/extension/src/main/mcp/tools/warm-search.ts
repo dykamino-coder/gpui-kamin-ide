@@ -9,7 +9,7 @@
 // three deaths within a minute it stays off for this host.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
 export interface WarmSearchOptions {
   cwd: string
@@ -81,7 +81,14 @@ export class WarmSearch {
   }
 
   private start(): ChildProcess {
-    const child = spawn(this.binary!, this.args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
+    // Windows locks the worker's current directory until exit. The search
+    // root travels in each request, so the idle worker can live beside Node.
+    const windows = process.platform === 'win32'
+    const child = spawn(windows ? resolve(this.binary!) : this.binary!, this.args, {
+      cwd: windows ? dirname(process.execPath) : undefined,
+      stdio: ['pipe', 'pipe', 'ignore'],
+      windowsHide: true,
+    })
     child.stdout!.on('data', (d: Buffer) => {
       if (this.child === child) this.onData(d)
     })

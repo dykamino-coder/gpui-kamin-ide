@@ -8062,14 +8062,14 @@ function endProcessTree(root, options = {}) {
   if (root.exitCode != null || root.signalCode != null)
     return Promise.resolve({ tree: false, via: "gone", reason: "the process had already exited" });
   const spawn15 = options.spawn ?? import_node_child_process.spawn;
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     let settled = false;
     let deadline;
     const settle = (end) => {
       if (settled) return;
       settled = true;
       clearTimeout(deadline);
-      resolve(end);
+      resolve2(end);
     };
     const fallback = (reason) => {
       terminateRoot(root);
@@ -8116,7 +8116,7 @@ async function endGroup(root, pid, deadlineMs) {
   const until = Date.now() + deadlineMs;
   while (!groupEmpty(pid)) {
     if (Date.now() >= until) return { tree: false, via: "tree", reason: `the group outlived ${deadlineMs} ms` };
-    await new Promise((resolve) => setTimeout(resolve, GROUP_POLL_MS));
+    await new Promise((resolve2) => setTimeout(resolve2, GROUP_POLL_MS));
   }
   return { tree: true, via: "tree" };
 }
@@ -8158,7 +8158,7 @@ async function listFiles(dir) {
 }
 function whichExecutable(command, platform = process.platform, timeoutMs = 5e3) {
   if (platform === "win32" && process.platform === "win32") return whereOnPath(command);
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     const finder = platform === "win32" ? "where" : "which";
     const child = (0, import_node_child_process2.spawn)(finder, [command], {
       stdio: ["ignore", "pipe", "ignore"],
@@ -8170,7 +8170,7 @@ function whichExecutable(command, platform = process.platform, timeoutMs = 5e3) 
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      resolve(value2);
+      resolve2(value2);
     };
     const timer = setTimeout(() => {
       try {
@@ -8751,14 +8751,14 @@ function exited(child) {
 }
 function waitForExit(child, ms) {
   if (exited(child)) return Promise.resolve(true);
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     const timer = setTimeout(() => {
       child.off("exit", done);
-      resolve(exited(child));
+      resolve2(exited(child));
     }, ms);
     function done() {
       clearTimeout(timer);
-      resolve(true);
+      resolve2(true);
     }
     child.once("exit", done);
   });
@@ -8795,7 +8795,7 @@ async function waitForGroupEmpty(pgid, ms) {
       if (error.code !== "EPERM") return true;
     }
     if (Date.now() >= deadline) return false;
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve2) => setTimeout(resolve2, 20));
   }
 }
 async function stopMonitorsForTab(tabId) {
@@ -13608,7 +13608,7 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
       ...errorResult("Command cancelled"),
       isError: true
     });
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     const stdoutCapture = new StreamCapture("stdout");
     const stderrCapture = new StreamCapture("stderr");
     let timedOut = false;
@@ -13627,7 +13627,7 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
       const stdout = stdoutCapture.finish();
       const stderr = stderrCapture.finish();
       if (failure) {
-        resolve(errorResult(failure));
+        resolve2(errorResult(failure));
         return;
       }
       const parts = [];
@@ -13642,7 +13642,7 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
       const result = textResult(parts.join("\n") || `(${label} completed with no output)`);
       result.exitCode = code;
       if (timedOut || cancelled || code !== 0) result.isError = true;
-      resolve(result);
+      resolve2(result);
     };
     const runner = windowsJobRunner();
     const argv = [...shellFlags, command];
@@ -13788,12 +13788,12 @@ function renderSnapshot(output, baseEnv, platform = process.platform, plainPath 
   return lines.filter(Boolean).join("\n") + "\n";
 }
 function plainShellPath(bashPath) {
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     const proc = (0, import_child_process2.spawn)(bashPath, ["-c", 'printf "%s" "$PATH"'], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
     const chunks = [];
     proc.stdout?.on("data", (d) => chunks.push(d));
-    proc.on("error", () => resolve(""));
-    proc.on("close", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    proc.on("error", () => resolve2(""));
+    proc.on("close", () => resolve2(Buffer.concat(chunks).toString("utf8")));
   });
 }
 async function captureSnapshot(bashPath) {
@@ -13809,7 +13809,7 @@ async function captureSnapshot(bashPath) {
   return tmpFile;
 }
 function captureLoginShell(bashPath) {
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     const proc = (0, import_child_process2.spawn)(bashPath, ["-ilc", buildSnapshotScript()], {
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"]
@@ -13820,19 +13820,19 @@ function captureLoginShell(bashPath) {
         proc.kill("SIGKILL");
       } catch {
       }
-      resolve(null);
+      resolve2(null);
     }, 1e4);
     proc.stdout?.on("data", (d) => chunks.push(d));
     proc.stderr?.on("data", () => {
     });
     proc.on("error", () => {
       clearTimeout(timer);
-      resolve(null);
+      resolve2(null);
     });
     proc.on("close", (code) => {
       clearTimeout(timer);
       const stdout = Buffer.concat(chunks).toString("utf8");
-      resolve(code === 0 && stdout.includes(SEPARATOR) ? stdout : null);
+      resolve2(code === 0 && stdout.includes(SEPARATOR) ? stdout : null);
     });
   });
 }
@@ -15815,14 +15815,14 @@ async function executeHook(req, fallbackCwd, execution = {}) {
     ...localizeHookPayload(req.payload, req.env?.KAMIN_CACHE_DIR ?? process.env.KAMIN_CACHE_DIR),
     cwd
   };
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     let proc;
     let settled = false;
     let script;
     const finish = (result) => {
       if (settled) return;
       settled = true;
-      resolve(result);
+      resolve2(result);
     };
     try {
       if (!execForm && !direct) script = scriptInvocation(shell2.kind, shell2.args, command);
@@ -20841,41 +20841,41 @@ var require_queue = __commonJS({
       queue.drained = drained;
       return queue;
       function push(value2) {
-        var p = new Promise(function(resolve, reject) {
+        var p = new Promise(function(resolve2, reject) {
           pushCb(value2, function(err, result) {
             if (err) {
               reject(err);
               return;
             }
-            resolve(result);
+            resolve2(result);
           });
         });
         p.catch(noop);
         return p;
       }
       function unshift(value2) {
-        var p = new Promise(function(resolve, reject) {
+        var p = new Promise(function(resolve2, reject) {
           unshiftCb(value2, function(err, result) {
             if (err) {
               reject(err);
               return;
             }
-            resolve(result);
+            resolve2(result);
           });
         });
         p.catch(noop);
         return p;
       }
       function drained() {
-        var p = new Promise(function(resolve) {
+        var p = new Promise(function(resolve2) {
           process.nextTick(function() {
             if (queue.idle()) {
-              resolve();
+              resolve2();
             } else {
               var previousDrain = queue.drain;
               queue.drain = function() {
                 if (typeof previousDrain === "function") previousDrain();
-                resolve();
+                resolve2();
                 queue.drain = previousDrain;
               };
             }
@@ -21361,9 +21361,9 @@ var require_stream4 = __commonJS({
         });
       }
       _getStat(filepath) {
-        return new Promise((resolve, reject) => {
+        return new Promise((resolve2, reject) => {
           this._stat(filepath, this._fsStatSettings, (error, stats) => {
-            return error === null ? resolve(stats) : reject(error);
+            return error === null ? resolve2(stats) : reject(error);
           });
         });
       }
@@ -21387,10 +21387,10 @@ var require_async5 = __commonJS({
         this._readerStream = new stream_1.default(this._settings);
       }
       dynamic(root, options) {
-        return new Promise((resolve, reject) => {
+        return new Promise((resolve2, reject) => {
           this._walkAsync(root, options, (error, entries2) => {
             if (error === null) {
-              resolve(entries2);
+              resolve2(entries2);
             } else {
               reject(error);
             }
@@ -21400,10 +21400,10 @@ var require_async5 = __commonJS({
       async static(patterns, options) {
         const entries2 = [];
         const stream = this._readerStream.static(patterns, options);
-        return new Promise((resolve, reject) => {
+        return new Promise((resolve2, reject) => {
           stream.once("error", reject);
           stream.on("data", (entry) => entries2.push(entry));
-          stream.once("end", () => resolve(entries2));
+          stream.once("end", () => resolve2(entries2));
         });
       }
     };
@@ -22643,7 +22643,12 @@ var init_warm_search = __esm({
         return this.binary !== null && this.deaths.length < DEATHS_ALLOWED;
       }
       start() {
-        const child = (0, import_node_child_process8.spawn)(this.binary, this.args, { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+        const windows = process.platform === "win32";
+        const child = (0, import_node_child_process8.spawn)(windows ? (0, import_node_path19.resolve)(this.binary) : this.binary, this.args, {
+          cwd: windows ? (0, import_node_path19.dirname)(process.execPath) : void 0,
+          stdio: ["pipe", "pipe", "ignore"],
+          windowsHide: true
+        });
         child.stdout.on("data", (d) => {
           if (this.child === child) this.onData(d);
         });
@@ -22712,8 +22717,8 @@ var init_warm_search = __esm({
         const id = this.nextId++;
         const onAbort = () => void child.stdin?.write(`${JSON.stringify({ id, cancel: true })}
 `);
-        const answer = await new Promise((resolve) => {
-          this.pending.set(id, resolve);
+        const answer = await new Promise((resolve2) => {
+          this.pending.set(id, resolve2);
           o.signal?.addEventListener("abort", onAbort, { once: true });
           const request = { id, args, cwd: o.cwd, timeoutMs: o.timeoutMs, maxBytes: o.maxBytes, maxRecords: o.maxRecords };
           child.ref?.();
@@ -22777,7 +22782,7 @@ function ripgrepListArgs(q) {
   return args;
 }
 function listWithRipgrep(rg, q, limit, signal) {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve2, reject) => {
     const child = (0, import_node_child_process9.spawn)(rg, ripgrepListArgs(q), { cwd: q.base, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, signal });
     const files = [];
     let capped = false;
@@ -22804,7 +22809,7 @@ function listWithRipgrep(rg, q, limit, signal) {
     });
     child.on("error", reject);
     child.on("close", (code) => {
-      if (capped || code === 0 || code === 1 || code === 2 && files.length > 0) resolve({ files, capped });
+      if (capped || code === 0 || code === 1 || code === 2 && files.length > 0) resolve2({ files, capped });
       else reject(new Error(stderr.trim() || `rg --files exited with code ${code}`));
     });
   });
@@ -22897,7 +22902,7 @@ async function rgBinary() {
 }
 async function ripgrepStream(args, target, signal, onLines) {
   const rg = await rgBinary();
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve2, reject) => {
     if (signal.aborted) return reject(new Error("aborted"));
     const child = (0, import_node_child_process10.spawn)(rg, [...args, target], {
       stdio: ["ignore", "pipe", "ignore"],
@@ -22923,7 +22928,7 @@ async function ripgrepStream(args, target, signal, onLines) {
       settled = true;
       if (code === 0 || code === 1) {
         if (remainder.length) onLines([stripCR(remainder.toString("utf8"))]);
-        resolve();
+        resolve2();
       } else {
         reject(new Error(`rg exited with code ${code}`));
       }
@@ -22940,7 +22945,7 @@ async function spawnRipgrep(args, timeoutMs, signal, singleThread = false) {
   signal?.throwIfAborted();
   if (warm) return { stdout: warm.stdout.toString("utf8"), stderr: warm.stderr, truncated: warm.truncated, timedOut: warm.timedOut, code: warm.code };
   const rg = await rgBinary();
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve2, reject) => {
     const extraArgs = singleThread ? ["-j", "1"] : [];
     const child = (0, import_node_child_process10.spawn)(rg, [...extraArgs, ...args], {
       stdio: ["ignore", "pipe", "pipe"],
@@ -22993,7 +22998,7 @@ async function spawnRipgrep(args, timeoutMs, signal, singleThread = false) {
       settled = true;
       clearTimeout(timer);
       if (killTimer) clearTimeout(killTimer);
-      resolve({
+      resolve2({
         stdout: Buffer.concat(stdoutChunks).toString("utf8"),
         stderr: Buffer.concat(stderrChunks).toString("utf8"),
         truncated,
@@ -41737,7 +41742,7 @@ function textResult6(text2) {
   return { content: [{ type: "text", text: text2 }] };
 }
 function runGitLocal(args, opts = {}) {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve2, reject) => {
     const proc = (0, import_node_child_process11.spawn)("git", args, { cwd: opts.cwd, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "", stderr = "";
     const timer = opts.timeoutMs ? setTimeout(() => {
@@ -41759,7 +41764,7 @@ function runGitLocal(args, opts = {}) {
     });
     proc.on("close", (code) => {
       if (timer) clearTimeout(timer);
-      if (code === 0) resolve({ stdout, stderr });
+      if (code === 0) resolve2({ stdout, stderr });
       else reject(new Error(`git exited with code ${code}: ${stderr.slice(0, 300)}`));
     });
   });
@@ -41884,12 +41889,12 @@ function updateUiToolsActiveTab(tabId) {
 function askInTab(tabId, card, question, isPlanApproval, signal) {
   if (signal?.aborted) return Promise.resolve(null);
   const requestId = (0, import_crypto3.randomUUID)();
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     const stop = () => {
       if (pendingQuestions.get(requestId) !== entry) return;
       pendingQuestions.delete(requestId);
       publishResolved(tabId, requestId);
-      resolve(null);
+      resolve2(null);
     };
     const entry = {
       tabId,
@@ -41897,7 +41902,7 @@ function askInTab(tabId, card, question, isPlanApproval, signal) {
       isPlanApproval,
       settle: (answer) => {
         signal?.removeEventListener("abort", stop);
-        resolve(answer);
+        resolve2(answer);
       }
     };
     pendingQuestions.set(requestId, entry);
@@ -42429,11 +42434,11 @@ var init_plugin_lsp = __esm({
       whenReady(uri, ms) {
         if (this.ready(uri)) return Promise.resolve(true);
         if (!this.docs.has(uri)) return Promise.resolve(false);
-        return new Promise((resolve) => {
+        return new Promise((resolve2) => {
           const done = (ready) => {
             clearTimeout(timer);
             this.waiters.get(uri)?.delete(done);
-            resolve(ready);
+            resolve2(ready);
           };
           const timer = setTimeout(() => done(false), ms);
           let set = this.waiters.get(uri);
@@ -42599,12 +42604,12 @@ var init_plugin_lsp = __esm({
       }
       request(method, params, timeoutMs = 15e3) {
         const id = this.nextId++;
-        return new Promise((resolve, reject) => {
+        return new Promise((resolve2, reject) => {
           const timer = setTimeout(() => {
             this.pending.delete(id);
             reject(new Error(`LSP ${this.config.id} timed out waiting for ${method}`));
           }, timeoutMs);
-          this.pending.set(id, { resolve, reject, timer });
+          this.pending.set(id, { resolve: resolve2, reject, timer });
           try {
             this.send({ id, method, params });
           } catch (err) {
@@ -45767,8 +45772,8 @@ function mcpStartup(initialize) {
   let started2 = false;
   let disposed = false;
   let release;
-  const admission = new Promise((resolve) => {
-    release = resolve;
+  const admission = new Promise((resolve2) => {
+    release = resolve2;
   });
   let deadline;
   const fallback = setTimeout(start, 3e4);
@@ -47402,11 +47407,11 @@ function checkToolPermission(ctx, requestId, toolName, input) {
   const decision = ctx.permissionManager.checkPermission(toolName, input, mode === "acceptEdits");
   if (decision === "allow") return { allowed: true };
   if (decision === "deny" || mode === "dontAsk") return { allowed: false, reason: "Permission denied by policy" };
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     const settle = (outcome) => {
       if (ctx.pendingPermissions.get(requestId) !== respond) return false;
       ctx.pendingPermissions.delete(requestId);
-      resolve(outcome);
+      resolve2(outcome);
       try {
         ctx.window.webContents.send("permission-resolved", ctx.tabId, { requestId });
       } catch {
@@ -47642,13 +47647,13 @@ var McpResultOutbox = class {
     if (bytes > MCP_RESULT_LIMITS.frameBytes || this.bytes + bytes > MCP_RESULT_LIMITS.bytes) {
       return Promise.reject(new Error("MCP result delivery capacity exceeded"));
     }
-    let resolve;
+    let resolve2;
     let reject;
     const promise = new Promise((ok, fail) => {
-      resolve = ok;
+      resolve2 = ok;
       reject = fail;
     });
-    this.slots.set(outcome.requestId, { taskOwner: outcome.taskOwner, sessionId, frame, bytes, expires: Date.now() + (outcome.taskOwner ? 864e5 : MCP_RESULT_LIMITS.lifetimeMs), promise, resolve, reject });
+    this.slots.set(outcome.requestId, { taskOwner: outcome.taskOwner, sessionId, frame, bytes, expires: Date.now() + (outcome.taskOwner ? 864e5 : MCP_RESULT_LIMITS.lifetimeMs), promise, resolve: resolve2, reject });
     this.bytes += bytes;
     mcpDiagnostic("result-queued", { requestId: outcome.requestId, sessionId, bytes, queuedBytes: this.bytes, queuedCount: this.slots.size });
     this.timer ??= setInterval(() => this.flush(), MCP_RESULT_LIMITS.retryMs);
@@ -48729,9 +48734,9 @@ var TranscriptMirror = class {
     this.stream ??= this.openStream();
     const stream = this.stream;
     const payload = fresh.map(({ line }) => line).join("\n") + "\n";
-    await new Promise((resolve, reject) => {
+    await new Promise((resolve2, reject) => {
       stream.write(payload, (err) => {
-        err ? reject(err) : resolve();
+        err ? reject(err) : resolve2();
       });
     });
     const written = fresh.map(({ r }) => r);
@@ -48820,9 +48825,9 @@ var TranscriptMirror = class {
     const s = this.stream;
     this.stream = null;
     if (!s) return;
-    await new Promise((resolve) => {
+    await new Promise((resolve2) => {
       s.end(() => {
-        resolve();
+        resolve2();
       });
     });
   }
@@ -49848,7 +49853,7 @@ var TranscriptDownload = class {
   request(agentId) {
     if (this.active)
       return Promise.resolve({ content: null, fileName: null, error: "Another transcript download is already in progress" });
-    return new Promise((resolve) => {
+    return new Promise((resolve2) => {
       const id = this.mintId();
       const timer = setTimeout(() => {
         this.finish(id, {
@@ -49857,7 +49862,7 @@ var TranscriptDownload = class {
           error: `No response from the server (${Math.round(this.timeoutMs / 1e3)}s) \u2014 the session may have no active JSONL watcher`
         });
       }, this.timeoutMs);
-      this.active = { id, resolve, timer, parts: null, chars: 0 };
+      this.active = { id, resolve: resolve2, timer, parts: null, chars: 0 };
       this.send({ type: "jsonl:download-request", agentId, transferId: id });
     });
   }
@@ -51269,9 +51274,9 @@ var ConnectionManager = class _ConnectionManager {
   }
   /** Respond to a permission request from the renderer. */
   respondPermission(requestId, decision) {
-    const resolve = this.pendingPermissions.get(requestId);
-    if (resolve) {
-      resolve(decision);
+    const resolve2 = this.pendingPermissions.get(requestId);
+    if (resolve2) {
+      resolve2(decision);
       this.pendingPermissions.delete(requestId);
     }
   }
@@ -52221,18 +52226,18 @@ var ConnectionManager = class _ConnectionManager {
       ok: false,
       error: "A newer deletion of this conversation replaced this one."
     });
-    return new Promise((resolve) => {
+    return new Promise((resolve2) => {
       const timer = setTimeout(() => {
         if (this.pendingDeletions.get(conversationId) !== finish) return;
         this.pendingDeletions.delete(conversationId);
-        resolve({
+        resolve2({
           ok: false,
           error: "The server did not confirm the deletion; check the conversation and try again."
         });
       }, timeoutMs);
       const finish = (result) => {
         clearTimeout(timer);
-        resolve(result);
+        resolve2(result);
       };
       this.pendingDeletions.set(conversationId, finish);
       this.sendRaw({ type: "session:delete-data", conversationId });
@@ -52272,7 +52277,7 @@ var ConnectionManager = class _ConnectionManager {
     } else {
       this.mcpResults.detach();
       this.commands.reset();
-      for (const resolve of this.pendingPermissions.values()) resolve("disconnected");
+      for (const resolve2 of this.pendingPermissions.values()) resolve2("disconnected");
     }
     const rendererState = this.getState();
     this.window.webContents.send("connection-state-changed", this.tabId, rendererState);
@@ -56358,7 +56363,7 @@ function runGit(args, opts = {}) {
       GIT_ASKPASS: ""
     }
   };
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve2, reject) => {
     const proc = (0, import_child_process3.spawn)("git", args, spawnOpts);
     let stdout = "";
     let stderr = "";
@@ -56395,7 +56400,7 @@ function runGit(args, opts = {}) {
         err2.signal = signal;
         return reject(err2);
       }
-      if (code === 0) return resolve({ stdout, stderr, code: 0 });
+      if (code === 0) return resolve2({ stdout, stderr, code: 0 });
       const err = new Error(`git exited with code ${code}: ${stderr.slice(0, 500)}`);
       err.stdout = stdout;
       err.stderr = stderr;
@@ -59979,7 +59984,7 @@ function duration(ms) {
 function awaitMcpReply(state, requestId, options) {
   const { method, signal, cancel } = options;
   const { idleMs, maxMs } = mcpRequestDeadline(method);
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve2, reject) => {
     if (signal?.aborted) {
       reject(new Error("MCP request cancelled"));
       return;
@@ -60008,7 +60013,7 @@ function awaitMcpReply(state, requestId, options) {
     const onAbort = () => abandon("MCP request cancelled");
     const entry = {
       resolve: (value2) => {
-        if (settle()) resolve(value2);
+        if (settle()) resolve2(value2);
       },
       reject: (error) => {
         if (settle()) reject(error);
@@ -60044,7 +60049,7 @@ async function connectWs(ctx, id) {
     if (tokens) headers["Authorization"] = `Bearer ${tokens.access_token}`;
   }
   ctx.appendLog(id, "info", `[ws] connecting to ${url}`);
-  await new Promise((resolve, reject) => {
+  await new Promise((resolve2, reject) => {
     const ws = new wrapper_default(url, { headers });
     state.ws = ws;
     const fail = (err) => {
@@ -60060,7 +60065,7 @@ async function connectWs(ctx, id) {
     ws.on("open", () => {
       clearTimeout(timeout);
       ctx.appendLog(id, "info", "[ws] open");
-      resolve();
+      resolve2();
     });
     ws.on("error", (err) => {
       clearTimeout(timeout);
@@ -60173,11 +60178,11 @@ async function connectSseLegacy(ctx, id) {
     throw new Error(`HTTP ${res.status} opening SSE stream`);
   }
   ctx.appendLog(id, "info", `[sse] stream open (${res.status})`);
-  const endpointPromise = new Promise((resolve, reject) => {
+  const endpointPromise = new Promise((resolve2, reject) => {
     const timer = setTimeout(() => reject(new Error("Timed out waiting for SSE endpoint event (10s)")), 1e4);
     state.__sseEndpointResolver = (ep) => {
       clearTimeout(timer);
-      resolve(ep);
+      resolve2(ep);
     };
     state.__sseEndpointReject = (err) => {
       clearTimeout(timer);
@@ -60641,7 +60646,7 @@ async function connectStdio(ctx, id) {
     throw err;
   }
   const CONNECT_TIMEOUT_MS = 9e4;
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve2, reject) => {
     let settled = false;
     const timeout = setTimeout(() => {
       if (settled) return;
@@ -60657,7 +60662,7 @@ async function connectStdio(ctx, id) {
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
-      if (ok) resolve();
+      if (ok) resolve2();
       else reject(err ?? new Error("Unknown error"));
     };
     ctx.appendLog(id, "info", `[stdio] spawning: ${command} ${args.join(" ")}`);
@@ -60960,7 +60965,7 @@ async function handleServerRequest(ctx, serverId, msg) {
     const requestId = (0, import_crypto14.randomUUID)();
     const params = msg.params ?? {};
     const { ipcMain: ipcMain2 } = await Promise.resolve().then(() => (init_host_compat(), host_compat_exports));
-    return await new Promise((resolve) => {
+    return await new Promise((resolve2) => {
       const responseChannel = `mcp-elicitation-response:${requestId}`;
       let settled = false;
       let timer = null;
@@ -60981,7 +60986,7 @@ async function handleServerRequest(ctx, serverId, msg) {
           ctx.window.webContents.send("mcp-elicitation-resolved", requestId);
         } catch {
         }
-        resolve(value2);
+        resolve2(value2);
       };
       const listener = (_event, payload) => settle(payload);
       ipcMain2.on(responseChannel, listener);
@@ -63634,8 +63639,8 @@ var BridgeHost = class {
   replayedTab = () => void 0;
   /** How a tab id of the previous run maps to a tab of this one (the embedder
    *  knows which session each tab showed). */
-  setReplayedTabResolver(resolve) {
-    this.replayedTab = resolve;
+  setReplayedTabResolver(resolve2) {
+    this.replayedTab = resolve2;
   }
   /** A frame a page sent before KaminIDE closed, given again once by the shell.
    *  The host may already have carried it out (the answer, not the act, can be

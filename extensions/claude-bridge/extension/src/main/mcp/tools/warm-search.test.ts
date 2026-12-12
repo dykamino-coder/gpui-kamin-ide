@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
 import { WarmSearch, findWarmSearch } from './warm-search'
 
@@ -18,6 +18,7 @@ process.stdin.on('data', (d) => {
     if (mode === 'die') process.exit(3)
     if (mode === 'unsupported') send({ id: req.id, unsupported: 'flag' })
     else if (mode === 'hang') { if (req.cancel) send({ id: req.id, code: 1, cancelled: true }) }
+    else if (mode === 'cwd') send({ id: req.id, code: 0 }, JSON.stringify([process.cwd(), req.cwd]))
     else if (mode === 'split') {
       const body = 'a.rs\0'.repeat(20000)
       const frame = JSON.stringify({ id: req.id, code: 0, stdoutLen: body.length }) + '\n' + body
@@ -44,6 +45,14 @@ afterEach(() => {
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 describe('WarmSearch', () => {
+  it.runIf(process.platform === 'win32')('keeps the worker outside the workspace and forwards each request cwd', async () => {
+    const c = client('cwd')
+    for (const cwd of [dir, tmpdir()]) {
+      const result = await c.run(['--files'], { ...opts, cwd })
+      expect(JSON.parse(result!.stdout.toString())).toEqual([dirname(process.execPath), cwd])
+    }
+  })
+
   it('returns the answer with its raw stdout', async () => {
     const c = client('echo')
     const r = await c.run(['--files', '--'], opts)
