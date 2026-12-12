@@ -47,8 +47,8 @@ const BOM_BYTE_1 = 0xBB
 const BOM_BYTE_2 = 0xBF
 const BOM_LENGTH = 3
 
-/** List one directory's children — non-recursive. The recursive walk
- *  used by the indexer lives in `walker.ts` and reuses this. */
+const compareEntryNames = new Intl.Collator(undefined, { sensitivity: "base" }).compare
+
 export async function listDir(absPath: string): Promise<DirEntry[]> {
   const entries = await readdir(absPath, { withFileTypes: true })
   const out: DirEntry[] = []
@@ -64,11 +64,9 @@ export async function listDir(absPath: string): Promise<DirEntry[]> {
       mtimeMs: s.mtimeMs,
     })
   }
-  // Tree convention: dirs first, then files, both alphabetical
-  // case-insensitive. Same order as VS Code Explorer / Rider.
   out.sort((a, b) => {
-    if (a.type !== b.type) return a.type === "dir" ? -1 : 1
-    return a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+    const kindOrder = Number(b.type === "dir") - Number(a.type === "dir")
+    return kindOrder || compareEntryNames(a.name, b.name)
   })
   return out
 }
