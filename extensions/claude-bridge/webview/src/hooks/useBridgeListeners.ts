@@ -76,6 +76,7 @@ import { TabListSync } from '../signals/tab-list-sync'
  *  Gating here is what stopped every panel from holding its own ~1GB copy of
  *  the conversation (the OOM/freeze root — see jsonl-project.ts). */
 export type WebviewRole = 'chat' | 'tools' | 'customize'
+export type ToolsSection = 'plan' | 'todos' | 'agents' | 'console' | 'toolsUsage'
 
 
 // МОДУЛЬНЫЙ уровень, не тело effect: ре-подписка на реконнекте (deps
@@ -108,17 +109,11 @@ export function useBridgeListeners(
   bridge: KaminBridgeApi,
   promptDebounceTimers: { current: Map<string, ReturnType<typeof setTimeout>> },
   vscodeAvailable: { value: boolean },
-  role: WebviewRole = 'chat',
-  // Whether THIS panel is a consumer of agent-tile / agent-tree data. The live
-  // renderer is the Agents tool section (AgentTilesRow); the chat panel keeps it
-  // too for its sidebar agent tree (and the legacy full-app tile row, if revived)
-  // — but bounded. console, plan, todos and customize consume NONE of it, so they
-  // must never accumulate subagent transcripts or the agent tree: that was ~2/3
-  // of the OOM (console + plan each held a full, growing copy they never showed).
-  // Defaults to the chat panel.
-  agentData: boolean = role === 'chat',
+  panel: 'chat' | 'customize' | ToolsSection = 'chat',
 ): void {
-    // Replay generation per tab (BR-26): the value handed to publishAgentReplay.
+  const role: WebviewRole = panel === 'chat' || panel === 'customize' ? panel : 'tools'
+  const agentData = panel === 'chat' || panel === 'agents'
+  // Replay generation per tab: the value handed to publishAgentReplay.
   const replayGeneration = new Map<string, number>()
   useEffect(() => {
     let disposed = false
@@ -419,7 +414,7 @@ export function useBridgeListeners(
       noteCompactionRows(tabId, entries)
       // Счётчики панели Tools: из ПОЛНОГО батча (не среза), записей не хранит —
       // только имя→count с дедупом по id tool_use.
-      recordToolUsage(tabId, entries)
+      if (panel === 'toolsUsage') recordToolUsage(tabId, entries)
       // Keeps a background tab that's mid-response at the top of the recency
       // order, so memory eviction takes the genuinely idle ones first.
       touchTab(tabId)

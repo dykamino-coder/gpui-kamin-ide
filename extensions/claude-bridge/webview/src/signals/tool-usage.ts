@@ -40,7 +40,6 @@ export function toolUsageForTab(tabId: string | null): ToolUsage[] {
     b.lastTs.localeCompare(a.lastTs) || b.count - a.count || a.name.localeCompare(b.name))
 }
 
-/** Скормить батч JSONL-записей (chat и tools зовут из одного места приёма). */
 export function recordToolUsage(tabId: string, entries: unknown[]): void {
   let changed = false
   let counts = countsByTab.get(tabId)

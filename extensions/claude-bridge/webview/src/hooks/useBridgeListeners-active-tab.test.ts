@@ -20,7 +20,7 @@ function listen() {
     if (name.startsWith('on')) return (callback: (...args: any[]) => void) => { listeners.set(name, [...(listeners.get(name) ?? []), callback]); return () => {} }
     return () => Promise.resolve(name === 'listTabs' ? [] : null)
   } }) as KaminBridgeApi
-  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat', true)
+  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat')
   return (name: string, ...args: unknown[]) => { for (const heard of listeners.get(name)!) heard(...args) }
 }
 const tab = (id: string): TabInfo => ({ id, label: id, cwd: '/project', folderName: 'project', createdAt: '2026-12-09', status: 'connected' } as TabInfo)

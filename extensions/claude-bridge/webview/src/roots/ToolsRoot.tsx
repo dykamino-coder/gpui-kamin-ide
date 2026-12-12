@@ -12,7 +12,7 @@ import { EmptyState } from '../components/ui/EmptyState'
 
 import { useBridge } from '../hooks/useBridge'
 import { useInit } from '../hooks/useInit'
-import { useBridgeListeners } from '../hooks/useBridgeListeners'
+import { useBridgeListeners, type ToolsSection } from '../hooks/useBridgeListeners'
 import { useThemeHotkey } from '../hooks/useThemeHotkey'
 
 import { AgentsToolPanel } from '../components/agent-tiles/AgentsToolPanel'
@@ -27,9 +27,7 @@ import { ConfirmModalHost } from '../components/overlays/ConfirmModalHost'
 // auxiliarybar container + webview view, independently pinnable). They all load
 // this one bundle; it reads WHICH section from its iframe URL (the view id is the
 // path) and renders only that section — own iframe → own bridge listeners.
-type Section = 'plan' | 'todos' | 'agents' | 'console' | 'toolsUsage'
-
-function sectionFromUrl(): Section {
+function sectionFromUrl(): ToolsSection {
   const viewId = window.location.pathname.replace(/^\//, '')
   if (/Todos/i.test(viewId)) return 'todos'
   if (/Agents/i.test(viewId)) return 'agents'
@@ -47,7 +45,7 @@ export function ToolsRoot(): JSX.Element {
   // accumulate subagent transcripts + the agent tree (that copy was a big part
   // of the shared-heap OOM). Gate agent-data on the section, computed up front.
   const section = sectionFromUrl()
-  useBridgeListeners(bridge, promptDebounceTimers, vscodeAvailable, 'tools', section === 'agents')
+  useBridgeListeners(bridge, promptDebounceTimers, vscodeAvailable, section)
   useThemeHotkey()
   useInit(bridge, 'tools')
 

@@ -19,7 +19,7 @@ function listen() {
     if (name.startsWith('on')) return (callback: (...args: any[]) => void) => { listeners.set(name, callback); return () => {} }
     return () => Promise.resolve(name === 'listTabs' ? [] : null)
   } }) as KaminBridgeApi
-  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat', true)
+  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat')
   return (name: string, ...args: unknown[]) => listeners.get(name)!(...args)
 }
 const working = (tabId: string) => tabActivity.value.get(tabId)?.isWorking

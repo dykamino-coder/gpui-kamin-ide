@@ -17,7 +17,7 @@ it('BR-04 rebinds the retained Agents panel and publishes completed teams from t
     if (name.startsWith('on')) return (callback: (...args: any[]) => void) => { listeners.set(name, callback); return () => {} }
     return () => Promise.resolve(name === 'listTabs' ? [] : null)
   } }) as KaminBridgeApi
-  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'tools', true)
+  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'agents')
   const selected = 'stable-selected'
   const rows = ['one', 'two'].flatMap((name, index) => [
     { type: 'assistant', uuid: name, _ord: index * 2, message: { role: 'assistant', content: [{ type: 'tool_use', id: `call-${name}`, name: 'Agent', input: { name, team_name: 'respawn-team' } }] } },

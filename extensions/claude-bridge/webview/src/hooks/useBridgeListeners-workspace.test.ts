@@ -142,7 +142,7 @@ it('installs the host snapshot receiver before sync, replaces stale projection a
   })
   activeWidgets.value = [{ requestId: 'stale' }] as typeof activeWidgets.value
   jsonlEntriesByTab.value = new Map([['host-tab', [{ type: 'user', uuid: 'stale-row' }]]])
-  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat', true)
+  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat')
   expect(state.postMessage).toHaveBeenCalledWith({ kind: 'send', channel: 'workspace:sync', args: [] })
   expect(activeTabId.value).toBe('host-tab')
   expect(activeWidgets.value).toEqual([])

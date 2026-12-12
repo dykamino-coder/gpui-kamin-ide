@@ -16,7 +16,7 @@ beforeEach(() => {
     if (name.startsWith('on')) return (callback: (...args: any[]) => void) => { listeners.set(name, callback); return () => {} }
     return () => Promise.resolve(name === 'listTabs' ? [] : null)
   } }) as KaminBridgeApi
-  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat', true)
+  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat')
 })
 afterEach(() => { for (const cleanup of effects.splice(0)) cleanup(); vi.clearAllTimers() })
 function ingest(tab: string, name: string, id: string, uuid: string) {
