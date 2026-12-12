@@ -1,14 +1,5 @@
-// ripgrep's glob meaning (gitignore-style: `--glob` overrides and ignore-file
-// lines), compiled to a JS RegExp over a `/`-separated path relative to the
-// glob's root. A port of the `ignore` crate's `GitignoreBuilder::add_line` and
-// of `globset`'s parser and regex generation (literal separator, backslash
-// escapes). Whatever differs between the ripgrep versions in use (nested or
-// empty alternates, `**` inside alternates, an unclosed class, a `\/` before
-// the trailing slash) or is a glob error returns null, and the caller hands
-// the whole search to ripgrep, so the in-process search never matches
-// "almost like" ripgrep.
-
-/** A compiled gitignore-style glob. */
+// Compile gitignore-style paths using ripgrep's globset semantics. Return null
+// for unsupported or version-dependent syntax so ripgrep decides the result.
 export interface RgGlob {
   /** Matches the root-relative path (no leading `/`). */
   regex: RegExp
