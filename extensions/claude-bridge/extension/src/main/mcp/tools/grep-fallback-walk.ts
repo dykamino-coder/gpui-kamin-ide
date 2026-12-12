@@ -1,7 +1,7 @@
 import fsp, { type FileHandle } from 'node:fs/promises'
 import { StringDecoder } from 'node:string_decoder'
 import path from 'node:path'
-import type { Readable } from 'node:stream'
+import { Readable } from 'node:stream'
 import fg from 'fast-glob'
 import { MAX_GREP_COLUMNS, MAX_READ_BYTES, VCS_DIRECTORIES } from './fs-shared'
 import { NewestFiles } from './grep-file-order'
@@ -94,6 +94,21 @@ function fastGlobPattern(glob: string): string {
   return glob.includes('/') ? glob.replace(/^\//, '') : `**/${glob}`
 }
 
+function fallbackEntries(searchPath: string, globs: string[], singleFile: boolean): Readable {
+  if (singleFile) return Readable.from([searchPath])
+  const include = globs.filter((g) => !g.startsWith('!')).map(fastGlobPattern)
+  const exclude = globs.filter((g) => g.startsWith('!')).map((g) => fastGlobPattern(g.slice(1)))
+  return fg.stream(include.length ? include : ['**/*'], {
+    cwd: searchPath,
+    absolute: true,
+    dot: true,
+    onlyFiles: true,
+    followSymbolicLinks: false,
+    suppressErrors: true,
+    ignore: [...VCS_DIRECTORIES.map((d) => `**/${d}/**`), '**/node_modules/**', ...exclude],
+  }) as Readable
+}
+
 /** Directory walk of the fallback, bounded by `timeoutMs` of wall clock and,
  *  for path results, ranked across all eligible files within that budget. */
 export async function walkFallback(
@@ -106,36 +121,25 @@ export async function walkFallback(
   lineNumbers = true,
   signal?: AbortSignal,
   denied?: ((file: string) => boolean) | null,
+  singleFile = false,
 ): Promise<{ results: string[]; timedOut: boolean }> {
   signal?.throwIfAborted()
   const results: string[] = []
   const newest = outputMode === 'files_with_matches' ? new NewestFiles(limit) : null
-  const deadline = Date.now() + timeoutMs
-  let timedOut = false
-  const include = globs.filter((g) => !g.startsWith('!')).map(fastGlobPattern)
-  const exclude = globs.filter((g) => g.startsWith('!')).map((g) => fastGlobPattern(g.slice(1)))
-  const stream = fg.stream(include.length ? include : ['**/*'], {
-    cwd: searchPath,
-    absolute: true,
-    dot: true,
-    onlyFiles: true,
-    followSymbolicLinks: false,
-    suppressErrors: true,
-    ignore: [...VCS_DIRECTORIES.map((d) => `**/${d}/**`), '**/node_modules/**', ...exclude],
-  })
-  const stop = (): void => { (stream as Readable).destroy() }
-  signal?.addEventListener('abort', stop, { once: true })
+  if (timeoutMs <= 0) return { results, timedOut: true }
+  const deadline = AbortSignal.timeout(timeoutMs)
+  const search = signal ? AbortSignal.any([signal, deadline]) : deadline
+  const stream = fallbackEntries(searchPath, globs, singleFile)
+  const stop = (): void => { stream.destroy() }
+  search.addEventListener('abort', stop, { once: true })
   try {
     for await (const entry of stream) {
-      signal?.throwIfAborted()
+      search.throwIfAborted()
       if (!newest && limit > 0 && results.length >= limit) break
-      if (Date.now() > deadline) {
-        timedOut = true
-        break
-      }
-      const file = path.normalize(entry as string)
+      const file = singleFile ? searchPath : path.normalize(entry as string)
       if (denied?.(file)) continue
-      const match = await matchFile(regex, file, outputMode, lineNumbers, true, limit > 0 ? limit - results.length : 0, signal)
+      const match = await matchFile(regex, file, outputMode, lineNumbers, !singleFile, limit > 0 ? limit - results.length : 0, search)
+      search.throwIfAborted()
       if (!match) continue
       if (newest) {
         newest.add(file, match.mtime)
@@ -143,10 +147,13 @@ export async function walkFallback(
         for (const line of match.lines) results.push(line)
       }
     }
+  } catch (err) {
+    signal?.throwIfAborted()
+    if (!deadline.aborted) throw err
   } finally {
-    signal?.removeEventListener('abort', stop)
+    search.removeEventListener('abort', stop)
     stop()
   }
   signal?.throwIfAborted()
-  return { results: newest ? newest.paths() : results, timedOut }
+  return { results: newest ? newest.paths() : results, timedOut: deadline.aborted }
 }

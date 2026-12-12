@@ -11804,7 +11804,7 @@ var require_websocket = __commonJS({
     var querystring = require("querystring");
     var tls = require("tls");
     var { randomBytes: randomBytes6, createHash: createHash11 } = require("crypto");
-    var { Duplex, Readable } = require("stream");
+    var { Duplex, Readable: Readable2 } = require("stream");
     var { URL: URL3 } = require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
     var Receiver2 = require_receiver();
@@ -23123,15 +23123,11 @@ async function matchFile(regex, file, outputMode, lineNumbers, withPath, limit, 
 function fastGlobPattern(glob) {
   return glob.includes("/") ? glob.replace(/^\//, "") : `**/${glob}`;
 }
-async function walkFallback(regex, searchPath, outputMode, limit, timeoutMs, globs = [], lineNumbers = true, signal, denied) {
-  signal?.throwIfAborted();
-  const results = [];
-  const newest = outputMode === "files_with_matches" ? new NewestFiles(limit) : null;
-  const deadline = Date.now() + timeoutMs;
-  let timedOut = false;
+function fallbackEntries(searchPath, globs, singleFile) {
+  if (singleFile) return import_node_stream.Readable.from([searchPath]);
   const include = globs.filter((g) => !g.startsWith("!")).map(fastGlobPattern);
   const exclude = globs.filter((g) => g.startsWith("!")).map((g) => fastGlobPattern(g.slice(1)));
-  const stream = import_fast_glob2.default.stream(include.length ? include : ["**/*"], {
+  return import_fast_glob2.default.stream(include.length ? include : ["**/*"], {
     cwd: searchPath,
     absolute: true,
     dot: true,
@@ -23140,21 +23136,27 @@ async function walkFallback(regex, searchPath, outputMode, limit, timeoutMs, glo
     suppressErrors: true,
     ignore: [...VCS_DIRECTORIES.map((d) => `**/${d}/**`), "**/node_modules/**", ...exclude]
   });
+}
+async function walkFallback(regex, searchPath, outputMode, limit, timeoutMs, globs = [], lineNumbers = true, signal, denied, singleFile = false) {
+  signal?.throwIfAborted();
+  const results = [];
+  const newest = outputMode === "files_with_matches" ? new NewestFiles(limit) : null;
+  if (timeoutMs <= 0) return { results, timedOut: true };
+  const deadline = AbortSignal.timeout(timeoutMs);
+  const search = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  const stream = fallbackEntries(searchPath, globs, singleFile);
   const stop = () => {
     stream.destroy();
   };
-  signal?.addEventListener("abort", stop, { once: true });
+  search.addEventListener("abort", stop, { once: true });
   try {
     for await (const entry of stream) {
-      signal?.throwIfAborted();
+      search.throwIfAborted();
       if (!newest && limit > 0 && results.length >= limit) break;
-      if (Date.now() > deadline) {
-        timedOut = true;
-        break;
-      }
-      const file = import_node_path21.default.normalize(entry);
+      const file = singleFile ? searchPath : import_node_path21.default.normalize(entry);
       if (denied?.(file)) continue;
-      const match = await matchFile(regex, file, outputMode, lineNumbers, true, limit > 0 ? limit - results.length : 0, signal);
+      const match = await matchFile(regex, file, outputMode, lineNumbers, !singleFile, limit > 0 ? limit - results.length : 0, search);
+      search.throwIfAborted();
       if (!match) continue;
       if (newest) {
         newest.add(file, match.mtime);
@@ -23162,20 +23164,24 @@ async function walkFallback(regex, searchPath, outputMode, limit, timeoutMs, glo
         for (const line of match.lines) results.push(line);
       }
     }
+  } catch (err) {
+    signal?.throwIfAborted();
+    if (!deadline.aborted) throw err;
   } finally {
-    signal?.removeEventListener("abort", stop);
+    search.removeEventListener("abort", stop);
     stop();
   }
   signal?.throwIfAborted();
-  return { results: newest ? newest.paths() : results, timedOut };
+  return { results: newest ? newest.paths() : results, timedOut: deadline.aborted };
 }
-var import_promises7, import_node_string_decoder3, import_node_path21, import_fast_glob2;
+var import_promises7, import_node_string_decoder3, import_node_path21, import_node_stream, import_fast_glob2;
 var init_grep_fallback_walk = __esm({
   "src/main/mcp/tools/grep-fallback-walk.ts"() {
     "use strict";
     import_promises7 = __toESM(require("node:fs/promises"), 1);
     import_node_string_decoder3 = require("node:string_decoder");
     import_node_path21 = __toESM(require("node:path"), 1);
+    import_node_stream = require("node:stream");
     import_fast_glob2 = __toESM(require_out4(), 1);
     init_fs_shared();
     init_grep_file_order();
@@ -23656,11 +23662,7 @@ async function grepFallback(o, denied, signal) {
   } catch {
     return errorResult2(`Path does not exist: ${o.searchPath}`);
   }
-  if (isFile) {
-    const match = denied?.(o.searchPath) ? null : await matchFile(regex, o.searchPath, o.outputMode, o.showLineNumbers, false, pageWindow(o), signal);
-    return fallbackResult(match?.lines ?? [], o.offset, o.headLimit, false, FALLBACK_TIMEOUT_MS, FALLBACK_NOTICE, o);
-  }
-  const walk2 = await walkFallback(regex, o.searchPath, o.outputMode, pageWindow(o), FALLBACK_TIMEOUT_MS, o.globs, o.showLineNumbers, signal, denied);
+  const walk2 = await walkFallback(regex, o.searchPath, o.outputMode, pageWindow(o), FALLBACK_TIMEOUT_MS, o.globs, o.showLineNumbers, signal, denied, isFile);
   return fallbackResult(walk2.results, o.offset, o.headLimit, walk2.timedOut, FALLBACK_TIMEOUT_MS, FALLBACK_NOTICE, o);
 }
 function deniedLineFilter(o, denied) {

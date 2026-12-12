@@ -10,7 +10,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { ripgrepStream, spawnRipgrep } from './grep-ripgrep'
 export { ripgrepStream } from './grep-ripgrep'
-import { matchFile, walkFallback } from './grep-fallback-walk'
+import { walkFallback } from './grep-fallback-walk'
 export { walkFallback } from './grep-fallback-walk'
 import { newestPaths } from './grep-file-order'
 import { resolveToolPath, resolveWorkingDirectory } from '../../utils/working-directory'
@@ -301,11 +301,7 @@ async function grepFallback(o: GrepOptions, denied: ((file: string) => boolean) 
   } catch {
     return errorResult(`Path does not exist: ${o.searchPath}`)
   }
-  if (isFile) {
-    const match = denied?.(o.searchPath) ? null : await matchFile(regex, o.searchPath, o.outputMode, o.showLineNumbers, false, pageWindow(o), signal)
-    return fallbackResult(match?.lines ?? [], o.offset, o.headLimit, false, FALLBACK_TIMEOUT_MS, FALLBACK_NOTICE, o)
-  }
-  const walk = await walkFallback(regex, o.searchPath, o.outputMode, pageWindow(o), FALLBACK_TIMEOUT_MS, o.globs, o.showLineNumbers, signal, denied)
+  const walk = await walkFallback(regex, o.searchPath, o.outputMode, pageWindow(o), FALLBACK_TIMEOUT_MS, o.globs, o.showLineNumbers, signal, denied, isFile)
   return fallbackResult(walk.results, o.offset, o.headLimit, walk.timedOut, FALLBACK_TIMEOUT_MS, FALLBACK_NOTICE, o)
 }
 
