@@ -1,7 +1,11 @@
 {
   "extends": "../extension/tsconfig.json",
   "compilerOptions": {
-    "paths": { "@kaminide/host-compat": ["../extension/src/shim/host-compat.ts"] }
+    "paths": {
+      "@kaminide/host-compat": ["../extension/src/shim/host-compat.ts"],
+      "@kamin/bridge-submissions": ["../packages/submission-contract/index.ts"],
+      "@kamin/bridge-submissions/fixtures": ["../packages/submission-contract/fixtures.ts"]
+    }
   },
   "include": ["src/runtime.ts", "src/cli.ts", "src/headless.ts", "src/environment.ts", "src/protocol.ts"]
 }

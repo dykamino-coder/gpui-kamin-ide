@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { QueueEntry } from '../../../webview/shared/submission-queue'
+import type { QueueEntry } from '@kamin/bridge-submissions'
 
 // A message on its way when KaminIDE stopped is settled after the restart by
 // what is known of it, never sent again: the server's list and the chat

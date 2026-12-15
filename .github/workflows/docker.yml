@@ -34,6 +34,7 @@ env:
   IMAGE: dykamino/open-claude-bridge
   SOURCE_URL: https://github.com/dykamino-coder/gpui-kamin-ide
   CONTEXT: extensions/claude-bridge/server
+  PACKAGES_CONTEXT: extensions/claude-bridge/packages
 
 jobs:
   release-context:
@@ -357,6 +358,8 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: ${{ env.CONTEXT }}
+          # Shared Bridge packages: see the header of the server Dockerfile.
+          build-contexts: bridge-packages=${{ env.PACKAGES_CONTEXT }}
           file: ${{ env.CONTEXT }}/Dockerfile
           platforms: linux/amd64
           push: true

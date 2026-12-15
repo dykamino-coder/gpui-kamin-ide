@@ -112,3 +112,9 @@ it('keeps a read receipt final when a stale queue snapshot follows it', () => {
   expect(submissions.value.get(tab)![0]).toMatchObject({ state: 'read', uuid: 'stored', cancelable: false })
   expect(rows(answer)).toEqual(['old', 'stored', 'reply'])
 })
+
+it('keeps the local message when raw history contains an identical subagent prompt', () => {
+  const id = send()
+  const child = { ...old, _ord: 6, uuid: 'child', agentId: 'reviewer' }
+  expect(pendingSubmissionRows([child], submissions.value.get(tab)!).map(row => row.uuid)).toEqual([id])
+})

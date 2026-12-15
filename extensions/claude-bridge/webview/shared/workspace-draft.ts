@@ -1,8 +1,6 @@
-// Контракт черновика: только текст и ссылки на уже загруженные файлы.
-export interface WorkspaceDraft {
-  text: string
-  attachments: { path: string; name: string; ext: string; dataUri?: string }[]
-}
+// РљРѕРЅС‚СЂР°РєС‚ С‡РµСЂРЅРѕРІРёРєР°: С‚РѕР»СЊРєРѕ С‚РµРєСЃС‚ Рё СЃСЃС‹Р»РєРё РЅР° СѓР¶Рµ Р·Р°РіСЂСѓР¶РµРЅРЅС‹Рµ С„Р°Р№Р»С‹.
+import type { WorkspaceDraft } from '@kamin/bridge-submissions'
+export type { WorkspaceDraft } from '@kamin/bridge-submissions'
 export type WorkspaceDraftUpdate = { text: string; attachments?: WorkspaceDraft['attachments'] }
 export interface WorkspaceDraftState { revision: number; value: WorkspaceDraft; manifest?: string }
 export interface WorkspaceDraftWireState { revision: number; value: WorkspaceDraftUpdate; manifest?: string }

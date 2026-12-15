@@ -6,7 +6,7 @@ import type { JsonlEntryData } from '../../types/jsonl'
 import { AssistantEntry } from './AssistantEntry'
 import { MessageActions } from './MessageActions'
 import { stripBridgeContext } from '../../utils/bridge-context'
-import { withoutBridgeContextWhileStreaming } from '../../../shared/bridge-context'
+import { withoutBridgeContextWhileStreaming } from '@kamin/bridge-submissions'
 
 const block = '<bridge-context>\nBridge note\n<conversation-history>\nUser: SECRET-HISTORY\n</conversation-history>\n</bridge-context>'
 const answer = `Your message was:\n${block}\nDone.`

@@ -1,1 +1,1 @@
-export { withoutPasteWrapper } from '../../server/src/shared/prompt-text.js'
+export { withoutPasteWrapper } from '@kamin/bridge-submissions'

@@ -3,6 +3,13 @@
 # =============================================================================
 # Stage 1 (builder): apt build tools + dev deps + Vite dashboard build.
 # Stage 2 (runtime): slim Node + Claude CLI + only prod node_modules + dist.
+#
+# Build context: this directory, plus the named context `bridge-packages` =
+# extensions/claude-bridge/packages (the shared Bridge packages the server
+# imports by name through tsconfig.json paths ../packages/<name>, so they sit
+# at /packages beside /app). Every build passes it, e.g.
+#   podman build --build-context bridge-packages=../packages -f Dockerfile .
+# Without it the build stops at the first COPY --from=bridge-packages.
 # =============================================================================
 
 # ---------- Stage 1: builder ------------------------------------------------
@@ -112,6 +119,8 @@ COPY --from=builder --chown=bridge:bridge /app/dist ./dist
 COPY --from=builder --chown=bridge:bridge /app/src ./src
 COPY --from=builder --chown=bridge:bridge /app/bin ./bin
 COPY --from=builder --chown=bridge:bridge /app/package.json /app/package-lock.json /app/tsconfig.json ./
+# The shared packages, at ../packages from /app as tsconfig.json paths name them.
+COPY --from=bridge-packages --chown=bridge:bridge . /packages/
 COPY --chown=bridge:bridge --chmod=755 docker-entrypoint.sh /app/docker-entrypoint.sh
 
 # KaminIDE installer (the GPUI desktop client) — the

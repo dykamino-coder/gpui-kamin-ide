@@ -3,8 +3,7 @@
 // arrives: every page sees the result as an ordinary draft change. How the
 // message meets the draft and that it does so once per draft owner is the
 // library rule (submission-lifecycle): this class reads and writes the store.
-import { NEWER_INPUT, ReturnOnce, returnInto, type ReturnedBlock } from '../../webview/shared/submission-lifecycle.js'
-import { withoutBridgeContext } from '../../webview/shared/bridge-context.js'
+import { NEWER_INPUT, ReturnOnce, returnInto, withoutBridgeContext, type ReturnedBlock } from '@kamin/bridge-submissions'
 import { draftOf, formatBytes, unrestoredNotice, type CheckedDraft, type WorkspaceDraft, type WorkspaceDraftWireState } from '../../webview/shared/workspace-draft.js'
 import type { WorkspaceDrafts } from './draft-state.js'
 import type { DraftReturn } from './draft-recovery.js'
